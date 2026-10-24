@@ -21,7 +21,9 @@ async function build(chitti: Chitti) {
       const names: Record<string, Set<string>> = {};
       const examples: Record<string, Partial<Record<ToolGroup, string[]>>> = {};
       for (const t of tools) {
-        (names[t.integration] ??= new Set()).add(t.address.split(".").slice(4).join("."));
+        const seen = names[t.integration] ?? new Set<string>();
+        seen.add(t.address.split(".").slice(4).join("."));
+        names[t.integration] = seen;
         const group = toolGroup(t.address);
         const byGroup = examples[t.integration] ?? {};
         const list = byGroup[group] ?? [];
