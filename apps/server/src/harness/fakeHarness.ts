@@ -54,6 +54,7 @@ export class FakeHarness implements Harness {
     const approve = /^approve:\s*(.+)$/i.exec(request.text);
     const remember = /^remember:\s*(.+)$/i.exec(request.text);
     const blocked = /^blocked:\s*(.+)$/i.exec(request.text);
+    const submit = /^submit:\s*(.+?)\s*\|\s*([\s\S]+)$/i.exec(request.text);
     if (ask) {
       reply = await callTool(request, "ask_question", { question: ask[1], options: ask[2]!.split(/\s*,\s*/) });
     } else if (blocked) {
@@ -61,6 +62,15 @@ export class FakeHarness implements Harness {
       reply = await callTool(request, "need_you", { reason: blocked[1], where: "tab", site: "moodle.school.edu" });
     } else if (remember) {
       reply = await callTool(request, "remember", { fact: remember[1], source: "he said it", everyone: false });
+    } else if (submit) {
+      reply = await callTool(request, "request_approval", {
+        action: "submit",
+        title: submit[1],
+        details: [["Where", "Moodle"]],
+        preview: submit[2],
+        confirm: "Submit",
+        decline: "Not yet",
+      });
     } else if (approve) {
       reply = await callTool(request, "request_approval", {
         action: "pay",
