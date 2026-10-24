@@ -671,6 +671,7 @@ html {
 }
 .cx .addacct .meta {
   flex-basis: 100%;
+}
 .cx .skills {
   display: flex;
   flex-wrap: wrap;
