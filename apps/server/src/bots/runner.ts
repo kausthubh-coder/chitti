@@ -1,8 +1,8 @@
 import { APPS, DESKTOP, type HarnessName, type Live, type Step } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Harness, Limits, ToolServer, TurnResult } from "../harness/harness.ts";
-import { factsFor, memoryBlock } from "../memory/memory.logic.ts";
 import type { Leases } from "../leases/leases.ts";
+import { factsFor, memoryBlock } from "../memory/memory.logic.ts";
 import { route } from "../router/router.logic.ts";
 import { ensureBotFolder } from "./folders.ts";
 import { botInstructions, handoff } from "./instructions.logic.ts";
@@ -208,7 +208,15 @@ export function createRunner(deps: RunnerDeps) {
         id: deps.newId(),
         botId,
         at: Date.now(),
-        steps: [{ kind: "you", title: holder === "you" ? "Paused while you have the Mac" : `Waiting for ${holder} to finish with the Mac's apps` }],
+        steps: [
+          {
+            kind: "you",
+            title:
+              holder === "you"
+                ? "Paused while you have the Mac"
+                : `Waiting for ${holder} to finish with the Mac's apps`,
+          },
+        ],
         open: false,
       },
     });

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { type Socket as TcpSocket, connect } from "node:net";
+import { connect, type Socket as TcpSocket } from "node:net";
 import { join, normalize } from "node:path";
 import { ClientMessage, Command, type ServerMessage } from "@chitti/core/protocol";
 import type { ServerWebSocket } from "bun";
@@ -35,7 +35,8 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
       if (ws.data.ready) return;
       ws.data.ready = true;
       const state = chitti.log.state();
-      const missed = parsed.after > 0 && state.seq - parsed.after <= REPLAY_LIMIT ? chitti.log.since(parsed.after) : null;
+      const missed =
+        parsed.after > 0 && state.seq - parsed.after <= REPLAY_LIMIT ? chitti.log.since(parsed.after) : null;
       if (missed) for (const event of missed) send(ws, { type: "event", event });
       else send(ws, { type: "snapshot", state });
       let last = state.seq;
@@ -59,12 +60,14 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
     async fetch(req, server) {
       const url = new URL(req.url);
       if (url.pathname === "/mcp") return chitti.gateway.handle(req);
-      if (url.pathname === "/api/health") return Response.json({ ok: true, version: opts.version, seq: chitti.log.state().seq });
+      if (url.pathname === "/api/health")
+        return Response.json({ ok: true, version: opts.version, seq: chitti.log.state().seq });
       const user = identity(req, server.requestIP(req)?.address ?? null);
       const isApi = url.pathname.startsWith("/api/") || url.pathname === "/ws" || url.pathname === "/vnc";
       if (isApi && !user) return new Response("Chitti only answers on the tailnet.", { status: 403 });
       if (url.pathname === "/ws") {
-        if (server.upgrade(req, { data: { kind: "chitti", user: user!, ready: false, unsubscribe: [] } })) return undefined;
+        if (server.upgrade(req, { data: { kind: "chitti", user: user!, ready: false, unsubscribe: [] } }))
+          return undefined;
         return new Response("expected a websocket", { status: 400 });
       }
       if (url.pathname === "/vnc") {
@@ -77,7 +80,9 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
       if (url.pathname === "/api/screen.jpg") {
         const jpeg = await snapshot();
         return jpeg
-          ? new Response(jpeg as Uint8Array<ArrayBuffer>, { headers: { "content-type": "image/jpeg", "cache-control": "no-store" } })
+          ? new Response(jpeg as Uint8Array<ArrayBuffer>, {
+              headers: { "content-type": "image/jpeg", "cache-control": "no-store" },
+            })
           : new Response("screen capture isn't allowed for this process", { status: 503 });
       }
       if (url.pathname === "/api/screen/credential") {
@@ -86,16 +91,22 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
       }
       const upload = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/.exec(url.pathname);
       if (upload && req.method === "POST") {
-        const saved = await chitti.saveFile(upload[1]!, url.searchParams.get("name") ?? "file", await req.arrayBuffer());
+        const saved = await chitti.saveFile(
+          upload[1]!,
+          url.searchParams.get("name") ?? "file",
+          await req.arrayBuffer(),
+        );
         return saved ? Response.json(saved) : new Response("no such bot", { status: 404 });
       }
       if (url.pathname === "/api/commands" && req.method === "POST") {
         const body = (await req.json()) as { commandId?: string; command?: unknown };
         const command = Command.safeParse(body.command);
-        if (!command.success || !body.commandId) return Response.json({ ok: false, error: "bad command" }, { status: 400 });
+        if (!command.success || !body.commandId)
+          return Response.json({ ok: false, error: "bad command" }, { status: 400 });
         return Response.json(chitti.dispatch(body.commandId, command.data));
       }
-      if (url.pathname === "/api/tidy" && req.method === "POST") return Response.json({ proposals: await chitti.tidy() });
+      if (url.pathname === "/api/tidy" && req.method === "POST")
+        return Response.json({ proposals: await chitti.tidy() });
       if (url.pathname === "/api/limits") return Response.json(await chitti.runner.refreshLimits());
       if (url.pathname.startsWith("/api/")) return new Response("not found", { status: 404 });
       return serveWeb(opts.webDist, url.pathname);
@@ -144,7 +155,9 @@ function serveWeb(dist: string, pathname: string) {
   const path = normalize(join(dist, pathname));
   if (path.startsWith(dist) && pathname !== "/" && existsSync(path) && !path.endsWith("/")) {
     const immutable = pathname.startsWith("/assets/");
-    return new Response(Bun.file(path), { headers: immutable ? { "cache-control": "public, max-age=31536000, immutable" } : {} });
+    return new Response(Bun.file(path), {
+      headers: immutable ? { "cache-control": "public, max-age=31536000, immutable" } : {},
+    });
   }
   const index = join(dist, "index.html");
   if (existsSync(index)) return new Response(Bun.file(index), { headers: { "cache-control": "no-cache" } });

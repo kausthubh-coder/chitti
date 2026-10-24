@@ -4,12 +4,12 @@ import { basename, join } from "node:path";
 import type { Command, HarnessName, Live, Receipt } from "@chitti/core/protocol";
 import { ensureBotFolder } from "./bots/folders.ts";
 import { createRunner } from "./bots/runner.ts";
-import { createLeases } from "./leases/leases.ts";
-import { pausedByTakeOver } from "./leases/leases.logic.ts";
 import { answerForModel, createCards } from "./cards/cards.ts";
 import { decide } from "./commands/commands.logic.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import type { Harness } from "./harness/harness.ts";
+import { pausedByTakeOver } from "./leases/leases.logic.ts";
+import { createLeases } from "./leases/leases.ts";
 import { memoryTools } from "./memory/memoryTools.ts";
 import { type Ask, createTidy } from "./memory/tidy.ts";
 import { routineTools } from "./routines/routineTools.ts";
@@ -110,10 +110,15 @@ export function createChitti(options: AppOptions) {
       case "screen.give": {
         const from = takeOver;
         takeOver = null;
-        if (from?.botId && from.itemId) {
+        if (from?.botId && from.itemId && !command.cancel) {
           const item = log.state().bots[from.botId]?.items.find((i) => i.id === from.itemId);
           if (item?.kind === "card" && !item.answer)
-            dispatch(`${commandId}:card`, { type: "card.answer", botId: from.botId, itemId: from.itemId, answer: { type: "handled", how: "took-over", heldMs: command.heldMs } });
+            dispatch(`${commandId}:card`, {
+              type: "card.answer",
+              botId: from.botId,
+              itemId: from.itemId,
+              answer: { type: "handled", how: "took-over", heldMs: command.heldMs },
+            });
         }
         break;
       }

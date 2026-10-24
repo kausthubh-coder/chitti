@@ -23,7 +23,8 @@ export function createLeases(log: EventLog) {
     acquire(resource: string, holder: string) {
       const table = log.state().leases;
       const grant = canHold(table, resource, holder);
-      if (grant.ok && table[resource]?.holder !== holder) log.append({ type: "lease.changed", resource, holder, epoch: nextEpoch(table, resource) });
+      if (grant.ok && table[resource]?.holder !== holder)
+        log.append({ type: "lease.changed", resource, holder, epoch: nextEpoch(table, resource) });
       return grant;
     },
     release,

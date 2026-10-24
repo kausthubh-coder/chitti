@@ -116,7 +116,8 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
       where: z.enum(["tab", "desktop"]).default("tab"),
       site: z.string().nullable().default(null).describe("The site or app, e.g. 'moodle.school.edu'"),
     }),
-    run: ({ reason, where, site }, ctx) => post(ctx.botId, { type: "blocked", reason, screen: where, target: site }, ctx.signal),
+    run: ({ reason, where, site }, ctx) =>
+      post(ctx.botId, { type: "blocked", reason, screen: where, target: site }, ctx.signal),
   });
 
   return {

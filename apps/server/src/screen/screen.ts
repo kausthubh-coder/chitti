@@ -33,7 +33,9 @@ export async function readVncCredential(): Promise<VncCredential | null> {
   const hex = /^password: 0x([0-9A-F]+)/i.exec(line)?.[1];
   const password = hex ? Buffer.from(hex, "hex").toString("utf8") : /^password: "(.*)"$/.exec(line)?.[1];
   if (password === undefined) return null;
-  return account === "vnc" ? { method: "vnc", username: "", password } : { method: "account", username: account, password };
+  return account === "vnc"
+    ? { method: "vnc", username: "", password }
+    : { method: "account", username: account, password };
 }
 
 let cached: { at: number; jpeg: Uint8Array } | null = null;

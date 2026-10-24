@@ -189,7 +189,12 @@ export const EventBody = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("routine.removed"), routineId: z.string() }),
   z.object({ type: z.literal("routine.ran"), routineId: z.string() }),
-  z.object({ type: z.literal("lease.changed"), resource: z.string(), holder: z.string().nullable(), epoch: z.number().int() }),
+  z.object({
+    type: z.literal("lease.changed"),
+    resource: z.string(),
+    holder: z.string().nullable(),
+    epoch: z.number().int(),
+  }),
 ]);
 export type EventBody = z.infer<typeof EventBody>;
 
@@ -235,7 +240,7 @@ export const Command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("routine.remove"), routineId: z.string() }),
   z.object({ type: z.literal("routine.run"), routineId: z.string() }),
   z.object({ type: z.literal("screen.take"), botId: z.string().nullable(), itemId: z.string().nullable() }),
-  z.object({ type: z.literal("screen.give"), heldMs: z.number().int().min(0) }),
+  z.object({ type: z.literal("screen.give"), heldMs: z.number().int().min(0), cancel: z.boolean().default(false) }),
 ]);
 export type Command = z.infer<typeof Command>;
 

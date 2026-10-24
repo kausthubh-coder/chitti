@@ -7,6 +7,7 @@ import { navigate } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Markdown } from "../../ui/Markdown";
+import { watch } from "../screen/screenStore";
 import { Card } from "./Cards";
 import { Composer } from "./Composer";
 
@@ -163,7 +164,7 @@ export function ChatView({
         className="fab"
         aria-label={`See ${botId}'s screen`}
         title={`See ${botId}'s screen`}
-        disabled
+        onClick={() => watch(botId)}
       >
         <Monitor className="i" />
       </button>

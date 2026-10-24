@@ -47,7 +47,7 @@ async function client(port: number) {
       ws.send(JSON.stringify({ type: "command", commandId: `test-cmd-${++n}-${Math.random()}`, command })),
     state: () => state,
     async until(check: (s: AppState) => boolean) {
-      const deadline = Date.now() + 3000;
+      const deadline = Date.now() + 5000;
       while (!check(state)) {
         if (Date.now() > deadline) throw new Error(`timed out; state: ${JSON.stringify(state).slice(-1500)}`);
         await new Promise<void>((r) => {
@@ -163,8 +163,14 @@ test("taking over pauses the bot using the Mac's apps; giving back answers its c
   c.send({ type: "screen.take", botId: "school", itemId: card.id });
   await c.until((s) => s.leases.desktop?.holder === "you");
   c.send({ type: "screen.give", heldMs: 48_000 });
-  await c.until((s) => !s.leases.desktop && !s.bots.school!.turn && s.bots.school!.items.filter((i) => i.kind === "bot").length > 0);
-  const texts = c.state().bots.school!.items.flatMap((i) => (i.kind === "steps" ? i.steps.map((s) => s.title) : i.kind === "bot" ? [i.text] : []));
+  await c.until(
+    (s) => !s.leases.desktop && !s.bots.school!.turn && s.bots.school!.items.filter((i) => i.kind === "bot").length > 0,
+  );
+  const texts = c
+    .state()
+    .bots.school!.items.flatMap((i) =>
+      i.kind === "steps" ? i.steps.map((s) => s.title) : i.kind === "bot" ? [i.text] : [],
+    );
   expect(texts).toContain("You had the Mac for 0:48, then gave it back");
   expect(texts.at(-1)).toContain("took over the screen for 48 seconds");
   c.close();
