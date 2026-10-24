@@ -84,3 +84,12 @@ export function appStatuses(
     .map((i) => status(i.slug, i.name, i.slug));
   return [...known, ...extra];
 }
+
+export function executorState(returned: string): string {
+  try {
+    const inner = JSON.parse(Buffer.from(returned, "base64url").toString("utf8")) as { state?: unknown };
+    return typeof inner.state === "string" && inner.state ? inner.state : returned;
+  } catch {
+    return returned;
+  }
+}

@@ -3,7 +3,7 @@ import { toolGroup } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import type { Chitti } from "../app.ts";
 import { hostOf } from "../logins/hosts.logic.ts";
-import { ACCOUNT_NAME, appStatuses } from "./catalog.logic.ts";
+import { ACCOUNT_NAME, appStatuses, executorState } from "./catalog.logic.ts";
 
 let cache: { at: number; value: Awaited<ReturnType<typeof build>> } | null = null;
 
@@ -79,5 +79,5 @@ export async function completeAccount(chitti: Chitti, state: string | null, code
   if (!chitti.executor || !state || !code)
     return { error: "This sign-in link is incomplete. Start again from Connections." };
   cache = null;
-  return chitti.executor.completeAccount(state, code);
+  return chitti.executor.completeAccount(executorState(state), code);
 }
