@@ -6,6 +6,7 @@ export type AppStatus = {
   integration: string | null;
   identity: string | null;
   tools: number;
+  examples: Partial<Record<"read" | "write" | "send" | "delete", string[]>>;
   state: "connected" | "expired" | "not-connected";
 };
 export type ConnectionsView = {

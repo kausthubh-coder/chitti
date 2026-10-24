@@ -6,6 +6,7 @@ import { PAGES } from "./features/pages";
 import { Palette } from "./features/palette/Palette";
 import { NavPill } from "./features/phone/NavPill";
 import { PhoneHome } from "./features/phone/PhoneHome";
+import { ScreenOnly } from "./features/screen/ScreenOnly";
 import { ScreenOverlay } from "./features/screen/TakeOver";
 import { Sidebar } from "./features/sidebar/Sidebar";
 import { useOrderedBots } from "./lib/bots";
@@ -25,6 +26,12 @@ function useUser() {
 }
 
 export function App() {
+  const route = useRoute();
+  if (route.name === "screen") return <ScreenOnly botId={route.botId} />;
+  return <Main />;
+}
+
+function Main() {
   const route = useRoute();
   const phone = useMedia("(max-width: 700px)");
   const { state, status } = useChitti();

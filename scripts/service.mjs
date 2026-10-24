@@ -1,0 +1,122 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { git, PRODUCTION_HOME, PRODUCTION_PORT } from "./checkout.mjs";
+
+const LABEL = "box.chitti";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const APP = join(PRODUCTION_HOME, "app");
+const PLIST = join(homedir(), "Library", "LaunchAgents", `${LABEL}.plist`);
+const LOG = join(homedir(), "box", "logs", "chitti.log");
+const PATH = `/opt/homebrew/bin:/usr/local/bin:${homedir()}/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin`;
+const uid = execFileSync("id", ["-u"], { encoding: "utf8" }).trim();
+const run = (cmd, args, opts = {}) => {
+  const r = spawnSync(cmd, args, { stdio: "inherit", ...opts });
+  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} failed`);
+};
+const health = async () => {
+  try {
+    return await (
+      await fetch(`http://127.0.0.1:${PRODUCTION_PORT}/api/health`, { signal: AbortSignal.timeout(2000) })
+    ).json();
+  } catch {
+    return null;
+  }
+};
+
+function plist(sha) {
+  const env = {
+    PATH,
+    PORT: String(PRODUCTION_PORT),
+    HOST: "127.0.0.1",
+    CHITTI_HOME: PRODUCTION_HOME,
+    CHITTI_VERSION: sha,
+    CHITTI_HARNESS: "real",
+  };
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${LABEL}</string>
+  <key>ProgramArguments</key><array><string>/opt/homebrew/bin/bun</string><string>apps/server/src/main.ts</string></array>
+  <key>WorkingDirectory</key><string>${APP}</string>
+  <key>EnvironmentVariables</key><dict>
+${Object.entries(env)
+  .map(([k, v]) => `    <key>${k}</key><string>${v}</string>`)
+  .join("\n")}
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>${LOG}</string>
+  <key>StandardErrorPath</key><string>${LOG}</string>
+</dict>
+</plist>
+`;
+}
+
+async function deploy(ref) {
+  const remote = git("remote", "get-url", "origin");
+  mkdirSync(PRODUCTION_HOME, { recursive: true });
+  mkdirSync(join(homedir(), "box", "logs"), { recursive: true });
+  if (!existsSync(join(APP, ".git"))) run("git", ["clone", "-q", remote, APP]);
+  run("git", ["-C", APP, "fetch", "-q", "origin"]);
+  const sha = execFileSync("git", ["-C", APP, "rev-parse", "--short", ref.replace(/^origin\//, "origin/")], {
+    encoding: "utf8",
+  }).trim();
+  run("git", ["-C", APP, "checkout", "-q", "--detach", sha]);
+  run("bun", ["install", "--frozen-lockfile"], { cwd: APP });
+  run("bun", ["run", "build"], { cwd: APP });
+  const previous = existsSync(join(PRODUCTION_HOME, "release"))
+    ? readFileSync(join(PRODUCTION_HOME, "release"), "utf8").trim()
+    : null;
+  writeFileSync(PLIST, plist(sha));
+  spawnSync("launchctl", ["bootout", `gui/${uid}/${LABEL}`], { stdio: "ignore" });
+  for (let i = 0; i < 20 && (await health()); i++) await sleep(250);
+  run("launchctl", ["bootstrap", `gui/${uid}`, PLIST]);
+  for (let i = 0; i < 80; i++) {
+    const h = await health();
+    if (h?.version === sha) {
+      writeFileSync(join(PRODUCTION_HOME, "release"), `${sha}\n`);
+      console.log(`deployed ${sha} (was ${previous ?? "nothing"}); healthy on :${PRODUCTION_PORT}`);
+      return;
+    }
+    await sleep(500);
+  }
+  throw new Error(`the service didn't report ${sha}; read ${LOG}`);
+}
+
+function serve() {
+  const out = [];
+  for (const [flag, value] of [
+    ["--http=80", `http://127.0.0.1:${PRODUCTION_PORT}`],
+    ["--https=443", `http://127.0.0.1:${PRODUCTION_PORT}`],
+  ]) {
+    const r = spawnSync("tailscale", ["serve", "--bg", "--service=svc:chitti", flag, value], { encoding: "utf8" });
+    out.push(`${flag}: ${r.status === 0 ? "ok" : (r.stderr || r.stdout).trim()}`);
+  }
+  console.log(out.join("\n"));
+}
+
+const [command, arg] = process.argv.slice(2);
+if (command === "deploy") await deploy(arg ?? "origin/main");
+else if (command === "serve") serve();
+else if (command === "status")
+  console.log(
+    JSON.stringify(
+      {
+        health: await health(),
+        release: existsSync(join(PRODUCTION_HOME, "release"))
+          ? readFileSync(join(PRODUCTION_HOME, "release"), "utf8").trim()
+          : null,
+        plist: existsSync(PLIST),
+      },
+      null,
+      2,
+    ),
+  );
+else {
+  console.error("usage: node scripts/service.mjs deploy [ref] | serve | status");
+  process.exit(2);
+}

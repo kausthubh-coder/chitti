@@ -1,10 +1,11 @@
 # Chitti features
 
-| Feature                                                | File             | Proven by                                        |
-| ------------------------------------------------------ | ---------------- | ------------------------------------------------ |
-| Chat with a bot (routing, streaming, steps line)       | `chat.md`        | `bun run e2e` (money step), real-harness drive   |
-| Cards: questions, approvals, blocked                   | `cards.md`       | `bun run e2e` (inbox, infra steps)               |
-| Bots: sidebar order, new bot, details, delete          | `bots.md`        | `bun run e2e` (sheet step), screenshots          |
-| Search (Ctrl K)                                        | `search.md`      | `bun run e2e` (last step)                        |
-| Connections: accounts, rules, access, logins, activity | `connections.md` | screenshots, `bun run e2e:logins`, gateway tests |
-| Usage: share, limits, history                          | `usage.md`       | screenshots, `/api/usage` on the lab seed        |
+| Feature                                                   | File             | Proven by                                         |
+| --------------------------------------------------------- | ---------------- | ------------------------------------------------- |
+| Chat with a bot (routing, streaming, steps line)          | `chat.md`        | `bun run e2e` (money step), real-harness drive    |
+| Cards: questions, approvals, blocked                      | `cards.md`       | `bun run e2e` (inbox, infra steps)                |
+| Bots: sidebar order, new bot, details, delete             | `bots.md`        | `bun run e2e` (sheet step), screenshots           |
+| Search (Ctrl K)                                           | `search.md`      | `bun run e2e` (last step)                         |
+| Connections: accounts, rules, access, logins, activity    | `connections.md` | screenshots, `bun run e2e:logins`, gateway tests  |
+| Usage: share, limits, history                             | `usage.md`       | screenshots, `/api/usage` on the lab seed         |
+| Android app: every phone screen, notifications, take over | `android.md`     | `scripts/e2e/adb.sh` drives, emulator screenshots |

@@ -1,0 +1,99 @@
+import {
+  Figtree_400Regular,
+  Figtree_500Medium,
+  Figtree_600SemiBold,
+  Figtree_700Bold,
+  useFonts,
+} from "@expo-google-fonts/figtree";
+import * as Linking from "expo-linking";
+import { router, Stack } from "expo-router";
+import * as SecureStore from "expo-secure-store";
+import * as SplashScreen from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
+import * as SystemUI from "expo-system-ui";
+import { useEffect, useMemo, useState } from "react";
+import { AppState } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { ChittiNotifications } from "../../modules/chitti-notifications";
+import { setupNotifications } from "../features/notifications/notifications";
+import { getServer, useClient } from "../lib/store";
+import { type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+function Shell() {
+  const { c, dark } = useTheme();
+  const client = useClient();
+  useEffect(() => {
+    SystemUI.setBackgroundColorAsync(c.bg).catch(() => {});
+  }, [c.bg]);
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    setupNotifications(client, getServer()).then((f) => {
+      off = f;
+    });
+    return () => off?.();
+  }, [client]);
+  useEffect(() => {
+    const check = () => {
+      const text = ChittiNotifications?.takeSharedText();
+      if (text) router.push({ pathname: "/share", params: { text } });
+    };
+    check();
+    const sub = AppState.addEventListener("change", (s) => s === "active" && check());
+    const link = Linking.addEventListener("url", check);
+    return () => {
+      sub.remove();
+      link.remove();
+    };
+  }, []);
+  return (
+    <>
+      <StatusBar style={dark ? "light" : "dark"} />
+      <Stack
+        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: "slide_from_right" }}
+      >
+        <Stack.Screen name="index" options={{ animation: "none" }} />
+        <Stack.Screen name="connections" options={{ animation: "none" }} />
+        <Stack.Screen name="memory" options={{ animation: "none" }} />
+        <Stack.Screen name="usage" options={{ animation: "none" }} />
+        <Stack.Screen name="new" options={{ presentation: "transparentModal", animation: "fade" }} />
+        <Stack.Screen name="search" options={{ presentation: "transparentModal", animation: "fade" }} />
+        <Stack.Screen name="details/[id]" options={{ presentation: "transparentModal", animation: "fade" }} />
+        <Stack.Screen name="screen/[id]" options={{ animation: "fade" }} />
+        <Stack.Screen name="share" options={{ presentation: "transparentModal", animation: "fade" }} />
+      </Stack>
+    </>
+  );
+}
+
+export default function Layout() {
+  const [loaded] = useFonts({ Figtree_400Regular, Figtree_500Medium, Figtree_600SemiBold, Figtree_700Bold });
+  const [choice, setChoiceState] = useState<ThemeChoice>(
+    () => (SecureStore.getItem("chitti-theme") as ThemeChoice | null) ?? "light",
+  );
+  const theme = useMemo(
+    () => ({
+      choice,
+      setChoice: (next: ThemeChoice) => {
+        SecureStore.setItem("chitti-theme", next);
+        setChoiceState(next);
+      },
+    }),
+    [choice],
+  );
+  useEffect(() => {
+    if (loaded) SplashScreen.hideAsync().catch(() => {});
+  }, [loaded]);
+  if (!loaded) return null;
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <ThemeChoiceContext.Provider value={theme}>
+          <Shell />
+        </ThemeChoiceContext.Provider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}

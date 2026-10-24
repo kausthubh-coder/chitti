@@ -17,6 +17,7 @@ export type AppStatus = {
   integration: string | null;
   identity: string | null;
   tools: number;
+  examples: Partial<Record<"read" | "write" | "send" | "delete", string[]>>;
   state: "connected" | "expired" | "not-connected";
 };
 
@@ -25,6 +26,7 @@ export function appStatuses(
   connections: { integration: string; identityLabel: string | null; expiresAt: number | null }[],
   toolCounts: Record<string, number>,
   now: number,
+  examples: Record<string, AppStatus["examples"]> = {},
 ): AppStatus[] {
   const known = CATALOG.map((app) => {
     const integration = integrations.find((i) => app.match.test(i.slug) || app.match.test(i.name)) ?? null;
@@ -36,6 +38,7 @@ export function appStatuses(
       integration: integration?.slug ?? null,
       identity: connection?.identityLabel ?? null,
       tools: integration ? (toolCounts[integration.slug] ?? 0) : 0,
+      examples: integration ? (examples[integration.slug] ?? {}) : {},
       state: !connection ? ("not-connected" as const) : expired ? ("expired" as const) : ("connected" as const),
     };
   });
@@ -49,6 +52,7 @@ export function appStatuses(
         integration: i.slug,
         identity: connection?.identityLabel ?? null,
         tools: toolCounts[i.slug] ?? 0,
+        examples: examples[i.slug] ?? {},
         state: connection ? ("connected" as const) : ("not-connected" as const),
       };
     });

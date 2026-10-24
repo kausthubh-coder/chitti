@@ -234,7 +234,7 @@ export function createRunner(deps: RunnerDeps) {
   function resume(botId: string, afterHuman: boolean) {
     setTimeout(() => {
       if (!paused.delete(botId)) return;
-      if (running.has(botId) || queues.has(botId)) return;
+      if (queues.has(botId)) return;
       send(
         botId,
         afterHuman

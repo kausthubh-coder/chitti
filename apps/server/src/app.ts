@@ -123,11 +123,15 @@ export function createChitti(options: AppOptions) {
         break;
       }
       case "turn.stop":
+        cards.release(command.botId);
         runner.stop(command.botId);
         break;
       case "screen.take":
         takeOver = { botId: command.botId, itemId: command.itemId, at: Date.now() };
-        for (const botId of pausedByTakeOver(before.leases)) runner.pauseForHuman(botId);
+        for (const botId of pausedByTakeOver(before.leases)) {
+          cards.release(botId);
+          runner.pauseForHuman(botId);
+        }
         break;
       case "screen.give": {
         const from = takeOver;

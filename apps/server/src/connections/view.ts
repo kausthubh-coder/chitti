@@ -1,3 +1,5 @@
+import type { ToolGroup } from "@chitti/core/protocol";
+import { toolGroup } from "@chitti/core/rules.logic";
 import type { Chitti } from "../app.ts";
 import { hostOf } from "../logins/hosts.logic.ts";
 import { appStatuses } from "./catalog.logic.ts";
@@ -16,8 +18,17 @@ async function build(chitti: Chitti) {
         executor.tools(),
       ]);
       const counts: Record<string, number> = {};
-      for (const t of tools) counts[t.integration] = (counts[t.integration] ?? 0) + 1;
-      apps = appStatuses(integrations, connections, counts, Date.now());
+      const examples: Record<string, Partial<Record<ToolGroup, string[]>>> = {};
+      for (const t of tools) {
+        counts[t.integration] = (counts[t.integration] ?? 0) + 1;
+        const group = toolGroup(t.address);
+        const byGroup = examples[t.integration] ?? {};
+        const list = byGroup[group] ?? [];
+        if (list.length < 2) list.push(t.address.split(".").slice(-2).join("."));
+        byGroup[group] = list;
+        examples[t.integration] = byGroup;
+      }
+      apps = appStatuses(integrations, connections, counts, Date.now(), examples);
     } catch (error) {
       executorError = error instanceof Error ? error.message : String(error);
     }
@@ -31,6 +42,7 @@ async function build(chitti: Chitti) {
       host: i.host!,
       method: passkeySites.some((s) => i.host!.endsWith(s)) ? "passkey" : "password",
     }))
+    .filter((l, i, all) => all.findIndex((x) => x.host === l.host) === i)
     .sort((a, b) => a.host.localeCompare(b.host));
   return {
     consoleUrl: executor?.consoleUrl ?? null,

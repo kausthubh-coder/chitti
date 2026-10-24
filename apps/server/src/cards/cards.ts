@@ -26,9 +26,7 @@ export function answerItem(card: Card, answer: CardAnswer, botId: string, id: st
   }
   const title =
     answer.type === "approve"
-      ? card.type === "approval" && card.action === "pay"
-        ? `You approved ${card.confirm.replace(/^Pay\s+/i, "")}`
-        : "You approved"
+      ? `You approved ${card.type === "approval" && card.action === "pay" ? card.confirm.replace(/^Pay\b\s*/i, "") : ""}`.trim()
       : answer.type === "decline"
         ? "You said no"
         : answer.type === "handled"
@@ -48,6 +46,8 @@ export type Cards = ReturnType<typeof createCards>;
 
 export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WAIT_MS) {
   const waiters = new Map<string, (answer: CardAnswer) => boolean>();
+  const owners = new Map<string, string>();
+  const releases = new Map<string, () => void>();
 
   async function post(botId: string, card: Card, signal: AbortSignal) {
     const answer = await ask(botId, card, signal);
@@ -66,8 +66,12 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         clearTimeout(timer);
         signal.removeEventListener("abort", onAbort);
         waiters.delete(id);
+        owners.delete(id);
+        releases.delete(id);
         resolve(value);
       }
+      owners.set(id, botId);
+      releases.set(id, () => finish(null));
       waiters.set(id, (value) => {
         if (signal.aborted) return false;
         finish(value);
@@ -132,6 +136,9 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
   return {
     ask,
     tools: [askQuestion, requestApproval, needYou],
+    release(botId: string) {
+      for (const [id, owner] of owners) if (owner === botId) releases.get(id)?.();
+    },
     deliver(itemId: string, answer: CardAnswer) {
       return waiters.get(itemId)?.(answer) ?? false;
     },

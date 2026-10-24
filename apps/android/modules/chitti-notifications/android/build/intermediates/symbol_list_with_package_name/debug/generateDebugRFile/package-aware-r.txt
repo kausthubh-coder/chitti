@@ -1,0 +1,2 @@
+dev.kausthubh.chitti.notifications
+drawable chitti_mark

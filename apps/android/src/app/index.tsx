@@ -1,0 +1,99 @@
+import { timeLabel } from "@chitti/core/chat.logic";
+import { router } from "expo-router";
+import { Plus, Search, Settings } from "lucide-react-native";
+import { FlatList, Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useOrderedBots } from "../lib/bots";
+import { useChitti, useNow } from "../lib/store";
+import { FONTS, useTheme } from "../lib/theme";
+import { Avatar } from "../ui/Avatar";
+import { Chip, Fab, T } from "../ui/kit";
+import { Logo } from "../ui/Logo";
+import { NavPill } from "../ui/NavPill";
+import { Offline } from "../ui/Offline";
+
+export default function Home() {
+  const { c } = useTheme();
+  const { state, status } = useChitti();
+  const bots = useOrderedBots(state);
+  const now = useNow();
+  const insets = useSafeAreaInsets();
+  const need = bots.filter((b) => b.status === "need").length;
+  return (
+    <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: insets.top }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+          paddingHorizontal: 16,
+          paddingTop: 10,
+          paddingBottom: 8,
+        }}
+      >
+        <Pressable onLongPress={() => router.push("/settings")} accessibilityLabel="Chitti">
+          <Logo />
+        </Pressable>
+        <T v="head">Chitti</T>
+        <View style={{ flex: 1 }} />
+        <Fab label="Settings" onPress={() => router.push("/settings")} flat>
+          <Settings size={19} color={c.ink2} strokeWidth={1.75} />
+        </Fab>
+        <Fab label="Search" onPress={() => router.push("/search")}>
+          <Search size={20} color={c.ink} strokeWidth={1.75} />
+        </Fab>
+        <Fab label="New bot" onPress={() => router.push("/new")}>
+          <Plus size={21} color={c.ink} strokeWidth={1.75} />
+        </Fab>
+      </View>
+      <FlatList
+        data={bots}
+        keyExtractor={(b) => b.id}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 110 }}
+        ListEmptyComponent={
+          status === "online" ? (
+            <Pressable
+              onPress={() => router.push("/new")}
+              style={{ margin: 16, padding: 18, borderRadius: 14, borderWidth: 1, borderColor: c.line2, gap: 4 }}
+            >
+              <T v="sub">No bots yet</T>
+              <T color={c.ink3}>Make your first one: it gets its own chat, folder and memory.</T>
+            </Pressable>
+          ) : null
+        }
+        renderItem={({ item: b }) => (
+          <Pressable
+            onPress={() => router.push(`/b/${b.id}`)}
+            accessibilityRole="button"
+            accessibilityLabel={`${b.id}, ${b.status === "need" ? "needs you" : b.status === "work" ? "working" : "done"}: ${b.line}`}
+            android_ripple={{ color: c.select }}
+            style={{ flexDirection: "row", gap: 14, paddingHorizontal: 16, paddingVertical: 12, alignItems: "center" }}
+          >
+            <Avatar bot={b.state.bot} status={b.status} size={52} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <T v="sub" lines={1}>
+                  {b.id}
+                </T>
+                {b.state.bot.task ? <Chip>{b.state.bot.task}</Chip> : null}
+                <View style={{ flex: 1 }} />
+                <T
+                  v="meta"
+                  color={b.status === "need" ? c.need : c.ink3}
+                  style={b.status === "need" ? { fontFamily: FONTS.semibold } : null}
+                >
+                  {b.status === "work" ? "now" : timeLabel(b.statusAt, now)}
+                </T>
+              </View>
+              <T color={c.ink3} lines={1} style={{ fontSize: 15 }}>
+                {b.line}
+              </T>
+            </View>
+          </Pressable>
+        )}
+      />
+      <NavPill need={need} />
+      <Offline />
+    </View>
+  );
+}

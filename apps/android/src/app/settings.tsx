@@ -1,0 +1,103 @@
+import { router } from "expo-router";
+import { ChevronLeft } from "lucide-react-native";
+import { useContext, useState } from "react";
+import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ChittiNotifications } from "../../modules/chitti-notifications";
+import { saveServer } from "../lib/server";
+import { getServer, switchServer, useChitti } from "../lib/store";
+import { type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../lib/theme";
+import { Button, Fab, Section, T } from "../ui/kit";
+
+export default function Settings() {
+  const { c } = useTheme();
+  const { status } = useChitti();
+  const insets = useSafeAreaInsets();
+  const { choice, setChoice } = useContext(ThemeChoiceContext);
+  const [server, setServer] = useState(getServer());
+  return (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: c.bg }}
+      contentContainerStyle={{
+        paddingTop: insets.top + 8,
+        paddingHorizontal: 16,
+        paddingBottom: insets.bottom + 40,
+        gap: 28,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <Fab label="Back" onPress={() => router.back()}>
+          <ChevronLeft size={22} color={c.ink} strokeWidth={1.75} />
+        </Fab>
+        <T v="head">Settings</T>
+      </View>
+      <Section title="The Mac" aside={status === "online" ? "connected" : status}>
+        <TextInput
+          value={server}
+          onChangeText={setServer}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          style={[
+            TYPE.body,
+            { minHeight: 48, borderRadius: 14, backgroundColor: c.bubble, paddingHorizontal: 16, color: c.ink },
+          ]}
+          accessibilityLabel="Server address"
+        />
+        <Button
+          title="Connect"
+          onPress={() => {
+            saveServer(server);
+            switchServer(server);
+            ChittiNotifications?.configure(server, "chitti");
+          }}
+        />
+        <T v="meta" color={c.ink3}>
+          On the tailnet this is https://chitti.taile36082.ts.net. The emulator reaches the Mac at
+          http://10.0.2.2:&lt;port&gt;.
+        </T>
+      </Section>
+      <Section title="Theme">
+        <View
+          style={{
+            flexDirection: "row",
+            gap: 2,
+            padding: 2,
+            borderRadius: 12,
+            backgroundColor: c.sunken,
+            borderWidth: 1,
+            borderColor: c.line,
+            alignSelf: "flex-start",
+          }}
+        >
+          {(["light", "dark", "system"] as ThemeChoice[]).map((t) => (
+            <Pressable
+              key={t}
+              onPress={() => setChoice(t)}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: choice === t }}
+              style={{
+                height: 36,
+                paddingHorizontal: 14,
+                borderRadius: 10,
+                justifyContent: "center",
+                backgroundColor: choice === t ? c.bg : "transparent",
+              }}
+            >
+              <T v="cap" color={choice === t ? c.ink : c.ink3}>
+                {t[0]!.toUpperCase() + t.slice(1)}
+              </T>
+            </Pressable>
+          ))}
+        </View>
+      </Section>
+      <Section title="Notifications">
+        <Button title="Live status on the lock screen" onPress={() => ChittiNotifications?.openLiveUpdateSettings()} />
+        <T v="meta" color={c.ink3}>
+          Chitti keeps one quiet live-status notification while bots work, and alerts you when one needs you. Approvals
+          ask for your fingerprint.
+        </T>
+      </Section>
+    </ScrollView>
+  );
+}

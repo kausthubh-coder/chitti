@@ -1,0 +1,66 @@
+package dev.kausthubh.chitti.notifications
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+
+class ChittiNotificationsModule : Module() {
+  override fun definition() = ModuleDefinition {
+    Name("ChittiNotifications")
+
+    Function("configure") { server: String, scheme: String ->
+      appContext.reactContext?.let { ChittiNotifications.configure(it, server, scheme) }
+    }
+
+    Function("showActivity") { data: Map<String, String> ->
+      appContext.reactContext?.let { ChittiNotifications.showActivity(it, data) }
+    }
+
+    Function("showAlert") { data: Map<String, String> ->
+      appContext.reactContext?.let { ChittiNotifications.showAlert(it, data) }
+    }
+
+    Function("clear") {
+      appContext.reactContext?.let { ChittiNotifications.clear(it) }
+    }
+
+    Function("setBotOnScreen") { botId: String? ->
+      ChittiNotifications.botOnScreen = botId
+    }
+
+    Function("takeSharedText") {
+      val activity = appContext.currentActivity
+      val intent = activity?.intent
+      if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+        val cleared = Intent(intent).setAction(Intent.ACTION_MAIN)
+        cleared.removeExtra(Intent.EXTRA_TEXT)
+        activity.intent = cleared
+        text
+      } else {
+        null
+      }
+    }
+
+    Function("openLiveUpdateSettings") {
+      val context = appContext.reactContext
+      if (context == null || Build.VERSION.SDK_INT < 36) {
+        false
+      } else {
+        try {
+          context.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+              .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+              .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          )
+          true
+        } catch (_: ActivityNotFoundException) {
+          false
+        }
+      }
+    }
+  }
+}

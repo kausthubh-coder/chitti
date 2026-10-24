@@ -51,6 +51,16 @@
           }
         }
       }
+    },
+    {
+      "includes": ["apps/android/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noReactNativeRawText": "off"
+          }
+        }
+      }
     }
   ]
 }

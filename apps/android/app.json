@@ -1,0 +1,88 @@
+{
+  "expo": {
+    "name": "Chitti",
+    "slug": "chitti",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icons/icon.png",
+    "scheme": "chitti",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#ffffff",
+    "android": {
+      "package": "dev.kausthubh.chitti",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#1d1b18",
+        "foregroundImage": "./assets/icons/adaptive-foreground.png",
+        "monochromeImage": "./assets/icons/adaptive-monochrome.png"
+      },
+      "softwareKeyboardLayoutMode": "resize",
+      "predictiveBackGestureEnabled": true,
+      "permissions": ["POST_NOTIFICATIONS", "USE_BIOMETRIC", "INTERNET"],
+      "intentFilters": [
+        {
+          "action": "SEND",
+          "category": ["DEFAULT"],
+          "data": [
+            {
+              "mimeType": "text/plain"
+            }
+          ]
+        },
+        {
+          "action": "VIEW",
+          "category": ["DEFAULT", "BROWSABLE"],
+          "data": [
+            {
+              "scheme": "chitti"
+            }
+          ]
+        }
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#ffffff",
+          "image": "./assets/icons/splash.png",
+          "imageWidth": 96,
+          "dark": {
+            "backgroundColor": "#141210",
+            "image": "./assets/icons/splash-dark.png"
+          }
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icons/adaptive-monochrome.png",
+          "color": "#1d1b18",
+          "defaultChannel": "chitti-alerts"
+        }
+      ],
+      "expo-font",
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": false
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      "./plugins/withReleaseSigning.js"
+    ],
+    "experiments": {
+      "typedRoutes": false,
+      "reactCompiler": false
+    }
+  }
+}
