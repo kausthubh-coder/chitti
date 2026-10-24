@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BotDetails } from "./features/bots/BotDetails";
 import { NewBotSheet } from "./features/bots/NewBotSheet";
 import { ChatView } from "./features/chat/ChatView";
+import { PAGES } from "./features/pages";
 import { Palette } from "./features/palette/Palette";
+import { NavPill } from "./features/phone/NavPill";
 import { PhoneHome } from "./features/phone/PhoneHome";
 import { Sidebar } from "./features/sidebar/Sidebar";
 import { useOrderedBots } from "./lib/bots";
@@ -26,6 +28,7 @@ export function App() {
   const phone = useMedia("(max-width: 700px)");
   const { state, status } = useChitti();
   const bots = useOrderedBots(state);
+  const need = bots.filter((b) => b.status === "need").length;
   const user = useUser();
   const [sheet, setSheet] = useState<"new" | "search" | null>(null);
   const [info, setInfo] = useState(false);
@@ -48,9 +51,8 @@ export function App() {
     if (!phone && route.name === "home" && firstBot) navigate({ name: "bot", botId: firstBot }, true);
   }, [phone, route.name, firstBot]);
   useEffect(() => {
-    const need = bots.filter((b) => b.status === "need").length;
     document.title = need ? `(${need}) Chitti` : "Chitti";
-  }, [bots]);
+  }, [need]);
 
   const openNew = useCallback(() => setSheet("new"), []);
   const closeSheet = useCallback(() => setSheet(null), []);
@@ -62,6 +64,7 @@ export function App() {
     ) : null;
   const offline = status === "offline" ? <div className="offline">Can't reach the Mac. Retrying…</div> : null;
   const botId = route.name === "bot" ? route.botId : null;
+  const page = PAGES.find((p) => p.name === route.name);
 
   if (phone)
     return (
@@ -86,6 +89,12 @@ export function App() {
       <Sidebar route={route} user={user} onSearch={() => setSheet("search")} onNewBot={openNew} />
       {botId ? (
         <ChatView key={botId} botId={botId} phone={false} infoOpen={info} onInfo={() => setInfo((v) => !v)} />
+      ) : page ? (
+        <div className="col">
+          <div className="scroll">
+            <page.Page phone={false} />
+          </div>
+        </div>
       ) : (
         <div className="col">
           <div className="hello">

@@ -1,10 +1,12 @@
+import { TEAM } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
-import { Trash2, X } from "lucide-react";
+import { Brain, ChevronRight, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
+import { Routines } from "../routines/Routines";
 
 export function BotDetails({ botId, onClose }: { botId: string; onClose: () => void }) {
   const { state } = useChitti();
@@ -12,6 +14,9 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
   const [about, setAbout] = useState(s?.bot.about ?? "");
   const [confirming, setConfirming] = useState(false);
   if (!s) return null;
+  const facts = Object.values(state.facts);
+  const mine = facts.filter((f) => f.scope === botId).length;
+  const shared = facts.filter((f) => f.scope === TEAM).length;
   const saveAbout = () => {
     if (about.trim() !== s.bot.about) client.send({ type: "bot.update", botId, patch: { about: about.trim() } });
   };
@@ -47,6 +52,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
           aria-label="What it's for"
         />
       </div>
+      <Routines botId={botId} />
       <div>
         <h4>Can use</h4>
         {s.bot.apps.length ? (
@@ -58,6 +64,17 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
         ) : (
           <p className="meta">Nothing yet.</p>
         )}
+      </div>
+      <div>
+        <h4>Remembers</h4>
+        <button type="button" className="lrow wide" onClick={() => navigate({ name: "memory" })}>
+          <Brain className="i s" />
+          <span className="grow">
+            {mine} {mine === 1 ? "fact" : "facts"} of its own
+            <span>plus {shared} that every bot shares</span>
+          </span>
+          <ChevronRight className="i s" />
+        </button>
       </div>
       <div className="danger">
         {confirming ? (
