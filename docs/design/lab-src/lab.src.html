@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Chitti design lab</title>
+<link rel="icon" href="logo/final/favicon.svg">
+<style>
+:root { --pg: #fbfaf9; --tx: #1c1a17; --mu: #5e5a54; --ln: rgb(0 0 0 / .09); --ct: #fff; --ac: #b8431f; }
+@media (prefers-color-scheme: dark) { :root { --pg: #161412; --tx: #ece9e4; --mu: #a8a39b; --ln: rgb(255 255 255 / .09); --ct: #211f1c; --ac: #f08a63; } }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--pg); color: var(--tx); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1320px; margin: 0 auto; padding: 32px 24px 64px; }
+h1 { font-size: 28px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -.01em; }
+.lead { color: var(--mu); margin: 0 0 24px; max-width: 64ch; }
+.ctlbar { position: sticky; top: 0; z-index: 30; background: var(--pg); display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--ln); margin-bottom: 16px; }
+.tg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--ln); flex-wrap: wrap; }
+.tg button { font: 500 14px/1 system-ui, sans-serif; color: var(--mu); background: none; border: 0; height: 36px; min-width: 44px; padding: 0 12px; border-radius: 8px; cursor: pointer; }
+.tg button[aria-pressed="true"] { background: var(--ct); color: var(--tx); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.tg button:focus-visible, button:focus-visible { outline: 2px solid var(--tx); outline-offset: 2px; }
+.lbl { font-size: 13px; color: var(--mu); }
+.ntog { display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px 0 10px; border-radius: 20px; border: 0; cursor: pointer; font: 500 14px/1 system-ui, sans-serif; color: var(--tx); background: var(--ln); margin-left: auto; }
+.ntog b { font-weight: 500; color: var(--mu); }
+.ntog .sw { width: 34px; height: 20px; border-radius: 10px; background: var(--mu); position: relative; opacity: .5; }
+.ntog .sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+.ntog[aria-pressed="true"] { background: var(--ac); color: #fff; }
+.ntog[aria-pressed="true"] b { color: #fff; }
+.ntog[aria-pressed="true"] .sw { background: #fff; opacity: 1; }
+.ntog[aria-pressed="true"] .sw::after { left: 16px; background: var(--ac); }
+#cx-frame.noting { box-shadow: 0 0 0 3px var(--ac), 0 24px 60px rgb(0 0 0 / .18) !important; }
+#cx-box { position: relative; width: 100%; }
+#cx-frame { position: absolute; left: 0; top: 0; transform-origin: 0 0; border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 1px var(--ln), 0 24px 60px rgb(0 0 0 / .18); }
+#cx-frame.is-phone { border-radius: 40px; box-shadow: 0 0 0 10px #111, 0 24px 60px rgb(0 0 0 / .25); }
+#cx-box:has(.is-phone) { max-width: 390px; margin: 10px auto; }
+#cx-root { width: 100%; height: 100%; }
+#cx-frame.noting, #cx-frame.noting * { cursor: crosshair !important; }
+.npin { position: absolute; z-index: 40; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50% 50% 50% 0; background: var(--ac); color: #fff; font: 600 12px/24px system-ui, sans-serif; text-align: center; box-shadow: 0 2px 6px rgb(0 0 0 / .3); pointer-events: auto; }
+.npop { position: absolute; z-index: 41; width: 300px; padding: 12px; border-radius: 12px; background: #fff; color: #1c1a17; box-shadow: 0 0 0 1px rgb(0 0 0 / .08), 0 12px 32px rgb(0 0 0 / .25); font: 14px/1.4 system-ui, sans-serif; cursor: auto; }
+.npop .nw { font-size: 12px; color: #5e5a54; margin-bottom: 6px; }
+.npop textarea { width: 100%; font: inherit; border: 1px solid rgb(0 0 0 / .15); border-radius: 8px; padding: 8px; resize: vertical; cursor: text; }
+.npop .nb { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.npop button { font: 500 14px/1 system-ui, sans-serif; height: 32px; padding: 0 12px; border-radius: 8px; border: 0; background: rgb(0 0 0 / .06); cursor: pointer; color: #1c1a17; }
+.npop button.pri { background: #1c1a17; color: #fff; }
+.below { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 32px; }
+@media (max-width: 860px) { .below { grid-template-columns: 1fr; } }
+h2 { font-size: 18px; margin: 0 0 8px; }
+.below p, .below li { max-width: 64ch; }
+#notes-list { padding-left: 0; list-style: none; margin: 8px 0; display: grid; gap: 10px; }
+#notes-list span { color: var(--mu); font-size: 14px; }
+#notes-list .empty { color: var(--mu); }
+.lnk { background: none; border: 0; color: var(--mu); text-decoration: underline; cursor: pointer; font: inherit; font-size: 14px; min-height: 44px; }
+.btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.btns button { font: 500 14px/1 system-ui, sans-serif; height: 44px; padding: 0 16px; border-radius: 10px; border: 0; cursor: pointer; background: var(--tx); color: var(--pg); }
+.btns button.sec { background: var(--ln); color: var(--tx); }
+#notes-out { width: 100%; min-height: 120px; font: 13px/1.4 ui-monospace, monospace; margin-top: 8px; }
+.below table { border-collapse: collapse; width: 100%; font-size: 15px; }
+.below td, .below th { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--ln); vertical-align: top; }
+.below th { font-size: 13px; color: var(--mu); font-weight: 500; }
+details { margin-top: 12px; }
+summary { cursor: pointer; color: var(--mu); min-height: 44px; display: flex; align-items: center; }
+@media (max-width: 640px) { .ctlbar { position: static; } .tg button { height: 44px; } main { padding: 24px 16px 48px; } #cx-box:has(.is-phone) { margin: 8px -16px; max-width: none; width: calc(100% + 32px); } #cx-frame.is-phone { border-radius: 0; box-shadow: none; } }
+.pair { display: inline-flex; align-items: center; gap: 8px; }
+@media print { .ctlbar { position: static; } }
+/*LAB_CSS*/
+</style>
+</head>
+<body>
+<main>
+<h1>Chitti, every screen clickable</h1>
+<p class="lead">Round 3. Turn on Notes, then click anything in the mock to say what should change.</p>
+
+<div class="ctlbar" role="toolbar" aria-label="Mock controls">
+  <span class="pair"><span class="lbl">Screen</span><div class="tg" data-ctl="screen">
+    <button data-v="blocked">Blocked bot</button><button data-v="take">Take over</button><button data-v="conn">Connections</button><button data-v="memory">Memory</button><button data-v="usage">Usage</button><button data-v="new">New bot</button><button data-v="palette">Ctrl K</button>
+  </div></span>
+  <div class="tg" data-ctl="device"><button data-v="desktop">Desktop</button><button data-v="phone">Phone</button></div>
+  <div class="tg" data-ctl="theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+  <span class="pair"><span class="lbl">Bots</span><div class="tg" data-ctl="avatar"><button data-v="blob">Blobs</button><button data-v="tile">Letters</button></div></span>
+  <button id="notes-toggle" class="ntog" aria-pressed="false"><span class="sw"></span>Notes <b>off</b></button>
+</div>
+
+<div id="cx-box"><div id="cx-frame"><div id="cx-root" class="cx"></div></div></div>
+
+<div class="below">
+  <section>
+    <h2>Your notes</h2>
+    <ol id="notes-list"></ol>
+    <div class="btns"><button id="notes-copy">Copy notes</button><button id="notes-reset" class="sec">Reset the mock</button></div>
+    <textarea id="notes-out" hidden aria-label="Notes to copy"></textarea>
+  </section>
+  <section>
+    <h2>What came from where</h2>
+    <table>
+      <thead><tr><th>Changed</th><th>Now</th></tr></thead>
+      <tbody>
+        <tr><td>Sidebar</td><td>Connections, Memory and Usage are icons at the bottom left; you are the circle on the right, like T3.</td></tr>
+        <tr><td>Right side</td><td>Gone by default. Tap the bot's name for its details; tap the screen button to watch it work.</td></tr>
+        <tr><td>Models</td><td>No picker. Chitti chooses Codex or Claude for each message.</td></tr>
+        <tr><td>Bots</td><td>They breathe and blink, bob while working, hop when they need you, and watch your pointer.</td></tr>
+        <tr><td>Chat</td><td>Plain bubbles; what the bot did is one quiet line.</td></tr>
+      </tbody>
+    </table>
+    
+  </section>
+</div>
+</main>
+<script>
+/*BRANDS*/
+/*LAB_JS*/
+</script>
+</body>
+</html>

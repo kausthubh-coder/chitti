@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Chitti: a team of bots on your Mac</title>
+<style>
+:root { color-scheme: light dark; --bg: oklch(0.985 0 0); --text: oklch(0.205 0 0); --text-2: oklch(0.37 0 0); --muted: oklch(0.5 0 0); --line: oklch(0.922 0 0); --surface: oklch(1 0 0); --soft: oklch(0.955 0 0); --ink: oklch(0.205 0 0); --ink-fg: oklch(0.985 0 0); --ring: 0 0 0 1px rgb(0 0 0 / .07); }
+@media (prefers-color-scheme: dark) { :root { --bg: oklch(0.17 0 0); --text: oklch(0.945 0 0); --text-2: oklch(0.82 0 0); --muted: oklch(0.68 0 0); --line: rgb(255 255 255 / .1); --surface: oklch(0.205 0 0); --soft: oklch(0.24 0 0); --ink: oklch(0.945 0 0); --ink-fg: oklch(0.205 0 0); --ring: inset 0 0 0 1px rgb(255 255 255 / .07); } }
+* { box-sizing: border-box; }
+html { background: var(--bg); color: var(--text); }
+body { margin: 0; font: 1.0625rem/1.55 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+main { max-width: 64rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+h1 { font-size: 2.4rem; line-height: 1.12; letter-spacing: -.02em; margin: 0 0 .6rem; max-width: 22ch; text-wrap: balance; }
+h2 { font-size: 1.35rem; margin: 3rem 0 .6rem; letter-spacing: -.01em; text-wrap: balance; }
+p, li { max-width: 64ch; text-wrap: pretty; }
+p { margin: 0 0 .8rem; }
+.lead { font-size: 1.15rem; color: var(--text-2); }
+code { font-family: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; font-size: .88em; background: var(--soft); padding: 0 .3em; border-radius: 4px; }
+pre { font: .85rem/1.6 "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; background: var(--surface); box-shadow: var(--ring); border-radius: 10px; padding: 14px 16px; overflow-x: auto; }
+.ask { background: var(--surface); box-shadow: var(--ring); border-radius: 12px; padding: 1rem 1.25rem; margin: 1.5rem 0 0; }
+.ask h2 { margin: 0 0 .4rem; font-size: 1.0625rem; }
+.ask ol { margin: 0; padding-left: 1.3rem; }
+.ask li { margin: .35rem 0; max-width: 64ch; }
+.ask li span { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+th, td { text-align: left; vertical-align: top; padding: .55rem .6rem; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 500; font-size: .85rem; }
+td:first-child { font-weight: 600; white-space: nowrap; }
+.scroll { overflow-x: auto; margin: .75rem 0; }
+details { border-top: 1px solid var(--line); }
+details + :not(details) { margin-top: 1.5rem; }
+details:has(+ :not(details)), details:last-child { border-bottom: 1px solid var(--line); }
+summary { padding-block: .75rem; cursor: pointer; font-weight: 500; color: var(--text-2); min-height: 44px; }
+details > :not(summary) { margin-bottom: 1rem; }
+.plain { padding-left: 1.2rem; }
+.plain li { margin: .35rem 0; }
+a { color: var(--text); }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+figcaption { color: var(--muted); font-size: .95rem; margin-top: .6rem; max-width: 64ch; }
+figure { margin: 1rem 0 0; }
+
+/* The system diagram */
+.sys { display: grid; grid-template-columns: 1fr 2.2fr 1.4fr; gap: 12px; font-size: .9rem; line-height: 1.35; }
+.sys .col > b { display: block; font-size: .8rem; color: var(--muted); font-weight: 500; margin-bottom: 6px; }
+.sys .n { background: var(--surface); box-shadow: var(--ring); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; }
+.sys .n span { display: block; color: var(--muted); font-size: .82rem; }
+.sys .core { background: var(--soft); border-radius: 14px; padding: 10px; }
+.sys .core .api { box-shadow: inset 0 0 0 1.5px var(--text); }
+
+.sys .core .two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sys .core .two .n { margin: 0; }
+@media (max-width: 46rem) { .sys { grid-template-columns: 1fr; } }
+
+.controls { display: flex; flex-wrap: wrap; gap: .4rem; margin: .9rem 0 .4rem; }
+.controls button { font: inherit; font-size: .9rem; min-height: 44px; padding: .4rem .85rem; border-radius: 999px; border: 0; box-shadow: var(--ring); background: var(--surface); color: var(--text); cursor: pointer; }
+.controls button[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--text); font-weight: 600; }
+#gk-stage[data-device="phone"] .desk-only, #gk-stage[data-device="desktop"] .phone-only { display: none; }
+.phone-only { display: flex; justify-content: center; }
+#gk-wrap { width: 100%; overflow: hidden; }
+.gk.desk, .gk.phone { box-shadow: var(--ring); }
+@media print { .controls { display: none; } }
+.ans { border-collapse: collapse; width: 100%; } .ans th, .ans td { text-align: left; vertical-align: top; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line, rgb(127 127 127 / .2)); } .ans th { font-weight: 600; width: 34%; }
+</style>
+</head>
+<body>
+<main>
+<h1>Chitti: a team of bots on your Mac</h1>
+<p class="lead">Grok Bot's shape on your own server, with Codex and Claude bots sharing one skill library. Click through the screens in <a href="2026-10-24-chitti-design-lab.html">the design lab</a>.</p>
+
+<section class="ask">
+<h2>Decided, ready for <code>/init-project</code></h2>
+<ol>
+<li>A team of bots, Grok-style, on Chitti's own server built like T3's.</li>
+<li>Chitti picks Codex or Claude for each message: browsing and chores go to Codex, writing and planning to Claude, and either takes over when the other nears its limit. You never switch.</li>
+<li>Your accounts connect once in Executor, behind Chitti's own screens and rules.</li>
+<li>Logins: saved session, then Chitti's own passkey, then a 1Password password. You only handle SMS, Duo and captchas.</li>
+<li>Payments and submissions: the bot asks you in Chitti, then acts.</li>
+</ol>
+</section>
+
+<h2>What talks to what</h2>
+<figure>
+<div class="sys">
+  <div class="col"><b>Clients</b>
+    <div class="n">Web app<span><code>http://chitti/</code> over Tailscale</span></div>
+    <div class="n">PWA and APK<span><code>https://chitti.taile36082.ts.net</code></span></div>
+    <div class="n">Webhooks in<span>Cloudflare Worker, then your existing tunnel</span></div>
+  </div>
+  <div class="col"><b>Chitti server on mac-mini, built like T3's orchestration v2</b>
+    <div class="core">
+      <div class="n api"><b>Chitti API</b><span>One WebSocket schema for phone and laptop, replayed from an event log</span></div>
+      <div class="two">
+        <div class="n">Bots and router<span>one chat each; Chitti picks the model per message</span></div>
+        <div class="n">Approvals and questions<span>cards in chat, push to the phone</span></div>
+        <div class="n">Tool gateway<span>per-bot rules in front of Executor</span></div>
+        <div class="n">Memory<span>facts with sources, per bot and team</span></div>
+        <div class="n">Leases<span>per app, tab and site login</span></div>
+        <div class="n">Usage ledger<span>your Codex share, from Chitti and T3</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="col"><b>Harnesses</b>
+    <div class="n">Codex, via app-server<span>Sol on your friend's plan; Chrome, computer use, chores</span></div>
+    <div class="n">Claude, via Agent SDK<span>Opus on your subscription, like T3; writing, planning</span></div>
+  </div>
+</div>
+<figcaption>Chitti doesn't build browser or computer-use tools. It orchestrates the ones Codex and Claude already ship.</figcaption>
+</figure>
+
+<h2>Your seven asks, answered</h2>
+<table class="ans">
+<tr><th>Bots on the Mac at once</th><td>Yes. Each bot locks only its tab, app or site account; apps are one bot at a time.</td></tr>
+<tr><th>Blocked bot</th><td>A live screen card in chat. Tap it, drive the Mac inside Chitti, press <b>Give back</b>.</td></tr>
+<tr><th>Passkeys</th><td>Chitti gets its own passkey on each site, stored in the <code>agent</code> vault. You add it once per site.</td></tr>
+<tr><th>Memory</th><td>One chat per bot; the model session underneath rotates. Facts keep a source and date, tidied nightly.</td></tr>
+<tr><th>Your Codex share</th><td>Chitti logs each rise in the plan and who was running, for Chitti and T3 threads.</td></tr>
+<tr><th>Tailscale or a Worker</th><td>Both: Tailscale for you, a Cloudflare Worker only for public webhooks.</td></tr>
+<tr><th>Executor screens</th><td>Chitti's own, on Executor's HTTP API; approvals show as chat cards.</td></tr>
+</table>
+
+<details>
+<summary>Why: what the research found</summary>
+<ul class="plain">
+<li><b>Apps:</b> OpenAI says never run two computer-use tasks in the same app. Tab bots keep going while you drive; app bots pause.</li>
+<li><b>Passkeys:</b> 1Password has no service-account, CLI or SDK route to sign with your passkeys. Chrome's built-in test authenticator answers with Chitti's key; each site can revoke it.</li>
+<li><b>Memory:</b> Grok Bot documents no compaction, and users call bots “stupid and forgetful” after two weeks in one chat. Codex's own memories skip app-server threads, so Chitti's store is the one that counts.</li>
+<li><b>Usage:</b> the plan reports one number for you both. Rises while only your threads ran are yours, while yours were idle your friend's, overlaps “can't tell”. Chitti reads T3's database read-only.</li>
+<li><b>Webhooks:</b> the Worker checks signatures and queues, then uses your existing tunnel. Gmail can be pulled, with no public address.</li>
+</ul>
+</details>
+
+<details>
+<summary>Executor details and what's untested</summary>
+<ul class="plain">
+<li><b>Executor:</b> its HTTP API covers accounts, tools, OAuth and rules, so Chitti draws its own screens. Its keys can't be limited per bot, so bots call Chitti's gateway and only Chitti holds Executor's key. Approvals arrive as MCP requests and show as Chitti cards.</li>
+<li><b>Untested on the Mac:</b> Codex's Chrome plugin from Chitti's app-server; Codex and Chitti sharing one Chrome; the passkey flow on a real site; Executor's approval requests in Codex and Claude.</li>
+</ul>
+</details>
+
+<h2>Build order</h2>
+<ol class="plain">
+<li>Server and event log; Codex and Claude drivers; one bot chatting.</li>
+<li>Bots, leases, the tool gateway with Executor.</li>
+<li>Chrome and computer use; blocked cards and take-over.</li>
+<li>Approvals, push, the APK; logins and Chitti passkeys.</li>
+<li>Memory, routines, the usage ledger.</li>
+</ol>
+
+<details>
+<summary>Sources: 13 research notes beside this page</summary>
+<ul class="plain">
+<li><code>research-passkeys.md</code>: 1Password, Chrome's WebAuthn emulation, site limits.</li>
+<li><code>research-memory.md</code>: Grok Bot, Codex and Claude compaction and memory.</li>
+<li><code>research-executor-usage.md</code>: Executor's API, plan usage, webhooks, parallel computer use.</li>
+<li><code>research-cursor-ui.md</code> and <code>cursor-shots/</code>: 20 Cursor screenshots.</li>
+<li><code>research-integrations.md</code>, <code>research-plugins-skills.md</code>, <code>research-codex-browser.md</code>, <code>research-t3-arch.md</code>, and 5 earlier notes.</li>
+</ul>
+</details>
+</main>
+</body>
+</html>
