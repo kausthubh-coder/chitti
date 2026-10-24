@@ -29,9 +29,19 @@ export class FakeHarness implements Harness {
   constructor(
     readonly name: HarnessName,
     private readonly delayMs = 15,
+    private readonly stopMs = 0,
   ) {}
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+    const result = await this.turn(request, emit).catch((error) => {
+      if (!request.signal.aborted) throw error;
+      return { session: request.session ?? "", status: "interrupted" as const, error: null };
+    });
+    if (request.signal.aborted && this.stopMs) await new Promise((r) => setTimeout(r, this.stopMs));
+    return result;
+  }
+
+  private async turn(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
     const session = request.session ?? `${this.name}-session-${++this.counter}`;
     if (!request.session) emit({ type: "session", session });
     this.steered.set(session, []);

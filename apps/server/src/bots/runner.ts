@@ -36,7 +36,9 @@ export function createRunner(deps: RunnerDeps) {
   async function send(botId: string, text: string, itemId: string | null = null) {
     const current = running.get(botId);
     if (current) {
-      const steered = current.session ? await harnesses[current.harness]!.steer(current.session, text) : false;
+      const stopping = current.controller.signal.aborted;
+      const steered =
+        !stopping && current.session ? await harnesses[current.harness]!.steer(current.session, text) : false;
       if (!steered) queues.set(botId, [...(queues.get(botId) ?? []), { text, itemId }]);
       return;
     }
@@ -44,6 +46,7 @@ export function createRunner(deps: RunnerDeps) {
   }
 
   function start(botId: string, text: string, itemId: string | null) {
+    paused.delete(botId);
     runTurn(botId, text, itemId, null)
       .catch((error) => deps.report?.(`turn for ${botId} crashed: ${error instanceof Error ? error.stack : error}`))
       .finally(() => {
@@ -225,13 +228,16 @@ export function createRunner(deps: RunnerDeps) {
   }
 
   function resume(botId: string, afterHuman: boolean) {
-    if (!paused.delete(botId)) return;
-    send(
-      botId,
-      afterHuman
-        ? "Kausthubh had the Mac for a while and has given it back. Look at the screen again before you act, then continue where you left off."
-        : "The Mac's apps are free now. Continue where you left off.",
-    );
+    setTimeout(() => {
+      if (!paused.delete(botId)) return;
+      if (running.has(botId) || queues.has(botId)) return;
+      send(
+        botId,
+        afterHuman
+          ? "Kausthubh had the Mac for a while and has given it back. Look at the screen again before you act, then continue where you left off."
+          : "The Mac's apps are free now. Continue where you left off.",
+      );
+    }, 0);
   }
 
   return {
