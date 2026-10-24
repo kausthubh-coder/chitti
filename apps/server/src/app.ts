@@ -77,7 +77,12 @@ export function createChitti(options: AppOptions) {
               leftHost(
                 watched,
                 host,
-                (await chrome.pages()).map((p) => ({ id: p.id, host: hostOf(p.url), text: () => chrome.textOf(p) })),
+                (await chrome.pages()).map((p) => ({
+                  id: p.id,
+                  host: hostOf(p.url),
+                  path: URL.canParse(p.url) ? new URL(p.url).pathname : "",
+                  text: () => chrome.textOf(p),
+                })),
               );
           },
           answer: (botId, itemId, answer) =>

@@ -191,7 +191,8 @@ export function plannerTools(deps: {
         "Opened kriyan's sign-in in a new tab in Chitti's Chrome. Finish it with your chitti_chrome tools, one page at a time:",
         "- Kriyan's sign-in page: choose Continue with Google. His kriyan account is kausthubh2007@gmail.com.",
         "- Google: if it lists kausthubh2007@gmail.com, pick it. On the email page type kausthubh2007@gmail.com yourself; on the password page call fill_login with item 'gmail'.",
-        "- Anything only he can do (2-Step Verification on his phone, a captcha, Google saying the browser isn't secure): call need_you with where 'tab', until_left set to that page's host (usually 'accounts.google.com'), and a reason that says exactly what to do. Wait for it to return before touching Chrome.",
+        "- Google 'Verifying it's you' asking for a passkey: don't wait on the passkey, it times out on the Mac within a minute. Click 'Try another way', then choose 'Tap Yes on your phone or tablet' (a Google prompt on his phone). If Google offers no phone option, choose the passkey again and post the card right away.",
+        "- Then call need_you with where 'tab', site 'accounts.google.com', until_left 'accounts.google.com', and a reason that says exactly what to tap, like: 'Kriyan sign-in: Google sent a prompt to your phone. Tap Yes on it.' (or for a passkey: 'Tap Take over, then use your passkey within a minute'). Wait for it to return before touching Chrome. If it says the page went back to sign-in, follow what it says.",
         "- Kriyan's consent page asking to let Chitti use his kriyan account: click Allow (he asked you to finish the consent).",
         "- Done when the tab shows 'Kriyan is connected'. Then call planner_read with list_spaces to confirm, and close that tab.",
       ].join("\n");
