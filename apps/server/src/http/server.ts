@@ -4,7 +4,7 @@ import { join, normalize } from "node:path";
 import { ClientMessage, Command, type ServerMessage } from "@chitti/core/protocol";
 import type { ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
-import { connectionsView } from "../connections/view.ts";
+import { AddAccountRequest, addAccount, connectionsView } from "../connections/view.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 
 export const REPLAY_LIMIT = 500;
@@ -108,6 +108,15 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
       }
       if (url.pathname === "/api/usage") return Response.json(chitti.usage());
       if (url.pathname === "/api/connections") return Response.json(await connectionsView(chitti));
+      if (url.pathname === "/api/connections/accounts" && req.method === "POST") {
+        const request = AddAccountRequest.safeParse(await req.json().catch(() => null));
+        if (!request.success)
+          return Response.json(
+            { error: "Name it with lowercase letters, digits or dashes, like school or work-2." },
+            { status: 400 },
+          );
+        return Response.json(await addAccount(chitti, request.data));
+      }
       if (url.pathname === "/api/tidy" && req.method === "POST")
         return Response.json({ proposals: await chitti.tidy() });
       if (url.pathname === "/api/limits") return Response.json(await chitti.runner.refreshLimits());

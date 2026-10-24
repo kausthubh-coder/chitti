@@ -1,7 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-export type Integration = { slug: string; name: string; description: string; kind: string };
+export type AuthMethod = {
+  kind: string;
+  template: string;
+  oauth?: { authorizationUrl: string } | null;
+};
+export type Integration = { slug: string; name: string; description: string; kind: string; authMethods?: AuthMethod[] };
+type OAuthClient = { owner: "org" | "user"; slug: string; grant: string; authorizationUrl: string };
+export type AddAccountResult = { url: string } | { connected: true } | { error: string };
 export type Connection = {
   owner: string;
   name: string;
@@ -17,7 +24,8 @@ export interface Executor {
   integrations(): Promise<Integration[]>;
   connections(): Promise<Connection[]>;
   tools(integration?: string): Promise<ExecutorTool[]>;
-  call(address: string, args: unknown): Promise<CallResult>;
+  call(path: string, args: unknown): Promise<CallResult>;
+  addAccount(integration: string, name: string): Promise<AddAccountResult>;
   resume(executionId: string, action: "accept" | "decline"): Promise<CallResult>;
 }
 
@@ -69,10 +77,33 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
       (
         await api<ExecutorTool[]>(`/tools${integration ? `?integration=${encodeURIComponent(integration)}` : ""}`)
       ).filter((t) => t.integration !== ADMIN_INTEGRATION),
-    async call(address, args) {
-      const path = JSON.stringify(address.split("."));
+    async call(toolPath, args) {
+      const path = JSON.stringify(toolPath.split("."));
       const code = `let call = tools; for (const p of ${path}) call = call[p]; return await call(${JSON.stringify(args ?? {})});`;
       return toResult(await api("/executions", { method: "POST", body: JSON.stringify({ code }) }));
+    },
+    async addAccount(integration, name) {
+      const found = (await api<Integration[]>("/integrations")).find((i) => i.slug === integration);
+      const method = found?.authMethods?.find((m) => m.kind === "oauth" && m.oauth);
+      if (!method?.oauth)
+        return { error: `${found?.name ?? integration} doesn't sign in with OAuth; add it in Executor.` };
+      const client = (await api<OAuthClient[]>("/oauth/clients")).find(
+        (c) => c.grant === "authorization_code" && c.authorizationUrl === method.oauth?.authorizationUrl,
+      );
+      if (!client) return { error: `No OAuth app for ${found?.name ?? integration} yet; add one in Executor.` };
+      const started = await api<{ status: string; authorizationUrl?: string }>("/oauth/start", {
+        method: "POST",
+        body: JSON.stringify({
+          client: client.slug,
+          clientOwner: client.owner,
+          owner: "org",
+          name,
+          integration,
+          template: method.template,
+          ...(consoleUrl ? { redirectUri: `${consoleUrl.replace(/\/$/, "")}/api/oauth/callback` } : {}),
+        }),
+      });
+      return started.authorizationUrl ? { url: started.authorizationUrl } : { connected: true };
     },
     async resume(executionId, action) {
       return toResult(
