@@ -9,6 +9,7 @@ const bot: Bot = {
   about: "Keeps Gmail tidy.",
   task: "",
   apps: [],
+  skills: [],
   prefers: null,
   createdAt: 1,
 };

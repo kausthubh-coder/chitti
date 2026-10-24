@@ -3,6 +3,7 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   readlinkSync,
   symlinkSync,
   unlinkSync,
@@ -25,14 +26,17 @@ export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | n
   if (!existsSync(claude)) writeFileSync(claude, "@AGENTS.md\n");
   const claudeSkills = join(dir, ".claude", "skills");
   if (!existsSync(claudeSkills)) symlinkSync("../.agents/skills", claudeSkills);
-  if (sharedSkills) linkSharedSkills(skills, sharedSkills);
+  if (sharedSkills) linkSharedSkills(skills, sharedSkills, bot.skills);
   return dir;
 }
 
-function linkSharedSkills(into: string, from: string) {
+function linkSharedSkills(into: string, from: string, chosen: readonly string[]) {
   const shared = existsSync(from)
     ? readdirSync(from, { withFileTypes: true }).filter(
-        (d) => (d.isDirectory() || d.isSymbolicLink()) && existsSync(join(from, d.name, "SKILL.md")),
+        (d) =>
+          chosen.includes(d.name) &&
+          (d.isDirectory() || d.isSymbolicLink()) &&
+          existsSync(join(from, d.name, "SKILL.md")),
       )
     : [];
   const wanted = new Set(shared.map((d) => d.name));
@@ -52,4 +56,16 @@ function isLink(path: string) {
   } catch {
     return false;
   }
+}
+
+export function listSharedSkills(from: string | null): { name: string; description: string }[] {
+  if (!from || !existsSync(from)) return [];
+  return readdirSync(from, { withFileTypes: true })
+    .filter((d) => (d.isDirectory() || d.isSymbolicLink()) && existsSync(join(from, d.name, "SKILL.md")))
+    .map((d) => {
+      const text = readFileSync(join(from, d.name, "SKILL.md"), "utf8");
+      const description = /^description:\s*["']?(.*?)["']?\s*$/m.exec(text)?.[1] ?? "";
+      return { name: d.name, description: description.split(/(?<=\.)\s/)[0] ?? "" };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 }

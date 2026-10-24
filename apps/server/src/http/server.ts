@@ -107,6 +107,7 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         return Response.json(chitti.dispatch(body.commandId, command.data));
       }
       if (url.pathname === "/api/usage") return Response.json(chitti.usage());
+      if (url.pathname === "/api/skills") return Response.json(chitti.skills());
       if (url.pathname === "/api/connections") return Response.json(await connectionsView(chitti));
       if (url.pathname === "/api/connections/accounts" && req.method === "POST") {
         const request = AddAccountRequest.safeParse(await req.json().catch(() => null));

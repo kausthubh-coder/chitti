@@ -19,6 +19,7 @@ export const Bot = z.object({
   about: z.string(),
   task: z.string(),
   apps: z.array(z.string()),
+  skills: z.array(z.string()),
   prefers: HarnessName.nullable(),
   createdAt: z.number(),
 });
@@ -235,11 +236,12 @@ export const Command = z.discriminatedUnion("type", [
     id: BotId,
     about: z.string().max(400),
     apps: z.array(z.string()).default([]),
+    skills: z.array(z.string()).optional(),
   }),
   z.object({
     type: z.literal("bot.update"),
     botId: z.string(),
-    patch: Bot.pick({ about: true, apps: true, color: true }).partial(),
+    patch: Bot.pick({ about: true, apps: true, skills: true, color: true }).partial(),
   }),
   z.object({ type: z.literal("bot.delete"), botId: z.string() }),
   z.object({ type: z.literal("chat.send"), botId: z.string(), text: z.string().min(1).max(20000) }),

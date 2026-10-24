@@ -6,7 +6,7 @@ import { Brain, ChevronRight, Play, Trash2, Zap } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { Sheet } from "../../features/sheet/Sheet";
-import { getClient, useChitti } from "../../lib/store";
+import { getClient, useApi, useChitti } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
@@ -97,7 +97,7 @@ export default function Details() {
         </T>
         <View style={{ flexDirection: "row", gap: 6 }}>
           {s.bot.apps.length ? (
-            s.bot.apps.map((a) => <Brand key={a} name={a} size={28} />)
+            s.bot.apps.map((a) => <Brand key={a} name={a.split("/")[0] ?? a} size={28} />)
           ) : (
             <T v="meta" color={c.ink3}>
               Nothing yet.
@@ -105,6 +105,7 @@ export default function Details() {
           )}
         </View>
       </View>
+      <BotSkills botId={s.bot.id} chosen={s.bot.skills} />
       <Pressable
         onPress={() => router.replace("/memory")}
         style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 52 }}
@@ -144,5 +145,55 @@ export default function Details() {
         </Pressable>
       )}
     </Sheet>
+  );
+}
+
+function BotSkills({ botId, chosen }: { botId: string; chosen: string[] }) {
+  const { c } = useTheme();
+  const all = useApi<{ name: string; description: string }[]>("/api/skills", 300_000);
+  return (
+    <View style={{ gap: 8 }}>
+      <T v="cap" color={c.ink3}>
+        Skills
+      </T>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {(all ?? []).map((skill) => {
+          const on = chosen.includes(skill.name);
+          return (
+            <Pressable
+              key={skill.name}
+              onPress={() =>
+                getClient().send({
+                  type: "bot.update",
+                  botId,
+                  patch: { skills: on ? chosen.filter((n) => n !== skill.name) : [...chosen, skill.name] },
+                })
+              }
+              accessibilityRole="switch"
+              accessibilityState={{ checked: on }}
+              accessibilityHint={skill.description}
+              style={{
+                height: 34,
+                paddingHorizontal: 12,
+                borderRadius: 17,
+                justifyContent: "center",
+                backgroundColor: on ? c.ink : c.bg,
+                borderWidth: 1,
+                borderColor: on ? c.ink : c.line2,
+              }}
+            >
+              <T v="cap" color={on ? c.bg : c.ink2}>
+                {skill.name}
+              </T>
+            </Pressable>
+          );
+        })}
+        {all && !all.length ? (
+          <T v="meta" color={c.ink3}>
+            No skills on this Mac.
+          </T>
+        ) : null}
+      </View>
+    </View>
   );
 }

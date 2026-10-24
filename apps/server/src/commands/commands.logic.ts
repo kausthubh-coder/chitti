@@ -27,6 +27,7 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
             about: command.about.trim(),
             task: "",
             apps: command.apps,
+            skills: command.skills ?? [],
             prefers: null,
             createdAt: now,
           },

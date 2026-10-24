@@ -12,6 +12,7 @@ const bot: Bot = {
   about: "Moodle.",
   task: "",
   apps: [],
+  skills: [],
   prefers: null,
   createdAt: 1,
 };

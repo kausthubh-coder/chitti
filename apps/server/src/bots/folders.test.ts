@@ -1,14 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readlinkSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ensureBotFolder } from "./folders.ts";
@@ -20,11 +11,12 @@ const bot = {
   about: "Handles Moodle.",
   task: "",
   apps: [],
+  skills: [],
   prefers: null,
   createdAt: 0,
 };
 
-test("a bot folder gets instructions for both harnesses and links every shared skill", () => {
+test("a bot folder gets instructions for both harnesses and links only the skills chosen for it", () => {
   const home = mkdtempSync(join(tmpdir(), "chitti-folder-"));
   const shared = join(home, "shared");
   for (const name of ["unslop", "critly"]) {
@@ -32,14 +24,17 @@ test("a bot folder gets instructions for both harnesses and links every shared s
     writeFileSync(join(shared, name, "SKILL.md"), `# ${name}`);
   }
   mkdirSync(join(shared, "not-a-skill"));
-  const dir = ensureBotFolder(home, bot, shared);
+  const dir = ensureBotFolder(home, { ...bot, skills: ["unslop", "not-a-skill"] }, shared);
   expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toBe("# school\n\nHandles Moodle.\n");
   expect(readFileSync(join(dir, "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
   expect(readFileSync(join(dir, ".claude", "skills", "unslop", "SKILL.md"), "utf8")).toBe("# unslop");
+  expect(existsSync(join(dir, ".agents", "skills", "critly"))).toBe(false);
   expect(existsSync(join(dir, ".agents", "skills", "not-a-skill"))).toBe(false);
 
-  rmSync(join(shared, "critly"), { recursive: true });
+  ensureBotFolder(home, { ...bot, skills: ["critly"] }, shared);
+  expect(() => lstatSync(join(dir, ".agents", "skills", "unslop"))).toThrow();
+  expect(readlinkSync(join(dir, ".agents", "skills", "critly"))).toBe(join(shared, "critly"));
+
   ensureBotFolder(home, bot, shared);
   expect(() => lstatSync(join(dir, ".agents", "skills", "critly"))).toThrow();
-  expect(readlinkSync(join(dir, ".agents", "skills", "unslop"))).toBe(join(shared, "unslop"));
 });
