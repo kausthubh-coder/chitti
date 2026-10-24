@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { appStatuses, canUse, parseToolAddress } from "./catalog.logic.ts";
+import { appStatuses, canUse, executorState, parseToolAddress } from "./catalog.logic.ts";
 
 test("each catalog app lists its accounts and whether they're connected, expired or missing", () => {
   const apps = appStatuses(
@@ -57,4 +57,10 @@ test("access to an app covers all its accounts; access to one account covers onl
   expect(canUse(["gmail/school"], "gmail", "school")).toBe(true);
   expect(canUse(["gmail/school"], "gmail", "personal")).toBe(false);
   expect(canUse(["drive"], "gmail", "school")).toBe(false);
+});
+
+test("the state Google returns is unwrapped to the session state Executor stored", () => {
+  const wrapped = Buffer.from(JSON.stringify({ state: "s-123", orgSlug: "default" })).toString("base64url");
+  expect(executorState(wrapped)).toBe("s-123");
+  expect(executorState("plain-state")).toBe("plain-state");
 });
