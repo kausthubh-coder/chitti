@@ -89,12 +89,14 @@ async function deploy(ref) {
 
 function serve() {
   const out = [];
-  for (const [flag, value] of [
-    ["--http=80", `http://127.0.0.1:${PRODUCTION_PORT}`],
-    ["--https=443", `http://127.0.0.1:${PRODUCTION_PORT}`],
+  const target = `http://127.0.0.1:${PRODUCTION_PORT}`;
+  for (const args of [
+    ["--service=svc:chitti", "--http=80", target],
+    ["--service=svc:chitti", "--https=443", target],
+    ["--https=8443", target],
   ]) {
-    const r = spawnSync("tailscale", ["serve", "--bg", "--service=svc:chitti", flag, value], { encoding: "utf8" });
-    out.push(`${flag}: ${r.status === 0 ? "ok" : (r.stderr || r.stdout).trim()}`);
+    const r = spawnSync("tailscale", ["serve", "--bg", ...args], { encoding: "utf8" });
+    out.push(`${args.slice(0, -1).join(" ")}: ${r.status === 0 ? "ok" : (r.stderr || r.stdout).trim()}`);
   }
   console.log(out.join("\n"));
 }
