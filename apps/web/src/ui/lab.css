@@ -431,7 +431,7 @@
   background: var(--hover);
   color: var(--ink);
 }
-.cx .navi[aria-current="true"] {
+.cx .navi[aria-current="page"] {
   background: var(--select);
   color: var(--ink);
 }
@@ -1965,7 +1965,7 @@
   width: 22px;
   height: 22px;
 }
-.cx .navpill button[aria-current="true"] {
+.cx .navpill button[aria-current="page"] {
   background: var(--ink);
   color: var(--on-ink);
 }
