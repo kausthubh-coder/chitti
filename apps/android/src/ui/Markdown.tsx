@@ -1,5 +1,5 @@
 import { blocks, type Inline } from "@chitti/core/markdown.logic";
-import { Linking, Text, View } from "react-native";
+import { Linking, ScrollView, Text, View } from "react-native";
 import { FONTS, TYPE, useTheme } from "../lib/theme";
 
 function Inlines({ parts, color }: { parts: Inline[]; color: string }) {
@@ -8,13 +8,19 @@ function Inlines({ parts, color }: { parts: Inline[]; color: string }) {
     if (p.t === "b")
       return (
         <Text key={i} style={{ fontFamily: FONTS.semibold }}>
-          {p.v}
+          <Inlines parts={p.c} color={color} />
         </Text>
       );
     if (p.t === "i")
       return (
         <Text key={i} style={{ fontStyle: "italic" }}>
-          {p.v}
+          <Inlines parts={p.c} color={color} />
+        </Text>
+      );
+    if (p.t === "s")
+      return (
+        <Text key={i} style={{ textDecorationLine: "line-through" }}>
+          <Inlines parts={p.c} color={color} />
         </Text>
       );
     if (p.t === "code")
@@ -33,7 +39,17 @@ function Inlines({ parts, color }: { parts: Inline[]; color: string }) {
   });
 }
 
+function Lines({ lines, color }: { lines: Inline[][]; color: string }) {
+  return lines.map((line, j) => (
+    <Text key={j}>
+      {j > 0 ? "\n" : ""}
+      <Inlines parts={line} color={color} />
+    </Text>
+  ));
+}
+
 export function Markdown({ text, color }: { text: string; color: string }) {
+  const { c } = useTheme();
   return (
     <View style={{ gap: 8 }}>
       {blocks(text).map((b, i) => {
@@ -43,12 +59,66 @@ export function Markdown({ text, color }: { text: string; color: string }) {
               {b.v}
             </Text>
           );
+        if (b.t === "hr") return <View key={i} style={{ height: 1, backgroundColor: c.line, marginVertical: 4 }} />;
+        if (b.t === "h")
+          return (
+            <Text
+              key={i}
+              accessibilityRole="header"
+              style={[
+                TYPE.body,
+                { color, fontFamily: FONTS.semibold, fontSize: b.level === 1 ? 18 : 17, marginTop: 4 },
+              ]}
+            >
+              <Inlines parts={b.c} color={color} />
+            </Text>
+          );
+        if (b.t === "quote")
+          return (
+            <View key={i} style={{ borderLeftWidth: 2, borderLeftColor: c.line2, paddingLeft: 12 }}>
+              <Text style={[TYPE.body, { color: c.ink2 }]}>
+                <Lines lines={b.lines} color={c.ink2} />
+              </Text>
+            </View>
+          );
+        if (b.t === "table")
+          return (
+            <ScrollView key={i} horizontal showsHorizontalScrollIndicator={false}>
+              <View>
+                {[b.head, ...b.rows].map((row, r) => (
+                  <View key={r} style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: c.line }}>
+                    {row.map((cell, j) => (
+                      <Text
+                        key={j}
+                        style={[
+                          TYPE.body,
+                          {
+                            color: r === 0 ? c.ink3 : color,
+                            fontSize: 14.5,
+                            lineHeight: 20,
+                            minWidth: 90,
+                            maxWidth: 220,
+                            paddingVertical: 7,
+                            paddingRight: 12,
+                            textAlign: b.align[j] === "right" ? "right" : b.align[j] === "center" ? "center" : "left",
+                            fontVariant: ["tabular-nums"],
+                          },
+                        ]}
+                      >
+                        <Inlines parts={cell} color={color} />
+                      </Text>
+                    ))}
+                  </View>
+                ))}
+              </View>
+            </ScrollView>
+          );
         if (b.t === "ul" || b.t === "ol")
           return (
             <View key={i} style={{ gap: 4 }}>
               {b.items.map((item, j) => (
                 <Text key={j} style={[TYPE.body, { color }]}>
-                  {b.t === "ul" ? "•  " : `${j + 1}.  `}
+                  <Text style={{ color: c.ink3 }}>{b.t === "ul" ? "•  " : `${j + 1}.  `}</Text>
                   <Inlines parts={item} color={color} />
                 </Text>
               ))}
@@ -56,12 +126,7 @@ export function Markdown({ text, color }: { text: string; color: string }) {
           );
         return (
           <Text key={i} style={[TYPE.body, { color }]}>
-            {b.lines.map((line, j) => (
-              <Text key={j}>
-                {j > 0 ? "\n" : ""}
-                <Inlines parts={line} color={color} />
-              </Text>
-            ))}
+            <Lines lines={b.lines} color={color} />
           </Text>
         );
       })}
