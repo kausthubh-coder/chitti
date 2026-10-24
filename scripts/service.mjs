@@ -56,7 +56,31 @@ ${Object.entries(env)
 `;
 }
 
-async function deploy(ref) {
+async function busyBots() {
+  try {
+    const state = await (
+      await fetch(`http://127.0.0.1:${PRODUCTION_PORT}/api/state`, { signal: AbortSignal.timeout(3000) })
+    ).json();
+    return Object.values(state.bots)
+      .filter((b) => b.turn)
+      .map((b) => b.bot.id);
+  } catch {
+    return [];
+  }
+}
+
+async function waitForIdle() {
+  for (let waited = 0; ; waited += 10) {
+    const busy = await busyBots();
+    if (!busy.length) return;
+    if (waited >= 1800)
+      throw new Error(`still working after 30 minutes: ${busy.join(", ")}; deploy with --now to cut them off`);
+    if (waited % 60 === 0) console.log(`waiting for ${busy.join(", ")} to finish before restarting`);
+    await sleep(10_000);
+  }
+}
+
+async function deploy(ref, now) {
   const remote = git("remote", "get-url", "origin");
   mkdirSync(PRODUCTION_HOME, { recursive: true });
   mkdirSync(join(homedir(), "box", "logs"), { recursive: true });
@@ -71,6 +95,7 @@ async function deploy(ref) {
   const previous = existsSync(join(PRODUCTION_HOME, "release"))
     ? readFileSync(join(PRODUCTION_HOME, "release"), "utf8").trim()
     : null;
+  if (!now) await waitForIdle();
   writeFileSync(PLIST, plist(sha));
   spawnSync("launchctl", ["bootout", `gui/${uid}/${LABEL}`], { stdio: "ignore" });
   const loaded = () => spawnSync("launchctl", ["print", `gui/${uid}/${LABEL}`], { stdio: "ignore" }).status === 0;
@@ -108,7 +133,7 @@ function serve() {
 }
 
 const [command, arg] = process.argv.slice(2);
-if (command === "deploy") await deploy(arg ?? "origin/main");
+if (command === "deploy") await deploy(arg && arg !== "--now" ? arg : "origin/main", process.argv.includes("--now"));
 else if (command === "serve") serve();
 else if (command === "status")
   console.log(
