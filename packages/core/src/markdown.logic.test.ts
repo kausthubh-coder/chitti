@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { blocks, inline, pageOf } from "./markdown.logic.ts";
+import { blocks, inline, pageOf, plainLine } from "./markdown.logic.ts";
 
 test("bot replies keep paragraphs, line breaks, lists and links", () => {
   expect(blocks("Dear Professor Lee, thanks.\n\nBest,\nKausthubh")).toEqual([
@@ -88,4 +88,12 @@ test("a link to Chitti's own api stays a link", () => {
     { t: "link", v: "Sign in to kriyan", href: "/api/kriyan/connect" },
     { t: "text", v: " now" },
   ]);
+});
+
+test("a preview line shows the words, not the Markdown", () => {
+  expect(plainLine("I'd get the **[Elite Jumps 6mm PVC rope — $23.99](https://www.amazon.com/dp/B09N6GJPBJ).**")).toBe(
+    "I'd get the Elite Jumps 6mm PVC rope — $23.99.",
+  );
+  expect(plainLine("\n## Top picks\n- second")).toBe("Top picks");
+  expect(plainLine("- **Boxer**, `5mm` rope")).toBe("Boxer, 5mm rope");
 });

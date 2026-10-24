@@ -4,6 +4,7 @@ import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
 import { ChevronDown, KeyRound } from "lucide-react-native";
 import { useState } from "react";
 import { Linking, Pressable, TextInput, View } from "react-native";
+import { feel } from "../lib/haptics";
 import { getClient, getServer, useApi, useChitti } from "../lib/store";
 import { useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
@@ -83,13 +84,14 @@ function AccountRow({ bots, app, account }: { bots: Bot[]; app: AppStatus; accou
             return (
               <Pressable
                 key={b.id}
-                onPress={() =>
+                onPress={() => {
+                  feel.toggle();
                   getClient().send({
                     type: "bot.update",
                     botId: b.id,
                     patch: { apps: toggleAccount(b.apps, app.key, account.name, names) },
-                  })
-                }
+                  });
+                }}
                 accessibilityRole="switch"
                 accessibilityState={{ checked: on }}
                 accessibilityLabel={`${b.id} may use ${app.name} ${account.name}`}
@@ -316,9 +318,10 @@ export default function Connections() {
                             {ACTIONS.map(([a, label]) => (
                               <Pressable
                                 key={a}
-                                onPress={() =>
-                                  getClient().send({ type: "rule.set", app: app.key, group: g, action: a })
-                                }
+                                onPress={() => {
+                                  feel.toggle();
+                                  getClient().send({ type: "rule.set", app: app.key, group: g, action: a });
+                                }}
                                 accessibilityLabel={`${label}: ${GROUP_LABELS[g]} on ${app.name}`}
                                 accessibilityState={{ selected: current === a }}
                                 style={{

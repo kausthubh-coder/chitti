@@ -4,7 +4,8 @@ import { summarize } from "@chitti/core/state.logic";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { ChevronLeft, ChevronRight, Monitor } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -14,6 +15,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { Card } from "../../features/chat/Cards";
 import { Composer } from "../../features/chat/Composer";
@@ -126,6 +128,11 @@ export default function Chat() {
   const insets = useSafeAreaInsets();
   const float = useFloat();
   const scroll = useRef<ScrollView>(null);
+  const [composerHeight, setComposerHeight] = useState(96);
+  const keyboard = useKeyboardState();
+  useEffect(() => {
+    if (keyboard.isVisible) scroll.current?.scrollToEnd({ animated: true });
+  }, [keyboard.isVisible]);
   const s = state.bots[id];
   useFocusEffect(
     useCallback(() => {
@@ -202,65 +209,81 @@ export default function Chat() {
     );
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
-      <ScrollView
-        ref={scroll}
-        onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
-        contentContainerStyle={{ paddingTop: insets.top + 72, paddingBottom: 16, paddingHorizontal: 14, gap: 6 }}
-        keyboardShouldPersistTaps="handled"
-      >
-        {out}
-      </ScrollView>
-      <View
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          paddingTop: insets.top + 8,
-          paddingHorizontal: 16,
-          paddingBottom: 10,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 10,
-          backgroundColor: `${c.bg}e6`,
-        }}
-      >
-        <Fab label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}>
-          <ChevronLeft size={22} color={c.ink} strokeWidth={1.75} />
-        </Fab>
-        <Pressable
-          onPress={() => router.push({ pathname: "/details/[id]", params: { id } })}
-          accessibilityRole="button"
-          accessibilityLabel={`${id}: details`}
-          style={[
-            {
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 10,
-              height: 44,
-              paddingLeft: 6,
-              paddingRight: 16,
-              borderRadius: 22,
-              backgroundColor: c.field,
-            },
-            float,
-          ]}
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <View style={{ flex: 1 }}>
+        <ScrollView
+          ref={scroll}
+          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+          contentContainerStyle={{
+            paddingTop: insets.top + 72,
+            paddingBottom: composerHeight + keyboard.height + 8,
+            paddingHorizontal: 14,
+            gap: 6,
+          }}
+          keyboardShouldPersistTaps="handled"
         >
-          <Avatar bot={s.bot} status={status} size={32} dot={false} />
-          <T v="label" style={{ fontFamily: FONTS.semibold }}>
-            {id}
-          </T>
-        </Pressable>
-        <View style={{ flex: 1 }} />
-        <Fab
-          label={`See ${id}'s screen`}
-          onPress={() => router.push({ pathname: "/screen/[id]", params: { id, mode: "watch" } })}
+          {out}
+        </ScrollView>
+        <View
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            paddingTop: insets.top + 8,
+            paddingHorizontal: 16,
+            paddingBottom: 22,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 10,
+          }}
         >
-          <Monitor size={20} color={c.ink} strokeWidth={1.75} />
-        </Fab>
+          <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
+            <Defs>
+              <LinearGradient id="header-fade" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor={c.bg} stopOpacity={1} />
+                <Stop offset="0.55" stopColor={c.bg} stopOpacity={1} />
+                <Stop offset="1" stopColor={c.bg} stopOpacity={0} />
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill="url(#header-fade)" />
+          </Svg>
+          <Fab label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}>
+            <ChevronLeft size={22} color={c.ink} strokeWidth={1.75} />
+          </Fab>
+          <Pressable
+            onPress={() => router.push({ pathname: "/details/[id]", params: { id } })}
+            accessibilityRole="button"
+            accessibilityLabel={`${id}: details`}
+            style={[
+              {
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 10,
+                height: 44,
+                paddingLeft: 6,
+                paddingRight: 16,
+                borderRadius: 22,
+                backgroundColor: c.field,
+              },
+              float,
+            ]}
+          >
+            <Avatar bot={s.bot} status={status} size={32} dot={false} />
+            <T v="label" style={{ fontFamily: FONTS.semibold }}>
+              {id}
+            </T>
+          </Pressable>
+          <View style={{ flex: 1 }} />
+          <Fab
+            label={`See ${id}'s screen`}
+            onPress={() => router.push({ pathname: "/screen/[id]", params: { id, mode: "watch" } })}
+          >
+            <Monitor size={20} color={c.ink} strokeWidth={1.75} />
+          </Fab>
+        </View>
+        <Composer botId={id} working={Boolean(s.turn)} onHeight={setComposerHeight} />
       </View>
-      <Composer botId={id} working={Boolean(s.turn)} />
-    </KeyboardAvoidingView>
+    </View>
   );
 }

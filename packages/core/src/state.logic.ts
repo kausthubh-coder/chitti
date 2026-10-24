@@ -1,4 +1,5 @@
 import type { BotStatus } from "./bots.logic.ts";
+import { plainLine } from "./markdown.logic.ts";
 import type { AppState, BotState, Card, ChatItem, ChittiEvent } from "./protocol.ts";
 
 export const emptyState = (): AppState => ({
@@ -193,9 +194,5 @@ function cardLine(card: Card): string {
 }
 
 function firstLine(text: string) {
-  const line = text.split("\n").find((l) => l.trim()) ?? "";
-  return line
-    .replace(/[*_`#>]/g, "")
-    .trim()
-    .slice(0, 140);
+  return plainLine(text).slice(0, 140);
 }

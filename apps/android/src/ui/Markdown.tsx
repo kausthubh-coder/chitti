@@ -103,7 +103,7 @@ function Blocks({ text, color }: { text: string; color: string }) {
           );
         if (b.t === "table")
           return (
-            <ScrollView key={i} horizontal showsHorizontalScrollIndicator={false}>
+            <ScrollView key={i} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
               <View>
                 {[b.head, ...b.rows].map((row, r) => (
                   <View key={r} style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: c.line }}>
