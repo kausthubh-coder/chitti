@@ -19,7 +19,7 @@ export type Block =
   | { t: "pre"; v: string };
 
 const INLINE =
-  /(`[^`]+`|\*\*.+?\*\*|~~.+?~~|\[[^\]]+\]\((?:https?:\/\/|page:)[^)\s]+\)|https?:\/\/[^\s)]+|\*[^*\s][^*]*\*)/g;
+  /(`[^`]+`|\*\*.+?\*\*|~~.+?~~|\[[^\]]+\]\((?:https?:\/\/|page:|\/api\/)[^)\s]+\)|https?:\/\/[^\s)]+|\*[^*\s][^*]*\*)/g;
 
 export function inline(text: string): Inline[] {
   const out: Inline[] = [];

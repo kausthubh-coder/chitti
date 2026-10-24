@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
+import type { Cards } from "../cards/cards.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import {
@@ -11,7 +12,7 @@ import {
   patchFor,
   spaceFor,
 } from "./kriyan.logic.ts";
-import type { Kriyan } from "./kriyan.ts";
+import type { Kriyan, KriyanAuth } from "./kriyan.ts";
 
 const READS = ["get_today", "get_week", "get_space", "get_task", "list_spaces", "get_inbox"] as const;
 
@@ -45,7 +46,14 @@ const Item = z.object({
 
 type Links = Record<string, string>;
 
-export function plannerTools(deps: { kriyan: Kriyan; log: EventLog; linksFile: string; newId: () => string }) {
+export function plannerTools(deps: {
+  kriyan: Kriyan;
+  auth: KriyanAuth | null;
+  cards: Cards | null;
+  log: EventLog;
+  linksFile: string;
+  newId: () => string;
+}) {
   const { kriyan } = deps;
   const readLinks = (): Links => (existsSync(deps.linksFile) ? JSON.parse(readFileSync(deps.linksFile, "utf8")) : {});
   const saveLinks = (links: Links) => writeFileSync(deps.linksFile, `${JSON.stringify(links, null, 2)}\n`);
@@ -170,5 +178,36 @@ export function plannerTools(deps: { kriyan: Kriyan; log: EventLog; linksFile: s
     },
   });
 
-  return [read, sync, done];
+  const connect = defineTool({
+    name: "planner_connect",
+    description:
+      "Connect Chitti to his kriyan planner. Use it when a planner tool says Chitti isn't connected. Shows him a card with a sign-in link and waits until he has signed in.",
+    input: z.object({}),
+    async run(_, { botId, signal }) {
+      if (!deps.auth || !deps.cards) return "Kriyan isn't set up on this Chitti.";
+      if (await deps.auth.token()) return "Already connected to kriyan.";
+      const auth = deps.auth;
+      const answer = await deps.cards.ask(
+        botId,
+        {
+          type: "approval",
+          action: "other",
+          title: "Connect kriyan so I can keep your planner in sync",
+          rows: [],
+          preview:
+            "[Sign in to kriyan](/api/kriyan/connect) with the account you use for kriyan, then approve Chitti. This card clears by itself once you're signed in.",
+          confirm: "I signed in",
+          decline: "Not now",
+        },
+        signal,
+        async () => Boolean(await auth.token()),
+      );
+      if (await auth.token()) return "Connected to kriyan. Go on with the planner.";
+      if (answer?.type === "decline")
+        return "He chose not to connect kriyan now. Skip the planner this time and say so.";
+      return "Kriyan still isn't connected. Skip the planner this time and say so in one line.";
+    },
+  });
+
+  return [read, sync, done, connect];
 }

@@ -50,13 +50,15 @@ export type CardWatch = {
   everyMs?: number;
 };
 
+export type Until = () => Promise<boolean>;
+
 export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WAIT_MS, watch: CardWatch | null = null) {
   const waiters = new Map<string, (answer: CardAnswer) => boolean>();
   const owners = new Map<string, string>();
   const releases = new Map<string, () => void>();
 
-  async function post(botId: string, card: Card, signal: AbortSignal, untilLeft: string | null = null) {
-    const answer = await ask(botId, card, signal, untilLeft);
+  async function post(botId: string, card: Card, signal: AbortSignal, until: Until | null = null) {
+    const answer = await ask(botId, card, signal, until);
     if (!answer)
       return "No answer yet. Stop here and tell him in one short line that you're waiting on this card; his answer will arrive as a new message.";
     return answerForModel(card, answer);
@@ -66,17 +68,17 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
     botId: string,
     card: Card,
     signal: AbortSignal,
-    untilLeft: string | null = null,
+    until: Until | null = null,
   ): Promise<CardAnswer | null> {
     const id = newId();
     const at = Date.now();
-    const watching = untilLeft && watch && (await watch.pageOpen(untilLeft)) ? watch : null;
+    const watching = until && watch ? watch : null;
     log.append({ type: "item.added", item: { kind: "card", id, botId, at, card, answer: null } });
     const answer = await new Promise<CardAnswer | null>((resolve) => {
       const timer = setTimeout(() => finish(null), waitMs);
       const poll = watching
         ? setInterval(async () => {
-            if (!waiters.has(id) || (await watching.pageOpen(untilLeft!))) return;
+            if (!waiters.has(id) || !(await until!().catch(() => false))) return;
             watching.answer(botId, id, { type: "handled", how: "approved-elsewhere", heldMs: Date.now() - at });
           }, watching.everyMs ?? 3000)
         : null;
@@ -166,8 +168,15 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
           "A host open in Chitti's Chrome, e.g. 'duosecurity.com'; when no tab shows it anymore, he's done and you continue",
         ),
     }),
-    run: ({ reason, where, site, until_left }, ctx) =>
-      post(ctx.botId, { type: "blocked", reason, screen: where, target: site }, ctx.signal, until_left ?? null),
+    async run({ reason, where, site, until_left }, ctx) {
+      const host = until_left && watch && (await watch.pageOpen(until_left)) ? until_left : null;
+      return post(
+        ctx.botId,
+        { type: "blocked", reason, screen: where, target: site },
+        ctx.signal,
+        host ? async () => !(await watch!.pageOpen(host)) : null,
+      );
+    },
   });
 
   return {

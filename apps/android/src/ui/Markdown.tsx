@@ -8,6 +8,7 @@ const BotContext = createContext<string | null>(null);
 
 function open(href: string, botId: string | null) {
   const page = pageOf(href);
+  if (href.startsWith("/")) return Linking.openURL(`${getServer().replace(/\/$/, "")}${href}`);
   if (!page) return Linking.openURL(href);
   if (botId) Linking.openURL(`${getServer().replace(/\/$/, "")}/api/bots/${botId}/page/${encodeURI(page)}`);
 }

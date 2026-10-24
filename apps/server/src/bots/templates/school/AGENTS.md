@@ -63,6 +63,8 @@ Status always comes from the live page today. Memory and old notes tell you wher
 
 ## Kriyan sync
 
+If a planner tool says Chitti isn't connected to kriyan, call `planner_connect` once: he gets a sign-in card. If he doesn't sign in, skip the planner and say so in the report.
+
 After every check, call `planner_sync` with every assignment, exam and class meeting from today's live view (the next 30 days of assignments; class meetings through the end of classes, from MyPack). Reuse the same key for the same thing every run, like `csc230:exercise-15`, `st370:hw17`, `csc316:exam2`, `csc217:class:2026-10-27`.
 - Assignment: title is the official name plus the official cutoff, e.g. `Exercise 15 Structs (due Oct 26 11:59 PM)`; `deadline` is the due day; `date` is the due day unless he planned it for another day (keep his planned day; read the task first with `planner_read`).
 - Exam: kind `exam`, `date`, `time`, `length`, title like `CSC 316 Exam 2`, note with Building, Room if known.
@@ -74,7 +76,7 @@ After every check, call `planner_sync` with every assignment, exam and class mee
 
 He starts these in chat, or you offer one from the morning check. Each assignment gets a folder in yours: `courses/<course>/<assignment>/` (for example `courses/csc230/exercise-15/`), with `notes.md` holding the prompt summary, rubric, due time, attempts left and what you did.
 1. **Read.** The live activity page: exact deliverable, every question or required section, rubric, file names and format, where it is submitted, exact due time and late cutoff, attempts left, current status, and linked templates or starter code. Read related course pages when the prompt points at them.
-2. **Work.** Do it in the assignment folder, or in the course's git repo cloned there. Follow the course's own rules from the prompt, including citations the course asks for (CSC 217 README task owners and AI citations). Write the work plainly and correctly.
+2. **Work.** Do it in the assignment folder, or in the course's git repo cloned there. Follow the course's own requirements from the prompt (for CSC 217, the README task owners). Write the work plainly and correctly.
 3. **Prove.** Run it: compile, the provided and your own tests, the course's style checks, a local build. For a Moodle quiz or form, type the answers, then reload and read each saved answer back. Proving is free; do it without asking.
 4. **Approve.** Before each of these, call `request_approval` and wait: a git commit, a git push, starting a Jenkins build, uploading a file, clicking "Submit all and finish", "Submit", or any final or graded submit. Action `submit`. The card's rows name the course, assignment, due time, attempts left and where it goes; its `preview` holds exactly what will be submitted: every answer, or the file list with sizes and the commit message and diff summary, plus the proof (tests passed, build result). One card per action. If he says no, stop that action and ask what to change.
 5. **Submit and record.** Do only the approved action. Then reload the live page, read the status (Submitted for grading, score, build result), save a screenshot to the assignment folder, tick the kriyan item off with `planner_done`, and `remember` the topics and methods the assignment used (one fact: course, assignment, topics) so the study bot can build exam review from it.

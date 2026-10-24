@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openEventLog } from "../events/eventLog.ts";
 import type { KriyanTask } from "./kriyan.logic.ts";
-import { kriyanClient } from "./kriyan.ts";
+import { kriyanMcp } from "./kriyan.ts";
 import { plannerTools } from "./plannerTools.ts";
 
 function fakeKriyan() {
@@ -23,11 +23,26 @@ function fakeKriyan() {
     reminders: [{ kind: "before", minutes: 30 }],
   });
   const calls: string[] = [];
-  const fetcher = (async (url: string, init: RequestInit) => {
-    const op = url.split("/").pop()!;
-    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+  const fetcher = (async (_url: string, init: RequestInit) => {
+    const rpc = JSON.parse(String(init.body)) as {
+      id: number;
+      params: { name: string; arguments: Record<string, unknown> };
+    };
+    const op = rpc.params.name;
+    const body = rpc.params.arguments;
     calls.push(op);
-    const reply = (result: unknown) => new Response(JSON.stringify({ result }));
+    const reply = (result: unknown) =>
+      new Response(
+        `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { content: [{ type: "text", text: JSON.stringify(result) }] } })}\n\n`,
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    const refuse = (text: string) =>
+      new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { isError: true, content: [{ type: "text", text }] } }),
+        {
+          headers: { "content-type": "application/json" },
+        },
+      );
     if (op === "list_spaces")
       return reply([
         { _id: "s0", name: "School" },
@@ -40,7 +55,7 @@ function fakeKriyan() {
     }
     if (op === "get_task") {
       const t = tasks.get(String(body.taskId));
-      return t ? reply(t) : new Response(JSON.stringify({ error: "no task" }), { status: 404 });
+      return t ? reply(t) : refuse("no task");
     }
     if (op === "add_task") {
       const { agent: _a, ...fields } = body;
@@ -57,9 +72,9 @@ function fakeKriyan() {
       tasks.set(String(body.taskId), { ...tasks.get(String(body.taskId))!, done: true });
       return reply({ completionId: "c1", date: body.date });
     }
-    return new Response(JSON.stringify({ error: `unknown ${op}` }), { status: 400 });
+    return refuse(`unknown ${op}`);
   }) as unknown as typeof fetch;
-  return { tasks, calls, kriyan: kriyanClient(async () => "kriyan_test", "https://kriyan.test", fetcher) };
+  return { tasks, calls, kriyan: kriyanMcp(async () => "oauth-test", "https://kriyan.test/mcp", fetcher) };
 }
 
 const ctx = { botId: "school", signal: new AbortController().signal };
@@ -69,6 +84,8 @@ test("syncing school items twice adds each once, reuses his existing class entry
   const fake = fakeKriyan();
   const [, sync, done] = plannerTools({
     kriyan: fake.kriyan,
+    auth: null,
+    cards: null,
     log: openEventLog(join(dir, "events.sqlite")),
     linksFile: join(dir, "kriyan-links.json"),
     newId: () => crypto.randomUUID(),

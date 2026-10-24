@@ -75,13 +75,3 @@ export function onePassword(vault = "agent"): LoginSource {
     },
   };
 }
-
-export async function vaultSecret(title: string, vault = "agent"): Promise<string | null> {
-  const token = await keychainToken();
-  if (!token) return null;
-  const res = await run(["item", "get", title, "--vault", vault, "--format", "json", "--reveal"], token);
-  if (!res.ok) return null;
-  const fields = (JSON.parse(res.out) as { fields?: { purpose?: string; id?: string; value?: string }[] }).fields ?? [];
-  const value = fields.find((f) => f.purpose === "PASSWORD" || f.id === "credential" || f.id === "password")?.value;
-  return value?.trim() || null;
-}

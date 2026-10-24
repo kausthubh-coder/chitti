@@ -82,3 +82,10 @@ test("a page: link to a lesson in the bot's folder stays a link, and only folder
   expect(pageOf("page:../school/notes.html")).toBeNull();
   expect(pageOf("https://example.com/x.html")).toBeNull();
 });
+
+test("a link to Chitti's own api stays a link", () => {
+  expect(inline("[Sign in to kriyan](/api/kriyan/connect) now")).toEqual([
+    { t: "link", v: "Sign in to kriyan", href: "/api/kriyan/connect" },
+    { t: "text", v: " now" },
+  ]);
+});

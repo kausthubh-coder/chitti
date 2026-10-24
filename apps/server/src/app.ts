@@ -28,7 +28,7 @@ import {
   type Reserved,
   uploadPath,
 } from "./pages/pages.logic.ts";
-import type { Kriyan } from "./planner/kriyan.ts";
+import type { Kriyan, KriyanAuth } from "./planner/kriyan.ts";
 import { plannerTools } from "./planner/plannerTools.ts";
 import { latestAndroidRelease } from "./releases/releases.ts";
 import { routineTools } from "./routines/routineTools.ts";
@@ -44,7 +44,7 @@ export type AppOptions = {
   executor?: Executor | null;
   logins?: { chrome: ChittiChrome; source: LoginSource; passkeys: PasskeyStore } | null;
   browse?: boolean;
-  kriyan?: Kriyan | null;
+  kriyan?: { client: Kriyan; auth: KriyanAuth | null } | null;
   ask?: Ask;
   t3Db?: string;
   report?: (line: string) => void;
@@ -82,7 +82,14 @@ export function createChitti(options: AppOptions) {
     ...routineTools(log, newId),
     ...gatewayTools(log, cards, options.executor ?? null, newId),
     ...(options.kriyan
-      ? plannerTools({ kriyan: options.kriyan, log, linksFile: join(options.home, "kriyan-links.json"), newId })
+      ? plannerTools({
+          kriyan: options.kriyan.client,
+          auth: options.kriyan.auth,
+          cards,
+          log,
+          linksFile: join(options.home, "kriyan-links.json"),
+          newId,
+        })
       : []),
     ...(options.logins
       ? loginTools({
@@ -230,6 +237,7 @@ export function createChitti(options: AppOptions) {
     leases,
     dispatch,
     executor: options.executor ?? null,
+    kriyanAuth: options.kriyan?.auth ?? null,
     ledger,
     usage: () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() }),
     logins: options.logins ?? null,
