@@ -18,7 +18,8 @@ export type Block =
   | { t: "table"; head: Inline[][]; align: Align[]; rows: Inline[][][] }
   | { t: "pre"; v: string };
 
-const INLINE = /(`[^`]+`|\*\*.+?\*\*|~~.+?~~|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|https?:\/\/[^\s)]+|\*[^*\s][^*]*\*)/g;
+const INLINE =
+  /(`[^`]+`|\*\*.+?\*\*|~~.+?~~|\[[^\]]+\]\((?:https?:\/\/|page:|\/api\/)[^)\s]+\)|https?:\/\/[^\s)]+|\*[^*\s][^*]*\*)/g;
 
 export function inline(text: string): Inline[] {
   const out: Inline[] = [];
@@ -38,6 +39,11 @@ export function inline(text: string): Inline[] {
   }
   if (last < text.length) out.push({ t: "text", v: text.slice(last) });
   return out;
+}
+
+export function pageOf(href: string): string | null {
+  const path = /^page:([\w\-./ %]+)$/.exec(href)?.[1];
+  return path && !path.split("/").some((p) => p === ".." || p.startsWith(".")) ? path : null;
 }
 
 const BULLET = /^\s*[-*•]\s+(.*)$/;

@@ -51,3 +51,28 @@ test("tidy proposals that touch unknown facts or mix scopes are dropped", () => 
   ]);
   expect(parseTidy("no json here", state, () => "x", 9)).toEqual([]);
 });
+
+test("a bot that reads another bot's memory sees those facts too, and other bots still don't", () => {
+  const bot = (id: string, memoryFrom?: string[]) => ({
+    bot: {
+      id,
+      color: "blue" as const,
+      blob: 0,
+      about: "",
+      task: "",
+      apps: [],
+      skills: [],
+      prefers: null,
+      createdAt: 0,
+      ...(memoryFrom ? { memoryFrom } : {}),
+    },
+    items: [],
+    turn: null,
+    harness: null,
+    sessions: {},
+  });
+  const withStudy = { ...state, bots: { study: bot("study", ["school"]), inbox: bot("inbox") } };
+  expect(factsFor(withStudy, "study").map((f) => f.id)).toEqual(["b", "c", "a"]);
+  expect(recall(withStudy, "study", "courses").map((f) => f.id)).toEqual(["c"]);
+  expect(factsFor(withStudy, "inbox").map((f) => f.id)).toEqual(["b", "d", "a"]);
+});

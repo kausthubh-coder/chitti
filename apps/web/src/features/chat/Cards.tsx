@@ -2,6 +2,7 @@ import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
 import { Hand, Monitor, Shield } from "lucide-react";
 import { useState } from "react";
 import { client } from "../../lib/store";
+import { Markdown } from "../../ui/Markdown";
 import { takeOver, watch } from "../screen/screenStore";
 import { useSnapshot } from "../screen/useSnapshot";
 
@@ -116,6 +117,12 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
                 </div>
               ))}
             </dl>
+          </div>
+        ) : null}
+        {c.preview ? (
+          <div className="preview">
+            <span className="cap">What will be submitted</span>
+            <Markdown text={c.preview} />
           </div>
         ) : null}
         <div className="acts">

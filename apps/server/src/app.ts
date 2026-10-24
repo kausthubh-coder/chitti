@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { basename, join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Command, HarnessName, Live, Receipt } from "@chitti/core/protocol";
-import { ensureBotFolder, listSharedSkills } from "./bots/folders.ts";
+import { botFolder, ensureBotFolder, listSharedSkills } from "./bots/folders.ts";
 import { createRunner } from "./bots/runner.ts";
-import { answerForModel, createCards } from "./cards/cards.ts";
+import { answerForModel, CARD_WAIT_MS, createCards } from "./cards/cards.ts";
 import { decide } from "./commands/commands.logic.ts";
 import type { Executor } from "./connections/executor.ts";
 import { gatewayTools } from "./connections/gatewayTools.ts";
 import { openEventLog } from "./events/eventLog.ts";
+import { browserServer } from "./harness/browser.ts";
 import type { Harness } from "./harness/harness.ts";
 import { pausedByTakeOver } from "./leases/leases.logic.ts";
 import { createLeases } from "./leases/leases.ts";
@@ -18,6 +19,17 @@ import type { LoginSource } from "./logins/onepassword.ts";
 import type { PasskeyStore } from "./logins/passkeys.ts";
 import { memoryTools } from "./memory/memoryTools.ts";
 import { type Ask, createTidy } from "./memory/tidy.ts";
+import {
+  ancestors,
+  lockedUntil,
+  PAGE_POLICY,
+  pagePath,
+  pageType,
+  type Reserved,
+  uploadPath,
+} from "./pages/pages.logic.ts";
+import type { Kriyan, KriyanAuth } from "./planner/kriyan.ts";
+import { plannerTools } from "./planner/plannerTools.ts";
 import { latestAndroidRelease } from "./releases/releases.ts";
 import { routineTools } from "./routines/routineTools.ts";
 import { createToolGateway } from "./tools/gateway.ts";
@@ -31,6 +43,8 @@ export type AppOptions = {
   sharedSkills?: string | null;
   executor?: Executor | null;
   logins?: { chrome: ChittiChrome; source: LoginSource; passkeys: PasskeyStore } | null;
+  browse?: boolean;
+  kriyan?: { client: Kriyan; auth: KriyanAuth | null } | null;
   ask?: Ask;
   t3Db?: string;
   report?: (line: string) => void;
@@ -46,7 +60,19 @@ export function createChitti(options: AppOptions) {
   for (const s of Object.values(log.state().bots))
     if (s.turn) log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
-  const cards = createCards(log, newId);
+  const chrome = options.logins?.chrome ?? null;
+  const cards = createCards(
+    log,
+    newId,
+    CARD_WAIT_MS,
+    chrome
+      ? {
+          pageOpen: async (host) => Boolean(await chrome.pageFor(host).catch(() => null)),
+          answer: (botId, itemId, answer) =>
+            dispatch(`watch:${itemId}`, { type: "card.answer", botId, itemId, answer }),
+        }
+      : null,
+  );
   const leases = createLeases(log);
   for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
   let takeOver: { botId: string | null; itemId: string | null; at: number } | null = null;
@@ -55,6 +81,16 @@ export function createChitti(options: AppOptions) {
     ...memoryTools(log, newId),
     ...routineTools(log, newId),
     ...gatewayTools(log, cards, options.executor ?? null, newId),
+    ...(options.kriyan
+      ? plannerTools({
+          kriyan: options.kriyan.client,
+          auth: options.kriyan.auth,
+          cards,
+          log,
+          linksFile: join(options.home, "kriyan-links.json"),
+          newId,
+        })
+      : []),
     ...(options.logins
       ? loginTools({
           chrome: options.logins.chrome,
@@ -70,6 +106,13 @@ export function createChitti(options: AppOptions) {
     leases,
     harnesses: options.harnesses,
     tools: (botId) => gateway.endpoint(botId),
+    browser:
+      options.browse && options.logins
+        ? async (cwd) => {
+            await options.logins!.chrome.launch();
+            return browserServer(options.logins!.chrome.endpoint, join(cwd, "browser"));
+          }
+        : undefined,
     home: options.home,
     sharedSkills: options.sharedSkills ?? null,
     newId,
@@ -161,19 +204,40 @@ export function createChitti(options: AppOptions) {
     async saveFile(botId: string, name: string, body: ArrayBuffer) {
       const bot = log.state().bots[botId]?.bot;
       if (!bot) return null;
-      const safe =
-        basename(name)
-          .replace(/[^\w.\- ]+/g, "_")
-          .slice(0, 120) || "file";
-      const dir = join(ensureBotFolder(options.home, bot), "files");
-      mkdirSync(dir, { recursive: true });
-      await Bun.write(join(dir, safe), body);
-      return { path: `files/${safe}` };
+      const path = uploadPath(name);
+      const target = join(ensureBotFolder(options.home, bot), path);
+      mkdirSync(dirname(target), { recursive: true });
+      await Bun.write(target, body);
+      return { path };
+    },
+    async page(botId: string, raw: string): Promise<Response> {
+      const bot = log.state().bots[botId]?.bot;
+      const path = pagePath(raw);
+      const type = path ? pageType(path) : null;
+      if (!bot || !path || !type) return new Response("not found", { status: 404 });
+      const dir = botFolder(options.home, botId);
+      const reserved: Reserved[] = [];
+      for (const folder of ancestors(path)) {
+        const opens = Bun.file(join(dir, folder, "OPENS"));
+        if (await opens.exists()) reserved.push({ path: `${folder}/`, from: (await opens.text()).trim() });
+      }
+      const until = lockedUntil(path, reserved, new Date());
+      if (until)
+        return new Response(`This is a reserved practice form. It opens on ${until}.`, {
+          status: 403,
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        });
+      const file = Bun.file(join(dir, path));
+      if (!(await file.exists())) return new Response("not found", { status: 404 });
+      return new Response(file, {
+        headers: { "content-type": type, "content-security-policy": PAGE_POLICY, "cache-control": "no-cache" },
+      });
     },
     runner,
     leases,
     dispatch,
     executor: options.executor ?? null,
+    kriyanAuth: options.kriyan?.auth ?? null,
     ledger,
     usage: () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() }),
     logins: options.logins ?? null,

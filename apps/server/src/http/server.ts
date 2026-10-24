@@ -90,6 +90,8 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         if (req.headers.get("x-chitti") !== "1") return new Response("Forbidden", { status: 403 });
         return Response.json({ credential: await readVncCredential() }, { headers: { "cache-control": "no-store" } });
       }
+      const page = /^\/api\/bots\/([a-z][a-z0-9-]*)\/page\/(.+)$/.exec(url.pathname);
+      if (page && req.method === "GET") return chitti.page(page[1]!, page[2]!);
       const upload = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/.exec(url.pathname);
       if (upload && req.method === "POST") {
         const saved = await chitti.saveFile(
@@ -138,6 +140,26 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
             { status: 400 },
           );
         return Response.json(await addAccount(chitti, request.data, publicOrigin(req, url)));
+      }
+      if (url.pathname === "/api/kriyan/connect") {
+        if (!chitti.kriyanAuth) return new Response("kriyan isn't set up here", { status: 404 });
+        return Response.redirect(
+          await chitti.kriyanAuth.connectUrl(`${publicOrigin(req, url)}/api/kriyan/callback`),
+          302,
+        );
+      }
+      if (url.pathname === "/api/kriyan/callback") {
+        const p = url.searchParams;
+        const failed = chitti.kriyanAuth
+          ? await chitti.kriyanAuth.complete(p.get("state"), p.get("code"), p.get("error"))
+          : "kriyan isn't set up here";
+        return new Response(
+          resultPage(
+            failed ? "Not connected" : "Kriyan is connected",
+            failed ?? "Chitti can keep your planner in sync now. You can close this tab.",
+          ),
+          { headers: { "content-type": "text/html; charset=utf-8" } },
+        );
       }
       if (url.pathname === "/api/tidy" && req.method === "POST")
         return Response.json({ proposals: await chitti.tidy() });
@@ -198,13 +220,22 @@ function serveWeb(dist: string, pathname: string) {
   return new Response("The web app isn't built yet: run `bun run build`.", { status: 503 });
 }
 
+const html = (t: string) => t.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+
+function resultPage(heading: string, text: string) {
+  return page(`<h1>${html(heading)}</h1><p>${html(text)}</p>`, `<a href="/">Back to Chitti</a>`);
+}
+
 function accountPage(done: { error: string } | { integration: string; name: string; identity: string | null }) {
-  const html = (t: string) => t.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
   const message =
     "error" in done
       ? `<h1>Not connected</h1><p>${html(done.error)}</p>`
       : `<h1>Connected</h1><p>${html(done.integration)} account <b>${html(done.name)}</b>${done.identity ? ` (${html(done.identity)})` : ""} is ready. Give a bot access to it on the Connections screen.</p>`;
-  return `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chitti</title><style>body{font:16px/1.5 system-ui;margin:0;display:grid;place-items:center;min-height:100vh;background:#f6f5f3;color:#1c1a17}@media(prefers-color-scheme:dark){body{background:#141210;color:#ece9e4}}main{max-width:420px;padding:24px}h1{font-size:22px;margin:0 0 8px}a{color:inherit}</style><main>${message}<p><a href="/connections">Back to Connections</a></p></main>`;
+  return page(message);
+}
+
+function page(message: string, back = `<a href="/connections">Back to Connections</a>`) {
+  return `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chitti</title><style>body{font:16px/1.5 system-ui;margin:0;display:grid;place-items:center;min-height:100vh;background:#f6f5f3;color:#1c1a17}@media(prefers-color-scheme:dark){body{background:#141210;color:#ece9e4}}main{max-width:420px;padding:24px}h1{font-size:22px;margin:0 0 8px}a{color:inherit}</style><main>${message}<p>${back}</p></main>`;
 }
 
 export function publicOrigin(req: Request, url: URL) {

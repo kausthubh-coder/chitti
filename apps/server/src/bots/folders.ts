@@ -13,6 +13,7 @@ import { join } from "node:path";
 import type { Bot } from "@chitti/core/protocol";
 
 export const botsRoot = (home: string) => join(home, "bots");
+export const TEMPLATES = join(import.meta.dir, "templates");
 export const botFolder = (home: string, id: string) => join(botsRoot(home), id);
 
 export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | null = null) {
@@ -21,7 +22,11 @@ export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | n
   mkdirSync(skills, { recursive: true });
   mkdirSync(join(dir, ".claude"), { recursive: true });
   const agents = join(dir, "AGENTS.md");
-  if (!existsSync(agents)) writeFileSync(agents, `# ${bot.id}\n\n${bot.about}\n`);
+  const template = bot.template ? join(TEMPLATES, bot.template, "AGENTS.md") : null;
+  if (template && existsSync(template)) {
+    const text = readFileSync(template, "utf8");
+    if (!existsSync(agents) || readFileSync(agents, "utf8") !== text) writeFileSync(agents, text);
+  } else if (!existsSync(agents)) writeFileSync(agents, `# ${bot.id}\n\n${bot.about}\n`);
   const claude = join(dir, "CLAUDE.md");
   if (!existsSync(claude)) writeFileSync(claude, "@AGENTS.md\n");
   const claudeSkills = join(dir, ".claude", "skills");

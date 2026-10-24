@@ -8,9 +8,14 @@ const normal = (text: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
+export function scopesFor(state: AppState, botId: string): Set<string> {
+  return new Set([TEAM, botId, ...(state.bots[botId]?.bot.memoryFrom ?? [])]);
+}
+
 export function factsFor(state: AppState, botId: string): Fact[] {
+  const scopes = scopesFor(state, botId);
   return Object.values(state.facts)
-    .filter((f) => f.scope === TEAM || f.scope === botId)
+    .filter((f) => scopes.has(f.scope))
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at)
     .slice(0, FACTS_IN_PROMPT);
 }
@@ -33,7 +38,8 @@ export function recall(state: AppState, botId: string, query: string, limit = 12
   const words = normal(query)
     .split(" ")
     .filter((w) => w.length > 2);
-  const pool = Object.values(state.facts).filter((f) => f.scope === TEAM || f.scope === botId);
+  const scopes = scopesFor(state, botId);
+  const pool = Object.values(state.facts).filter((f) => scopes.has(f.scope));
   if (!words.length) return pool.slice(0, limit);
   return pool
     .map((f) => ({ f, hits: words.filter((w) => normal(f.text).includes(w)).length }))

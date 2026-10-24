@@ -1,6 +1,6 @@
 import { query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
-import { CHITTI_TOOL_SERVER, claudeToolStep } from "../steps.logic.ts";
+import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, claudeToolStep } from "../steps.logic.ts";
 
 export const CLAUDE_EFFORT = "xhigh";
 export const CLAUDE_MODEL = "claude-opus-5-5";
@@ -88,6 +88,15 @@ export class ClaudeHarness implements Harness {
             headers: { Authorization: `Bearer ${request.tools.token}` },
             timeout: 1_800_000,
           },
+          ...(request.browser
+            ? {
+                [BROWSER_TOOL_SERVER]: {
+                  type: "stdio" as const,
+                  command: request.browser.command,
+                  args: request.browser.args,
+                },
+              }
+            : {}),
         },
         env: { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
         stderr: (line: string) => this.log(line.trim()),

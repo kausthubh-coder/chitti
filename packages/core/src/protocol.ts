@@ -22,6 +22,8 @@ export const Bot = z.object({
   skills: z.array(z.string()),
   prefers: HarnessName.nullable(),
   createdAt: z.number(),
+  template: z.string().optional(),
+  memoryFrom: z.array(z.string()).optional(),
 });
 export type Bot = z.infer<typeof Bot>;
 
@@ -45,6 +47,7 @@ export const ApprovalCard = z.object({
   action: z.enum(["pay", "submit", "send", "other"]),
   title: z.string(),
   rows: z.array(z.tuple([z.string(), z.string()])),
+  preview: z.string().max(12000).optional(),
   confirm: z.string(),
   decline: z.string(),
 });
@@ -237,6 +240,11 @@ export const Command = z.discriminatedUnion("type", [
     about: z.string().max(400),
     apps: z.array(z.string()).default([]),
     skills: z.array(z.string()).optional(),
+    template: z
+      .string()
+      .regex(/^[a-z][a-z0-9-]*$/)
+      .optional(),
+    memoryFrom: z.array(BotId).optional(),
   }),
   z.object({
     type: z.literal("bot.update"),
@@ -248,6 +256,13 @@ export const Command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("card.answer"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
   z.object({ type: z.literal("turn.stop"), botId: z.string() }),
   z.object({ type: z.literal("fact.add"), scope: z.string(), text: z.string().min(1).max(500) }),
+  z.object({
+    type: z.literal("fact.import"),
+    facts: z
+      .array(Fact.omit({ id: true }))
+      .min(1)
+      .max(500),
+  }),
   z.object({
     type: z.literal("fact.update"),
     factId: z.string(),

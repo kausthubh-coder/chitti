@@ -142,3 +142,58 @@ test("accepting a merge keeps one fact with the merged text and forgets the rest
     { type: "tidy.resolved", proposalId: "p1", accepted: false },
   ]);
 });
+
+test("importing facts keeps their source and date, skips repeats, and refuses an unknown bot", () => {
+  const school = decide(
+    emptyState(),
+    { type: "bot.create", id: "school", about: "", apps: [], template: "school" },
+    5,
+    id,
+  )[0];
+  if (school?.type !== "bot.created") throw new Error("expected bot.created");
+  expect(school.bot.template).toBe("school");
+  const state = {
+    ...emptyState(),
+    seq: 1,
+    bots: { school: { bot: school.bot, items: [], turn: null, harness: null, sessions: {} } },
+    facts: {
+      old: {
+        id: "old",
+        scope: "school",
+        text: "CSC 316 workshops are due at 11:55 PM.",
+        source: "x",
+        at: 1,
+        pinned: false,
+      },
+    },
+  };
+  const fact = (text: string, at = Date.UTC(2026, 9, 22)) => ({
+    scope: "school",
+    text,
+    source: "Codex school memory: workflows.md",
+    at,
+    pinned: false,
+  });
+  const events = decide(
+    state,
+    {
+      type: "fact.import",
+      facts: [
+        fact("CSC 316 workshops are due at 11:55 PM"),
+        fact("CSC 230 exercises are due at 11:59 PM."),
+        fact("CSC 230 exercises are due at 11:59 PM."),
+      ],
+    },
+    9,
+    id,
+  );
+  expect(events).toEqual([
+    {
+      type: "fact.added",
+      fact: { ...fact("CSC 230 exercises are due at 11:59 PM."), id: expect.any(String) },
+    },
+  ]);
+  expect(() => decide(state, { type: "fact.import", facts: [{ ...fact("Anything"), scope: "study" }] }, 9, id)).toThrow(
+    "There's no bot named study.",
+  );
+});

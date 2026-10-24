@@ -38,3 +38,16 @@ test("a bot folder gets instructions for both harnesses and links only the skill
   ensureBotFolder(home, bot, shared);
   expect(() => lstatSync(join(dir, ".agents", "skills", "critly"))).toThrow();
 });
+
+test("a bot made from a template gets the template's instructions, refreshed when the template changes", () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-folder-"));
+  const dir = ensureBotFolder(home, { ...bot, template: "school" });
+  const text = readFileSync(join(dir, "AGENTS.md"), "utf8");
+  expect(text).toStartWith("# school\n\nYou are Kausthubh's school bot.");
+  writeFileSync(join(dir, "AGENTS.md"), "stale");
+  ensureBotFolder(home, { ...bot, template: "school" });
+  expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toBe(text);
+  writeFileSync(join(dir, "notes.md"), "mine");
+  ensureBotFolder(home, { ...bot, template: "school" });
+  expect(readFileSync(join(dir, "notes.md"), "utf8")).toBe("mine");
+});

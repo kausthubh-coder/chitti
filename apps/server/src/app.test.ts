@@ -175,3 +175,31 @@ test("taking over pauses the bot using the Mac's apps; giving back answers its c
   expect(texts.at(-1)).toContain("took over the screen for 48 seconds");
   c.close();
 }, 20_000);
+
+test("files uploaded into a bot's folder open as sandboxed pages, and a reserved form stays locked until its day", async () => {
+  const { port } = boot();
+  const a = await client(port);
+  a.send({ type: "bot.create", id: "study", about: "Exam prep.", apps: [] });
+  await a.until((s) => Boolean(s.bots.study));
+  const base = `http://127.0.0.1:${port}/api/bots/study`;
+  const upload = (name: string, body: string) =>
+    fetch(`${base}/files?name=${encodeURIComponent(name)}`, { method: "POST", body }).then((r) => r.json());
+  expect(await upload("lessons/csc316/splay.html", "<h1>Splay</h1>")).toEqual({ path: "lessons/csc316/splay.html" });
+  expect(await upload("courses/csc316/exam2/reserved/form-h.html", "<h1>Form H</h1>")).toEqual({
+    path: "courses/csc316/exam2/reserved/form-h.html",
+  });
+  await upload("courses/csc316/exam2/reserved/OPENS", "2999-01-01\n");
+
+  const lesson = await fetch(`${base}/page/lessons/csc316/splay.html`);
+  expect(lesson.status).toBe(200);
+  expect(lesson.headers.get("content-type")).toBe("text/html; charset=utf-8");
+  expect(lesson.headers.get("content-security-policy")).toStartWith("sandbox allow-scripts");
+  expect(await lesson.text()).toBe("<h1>Splay</h1>");
+
+  const form = await fetch(`${base}/page/courses/csc316/exam2/reserved/form-h.html`);
+  expect(form.status).toBe(403);
+  expect(await form.text()).toBe("This is a reserved practice form. It opens on 2999-01-01.");
+  expect((await fetch(`${base}/page/..%2F..%2Fevents.sqlite`)).status).toBe(404);
+  expect((await fetch(`${base}/page/.agents/x.html`)).status).toBe(404);
+  a.close();
+});

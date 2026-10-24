@@ -3,6 +3,7 @@ import { BotDetails } from "./features/bots/BotDetails";
 import { NewBotSheet } from "./features/bots/NewBotSheet";
 import { ChatView } from "./features/chat/ChatView";
 import { PAGES } from "./features/pages";
+import { PageView } from "./features/pageview/PageView";
 import { Palette } from "./features/palette/Palette";
 import { NavPill } from "./features/phone/NavPill";
 import { PhoneHome } from "./features/phone/PhoneHome";
@@ -72,6 +73,7 @@ function Main() {
     ) : null;
   const offline = status === "offline" ? <div className="offline">Can't reach the Mac. Retrying…</div> : null;
   const botId = route.name === "bot" ? route.botId : null;
+  const lesson = route.name === "bot" && route.page ? <PageView botId={route.botId} page={route.page} /> : null;
   const page = PAGES.find((p) => p.name === route.name);
 
   if (phone)
@@ -98,6 +100,7 @@ function Main() {
             <BotDetails key={botId} botId={botId} onClose={() => setInfo(false)} />
           </div>
         ) : null}
+        {lesson}
         {overlay}
         <ScreenOverlay phone />
         {offline}
@@ -127,6 +130,7 @@ function Main() {
         </div>
       )}
       {botId && info ? <BotDetails key={botId} botId={botId} onClose={() => setInfo(false)} /> : null}
+      {lesson}
       {overlay}
       <ScreenOverlay phone={false} />
       {offline}

@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
-import type { Card } from "@chitti/core/protocol";
-import { answerItem } from "./cards.ts";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Card, CardAnswer } from "@chitti/core/protocol";
+import { openEventLog } from "../events/eventLog.ts";
+import { answerItem, createCards } from "./cards.ts";
 
 const pay = (confirm: string): Card => ({
   type: "approval",
@@ -21,4 +25,48 @@ test("approving a payment echoes the amount, and nothing odd when the button has
   expect(
     title({ type: "approval", action: "submit", title: "Submit?", rows: [], confirm: "Submit", decline: "Not yet" }),
   ).toBe("You approved");
+});
+
+test("a Duo card clears by itself once the Duo page is gone, and the bot hears he handled it", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
+  let duoOpen = true;
+  const answered: { itemId: string; answer: CardAnswer }[] = [];
+  const cards = createCards(log, () => crypto.randomUUID(), 60_000, {
+    pageOpen: async (host) => host === "duosecurity.com" && duoOpen,
+    answer: (_botId, itemId, answer) => {
+      answered.push({ itemId, answer });
+      cards.deliver(itemId, answer);
+    },
+    everyMs: 10,
+  });
+  const needYou = cards.tools.find((t) => t.name === "need_you")!;
+  const reply = needYou.run(
+    { reason: "Approve the Duo push.", where: "tab", site: "duosecurity.com", until_left: "duosecurity.com" },
+    { botId: "school", signal: new AbortController().signal },
+  );
+  await Bun.sleep(50);
+  expect(answered).toEqual([]);
+  duoOpen = false;
+  expect(await reply).toBe("Kausthubh says he handled it on his side (for example approved the Duo push). Continue.");
+  expect(answered).toEqual([
+    { itemId: expect.any(String), answer: { type: "handled", how: "approved-elsewhere", heldMs: expect.any(Number) } },
+  ]);
+});
+
+test("a Duo card for a page that isn't open waits for him instead of clearing at once", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
+  const cards = createCards(log, () => crypto.randomUUID(), 80, {
+    pageOpen: async () => false,
+    answer: () => {
+      throw new Error("should not answer");
+    },
+    everyMs: 10,
+  });
+  const needYou = cards.tools.find((t) => t.name === "need_you")!;
+  expect(
+    await needYou.run(
+      { reason: "Approve the Duo push.", where: "tab", site: null, until_left: "duosecurity.com" },
+      { botId: "school", signal: new AbortController().signal },
+    ),
+  ).toStartWith("No answer yet.");
 });

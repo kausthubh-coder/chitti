@@ -1,0 +1,28 @@
+# School and study bots
+
+## Sub-features
+
+- Templates: `bot.create` with `template: "school"` or `"study"` writes `apps/server/src/bots/templates/<name>/AGENTS.md` into the bot folder, and rewrites it whenever the template changes. `memoryFrom: ["school"]` lets study read school's facts.
+- Chrome for bots: real-harness turns get the `chitti_chrome` MCP server (Playwright MCP over CDP to Chitti's own Chrome at `PORT + 10000`). Steps show "Used Chrome".
+- `fill_login`: matches any URL saved on a 1Password item, takes `item` to pick one, fills a username-only page and then the password page, submits with the form's button. NC State: Moodle → Unity ID Login → Microsoft email (the bot types kvnandim@ncsu.edu) → Microsoft password (`fill_login`, item `shib.ncsu.edu`) → Verification Required → Duo, which pushes by itself.
+- Duo card: `need_you` with `until_left: "duosecurity.com"` clears itself when no tab shows Duo anymore.
+- Kriyan: `planner_connect` posts a sign-in card linking `/api/kriyan/connect` (OAuth with PKCE to kriyan's Clerk, back to `/api/kriyan/callback`, token in `<home>/kriyan-oauth.json`). `planner_sync` upserts by key (links in `<home>/kriyan-links.json`), `planner_done` needs a receipt, `planner_read` reads.
+- Pages: `GET /api/bots/<id>/page/<path>` serves a bot's files under a sandbox CSP that blocks network calls. A folder holding an `OPENS` file (a date) answers 403 until that day. `[Title](page:lessons/x.html)` in a reply opens the viewer at `/b/<bot>/page/<path>`; Android opens it in the browser.
+- Uploads: `POST /api/bots/<id>/files?name=<folder/path>` writes into that path; a bare name goes to `files/`.
+
+## How to get to it (user POV)
+
+The school and study bots in the sidebar. The morning check runs at 8:00 and the study block at 8:45 as routines.
+
+## Driving it
+
+- Login flow without a real site: `bun run e2e:logins` (single page, two-step, named submit button).
+- Kriyan without his account: `bun test apps/server/src/planner` (fake MCP and fake OAuth servers).
+- Real Chrome: `CHITTI_HARNESS=real bun run dev`, create the school bot (`{"type":"bot.create","id":"school","about":"...","apps":[],"template":"school"}`), send it a read-only browsing task on a public page and look for "Used Chrome" steps and the answer.
+- Viewer: upload an HTML file to `lessons/...`, send `[Lesson](page:lessons/...)` to a fake-harness bot (it echoes the link), click it, check the iframe renders and `/b/<bot>/page/...` is the URL.
+
+## Gotchas
+
+- A real NC State sign-in reaches Duo, which pushes to his phone by itself. Warn him before testing it.
+- Chitti's Chrome is headed and stays open after a turn; stop a dev copy's Chrome over CDP (`Browser.close` on `http://127.0.0.1:<PORT+10000>/json/version`), never by killing Chrome processes.
+- Dev and production keep separate Chrome profiles and separate kriyan tokens, so each needs its own sign-in.

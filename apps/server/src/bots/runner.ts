@@ -1,6 +1,6 @@
 import { APPS, DESKTOP, type HarnessName, type Live, type Step } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
-import type { Harness, Limits, ToolServer, TurnResult } from "../harness/harness.ts";
+import type { BrowserServer, Harness, Limits, ToolServer, TurnResult } from "../harness/harness.ts";
 import type { Leases } from "../leases/leases.ts";
 import { factsFor, memoryBlock } from "../memory/memory.logic.ts";
 import { route } from "../router/router.logic.ts";
@@ -13,6 +13,7 @@ export type RunnerDeps = {
   leases: Leases;
   harnesses: Partial<Record<HarnessName, Harness>>;
   tools: (botId: string) => ToolServer;
+  browser?: (cwd: string) => Promise<BrowserServer | null>;
   home: string;
   sharedSkills: string | null;
   newId: () => string;
@@ -95,8 +96,9 @@ export function createRunner(deps: RunnerDeps) {
       return id;
     };
 
+    const browser = deps.browser ? await deps.browser(cwd).catch(() => null) : null;
     const result: TurnResult = await harnesses[harness]!.run(
-      { session, cwd, instructions, text, tools: deps.tools(botId), signal: controller.signal },
+      { session, cwd, instructions, text, tools: deps.tools(botId), browser, signal: controller.signal },
       (event) => {
         switch (event.type) {
           case "session": {
