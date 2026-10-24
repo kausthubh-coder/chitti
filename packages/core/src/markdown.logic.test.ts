@@ -12,13 +12,61 @@ test("bot replies keep paragraphs, line breaks, lists and links", () => {
       t: "ul",
       items: [
         [
-          { t: "b", v: "Nulaxy C1" },
+          { t: "b", c: [{ t: "text", v: "Nulaxy C1" }] },
           { t: "text", v: ", $29" },
         ],
         [
           { t: "text", v: "see " },
           { t: "link", v: "rtings.com/x", href: "https://rtings.com/x" },
         ],
+      ],
+    },
+  ]);
+});
+
+test("a link inside bold stays a link", () => {
+  expect(blocks("I'd get the **[Punk Rope](https://www.punkrope.com/p)**. It's **$17.99**.")).toEqual([
+    {
+      t: "p",
+      lines: [
+        [
+          { t: "text", v: "I'd get the " },
+          { t: "b", c: [{ t: "link", v: "Punk Rope", href: "https://www.punkrope.com/p" }] },
+          { t: "text", v: ". It's " },
+          { t: "b", c: [{ t: "text", v: "$17.99" }] },
+          { t: "text", v: "." },
+        ],
+      ],
+    },
+  ]);
+});
+
+test("headings, quotes, rules and strikethrough", () => {
+  expect(blocks("## Top picks\n> Prices from today\n\n---\n~~$30~~ $24")).toEqual([
+    { t: "h", level: 2, c: [{ t: "text", v: "Top picks" }] },
+    { t: "quote", lines: [[{ t: "text", v: "Prices from today" }]] },
+    { t: "hr" },
+    {
+      t: "p",
+      lines: [
+        [
+          { t: "s", c: [{ t: "text", v: "$30" }] },
+          { t: "text", v: " $24" },
+        ],
+      ],
+    },
+  ]);
+});
+
+test("a comparison table keeps its header and rows", () => {
+  expect(blocks("| Rope | Price |\n| --- | ---: |\n| **Boxer** | $23.99 |\n| RDX C2 | $15.99 |")).toEqual([
+    {
+      t: "table",
+      head: [[{ t: "text", v: "Rope" }], [{ t: "text", v: "Price" }]],
+      align: [null, "right"],
+      rows: [
+        [[{ t: "b", c: [{ t: "text", v: "Boxer" }] }], [{ t: "text", v: "$23.99" }]],
+        [[{ t: "text", v: "RDX C2" }], [{ t: "text", v: "$15.99" }]],
       ],
     },
   ]);
