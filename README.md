@@ -9,6 +9,7 @@ bun run setup   # once per checkout
 bun run dev     # server and web app
 bun run check   # lint, types, tests
 ```
+
 - `docs/design/plan.html`: architecture and decisions.
 - `docs/design/lab.html`: clickable mockups, desktop and phone.
 - `docs/design/logo/`: the logo set.

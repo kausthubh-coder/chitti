@@ -13,15 +13,15 @@ A team of bots that live on Kausthubh's Mac mini. Each bot has one chat; Chitti 
 
 ## Map
 
-| Where | What lives there |
-|---|---|
-| `apps/server/src/<feature>/` | the Bun server, one folder per feature (events, harness, router, bots, memory, leases, tools, usage, push) |
-| `apps/web/src/features/<feature>/` | the web app, one folder per screen; `src/ui/` holds tokens and shared pieces |
-| `apps/android/` | the Expo app; `modules/chitti-notifications/` is the Kotlin notification module |
-| `packages/core/src/` | what both clients and the server share: protocol schemas, the state reducer, pure logic |
-| `docs/build-brief.md` | every product decision; read it before changing behavior |
-| `docs/design/lab.html` | the approved look (source in `docs/design/lab-src/`) |
-| `docs/research/` | research notes with sources, cited by the brief |
+| Where                              | What lives there                                                                                           |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `apps/server/src/<feature>/`       | the Bun server, one folder per feature (events, harness, router, bots, memory, leases, tools, usage, push) |
+| `apps/web/src/features/<feature>/` | the web app, one folder per screen; `src/ui/` holds tokens and shared pieces                               |
+| `apps/android/`                    | the Expo app; `modules/chitti-notifications/` is the Kotlin notification module                            |
+| `packages/core/src/`               | what both clients and the server share: protocol schemas, the state reducer, pure logic                    |
+| `docs/build-brief.md`              | every product decision; read it before changing behavior                                                   |
+| `docs/design/lab.html`             | the approved look (source in `docs/design/lab-src/`)                                                       |
+| `docs/research/`                   | research notes with sources, cited by the brief                                                            |
 
 Each feature lives in one folder with its UI, logic and tests. Pure logic goes in `*.logic.ts`. No barrel files.
 
@@ -64,12 +64,12 @@ Each feature lives in one folder with its UI, logic and tests. Pure logic goes i
 
 ## Rules and what enforces them
 
-| Rule | Enforced by |
-|---|---|
-| bun only, never npm or npx | `packageManager` in package.json |
-| formatting and lint | `biome check` in `bun run check` |
-| strict types | `tsc` per package in `bun run check` |
-| a worktree never uses production data or port | `scripts/doctor.mjs` |
+| Rule                                          | Enforced by                          |
+| --------------------------------------------- | ------------------------------------ |
+| bun only, never npm or npx                    | `packageManager` in package.json     |
+| formatting and lint                           | `biome check` in `bun run check`     |
+| strict types                                  | `tsc` per package in `bun run check` |
+| a worktree never uses production data or port | `scripts/doctor.mjs`                 |
 
 When I correct you for the same thing twice, add the rule here and make something enforce it (`/correct`).
 

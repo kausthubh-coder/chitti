@@ -2,12 +2,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-  PRODUCTION_HOME,
-  PRODUCTION_PORT,
   git,
   inCloud,
   mainCheckout,
   otherCheckouts,
+  PRODUCTION_HOME,
+  PRODUCTION_PORT,
   readEnv,
   root,
   samePath,
@@ -31,7 +31,8 @@ existsSync(join(root, ".claude", "skills")) ? ok(".claude/skills is linked") : f
 
 const stamp = join(root, "node_modules", ".chitti-installed");
 if (!existsSync(stamp)) fail("dependencies not installed", SETUP);
-else if (statSync(stamp).mtimeMs < statSync(join(root, "bun.lock")).mtimeMs) fail("bun.lock changed since install", SETUP);
+else if (statSync(stamp).mtimeMs < statSync(join(root, "bun.lock")).mtimeMs)
+  fail("bun.lock changed since install", SETUP);
 else ok("dependencies match bun.lock");
 
 const env = readEnv();
@@ -58,7 +59,9 @@ if (!inCloud) {
     ? ok("codex is signed in")
     : fail("codex is not signed in", "ask Kausthubh; Codex uses his friend's ChatGPT plan");
   const claude = run("claude", ["auth", "status"]);
-  /"loggedIn": true/.test(claude.stdout) ? ok("claude is signed in") : fail("claude is not signed in", "`claude auth login`");
+  /"loggedIn": true/.test(claude.stdout)
+    ? ok("claude is signed in")
+    : fail("claude is not signed in", "`claude auth login`");
   try {
     const res = await fetch(`http://127.0.0.1:${PRODUCTION_PORT}/api/health`, { signal: AbortSignal.timeout(2000) });
     const body = await res.json();

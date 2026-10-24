@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { join } from "node:path";
-import { PRODUCTION_PORT, otherCheckouts, readEnv, root, writeEnv } from "./checkout.mjs";
+import { otherCheckouts, PRODUCTION_PORT, readEnv, root, writeEnv } from "./checkout.mjs";
 
 const log = (verb, msg) => console.log(`${verb.padEnd(9)} ${msg}`);
 const stop = (msg) => {
@@ -50,7 +50,10 @@ const bindable = (port) =>
     server.listen(port, "127.0.0.1", () => server.close(() => done(true)));
   });
 const free = async (port) =>
-  !taken.has(port) && !(await listening(port, "127.0.0.1")) && !(await listening(port, "::1")) && (await bindable(port));
+  !taken.has(port) &&
+  !(await listening(port, "127.0.0.1")) &&
+  !(await listening(port, "::1")) &&
+  (await bindable(port));
 
 const env = readEnv() ?? {};
 const kept = env.PORT && env.PORT_WEB && !taken.has(Number(env.PORT)) && !taken.has(Number(env.PORT_WEB));

@@ -1,4 +1,5 @@
 ---
+
 name: ship-chitti
 description: "Ship Chitti: merge the PR, deploy the server and web app to the Mac's LaunchAgent service, build the Android APK when it changed, check production, clean up. Use only when Kausthubh says ship, deploy, release, or merge and deploy."
 ---
@@ -8,7 +9,6 @@ description: "Ship Chitti: merge the PR, deploy the server and web app to the Ma
 Until `scripts/service.mjs` exists (it arrives with the LaunchAgent stage), ship stops after step 2 and says so.
 
 "Ship" is the go for every step below. When a step fails because of this change, fix it, rerun the checks, carry on.
-
 1. **Ready.**
    - `git status` is clean; `git fetch origin && git rebase origin/main` (never force-push a branch someone else uses).
    - `bun run check` passes.

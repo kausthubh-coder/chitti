@@ -1,4 +1,5 @@
 ---
+
 name: worktree-chitti
 description: "Make a checkout of Chitti ready and isolated: deps, ports, its own data folder, harness sign-ins. Use at the start of every task in a new worktree, when install, ports, data or harnesses look wrong, and before giving a helper agent its own checkout."
 ---
