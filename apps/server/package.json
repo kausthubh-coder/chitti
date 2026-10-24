@@ -1,0 +1,14 @@
+{
+  "name": "@chitti/server",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "dev": "bun --watch src/main.ts"
+  },
+  "dependencies": {
+    "@chitti/core": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

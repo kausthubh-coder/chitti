@@ -1,0 +1,83 @@
+# Chitti
+
+A team of bots that live on Kausthubh's Mac mini. Each bot has one chat; Chitti picks Codex or Claude for every message, drives the Mac's Chrome and apps through them, asks him through chat cards and phone notifications before paying or submitting, and remembers facts with their sources. He uses it from the web app on his laptop and the Android app; Tailscale is the login. What he cares about most: bots that get chores done without babysitting, and an app that looks as good as the design lab. Bun workspaces, TypeScript strict: a Bun server with a SQLite event log, a Vite + React + Tailwind web app, an Expo Android app.
+
+## Words we use
+
+- **you**: the agent reading this file. **me**: Kausthubh, the developer. **user**: also Kausthubh, as the person using Chitti.
+- **bot**: a named helper (school, inbox, infra) with its own folder, chat, memory and rules.
+- **harness**: Codex (`codex app-server`) or Claude (Agent SDK). A bot's chat stays one chat; the session under it changes.
+- **card**: a chat item that needs him: blocked (live screen, Take over), approval (pay, submit), question (A to E).
+- **event log**: every change is an event in SQLite; read models and clients are built by replaying it.
+- **lease**: who may use a Chrome tab, a native app, a site account or the whole Mac right now.
+
+## Map
+
+| Where | What lives there |
+|---|---|
+| `apps/server/src/<feature>/` | the Bun server, one folder per feature (events, harness, router, bots, memory, leases, tools, usage, push) |
+| `apps/web/src/features/<feature>/` | the web app, one folder per screen; `src/ui/` holds tokens and shared pieces |
+| `apps/android/` | the Expo app; `modules/chitti-notifications/` is the Kotlin notification module |
+| `packages/core/src/` | what both clients and the server share: protocol schemas, the state reducer, pure logic |
+| `docs/build-brief.md` | every product decision; read it before changing behavior |
+| `docs/design/lab.html` | the approved look (source in `docs/design/lab-src/`) |
+| `docs/research/` | research notes with sources, cited by the brief |
+
+Each feature lives in one folder with its UI, logic and tests. Pure logic goes in `*.logic.ts`. No barrel files.
+
+## Commands
+
+- Setup a fresh worktree: `bun run setup` (installs, links skills, picks ports, gives the checkout its own data folder, runs the doctor)
+- Doctor: `bun run doctor` (run it first when anything looks off)
+- Dev: `bun run dev` (server on `PORT`, web on `PORT_WEB`, both from `.env.local`; ready when it prints `chitti dev: open ...`)
+- Remove a worktree: `node scripts/remove.mjs <path>`
+- Test one file: `bun test <path>`
+- Typecheck and lint: `bun run typecheck`, `bun run lint` (`bun run format` fixes formatting)
+- Full check (CI runs this): `bun run check`
+
+## Start and ship
+
+- Every task in a new worktree starts with the `worktree-chitti` skill.
+- Helpers get their own worktree through the same skill. Never two agents in one checkout, and never edit the main checkout at `~/dev/chitti`.
+- Ship only with the `ship-chitti` skill, when I say ship, deploy or release.
+
+## Proving a change works
+
+- Done means you saw it work. Use the `verify-chitti` skill to drive the web app and the Android emulator and capture evidence.
+- Test with real-shaped data: the doctor's data folder (`.chitti-dev/`) starts empty; `CHITTI_SEED=lab bun run dev` loads the lab's five bots.
+- Set `CHITTI_HARNESS=fake` in `.env.local` for UI work so no model usage is spent; use the real harnesses to prove harness or router changes.
+- A test calls the code the way its users do and asserts the exact result. Never edit or delete a test to make it pass.
+- A skipped check is not a pass. Report what you ran, what you saw, and what you did not check.
+
+## Working with me
+
+- A question gets an answer, not an action. When I ask for a plan, plan.
+- Extend what exists. Propose a rewrite only in a plan, and wait.
+
+## How we write code
+
+- Boring and explicit over clever. Names you can grep. A wrapper with one caller gets inlined.
+- No comments in code. If something needs explaining, rename it or restructure it; the why goes in the PR.
+- Deep modules with small interfaces, at seams that really vary (Harness, EventLog, Leases, ToolGateway, Memory, Usage).
+- Wire messages are Zod schemas in `packages/core/src/protocol.ts`; never hand-write a type the schema already gives.
+- One way to do each thing. Finish migrations and delete the old way in the same change.
+
+## Rules and what enforces them
+
+| Rule | Enforced by |
+|---|---|
+| bun only, never npm or npx | `packageManager` in package.json |
+| formatting and lint | `biome check` in `bun run check` |
+| strict types | `tsc` per package in `bun run check` |
+| a worktree never uses production data or port | `scripts/doctor.mjs` |
+
+When I correct you for the same thing twice, add the rule here and make something enforce it (`/correct`).
+
+## Safety
+
+- Production data is `~/.chitti/` and the service on port 4870. Worktrees use `.chitti-dev/` and their own ports. Never write to production data from a worktree.
+- Never print, log or pass to a model a password, code or token: `fill_login` types them, models only see "filled" or "failed".
+- The 1Password token lives in the keychain (`op-agent-token`); read it at runtime, never copy it into files.
+- Payments and submissions always wait for his approval card.
+- Stop only processes you started, by the PID you captured.
+- Git: every change goes through a PR into `main`; merge your own PR when CI is green.

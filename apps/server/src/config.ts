@@ -1,0 +1,22 @@
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+
+export type Config = {
+  port: number;
+  host: string;
+  home: string;
+  webDist: string;
+  version: string;
+};
+
+export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
+  const port = Number(env.PORT);
+  if (!Number.isInteger(port) || port <= 0) throw new Error("PORT is not set; run `bun run setup` or set PORT");
+  return {
+    port,
+    host: env.HOST ?? "127.0.0.1",
+    home: resolve(env.CHITTI_HOME ?? join(homedir(), ".chitti")),
+    webDist: resolve(import.meta.dir, "../../web/dist"),
+    version: env.CHITTI_VERSION ?? "dev",
+  };
+}
