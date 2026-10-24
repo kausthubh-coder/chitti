@@ -1,0 +1,25 @@
+# Android app
+
+## Sub-features
+
+- Home: logo header, round Settings, Search and New bot buttons, bots sorted needs-you first with live blobs, the floating nav pill with a needs-you badge.
+- Chat: floating Back, name pill (details) and screen buttons; bubbles; steps line; question, approval (fingerprint) and blocked cards with the Mac's live screen; the composer with send and stop.
+- Take over and watch: a full-screen WebView of the web app's `/screen/<bot>` route (Screen Sharing over noVNC, Keys, Esc, Paste, Give back).
+- Connections, Memory, Usage, Settings, New bot and details sheets, Search, share-to-Chitti (`ACTION_SEND` text picks a bot and drafts it).
+- Notifications: one ongoing live-status notification (promoted on Android 16) and an alert per new card; approval alerts have Approve (opens the app, fingerprint, approves) and Deny (answers the server natively).
+
+## How to get to it (user POV)
+
+Open Chitti. Deep links: `chitti://b/<bot>`, `chitti://memory`, `chitti://settings`, `chitti://approve/<bot>/<item>`.
+
+## Driving it with adb
+
+`scripts/e2e/adb.sh` wraps adb for `emulator-5580`: `ui` prints the visible labels with their centers, `tapon "<label>"` taps one, `tap x y`, `text "..."`, `key KEYCODE_HOME`, `open /b/school`, `shot <name>` (saves `.verify/android/<name>.png`). Labels in `ui` are cut at 70 characters, so prefer `open` deep links for long ones. WebView content (take over) isn't in `ui`; tap by position: "Give back" is near `640 2725`.
+- Notifications: `adb -s emulator-5580 shell cmd statusbar expand-notifications`, then `ui` shows "Approve" and "Deny" once the alert is expanded (`tapon Expand` first). Read what was posted with `adb shell dumpsys notification --noredact | rg -A30 "pkg=dev.kausthubh.chitti" | rg "android.title="`.
+- Make a card from the Mac side with the fake harness: `curl -s -XPOST 127.0.0.1:$PORT/api/commands -H 'content-type: application/json' -d '{"commandId":"<uuid>","command":{"type":"chat.send","botId":"<idle bot>","text":"approve: Pay $5 for X?"}}'`. A bot with a running turn takes the message as a steer, not a new card.
+
+## Gotchas
+
+- The emulator has no fingerprint enrolled, so approval falls through to approve; on his phone it shows BiometricPrompt.
+- Android freezes background apps within seconds. Alerts while the app is in the background only arrive while bots are active (the foreground service), until FCM's service-account key is in place.
+- After a reinstall, the app's notifications are cleared; the server address in Settings survives `install -r`.
