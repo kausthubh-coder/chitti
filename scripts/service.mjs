@@ -73,8 +73,14 @@ async function deploy(ref) {
     : null;
   writeFileSync(PLIST, plist(sha));
   spawnSync("launchctl", ["bootout", `gui/${uid}/${LABEL}`], { stdio: "ignore" });
-  for (let i = 0; i < 20 && (await health()); i++) await sleep(250);
-  run("launchctl", ["bootstrap", `gui/${uid}`, PLIST]);
+  const loaded = () => spawnSync("launchctl", ["print", `gui/${uid}/${LABEL}`], { stdio: "ignore" }).status === 0;
+  for (let i = 0; i < 40 && (loaded() || (await health())); i++) await sleep(250);
+  for (let attempt = 1; ; attempt++) {
+    const r = spawnSync("launchctl", ["bootstrap", `gui/${uid}`, PLIST], { encoding: "utf8" });
+    if (r.status === 0) break;
+    if (attempt === 5) throw new Error(`launchctl bootstrap failed: ${(r.stderr || r.stdout).trim()}`);
+    await sleep(1000);
+  }
   for (let i = 0; i < 80; i++) {
     const h = await health();
     if (h?.version === sha) {
