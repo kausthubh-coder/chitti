@@ -27,12 +27,12 @@ test("approving a payment echoes the amount, and nothing odd when the button has
   ).toBe("You approved");
 });
 
-test("a Duo card clears by itself once the Duo page is gone, and the bot hears he handled it", async () => {
+test("a Duo card clears by itself once the watch says he's done, and the bot hears he handled it", async () => {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
-  let duoOpen = true;
+  let done = false;
   const answered: { itemId: string; answer: CardAnswer }[] = [];
   const cards = createCards(log, () => crypto.randomUUID(), 60_000, {
-    pageOpen: async (host) => host === "duosecurity.com" && duoOpen,
+    leaving: async (host) => (host === "duosecurity.com" ? async () => done : null),
     answer: (_botId, itemId, answer) => {
       answered.push({ itemId, answer });
       cards.deliver(itemId, answer);
@@ -46,17 +46,19 @@ test("a Duo card clears by itself once the Duo page is gone, and the bot hears h
   );
   await Bun.sleep(50);
   expect(answered).toEqual([]);
-  duoOpen = false;
+  done = true;
   expect(await reply).toBe("Kausthubh says he handled it on his side (for example approved the Duo push). Continue.");
   expect(answered).toEqual([
     { itemId: expect.any(String), answer: { type: "handled", how: "approved-elsewhere", heldMs: expect.any(Number) } },
   ]);
 });
 
-test("a Duo card for a page that isn't open waits for him instead of clearing at once", async () => {
+test("a Duo card keeps waiting while reading Chrome fails", async () => {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
-  const cards = createCards(log, () => crypto.randomUUID(), 80, {
-    pageOpen: async () => false,
+  const cards = createCards(log, () => crypto.randomUUID(), 120, {
+    leaving: async () => async () => {
+      throw new Error("Chrome is busy");
+    },
     answer: () => {
       throw new Error("should not answer");
     },
@@ -69,4 +71,42 @@ test("a Duo card for a page that isn't open waits for him instead of clearing at
       { botId: "school", signal: new AbortController().signal },
     ),
   ).toStartWith("No answer yet.");
+});
+
+test("asking again for the same open card reuses it instead of posting another", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
+  log.append({
+    type: "bot.created",
+    bot: {
+      id: "school",
+      color: "blue",
+      blob: 0,
+      about: "",
+      task: "",
+      apps: [],
+      skills: [],
+      prefers: null,
+      createdAt: 0,
+    },
+  });
+  const cards = createCards(log, () => crypto.randomUUID(), 60_000, null);
+  const card = {
+    type: "approval" as const,
+    action: "other" as const,
+    title: "Connect kriyan",
+    rows: [],
+    confirm: "Done",
+    decline: "Not now",
+  };
+  const first = new AbortController();
+  void cards.ask("school", card, first.signal, null, true);
+  await Bun.sleep(5);
+  first.abort();
+  const second = cards.ask("school", card, new AbortController().signal, null, true);
+  await Bun.sleep(5);
+  const posted = log.since(0).filter((e) => e.type === "item.added");
+  expect(posted).toHaveLength(1);
+  const id = posted[0]!.type === "item.added" ? posted[0]!.item.id : "";
+  expect(cards.deliver(id, { type: "approve" })).toBe(true);
+  expect(await second).toEqual({ type: "approve" });
 });

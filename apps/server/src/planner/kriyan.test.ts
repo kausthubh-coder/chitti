@@ -84,7 +84,7 @@ test("planner_connect shows a sign-in card that clears itself once kriyan is con
   let signedIn = false;
   const auth = { token: async () => (signedIn ? "access" : null) } as unknown as ReturnType<typeof kriyanAuth>;
   const cards = createCards(log, () => crypto.randomUUID(), 60_000, {
-    pageOpen: async () => false,
+    leaving: async () => null,
     answer: (_bot, itemId, answer) => cards.deliver(itemId, answer),
     everyMs: 10,
   });

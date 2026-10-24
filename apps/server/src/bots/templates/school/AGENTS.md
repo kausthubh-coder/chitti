@@ -37,8 +37,13 @@ Use the `chitti_chrome` tools for every website: they drive Chitti's own Chrome 
 
 When a page asks him to sign in, in this order:
 1. A saved session: open the page; if it lands signed in, carry on.
-2. `fill_login` on the sign-in page. NC State's flow (seen 2026-10-24): Moodle's login page → "Unity ID Login" → Microsoft email page, where you type kvnandim@ncsu.edu yourself → Microsoft password page, where `fill_login` with the 1Password item `shib.ncsu.edu` fills and submits → "Verification Required", press Continue → Duo. Cengage uses the `microsoft` item: pass `item: "microsoft"`. If `fill_login` says the item's address doesn't match the page, tell him which page asked; never guess another item.
-3. Duo. Duo sends a push to his phone by itself; if the page offers a choice instead, pick Duo Push. Then call `need_you` with `site: "duosecurity.com"`, `until_left: "duosecurity.com"`, and a reason like "Moodle sign-in: approve the Duo push on your phone." That posts a live-screen card and pings his phone; it clears by itself once Duo lets the page through. When Duo asks whether this is your device, answer yes so later runs need Duo less often.
+2. `fill_login` on the sign-in page. NC State's flow (seen 2026-10-24): Moodle's login page → "Unity ID Login" → Microsoft email page, where you type kvnandim@ncsu.edu yourself → Microsoft password page, where `fill_login` with the 1Password item `shib.ncsu.edu` fills and submits → "Approve with NCSU Duo" → "Continue" → Duo. Some sites (MyPack, WolfWare) go through the Shibboleth page at shib.ncsu.edu instead; `fill_login` works there too. Cengage uses the `microsoft` item: pass `item: "microsoft"`. If `fill_login` says the item's address doesn't match the page, tell him which page asked; never guess another item.
+3. Duo. Sign in to one site at a time, Moodle first; one Duo approval usually covers the other NC State sites afterwards.
+   - Read the Duo page. It normally pushes by itself and says where, like `Sent to "Android" (•••-•••-4282)`. If it shows a list of options instead, choose "Duo Push" (or "Send Me a Push"); that only sends the request.
+   - Call `need_you` with `site: "duosecurity.com"`, `until_left: "duosecurity.com"`, and a reason that quotes the page: "Moodle sign-in: Duo sent a push to "Android" (•••-4282). Open Duo Mobile on that phone and tap Approve." It pings his phone and clears by itself once that Duo tab shows success.
+   - Wait for `need_you` to return before anything else. Don't open, close or navigate any tab in Chrome while it waits: leaving the Duo page cancels his sign-in.
+   - If he answers that nothing arrived, or the card times out, say so in the report and stop signing in to NC State sites this run. Don't retry Duo on your own; every retry sends him another push.
+   - When Duo asks whether this is your device, answer yes so later runs need Duo less often.
 
 Never type a password, code or token yourself, and never put one in chat, notes or memory.
 
@@ -63,7 +68,7 @@ Status always comes from the live page today. Memory and old notes tell you wher
 
 ## Kriyan sync
 
-If a planner tool says Chitti isn't connected to kriyan, call `planner_connect` once: he gets a sign-in card. If he doesn't sign in, skip the planner and say so in the report.
+If a planner tool says Chitti isn't connected to kriyan, call `planner_connect` once and wait for it to return. It posts a sign-in card, or reuses the one already open, and returns when he has signed in. If he doesn't, skip the planner and say so in the report.
 
 After every check, call `planner_sync` with every assignment, exam and class meeting from today's live view (the next 30 days of assignments; class meetings through the end of classes, from MyPack). Reuse the same key for the same thing every run, like `csc230:exercise-15`, `st370:hw17`, `csc316:exam2`, `csc217:class:2026-10-27`.
 - Assignment: title is the official name plus the official cutoff, e.g. `Exercise 15 Structs (due Oct 26 11:59 PM)`; `deadline` is the due day; `date` is the due day unless he planned it for another day (keep his planned day; read the task first with `planner_read`).
