@@ -53,3 +53,16 @@ test("a rejected command stays rejected and writes nothing", () => {
   });
   expect(log.state().seq).toBe(0);
 });
+
+test("events a listener appends are delivered after the event that caused them", () => {
+  const log = openEventLog(tempDb());
+  const order: string[] = [];
+  log.subscribe((e) => {
+    if (e.type === "bot.created")
+      log.append({ type: "item.added", item: { kind: "user", id: "m1", botId: "school", at: 1, text: "hi" } });
+  });
+  log.subscribe((e) => order.push(`${e.seq}:${e.type}`));
+  log.append({ type: "bot.created", bot });
+  expect(order).toEqual(["1:bot.created", "2:item.added"]);
+  expect(log.state().seq).toBe(2);
+});

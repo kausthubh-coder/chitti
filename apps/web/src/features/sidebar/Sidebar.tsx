@@ -6,6 +6,7 @@ import { navigate, type Route } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Logo } from "../../ui/Logo";
+import { PAGES } from "../pages";
 import { YouMenu } from "./YouMenu";
 
 export function Sidebar({
@@ -77,6 +78,19 @@ export function Sidebar({
         ) : null}
       </nav>
       <div className="foot" ref={foot}>
+        {PAGES.map((p) => (
+          <button
+            key={p.name}
+            type="button"
+            className="navi"
+            aria-current={route.name === p.name ? "page" : undefined}
+            aria-label={p.label}
+            title={p.label}
+            onClick={() => navigate({ name: p.name })}
+          >
+            <p.icon className="i" />
+          </button>
+        ))}
         <span className="grow" />
         <button
           type="button"

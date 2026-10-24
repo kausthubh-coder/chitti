@@ -1,4 +1,4 @@
-import { type AppState, BotColor, type Command, type EventBody } from "@chitti/core/protocol";
+import { type AppState, BotColor, type Command, type EventBody, TEAM } from "@chitti/core/protocol";
 import { answerItem } from "../cards/cards.ts";
 
 export class Rejected extends Error {}
@@ -59,5 +59,68 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
     case "turn.stop":
       bot(command.botId);
       return [];
+    case "fact.add":
+      if (command.scope !== TEAM) bot(command.scope);
+      return [
+        {
+          type: "fact.added",
+          fact: {
+            id: newId(),
+            scope: command.scope,
+            text: command.text.trim(),
+            source: "you said it",
+            at: now,
+            pinned: false,
+          },
+        },
+      ];
+    case "fact.update":
+      if (!state.facts[command.factId]) throw new Rejected("That fact is gone.");
+      return [{ type: "fact.updated", factId: command.factId, patch: command.patch }];
+    case "fact.remove":
+      if (!state.facts[command.factId]) throw new Rejected("That fact is gone.");
+      return [{ type: "fact.removed", factId: command.factId }];
+    case "tidy.resolve": {
+      const proposal = state.tidy[command.proposalId];
+      if (!proposal) throw new Rejected("That suggestion is gone.");
+      const resolved: EventBody = { type: "tidy.resolved", proposalId: proposal.id, accepted: command.accept };
+      if (!command.accept) return [resolved];
+      const live = proposal.factIds.filter((id) => state.facts[id]);
+      const first = state.facts[live[0] ?? ""];
+      if (!first) return [resolved];
+      if (proposal.kind === "forget")
+        return [resolved, ...live.map((factId): EventBody => ({ type: "fact.removed", factId }))];
+      return [
+        resolved,
+        ...live.slice(1).map((factId): EventBody => ({ type: "fact.removed", factId })),
+        { type: "fact.updated", factId: first.id, patch: { text: proposal.text ?? first.text } },
+      ];
+    }
+    case "routine.add":
+      bot(command.botId);
+      return [
+        {
+          type: "routine.added",
+          routine: {
+            id: newId(),
+            botId: command.botId,
+            title: command.title.trim(),
+            prompt: command.prompt.trim(),
+            schedule: command.schedule,
+            enabled: true,
+            createdAt: now,
+            lastRunAt: null,
+          },
+        },
+      ];
+    case "routine.update":
+      if (!state.routines[command.routineId]) throw new Rejected("That routine is gone.");
+      return [{ type: "routine.updated", routineId: command.routineId, patch: command.patch }];
+    case "routine.remove":
+      if (!state.routines[command.routineId]) throw new Rejected("That routine is gone.");
+      return [{ type: "routine.removed", routineId: command.routineId }];
+    case "routine.run":
+      if (!state.routines[command.routineId]) throw new Rejected("That routine is gone.");
+      return [{ type: "routine.ran", routineId: command.routineId }];
   }
 }

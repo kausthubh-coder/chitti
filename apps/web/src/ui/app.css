@@ -337,3 +337,86 @@ html {
   min-height: 44px;
   padding: 11px 0;
 }
+
+.cx .fact .acts .btn.on {
+  color: var(--ink);
+}
+.cx .fact.pinned > .dot {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 3.5px var(--c);
+}
+.cx .factedit {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.cx .factedit .in {
+  min-height: 36px;
+  padding: 0 12px;
+}
+.cx .addfact {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0 0;
+  color: var(--ink3);
+}
+.cx .addfact .in {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 20px;
+  background: var(--bubble);
+}
+.cx .meta.pad {
+  padding: 12px 0;
+}
+.cx .lrow.wide {
+  width: 100%;
+  text-align: left;
+}
+.cx .lrow.routine .btn.ico {
+  width: 32px;
+  height: 32px;
+  opacity: 0;
+}
+.cx .lrow.routine:hover .btn.ico,
+.cx .lrow.routine .btn.ico:focus-visible {
+  opacity: 1;
+}
+.cx.phone .lrow.routine .btn.ico {
+  opacity: 1;
+  width: 44px;
+  height: 44px;
+}
+.cx .routineform {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0 4px;
+}
+.cx .routineform .in {
+  min-height: 40px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+.cx .routineform textarea.in {
+  padding: 10px 14px;
+}
+.cx .routineform .when {
+  display: grid;
+  grid-template-columns: 1fr 120px;
+  gap: 8px;
+}
+.cx .routineform select.in {
+  appearance: none;
+}
+.cx .routineform .acts {
+  display: flex;
+  gap: 8px;
+}
+.cx.phone .navpill {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+}
+.cx.phone .scroll > .page {
+  padding-bottom: 120px;
+}

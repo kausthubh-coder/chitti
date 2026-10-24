@@ -29,7 +29,11 @@ test("new bots get the next unused color and refuse duplicate names", () => {
   ]);
   const created = first[0];
   if (created?.type !== "bot.created") throw new Error("expected bot.created");
-  const state = { seq: 1, bots: { money: { bot: created.bot, items: [], turn: null, harness: null, sessions: {} } } };
+  const state = {
+    ...emptyState(),
+    seq: 1,
+    bots: { money: { bot: created.bot, items: [], turn: null, harness: null, sessions: {} } },
+  };
   expect(() => decide(state, { type: "bot.create", id: "money", about: "", apps: [] }, 11, id)).toThrow(
     "There's already a bot named money.",
   );
@@ -55,6 +59,7 @@ test("answering a question echoes the choice as his message; a second answer is 
     },
   };
   const state = {
+    ...emptyState(),
     seq: 2,
     bots: {
       inbox: {
@@ -97,4 +102,41 @@ test("answering a question echoes the choice as his message; a second answer is 
       id,
     ),
   ).toThrow("That card was already answered.");
+});
+
+test("accepting a merge keeps one fact with the merged text and forgets the rest; declining changes nothing", () => {
+  const fact = (id: string, text: string) => ({
+    id,
+    scope: "team",
+    text,
+    source: "learned from chats",
+    at: 1,
+    pinned: false,
+  });
+  const state = {
+    ...emptyState(),
+    seq: 3,
+    facts: {
+      f1: fact("f1", "Prefers brief answers."),
+      f2: fact("f2", "Likes short replies; reads on his phone between classes."),
+    },
+    tidy: {
+      p1: {
+        id: "p1",
+        kind: "merge" as const,
+        factIds: ["f2", "f1"],
+        text: "Likes short replies; reads on his phone between classes.",
+        reason: "same idea",
+        at: 2,
+      },
+    },
+  };
+  expect(decide(state, { type: "tidy.resolve", proposalId: "p1", accept: true }, 9, id)).toEqual([
+    { type: "tidy.resolved", proposalId: "p1", accepted: true },
+    { type: "fact.removed", factId: "f1" },
+    { type: "fact.updated", factId: "f2", patch: { text: "Likes short replies; reads on his phone between classes." } },
+  ]);
+  expect(decide(state, { type: "tidy.resolve", proposalId: "p1", accept: false }, 9, id)).toEqual([
+    { type: "tidy.resolved", proposalId: "p1", accepted: false },
+  ]);
 });

@@ -1,4 +1,4 @@
-import type { Bot, ChatItem, EventBody } from "@chitti/core/protocol";
+import type { Bot, ChatItem, EventBody, Routine } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 
 export function labEvents(now = Date.now()): EventBody[] {
@@ -149,9 +149,80 @@ export function labEvents(now = Date.now()): EventBody[] {
     bot("errands", ago(1688), "Booked Tue Oct 28 at 4:30 with Dr. Patel. It's on your calendar."),
   ];
 
+  const days = (d: number) => now - d * 86_400_000;
+  const fact = (scope: string, text: string, source: string, at: number): EventBody => ({
+    type: "fact.added",
+    fact: { id: id(), scope, text, source, at, pinned: false },
+  });
+  const facts: EventBody[] = [
+    fact("team", "Goes by Kausthubh; Eastern time.", "you said it", days(22)),
+    fact("team", "Purchases use the Visa ending 4242, and always ask first.", "you said it", days(21)),
+    fact("team", "Prefers brief answers.", "learned from chats", days(14)),
+    fact("team", "Likes short replies; reads on his phone between classes.", "learned from chats", days(0)),
+    fact("team", "Dentist: Dr. Patel at BrightSmile, afternoons only.", "errands", days(0)),
+    fact("school", "Courses: Econ 201, CS 220, Writing 150.", "Moodle", days(4)),
+    fact("school", "Submissions need your OK, even when finished early.", "you said it", days(21)),
+    fact("school", "Problem Set 4 is due Mon Oct 27, 11:59 PM.", "Moodle", days(0)),
+    fact("inbox", "Never unsubscribe from school or bank senders.", "you said it", days(12)),
+    fact("inbox", "Keep Lenny's Newsletter.", "your answer", days(0)),
+    fact("infra", "Domains renew through Cloudflare Registrar.", "Cloudflare", days(6)),
+    fact("research", "Under $40 unless told otherwise.", "you said it", days(0)),
+  ];
+  const routine = (botId: string, title: string, prompt: string, schedule: Routine["schedule"]): EventBody => ({
+    type: "routine.added",
+    routine: { id: id(), botId, title, prompt, schedule, enabled: true, createdAt: now, lastRunAt: null },
+  });
+  const everyDay = [0, 1, 2, 3, 4, 5, 6];
+  const routines: EventBody[] = [
+    routine("school", "Check Moodle for new work", "Look for new assignments and due dates on Moodle.", {
+      kind: "weekly",
+      time: "16:00",
+      days: [1, 2, 3, 4, 5],
+    }),
+    routine("inbox", "Morning cleanup", "Archive newsletters and promos; ask before unsubscribing.", {
+      kind: "weekly",
+      time: "07:00",
+      days: everyDay,
+    }),
+    routine("infra", "Renewals", "Check domains and subscriptions that renew this month.", {
+      kind: "monthly",
+      time: "09:00",
+      day: 1,
+    }),
+  ];
+
   return [
     ...bots.map((b): EventBody => ({ type: "bot.created", bot: b })),
     ...items.map((item): EventBody => ({ type: "item.added", item })),
+    ...facts,
+    ...routines,
+    {
+      type: "tidy.proposed",
+      proposal: {
+        id: id(),
+        kind: "merge",
+        factIds: [facts[3], facts[2]].map((e) => (e?.type === "fact.added" ? e.fact.id : "")),
+        text: "Likes short replies; reads on his phone between classes.",
+        reason: "Both say he wants short answers.",
+        at: now,
+      },
+    },
+    ...(["school", "inbox", "research", "infra"] as const).flatMap((botId, i): EventBody[] => [
+      {
+        type: "session.started",
+        botId,
+        harness: botId === "inbox" ? "claude" : "codex",
+        session: `seed-session-${botId}`,
+        reason: "first",
+      },
+      {
+        type: "session.usage",
+        botId,
+        harness: botId === "inbox" ? "claude" : "codex",
+        usedTokens: [82_000, 126_000, 36_000, 24_000][i]!,
+        windowTokens: 200_000,
+      },
+    ]),
     { type: "turn.started", botId: "research", turnId: "seed-turn", harness: "codex" },
   ];
 }

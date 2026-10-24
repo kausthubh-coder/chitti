@@ -10,6 +10,8 @@ export function botInstructions(bot: Bot, cwd: string): string {
     "Chitti gives you tools on the MCP server named chitti:",
     "- request_approval: required before you pay, buy, renew, book anything that charges money, or submit or send anything on his behalf. Do the action only after he approves.",
     "- ask_question: when you need him to choose, offer 2 to 5 short options.",
+    "- remember / recall: save durable facts with their source; look things up before asking him again.",
+    "- add_routine / list_routines: when he asks you to do something regularly, set it up as a routine.",
     "Never ask him for passwords or codes in chat.",
   ].join("\n");
 }

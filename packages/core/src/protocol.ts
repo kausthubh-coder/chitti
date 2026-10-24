@@ -74,6 +74,54 @@ export const CardAnswer = z.discriminatedUnion("type", [
 ]);
 export type CardAnswer = z.infer<typeof CardAnswer>;
 
+export const TEAM = "team";
+
+export const Fact = z.object({
+  id: z.string(),
+  scope: z.string(),
+  text: z.string().min(1).max(500),
+  source: z.string().max(80),
+  at: z.number(),
+  pinned: z.boolean(),
+});
+export type Fact = z.infer<typeof Fact>;
+
+export const Schedule = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("weekly"),
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    days: z.array(z.number().int().min(0).max(6)).min(1),
+  }),
+  z.object({
+    kind: z.literal("monthly"),
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    day: z.number().int().min(1).max(28),
+  }),
+]);
+export type Schedule = z.infer<typeof Schedule>;
+
+export const Routine = z.object({
+  id: z.string(),
+  botId: z.string(),
+  title: z.string().min(1).max(80),
+  prompt: z.string().min(1).max(2000),
+  schedule: Schedule,
+  enabled: z.boolean(),
+  createdAt: z.number(),
+  lastRunAt: z.number().nullable(),
+});
+export type Routine = z.infer<typeof Routine>;
+
+export const TidyProposal = z.object({
+  id: z.string(),
+  kind: z.enum(["merge", "forget", "rewrite"]),
+  factIds: z.array(z.string()).min(1),
+  text: z.string().nullable(),
+  reason: z.string(),
+  at: z.number(),
+});
+export type TidyProposal = z.infer<typeof TidyProposal>;
+
 const ItemBase = { id: z.string(), botId: z.string(), at: z.number() };
 
 export const ChatItem = z.discriminatedUnion("kind", [
@@ -117,6 +165,30 @@ export const EventBody = z.discriminatedUnion("type", [
     session: z.string(),
     reason: z.enum(["first", "switch", "rotate"]),
   }),
+  z.object({
+    type: z.literal("session.usage"),
+    botId: z.string(),
+    harness: HarnessName,
+    usedTokens: z.number(),
+    windowTokens: z.number().nullable(),
+  }),
+  z.object({ type: z.literal("fact.added"), fact: Fact }),
+  z.object({
+    type: z.literal("fact.updated"),
+    factId: z.string(),
+    patch: Fact.pick({ text: true, pinned: true, scope: true }).partial(),
+  }),
+  z.object({ type: z.literal("fact.removed"), factId: z.string() }),
+  z.object({ type: z.literal("tidy.proposed"), proposal: TidyProposal }),
+  z.object({ type: z.literal("tidy.resolved"), proposalId: z.string(), accepted: z.boolean() }),
+  z.object({ type: z.literal("routine.added"), routine: Routine }),
+  z.object({
+    type: z.literal("routine.updated"),
+    routineId: z.string(),
+    patch: Routine.pick({ title: true, prompt: true, schedule: true, enabled: true }).partial(),
+  }),
+  z.object({ type: z.literal("routine.removed"), routineId: z.string() }),
+  z.object({ type: z.literal("routine.ran"), routineId: z.string() }),
 ]);
 export type EventBody = z.infer<typeof EventBody>;
 
@@ -139,6 +211,28 @@ export const Command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("chat.send"), botId: z.string(), text: z.string().min(1).max(20000) }),
   z.object({ type: z.literal("card.answer"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
   z.object({ type: z.literal("turn.stop"), botId: z.string() }),
+  z.object({ type: z.literal("fact.add"), scope: z.string(), text: z.string().min(1).max(500) }),
+  z.object({
+    type: z.literal("fact.update"),
+    factId: z.string(),
+    patch: Fact.pick({ text: true, pinned: true }).partial(),
+  }),
+  z.object({ type: z.literal("fact.remove"), factId: z.string() }),
+  z.object({ type: z.literal("tidy.resolve"), proposalId: z.string(), accept: z.boolean() }),
+  z.object({
+    type: z.literal("routine.add"),
+    botId: z.string(),
+    title: z.string().min(1).max(80),
+    prompt: z.string().min(1).max(2000),
+    schedule: Schedule,
+  }),
+  z.object({
+    type: z.literal("routine.update"),
+    routineId: z.string(),
+    patch: Routine.pick({ title: true, prompt: true, schedule: true, enabled: true }).partial(),
+  }),
+  z.object({ type: z.literal("routine.remove"), routineId: z.string() }),
+  z.object({ type: z.literal("routine.run"), routineId: z.string() }),
 ]);
 export type Command = z.infer<typeof Command>;
 
@@ -164,10 +258,21 @@ export type BotState = {
   items: ChatItem[];
   turn: { id: string; harness: HarnessName; startedAt: number } | null;
   harness: HarnessName | null;
-  sessions: Partial<Record<HarnessName, { session: string; startedAt: number }>>;
+  sessions: Partial<Record<HarnessName, SessionState>>;
+};
+
+export type SessionState = {
+  session: string;
+  startedAt: number;
+  lastTurnAt: number;
+  usedTokens: number;
+  windowTokens: number | null;
 };
 
 export type AppState = {
   seq: number;
   bots: Record<string, BotState>;
+  facts: Record<string, Fact>;
+  tidy: Record<string, TidyProposal>;
+  routines: Record<string, Routine>;
 };

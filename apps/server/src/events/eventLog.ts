@@ -45,16 +45,30 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     bodies.map((body) => {
       const at = now();
       const botId =
-        body.type === "bot.created" ? body.bot.id : body.type === "item.added" ? body.item.botId : body.botId;
+        body.type === "bot.created"
+          ? body.bot.id
+          : body.type === "item.added"
+            ? body.item.botId
+            : "botId" in body
+              ? body.botId
+              : null;
       const { seq } = insert.get(body.type, botId, at, commandId, JSON.stringify(body))!;
       return { ...body, seq, at } as ChittiEvent;
     }),
   );
 
+  const outbox: ChittiEvent[] = [];
+  let delivering = false;
+
   function publish(events: ChittiEvent[]) {
-    for (const event of events) {
-      state = applyEvent(state, event);
-      for (const listener of listeners) listener(event);
+    for (const event of events) state = applyEvent(state, event);
+    outbox.push(...events);
+    if (delivering) return events;
+    delivering = true;
+    try {
+      for (let event = outbox.shift(); event; event = outbox.shift()) for (const listener of listeners) listener(event);
+    } finally {
+      delivering = false;
     }
     return events;
   }
