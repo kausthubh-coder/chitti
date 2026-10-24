@@ -3,6 +3,7 @@ import { CHITTI_TOOL_SERVER, codexItemStep } from "../steps.logic.ts";
 import { CodexRpc, type Notification, type ServerRequest } from "./codexRpc.ts";
 
 export const CODEX_MODEL = "gpt-6.1-sol";
+export const CODEX_EFFORT = "xhigh";
 
 type RateWindow = { usedPercent: number; windowDurationMins: number | null; resetsAt: number | null };
 type RateSnapshot = { primary: RateWindow | null; secondary: RateWindow | null; rateLimitReachedType: string | null };
@@ -53,6 +54,7 @@ export class CodexHarness implements Harness {
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
     const config = {
       "features.apps": false,
+      model_reasoning_effort: CODEX_EFFORT,
       [`mcp_servers.${CHITTI_TOOL_SERVER}`]: {
         url: request.tools.url,
         http_headers: { Authorization: `Bearer ${request.tools.token}` },

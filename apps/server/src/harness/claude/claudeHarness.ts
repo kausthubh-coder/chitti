@@ -2,6 +2,7 @@ import { query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claud
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
 import { CHITTI_TOOL_SERVER, claudeToolStep } from "../steps.logic.ts";
 
+export const CLAUDE_EFFORT = "xhigh";
 export const CLAUDE_MODEL = "claude-opus-5-5";
 
 const WINDOW_LABELS: Record<string, string> = {
@@ -70,6 +71,7 @@ export class ClaudeHarness implements Harness {
       prompt: inbox,
       options: {
         model: CLAUDE_MODEL,
+        effort: CLAUDE_EFFORT,
         cwd: request.cwd,
         ...(request.session ? { resume: request.session } : {}),
         abortController,
