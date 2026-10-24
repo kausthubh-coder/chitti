@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCards } from "../cards/cards.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { kriyanAuth, kriyanMcp, NOT_CONNECTED } from "./kriyan.ts";
 import { plannerTools } from "./plannerTools.ts";
@@ -54,6 +53,7 @@ test("connecting kriyan signs in once with PKCE, keeps the token private, and re
   expect(link.pathname).toBe("/as/authorize");
   expect(link.searchParams.get("client_id")).toBe("client-1");
   expect(link.searchParams.get("code_challenge_method")).toBe("S256");
+  expect(link.searchParams.get("scope")).toBe("profile email offline_access");
   expect(link.searchParams.get("resource")).toBe(fake.mcp);
   const state = link.searchParams.get("state")!;
 
@@ -78,76 +78,34 @@ test("connecting kriyan signs in once with PKCE, keeps the token private, and re
   fake.server.stop(true);
 });
 
-test("planner_connect shows a sign-in card that clears itself once kriyan is connected", async () => {
+test("planner_connect opens kriyan's sign-in in Chitti's Chrome with the callback on the Mac, and stops once connected", async () => {
   const dir = mkdtempSync(join(tmpdir(), "chitti-kriyan-"));
-  const log = openEventLog(join(dir, "events.sqlite"));
   let signedIn = false;
-  const auth = { token: async () => (signedIn ? "access" : null) } as unknown as ReturnType<typeof kriyanAuth>;
-  const cards = createCards(log, () => crypto.randomUUID(), 60_000, {
-    leaving: async () => null,
-    answer: (_bot, itemId, answer) => cards.deliver(itemId, answer),
-    everyMs: 10,
-  });
+  const opened: string[] = [];
+  const auth = {
+    token: async () => (signedIn ? "access" : null),
+    connectUrl: async (redirect: string) =>
+      `https://kriyan.example/authorize?redirect_uri=${encodeURIComponent(redirect)}`,
+  } as unknown as ReturnType<typeof kriyanAuth>;
   const connect = plannerTools({
     kriyan: kriyanMcp(auth.token),
     auth,
-    cards,
-    log,
-    linksFile: join(dir, "links.json"),
-    newId: () => crypto.randomUUID(),
-  }).find((t) => t.name === "planner_connect")!;
-  const reply = connect.run({}, { botId: "school", signal: new AbortController().signal });
-  await Bun.sleep(40);
-  const card = log.since(0).find((e) => e.type === "item.added");
-  expect(card).toMatchObject({
-    item: { kind: "card", card: { type: "approval", title: "Connect kriyan so I can keep your planner in sync" } },
-  });
-  signedIn = true;
-  expect(await reply).toBe("Connected to kriyan. Go on with the planner.");
-});
-
-test("a second run reuses the open connect card instead of posting another", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "chitti-kriyan-"));
-  const log = openEventLog(join(dir, "events.sqlite"));
-  log.append({
-    type: "bot.created",
-    bot: {
-      id: "school",
-      color: "blue",
-      blob: 0,
-      about: "",
-      task: "",
-      apps: [],
-      skills: [],
-      prefers: null,
-      createdAt: 0,
+    openSignIn: async (url) => {
+      opened.push(url);
     },
-  });
-  let signedIn = false;
-  const auth = { token: async () => (signedIn ? "access" : null) } as unknown as ReturnType<typeof kriyanAuth>;
-  const cards = createCards(log, () => crypto.randomUUID(), 60_000, {
-    leaving: async () => null,
-    answer: (_bot, itemId, answer) => cards.deliver(itemId, answer),
-    everyMs: 10,
-  });
-  const connect = plannerTools({
-    kriyan: kriyanMcp(auth.token),
-    auth,
-    cards,
-    log,
+    callbackBase: "http://127.0.0.1:4870",
+    log: openEventLog(join(dir, "events.sqlite")),
     linksFile: join(dir, "links.json"),
     newId: () => crypto.randomUUID(),
   }).find((t) => t.name === "planner_connect")!;
-  const firstRun = new AbortController();
-  const first = connect.run({}, { botId: "school", signal: firstRun.signal });
-  await Bun.sleep(30);
-  firstRun.abort();
-  expect(await first).toBe("Kriyan still isn't connected. Skip the planner this time and say so in one line.");
-  const second = connect.run({}, { botId: "school", signal: new AbortController().signal });
-  await Bun.sleep(30);
-  const cardsPosted = log.state().bots.school!.items.filter((i) => i.kind === "card");
-  expect(cardsPosted).toHaveLength(1);
-  expect(cardsPosted[0]!.kind === "card" && cardsPosted[0]!.answer).toBeNull();
+  const ctx = { botId: "school", signal: new AbortController().signal };
+  const steps = await connect.run({}, ctx);
+  expect(opened).toEqual([
+    `https://kriyan.example/authorize?redirect_uri=${encodeURIComponent("http://127.0.0.1:4870/api/kriyan/callback")}`,
+  ]);
+  expect(steps).toStartWith("Opened kriyan's sign-in in a new tab in Chitti's Chrome.");
+  expect(steps).toContain("need_you");
   signedIn = true;
-  expect(await second).toBe("Connected to kriyan. Go on with the planner.");
+  expect(await connect.run({}, ctx)).toBe("Already connected to kriyan.");
+  expect(opened).toHaveLength(1);
 });

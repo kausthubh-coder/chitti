@@ -7,7 +7,6 @@ import { applyEvent, emptyState } from "@chitti/core/state.logic";
 import { createChitti } from "./app.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import { startHttp } from "./http/server.ts";
-import { CONNECT_KRIYAN } from "./planner/plannerTools.ts";
 
 const running: { stop: () => void; close: () => Promise<void> }[] = [];
 afterEach(async () => {
@@ -202,41 +201,5 @@ test("files uploaded into a bot's folder open as sandboxed pages, and a reserved
   expect(await form.text()).toBe("This is a reserved practice form. It opens on 2999-01-01.");
   expect((await fetch(`${base}/page/..%2F..%2Fevents.sqlite`)).status).toBe(404);
   expect((await fetch(`${base}/page/.agents/x.html`)).status).toBe(404);
-  a.close();
-});
-
-test("finishing the kriyan sign-in clears an open connect card even when no bot is waiting on it", async () => {
-  const { port, chitti } = boot();
-  const a = await client(port);
-  a.send({ type: "bot.create", id: "school", about: "", apps: [] });
-  await a.until((s) => Boolean(s.bots.school));
-  chitti.log.append({
-    type: "item.added",
-    item: {
-      kind: "card",
-      id: "connect-1",
-      botId: "school",
-      at: 1,
-      answer: null,
-      card: {
-        type: "approval",
-        action: "other",
-        title: CONNECT_KRIYAN,
-        rows: [],
-        confirm: "I signed in",
-        decline: "Not now",
-      },
-    },
-  });
-  chitti.kriyanConnected();
-  await a.until((s) =>
-    s.bots.school!.items.some((i) => i.id === "connect-1" && i.kind === "card" && i.answer !== null),
-  );
-  expect(a.state().bots.school!.items.find((i) => i.id === "connect-1")).toMatchObject({
-    answer: { type: "handled", how: "approved-elsewhere" },
-  });
-  await Bun.sleep(100);
-  expect(a.state().bots.school!.turn).toBeNull();
-  expect(a.state().bots.school!.items.some((i) => i.kind === "bot")).toBe(false);
   a.close();
 });

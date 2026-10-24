@@ -31,7 +31,7 @@ import {
   uploadPath,
 } from "./pages/pages.logic.ts";
 import type { Kriyan, KriyanAuth } from "./planner/kriyan.ts";
-import { CONNECT_KRIYAN, plannerTools } from "./planner/plannerTools.ts";
+import { plannerTools } from "./planner/plannerTools.ts";
 import { latestAndroidRelease } from "./releases/releases.ts";
 import { routineTools } from "./routines/routineTools.ts";
 import { createToolGateway } from "./tools/gateway.ts";
@@ -97,7 +97,12 @@ export function createChitti(options: AppOptions) {
       ? plannerTools({
           kriyan: options.kriyan.client,
           auth: options.kriyan.auth,
-          cards,
+          openSignIn: options.logins
+            ? async (url) => {
+                await options.logins!.chrome.open(url);
+              }
+            : null,
+          callbackBase: options.toolsBaseUrl,
           log,
           linksFile: join(options.home, "kriyan-links.json"),
           newId,
@@ -250,22 +255,6 @@ export function createChitti(options: AppOptions) {
     dispatch,
     executor: options.executor ?? null,
     kriyanAuth: options.kriyan?.auth ?? null,
-    kriyanConnected() {
-      for (const s of Object.values(log.state().bots))
-        for (const item of s.items)
-          if (
-            item.kind === "card" &&
-            !item.answer &&
-            item.card.type === "approval" &&
-            item.card.title === CONNECT_KRIYAN
-          ) {
-            const answer = { type: "handled", how: "approved-elsewhere", heldMs: 0 } as const;
-            log.commit(`kriyan:${item.id}`, (state) =>
-              decide(state, { type: "card.answer", botId: s.bot.id, itemId: item.id, answer }, Date.now(), newId),
-            );
-            cards.deliver(item.id, answer);
-          }
-    },
     ledger,
     usage: () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() }),
     logins: options.logins ?? null,

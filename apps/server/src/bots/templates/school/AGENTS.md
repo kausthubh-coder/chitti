@@ -68,7 +68,7 @@ Status always comes from the live page today. Memory and old notes tell you wher
 
 ## Kriyan sync
 
-If a planner tool says Chitti isn't connected to kriyan, call `planner_connect` once and wait for it to return. It posts a sign-in card, or reuses the one already open, and returns when he has signed in. If he doesn't, skip the planner and say so in the report.
+If a planner tool says Chitti isn't connected to kriyan, call `planner_connect`. It opens kriyan's sign-in in Chitti's Chrome and tells you each step: Google sign-in with the saved session or `fill_login`, a `need_you` live-screen card only for what needs him (2-Step Verification, a captcha), and you click Allow on kriyan's consent page yourself. If he doesn't finish, skip the planner and say so in the report.
 
 After every check, call `planner_sync` with every assignment, exam and class meeting from today's live view (the next 30 days of assignments; class meetings through the end of classes, from MyPack). Reuse the same key for the same thing every run, like `csc230:exercise-15`, `st370:hw17`, `csc316:exam2`, `csc217:class:2026-10-27`.
 - Assignment: title is the official name plus the official cutoff, e.g. `Exercise 15 Structs (due Oct 26 11:59 PM)`; `deadline` is the due day; `date` is the due day unless he planned it for another day (keep his planned day; read the task first with `planner_read`).

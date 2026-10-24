@@ -292,12 +292,9 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
                 <span>
                   {view.kriyan.connected
                     ? "Connected. The school bot keeps assignments, classes and exams in sync."
-                    : "Sign in once so the school bot can keep your planner in sync."}
+                    : "Not connected yet. The school bot signs in to kriyan in Chitti's Chrome and asks you on a card when it needs you."}
                 </span>
               </span>
-              <a className="btn connect" href="/api/kriyan/connect" target="_blank" rel="noreferrer">
-                {view.kriyan.connected ? "Reconnect" : "Connect"}
-              </a>
             </div>
           </div>
         </div>
