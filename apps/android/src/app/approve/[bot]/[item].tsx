@@ -1,0 +1,51 @@
+import { router, useLocalSearchParams } from "expo-router";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, View } from "react-native";
+import { confirmWithFingerprint } from "../../../features/chat/Cards";
+import { getClient, useChitti } from "../../../lib/store";
+import { useTheme } from "../../../lib/theme";
+import { Button, T } from "../../../ui/kit";
+
+export default function Approve() {
+  const { bot, item } = useLocalSearchParams<{ bot: string; item: string }>();
+  const { c } = useTheme();
+  const { state, status } = useChitti();
+  const [result, setResult] = useState<string | null>(null);
+  const card = state.bots[bot]?.items.find((i) => i.id === item);
+  useEffect(() => {
+    if (status !== "online" || !card || result) return;
+    if (card.kind !== "card" || card.answer) {
+      router.replace(`/b/${bot}`);
+      return;
+    }
+    const title = card.card.type === "approval" ? card.card.title : "Approve";
+    (async () => {
+      if (!(await confirmWithFingerprint(title))) {
+        setResult("Not approved: the fingerprint check didn't pass.");
+        return;
+      }
+      const receipt = await getClient().send({
+        type: "card.answer",
+        botId: bot,
+        itemId: item,
+        answer: { type: "approve" },
+      });
+      if (receipt.ok) router.replace(`/b/${bot}`);
+      else setResult(receipt.error);
+    })();
+  }, [status, card, bot, item, result]);
+  return (
+    <View
+      style={{ flex: 1, backgroundColor: c.bg, alignItems: "center", justifyContent: "center", gap: 16, padding: 24 }}
+    >
+      {result ? (
+        <>
+          <T style={{ textAlign: "center" }}>{result}</T>
+          <Button title={`Open ${bot}`} onPress={() => router.replace(`/b/${bot}`)} />
+        </>
+      ) : (
+        <ActivityIndicator color={c.ink3} />
+      )}
+    </View>
+  );
+}

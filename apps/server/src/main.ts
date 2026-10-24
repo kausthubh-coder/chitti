@@ -9,6 +9,8 @@ import { startHttp } from "./http/server.ts";
 import { chittiChrome } from "./logins/chittiChrome.ts";
 import { onePassword } from "./logins/onepassword.ts";
 import { keychainKey, passkeyStore } from "./logins/passkeys.ts";
+import { fcmFromFile } from "./push/fcm.ts";
+import { startPush } from "./push/push.ts";
 import { createScheduler } from "./scheduler/scheduler.ts";
 import { LAB_LIMITS, seedLab, seedUsage } from "./seed/lab.ts";
 
@@ -43,6 +45,7 @@ if (config.seed === "lab") {
   (harnesses.claude as FakeHarness).limitsValue = limits.claude;
 }
 const server = startHttp({ ...config, chitti });
+const push = startPush(chitti.log, fcmFromFile(join(config.secretsDir, "firebase-service-account.json")), report);
 const sampleLimits = () => chitti.runner.refreshLimits().catch(() => {});
 sampleLimits();
 const sampler = setInterval(sampleLimits, 120_000);

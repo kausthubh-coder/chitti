@@ -5,7 +5,7 @@ import { ConnectionsPage } from "./connections/ConnectionsPage";
 import { MemoryPage } from "./memory/MemoryPage";
 import { UsagePage } from "./usage/UsagePage";
 
-export type PageName = Exclude<Route["name"], "home" | "bot">;
+export type PageName = Exclude<Route["name"], "home" | "bot" | "screen">;
 
 export const PAGES: {
   name: PageName;

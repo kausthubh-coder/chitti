@@ -1,0 +1,67 @@
+import { type ChittiClient, createClient } from "@chitti/core/client";
+import { randomUUID } from "expo-crypto";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { AppState } from "react-native";
+import { savedServer, wsUrl } from "./server";
+
+let server = savedServer();
+let client: ChittiClient = createClient({ url: wsUrl(server), newId: randomUUID });
+const listeners = new Set<() => void>();
+
+AppState.addEventListener("change", (s) => {
+  if (s === "active") client.reconnectNow();
+});
+
+export const getClient = () => client;
+export const getServer = () => server;
+
+export function switchServer(next: string) {
+  client.close();
+  server = next.replace(/\/$/, "");
+  client = createClient({ url: wsUrl(server), newId: randomUUID });
+  for (const l of listeners) l();
+}
+
+export function useClient() {
+  return useSyncExternalStore(
+    (n) => {
+      listeners.add(n);
+      return () => listeners.delete(n);
+    },
+    () => client,
+  );
+}
+
+export function useChitti() {
+  const c = useClient();
+  return useSyncExternalStore(c.subscribe, c.getSnapshot);
+}
+
+export function useNow(everyMs = 30_000) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(t);
+  }, [everyMs]);
+  return now;
+}
+
+export function useApi<T>(path: string, everyMs = 30_000) {
+  const [data, setData] = useState<T | null>(null);
+  const c = useClient();
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      fetch(`${server}${path}`)
+        .then((r) => r.json())
+        .then((d: T) => alive && setData(d))
+        .catch(() => {});
+    load();
+    const t = setInterval(load, everyMs);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [path, everyMs, c]);
+  return data;
+}

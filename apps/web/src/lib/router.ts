@@ -5,11 +5,14 @@ export type Route =
   | { name: "bot"; botId: string }
   | { name: "connections" }
   | { name: "memory" }
-  | { name: "usage" };
+  | { name: "usage" }
+  | { name: "screen"; botId: string };
 
 export function parse(pathname: string): Route {
   const bot = /^\/b\/([a-z][a-z0-9-]*)\/?$/.exec(pathname);
   if (bot) return { name: "bot", botId: bot[1]! };
+  const screen = /^\/screen\/([a-z][a-z0-9-]*)\/?$/.exec(pathname);
+  if (screen) return { name: "screen", botId: screen[1]! };
   if (pathname === "/connections") return { name: "connections" };
   if (pathname === "/memory") return { name: "memory" };
   if (pathname === "/usage") return { name: "usage" };

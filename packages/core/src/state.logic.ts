@@ -10,6 +10,7 @@ export const emptyState = (): AppState => ({
   leases: {},
   rules: {},
   activity: [],
+  devices: {},
 });
 
 export const ACTIVITY_KEPT = 500;
@@ -46,6 +47,8 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     }
     case "rule.set":
       return { ...next, rules: { ...state.rules, [`${event.app}:${event.group}`]: event.action } };
+    case "device.registered":
+      return { ...next, devices: { ...state.devices, [event.device.id]: event.device } };
     case "tool.used":
       return { ...next, activity: [...state.activity, event.use].slice(-ACTIVITY_KEPT) };
     case "lease.changed":

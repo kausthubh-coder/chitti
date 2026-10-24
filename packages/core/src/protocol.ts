@@ -91,6 +91,15 @@ export const ToolUse = z.object({
 });
 export type ToolUse = z.infer<typeof ToolUse>;
 
+export const Device = z.object({
+  id: z.string().min(8).max(80),
+  name: z.string().max(80),
+  platform: z.enum(["android", "web"]),
+  pushToken: z.string().max(4096).nullable(),
+  at: z.number(),
+});
+export type Device = z.infer<typeof Device>;
+
 export const Fact = z.object({
   id: z.string(),
   scope: z.string(),
@@ -213,6 +222,7 @@ export const EventBody = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("rule.set"), app: z.string(), group: ToolGroup, action: RuleAction }),
   z.object({ type: z.literal("tool.used"), use: ToolUse }),
+  z.object({ type: z.literal("device.registered"), device: Device }),
 ]);
 export type EventBody = z.infer<typeof EventBody>;
 
@@ -260,6 +270,7 @@ export const Command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("rule.set"), app: z.string(), group: ToolGroup, action: RuleAction }),
   z.object({ type: z.literal("screen.take"), botId: z.string().nullable(), itemId: z.string().nullable() }),
   z.object({ type: z.literal("screen.give"), heldMs: z.number().int().min(0), cancel: z.boolean().default(false) }),
+  z.object({ type: z.literal("device.register"), device: Device.omit({ at: true }) }),
 ]);
 export type Command = z.infer<typeof Command>;
 
@@ -305,6 +316,7 @@ export type AppState = {
   leases: Record<string, Lease>;
   rules: Record<string, RuleAction>;
   activity: ToolUse[];
+  devices: Record<string, Device>;
 };
 
 export type Lease = { holder: string; since: number; epoch: number };

@@ -1,0 +1,56 @@
+-- Merging decision tree log ---
+manifest
+ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:1:1-14:12
+INJECTED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:1:1-14:12
+	package
+		INJECTED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml
+	xmlns:tools
+		ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:1:70-116
+	xmlns:android
+		ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:1:11-69
+uses-permission#android.permission.POST_NOTIFICATIONS
+ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:2:3-75
+	android:name
+		ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:2:20-72
+uses-permission#android.permission.POST_PROMOTED_NOTIFICATIONS
+ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:3:3-84
+	android:name
+		ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:3:20-81
+uses-permission#android.permission.INTERNET
+ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:4:3-65
+	android:name
+		ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:4:20-62
+application
+ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:5:3-13:17
+service#expo.modules.notifications.service.ExpoFirebaseMessagingService
+ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:6:5-115
+	tools:node
+		ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:6:93-112
+	android:name
+		ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:6:14-92
+service#dev.kausthubh.chitti.notifications.ChittiMessagingService
+ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:7:5-11:15
+	android:exported
+		ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:7:53-77
+	android:name
+		ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:7:14-52
+intent-filter#action:name:com.google.firebase.MESSAGING_EVENT
+ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:8:7-10:23
+action#com.google.firebase.MESSAGING_EVENT
+ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:9:9-70
+	android:name
+		ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:9:17-67
+receiver#dev.kausthubh.chitti.notifications.ChittiActionReceiver
+ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:12:5-79
+	android:exported
+		ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:12:52-76
+	android:name
+		ADDED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:12:15-51
+uses-sdk
+INJECTED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml
+INJECTED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml
+	android:targetSdkVersion
+		INJECTED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from /Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml

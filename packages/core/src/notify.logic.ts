@@ -1,0 +1,81 @@
+import { orderBots } from "./bots.logic.ts";
+import type { AppState, Card } from "./protocol.ts";
+import { openCard, summarize } from "./state.logic.ts";
+
+export type ActivityPayload = {
+  active: boolean;
+  working: number;
+  needs: number;
+  title: string;
+  chip: string;
+  lines: { botId: string; status: "need" | "work"; text: string }[];
+  path: string;
+};
+
+export type AlertPayload = {
+  id: string;
+  botId: string;
+  itemId: string;
+  kind: Card["type"];
+  title: string;
+  body: string;
+  path: string;
+  approve: boolean;
+};
+
+const clip = (text: string, max = 80) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+export function activityFor(state: AppState): ActivityPayload {
+  const bots = orderBots(Object.values(state.bots).map(summarize)).filter((b) => b.status !== "done");
+  const needs = bots.filter((b) => b.status === "need");
+  const working = bots.filter((b) => b.status === "work");
+  const title =
+    needs.length && working.length
+      ? `${needs.length} need${needs.length === 1 ? "s" : ""} you · ${working.length} working`
+      : needs.length
+        ? `${needs.length === 1 ? `${needs[0]!.id} needs` : `${needs.length} bots need`} you`
+        : working.length
+          ? `${working.length === 1 ? `${working[0]!.id} is` : `${working.length} bots are`} working`
+          : "All caught up";
+  return {
+    active: bots.length > 0,
+    working: working.length,
+    needs: needs.length,
+    title,
+    chip: needs.length ? `${needs.length} need you` : working.length ? `${working.length} working` : "",
+    lines: bots.slice(0, 5).map((b) => ({ botId: b.id, status: b.status as "need" | "work", text: clip(b.line, 60) })),
+    path: needs.length === 1 ? `/b/${needs[0]!.id}` : "/",
+  };
+}
+
+export function alertFor(state: AppState, botId: string): AlertPayload | null {
+  const s = state.bots[botId];
+  if (!s) return null;
+  const item = openCard(s);
+  if (!item) return null;
+  const c = item.card;
+  const what =
+    c.type === "approval"
+      ? c.action === "pay"
+        ? "approve a payment"
+        : c.action === "submit"
+          ? "approve a submission"
+          : c.action === "send"
+            ? "approve sending"
+            : "approve something"
+      : c.type === "question"
+        ? "answer a question"
+        : "help on the Mac";
+  const detail =
+    c.type === "approval" ? c.title : c.type === "question" ? c.prompt : c.type === "blocked" ? c.reason : c.note;
+  return {
+    id: item.id,
+    botId,
+    itemId: item.id,
+    kind: c.type,
+    title: `${botId} needs you to ${what}`,
+    body: clip(detail),
+    path: `/b/${botId}`,
+    approve: c.type === "approval",
+  };
+}
