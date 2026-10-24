@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Command, HarnessName, Live, Receipt } from "@chitti/core/protocol";
-import { ensureBotFolder } from "./bots/folders.ts";
+import { ensureBotFolder, listSharedSkills } from "./bots/folders.ts";
 import { createRunner } from "./bots/runner.ts";
 import { answerForModel, createCards } from "./cards/cards.ts";
 import { decide } from "./commands/commands.logic.ts";
@@ -155,6 +155,7 @@ export function createChitti(options: AppOptions) {
   return {
     log,
     gateway,
+    skills: () => listSharedSkills(options.sharedSkills ?? null),
     async saveFile(botId: string, name: string, body: ArrayBuffer) {
       const bot = log.state().bots[botId]?.bot;
       if (!bot) return null;

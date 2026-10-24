@@ -1,12 +1,54 @@
 import { TEAM } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { Brain, ChevronRight, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
 import { Routines } from "../routines/Routines";
+
+type SharedSkill = { name: string; description: string };
+
+function Skills({ botId, chosen }: { botId: string; chosen: string[] }) {
+  const [all, setAll] = useState<SharedSkill[] | null>(null);
+  useEffect(() => {
+    fetch("/api/skills")
+      .then((r) => r.json())
+      .then(setAll)
+      .catch(() => setAll([]));
+  }, []);
+  const toggle = (name: string) =>
+    client.send({
+      type: "bot.update",
+      botId,
+      patch: { skills: chosen.includes(name) ? chosen.filter((n) => n !== name) : [...chosen, name] },
+    });
+  return (
+    <div>
+      <h4>Skills</h4>
+      <p className="meta">Extra know-how it loads when a task needs it. Pick only what fits its job.</p>
+      {all?.length ? (
+        <div className="skills">
+          {all.map((skill) => (
+            <button
+              key={skill.name}
+              type="button"
+              className={`meth${chosen.includes(skill.name) ? " on" : ""}`}
+              aria-pressed={chosen.includes(skill.name)}
+              title={skill.description}
+              onClick={() => toggle(skill.name)}
+            >
+              {skill.name}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="meta">{all ? "No skills on this Mac." : "Loading…"}</p>
+      )}
+    </div>
+  );
+}
 
 export function BotDetails({ botId, onClose }: { botId: string; onClose: () => void }) {
   const { state } = useChitti();
@@ -58,13 +100,14 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
         {s.bot.apps.length ? (
           <div className="brands">
             {s.bot.apps.map((k) => (
-              <Brand key={k} name={k} small />
+              <Brand key={k} name={k.split("/")[0] ?? k} small />
             ))}
           </div>
         ) : (
           <p className="meta">Nothing yet.</p>
         )}
       </div>
+      <Skills botId={botId} chosen={s.bot.skills} />
       <div>
         <h4>Remembers</h4>
         <button type="button" className="lrow wide" onClick={() => navigate({ name: "memory" })}>

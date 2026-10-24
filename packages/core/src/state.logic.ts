@@ -61,7 +61,16 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     case "bot.created":
       return {
         ...next,
-        bots: { ...state.bots, [event.bot.id]: { bot: event.bot, items: [], turn: null, harness: null, sessions: {} } },
+        bots: {
+          ...state.bots,
+          [event.bot.id]: {
+            bot: { ...event.bot, skills: event.bot.skills ?? [] },
+            items: [],
+            turn: null,
+            harness: null,
+            sessions: {},
+          },
+        },
       };
     case "bot.deleted":
       return {

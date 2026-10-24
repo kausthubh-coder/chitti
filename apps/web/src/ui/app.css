@@ -671,4 +671,14 @@ html {
 }
 .cx .addacct .meta {
   flex-basis: 100%;
+.cx .skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+}
+.cx .meth.on {
+  background: var(--ink);
+  color: var(--on-ink);
+  box-shadow: none;
 }

@@ -10,6 +10,7 @@ const bot = (id: string, color: Bot["color"]): Bot => ({
   about: "",
   task: "",
   apps: [],
+  skills: [],
   prefers: null,
   createdAt: 0,
 });
