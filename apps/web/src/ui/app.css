@@ -368,6 +368,15 @@ html {
   border-radius: 20px;
   background: var(--bubble);
 }
+.cx .addfact .in::placeholder {
+  color: var(--ink2);
+}
+@media (max-width: 720px) {
+  .cx .scope {
+    height: 44px;
+    border-radius: 22px;
+  }
+}
 .cx .meta.pad {
   padding: 12px 0;
 }
