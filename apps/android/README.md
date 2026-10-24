@@ -13,7 +13,7 @@ Expo (SDK 57) with native screens, plus `modules/chitti-notifications`, a Kotlin
 
 ## Release build
 
-`bun run android:release` (from the repo root). It makes the release keystore on first run (`~/.chitti/secrets/chitti-release.keystore`, password in the login keychain as `chitti-release-keystore`), runs prebuild, builds `:app:assembleRelease` for arm64, verifies the signature and copies the APK to `~/.chitti/releases/chitti-<version>.apk`. Bump `version` and `android.versionCode` in `app.json` before a release.
+`bun run android:release` (from the repo root). It makes the release keystore on first run (`~/.chitti/secrets/chitti-release.keystore`, password in the login keychain as `chitti-release-keystore`), runs prebuild, builds `:app:assembleRelease` for arm64, verifies the signature and copies the APK to `~/.chitti/releases/chitti-<version>.apk`. Bump `version` and `android.versionCode` in `app.json` before a release. It also writes `latest.json` (version, versionCode, size, SHA-256) next to the APK, and the server offers that build to installed apps as an update (`/api/android/latest`, `/api/android/apk`). For a test build, set `CHITTI_RELEASES` to a folder under the worktree so phones aren't offered it; the dev server serves `<CHITTI_HOME>/releases`.
 
 ## Push
 

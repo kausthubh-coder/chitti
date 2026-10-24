@@ -13,3 +13,5 @@ apps/android/ios/
 apps/android/.expo/
 apps/web/dev-dist/
 .verify/
+
+/apps/android/modules/*/android/build/

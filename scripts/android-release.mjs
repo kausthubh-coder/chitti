@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { root } from "./checkout.mjs";
@@ -79,9 +79,9 @@ const gradle = spawnSync(
   },
 );
 if (gradle.status !== 0) process.exit(1);
-const version = JSON.parse(readFileSync(join(app, "app.json"), "utf8")).expo.version;
+const { version, android } = JSON.parse(readFileSync(join(app, "app.json"), "utf8")).expo;
 const built = join(app, "android", "app", "build", "outputs", "apk", "release", "app-release.apk");
-const outDir = join(homedir(), ".chitti", "releases");
+const outDir = process.env.CHITTI_RELEASES ?? join(homedir(), ".chitti", "releases");
 mkdirSync(outDir, { recursive: true });
 const out = join(outDir, `chitti-${version}.apk`);
 copyFileSync(built, out);
@@ -95,4 +95,12 @@ console.log(
     .filter((l) => /Signer #1 certificate (DN|SHA-256)/.test(l))
     .join("\n"),
 );
-console.log(`release APK: ${out}`);
+const manifest = {
+  version,
+  versionCode: android.versionCode,
+  file: `chitti-${version}.apk`,
+  bytes: statSync(out).size,
+  sha256: createHash("sha256").update(readFileSync(out)).digest("hex"),
+};
+writeFileSync(join(outDir, "latest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+console.log(`release APK: ${out} (versionCode ${manifest.versionCode}, sha256 ${manifest.sha256})`);

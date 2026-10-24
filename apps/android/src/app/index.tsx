@@ -11,6 +11,7 @@ import { Chip, Fab, T } from "../ui/kit";
 import { Logo } from "../ui/Logo";
 import { NavPill } from "../ui/NavPill";
 import { Offline } from "../ui/Offline";
+import { UpdateBanner } from "../ui/UpdateBanner";
 
 export default function Home() {
   const { c } = useTheme();
@@ -50,6 +51,7 @@ export default function Home() {
         data={bots}
         keyExtractor={(b) => b.id}
         contentContainerStyle={{ paddingBottom: insets.bottom + 110 }}
+        ListHeaderComponent={UpdateBanner}
         ListEmptyComponent={
           status === "online" ? (
             <Pressable

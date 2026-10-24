@@ -8,6 +8,11 @@ type Native = {
   takeSharedText(): string | null;
   setBotOnScreen(botId: string | null): void;
   openLiveUpdateSettings(): boolean;
+  versionCode(): number;
+  installUpdate(
+    url: string,
+    sha256: string,
+  ): Promise<"started" | "needs-permission" | "download-failed" | "checksum-mismatch" | "no-context">;
 };
 
 export const ChittiNotifications = requireOptionalNativeModule<Native>("ChittiNotifications");
