@@ -20,7 +20,8 @@
     "e2e": "node scripts/e2e/chat.mjs",
     "shots": "node scripts/shots.mjs",
     "e2e:logins": "bun apps/server/src/logins/logins.e2e.ts",
-    "tokens": "node scripts/tokens.mjs"
+    "tokens": "node scripts/tokens.mjs",
+    "android:release": "node scripts/android-release.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",

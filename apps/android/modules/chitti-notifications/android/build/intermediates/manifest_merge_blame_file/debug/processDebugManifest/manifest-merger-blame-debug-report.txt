@@ -14,35 +14,57 @@
 10    <uses-permission android:name="android.permission.INTERNET" />
 10-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:4:3-65
 10-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:4:20-62
-11
-12    <application>
-12-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:5:3-13:17
-13        <service
-13-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:6:5-115
-14            android:name="expo.modules.notifications.service.ExpoFirebaseMessagingService"
-14-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:6:14-92
-15            tools:node="remove" />
-15-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:6:93-112
-16        <service
-16-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:7:5-11:15
-17            android:name="dev.kausthubh.chitti.notifications.ChittiMessagingService"
-17-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:7:14-52
-18            android:exported="false" >
-18-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:7:53-77
-19            <intent-filter>
-19-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:8:7-10:23
-20                <action android:name="com.google.firebase.MESSAGING_EVENT" />
-20-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:9:9-70
-20-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:9:17-67
-21            </intent-filter>
-22        </service>
-23
-24        <receiver
-24-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:12:5-79
-25            android:name="dev.kausthubh.chitti.notifications.ChittiActionReceiver"
-25-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:12:15-51
-26            android:exported="false" />
-26-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:12:52-76
-27    </application>
-28
-29</manifest>
+11    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+11-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:5:3-75
+11-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:5:20-72
+12    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+12-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:6:3-87
+12-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:6:20-84
+13
+14    <application>
+14-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:7:3-18:17
+15        <service
+15-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:8:5-115
+16            android:name="expo.modules.notifications.service.ExpoFirebaseMessagingService"
+16-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:8:14-92
+17            tools:node="remove" />
+17-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:8:93-112
+18        <service
+18-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:9:5-13:15
+19            android:name="dev.kausthubh.chitti.notifications.ChittiMessagingService"
+19-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:9:14-52
+20            android:exported="false" >
+20-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:9:53-77
+21            <intent-filter>
+21-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:10:7-12:23
+22                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+22-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:11:9-70
+22-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:11:17-67
+23            </intent-filter>
+24        </service>
+25
+26        <receiver
+26-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:14:5-79
+27            android:name="dev.kausthubh.chitti.notifications.ChittiActionReceiver"
+27-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:14:15-51
+28            android:exported="false" />
+28-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:14:52-76
+29
+30        <service
+30-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:15:5-17:15
+31            android:name="dev.kausthubh.chitti.notifications.ChittiLiveService"
+31-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:15:14-47
+32            android:exported="false"
+32-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:15:48-72
+33            android:foregroundServiceType="specialUse" >
+33-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:15:73-115
+34            <property
+34-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:16:7-160
+35                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+35-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:16:17-76
+36                android:value="Keeps the live status of the user&apos;s bots current while they work" />
+36-->/Users/dabot/.t3/worktrees/chitti/t3-36cfa200/apps/android/modules/chitti-notifications/android/src/main/AndroidManifest.xml:16:77-157
+37        </service>
+38    </application>
+39
+40</manifest>

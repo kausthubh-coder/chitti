@@ -35,7 +35,14 @@ function Steps({ item }: { item: ChatItemOf<"steps"> }) {
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         hitSlop={8}
-        style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, paddingRight: 8 }}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          paddingVertical: 6,
+          paddingRight: 8,
+          paddingLeft: mine ? 20 : 0,
+        }}
       >
         {mine ? null : (
           <ChevronRight size={14} color={c.ink3} style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }} />

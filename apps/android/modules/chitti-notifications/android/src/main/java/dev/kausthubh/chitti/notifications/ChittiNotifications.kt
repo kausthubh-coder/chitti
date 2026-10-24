@@ -25,6 +25,7 @@ object ChittiNotifications {
   private const val ALERT_TAG = "chitti-alert"
 
   @Volatile var botOnScreen: String? = null
+  @Volatile var latestActivity: android.app.Notification? = null
 
   fun configure(context: Context, server: String, scheme: String) {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("server", server).putString("scheme", scheme).apply()
@@ -103,11 +104,30 @@ object ChittiNotifications {
     NotificationManagerCompat.from(context).cancel(ALERT_TAG, itemId.hashCode())
   }
 
+  private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+  @Volatile private var pendingActivity: Map<String, String>? = null
+  private const val ACTIVITY_SETTLE_MS = 700L
+
   fun showActivity(context: Context, data: Map<String, String>) {
+    val first = pendingActivity == null
+    pendingActivity = data
+    if (!first) return
+    val app = context.applicationContext
+    handler.postDelayed({
+      val latest = pendingActivity
+      pendingActivity = null
+      if (latest != null) postActivity(app, latest)
+    }, ACTIVITY_SETTLE_MS)
+  }
+
+  private fun postActivity(context: Context, data: Map<String, String>) {
     channels(context)
     val manager = NotificationManagerCompat.from(context)
     if (data["active"] != "true") {
+      latestActivity = null
+      context.stopService(Intent(context, ChittiLiveService::class.java))
       manager.cancel(ACTIVITY_TAG, ACTIVITY_ID)
+      manager.cancel(ACTIVITY_ID)
       return
     }
     val lines = (0 until 5).mapNotNull { data["line_$it"] }.map { it.split("\t") }.filter { it.size >= 3 }
@@ -125,7 +145,16 @@ object ChittiNotifications {
       .setRequestPromotedOngoing(true)
       .setContentIntent(openIntent(context, data["path"] ?: "/", ACTIVITY_ID))
     data["chip"]?.takeIf { it.isNotBlank() }?.let { builder.setShortCriticalText(it) }
-    notify(context, ACTIVITY_TAG, ACTIVITY_ID, builder)
+    val notification = builder.build()
+    latestActivity = notification
+    try {
+      androidx.core.content.ContextCompat.startForegroundService(context, Intent(context, ChittiLiveService::class.java))
+    } catch (_: Exception) {
+      try {
+        manager.notify(ACTIVITY_ID, notification)
+      } catch (_: SecurityException) {
+      }
+    }
   }
 
   fun clear(context: Context) {

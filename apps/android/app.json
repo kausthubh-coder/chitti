@@ -23,12 +23,20 @@
         {
           "action": "SEND",
           "category": ["DEFAULT"],
-          "data": [{ "mimeType": "text/plain" }]
+          "data": [
+            {
+              "mimeType": "text/plain"
+            }
+          ]
         },
         {
           "action": "VIEW",
           "category": ["DEFAULT", "BROWSABLE"],
-          "data": [{ "scheme": "chitti" }]
+          "data": [
+            {
+              "scheme": "chitti"
+            }
+          ]
         }
       ]
     },
@@ -40,18 +48,41 @@
           "backgroundColor": "#ffffff",
           "image": "./assets/icons/splash.png",
           "imageWidth": 96,
-          "dark": { "backgroundColor": "#141210", "image": "./assets/icons/splash-dark.png" }
+          "dark": {
+            "backgroundColor": "#141210",
+            "image": "./assets/icons/splash-dark.png"
+          }
         }
       ],
       [
         "expo-notifications",
-        { "icon": "./assets/icons/adaptive-monochrome.png", "color": "#1d1b18", "defaultChannel": "chitti-alerts" }
+        {
+          "icon": "./assets/icons/adaptive-monochrome.png",
+          "color": "#1d1b18",
+          "defaultChannel": "chitti-alerts"
+        }
       ],
       "expo-font",
       "expo-secure-store",
-      ["expo-local-authentication", { "faceIDPermission": false }],
-      ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }]
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": false
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      "./plugins/withReleaseSigning.js"
     ],
-    "experiments": { "typedRoutes": false, "reactCompiler": false }
+    "experiments": {
+      "typedRoutes": false,
+      "reactCompiler": false
+    }
   }
 }

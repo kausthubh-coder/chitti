@@ -26,9 +26,7 @@ export function answerItem(card: Card, answer: CardAnswer, botId: string, id: st
   }
   const title =
     answer.type === "approve"
-      ? card.type === "approval" && card.action === "pay"
-        ? `You approved ${card.confirm.replace(/^Pay\s+/i, "")}`
-        : "You approved"
+      ? `You approved ${card.type === "approval" && card.action === "pay" ? card.confirm.replace(/^Pay\b\s*/i, "") : ""}`.trim()
       : answer.type === "decline"
         ? "You said no"
         : answer.type === "handled"

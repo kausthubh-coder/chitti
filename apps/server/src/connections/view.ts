@@ -31,6 +31,7 @@ async function build(chitti: Chitti) {
       host: i.host!,
       method: passkeySites.some((s) => i.host!.endsWith(s)) ? "passkey" : "password",
     }))
+    .filter((l, i, all) => all.findIndex((x) => x.host === l.host) === i)
     .sort((a, b) => a.host.localeCompare(b.host));
   return {
     consoleUrl: executor?.consoleUrl ?? null,

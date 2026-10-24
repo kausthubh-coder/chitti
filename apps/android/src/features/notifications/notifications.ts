@@ -31,22 +31,20 @@ export async function setupNotifications(client: ChittiClient, server: string) {
   const name = String(Device.default.deviceName ?? "Android phone");
   client.send({ type: "device.register", device: { id: deviceId(), name, platform: "android", pushToken } });
 
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let last = "";
   const showActivity = () => {
-    if (timer) return;
-    timer = setTimeout(() => {
-      timer = null;
-      const a = activityFor(client.getSnapshot().state);
-      ChittiNotifications?.showActivity(
-        strings({
-          active: a.active,
-          title: a.title,
-          chip: a.chip,
-          path: a.path,
-          ...Object.fromEntries(a.lines.map((l, i) => [`line_${i}`, `${l.status}\t${l.botId}\t${l.text}`])),
-        }),
-      );
-    }, 800);
+    const a = activityFor(client.getSnapshot().state);
+    const data = strings({
+      active: a.active,
+      title: a.title,
+      chip: a.chip,
+      path: a.path,
+      ...Object.fromEntries(a.lines.map((l, i) => [`line_${i}`, `${l.status}\t${l.botId}\t${l.text}`])),
+    });
+    const key = JSON.stringify(data);
+    if (key === last) return;
+    last = key;
+    ChittiNotifications?.showActivity(data);
   };
   let ready = false;
   const off = client.subscribe(() => {
