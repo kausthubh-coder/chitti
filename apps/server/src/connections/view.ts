@@ -64,12 +64,20 @@ export async function connectionsView(chitti: Chitti) {
 
 export const AddAccountRequest = z.object({ app: z.string(), name: z.string().regex(ACCOUNT_NAME) });
 
-export async function addAccount(chitti: Chitti, request: z.infer<typeof AddAccountRequest>) {
+export async function addAccount(chitti: Chitti, request: z.infer<typeof AddAccountRequest>, origin: string) {
   if (!chitti.executor) return { error: "Executor isn't set up on this Mac" };
   const app = (await connectionsView(chitti)).apps.find((a) => a.key === request.app);
   if (!app?.integration) return { error: `Add ${app?.name ?? request.app} in Executor first.` };
   if (app.accounts.some((a) => a.name === request.name))
     return { error: `${app.name} already has an account named ${request.name}.` };
   cache = null;
-  return chitti.executor.addAccount(app.integration, request.name);
+  return chitti.executor.addAccount(app.integration, request.name, `${origin}/api/connections/callback`);
+}
+
+export async function completeAccount(chitti: Chitti, state: string | null, code: string | null, error: string | null) {
+  if (error) return { error: error === "access_denied" ? "You didn't allow it, so nothing was connected." : error };
+  if (!chitti.executor || !state || !code)
+    return { error: "This sign-in link is incomplete. Start again from Connections." };
+  cache = null;
+  return chitti.executor.completeAccount(state, code);
 }

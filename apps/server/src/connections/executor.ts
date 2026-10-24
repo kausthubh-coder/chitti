@@ -9,6 +9,7 @@ export type AuthMethod = {
 export type Integration = { slug: string; name: string; description: string; kind: string; authMethods?: AuthMethod[] };
 type OAuthClient = { owner: "org" | "user"; slug: string; grant: string; authorizationUrl: string };
 export type AddAccountResult = { url: string } | { connected: true } | { error: string };
+export type CompleteAccountResult = { integration: string; name: string; identity: string | null } | { error: string };
 export type Connection = {
   owner: string;
   name: string;
@@ -25,7 +26,8 @@ export interface Executor {
   connections(): Promise<Connection[]>;
   tools(integration?: string): Promise<ExecutorTool[]>;
   call(path: string, args: unknown): Promise<CallResult>;
-  addAccount(integration: string, name: string): Promise<AddAccountResult>;
+  addAccount(integration: string, name: string, redirectUri: string): Promise<AddAccountResult>;
+  completeAccount(state: string, code: string): Promise<CompleteAccountResult>;
   resume(executionId: string, action: "accept" | "decline"): Promise<CallResult>;
 }
 
@@ -82,7 +84,7 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
       const code = `let call = tools; for (const p of ${path}) call = call[p]; return await call(${JSON.stringify(args ?? {})});`;
       return toResult(await api("/executions", { method: "POST", body: JSON.stringify({ code }) }));
     },
-    async addAccount(integration, name) {
+    async addAccount(integration, name, redirectUri) {
       const found = (await api<Integration[]>("/integrations")).find((i) => i.slug === integration);
       const method = found?.authMethods?.find((m) => m.kind === "oauth" && m.oauth);
       if (!method?.oauth)
@@ -100,10 +102,21 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
           name,
           integration,
           template: method.template,
-          ...(consoleUrl ? { redirectUri: `${consoleUrl.replace(/\/$/, "")}/api/oauth/callback` } : {}),
+          redirectUri,
         }),
       });
       return started.authorizationUrl ? { url: started.authorizationUrl } : { connected: true };
+    },
+    async completeAccount(state, code) {
+      try {
+        const done = await api<{ integration: string; name: string; identityLabel: string | null }>("/oauth/complete", {
+          method: "POST",
+          body: JSON.stringify({ state, code }),
+        });
+        return { integration: done.integration, name: done.name, identity: done.identityLabel };
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : String(error) };
+      }
     },
     async resume(executionId, action) {
       return toResult(

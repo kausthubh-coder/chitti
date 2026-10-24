@@ -4,7 +4,7 @@ import { join, normalize } from "node:path";
 import { ClientMessage, Command, type ServerMessage } from "@chitti/core/protocol";
 import type { ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
-import { AddAccountRequest, addAccount, connectionsView } from "../connections/view.ts";
+import { AddAccountRequest, addAccount, completeAccount, connectionsView } from "../connections/view.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 
 export const REPLAY_LIMIT = 500;
@@ -109,6 +109,11 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
       if (url.pathname === "/api/usage") return Response.json(chitti.usage());
       if (url.pathname === "/api/skills") return Response.json(chitti.skills());
       if (url.pathname === "/api/connections") return Response.json(await connectionsView(chitti));
+      if (url.pathname === "/api/connections/callback") {
+        const p = url.searchParams;
+        const done = await completeAccount(chitti, p.get("state"), p.get("code"), p.get("error"));
+        return new Response(accountPage(done), { headers: { "content-type": "text/html; charset=utf-8" } });
+      }
       if (url.pathname === "/api/connections/accounts" && req.method === "POST") {
         const request = AddAccountRequest.safeParse(await req.json().catch(() => null));
         if (!request.success)
@@ -116,7 +121,7 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
             { error: "Name it with lowercase letters, digits or dashes, like school or work-2." },
             { status: 400 },
           );
-        return Response.json(await addAccount(chitti, request.data));
+        return Response.json(await addAccount(chitti, request.data, url.origin));
       }
       if (url.pathname === "/api/tidy" && req.method === "POST")
         return Response.json({ proposals: await chitti.tidy() });
@@ -175,4 +180,13 @@ function serveWeb(dist: string, pathname: string) {
   const index = join(dist, "index.html");
   if (existsSync(index)) return new Response(Bun.file(index), { headers: { "cache-control": "no-cache" } });
   return new Response("The web app isn't built yet: run `bun run build`.", { status: 503 });
+}
+
+function accountPage(done: { error: string } | { integration: string; name: string; identity: string | null }) {
+  const html = (t: string) => t.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+  const message =
+    "error" in done
+      ? `<h1>Not connected</h1><p>${html(done.error)}</p>`
+      : `<h1>Connected</h1><p>${html(done.integration)} account <b>${html(done.name)}</b>${done.identity ? ` (${html(done.identity)})` : ""} is ready. Give a bot access to it on the Connections screen.</p>`;
+  return `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chitti</title><style>body{font:16px/1.5 system-ui;margin:0;display:grid;place-items:center;min-height:100vh;background:#f6f5f3;color:#1c1a17}@media(prefers-color-scheme:dark){body{background:#141210;color:#ece9e4}}main{max-width:420px;padding:24px}h1{font-size:22px;margin:0 0 8px}a{color:inherit}</style><main>${message}<p><a href="/connections">Back to Connections</a></p></main>`;
 }
