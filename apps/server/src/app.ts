@@ -109,7 +109,7 @@ export function createChitti(options: AppOptions) {
     browser:
       options.browse && options.logins
         ? async (cwd) => {
-            await options.logins!.chrome.launch();
+            options.logins!.chrome.launch().catch((error) => options.report?.(`Chitti's Chrome: ${error}`));
             return browserServer(options.logins!.chrome.endpoint, join(cwd, "browser"));
           }
         : undefined,
