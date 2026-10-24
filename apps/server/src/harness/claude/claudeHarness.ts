@@ -1,0 +1,206 @@
+import { query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
+import { CHITTI_TOOL_SERVER, claudeToolStep } from "../steps.logic.ts";
+
+export const CLAUDE_MODEL = "claude-opus-5-5";
+
+const WINDOW_LABELS: Record<string, string> = {
+  five_hour: "5-hour",
+  seven_day: "weekly",
+  seven_day_opus: "weekly Opus",
+  seven_day_sonnet: "weekly Sonnet",
+};
+
+class Inbox implements AsyncIterable<SDKUserMessage> {
+  private queue: SDKUserMessage[] = [];
+  private wake: (() => void) | null = null;
+  private closed = false;
+
+  push(text: string, priority?: "now") {
+    this.queue.push({
+      type: "user",
+      message: { role: "user", content: text },
+      parent_tool_use_id: null,
+      ...(priority ? { priority } : {}),
+    });
+    this.wake?.();
+  }
+
+  close() {
+    this.closed = true;
+    this.wake?.();
+  }
+
+  async *[Symbol.asyncIterator]() {
+    while (true) {
+      const next = this.queue.shift();
+      if (next) {
+        yield next;
+        continue;
+      }
+      if (this.closed) return;
+      await new Promise<void>((resolve) => {
+        this.wake = resolve;
+      });
+      this.wake = null;
+    }
+  }
+}
+
+export class ClaudeHarness implements Harness {
+  readonly name = "claude" as const;
+  private windows = new Map<string, LimitWindow>();
+  private blocked = false;
+  private limitsAt = 0;
+  private inboxes = new Map<string, Inbox>();
+
+  constructor(private readonly log: (line: string) => void = () => {}) {}
+
+  async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+    const inbox = new Inbox();
+    inbox.push(request.text);
+    const abortController = new AbortController();
+    request.signal.addEventListener("abort", () => abortController.abort(), { once: true });
+    let session = request.session ?? "";
+    const blocks = new Map<string, string>();
+    let status: TurnResult["status"] = "failed";
+    let error: string | null = null;
+
+    const run = query({
+      prompt: inbox,
+      options: {
+        model: CLAUDE_MODEL,
+        cwd: request.cwd,
+        ...(request.session ? { resume: request.session } : {}),
+        abortController,
+        includePartialMessages: true,
+        permissionMode: "bypassPermissions",
+        allowDangerouslySkipPermissions: true,
+        settingSources: ["project"],
+        systemPrompt: { type: "preset", preset: "claude_code", append: request.instructions },
+        mcpServers: {
+          [CHITTI_TOOL_SERVER]: {
+            type: "http",
+            url: request.tools.url,
+            headers: { Authorization: `Bearer ${request.tools.token}` },
+            timeout: 1_800_000,
+          },
+        },
+        env: { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
+        stderr: (line: string) => this.log(line.trim()),
+      },
+    });
+
+    try {
+      for await (const message of run as AsyncIterable<SDKMessage>) {
+        const m = message as Record<string, unknown> & SDKMessage;
+        if (m.session_id && m.session_id !== session) {
+          session = m.session_id as string;
+          if (!request.session || session !== request.session) emit({ type: "session", session });
+          if (!this.inboxes.has(session)) this.inboxes.set(session, inbox);
+        }
+        if (m.type === "stream_event") this.onStream(m as never, blocks, emit);
+        else if (m.type === "assistant") this.onAssistant(m as never, emit);
+        else if (m.type === "rate_limit_event") this.onRateLimit(m as never, emit);
+        else if (m.type === "result") {
+          const result = m as { subtype: string; is_error?: boolean; result?: string; errors?: string[] };
+          status = result.subtype === "success" && !result.is_error ? "completed" : "failed";
+          if (status === "failed") error = result.errors?.join("; ") || result.result || result.subtype;
+          inbox.close();
+        }
+      }
+    } catch (caught) {
+      if (abortController.signal.aborted) status = "interrupted";
+      else error = caught instanceof Error ? caught.message : String(caught);
+    } finally {
+      inbox.close();
+      this.inboxes.delete(session);
+    }
+    if (abortController.signal.aborted) status = "interrupted";
+    return { session, status, error: status === "failed" ? error : null };
+  }
+
+  async steer(session: string, text: string) {
+    const inbox = this.inboxes.get(session);
+    if (!inbox) return false;
+    inbox.push(text, "now");
+    return true;
+  }
+
+  async limits(): Promise<Limits | null> {
+    if (!this.limitsAt) return null;
+    return { harness: "claude", windows: [...this.windows.values()], blocked: this.blocked, at: this.limitsAt };
+  }
+
+  async close() {}
+
+  private onStream(
+    m: {
+      event: {
+        type: string;
+        index?: number;
+        message?: { id: string; usage?: Record<string, number> };
+        content_block?: { type: string };
+        delta?: { type: string; text?: string };
+      };
+    },
+    blocks: Map<string, string>,
+    emit: (event: HarnessEvent) => void,
+  ) {
+    const e = m.event;
+    if (e.type === "message_start" && e.message) {
+      blocks.set("current", e.message.id);
+      const u = e.message.usage ?? {};
+      const used = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+      if (used) emit({ type: "context", usedTokens: used, windowTokens: null });
+      return;
+    }
+    const itemId = `${blocks.get("current")}:${e.index}`;
+    if (e.type === "content_block_start" && e.content_block?.type === "text") blocks.set(itemId, "");
+    else if (e.type === "content_block_delta" && e.delta?.type === "text_delta" && blocks.has(itemId)) {
+      const text = (blocks.get(itemId) ?? "") + (e.delta.text ?? "");
+      blocks.set(itemId, text);
+      emit({ type: "text", itemId, text, done: false });
+    } else if (e.type === "content_block_stop" && blocks.has(itemId)) {
+      const text = blocks.get(itemId) ?? "";
+      blocks.delete(itemId);
+      if (text.trim()) emit({ type: "text", itemId, text, done: true });
+    }
+  }
+
+  private onAssistant(
+    m: {
+      parent_tool_use_id: string | null;
+      message: { content: { type: string; id?: string; name?: string; input?: unknown }[] };
+    },
+    emit: (event: HarnessEvent) => void,
+  ) {
+    if (m.parent_tool_use_id) return;
+    for (const block of m.message.content) {
+      if (block.type !== "tool_use" || !block.name) continue;
+      const step = claudeToolStep(block.name, (block.input ?? {}) as Record<string, unknown>);
+      if (step) emit({ type: "step", itemId: block.id ?? block.name, step });
+    }
+  }
+
+  private onRateLimit(
+    m: { rate_limit_info: { status: string; resetsAt?: number; rateLimitType?: string; utilization?: number } },
+    emit: (event: HarnessEvent) => void,
+  ) {
+    const info = m.rate_limit_info;
+    this.blocked = info.status === "rejected";
+    this.limitsAt = Date.now();
+    if (info.rateLimitType && WINDOW_LABELS[info.rateLimitType]) {
+      this.windows.set(info.rateLimitType, {
+        id: info.rateLimitType,
+        label: WINDOW_LABELS[info.rateLimitType]!,
+        usedPercent: Math.round((info.utilization ?? 0) * 100),
+        resetsAt: info.resetsAt ? info.resetsAt * 1000 : null,
+      });
+    }
+    emit({
+      type: "limits",
+      limits: { harness: "claude", windows: [...this.windows.values()], blocked: this.blocked, at: this.limitsAt },
+    });
+  }
+}

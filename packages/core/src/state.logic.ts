@@ -1,0 +1,105 @@
+import type { BotStatus } from "./bots.logic.ts";
+import type { AppState, BotState, Card, ChatItem, ChittiEvent } from "./protocol.ts";
+
+export const emptyState = (): AppState => ({ seq: 0, bots: {} });
+
+export const ITEMS_KEPT = 300;
+
+export function applyEvent(state: AppState, event: ChittiEvent): AppState {
+  if (event.seq <= state.seq) return state;
+  return { seq: event.seq, bots: reduceBots(state.bots, event) };
+}
+
+function reduceBots(bots: AppState["bots"], event: ChittiEvent): AppState["bots"] {
+  switch (event.type) {
+    case "bot.created":
+      return { ...bots, [event.bot.id]: { bot: event.bot, items: [], turn: null, harness: null, sessions: {} } };
+    case "bot.deleted": {
+      const { [event.botId]: _gone, ...rest } = bots;
+      return rest;
+    }
+    default: {
+      const botId = event.type === "item.added" ? event.item.botId : event.botId;
+      const current = bots[botId];
+      if (!current) return bots;
+      return { ...bots, [botId]: reduceBot(current, event) };
+    }
+  }
+}
+
+function reduceBot(s: BotState, event: ChittiEvent): BotState {
+  switch (event.type) {
+    case "bot.updated":
+      return { ...s, bot: { ...s.bot, ...event.patch } };
+    case "item.added":
+      return { ...s, items: [...s.items.filter((i) => i.id !== event.item.id), event.item].slice(-ITEMS_KEPT) };
+    case "steps.updated":
+      return mapItem(s, event.itemId, (i) => (i.kind === "steps" ? { ...i, steps: event.steps, open: event.open } : i));
+    case "card.answered":
+      return mapItem(s, event.itemId, (i) => (i.kind === "card" ? { ...i, answer: event.answer } : i));
+    case "turn.started":
+      return { ...s, turn: { id: event.turnId, harness: event.harness, startedAt: event.at }, harness: event.harness };
+    case "turn.ended":
+      return s.turn?.id === event.turnId ? { ...s, turn: null } : s;
+    case "session.started":
+      return {
+        ...s,
+        harness: event.harness,
+        sessions: { ...s.sessions, [event.harness]: { session: event.session, startedAt: event.at } },
+      };
+    default:
+      return s;
+  }
+}
+
+function mapItem(s: BotState, id: string, f: (i: ChatItem) => ChatItem): BotState {
+  return { ...s, items: s.items.map((i) => (i.id === id ? f(i) : i)) };
+}
+
+export type BotSummary = {
+  id: string;
+  status: BotStatus;
+  line: string;
+  statusAt: number;
+};
+
+export function openCard(s: BotState) {
+  for (let i = s.items.length - 1; i >= 0; i--) {
+    const item = s.items[i]!;
+    if (item.kind === "card" && item.answer === null && item.card.type !== "watch") return item;
+  }
+  return null;
+}
+
+export function summarize(s: BotState): BotSummary {
+  const card = openCard(s);
+  if (card) return { id: s.bot.id, status: "need", line: cardLine(card.card), statusAt: card.at };
+  const last = [...s.items].reverse().find((i) => i.kind === "bot" || i.kind === "steps" || i.kind === "error");
+  if (s.turn) {
+    const line =
+      last?.kind === "steps" && last.at >= s.turn.startedAt
+        ? `${last.steps.at(-1)?.title ?? "Working"}…`
+        : last?.kind === "bot" && last.at >= s.turn.startedAt
+          ? last.text
+          : "Working…";
+    return { id: s.bot.id, status: "work", line: firstLine(line), statusAt: s.turn.startedAt };
+  }
+  const said = [...s.items].reverse().find((i) => i.kind === "bot" || i.kind === "error" || i.kind === "user");
+  const line = said && "text" in said ? said.text : s.bot.about;
+  return { id: s.bot.id, status: "done", line: firstLine(line), statusAt: said?.at ?? s.bot.createdAt };
+}
+
+function cardLine(card: Card): string {
+  if (card.type === "question") return card.prompt;
+  if (card.type === "approval") return card.title;
+  if (card.type === "blocked") return `${card.reason} Tap to take over.`;
+  return card.note;
+}
+
+function firstLine(text: string) {
+  const line = text.split("\n").find((l) => l.trim()) ?? "";
+  return line
+    .replace(/[*_`#>]/g, "")
+    .trim()
+    .slice(0, 140);
+}

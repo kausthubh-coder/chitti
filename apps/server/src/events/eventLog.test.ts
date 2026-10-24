@@ -1,0 +1,55 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Bot } from "@chitti/core/protocol";
+import { openEventLog } from "./eventLog.ts";
+
+const bot: Bot = {
+  id: "school",
+  color: "blue",
+  blob: 0,
+  about: "Moodle.",
+  task: "",
+  apps: [],
+  prefers: null,
+  createdAt: 1,
+};
+const tempDb = () => join(mkdtempSync(join(tmpdir(), "chitti-log-")), "events.sqlite");
+
+test("state survives a restart by replaying the log", () => {
+  const path = tempDb();
+  const log = openEventLog(path);
+  log.append({ type: "bot.created", bot });
+  log.append({ type: "item.added", item: { kind: "user", id: "m1", botId: "school", at: 5, text: "Submit PS4" } });
+  log.close();
+
+  const reopened = openEventLog(path);
+  expect(reopened.state().seq).toBe(2);
+  expect(reopened.state().bots.school?.items.map((i) => i.id)).toEqual(["m1"]);
+});
+
+test("a command retried with the same id writes its events once", () => {
+  const log = openEventLog(tempDb());
+  const seen: number[] = [];
+  log.subscribe((e) => seen.push(e.seq));
+  const first = log.commit("cmd-00000001", () => [{ type: "bot.created", bot }]);
+  const retry = log.commit("cmd-00000001", () => [{ type: "bot.created", bot }]);
+  expect(first.ok && first.events.length).toBe(1);
+  expect(retry).toEqual({ ok: true, events: [] });
+  expect(seen).toEqual([1]);
+  expect(log.since(0)).toHaveLength(1);
+});
+
+test("a rejected command stays rejected and writes nothing", () => {
+  const log = openEventLog(tempDb());
+  const decide = () => {
+    throw new Error("No bot named ghost");
+  };
+  expect(log.commit("cmd-00000002", decide)).toEqual({ ok: false, error: "No bot named ghost" });
+  expect(log.commit("cmd-00000002", () => [{ type: "bot.created", bot }])).toEqual({
+    ok: false,
+    error: "No bot named ghost",
+  });
+  expect(log.state().seq).toBe(0);
+});
