@@ -1,6 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
-import type { Cards } from "../cards/cards.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import {
@@ -13,8 +12,6 @@ import {
   spaceFor,
 } from "./kriyan.logic.ts";
 import type { Kriyan, KriyanAuth } from "./kriyan.ts";
-
-export const CONNECT_KRIYAN = "Connect kriyan so I can keep your planner in sync";
 
 const READS = ["get_today", "get_week", "get_space", "get_task", "list_spaces", "get_inbox"] as const;
 
@@ -51,7 +48,8 @@ type Links = Record<string, string>;
 export function plannerTools(deps: {
   kriyan: Kriyan;
   auth: KriyanAuth | null;
-  cards: Cards | null;
+  openSignIn: ((url: string) => Promise<void>) | null;
+  callbackBase: string;
   log: EventLog;
   linksFile: string;
   newId: () => string;
@@ -183,32 +181,20 @@ export function plannerTools(deps: {
   const connect = defineTool({
     name: "planner_connect",
     description:
-      "Connect Chitti to his kriyan planner. Use it when a planner tool says Chitti isn't connected. Shows him a card with a sign-in link (or reuses the one already open) and waits until he has signed in.",
+      "Connect Chitti to his kriyan planner. Use it when a planner tool says Chitti isn't connected. Opens kriyan's sign-in in Chitti's Chrome and tells you how to finish it.",
     input: z.object({}),
-    async run(_, { botId, signal }) {
-      if (!deps.auth || !deps.cards) return "Kriyan isn't set up on this Chitti.";
+    async run() {
+      if (!deps.auth || !deps.openSignIn) return "Kriyan isn't set up on this Chitti.";
       if (await deps.auth.token()) return "Already connected to kriyan.";
-      const auth = deps.auth;
-      const answer = await deps.cards.ask(
-        botId,
-        {
-          type: "approval",
-          action: "other",
-          title: CONNECT_KRIYAN,
-          rows: [],
-          preview:
-            "[Sign in to kriyan](/api/kriyan/connect) with the account you use for kriyan, then approve Chitti. This card clears by itself once you're signed in.",
-          confirm: "I signed in",
-          decline: "Not now",
-        },
-        signal,
-        async () => Boolean(await auth.token()),
-        true,
-      );
-      if (await auth.token()) return "Connected to kriyan. Go on with the planner.";
-      if (answer?.type === "decline")
-        return "He chose not to connect kriyan now. Skip the planner this time and say so.";
-      return "Kriyan still isn't connected. Skip the planner this time and say so in one line.";
+      await deps.openSignIn(await deps.auth.connectUrl(`${deps.callbackBase}/api/kriyan/callback`));
+      return [
+        "Opened kriyan's sign-in in a new tab in Chitti's Chrome. Finish it with your chitti_chrome tools, one page at a time:",
+        "- Kriyan's sign-in page: choose Continue with Google. His kriyan account is kausthubh2007@gmail.com.",
+        "- Google: if it lists kausthubh2007@gmail.com, pick it. On the email page type kausthubh2007@gmail.com yourself; on the password page call fill_login with item 'gmail'.",
+        "- Anything only he can do (2-Step Verification on his phone, a captcha, Google saying the browser isn't secure): call need_you with where 'tab', until_left set to that page's host (usually 'accounts.google.com'), and a reason that says exactly what to do. Wait for it to return before touching Chrome.",
+        "- Kriyan's consent page asking to let Chitti use his kriyan account: click Allow (he asked you to finish the consent).",
+        "- Done when the tab shows 'Kriyan is connected'. Then call planner_read with list_spaces to confirm, and close that tab.",
+      ].join("\n");
     },
   });
 

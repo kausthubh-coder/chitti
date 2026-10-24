@@ -85,7 +85,8 @@ test("syncing school items twice adds each once, reuses his existing class entry
   const [, sync, done] = plannerTools({
     kriyan: fake.kriyan,
     auth: null,
-    cards: null,
+    openSignIn: null,
+    callbackBase: "http://127.0.0.1:1",
     log: openEventLog(join(dir, "events.sqlite")),
     linksFile: join(dir, "kriyan-links.json"),
     newId: () => crypto.randomUUID(),

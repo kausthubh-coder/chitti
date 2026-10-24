@@ -69,13 +69,11 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
     card: Card,
     signal: AbortSignal,
     until: Until | null = null,
-    reuse = false,
   ): Promise<CardAnswer | null> {
-    const open = reuse ? openSame(botId, card) : null;
-    const id = open?.id ?? newId();
+    const id = newId();
     const at = Date.now();
     const watching = until && watch ? watch : null;
-    if (!open) log.append({ type: "item.added", item: { kind: "card", id, botId, at, card, answer: null } });
+    log.append({ type: "item.added", item: { kind: "card", id, botId, at, card, answer: null } });
     const answer = await new Promise<CardAnswer | null>((resolve) => {
       const timer = setTimeout(() => finish(null), waitMs);
       const poll = watching
@@ -104,16 +102,6 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
       signal.addEventListener("abort", onAbort, { once: true });
     });
     return answer;
-  }
-
-  function openSame(botId: string, card: Card) {
-    const title = (c: Card) => (c.type === "approval" ? c.title : c.type === "question" ? c.prompt : null);
-    const items = log.state().bots[botId]?.items ?? [];
-    return (
-      items.findLast(
-        (i) => i.kind === "card" && !i.answer && i.card.type === card.type && title(i.card) === title(card),
-      ) ?? null
-    );
   }
 
   const askQuestion = defineTool({

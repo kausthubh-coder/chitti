@@ -109,7 +109,7 @@ export function kriyanAuth(opts: { file: string; mcp?: string; fetcher?: typeof 
         response_type: "code",
         client_id: clientId,
         redirect_uri: redirect,
-        scope: "openid profile email offline_access",
+        scope: "profile email offline_access",
         code_challenge: b64url(createHash("sha256").update(verifier).digest()),
         code_challenge_method: "S256",
         state,

@@ -141,19 +141,11 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
           );
         return Response.json(await addAccount(chitti, request.data, publicOrigin(req, url)));
       }
-      if (url.pathname === "/api/kriyan/connect") {
-        if (!chitti.kriyanAuth) return new Response("kriyan isn't set up here", { status: 404 });
-        return Response.redirect(
-          await chitti.kriyanAuth.connectUrl(`${publicOrigin(req, url)}/api/kriyan/callback`),
-          302,
-        );
-      }
       if (url.pathname === "/api/kriyan/callback") {
         const p = url.searchParams;
         const failed = chitti.kriyanAuth
           ? await chitti.kriyanAuth.complete(p.get("state"), p.get("code"), p.get("error"))
           : "kriyan isn't set up here";
-        if (!failed) chitti.kriyanConnected();
         return new Response(
           resultPage(
             failed ? "Not connected" : "Kriyan is connected",
