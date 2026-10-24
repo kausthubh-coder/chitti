@@ -570,3 +570,6 @@ html {
 .cx.screenonly .take {
   animation: none;
 }
+.cx .steps:disabled {
+  padding-left: 35px;
+}
