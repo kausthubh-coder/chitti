@@ -223,6 +223,20 @@ export function labEvents(now = Date.now()): EventBody[] {
         windowTokens: 200_000,
       },
     ]),
+    ...(
+      [
+        ["infra", "cf", "cloudflare.registrar.renew", "approved", 2],
+        ["school", "drive", "drive.files.get", "allowed", 9],
+        ["research", "notion", "notion.pages.create", "allowed", 26],
+        ["inbox", "gmail", "gmail.users.messages.modify", "allowed", 488],
+        ["inbox", "gmail", "gmail.users.messages.send", "declined", 2400],
+      ] as const
+    ).map(
+      ([botId, app, tool, outcome, minutes]): EventBody => ({
+        type: "tool.used",
+        use: { id: id(), botId, app, tool, outcome, at: ago(minutes) },
+      }),
+    ),
     { type: "turn.started", botId: "research", turnId: "seed-turn", harness: "codex" },
   ];
 }

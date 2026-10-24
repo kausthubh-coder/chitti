@@ -2,7 +2,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type Integration = { slug: string; name: string; description: string; kind: string };
-export type Connection = { owner: string; name: string; integration: string; identityLabel: string | null; expiresAt: number | null };
+export type Connection = {
+  owner: string;
+  name: string;
+  integration: string;
+  identityLabel: string | null;
+  expiresAt: number | null;
+};
 export type ExecutorTool = { address: string; integration: string; name: string; description: string | null };
 export type CallResult = { status: "completed" | "paused"; text: string; isError: boolean; executionId: string | null };
 
@@ -44,7 +50,12 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
     if (!res.ok) throw new Error(`Executor answered ${res.status} for ${path}`);
     return (await res.json()) as T;
   };
-  const toResult = (r: { status: "completed" | "paused"; text: string; isError?: boolean; structured?: { executionId?: string } }): CallResult => ({
+  const toResult = (r: {
+    status: "completed" | "paused";
+    text: string;
+    isError?: boolean;
+    structured?: { executionId?: string };
+  }): CallResult => ({
     status: r.status,
     text: r.text,
     isError: Boolean(r.isError),
@@ -55,16 +66,21 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
     integrations: async () => (await api<Integration[]>("/integrations")).filter((i) => i.slug !== ADMIN_INTEGRATION),
     connections: () => api<Connection[]>("/connections"),
     tools: async (integration) =>
-      (await api<ExecutorTool[]>(`/tools${integration ? `?integration=${encodeURIComponent(integration)}` : ""}`)).filter(
-        (t) => t.integration !== ADMIN_INTEGRATION,
-      ),
+      (
+        await api<ExecutorTool[]>(`/tools${integration ? `?integration=${encodeURIComponent(integration)}` : ""}`)
+      ).filter((t) => t.integration !== ADMIN_INTEGRATION),
     async call(address, args) {
       const path = JSON.stringify(address.split("."));
       const code = `let call = tools; for (const p of ${path}) call = call[p]; return await call(${JSON.stringify(args ?? {})});`;
       return toResult(await api("/executions", { method: "POST", body: JSON.stringify({ code }) }));
     },
     async resume(executionId, action) {
-      return toResult(await api(`/executions/${encodeURIComponent(executionId)}/resume`, { method: "POST", body: JSON.stringify({ action }) }));
+      return toResult(
+        await api(`/executions/${encodeURIComponent(executionId)}/resume`, {
+          method: "POST",
+          body: JSON.stringify({ action }),
+        }),
+      );
     },
   };
 }

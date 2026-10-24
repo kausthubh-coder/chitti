@@ -9,7 +9,8 @@ import { ADMIN_INTEGRATION, type Executor } from "./executor.ts";
 const MAX_RESULT = 12_000;
 
 export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | null, newId: () => string) {
-  const record = (use: Omit<ToolUse, "id" | "at">) => log.append({ type: "tool.used", use: { ...use, id: newId(), at: Date.now() } });
+  const record = (use: Omit<ToolUse, "id" | "at">) =>
+    log.append({ type: "tool.used", use: { ...use, id: newId(), at: Date.now() } });
 
   const list = defineTool({
     name: "account_tools",
@@ -22,7 +23,10 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       const allowed = new Set(bot?.apps ?? []);
       const integrations = await executor.integrations();
       if (!app) {
-        const lines = integrations.map((i) => `- ${i.slug}: ${i.name}${allowed.has(i.slug) ? "" : " (not allowed for you; ask Kausthubh to give you access)"}`);
+        const lines = integrations.map(
+          (i) =>
+            `- ${i.slug}: ${i.name}${allowed.has(i.slug) ? "" : " (not allowed for you; ask Kausthubh to give you access)"}`,
+        );
         return lines.length ? lines.join("\n") : "No accounts are connected yet.";
       }
       if (!allowed.has(app)) return `You can't use ${app}. Kausthubh can give you access on the Connections screen.`;
@@ -44,7 +48,10 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     input: z.object({
       tool: z.string().describe("The tool's address, e.g. 'gmail.users.messages.list'"),
       arguments: z.record(z.string(), z.unknown()).default({}),
-      why: z.string().max(200).describe("One line for him if this needs his OK, e.g. 'Send the reply to Professor Lee'"),
+      why: z
+        .string()
+        .max(200)
+        .describe("One line for him if this needs his OK, e.g. 'Send the reply to Professor Lee'"),
     }),
     async run({ tool, arguments: args, why }, { botId, signal }) {
       if (!executor) return "Chitti isn't connected to Executor on this Mac.";
@@ -83,7 +90,8 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       }
       try {
         let result = await executor.call(tool, args);
-        if (result.status === "paused" && result.executionId) result = await executor.resume(result.executionId, "accept");
+        if (result.status === "paused" && result.executionId)
+          result = await executor.resume(result.executionId, "accept");
         record({ botId, app, tool, outcome: result.isError ? "failed" : outcome });
         return result.text.length > MAX_RESULT ? `${result.text.slice(0, MAX_RESULT)}\n…(cut)` : result.text;
       } catch (error) {

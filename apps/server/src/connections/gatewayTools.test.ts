@@ -9,7 +9,10 @@ import { gatewayTools } from "./gatewayTools.ts";
 
 function setup() {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-gw-")), "e.sqlite"));
-  log.append({ type: "bot.created", bot: { id: "inbox", color: "orange", blob: 2, about: "", task: "", apps: ["gmail"], prefers: null, createdAt: 0 } });
+  log.append({
+    type: "bot.created",
+    bot: { id: "inbox", color: "orange", blob: 2, about: "", task: "", apps: ["gmail"], prefers: null, createdAt: 0 },
+  });
   const calls: string[] = [];
   const executor: Executor = {
     consoleUrl: null,
@@ -25,14 +28,15 @@ function setup() {
   let n = 0;
   const cards = createCards(log, () => `card-${++n}`);
   const [, use] = gatewayTools(log, cards, executor, () => `use-${++n}`);
-  const run = (tool: string, signal = new AbortController().signal) => use!.run({ tool, arguments: {}, why: "Send the reply" }, { botId: "inbox", signal });
+  const run = (tool: string, signal = new AbortController().signal) =>
+    use!.run({ tool, arguments: {}, why: "Send the reply" }, { botId: "inbox", signal });
   return { log, calls, cards, run };
 }
 
 test("reads run, deletes never do, and other accounts are off limits", async () => {
   const { log, calls, run } = setup();
   expect(await run("gmail.users.messages.list")).toBe("ran gmail.users.messages.list");
-  expect(await run("gmail.users.messages.trash")).toContain("don't allow \"Delete\" on gmail");
+  expect(await run("gmail.users.messages.trash")).toContain('don\'t allow "Delete" on gmail');
   expect(await run("github.repos.list")).toContain("You can't use github");
   expect(calls).toEqual(["gmail.users.messages.list"]);
   expect(log.state().activity.map((a) => `${a.tool}:${a.outcome}`)).toEqual([
@@ -53,7 +57,10 @@ test("sending waits for his approval card and only runs if he approves", async (
 
   const declined = run("gmail.users.messages.send");
   await Bun.sleep(5);
-  const second = log.state().bots.inbox!.items.filter((i) => i.kind === "card").at(-1)!;
+  const second = log
+    .state()
+    .bots.inbox!.items.filter((i) => i.kind === "card")
+    .at(-1)!;
   cards.deliver(second.id, { type: "decline" });
   expect(await declined).toBe("Kausthubh said no. Don't do it.");
   expect(calls).toEqual(["gmail.users.messages.send"]);

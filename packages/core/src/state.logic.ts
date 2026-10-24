@@ -1,7 +1,16 @@
 import type { BotStatus } from "./bots.logic.ts";
 import type { AppState, BotState, Card, ChatItem, ChittiEvent } from "./protocol.ts";
 
-export const emptyState = (): AppState => ({ seq: 0, bots: {}, facts: {}, tidy: {}, routines: {}, leases: {}, rules: {}, activity: [] });
+export const emptyState = (): AppState => ({
+  seq: 0,
+  bots: {},
+  facts: {},
+  tidy: {},
+  routines: {},
+  leases: {},
+  rules: {},
+  activity: [],
+});
 
 export const ACTIVITY_KEPT = 500;
 

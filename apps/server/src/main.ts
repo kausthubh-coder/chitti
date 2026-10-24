@@ -1,10 +1,14 @@
+import { join } from "node:path";
 import { createChitti } from "./app.ts";
-import { executorFromSecrets } from "./connections/executor.ts";
 import { loadConfig } from "./config.ts";
+import { executorFromSecrets } from "./connections/executor.ts";
 import { askClaude, ClaudeHarness } from "./harness/claude/claudeHarness.ts";
 import { CodexHarness } from "./harness/codex/codexHarness.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import { startHttp } from "./http/server.ts";
+import { chittiChrome } from "./logins/chittiChrome.ts";
+import { onePassword } from "./logins/onepassword.ts";
+import { keychainKey, passkeyStore } from "./logins/passkeys.ts";
 import { createScheduler } from "./scheduler/scheduler.ts";
 import { seedLab } from "./seed/lab.ts";
 
@@ -20,6 +24,11 @@ const chitti = createChitti({
   harnesses,
   sharedSkills: config.sharedSkills,
   executor: executorFromSecrets(config.secretsDir),
+  logins: {
+    chrome: chittiChrome({ port: config.chromePort, profileDir: join(config.home, "chrome") }),
+    source: onePassword(),
+    passkeys: passkeyStore(join(config.home, "passkeys.enc"), keychainKey()),
+  },
   ask: config.harness === "fake" ? undefined : (prompt) => askClaude(prompt, config.home),
   report,
 });

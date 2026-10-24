@@ -12,6 +12,10 @@ import { openEventLog } from "./events/eventLog.ts";
 import type { Harness } from "./harness/harness.ts";
 import { pausedByTakeOver } from "./leases/leases.logic.ts";
 import { createLeases } from "./leases/leases.ts";
+import type { ChittiChrome } from "./logins/chittiChrome.ts";
+import { loginTools } from "./logins/loginTools.ts";
+import type { LoginSource } from "./logins/onepassword.ts";
+import type { PasskeyStore } from "./logins/passkeys.ts";
 import { memoryTools } from "./memory/memoryTools.ts";
 import { type Ask, createTidy } from "./memory/tidy.ts";
 import { routineTools } from "./routines/routineTools.ts";
@@ -23,6 +27,7 @@ export type AppOptions = {
   harnesses: Partial<Record<HarnessName, Harness>>;
   sharedSkills?: string | null;
   executor?: Executor | null;
+  logins?: { chrome: ChittiChrome; source: LoginSource; passkeys: PasskeyStore } | null;
   ask?: Ask;
   report?: (line: string) => void;
 };
@@ -44,6 +49,15 @@ export function createChitti(options: AppOptions) {
     ...cards.tools,
     ...memoryTools(log, newId),
     ...routineTools(log, newId),
+    ...gatewayTools(log, cards, options.executor ?? null, newId),
+    ...(options.logins
+      ? loginTools({
+          chrome: options.logins.chrome,
+          logins: options.logins.source,
+          passkeys: options.logins.passkeys,
+          log,
+        })
+      : []),
   ]);
   const tidy = createTidy(log, options.ask ?? (async () => '{"proposals":[]}'), newId);
   const runner = createRunner({
@@ -148,6 +162,7 @@ export function createChitti(options: AppOptions) {
     leases,
     dispatch,
     executor: options.executor ?? null,
+    logins: options.logins ?? null,
     tidy,
     onLive(listener: (live: Live | { botId: string; itemId: string; text: null }) => void) {
       liveListeners.add(listener);
