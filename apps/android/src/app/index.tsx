@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { Plus, Search, Settings } from "lucide-react-native";
 import { useRef } from "react";
 import { FlatList, Pressable, View } from "react-native";
+import { Pressable as SwipePressable } from "react-native-gesture-handler";
 import ReanimatedSwipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrderedBots } from "../lib/bots";
@@ -129,7 +130,7 @@ function BotRow({
         </View>
       )}
     >
-      <Pressable
+      <SwipePressable
         onPress={() => router.push(`/b/${b.id}`)}
         accessibilityActions={[
           { name: "details", label: "Details" },
@@ -168,7 +169,7 @@ function BotRow({
             {b.line}
           </T>
         </View>
-      </Pressable>
+      </SwipePressable>
     </ReanimatedSwipeable>
   );
 }

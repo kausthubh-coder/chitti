@@ -138,3 +138,12 @@ export function blocks(text: string): Block[] {
   }
   return out;
 }
+
+function plain(parts: Inline[]): string {
+  return parts.map((p) => (p.t === "b" || p.t === "i" || p.t === "s" ? plain(p.c) : p.v)).join("");
+}
+
+export function plainLine(text: string): string {
+  const line = text.split("\n").find((l) => l.trim()) ?? "";
+  return plain(inline(line.replace(/^\s*(#{1,6}|>|[-*•]|\d+[.)])\s+/, ""))).trim();
+}
