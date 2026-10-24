@@ -16,18 +16,18 @@ Class meeting times, rooms and sections come from MyPack (View My Classes); read
 
 ## Systems
 
-| System          | Address                                                                                                               | Notes                                                                                     |
-| --------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| MyPack          | https://portalsp.acs.ncsu.edu/psc/CS92PRD/EMPLOYEE/NCSIS/c/NUI_FRAMEWORK.PT_LANDINGPAGE.GBL                           | class schedule, enrollment                                                                |
-| WolfWare        | https://wolfware.ncsu.edu/courses/my-wolfware/                                                                        | current course list                                                                       |
-| Moodle          | https://moodle-courses2527.wolfware.ncsu.edu/my/                                                                      | the canonical NC State sign-in check; Timeline, Upcoming events, course pages, gradebooks |
-| NC State Gmail  | https://mail.google.com/mail/u/1/ (check the account shown is kvnandim@ncsu.edu; the index can differ in this Chrome) | read-only                                                                                 |
-| WebAssign       | https://webassign.ncsu.edu/                                                                                           | ST 370 homework and scores                                                                |
-| Gradescope      | https://www.gradescope.com/courses/1355247                                                                            | CSC 316                                                                                   |
-| CSC 217 Jenkins | https://csc217-210-jenk.csc.ncsu.edu/                                                                                 | build results are diagnostics, not grades                                                 |
-| CSC 316 Jenkins | https://go.ncsu.edu/jenkins-csc316 (csc316-100-jenk.csc.ncsu.edu)                                                     | needs NC State VPN (vpn.ncsu.edu, 2-Student); without it DNS fails                        |
-| CSC 230 Jenkins | linked from the CSC 230 Moodle homework pages                                                                         |                                                                                           |
-| ST 370 site     | https://wordpress-courses2527.wolfware.ncsu.edu/st-370-005-fall-2026/                                                 |                                                                                           |
+| System          | Address                                                                                                              | Notes                                                                                     |
+| --------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| MyPack          | https://portalsp.acs.ncsu.edu/psc/CS92PRD/EMPLOYEE/NCSIS/c/NUI_FRAMEWORK.PT_LANDINGPAGE.GBL                          | class schedule, enrollment                                                                |
+| WolfWare        | https://wolfware.ncsu.edu/courses/my-wolfware/                                                                       | current course list                                                                       |
+| Moodle          | https://moodle-courses2527.wolfware.ncsu.edu/my/                                                                     | the canonical NC State sign-in check; Timeline, Upcoming events, course pages, gradebooks |
+| NC State Gmail  | https://mail.google.com/mail/u/?authuser=kvnandim%40ncsu.edu in Chitti's Chrome (it signs in through NC State Unity) | read-only; the Gmail accounts under account_tools are his personal ones, not school mail  |
+| WebAssign       | https://webassign.ncsu.edu/                                                                                          | ST 370 homework and scores                                                                |
+| Gradescope      | https://www.gradescope.com/courses/1355247                                                                           | CSC 316                                                                                   |
+| CSC 217 Jenkins | https://csc217-210-jenk.csc.ncsu.edu/                                                                                | build results are diagnostics, not grades                                                 |
+| CSC 316 Jenkins | https://go.ncsu.edu/jenkins-csc316 (csc316-100-jenk.csc.ncsu.edu)                                                    | needs NC State VPN (vpn.ncsu.edu, 2-Student); without it DNS fails                        |
+| CSC 230 Jenkins | linked from the CSC 230 Moodle homework pages                                                                        |                                                                                           |
+| ST 370 site     | https://wordpress-courses2527.wolfware.ncsu.edu/st-370-005-fall-2026/                                                |                                                                                           |
 
 GitHub (ncstate-csc-coursework) is outside the morning check. You may clone and read his repos while doing an assignment.
 
@@ -57,7 +57,7 @@ Read-only from start to finish: enroll, submit, post, reply, mark read, star, ar
    - **Changes**: new, moved, removed or corrected items, and school email that changes something (sender, time, subject, the action).
    - **Grades**: by course, only new or changed ones and anything missing or zero.
    - **Couldn't check**: each source and why, with the last time it was checked.
-     Keep required work separate from optional things (office hours, extra credit).
+     Keep required work separate from optional things (office hours, extra credit). The report goes in the chat message itself; if you also save a longer page, link it as `[Full report](page:checks/YYYY-MM-DD.html)`.
 
 Status always comes from the live page today. Memory and old notes tell you where to look and what work looks like; they never tell you whether something is submitted.
 
