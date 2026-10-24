@@ -21,7 +21,16 @@ export function chittiChrome(opts: { port: number; profileDir: string; binary?: 
     }
   }
 
-  async function launch() {
+  let launching: Promise<void> | null = null;
+
+  function launch() {
+    launching ??= start().finally(() => {
+      launching = null;
+    });
+    return launching;
+  }
+
+  async function start() {
     if (await running()) return;
     mkdirSync(opts.profileDir, { recursive: true });
     const child = spawn(
@@ -38,7 +47,7 @@ export function chittiChrome(opts: { port: number; profileDir: string; binary?: 
       { detached: true, stdio: "ignore" },
     );
     child.unref();
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 240; i++) {
       if (await running()) return;
       await Bun.sleep(250);
     }
