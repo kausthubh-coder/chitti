@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env.local
+.env.ports
+.chitti-dev/
+.claude/skills
+.claude/settings.local.json
+*.log
+.DS_Store
+coverage/
+apps/android/android/
+apps/android/ios/
+apps/android/.expo/
+apps/web/dev-dist/
+.verify/

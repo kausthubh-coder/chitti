@@ -1,0 +1,83 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createConnection, createServer } from "node:net";
+import { join } from "node:path";
+import { otherCheckouts, PRODUCTION_PORT, readEnv, root, writeEnv } from "./checkout.mjs";
+
+const log = (verb, msg) => console.log(`${verb.padEnd(9)} ${msg}`);
+const stop = (msg) => {
+  console.error(`FAIL      ${msg}`);
+  process.exit(1);
+};
+
+const claudeSkills = join(root, ".claude", "skills");
+if (!existsSync(claudeSkills)) {
+  mkdirSync(join(root, ".claude"), { recursive: true });
+  symlinkSync("../.agents/skills", claudeSkills, "junction");
+  log("linked", ".claude/skills -> .agents/skills");
+}
+
+const stamp = join(root, "node_modules", ".chitti-installed");
+if (!existsSync(stamp) || statSync(stamp).mtimeMs < statSync(join(root, "bun.lock")).mtimeMs) {
+  log("install", "bun install --frozen-lockfile");
+  const installed = spawnSync("bun", ["install", "--frozen-lockfile"], { cwd: root, stdio: "inherit" });
+  if (installed.status !== 0) stop("bun install failed");
+  writeFileSync(stamp, `${new Date().toISOString()}\n`);
+}
+
+const SLOTS = 200;
+const taken = new Set([
+  PRODUCTION_PORT,
+  ...otherCheckouts().flatMap((dir) => {
+    const env = readEnv(dir);
+    return [Number(env?.PORT), Number(env?.PORT_WEB)].filter(Boolean);
+  }),
+]);
+const listening = (port, host) =>
+  new Promise((done) => {
+    const socket = createConnection({ port, host });
+    socket.once("connect", () => {
+      socket.destroy();
+      done(true);
+    });
+    socket.once("error", () => done(false));
+  });
+const bindable = (port) =>
+  new Promise((done) => {
+    const server = createServer();
+    server.once("error", () => done(false));
+    server.listen(port, "127.0.0.1", () => server.close(() => done(true)));
+  });
+const free = async (port) =>
+  !taken.has(port) &&
+  !(await listening(port, "127.0.0.1")) &&
+  !(await listening(port, "::1")) &&
+  (await bindable(port));
+
+const env = readEnv() ?? {};
+const kept = env.PORT && env.PORT_WEB && !taken.has(Number(env.PORT)) && !taken.has(Number(env.PORT_WEB));
+if (!kept) {
+  const start = createHash("sha256").update(root).digest().readUInt32BE(0) % SLOTS;
+  let chosen = null;
+  for (let i = 0; i < SLOTS && !chosen; i++) {
+    const slot = (start + i) % SLOTS;
+    const candidate = { PORT: 4900 + slot, PORT_WEB: 5300 + slot };
+    if ((await free(candidate.PORT)) && (await free(candidate.PORT_WEB))) chosen = candidate;
+  }
+  if (!chosen) stop("no free pair of ports in 4900-5099 and 5300-5499");
+  writeEnv(chosen);
+  log("ports", `server ${chosen.PORT}, web ${chosen.PORT_WEB}`);
+}
+
+const current = readEnv();
+const defaults = { CHITTI_HOME: join(root, ".chitti-dev"), CHITTI_HARNESS: "real" };
+const missing = Object.fromEntries(Object.entries(defaults).filter(([k]) => !current[k]));
+if (Object.keys(missing).length) {
+  writeEnv(missing);
+  log("wrote", `${Object.keys(missing).join(", ")} to .env.local`);
+}
+mkdirSync(readEnv().CHITTI_HOME, { recursive: true });
+
+const doctor = spawnSync(process.execPath, [join(root, "scripts", "doctor.mjs")], { stdio: "inherit" });
+process.exit(doctor.status ?? 1);
