@@ -176,6 +176,12 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
       reason: z.string().describe("One sentence, e.g. 'Moodle wants a Duo check, and I sent the push to your phone.'"),
       where: z.enum(["tab", "desktop"]).default("tab"),
       site: z.string().nullable().default(null).describe("The site or app, e.g. 'moodle.school.edu'"),
+      link: z
+        .object({ label: z.string().max(40), url: z.string().url() })
+        .optional()
+        .describe(
+          "A page he can open in his own browser instead of taking over, e.g. {label:'Open in your browser', url:<the sign-in address>}",
+        ),
       until_left: z
         .string()
         .optional()
@@ -183,9 +189,14 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
           "A host open in Chitti's Chrome, e.g. 'duosecurity.com'; when no tab shows it anymore, he's done and you continue",
         ),
     }),
-    async run({ reason, where, site, until_left }, ctx) {
+    async run({ reason, where, site, link, until_left }, ctx) {
       const until = until_left && watch ? await watch.leaving(until_left) : null;
-      return post(ctx.botId, { type: "blocked", reason, screen: where, target: site }, ctx.signal, until);
+      return post(
+        ctx.botId,
+        { type: "blocked", reason, screen: where, target: site, ...(link ? { link } : {}) },
+        ctx.signal,
+        until,
+      );
     },
   });
 

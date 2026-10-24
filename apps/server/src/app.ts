@@ -41,6 +41,7 @@ import { usageView } from "./usage/usageView.ts";
 export type AppOptions = {
   home: string;
   toolsBaseUrl: string;
+  publicUrl?: string | null;
   harnesses: Partial<Record<HarnessName, Harness>>;
   sharedSkills?: string | null;
   executor?: Executor | null;
@@ -107,7 +108,7 @@ export function createChitti(options: AppOptions) {
                 await options.logins!.chrome.open(url);
               }
             : null,
-          callbackBase: options.toolsBaseUrl,
+          callbackBase: options.publicUrl ?? options.toolsBaseUrl,
           log,
           linksFile: join(options.home, "kriyan-links.json"),
           newId,
@@ -260,6 +261,18 @@ export function createChitti(options: AppOptions) {
     dispatch,
     executor: options.executor ?? null,
     kriyanAuth: options.kriyan?.auth ?? null,
+    signedInElsewhere(urlPart: string) {
+      for (const s of Object.values(log.state().bots))
+        for (const item of s.items) {
+          if (item.kind !== "card" || item.answer || item.card.type !== "blocked") continue;
+          if (!item.card.link?.url.includes(urlPart)) continue;
+          const answer = { type: "handled", how: "approved-elsewhere", heldMs: 0 } as const;
+          log.commit(`signed-in:${item.id}`, (state) =>
+            decide(state, { type: "card.answer", botId: s.bot.id, itemId: item.id, answer }, Date.now(), newId),
+          );
+          cards.deliver(item.id, answer);
+        }
+    },
     ledger,
     usage: () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() }),
     logins: options.logins ?? null,

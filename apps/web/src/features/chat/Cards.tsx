@@ -158,6 +158,11 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
         <button type="button" className="btn pri press" onClick={onTakeOver}>
           Take over
         </button>
+        {c.link ? (
+          <a className="btn press" href={c.link.url} target="_blank" rel="noreferrer">
+            {c.link.label}
+          </a>
+        ) : null}
         <button
           type="button"
           className="btn press"

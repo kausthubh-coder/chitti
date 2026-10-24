@@ -25,6 +25,7 @@ const kriyanSignIn = kriyanAuth({ file: join(config.home, "kriyan-oauth.json") }
 const chitti = createChitti({
   home: config.home,
   toolsBaseUrl: `http://127.0.0.1:${config.port}`,
+  publicUrl: config.publicUrl,
   harnesses,
   sharedSkills: config.sharedSkills,
   executor: executorFromSecrets(config.secretsDir),
