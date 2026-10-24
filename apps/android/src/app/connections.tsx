@@ -1,6 +1,7 @@
+import { canUse, toggleAccount } from "@chitti/core/access.logic";
 import type { RuleAction, ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
-import { KeyRound, Plus } from "lucide-react-native";
+import { ChevronDown, KeyRound } from "lucide-react-native";
 import { useState } from "react";
 import { Linking, Pressable, TextInput, View } from "react-native";
 import { getClient, getServer, useApi, useChitti } from "../lib/store";
@@ -30,41 +31,87 @@ const GROUPS: ToolGroup[] = ["read", "write", "send", "delete"];
 
 type Bot = ReturnType<typeof useChitti>["state"]["bots"][string]["bot"];
 
-function AccessChips({ bots, app, access }: { bots: Bot[]; app: string; access: string }) {
+function AccountRow({ bots, app, account }: { bots: Bot[]; app: AppStatus; account: AccountStatus }) {
   const { c } = useTheme();
+  const [open, setOpen] = useState(false);
+  const names = app.accounts.map((a) => a.name);
+  const withAccess = bots.filter((b) => canUse(b.apps, app.key, account.name));
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 6 }}>
-      {bots.map((b) => {
-        const on = b.apps.includes(access);
-        const others = b.apps.filter((x) => x !== access && (access !== app || !x.startsWith(`${app}/`)));
-        return (
+    <View style={{ paddingHorizontal: 14, paddingVertical: 12, gap: 10 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <View style={{ flex: 1 }}>
+          <T v="label">{account.name}</T>
+          <T v="meta" color={account.state === "expired" ? c.need : c.ink3} lines={1}>
+            {account.identity ?? "Connected"}
+            {account.state === "expired" ? " · sign in again" : ""}
+          </T>
+        </View>
+        <View style={{ flexDirection: "row" }}>
+          {withAccess.slice(0, 3).map((b, j) => (
+            <View key={b.id} style={{ marginLeft: j ? -6 : 0 }}>
+              <Avatar bot={b} status="done" size={22} dot={false} />
+            </View>
+          ))}
+        </View>
+        {bots.length ? (
           <Pressable
-            key={b.id}
-            onPress={() =>
-              getClient().send({ type: "bot.update", botId: b.id, patch: { apps: on ? others : [...others, access] } })
-            }
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: on }}
-            accessibilityLabel={`${b.id} may use ${access}`}
+            onPress={() => setOpen(!open)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            accessibilityLabel={`Bots that can use ${app.name} ${account.name}`}
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: 6,
-              height: 32,
-              paddingHorizontal: 10,
-              borderRadius: 16,
-              backgroundColor: c.bg,
-              borderWidth: 1,
-              borderColor: on ? c.ink : c.line2,
+              gap: 4,
+              minHeight: 44,
+              paddingHorizontal: 12,
+              borderRadius: 22,
+              backgroundColor: c.bubble,
             }}
           >
-            {on ? <Avatar bot={b} status="done" size={18} dot={false} /> : <Plus size={14} color={c.ink3} />}
-            <T v="cap" color={on ? c.ink : c.ink3}>
-              {b.id}
+            <T v="cap" color={c.ink2}>
+              {withAccess.length ? `${withAccess.length} ${withAccess.length === 1 ? "bot" : "bots"}` : "No bots"}
             </T>
+            <ChevronDown size={14} color={c.ink3} />
           </Pressable>
-        );
-      })}
+        ) : null}
+      </View>
+      {open ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {bots.map((b) => {
+            const on = canUse(b.apps, app.key, account.name);
+            return (
+              <Pressable
+                key={b.id}
+                onPress={() =>
+                  getClient().send({
+                    type: "bot.update",
+                    botId: b.id,
+                    patch: { apps: toggleAccount(b.apps, app.key, account.name, names) },
+                  })
+                }
+                accessibilityRole="switch"
+                accessibilityState={{ checked: on }}
+                accessibilityLabel={`${b.id} may use ${app.name} ${account.name}`}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  height: 36,
+                  paddingHorizontal: 12,
+                  borderRadius: 18,
+                  backgroundColor: on ? c.ink : c.bubble,
+                }}
+              >
+                <Avatar bot={b} status="done" size={18} dot={false} />
+                <T v="cap" color={on ? c.bg : c.ink2}>
+                  {b.id}
+                </T>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -196,9 +243,11 @@ export default function Connections() {
                       {app.name}
                     </T>
                     <T v="meta" color={c.ink3} lines={1}>
-                      {app.accounts.length
-                        ? app.accounts.map((a) => (a.identity ? `${a.name} · ${a.identity}` : a.name)).join(", ")
-                        : "Not connected yet"}
+                      {!app.accounts.length
+                        ? "Not connected yet"
+                        : app.accounts.length === 1
+                          ? (app.accounts[0]!.identity ?? app.accounts[0]!.name)
+                          : `${app.accounts.length} accounts · ${app.accounts.map((a) => a.name).join(", ")}`}
                     </T>
                   </View>
                   <View style={{ flexDirection: "row" }}>
@@ -222,6 +271,31 @@ export default function Connections() {
                 </Pressable>
                 {expanded ? (
                   <View style={{ paddingHorizontal: 16, paddingBottom: 14, backgroundColor: c.hover, gap: 4 }}>
+                    {app.integration ? (
+                      <View
+                        style={{
+                          borderRadius: 14,
+                          backgroundColor: c.bg,
+                          borderWidth: 1,
+                          borderColor: c.line,
+                          marginTop: 4,
+                        }}
+                      >
+                        {app.accounts.map((a, i) => (
+                          <View key={a.name}>
+                            {i ? <Divider /> : null}
+                            <AccountRow bots={bots} app={app} account={a} />
+                          </View>
+                        ))}
+                        {app.accounts.length ? <Divider /> : null}
+                        <View style={{ paddingHorizontal: 14, paddingBottom: 12 }}>
+                          <AddAccount app={app} />
+                        </View>
+                      </View>
+                    ) : null}
+                    <T v="cap" color={c.ink3} style={{ paddingTop: 12 }}>
+                      Rules for {app.accounts.length > 1 ? `every ${app.name} account` : app.name}
+                    </T>
                     {GROUPS.map((g) => {
                       const current = ruleFor(state, app.key, g);
                       return (
@@ -266,23 +340,6 @@ export default function Connections() {
                         </View>
                       );
                     })}
-                    {app.accounts.map((a) => (
-                      <View key={a.name} style={{ paddingTop: 12, gap: 2 }}>
-                        <T v="label">{a.name}</T>
-                        <T v="meta" color={c.ink3}>
-                          {a.identity ?? "Connected"}
-                          {a.state === "expired" ? " · sign in again" : ""}
-                        </T>
-                        <AccessChips bots={bots} app={app.key} access={`${app.key}/${a.name}`} />
-                      </View>
-                    ))}
-                    {app.accounts.length ? (
-                      <View style={{ paddingTop: 12 }}>
-                        <T v="label">All accounts</T>
-                        <AccessChips bots={bots} app={app.key} access={app.key} />
-                      </View>
-                    ) : null}
-                    {app.integration ? <AddAccount app={app} /> : null}
                   </View>
                 ) : null}
               </View>

@@ -1,10 +1,11 @@
+import { canUse } from "@chitti/core/access.logic";
 import type { Card, ToolUse } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor, toolGroup } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import type { Cards } from "../cards/cards.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
-import { appKeyFor, canUse, parseToolAddress } from "./catalog.logic.ts";
+import { appKeyFor, parseToolAddress } from "./catalog.logic.ts";
 import { ADMIN_INTEGRATION, type Executor } from "./executor.ts";
 
 const MAX_RESULT = 12_000;

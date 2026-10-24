@@ -18,10 +18,12 @@ async function build(chitti: Chitti) {
         executor.connections(),
         executor.tools(),
       ]);
-      const counts: Record<string, number> = {};
+      const names: Record<string, Set<string>> = {};
       const examples: Record<string, Partial<Record<ToolGroup, string[]>>> = {};
       for (const t of tools) {
-        counts[t.integration] = (counts[t.integration] ?? 0) + 1;
+        const seen = names[t.integration] ?? new Set<string>();
+        seen.add(t.address.split(".").slice(4).join("."));
+        names[t.integration] = seen;
         const group = toolGroup(t.address);
         const byGroup = examples[t.integration] ?? {};
         const list = byGroup[group] ?? [];
@@ -29,6 +31,7 @@ async function build(chitti: Chitti) {
         byGroup[group] = list;
         examples[t.integration] = byGroup;
       }
+      const counts = Object.fromEntries(Object.entries(names).map(([k, v]) => [k, v.size]));
       apps = appStatuses(integrations, connections, counts, Date.now(), examples);
     } catch (error) {
       executorError = error instanceof Error ? error.message : String(error);

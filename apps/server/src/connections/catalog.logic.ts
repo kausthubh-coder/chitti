@@ -41,15 +41,16 @@ export function parseToolAddress(address: string): ToolAddress | null {
   };
 }
 
-export function canUse(botApps: readonly string[], app: string, account: string): boolean {
-  return botApps.includes(app) || botApps.includes(`${app}/${account}`);
-}
-
 export const ACCOUNT_NAME = /^[a-z][a-z0-9-]{0,23}$/;
 
 export function appStatuses(
   integrations: { slug: string; name: string }[],
-  connections: { integration: string; name: string; identityLabel: string | null; expiresAt: number | null }[],
+  connections: {
+    integration: string;
+    name: string;
+    identityLabel: string | null;
+    lastHealth: { status: string } | null;
+  }[],
   toolCounts: Record<string, number>,
   now: number,
   examples: Record<string, AppStatus["examples"]> = {},
@@ -60,7 +61,7 @@ export function appStatuses(
       .map((c) => ({
         name: c.name,
         identity: c.identityLabel,
-        state: c.expiresAt && c.expiresAt < now ? ("expired" as const) : ("connected" as const),
+        state: c.lastHealth?.status === "expired" ? ("expired" as const) : ("connected" as const),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   const status = (key: string, name: string, slug: string | null): AppStatus => {

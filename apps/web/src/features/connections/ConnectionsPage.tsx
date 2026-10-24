@@ -1,6 +1,7 @@
+import { canUse, toggleAccount } from "@chitti/core/access.logic";
 import type { RuleAction, ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
-import { KeyRound, Plus } from "lucide-react";
+import { ChevronDown, KeyRound, Plus } from "lucide-react";
 import { useState } from "react";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
@@ -22,45 +23,67 @@ function timeShort(at: number, now: number) {
   return d.toLocaleDateString("en-US", { weekday: "short" });
 }
 
-function AccessRow({ app, access, label }: { app: AppStatus; access: string; label: string }) {
+function AccountRow({ app, account }: { app: AppStatus; account: AppStatus["accounts"][number] }) {
   const { state } = useChitti();
   const [picking, setPicking] = useState(false);
   const bots = Object.values(state.bots).map((s) => s.bot);
-  const withAccess = bots.filter((b) => b.apps.includes(access));
-  const without = bots.filter((b) => !b.apps.includes(access) && !b.apps.includes(app.key));
-  const setAccess = (botId: string, on: boolean) => {
+  const names = app.accounts.map((a) => a.name);
+  const withAccess = bots.filter((b) => canUse(b.apps, app.key, account.name));
+  const toggle = (botId: string) => {
     const bot = state.bots[botId]?.bot;
-    if (!bot) return;
-    const others = bot.apps.filter((a) => a !== access && (access !== app.key || !a.startsWith(`${app.key}/`)));
-    client.send({ type: "bot.update", botId, patch: { apps: on ? [...others, access] : others } });
+    if (bot)
+      client.send({
+        type: "bot.update",
+        botId,
+        patch: { apps: toggleAccount(bot.apps, app.key, account.name, names) },
+      });
   };
   return (
-    <div className="who">
-      <span className="meta">{label}</span>
-      {withAccess.map((b) => (
+    <div className="acctrow">
+      <span className="grow">
+        <b>{account.name}</b>
+        <span className={account.state === "expired" ? "bad" : undefined}>
+          {account.identity ?? "Connected"}
+          {account.state === "expired" ? " · sign in again" : ""}
+        </span>
+      </span>
+      {withAccess.length ? (
+        <span className="stack">
+          {withAccess.slice(0, 4).map((b) => (
+            <Avatar key={b.id} bot={b} status="done" size={22} dot={false} />
+          ))}
+        </span>
+      ) : null}
+      {bots.length ? (
         <button
-          key={b.id}
           type="button"
           className="meth"
-          title={`Remove ${b.id}'s access`}
-          onClick={() => setAccess(b.id, false)}
+          aria-expanded={picking}
+          aria-label={`Bots that can use ${app.name} ${account.name}`}
+          onClick={() => setPicking(!picking)}
         >
-          <Avatar bot={b} status="done" size={18} dot={false} />
-          {b.id}
+          {withAccess.length ? `${withAccess.length} ${withAccess.length === 1 ? "bot" : "bots"}` : "No bots"}
+          <ChevronDown className="i s" />
         </button>
-      ))}
+      ) : null}
       {picking ? (
-        without.map((b) => (
-          <button key={b.id} type="button" className="meth add" onClick={() => setAccess(b.id, true)}>
-            <Plus className="i s" />
-            {b.id}
-          </button>
-        ))
-      ) : without.length ? (
-        <button type="button" className="meth" onClick={() => setPicking(true)}>
-          <Plus className="i s" />
-          Give a bot access
-        </button>
+        <div className="botpick">
+          {bots.map((b) => {
+            const on = canUse(b.apps, app.key, account.name);
+            return (
+              <button
+                key={b.id}
+                type="button"
+                className={`meth${on ? " on" : ""}`}
+                aria-pressed={on}
+                onClick={() => toggle(b.id)}
+              >
+                <Avatar bot={b} status="done" size={18} dot={false} />
+                {b.id}
+              </button>
+            );
+          })}
+        </div>
       ) : null}
     </div>
   );
@@ -76,15 +99,15 @@ function AddAccount({ app }: { app: AppStatus }) {
     const result = await addAccount(app.key, name.trim().toLowerCase());
     if (result.url) {
       window.open(result.url, "_blank", "noopener");
-      setNote(`Finish signing in to ${app.name} in the new tab. The account shows up here when you're done.`);
+      setNote(`Finish signing in to ${app.name} in the new tab.`);
       setName("");
     } else setNote(result.error ?? "Connected.");
   };
   if (!open)
     return (
-      <button type="button" className="meth" onClick={() => setOpen(true)}>
+      <button type="button" className="acctadd" onClick={() => setOpen(true)}>
         <Plus className="i s" />
-        Add account
+        Add {app.accounts.length ? "another" : "an"} account
       </button>
     );
   return (
@@ -93,11 +116,14 @@ function AddAccount({ app }: { app: AppStatus }) {
         className="in"
         value={name}
         onChange={(e) => setName(e.target.value)}
-        placeholder="Name it, like school"
+        placeholder="Name it, like school or work"
         aria-label={`Name for the new ${app.name} account`}
       />
-      <button type="submit" className="btn" disabled={!name.trim()}>
+      <button type="submit" className="btn pri" disabled={!name.trim()}>
         Sign in
+      </button>
+      <button type="button" className="btn ghost" onClick={() => setOpen(false)}>
+        Cancel
       </button>
       {note ? <p className="meta">{note}</p> : null}
     </form>
@@ -108,6 +134,15 @@ function AccountDetail({ app }: { app: AppStatus }) {
   const { state } = useChitti();
   return (
     <div className="detail">
+      {app.integration ? (
+        <div className="acctlist">
+          {app.accounts.map((account) => (
+            <AccountRow key={account.name} app={app} account={account} />
+          ))}
+          <AddAccount app={app} />
+        </div>
+      ) : null}
+      <p className="dlabel">Rules for {app.accounts.length > 1 ? `every ${app.name} account` : app.name}</p>
       {GROUPS.map((group) => {
         const current = ruleFor(state, app.key, group);
         return (
@@ -133,25 +168,14 @@ function AccountDetail({ app }: { app: AppStatus }) {
           </div>
         );
       })}
-      {app.accounts.map((account) => (
-        <div key={account.name} className="acctrow">
-          <b>{account.name}</b>
-          <span className="meta">
-            {account.identity ?? "Connected"}
-            {account.state === "expired" ? " · needs you to sign in again" : ""}
-          </span>
-          <AccessRow app={app} access={`${app.key}/${account.name}`} label="Only this account" />
-        </div>
-      ))}
-      {app.accounts.length ? <AccessRow app={app} access={app.key} label="All accounts" /> : null}
-      {app.integration ? <AddAccount app={app} /> : null}
     </div>
   );
 }
 
 function accountsLine(app: AppStatus) {
   if (!app.accounts.length) return "Not connected yet";
-  return app.accounts.map((a) => (a.identity ? `${a.name} · ${a.identity}` : a.name)).join(", ");
+  if (app.accounts.length === 1) return app.accounts[0]!.identity ?? app.accounts[0]!.name;
+  return `${app.accounts.length} accounts · ${app.accounts.map((a) => a.name).join(", ")}`;
 }
 
 export function ConnectionsPage({ phone }: { phone: boolean }) {
