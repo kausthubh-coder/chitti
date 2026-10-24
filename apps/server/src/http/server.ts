@@ -121,7 +121,7 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
             { error: "Name it with lowercase letters, digits or dashes, like school or work-2." },
             { status: 400 },
           );
-        return Response.json(await addAccount(chitti, request.data, url.origin));
+        return Response.json(await addAccount(chitti, request.data, publicOrigin(req, url)));
       }
       if (url.pathname === "/api/tidy" && req.method === "POST")
         return Response.json({ proposals: await chitti.tidy() });
@@ -189,4 +189,10 @@ function accountPage(done: { error: string } | { integration: string; name: stri
       ? `<h1>Not connected</h1><p>${html(done.error)}</p>`
       : `<h1>Connected</h1><p>${html(done.integration)} account <b>${html(done.name)}</b>${done.identity ? ` (${html(done.identity)})` : ""} is ready. Give a bot access to it on the Connections screen.</p>`;
   return `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chitti</title><style>body{font:16px/1.5 system-ui;margin:0;display:grid;place-items:center;min-height:100vh;background:#f6f5f3;color:#1c1a17}@media(prefers-color-scheme:dark){body{background:#141210;color:#ece9e4}}main{max-width:420px;padding:24px}h1{font-size:22px;margin:0 0 8px}a{color:inherit}</style><main>${message}<p><a href="/connections">Back to Connections</a></p></main>`;
+}
+
+export function publicOrigin(req: Request, url: URL) {
+  const forwarded = req.headers.get("x-forwarded-proto");
+  const proto = forwarded ?? (url.hostname.endsWith(".ts.net") ? "https" : url.protocol.replace(":", ""));
+  return `${proto}://${url.host}`;
 }
