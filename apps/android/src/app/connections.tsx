@@ -84,13 +84,14 @@ function AccountRow({ bots, app, account }: { bots: Bot[]; app: AppStatus; accou
             return (
               <Pressable
                 key={b.id}
-                onPress={() =>
+                onPress={() => {
+                  feel.toggle();
                   getClient().send({
                     type: "bot.update",
                     botId: b.id,
                     patch: { apps: toggleAccount(b.apps, app.key, account.name, names) },
-                  })
-                }
+                  });
+                }}
                 accessibilityRole="switch"
                 accessibilityState={{ checked: on }}
                 accessibilityLabel={`${b.id} may use ${app.name} ${account.name}`}
