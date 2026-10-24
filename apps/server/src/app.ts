@@ -6,6 +6,8 @@ import { ensureBotFolder } from "./bots/folders.ts";
 import { createRunner } from "./bots/runner.ts";
 import { answerForModel, createCards } from "./cards/cards.ts";
 import { decide } from "./commands/commands.logic.ts";
+import type { Executor } from "./connections/executor.ts";
+import { gatewayTools } from "./connections/gatewayTools.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import type { Harness } from "./harness/harness.ts";
 import { pausedByTakeOver } from "./leases/leases.logic.ts";
@@ -20,6 +22,7 @@ export type AppOptions = {
   toolsBaseUrl: string;
   harnesses: Partial<Record<HarnessName, Harness>>;
   sharedSkills?: string | null;
+  executor?: Executor | null;
   ask?: Ask;
   report?: (line: string) => void;
 };
@@ -144,6 +147,7 @@ export function createChitti(options: AppOptions) {
     runner,
     leases,
     dispatch,
+    executor: options.executor ?? null,
     tidy,
     onLive(listener: (live: Live | { botId: string; itemId: string; text: null }) => void) {
       liveListeners.add(listener);

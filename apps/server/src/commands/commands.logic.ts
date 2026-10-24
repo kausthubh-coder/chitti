@@ -120,6 +120,8 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
     case "routine.remove":
       if (!state.routines[command.routineId]) throw new Rejected("That routine is gone.");
       return [{ type: "routine.removed", routineId: command.routineId }];
+    case "rule.set":
+      return [{ type: "rule.set", app: command.app, group: command.group, action: command.action }];
     case "screen.take": {
       const held = state.leases[DESKTOP];
       if (held?.holder === HUMAN) return [];

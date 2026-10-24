@@ -76,6 +76,21 @@ export type CardAnswer = z.infer<typeof CardAnswer>;
 
 export const TEAM = "team";
 
+export const ToolGroup = z.enum(["read", "write", "send", "delete"]);
+export type ToolGroup = z.infer<typeof ToolGroup>;
+export const RuleAction = z.enum(["allow", "ask", "never"]);
+export type RuleAction = z.infer<typeof RuleAction>;
+
+export const ToolUse = z.object({
+  id: z.string(),
+  botId: z.string(),
+  app: z.string(),
+  tool: z.string(),
+  outcome: z.enum(["allowed", "approved", "declined", "refused", "failed"]),
+  at: z.number(),
+});
+export type ToolUse = z.infer<typeof ToolUse>;
+
 export const Fact = z.object({
   id: z.string(),
   scope: z.string(),
@@ -195,6 +210,8 @@ export const EventBody = z.discriminatedUnion("type", [
     holder: z.string().nullable(),
     epoch: z.number().int(),
   }),
+  z.object({ type: z.literal("rule.set"), app: z.string(), group: ToolGroup, action: RuleAction }),
+  z.object({ type: z.literal("tool.used"), use: ToolUse }),
 ]);
 export type EventBody = z.infer<typeof EventBody>;
 
@@ -239,6 +256,7 @@ export const Command = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("routine.remove"), routineId: z.string() }),
   z.object({ type: z.literal("routine.run"), routineId: z.string() }),
+  z.object({ type: z.literal("rule.set"), app: z.string(), group: ToolGroup, action: RuleAction }),
   z.object({ type: z.literal("screen.take"), botId: z.string().nullable(), itemId: z.string().nullable() }),
   z.object({ type: z.literal("screen.give"), heldMs: z.number().int().min(0), cancel: z.boolean().default(false) }),
 ]);
@@ -284,6 +302,8 @@ export type AppState = {
   tidy: Record<string, TidyProposal>;
   routines: Record<string, Routine>;
   leases: Record<string, Lease>;
+  rules: Record<string, RuleAction>;
+  activity: ToolUse[];
 };
 
 export type Lease = { holder: string; since: number; epoch: number };

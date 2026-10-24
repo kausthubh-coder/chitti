@@ -1,4 +1,5 @@
 import { createChitti } from "./app.ts";
+import { executorFromSecrets } from "./connections/executor.ts";
 import { loadConfig } from "./config.ts";
 import { askClaude, ClaudeHarness } from "./harness/claude/claudeHarness.ts";
 import { CodexHarness } from "./harness/codex/codexHarness.ts";
@@ -18,6 +19,7 @@ const chitti = createChitti({
   toolsBaseUrl: `http://127.0.0.1:${config.port}`,
   harnesses,
   sharedSkills: config.sharedSkills,
+  executor: executorFromSecrets(config.secretsDir),
   ask: config.harness === "fake" ? undefined : (prompt) => askClaude(prompt, config.home),
   report,
 });
