@@ -6,8 +6,6 @@ description: "Ship Chitti: merge the PR, deploy the server and web app to the Ma
 
 # Ship: Chitti
 
-Until `scripts/service.mjs` exists (it arrives with the LaunchAgent stage), ship stops after step 2 and says so.
-
 "Ship" is the go for every step below. When a step fails because of this change, fix it, rerun the checks, carry on.
 1. **Ready.**
    - `git status` is clean; `git fetch origin && git rebase origin/main` (never force-push a branch someone else uses).
@@ -17,8 +15,8 @@ Until `scripts/service.mjs` exists (it arrives with the LaunchAgent stage), ship
    - Rollback: the previous release is the commit `~/.chitti/release` names; `node scripts/service.mjs deploy <sha>` puts it back.
 2. **Land.** Push the branch, open or update the PR (`gh pr create --fill` or `gh pr view`), wait for CI with `gh pr checks --watch`, then `gh pr merge --squash`. Every change goes through a PR.
 3. **Deploy** the server and web app: `node scripts/service.mjs deploy origin/main`. It checks out that commit into `~/.chitti/app`, installs, builds the web app, restarts the `box.chitti` LaunchAgent and waits for `/api/health` to report the new version. Watch it to the end.
-4. **Android**, only when `apps/android/**` or `packages/core/**` changed: follow "Release build" in `apps/android/README.md`, then install it on the emulator and check it opens.
-5. **Check production**, read-only: `curl -s http://127.0.0.1:4870/api/health` shows the new version; `curl -sI https://chitti.taile36082.ts.net/` answers 200.
+4. **Android**, only when `apps/android/**` or `packages/core/**` changed: bump `version` and `android.versionCode` in `apps/android/app.json` (in the PR), then `bun run android:release`. It prints the APK path (`~/.chitti/releases/chitti-<version>.apk`) and the signing certificate. Install it on the emulator (`adb -s emulator-5580 install -r <apk>`) and check it opens and connects (see `verify-chitti`, `features/android.md`). Attach the APK to a GitHub release: `gh release create v<version> <apk> --notes "<what changed>"`.
+5. **Check production**, read-only: `node scripts/service.mjs status` shows the new version; `curl -s http://127.0.0.1:4870/api/health`; through the tailnet `curl -s https://chitti.taile36082.ts.net/api/health` (needs the `svc:chitti` Tailscale Service; `node scripts/service.mjs serve` publishes it).
 6. **Main checkout.** If `~/dev/chitti` is clean and on `main`: `git -C ~/dev/chitti pull --ff-only`. Otherwise leave it and say so.
 7. **Clean up.** Delete the merged branch locally and on the remote (`git push origin --delete <branch>`). List this worktree for removal later; a thread can't remove its own.
 8. **Report** in a few lines: what shipped, to which surfaces, the evidence, anything skipped.
