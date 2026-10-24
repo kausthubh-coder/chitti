@@ -106,6 +106,7 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
           return Response.json({ ok: false, error: "bad command" }, { status: 400 });
         return Response.json(chitti.dispatch(body.commandId, command.data));
       }
+      if (url.pathname === "/api/usage") return Response.json(chitti.usage());
       if (url.pathname === "/api/connections") return Response.json(await connectionsView(chitti));
       if (url.pathname === "/api/tidy" && req.method === "POST")
         return Response.json({ proposals: await chitti.tidy() });

@@ -18,6 +18,7 @@ export type RunnerDeps = {
   newId: () => string;
   live: (live: Live | { botId: string; itemId: string; text: null }) => void;
   report?: (line: string) => void;
+  onLimits?: (limits: Limits) => void;
 };
 
 type Running = { turnId: string; harness: HarnessName; session: string | null; controller: AbortController };
@@ -74,6 +75,7 @@ export function createRunner(deps: RunnerDeps) {
     const instructions =
       botInstructions(s.bot, cwd) + memoryBlock(factsFor(log.state(), botId)) + (session ? "" : handoff(earlier));
     let context: { usedTokens: number; windowTokens: number | null } | null = null;
+    let turnTokens = 0;
 
     const turnId = deps.newId();
     const controller = new AbortController();
@@ -159,9 +161,11 @@ export function createRunner(deps: RunnerDeps) {
           }
           case "limits":
             limits[event.limits.harness] = event.limits;
+            deps.onLimits?.(event.limits);
             return;
           case "context":
             context = { usedTokens: event.usedTokens, windowTokens: event.windowTokens };
+            turnTokens += event.usedTokens;
             return;
         }
       },
@@ -179,7 +183,7 @@ export function createRunner(deps: RunnerDeps) {
     const usage = context as { usedTokens: number; windowTokens: number | null } | null;
     if (usage && log.state().bots[botId]?.sessions[harness])
       log.append({ type: "session.usage", botId, harness, ...usage });
-    log.append({ type: "turn.ended", botId, turnId, status: result.status });
+    log.append({ type: "turn.ended", botId, turnId, status: result.status, tokens: turnTokens });
 
     if (result.status !== "failed") return;
     const other: HarnessName = harness === "codex" ? "claude" : "codex";
@@ -258,7 +262,10 @@ export function createRunner(deps: RunnerDeps) {
     async refreshLimits() {
       for (const name of available) {
         const fresh = await harnesses[name]!.limits().catch(() => null);
-        if (fresh) limits[name] = fresh;
+        if (fresh) {
+          limits[name] = fresh;
+          deps.onLimits?.(fresh);
+        }
       }
       return { ...limits };
     },

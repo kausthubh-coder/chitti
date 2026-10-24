@@ -172,6 +172,7 @@ export const EventBody = z.discriminatedUnion("type", [
     botId: z.string(),
     turnId: z.string(),
     status: z.enum(["completed", "interrupted", "failed"]),
+    tokens: z.number().optional(),
   }),
   z.object({
     type: z.literal("session.started"),
