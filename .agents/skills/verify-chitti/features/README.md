@@ -7,3 +7,4 @@
 | Bots: sidebar order, new bot, details, delete          | `bots.md`        | `bun run e2e` (sheet step), screenshots          |
 | Search (Ctrl K)                                        | `search.md`      | `bun run e2e` (last step)                        |
 | Connections: accounts, rules, access, logins, activity | `connections.md` | screenshots, `bun run e2e:logins`, gateway tests |
+| Usage: share, limits, history                          | `usage.md`       | screenshots, `/api/usage` on the lab seed        |

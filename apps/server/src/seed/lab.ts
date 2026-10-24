@@ -1,5 +1,6 @@
 import type { Bot, ChatItem, EventBody, Routine } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
+import type { Ledger } from "../usage/ledger.ts";
 
 export function labEvents(now = Date.now()): EventBody[] {
   const ago = (minutes: number) => now - minutes * 60_000;
@@ -244,3 +245,95 @@ export function labEvents(now = Date.now()): EventBody[] {
 export function seedLab(log: EventLog) {
   log.append(...labEvents());
 }
+
+export function seedUsage(log: EventLog, ledger: Ledger, now = Date.now()) {
+  const MIN = 60_000;
+  const runs: [string, number, number][] = [
+    ["school", 300, 270],
+    ["research", 250, 230],
+    ["school", 200, 150],
+    ["infra", 140, 128],
+    ["research", 95, 70],
+  ];
+  log.importHistory(
+    runs.flatMap(([botId, from, to], i) => [
+      {
+        at: now - from * MIN,
+        body: { type: "turn.started", botId, turnId: `seed-usage-${i}`, harness: "codex" } as const,
+      },
+      {
+        at: now - to * MIN,
+        body: {
+          type: "turn.ended",
+          botId,
+          turnId: `seed-usage-${i}`,
+          status: "completed",
+          tokens: 400_000 + i * 90_000,
+        } as const,
+      },
+    ]),
+  );
+  const resetsAt = labReset(now);
+  const points: [number, number][] = [
+    [320, 13],
+    [300, 14],
+    [270, 18],
+    [250, 18],
+    [230, 21],
+    [200, 21],
+    [150, 26],
+    [140, 26],
+    [128, 28],
+    [100, 30],
+    [80, 32],
+    [70, 33],
+    [40, 36],
+    [10, 38],
+  ];
+  let seed = 7;
+  const days: { at: number; body: EventBody }[] = [];
+  for (let d = 83; d >= 1; d--) {
+    seed = (seed * 37 + 11) % 101;
+    if (seed % 5 === 0) continue;
+    days.push({
+      at: now - d * 86_400_000,
+      body: {
+        type: "turn.ended",
+        botId: "inbox",
+        turnId: `seed-day-${d}`,
+        status: "completed",
+        tokens: 300_000 + (seed % 70) * 60_000,
+      },
+    });
+  }
+  log.importHistory(days);
+
+  log.append({ type: "turn.started", botId: "research", turnId: "seed-turn-2", harness: "codex" });
+  for (const [minutes, used] of points)
+    ledger.record({
+      harness: "codex",
+      at: now - minutes * MIN,
+      blocked: false,
+      windows: [{ id: "primary", label: "weekly", usedPercent: used, resetsAt }],
+    });
+}
+
+const labReset = (now: number) => Math.round((now + 3 * 86_400_000) / 3_600_000) * 3_600_000;
+
+export const LAB_LIMITS = (now = Date.now()) => ({
+  codex: {
+    harness: "codex" as const,
+    at: now,
+    blocked: false,
+    windows: [{ id: "primary", label: "weekly", usedPercent: 38, resetsAt: labReset(now) }],
+  },
+  claude: {
+    harness: "claude" as const,
+    at: now,
+    blocked: false,
+    windows: [
+      { id: "five_hour", label: "5-hour", usedPercent: 12, resetsAt: now + 3.5 * 3_600_000 },
+      { id: "seven_day", label: "weekly", usedPercent: 30, resetsAt: now + 4 * 86_400_000 },
+    ],
+  },
+});

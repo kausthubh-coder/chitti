@@ -10,7 +10,7 @@ import { chittiChrome } from "./logins/chittiChrome.ts";
 import { onePassword } from "./logins/onepassword.ts";
 import { keychainKey, passkeyStore } from "./logins/passkeys.ts";
 import { createScheduler } from "./scheduler/scheduler.ts";
-import { seedLab } from "./seed/lab.ts";
+import { LAB_LIMITS, seedLab, seedUsage } from "./seed/lab.ts";
 
 const config = loadConfig();
 const report = (line: string) => line && console.error(`[chitti] ${line}`);
@@ -24,6 +24,7 @@ const chitti = createChitti({
   harnesses,
   sharedSkills: config.sharedSkills,
   executor: executorFromSecrets(config.secretsDir),
+  t3Db: config.t3Db,
   logins: {
     chrome: chittiChrome({ port: config.chromePort, profileDir: join(config.home, "chrome") }),
     source: onePassword(),
@@ -32,8 +33,19 @@ const chitti = createChitti({
   ask: config.harness === "fake" ? undefined : (prompt) => askClaude(prompt, config.home),
   report,
 });
-if (config.seed === "lab" && Object.keys(chitti.log.state().bots).length === 0) seedLab(chitti.log);
+if (config.seed === "lab") {
+  if (Object.keys(chitti.log.state().bots).length === 0) {
+    seedLab(chitti.log);
+    seedUsage(chitti.log, chitti.ledger);
+  }
+  const limits = LAB_LIMITS();
+  (harnesses.codex as FakeHarness).limitsValue = limits.codex;
+  (harnesses.claude as FakeHarness).limitsValue = limits.claude;
+}
 const server = startHttp({ ...config, chitti });
+const sampleLimits = () => chitti.runner.refreshLimits().catch(() => {});
+sampleLimits();
+const sampler = setInterval(sampleLimits, 120_000);
 const scheduler = createScheduler({ log: chitti.log, home: config.home, tidy: chitti.tidy, report });
 console.log(
   `chitti listening on http://${server.hostname}:${server.port} (home ${config.home}, harnesses ${config.harness})`,
@@ -41,6 +53,7 @@ console.log(
 
 const shutdown = async () => {
   scheduler.stop();
+  clearInterval(sampler);
   server.stop();
   await chitti.close();
   process.exit(0);

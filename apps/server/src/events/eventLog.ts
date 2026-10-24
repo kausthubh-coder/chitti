@@ -35,15 +35,18 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     "SELECT ok, error, seq FROM receipts WHERE command_id = ?",
   );
   const since = db.prepare<Row, [number]>("SELECT seq, at, payload FROM events WHERE seq > ? ORDER BY seq");
+  const byTypeSince = db.prepare<Row, [string, number]>(
+    "SELECT seq, at, payload FROM events WHERE type IN (SELECT value FROM json_each(?)) AND at >= ? ORDER BY seq",
+  );
 
   const decode = (row: Row): ChittiEvent => ({ ...(JSON.parse(row.payload) as EventBody), seq: row.seq, at: row.at });
 
   let state: AppState = since.all(0).map(decode).reduce(applyEvent, emptyState());
   const listeners = new Set<(event: ChittiEvent) => void>();
 
-  const write = db.transaction((bodies: EventBody[], commandId: string | null) =>
-    bodies.map((body) => {
-      const at = now();
+  const write = db.transaction((bodies: EventBody[], commandId: string | null, stamps?: number[]) =>
+    bodies.map((body, i) => {
+      const at = stamps?.[i] ?? now();
       const botId =
         body.type === "bot.created"
           ? body.bot.id
@@ -76,7 +79,16 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   return {
     state: () => state,
     append: (...bodies: EventBody[]) => publish(write(bodies, null)),
+    importHistory: (dated: { at: number; body: EventBody }[]) =>
+      publish(
+        write(
+          dated.map((d) => d.body),
+          null,
+          dated.map((d) => d.at),
+        ),
+      ),
     since: (seq: number) => since.all(seq).map(decode),
+    ofTypes: (types: EventBody["type"][], fromAt: number) => byTypeSince.all(JSON.stringify(types), fromAt).map(decode),
     subscribe(listener: (event: ChittiEvent) => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);

@@ -20,6 +20,8 @@ import { memoryTools } from "./memory/memoryTools.ts";
 import { type Ask, createTidy } from "./memory/tidy.ts";
 import { routineTools } from "./routines/routineTools.ts";
 import { createToolGateway } from "./tools/gateway.ts";
+import { openLedger } from "./usage/ledger.ts";
+import { usageView } from "./usage/usageView.ts";
 
 export type AppOptions = {
   home: string;
@@ -29,6 +31,7 @@ export type AppOptions = {
   executor?: Executor | null;
   logins?: { chrome: ChittiChrome; source: LoginSource; passkeys: PasskeyStore } | null;
   ask?: Ask;
+  t3Db?: string;
   report?: (line: string) => void;
 };
 
@@ -37,6 +40,7 @@ export type Chitti = ReturnType<typeof createChitti>;
 export function createChitti(options: AppOptions) {
   mkdirSync(options.home, { recursive: true });
   const log = openEventLog(join(options.home, "events.sqlite"));
+  const ledger = openLedger(join(options.home, "usage.sqlite"));
   const newId = () => randomUUID();
   for (const s of Object.values(log.state().bots))
     if (s.turn) log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
@@ -72,6 +76,7 @@ export function createChitti(options: AppOptions) {
       for (const listener of liveListeners) listener(live);
     },
     report: options.report,
+    onLimits: (limits) => ledger.record(limits),
   });
 
   log.subscribe((event) => {
@@ -162,6 +167,8 @@ export function createChitti(options: AppOptions) {
     leases,
     dispatch,
     executor: options.executor ?? null,
+    ledger,
+    usage: () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() }),
     logins: options.logins ?? null,
     tidy,
     onLive(listener: (live: Live | { botId: string; itemId: string; text: null }) => void) {
@@ -170,6 +177,7 @@ export function createChitti(options: AppOptions) {
     },
     async close() {
       for (const harness of Object.values(options.harnesses)) await harness?.close();
+      ledger.close();
       log.close();
     },
   };
