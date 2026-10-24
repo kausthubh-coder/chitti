@@ -14,6 +14,8 @@ import {
 } from "./kriyan.logic.ts";
 import type { Kriyan, KriyanAuth } from "./kriyan.ts";
 
+export const CONNECT_KRIYAN = "Connect kriyan so I can keep your planner in sync";
+
 const READS = ["get_today", "get_week", "get_space", "get_task", "list_spaces", "get_inbox"] as const;
 
 const minutes = z.number().int().min(0).max(1439);
@@ -181,7 +183,7 @@ export function plannerTools(deps: {
   const connect = defineTool({
     name: "planner_connect",
     description:
-      "Connect Chitti to his kriyan planner. Use it when a planner tool says Chitti isn't connected. Shows him a card with a sign-in link and waits until he has signed in.",
+      "Connect Chitti to his kriyan planner. Use it when a planner tool says Chitti isn't connected. Shows him a card with a sign-in link (or reuses the one already open) and waits until he has signed in.",
     input: z.object({}),
     async run(_, { botId, signal }) {
       if (!deps.auth || !deps.cards) return "Kriyan isn't set up on this Chitti.";
@@ -192,7 +194,7 @@ export function plannerTools(deps: {
         {
           type: "approval",
           action: "other",
-          title: "Connect kriyan so I can keep your planner in sync",
+          title: CONNECT_KRIYAN,
           rows: [],
           preview:
             "[Sign in to kriyan](/api/kriyan/connect) with the account you use for kriyan, then approve Chitti. This card clears by itself once you're signed in.",
@@ -201,6 +203,7 @@ export function plannerTools(deps: {
         },
         signal,
         async () => Boolean(await auth.token()),
+        true,
       );
       if (await auth.token()) return "Connected to kriyan. Go on with the planner.";
       if (answer?.type === "decline")

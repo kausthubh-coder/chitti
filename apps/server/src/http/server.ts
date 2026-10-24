@@ -153,6 +153,7 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         const failed = chitti.kriyanAuth
           ? await chitti.kriyanAuth.complete(p.get("state"), p.get("code"), p.get("error"))
           : "kriyan isn't set up here";
+        if (!failed) chitti.kriyanConnected();
         return new Response(
           resultPage(
             failed ? "Not connected" : "Kriyan is connected",

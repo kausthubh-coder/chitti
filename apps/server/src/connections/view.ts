@@ -54,6 +54,7 @@ async function build(chitti: Chitti) {
     apps,
     logins,
     vault: { name: "agent", items: items.length },
+    kriyan: chitti.kriyanAuth ? { connected: chitti.kriyanAuth.connected() } : null,
     passkeys: passkeySites.map((s) => hostOf(s) ?? s),
   };
 }

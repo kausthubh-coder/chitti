@@ -5,7 +5,7 @@ import { hostOf, matchesHost } from "./hosts.logic.ts";
 
 export const CHROME_BIN = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
-type Target = { id: string; type: string; url: string; webSocketDebuggerUrl: string };
+export type Target = { id: string; type: string; url: string; webSocketDebuggerUrl: string };
 
 export function chittiChrome(opts: { port: number; profileDir: string; binary?: string; headless?: boolean }) {
   const base = `http://127.0.0.1:${opts.port}`;
@@ -69,10 +69,27 @@ export function chittiChrome(opts: { port: number; profileDir: string; binary?: 
       await launch();
       return json<Target>(`/json/new?${encodeURIComponent(url)}`, { method: "PUT" });
     },
+    async pages(): Promise<Target[]> {
+      if (!(await running())) return [];
+      return (await json<Target[]>("/json/list")).filter((t) => t.type === "page");
+    },
     async pageFor(host: string): Promise<Target | null> {
       if (!(await running())) return null;
       const pages = (await json<Target[]>("/json/list")).filter((t) => t.type === "page");
       return pages.find((t) => matchesHost(hostOf(t.url) ?? "", host)) ?? null;
+    },
+    async textOf(target: Target): Promise<string> {
+      const cdp = new Cdp(target.webSocketDebuggerUrl);
+      try {
+        await cdp.ready;
+        const read = await cdp.send<{ result: { value?: string } }>("Runtime.evaluate", {
+          expression: "document.body ? document.body.innerText.slice(0, 2000) : ''",
+          returnByValue: true,
+        });
+        return read.result.value ?? "";
+      } finally {
+        cdp.close();
+      }
     },
     connect: async (target: Target) => {
       const cdp = new Cdp(target.webSocketDebuggerUrl);

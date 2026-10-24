@@ -5,6 +5,7 @@ import type { Command, HarnessName, Live, Receipt } from "@chitti/core/protocol"
 import { botFolder, ensureBotFolder, listSharedSkills } from "./bots/folders.ts";
 import { createRunner } from "./bots/runner.ts";
 import { answerForModel, CARD_WAIT_MS, createCards } from "./cards/cards.ts";
+import { leftHost } from "./cards/leaving.logic.ts";
 import { decide } from "./commands/commands.logic.ts";
 import type { Executor } from "./connections/executor.ts";
 import { gatewayTools } from "./connections/gatewayTools.ts";
@@ -14,6 +15,7 @@ import type { Harness } from "./harness/harness.ts";
 import { pausedByTakeOver } from "./leases/leases.logic.ts";
 import { createLeases } from "./leases/leases.ts";
 import type { ChittiChrome } from "./logins/chittiChrome.ts";
+import { hostOf, matchesHost } from "./logins/hosts.logic.ts";
 import { loginTools } from "./logins/loginTools.ts";
 import type { LoginSource } from "./logins/onepassword.ts";
 import type { PasskeyStore } from "./logins/passkeys.ts";
@@ -29,7 +31,7 @@ import {
   uploadPath,
 } from "./pages/pages.logic.ts";
 import type { Kriyan, KriyanAuth } from "./planner/kriyan.ts";
-import { plannerTools } from "./planner/plannerTools.ts";
+import { CONNECT_KRIYAN, plannerTools } from "./planner/plannerTools.ts";
 import { latestAndroidRelease } from "./releases/releases.ts";
 import { routineTools } from "./routines/routineTools.ts";
 import { createToolGateway } from "./tools/gateway.ts";
@@ -67,7 +69,17 @@ export function createChitti(options: AppOptions) {
     CARD_WAIT_MS,
     chrome
       ? {
-          pageOpen: async (host) => Boolean(await chrome.pageFor(host).catch(() => null)),
+          leaving: async (host) => {
+            const pages = await chrome.pages().catch(() => []);
+            const watched = new Set(pages.filter((p) => matchesHost(hostOf(p.url) ?? "", host)).map((p) => p.id));
+            if (!watched.size) return null;
+            return async () =>
+              leftHost(
+                watched,
+                host,
+                (await chrome.pages()).map((p) => ({ id: p.id, host: hostOf(p.url), text: () => chrome.textOf(p) })),
+              );
+          },
           answer: (botId, itemId, answer) =>
             dispatch(`watch:${itemId}`, { type: "card.answer", botId, itemId, answer }),
         }
@@ -238,6 +250,22 @@ export function createChitti(options: AppOptions) {
     dispatch,
     executor: options.executor ?? null,
     kriyanAuth: options.kriyan?.auth ?? null,
+    kriyanConnected() {
+      for (const s of Object.values(log.state().bots))
+        for (const item of s.items)
+          if (
+            item.kind === "card" &&
+            !item.answer &&
+            item.card.type === "approval" &&
+            item.card.title === CONNECT_KRIYAN
+          ) {
+            const answer = { type: "handled", how: "approved-elsewhere", heldMs: 0 } as const;
+            log.commit(`kriyan:${item.id}`, (state) =>
+              decide(state, { type: "card.answer", botId: s.bot.id, itemId: item.id, answer }, Date.now(), newId),
+            );
+            cards.deliver(item.id, answer);
+          }
+    },
     ledger,
     usage: () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() }),
     logins: options.logins ?? null,

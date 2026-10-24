@@ -17,6 +17,7 @@ export type ConnectionsView = {
   logins: { title: string; host: string; method: "passkey" | "password" }[];
   vault: { name: string; items: number };
   passkeys: string[];
+  kriyan: { connected: boolean } | null;
 };
 
 export async function addAccount(

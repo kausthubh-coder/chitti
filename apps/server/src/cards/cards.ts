@@ -45,7 +45,7 @@ function clock(ms: number) {
 export type Cards = ReturnType<typeof createCards>;
 
 export type CardWatch = {
-  pageOpen: (host: string) => Promise<boolean>;
+  leaving: (host: string) => Promise<Until | null>;
   answer: (botId: string, itemId: string, answer: CardAnswer) => void;
   everyMs?: number;
 };
@@ -69,11 +69,13 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
     card: Card,
     signal: AbortSignal,
     until: Until | null = null,
+    reuse = false,
   ): Promise<CardAnswer | null> {
-    const id = newId();
+    const open = reuse ? openSame(botId, card) : null;
+    const id = open?.id ?? newId();
     const at = Date.now();
     const watching = until && watch ? watch : null;
-    log.append({ type: "item.added", item: { kind: "card", id, botId, at, card, answer: null } });
+    if (!open) log.append({ type: "item.added", item: { kind: "card", id, botId, at, card, answer: null } });
     const answer = await new Promise<CardAnswer | null>((resolve) => {
       const timer = setTimeout(() => finish(null), waitMs);
       const poll = watching
@@ -102,6 +104,16 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
       signal.addEventListener("abort", onAbort, { once: true });
     });
     return answer;
+  }
+
+  function openSame(botId: string, card: Card) {
+    const title = (c: Card) => (c.type === "approval" ? c.title : c.type === "question" ? c.prompt : null);
+    const items = log.state().bots[botId]?.items ?? [];
+    return (
+      items.findLast(
+        (i) => i.kind === "card" && !i.answer && i.card.type === card.type && title(i.card) === title(card),
+      ) ?? null
+    );
   }
 
   const askQuestion = defineTool({
@@ -156,7 +168,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
   const needYou = defineTool({
     name: "need_you",
     description:
-      "Use when you're blocked on something only Kausthubh can do on the Mac: a Duo or SMS check, a captcha, a login that needs him. Shows a live screen card with Take over and sends his phone a notification; waits until he handles it or gives the Mac back. Say plainly what he needs to do. For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once the Duo page in Chitti's Chrome goes away after he approves.",
+      "Use when you're blocked on something only Kausthubh can do on the Mac: a Duo or SMS check, a captcha, a login that needs him. Shows a live screen card with Take over and sends his phone a notification; waits until he handles it or gives the Mac back. Say exactly what he needs to do, quoting the page (e.g. Duo's 'Sent to \"Android\" (•••-4282)'). For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once that Duo tab shows success or moves on. Wait for this call to return before you touch Chrome again; navigating the Duo tab away cancels his sign-in.",
     input: z.object({
       reason: z.string().describe("One sentence, e.g. 'Moodle wants a Duo check, and I sent the push to your phone.'"),
       where: z.enum(["tab", "desktop"]).default("tab"),
@@ -169,13 +181,8 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         ),
     }),
     async run({ reason, where, site, until_left }, ctx) {
-      const host = until_left && watch && (await watch.pageOpen(until_left)) ? until_left : null;
-      return post(
-        ctx.botId,
-        { type: "blocked", reason, screen: where, target: site },
-        ctx.signal,
-        host ? async () => !(await watch!.pageOpen(host)) : null,
-      );
+      const until = until_left && watch ? await watch.leaving(until_left) : null;
+      return post(ctx.botId, { type: "blocked", reason, screen: where, target: site }, ctx.signal, until);
     },
   });
 

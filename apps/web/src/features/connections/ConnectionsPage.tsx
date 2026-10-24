@@ -278,6 +278,31 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
         </div>
       </div>
 
+      {view?.kriyan ? (
+        <div className="sec">
+          <h3>
+            Planner
+            <span>kriyan, through its MCP server</span>
+          </h3>
+          <div className="panel">
+            <div className="pr">
+              <Brand name="kriyan" />
+              <span className="grow">
+                <b>kriyan</b>
+                <span>
+                  {view.kriyan.connected
+                    ? "Connected. The school bot keeps assignments, classes and exams in sync."
+                    : "Sign in once so the school bot can keep your planner in sync."}
+                </span>
+              </span>
+              <a className="btn connect" href="/api/kriyan/connect" target="_blank" rel="noreferrer">
+                {view.kriyan.connected ? "Reconnect" : "Connect"}
+              </a>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <div className="sec">
         <h3>
           Logins
