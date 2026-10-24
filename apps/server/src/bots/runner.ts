@@ -1,6 +1,7 @@
-import type { HarnessName, Live, Step } from "@chitti/core/protocol";
+import { APPS, DESKTOP, type HarnessName, type Live, type Step } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
-import type { Harness, Limits, ToolServer } from "../harness/harness.ts";
+import type { Harness, Limits, ToolServer, TurnResult } from "../harness/harness.ts";
+import type { Leases } from "../leases/leases.ts";
 import { factsFor, memoryBlock } from "../memory/memory.logic.ts";
 import { route } from "../router/router.logic.ts";
 import { ensureBotFolder } from "./folders.ts";
@@ -9,6 +10,7 @@ import { shouldRotate } from "./session.logic.ts";
 
 export type RunnerDeps = {
   log: EventLog;
+  leases: Leases;
   harnesses: Partial<Record<HarnessName, Harness>>;
   tools: (botId: string) => ToolServer;
   home: string;
@@ -88,7 +90,7 @@ export function createRunner(deps: RunnerDeps) {
       return id;
     };
 
-    const result = await harnesses[harness]!.run(
+    const result: TurnResult = await harnesses[harness]!.run(
       { session, cwd, instructions, text, tools: deps.tools(botId), signal: controller.signal },
       (event) => {
         switch (event.type) {
@@ -118,6 +120,14 @@ export function createRunner(deps: RunnerDeps) {
             return;
           }
           case "step": {
+            if (event.step.kind === "browse") {
+              const resource = event.step.title === "Used the Mac" ? APPS : `tab:${botId}`;
+              const grant = deps.leases.acquire(resource, botId);
+              if (!grant.ok) {
+                waitForMac(botId, grant.heldBy, resource);
+                controller.abort();
+              }
+            }
             if (stepsItem) {
               stepsItem.steps.push(event.step);
               log.append({
@@ -152,9 +162,14 @@ export function createRunner(deps: RunnerDeps) {
             return;
         }
       },
-    );
+    ).catch((error: unknown) => ({
+      session: turn.session ?? "",
+      status: controller.signal.aborted ? ("interrupted" as const) : ("failed" as const),
+      error: error instanceof Error ? error.message : String(error),
+    }));
 
     running.delete(botId);
+    if (!paused.has(botId)) deps.leases.releaseAll(botId);
     for (const [, id] of liveIds) deps.live({ botId, itemId: id, text: null });
     for (const done of opened)
       log.append({ type: "steps.updated", botId, itemId: done.id, steps: done.steps, open: false });
@@ -181,8 +196,53 @@ export function createRunner(deps: RunnerDeps) {
     });
   }
 
+  const paused = new Set<string>();
+
+  function waitForMac(botId: string, holder: string, resource: string) {
+    if (paused.has(botId)) return;
+    paused.add(botId);
+    log.append({
+      type: "item.added",
+      item: {
+        kind: "steps",
+        id: deps.newId(),
+        botId,
+        at: Date.now(),
+        steps: [
+          {
+            kind: "you",
+            title:
+              holder === "you"
+                ? "Paused while you have the Mac"
+                : `Waiting for ${holder} to finish with the Mac's apps`,
+          },
+        ],
+        open: false,
+      },
+    });
+    const blocker = holder === "you" ? DESKTOP : resource;
+    deps.leases.whenFree(blocker, () => resume(botId, holder === "you"));
+  }
+
+  function resume(botId: string, afterHuman: boolean) {
+    if (!paused.delete(botId)) return;
+    send(
+      botId,
+      afterHuman
+        ? "Kausthubh had the Mac for a while and has given it back. Look at the screen again before you act, then continue where you left off."
+        : "The Mac's apps are free now. Continue where you left off.",
+    );
+  }
+
   return {
     send,
+    pauseForHuman(botId: string) {
+      if (!running.has(botId)) return;
+      waitForMac(botId, "you", DESKTOP);
+      deps.leases.releaseAll(botId);
+      running.get(botId)?.controller.abort();
+    },
+    isPaused: (botId: string) => paused.has(botId),
     stop(botId: string) {
       queues.delete(botId);
       running.get(botId)?.controller.abort();

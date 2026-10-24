@@ -43,8 +43,12 @@ export class FakeHarness implements Harness {
     const ask = /^ask:\s*(.+?)\s*\|\s*(.+)$/i.exec(request.text);
     const approve = /^approve:\s*(.+)$/i.exec(request.text);
     const remember = /^remember:\s*(.+)$/i.exec(request.text);
+    const blocked = /^blocked:\s*(.+)$/i.exec(request.text);
     if (ask) {
       reply = await callTool(request, "ask_question", { question: ask[1], options: ask[2]!.split(/\s*,\s*/) });
+    } else if (blocked) {
+      emit({ type: "step", itemId: `mac-${turn}`, step: { kind: "browse", title: "Used the Mac" } });
+      reply = await callTool(request, "need_you", { reason: blocked[1], where: "tab", site: "moodle.school.edu" });
     } else if (remember) {
       reply = await callTool(request, "remember", { fact: remember[1], source: "he said it", everyone: false });
     } else if (approve) {

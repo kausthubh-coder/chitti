@@ -6,6 +6,7 @@ import { PAGES } from "./features/pages";
 import { Palette } from "./features/palette/Palette";
 import { NavPill } from "./features/phone/NavPill";
 import { PhoneHome } from "./features/phone/PhoneHome";
+import { ScreenOverlay } from "./features/screen/TakeOver";
 import { Sidebar } from "./features/sidebar/Sidebar";
 import { useOrderedBots } from "./lib/bots";
 import { navigate, useRoute } from "./lib/router";
@@ -71,15 +72,27 @@ export function App() {
       <div ref={root} className="cx phone">
         {botId ? (
           <ChatView key={botId} botId={botId} phone infoOpen={info} onInfo={() => setInfo((v) => !v)} />
+        ) : page ? (
+          <div className="pscreen">
+            <div className="sbar-space" />
+            <div className="ptop">
+              <h2>{page.label}</h2>
+            </div>
+            <div className="scroll">
+              <page.Page phone />
+            </div>
+          </div>
         ) : (
           <PhoneHome onSearch={() => setSheet("search")} onNewBot={openNew} />
         )}
+        {botId ? null : <NavPill route={route} need={need} />}
         {botId && info ? (
           <div className="psheet">
             <BotDetails key={botId} botId={botId} onClose={() => setInfo(false)} />
           </div>
         ) : null}
         {overlay}
+        <ScreenOverlay phone />
         {offline}
       </div>
     );
@@ -108,6 +121,7 @@ export function App() {
       )}
       {botId && info ? <BotDetails key={botId} botId={botId} onClose={() => setInfo(false)} /> : null}
       {overlay}
+      <ScreenOverlay phone={false} />
       {offline}
     </div>
   );

@@ -420,3 +420,68 @@ html {
 .cx.phone .scroll > .page {
   padding-bottom: 120px;
 }
+
+.cx .screen .shot {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top;
+}
+.cx .macscreen {
+  position: relative;
+  width: min(100%, 1180px);
+  aspect-ratio: 16 / 9;
+  max-height: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  background: oklch(14% 0.004 70);
+}
+.cx .macscreen.control {
+  box-shadow: 0 0 0 2px var(--need);
+}
+.cx .macscreen .vnc {
+  position: absolute;
+  inset: 0;
+}
+.cx .macscreen .vnc > div {
+  background: transparent !important;
+}
+.cx .screenmsg {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+  font: var(--t-meta);
+  color: oklch(80% 0.01 80);
+}
+.cx.phone .take .macscreen {
+  border-radius: 0;
+  width: 100%;
+  box-shadow: none;
+}
+.cx .keytrap {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.cx.phone .take .tbar {
+  flex-wrap: nowrap;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 10px);
+}
+.cx.phone .take .tbar .meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.cx.phone .take .tbar b {
+  white-space: nowrap;
+}
+.cx.phone .take .tfoot {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+}

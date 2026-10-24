@@ -2,6 +2,8 @@ import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
 import { Hand, Monitor, Shield } from "lucide-react";
 import { useState } from "react";
 import { client } from "../../lib/store";
+import { takeOver, watch } from "../screen/screenStore";
+import { useSnapshot } from "../screen/useSnapshot";
 
 type CardItem = ChatItemOf<"card">;
 
@@ -19,12 +21,26 @@ function useAnswer(item: CardItem) {
 }
 
 export function LiveScreen({ target, label, onOpen }: { target: string | null; label: string; onOpen?: () => void }) {
+  const snap = useSnapshot();
   return (
-    <button type="button" className="screen" onClick={onOpen} aria-label={label} disabled={!onOpen}>
-      <div className="noscreen">
-        <Monitor className="i" />
-        <span>{target ?? "The Mac's screen"}</span>
-      </div>
+    <button
+      type="button"
+      className="screen"
+      onClick={onOpen}
+      aria-label={`Live screen: ${label.toLowerCase()}`}
+      disabled={!onOpen}
+      ref={(el) => {
+        snap.ref.current = el;
+      }}
+    >
+      {snap.src ? (
+        <img className="shot" src={snap.src} alt={`The Mac's screen${target ? `, ${target}` : ""}`} />
+      ) : (
+        <div className="noscreen">
+          <Monitor className="i" />
+          <span>{snap.failed ? "The screen isn't available" : (target ?? "The Mac's screen")}</span>
+        </div>
+      )}
       <span className="live">
         <i />
         Live
@@ -39,18 +55,10 @@ export function LiveScreen({ target, label, onOpen }: { target: string | null; l
   );
 }
 
-export function Card({
-  item,
-  onTakeOver,
-  onWatch,
-  working,
-}: {
-  item: CardItem;
-  onTakeOver?: () => void;
-  onWatch?: () => void;
-  working: boolean;
-}) {
+export function Card({ item, working }: { item: CardItem; working: boolean }) {
   const { busy, error, answer } = useAnswer(item);
+  const onTakeOver = () => takeOver(item.botId, item.id);
+  const onWatch = () => watch(item.botId);
   const c = item.card;
   if (c.type === "watch") {
     if (!working) return null;
@@ -140,14 +148,12 @@ export function Card({
       <LiveScreen target={c.target} label="Take over" onOpen={onTakeOver} />
       <p className="d">{c.reason}</p>
       <div className="acts">
-        {onTakeOver ? (
-          <button type="button" className="btn pri press" onClick={onTakeOver}>
-            Take over
-          </button>
-        ) : null}
+        <button type="button" className="btn pri press" onClick={onTakeOver}>
+          Take over
+        </button>
         <button
           type="button"
-          className={`btn press${onTakeOver ? "" : " pri"}`}
+          className="btn press"
           disabled={Boolean(busy)}
           onClick={() => answer("ok", { type: "handled", how: "approved-elsewhere", heldMs: 0 })}
         >

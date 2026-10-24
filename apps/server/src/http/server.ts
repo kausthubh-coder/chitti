@@ -1,12 +1,16 @@
 import { existsSync } from "node:fs";
+import { connect, type Socket as TcpSocket } from "node:net";
 import { join, normalize } from "node:path";
 import { ClientMessage, Command, type ServerMessage } from "@chitti/core/protocol";
 import type { ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
+import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 
 export const REPLAY_LIMIT = 500;
 
-type Socket = ServerWebSocket<{ user: string; ready: boolean; unsubscribe: (() => void)[] }>;
+type ChittiData = { kind: "chitti"; user: string; ready: boolean; unsubscribe: (() => void)[] };
+type VncData = { kind: "vnc"; tcp: TcpSocket | null; queue: Buffer[] };
+type Socket = ServerWebSocket<ChittiData | VncData>;
 
 export function identity(req: Request, remote: string | null) {
   const login = req.headers.get("tailscale-user-login");
@@ -17,9 +21,39 @@ export function identity(req: Request, remote: string | null) {
 
 export function startHttp(opts: { port: number; host: string; webDist: string; version: string; chitti: Chitti }) {
   const { chitti } = opts;
-  const send = (ws: Socket, message: ServerMessage) => ws.send(JSON.stringify(message));
+  const send = (ws: ServerWebSocket<ChittiData>, message: ServerMessage) => ws.send(JSON.stringify(message));
 
-  return Bun.serve<{ user: string; ready: boolean; unsubscribe: (() => void)[] }>({
+  function onChittiMessage(ws: ServerWebSocket<ChittiData>, raw: string | Buffer) {
+    let parsed: ClientMessage;
+    try {
+      parsed = ClientMessage.parse(JSON.parse(String(raw)));
+    } catch {
+      ws.close(1003, "bad message");
+      return;
+    }
+    if (parsed.type === "hello") {
+      if (ws.data.ready) return;
+      ws.data.ready = true;
+      const state = chitti.log.state();
+      const missed =
+        parsed.after > 0 && state.seq - parsed.after <= REPLAY_LIMIT ? chitti.log.since(parsed.after) : null;
+      if (missed) for (const event of missed) send(ws, { type: "event", event });
+      else send(ws, { type: "snapshot", state });
+      let last = state.seq;
+      ws.data.unsubscribe.push(
+        chitti.log.subscribe((event) => {
+          if (event.seq <= last) return;
+          last = event.seq;
+          send(ws, { type: "event", event });
+        }),
+        chitti.onLive((live) => send(ws, { type: "live", live })),
+      );
+      return;
+    }
+    send(ws, { type: "receipt", receipt: chitti.dispatch(parsed.commandId, parsed.command) });
+  }
+
+  return Bun.serve<ChittiData | VncData>({
     port: opts.port,
     hostname: opts.host,
     idleTimeout: 120,
@@ -29,15 +63,32 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
       if (url.pathname === "/api/health")
         return Response.json({ ok: true, version: opts.version, seq: chitti.log.state().seq });
       const user = identity(req, server.requestIP(req)?.address ?? null);
-      if (url.pathname.startsWith("/api/") || url.pathname === "/ws") {
-        if (!user) return new Response("Chitti only answers on the tailnet.", { status: 403 });
-      }
+      const isApi = url.pathname.startsWith("/api/") || url.pathname === "/ws" || url.pathname === "/vnc";
+      if (isApi && !user) return new Response("Chitti only answers on the tailnet.", { status: 403 });
       if (url.pathname === "/ws") {
-        if (server.upgrade(req, { data: { user: user!, ready: false, unsubscribe: [] } })) return undefined;
+        if (server.upgrade(req, { data: { kind: "chitti", user: user!, ready: false, unsubscribe: [] } }))
+          return undefined;
+        return new Response("expected a websocket", { status: 400 });
+      }
+      if (url.pathname === "/vnc") {
+        if (!sameOrigin(req)) return new Response("Forbidden", { status: 403 });
+        if (server.upgrade(req, { data: { kind: "vnc", tcp: null, queue: [] } })) return undefined;
         return new Response("expected a websocket", { status: 400 });
       }
       if (url.pathname === "/api/state") return Response.json(chitti.log.state());
       if (url.pathname === "/api/me") return Response.json({ user });
+      if (url.pathname === "/api/screen.jpg") {
+        const jpeg = await snapshot();
+        return jpeg
+          ? new Response(jpeg as Uint8Array<ArrayBuffer>, {
+              headers: { "content-type": "image/jpeg", "cache-control": "no-store" },
+            })
+          : new Response("screen capture isn't allowed for this process", { status: 503 });
+      }
+      if (url.pathname === "/api/screen/credential") {
+        if (req.headers.get("x-chitti") !== "1") return new Response("Forbidden", { status: 403 });
+        return Response.json({ credential: await readVncCredential() }, { headers: { "cache-control": "no-store" } });
+      }
       const upload = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/.exec(url.pathname);
       if (upload && req.method === "POST") {
         const saved = await chitti.saveFile(
@@ -61,40 +112,43 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
       return serveWeb(opts.webDist, url.pathname);
     },
     websocket: {
+      maxPayloadLength: 16 << 20,
+      open(ws: Socket) {
+        if (ws.data.kind !== "vnc") return;
+        const data = ws.data;
+        const tcp = connect(SCREEN_SHARING);
+        data.tcp = tcp;
+        tcp.on("connect", () => {
+          for (const b of data.queue) tcp.write(b);
+          data.queue = [];
+        });
+        tcp.on("data", (d: Buffer) => {
+          if (ws.sendBinary(d) === -1) tcp.pause();
+        });
+        tcp.on("error", () => ws.close(1011, "Screen Sharing is not answering"));
+        tcp.on("close", () => ws.close());
+      },
       message(ws: Socket, raw) {
-        let parsed: ClientMessage;
-        try {
-          parsed = ClientMessage.parse(JSON.parse(String(raw)));
-        } catch {
-          ws.close(1003, "bad message");
-          return;
-        }
-        if (parsed.type === "hello") {
-          if (ws.data.ready) return;
-          ws.data.ready = true;
-          const state = chitti.log.state();
-          const missed =
-            parsed.after > 0 && state.seq - parsed.after <= REPLAY_LIMIT ? chitti.log.since(parsed.after) : null;
-          if (missed) for (const event of missed) send(ws, { type: "event", event });
-          else send(ws, { type: "snapshot", state });
-          let last = state.seq;
-          ws.data.unsubscribe.push(
-            chitti.log.subscribe((event) => {
-              if (event.seq <= last) return;
-              last = event.seq;
-              send(ws, { type: "event", event });
-            }),
-            chitti.onLive((live) => send(ws, { type: "live", live })),
-          );
-          return;
-        }
-        send(ws, { type: "receipt", receipt: chitti.dispatch(parsed.commandId, parsed.command) });
+        if (ws.data.kind === "chitti") return onChittiMessage(ws as ServerWebSocket<ChittiData>, raw);
+        const data = Buffer.from(raw as string | Uint8Array);
+        if (ws.data.tcp?.connecting) ws.data.queue.push(data);
+        else ws.data.tcp?.write(data);
+      },
+      drain(ws: Socket) {
+        if (ws.data.kind === "vnc") ws.data.tcp?.resume();
       },
       close(ws: Socket) {
-        for (const off of ws.data.unsubscribe) off();
+        if (ws.data.kind === "vnc") ws.data.tcp?.destroy();
+        else for (const off of ws.data.unsubscribe) off();
       },
     },
   });
+}
+
+function sameOrigin(req: Request) {
+  const origin = req.headers.get("origin");
+  if (!origin) return true;
+  return new URL(origin).host === (req.headers.get("x-forwarded-host") ?? req.headers.get("host"));
 }
 
 function serveWeb(dist: string, pathname: string) {

@@ -8,6 +8,8 @@ import { answerForModel, createCards } from "./cards/cards.ts";
 import { decide } from "./commands/commands.logic.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import type { Harness } from "./harness/harness.ts";
+import { pausedByTakeOver } from "./leases/leases.logic.ts";
+import { createLeases } from "./leases/leases.ts";
 import { memoryTools } from "./memory/memoryTools.ts";
 import { type Ask, createTidy } from "./memory/tidy.ts";
 import { routineTools } from "./routines/routineTools.ts";
@@ -32,6 +34,9 @@ export function createChitti(options: AppOptions) {
     if (s.turn) log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
   const cards = createCards(log, newId);
+  const leases = createLeases(log);
+  for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
+  let takeOver: { botId: string | null; itemId: string | null; at: number } | null = null;
   const gateway = createToolGateway(options.toolsBaseUrl, [
     ...cards.tools,
     ...memoryTools(log, newId),
@@ -40,6 +45,7 @@ export function createChitti(options: AppOptions) {
   const tidy = createTidy(log, options.ask ?? (async () => '{"proposals":[]}'), newId);
   const runner = createRunner({
     log,
+    leases,
     harnesses: options.harnesses,
     tools: (botId) => gateway.endpoint(botId),
     home: options.home,
@@ -73,6 +79,7 @@ export function createChitti(options: AppOptions) {
   });
 
   function dispatch(commandId: string, command: Command): Receipt {
+    const before = log.state();
     const result = log.commit(commandId, (state) => decide(state, command, Date.now(), newId));
     if (!result.ok) return { commandId, ok: false, error: result.error };
     if (!result.events.length && command.type !== "turn.stop") return { commandId, ok: true };
@@ -96,6 +103,25 @@ export function createChitti(options: AppOptions) {
       case "turn.stop":
         runner.stop(command.botId);
         break;
+      case "screen.take":
+        takeOver = { botId: command.botId, itemId: command.itemId, at: Date.now() };
+        for (const botId of pausedByTakeOver(before.leases)) runner.pauseForHuman(botId);
+        break;
+      case "screen.give": {
+        const from = takeOver;
+        takeOver = null;
+        if (from?.botId && from.itemId && !command.cancel) {
+          const item = log.state().bots[from.botId]?.items.find((i) => i.id === from.itemId);
+          if (item?.kind === "card" && !item.answer)
+            dispatch(`${commandId}:card`, {
+              type: "card.answer",
+              botId: from.botId,
+              itemId: from.itemId,
+              answer: { type: "handled", how: "took-over", heldMs: command.heldMs },
+            });
+        }
+        break;
+      }
     }
     return { commandId, ok: true };
   }
@@ -116,6 +142,7 @@ export function createChitti(options: AppOptions) {
       return { path: `files/${safe}` };
     },
     runner,
+    leases,
     dispatch,
     tidy,
     onLive(listener: (live: Live | { botId: string; itemId: string; text: null }) => void) {

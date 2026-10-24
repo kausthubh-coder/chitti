@@ -21,6 +21,16 @@ await page.locator(".msg", { hasText: "Got it: Kausthubh picked B: LinkedIn Job 
 step("inbox: answered the question, saw the echo and the bot's follow-up");
 await shot("1-inbox-answered");
 
+await page.goto(`${base}/b/school`);
+await page.locator(".screen img.shot").waitFor({ timeout: 10000 });
+await page.getByRole("button", { name: "Take over", exact: true }).click();
+await page.getByRole("dialog", { name: "You have the Mac" }).waitFor();
+await page.locator(".macscreen.connected").waitFor({ timeout: 15000 });
+await shot("1b-school-take-over");
+await page.getByRole("button", { name: "Give back to school" }).click();
+await page.locator(".steps", { hasText: /You had the Mac for \d+:\d\d, then gave it back/ }).waitFor();
+step("school: live screen in the card, took over the Mac over Screen Sharing, gave it back");
+
 await page.goto(`${base}/b/infra`);
 await page.getByRole("button", { name: "Pay $12.20", exact: true }).click();
 await page.locator(".steps", { hasText: "You approved $12.20" }).waitFor();
