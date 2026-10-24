@@ -10,6 +10,8 @@ export type Config = {
   harness: "real" | "fake";
   seed: "lab" | null;
   sharedSkills: string | null;
+  secretsDir: string;
+  chromePort: number;
 };
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -23,6 +25,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     version: env.CHITTI_VERSION ?? "dev",
     harness: env.CHITTI_HARNESS === "fake" || env.CHITTI_SEED === "lab" ? "fake" : "real",
     seed: env.CHITTI_SEED === "lab" ? "lab" : null,
+    chromePort: Number(env.CHITTI_CHROME_PORT) || port + 10_000,
+    secretsDir: resolve(env.CHITTI_SECRETS ?? join(homedir(), ".chitti", "secrets")),
     sharedSkills:
       env.CHITTI_SHARED_SKILLS === "none"
         ? null

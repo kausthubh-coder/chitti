@@ -50,6 +50,13 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
   const waiters = new Map<string, (answer: CardAnswer) => boolean>();
 
   async function post(botId: string, card: Card, signal: AbortSignal) {
+    const answer = await ask(botId, card, signal);
+    if (!answer)
+      return "No answer yet. Stop here and tell him in one short line that you're waiting on this card; his answer will arrive as a new message.";
+    return answerForModel(card, answer);
+  }
+
+  async function ask(botId: string, card: Card, signal: AbortSignal): Promise<CardAnswer | null> {
     const id = newId();
     log.append({ type: "item.added", item: { kind: "card", id, botId, at: Date.now(), card, answer: null } });
     const answer = await new Promise<CardAnswer | null>((resolve) => {
@@ -68,9 +75,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
       });
       signal.addEventListener("abort", onAbort, { once: true });
     });
-    if (!answer)
-      return "No answer yet. Stop here and tell him in one short line that you're waiting on this card; his answer will arrive as a new message.";
-    return answerForModel(card, answer);
+    return answer;
   }
 
   const askQuestion = defineTool({
@@ -125,6 +130,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
   });
 
   return {
+    ask,
     tools: [askQuestion, requestApproval, needYou],
     deliver(itemId: string, answer: CardAnswer) {
       return waiters.get(itemId)?.(answer) ?? false;

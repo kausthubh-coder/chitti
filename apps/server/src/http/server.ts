@@ -4,6 +4,7 @@ import { join, normalize } from "node:path";
 import { ClientMessage, Command, type ServerMessage } from "@chitti/core/protocol";
 import type { ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
+import { connectionsView } from "../connections/view.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 
 export const REPLAY_LIMIT = 500;
@@ -105,6 +106,7 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
           return Response.json({ ok: false, error: "bad command" }, { status: 400 });
         return Response.json(chitti.dispatch(body.commandId, command.data));
       }
+      if (url.pathname === "/api/connections") return Response.json(await connectionsView(chitti));
       if (url.pathname === "/api/tidy" && req.method === "POST")
         return Response.json({ proposals: await chitti.tidy() });
       if (url.pathname === "/api/limits") return Response.json(await chitti.runner.refreshLimits());

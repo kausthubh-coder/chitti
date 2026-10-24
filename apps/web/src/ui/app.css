@@ -485,3 +485,85 @@ html {
 .cx.phone .take .tfoot {
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
 }
+
+.cx .acct + .acct,
+.cx .panel > .pr + .acct,
+.cx .acct + .pr {
+  box-shadow: 0 -1px 0 var(--line);
+}
+.cx .panel .acct > .pr {
+  box-shadow: none;
+}
+.cx .sec > h3 .bad {
+  color: var(--need);
+}
+.cx .seg3 button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font: var(--t-cap);
+  color: var(--ink3);
+  display: inline-flex;
+  align-items: center;
+}
+.cx .seg3 button.on {
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.cx .seg3 button.on.ask {
+  color: var(--need);
+}
+.cx.phone .seg3 button {
+  height: 32px;
+}
+.cx .who button.meth:hover {
+  background: var(--hover);
+}
+.cx .meth.add {
+  color: var(--ink);
+}
+.cx .log > div {
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx .meta.pad.side {
+  padding: 12px 16px;
+}
+.cx .prrow {
+  display: flex;
+  align-items: center;
+}
+.cx .prrow > .pr {
+  flex: 1;
+  min-width: 0;
+}
+.cx .prrow > .connect {
+  margin-right: 16px;
+}
+.cx .prrow:hover > .pr {
+  background: var(--hover);
+}
+.cx .prrow {
+  display: flex;
+  align-items: center;
+}
+.cx .prrow > .pr {
+  flex: 1;
+  min-width: 0;
+}
+.cx .prrow > .connect {
+  margin-right: 16px;
+}
+.cx .prrow:hover > .pr {
+  background: var(--hover);
+}
+.cx .prrow:hover,
+.cx .prrow:has(> .pr[aria-expanded="true"]) {
+  background: var(--hover);
+}
+.cx .prrow > .pr:hover,
+.cx .prrow > .pr[aria-expanded="true"] {
+  background: none;
+}
