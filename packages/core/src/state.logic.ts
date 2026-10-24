@@ -76,12 +76,15 @@ export function summarize(s: BotState): BotSummary {
   if (card) return { id: s.bot.id, status: "need", line: cardLine(card.card), statusAt: card.at };
   const last = [...s.items].reverse().find((i) => i.kind === "bot" || i.kind === "steps" || i.kind === "error");
   if (s.turn) {
+    const watching = s.items.at(-1);
     const line =
-      last?.kind === "steps" && last.at >= s.turn.startedAt
-        ? `${last.steps.at(-1)?.title ?? "Working"}…`
-        : last?.kind === "bot" && last.at >= s.turn.startedAt
-          ? last.text
-          : "Working…";
+      watching?.kind === "card" && watching.card.type === "watch"
+        ? watching.card.note
+        : last?.kind === "steps" && last.at >= s.turn.startedAt
+          ? `${last.steps.at(-1)?.title ?? "Working"}…`
+          : last?.kind === "bot" && last.at >= s.turn.startedAt
+            ? last.text
+            : "Working…";
     return { id: s.bot.id, status: "work", line: firstLine(line), statusAt: s.turn.startedAt };
   }
   const said = [...s.items].reverse().find((i) => i.kind === "bot" || i.kind === "error" || i.kind === "user");

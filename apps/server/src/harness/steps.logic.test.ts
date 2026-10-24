@@ -26,6 +26,7 @@ test("Claude tool calls read the same way", () => {
     title: "Read rtings.com",
   });
   expect(claudeToolStep("mcp__chitti__request_approval", {})).toBeNull();
+  expect(claudeToolStep("ToolSearch", { query: "select:mcp__chitti__ask_question" })).toBeNull();
   expect(claudeToolStep("mcp__executor__gmail_search", {})).toEqual({
     kind: "tool",
     title: "Used executor: gmail search",

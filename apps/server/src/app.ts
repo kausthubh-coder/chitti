@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Command, HarnessName, Live, Receipt } from "@chitti/core/protocol";
 import { ensureBotFolder } from "./bots/folders.ts";
 import { createRunner } from "./bots/runner.ts";
@@ -71,6 +71,18 @@ export function createChitti(options: AppOptions) {
   return {
     log,
     gateway,
+    async saveFile(botId: string, name: string, body: ArrayBuffer) {
+      const bot = log.state().bots[botId]?.bot;
+      if (!bot) return null;
+      const safe =
+        basename(name)
+          .replace(/[^\w.\- ]+/g, "_")
+          .slice(0, 120) || "file";
+      const dir = join(ensureBotFolder(options.home, bot), "files");
+      mkdirSync(dir, { recursive: true });
+      await Bun.write(join(dir, safe), body);
+      return { path: `files/${safe}` };
+    },
     runner,
     dispatch,
     onLive(listener: (live: Live | { botId: string; itemId: string; text: null }) => void) {

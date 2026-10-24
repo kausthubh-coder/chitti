@@ -1,15 +1,8 @@
 import type { Bot, ChatItem, EventBody } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 
-const today = (h: number, m: number, now: number) => {
-  const d = new Date(now);
-  d.setHours(h, m, 0, 0);
-  return Math.min(d.getTime(), now - 60_000);
-};
-
 export function labEvents(now = Date.now()): EventBody[] {
-  const at = (h: number, m: number) => today(h, m, now);
-  const yesterday = (h: number, m: number) => today(h, m, now) - 86_400_000;
+  const ago = (minutes: number) => now - minutes * 60_000;
   const bots: Bot[] = [
     {
       id: "school",
@@ -19,7 +12,7 @@ export function labEvents(now = Date.now()): EventBody[] {
       task: "Problem Set 4",
       apps: ["drive", "gmail", "moodle"],
       prefers: "codex",
-      createdAt: at(8, 0) - 20 * 86_400_000,
+      createdAt: ago(430) - 20 * 86_400_000,
     },
     {
       id: "infra",
@@ -29,7 +22,7 @@ export function labEvents(now = Date.now()): EventBody[] {
       task: "kausthubh.dev",
       apps: ["cf", "github"],
       prefers: "codex",
-      createdAt: at(8, 0) - 18 * 86_400_000,
+      createdAt: ago(430) - 18 * 86_400_000,
     },
     {
       id: "inbox",
@@ -39,7 +32,7 @@ export function labEvents(now = Date.now()): EventBody[] {
       task: "Morning cleanup",
       apps: ["gmail", "cal"],
       prefers: "claude",
-      createdAt: at(8, 0) - 15 * 86_400_000,
+      createdAt: ago(430) - 15 * 86_400_000,
     },
     {
       id: "research",
@@ -49,7 +42,7 @@ export function labEvents(now = Date.now()): EventBody[] {
       task: "Laptop stand",
       apps: ["notion", "chrome"],
       prefers: "codex",
-      createdAt: at(8, 0) - 9 * 86_400_000,
+      createdAt: ago(430) - 9 * 86_400_000,
     },
     {
       id: "errands",
@@ -59,7 +52,7 @@ export function labEvents(now = Date.now()): EventBody[] {
       task: "Dentist",
       apps: ["cal", "chrome"],
       prefers: "codex",
-      createdAt: at(8, 0) - 6 * 86_400_000,
+      createdAt: ago(430) - 6 * 86_400_000,
     },
   ];
   let n = 0;
@@ -83,26 +76,26 @@ export function labEvents(now = Date.now()): EventBody[] {
   });
 
   const items: ChatItem[] = [
-    user("school", at(14, 52), "Submit problem set 4 for Econ 201 on Moodle when it's ready. The PDF is in Drive."),
-    steps("school", at(14, 53), "Searched Drive", "Read PS4_final.pdf"),
-    bot("school", at(14, 54), "Found it. All 5 questions are answered, so I'm signing in to Moodle."),
-    steps("school", at(15, 2), "Opened Moodle in Chrome", "1Password filled your school login"),
+    user("school", ago(18), "Submit problem set 4 for Econ 201 on Moodle when it's ready. The PDF is in Drive."),
+    steps("school", ago(17), "Searched Drive", "Read PS4_final.pdf"),
+    bot("school", ago(16), "Found it. All 5 questions are answered, so I'm signing in to Moodle."),
+    steps("school", ago(8), "Opened Moodle in Chrome", "1Password filled your school login"),
     {
       kind: "card",
       id: id(),
       botId: "school",
-      at: at(15, 4),
+      at: ago(6),
       card: { type: "blocked", reason: "Moodle wants a Duo check.", screen: "tab", target: "moodle.school.edu" },
       answer: null,
     },
-    user("infra", at(2, 40), "Renew kausthubh.dev before it lapses."),
-    steps("infra", at(2, 44), "Checked Cloudflare Registrar"),
-    bot("infra", at(2, 50), "It expires Thursday. A year costs $12.20 on the Visa in 1Password."),
+    user("infra", ago(750), "Renew kausthubh.dev before it lapses."),
+    steps("infra", ago(746), "Checked Cloudflare Registrar"),
+    bot("infra", ago(740), "It expires Thursday. A year costs $12.20 on the Visa in 1Password."),
     {
       kind: "card",
       id: id(),
       botId: "infra",
-      at: at(2, 51),
+      at: ago(739),
       card: {
         type: "approval",
         action: "pay",
@@ -116,10 +109,10 @@ export function labEvents(now = Date.now()): EventBody[] {
       },
       answer: null,
     },
-    bot("inbox", at(7, 0), "Morning! I archived 28 threads.", "claude"),
+    bot("inbox", ago(490), "Morning! I archived 28 threads.", "claude"),
     bot(
       "inbox",
-      at(7, 1),
+      ago(489),
       "Three senders mail you every day, and you haven't opened any of them in 60 days.",
       "claude",
     ),
@@ -127,7 +120,7 @@ export function labEvents(now = Date.now()): EventBody[] {
       kind: "card",
       id: id(),
       botId: "inbox",
-      at: at(7, 2),
+      at: ago(488),
       card: {
         type: "question",
         prompt: "Unsubscribe from which?",
@@ -141,19 +134,19 @@ export function labEvents(now = Date.now()): EventBody[] {
       },
       answer: null,
     },
-    user("research", at(13, 30), 'Find me a laptop stand under $40 that fits a 14" MacBook.'),
-    steps("research", at(13, 40), "Searched Amazon and RTINGS", "Saved 4 picks so far"),
+    user("research", ago(100), 'Find me a laptop stand under $40 that fits a 14" MacBook.'),
+    steps("research", ago(90), "Searched Amazon and RTINGS", "Saved 4 picks so far"),
     {
       kind: "card",
       id: id(),
       botId: "research",
-      at: at(13, 45),
+      at: ago(85),
       card: { type: "watch", note: "Reading reviews for the Nulaxy C1 now.", screen: "tab", target: "amazon.com" },
       answer: null,
     },
-    user("errands", yesterday(10, 40), "Book a dentist cleaning next week, afternoons."),
-    steps("errands", yesterday(10, 55), "Signed in to Zocdoc with Chitti's passkey", "Added it to Calendar"),
-    bot("errands", yesterday(11, 2), "Booked Tue Oct 28 at 4:30 with Dr. Patel. It's on your calendar."),
+    user("errands", ago(1710), "Book a dentist cleaning next week, afternoons."),
+    steps("errands", ago(1695), "Signed in to Zocdoc with Chitti's passkey", "Added it to Calendar"),
+    bot("errands", ago(1688), "Booked Tue Oct 28 at 4:30 with Dr. Patel. It's on your calendar."),
   ];
 
   return [

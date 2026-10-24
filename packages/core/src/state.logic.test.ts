@@ -84,3 +84,22 @@ test("replaying an event twice changes nothing", () => {
   const again = applyEvent(once, { type: "bot.deleted", botId: "inbox", seq: 1, at: 5 });
   expect(again.bots.inbox).toBeDefined();
 });
+
+test("a bot watching a page says what it's looking at", () => {
+  const s = replay([
+    { type: "bot.created", bot },
+    { type: "turn.started", botId: "inbox", turnId: "t1", harness: "codex" },
+    {
+      type: "item.added",
+      item: {
+        kind: "card",
+        id: "w",
+        botId: "inbox",
+        at: 2500,
+        answer: null,
+        card: { type: "watch", note: "Reading reviews for the Nulaxy C1 now.", screen: "tab", target: null },
+      },
+    },
+  ]);
+  expect(summarize(s.bots.inbox!)).toMatchObject({ status: "work", line: "Reading reviews for the Nulaxy C1 now." });
+});

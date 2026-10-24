@@ -1,0 +1,115 @@
+import type { AppState, ChittiEvent, Command, Live, Receipt, ServerMessage } from "./protocol.ts";
+import { applyEvent, emptyState } from "./state.logic.ts";
+
+export type ConnectionStatus = "connecting" | "online" | "offline";
+
+export type ClientSnapshot = {
+  state: AppState;
+  live: Record<string, Live>;
+  status: ConnectionStatus;
+};
+
+type Socket = {
+  readyState: number;
+  send(data: string): void;
+  close(): void;
+  onopen: ((e: unknown) => void) | null;
+  onclose: ((e: unknown) => void) | null;
+  onerror: ((e: unknown) => void) | null;
+  onmessage: ((e: { data: unknown }) => void) | null;
+};
+
+export type ClientOptions = {
+  url: string;
+  socket?: (url: string) => Socket;
+  newId?: () => string;
+  retryMs?: (attempt: number) => number;
+  onEvent?: (event: ChittiEvent) => void;
+};
+
+export type ChittiClient = ReturnType<typeof createClient>;
+
+export function createClient(options: ClientOptions) {
+  const open = options.socket ?? ((url: string) => new WebSocket(url) as unknown as Socket);
+  const newId = options.newId ?? (() => crypto.randomUUID());
+  const retryMs = options.retryMs ?? ((n: number) => Math.min(10_000, 400 * 2 ** n));
+  let snapshot: ClientSnapshot = { state: emptyState(), live: {}, status: "connecting" };
+  const listeners = new Set<() => void>();
+  const pending = new Map<string, { command: Command; resolve: (r: Receipt) => void }>();
+  let socket: Socket | null = null;
+  let attempt = 0;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const set = (next: Partial<ClientSnapshot>) => {
+    snapshot = { ...snapshot, ...next };
+    for (const listener of listeners) listener();
+  };
+
+  function connect() {
+    if (stopped) return;
+    const ws = open(options.url);
+    socket = ws;
+    ws.onopen = () => {
+      attempt = 0;
+      ws.send(JSON.stringify({ type: "hello", after: snapshot.state.seq }));
+      set({ status: "online" });
+      for (const [commandId, { command }] of pending) ws.send(JSON.stringify({ type: "command", commandId, command }));
+    };
+    ws.onmessage = (e) => {
+      const message = JSON.parse(String(e.data)) as ServerMessage;
+      if (message.type === "snapshot") set({ state: message.state, live: {} });
+      else if (message.type === "event") {
+        const live = { ...snapshot.live };
+        if (message.event.type === "item.added") delete live[message.event.item.id];
+        set({ state: applyEvent(snapshot.state, message.event), live });
+        options.onEvent?.(message.event);
+      } else if (message.type === "live") {
+        const live = { ...snapshot.live };
+        if (message.live.text === null) delete live[message.live.itemId];
+        else live[message.live.itemId] = message.live as Live;
+        set({ live });
+      } else if (message.type === "receipt") {
+        pending.get(message.receipt.commandId)?.resolve(message.receipt);
+        pending.delete(message.receipt.commandId);
+      }
+    };
+    ws.onclose = () => {
+      if (socket !== ws) return;
+      socket = null;
+      set({ status: "offline", live: {} });
+      if (!stopped) timer = setTimeout(connect, retryMs(attempt++));
+    };
+    ws.onerror = () => ws.close();
+  }
+
+  connect();
+
+  return {
+    getSnapshot: () => snapshot,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    send(command: Command): Promise<Receipt> {
+      const commandId = newId();
+      return new Promise((resolve) => {
+        pending.set(commandId, { command, resolve });
+        if (socket?.readyState === 1) socket.send(JSON.stringify({ type: "command", commandId, command }));
+      });
+    },
+    reconnectNow() {
+      if (socket || stopped) return;
+      if (timer) clearTimeout(timer);
+      attempt = 0;
+      connect();
+    },
+    close() {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      socket?.close();
+    },
+  };
+}

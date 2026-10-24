@@ -1,0 +1,321 @@
+.cx {
+  height: 100%;
+}
+.cx .side .bots {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: auto;
+  min-height: 0;
+  scrollbar-width: none;
+}
+.cx .plogo img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.cx button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.cx .opt:disabled,
+.cx .steps:disabled {
+  opacity: 1;
+}
+.cx .empty-bots {
+  display: grid;
+  gap: 4px;
+  margin: 8px 4px;
+  padding: 16px;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px var(--line2);
+  font-size: 14px;
+  color: var(--ink3);
+}
+.cx .empty-bots b {
+  color: var(--ink);
+  font: var(--t-sub);
+}
+.cx .hello {
+  margin: auto;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  max-width: 420px;
+  padding: 120px 24px 24px;
+  color: var(--ink3);
+}
+.cx .hello b {
+  font: var(--t-title);
+  color: var(--ink);
+}
+.cx .hello .btn {
+  margin-top: 8px;
+}
+.cx .chat .hello {
+  padding-top: 64px;
+}
+
+.cx .msg .md {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.cx .md a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 3px;
+}
+.cx .md a:hover {
+  text-decoration-color: currentColor;
+}
+.cx .md ul,
+.cx .md ol {
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+}
+.cx .md code {
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--bubble-2);
+}
+.cx .md pre {
+  font: 400 12.5px / 18px var(--mono);
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--sunken);
+  overflow-x: auto;
+  white-space: pre;
+}
+.cx .msg.me {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cx .msg.err {
+  background: color-mix(in oklch, var(--need) 10%, transparent);
+  color: var(--need);
+  font-size: 14px;
+}
+.cx p.err {
+  font: var(--t-meta);
+  color: var(--need);
+  padding: 0 2px;
+}
+.cx .steps svg {
+  transition: transform 160ms var(--out);
+}
+.cx .steps.open svg {
+  transform: rotate(90deg);
+}
+.cx .steps .dots::after {
+  content: "…";
+  animation: cx-pulse 1.2s infinite;
+}
+.cx .steplist {
+  align-self: flex-start;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  margin: -2px 0 6px 35px;
+  padding-left: 12px;
+  box-shadow: inset 1px 0 0 var(--line2);
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .kv .kvr {
+  display: contents;
+}
+.cx .screen .noscreen {
+  border-radius: 0;
+}
+.cx .screen:disabled {
+  opacity: 1;
+}
+
+.cx .comp textarea {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--ink);
+  font: var(--t-body);
+  padding: 9px 0;
+  max-height: 200px;
+}
+.cx .comp textarea::placeholder {
+  color: var(--ink3);
+}
+.cx .comp .field:focus-within {
+  box-shadow:
+    var(--float),
+    0 0 0 1.5px var(--line2);
+}
+.cx .comp .field {
+  align-items: flex-end;
+}
+.cx .mic.send {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.cx .mic.on {
+  background: var(--need);
+  color: #fff;
+}
+.cx .comp .plus {
+  position: relative;
+}
+.cx .plusmenu {
+  bottom: 60px;
+  left: 0;
+  width: 280px;
+}
+.cx .compnote {
+  max-width: 680px;
+  margin: 0 auto 8px;
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+
+.cx .youmenu .themes {
+  pointer-events: auto;
+}
+.cx .youmenu .seg3 button {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font: var(--t-cap);
+  color: var(--ink3);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cx .youmenu .seg3 button.on {
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.cx .youmenu .seg3 svg.i.s {
+  width: 12px;
+  height: 12px;
+}
+
+.cx .pane .about {
+  width: 100%;
+  border: 0;
+  resize: vertical;
+  font: var(--t-body);
+  font-size: 14px;
+  color: var(--ink);
+}
+.cx .pane .brands {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.cx .pane .danger {
+  margin-top: auto;
+}
+
+.cx input.in,
+.cx textarea.in {
+  width: 100%;
+  border: 0;
+  outline: none;
+  font: var(--t-body);
+  color: var(--ink);
+}
+.cx textarea.in.ta {
+  resize: vertical;
+  color: var(--ink);
+}
+.cx .in:focus-visible {
+  box-shadow: inset 0 0 0 1.5px var(--line2);
+  border-radius: 14px;
+}
+.cx .sheetacts {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.cx .pal .pin input {
+  flex: 1;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+}
+.cx .pal .ell {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx .pal .pi .meta {
+  max-width: 40%;
+}
+.cx .pal .pi .lg {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--bubble);
+}
+.cx .pempty {
+  padding: 14px 20px;
+  color: var(--ink3);
+  font-size: 14px;
+}
+
+.cx .offline {
+  position: absolute;
+  z-index: 30;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--t-cap);
+  box-shadow: var(--pop);
+}
+
+.cx.phone .sbar-space {
+  height: env(safe-area-inset-top, 0px);
+  flex: none;
+}
+.cx.phone .ptop {
+  padding-top: 12px;
+}
+.cx.phone .ptop.float {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 8px);
+}
+.cx.phone .chat {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 72px);
+}
+.cx.phone .comp {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+}
+.cx.phone .scroll > .bot:last-child {
+  margin-bottom: 120px;
+}
+.cx.phone .psheet {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 12;
+  max-height: 80%;
+  background: var(--field);
+  border-radius: 28px 28px 0 0;
+  box-shadow: var(--pop);
+  display: flex;
+  animation: cx-in 220ms var(--out);
+}
+.cx.phone .psheet .pane {
+  flex: 1;
+  box-shadow: none;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+}

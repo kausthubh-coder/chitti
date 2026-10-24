@@ -37,6 +37,16 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         return new Response("expected a websocket", { status: 400 });
       }
       if (url.pathname === "/api/state") return Response.json(chitti.log.state());
+      if (url.pathname === "/api/me") return Response.json({ user });
+      const upload = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/.exec(url.pathname);
+      if (upload && req.method === "POST") {
+        const saved = await chitti.saveFile(
+          upload[1]!,
+          url.searchParams.get("name") ?? "file",
+          await req.arrayBuffer(),
+        );
+        return saved ? Response.json(saved) : new Response("no such bot", { status: 404 });
+      }
       if (url.pathname === "/api/commands" && req.method === "POST") {
         const body = (await req.json()) as { commandId?: string; command?: unknown };
         const command = Command.safeParse(body.command);

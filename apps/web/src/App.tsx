@@ -1,7 +1,105 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BotDetails } from "./features/bots/BotDetails";
+import { NewBotSheet } from "./features/bots/NewBotSheet";
+import { ChatView } from "./features/chat/ChatView";
+import { Palette } from "./features/palette/Palette";
+import { PhoneHome } from "./features/phone/PhoneHome";
+import { Sidebar } from "./features/sidebar/Sidebar";
+import { useOrderedBots } from "./lib/bots";
+import { navigate, useRoute } from "./lib/router";
+import { useChitti, useMedia } from "./lib/store";
+import { followPointer } from "./ui/Avatar";
+
+function useUser() {
+  const [user, setUser] = useState("local");
+  useEffect(() => {
+    fetch("/api/me")
+      .then((r) => r.json())
+      .then((me: { user: string }) => setUser(me.user))
+      .catch(() => {});
+  }, []);
+  return user;
+}
+
 export function App() {
+  const route = useRoute();
+  const phone = useMedia("(max-width: 700px)");
+  const { state, status } = useChitti();
+  const bots = useOrderedBots(state);
+  const user = useUser();
+  const [sheet, setSheet] = useState<"new" | "search" | null>(null);
+  const [info, setInfo] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+
+  useEffect(() => (root.current ? followPointer(root.current) : undefined), []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSheet((s) => (s === "search" ? null : "search"));
+      }
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
+
+  const firstBot = bots[0]?.id;
+  useEffect(() => {
+    if (!phone && route.name === "home" && firstBot) navigate({ name: "bot", botId: firstBot }, true);
+  }, [phone, route.name, firstBot]);
+  useEffect(() => {
+    const need = bots.filter((b) => b.status === "need").length;
+    document.title = need ? `(${need}) Chitti` : "Chitti";
+  }, [bots]);
+
+  const openNew = useCallback(() => setSheet("new"), []);
+  const closeSheet = useCallback(() => setSheet(null), []);
+  const overlay =
+    sheet === "new" ? (
+      <NewBotSheet onClose={closeSheet} />
+    ) : sheet === "search" ? (
+      <Palette onClose={closeSheet} onNewBot={openNew} />
+    ) : null;
+  const offline = status === "offline" ? <div className="offline">Can't reach the Mac. Retrying…</div> : null;
+  const botId = route.name === "bot" ? route.botId : null;
+
+  if (phone)
+    return (
+      <div ref={root} className="cx phone">
+        {botId ? (
+          <ChatView key={botId} botId={botId} phone infoOpen={info} onInfo={() => setInfo((v) => !v)} />
+        ) : (
+          <PhoneHome onSearch={() => setSheet("search")} onNewBot={openNew} />
+        )}
+        {botId && info ? (
+          <div className="psheet">
+            <BotDetails key={botId} botId={botId} onClose={() => setInfo(false)} />
+          </div>
+        ) : null}
+        {overlay}
+        {offline}
+      </div>
+    );
+
   return (
-    <main className="grid h-full place-items-center bg-bg text-ink">
-      <img src="/icons/chitti-lockup.svg" alt="Chitti" className="h-12" />
-    </main>
+    <div ref={root} className={`cx desk${botId && info ? "" : " wide"}`}>
+      <Sidebar route={route} user={user} onSearch={() => setSheet("search")} onNewBot={openNew} />
+      {botId ? (
+        <ChatView key={botId} botId={botId} phone={false} infoOpen={info} onInfo={() => setInfo((v) => !v)} />
+      ) : (
+        <div className="col">
+          <div className="hello">
+            <b>Make your first bot</b>
+            <span>Each bot has its own chat, folder and memory. Chitti picks Codex or Claude for every message.</span>
+            <button type="button" className="btn pri" onClick={openNew}>
+              New bot
+            </button>
+          </div>
+        </div>
+      )}
+      {botId && info ? <BotDetails key={botId} botId={botId} onClose={() => setInfo(false)} /> : null}
+      {overlay}
+      {offline}
+    </div>
   );
 }

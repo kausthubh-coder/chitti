@@ -78,7 +78,10 @@ const CLAUDE_TOOLS: Record<string, (input: Record<string, unknown>) => Step> = {
   Agent: (i) => ({ kind: "tool", title: `Asked a helper: ${clip(String(i.description ?? ""), 40)}` }),
 };
 
+const CLAUDE_HIDDEN = new Set(["ToolSearch", "AskUserQuestion", "ExitPlanMode"]);
+
 export function claudeToolStep(name: string, input: Record<string, unknown>): Step | null {
+  if (CLAUDE_HIDDEN.has(name)) return null;
   const known = CLAUDE_TOOLS[name];
   if (known) return known(input);
   const mcp = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(name);
