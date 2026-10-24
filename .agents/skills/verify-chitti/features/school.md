@@ -18,7 +18,7 @@ The school and study bots in the sidebar. The morning check runs at 8:00 and the
 
 - Login flow without a real site: `bun run e2e:logins` (single page, two-step, named submit button).
 - Duo card on real Chrome: `bun run e2e:duo` (opens 8 other tabs while the card waits, then shows a success screen).
-- Kriyan without his account: `bun test apps/server/src/planner` (fake MCP and fake OAuth servers).
+- Kriyan without his account: `bun test apps/server/src/planner` (fake MCP and fake OAuth servers), and `bun run e2e:kriyan` against the real kriyan with its public test account: `planner_connect` opens the sign-in in a headless Chitti Chrome, the script signs in and approves like the bot would, the callback says "Kriyan is connected", and `planner_read` reads over MCP.
 - Real Chrome: `CHITTI_HARNESS=real bun run dev`, create the school bot (`{"type":"bot.create","id":"school","about":"...","apps":[],"template":"school"}`), send it a read-only browsing task on a public page and look for "Used Chrome" steps and the answer.
 - Viewer: upload an HTML file to `lessons/...`, send `[Lesson](page:lessons/...)` to a fake-harness bot (it echoes the link), click it, check the iframe renders and `/b/<bot>/page/...` is the URL.
 
