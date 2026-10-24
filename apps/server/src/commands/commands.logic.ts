@@ -1,4 +1,5 @@
-import { type AppState, BotColor, type Command, type EventBody, TEAM } from "@chitti/core/protocol";
+import { type AppState, BotColor, type Command, DESKTOP, type EventBody, HUMAN, TEAM } from "@chitti/core/protocol";
+import { nextEpoch } from "../leases/leases.logic.ts";
 import { answerItem } from "../cards/cards.ts";
 
 export class Rejected extends Error {}
@@ -119,6 +120,16 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
     case "routine.remove":
       if (!state.routines[command.routineId]) throw new Rejected("That routine is gone.");
       return [{ type: "routine.removed", routineId: command.routineId }];
+    case "screen.take": {
+      const held = state.leases[DESKTOP];
+      if (held?.holder === HUMAN) return [];
+      return [{ type: "lease.changed", resource: DESKTOP, holder: HUMAN, epoch: nextEpoch(state.leases, DESKTOP) }];
+    }
+    case "screen.give": {
+      const held = state.leases[DESKTOP];
+      if (held?.holder !== HUMAN) throw new Rejected("You don't have the Mac.");
+      return [{ type: "lease.changed", resource: DESKTOP, holder: null, epoch: held.epoch }];
+    }
     case "routine.run":
       if (!state.routines[command.routineId]) throw new Rejected("That routine is gone.");
       return [{ type: "routine.ran", routineId: command.routineId }];

@@ -1,7 +1,7 @@
 import type { BotStatus } from "./bots.logic.ts";
 import type { AppState, BotState, Card, ChatItem, ChittiEvent } from "./protocol.ts";
 
-export const emptyState = (): AppState => ({ seq: 0, bots: {}, facts: {}, tidy: {}, routines: {} });
+export const emptyState = (): AppState => ({ seq: 0, bots: {}, facts: {}, tidy: {}, routines: {}, leases: {} });
 
 export const ITEMS_KEPT = 300;
 
@@ -33,6 +33,13 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       const r = state.routines[event.routineId];
       return r ? { ...next, routines: { ...state.routines, [r.id]: { ...r, lastRunAt: event.at } } } : next;
     }
+    case "lease.changed":
+      return {
+        ...next,
+        leases: event.holder
+          ? { ...state.leases, [event.resource]: { holder: event.holder, since: event.at, epoch: event.epoch } }
+          : without(state.leases, event.resource),
+      };
     case "bot.created":
       return {
         ...next,

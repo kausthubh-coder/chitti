@@ -10,6 +10,6 @@ export default defineConfig({
     port: Number(process.env.PORT_WEB) || undefined,
     strictPort: true,
     host: "127.0.0.1",
-    proxy: { "/api": server, "/ws": { target: server, ws: true } },
+    proxy: { "/api": server, "/ws": { target: server, ws: true }, "/vnc": { target: server, ws: true } },
   },
 });

@@ -47,9 +47,9 @@ async function client(port: number) {
       ws.send(JSON.stringify({ type: "command", commandId: `test-cmd-${++n}-${Math.random()}`, command })),
     state: () => state,
     async until(check: (s: AppState) => boolean) {
-      const deadline = Date.now() + 5000;
+      const deadline = Date.now() + 3000;
       while (!check(state)) {
-        if (Date.now() > deadline) throw new Error(`timed out; state: ${JSON.stringify(state).slice(0, 600)}`);
+        if (Date.now() > deadline) throw new Error(`timed out; state: ${JSON.stringify(state).slice(-1500)}`);
         await new Promise<void>((r) => {
           waiters.push(r);
           setTimeout(r, 50);
@@ -146,5 +146,26 @@ test("running a routine now posts a quiet line and starts the bot's turn", async
     text: expect.stringContaining('routine "Morning cleanup". Archive newsletters.'),
   });
   expect(c.state().routines[routine.id]!.lastRunAt).toBeNumber();
+  c.close();
+});
+
+test("taking over pauses the bot using the Mac's apps; giving back answers its card and resumes it", async () => {
+  const { port } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "blocked: Moodle wants a Duo check." });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
+  const card = c.state().bots.school!.items.find((i) => i.kind === "card")!;
+  expect(card).toMatchObject({ card: { type: "blocked", reason: "Moodle wants a Duo check.", screen: "tab" } });
+  expect(c.state().leases.apps).toMatchObject({ holder: "school" });
+
+  c.send({ type: "screen.take", botId: "school", itemId: card.id });
+  await c.until((s) => s.leases.desktop?.holder === "you");
+  c.send({ type: "screen.give", heldMs: 48_000 });
+  await c.until((s) => !s.leases.desktop && !s.bots.school!.turn && s.bots.school!.items.filter((i) => i.kind === "bot").length > 0);
+  const texts = c.state().bots.school!.items.flatMap((i) => (i.kind === "steps" ? i.steps.map((s) => s.title) : i.kind === "bot" ? [i.text] : []));
+  expect(texts).toContain("You had the Mac for 0:48, then gave it back");
+  expect(texts.at(-1)).toContain("took over the screen for 48 seconds");
   c.close();
 });

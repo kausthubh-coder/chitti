@@ -107,8 +107,20 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
       post(ctx.botId, { type: "approval", action, title, rows: details, confirm, decline }, ctx.signal),
   });
 
+  const needYou = defineTool({
+    name: "need_you",
+    description:
+      "Use when you're blocked on something only Kausthubh can do on the Mac: a Duo or SMS check, a captcha, a login that needs him. Shows a live screen card with Take over; waits until he handles it or gives the Mac back. Say plainly what he needs to do.",
+    input: z.object({
+      reason: z.string().describe("One sentence, e.g. 'Moodle wants a Duo check, and I sent the push to your phone.'"),
+      where: z.enum(["tab", "desktop"]).default("tab"),
+      site: z.string().nullable().default(null).describe("The site or app, e.g. 'moodle.school.edu'"),
+    }),
+    run: ({ reason, where, site }, ctx) => post(ctx.botId, { type: "blocked", reason, screen: where, target: site }, ctx.signal),
+  });
+
   return {
-    tools: [askQuestion, requestApproval],
+    tools: [askQuestion, requestApproval, needYou],
     deliver(itemId: string, answer: CardAnswer) {
       const waiter = waiters.get(itemId);
       waiter?.(answer);
