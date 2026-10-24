@@ -16,13 +16,13 @@ afterEach(async () => {
   }
 });
 
-function boot() {
+function boot(stopMs = 0) {
   const home = mkdtempSync(join(tmpdir(), "chitti-app-"));
   const port = 20000 + Math.floor(Math.random() * 20000);
   const chitti = createChitti({
     home,
     toolsBaseUrl: `http://127.0.0.1:${port}`,
-    harnesses: { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) },
+    harnesses: { codex: new FakeHarness("codex", 5, stopMs), claude: new FakeHarness("claude", 5, stopMs) },
   });
   const server = startHttp({ port, host: "127.0.0.1", webDist: join(home, "no-web"), version: "test", chitti });
   running.push({ stop: () => server.stop(true), close: () => chitti.close() });
@@ -150,7 +150,7 @@ test("running a routine now posts a quiet line and starts the bot's turn", async
 });
 
 test("taking over pauses the bot using the Mac's apps; giving back answers its card and resumes it", async () => {
-  const { port } = boot();
+  const { port } = boot(300);
   const c = await client(port);
   c.send({ type: "bot.create", id: "school", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.school));

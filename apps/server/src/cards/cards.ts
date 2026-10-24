@@ -47,7 +47,7 @@ function clock(ms: number) {
 export type Cards = ReturnType<typeof createCards>;
 
 export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WAIT_MS) {
-  const waiters = new Map<string, (answer: CardAnswer) => void>();
+  const waiters = new Map<string, (answer: CardAnswer) => boolean>();
 
   async function post(botId: string, card: Card, signal: AbortSignal) {
     const id = newId();
@@ -61,7 +61,11 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         waiters.delete(id);
         resolve(value);
       }
-      waiters.set(id, finish);
+      waiters.set(id, (value) => {
+        if (signal.aborted) return false;
+        finish(value);
+        return true;
+      });
       signal.addEventListener("abort", onAbort, { once: true });
     });
     if (!answer)
@@ -123,9 +127,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
   return {
     tools: [askQuestion, requestApproval, needYou],
     deliver(itemId: string, answer: CardAnswer) {
-      const waiter = waiters.get(itemId);
-      waiter?.(answer);
-      return Boolean(waiter);
+      return waiters.get(itemId)?.(answer) ?? false;
     },
   };
 }
