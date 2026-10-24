@@ -8,12 +8,17 @@ import { answerForModel, createCards } from "./cards/cards.ts";
 import { decide } from "./commands/commands.logic.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import type { Harness } from "./harness/harness.ts";
+import { memoryTools } from "./memory/memoryTools.ts";
+import { type Ask, createTidy } from "./memory/tidy.ts";
+import { routineTools } from "./routines/routineTools.ts";
 import { createToolGateway } from "./tools/gateway.ts";
 
 export type AppOptions = {
   home: string;
   toolsBaseUrl: string;
   harnesses: Partial<Record<HarnessName, Harness>>;
+  sharedSkills?: string | null;
+  ask?: Ask;
   report?: (line: string) => void;
 };
 
@@ -27,17 +32,44 @@ export function createChitti(options: AppOptions) {
     if (s.turn) log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
   const cards = createCards(log, newId);
-  const gateway = createToolGateway(options.toolsBaseUrl, [...cards.tools]);
+  const gateway = createToolGateway(options.toolsBaseUrl, [
+    ...cards.tools,
+    ...memoryTools(log, newId),
+    ...routineTools(log, newId),
+  ]);
+  const tidy = createTidy(log, options.ask ?? (async () => '{"proposals":[]}'), newId);
   const runner = createRunner({
     log,
     harnesses: options.harnesses,
     tools: (botId) => gateway.endpoint(botId),
     home: options.home,
+    sharedSkills: options.sharedSkills ?? null,
     newId,
     live: (live) => {
       for (const listener of liveListeners) listener(live);
     },
     report: options.report,
+  });
+
+  log.subscribe((event) => {
+    if (event.type !== "routine.ran") return;
+    const routine = log.state().routines[event.routineId];
+    if (!routine) return;
+    log.append({
+      type: "item.added",
+      item: {
+        kind: "steps",
+        id: newId(),
+        botId: routine.botId,
+        at: event.at,
+        steps: [{ kind: "think", title: `Routine: ${routine.title}` }],
+        open: false,
+      },
+    });
+    runner.send(
+      routine.botId,
+      `It's time for your routine "${routine.title}". ${routine.prompt}\nWhen you're done, tell Kausthubh in one or two short sentences what you did.`,
+    );
   });
 
   function dispatch(commandId: string, command: Command): Receipt {
@@ -85,6 +117,7 @@ export function createChitti(options: AppOptions) {
     },
     runner,
     dispatch,
+    tidy,
     onLive(listener: (live: Live | { botId: string; itemId: string; text: null }) => void) {
       liveListeners.add(listener);
       return () => liveListeners.delete(listener);

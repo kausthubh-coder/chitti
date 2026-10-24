@@ -42,8 +42,11 @@ export class FakeHarness implements Harness {
     let reply = `(${this.name}) Got it: ${request.text}`;
     const ask = /^ask:\s*(.+?)\s*\|\s*(.+)$/i.exec(request.text);
     const approve = /^approve:\s*(.+)$/i.exec(request.text);
+    const remember = /^remember:\s*(.+)$/i.exec(request.text);
     if (ask) {
       reply = await callTool(request, "ask_question", { question: ask[1], options: ask[2]!.split(/\s*,\s*/) });
+    } else if (remember) {
+      reply = await callTool(request, "remember", { fact: remember[1], source: "he said it", everyone: false });
     } else if (approve) {
       reply = await callTool(request, "request_approval", {
         action: "pay",

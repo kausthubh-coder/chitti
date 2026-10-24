@@ -1,30 +1,62 @@
 import type { BotStatus } from "./bots.logic.ts";
 import type { AppState, BotState, Card, ChatItem, ChittiEvent } from "./protocol.ts";
 
-export const emptyState = (): AppState => ({ seq: 0, bots: {} });
+export const emptyState = (): AppState => ({ seq: 0, bots: {}, facts: {}, tidy: {}, routines: {} });
 
 export const ITEMS_KEPT = 300;
 
 export function applyEvent(state: AppState, event: ChittiEvent): AppState {
   if (event.seq <= state.seq) return state;
-  return { seq: event.seq, bots: reduceBots(state.bots, event) };
-}
-
-function reduceBots(bots: AppState["bots"], event: ChittiEvent): AppState["bots"] {
+  const next = { ...state, seq: event.seq };
   switch (event.type) {
-    case "bot.created":
-      return { ...bots, [event.bot.id]: { bot: event.bot, items: [], turn: null, harness: null, sessions: {} } };
-    case "bot.deleted": {
-      const { [event.botId]: _gone, ...rest } = bots;
-      return rest;
+    case "fact.added":
+      return { ...next, facts: { ...state.facts, [event.fact.id]: event.fact } };
+    case "fact.updated": {
+      const fact = state.facts[event.factId];
+      return fact ? { ...next, facts: { ...state.facts, [fact.id]: { ...fact, ...event.patch } } } : next;
     }
+    case "fact.removed":
+      return { ...next, facts: without(state.facts, event.factId) };
+    case "tidy.proposed":
+      return { ...next, tidy: { ...state.tidy, [event.proposal.id]: event.proposal } };
+    case "tidy.resolved":
+      return { ...next, tidy: without(state.tidy, event.proposalId) };
+    case "routine.added":
+      return { ...next, routines: { ...state.routines, [event.routine.id]: event.routine } };
+    case "routine.updated": {
+      const r = state.routines[event.routineId];
+      return r ? { ...next, routines: { ...state.routines, [r.id]: { ...r, ...event.patch } } } : next;
+    }
+    case "routine.removed":
+      return { ...next, routines: without(state.routines, event.routineId) };
+    case "routine.ran": {
+      const r = state.routines[event.routineId];
+      return r ? { ...next, routines: { ...state.routines, [r.id]: { ...r, lastRunAt: event.at } } } : next;
+    }
+    case "bot.created":
+      return {
+        ...next,
+        bots: { ...state.bots, [event.bot.id]: { bot: event.bot, items: [], turn: null, harness: null, sessions: {} } },
+      };
+    case "bot.deleted":
+      return {
+        ...next,
+        bots: without(state.bots, event.botId),
+        facts: Object.fromEntries(Object.entries(state.facts).filter(([, f]) => f.scope !== event.botId)),
+        routines: Object.fromEntries(Object.entries(state.routines).filter(([, r]) => r.botId !== event.botId)),
+      };
     default: {
       const botId = event.type === "item.added" ? event.item.botId : event.botId;
-      const current = bots[botId];
-      if (!current) return bots;
-      return { ...bots, [botId]: reduceBot(current, event) };
+      const current = state.bots[botId];
+      if (!current) return next;
+      return { ...next, bots: { ...state.bots, [botId]: reduceBot(current, event) } };
     }
   }
+}
+
+function without<T>(record: Record<string, T>, key: string): Record<string, T> {
+  const { [key]: _gone, ...rest } = record;
+  return rest;
 }
 
 function reduceBot(s: BotState, event: ChittiEvent): BotState {
@@ -39,14 +71,41 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       return mapItem(s, event.itemId, (i) => (i.kind === "card" ? { ...i, answer: event.answer } : i));
     case "turn.started":
       return { ...s, turn: { id: event.turnId, harness: event.harness, startedAt: event.at }, harness: event.harness };
-    case "turn.ended":
-      return s.turn?.id === event.turnId ? { ...s, turn: null } : s;
+    case "turn.ended": {
+      if (s.turn?.id !== event.turnId) return s;
+      const session = s.sessions[s.turn.harness];
+      return {
+        ...s,
+        turn: null,
+        sessions: session ? { ...s.sessions, [s.turn.harness]: { ...session, lastTurnAt: event.at } } : s.sessions,
+      };
+    }
     case "session.started":
       return {
         ...s,
         harness: event.harness,
-        sessions: { ...s.sessions, [event.harness]: { session: event.session, startedAt: event.at } },
+        sessions: {
+          ...s.sessions,
+          [event.harness]: {
+            session: event.session,
+            startedAt: event.at,
+            lastTurnAt: event.at,
+            usedTokens: 0,
+            windowTokens: null,
+          },
+        },
       };
+    case "session.usage": {
+      const session = s.sessions[event.harness];
+      if (!session) return s;
+      return {
+        ...s,
+        sessions: {
+          ...s.sessions,
+          [event.harness]: { ...session, usedTokens: event.usedTokens, windowTokens: event.windowTokens },
+        },
+      };
+    }
     default:
       return s;
   }

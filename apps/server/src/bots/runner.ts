@@ -1,15 +1,18 @@
 import type { HarnessName, Live, Step } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Harness, Limits, ToolServer } from "../harness/harness.ts";
+import { factsFor, memoryBlock } from "../memory/memory.logic.ts";
 import { route } from "../router/router.logic.ts";
 import { ensureBotFolder } from "./folders.ts";
 import { botInstructions, handoff } from "./instructions.logic.ts";
+import { shouldRotate } from "./session.logic.ts";
 
 export type RunnerDeps = {
   log: EventLog;
   harnesses: Partial<Record<HarnessName, Harness>>;
   tools: (botId: string) => ToolServer;
   home: string;
+  sharedSkills: string | null;
   newId: () => string;
   live: (live: Live | { botId: string; itemId: string; text: null }) => void;
   report?: (line: string) => void;
@@ -59,10 +62,13 @@ export function createRunner(deps: RunnerDeps) {
     if (!s) return;
     const harness = forced ?? route({ text, current: s.harness, prefers: s.bot.prefers, limits, available }).harness;
     const switching = s.harness !== harness;
-    const session = switching ? null : (s.sessions[harness]?.session ?? null);
-    const cwd = ensureBotFolder(deps.home, s.bot);
+    const previous = s.sessions[harness];
+    const session = switching || shouldRotate(previous, Date.now()) ? null : (previous?.session ?? null);
+    const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const earlier = s.items.filter((i) => i.id !== itemId);
-    const instructions = botInstructions(s.bot, cwd) + (session ? "" : handoff(earlier));
+    const instructions =
+      botInstructions(s.bot, cwd) + memoryBlock(factsFor(log.state(), botId)) + (session ? "" : handoff(earlier));
+    let context: { usedTokens: number; windowTokens: number | null } | null = null;
 
     const turnId = deps.newId();
     const controller = new AbortController();
@@ -142,6 +148,7 @@ export function createRunner(deps: RunnerDeps) {
             limits[event.limits.harness] = event.limits;
             return;
           case "context":
+            context = { usedTokens: event.usedTokens, windowTokens: event.windowTokens };
             return;
         }
       },
@@ -151,6 +158,9 @@ export function createRunner(deps: RunnerDeps) {
     for (const [, id] of liveIds) deps.live({ botId, itemId: id, text: null });
     for (const done of opened)
       log.append({ type: "steps.updated", botId, itemId: done.id, steps: done.steps, open: false });
+    const usage = context as { usedTokens: number; windowTokens: number | null } | null;
+    if (usage && log.state().bots[botId]?.sessions[harness])
+      log.append({ type: "session.usage", botId, harness, ...usage });
     log.append({ type: "turn.ended", botId, turnId, status: result.status });
 
     if (result.status !== "failed") return;

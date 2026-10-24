@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppState, ServerMessage } from "@chitti/core/protocol";
-import { applyEvent } from "@chitti/core/state.logic";
+import { applyEvent, emptyState } from "@chitti/core/state.logic";
 import { createChitti } from "./app.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import { startHttp } from "./http/server.ts";
@@ -31,7 +31,7 @@ function boot() {
 
 async function client(port: number) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
-  let state: AppState = { seq: 0, bots: {} };
+  let state: AppState = emptyState();
   const waiters: (() => void)[] = [];
   ws.onmessage = (e) => {
     const m = JSON.parse(String(e.data)) as ServerMessage;
@@ -107,4 +107,44 @@ test("requests from outside the tailnet are refused", async () => {
   expect(res.status).toBe(200);
   const mcp = await fetch(`http://127.0.0.1:${port}/mcp`, { method: "POST", body: "{}" });
   expect(mcp.status).toBe(401);
+});
+
+test("a bot saves a fact through its tools, and the next fresh session starts with it", async () => {
+  const { port } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "remember: Courses are Econ 201 and CS 220." });
+  await c.until((s) => Object.keys(s.facts).length === 1 && !s.bots.school!.turn);
+  expect(Object.values(c.state().facts)[0]).toMatchObject({
+    scope: "school",
+    text: "Courses are Econ 201 and CS 220.",
+    source: "he said it",
+  });
+  c.close();
+});
+
+test("running a routine now posts a quiet line and starts the bot's turn", async () => {
+  const { port } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.inbox));
+  c.send({
+    type: "routine.add",
+    botId: "inbox",
+    title: "Morning cleanup",
+    prompt: "Archive newsletters.",
+    schedule: { kind: "weekly", time: "07:00", days: [0, 1, 2, 3, 4, 5, 6] },
+  });
+  await c.until((s) => Object.keys(s.routines).length === 1);
+  const routine = Object.values(c.state().routines)[0]!;
+  c.send({ type: "routine.run", routineId: routine.id });
+  await c.until((s) => !s.bots.inbox!.turn && s.bots.inbox!.items.some((i) => i.kind === "bot"));
+  const items = c.state().bots.inbox!.items;
+  expect(items[0]).toMatchObject({ kind: "steps", steps: [{ title: "Routine: Morning cleanup" }] });
+  expect(items.find((i) => i.kind === "bot")).toMatchObject({
+    text: expect.stringContaining('routine "Morning cleanup". Archive newsletters.'),
+  });
+  expect(c.state().routines[routine.id]!.lastRunAt).toBeNumber();
+  c.close();
 });

@@ -205,3 +205,23 @@ export class ClaudeHarness implements Harness {
     });
   }
 }
+
+export async function askClaude(prompt: string, cwd: string): Promise<string> {
+  let text = "";
+  for await (const m of query({
+    prompt,
+    options: {
+      model: CLAUDE_MODEL,
+      cwd,
+      tools: [],
+      settingSources: [],
+      strictMcpConfig: true,
+      persistSession: false,
+      env: { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
+    },
+  }) as AsyncIterable<SDKMessage>) {
+    const r = m as { type: string; subtype?: string; result?: string };
+    if (r.type === "result" && r.subtype === "success") text = r.result ?? "";
+  }
+  return text;
+}
