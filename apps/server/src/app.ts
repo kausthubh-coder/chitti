@@ -1,0 +1,85 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type { Command, HarnessName, Live, Receipt } from "@chitti/core/protocol";
+import { ensureBotFolder } from "./bots/folders.ts";
+import { createRunner } from "./bots/runner.ts";
+import { answerForModel, createCards } from "./cards/cards.ts";
+import { decide } from "./commands/commands.logic.ts";
+import { openEventLog } from "./events/eventLog.ts";
+import type { Harness } from "./harness/harness.ts";
+import { createToolGateway } from "./tools/gateway.ts";
+
+export type AppOptions = {
+  home: string;
+  toolsBaseUrl: string;
+  harnesses: Partial<Record<HarnessName, Harness>>;
+  report?: (line: string) => void;
+};
+
+export type Chitti = ReturnType<typeof createChitti>;
+
+export function createChitti(options: AppOptions) {
+  mkdirSync(options.home, { recursive: true });
+  const log = openEventLog(join(options.home, "events.sqlite"));
+  const newId = () => randomUUID();
+  for (const s of Object.values(log.state().bots))
+    if (s.turn) log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
+  const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
+  const cards = createCards(log, newId);
+  const gateway = createToolGateway(options.toolsBaseUrl, [...cards.tools]);
+  const runner = createRunner({
+    log,
+    harnesses: options.harnesses,
+    tools: (botId) => gateway.endpoint(botId),
+    home: options.home,
+    newId,
+    live: (live) => {
+      for (const listener of liveListeners) listener(live);
+    },
+    report: options.report,
+  });
+
+  function dispatch(commandId: string, command: Command): Receipt {
+    const result = log.commit(commandId, (state) => decide(state, command, Date.now(), newId));
+    if (!result.ok) return { commandId, ok: false, error: result.error };
+    if (!result.events.length && command.type !== "turn.stop") return { commandId, ok: true };
+    switch (command.type) {
+      case "bot.create": {
+        const bot = log.state().bots[command.id]?.bot;
+        if (bot) ensureBotFolder(options.home, bot);
+        break;
+      }
+      case "chat.send": {
+        const added = result.events.find((e) => e.type === "item.added");
+        runner.send(command.botId, command.text.trim(), added?.type === "item.added" ? added.item.id : null);
+        break;
+      }
+      case "card.answer": {
+        if (cards.deliver(command.itemId, command.answer)) break;
+        const item = log.state().bots[command.botId]?.items.find((i) => i.id === command.itemId);
+        if (item?.kind === "card") runner.send(command.botId, answerForModel(item.card, command.answer));
+        break;
+      }
+      case "turn.stop":
+        runner.stop(command.botId);
+        break;
+    }
+    return { commandId, ok: true };
+  }
+
+  return {
+    log,
+    gateway,
+    runner,
+    dispatch,
+    onLive(listener: (live: Live | { botId: string; itemId: string; text: null }) => void) {
+      liveListeners.add(listener);
+      return () => liveListeners.delete(listener);
+    },
+    async close() {
+      for (const harness of Object.values(options.harnesses)) await harness?.close();
+      log.close();
+    },
+  };
+}

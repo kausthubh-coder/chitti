@@ -1,0 +1,176 @@
+import type { HarnessName, Live, Step } from "@chitti/core/protocol";
+import type { EventLog } from "../events/eventLog.ts";
+import type { Harness, Limits, ToolServer } from "../harness/harness.ts";
+import { route } from "../router/router.logic.ts";
+import { ensureBotFolder } from "./folders.ts";
+import { botInstructions, handoff } from "./instructions.logic.ts";
+
+export type RunnerDeps = {
+  log: EventLog;
+  harnesses: Partial<Record<HarnessName, Harness>>;
+  tools: (botId: string) => ToolServer;
+  home: string;
+  newId: () => string;
+  live: (live: Live | { botId: string; itemId: string; text: null }) => void;
+  report?: (line: string) => void;
+};
+
+type Running = { turnId: string; harness: HarnessName; session: string | null; controller: AbortController };
+
+const LIMIT_ERROR = /usage limit|rate limit|quota|429|too many requests|credits/i;
+
+export type Runner = ReturnType<typeof createRunner>;
+
+export function createRunner(deps: RunnerDeps) {
+  const { log, harnesses } = deps;
+  const running = new Map<string, Running>();
+  const queues = new Map<string, { text: string; itemId: string | null }[]>();
+  const limits: Partial<Record<HarnessName, Limits | null>> = {};
+  const available = Object.keys(harnesses) as HarnessName[];
+
+  async function send(botId: string, text: string, itemId: string | null = null) {
+    const current = running.get(botId);
+    if (current) {
+      const steered = current.session ? await harnesses[current.harness]!.steer(current.session, text) : false;
+      if (!steered) queues.set(botId, [...(queues.get(botId) ?? []), { text, itemId }]);
+      return;
+    }
+    start(botId, text, itemId);
+  }
+
+  function start(botId: string, text: string, itemId: string | null) {
+    runTurn(botId, text, itemId, null)
+      .catch((error) => deps.report?.(`turn for ${botId} crashed: ${error instanceof Error ? error.stack : error}`))
+      .finally(() => {
+        const queue = queues.get(botId);
+        const next = queue?.shift();
+        if (!queue?.length) queues.delete(botId);
+        if (next) start(botId, next.text, next.itemId);
+      });
+  }
+
+  async function runTurn(
+    botId: string,
+    text: string,
+    itemId: string | null,
+    forced: HarnessName | null,
+  ): Promise<void> {
+    const s = log.state().bots[botId];
+    if (!s) return;
+    const harness = forced ?? route({ text, current: s.harness, prefers: s.bot.prefers, limits, available }).harness;
+    const switching = s.harness !== harness;
+    const session = switching ? null : (s.sessions[harness]?.session ?? null);
+    const cwd = ensureBotFolder(deps.home, s.bot);
+    const earlier = s.items.filter((i) => i.id !== itemId);
+    const instructions = botInstructions(s.bot, cwd) + (session ? "" : handoff(earlier));
+
+    const turnId = deps.newId();
+    const controller = new AbortController();
+    const turn: Running = { turnId, harness, session, controller };
+    running.set(botId, turn);
+    log.append({ type: "turn.started", botId, turnId, harness });
+
+    let stepsItem: { id: string; steps: Step[] } | null = null;
+    const liveIds = new Map<string, string>();
+    const itemFor = (raw: string) => {
+      let id = liveIds.get(raw);
+      if (!id) {
+        id = deps.newId();
+        liveIds.set(raw, id);
+      }
+      return id;
+    };
+
+    const result = await harnesses[harness]!.run(
+      { session, cwd, instructions, text, tools: deps.tools(botId), signal: controller.signal },
+      (event) => {
+        switch (event.type) {
+          case "session": {
+            turn.session = event.session;
+            const reason =
+              Object.keys(log.state().bots[botId]?.sessions ?? {}).length === 0
+                ? "first"
+                : switching
+                  ? "switch"
+                  : "rotate";
+            log.append({ type: "session.started", botId, harness, session: event.session, reason });
+            return;
+          }
+          case "text": {
+            const id = itemFor(event.itemId);
+            if (!event.done) {
+              deps.live({ botId, itemId: id, text: event.text });
+              return;
+            }
+            stepsItem = null;
+            log.append({
+              type: "item.added",
+              item: { kind: "bot", id, botId, at: Date.now(), text: event.text.trim(), harness },
+            });
+            deps.live({ botId, itemId: id, text: null });
+            return;
+          }
+          case "step": {
+            if (stepsItem) {
+              stepsItem.steps = [...stepsItem.steps, event.step];
+              log.append({ type: "steps.updated", botId, itemId: stepsItem.id, steps: stepsItem.steps, open: true });
+            } else {
+              stepsItem = { id: deps.newId(), steps: [event.step] };
+              log.append({
+                type: "item.added",
+                item: { kind: "steps", id: stepsItem.id, botId, at: Date.now(), steps: stepsItem.steps, open: true },
+              });
+            }
+            return;
+          }
+          case "limits":
+            limits[event.limits.harness] = event.limits;
+            return;
+          case "context":
+            return;
+        }
+      },
+    );
+
+    running.delete(botId);
+    for (const [, id] of liveIds) deps.live({ botId, itemId: id, text: null });
+    const openSteps = stepsItem as { id: string; steps: Step[] } | null;
+    if (openSteps)
+      log.append({ type: "steps.updated", botId, itemId: openSteps.id, steps: openSteps.steps, open: false });
+    log.append({ type: "turn.ended", botId, turnId, status: result.status });
+
+    if (result.status !== "failed") return;
+    const other: HarnessName = harness === "codex" ? "claude" : "codex";
+    if (!forced && result.error && LIMIT_ERROR.test(result.error) && harnesses[other]) {
+      limits[harness] = { harness, windows: [], blocked: true, at: Date.now() };
+      return runTurn(botId, text, itemId, other);
+    }
+    log.append({
+      type: "item.added",
+      item: {
+        kind: "error",
+        id: deps.newId(),
+        botId,
+        at: Date.now(),
+        text: `${harness === "codex" ? "Codex" : "Claude"} stopped: ${result.error ?? "unknown error"}`,
+      },
+    });
+  }
+
+  return {
+    send,
+    stop(botId: string) {
+      queues.delete(botId);
+      running.get(botId)?.controller.abort();
+    },
+    isRunning: (botId: string) => running.has(botId),
+    limits: () => ({ ...limits }),
+    async refreshLimits() {
+      for (const name of available) {
+        const fresh = await harnesses[name]!.limits().catch(() => null);
+        if (fresh) limits[name] = fresh;
+      }
+      return { ...limits };
+    },
+  };
+}

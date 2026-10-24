@@ -1,0 +1,100 @@
+import { randomBytes } from "node:crypto";
+import { z } from "zod";
+
+export type ToolContext = { botId: string; signal: AbortSignal };
+
+export type Tool<S extends z.ZodType = z.ZodType> = {
+  name: string;
+  description: string;
+  input: S;
+  run(args: z.infer<S>, ctx: ToolContext): Promise<string>;
+};
+
+export const defineTool = <S extends z.ZodType>(tool: Tool<S>): Tool => tool as unknown as Tool;
+
+type RpcMessage = { jsonrpc?: string; id?: number | string | null; method?: string; params?: Record<string, unknown> };
+
+export type ToolGateway = ReturnType<typeof createToolGateway>;
+
+export function createToolGateway(baseUrl: string, tools: Tool[]) {
+  const byName = new Map(tools.map((t) => [t.name, t]));
+  const tokens = new Map<string, string>();
+  const tokenOf = new Map<string, string>();
+
+  function endpoint(botId: string) {
+    let token = tokenOf.get(botId);
+    if (!token) {
+      token = randomBytes(24).toString("hex");
+      tokenOf.set(botId, token);
+      tokens.set(token, botId);
+    }
+    return { url: `${baseUrl}/mcp`, token };
+  }
+
+  async function answer(message: RpcMessage, botId: string, signal: AbortSignal): Promise<unknown> {
+    switch (message.method) {
+      case "initialize":
+        return {
+          protocolVersion: String(message.params?.protocolVersion ?? "2025-06-18"),
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: "chitti", version: "0.1.0" },
+          instructions: "Chitti's tools: ask Kausthubh questions and approvals, remember facts, sign in to sites.",
+        };
+      case "ping":
+        return {};
+      case "tools/list":
+        return {
+          tools: tools.map((t) => ({
+            name: t.name,
+            description: t.description,
+            inputSchema: z.toJSONSchema(t.input, { target: "draft-7" }),
+          })),
+        };
+      case "tools/call": {
+        const name = String(message.params?.name ?? "");
+        const tool = byName.get(name);
+        if (!tool) return { content: [{ type: "text", text: `No tool named ${name}.` }], isError: true };
+        const parsed = tool.input.safeParse(message.params?.arguments ?? {});
+        if (!parsed.success)
+          return {
+            content: [{ type: "text", text: `Bad arguments: ${z.prettifyError(parsed.error)}` }],
+            isError: true,
+          };
+        try {
+          const text = await tool.run(parsed.data, { botId, signal });
+          return { content: [{ type: "text", text }], isError: false };
+        } catch (error) {
+          return {
+            content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
+            isError: true,
+          };
+        }
+      }
+      default:
+        throw Object.assign(new Error(`Method not found: ${message.method}`), { code: -32601 });
+    }
+  }
+
+  async function handle(req: Request): Promise<Response> {
+    if (req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+    const botId = tokens.get(token);
+    if (!botId) return new Response("unknown bot token", { status: 401 });
+    const body = (await req.json()) as RpcMessage | RpcMessage[];
+    const batch = Array.isArray(body) ? body : [body];
+    const replies = [];
+    for (const message of batch) {
+      if (message.id === undefined || message.id === null) continue;
+      try {
+        replies.push({ jsonrpc: "2.0", id: message.id, result: await answer(message, botId, req.signal) });
+      } catch (error) {
+        const e = error as Error & { code?: number };
+        replies.push({ jsonrpc: "2.0", id: message.id, error: { code: e.code ?? -32603, message: e.message } });
+      }
+    }
+    if (!replies.length) return new Response(null, { status: 202 });
+    return Response.json(Array.isArray(body) ? replies : replies[0]);
+  }
+
+  return { endpoint, handle, tools: () => tools.map((t) => t.name) };
+}

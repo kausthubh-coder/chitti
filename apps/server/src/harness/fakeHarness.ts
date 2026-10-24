@@ -1,0 +1,91 @@
+import type { HarnessName } from "@chitti/core/protocol";
+import type { Harness, HarnessEvent, Limits, TurnRequest, TurnResult } from "./harness.ts";
+
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+
+async function callTool(request: TurnRequest, name: string, args: unknown) {
+  const res = await fetch(request.tools.url, {
+    method: "POST",
+    headers: { authorization: `Bearer ${request.tools.token}`, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    signal: request.signal,
+  });
+  const body = (await res.json()) as { result: { content: { text: string }[] } };
+  return body.result.content[0]?.text ?? "";
+}
+
+export class FakeHarness implements Harness {
+  private counter = 0;
+  private steered = new Map<string, string[]>();
+  limitsValue: Limits | null = null;
+
+  constructor(
+    readonly name: HarnessName,
+    private readonly delayMs = 15,
+  ) {}
+
+  async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+    const session = request.session ?? `${this.name}-session-${++this.counter}`;
+    if (!request.session) emit({ type: "session", session });
+    this.steered.set(session, []);
+    const turn = ++this.counter;
+    emit({ type: "step", itemId: `step-${turn}`, step: { kind: "think", title: `Thought it over on ${this.name}` } });
+    await pause(this.delayMs, request.signal);
+
+    let reply = `(${this.name}) Got it: ${request.text}`;
+    const ask = /^ask:\s*(.+?)\s*\|\s*(.+)$/i.exec(request.text);
+    const approve = /^approve:\s*(.+)$/i.exec(request.text);
+    if (ask) {
+      reply = await callTool(request, "ask_question", { question: ask[1], options: ask[2]!.split(/\s*,\s*/) });
+    } else if (approve) {
+      reply = await callTool(request, "request_approval", {
+        action: "pay",
+        title: approve[1],
+        details: [["Card", "Visa ending 4242"]],
+        confirm: "Pay",
+        decline: "Not now",
+      });
+    }
+    if (request.signal.aborted) return { session, status: "interrupted", error: null };
+
+    const itemId = `msg-${turn}`;
+    const words = reply.split(" ");
+    for (let i = 1; i <= words.length; i++) {
+      emit({ type: "text", itemId, text: words.slice(0, i).join(" "), done: false });
+      await pause(this.delayMs / 3, request.signal);
+      if (request.signal.aborted) return { session, status: "interrupted", error: null };
+    }
+    emit({ type: "text", itemId, text: reply, done: true });
+    for (const extra of this.steered.get(session) ?? []) {
+      emit({
+        type: "text",
+        itemId: `${itemId}-steer-${extra.length}`,
+        text: `(${this.name}) Also noted: ${extra}`,
+        done: true,
+      });
+    }
+    this.steered.delete(session);
+    if (this.limitsValue) emit({ type: "limits", limits: this.limitsValue });
+    return { session, status: "completed", error: null };
+  }
+
+  async steer(session: string, text: string) {
+    const list = this.steered.get(session);
+    if (!list) return false;
+    list.push(text);
+    return true;
+  }
+
+  async limits() {
+    return this.limitsValue;
+  }
+
+  async close() {}
+}
