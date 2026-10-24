@@ -258,13 +258,13 @@ export function createChitti(options: AppOptions) {
             !item.answer &&
             item.card.type === "approval" &&
             item.card.title === CONNECT_KRIYAN
-          )
-            dispatch(`kriyan:${item.id}`, {
-              type: "card.answer",
-              botId: s.bot.id,
-              itemId: item.id,
-              answer: { type: "handled", how: "approved-elsewhere", heldMs: 0 },
-            });
+          ) {
+            const answer = { type: "handled", how: "approved-elsewhere", heldMs: 0 } as const;
+            log.commit(`kriyan:${item.id}`, (state) =>
+              decide(state, { type: "card.answer", botId: s.bot.id, itemId: item.id, answer }, Date.now(), newId),
+            );
+            cards.deliver(item.id, answer);
+          }
     },
     ledger,
     usage: () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() }),
