@@ -26,9 +26,9 @@ function setup(apps = ["gmail"]) {
         name: "personal",
         integration: "gmail",
         identityLabel: "kausthubh2007@gmail.com",
-        expiresAt: null,
+        lastHealth: null,
       },
-      { owner: "org", name: "school", integration: "gmail", identityLabel: "kvnandim@ncsu.edu", expiresAt: null },
+      { owner: "org", name: "school", integration: "gmail", identityLabel: "kvnandim@ncsu.edu", lastHealth: null },
     ],
     tools: async () =>
       [`${P}.messages.list`, `${S}.messages.list`, `${S}.messages.send`].map((address) => ({

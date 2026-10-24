@@ -15,7 +15,7 @@ export type Connection = {
   name: string;
   integration: string;
   identityLabel: string | null;
-  expiresAt: number | null;
+  lastHealth: { status: string } | null;
 };
 export type ExecutorTool = { address: string; integration: string; name: string; description: string | null };
 export type CallResult = { status: "completed" | "paused"; text: string; isError: boolean; executionId: string | null };

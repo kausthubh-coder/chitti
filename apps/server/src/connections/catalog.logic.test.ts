@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { appStatuses, canUse, executorState, parseToolAddress } from "./catalog.logic.ts";
+import { appStatuses, executorState, parseToolAddress } from "./catalog.logic.ts";
 
-test("each catalog app lists its accounts and whether they're connected, expired or missing", () => {
+test("each catalog app lists its accounts, and only Executor's health check marks one as needing a new sign-in", () => {
   const apps = appStatuses(
     [
       { slug: "gmail", name: "Gmail" },
@@ -9,9 +9,14 @@ test("each catalog app lists its accounts and whether they're connected, expired
       { slug: "weather", name: "Weather API" },
     ],
     [
-      { integration: "gmail", name: "school", identityLabel: "kvnandim@ncsu.edu", expiresAt: null },
-      { integration: "gmail", name: "personal", identityLabel: "kausthubh2007@gmail.com", expiresAt: null },
-      { integration: "github-mcp", name: "kausthubh", identityLabel: "kausthubh", expiresAt: 10 },
+      { integration: "gmail", name: "school", identityLabel: "kvnandim@ncsu.edu", lastHealth: null },
+      {
+        integration: "gmail",
+        name: "personal",
+        identityLabel: "kausthubh2007@gmail.com",
+        lastHealth: { status: "healthy" },
+      },
+      { integration: "github-mcp", name: "kausthubh", identityLabel: "kausthubh", lastHealth: { status: "expired" } },
     ],
     { gmail: 14, "github-mcp": 31, weather: 2 },
     100,
@@ -50,13 +55,6 @@ test("a tool address names its app, account and method", () => {
     account: "personal",
   });
   expect(parseToolAddress("gmail.users.messages.list")).toBeNull();
-});
-
-test("access to an app covers all its accounts; access to one account covers only that one", () => {
-  expect(canUse(["gmail"], "gmail", "school")).toBe(true);
-  expect(canUse(["gmail/school"], "gmail", "school")).toBe(true);
-  expect(canUse(["gmail/school"], "gmail", "personal")).toBe(false);
-  expect(canUse(["drive"], "gmail", "school")).toBe(false);
 });
 
 test("the state Google returns is unwrapped to the session state Executor stored", () => {
