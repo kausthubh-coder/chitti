@@ -319,3 +319,21 @@
   box-shadow: none;
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
 }
+
+html {
+  background: var(--bg);
+}
+.cx .steps,
+.cx .mic {
+  position: relative;
+}
+.cx .steps::after,
+.cx .mic::after {
+  content: "";
+  position: absolute;
+  inset: -9px -4px;
+}
+.cx .comp textarea {
+  min-height: 44px;
+  padding: 11px 0;
+}

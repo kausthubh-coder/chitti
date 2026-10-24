@@ -52,6 +52,7 @@ export class CodexHarness implements Harness {
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
     const config = {
+      "features.apps": false,
       [`mcp_servers.${CHITTI_TOOL_SERVER}`]: {
         url: request.tools.url,
         http_headers: { Authorization: `Bearer ${request.tools.token}` },

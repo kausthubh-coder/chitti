@@ -16,7 +16,9 @@
     "format": "biome check --write .",
     "typecheck": "bun run --filter '*' typecheck",
     "test": "bun test",
-    "check": "bun run lint && bun run typecheck && bun run test"
+    "check": "bun run lint && bun run typecheck && bun run test",
+    "e2e": "node scripts/e2e/chat.mjs",
+    "shots": "node scripts/shots.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",

@@ -71,6 +71,7 @@ export function createRunner(deps: RunnerDeps) {
     log.append({ type: "turn.started", botId, turnId, harness });
 
     let stepsItem: { id: string; steps: Step[] } | null = null;
+    const opened: { id: string; steps: Step[] }[] = [];
     const liveIds = new Map<string, string>();
     const itemFor = (raw: string) => {
       let id = liveIds.get(raw);
@@ -112,13 +113,27 @@ export function createRunner(deps: RunnerDeps) {
           }
           case "step": {
             if (stepsItem) {
-              stepsItem.steps = [...stepsItem.steps, event.step];
-              log.append({ type: "steps.updated", botId, itemId: stepsItem.id, steps: stepsItem.steps, open: true });
+              stepsItem.steps.push(event.step);
+              log.append({
+                type: "steps.updated",
+                botId,
+                itemId: stepsItem.id,
+                steps: [...stepsItem.steps],
+                open: true,
+              });
             } else {
               stepsItem = { id: deps.newId(), steps: [event.step] };
+              opened.push(stepsItem);
               log.append({
                 type: "item.added",
-                item: { kind: "steps", id: stepsItem.id, botId, at: Date.now(), steps: stepsItem.steps, open: true },
+                item: {
+                  kind: "steps",
+                  id: stepsItem.id,
+                  botId,
+                  at: Date.now(),
+                  steps: [...stepsItem.steps],
+                  open: true,
+                },
               });
             }
             return;
@@ -134,9 +149,8 @@ export function createRunner(deps: RunnerDeps) {
 
     running.delete(botId);
     for (const [, id] of liveIds) deps.live({ botId, itemId: id, text: null });
-    const openSteps = stepsItem as { id: string; steps: Step[] } | null;
-    if (openSteps)
-      log.append({ type: "steps.updated", botId, itemId: openSteps.id, steps: openSteps.steps, open: false });
+    for (const done of opened)
+      log.append({ type: "steps.updated", botId, itemId: done.id, steps: done.steps, open: false });
     log.append({ type: "turn.ended", botId, turnId, status: result.status });
 
     if (result.status !== "failed") return;

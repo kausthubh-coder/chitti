@@ -6,7 +6,7 @@ if (!env?.PORT || !env.PORT_WEB) {
   console.error("No ports yet: run `bun run setup` first.");
   process.exit(1);
 }
-const childEnv = { ...process.env, ...env };
+const childEnv = { ...env, ...process.env, PORT: env.PORT, PORT_WEB: env.PORT_WEB };
 const children = [
   spawn("bun", ["--watch", "apps/server/src/main.ts"], { cwd: root, env: childEnv, stdio: "inherit", detached: true }),
   spawn("bunx", ["vite"], { cwd: `${root}/apps/web`, env: childEnv, stdio: "inherit", detached: true }),

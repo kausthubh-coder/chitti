@@ -74,6 +74,7 @@ test("a bot answers a message through the routed harness, and a second client se
   const b = await client(port);
   await b.until((s) => s.seq === a.state().seq);
   expect(b.state().bots.writer!.items.map((i) => i.kind)).toEqual(["user", "steps", "bot"]);
+  expect(b.state().bots.writer!.items.find((i) => i.kind === "steps")).toMatchObject({ open: false });
   a.close();
   b.close();
 });
