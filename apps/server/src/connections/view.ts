@@ -1,8 +1,9 @@
 import type { ToolGroup } from "@chitti/core/protocol";
 import { toolGroup } from "@chitti/core/rules.logic";
+import { z } from "zod";
 import type { Chitti } from "../app.ts";
 import { hostOf } from "../logins/hosts.logic.ts";
-import { appStatuses } from "./catalog.logic.ts";
+import { ACCOUNT_NAME, appStatuses } from "./catalog.logic.ts";
 
 let cache: { at: number; value: Awaited<ReturnType<typeof build>> } | null = null;
 
@@ -59,4 +60,16 @@ export async function connectionsView(chitti: Chitti) {
   const value = await build(chitti);
   cache = { at: Date.now(), value };
   return value;
+}
+
+export const AddAccountRequest = z.object({ app: z.string(), name: z.string().regex(ACCOUNT_NAME) });
+
+export async function addAccount(chitti: Chitti, request: z.infer<typeof AddAccountRequest>) {
+  if (!chitti.executor) return { error: "Executor isn't set up on this Mac" };
+  const app = (await connectionsView(chitti)).apps.find((a) => a.key === request.app);
+  if (!app?.integration) return { error: `Add ${app?.name ?? request.app} in Executor first.` };
+  if (app.accounts.some((a) => a.name === request.name))
+    return { error: `${app.name} already has an account named ${request.name}.` };
+  cache = null;
+  return chitti.executor.addAccount(app.integration, request.name);
 }

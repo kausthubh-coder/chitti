@@ -5,7 +5,7 @@ import { useState } from "react";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
-import { type AppStatus, useConnections } from "./useConnections";
+import { type AppStatus, addAccount, useConnections } from "./useConnections";
 
 const GROUPS: ToolGroup[] = ["read", "write", "send", "delete"];
 const ACTIONS: { value: RuleAction; label: string }[] = [
@@ -22,21 +22,90 @@ function timeShort(at: number, now: number) {
   return d.toLocaleDateString("en-US", { weekday: "short" });
 }
 
-function AccountDetail({ app }: { app: AppStatus }) {
+function AccessRow({ app, access, label }: { app: AppStatus; access: string; label: string }) {
   const { state } = useChitti();
   const [picking, setPicking] = useState(false);
   const bots = Object.values(state.bots).map((s) => s.bot);
-  const withAccess = bots.filter((b) => b.apps.includes(app.key));
-  const without = bots.filter((b) => !b.apps.includes(app.key));
+  const withAccess = bots.filter((b) => b.apps.includes(access));
+  const without = bots.filter((b) => !b.apps.includes(access) && !b.apps.includes(app.key));
   const setAccess = (botId: string, on: boolean) => {
     const bot = state.bots[botId]?.bot;
     if (!bot) return;
-    client.send({
-      type: "bot.update",
-      botId,
-      patch: { apps: on ? [...bot.apps, app.key] : bot.apps.filter((a) => a !== app.key) },
-    });
+    const others = bot.apps.filter((a) => a !== access && (access !== app.key || !a.startsWith(`${app.key}/`)));
+    client.send({ type: "bot.update", botId, patch: { apps: on ? [...others, access] : others } });
   };
+  return (
+    <div className="who">
+      <span className="meta">{label}</span>
+      {withAccess.map((b) => (
+        <button
+          key={b.id}
+          type="button"
+          className="meth"
+          title={`Remove ${b.id}'s access`}
+          onClick={() => setAccess(b.id, false)}
+        >
+          <Avatar bot={b} status="done" size={18} dot={false} />
+          {b.id}
+        </button>
+      ))}
+      {picking ? (
+        without.map((b) => (
+          <button key={b.id} type="button" className="meth add" onClick={() => setAccess(b.id, true)}>
+            <Plus className="i s" />
+            {b.id}
+          </button>
+        ))
+      ) : without.length ? (
+        <button type="button" className="meth" onClick={() => setPicking(true)}>
+          <Plus className="i s" />
+          Give a bot access
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function AddAccount({ app }: { app: AppStatus }) {
+  const [name, setName] = useState("");
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNote(null);
+    const result = await addAccount(app.key, name.trim().toLowerCase());
+    if (result.url) {
+      window.open(result.url, "_blank", "noopener");
+      setNote(`Finish signing in to ${app.name} in the new tab. The account shows up here when you're done.`);
+      setName("");
+    } else setNote(result.error ?? "Connected.");
+  };
+  if (!open)
+    return (
+      <button type="button" className="meth" onClick={() => setOpen(true)}>
+        <Plus className="i s" />
+        Add account
+      </button>
+    );
+  return (
+    <form className="addacct" onSubmit={submit}>
+      <input
+        className="in"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Name it, like school"
+        aria-label={`Name for the new ${app.name} account`}
+      />
+      <button type="submit" className="btn" disabled={!name.trim()}>
+        Sign in
+      </button>
+      {note ? <p className="meta">{note}</p> : null}
+    </form>
+  );
+}
+
+function AccountDetail({ app }: { app: AppStatus }) {
+  const { state } = useChitti();
   return (
     <div className="detail">
       {GROUPS.map((group) => {
@@ -64,35 +133,25 @@ function AccountDetail({ app }: { app: AppStatus }) {
           </div>
         );
       })}
-      <div className="who">
-        {withAccess.map((b) => (
-          <button
-            key={b.id}
-            type="button"
-            className="meth"
-            title={`Remove ${b.id}'s access`}
-            onClick={() => setAccess(b.id, false)}
-          >
-            <Avatar bot={b} status="done" size={18} dot={false} />
-            {b.id}
-          </button>
-        ))}
-        {picking ? (
-          without.map((b) => (
-            <button key={b.id} type="button" className="meth add" onClick={() => setAccess(b.id, true)}>
-              <Plus className="i s" />
-              {b.id}
-            </button>
-          ))
-        ) : without.length ? (
-          <button type="button" className="meth" onClick={() => setPicking(true)}>
-            <Plus className="i s" />
-            Give a bot access
-          </button>
-        ) : null}
-      </div>
+      {app.accounts.map((account) => (
+        <div key={account.name} className="acctrow">
+          <b>{account.name}</b>
+          <span className="meta">
+            {account.identity ?? "Connected"}
+            {account.state === "expired" ? " · needs you to sign in again" : ""}
+          </span>
+          <AccessRow app={app} access={`${app.key}/${account.name}`} label="Only this account" />
+        </div>
+      ))}
+      {app.accounts.length ? <AccessRow app={app} access={app.key} label="All accounts" /> : null}
+      {app.integration ? <AddAccount app={app} /> : null}
     </div>
   );
+}
+
+function accountsLine(app: AppStatus) {
+  if (!app.accounts.length) return "Not connected yet";
+  return app.accounts.map((a) => (a.identity ? `${a.name} · ${a.identity}` : a.name)).join(", ");
 }
 
 export function ConnectionsPage({ phone }: { phone: boolean }) {
@@ -143,7 +202,7 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
         </h3>
         <div className="panel">
           {apps.map((app) => {
-            const users = bots.filter((b) => b.apps.includes(app.key));
+            const users = bots.filter((b) => b.apps.some((a) => a === app.key || a.startsWith(`${app.key}/`)));
             const expanded = open === app.key;
             return (
               <div key={app.key} className="acct">
@@ -157,7 +216,7 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
                     <Brand name={app.key} />
                     <span className="grow">
                       <b>{app.name}</b>
-                      <span>{app.identity ?? (app.state === "not-connected" ? "Not connected yet" : "Connected")}</span>
+                      <span>{accountsLine(app)}</span>
                     </span>
                     {users.length ? (
                       <span className="stack">
