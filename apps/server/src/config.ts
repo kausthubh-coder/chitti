@@ -7,6 +7,8 @@ export type Config = {
   home: string;
   webDist: string;
   version: string;
+  harness: "real" | "fake";
+  seed: "lab" | null;
 };
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -18,5 +20,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     home: resolve(env.CHITTI_HOME ?? join(homedir(), ".chitti")),
     webDist: resolve(import.meta.dir, "../../web/dist"),
     version: env.CHITTI_VERSION ?? "dev",
+    harness: env.CHITTI_HARNESS === "fake" || env.CHITTI_SEED === "lab" ? "fake" : "real",
+    seed: env.CHITTI_SEED === "lab" ? "lab" : null,
   };
 }

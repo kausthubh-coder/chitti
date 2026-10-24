@@ -1,0 +1,118 @@
+import type { Card, CardAnswer, ChatItem } from "@chitti/core/protocol";
+import { z } from "zod";
+import type { EventLog } from "../events/eventLog.ts";
+import { defineTool } from "../tools/gateway.ts";
+
+export const CARD_WAIT_MS = 25 * 60_000;
+
+export function answerForModel(card: Card, answer: CardAnswer): string {
+  if (answer.type === "option" && card.type === "question") {
+    const label = card.options.find((o) => o.key === answer.key)?.label ?? answer.key;
+    return `Kausthubh picked ${answer.key}: ${label}.`;
+  }
+  if (answer.type === "approve") return "Kausthubh approved. Go ahead.";
+  if (answer.type === "decline") return "Kausthubh said no. Don't do it; tell him briefly what you'll do instead.";
+  if (answer.type === "handled")
+    return answer.how === "took-over"
+      ? `Kausthubh took over the screen for ${Math.round(answer.heldMs / 1000)} seconds and gave it back. Look at the screen again before you continue.`
+      : "Kausthubh says he handled it on his side (for example approved the Duo push). Continue.";
+  return "Kausthubh dismissed this.";
+}
+
+export function answerItem(card: Card, answer: CardAnswer, botId: string, id: string, at: number): ChatItem | null {
+  if (answer.type === "option" && card.type === "question") {
+    const label = card.options.find((o) => o.key === answer.key)?.label ?? "";
+    return { kind: "user", id, botId, at, text: `${answer.key}. ${label}` };
+  }
+  const title =
+    answer.type === "approve"
+      ? card.type === "approval" && card.action === "pay"
+        ? `You approved ${card.confirm.replace(/^Pay\s+/i, "")}`
+        : "You approved"
+      : answer.type === "decline"
+        ? "You said no"
+        : answer.type === "handled"
+          ? answer.how === "took-over"
+            ? `You had the Mac for ${clock(answer.heldMs)}, then gave it back`
+            : "You handled it on your side"
+          : null;
+  return title ? { kind: "steps", id, botId, at, steps: [{ kind: "you", title }], open: false } : null;
+}
+
+function clock(ms: number) {
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+export type Cards = ReturnType<typeof createCards>;
+
+export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WAIT_MS) {
+  const waiters = new Map<string, (answer: CardAnswer) => void>();
+
+  async function post(botId: string, card: Card, signal: AbortSignal) {
+    const id = newId();
+    log.append({ type: "item.added", item: { kind: "card", id, botId, at: Date.now(), card, answer: null } });
+    const answer = await new Promise<CardAnswer | null>((resolve) => {
+      const timer = setTimeout(() => finish(null), waitMs);
+      const onAbort = () => finish(null);
+      function finish(value: CardAnswer | null) {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+        waiters.delete(id);
+        resolve(value);
+      }
+      waiters.set(id, finish);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+    if (!answer)
+      return "No answer yet. Stop here and tell him in one short line that you're waiting on this card; his answer will arrive as a new message.";
+    return answerForModel(card, answer);
+  }
+
+  const askQuestion = defineTool({
+    name: "ask_question",
+    description:
+      "Ask Kausthubh to pick one option, shown as a card with lettered choices (A to E). Use it whenever you need his decision. Waits for his answer.",
+    input: z.object({
+      question: z.string().describe("Short question, e.g. 'Unsubscribe from which?'"),
+      options: z
+        .array(z.string())
+        .min(2)
+        .max(5)
+        .describe("2 to 5 short options; include a 'keep things as they are' option when it makes sense"),
+    }),
+    run: ({ question, options }, ctx) =>
+      post(
+        ctx.botId,
+        { type: "question", prompt: question, options: options.map((label, i) => ({ key: "ABCDE"[i]!, label })) },
+        ctx.signal,
+      ),
+  });
+
+  const requestApproval = defineTool({
+    name: "request_approval",
+    description:
+      "Required before any payment, purchase, renewal, booking with a charge, or submitting anything on his behalf (assignments, forms, applications, sending mail). Shows an approval card and a phone notification. Waits for his answer; act only if he approves.",
+    input: z.object({
+      action: z.enum(["pay", "submit", "send", "other"]),
+      title: z.string().describe("The question on the card, e.g. 'Pay $12.20 to Cloudflare?'"),
+      details: z
+        .array(z.tuple([z.string(), z.string()]))
+        .max(6)
+        .describe("Label and value rows, e.g. ['Card', 'Visa ending 4242']"),
+      confirm: z.string().describe("Button text to approve, e.g. 'Pay $12.20' or 'Submit'"),
+      decline: z.string().default("Not now"),
+    }),
+    run: ({ action, title, details, confirm, decline }, ctx) =>
+      post(ctx.botId, { type: "approval", action, title, rows: details, confirm, decline }, ctx.signal),
+  });
+
+  return {
+    tools: [askQuestion, requestApproval],
+    deliver(itemId: string, answer: CardAnswer) {
+      const waiter = waiters.get(itemId);
+      waiter?.(answer);
+      return Boolean(waiter);
+    },
+  };
+}

@@ -1,0 +1,95 @@
+import { Database } from "bun:sqlite";
+import type { AppState, ChittiEvent, EventBody } from "@chitti/core/protocol";
+import { applyEvent, emptyState } from "@chitti/core/state.logic";
+
+export type EventLog = ReturnType<typeof openEventLog>;
+
+type Row = { seq: number; at: number; payload: string };
+
+export function openEventLog(path: string, now: () => number = Date.now) {
+  const db = new Database(path, { create: true, strict: true });
+  db.run("PRAGMA journal_mode = WAL");
+  db.run("PRAGMA synchronous = NORMAL");
+  db.run(`CREATE TABLE IF NOT EXISTS events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    type TEXT NOT NULL,
+    bot_id TEXT,
+    at INTEGER NOT NULL,
+    command_id TEXT,
+    payload TEXT NOT NULL
+  )`);
+  db.run("CREATE INDEX IF NOT EXISTS events_command ON events(command_id)");
+  db.run(`CREATE TABLE IF NOT EXISTS receipts (
+    command_id TEXT PRIMARY KEY,
+    ok INTEGER NOT NULL,
+    error TEXT,
+    seq INTEGER NOT NULL,
+    at INTEGER NOT NULL
+  )`);
+
+  const insert = db.prepare<{ seq: number }, [string, string | null, number, string | null, string]>(
+    "INSERT INTO events (type, bot_id, at, command_id, payload) VALUES (?, ?, ?, ?, ?) RETURNING seq",
+  );
+  const insertReceipt = db.prepare("INSERT INTO receipts (command_id, ok, error, seq, at) VALUES (?, ?, ?, ?, ?)");
+  const findReceipt = db.prepare<{ ok: number; error: string | null; seq: number }, [string]>(
+    "SELECT ok, error, seq FROM receipts WHERE command_id = ?",
+  );
+  const since = db.prepare<Row, [number]>("SELECT seq, at, payload FROM events WHERE seq > ? ORDER BY seq");
+
+  const decode = (row: Row): ChittiEvent => ({ ...(JSON.parse(row.payload) as EventBody), seq: row.seq, at: row.at });
+
+  let state: AppState = since.all(0).map(decode).reduce(applyEvent, emptyState());
+  const listeners = new Set<(event: ChittiEvent) => void>();
+
+  const write = db.transaction((bodies: EventBody[], commandId: string | null) =>
+    bodies.map((body) => {
+      const at = now();
+      const botId =
+        body.type === "bot.created" ? body.bot.id : body.type === "item.added" ? body.item.botId : body.botId;
+      const { seq } = insert.get(body.type, botId, at, commandId, JSON.stringify(body))!;
+      return { ...body, seq, at } as ChittiEvent;
+    }),
+  );
+
+  function publish(events: ChittiEvent[]) {
+    for (const event of events) {
+      state = applyEvent(state, event);
+      for (const listener of listeners) listener(event);
+    }
+    return events;
+  }
+
+  return {
+    state: () => state,
+    append: (...bodies: EventBody[]) => publish(write(bodies, null)),
+    since: (seq: number) => since.all(seq).map(decode),
+    subscribe(listener: (event: ChittiEvent) => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    receipt(commandId: string) {
+      const r = findReceipt.get(commandId);
+      return r ? { ok: r.ok === 1, error: r.error } : null;
+    },
+    commit(commandId: string, decide: (state: AppState) => EventBody[]) {
+      const prior = findReceipt.get(commandId);
+      if (prior)
+        return prior.ok ? { ok: true as const, events: [] } : { ok: false as const, error: prior.error ?? "rejected" };
+      let bodies: EventBody[];
+      try {
+        bodies = decide(state);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        insertReceipt.run(commandId, 0, message, state.seq, now());
+        return { ok: false as const, error: message };
+      }
+      const events = db.transaction(() => {
+        const written = write(bodies, commandId);
+        insertReceipt.run(commandId, 1, null, written.at(-1)?.seq ?? state.seq, now());
+        return written;
+      })();
+      return { ok: true as const, events: publish(events) };
+    },
+    close: () => db.close(),
+  };
+}

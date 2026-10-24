@@ -1,0 +1,160 @@
+import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
+import { Hand, Monitor, Shield } from "lucide-react";
+import { useState } from "react";
+import { client } from "../../lib/store";
+
+type CardItem = ChatItemOf<"card">;
+
+function useAnswer(item: CardItem) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const answer = async (key: string, value: CardAnswer) => {
+    setBusy(key);
+    setError(null);
+    const receipt = await client.send({ type: "card.answer", botId: item.botId, itemId: item.id, answer: value });
+    setBusy(null);
+    if (!receipt.ok) setError(receipt.error);
+  };
+  return { busy, error, answer };
+}
+
+export function LiveScreen({ target, label, onOpen }: { target: string | null; label: string; onOpen?: () => void }) {
+  return (
+    <button type="button" className="screen" onClick={onOpen} aria-label={label} disabled={!onOpen}>
+      <div className="noscreen">
+        <Monitor className="i" />
+        <span>{target ?? "The Mac's screen"}</span>
+      </div>
+      <span className="live">
+        <i />
+        Live
+      </span>
+      {onOpen ? (
+        <span className="go">
+          <Hand className="i s" />
+          {label}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+export function Card({
+  item,
+  onTakeOver,
+  onWatch,
+  working,
+}: {
+  item: CardItem;
+  onTakeOver?: () => void;
+  onWatch?: () => void;
+  working: boolean;
+}) {
+  const { busy, error, answer } = useAnswer(item);
+  const c = item.card;
+  if (c.type === "watch") {
+    if (!working) return null;
+    return (
+      <div className="msg card">
+        <LiveScreen target={c.target} label="Watch" onOpen={onWatch} />
+        <p className="d">{c.note}</p>
+      </div>
+    );
+  }
+  if (item.answer) return null;
+  const err = error ? <p className="err">{error}</p> : null;
+  if (c.type === "question")
+    return (
+      <div className="msg card">
+        <p className="t">{c.prompt}</p>
+        <div className="rows">
+          {c.options.map((o) => (
+            <button
+              key={o.key}
+              type="button"
+              className="opt"
+              disabled={Boolean(busy)}
+              onClick={() => answer(o.key, { type: "option", key: o.key })}
+            >
+              <span className="k">{o.key}</span>
+              {o.label}
+            </button>
+          ))}
+        </div>
+        {err}
+      </div>
+    );
+  if (c.type === "approval")
+    return (
+      <div className="msg card">
+        <span className="flag">
+          <Shield className="i s" />
+          {c.action === "pay"
+            ? "Approve to pay"
+            : c.action === "submit"
+              ? "Approve to submit"
+              : c.action === "send"
+                ? "Approve to send"
+                : "Approve"}
+        </span>
+        <p className="t">{c.title}</p>
+        {c.rows.length ? (
+          <div className="rows">
+            <dl className="kv">
+              {c.rows.map(([k, v]) => (
+                <div key={k} className="kvr">
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ) : null}
+        <div className="acts">
+          <button
+            type="button"
+            className="btn pri press"
+            disabled={Boolean(busy)}
+            onClick={() => answer("yes", { type: "approve" })}
+          >
+            {busy === "yes" ? "Approving…" : c.confirm}
+          </button>
+          <button
+            type="button"
+            className="btn press"
+            disabled={Boolean(busy)}
+            onClick={() => answer("no", { type: "decline" })}
+          >
+            {c.decline}
+          </button>
+        </div>
+        {err}
+      </div>
+    );
+  return (
+    <div className="msg card">
+      <span className="flag">
+        <Hand className="i s" />
+        Needs you
+      </span>
+      <LiveScreen target={c.target} label="Take over" onOpen={onTakeOver} />
+      <p className="d">{c.reason}</p>
+      <div className="acts">
+        {onTakeOver ? (
+          <button type="button" className="btn pri press" onClick={onTakeOver}>
+            Take over
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className={`btn press${onTakeOver ? "" : " pri"}`}
+          disabled={Boolean(busy)}
+          onClick={() => answer("ok", { type: "handled", how: "approved-elsewhere", heldMs: 0 })}
+        >
+          I approved it
+        </button>
+      </div>
+      {err}
+    </div>
+  );
+}

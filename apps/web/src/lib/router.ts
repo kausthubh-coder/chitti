@@ -1,0 +1,46 @@
+import { useSyncExternalStore } from "react";
+
+export type Route =
+  | { name: "home" }
+  | { name: "bot"; botId: string }
+  | { name: "connections" }
+  | { name: "memory" }
+  | { name: "usage" };
+
+export function parse(pathname: string): Route {
+  const bot = /^\/b\/([a-z][a-z0-9-]*)\/?$/.exec(pathname);
+  if (bot) return { name: "bot", botId: bot[1]! };
+  if (pathname === "/connections") return { name: "connections" };
+  if (pathname === "/memory") return { name: "memory" };
+  if (pathname === "/usage") return { name: "usage" };
+  return { name: "home" };
+}
+
+export const pathOf = (route: Route) =>
+  route.name === "home" ? "/" : route.name === "bot" ? `/b/${route.botId}` : `/${route.name}`;
+
+const listeners = new Set<() => void>();
+addEventListener("popstate", () => {
+  for (const l of listeners) l();
+});
+
+export function navigate(route: Route, replace = false) {
+  const path = pathOf(route);
+  if (path === location.pathname) return;
+  history[replace ? "replaceState" : "pushState"](null, "", path);
+  for (const l of listeners) l();
+}
+
+let cached = { path: "", route: parse("/") as Route };
+export function useRoute(): Route {
+  return useSyncExternalStore(
+    (notify) => {
+      listeners.add(notify);
+      return () => listeners.delete(notify);
+    },
+    () => {
+      if (cached.path !== location.pathname) cached = { path: location.pathname, route: parse(location.pathname) };
+      return cached.route;
+    },
+  );
+}
