@@ -2,13 +2,15 @@ import { useSyncExternalStore } from "react";
 
 export type Route =
   | { name: "home" }
-  | { name: "bot"; botId: string }
+  | { name: "bot"; botId: string; page?: string }
   | { name: "connections" }
   | { name: "memory" }
   | { name: "usage" }
   | { name: "screen"; botId: string };
 
 export function parse(pathname: string): Route {
+  const page = /^\/b\/([a-z][a-z0-9-]*)\/page\/(.+)$/.exec(pathname);
+  if (page) return { name: "bot", botId: page[1]!, page: decodeURIComponent(page[2]!) };
   const bot = /^\/b\/([a-z][a-z0-9-]*)\/?$/.exec(pathname);
   if (bot) return { name: "bot", botId: bot[1]! };
   const screen = /^\/screen\/([a-z][a-z0-9-]*)\/?$/.exec(pathname);
@@ -20,7 +22,11 @@ export function parse(pathname: string): Route {
 }
 
 export const pathOf = (route: Route) =>
-  route.name === "home" ? "/" : route.name === "bot" ? `/b/${route.botId}` : `/${route.name}`;
+  route.name === "home"
+    ? "/"
+    : route.name === "bot"
+      ? `/b/${route.botId}${route.page ? `/page/${encodeURI(route.page)}` : ""}`
+      : `/${route.name}`;
 
 const listeners = new Set<() => void>();
 addEventListener("popstate", () => {

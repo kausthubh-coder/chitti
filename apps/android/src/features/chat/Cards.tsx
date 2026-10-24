@@ -4,10 +4,11 @@ import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
 import { Hand, Shield } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { Image, Pressable, View } from "react-native";
+import { Image, Pressable, ScrollView, View } from "react-native";
 import { getClient, getServer } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Button, T } from "../../ui/kit";
+import { Markdown } from "../../ui/Markdown";
 
 type CardItem = ChatItemOf<"card">;
 
@@ -217,6 +218,24 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
               </View>
             ))}
           </View>
+        ) : null}
+        {card.preview ? (
+          <ScrollView
+            nestedScrollEnabled
+            style={{
+              maxHeight: 320,
+              borderRadius: 14,
+              backgroundColor: c.bubble2,
+              borderWidth: 1,
+              borderColor: c.line,
+            }}
+            contentContainerStyle={{ padding: 14, gap: 6 }}
+          >
+            <T color={c.ink3} style={{ fontSize: 13 }}>
+              What will be submitted
+            </T>
+            <Markdown text={card.preview} color={c.ink} />
+          </ScrollView>
         ) : null}
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
           <Button

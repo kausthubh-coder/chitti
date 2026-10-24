@@ -44,26 +44,46 @@ function clock(ms: number) {
 
 export type Cards = ReturnType<typeof createCards>;
 
-export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WAIT_MS) {
+export type CardWatch = {
+  pageOpen: (host: string) => Promise<boolean>;
+  answer: (botId: string, itemId: string, answer: CardAnswer) => void;
+  everyMs?: number;
+};
+
+export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WAIT_MS, watch: CardWatch | null = null) {
   const waiters = new Map<string, (answer: CardAnswer) => boolean>();
   const owners = new Map<string, string>();
   const releases = new Map<string, () => void>();
 
-  async function post(botId: string, card: Card, signal: AbortSignal) {
-    const answer = await ask(botId, card, signal);
+  async function post(botId: string, card: Card, signal: AbortSignal, untilLeft: string | null = null) {
+    const answer = await ask(botId, card, signal, untilLeft);
     if (!answer)
       return "No answer yet. Stop here and tell him in one short line that you're waiting on this card; his answer will arrive as a new message.";
     return answerForModel(card, answer);
   }
 
-  async function ask(botId: string, card: Card, signal: AbortSignal): Promise<CardAnswer | null> {
+  async function ask(
+    botId: string,
+    card: Card,
+    signal: AbortSignal,
+    untilLeft: string | null = null,
+  ): Promise<CardAnswer | null> {
     const id = newId();
-    log.append({ type: "item.added", item: { kind: "card", id, botId, at: Date.now(), card, answer: null } });
+    const at = Date.now();
+    const watching = untilLeft && watch && (await watch.pageOpen(untilLeft)) ? watch : null;
+    log.append({ type: "item.added", item: { kind: "card", id, botId, at, card, answer: null } });
     const answer = await new Promise<CardAnswer | null>((resolve) => {
       const timer = setTimeout(() => finish(null), waitMs);
+      const poll = watching
+        ? setInterval(async () => {
+            if (!waiters.has(id) || (await watching.pageOpen(untilLeft!))) return;
+            watching.answer(botId, id, { type: "handled", how: "approved-elsewhere", heldMs: Date.now() - at });
+          }, watching.everyMs ?? 3000)
+        : null;
       const onAbort = () => finish(null);
       function finish(value: CardAnswer | null) {
         clearTimeout(timer);
+        if (poll) clearInterval(poll);
         signal.removeEventListener("abort", onAbort);
         waiters.delete(id);
         owners.delete(id);
@@ -113,24 +133,41 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         .array(z.tuple([z.string(), z.string()]))
         .max(6)
         .describe("Label and value rows, e.g. ['Card', 'Visa ending 4242']"),
+      preview: z
+        .string()
+        .max(12000)
+        .optional()
+        .describe(
+          "Exactly what will be submitted or sent, in Markdown: every quiz answer, the files and commit message, the email text. He reads it before approving.",
+        ),
       confirm: z.string().describe("Button text to approve, e.g. 'Pay $12.20' or 'Submit'"),
       decline: z.string().default("Not now"),
     }),
-    run: ({ action, title, details, confirm, decline }, ctx) =>
-      post(ctx.botId, { type: "approval", action, title, rows: details, confirm, decline }, ctx.signal),
+    run: ({ action, title, details, preview, confirm, decline }, ctx) =>
+      post(
+        ctx.botId,
+        { type: "approval", action, title, rows: details, ...(preview ? { preview } : {}), confirm, decline },
+        ctx.signal,
+      ),
   });
 
   const needYou = defineTool({
     name: "need_you",
     description:
-      "Use when you're blocked on something only Kausthubh can do on the Mac: a Duo or SMS check, a captcha, a login that needs him. Shows a live screen card with Take over; waits until he handles it or gives the Mac back. Say plainly what he needs to do.",
+      "Use when you're blocked on something only Kausthubh can do on the Mac: a Duo or SMS check, a captcha, a login that needs him. Shows a live screen card with Take over and sends his phone a notification; waits until he handles it or gives the Mac back. Say plainly what he needs to do. For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once the Duo page in Chitti's Chrome goes away after he approves.",
     input: z.object({
       reason: z.string().describe("One sentence, e.g. 'Moodle wants a Duo check, and I sent the push to your phone.'"),
       where: z.enum(["tab", "desktop"]).default("tab"),
       site: z.string().nullable().default(null).describe("The site or app, e.g. 'moodle.school.edu'"),
+      until_left: z
+        .string()
+        .optional()
+        .describe(
+          "A host open in Chitti's Chrome, e.g. 'duosecurity.com'; when no tab shows it anymore, he's done and you continue",
+        ),
     }),
-    run: ({ reason, where, site }, ctx) =>
-      post(ctx.botId, { type: "blocked", reason, screen: where, target: site }, ctx.signal),
+    run: ({ reason, where, site, until_left }, ctx) =>
+      post(ctx.botId, { type: "blocked", reason, screen: where, target: site }, ctx.signal, until_left ?? null),
   });
 
   return {

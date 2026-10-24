@@ -2,12 +2,15 @@ import type { HarnessName, Step } from "@chitti/core/protocol";
 
 export type ToolServer = { url: string; token: string };
 
+export type BrowserServer = { command: string; args: string[] };
+
 export type TurnRequest = {
   session: string | null;
   cwd: string;
   instructions: string;
   text: string;
   tools: ToolServer;
+  browser: BrowserServer | null;
   signal: AbortSignal;
 };
 

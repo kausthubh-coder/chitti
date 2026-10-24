@@ -1,5 +1,32 @@
-import { blocks, type Inline } from "@chitti/core/markdown.logic";
-import { Fragment } from "react";
+import { blocks, type Inline, pageOf } from "@chitti/core/markdown.logic";
+import { createContext, Fragment, useContext } from "react";
+import { navigate } from "../lib/router";
+
+const BotContext = createContext<string | null>(null);
+
+function Link({ text, href }: { text: string; href: string }) {
+  const botId = useContext(BotContext);
+  const page = pageOf(href);
+  if (page && botId)
+    return (
+      <a
+        href={`/b/${botId}/page/${encodeURI(page)}`}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+          e.preventDefault();
+          navigate({ name: "bot", botId, page });
+        }}
+      >
+        {text}
+      </a>
+    );
+  if (page) return <>{text}</>;
+  return (
+    <a href={href} target="_blank" rel="noreferrer">
+      {text}
+    </a>
+  );
+}
 
 function Inlines({ parts }: { parts: Inline[] }) {
   return parts.map((p, i) => {
@@ -22,12 +49,7 @@ function Inlines({ parts }: { parts: Inline[] }) {
         </s>
       );
     if (p.t === "code") return <code key={i}>{p.v}</code>;
-    if (p.t === "link")
-      return (
-        <a key={i} href={p.href} target="_blank" rel="noreferrer">
-          {p.v}
-        </a>
-      );
+    if (p.t === "link") return <Link key={i} text={p.v} href={p.href} />;
     return <Fragment key={i}>{p.v}</Fragment>;
   });
 }
@@ -41,71 +63,73 @@ function Lines({ lines }: { lines: Inline[][] }) {
   ));
 }
 
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, botId = null }: { text: string; botId?: string | null }) {
   return (
-    <div className="md">
-      {blocks(text).map((b, i) => {
-        if (b.t === "pre") return <pre key={i}>{b.v}</pre>;
-        if (b.t === "hr") return <hr key={i} />;
-        if (b.t === "h") {
-          const H = `h${b.level + 2}` as "h3" | "h4" | "h5";
-          return (
-            <H key={i}>
-              <Inlines parts={b.c} />
-            </H>
-          );
-        }
-        if (b.t === "quote")
-          return (
-            <blockquote key={i}>
-              <Lines lines={b.lines} />
-            </blockquote>
-          );
-        if (b.t === "table")
-          return (
-            <div key={i} className="mdtable">
-              <table>
-                <thead>
-                  <tr>
-                    {b.head.map((cell, j) => (
-                      <th key={j} style={{ textAlign: b.align[j] ?? undefined }}>
-                        <Inlines parts={cell} />
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {b.rows.map((row, r) => (
-                    <tr key={r}>
-                      {row.map((cell, j) => (
-                        <td key={j} style={{ textAlign: b.align[j] ?? undefined }}>
+    <BotContext.Provider value={botId}>
+      <div className="md">
+        {blocks(text).map((b, i) => {
+          if (b.t === "pre") return <pre key={i}>{b.v}</pre>;
+          if (b.t === "hr") return <hr key={i} />;
+          if (b.t === "h") {
+            const H = `h${b.level + 2}` as "h3" | "h4" | "h5";
+            return (
+              <H key={i}>
+                <Inlines parts={b.c} />
+              </H>
+            );
+          }
+          if (b.t === "quote")
+            return (
+              <blockquote key={i}>
+                <Lines lines={b.lines} />
+              </blockquote>
+            );
+          if (b.t === "table")
+            return (
+              <div key={i} className="mdtable">
+                <table>
+                  <thead>
+                    <tr>
+                      {b.head.map((cell, j) => (
+                        <th key={j} style={{ textAlign: b.align[j] ?? undefined }}>
                           <Inlines parts={cell} />
-                        </td>
+                        </th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          );
-        if (b.t === "ul" || b.t === "ol") {
-          const List = b.t;
+                  </thead>
+                  <tbody>
+                    {b.rows.map((row, r) => (
+                      <tr key={r}>
+                        {row.map((cell, j) => (
+                          <td key={j} style={{ textAlign: b.align[j] ?? undefined }}>
+                            <Inlines parts={cell} />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          if (b.t === "ul" || b.t === "ol") {
+            const List = b.t;
+            return (
+              <List key={i}>
+                {b.items.map((item, j) => (
+                  <li key={j}>
+                    <Inlines parts={item} />
+                  </li>
+                ))}
+              </List>
+            );
+          }
           return (
-            <List key={i}>
-              {b.items.map((item, j) => (
-                <li key={j}>
-                  <Inlines parts={item} />
-                </li>
-              ))}
-            </List>
+            <p key={i}>
+              <Lines lines={b.lines} />
+            </p>
           );
-        }
-        return (
-          <p key={i}>
-            <Lines lines={b.lines} />
-          </p>
-        );
-      })}
-    </div>
+        })}
+      </div>
+    </BotContext.Provider>
   );
 }

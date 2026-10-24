@@ -736,3 +736,69 @@ html {
   color: var(--on-ink);
   box-shadow: none;
 }
+
+.cx .msg.card .preview {
+  display: grid;
+  gap: 6px;
+  max-height: 340px;
+  overflow: auto;
+  padding: 12px 14px;
+  background: var(--bubble-2);
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 14px;
+  overscroll-behavior: contain;
+}
+.cx .msg.card .preview .cap {
+  font: var(--t-cap);
+  color: var(--ink3);
+}
+
+.cx .pageview {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  animation: cx-in 220ms var(--out);
+}
+.cx .pageview .pvbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 60px;
+  padding: 0 12px 0 16px;
+  flex: none;
+  box-shadow: 0 1px 0 var(--line);
+}
+.cx .pageview .pvt {
+  display: grid;
+  min-width: 0;
+}
+.cx .pageview .pvt b {
+  font: var(--t-label);
+  text-transform: capitalize;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .pageview .pvt .meta {
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .pageview .btn {
+  width: 40px;
+  padding: 0;
+  justify-content: center;
+}
+.cx .pageview .pvframe {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: white;
+}
+.cx.phone .pageview .pvbar {
+  padding-top: env(safe-area-inset-top);
+  height: calc(56px + env(safe-area-inset-top));
+}

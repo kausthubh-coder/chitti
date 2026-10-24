@@ -1,9 +1,20 @@
-import { blocks, type Inline } from "@chitti/core/markdown.logic";
+import { blocks, type Inline, pageOf } from "@chitti/core/markdown.logic";
+import { createContext, useContext } from "react";
 import { Linking, ScrollView, Text, View } from "react-native";
+import { getServer } from "../lib/store";
 import { FONTS, TYPE, useTheme } from "../lib/theme";
+
+const BotContext = createContext<string | null>(null);
+
+function open(href: string, botId: string | null) {
+  const page = pageOf(href);
+  if (!page) return Linking.openURL(href);
+  if (botId) Linking.openURL(`${getServer().replace(/\/$/, "")}/api/bots/${botId}/page/${encodeURI(page)}`);
+}
 
 function Inlines({ parts, color }: { parts: Inline[]; color: string }) {
   const { c } = useTheme();
+  const botId = useContext(BotContext);
   return parts.map((p, i) => {
     if (p.t === "b")
       return (
@@ -31,7 +42,7 @@ function Inlines({ parts, color }: { parts: Inline[]; color: string }) {
       );
     if (p.t === "link")
       return (
-        <Text key={i} style={{ textDecorationLine: "underline", color }} onPress={() => Linking.openURL(p.href)}>
+        <Text key={i} style={{ textDecorationLine: "underline", color }} onPress={() => open(p.href, botId)}>
           {p.v}
         </Text>
       );
@@ -48,7 +59,15 @@ function Lines({ lines, color }: { lines: Inline[][]; color: string }) {
   ));
 }
 
-export function Markdown({ text, color }: { text: string; color: string }) {
+export function Markdown({ text, color, botId = null }: { text: string; color: string; botId?: string | null }) {
+  return (
+    <BotContext.Provider value={botId}>
+      <Blocks text={text} color={color} />
+    </BotContext.Provider>
+  );
+}
+
+function Blocks({ text, color }: { text: string; color: string }) {
   const { c } = useTheme();
   return (
     <View style={{ gap: 8 }}>

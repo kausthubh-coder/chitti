@@ -46,6 +46,7 @@ export function chittiChrome(opts: { port: number; profileDir: string; binary?: 
   }
 
   return {
+    endpoint: base,
     launch,
     running,
     async quit() {

@@ -7,8 +7,9 @@ import { CodexHarness } from "./harness/codex/codexHarness.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import { startHttp } from "./http/server.ts";
 import { chittiChrome } from "./logins/chittiChrome.ts";
-import { onePassword } from "./logins/onepassword.ts";
+import { onePassword, vaultSecret } from "./logins/onepassword.ts";
 import { keychainKey, passkeyStore } from "./logins/passkeys.ts";
+import { kriyanClient } from "./planner/kriyan.ts";
 import { fcmFromFile } from "./push/fcm.ts";
 import { startPush } from "./push/push.ts";
 import { createScheduler } from "./scheduler/scheduler.ts";
@@ -20,6 +21,13 @@ const harnesses =
   config.harness === "fake"
     ? { codex: new FakeHarness("codex", 400), claude: new FakeHarness("claude", 400) }
     : { codex: new CodexHarness(report), claude: new ClaudeHarness(report) };
+let kriyanToken: { value: string; at: number } | null = null;
+const kriyan = kriyanClient(async () => {
+  if (kriyanToken && Date.now() - kriyanToken.at < 10 * 60_000) return kriyanToken.value;
+  const value = await vaultSecret("kriyan");
+  kriyanToken = value ? { value, at: Date.now() } : null;
+  return value;
+});
 const chitti = createChitti({
   home: config.home,
   toolsBaseUrl: `http://127.0.0.1:${config.port}`,
@@ -32,6 +40,8 @@ const chitti = createChitti({
     source: onePassword(),
     passkeys: passkeyStore(join(config.home, "passkeys.enc"), keychainKey()),
   },
+  browse: config.harness === "real",
+  kriyan: config.seed === "lab" ? null : kriyan,
   ask: config.harness === "fake" ? undefined : (prompt) => askClaude(prompt, config.home),
   report,
 });

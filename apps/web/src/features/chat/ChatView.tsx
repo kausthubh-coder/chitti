@@ -45,7 +45,7 @@ function Item({ item, working }: { item: ChatItem; working: boolean }) {
     case "bot":
       return (
         <div className="msg">
-          <Markdown text={item.text} />
+          <Markdown text={item.text} botId={item.botId} />
         </div>
       );
     case "steps":
@@ -77,7 +77,7 @@ export function ChatItems({ s, live }: { s: BotState; live: Record<string, Live>
   for (const l of streaming)
     out.push(
       <div key={l.itemId} className="msg">
-        <Markdown text={l.text} />
+        <Markdown text={l.text} botId={l.botId} />
       </div>,
     );
   const last = s.items.at(-1);

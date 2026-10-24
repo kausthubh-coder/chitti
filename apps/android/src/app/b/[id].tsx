@@ -100,7 +100,7 @@ function Item({ item, working }: { item: ChatItem; working: boolean }) {
     case "bot":
       return (
         <View style={[bubble, { alignSelf: "flex-start", backgroundColor: c.bubble }]}>
-          <Markdown text={item.text} color={c.ink} />
+          <Markdown text={item.text} color={c.ink} botId={item.botId} />
         </View>
       );
     case "steps":
@@ -176,7 +176,7 @@ export default function Chat() {
           backgroundColor: c.bubble,
         }}
       >
-        <Markdown text={l.text} color={c.ink} />
+        <Markdown text={l.text} color={c.ink} botId={l.botId} />
       </View>,
     );
   const last = s.items.at(-1);

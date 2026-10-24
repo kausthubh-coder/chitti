@@ -1,6 +1,7 @@
 import { type AppState, BotColor, type Command, DESKTOP, type EventBody, HUMAN, TEAM } from "@chitti/core/protocol";
 import { answerItem } from "../cards/cards.ts";
 import { nextEpoch } from "../leases/leases.logic.ts";
+import { isDuplicate } from "../memory/memory.logic.ts";
 
 export class Rejected extends Error {}
 
@@ -30,6 +31,8 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
             skills: command.skills ?? [],
             prefers: null,
             createdAt: now,
+            ...(command.template ? { template: command.template } : {}),
+            ...(command.memoryFrom?.length ? { memoryFrom: command.memoryFrom } : {}),
           },
         },
       ];
@@ -76,6 +79,18 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
           },
         },
       ];
+    case "fact.import": {
+      const seen = new Set<string>();
+      const events: EventBody[] = [];
+      for (const fact of command.facts) {
+        if (fact.scope !== TEAM) bot(fact.scope);
+        const key = `${fact.scope}\u0000${fact.text.trim().toLowerCase()}`;
+        if (seen.has(key) || isDuplicate(state, fact.scope, fact.text)) continue;
+        seen.add(key);
+        events.push({ type: "fact.added", fact: { ...fact, id: newId(), text: fact.text.trim() } });
+      }
+      return events;
+    }
     case "fact.update":
       if (!state.facts[command.factId]) throw new Rejected("That fact is gone.");
       return [{ type: "fact.updated", factId: command.factId, patch: command.patch }];

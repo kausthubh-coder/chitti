@@ -1,5 +1,5 @@
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
-import { CHITTI_TOOL_SERVER, codexItemStep } from "../steps.logic.ts";
+import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, codexItemStep } from "../steps.logic.ts";
 import { CodexRpc, type Notification, type ServerRequest } from "./codexRpc.ts";
 
 export const CODEX_MODEL = "gpt-6.1-sol";
@@ -60,6 +60,15 @@ export class CodexHarness implements Harness {
         http_headers: { Authorization: `Bearer ${request.tools.token}` },
         tool_timeout_sec: 1800,
       },
+      ...(request.browser
+        ? {
+            [`mcp_servers.${BROWSER_TOOL_SERVER}`]: {
+              command: request.browser.command,
+              args: request.browser.args,
+              tool_timeout_sec: 120,
+            },
+          }
+        : {}),
     };
     let threadId = request.session;
     if (threadId && !this.loaded.has(threadId)) {

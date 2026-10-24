@@ -14,6 +14,24 @@ const site = Bun.serve({
   hostname: "127.0.0.1",
   async fetch(req) {
     const url = new URL(req.url);
+    if (url.pathname === "/two/user" && req.method === "POST") {
+      const form = await req.formData();
+      lastLogin = form.get("loginfmt") === DUMMY.username ? "user ok" : "user wrong";
+      return new Response(
+        `<form method="post" action="/two/pass"><input name="j_password" type="password"><button type="submit" name="_eventId_proceed" value="">Login</button></form>`,
+        { headers: { "content-type": "text/html" } },
+      );
+    }
+    if (url.pathname === "/two/pass" && req.method === "POST") {
+      const form = await req.formData();
+      lastLogin = form.get("j_password") === DUMMY.password && form.has("_eventId_proceed") ? "two ok" : "two wrong";
+      return new Response(`<h1>${lastLogin}</h1>`, { headers: { "content-type": "text/html" } });
+    }
+    if (url.pathname === "/two")
+      return new Response(
+        `<form method="post" action="/two/user"><input type="search" name="q"><input name="loginfmt" type="email"><input type="submit" value="Next"></form>`,
+        { headers: { "content-type": "text/html" } },
+      );
     if (url.pathname === "/login" && req.method === "POST") {
       const form = await req.formData();
       lastLogin = form.get("email") === DUMMY.username && form.get("password") === DUMMY.password ? "ok" : "wrong";
@@ -35,7 +53,10 @@ const passkeys = passkeyStore(join(dir, "passkeys.enc"), async () => Buffer.allo
 const log = openEventLog(join(dir, "events.sqlite"));
 const [open, fill] = loginTools({
   chrome,
-  logins: { list: async () => [], secretFor: async (h) => (h === "localhost" ? DUMMY : null) },
+  logins: {
+    list: async () => [],
+    secretFor: async (h) => (h === "localhost" ? { secret: DUMMY } : { error: `no login for ${h}` }),
+  },
   passkeys,
   log,
 });
@@ -46,6 +67,15 @@ await Bun.sleep(800);
 const result = await fill!.run({ site: "localhost" }, ctx);
 console.log("fill_login returned:", JSON.stringify(result), "| contains password:", result.includes(DUMMY.password));
 await Bun.sleep(1000);
+console.log("site saw:", lastLogin);
+
+await (await chrome.connect((await chrome.pageFor("localhost"))!)).send("Page.navigate", { url: `${origin}/two` });
+await Bun.sleep(800);
+console.log("two-step, username page:", await fill!.run({ site: "localhost" }, ctx));
+await Bun.sleep(800);
+console.log("site saw:", lastLogin);
+console.log("two-step, password page:", await fill!.run({ site: "localhost" }, ctx));
+await Bun.sleep(800);
 console.log("site saw:", lastLogin);
 
 const page = await chrome.pageFor("localhost");

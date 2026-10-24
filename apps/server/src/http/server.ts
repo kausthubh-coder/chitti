@@ -90,6 +90,8 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         if (req.headers.get("x-chitti") !== "1") return new Response("Forbidden", { status: 403 });
         return Response.json({ credential: await readVncCredential() }, { headers: { "cache-control": "no-store" } });
       }
+      const page = /^\/api\/bots\/([a-z][a-z0-9-]*)\/page\/(.+)$/.exec(url.pathname);
+      if (page && req.method === "GET") return chitti.page(page[1]!, page[2]!);
       const upload = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/.exec(url.pathname);
       if (upload && req.method === "POST") {
         const saved = await chitti.saveFile(

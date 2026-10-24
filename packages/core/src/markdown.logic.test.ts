@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { blocks } from "./markdown.logic.ts";
+import { blocks, inline, pageOf } from "./markdown.logic.ts";
 
 test("bot replies keep paragraphs, line breaks, lists and links", () => {
   expect(blocks("Dear Professor Lee, thanks.\n\nBest,\nKausthubh")).toEqual([
@@ -70,4 +70,15 @@ test("a comparison table keeps its header and rows", () => {
       ],
     },
   ]);
+});
+
+test("a page: link to a lesson in the bot's folder stays a link, and only folder paths count as pages", () => {
+  expect(inline("Open [Splay rotations](page:lessons/csc316/splay.html) now")).toEqual([
+    { t: "text", v: "Open " },
+    { t: "link", v: "Splay rotations", href: "page:lessons/csc316/splay.html" },
+    { t: "text", v: " now" },
+  ]);
+  expect(pageOf("page:lessons/csc316/splay.html")).toBe("lessons/csc316/splay.html");
+  expect(pageOf("page:../school/notes.html")).toBeNull();
+  expect(pageOf("https://example.com/x.html")).toBeNull();
 });

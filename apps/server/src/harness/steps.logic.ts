@@ -17,11 +17,13 @@ const SERVER_NAMES: Record<string, { kind: Step["kind"]; label: string }> = {
   computer_use: { kind: "browse", label: "Used the Mac" },
   "computer-use": { kind: "browse", label: "Used the Mac" },
   chrome: { kind: "browse", label: "Used Chrome" },
+  chitti_chrome: { kind: "browse", label: "Used Chrome" },
   browser: { kind: "browse", label: "Used the browser" },
   node_repl: { kind: "command", label: "Ran code" },
 };
 
 export const CHITTI_TOOL_SERVER = "chitti";
+export const BROWSER_TOOL_SERVER = "chitti_chrome";
 
 export function toolStep(server: string, tool: string): Step | null {
   if (server === CHITTI_TOOL_SERVER) return null;
