@@ -23,7 +23,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
       - run: bun install --frozen-lockfile
       - run: bunx expo prebuild --platform android --no-install
         working-directory: apps/android
