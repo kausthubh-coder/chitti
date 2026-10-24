@@ -1,17 +1,68 @@
 import type { AppState, RuleAction, ToolGroup } from "./protocol.ts";
 
-const DELETE = /(^|[._\s-])(delete|trash|remove|destroy|purge|archive_permanently|revoke)/i;
-const SEND =
-  /(^|[._\s-])(send|forward|reply|post|publish|invite|share|pay|purchase|charge|submit|merge|deploy|transfer|comment)/i;
-const WRITE =
-  /(^|[._\s-])(create|draft|update|modify|edit|set|add|label|move|patch|put|write|upload|rename|archive|star|mark|assign|close|open)/i;
+const DELETE_WORDS = new Set([
+  "delete",
+  "trash",
+  "remove",
+  "destroy",
+  "purge",
+  "permanently",
+  "revoke",
+  "erase",
+  "obliterate",
+]);
+const SEND_WORDS = new Set([
+  "send",
+  "forward",
+  "reply",
+  "post",
+  "publish",
+  "invite",
+  "share",
+  "pay",
+  "purchase",
+  "charge",
+  "submit",
+  "merge",
+  "deploy",
+  "transfer",
+  "comment",
+]);
+const READ_WORDS = new Set([
+  "get",
+  "list",
+  "search",
+  "query",
+  "fetch",
+  "read",
+  "find",
+  "lookup",
+  "count",
+  "export",
+  "download",
+  "check",
+  "view",
+  "describe",
+]);
+const SHARING_RESOURCES = new Set(["acl", "permissions", "permission"]);
+
+function words(segment: string) {
+  return segment
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[\s_-]+/)
+    .filter(Boolean);
+}
 
 export function toolGroup(tool: string): ToolGroup {
-  const name = tool.split(".").slice(-2).join(".");
-  if (DELETE.test(name)) return "delete";
-  if (SEND.test(name)) return "send";
-  if (WRITE.test(name)) return "write";
-  return "read";
+  const segments = tool.split(".");
+  const verbs = words(segments.at(-1) ?? "");
+  const resource = (segments.at(-2) ?? "").toLowerCase();
+  if (verbs.some((w) => DELETE_WORDS.has(w))) return "delete";
+  if (verbs.some((w) => SEND_WORDS.has(w))) return "send";
+  const reads = verbs.some((w) => READ_WORDS.has(w));
+  if (SHARING_RESOURCES.has(resource) && !reads) return "send";
+  return reads ? "read" : "write";
 }
 
 export const DEFAULT_RULES: Record<ToolGroup, RuleAction> = {
