@@ -1,3 +1,4 @@
+import Constants from "expo-constants";
 import { router } from "expo-router";
 import { ChevronLeft } from "lucide-react-native";
 import { useContext, useState } from "react";
@@ -7,7 +8,41 @@ import { ChittiNotifications } from "../../modules/chitti-notifications";
 import { saveServer } from "../lib/server";
 import { getServer, switchServer, useChitti } from "../lib/store";
 import { type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../lib/theme";
+import { checkForUpdate, installUpdate, useUpdate } from "../lib/update";
 import { Button, Fab, Section, T } from "../ui/kit";
+
+function AppVersion() {
+  const { c } = useTheme();
+  const update = useUpdate();
+  const version = String(Constants.expoConfig?.version ?? "");
+  const line = update.available
+    ? `${update.available.version} is ready on the Mac.`
+    : update.phase === "up-to-date"
+      ? "You have the latest."
+      : update.phase === "checking"
+        ? "Checking…"
+        : update.phase === "failed"
+          ? "Couldn't check. Is the Mac reachable?"
+          : "";
+  return (
+    <Section title="Chitti" aside={`${version} (${update.current})`}>
+      {update.available ? (
+        <Button
+          title={update.phase === "downloading" ? "Downloading…" : `Update to ${update.available.version}`}
+          onPress={installUpdate}
+          disabled={update.phase === "downloading"}
+        />
+      ) : (
+        <Button title="Check for updates" onPress={() => checkForUpdate(true)} />
+      )}
+      {line ? (
+        <T v="meta" color={c.ink3}>
+          {update.phase === "needs-permission" ? "Allow installs from Chitti, then tap Update again." : line}
+        </T>
+      ) : null}
+    </Section>
+  );
+}
 
 export default function Settings() {
   const { c } = useTheme();
@@ -91,6 +126,7 @@ export default function Settings() {
           ))}
         </View>
       </Section>
+      <AppVersion />
       <Section title="Notifications">
         <Button title="Live status on the lock screen" onPress={() => ChittiNotifications?.openLiveUpdateSettings()} />
         <T v="meta" color={c.ink3}>

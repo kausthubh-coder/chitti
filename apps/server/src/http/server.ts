@@ -108,6 +108,22 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
       }
       if (url.pathname === "/api/usage") return Response.json(chitti.usage());
       if (url.pathname === "/api/skills") return Response.json(chitti.skills());
+      if (url.pathname === "/api/android/latest") {
+        const release = chitti.androidRelease();
+        if (!release) return Response.json(null);
+        const { path: _path, file: _file, ...rest } = release;
+        return Response.json({ ...rest, url: "/api/android/apk" });
+      }
+      if (url.pathname === "/api/android/apk") {
+        const release = chitti.androidRelease();
+        if (!release) return new Response("no release", { status: 404 });
+        return new Response(Bun.file(release.path), {
+          headers: {
+            "content-type": "application/vnd.android.package-archive",
+            "content-disposition": `attachment; filename="${release.file}"`,
+          },
+        });
+      }
       if (url.pathname === "/api/connections") return Response.json(await connectionsView(chitti));
       if (url.pathname === "/api/connections/callback") {
         const p = url.searchParams;

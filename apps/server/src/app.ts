@@ -18,6 +18,7 @@ import type { LoginSource } from "./logins/onepassword.ts";
 import type { PasskeyStore } from "./logins/passkeys.ts";
 import { memoryTools } from "./memory/memoryTools.ts";
 import { type Ask, createTidy } from "./memory/tidy.ts";
+import { latestAndroidRelease } from "./releases/releases.ts";
 import { routineTools } from "./routines/routineTools.ts";
 import { createToolGateway } from "./tools/gateway.ts";
 import { openLedger } from "./usage/ledger.ts";
@@ -156,6 +157,7 @@ export function createChitti(options: AppOptions) {
     log,
     gateway,
     skills: () => listSharedSkills(options.sharedSkills ?? null),
+    androidRelease: () => latestAndroidRelease(options.home),
     async saveFile(botId: string, name: string, body: ArrayBuffer) {
       const bot = log.state().bots[botId]?.bot;
       if (!bot) return null;

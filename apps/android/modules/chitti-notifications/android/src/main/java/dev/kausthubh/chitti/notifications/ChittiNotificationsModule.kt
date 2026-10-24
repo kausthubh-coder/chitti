@@ -45,6 +45,15 @@ class ChittiNotificationsModule : Module() {
       }
     }
 
+    Function("versionCode") {
+      appContext.reactContext?.let { ChittiUpdater.versionCode(it) } ?: 0L
+    }
+
+    AsyncFunction("installUpdate") { url: String, sha256: String ->
+      val context = appContext.reactContext ?: return@AsyncFunction "no-context"
+      ChittiUpdater.install(context, url, sha256)
+    }
+
     Function("openLiveUpdateSettings") {
       val context = appContext.reactContext
       if (context == null || Build.VERSION.SDK_INT < 36) {
