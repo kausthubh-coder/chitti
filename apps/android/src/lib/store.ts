@@ -48,11 +48,12 @@ export function useNow(everyMs = 30_000) {
 
 export function useApi<T>(path: string, everyMs = 30_000) {
   const [data, setData] = useState<T | null>(null);
-  const c = useClient();
+  useClient();
+  const base = getServer();
   useEffect(() => {
     let alive = true;
     const load = () =>
-      fetch(`${server}${path}`)
+      fetch(`${base}${path}`)
         .then((r) => r.json())
         .then((d: T) => alive && setData(d))
         .catch(() => {});
@@ -62,6 +63,6 @@ export function useApi<T>(path: string, everyMs = 30_000) {
       alive = false;
       clearInterval(t);
     };
-  }, [path, everyMs, c]);
+  }, [path, everyMs, base]);
   return data;
 }

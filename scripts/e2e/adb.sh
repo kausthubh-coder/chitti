@@ -1,5 +1,4 @@
 #!/bin/zsh
-# usage: scripts/e2e/adb.sh <ui|tap x y|tapon "label"|text "..."|key CODE|shot name|open path|back>
 set -e
 ADB=${ADB:-$HOME/Library/Android/sdk/platform-tools/adb}
 DEV=${CHITTI_EMULATOR:-emulator-5580}

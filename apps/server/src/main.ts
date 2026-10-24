@@ -51,7 +51,7 @@ sampleLimits();
 const sampler = setInterval(sampleLimits, 120_000);
 const scheduler = createScheduler({ log: chitti.log, home: config.home, tidy: chitti.tidy, report });
 console.log(
-  `chitti listening on http://${server.hostname}:${server.port} (home ${config.home}, harnesses ${config.harness})`,
+  `chitti listening on http://${server.hostname}:${server.port} (home ${config.home}, harnesses ${config.harness}, push ${push.enabled ? "fcm" : "off: no firebase-service-account.json"})`,
 );
 
 const shutdown = async () => {
