@@ -573,3 +573,12 @@ html {
 .cx .steps:disabled {
   padding-left: 35px;
 }
+.cx .navi[aria-current="page"] {
+  background: var(--select);
+  color: var(--ink);
+}
+.cx .pol code {
+  font: 400 12.5px / 16px var(--mono);
+  color: var(--ink3);
+  display: block;
+}

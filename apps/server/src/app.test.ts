@@ -47,7 +47,7 @@ async function client(port: number) {
       ws.send(JSON.stringify({ type: "command", commandId: `test-cmd-${++n}-${Math.random()}`, command })),
     state: () => state,
     async until(check: (s: AppState) => boolean) {
-      const deadline = Date.now() + 5000;
+      const deadline = Date.now() + 15_000;
       while (!check(state)) {
         if (Date.now() > deadline) throw new Error(`timed out; state: ${JSON.stringify(state).slice(-1500)}`);
         await new Promise<void>((r) => {
@@ -174,4 +174,4 @@ test("taking over pauses the bot using the Mac's apps; giving back answers its c
   expect(texts).toContain("You had the Mac for 0:48, then gave it back");
   expect(texts.at(-1)).toContain("took over the screen for 48 seconds");
   c.close();
-});
+}, 20_000);

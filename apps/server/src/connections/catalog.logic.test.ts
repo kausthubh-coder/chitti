@@ -21,6 +21,7 @@ test("each catalog app shows whether Executor has it connected, expired or missi
     integration: "gmail",
     identity: "kausthubh2007@gmail.com",
     tools: 14,
+    examples: {},
     state: "connected",
   });
   expect(apps.find((a) => a.key === "github")).toMatchObject({ integration: "github-mcp", state: "expired" });

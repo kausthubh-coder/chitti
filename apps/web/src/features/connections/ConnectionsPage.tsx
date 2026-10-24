@@ -43,7 +43,10 @@ function AccountDetail({ app }: { app: AppStatus }) {
         const current = ruleFor(state, app.key, group);
         return (
           <div key={group} className="pol">
-            <span>{GROUP_LABELS[group]}</span>
+            <span>
+              {GROUP_LABELS[group]}
+              {app.examples[group]?.length ? <code>{app.examples[group]!.join(", ")}</code> : null}
+            </span>
             <span className="seg3">
               {ACTIONS.map((a) => (
                 <button
