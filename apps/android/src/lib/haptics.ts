@@ -1,0 +1,8 @@
+import * as Haptics from "expo-haptics";
+
+export const feel = {
+  toggle: () => Haptics.selectionAsync().catch(() => {}),
+  commit: () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}),
+  stop: () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}),
+  warn: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {}),
+};

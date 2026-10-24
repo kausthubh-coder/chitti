@@ -14,6 +14,7 @@ import * as SystemUI from "expo-system-ui";
 import { useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../modules/chitti-notifications";
 import { setupNotifications } from "../features/notifications/notifications";
@@ -89,11 +90,13 @@ export default function Layout() {
   if (!loaded) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaProvider>
-        <ThemeChoiceContext.Provider value={theme}>
-          <Shell />
-        </ThemeChoiceContext.Provider>
-      </SafeAreaProvider>
+      <KeyboardProvider>
+        <SafeAreaProvider>
+          <ThemeChoiceContext.Provider value={theme}>
+            <Shell />
+          </ThemeChoiceContext.Provider>
+        </SafeAreaProvider>
+      </KeyboardProvider>
     </GestureHandlerRootView>
   );
 }

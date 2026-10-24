@@ -6,6 +6,7 @@ import { Brain, ChevronRight, Play, Trash2, Zap } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { Sheet } from "../../features/sheet/Sheet";
+import { feel } from "../../lib/haptics";
 import { getClient, useApi, useChitti } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
@@ -128,6 +129,7 @@ export default function Details() {
             primary
             title={`Delete ${id} and its chat`}
             onPress={async () => {
+              feel.warn();
               const r = await getClient().send({ type: "bot.delete", botId: id });
               if (r.ok) router.replace("/");
             }}
@@ -162,13 +164,14 @@ function BotSkills({ botId, chosen }: { botId: string; chosen: string[] }) {
           return (
             <Pressable
               key={skill.name}
-              onPress={() =>
+              onPress={() => {
+                feel.toggle();
                 getClient().send({
                   type: "bot.update",
                   botId,
                   patch: { skills: on ? chosen.filter((n) => n !== skill.name) : [...chosen, skill.name] },
-                })
-              }
+                });
+              }}
               accessibilityRole="switch"
               accessibilityState={{ checked: on }}
               accessibilityHint={skill.description}
