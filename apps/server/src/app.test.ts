@@ -257,6 +257,45 @@ test("a bot saves a fact through its tools, and the next fresh session starts wi
   c.close();
 });
 
+test("resumed sessions hear about new facts and changed instructions instead of starting over", async () => {
+  const { port, chitti } = boot(0, 300);
+  const c = await client(port);
+  const replies = () => c.state().bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
+  const say = async (text: string, count: number) => {
+    c.send({ type: "chat.send", botId: "school", text });
+    await c.until((s) => s.bots.school!.items.filter((i) => i.kind === "bot").length === count && !s.bots.school!.turn);
+  };
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  await say("hello", 1);
+
+  c.send({ type: "fact.add", scope: "school", text: "Quizzes close Friday at noon." });
+  c.send({ type: "bot.update", botId: "school", patch: { instructions: "Keep reports to two lines." } });
+  await c.until((s) => Object.keys(s.facts).length === 1 && Boolean(s.bots.school!.bot.instructions));
+  const factId = Object.keys(c.state().facts)[0]!;
+  const date = new Date().toISOString().slice(0, 10);
+  await say("what changed?", 2);
+  expect(replies()[1]).toBe(
+    `(claude) Got it: what changed?\n\nNew in memory since last turn (these replace earlier versions of the same ids):\n- [${factId}] Quizzes close Friday at noon. (scope: school; source: you said it; date: ${date})`,
+  );
+  await say("and now?", 3);
+  expect(replies()[2]).toBe("(claude) Got it: and now?");
+
+  await say("work: check Moodle", 5);
+  c.send({ type: "bot.update", botId: "school", patch: { instructions: "Use bullet points." } });
+  await c.until((s) => s.bots.school!.bot.instructions === "Use bullet points.");
+  await say("work: check again", 7);
+  expect(replies()[6]).toBe(
+    '(claude) Got it: [Sol] On "check again":\n(codex) Got it: check again\n\nYour instructions changed. They now read:\nUse bullet points.',
+  );
+
+  const sessions = chitti.log
+    .ofTypes(["session.started"], 0)
+    .map((e) => (e.type === "session.started" ? e.harness : ""));
+  expect(sessions).toEqual(["claude", "codex"]);
+  c.close();
+});
+
 test("running a routine now posts a quiet line and starts the bot's turn", async () => {
   const { port } = boot();
   const c = await client(port);

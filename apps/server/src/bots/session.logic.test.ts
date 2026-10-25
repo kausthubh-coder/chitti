@@ -1,11 +1,15 @@
 import { expect, test } from "bun:test";
+import { type ChittiEvent, type EventBody, TEAM } from "@chitti/core/protocol";
+import { applyEvent, emptyState } from "@chitti/core/state.logic";
 import type { Limits } from "../harness/harness.ts";
 import {
   atLimit,
   BLOCKED_RETRY_MS,
+  catchUp,
   limitEndsAt,
   lostSession,
   pickManager,
+  seenNow,
   sessionReason,
   workerReady,
 } from "./session.logic.ts";
@@ -60,4 +64,50 @@ test("only a missing conversation counts as a lost session", () => {
   expect(lostSession("No conversation found with session ID: 1234")).toBe(true);
   expect(lostSession("API Error: 529 overloaded")).toBe(false);
   expect(lostSession(null)).toBe(false);
+});
+
+test("a resumed session gets what changed since it last looked: memory for both, instructions only for Codex", () => {
+  let seq = 0;
+  let state = emptyState();
+  const apply = (body: EventBody) => {
+    state = applyEvent(state, { ...body, seq: ++seq, at: 0 } as ChittiEvent);
+  };
+  apply({
+    type: "bot.created",
+    bot: {
+      id: "school",
+      color: "blue",
+      blob: 0,
+      about: "",
+      task: "",
+      apps: [],
+      skills: [],
+      createdAt: 0,
+    },
+  });
+  apply({
+    type: "fact.added",
+    fact: { id: "f1", scope: TEAM, text: "He lives in Eastern time.", source: "he said it", at: 0, pinned: false },
+  });
+  const seen = seenNow(state, "school");
+  expect(catchUp(state, "school", "claude", seen)).toBe("");
+  expect(catchUp(state, "school", "codex", seen)).toBe("");
+
+  apply({
+    type: "fact.added",
+    fact: { id: "f2", scope: "school", text: "Quizzes close Friday at noon.", source: "Moodle", at: 0, pinned: false },
+  });
+  apply({ type: "bot.updated", botId: "school", patch: { instructions: "Keep reports to two lines." } });
+  const memory =
+    "\n\nNew in memory since last turn (these replace earlier versions of the same ids):\n- [f2] Quizzes close Friday at noon. (scope: school; source: Moodle; date: 1970-01-01)";
+  expect(catchUp(state, "school", "claude", seen)).toBe(memory);
+  expect(catchUp(state, "school", "codex", seen)).toBe(
+    `${memory}\n\nYour instructions changed. They now read:\nKeep reports to two lines.`,
+  );
+  expect(catchUp(state, "school", "codex", seenNow(state, "school"))).toBe("");
+
+  const afterRestart = catchUp(state, "school", "codex", undefined);
+  expect(afterRestart).toContain("[f1] He lives in Eastern time.");
+  expect(afterRestart).toContain("[f2] Quizzes close Friday at noon.");
+  expect(afterRestart).not.toContain("Your instructions changed");
 });
