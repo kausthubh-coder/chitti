@@ -178,6 +178,29 @@ export function plannerTools(deps: {
     },
   });
 
+  const remove = defineTool({
+    name: "planner_remove",
+    description:
+      "Delete one entry from his kriyan planner when a live school source shows it's wrong: a cancelled class, a duplicate, work that no longer exists. Kriyan keeps deleted entries restorable for 30 days. Quote the source.",
+    input: z.object({
+      taskId: z.string(),
+      reason: z
+        .string()
+        .min(12)
+        .max(300)
+        .describe("What the live source shows, e.g. 'CSC 316 Section 002 calendar: no class Nov 23 (Thanksgiving)'"),
+    }),
+    async run({ taskId, reason }, { botId }) {
+      const task = await taskById(taskId);
+      if (!task) return "No such kriyan entry.";
+      await kriyan.call("delete_task", { taskId, agent: agent(botId) });
+      const links = readLinks();
+      saveLinks(Object.fromEntries(Object.entries(links).filter(([, id]) => id !== taskId)));
+      record(botId, `planner_remove ${task.title}`, "allowed");
+      return `Deleted "${task.title}" (${task.date ?? "no date"}): ${reason}. He can restore it in kriyan for 30 days.`;
+    },
+  });
+
   const connect = defineTool({
     name: "planner_connect",
     description:
@@ -201,5 +224,5 @@ export function plannerTools(deps: {
     },
   });
 
-  return [read, sync, done, connect];
+  return [read, sync, done, remove, connect];
 }
