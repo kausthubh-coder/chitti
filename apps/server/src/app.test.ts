@@ -240,3 +240,33 @@ test("a kriyan sign-in finished in his own browser closes the linked card withou
   expect(a.state().bots.school!.turn).toBeNull();
   a.close();
 });
+
+test("every tool a bot gets has a schema Codex accepts, so none is silently dropped", async () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-schemas-"));
+  const chitti = createChitti({
+    home,
+    toolsBaseUrl: "http://127.0.0.1:1",
+    harnesses: { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) },
+    kriyan: { client: { call: async () => ({}) as never }, auth: null },
+  });
+  const { url, token } = chitti.gateway.endpoint("school");
+  const res = await chitti.gateway.handle(
+    new Request(url, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    }),
+  );
+  const tools = ((await res.json()) as { result: { tools: { name: string; inputSchema: unknown }[] } }).result.tools;
+  const tuples: string[] = [];
+  const walk = (name: string, node: unknown, path: string) => {
+    if (!node || typeof node !== "object") return;
+    const o = node as Record<string, unknown>;
+    if (Array.isArray(o.items) || "prefixItems" in o) tuples.push(`${name}${path}`);
+    for (const [k, v] of Object.entries(o)) walk(name, v, `${path}.${k}`);
+  };
+  for (const t of tools) walk(t.name, t.inputSchema, "");
+  expect(tools.map((t) => t.name)).toContain("request_approval");
+  expect(tuples).toEqual([]);
+  await chitti.close();
+});

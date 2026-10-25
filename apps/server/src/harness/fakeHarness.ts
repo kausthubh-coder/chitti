@@ -72,7 +72,7 @@ export class FakeHarness implements Harness {
       reply = await callTool(request, "request_approval", {
         action: "submit",
         title: submit[1],
-        details: [["Where", "Moodle"]],
+        details: [{ label: "Where", value: "Moodle" }],
         preview: submit[2],
         confirm: "Submit",
         decline: "Not yet",
@@ -81,7 +81,7 @@ export class FakeHarness implements Harness {
       reply = await callTool(request, "request_approval", {
         action: "pay",
         title: approve[1],
-        details: [["Card", "Visa ending 4242"]],
+        details: [{ label: "Card", value: "Visa ending 4242" }],
         confirm: "Pay",
         decline: "Not now",
       });
