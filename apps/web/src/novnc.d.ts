@@ -8,6 +8,7 @@ declare module "@novnc/novnc" {
     background: string;
     qualityLevel: number;
     compressionLevel: number;
+    showDotCursor: boolean;
     _isSupportedSecurityType?: (type: number) => boolean;
     disconnect(): void;
     focus(): void;

@@ -63,7 +63,7 @@ export function ScreenOverlay({ phone }: { phone: boolean }) {
           </button>
         </div>
         <div className="stagein">
-          <MacScreen control={false} />
+          <MacScreen control={false} handle={rfb} />
         </div>
         <div className="tfoot">Live</div>
       </div>

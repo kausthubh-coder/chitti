@@ -11,6 +11,8 @@ export function MacScreen({ control, handle }: { control: boolean; handle?: Reac
   const rfb = useRef<RFB | null>(null);
   const [phase, setPhase] = useState<"connecting" | "connected" | "failed">("connecting");
   const [message, setMessage] = useState("");
+  const controlling = useRef(control);
+  controlling.current = control;
 
   useEffect(() => {
     let alive = true;
@@ -39,7 +41,8 @@ export function MacScreen({ control, handle }: { control: boolean; handle?: Reac
       client.scaleViewport = true;
       client.background = "transparent";
       client.qualityLevel = 7;
-      client.viewOnly = !control;
+      client.showDotCursor = true;
+      client.viewOnly = !controlling.current;
       client.addEventListener("connect", () => alive && setPhase("connected"));
       client.addEventListener("disconnect", () => {
         if (!alive) return;
@@ -59,7 +62,7 @@ export function MacScreen({ control, handle }: { control: boolean; handle?: Reac
       rfb.current = null;
       if (handle) handle.current = null;
     };
-  }, [handle, control]);
+  }, [handle]);
 
   useEffect(() => {
     if (!rfb.current) return;
