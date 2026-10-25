@@ -1,3 +1,4 @@
+import { isTalk, myReaction, quoteOf } from "@chitti/core/chat.logic";
 import { type AppState, BotColor, type Command, DESKTOP, type EventBody, HUMAN, TEAM } from "@chitti/core/protocol";
 import { answerItem } from "../cards/cards.ts";
 import { nextEpoch } from "../leases/leases.logic.ts";
@@ -42,14 +43,30 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
     case "bot.delete":
       bot(command.botId);
       return [{ type: "bot.deleted", botId: command.botId }];
-    case "chat.send":
-      bot(command.botId);
+    case "chat.send": {
+      const s = bot(command.botId);
+      const original = command.replyTo ? s.items.find((i) => i.id === command.replyTo) : undefined;
+      if (command.replyTo && !isTalk(original)) throw new Rejected("That message is gone.");
       return [
         {
           type: "item.added",
-          item: { kind: "user", id: newId(), botId: command.botId, at: now, text: command.text.trim() },
+          item: {
+            kind: "user",
+            id: newId(),
+            botId: command.botId,
+            at: now,
+            text: command.text.trim(),
+            ...(isTalk(original) ? { replyTo: quoteOf(original) } : {}),
+          },
         },
       ];
+    }
+    case "chat.react": {
+      const item = bot(command.botId).items.find((i) => i.id === command.itemId);
+      if (!isTalk(item)) throw new Rejected("That message is gone.");
+      if ((myReaction(item) ?? null) === command.emoji) return [];
+      return [{ type: "reaction.set", botId: command.botId, itemId: item.id, by: HUMAN, emoji: command.emoji }];
+    }
     case "card.answer": {
       const item = bot(command.botId).items.find((i) => i.id === command.itemId);
       if (item?.kind !== "card") throw new Rejected("That card is gone.");

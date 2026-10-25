@@ -1,5 +1,6 @@
 import type { ChittiClient } from "@chitti/core/client";
-import { activityFor, alertFor } from "@chitti/core/notify.logic";
+import { activityFor, alertFor, replyAlertFor } from "@chitti/core/notify.logic";
+import type { ChatItem } from "@chitti/core/protocol";
 import * as Device from "expo-constants";
 import { randomUUID } from "expo-crypto";
 import * as Notifications from "expo-notifications";
@@ -73,6 +74,20 @@ export async function setupNotifications(client: ChittiClient, server: string) {
         );
     },
     showActivity,
+    (item) => {
+      const reply = replyAlertFor(item);
+      if (reply)
+        ChittiNotifications?.showMessage(
+          strings({
+            chitti_kind: "message",
+            bot_id: reply.botId,
+            item_id: reply.itemId,
+            title: reply.title,
+            body: reply.body,
+            path: reply.path,
+          }),
+        );
+    },
   );
   return () => {
     off();
@@ -80,8 +95,14 @@ export async function setupNotifications(client: ChittiClient, server: string) {
   };
 }
 
-function onEvents(client: ChittiClient, onCard: (botId: string) => void, onChange: () => void) {
+function onEvents(
+  client: ChittiClient,
+  onCard: (botId: string) => void,
+  onChange: () => void,
+  onReply: (item: ChatItem) => void,
+) {
   let seq = client.getSnapshot().state.seq;
+  const replied = new Set<string>();
   let firstSnapshot = true;
   return client.subscribe(() => {
     const { state } = client.getSnapshot();
@@ -89,6 +110,7 @@ function onEvents(client: ChittiClient, onCard: (botId: string) => void, onChang
     if (firstSnapshot) {
       firstSnapshot = false;
       seq = state.seq;
+      for (const s of Object.values(state.bots)) for (const item of s.items) replied.add(item.id);
       return;
     }
     const before = seq;
@@ -103,6 +125,11 @@ function onEvents(client: ChittiClient, onCard: (botId: string) => void, onChang
         state.seq > before
       )
         onCard(s.bot.id);
+      for (const item of s.items.slice(-3))
+        if (item.kind === "bot" && item.replyTo && item.at > Date.now() - 60_000 && !replied.has(item.id)) {
+          replied.add(item.id);
+          onReply(item);
+        }
     }
     onChange();
   });

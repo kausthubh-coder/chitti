@@ -23,6 +23,10 @@ class ChittiNotificationsModule : Module() {
       appContext.reactContext?.let { ChittiNotifications.showAlert(it, data) }
     }
 
+    Function("showMessage") { data: Map<String, String> ->
+      appContext.reactContext?.let { ChittiNotifications.showMessage(it, data) }
+    }
+
     Function("clear") {
       appContext.reactContext?.let { ChittiNotifications.clear(it) }
     }

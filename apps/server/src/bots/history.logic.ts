@@ -31,6 +31,8 @@ function line({ item, answer }: HistoryEntry): string | null {
         c.type === "question" ? c.prompt : c.type === "approval" ? c.title : c.type === "blocked" ? c.reason : c.note;
       return `${head} Card: ${clip(asked)} (${answer ? `answered: ${answer.type}` : "still open"})`;
     }
+    case "note":
+      return `${head} ${clip(item.text)}`;
     case "steps":
       return null;
   }

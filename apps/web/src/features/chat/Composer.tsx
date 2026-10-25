@@ -1,4 +1,5 @@
-import { ArrowUp, Mic, Paperclip, Plus, Square } from "lucide-react";
+import { quoteOf, type Talk } from "@chitti/core/chat.logic";
+import { ArrowUp, Mic, Paperclip, Plus, Square, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
 
@@ -22,7 +23,17 @@ const Speech =
 
 const drafts = new Map<string, string>();
 
-export function Composer({ botId, working }: { botId: string; working: boolean }) {
+export function Composer({
+  botId,
+  working,
+  replying,
+  onCancelReply,
+}: {
+  botId: string;
+  working: boolean;
+  replying: Talk | null;
+  onCancelReply: () => void;
+}) {
   const [text, setText] = useState(() => drafts.get(botId) ?? "");
   const [listening, setListening] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -42,6 +53,10 @@ export function Composer({ botId, working }: { botId: string; working: boolean }
     if (matchMedia("(pointer: fine)").matches) area.current?.focus();
   }, []);
 
+  useEffect(() => {
+    if (replying) area.current?.focus();
+  }, [replying]);
+
   const update = (value: string) => {
     setText(value);
     drafts.set(botId, value);
@@ -52,7 +67,8 @@ export function Composer({ botId, working }: { botId: string; working: boolean }
     const value = text.trim();
     if (!value) return;
     update("");
-    client.send({ type: "chat.send", botId, text: value });
+    client.send({ type: "chat.send", botId, text: value, ...(replying ? { replyTo: replying.id } : {}) });
+    onCancelReply();
   };
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -60,6 +76,7 @@ export function Composer({ botId, working }: { botId: string; working: boolean }
       e.preventDefault();
       send();
     }
+    if (e.key === "Escape" && replying) onCancelReply();
   };
 
   const dictate = () => {
@@ -99,6 +116,19 @@ export function Composer({ botId, working }: { botId: string; working: boolean }
   return (
     <div className="comp">
       {note ? <p className="compnote">{note}</p> : null}
+      {replying ? (
+        <div className="replyrow">
+          <div className="replybar">
+            <div className="grow">
+              <b>Replying to {replying.kind === "user" ? "yourself" : botId}</b>
+              <span>{quoteOf(replying).text}</span>
+            </div>
+            <button type="button" className="x" onClick={onCancelReply} aria-label="Cancel reply">
+              <X className="i s" />
+            </button>
+          </div>
+        </div>
+      ) : null}
       <div className="row">
         <div className="plus">
           <button

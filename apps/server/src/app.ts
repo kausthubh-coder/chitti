@@ -7,6 +7,8 @@ import { botFolder, ensureBotFolder, listSharedSkills } from "./bots/folders.ts"
 import { createRunner } from "./bots/runner.ts";
 import { answerForModel, CARD_WAIT_MS, createCards } from "./cards/cards.ts";
 import { leftHost } from "./cards/leaving.logic.ts";
+import { forModel, WAKING_REACTIONS } from "./chat/chat.logic.ts";
+import { chatTools } from "./chat/chatTools.ts";
 import { decide } from "./commands/commands.logic.ts";
 import type { Executor } from "./connections/executor.ts";
 import { gatewayTools } from "./connections/gatewayTools.ts";
@@ -122,6 +124,7 @@ export function createChitti(options: AppOptions) {
   const gateway = createToolGateway(options.toolsBaseUrl, [
     ...cards.tools,
     ...botTools(log, runner),
+    ...chatTools(log, newId),
     ...memoryTools(log, newId),
     ...routineTools(log, newId),
     ...gatewayTools(log, cards, options.executor ?? null, newId),
@@ -154,17 +157,6 @@ export function createChitti(options: AppOptions) {
     if (event.type !== "routine.ran") return;
     const routine = log.state().routines[event.routineId];
     if (!routine) return;
-    log.append({
-      type: "item.added",
-      item: {
-        kind: "steps",
-        id: newId(),
-        botId: routine.botId,
-        at: event.at,
-        steps: [{ kind: "think", title: `Routine: ${routine.title}` }],
-        open: false,
-      },
-    });
     runner.send(
       routine.botId,
       `It's time for your routine "${routine.title}". ${routine.prompt}\nWhen you're done, tell Kausthubh in one or two short sentences what you did.`,
@@ -184,7 +176,16 @@ export function createChitti(options: AppOptions) {
       }
       case "chat.send": {
         const added = result.events.find((e) => e.type === "item.added");
-        runner.send(command.botId, command.text.trim(), added?.type === "item.added" ? added.item.id : null);
+        const itemId = added?.type === "item.added" ? added.item.id : null;
+        const s = log.state().bots[command.botId];
+        if (s) runner.send(command.botId, forModel(s, command.text.trim(), itemId), itemId);
+        break;
+      }
+      case "chat.react": {
+        const s = log.state().bots[command.botId];
+        const item = s?.items.find((i) => i.id === command.itemId);
+        if (s && item?.kind === "bot" && command.emoji && WAKING_REACTIONS.includes(command.emoji))
+          runner.send(command.botId, forModel(s, "", null));
         break;
       }
       case "card.answer": {

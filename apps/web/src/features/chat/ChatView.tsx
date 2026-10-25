@@ -1,8 +1,8 @@
-import { dayLabel, stepsLine } from "@chitti/core/chat.logic";
+import { dayLabel, firstUnread, isTalk, stepsLine, type Talk } from "@chitti/core/chat.logic";
 import type { BotState, ChatItem, ChatItemOf, Live } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
-import { ChevronLeft, ChevronRight, Monitor } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { ArrowDown, ChevronLeft, ChevronRight, Monitor, Repeat } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
@@ -10,6 +10,7 @@ import { Markdown } from "../../ui/Markdown";
 import { watch } from "../screen/screenStore";
 import { Card } from "./Cards";
 import { Composer } from "./Composer";
+import { Message, type Opened } from "./Message";
 
 function Steps({ item }: { item: ChatItemOf<"steps"> }) {
   const [open, setOpen] = useState(false);
@@ -39,14 +40,13 @@ function Steps({ item }: { item: ChatItemOf<"steps"> }) {
   );
 }
 
-function Item({ item, working }: { item: ChatItem; working: boolean }) {
+function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
   switch (item.kind) {
-    case "user":
-      return <div className="msg me">{item.text}</div>;
-    case "bot":
+    case "note":
       return (
-        <div className="msg">
-          <Markdown text={item.text} botId={item.botId} />
+        <div className="note">
+          <Repeat className="i s" />
+          {item.text}
         </div>
       );
     case "steps":
@@ -58,8 +58,22 @@ function Item({ item, working }: { item: ChatItem; working: boolean }) {
   }
 }
 
-export function ChatItems({ s, live }: { s: BotState; live: Record<string, Live> }) {
+function ChatItems({
+  s,
+  live,
+  unread,
+  onReply,
+}: {
+  s: BotState;
+  live: Record<string, Live>;
+  unread: string | null;
+  onReply: (id: string) => void;
+}) {
   const now = useNow(60_000);
+  const [opened, setOpened] = useState<Opened>(null);
+  const close = useCallback(() => setOpened(null), []);
+  const ids = new Set(s.items.map((i) => i.id));
+  const present = (id: string) => ids.has(id);
   const out: ReactNode[] = [];
   let day = "";
   for (const item of s.items) {
@@ -72,8 +86,29 @@ export function ChatItems({ s, live }: { s: BotState; live: Record<string, Live>
         </div>,
       );
     }
-    out.push(<Item key={item.id} item={item} working={Boolean(s.turn)} />);
+    if (item.id === unread)
+      out.push(
+        <div key="new" className="newline">
+          <span>New</span>
+        </div>,
+      );
+    out.push(
+      isTalk(item) ? (
+        <Message
+          key={item.id}
+          item={item}
+          opened={opened}
+          present={present}
+          onOpen={(menu) => setOpened({ id: item.id, menu })}
+          onClose={close}
+          onReply={() => onReply(item.id)}
+        />
+      ) : (
+        <Item key={item.id} item={item} working={Boolean(s.turn)} />
+      ),
+    );
   }
+  if (opened) out.push(<div key="scrim" className="tbscrim" onClick={close} aria-hidden="true" />);
   const streaming = Object.values(live).filter((l) => l.botId === s.bot.id);
   for (const l of streaming)
     out.push(
@@ -101,18 +136,56 @@ export function ChatItems({ s, live }: { s: BotState; live: Record<string, Live>
   return <>{out}</>;
 }
 
-export function useStickToBottom() {
+const JUMP_AFTER_PX = 400;
+
+function useStickToBottom(lastId: string | undefined, lastMine: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   const stuck = useRef(true);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (el && stuck.current) el.scrollTop = el.scrollHeight;
-  });
+  const grew = useRef(false);
+  const height = useRef(0);
+  const [away, setAway] = useState(false);
   const onScroll = () => {
     const el = ref.current;
-    if (el) stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (!el) return;
+    const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stuck.current = fromBottom < 80;
+    if (stuck.current) grew.current = false;
+    setAway(!stuck.current && (fromBottom > JUMP_AFTER_PX || grew.current));
   };
-  return { ref, onScroll };
+  useLayoutEffect(() => {
+    if (lastId && lastMine) stuck.current = true;
+  }, [lastId, lastMine]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (stuck.current) el.scrollTop = el.scrollHeight;
+    else if (el.scrollHeight > height.current) grew.current = true;
+    height.current = el.scrollHeight;
+    onScroll();
+  });
+  const jump = () => {
+    const el = ref.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  };
+  return { ref, onScroll, away, stuck, jump };
+}
+
+const readKey = (botId: string) => `chitti-read:${botId}`;
+
+function useUnread(s: BotState | undefined, stuck: { current: boolean }) {
+  const decided = useRef(false);
+  const [unread, setUnread] = useState<string | null>(null);
+  const latest = s?.items.at(-1)?.at ?? 0;
+  useEffect(() => {
+    if (!s?.items.length) return;
+    if (!decided.current) {
+      decided.current = true;
+      setUnread(firstUnread(s.items, Number(localStorage.getItem(readKey(s.bot.id)) ?? 0)));
+    }
+    if (stuck.current && document.visibilityState === "visible")
+      localStorage.setItem(readKey(s.bot.id), String(latest));
+  }, [s, latest, stuck]);
+  return unread;
 }
 
 export function ChatView({
@@ -128,7 +201,9 @@ export function ChatView({
 }) {
   const { state, live } = useChitti();
   const s = state.bots[botId];
-  const scroller = useStickToBottom();
+  const scroller = useStickToBottom(s?.items.at(-1)?.id, s?.items.at(-1)?.kind === "user");
+  const unread = useUnread(s, scroller.stuck);
+  const [replyTo, setReplyTo] = useState<string | null>(null);
   if (!s)
     return (
       <div className="col">
@@ -172,15 +247,25 @@ export function ChatView({
     </div>
   );
   return (
-    <div className={phone ? "pscreen" : "col"}>
+    <div className={`${phone ? "pscreen" : "col"}${replyTo ? " replying" : ""}`}>
       {phone ? <div className="sbar-space" /> : null}
       {head}
       <div className="scroll" ref={scroller.ref} onScroll={scroller.onScroll}>
         <div className="chat">
-          <ChatItems s={s} live={live} />
+          <ChatItems s={s} live={live} unread={unread} onReply={setReplyTo} />
         </div>
       </div>
-      <Composer botId={botId} working={Boolean(s.turn)} />
+      {scroller.away ? (
+        <button type="button" className="fab jump" onClick={scroller.jump} aria-label="Jump to latest">
+          <ArrowDown className="i" />
+        </button>
+      ) : null}
+      <Composer
+        botId={botId}
+        working={Boolean(s.turn)}
+        replying={s.items.find((i): i is Talk => i.id === replyTo && isTalk(i)) ?? null}
+        onCancelReply={() => setReplyTo(null)}
+      />
     </div>
   );
 }

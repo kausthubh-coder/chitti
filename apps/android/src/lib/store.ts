@@ -5,7 +5,7 @@ import { AppState } from "react-native";
 import { savedServer, wsUrl } from "./server";
 
 let server = savedServer();
-let client: ChittiClient = createClient({ url: wsUrl(server), newId: randomUUID });
+let client: ChittiClient = createClient({ url: server ? wsUrl(server) : null, newId: randomUUID });
 const listeners = new Set<() => void>();
 
 AppState.addEventListener("change", (s) => {
@@ -13,7 +13,8 @@ AppState.addEventListener("change", (s) => {
 });
 
 export const getClient = () => client;
-export const getServer = () => server;
+export const getServer = () => server ?? "";
+export const serverChosen = () => server !== null;
 
 export function switchServer(next: string) {
   client.close();

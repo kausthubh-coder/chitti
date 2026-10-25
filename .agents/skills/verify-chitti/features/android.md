@@ -4,10 +4,11 @@
 
 - Home: logo header, round Settings, Search and New bot buttons, bots sorted needs-you first with live blobs, the floating nav pill with a needs-you badge.
 - Chat: floating Back, name pill (details) and screen buttons; bubbles; steps line; question, approval (fingerprint) and blocked cards with the Mac's live screen; the composer with send and stop.
+- Chat messages: hold a bubble for the tapback overlay (emoji bar, more emoji, Reply), swipe a bubble right to reply (a reply arrow fades in, a tick of haptics at the threshold), reaction badges, quotes that scroll to the original, the composer's "Replying to" bar, a "New" divider, Jump to latest, routine notes.
 - Take over and watch: a full-screen WebView of the web app's `/screen/<bot>` route (Screen Sharing over noVNC, Keys, Esc, Paste, Give back).
 - Connections, Memory, Usage, Settings, New bot and details sheets, Search, share-to-Chitti (`ACTION_SEND` text picks a bot and drafts it).
 - Updates: Home shows "Chitti <version> is ready" with Update when the Mac has a newer build (`/api/android/latest`); Settings shows the version and Check for updates. Update downloads the APK in Kotlin, checks its SHA-256 and opens Android's update prompt (the first time, Android asks to allow installs from Chitti). To test, install build A, then build B with a higher versionCode and `CHITTI_RELEASES=<worktree>/.chitti-dev/releases bun run android:release`, point the app at the dev server, and tap Update.
-- Notifications: one ongoing live-status notification (promoted on Android 16) and an alert per new card; approval alerts have Approve (opens the app, fingerprint, approves) and Deny (answers the server natively).
+- Notifications: a bot's reply to his message posts on the "Replies" channel ("<bot> replied to you", Re: his words); a bot's reaction posts nothing. One ongoing live-status notification (promoted on Android 16) and an alert per new card; approval alerts have Approve (opens the app, fingerprint, approves) and Deny (answers the server natively).
 
 ## How to get to it (user POV)
 
@@ -24,3 +25,5 @@ Open Chitti. Deep links: `chitti://b/<bot>`, `chitti://memory`, `chitti://settin
 - The emulator has no fingerprint enrolled, so approval falls through to approve; on his phone it shows BiometricPrompt.
 - Android freezes background apps within seconds. Alerts while the app is in the background only arrive while bots are active (the foreground service), until FCM's service-account key is in place.
 - After a reinstall, the app's notifications are cleared; the server address in Settings survives `install -r`.
+- Build debug APKs with `CHITTI_SERVER=http://localhost:$PORT` (prebuild and gradle). The address is baked in at build time, not read from Metro. Without it a fresh install has no server and opens Settings; only `bun run android:release` defaults to production. On 2026-10-25 a debug build that still defaulted to production registered two emulator devices in production's event log on first launch.
+- The shared AVD `chitti-pixel-9-pro` runs without `-read-only`, so a second copy can't start; if another thread holds `emulator-5580`, make your own AVD from the same image and delete it when done.

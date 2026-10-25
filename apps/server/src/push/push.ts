@@ -1,4 +1,4 @@
-import { activityFor, alertFor } from "@chitti/core/notify.logic";
+import { activityFor, alertFor, replyAlertFor } from "@chitti/core/notify.logic";
 import type { EventLog } from "../events/eventLog.ts";
 import type { FcmSender } from "./fcm.ts";
 
@@ -38,6 +38,17 @@ export function startPush(log: EventLog, fcm: FcmSender | null, report: (line: s
     }, ACTIVITY_DEBOUNCE_MS);
   };
   const off = log.subscribe((event) => {
+    const reply = event.type === "item.added" ? replyAlertFor(event.item) : null;
+    if (reply)
+      send({
+        chitti_kind: "message",
+        updated_at: String(Date.now()),
+        bot_id: reply.botId,
+        item_id: reply.itemId,
+        title: reply.title,
+        body: reply.body,
+        path: reply.path,
+      });
     if (event.type === "turn.started" || event.type === "turn.ended" || event.type === "card.answered") activity();
     if (
       event.type === "item.added" &&

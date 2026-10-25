@@ -1,4 +1,5 @@
-import type { Step } from "./protocol.ts";
+import { plainLine } from "./markdown.logic.ts";
+import { type ChatItem, HUMAN, type Quote, type Reaction, type Step } from "./protocol.ts";
 
 export function stepsLine(steps: readonly Step[]): string {
   const titles = steps.map((s) => s.title.trim()).filter(Boolean);
@@ -24,4 +25,75 @@ export function timeLabel(at: number, now: number): string {
     return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/, "");
   if (now - at < 6 * 86_400_000) return d.toLocaleDateString("en-US", { weekday: "short" });
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+export const TAPBACKS = ["❤️", "👍", "👎", "😂", "‼️", "❓"] as const;
+
+export const MORE_EMOJI = [
+  "🔥",
+  "🎉",
+  "🙏",
+  "👀",
+  "💯",
+  "✅",
+  "😮",
+  "😢",
+  "🤔",
+  "😅",
+  "🙌",
+  "👏",
+  "💪",
+  "🤝",
+  "⭐",
+  "🚀",
+  "😍",
+  "😬",
+  "🫡",
+  "🥲",
+  "😴",
+  "🤯",
+  "❌",
+  "⏰",
+] as const;
+
+export const QUOTE_CHARS = 160;
+
+export type Talk = Extract<ChatItem, { kind: "user" | "bot" }>;
+
+export const isTalk = (item: ChatItem | undefined): item is Talk => item?.kind === "user" || item?.kind === "bot";
+
+export function quoteOf(item: Talk): Quote {
+  const lines = item.text.split("\n").filter((l) => l.trim());
+  const first = plainLine(item.text);
+  const text =
+    first.length > QUOTE_CHARS ? `${first.slice(0, QUOTE_CHARS - 1)}…` : lines.length > 1 ? `${first} …` : first;
+  return { id: item.id, from: item.kind === "user" ? HUMAN : item.botId, text };
+}
+
+export function replyLabel(by: string, from: string): string {
+  const who = by === HUMAN ? "You" : by;
+  if (from === by) return `${who} replied to ${by === HUMAN ? "yourself" : "itself"}`;
+  return `${who} replied to ${from === HUMAN ? "you" : from}`;
+}
+
+export type ReactionGroup = { emoji: string; count: number; mine: boolean };
+
+export function reactionGroups(reactions: readonly Reaction[] | undefined): ReactionGroup[] {
+  const groups: ReactionGroup[] = [];
+  for (const r of [...(reactions ?? [])].sort((a, b) => a.at - b.at)) {
+    const group = groups.find((g) => g.emoji === r.emoji);
+    if (group) {
+      group.count++;
+      group.mine ||= r.by === HUMAN;
+    } else groups.push({ emoji: r.emoji, count: 1, mine: r.by === HUMAN });
+  }
+  return groups;
+}
+
+export const myReaction = (item: Talk) => item.reactions?.find((r) => r.by === HUMAN)?.emoji ?? null;
+
+export function firstUnread(items: readonly ChatItem[], readAt: number): string | null {
+  if (!readAt) return null;
+  const first = items.find((i) => i.at > readAt && i.kind !== "user");
+  return first ? first.id : null;
 }

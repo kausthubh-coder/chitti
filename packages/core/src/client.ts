@@ -20,7 +20,7 @@ type Socket = {
 };
 
 export type ClientOptions = {
-  url: string;
+  url: string | null;
   socket?: (url: string) => Socket;
   newId?: () => string;
   retryMs?: (attempt: number) => number;
@@ -56,7 +56,7 @@ export function createClient(options: ClientOptions) {
   };
 
   function connect() {
-    if (stopped) return;
+    if (stopped || !options.url) return;
     const ws = open(options.url);
     socket = ws;
     ws.onopen = () => {

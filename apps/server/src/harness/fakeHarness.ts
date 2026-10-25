@@ -21,8 +21,18 @@ async function callTool(request: TurnRequest, name: string, args: unknown) {
   return body.result.content[0]?.text ?? "";
 }
 
+const TAG = /^\[msg (\w+)\] /m;
+
+const heardText = (raw: string) =>
+  raw
+    .split("\n")
+    .filter((line) => !line.startsWith("Kausthubh reacted "))
+    .join("\n")
+    .replace(/^\[msg \w+\] (?:Kausthubh replied to .*?": )?/m, "");
+
 export class FakeHarness implements Harness {
   private counter = 0;
+  readonly heard: string[] = [];
   private steered = new Map<string, string[]>();
   limitsValue: Limits | null = null;
 
@@ -49,14 +59,31 @@ export class FakeHarness implements Harness {
     emit({ type: "step", itemId: `step-${turn}`, step: { kind: "think", title: `Thought it over on ${this.name}` } });
     await pause(this.delayMs, request.signal);
 
-    let reply = `(${this.name}) Got it: ${request.text}`;
-    const ask = /^ask:\s*(.+?)\s*\|\s*(.+)$/i.exec(request.text);
-    const approve = /^approve:\s*(.+)$/i.exec(request.text);
-    const remember = /^remember:\s*(.+)$/i.exec(request.text);
-    const blocked = /^blocked:\s*(.+)$/i.exec(request.text);
-    const submit = /^submit:\s*(.+?)\s*\|\s*([\s\S]+)$/i.exec(request.text);
-    const work = /^work:\s*(.+)$/i.exec(request.text);
-    if (ask) {
+    this.heard.push(request.text);
+    const tagged = TAG.exec(request.text);
+    const text = heardText(request.text);
+    let reply: string | null = `(${this.name}) Got it: ${text}`;
+    const ask = /^ask:\s*(.+?)\s*\|\s*(.+)$/i.exec(text);
+    const approve = /^approve:\s*(.+)$/i.exec(text);
+    const remember = /^remember:\s*(.+)$/i.exec(text);
+    const blocked = /^blocked:\s*(.+)$/i.exec(text);
+    const submit = /^submit:\s*(.+?)\s*\|\s*([\s\S]+)$/i.exec(text);
+    const work = /^work:\s*(.+)$/i.exec(text);
+    const react = /^react\s+(\S+)\s*([\s\S]*)$/i.exec(text);
+    const replyTo = /^reply:\s*([\s\S]+)$/i.exec(text);
+    const wondering = /^Kausthubh reacted (❓|👎)/u.exec(request.text);
+    if (react && tagged) {
+      await callTool(request, "react", { message: tagged[1], emoji: react[1] });
+      reply = react[2] ? `(${this.name}) On it: ${react[2]}` : null;
+    } else if (replyTo && tagged) {
+      await callTool(request, "reply", { message: tagged[1], text: `(${this.name}) ${replyTo[1]}` });
+      reply = null;
+    } else if (wondering) {
+      reply =
+        wondering[1] === "❓"
+          ? `(${this.name}) Sorry, that was unclear. In short: it's done.`
+          : `(${this.name}) Sorry about that. Tell me what to change.`;
+    } else if (ask) {
       reply = await callTool(request, "ask_question", { question: ask[1], options: ask[2]!.split(/\s*,\s*/) });
     } else if (blocked) {
       emit({ type: "step", itemId: `mac-${turn}`, step: { kind: "browse", title: "Used the Mac" } });
@@ -90,6 +117,7 @@ export class FakeHarness implements Harness {
       });
     }
     if (request.signal.aborted) return { session, status: "interrupted", error: null };
+    if (reply === null) return { session, status: "completed", error: null };
 
     const itemId = `msg-${turn}`;
     const words = reply.split(" ");
@@ -115,7 +143,7 @@ export class FakeHarness implements Harness {
   async steer(session: string, text: string) {
     const list = this.steered.get(session);
     if (!list) return false;
-    list.push(text);
+    list.push(heardText(text));
     return true;
   }
 

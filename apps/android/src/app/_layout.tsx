@@ -18,7 +18,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../modules/chitti-notifications";
 import { setupNotifications } from "../features/notifications/notifications";
-import { getServer, useClient } from "../lib/store";
+import { getServer, serverChosen, useClient } from "../lib/store";
 import { type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -30,6 +30,7 @@ function Shell() {
     SystemUI.setBackgroundColorAsync(c.bg).catch(() => {});
   }, [c.bg]);
   useEffect(() => {
+    if (!serverChosen()) return;
     let off: (() => void) | undefined;
     setupNotifications(client, getServer()).then((f) => {
       off = f;

@@ -24,7 +24,7 @@ function boot(stopMs = 0, solMs = 5) {
   const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses });
   const server = startHttp({ port, host: "127.0.0.1", webDist: join(home, "no-web"), version: "test", chitti });
   running.push({ stop: () => server.stop(true), close: () => chitti.close() });
-  return { home, port, chitti, harnesses };
+  return { home, port, chitti, harnesses, heard: () => [...harnesses.codex.heard, ...harnesses.claude.heard] };
 }
 
 const atLimit = (harness: "codex" | "claude") => ({
@@ -274,7 +274,10 @@ test("running a routine now posts a quiet line and starts the bot's turn", async
   c.send({ type: "routine.run", routineId: routine.id });
   await c.until((s) => !s.bots.inbox!.turn && s.bots.inbox!.items.some((i) => i.kind === "bot"));
   const items = c.state().bots.inbox!.items;
-  expect(items[0]).toMatchObject({ kind: "steps", steps: [{ title: "Routine: Morning cleanup" }] });
+  expect(items.slice(0, 2)).toMatchObject([
+    { kind: "note", text: 'New routine "Morning cleanup"' },
+    { kind: "note", text: 'Ran routine "Morning cleanup"' },
+  ]);
   expect(items.find((i) => i.kind === "bot")).toMatchObject({
     text: expect.stringContaining('routine "Morning cleanup". Archive newsletters.'),
   });
@@ -402,4 +405,91 @@ test("every tool a bot gets has a schema Codex accepts, so none is silently drop
   expect(tools.map((t) => t.name)).toContain("request_approval");
   expect(tuples).toEqual([]);
   await chitti.close();
+});
+
+const idle = (botId: string) => (s: AppState) => !s.bots[botId]!.turn && s.bots[botId]!.items.at(-1)?.kind === "bot";
+
+test("the bot sees each message's short tag, his reactions since its last turn, and what he replied to", async () => {
+  const { port, heard } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.inbox));
+  c.send({ type: "chat.send", botId: "inbox", text: "Archive the promos" });
+  await c.until(idle("inbox"));
+  const [mine, answer] = c.state().bots.inbox!.items.filter((i) => i.kind === "user" || i.kind === "bot");
+  expect(heard()).toEqual([`[msg ${mine!.id.slice(0, 8)}] Archive the promos`]);
+
+  c.send({ type: "chat.react", botId: "inbox", itemId: answer!.id, emoji: "👍" });
+  await c.until((s) => s.bots.inbox!.items.some((i) => i.kind === "bot" && i.reactions?.length));
+  await Bun.sleep(100);
+  expect(c.state().bots.inbox!.turn).toBeNull();
+  expect(heard()).toHaveLength(1);
+
+  c.send({ type: "chat.send", botId: "inbox", text: "And the newsletters", replyTo: answer!.id });
+  await c.until((s) => idle("inbox")(s) && s.bots.inbox!.items.filter((i) => i.kind === "bot").length === 2);
+  const reply = c.state().bots.inbox!.items.findLast((i) => i.kind === "user")!;
+  expect(reply).toMatchObject({
+    text: "And the newsletters",
+    replyTo: { id: answer!.id, from: "inbox", text: "(claude) Got it: Archive the promos" },
+  });
+  const a = answer!.id.slice(0, 8);
+  expect(heard()[1]).toBe(
+    [
+      `Kausthubh reacted 👍 to your message [msg ${a}] "(claude) Got it: Archive the promos".`,
+      `[msg ${reply.id.slice(0, 8)}] Kausthubh replied to your message [msg ${a}] "(claude) Got it: Archive the promos": And the newsletters`,
+    ].join("\n"),
+  );
+  expect(c.state().bots.inbox!.items.findLast((i) => i.kind === "bot")).toMatchObject({
+    text: "(claude) Got it: And the newsletters",
+  });
+  c.send({ type: "chat.send", botId: "inbox", text: "Thanks" });
+  await c.until((s) => idle("inbox")(s) && s.bots.inbox!.items.filter((i) => i.kind === "bot").length === 3);
+  expect(heard()[2]).toStartWith("[msg ");
+  c.close();
+});
+
+test("a ❓ on the bot's message asks it to explain; a 👍 doesn't start a turn", async () => {
+  const { port, heard } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.inbox));
+  c.send({ type: "chat.send", botId: "inbox", text: "Unsubscribe me from Medium" });
+  await c.until(idle("inbox"));
+  const answer = c.state().bots.inbox!.items.findLast((i) => i.kind === "bot")!;
+  c.send({ type: "chat.react", botId: "inbox", itemId: answer.id, emoji: "👍" });
+  c.send({ type: "chat.react", botId: "inbox", itemId: answer.id, emoji: "❓" });
+  await c.until((s) => idle("inbox")(s) && s.bots.inbox!.items.filter((i) => i.kind === "bot").length === 2);
+  expect(heard()[1]).toBe(
+    `Kausthubh reacted ❓ to your message [msg ${answer.id.slice(0, 8)}] "(claude) Got it: Unsubscribe me from Medium".`,
+  );
+  expect(c.state().bots.inbox!.items.at(-1)).toMatchObject({
+    kind: "bot",
+    text: "(claude) Sorry, that was unclear. In short: it's done.",
+  });
+  expect(c.state().bots.inbox!.items.find((i) => i.id === answer.id)).toMatchObject({
+    reactions: [{ by: "you", emoji: "❓" }],
+  });
+  c.close();
+});
+
+test("a bot reacts to his message and replies to it through Chitti's tools", async () => {
+  const { port } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "errands", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.errands));
+  c.send({ type: "chat.send", botId: "errands", text: "react 👍 renew the parking permit" });
+  await c.until(idle("errands"));
+  const task = c.state().bots.errands!.items.find((i) => i.kind === "user")!;
+  expect(task).toMatchObject({ reactions: [{ by: "errands", emoji: "👍" }] });
+  expect(c.state().bots.errands!.items.at(-1)).toMatchObject({ text: "(claude) On it: renew the parking permit" });
+
+  c.send({ type: "chat.send", botId: "errands", text: "reply: Monday at 9 works" });
+  await c.until((s) => !s.bots.errands!.turn && s.bots.errands!.items.filter((i) => i.kind === "bot").length === 2);
+  const asked = c.state().bots.errands!.items.findLast((i) => i.kind === "user")!;
+  expect(c.state().bots.errands!.items.at(-1)).toMatchObject({
+    kind: "bot",
+    text: "(claude) Monday at 9 works",
+    replyTo: { id: asked.id, from: "you", text: "reply: Monday at 9 works" },
+  });
+  c.close();
 });

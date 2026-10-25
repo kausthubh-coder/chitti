@@ -1,8 +1,9 @@
-import { dayLabel, stepsLine } from "@chitti/core/chat.logic";
+import { dayLabel, firstUnread, isTalk, stepsLine, type Talk } from "@chitti/core/chat.logic";
 import type { ChatItem, ChatItemOf } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { ChevronLeft, ChevronRight, Monitor } from "lucide-react-native";
+import * as SecureStore from "expo-secure-store";
+import { ArrowDown, ChevronLeft, ChevronRight, Monitor, Repeat } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
@@ -19,6 +20,8 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { Card } from "../../features/chat/Cards";
 import { Composer } from "../../features/chat/Composer";
+import { type BubbleRect, Message } from "../../features/chat/Message";
+import { Tapback } from "../../features/chat/Tapback";
 import { useChitti, useNow } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
@@ -96,20 +99,26 @@ function Dot({ delay }: { delay: number }) {
   return <Animated.View style={[{ width: 7, height: 7, borderRadius: 4, backgroundColor: c.ink3 }, style]} />;
 }
 
-function Item({ item, working }: { item: ChatItem; working: boolean }) {
+function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
   const { c } = useTheme();
   const bubble = { maxWidth: "88%" as const, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 22 };
   switch (item.kind) {
-    case "user":
+    case "note":
       return (
-        <View style={[bubble, { alignSelf: "flex-end", backgroundColor: c.me }]}>
-          <T color={c.onMe}>{item.text}</T>
-        </View>
-      );
-    case "bot":
-      return (
-        <View style={[bubble, { alignSelf: "flex-start", backgroundColor: c.bubble }]}>
-          <Markdown text={item.text} color={c.ink} botId={item.botId} />
+        <View
+          style={{
+            alignSelf: "center",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingVertical: 6,
+            paddingHorizontal: 12,
+          }}
+        >
+          <Repeat size={13} color={c.ink3} strokeWidth={1.75} />
+          <T v="meta" color={c.ink3}>
+            {item.text}
+          </T>
         </View>
       );
     case "steps":
@@ -127,6 +136,10 @@ function Item({ item, working }: { item: ChatItem; working: boolean }) {
   }
 }
 
+const JUMP_AFTER = 400;
+
+const readKey = (botId: string) => `chitti-read-${botId}`;
+
 export default function Chat() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { c } = useTheme();
@@ -135,12 +148,45 @@ export default function Chat() {
   const insets = useSafeAreaInsets();
   const float = useFloat();
   const scroll = useRef<ScrollView>(null);
+  const stuck = useRef(true);
+  const grew = useRef(false);
+  const positions = useRef(new Map<string, number>());
+  const [away, setAway] = useState(false);
   const [composerHeight, setComposerHeight] = useState(96);
+  const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [held, setHeld] = useState<{ id: string; rect: BubbleRect } | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
   const keyboard = useKeyboardState();
   useEffect(() => {
     if (keyboard.isVisible) scroll.current?.scrollToEnd({ animated: true });
   }, [keyboard.isVisible]);
   const s = state.bots[id];
+  const decided = useRef(false);
+  const [unread, setUnread] = useState<string | null>(null);
+  const latest = s?.items.at(-1)?.at ?? 0;
+  useEffect(() => {
+    if (!s?.items.length) return;
+    if (!decided.current) {
+      decided.current = true;
+      setUnread(firstUnread(s.items, Number(SecureStore.getItem(readKey(s.bot.id)) ?? 0)));
+    }
+    if (stuck.current) SecureStore.setItem(readKey(s.bot.id), String(latest));
+  }, [s, latest]);
+  const lastId = s?.items.at(-1)?.id;
+  const lastMine = s?.items.at(-1)?.kind === "user";
+  useEffect(() => {
+    if (!lastId || !lastMine) return;
+    stuck.current = true;
+    scroll.current?.scrollToEnd({ animated: true });
+  }, [lastId, lastMine]);
+  const showOriginal = (itemId: string) => {
+    const y = positions.current.get(itemId);
+    if (y === undefined) return;
+    stuck.current = false;
+    scroll.current?.scrollTo({ y: Math.max(0, y - insets.top - 140), animated: true });
+    setFlash(null);
+    setTimeout(() => setFlash(itemId), 30);
+  };
   useFocusEffect(
     useCallback(() => {
       ChittiNotifications?.setBotOnScreen(id);
@@ -157,6 +203,10 @@ export default function Chat() {
       </View>
     );
   const status = summarize(s).status;
+  const ids = new Set(s.items.map((i) => i.id));
+  const present = (itemId: string) => ids.has(itemId);
+  const heldItem = held ? s.items.find((i): i is Talk => i.id === held.id && isTalk(i)) : undefined;
+  const replying = s.items.find((i): i is Talk => i.id === replyTo && isTalk(i)) ?? null;
   const out: ReactNode[] = [];
   let day = "";
   for (const item of s.items) {
@@ -174,7 +224,33 @@ export default function Chat() {
         </T>,
       );
     }
-    out.push(<Item key={item.id} item={item} working={Boolean(s.turn)} />);
+    if (item.id === unread)
+      out.push(
+        <View key="new" style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 8, marginBottom: 4 }}>
+          <View style={{ flex: 1, height: 1, backgroundColor: `${c.need}59` }} />
+          <T v="cap" color={c.need}>
+            New
+          </T>
+          <View style={{ flex: 1, height: 1, backgroundColor: `${c.need}59` }} />
+        </View>,
+      );
+    out.push(
+      isTalk(item) ? (
+        <View key={item.id} onLayout={(e) => positions.current.set(item.id, e.nativeEvent.layout.y)}>
+          <Message
+            item={item}
+            present={present}
+            flash={flash === item.id}
+            hidden={held?.id === item.id}
+            onReply={() => setReplyTo(item.id)}
+            onHold={(rect) => setHeld({ id: item.id, rect })}
+            onQuote={showOriginal}
+          />
+        </View>
+      ) : (
+        <Item key={item.id} item={item} working={Boolean(s.turn)} />
+      ),
+    );
   }
   const streaming = Object.values(live).filter((l) => l.botId === id);
   for (const l of streaming)
@@ -220,7 +296,21 @@ export default function Chat() {
       <View style={{ flex: 1 }}>
         <ScrollView
           ref={scroll}
-          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+          onContentSizeChange={() => {
+            if (stuck.current) scroll.current?.scrollToEnd({ animated: false });
+            else {
+              grew.current = true;
+              setAway(true);
+            }
+          }}
+          onScroll={(e) => {
+            const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+            const fromBottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
+            stuck.current = fromBottom < 80;
+            if (stuck.current) grew.current = false;
+            setAway(!stuck.current && (fromBottom > JUMP_AFTER || grew.current));
+          }}
+          scrollEventThrottle={64}
           contentContainerStyle={{
             paddingTop: insets.top + 72,
             paddingBottom: composerHeight + keyboard.height + 8,
@@ -289,7 +379,40 @@ export default function Chat() {
             <Monitor size={20} color={c.ink} strokeWidth={1.75} />
           </Fab>
         </View>
-        <Composer botId={id} working={Boolean(s.turn)} onHeight={setComposerHeight} />
+        {away ? (
+          <View
+            style={{
+              position: "absolute",
+              alignSelf: "center",
+              bottom: composerHeight + keyboard.height - 8,
+            }}
+          >
+            <Fab
+              label="Jump to latest"
+              onPress={() => {
+                stuck.current = true;
+                scroll.current?.scrollToEnd({ animated: true });
+              }}
+            >
+              <ArrowDown size={20} color={c.ink} strokeWidth={1.75} />
+            </Fab>
+          </View>
+        ) : null}
+        <Composer
+          botId={id}
+          working={Boolean(s.turn)}
+          onHeight={setComposerHeight}
+          replying={replying}
+          onCancelReply={() => setReplyTo(null)}
+        />
+        {held && heldItem ? (
+          <Tapback
+            item={heldItem}
+            rect={held.rect}
+            onReply={() => setReplyTo(heldItem.id)}
+            onClose={() => setHeld(null)}
+          />
+        ) : null}
       </View>
     </View>
   );
