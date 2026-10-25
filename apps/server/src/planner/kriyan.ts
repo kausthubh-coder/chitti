@@ -121,7 +121,7 @@ export function kriyanAuth(opts: { file: string; mcp?: string; fetcher?: typeof 
       const started = state ? pending.get(state) : undefined;
       if (state) pending.delete(state);
       if (error) return `kriyan said: ${error}`;
-      if (!started || !code || Date.now() - started.at > 15 * 60_000)
+      if (!started || !code || Date.now() - started.at > 30 * 60_000)
         return "That sign-in link is old. Start again from the card in Chitti.";
       try {
         keep(

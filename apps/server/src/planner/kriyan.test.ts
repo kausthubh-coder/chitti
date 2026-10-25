@@ -104,7 +104,7 @@ test("planner_connect opens kriyan's sign-in in Chitti's Chrome with the callbac
     `https://kriyan.example/authorize?redirect_uri=${encodeURIComponent("http://127.0.0.1:4870/api/kriyan/callback")}`,
   ]);
   expect(steps).toStartWith(
-    `Sign-in address (valid 15 minutes): https://kriyan.example/authorize?redirect_uri=${encodeURIComponent("http://127.0.0.1:4870/api/kriyan/callback")}`,
+    `Sign-in address (valid 30 minutes): https://kriyan.example/authorize?redirect_uri=${encodeURIComponent("http://127.0.0.1:4870/api/kriyan/callback")}`,
   );
   expect(steps).toContain("Opened kriyan's sign-in in a new tab in Chitti's Chrome.");
   expect(steps).toContain("need_you");
