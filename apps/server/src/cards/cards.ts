@@ -147,9 +147,9 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
       action: z.enum(["pay", "submit", "send", "other"]),
       title: z.string().describe("The question on the card, e.g. 'Pay $12.20 to Cloudflare?'"),
       details: z
-        .array(z.tuple([z.string(), z.string()]))
+        .array(z.object({ label: z.string(), value: z.string() }))
         .max(6)
-        .describe("Label and value rows, e.g. ['Card', 'Visa ending 4242']"),
+        .describe("Label and value rows, e.g. [{label:'Card', value:'Visa ending 4242'}]"),
       preview: z
         .string()
         .max(12000)
@@ -163,7 +163,15 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
     run: ({ action, title, details, preview, confirm, decline }, ctx) =>
       post(
         ctx.botId,
-        { type: "approval", action, title, rows: details, ...(preview ? { preview } : {}), confirm, decline },
+        {
+          type: "approval",
+          action,
+          title,
+          rows: details.map((d): [string, string] => [d.label, d.value]),
+          ...(preview ? { preview } : {}),
+          confirm,
+          decline,
+        },
         ctx.signal,
       ),
   });
