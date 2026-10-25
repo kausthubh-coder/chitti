@@ -11,6 +11,8 @@ import { Button, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { BrowserPreview } from "../screen/BrowserPreview";
 
+import { SignInCard } from "./SignInCard";
+
 type CardItem = ChatItemOf<"card">;
 
 export async function confirmWithFingerprint(reason: string) {
@@ -149,6 +151,13 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
     );
   }
   if (item.answer) return null;
+  if (
+    card.type === "login" ||
+    card.type === "login-code" ||
+    card.type === "login-phone" ||
+    card.type === "login-permission"
+  )
+    return <SignInCard item={item} busy={busy} error={error} answer={answer} />;
   if (card.type === "question")
     return (
       <View style={box}>

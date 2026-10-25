@@ -10,6 +10,14 @@ export function answerForModel(card: Card, answer: CardAnswer): string {
     const label = card.options.find((o) => o.key === answer.key)?.label ?? answer.key;
     return `Kausthubh picked ${answer.key}: ${label}.`;
   }
+  if (answer.type === "secret")
+    return answer.result === "saved"
+      ? "Kausthubh entered the login privately; Chitti typed it and saved it to 1Password. Look at the page."
+      : "Kausthubh entered it privately and Chitti typed it. Look at the page.";
+  if (answer.type === "login-permission")
+    return answer.decision === "no"
+      ? "Kausthubh said no to using that login."
+      : "Kausthubh allowed that login. Call sign_in again.";
   if (answer.type === "approve") return "Kausthubh approved. Go ahead.";
   if (answer.type === "decline") return "Kausthubh said no. Don't do it; tell him briefly what you'll do instead.";
   if (answer.type === "handled")
@@ -25,15 +33,25 @@ export function answerItem(card: Card, answer: CardAnswer, botId: string, id: st
     return { kind: "user", id, botId, at, text: `${answer.key}. ${label}` };
   }
   const title =
-    answer.type === "approve"
-      ? `You approved ${card.type === "approval" && card.action === "pay" ? card.confirm.replace(/^Pay\b\s*/i, "") : ""}`.trim()
-      : answer.type === "decline"
-        ? "You said no"
-        : answer.type === "handled"
-          ? answer.how === "took-over"
-            ? `You had the Mac for ${clock(answer.heldMs)}, then gave it back`
-            : "You handled it on your side"
-          : null;
+    answer.type === "secret"
+      ? answer.result === "saved"
+        ? `You signed in${"site" in card ? ` to ${card.site}` : ""} and saved it to 1Password`
+        : card.type === "login-code"
+          ? "You entered the code"
+          : "You signed in privately"
+      : answer.type === "login-permission"
+        ? answer.decision === "no"
+          ? "You said no"
+          : `You let ${botId} use it ${answer.decision === "once" ? "once" : "from now on"}`
+        : answer.type === "approve"
+          ? `You approved ${card.type === "approval" && card.action === "pay" ? card.confirm.replace(/^Pay\b\s*/i, "") : ""}`.trim()
+          : answer.type === "decline"
+            ? "You said no"
+            : answer.type === "handled"
+              ? answer.how === "took-over"
+                ? `You had the Mac for ${clock(answer.heldMs)}, then gave it back`
+                : "You handled it on your side"
+              : null;
   return title ? { kind: "steps", id, botId, at, steps: [{ kind: "you", title }], open: false } : null;
 }
 
@@ -81,8 +99,9 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
     card: Card,
     signal: AbortSignal,
     until: Until | null = null,
+    id = newId(),
   ): Promise<CardAnswer | null> {
-    const id = newId();
+    if (signal.aborted) return null;
     const at = Date.now();
     const watching = until && watch ? watch : null;
     log.append({ type: "item.added", item: { kind: "card", id, botId, at, card, answer: null } });
@@ -115,6 +134,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         return true;
       });
       signal.addEventListener("abort", onAbort, { once: true });
+      if (signal.aborted) onAbort();
     });
     return answer;
   }

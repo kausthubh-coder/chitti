@@ -82,6 +82,15 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       const item = bot(command.botId).items.find((i) => i.id === command.itemId);
       if (item?.kind !== "card") throw new Rejected("That card is gone.");
       if (item.answer) throw new Rejected("That card was already answered.");
+      const c = item.card;
+      const a = command.answer;
+      const valid =
+        c.type === "login" || c.type === "login-code"
+          ? a.type === "secret" || a.type === "dismissed" || a.type === "handled"
+          : c.type === "login-permission"
+            ? a.type === "login-permission" || a.type === "dismissed"
+            : a.type !== "secret" && a.type !== "login-permission";
+      if (!valid) throw new Rejected("That answer does not belong to this card.");
       const echo = answerItem(item.card, command.answer, command.botId, newId(), now);
       return [
         { type: "card.answered", botId: command.botId, itemId: item.id, answer: command.answer },
@@ -203,7 +212,15 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
     case "device.register":
       return [{ type: "device.registered", device: { ...command.device, at: now } }];
     case "rule.set":
-      return [{ type: "rule.set", app: command.app, group: command.group, action: command.action }];
+      return [
+        {
+          type: "rule.set",
+          app: command.app,
+          group: command.group,
+          action: command.action,
+          ...(command.botId ? { botId: command.botId } : {}),
+        },
+      ];
     case "screen.take": {
       if (command.botId) bot(command.botId);
       const screen = command.screen ?? "desktop";

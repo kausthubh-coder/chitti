@@ -25,7 +25,8 @@
     "e2e:duo": "bun apps/server/src/cards/duo.e2e.ts",
     "e2e:kriyan": "bun apps/server/src/planner/kriyan.e2e.ts",
     "tokens": "node scripts/tokens.mjs",
-    "android:release": "node scripts/android-release.mjs"
+    "android:release": "node scripts/android-release.mjs",
+    "e2e:signin": "bun apps/server/src/logins/signin.e2e.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",

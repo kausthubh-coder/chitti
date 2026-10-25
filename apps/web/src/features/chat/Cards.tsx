@@ -7,6 +7,8 @@ import { takeOver, useScreenView, watch } from "../screen/screenStore";
 import { useBrowserStream } from "../screen/useBrowserStream";
 import { useSnapshot } from "../screen/useSnapshot";
 
+import { SignInCard } from "./SignInCard";
+
 type CardItem = ChatItemOf<"card">;
 
 function useAnswer(item: CardItem) {
@@ -93,6 +95,8 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
     );
   }
   if (item.answer) return null;
+  if (c.type === "login" || c.type === "login-code" || c.type === "login-phone" || c.type === "login-permission")
+    return <SignInCard item={item} busy={busy} error={error} answer={answer} />;
   const err = error ? <p className="err">{error}</p> : null;
   if (c.type === "question")
     return (

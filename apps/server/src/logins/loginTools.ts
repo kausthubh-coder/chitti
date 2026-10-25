@@ -1,124 +1,346 @@
+import type { Card, CardAnswer, SecretSubmission } from "@chitti/core/protocol";
+import { loginRuleFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
+import type { Cards } from "../cards/cards.ts";
+import { leftHost } from "../cards/leaving.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import type { Cdp } from "./cdp.ts";
-import type { ChittiChrome } from "./chittiChrome.ts";
-import { hostOf } from "./hosts.logic.ts";
-import type { LoginSource } from "./onepassword.ts";
+import type { ChittiChrome, Target } from "./chittiChrome.ts";
+import { exactHost, hostOf, signInHost, siteOf } from "./hosts.logic.ts";
+import { type LoginFields, type LoginPage, readLoginPage } from "./loginPage.logic.ts";
 import type { PasskeyStore } from "./passkeys.ts";
+import { typeCredentials, type Vault } from "./vault.ts";
 
-const FIND_FIELDS = `(() => {
-  const visible = (el) => el && el.offsetParent !== null && !el.disabled && !el.readOnly;
-  const named = (i) => /user|email|login|loginfmt|unity|j_username/i.test(i.name + " " + i.id + " " + i.autocomplete);
-  const password = [...document.querySelectorAll('input[type="password"]')].find(visible);
-  const inputs = [...(password?.form ?? document).querySelectorAll("input")].filter(visible);
-  const user = password
-    ? inputs.slice(0, inputs.indexOf(password)).reverse().find((i) => /^(email|text|tel)$/.test(i.type) || named(i))
-    : inputs.find((i) => i.type === "email" || (/^(text|tel)$/.test(i.type) && named(i)));
-  if (!password && !user) return null;
-  if (user) user.setAttribute("data-chitti", "user");
-  if (password) password.setAttribute("data-chitti", "pass");
-  return { user: Boolean(user), pass: Boolean(password), typed: Boolean(user && user.value) };
-})()`;
+const ONCE_MS = 5 * 60_000;
 
-const SUBMIT = `(() => {
-  const field = document.querySelector('[data-chitti="pass"]') ?? document.querySelector('[data-chitti="user"]');
-  const form = field?.form;
-  const pick = (root) => [...root.querySelectorAll('button, input[type="submit"]')].find(
-    (b) => b.offsetParent !== null && !b.disabled && (b.type === "submit" || /next|sign in|log ?in|continue|submit|proceed/i.test(b.textContent + " " + b.value)),
-  );
-  const button = pick(form ?? document);
-  try {
-    if (form) form.requestSubmit(button && button.form === form && button.type === "submit" ? button : undefined);
-    else button?.click();
-  } catch {
-    button?.click();
+export async function inspectLogin(cdp: Cdp, host: string): Promise<LoginPage> {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    try {
+      const { result } = await cdp.send<{ result: { value?: { fields: LoginFields; text: string } } }>(
+        "Runtime.evaluate",
+        {
+          expression: `(() => {
+      if (document.readyState === 'loading' || location.hostname !== ${JSON.stringify(host)}) return null;
+      const visible = (e) => e.getClientRects().length && !e.disabled && !e.readOnly;
+      const inputs = [...document.querySelectorAll('input')].filter(visible);
+      const named = (e) => /user|loginfmt|j_username/i.test(e.name + ' ' + e.id);
+      return {
+        fields: {
+          password: inputs.some(e => e.type === 'password'),
+          username: inputs.some(e => e.type === 'email' || named(e)),
+          code: inputs.some(e => e.autocomplete === 'one-time-code' || /otp|verification.?code|passcode|sms.?code/i.test(e.name + ' ' + e.id)),
+        },
+        text: (document.body?.innerText ?? '').slice(0, 4000),
+      };
+    })()`,
+          returnByValue: true,
+        },
+      );
+      if (result.value) return readLoginPage(result.value.fields, result.value.text);
+    } catch {}
+    await Bun.sleep(100);
   }
-  document.querySelectorAll("[data-chitti]").forEach((el) => el.removeAttribute("data-chitti"));
-})()`;
-
-async function typeInto(cdp: Cdp, which: "user" | "pass", text: string) {
-  await cdp.send("Runtime.evaluate", {
-    expression: `(() => { const el = document.querySelector('[data-chitti="${which}"]'); el.focus(); el.select(); })()`,
-  });
-  await cdp.send("Input.insertText", { text });
+  throw new Error("The sign-in page moved. Open sign-in again.");
 }
+
+type Pending = {
+  botId: string;
+  host: string;
+  target: Target;
+  type: "login" | "code";
+  signal: AbortSignal;
+  busy: boolean;
+  chrome: ChittiChrome;
+  loginId: string | null;
+};
+
+type Once = { id: string; at: number; targetId: string; next: "password" | "code" };
 
 export function loginTools(deps: {
   chromeFor: (botId: string) => Promise<ChittiChrome>;
-  logins: LoginSource;
+  vault: Vault;
   passkeys: PasskeyStore;
   log: EventLog;
+  cards: Cards;
+  answer: (botId: string, itemId: string, answer: CardAnswer) => void;
 }) {
-  const open = defineTool({
-    name: "open_sign_in",
-    description:
-      "Open a site's sign-in page in Chitti's own Chrome window on the Mac, with Chitti's passkey ready for that site. Then use fill_login to type the saved password, or let the site use the passkey. You can look at and click that window with computer use.",
-    input: z.object({ url: z.string().url() }),
-    async run({ url }, { botId }) {
-      const chrome = await deps.chromeFor(botId);
-      const host = hostOf(url);
-      if (!host) return "That isn't a web address.";
-      const target = await chrome.open(url);
-      const cdp = await chrome.connect(target);
-      await deps.passkeys.attach(cdp, host);
-      const hasPasskey = (await deps.passkeys.sites()).some((s) => host.endsWith(s));
-      return `Opened ${host} in Chitti's browser.${hasPasskey ? " Chitti has a passkey for this site; choose the passkey option if the page offers it." : ""}`;
-    },
-  });
+  const pending = new Map<string, Pending>();
+  const active = new Set<string>();
+  const onces = new Map<string, Once>();
 
-  const fill = defineTool({
-    name: "fill_login",
-    description:
-      "Type Kausthubh's saved username and password from 1Password into the sign-in form open in Chitti's browser (the chitti_chrome tab works), and submit it. You never see the password. On a two-step sign-in (username page, then password page) call it once per page. Answers 'filled' or why it failed.",
-    input: z.object({
-      site: z.string().describe("The sign-in page's address or host, e.g. 'shib.ncsu.edu'"),
-      item: z
-        .string()
-        .optional()
-        .describe("The 1Password item's title, when several logins match or the page needs a specific one"),
-    }),
-    async run({ site, item }, { botId }) {
-      const chrome = await deps.chromeFor(botId);
-      const host = hostOf(site);
-      if (!host) return "failed: that isn't a site address";
-      const target = await chrome.pageFor(host);
-      if (!target) return `failed: ${host} isn't open in Chitti's browser; open it first`;
-      const found = await deps.logins.secretFor(hostOf(target.url) ?? host, item ?? null);
-      if ("error" in found) return `failed: ${found.error}`;
-      const secret = found.secret;
-      const cdp = await chrome.connect(target);
+  const used = (botId: string, host: string) =>
+    deps.log.append({
+      type: "tool.used",
+      use: {
+        id: crypto.randomUUID(),
+        botId,
+        app: "1password",
+        tool: `sign_in ${host}`,
+        outcome: "allowed",
+        at: Date.now(),
+      },
+    });
+
+  async function privateCard(task: Omit<Pending, "busy">, sentTo?: string) {
+    const id = crypto.randomUUID();
+    pending.set(id, { ...task, busy: false });
+    const site = siteOf(task.host);
+    const card: Card =
+      task.type === "login"
+        ? { type: "login", host: task.host, site }
+        : { type: "login-code", host: task.host, site, ...(sentTo ? { sentTo } : {}) };
+    try {
+      const answer = await deps.cards.ask(task.botId, card, task.signal, null, id);
+      if (task.loginId && loginRuleFor(deps.log.state(), task.botId, task.loginId) === "never")
+        return "Login permission declined.";
+      if (answer?.type === "secret")
+        return answer.result === "saved"
+          ? "saved: he entered a new login, Chitti typed it and saved it to 1Password. Look at the page; call sign_in again for a second step."
+          : "typed: he entered it privately and Chitti typed it. Look at the page; call sign_in again for a second step.";
+      if (answer?.type === "handled") return "He handled it on the screen. Look at the page before you continue.";
+      if (answer?.type === "dismissed")
+        return "He closed the sign-in card. Stop and tell him in one line what you needed.";
+      return "No answer yet. Stop here and tell him in one short line that you're waiting on the sign-in card.";
+    } finally {
+      pending.delete(id);
+      const item = deps.log.state().bots[task.botId]?.items.find((i) => i.id === id);
+      if (item?.kind === "card" && !item.answer) deps.answer(task.botId, id, { type: "dismissed" });
+    }
+  }
+
+  async function permitted(botId: string, host: string, id: string, reason: string | undefined, signal: AbortSignal) {
+    const rule = loginRuleFor(deps.log.state(), botId, id);
+    if (rule !== "ask") return rule === "allow";
+    const bots = Object.keys(deps.log.state().bots);
+    const owner = bots.find((b) => b !== botId && loginRuleFor(deps.log.state(), b, id) === "allow") ?? null;
+    const answer = await deps.cards.ask(
+      botId,
+      { type: "login-permission", host, site: siteOf(host), itemId: id, owner, ...(reason ? { reason } : {}) },
+      signal,
+    );
+    if (!answer) return "waiting";
+    if (answer.type !== "login-permission" || answer.decision === "no") return false;
+    if (answer.decision === "always")
+      deps.log.append({ type: "rule.set", app: `login:${id}`, group: "read", botId, action: "allow" });
+    return true;
+  }
+
+  async function approveOnPhone(
+    chrome: ChittiChrome,
+    target: Target,
+    host: string,
+    page: LoginPage,
+    reason: string | undefined,
+    botId: string,
+    signal: AbortSignal,
+  ) {
+    const until = async () => {
+      const pages = await chrome.pages();
+      const moved = await leftHost(
+        new Set([target.id]),
+        host,
+        pages.map((p) => ({
+          id: p.id,
+          host: hostOf(p.url),
+          path: URL.canParse(p.url) ? new URL(p.url).pathname : "",
+          text: () => chrome.textOf(p),
+        })),
+      );
+      if (moved) return moved;
+      const current = pages.find((t) => t.id === target.id);
+      if (!current || !exactHost(hostOf(current.url) ?? "", host)) return "done" as const;
+      const connection = await chrome.connect(current);
       try {
-        const fields = await cdp.send<{ result: { value: { user: boolean; pass: boolean; typed: boolean } | null } }>(
-          "Runtime.evaluate",
-          { expression: FIND_FIELDS, returnByValue: true },
-        );
-        const page = fields.result.value;
-        if (!page) return `failed: no sign-in field on the ${host} page`;
-        if (page.user && secret.username) await typeInto(cdp, "user", secret.username);
-        else if (page.user && !page.typed && !page.pass)
-          return "failed: the saved login has no username; type the username or email yourself, then call fill_login on the password page";
-        if (page.pass) await typeInto(cdp, "pass", secret.password);
-        await cdp.send("Runtime.evaluate", { expression: SUBMIT });
-        deps.log.append({
-          type: "tool.used",
-          use: {
-            id: crypto.randomUUID(),
-            botId,
-            app: "1password",
-            tool: `fill_login ${host}`,
-            outcome: "allowed",
-            at: Date.now(),
-          },
-        });
-        if (!page.pass)
-          return "filled the username; the next page should ask for the password, so call fill_login again once it shows";
-        return page.user && secret.username ? "filled" : "filled (password only)";
+        const now = await inspectLogin(connection, host);
+        return now.login ? ("back" as const) : now.phone ? false : ("done" as const);
       } finally {
-        cdp.close();
+        connection.close();
+      }
+    };
+    const answer = await deps.cards.ask(
+      botId,
+      {
+        type: "login-phone",
+        host,
+        site: siteOf(host),
+        ...(reason ? { reason } : {}),
+        ...(page.number ? { number: page.number } : {}),
+      },
+      signal,
+      until,
+    );
+    if (answer?.type === "handled") return "He approved it. Look at the page before you continue.";
+    if (answer?.type === "dismissed")
+      return "The page went back to sign-in or he closed the card. Look at the page again before you try once more.";
+    return "No answer yet. Stop here and tell him in one short line that you're waiting on his phone approval.";
+  }
+
+  const signIn = defineTool({
+    name: "sign_in",
+    description:
+      "Sign in on the sign-in page open in your Chitti Chrome. Pass the page's exact host (e.g. 'account.cengage.com'). Chitti types the saved 1Password login for exactly that host if you're allowed to use it, or asks Kausthubh through a private card; you never see passwords or codes. Call it again on each next page: the password page of a two-step sign-in, an authenticator or SMS code page, a Duo push, Google prompt or Microsoft number match (that shows an 'Approve on your phone' card that clears itself). OAuth buttons, captchas and security keys: use need_you. Click through the other pages yourself; never ask for a password or code in chat.",
+    input: z.object({
+      site: z.string().max(2048).describe("The sign-in page's exact host or address, e.g. 'account.cengage.com'"),
+      reason: z
+        .string()
+        .max(200)
+        .optional()
+        .describe(
+          "One short sentence he sees on the card: why you need this login, or what the page says, e.g. 'I want to check a Cengage receipt.' or 'Duo sent a push to \"Android\".'",
+        ),
+      item: z.string().optional().describe("The 1Password item ID, only when several saved logins match this host"),
+      step: z.enum(["login", "authenticator", "sms", "phone"]).optional(),
+    }),
+    async run({ site, reason, item, step }, { botId, signal }) {
+      const host = signInHost(site);
+      if (!host) return "failed: pass the sign-in page's full host, like account.cengage.com";
+      const key = `${botId}:${host}`;
+      if (active.has(key)) return "A sign-in for this site is already waiting. Use its card.";
+      active.add(key);
+      let cdp: Cdp | null = null;
+      try {
+        const chrome = await deps.chromeFor(botId);
+        const target =
+          (await chrome.pages()).find((t) => exactHost(hostOf(t.url) ?? "", host)) ??
+          (await chrome.open(URL.canParse(site) ? site : `https://${host}`));
+        cdp = await chrome.connect(target);
+        await deps.passkeys.attach(cdp, host);
+        const page = await inspectLogin(cdp, host);
+        const phase = step ?? (page.code ? (page.sms ? "sms" : "authenticator") : page.phone ? "phone" : "login");
+        if (phase === "phone") return await approveOnPhone(chrome, target, host, page, reason, botId, signal);
+        if (phase === "login" ? !page.login : !page.code) {
+          const answer = await deps.cards.ask(
+            botId,
+            {
+              type: "blocked",
+              reason: `Sign-in on ${host} needs you: this page has no form Chitti can fill safely (OAuth, a captcha, a security key or an embedded frame).`,
+              screen: "tab",
+              target: host,
+            },
+            signal,
+          );
+          return answer?.type === "handled"
+            ? "He handled it on the screen. Look at the page before you continue."
+            : "No answer yet. Stop here and tell him in one short line that you're waiting on the card.";
+        }
+        const matching = (await deps.vault.list()).filter(
+          (i) => i.category === "LOGIN" && i.hosts.some((h) => exactHost(h, host)),
+        );
+        const items = item ? matching.filter((i) => i.id === item) : matching;
+        if (item && !items.length) return "failed: that item is not saved for this exact host";
+        const task = { botId, host, target, signal, chrome };
+        if (!items.length)
+          return await privateCard({ ...task, type: phase === "login" ? "login" : "code", loginId: null }, page.sentTo);
+        if (items.length > 1)
+          return `failed: several saved logins match ${host} (${items.map((i) => `${i.title}: ${i.id}`).join(", ")}); pass item with one ID`;
+        const picked = items[0]!;
+        const once = onces.get(key);
+        const sameSignIn =
+          once?.id === picked.id &&
+          once.targetId === target.id &&
+          Date.now() - once.at < ONCE_MS &&
+          (phase === "login" ? once.next === "password" && page.password && !page.username : once.next === "code");
+        if (loginRuleFor(deps.log.state(), botId, picked.id) === "never") return "Login permission declined.";
+        const allowed = sameSignIn || (await permitted(botId, host, picked.id, reason, signal));
+        if (allowed === "waiting")
+          return "No answer yet. Stop here and tell him in one short line that you're waiting on the Allow card; his answer will arrive as a new message.";
+        if (!allowed) return "Login permission declined.";
+        if (signal.aborted) return "Sign-in stopped.";
+        if (phase === "sms") {
+          onces.set(key, { id: picked.id, at: Date.now(), targetId: target.id, next: "code" });
+          return await privateCard({ ...task, type: "code", loginId: picked.id }, page.sentTo);
+        }
+        if (phase === "authenticator") {
+          if (!(await deps.vault.typeOtp(cdp, host, picked.id)))
+            return await privateCard({ ...task, type: "code", loginId: picked.id }, page.sentTo);
+          onces.delete(key);
+        } else {
+          await deps.vault.typeSaved(cdp, host, picked.id);
+          onces.set(key, {
+            id: picked.id,
+            at: Date.now(),
+            targetId: target.id,
+            next: page.password ? "code" : "password",
+          });
+        }
+        used(botId, host);
+        return "typed: Chitti typed the saved login and submitted. Look at the page; call sign_in again for a password page or second step.";
+      } catch {
+        return "failed: sign-in could not finish. Look at the page, or use need_you for Take over; no credential was returned.";
+      } finally {
+        cdp?.close();
+        active.delete(key);
       }
     },
   });
 
-  return [open, fill];
+  return {
+    tools: [signIn],
+    async submit(input: SecretSubmission): Promise<{ ok: boolean; error?: string }> {
+      const task = pending.get(input.itemId);
+      const item = deps.log.state().bots[input.botId]?.items.find((i) => i.id === input.itemId);
+      if (
+        !task ||
+        task.botId !== input.botId ||
+        task.signal.aborted ||
+        task.type !== input.type ||
+        item?.kind !== "card" ||
+        item.answer
+      )
+        return { ok: false, error: "This sign-in card expired. Ask the bot to sign in again." };
+      if (task.busy) return { ok: false, error: "This form is already being submitted." };
+      if (task.loginId && loginRuleFor(deps.log.state(), task.botId, task.loginId) === "never") {
+        deps.answer(task.botId, input.itemId, { type: "dismissed" });
+        return { ok: false, error: "This bot is no longer allowed to use this login." };
+      }
+      task.busy = true;
+      let cdp: Cdp | null = null;
+      try {
+        const target = (await task.chrome.pages()).find(
+          (t) => t.id === task.target.id && exactHost(hostOf(t.url) ?? "", task.host),
+        );
+        if (!target) throw new Error("page moved");
+        cdp = await task.chrome.connect(target);
+        const page = await inspectLogin(cdp, task.host);
+        if (task.signal.aborted) throw new Error("stopped");
+        await typeCredentials(
+          cdp,
+          task.host,
+          input.type === "code" ? { code: input.code } : { username: input.username, password: input.password },
+        );
+        let result: "saved" | "typed" = "typed";
+        if (input.type === "login" && input.save) {
+          const saved = await deps.vault.save(task.host, input);
+          if (saved.created) {
+            result = "saved";
+            deps.log.append({
+              type: "rule.set",
+              app: `login:${saved.id}`,
+              group: "read",
+              botId: task.botId,
+              action: "allow",
+            });
+            onces.set(`${task.botId}:${task.host}`, {
+              id: saved.id,
+              at: Date.now(),
+              targetId: target.id,
+              next: page.password ? "code" : "password",
+            });
+          }
+        }
+        used(task.botId, task.host);
+        deps.answer(task.botId, input.itemId, { type: "secret", result });
+        return { ok: true };
+      } catch {
+        return {
+          ok: false,
+          error: "Couldn't type or save this login. Check the page, then try again. Your form was cleared.",
+        };
+      } finally {
+        task.busy = false;
+        cdp?.close();
+      }
+    },
+  };
 }

@@ -1,7 +1,14 @@
 import { existsSync } from "node:fs";
 import { connect, type Socket as TcpSocket } from "node:net";
 import { join, normalize } from "node:path";
-import { BrowserInput, ClientMessage, Command, type ServerMessage } from "@chitti/core/protocol";
+import {
+  BrowserInput,
+  ClientMessage,
+  Command,
+  type Receipt,
+  SecretSubmission,
+  type ServerMessage,
+} from "@chitti/core/protocol";
 import type { ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
 import { AddAccountRequest, addAccount, completeAccount, connectionsView } from "../connections/view.ts";
@@ -29,6 +36,10 @@ export function identity(req: Request, remote: string | null) {
 export function startHttp(opts: { port: number; host: string; webDist: string; version: string; chitti: Chitti }) {
   const { chitti } = opts;
   const send = (ws: ServerWebSocket<ChittiData>, message: ServerMessage) => ws.send(JSON.stringify(message));
+  const dispatchFromClient = (commandId: string, command: Command): Receipt =>
+    command.type === "card.answer" && command.answer.type === "secret"
+      ? { commandId, ok: false, error: "A sign-in card is answered through its private form." }
+      : chitti.dispatch(commandId, command);
 
   function onChittiMessage(ws: ServerWebSocket<ChittiData>, raw: string | Buffer) {
     let parsed: ClientMessage;
@@ -57,7 +68,7 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
       );
       return;
     }
-    send(ws, { type: "receipt", receipt: chitti.dispatch(parsed.commandId, parsed.command) });
+    send(ws, { type: "receipt", receipt: dispatchFromClient(parsed.commandId, parsed.command) });
   }
 
   return Bun.serve<ChittiData | VncData | BrowserData>({
@@ -66,7 +77,10 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
     idleTimeout: 120,
     async fetch(req, server) {
       const url = new URL(req.url);
-      if (url.pathname === "/mcp") return chitti.gateway.handle(req);
+      if (url.pathname === "/mcp") {
+        server.timeout(req, 0);
+        return chitti.gateway.handle(req);
+      }
       if (url.pathname === "/api/health")
         return Response.json({ ok: true, version: opts.version, seq: chitti.log.state().seq });
       const user = identity(req, server.requestIP(req)?.address ?? null);
@@ -131,12 +145,30 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         );
         return saved ? Response.json(saved) : new Response("no such bot", { status: 404 });
       }
+      if (url.pathname === "/api/sign-in/secret" && req.method === "POST") {
+        const headers = { "cache-control": "no-store" };
+        if (req.headers.get("x-chitti") !== "1" || !sameOrigin(req) || req.headers.get("authorization"))
+          return Response.json({ ok: false, error: "Forbidden" }, { status: 403, headers });
+        if (Number(req.headers.get("content-length") ?? 0) > 16384)
+          return Response.json({ ok: false, error: "Form too large" }, { status: 413, headers });
+        const raw = await req.text();
+        if (raw.length > 16384) return Response.json({ ok: false, error: "Form too large" }, { status: 413, headers });
+        const input = SecretSubmission.safeParse(
+          await Promise.resolve()
+            .then(() => JSON.parse(raw))
+            .catch(() => null),
+        );
+        if (!input.success)
+          return Response.json({ ok: false, error: "Check the sign-in fields." }, { status: 400, headers });
+        const result = (await chitti.signIns?.submit(input.data)) ?? { ok: false, error: "Sign-in is unavailable." };
+        return Response.json(result, { status: result.ok ? 200 : 409, headers });
+      }
       if (url.pathname === "/api/commands" && req.method === "POST") {
         const body = (await req.json()) as { commandId?: string; command?: unknown };
         const command = Command.safeParse(body.command);
         if (!command.success || !body.commandId)
           return Response.json({ ok: false, error: "bad command" }, { status: 400 });
-        return Response.json(chitti.dispatch(body.commandId, command.data));
+        return Response.json(dispatchFromClient(body.commandId, command.data));
       }
       if (url.pathname === "/api/usage") return Response.json(chitti.usage());
       if (url.pathname === "/api/skills") return Response.json(chitti.skills());
@@ -248,7 +280,11 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
 function sameOrigin(req: Request) {
   const origin = req.headers.get("origin");
   if (!origin) return true;
-  return new URL(origin).host === (req.headers.get("x-forwarded-host") ?? req.headers.get("host"));
+  try {
+    return new URL(origin).host === (req.headers.get("x-forwarded-host") ?? req.headers.get("host"));
+  } catch {
+    return false;
+  }
 }
 
 function serveWeb(dist: string, pathname: string) {

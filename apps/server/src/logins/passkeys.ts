@@ -87,7 +87,7 @@ export function passkeyStore(file: string, key: KeySource) {
       });
       const all = await load();
       for (const [rpId, creds] of Object.entries(all)) {
-        if (!host.endsWith(rpId)) continue;
+        if (host !== rpId && !host.endsWith(`.${rpId}`)) continue;
         for (const c of creds) await cdp.send("WebAuthn.addCredential", { authenticatorId, credential: c });
       }
       const persist = (p: Record<string, unknown>) => {

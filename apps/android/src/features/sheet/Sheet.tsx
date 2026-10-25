@@ -11,7 +11,7 @@ import { useTheme } from "../../lib/theme";
 const CLOSE_DISTANCE = 120;
 const CLOSE_VELOCITY = 900;
 
-export function Sheet({ children, top = false }: { children: ReactNode; top?: boolean }) {
+export function Sheet({ children, top = false, footer }: { children: ReactNode; top?: boolean; footer?: ReactNode }) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const drag = useSharedValue(0);
@@ -67,6 +67,7 @@ export function Sheet({ children, top = false }: { children: ReactNode; top?: bo
         >
           {children}
         </ScrollView>
+        {footer ? <View style={{ paddingHorizontal: 24, paddingTop: 12 }}>{footer}</View> : null}
       </Animated.View>
     </KeyboardAvoidingView>
   );

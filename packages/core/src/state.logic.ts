@@ -82,7 +82,10 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return withNote(ran, event, r.botId, `Ran routine "${r.title}"`);
     }
     case "rule.set":
-      return { ...next, rules: { ...state.rules, [`${event.app}:${event.group}`]: event.action } };
+      return {
+        ...next,
+        rules: { ...state.rules, [`${event.botId ? `${event.botId}:` : ""}${event.app}:${event.group}`]: event.action },
+      };
     case "device.registered":
       return { ...next, devices: { ...state.devices, [event.device.id]: event.device } };
     case "tool.used":
@@ -259,6 +262,10 @@ function cardLine(card: Card): string {
   if (card.type === "question") return card.prompt;
   if (card.type === "approval") return card.title;
   if (card.type === "blocked") return `${card.reason} Tap to take over.`;
+  if (card.type === "login") return `Sign in to ${card.site}`;
+  if (card.type === "login-code") return `Enter the code for ${card.site}`;
+  if (card.type === "login-phone") return `Approve the sign-in for ${card.site} on your phone`;
+  if (card.type === "login-permission") return `Allow your ${card.site} login?`;
   return card.note;
 }
 

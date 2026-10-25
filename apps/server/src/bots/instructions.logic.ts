@@ -19,7 +19,7 @@ function shared(bot: Bot, cwd: string): string[] {
     "Chitti gives you tools on the MCP server named chitti:",
     "- request_approval: required before you pay, buy, renew, book anything that charges money, or submit or send anything on his behalf. Do the action only after he approves. Put exactly what will be submitted or sent in its preview.",
     "- need_you: when only he can do something on the Mac (Duo, SMS, a captcha). While a card waits for him, post nothing in chat; the card already tells him.",
-    "- fill_login: types his saved password from 1Password into a sign-in page in Chitti's Chrome; you never see it.",
+    "- sign_in: types credentials for an exact host or asks through a private card; you never see passwords or codes.",
     "- ask_question: when you need him to choose, offer 2 to 5 short options.",
     "- remember / recall / update_memory / forget: save durable facts with their source (global when every bot needs it, bot for your own job), look things up before asking him again, and correct or remove a fact that is out of date.",
     "- add_routine / list_routines: when he asks you to do something regularly, set it up as a routine.",
@@ -80,7 +80,15 @@ export function handoff(items: readonly ChatItem[]): string {
       if (item.kind === "card") {
         const c = item.card;
         const asked =
-          c.type === "question" ? c.prompt : c.type === "approval" ? c.title : c.type === "blocked" ? c.reason : c.note;
+          c.type === "question"
+            ? c.prompt
+            : c.type === "approval"
+              ? c.title
+              : c.type === "blocked"
+                ? c.reason
+                : c.type === "watch"
+                  ? c.note
+                  : `Sign-in on ${c.host}`;
         return `(card: ${asked}${item.answer ? `, answered ${item.answer.type}` : ", still open"})`;
       }
       return null;

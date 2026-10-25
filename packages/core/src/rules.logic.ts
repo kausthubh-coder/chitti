@@ -82,3 +82,11 @@ export const GROUP_LABELS: Record<ToolGroup, string> = {
 export function ruleFor(state: Pick<AppState, "rules">, app: string, group: ToolGroup): RuleAction {
   return state.rules[`${app}:${group}`] ?? DEFAULT_RULES[group];
 }
+
+export function loginRuleKey(botId: string, itemId: string) {
+  return `${botId}:login:${itemId}:read`;
+}
+
+export function loginRuleFor(state: Pick<AppState, "rules">, botId: string, itemId: string): RuleAction {
+  return state.rules[loginRuleKey(botId, itemId)] ?? "ask";
+}

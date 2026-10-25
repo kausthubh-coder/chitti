@@ -29,6 +29,13 @@ description: "Launch Chitti (Bun server, web app) in this checkout, drive it lik
 - Commands without a browser: `curl -s -XPOST 127.0.0.1:$PORT/api/commands -H 'content-type: application/json' -d '{"commandId":"<uuid>","command":{"type":"chat.send","botId":"<id>","text":"..."}}'`, then read `/api/state`.
 - Selectors: options are `.opt` with the label text; approval buttons by exact name (`getByRole("button", { name: "Pay $12.20", exact: true })`); the composer is `getByLabel("Message <bot>")`; the search box is `getByRole("textbox", { name: "Search" })`.
 
+## Private sign-in cards
+
+`bun run build`, then `bun run e2e:signin` (it reads `PORT` and `CHITTI_HOME` from `.env.local`; export them first). It starts the server on your dev port with fake models, a throwaway site on `signin<n>.localhost`, headless Chrome and the built web app, and calls `sign_in` over each bot's MCP endpoint. It checks: new-login card and form (save ticked), SMS card, automatic authenticator code, a second bot's Allow card with Once, the number-match card clearing itself, a cross-host form refused, a framed form falling back to Take over, a forged `saved` answer refused, and `rg` finding the run's random password 0 times in `.chitti-dev/` and the evidence folder. Screenshots of every card at 390 and 1440, light and dark, land in `.agents/reports/signin/`.
+- The vault is the real vault code with a fake `op` CLI (`logins/fakeOp.ts`). `CHITTI_VAULT_PROOF=1` uses the real `agent` vault instead: one create through the shipped `op item create --template /dev/stdin`, a check of the item's `chitti` tag, website and password field, reuse by a second bot, then one delete. That is two 1Password writes; run it only when Kausthubh has said yes.
+- `CHITTI_PROOF_HOLD=1` keeps the server up after the checks, with a login card on inbox and a code card on school, for the Android sheet. Stop it with the PID it prints.
+- Android: start your own emulator (`-read-only` on an AVD nobody else is running, its own `-port`), install the debug APK, `adb reverse` the server and Metro ports, set `debug_http_host`, then `scripts/e2e/adb.sh` with `CHITTI_EMULATOR=<your emulator>`. The app's theme is in its Settings, not the system dark mode.
+
 ## Evidence
 
 Save task evidence under `.agents/reports/<slice>/` (gitignored). Scripts land in `.verify/` (gitignored): `.verify/shots/*.png`, `.verify/e2e/*.png`. Look at the screenshots; a passing script is not proof the screen looks right. For real-harness changes, quote the bot's reply, the harness it ran on and the time it took.

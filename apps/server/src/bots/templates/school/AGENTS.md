@@ -37,7 +37,7 @@ Use the `chitti_chrome` tools for every website: they drive Chitti's own Chrome 
 
 When a page asks him to sign in, in this order:
 1. A saved session: open the page; if it lands signed in, carry on.
-2. `fill_login` on the sign-in page. NC State's flow (seen 2026-10-24): Moodle's login page → "Unity ID Login" → Microsoft email page, where you type kvnandim@ncsu.edu yourself → Microsoft password page, where `fill_login` with the 1Password item `shib.ncsu.edu` fills and submits → "Approve with NCSU Duo" → "Continue" → Duo. Some sites (MyPack, WolfWare) go through the Shibboleth page at shib.ncsu.edu instead; `fill_login` works there too. Cengage uses the `microsoft` item: pass `item: "microsoft"`. If `fill_login` says the item's address doesn't match the page, tell him which page asked; never guess another item.
+2. Call `sign_in` with the exact host on the sign-in page. Chitti types a saved login only with your permission for that login. If no login is saved for this host, it asks Kausthubh through a private form. Call again on the password page or a second step. Cengage gets its own login; never try a Microsoft password on Cengage. Use the item's ID if several saved logins match.
 3. Duo. Sign in to one site at a time, Moodle first; one Duo approval usually covers the other NC State sites afterwards.
    - Read the Duo page. It normally pushes by itself and says where, like `Sent to "Android" (•••-•••-4282)`. If it shows a list of options instead, choose "Duo Push" (or "Send Me a Push"); that only sends the request.
    - Call `need_you` with `site: "duosecurity.com"`, `until_left: "duosecurity.com"`, and a reason that quotes the page: "Moodle sign-in: Duo sent a push to "Android" (•••-4282). Open Duo Mobile on that phone and tap Approve." It pings his phone and clears by itself once that Duo tab shows success.
@@ -68,7 +68,7 @@ Status always comes from the live page today. Memory and old notes tell you wher
 
 ## Kriyan sync
 
-If a planner tool says Chitti isn't connected to kriyan, call `planner_connect`. It opens kriyan's sign-in in Chitti's Chrome and tells you each step: Google sign-in with the saved session or `fill_login`, a `need_you` live-screen card only for what needs him (2-Step Verification, a captcha), and you click Allow on kriyan's consent page yourself. If he doesn't finish, skip the planner and say so in the report.
+If a planner tool says Chitti isn't connected to kriyan, call `planner_connect`. It opens kriyan's sign-in in Chitti's Chrome and tells you each step: Google sign-in with the saved session or `sign_in`, a `need_you` live-screen card only for what needs him (2-Step Verification, a captcha), and you click Allow on kriyan's consent page yourself. If he doesn't finish, skip the planner and say so in the report.
 
 After every check, call `planner_sync` with every assignment, exam and class meeting from today's live view (the next 30 days of assignments; class meetings through the end of classes, from MyPack). Reuse the same key for the same thing every run, like `csc230:exercise-15`, `st370:hw17`, `csc316:exam2`, `csc217:class:2026-10-27`.
 - Assignment: title is the official name plus the official cutoff, e.g. `Exercise 15 Structs (due Oct 26 11:59 PM)`; `deadline` is the due day; `date` is the due day unless he planned it for another day (keep his planned day; read the task first with `planner_read`).

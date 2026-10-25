@@ -79,7 +79,7 @@ When I correct you for the same thing twice, add the rule here and make somethin
 ## Safety
 
 - Production data is `~/.chitti/` and the service on port 4870. Worktrees use `.chitti-dev/` and their own ports. Never write to production data from a worktree.
-- Never print, log or pass to a model a password, code or token: `fill_login` types them, models only see "filled" or "failed".
+- Never print, log or pass to a model a password, code or token: `sign_in` types them, models only see "saved", "typed" or "failed". Secrets stay in `apps/server/src/logins/vault.ts` and the `/api/sign-in/secret` route.
 - The 1Password token lives in the keychain (`op-agent-token`); read it at runtime, never copy it into files.
 - Payments and submissions always wait for his approval card.
 - Bots reach accounts only through Chitti's MCP (`chitti`). His claude.ai connectors and the friend's ChatGPT apps stay off for bots: `strictMcpConfig` plus `ENABLE_CLAUDEAI_MCP_SERVERS=false` in the Claude harness, `features.apps=false` in the Codex harness. On 2026-10-24 a seeded bot on real Claude searched his school Gmail through a connector.

@@ -1,0 +1,343 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { alertFor } from "@chitti/core/notify.logic";
+import { CardAnswer, type ChatItemOf, SecretSubmission } from "@chitti/core/protocol";
+import { loginRuleFor } from "@chitti/core/rules.logic";
+import { createCards } from "../cards/cards.ts";
+import { decide } from "../commands/commands.logic.ts";
+import { openEventLog } from "../events/eventLog.ts";
+import type { ChittiChrome } from "./chittiChrome.ts";
+import { type FakeLogin, fakeOp, totpNow } from "./fakeOp.ts";
+import type { LoginFields } from "./loginPage.logic.ts";
+import { loginTools } from "./loginTools.ts";
+import type { PasskeyStore } from "./passkeys.ts";
+import { onePassword } from "./vault.ts";
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  for (const clean of cleanups.splice(0)) clean();
+});
+
+type Page = { fields: LoginFields; text: string };
+const PASSWORD_PAGE: Page = { fields: { password: true, username: true, code: false }, text: "Sign in to Cengage" };
+const SMS_PAGE: Page = {
+  fields: { password: false, username: false, code: true },
+  text: "We texted a code to •••-4282.",
+};
+const TOTP_PAGE: Page = {
+  fields: { password: false, username: false, code: true },
+  text: "Enter the code from your authenticator app",
+};
+const SAVED: FakeLogin = {
+  id: "vault-id",
+  title: "Cengage",
+  url: "https://account.cengage.com/login",
+  username: "student",
+  password: "saved-secret-value",
+  totp: "JBSWY3DPEHPK3PXP",
+};
+
+function setup(logins: FakeLogin[] = [], perBot = false) {
+  const dir = mkdtempSync(join(tmpdir(), "chitti-signin-test-"));
+  const log = openEventLog(join(dir, "events.sqlite"));
+  const abort = new AbortController();
+  cleanups.push(() => {
+    abort.abort();
+    log.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  for (const id of ["school", "inbox"])
+    log.commit(crypto.randomUUID(), (s) =>
+      decide(s, { type: "bot.create", id, about: "", apps: [] }, 1, () => crypto.randomUUID()),
+    );
+  const cards = createCards(log, () => crypto.randomUUID(), 1000);
+  const answer = (botId: string, itemId: string, value: CardAnswer) => {
+    const result = log.commit(crypto.randomUUID(), (s) =>
+      decide(s, { type: "card.answer", botId, itemId, answer: value }, 2, () => crypto.randomUUID()),
+    );
+    if (result.ok) cards.deliver(itemId, value);
+    return result;
+  };
+  const target = {
+    id: "tab",
+    type: "page",
+    url: "https://account.cengage.com/login",
+    title: "Sign in",
+    webSocketDebuggerUrl: "",
+  };
+  let page = PASSWORD_PAGE;
+  const typed: Record<string, string>[] = [];
+  const cdp = {
+    close() {},
+    async send(method: string, params: { returnByValue?: boolean; arguments?: { value: unknown }[] }) {
+      if (method === "Runtime.evaluate")
+        return params.returnByValue ? { result: { value: page } } : { result: { objectId: "field" } };
+      if (method === "Runtime.callFunctionOn") {
+        typed.push(params.arguments![1]!.value as Record<string, string>);
+        return { result: { value: true } };
+      }
+      return {};
+    },
+  };
+  const chrome = { pages: async () => [target], connect: async () => cdp } as unknown as ChittiChrome;
+  const elsewhere = {
+    pages: async () => [],
+    open: async () => {
+      throw new Error("wrong browser");
+    },
+  } as unknown as ChittiChrome;
+  const op = fakeOp(logins);
+  const service = loginTools({
+    chromeFor: async (botId: string) => (!perBot || botId === "inbox" ? chrome : elsewhere),
+    vault: onePassword("agent", op.command),
+    passkeys: { attach: async () => {}, sites: async () => [] } as unknown as PasskeyStore,
+    log,
+    cards,
+    answer,
+  });
+  const run = (botId = "school", input: { site?: string; item?: string; reason?: string } = {}) =>
+    service.tools[0]!.run({ site: "account.cengage.com", ...input }, { botId, signal: abort.signal });
+  const card = (botId = "school") =>
+    log.state().bots[botId]!.items.findLast((i): i is ChatItemOf<"card"> => i.kind === "card" && !i.answer);
+  const waitCard = async (botId = "school") => {
+    for (let n = 0; n < 50 && !card(botId); n++) await Bun.sleep(2);
+    return card(botId)!;
+  };
+  const allow = (botId: string, action: "allow" | "never") =>
+    log.append({ type: "rule.set", botId, app: `login:${SAVED.id}`, group: "read", action });
+  const reveals = () => op.calls.filter((c) => c.includes("--reveal")).length;
+  return {
+    log,
+    service,
+    run,
+    card,
+    waitCard,
+    answer,
+    allow,
+    typed,
+    op,
+    reveals,
+    target,
+    abort,
+    setPage: (p: Page) => {
+      page = p;
+    },
+  };
+}
+
+const entry = (botId: string, itemId: string, save = true) => ({
+  type: "login" as const,
+  botId,
+  itemId,
+  username: "student",
+  password: "typed-secret-value",
+  authenticator: "",
+  save,
+});
+
+test("a new login opens a private card, types and saves it, and only the word saved reaches the log and the bot", async () => {
+  const f = setup();
+  const waiting = f.run();
+  const card = await f.waitCard();
+  expect(card.card).toEqual({ type: "login", host: "account.cengage.com", site: "cengage.com" });
+  expect(alertFor(f.log.state(), "school")).toMatchObject({
+    title: "school needs you to sign in to cengage.com",
+    body: "Only typed on account.cengage.com. The bot never sees it.",
+  });
+  expect(await f.service.submit(entry("school", card.id))).toEqual({ ok: true });
+  const said = await waiting;
+  expect(said).toStartWith("saved:");
+  expect(f.typed).toEqual([{ username: "student", password: "typed-secret-value" }]);
+  expect(f.op.logins).toMatchObject([
+    { title: "account.cengage.com", url: "https://account.cengage.com", password: "typed-secret-value" },
+  ]);
+  const savedId = f.op.logins[0]!.id;
+  expect(f.log.state().bots.school!.items.find((i) => i.id === card.id)).toMatchObject({
+    answer: { type: "secret", result: "saved" },
+  });
+  expect(f.log.state().bots.school!.items.at(-1)).toMatchObject({
+    kind: "steps",
+    steps: [{ kind: "you", title: "You signed in to cengage.com and saved it to 1Password" }],
+  });
+  expect(loginRuleFor(f.log.state(), "school", savedId)).toBe("allow");
+  expect(loginRuleFor(f.log.state(), "inbox", savedId)).toBe("ask");
+  expect(JSON.stringify(f.log.since(0))).not.toContain("typed-secret-value");
+  expect(said).not.toContain("typed-secret-value");
+});
+
+test("unticking save types the login without writing to 1Password", async () => {
+  const f = setup();
+  const waiting = f.run();
+  const card = await f.waitCard();
+  expect(await f.service.submit(entry("school", card.id, false))).toEqual({ ok: true });
+  expect(await waiting).toStartWith("typed:");
+  expect(f.op.calls.filter((c) => c[1] === "create")).toHaveLength(0);
+  expect(f.op.logins).toHaveLength(0);
+});
+
+test("another bot gets an allow card naming who saved it; Once types once, then asks again; No and Never refuse", async () => {
+  const f = setup([{ ...SAVED }]);
+  f.allow("school", "allow");
+  const waiting = f.run("inbox", { reason: "Check a Cengage receipt" });
+  const card = await f.waitCard("inbox");
+  expect(card.card).toEqual({
+    type: "login-permission",
+    host: "account.cengage.com",
+    site: "cengage.com",
+    itemId: SAVED.id,
+    owner: "school",
+    reason: "Check a Cengage receipt",
+  });
+  expect(f.reveals()).toBe(0);
+  f.answer("inbox", card.id, { type: "login-permission", decision: "once" });
+  expect(await waiting).toStartWith("typed:");
+  expect(f.typed).toEqual([{ username: "student", password: "saved-secret-value" }]);
+  expect(loginRuleFor(f.log.state(), "inbox", SAVED.id)).toBe("ask");
+
+  const again = f.run("inbox");
+  const next = await f.waitCard("inbox");
+  expect(next.card.type).toBe("login-permission");
+  f.answer("inbox", next.id, { type: "login-permission", decision: "no" });
+  expect(await again).toBe("Login permission declined.");
+
+  f.allow("inbox", "never");
+  expect(await f.run("inbox")).toBe("Login permission declined.");
+  expect(f.card("inbox")).toBeUndefined();
+  expect(f.reveals()).toBe(1);
+});
+
+test("Always is remembered for that bot, and its SMS code goes through the private form only", async () => {
+  const f = setup([{ ...SAVED }]);
+  const waiting = f.run();
+  const card = await f.waitCard();
+  f.answer("school", card.id, { type: "login-permission", decision: "always" });
+  expect(await waiting).toStartWith("typed:");
+  expect(loginRuleFor(f.log.state(), "school", SAVED.id)).toBe("allow");
+
+  f.setPage(SMS_PAGE);
+  const sms = f.run();
+  const codeCard = await f.waitCard();
+  expect(codeCard.card).toEqual({
+    type: "login-code",
+    host: "account.cengage.com",
+    site: "cengage.com",
+    sentTo: "•••-4282",
+  });
+  expect(await f.service.submit({ type: "code", botId: "school", itemId: codeCard.id, code: "654321" })).toEqual({
+    ok: true,
+  });
+  expect(await sms).toStartWith("typed:");
+  expect(f.typed.at(-1)).toEqual({ code: "654321" });
+  expect(JSON.stringify(f.log.since(0))).not.toContain("654321");
+  expect(await f.service.submit({ type: "code", botId: "school", itemId: codeCard.id, code: "654321" })).toMatchObject({
+    ok: false,
+  });
+});
+
+test("an authenticator step types the saved item's current code without a card", async () => {
+  const f = setup([{ ...SAVED }]);
+  f.allow("school", "allow");
+  f.setPage(TOTP_PAGE);
+  expect(await f.run()).toStartWith("typed:");
+  expect(f.typed).toEqual([{ code: totpNow(SAVED.totp!) }]);
+  expect(f.reveals()).toBe(0);
+  expect(f.card()).toBeUndefined();
+});
+
+test("an authenticator step with no saved TOTP asks for the code privately", async () => {
+  const { totp: _, ...noTotp } = SAVED;
+  const f = setup([noTotp]);
+  f.allow("school", "allow");
+  f.setPage(TOTP_PAGE);
+  const waiting = f.run();
+  const card = await f.waitCard();
+  expect(card.card.type).toBe("login-code");
+  f.answer("school", card.id, { type: "dismissed" });
+  expect(await waiting).toStartWith("He closed the sign-in card.");
+});
+
+test("a private form cannot be submitted for another bot or after the tab left the host", async () => {
+  const f = setup();
+  const waiting = f.run();
+  const card = await f.waitCard();
+  expect(await f.service.submit(entry("inbox", card.id))).toMatchObject({ ok: false });
+  f.target.url = "https://evil.com/";
+  expect(await f.service.submit(entry("school", card.id))).toMatchObject({ ok: false });
+  expect(f.typed).toHaveLength(0);
+  f.answer("school", card.id, { type: "dismissed" });
+  await waiting;
+});
+
+test("a card answer cannot carry a secret, and a sign-in card refuses unrelated answers", async () => {
+  expect(CardAnswer.safeParse({ type: "secret", result: "saved", password: "x" }).success).toBe(false);
+  expect(SecretSubmission.safeParse({ type: "code", botId: "school", itemId: "x", code: "<script>" }).success).toBe(
+    false,
+  );
+  const f = setup();
+  const waiting = f.run();
+  const card = await f.waitCard();
+  expect(f.answer("school", card.id, { type: "approve" }).ok).toBe(false);
+  f.answer("school", card.id, { type: "dismissed" });
+  await waiting;
+});
+
+test("the private form types into the requesting bot's own browser", async () => {
+  const f = setup([], true);
+  const waiting = f.run("inbox");
+  const card = await f.waitCard("inbox");
+  expect(await f.service.submit(entry("inbox", card.id, false))).toEqual({ ok: true });
+  expect(await waiting).toStartWith("typed:");
+  expect(f.typed).toHaveLength(1);
+});
+
+test("Never refuses an SMS step before any card is posted", async () => {
+  const f = setup([{ ...SAVED }]);
+  f.allow("inbox", "never");
+  f.setPage(SMS_PAGE);
+  expect(await f.run("inbox")).toBe("Login permission declined.");
+  expect(f.card("inbox")).toBeUndefined();
+});
+
+test("revoking a login while its SMS form waits stops the code from being typed", async () => {
+  const f = setup([{ ...SAVED }]);
+  f.allow("inbox", "allow");
+  f.setPage(SMS_PAGE);
+  const waiting = f.run("inbox");
+  const card = await f.waitCard("inbox");
+  f.allow("inbox", "never");
+  expect(await f.service.submit({ type: "code", botId: "inbox", itemId: card.id, code: "654321" })).toEqual({
+    ok: false,
+    error: "This bot is no longer allowed to use this login.",
+  });
+  expect(await waiting).toBe("Login permission declined.");
+  expect(f.typed).toHaveLength(0);
+});
+
+test("a login saved for a sibling host is not used, and an unrelated item ID is refused", async () => {
+  const f = setup([{ ...SAVED, url: "https://cengage.com" }]);
+  const waiting = f.run();
+  const card = await f.waitCard();
+  expect(card.card.type).toBe("login");
+  f.answer("school", card.id, { type: "dismissed" });
+  await waiting;
+  expect(await f.run("inbox", { item: "unrelated" })).toBe("failed: that item is not saved for this exact host");
+  expect(f.reveals()).toBe(0);
+});
+
+test("a site that isn't a real host is refused before Chrome is touched", async () => {
+  const f = setup();
+  expect(await f.run("school", { site: "co.uk" })).toBe(
+    "failed: pass the sign-in page's full host, like account.cengage.com",
+  );
+});
+
+test("an Allow card nobody answers tells the bot it's waiting, not declined", async () => {
+  const f = setup([{ ...SAVED }]);
+  expect(await f.run("inbox")).toStartWith(
+    "No answer yet. Stop here and tell him in one short line that you're waiting on the Allow card",
+  );
+  expect(f.card("inbox")?.card.type).toBe("login-permission");
+  expect(f.reveals()).toBe(0);
+});
