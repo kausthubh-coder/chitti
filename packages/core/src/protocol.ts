@@ -150,11 +150,24 @@ export const TidyProposal = z.object({
 });
 export type TidyProposal = z.infer<typeof TidyProposal>;
 
+export const Emoji = z
+  .string()
+  .min(1)
+  .max(16)
+  .regex(/\p{Extended_Pictographic}/u, "one emoji");
+
+export const Reaction = z.object({ by: z.string(), emoji: Emoji, at: z.number() });
+export type Reaction = z.infer<typeof Reaction>;
+
+export const Quote = z.object({ id: z.string(), from: z.string(), text: z.string() });
+export type Quote = z.infer<typeof Quote>;
+
 const ItemBase = { id: z.string(), botId: z.string(), at: z.number() };
+const Talk = { replyTo: Quote.optional(), reactions: z.array(Reaction).optional() };
 
 export const ChatItem = z.discriminatedUnion("kind", [
-  z.object({ ...ItemBase, kind: z.literal("user"), text: z.string() }),
-  z.object({ ...ItemBase, kind: z.literal("bot"), text: z.string(), harness: HarnessName.nullable() }),
+  z.object({ ...ItemBase, kind: z.literal("user"), text: z.string(), ...Talk }),
+  z.object({ ...ItemBase, kind: z.literal("bot"), text: z.string(), harness: HarnessName.nullable(), ...Talk }),
   z.object({
     ...ItemBase,
     kind: z.literal("steps"),
@@ -164,6 +177,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
   }),
   z.object({ ...ItemBase, kind: z.literal("card"), card: Card, answer: CardAnswer.nullable() }),
   z.object({ ...ItemBase, kind: z.literal("error"), text: z.string() }),
+  z.object({ ...ItemBase, kind: z.literal("note"), text: z.string() }),
 ]);
 export type ChatItem = z.infer<typeof ChatItem>;
 export type ChatItemOf<K extends ChatItem["kind"]> = Extract<ChatItem, { kind: K }>;
@@ -241,6 +255,13 @@ export const EventBody = z.discriminatedUnion("type", [
     status: z.enum(["completed", "interrupted", "failed"]),
     tokens: z.number().optional(),
   }),
+  z.object({
+    type: z.literal("reaction.set"),
+    botId: z.string(),
+    itemId: z.string(),
+    by: z.string(),
+    emoji: Emoji.nullable(),
+  }),
 ]);
 export type EventBody = z.infer<typeof EventBody>;
 
@@ -266,7 +287,12 @@ export const Command = z.discriminatedUnion("type", [
     patch: Bot.pick({ about: true, apps: true, skills: true, color: true }).partial(),
   }),
   z.object({ type: z.literal("bot.delete"), botId: z.string() }),
-  z.object({ type: z.literal("chat.send"), botId: z.string(), text: z.string().min(1).max(20000) }),
+  z.object({
+    type: z.literal("chat.send"),
+    botId: z.string(),
+    text: z.string().min(1).max(20000),
+    replyTo: z.string().optional(),
+  }),
   z.object({ type: z.literal("card.answer"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
   z.object({ type: z.literal("turn.stop"), botId: z.string() }),
   z.object({ type: z.literal("fact.add"), scope: z.string(), text: z.string().min(1).max(500) }),
@@ -302,6 +328,7 @@ export const Command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("screen.take"), botId: z.string().nullable(), itemId: z.string().nullable() }),
   z.object({ type: z.literal("screen.give"), heldMs: z.number().int().min(0), cancel: z.boolean().default(false) }),
   z.object({ type: z.literal("device.register"), device: Device.omit({ at: true }) }),
+  z.object({ type: z.literal("chat.react"), botId: z.string(), itemId: z.string(), emoji: Emoji.nullable() }),
 ]);
 export type Command = z.infer<typeof Command>;
 
@@ -329,6 +356,7 @@ export type BotState = {
   harness: HarnessName | null;
   sessions: Partial<Record<HarnessName, SessionState>>;
   work?: { id: string; task: string; startedAt: number } | null;
+  heardAt?: number;
 };
 
 export type SessionState = {

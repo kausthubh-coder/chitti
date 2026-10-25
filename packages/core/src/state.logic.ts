@@ -35,16 +35,26 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     case "tidy.resolved":
       return { ...next, tidy: without(state.tidy, event.proposalId) };
     case "routine.added":
-      return { ...next, routines: { ...state.routines, [event.routine.id]: event.routine } };
+      return withNote(
+        { ...next, routines: { ...state.routines, [event.routine.id]: event.routine } },
+        event,
+        event.routine.botId,
+        `New routine "${event.routine.title}"`,
+      );
     case "routine.updated": {
       const r = state.routines[event.routineId];
       return r ? { ...next, routines: { ...state.routines, [r.id]: { ...r, ...event.patch } } } : next;
     }
-    case "routine.removed":
-      return { ...next, routines: without(state.routines, event.routineId) };
+    case "routine.removed": {
+      const r = state.routines[event.routineId];
+      const removed = { ...next, routines: without(state.routines, event.routineId) };
+      return r ? withNote(removed, event, r.botId, `Removed routine "${r.title}"`) : removed;
+    }
     case "routine.ran": {
       const r = state.routines[event.routineId];
-      return r ? { ...next, routines: { ...state.routines, [r.id]: { ...r, lastRunAt: event.at } } } : next;
+      if (!r) return next;
+      const ran = { ...next, routines: { ...state.routines, [r.id]: { ...r, lastRunAt: event.at } } };
+      return withNote(ran, event, r.botId, `Ran routine "${r.title}"`);
     }
     case "rule.set":
       return { ...next, rules: { ...state.rules, [`${event.app}:${event.group}`]: event.action } };
@@ -89,6 +99,13 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
   }
 }
 
+function withNote(state: AppState, event: ChittiEvent, botId: string, text: string): AppState {
+  const s = state.bots[botId];
+  if (!s) return state;
+  const note: ChatItem = { kind: "note", id: `note-${event.seq}`, botId, at: event.at, text };
+  return { ...state, bots: { ...state.bots, [botId]: { ...s, items: [...s.items, note].slice(-ITEMS_KEPT) } } };
+}
+
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   const { [key]: _gone, ...rest } = record;
   return rest;
@@ -104,8 +121,25 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       return mapItem(s, event.itemId, (i) => (i.kind === "steps" ? { ...i, steps: event.steps, open: event.open } : i));
     case "card.answered":
       return mapItem(s, event.itemId, (i) => (i.kind === "card" ? { ...i, answer: event.answer } : i));
+    case "reaction.set":
+      return mapItem(s, event.itemId, (i) =>
+        i.kind === "user" || i.kind === "bot"
+          ? {
+              ...i,
+              reactions: [
+                ...(i.reactions ?? []).filter((r) => r.by !== event.by),
+                ...(event.emoji ? [{ by: event.by, emoji: event.emoji, at: event.at }] : []),
+              ],
+            }
+          : i,
+      );
     case "turn.started":
-      return { ...s, turn: { id: event.turnId, harness: event.harness, startedAt: event.at }, harness: event.harness };
+      return {
+        ...s,
+        turn: { id: event.turnId, harness: event.harness, startedAt: event.at },
+        harness: event.harness,
+        heardAt: event.at,
+      };
     case "turn.ended": {
       if (s.turn?.id !== event.turnId) return s;
       const session = s.sessions[s.turn.harness];

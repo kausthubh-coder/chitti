@@ -1,5 +1,6 @@
-import { ArrowUp, Plus, Square } from "lucide-react-native";
-import { useState } from "react";
+import { quoteOf, type Talk } from "@chitti/core/chat.logic";
+import { ArrowUp, Plus, Square, X } from "lucide-react-native";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -7,7 +8,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { feel } from "../../lib/haptics";
 import { getClient } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
-import { Fab, useFloat } from "../../ui/kit";
+import { Fab, T, useFloat } from "../../ui/kit";
 
 const drafts = new Map<string, string>();
 
@@ -19,15 +20,23 @@ export function Composer({
   botId,
   working,
   onHeight,
+  replying,
+  onCancelReply,
 }: {
   botId: string;
   working: boolean;
   onHeight: (height: number) => void;
+  replying: Talk | null;
+  onCancelReply: () => void;
 }) {
   const { c } = useTheme();
   const float = useFloat();
   const insets = useSafeAreaInsets();
   const [text, setText] = useState(() => drafts.get(botId) ?? "");
+  const input = useRef<TextInput>(null);
+  useEffect(() => {
+    if (replying) input.current?.focus();
+  }, [replying]);
   const update = (v: string) => {
     setText(v);
     drafts.set(botId, v);
@@ -37,7 +46,8 @@ export function Composer({
     if (!value) return;
     update("");
     feel.commit();
-    getClient().send({ type: "chat.send", botId, text: value });
+    getClient().send({ type: "chat.send", botId, text: value, ...(replying ? { replyTo: replying.id } : {}) });
+    onCancelReply();
   };
   const showSend = text.trim().length > 0;
   return (
@@ -49,6 +59,7 @@ export function Composer({
         onLayout={(e) => onHeight(e.nativeEvent.layout.height)}
         style={{
           flexDirection: "row",
+          flexWrap: "wrap",
           alignItems: "flex-end",
           gap: 10,
           paddingHorizontal: 14,
@@ -66,6 +77,52 @@ export function Composer({
           </Defs>
           <Rect width="100%" height="100%" fill="url(#composer-fade)" />
         </Svg>
+        {replying ? (
+          <View style={{ width: "100%", paddingLeft: 58 }}>
+            <View
+              style={[
+                {
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                  paddingLeft: 14,
+                  paddingRight: 6,
+                  paddingVertical: 6,
+                  borderRadius: 18,
+                  borderLeftWidth: 3,
+                  borderLeftColor: c.ink3,
+                  backgroundColor: c.field,
+                },
+                float,
+              ]}
+            >
+              <View style={{ flex: 1 }}>
+                <T v="cap" color={c.ink2}>
+                  Replying to {replying.kind === "user" ? "yourself" : botId}
+                </T>
+                <T v="meta" color={c.ink3} lines={1}>
+                  {quoteOf(replying).text}
+                </T>
+              </View>
+              <Pressable
+                onPress={onCancelReply}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel reply"
+                hitSlop={6}
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 16,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: c.bubble,
+                }}
+              >
+                <X size={16} color={c.ink3} strokeWidth={2} />
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
         <Fab label="Add" size={48}>
           <Plus size={21} color={c.ink} strokeWidth={1.75} />
         </Fab>
@@ -86,6 +143,7 @@ export function Composer({
           ]}
         >
           <TextInput
+            ref={input}
             value={text}
             onChangeText={update}
             placeholder={`Ask ${botId}`}

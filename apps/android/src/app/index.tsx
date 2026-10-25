@@ -1,5 +1,5 @@
 import { timeLabel } from "@chitti/core/chat.logic";
-import { router } from "expo-router";
+import { Redirect, router } from "expo-router";
 import { Plus, Search, Settings } from "lucide-react-native";
 import { useRef } from "react";
 import { FlatList, Pressable, View } from "react-native";
@@ -8,7 +8,7 @@ import ReanimatedSwipeable, { type SwipeableMethods } from "react-native-gesture
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrderedBots } from "../lib/bots";
 import { feel } from "../lib/haptics";
-import { getClient, useChitti, useNow } from "../lib/store";
+import { getClient, serverChosen, useChitti, useNow } from "../lib/store";
 import { FONTS, useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
 import { Chip, Fab, T } from "../ui/kit";
@@ -25,6 +25,7 @@ export default function Home() {
   const insets = useSafeAreaInsets();
   const need = bots.filter((b) => b.status === "need").length;
   const openRow = useRef<SwipeableMethods | null>(null);
+  if (!serverChosen()) return <Redirect href="/settings" />;
   return (
     <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: insets.top }}>
       <View

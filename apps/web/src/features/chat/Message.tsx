@@ -1,0 +1,234 @@
+import { MORE_EMOJI, myReaction, reactionGroups, replyLabel, TAPBACKS, type Talk } from "@chitti/core/chat.logic";
+import { HUMAN, type Quote } from "@chitti/core/protocol";
+import { Copy, Plus, Reply, SmilePlus } from "lucide-react";
+import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { client } from "../../lib/store";
+import { Markdown } from "../../ui/Markdown";
+
+const LONG_PRESS_MS = 420;
+
+export type Opened = { id: string; menu: boolean } | null;
+
+export function showOriginal(id: string) {
+  const row = document.getElementById(`m-${id}`);
+  if (!row) return;
+  row.scrollIntoView({ block: "center", behavior: "smooth" });
+  row.classList.remove("flash");
+  void row.offsetWidth;
+  row.classList.add("flash");
+  setTimeout(() => row.classList.remove("flash"), 1700);
+}
+
+export function QuoteLine({ quote, by, present }: { quote: Quote; by: string; present: boolean }) {
+  return (
+    <button
+      type="button"
+      className="quote"
+      disabled={!present}
+      onClick={() => showOriginal(quote.id)}
+      title={present ? "Show the original" : "No longer in this chat"}
+    >
+      <span className="who">
+        <Reply className="i s" />
+        {replyLabel(by, quote.from)}
+      </span>
+      <span className="qt">{quote.text}</span>
+    </button>
+  );
+}
+
+function Tapback({
+  item,
+  menu,
+  below,
+  onReply,
+  onClose,
+}: {
+  item: Talk;
+  menu: boolean;
+  below: boolean;
+  onReply: () => void;
+  onClose: () => void;
+}) {
+  const [more, setMore] = useState(false);
+  const current = myReaction(item);
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (matchMedia("(pointer: fine)").matches)
+      bar.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const pick = (emoji: string) => {
+    client.send({ type: "chat.react", botId: item.botId, itemId: item.id, emoji: emoji === current ? null : emoji });
+    onClose();
+  };
+  const emojiButton = (emoji: string) => (
+    <button
+      key={emoji}
+      type="button"
+      className={`tb${emoji === current ? " on" : ""}`}
+      onClick={() => pick(emoji)}
+      aria-label={emoji === current ? `Remove ${emoji}` : `React ${emoji}`}
+      aria-pressed={emoji === current}
+    >
+      {emoji}
+    </button>
+  );
+  return (
+    <>
+      <div
+        ref={bar}
+        className={`tapback${below ? " below" : ""}${more ? " more" : ""}`}
+        role="toolbar"
+        aria-label="React"
+      >
+        <div className="tbrow">
+          {TAPBACKS.map(emojiButton)}
+          <button
+            type="button"
+            className="tb add"
+            onClick={() => setMore((m) => !m)}
+            aria-label="More emoji"
+            aria-expanded={more}
+          >
+            <Plus className="i s" />
+          </button>
+        </div>
+        {more ? <div className="tbgrid">{MORE_EMOJI.map(emojiButton)}</div> : null}
+      </div>
+      {menu ? (
+        <div className={`menu tbmenu${below ? " below" : ""}`}>
+          <button
+            type="button"
+            className="mi"
+            onClick={() => {
+              onReply();
+              onClose();
+            }}
+          >
+            <Reply className="i s" />
+            <span className="grow">Reply</span>
+          </button>
+          <button
+            type="button"
+            className="mi"
+            onClick={() => {
+              navigator.clipboard?.writeText(item.text).catch(() => {});
+              onClose();
+            }}
+          >
+            <Copy className="i s" />
+            <span className="grow">Copy</span>
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+export function Message({
+  item,
+  opened,
+  present,
+  onOpen,
+  onClose,
+  onReply,
+}: {
+  item: Talk;
+  opened: Opened;
+  present: (id: string) => boolean;
+  onOpen: (menu: boolean) => void;
+  onClose: () => void;
+  onReply: () => void;
+}) {
+  const mine = item.kind === "user";
+  const groups = reactionGroups(item.reactions);
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  const pressed = useRef(false);
+  const line = useRef<HTMLDivElement>(null);
+  const [below, setBelow] = useState(false);
+  const open = opened?.id === item.id;
+
+  const openHere = (menu: boolean) => {
+    setBelow((line.current?.getBoundingClientRect().top ?? 999) < 170);
+    onOpen(menu);
+  };
+  const cancelPress = () => {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+  };
+  const onPointerDown = (e: PointerEvent) => {
+    if (e.pointerType === "mouse") return;
+    pressed.current = false;
+    const timer = setTimeout(() => {
+      pressed.current = true;
+      press.current = null;
+      navigator.vibrate?.(8);
+      openHere(true);
+    }, LONG_PRESS_MS);
+    press.current = { timer, x: e.clientX, y: e.clientY };
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    const p = press.current;
+    if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) cancelPress();
+  };
+
+  return (
+    <div
+      id={`m-${item.id}`}
+      className={`mrow${mine ? " me" : ""}${groups.length ? " reacted" : ""}${open ? " lifted" : ""}`}
+    >
+      {item.replyTo ? (
+        <QuoteLine quote={item.replyTo} by={mine ? HUMAN : item.botId} present={present(item.replyTo.id)} />
+      ) : null}
+      <div className="mline" ref={line}>
+        <article
+          className={`msg${mine ? " me" : ""}`}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={cancelPress}
+          onPointerCancel={cancelPress}
+          onClickCapture={(e) => {
+            if (!pressed.current) return;
+            pressed.current = false;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            cancelPress();
+            openHere(true);
+          }}
+        >
+          {mine ? item.text : <Markdown text={item.text} botId={item.botId} />}
+          {groups.length ? (
+            <button
+              type="button"
+              className="rx"
+              onClick={() => openHere(false)}
+              aria-label={`Reactions: ${groups.map((g) => `${g.emoji}${g.count > 1 ? ` ${g.count}` : ""}`).join(", ")}`}
+            >
+              {groups.map((g) => (
+                <span key={g.emoji} className={g.mine ? "mine" : undefined}>
+                  {g.emoji}
+                  {g.count > 1 ? <small>{g.count}</small> : null}
+                </span>
+              ))}
+            </button>
+          ) : null}
+        </article>
+        <div className="macts">
+          <button type="button" onClick={() => openHere(false)} aria-label="React" title="React">
+            <SmilePlus className="i s" />
+          </button>
+          <button type="button" onClick={onReply} aria-label="Reply" title="Reply">
+            <Reply className="i s" />
+          </button>
+        </div>
+        {open ? <Tapback item={item} menu={opened.menu} below={below} onReply={onReply} onClose={onClose} /> : null}
+      </div>
+    </div>
+  );
+}

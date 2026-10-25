@@ -61,7 +61,7 @@ export default function Settings() {
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <Fab label="Back" onPress={() => router.back()}>
+        <Fab label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}>
           <ChevronLeft size={22} color={c.ink} strokeWidth={1.75} />
         </Fab>
         <T v="head">Settings</T>
@@ -70,6 +70,8 @@ export default function Settings() {
         <TextInput
           value={server}
           onChangeText={setServer}
+          placeholder="Your Mac's address"
+          placeholderTextColor={c.ink3}
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"

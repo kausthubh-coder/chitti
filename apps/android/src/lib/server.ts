@@ -3,9 +3,12 @@ import * as SecureStore from "expo-secure-store";
 
 const KEY = "chitti-server";
 
-export const defaultServer = () => String(Constants.expoConfig?.extra?.server ?? "https://chitti.taile36082.ts.net");
+const defaultServer = (): string | null => {
+  const built = Constants.expoConfig?.extra?.server;
+  return typeof built === "string" && built ? built : null;
+};
 
-export function savedServer(): string {
+export function savedServer(): string | null {
   return SecureStore.getItem(KEY) ?? defaultServer();
 }
 

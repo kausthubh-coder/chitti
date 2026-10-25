@@ -18,6 +18,7 @@
     "test": "bun test",
     "check": "node scripts/tokens.mjs --check && bun run lint && bun run typecheck && bun run test",
     "e2e": "node scripts/e2e/chat.mjs",
+    "e2e:messages": "node scripts/e2e/messages.mjs",
     "shots": "node scripts/shots.mjs",
     "e2e:logins": "bun apps/server/src/logins/logins.e2e.ts",
     "e2e:duo": "bun apps/server/src/cards/duo.e2e.ts",

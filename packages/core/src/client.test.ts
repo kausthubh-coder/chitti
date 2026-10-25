@@ -56,3 +56,12 @@ test("after a dropped connection the client resumes from the last event it saw a
   expect(client.getSnapshot().status).toBe("online");
   client.close();
 });
+
+test("a client with no server address stays offline and never opens a socket", () => {
+  FakeSocket.all = [];
+  const client = createClient({ url: null, socket: () => new FakeSocket() });
+  client.reconnectNow();
+  client.send({ type: "turn.stop", botId: "inbox" });
+  expect(FakeSocket.all).toHaveLength(0);
+  expect(client.getSnapshot().status).toBe("connecting");
+});

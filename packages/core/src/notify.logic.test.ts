@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { activityFor, alertFor } from "./notify.logic.ts";
+import { activityFor, alertFor, replyAlertFor } from "./notify.logic.ts";
 import type { Bot, ChittiEvent, EventBody } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 
@@ -68,4 +68,24 @@ test("the live status counts who needs him and who's working, and an approval al
     active: false,
     title: "All caught up",
   });
+});
+
+test("a bot's reply buzzes with whose message it answers, quoting his words, never the reply itself", () => {
+  const reply = replyAlertFor({
+    kind: "bot",
+    id: "m2",
+    botId: "inbox",
+    at: 1,
+    text: "Your bank statement says $4,210.",
+    harness: "claude",
+    replyTo: { id: "u1", from: "you", text: "What's my balance?" },
+  });
+  expect(reply).toEqual({
+    botId: "inbox",
+    itemId: "m2",
+    title: "inbox replied to you",
+    body: "Re: “What's my balance?”",
+    path: "/b/inbox",
+  });
+  expect(replyAlertFor({ kind: "bot", id: "m3", botId: "inbox", at: 1, text: "Done.", harness: null })).toBeNull();
 });

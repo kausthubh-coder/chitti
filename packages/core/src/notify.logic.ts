@@ -1,5 +1,5 @@
 import { orderBots } from "./bots.logic.ts";
-import type { AppState, Card } from "./protocol.ts";
+import { type AppState, type Card, type ChatItem, HUMAN } from "./protocol.ts";
 import { openCard, summarize } from "./state.logic.ts";
 
 export type ActivityPayload = {
@@ -22,6 +22,8 @@ export type AlertPayload = {
   path: string;
   approve: boolean;
 };
+
+export type ReplyPayload = { botId: string; itemId: string; title: string; body: string; path: string };
 
 const clip = (text: string, max = 80) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -77,5 +79,16 @@ export function alertFor(state: AppState, botId: string): AlertPayload | null {
     body: clip(detail),
     path: `/b/${botId}`,
     approve: c.type === "approval",
+  };
+}
+
+export function replyAlertFor(item: ChatItem): ReplyPayload | null {
+  if (item.kind !== "bot" || !item.replyTo) return null;
+  return {
+    botId: item.botId,
+    itemId: item.id,
+    title: `${item.botId} replied to ${item.replyTo.from === HUMAN ? "you" : "its message"}`,
+    body: `Re: “${clip(item.replyTo.text, 60)}”`,
+    path: `/b/${item.botId}`,
   };
 }

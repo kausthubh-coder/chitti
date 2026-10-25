@@ -20,9 +20,11 @@ object ChittiNotifications {
   private const val PREFS = "chitti-notifications"
   const val CHANNEL_ALERTS = "chitti-alerts"
   const val CHANNEL_ACTIVITY = "chitti-activity"
+  const val CHANNEL_REPLIES = "chitti-replies"
   const val ACTIVITY_ID = 7301
   private const val ACTIVITY_TAG = "chitti-activity"
   private const val ALERT_TAG = "chitti-alert"
+  private const val REPLY_TAG = "chitti-reply"
 
   @Volatile var botOnScreen: String? = null
   @Volatile var latestActivity: android.app.Notification? = null
@@ -45,6 +47,11 @@ object ChittiNotifications {
       }
     )
     manager.createNotificationChannel(
+      NotificationChannel(CHANNEL_REPLIES, "Replies", NotificationManager.IMPORTANCE_DEFAULT).apply {
+        description = "A bot replied to one of your messages"
+      }
+    )
+    manager.createNotificationChannel(
       NotificationChannel(CHANNEL_ACTIVITY, "Live status", NotificationManager.IMPORTANCE_LOW).apply {
         description = "What your bots are doing right now"
         setShowBadge(false)
@@ -56,6 +63,7 @@ object ChittiNotifications {
     channels(context)
     when (data["chitti_kind"]) {
       "alert" -> showAlert(context, data)
+      "message" -> showMessage(context, data)
       "activity" -> showActivity(context, data)
     }
   }
@@ -98,6 +106,23 @@ object ChittiNotifications {
       builder.addAction(0, if (data["card_kind"] == "question") "Answer" else "Open", openIntent(context, data["path"] ?: "/b/$botId", code + 3))
     }
     notify(context, ALERT_TAG, code, builder)
+  }
+
+  fun showMessage(context: Context, data: Map<String, String>) {
+    channels(context)
+    val botId = data["bot_id"] ?: return
+    val itemId = data["item_id"] ?: return
+    if (appInForeground() && botOnScreen == botId) return
+    val code = itemId.hashCode()
+    val builder = NotificationCompat.Builder(context, CHANNEL_REPLIES)
+      .setSmallIcon(R.drawable.chitti_mark)
+      .setContentTitle(data["title"] ?: "$botId replied")
+      .setContentText(data["body"] ?: "")
+      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setAutoCancel(true)
+      .setGroup("chitti-replies")
+      .setContentIntent(openIntent(context, data["path"] ?: "/b/$botId", code))
+    notify(context, REPLY_TAG, code, builder)
   }
 
   fun cancelAlert(context: Context, itemId: String) {
