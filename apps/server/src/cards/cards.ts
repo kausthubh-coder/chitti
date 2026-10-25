@@ -171,7 +171,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
   const needYou = defineTool({
     name: "need_you",
     description:
-      "Use when you're blocked on something only Kausthubh can do on the Mac: a Duo or SMS check, a captcha, a login that needs him. Shows a live screen card with Take over and sends his phone a notification; waits until he handles it or gives the Mac back. Say exactly what he needs to do, quoting the page (e.g. Duo's 'Sent to \"Android\" (•••-4282)'). For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once that Duo tab shows success or moves on. Wait for this call to return before you touch Chrome again; navigating the Duo tab away cancels his sign-in.",
+      "Use when you're blocked on something only Kausthubh can do on the Mac: a Duo or SMS check, a captcha, a login that needs him. Shows a live screen card with Take over and sends his phone a notification; waits until he handles it or gives the Mac back. Say exactly what he needs to do, quoting the page (e.g. Duo's 'Sent to \"Android\" (•••-4282)'). For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once that Duo tab shows success or moves on. Wait for this call to return before you touch Chrome again; navigating the Duo tab away cancels his sign-in. Post nothing in chat while it waits: the card already tells him, and repeated status lines are noise.",
     input: z.object({
       reason: z.string().describe("One sentence, e.g. 'Moodle wants a Duo check, and I sent the push to your phone.'"),
       where: z.enum(["tab", "desktop"]).default("tab"),
