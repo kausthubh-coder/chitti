@@ -1,24 +1,47 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepareCodexHome } from "./codexHome.ts";
+import { computerUsePlugin, prepareCodexHome } from "./codexHome.ts";
 
-test("the bots' Codex home links his sign-in and holds only Chitti's minimal config", () => {
+function fakeHome() {
   const root = mkdtempSync(join(tmpdir(), "chitti-codex-home-"));
   const realHome = join(root, "me");
   mkdirSync(join(realHome, ".codex"), { recursive: true });
   writeFileSync(join(realHome, ".codex", "auth.json"), "{}");
-  const dir = join(root, "chitti", "codex");
+  return { root, realHome, dir: join(root, "chitti", "codex") };
+}
 
-  expect(prepareCodexHome(dir, realHome)).toEqual({ dir, home: join(dir, "home") });
-  expect(readlinkSync(join(dir, "auth.json"))).toBe(join(realHome, ".codex", "auth.json"));
-  expect(readFileSync(join(dir, "config.toml"), "utf8")).toBe(
-    `project_root_markers = []\n\n[features]\napps = false\n\n[shell_environment_policy]\nset = { HOME = "${realHome}" }\n`,
+function installComputerUse(realHome: string, version: string, command: string) {
+  const plugin = join(computerUsePlugin(realHome), version);
+  mkdirSync(join(plugin, ".codex-plugin"), { recursive: true });
+  writeFileSync(join(plugin, ".mcp.json"), JSON.stringify({ mcpServers: { cua_repl: { command, args: [] } } }));
+  writeFileSync(
+    join(plugin, ".codex-plugin", "plugin.json"),
+    JSON.stringify({ name: "unified-computer-use", hooks: { hooks: { Stop: [] } } }),
   );
+}
 
-  writeFileSync(join(dir, "config.toml"), 'model = "other"\n[mcp_servers.node_repl]\ncommand = "node"\n');
-  prepareCodexHome(dir, realHome);
-  expect(readFileSync(join(dir, "config.toml"), "utf8")).not.toContain("mcp_servers");
+test("the bots' Codex home links his sign-in, turns plugins off and keeps only computer use", () => {
+  const { realHome, dir } = fakeHome();
+  installComputerUse(realHome, "26.901.1", "old-node");
+  installComputerUse(realHome, "26.1021.2", "new-node");
+  mkdirSync(join(dir, "plugins", "cache", "openai-curated-remote", "github"), { recursive: true });
+
+  expect(prepareCodexHome(dir, realHome)).toEqual({ dir, home: join(dir, "home"), computerUse: true });
   expect(readlinkSync(join(dir, "auth.json"))).toBe(join(realHome, ".codex", "auth.json"));
+  const config = readFileSync(join(dir, "config.toml"), "utf8");
+  expect(config).toContain("plugins = false");
+  expect(config).toContain('[mcp_servers.cua_repl]\n"command" = "new-node"\n"args" = []\n');
+  expect(JSON.parse(readFileSync(join(dir, "hooks.json"), "utf8"))).toEqual({ hooks: { Stop: [] } });
+  expect(existsSync(join(dir, "plugins"))).toBe(false);
+});
+
+test("without the computer use plugin the bots' Codex gets no MCP servers and no hooks", () => {
+  const { realHome, dir } = fakeHome();
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "hooks.json"), "{}");
+  expect(prepareCodexHome(dir, realHome).computerUse).toBe(false);
+  expect(readFileSync(join(dir, "config.toml"), "utf8")).not.toContain("mcp_servers");
+  expect(existsSync(join(dir, "hooks.json"))).toBe(false);
 });
