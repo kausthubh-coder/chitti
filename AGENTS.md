@@ -83,6 +83,7 @@ When I correct you for the same thing twice, add the rule here and make somethin
 - The 1Password token lives in the keychain (`op-agent-token`); read it at runtime, never copy it into files.
 - Payments and submissions always wait for his approval card.
 - Bots reach accounts only through Chitti's MCP (`chitti`). His claude.ai connectors and the friend's ChatGPT apps stay off for bots: `strictMcpConfig` plus `ENABLE_CLAUDEAI_MCP_SERVERS=false` in the Claude harness, `features.apps=false` in the Codex harness. On 2026-10-24 a seeded bot on real Claude searched his school Gmail through a connector.
+- Bots never see his personal agent setup: the Codex harness gets its own `CODEX_HOME`, the Claude harness loads only the bot folder's own CLAUDE.md, AGENTS.md and skills (`claudeMdExcludes` for every parent folder, `skills` from the bot's `.claude/skills`, no user settings). On 2026-10-25 every production bot was reading his `~/.claude/CLAUDE.md`.
 - `CHITTI_SEED=lab` always runs fake harnesses; never point a real model at made-up chats.
 - Stop only processes you started, by the PID you captured.
 - Git: every change goes through a PR into `main`; merge your own PR when CI is green.
