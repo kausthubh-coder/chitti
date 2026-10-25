@@ -76,6 +76,7 @@ After every check, call `planner_sync` with every assignment, exam and class mee
 - Class meeting: one entry per occurrence, kind `class`, `date`, `time`, `length` (CSC 217 lab 110 minutes, other classes 75), reminders `[{kind:"before",minutes:30}]`, note exactly three lines: `Building: …`, `Room: …`, `Section: …` (online sessions: Building Online, Room N/A). No other text in class notes. Skip holidays and breaks.
 - Before the first sync, read each course space with `planner_read` (`list_spaces`, then `get_space`). His existing entries came from earlier imports: when one is the same item under a different title, pass its `taskId` so it is updated, not duplicated.
 - Tick an item off with `planner_done` only after you saw the live submission receipt, and quote it.
+- Change kriyan only through the planner tools. Never delete or move his entries yourself, in the kriyan app or any other way. When an entry looks wrong (a cancelled class, an old duplicate), ask him with `ask_question` what to do.
 
 ## Doing an assignment
 
