@@ -1,3 +1,4 @@
+import { crewLine } from "@chitti/core/crew.logic";
 import { TEAM } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { Brain, ChevronRight, Trash2, X } from "lucide-react";
@@ -75,9 +76,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
         <Avatar bot={s.bot} status={summarize(s).status} size={56} />
         <span className="grow">
           <b>{botId}</b>
-          <span>
-            {s.harness ? `Last answered with ${s.harness === "codex" ? "Codex" : "Claude"}` : "Hasn't worked yet"}
-          </span>
+          <span>{crewLine(s)}</span>
         </span>
         <button type="button" className="btn ico" onClick={onClose} aria-label="Close">
           <X className="i" />

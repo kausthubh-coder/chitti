@@ -4,6 +4,7 @@ import { loadConfig } from "./config.ts";
 import { executorFromSecrets } from "./connections/executor.ts";
 import { askClaude, ClaudeHarness } from "./harness/claude/claudeHarness.ts";
 import { CodexHarness } from "./harness/codex/codexHarness.ts";
+import { prepareCodexHome } from "./harness/codex/codexHome.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import { startHttp } from "./http/server.ts";
 import { chittiChrome } from "./logins/chittiChrome.ts";
@@ -17,10 +18,12 @@ import { LAB_LIMITS, seedLab, seedUsage } from "./seed/lab.ts";
 
 const config = loadConfig();
 const report = (line: string) => line && console.error(`[chitti] ${line}`);
-const harnesses =
-  config.harness === "fake"
-    ? { codex: new FakeHarness("codex", 400), claude: new FakeHarness("claude", 400) }
-    : { codex: new CodexHarness(report), claude: new ClaudeHarness(report) };
+const codexHome = config.harness === "fake" ? null : prepareCodexHome(join(config.home, "codex"));
+if (codexHome && !codexHome.computerUse)
+  report("bots' Codex has no computer use: ChatGPT's unified-computer-use plugin isn't in ~/.codex/plugins/cache");
+const harnesses = codexHome
+  ? { codex: new CodexHarness(report, undefined, codexHome), claude: new ClaudeHarness(report) }
+  : { codex: new FakeHarness("codex", 400), claude: new FakeHarness("claude", 400) };
 const kriyanSignIn = kriyanAuth({ file: join(config.home, "kriyan-oauth.json") });
 const chitti = createChitti({
   home: config.home,

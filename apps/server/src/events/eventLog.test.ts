@@ -13,7 +13,6 @@ const bot: Bot = {
   task: "",
   apps: [],
   skills: [],
-  prefers: null,
   createdAt: 1,
 };
 const tempDb = () => join(mkdtempSync(join(tmpdir(), "chitti-log-")), "events.sqlite");

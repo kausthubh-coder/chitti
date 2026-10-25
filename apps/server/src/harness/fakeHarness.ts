@@ -55,6 +55,7 @@ export class FakeHarness implements Harness {
     const remember = /^remember:\s*(.+)$/i.exec(request.text);
     const blocked = /^blocked:\s*(.+)$/i.exec(request.text);
     const submit = /^submit:\s*(.+?)\s*\|\s*([\s\S]+)$/i.exec(request.text);
+    const work = /^work:\s*(.+)$/i.exec(request.text);
     if (ask) {
       reply = await callTool(request, "ask_question", { question: ask[1], options: ask[2]!.split(/\s*,\s*/) });
     } else if (blocked) {
@@ -77,6 +78,8 @@ export class FakeHarness implements Harness {
         confirm: "Submit",
         decline: "Not yet",
       });
+    } else if (work) {
+      reply = await callTool(request, "work", { task: work[1] });
     } else if (approve) {
       reply = await callTool(request, "request_approval", {
         action: "pay",

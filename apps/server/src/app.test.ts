@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { crewLine } from "@chitti/core/crew.logic";
 import type { AppState, ServerMessage } from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
 import { createChitti } from "./app.ts";
@@ -16,18 +17,22 @@ afterEach(async () => {
   }
 });
 
-function boot(stopMs = 0) {
+function boot(stopMs = 0, solMs = 5) {
   const home = mkdtempSync(join(tmpdir(), "chitti-app-"));
   const port = 20000 + Math.floor(Math.random() * 20000);
-  const chitti = createChitti({
-    home,
-    toolsBaseUrl: `http://127.0.0.1:${port}`,
-    harnesses: { codex: new FakeHarness("codex", 5, stopMs), claude: new FakeHarness("claude", 5, stopMs) },
-  });
+  const harnesses = { codex: new FakeHarness("codex", solMs, stopMs), claude: new FakeHarness("claude", 5, stopMs) };
+  const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses });
   const server = startHttp({ port, host: "127.0.0.1", webDist: join(home, "no-web"), version: "test", chitti });
   running.push({ stop: () => server.stop(true), close: () => chitti.close() });
-  return { home, port, chitti };
+  return { home, port, chitti, harnesses };
 }
+
+const atLimit = (harness: "codex" | "claude") => ({
+  harness,
+  windows: [{ id: "five_hour", label: "5-hour", usedPercent: 100, resetsAt: Date.now() + 3_600_000 }],
+  blocked: true,
+  at: Date.now(),
+});
 
 async function client(port: number) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
@@ -60,7 +65,7 @@ async function client(port: number) {
   };
 }
 
-test("a bot answers a message through the routed harness, and a second client sees the same chat", async () => {
+test("the Opus manager answers a message, and a second client sees the same chat", async () => {
   const { port } = boot();
   const a = await client(port);
   a.send({ type: "bot.create", id: "writer", about: "Writes things.", apps: [] });
@@ -77,6 +82,134 @@ test("a bot answers a message through the routed harness, and a second client se
   expect(b.state().bots.writer!.items.find((i) => i.kind === "steps")).toMatchObject({ open: false });
   a.close();
   b.close();
+});
+
+test("the manager hands work to Sol, Sol's steps show as worker steps, and the manager writes the result", async () => {
+  const { port, chitti } = boot(0, 300);
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "infra", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.infra));
+  c.send({ type: "chat.send", botId: "infra", text: "work: open example.com and read the title" });
+  await c.until((s) => s.bots.infra!.items.filter((i) => i.kind === "bot").length === 2 && !s.bots.infra!.turn);
+
+  const items = c.state().bots.infra!.items;
+  const worker = items.find((i) => i.kind === "steps" && i.by === "worker");
+  expect(worker).toMatchObject({
+    open: false,
+    steps: [
+      { kind: "tool", title: "Asked Sol: open example.com and read the title" },
+      { kind: "think", title: "Thought it over on codex" },
+    ],
+  });
+  const said = items.flatMap((i) => (i.kind === "bot" ? [{ text: i.text, harness: i.harness }] : []));
+  expect(said[0]!.text).toStartWith("Sol is on it.");
+  expect(said[1]).toEqual({
+    text: '(claude) Got it: [Sol] On "open example.com and read the title":\n(codex) Got it: open example.com and read the title',
+    harness: "claude",
+  });
+  expect(c.state().bots.infra!.work).toBeNull();
+  expect(Object.keys(c.state().bots.infra!.sessions).sort()).toEqual(["claude", "codex"]);
+
+  const types = chitti.log
+    .ofTypes(["turn.started", "turn.ended", "work.started", "work.ended"], 0)
+    .map((e) => (e.type === "work.ended" || e.type === "turn.ended" ? `${e.type}:${e.status}` : e.type));
+  expect(types).toEqual(["turn.started", "work.started", "work.ended:completed", "turn.ended:completed"]);
+  c.close();
+});
+
+test("while Sol works, a new message gets the manager's answer right away", async () => {
+  const { port } = boot(0, 600);
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "errands", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.errands));
+  c.send({ type: "chat.send", botId: "errands", text: "work: compare three standing desks" });
+  await c.until((s) => Boolean(s.bots.errands!.work) && s.bots.errands!.items.some((i) => i.kind === "bot"));
+  c.send({ type: "chat.send", botId: "errands", text: "make it under $300" });
+  await c.until((s) => s.bots.errands!.items.some((i) => i.kind === "bot" && i.text.endsWith("make it under $300")));
+  expect(c.state().bots.errands!.work).toMatchObject({ task: "compare three standing desks" });
+  expect(c.state().bots.errands!.turn).not.toBeNull();
+
+  await c.until((s) => !s.bots.errands!.turn);
+  const said = c.state().bots.errands!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
+  expect(said.at(-1)).toBe(
+    '(claude) Got it: [Sol] On "compare three standing desks":\n(codex) Got it: compare three standing desks',
+  );
+  c.close();
+});
+
+test("stopping while Sol works stops Sol too, and no report follows", async () => {
+  const { port, chitti } = boot(0, 600);
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "errands", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.errands));
+  c.send({ type: "chat.send", botId: "errands", text: "work: book a haircut" });
+  await c.until((s) => Boolean(s.bots.errands!.work) && s.bots.errands!.items.some((i) => i.kind === "bot"));
+  c.send({ type: "turn.stop", botId: "errands" });
+  await c.until((s) => !s.bots.errands!.turn);
+  await Bun.sleep(200);
+  expect(c.state().bots.errands!.work).toBeNull();
+  expect(c.state().bots.errands!.items.filter((i) => i.kind === "bot")).toHaveLength(1);
+  const ended = chitti.log.ofTypes(["work.ended"], 0)[0];
+  expect(ended).toMatchObject({ type: "work.ended", status: "interrupted" });
+  c.close();
+});
+
+test("only the manager is offered work; both can read chat history", async () => {
+  const { chitti } = boot();
+  const names = async (role: "manager" | "worker") => {
+    const { url, token } = chitti.gateway.endpoint("infra", role);
+    const res = await chitti.gateway.handle(
+      new Request(url, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      }),
+    );
+    return ((await res.json()) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name);
+  };
+  expect(await names("manager")).toEqual(expect.arrayContaining(["work", "stop_work", "chat_history"]));
+  const worker = await names("worker");
+  expect(worker).toContain("chat_history");
+  expect(worker).not.toContain("work");
+  expect(worker).not.toContain("stop_work");
+});
+
+test("when Claude is at its limit, Sol runs the turn as manager and says so in the details line", async () => {
+  const { port, chitti, harnesses } = boot(0, 300);
+  harnesses.claude.limitsValue = atLimit("claude");
+  await chitti.runner.refreshLimits();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.inbox));
+  c.send({ type: "chat.send", botId: "inbox", text: "Archive the newsletters" });
+  await c.until((s) => s.bots.inbox!.turn?.harness === "codex");
+  expect(crewLine(c.state().bots.inbox!)).toBe("Sol is on it while Opus is at its limit");
+  await c.until((s) => !s.bots.inbox!.turn && s.bots.inbox!.items.some((i) => i.kind === "bot"));
+  expect(c.state().bots.inbox!.items.find((i) => i.kind === "bot")).toMatchObject({
+    harness: "codex",
+    text: "(codex) Got it: (Opus is at its usage limit, so this turn you're the manager: do the work yourself, and your messages go straight to Kausthubh.)\n\nArchive the newsletters",
+  });
+  c.close();
+});
+
+test("when Codex is at its limit, work tells Opus to do it itself and no Sol run starts", async () => {
+  const { port, chitti, harnesses } = boot();
+  harnesses.codex.limitsValue = atLimit("codex");
+  await chitti.runner.refreshLimits();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "infra", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.infra));
+  c.send({ type: "chat.send", botId: "infra", text: "work: renew kausthubh.dev" });
+  await c.until((s) => !s.bots.infra!.turn && s.bots.infra!.items.some((i) => i.kind === "bot"));
+  const reply = c.state().bots.infra!.items.find((i) => i.kind === "bot");
+  expect(reply).toMatchObject({
+    harness: "claude",
+    text: expect.stringMatching(
+      /^Sol is at its usage limit until .+\. Do this yourself with chitti_chrome and your other tools\.$/,
+    ),
+  });
+  expect(chitti.log.ofTypes(["work.started"], 0)).toEqual([]);
+  c.close();
 });
 
 test("a question card waits for his answer and the bot continues with it", async () => {

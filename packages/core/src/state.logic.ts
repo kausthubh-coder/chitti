@@ -118,7 +118,6 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
     case "session.started":
       return {
         ...s,
-        harness: event.harness,
         sessions: {
           ...s.sessions,
           [event.harness]: {
@@ -141,6 +140,10 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         },
       };
     }
+    case "work.started":
+      return { ...s, work: { id: event.workId, task: event.task, startedAt: event.at } };
+    case "work.ended":
+      return s.work?.id === event.workId ? { ...s, work: null } : s;
     default:
       return s;
   }

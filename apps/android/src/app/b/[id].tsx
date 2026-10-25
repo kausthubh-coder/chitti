@@ -49,6 +49,13 @@ function Steps({ item }: { item: ChatItemOf<"steps"> }) {
         {mine ? null : (
           <ChevronRight size={14} color={c.ink3} style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }} />
         )}
+        {item.by === "worker" ? (
+          <View style={{ backgroundColor: c.bubble, borderRadius: 999, paddingHorizontal: 7, paddingVertical: 1 }}>
+            <T v="cap" color={c.ink2}>
+              Sol
+            </T>
+          </View>
+        ) : null}
         <T v="meta" color={c.ink3} style={{ flexShrink: 1 }}>
           {stepsLine(item.steps)}
           {item.open ? "…" : ""}

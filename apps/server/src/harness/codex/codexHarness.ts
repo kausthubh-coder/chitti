@@ -1,5 +1,6 @@
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, codexItemStep } from "../steps.logic.ts";
+import type { CodexHome } from "./codexHome.ts";
 import { CodexRpc, type Notification, type ServerRequest } from "./codexRpc.ts";
 
 export const CODEX_MODEL = "gpt-6.1-sol";
@@ -7,6 +8,8 @@ export const CODEX_EFFORT = "xhigh";
 
 type RateWindow = { usedPercent: number; windowDurationMins: number | null; resetsAt: number | null };
 type RateSnapshot = { primary: RateWindow | null; secondary: RateWindow | null; rateLimitReachedType: string | null };
+
+export type SkillsList = { data: { cwd: string; skills: { name: string; scope: string; enabled: boolean }[] }[] };
 
 type ActiveTurn = {
   turnId: string | null;
@@ -45,13 +48,38 @@ export class CodexHarness implements Harness {
   private loaded = new Set<string>();
   private active = new Map<string, ActiveTurn>();
   private lastLimits: Limits | null = null;
+  private skillsTrimmed: Promise<void> | null = null;
 
-  constructor(log: (line: string) => void = () => {}, command = ["codex", "app-server"]) {
-    this.rpc = new CodexRpc(command, (request) => this.answer(request), log);
+  constructor(
+    private readonly log: (line: string) => void = () => {},
+    command = ["codex", "app-server"],
+    private readonly home: CodexHome | null = null,
+  ) {
+    const env = home ? { ...process.env, CODEX_HOME: home.dir, HOME: home.home } : process.env;
+    this.rpc = new CodexRpc(command, (request) => this.answer(request), log, env);
     this.rpc.onNotification((n) => this.onNotification(n));
   }
 
+  skills(cwd: string) {
+    return this.rpc.request<SkillsList>("skills/list", { cwds: [cwd], forceReload: true });
+  }
+
+  private trimBundledSkills() {
+    this.skillsTrimmed ??= (async () => {
+      if (!this.home) return;
+      const listed = await this.skills(this.home.home);
+      for (const skill of listed.data.flatMap((entry) => entry.skills))
+        if (skill.scope === "system" && skill.enabled)
+          await this.rpc.request("skills/config/write", { name: skill.name, enabled: false });
+    })().catch((error) => {
+      this.skillsTrimmed = null;
+      this.log(`couldn't turn off Codex's bundled skills: ${error instanceof Error ? error.message : error}`);
+    });
+    return this.skillsTrimmed;
+  }
+
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+    await this.trimBundledSkills();
     const config = {
       "features.apps": false,
       model_reasoning_effort: CODEX_EFFORT,
@@ -78,6 +106,7 @@ export class CodexHarness implements Harness {
           excludeTurns: true,
           cwd: request.cwd,
           model: CODEX_MODEL,
+          developerInstructions: request.instructions,
           config,
         });
         this.loaded.add(threadId);
@@ -173,6 +202,7 @@ export class CodexHarness implements Harness {
   private onNotification({ method, params }: Notification) {
     if (method === "chitti/exited") {
       this.loaded.clear();
+      this.skillsTrimmed = null;
       for (const turn of this.active.values()) turn.done("failed", "Codex stopped unexpectedly");
       return;
     }

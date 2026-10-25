@@ -12,7 +12,6 @@ const bot = {
   task: "",
   apps: [],
   skills: [],
-  prefers: null,
   createdAt: 0,
 };
 

@@ -15,6 +15,7 @@ export class CodexRpc {
     private readonly command: string[],
     private readonly onRequest: (request: ServerRequest) => Promise<unknown>,
     private readonly log: (line: string) => void = () => {},
+    private readonly env: Record<string, string | undefined> = process.env,
   ) {}
 
   onNotification(listener: (n: Notification) => void) {
@@ -54,7 +55,7 @@ export class CodexRpc {
   }
 
   private async boot() {
-    const proc = spawn(this.command, { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: process.env });
+    const proc = spawn(this.command, { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: this.env });
     this.proc = proc;
     this.pump(proc);
     this.drainStderr(proc);

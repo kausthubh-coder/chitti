@@ -627,6 +627,13 @@
   width: 13px;
   height: 13px;
 }
+.cx .steps .who {
+  font: var(--t-cap);
+  color: var(--ink2);
+  background: var(--bubble);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
 .cx .day {
   align-self: center;
   font: var(--t-meta);

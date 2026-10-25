@@ -11,7 +11,7 @@ description: "Launch Chitti (Bun server, web app) in this checkout, drive it lik
 1. `bun run doctor`. Fix every FAIL first.
 2. Pick the data you need:
    - UI and flows: `rm -rf .chitti-dev && CHITTI_SEED=lab bun run dev`. The seed loads the lab's five bots (school blocked on Duo, infra waiting on a $12.20 payment, inbox asking A to E, research working, errands done). The seed always uses fake harnesses: its chats are made up, so a real model must never act on them.
-   - Harness or router changes: `CHITTI_HARNESS=real bun run dev` on an empty `.chitti-dev/` and make your own bot. This spends real usage (Codex is the friend's plan).
+   - Harness changes: `CHITTI_HARNESS=real bun run dev` on an empty `.chitti-dev/` and make your own bot. This spends real usage (Codex is the friend's plan).
 3. Ready when the log prints `chitti listening on http://127.0.0.1:<PORT> (... harnesses fake|real)` and `chitti dev: open http://127.0.0.1:<PORT_WEB>`. Note the dev PID it prints.
 
 ## Doctor for a running instance

@@ -62,7 +62,6 @@ test("a bot that reads another bot's memory sees those facts too, and other bots
       task: "",
       apps: [],
       skills: [],
-      prefers: null,
       createdAt: 0,
       ...(memoryFrom ? { memoryFrom } : {}),
     },

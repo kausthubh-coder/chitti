@@ -29,7 +29,6 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
             task: "",
             apps: command.apps,
             skills: command.skills ?? [],
-            prefers: null,
             createdAt: now,
             ...(command.template ? { template: command.template } : {}),
             ...(command.memoryFrom?.length ? { memoryFrom: command.memoryFrom } : {}),

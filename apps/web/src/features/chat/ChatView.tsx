@@ -24,6 +24,7 @@ function Steps({ item }: { item: ChatItemOf<"steps"> }) {
         disabled={mine}
       >
         {mine ? null : <ChevronRight className="i" />}
+        {item.by === "worker" ? <span className="who">Sol</span> : null}
         {stepsLine(item.steps)}
         {item.open ? <span className="dots" aria-hidden="true" /> : null}
       </button>
