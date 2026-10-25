@@ -1162,6 +1162,7 @@ html {
   right: auto;
   bottom: 60px;
   width: min(280px, calc(100vw - 28px));
+}
 
 .cx .pane details > summary,
 .cx .sheet details > summary {
