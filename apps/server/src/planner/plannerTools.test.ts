@@ -68,6 +68,10 @@ function fakeKriyan() {
       tasks.set(String(taskId), { ...tasks.get(String(taskId))!, ...patch });
       return reply({ taskId });
     }
+    if (op === "delete_task") {
+      tasks.delete(String(body.taskId));
+      return reply({ taskId: body.taskId });
+    }
     if (op === "complete_task") {
       tasks.set(String(body.taskId), { ...tasks.get(String(body.taskId))!, done: true });
       return reply({ completionId: "c1", date: body.date });
@@ -82,7 +86,7 @@ const ctx = { botId: "school", signal: new AbortController().signal };
 test("syncing school items twice adds each once, reuses his existing class entry, and updates only what changed", async () => {
   const dir = mkdtempSync(join(tmpdir(), "chitti-planner-"));
   const fake = fakeKriyan();
-  const [, sync, done] = plannerTools({
+  const [, sync, done, remove] = plannerTools({
     kriyan: fake.kriyan,
     auth: null,
     openSignIn: null,
@@ -148,4 +152,12 @@ test("syncing school items twice adds each once, reuses his existing class entry
   );
   expect(await sync!.run({ items: moved }, ctx)).toBe("0 added, 0 updated, 1 unchanged.");
   expect(fake.tasks.size).toBe(3);
+
+  expect(await remove!.run({ taskId: "old-class", reason: "CSC 316 calendar: no class Oct 26" }, ctx)).toBe(
+    'Deleted "CSC 316" (2026-10-26): CSC 316 calendar: no class Oct 26. He can restore it in kriyan for 30 days.',
+  );
+  expect(fake.tasks.has("old-class")).toBe(false);
+  expect(await sync!.run({ items: [items[1]!] }, ctx)).toBe(
+    "1 added, 0 updated, 0 unchanged.\nadded csc316:class:2026-10-26: CSC 316",
+  );
 });
