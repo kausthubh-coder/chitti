@@ -430,17 +430,17 @@ test("the bot sees each message's short tag, his reactions since its last turn, 
   const reply = c.state().bots.inbox!.items.findLast((i) => i.kind === "user")!;
   expect(reply).toMatchObject({
     text: "And the newsletters",
-    replyTo: { id: answer!.id, from: "inbox", text: "(codex) Got it: Archive the promos" },
+    replyTo: { id: answer!.id, from: "inbox", text: "(claude) Got it: Archive the promos" },
   });
   const a = answer!.id.slice(0, 8);
   expect(heard()[1]).toBe(
     [
-      `Kausthubh reacted 👍 to your message [msg ${a}] "(codex) Got it: Archive the promos".`,
-      `[msg ${reply.id.slice(0, 8)}] Kausthubh replied to your message [msg ${a}] "(codex) Got it: Archive the promos": And the newsletters`,
+      `Kausthubh reacted 👍 to your message [msg ${a}] "(claude) Got it: Archive the promos".`,
+      `[msg ${reply.id.slice(0, 8)}] Kausthubh replied to your message [msg ${a}] "(claude) Got it: Archive the promos": And the newsletters`,
     ].join("\n"),
   );
   expect(c.state().bots.inbox!.items.findLast((i) => i.kind === "bot")).toMatchObject({
-    text: "(codex) Got it: And the newsletters",
+    text: "(claude) Got it: And the newsletters",
   });
   c.send({ type: "chat.send", botId: "inbox", text: "Thanks" });
   await c.until((s) => idle("inbox")(s) && s.bots.inbox!.items.filter((i) => i.kind === "bot").length === 3);
@@ -460,11 +460,11 @@ test("a ❓ on the bot's message asks it to explain; a 👍 doesn't start a turn
   c.send({ type: "chat.react", botId: "inbox", itemId: answer.id, emoji: "❓" });
   await c.until((s) => idle("inbox")(s) && s.bots.inbox!.items.filter((i) => i.kind === "bot").length === 2);
   expect(heard()[1]).toBe(
-    `Kausthubh reacted ❓ to your message [msg ${answer.id.slice(0, 8)}] "(codex) Got it: Unsubscribe me from Medium".`,
+    `Kausthubh reacted ❓ to your message [msg ${answer.id.slice(0, 8)}] "(claude) Got it: Unsubscribe me from Medium".`,
   );
   expect(c.state().bots.inbox!.items.at(-1)).toMatchObject({
     kind: "bot",
-    text: "(codex) Sorry, that was unclear. In short: it's done.",
+    text: "(claude) Sorry, that was unclear. In short: it's done.",
   });
   expect(c.state().bots.inbox!.items.find((i) => i.id === answer.id)).toMatchObject({
     reactions: [{ by: "you", emoji: "❓" }],
@@ -481,7 +481,7 @@ test("a bot reacts to his message and replies to it through Chitti's tools", asy
   await c.until(idle("errands"));
   const task = c.state().bots.errands!.items.find((i) => i.kind === "user")!;
   expect(task).toMatchObject({ reactions: [{ by: "errands", emoji: "👍" }] });
-  expect(c.state().bots.errands!.items.at(-1)).toMatchObject({ text: "(codex) On it: renew the parking permit" });
+  expect(c.state().bots.errands!.items.at(-1)).toMatchObject({ text: "(claude) On it: renew the parking permit" });
 
   c.send({ type: "chat.send", botId: "errands", text: "reply: Monday at 9 works" });
   await c.until((s) => !s.bots.errands!.turn && s.bots.errands!.items.filter((i) => i.kind === "bot").length === 2);

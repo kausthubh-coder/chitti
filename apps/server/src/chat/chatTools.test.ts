@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openEventLog } from "../events/eventLog.ts";
+import { createToolGateway } from "../tools/gateway.ts";
 import { chatTools } from "./chatTools.ts";
 
 test("a reply the bot writes with a tag in it reaches him without the tag", async () => {
@@ -17,7 +18,7 @@ test("a reply the bot writes with a tag in it reaches him without the tag", asyn
       task: "",
       apps: [],
       skills: [],
-      prefers: null,
+
       createdAt: 0,
     },
   });
@@ -38,5 +39,27 @@ test("a reply the bot writes with a tag in it reaches him without the tag", asyn
     text: "The Medium ones.",
     replyTo: { id: "1a2b3c4d-9999", from: "you", text: "Which promos?" },
   });
+  log.close();
+});
+
+test("only the manager, who writes his messages, gets react and reply; Sol doesn't", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-chat-")), "e.sqlite"));
+  const gateway = createToolGateway(
+    "http://127.0.0.1:1",
+    chatTools(log, () => "m1"),
+  );
+  const names = async (role: "manager" | "worker") => {
+    const { url, token } = gateway.endpoint("inbox", role);
+    const res = await gateway.handle(
+      new Request(url, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      }),
+    );
+    return ((await res.json()) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name);
+  };
+  expect(await names("manager")).toEqual(["react", "reply"]);
+  expect(await names("worker")).toEqual([]);
   log.close();
 });

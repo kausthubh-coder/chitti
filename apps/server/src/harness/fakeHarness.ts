@@ -21,7 +21,14 @@ async function callTool(request: TurnRequest, name: string, args: unknown) {
   return body.result.content[0]?.text ?? "";
 }
 
-const TAGGED = /^\[msg (\w+)\] (?:Kausthubh replied to .*?": )?([\s\S]*)$/m;
+const TAG = /^\[msg (\w+)\] /m;
+
+const heardText = (raw: string) =>
+  raw
+    .split("\n")
+    .filter((line) => !line.startsWith("Kausthubh reacted "))
+    .join("\n")
+    .replace(/^\[msg \w+\] (?:Kausthubh replied to .*?": )?/m, "");
 
 export class FakeHarness implements Harness {
   private counter = 0;
@@ -53,8 +60,8 @@ export class FakeHarness implements Harness {
     await pause(this.delayMs, request.signal);
 
     this.heard.push(request.text);
-    const tagged = TAGGED.exec(request.text);
-    const text = tagged ? tagged[2]! : request.text;
+    const tagged = TAG.exec(request.text);
+    const text = heardText(request.text);
     let reply: string | null = `(${this.name}) Got it: ${text}`;
     const ask = /^ask:\s*(.+?)\s*\|\s*(.+)$/i.exec(text);
     const approve = /^approve:\s*(.+)$/i.exec(text);
@@ -136,7 +143,7 @@ export class FakeHarness implements Harness {
   async steer(session: string, text: string) {
     const list = this.steered.get(session);
     if (!list) return false;
-    list.push(TAGGED.exec(text)?.[2] ?? text);
+    list.push(heardText(text));
     return true;
   }
 

@@ -17,7 +17,7 @@ test("a bot reacting to his message stays silent; a bot replying to it buzzes hi
       task: "",
       apps: [],
       skills: [],
-      prefers: null,
+
       createdAt: 0,
     },
   });
