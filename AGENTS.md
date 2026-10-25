@@ -21,6 +21,7 @@ A team of bots that live on Kausthubh's Mac mini. Each bot has one chat run by a
 | `apps/android/`                    | the Expo app; `modules/chitti-notifications/` is the Kotlin notification module                    |
 | `packages/core/src/`               | what both clients and the server share: protocol schemas, the state reducer, pure logic            |
 | `docs/build-brief.md`              | every product decision; read it before changing behavior                                           |
+| `docs/architecture.html`           | how Chitti works, with diagrams and a "where to change X" map; update it when a flow changes       |
 | `docs/design/lab.html`             | the approved look (source in `docs/design/lab-src/`)                                               |
 | `docs/research/`                   | research notes with sources, cited by the brief                                                    |
 
