@@ -2,7 +2,7 @@ import { isTalk, myReaction, quoteOf } from "@chitti/core/chat.logic";
 import { type AppState, BotColor, type Command, DESKTOP, type EventBody, HUMAN, TEAM } from "@chitti/core/protocol";
 import { answerItem } from "../cards/cards.ts";
 import { nextEpoch } from "../leases/leases.logic.ts";
-import { isDuplicate } from "../memory/memory.logic.ts";
+import { isDuplicate, sensitiveFact } from "../memory/memory.logic.ts";
 
 export class Rejected extends Error {}
 
@@ -14,7 +14,9 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
   };
   switch (command.type) {
     case "bot.create": {
+      if (command.id === TEAM) throw new Rejected("That name is reserved for Everyone memory.");
       if (state.bots[command.id]) throw new Rejected(`There's already a bot named ${command.id}.`);
+      for (const source of command.memoryFrom ?? []) bot(source);
       const count = Object.keys(state.bots).length;
       const colors = BotColor.options;
       const used = new Set(Object.values(state.bots).map((b) => b.bot.color));
@@ -82,6 +84,10 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       return [];
     case "fact.add":
       if (command.scope !== TEAM) bot(command.scope);
+      if (sensitiveFact(command.text)) throw new Rejected("Facts cannot hold codes, passwords or card numbers.");
+      if (!command.text.trim()) throw new Rejected("Write a fact first.");
+      if (isDuplicate(state, command.scope, command.text))
+        throw new Rejected("Already remembered in this memory or Everyone.");
       return [
         {
           type: "fact.added",
@@ -96,23 +102,45 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
         },
       ];
     case "fact.import": {
-      const seen = new Set<string>();
+      const imported = { ...state, facts: { ...state.facts } };
       const events: EventBody[] = [];
       for (const fact of command.facts) {
         if (fact.scope !== TEAM) bot(fact.scope);
-        const key = `${fact.scope}\u0000${fact.text.trim().toLowerCase()}`;
-        if (seen.has(key) || isDuplicate(state, fact.scope, fact.text)) continue;
-        seen.add(key);
-        events.push({ type: "fact.added", fact: { ...fact, id: newId(), text: fact.text.trim() } });
+        if (sensitiveFact(fact.text) || !fact.text.trim())
+          throw new Rejected("Facts cannot be empty or hold codes, passwords or card numbers.");
+        if (isDuplicate(imported, fact.scope, fact.text)) continue;
+        const saved = { ...fact, id: newId(), text: fact.text.trim() };
+        imported.facts[saved.id] = saved;
+        events.push({ type: "fact.added", fact: saved });
       }
       return events;
     }
-    case "fact.update":
-      if (!state.facts[command.factId]) throw new Rejected("That fact is gone.");
-      return [{ type: "fact.updated", factId: command.factId, patch: command.patch }];
+    case "fact.update": {
+      const fact = state.facts[command.factId];
+      if (!fact) throw new Rejected("That fact is gone.");
+      const scope = command.patch.scope ?? fact.scope;
+      const text = (command.patch.text ?? fact.text).trim();
+      const moved = scope !== fact.scope;
+      const rewritten = text !== fact.text;
+      const patch = {
+        ...command.patch,
+        ...(command.patch.text !== undefined ? { text } : {}),
+        ...(rewritten ? { source: command.patch.source ?? "you edited it", at: now } : {}),
+      };
+      if (!moved && !rewritten)
+        return command.patch.pinned === undefined || command.patch.pinned === fact.pinned
+          ? []
+          : [{ type: "fact.updated", factId: fact.id, patch: { pinned: command.patch.pinned } }];
+      if (scope !== TEAM) bot(scope);
+      if (!text || sensitiveFact(text))
+        throw new Rejected("Facts cannot be empty or hold codes, passwords or card numbers.");
+      if (isDuplicate(state, scope, text, fact.id))
+        throw new Rejected("Already remembered in this memory or Everyone.");
+      return [...staleTidy(state, fact.id), { type: "fact.updated", factId: fact.id, patch }];
+    }
     case "fact.remove":
       if (!state.facts[command.factId]) throw new Rejected("That fact is gone.");
-      return [{ type: "fact.removed", factId: command.factId }];
+      return [...staleTidy(state, command.factId), { type: "fact.removed", factId: command.factId }];
     case "tidy.resolve": {
       const proposal = state.tidy[command.proposalId];
       if (!proposal) throw new Rejected("That suggestion is gone.");
@@ -120,7 +148,18 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       if (!command.accept) return [resolved];
       const live = proposal.factIds.filter((id) => state.facts[id]);
       const first = state.facts[live[0] ?? ""];
-      if (!first) return [resolved];
+      if (
+        !first ||
+        live.length !== proposal.factIds.length ||
+        new Set(live.map((id) => state.facts[id]!.scope)).size !== 1
+      )
+        return [{ ...resolved, accepted: false }];
+      const remaining = {
+        ...state,
+        facts: Object.fromEntries(Object.entries(state.facts).filter(([id]) => !live.includes(id))),
+      };
+      if (proposal.text && (sensitiveFact(proposal.text) || isDuplicate(remaining, first.scope, proposal.text)))
+        return [{ ...resolved, accepted: false }];
       if (proposal.kind === "forget")
         return [resolved, ...live.map((factId): EventBody => ({ type: "fact.removed", factId }))];
       return [
@@ -170,4 +209,10 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       if (!state.routines[command.routineId]) throw new Rejected("That routine is gone.");
       return [{ type: "routine.ran", routineId: command.routineId }];
   }
+}
+
+function staleTidy(state: AppState, factId: string): EventBody[] {
+  return Object.values(state.tidy)
+    .filter((p) => p.factIds.includes(factId))
+    .map((p) => ({ type: "tidy.resolved", proposalId: p.id, accepted: false }));
 }

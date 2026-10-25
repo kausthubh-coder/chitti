@@ -1162,4 +1162,57 @@ html {
   right: auto;
   bottom: 60px;
   width: min(280px, calc(100vw - 28px));
+
+.cx .pane details > summary,
+.cx .sheet details > summary {
+  cursor: pointer;
+  min-height: 44px;
+  align-content: center;
+  font: var(--t-cap);
+  color: var(--ink3);
+}
+.cx .pane .instructions {
+  width: 100%;
+  resize: vertical;
+  margin-bottom: 10px;
+}
+.cx .pane .instructions + .acts {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cx .factedit {
+  flex-wrap: wrap;
+}
+.cx .factedit input.in {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.cx .factedit select.in {
+  flex: 1;
+  min-width: 0;
+}
+.cx .fact:focus-within .acts,
+.cx.phone .fact .acts {
+  opacity: 1;
+}
+.cx .sheet {
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+.cx.phone .fact {
+  grid-template-columns: 12px minmax(0, 1fr);
+}
+.cx.phone .fact .acts {
+  grid-column: 2;
+  grid-row: auto;
+  justify-self: end;
+}
+.cx.phone .fact .btn.ico {
+  min-width: 44px;
+  min-height: 44px;
+}
+.cx.phone .addfact .in,
+.cx.phone .factedit .in {
+  min-height: 44px;
 }

@@ -1,6 +1,7 @@
 import { type AppState, type Fact, TEAM, type TidyProposal } from "@chitti/core/protocol";
 
-export const FACTS_IN_PROMPT = 60;
+export const GLOBAL_FACTS_IN_PROMPT = 20;
+export const BOT_FACTS_IN_PROMPT = 40;
 
 const normal = (text: string) =>
   text
@@ -14,39 +15,82 @@ export function scopesFor(state: AppState, botId: string): Set<string> {
 
 export function factsFor(state: AppState, botId: string): Fact[] {
   const scopes = scopesFor(state, botId);
-  return Object.values(state.facts)
+  const pool = Object.values(state.facts)
     .filter((f) => scopes.has(f.scope))
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at)
-    .slice(0, FACTS_IN_PROMPT);
+    .sort(factOrder);
+  const global = pool.filter((f) => f.scope === TEAM).slice(0, GLOBAL_FACTS_IN_PROMPT);
+  const own = pool.filter((f) => f.scope !== TEAM).slice(0, BOT_FACTS_IN_PROMPT);
+  return [...global, ...own].sort(factOrder);
 }
 
-export function isDuplicate(state: AppState, scope: string, text: string) {
+const factOrder = (a: Fact, b: Fact) => Number(b.pinned) - Number(a.pinned) || b.at - a.at || a.id.localeCompare(b.id);
+
+export function isDuplicate(state: AppState, scope: string, text: string, exceptId?: string) {
   const n = normal(text);
-  return Object.values(state.facts).some((f) => (f.scope === scope || f.scope === TEAM) && normal(f.text) === n);
+  return Object.values(state.facts).some(
+    (f) => f.id !== exceptId && (f.scope === scope || f.scope === TEAM) && normal(f.text) === n,
+  );
+}
+
+export function sensitiveFact(text: string) {
+  return /\b\d{6}\b|\b\d{13,19}\b|password|passcode/i.test(text);
+}
+
+export function factLine(f: Fact): string {
+  const date = new Date(f.at).toISOString().slice(0, 10);
+  return `- [${f.id}] ${f.text} (scope: ${f.scope === TEAM ? "global" : f.scope}; source: ${f.source}; date: ${date}${f.pinned ? "; pinned" : ""})`;
 }
 
 export function memoryBlock(facts: readonly Fact[]): string {
-  if (!facts.length) return "";
-  const lines = facts.map(
-    (f) =>
-      `- ${f.text} (${f.source}, ${new Date(f.at).toISOString().slice(0, 10)}${f.scope === TEAM ? ", shared" : ""})`,
-  );
-  return `\n\nWhat you remember (each with its source and date; newer beats older):\n${lines.join("\n")}`;
+  const global = facts.filter((f) => f.scope === TEAM).map(factLine);
+  const own = facts.filter((f) => f.scope !== TEAM).map(factLine);
+  return [
+    "",
+    "",
+    "Global memory, shared by every bot (pinned first, then newest; newer beats older):",
+    ...(global.length ? global : ["Nothing saved yet."]),
+    "",
+    "Bot memory: your own facts and those of bots you read from (pinned first, then newest; newer beats older):",
+    ...(own.length ? own : ["Nothing saved yet."]),
+  ].join("\n");
+}
+
+const NOTE_CHANGES = 12;
+
+export function memoryNote(state: AppState, botId: string, sinceEventId: number): string {
+  const scopes = scopesFor(state, botId);
+  const changed = Object.entries(state.memoryChanges)
+    .filter(([, change]) => change.seq > sinceEventId && change.scopes.some((scope) => scopes.has(scope)))
+    .sort((a, b) => b[1].seq - a[1].seq);
+  if (!changed.length) return "";
+  if (changed.length > NOTE_CHANGES)
+    return `\n\nNew in memory since last turn. This replaces the memory you saw before; use recall for older facts.${memoryBlock(factsFor(state, botId))}`;
+  const lines = changed.map(([factId]) => {
+    const fact = state.facts[factId];
+    return fact && scopes.has(fact.scope) ? factLine(fact) : `- [${factId}] Removed from your memory; disregard it.`;
+  });
+  return `\n\nNew in memory since last turn (these replace earlier versions of the same ids):\n${lines.join("\n")}`;
 }
 
 export function recall(state: AppState, botId: string, query: string, limit = 12): Fact[] {
-  const words = normal(query)
-    .split(" ")
-    .filter((w) => w.length > 2);
+  const phrase = normal(query);
+  const words = [...new Set(phrase.split(" ").filter(Boolean))];
   const scopes = scopesFor(state, botId);
-  const pool = Object.values(state.facts).filter((f) => scopes.has(f.scope));
-  if (!words.length) return pool.slice(0, limit);
-  return pool
-    .map((f) => ({ f, hits: words.filter((w) => normal(f.text).includes(w)).length }))
-    .filter((x) => x.hits > 0)
-    .sort((a, b) => b.hits - a.hits || b.f.at - a.f.at)
+  return Object.values(state.facts)
+    .filter((f) => scopes.has(f.scope))
+    .map((f) => {
+      const text = normal(f.text);
+      const tokens = text.split(" ");
+      const wordScore = words.reduce(
+        (sum, word) => sum + (tokens.includes(word) ? 4 : tokens.some((token) => token.startsWith(word)) ? 2 : 0),
+        0,
+      );
+      return { f, score: wordScore + (phrase && text.includes(phrase) ? 6 : 0) };
+    })
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score || factOrder(a.f, b.f))
     .slice(0, limit)
-    .map((x) => x.f);
+    .map(({ f }) => f);
 }
 
 export function tidyPrompt(facts: readonly Fact[]): string {
@@ -75,7 +119,7 @@ export function parseTidy(answer: string, state: AppState, newId: () => string, 
     const kind = p.kind;
     if (kind !== "merge" && kind !== "forget" && kind !== "rewrite") continue;
     const ids = Array.isArray(p.factIds)
-      ? p.factIds.filter((id): id is string => typeof id === "string" && Boolean(state.facts[id]))
+      ? [...new Set(p.factIds.filter((id): id is string => typeof id === "string" && Boolean(state.facts[id])))]
       : [];
     if (!ids.length || (kind === "merge" && ids.length < 2)) continue;
     if (new Set(ids.map((id) => state.facts[id]!.scope)).size > 1) continue;

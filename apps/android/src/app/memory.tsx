@@ -1,5 +1,5 @@
 import { type Fact, TEAM } from "@chitti/core/protocol";
-import { Pin, Trash2 } from "lucide-react-native";
+import { Pencil, Pin, Trash2 } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { getClient, useChitti, useNow } from "../lib/store";
@@ -15,6 +15,10 @@ export default function Memory() {
   const now = useNow();
   const [scope, setScope] = useState(TEAM);
   const [adding, setAdding] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [destination, setDestination] = useState(TEAM);
+  const [error, setError] = useState<string | null>(null);
   const facts = Object.values(state.facts);
   const shown = facts
     .filter((f) => f.scope === scope)
@@ -119,6 +123,18 @@ export default function Memory() {
                   </T>
                 </View>
                 <Pressable
+                  accessibilityLabel="Edit or move fact"
+                  onPress={() => {
+                    setEditing(f.id);
+                    setText(f.text);
+                    setDestination(f.scope);
+                    setError(null);
+                  }}
+                  style={{ padding: 8 }}
+                >
+                  <Pencil size={16} color={c.ink3} strokeWidth={1.75} />
+                </Pressable>
+                <Pressable
                   accessibilityLabel={f.pinned ? "Unpin" : "Pin"}
                   hitSlop={6}
                   onPress={() => getClient().send({ type: "fact.update", factId: f.id, patch: { pinned: !f.pinned } })}
@@ -135,14 +151,65 @@ export default function Memory() {
                   <Trash2 size={16} color={c.ink3} strokeWidth={1.75} />
                 </Pressable>
               </View>
+              {editing === f.id ? (
+                <View style={{ gap: 10, paddingBottom: 16 }}>
+                  <TextInput
+                    value={text}
+                    onChangeText={setText}
+                    multiline
+                    maxLength={500}
+                    accessibilityLabel="Edit fact"
+                    style={[TYPE.body, { color: c.ink, backgroundColor: c.bubble, padding: 12, borderRadius: 14 }]}
+                  />
+                  <T v="meta" color={c.ink3}>
+                    Belongs to
+                  </T>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                    {[TEAM, ...Object.keys(state.bots)].map((target) => (
+                      <Button
+                        key={target}
+                        title={target === TEAM ? "Everyone" : target}
+                        primary={destination === target}
+                        onPress={() => setDestination(target)}
+                      />
+                    ))}
+                  </View>
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    <Button
+                      title="Save fact"
+                      primary
+                      onPress={async () => {
+                        const result = await getClient().send({
+                          type: "fact.update",
+                          factId: f.id,
+                          patch: { text: text.trim(), scope: destination },
+                        });
+                        if (!result.ok) {
+                          setError(result.error);
+                          return;
+                        }
+                        setEditing(null);
+                        setError(null);
+                      }}
+                    />
+                    <Button title="Cancel" onPress={() => setEditing(null)} />
+                  </View>
+                </View>
+              ) : null}
             </View>
           ))}
         </View>
         <TextInput
           value={adding}
           onChangeText={setAdding}
-          onSubmitEditing={() => {
-            if (adding.trim()) getClient().send({ type: "fact.add", scope, text: adding.trim() });
+          onSubmitEditing={async () => {
+            if (!adding.trim()) return;
+            const result = await getClient().send({ type: "fact.add", scope, text: adding.trim() });
+            if (!result.ok) {
+              setError(result.error);
+              return;
+            }
+            setError(null);
             setAdding("");
           }}
           placeholder={scope === TEAM ? "Tell every bot something" : `Tell ${scope} something`}
@@ -154,6 +221,11 @@ export default function Memory() {
           ]}
         />
       </View>
+      {error ? (
+        <T v="meta" color={c.need}>
+          {error}
+        </T>
+      ) : null}
       <Section title="Conversations" aside="fresh at a long pause or 85%">
         {Object.values(state.bots).flatMap((s) => {
           const cur = s.harness ? s.sessions[s.harness] : undefined;

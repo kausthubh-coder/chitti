@@ -10,13 +10,20 @@ function dateLabel(at: number, now: number) {
   return new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-function FactRow({ fact, color, now }: { fact: Fact; color: string; now: number }) {
+function FactRow({ fact, color, now, scopes }: { fact: Fact; color: string; now: number; scopes: string[] }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(fact.text);
-  const save = (e: FormEvent) => {
+  const [scope, setScope] = useState(fact.scope);
+  const [error, setError] = useState<string | null>(null);
+  const save = async (e: FormEvent) => {
     e.preventDefault();
-    if (text.trim() && text.trim() !== fact.text)
-      client.send({ type: "fact.update", factId: fact.id, patch: { text: text.trim() } });
+    if (!text.trim()) return;
+    const receipt = await client.send({ type: "fact.update", factId: fact.id, patch: { text: text.trim(), scope } });
+    if (!receipt.ok) {
+      setError(receipt.error);
+      return;
+    }
+    setError(null);
     setEditing(false);
   };
   return (
@@ -24,7 +31,25 @@ function FactRow({ fact, color, now }: { fact: Fact; color: string; now: number 
       <i className="dot" style={{ ["--c" as string]: color }} />
       {editing ? (
         <form onSubmit={save} className="factedit">
-          <input className="in" value={text} onChange={(e) => setText(e.target.value)} aria-label="Edit fact" />
+          <input
+            className="in"
+            maxLength={500}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            aria-label="Edit fact"
+          />
+          <select className="in" aria-label="Move fact to" value={scope} onChange={(e) => setScope(e.target.value)}>
+            {scopes.map((id) => (
+              <option key={id} value={id}>
+                Belongs to {id === TEAM ? "Everyone" : id}
+              </option>
+            ))}
+          </select>
+          {error ? (
+            <p className="err" role="alert">
+              {error}
+            </p>
+          ) : null}
           <button type="submit" className="btn ico" aria-label="Save">
             <Check className="i s" />
           </button>
@@ -53,7 +78,17 @@ function FactRow({ fact, color, now }: { fact: Fact; color: string; now: number 
           >
             <Pin className="i s" />
           </button>
-          <button type="button" className="btn ico" aria-label="Edit" onClick={() => setEditing(true)}>
+          <button
+            type="button"
+            className="btn ico"
+            aria-label="Edit or move fact"
+            onClick={() => {
+              setText(fact.text);
+              setScope(fact.scope);
+              setError(null);
+              setEditing(true);
+            }}
+          >
             <Pencil className="i s" />
           </button>
           <button
@@ -75,6 +110,7 @@ export function MemoryPage({ phone }: { phone: boolean }) {
   const now = useNow();
   const [scope, setScope] = useState<string>(TEAM);
   const [adding, setAdding] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const facts = Object.values(state.facts);
   const bots = Object.values(state.bots).map((s) => s.bot);
   const shown = facts
@@ -82,10 +118,15 @@ export function MemoryPage({ phone }: { phone: boolean }) {
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
   const color = scope === TEAM ? "var(--ink3)" : `var(--${state.bots[scope]?.bot.color ?? "ink3"})`;
   const proposals = Object.values(state.tidy);
-  const add = (e: FormEvent) => {
+  const add = async (e: FormEvent) => {
     e.preventDefault();
     if (!adding.trim()) return;
-    client.send({ type: "fact.add", scope, text: adding.trim() });
+    const receipt = await client.send({ type: "fact.add", scope, text: adding.trim() });
+    if (!receipt.ok) {
+      setError(receipt.error);
+      return;
+    }
+    setError(null);
     setAdding("");
   };
   const conversations = Object.values(state.bots).flatMap((s) => {
@@ -174,12 +215,17 @@ export function MemoryPage({ phone }: { phone: boolean }) {
         </div>
         <div>
           {shown.map((f) => (
-            <FactRow key={f.id} fact={f} color={color} now={now} />
+            <FactRow key={f.id} fact={f} color={color} now={now} scopes={[TEAM, ...bots.map((b) => b.id)]} />
           ))}
           {!shown.length ? (
             <p className="meta pad">Nothing yet. Bots save facts here as they learn them, with where each came from.</p>
           ) : null}
         </div>
+        {error ? (
+          <p className="err pad" role="alert">
+            {error}
+          </p>
+        ) : null}
         <form className="addfact" onSubmit={add}>
           <Plus className="i s" />
           <input
@@ -187,6 +233,7 @@ export function MemoryPage({ phone }: { phone: boolean }) {
             value={adding}
             onChange={(e) => setAdding(e.target.value)}
             placeholder={scope === TEAM ? "Tell every bot something" : `Tell ${scope} something`}
+            maxLength={500}
             aria-label="Add a fact"
           />
         </form>

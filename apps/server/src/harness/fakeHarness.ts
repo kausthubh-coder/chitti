@@ -95,7 +95,7 @@ export class FakeHarness implements Harness {
         ...(url ? { link: { label: "Open in your browser", url } } : {}),
       });
     } else if (remember) {
-      reply = await callTool(request, "remember", { fact: remember[1], source: "he said it", everyone: false });
+      reply = await callTool(request, "remember", { fact: remember[1], source: "he said it", scope: "bot" });
     } else if (submit) {
       reply = await callTool(request, "request_approval", {
         action: "submit",

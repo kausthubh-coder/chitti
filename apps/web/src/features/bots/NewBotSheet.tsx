@@ -1,12 +1,15 @@
-import { BotId } from "@chitti/core/protocol";
+import { BotId, BotTemplate } from "@chitti/core/protocol";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
-import { client } from "../../lib/store";
+import { client, useChitti } from "../../lib/store";
 import { APP_NAMES, Brand } from "../../ui/Brand";
 
 const PICKS = ["gmail", "drive", "chrome", "cal", "github", "notion"];
 
 export function NewBotSheet({ onClose }: { onClose: () => void }) {
+  const { state } = useChitti();
+  const [template, setTemplate] = useState<BotTemplate | "">("");
+  const [memoryFrom, setMemoryFrom] = useState<string[]>([]);
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
   const [apps, setApps] = useState<string[]>([]);
@@ -25,7 +28,14 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
       return;
     }
     setBusy(true);
-    const receipt = await client.send({ type: "bot.create", id, about, apps });
+    const receipt = await client.send({
+      type: "bot.create",
+      id,
+      about,
+      apps,
+      ...(template ? { template } : {}),
+      memoryFrom,
+    });
     setBusy(false);
     if (!receipt.ok) {
       setError(receipt.error);
@@ -40,6 +50,22 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
       <div className="scrim" onClick={onClose} aria-hidden="true" />
       <form className="sheet" onSubmit={submit} onKeyDown={(e) => e.key === "Escape" && onClose()} aria-label="New bot">
         <h3>New bot</h3>
+        <label className="fl">
+          <span>Template</span>
+          <select
+            className="in"
+            aria-label="Template"
+            value={template}
+            onChange={(e) => setTemplate(BotTemplate.safeParse(e.target.value).data ?? "")}
+          >
+            <option value="">Blank bot</option>
+            {BotTemplate.options.map((name) => (
+              <option key={name} value={name}>
+                {name[0]!.toUpperCase() + name.slice(1)}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="fl">
           <span>Name</span>
           <input
@@ -79,6 +105,27 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
             ))}
           </div>
         </div>
+        <details>
+          <summary>Read another bot's memory · {memoryFrom.length} selected</summary>
+          <p className="meta">Everyone is always included. These bots' facts are also available to this bot.</p>
+          <div className="skills">
+            {Object.keys(state.bots).map((botId) => (
+              <button
+                key={botId}
+                type="button"
+                className={`meth${memoryFrom.includes(botId) ? " on" : ""}`}
+                aria-pressed={memoryFrom.includes(botId)}
+                onClick={() =>
+                  setMemoryFrom((previous) =>
+                    previous.includes(botId) ? previous.filter((b) => b !== botId) : [...previous, botId],
+                  )
+                }
+              >
+                {botId}
+              </button>
+            ))}
+          </div>
+        </details>
         {error ? <p className="err">{error}</p> : null}
         <div className="sheetacts">
           <button type="button" className="btn ghost" onClick={onClose}>
