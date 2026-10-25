@@ -157,7 +157,6 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <div class="ask">
 <h2>Decisions waiting for you</h2>
 <ol>
-<li>Start fresh Opus sessions on this deploy: resumed sessions keep their first system prompt (12.1).</li>
 <li>Build PR 0 of the sign-in plan next: any program on the Mac can still answer cards as you (12.2).</li>
 <li>Move Chitti to its own Mac user (sign-in PRs 1-2). Passwordless <code>sudo</code> works, so nothing blocks it (12.3).</li>
 <li>Add a way to remove a device, then delete the three stray emulators in production (12.5).</li>
@@ -676,17 +675,17 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 <tr><td>Memory</td><td>60 shared slots; bot picks <code>everyone</code></td><td>20 global + 40 bot, ranked recall, update and forget, move on the page</td></tr>
 <tr><td>Instructions</td><td>400-char about line only</td><td>Instructions box; AGENTS.md = template + yours, history kept</td></tr>
 <tr><td>Running sessions</td><td>Codex saw new facts only in a new session</td><td>Catch-up notes on every resumed turn</td></tr>
-<tr><td>Browser</td><td>One shared Chrome; take-over through VNC</td><td>A Chrome per bot, streamed; take over one bot</td></tr>
+<tr><td>Browser</td><td>One shared Chrome; take-over through VNC</td><td>A Chrome per bot, streamed; take over one bot. The first copy on production needed the old Chrome closed by hand (12.11)</td></tr>
 <tr><td>Sign-in</td><td><code>open_sign_in</code>, <code>fill_login</code>, loose site match</td><td><code>sign_in</code>, private form, exact host, per-bot permission, 2FA cards</td></tr>
 </tbody></table></div>
 
 <!-- 12 -->
 <h2 id="s12"><span class="n">12</span>Gaps and decisions</h2>
-<p>Each item has my recommendation. The first five need you; the rest are notes for the next change in that area.</p>
+<p>Each item has my recommendation. 12.2, 12.3 and 12.5 need you; the rest are notes for the next change in that area.</p>
 
-<div class="dec"><h3><span class="n">12.1</span>Resumed Opus sessions keep their first prompt</h3>
-<p>The memory thread measured that a resumed Claude session keeps its first system prompt, so prompt changes in a deploy never reach a running bot. On this deploy, bots with an existing Claude session resume it with the old pre-manager prompt, which still names <code>fill_login</code>.</p>
-<p class="rec"><b>Recommend:</b> store a hash of prompt layers 1-2 with each session and start a new session with the recap when it changes. For tonight's deploy, clear <code>sessions.claude</code> once.</p></div>
+<div class="dec"><h3><span class="n">12.1</span>Prompt edits don't reach running sessions</h3>
+<p>The memory thread measured that a resumed Claude session keeps its first system prompt, so a later edit to prompt layers 1-2 never reaches a running bot. Tonight's deploy is not affected: every production session started on the new code (Research's Opus session began at 03:31 with reason <code>first</code>, and old Codex threads came back <code>lost</code>).</p>
+<p class="rec"><b>Recommend:</b> for the next prompt edit, store a hash of layers 1-2 with each session and start a new session with the recap when it changes, or send the change as a note.</p></div>
 
 <div class="dec"><h3><span class="n">12.2</span>Any program on the Mac can answer cards</h3>
 <p>Requests from 127.0.0.1 count as you (<code>http/server.ts:29-34</code>), so a bot with a shell can approve its own payment card. This is still true on main.</p>
@@ -730,6 +729,11 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 <li>Bots' Opus sessions still receive your email address as session context (seen in #40's transcript). Harmless, but you may want it off.</li>
 </ul></details></div>
 
+<div class="dec"><h3><span class="n">12.11</span>Migration note: the first browser copy</h3>
+<p>On production's first turn after the deploy, research's browser failed with "Close the shared Chitti Chrome before copying sign-ins". The old shared Chrome ran on fixed port 14870 with no <code>DevToolsActivePort</code> file, and <code>attach()</code> finds Chromes only through that file, so <code>seedBrowserProfile()</code> never closed it (<code>screen/browsers.ts:6-12</code>).</p>
+<p>The manager closed it by hand with CDP <code>Browser.close</code>. Research's profile then copied (192 MB, sign-ins included), and a real turn browsed in its own Chrome.</p>
+<p class="rec"><b>No action needed:</b> the new code never starts the shared Chrome, so this happened once. School and study copy from the now-closed <code>~/.chitti/chrome</code> on their first browse.</p></div>
+
 <!-- 13 -->
 <h2 id="s13"><span class="n">13</span>Where to change things</h2>
 <div class="wrap"><table>
@@ -759,7 +763,7 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 <p>I read the code on <code>main</code> at <code>c2245cb</code>, the PR descriptions and diffs for #35 to #40, the agents' final reports, the sign-in plan, and tonight's evidence folders. Timings in 3.1 and 3.3 come from the harness thread's event logs. Screenshots are from the slice threads' dev servers; the reaction shots ran on the fake harness, which is why bubbles start with "(claude)".</p>
 <ul>
 <li>I ran no model turns myself.</li>
-<li>I didn't read production's data; production facts (device list, sessions) come from the slice threads' read-only checks.</li>
+<li>I didn't read production's data. Production facts (device list, sessions, the 12.11 migration) come from the slice threads' and the manager's read-only checks after the 03:31 deploy of <code>29fda9d</code>.</li>
 <li>The "resumed sessions keep their first prompt" finding (12.1) is the memory thread's measurement with small probes; I didn't rerun it.</li>
 <li>Android flows I describe from code and the threads' emulator screenshots.</li>
 </ul>
