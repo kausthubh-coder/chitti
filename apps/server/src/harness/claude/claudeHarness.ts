@@ -18,6 +18,7 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
   private closed = false;
 
   push(text: string, priority?: "now") {
+    if (this.closed) return false;
     this.queue.push({
       type: "user",
       message: { role: "user", content: text },
@@ -25,6 +26,7 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
       ...(priority ? { priority } : {}),
     });
     this.wake?.();
+    return true;
   }
 
   close() {
@@ -54,6 +56,7 @@ export class ClaudeHarness implements Harness {
   private blocked = false;
   private limitsAt = 0;
   private inboxes = new Map<string, Inbox>();
+  private contextWindow: number | null = null;
 
   constructor(private readonly log: (line: string) => void = () => {}) {}
 
@@ -64,6 +67,7 @@ export class ClaudeHarness implements Harness {
     request.signal.addEventListener("abort", () => abortController.abort(), { once: true });
     let session = request.session ?? "";
     const blocks = new Map<string, string>();
+    const usage = { lastUsed: 0 };
     let status: TurnResult["status"] = "failed";
     let error: string | null = null;
 
@@ -111,11 +115,31 @@ export class ClaudeHarness implements Harness {
           if (!request.session || session !== request.session) emit({ type: "session", session });
           if (!this.inboxes.has(session)) this.inboxes.set(session, inbox);
         }
-        if (m.type === "stream_event") this.onStream(m as never, blocks, emit);
+        if (m.type === "stream_event") this.onStream(m as never, blocks, usage, emit);
         else if (m.type === "assistant") this.onAssistant(m as never, emit);
         else if (m.type === "rate_limit_event") this.onRateLimit(m as never, emit);
-        else if (m.type === "result") {
-          const result = m as { subtype: string; is_error?: boolean; result?: string; errors?: string[] };
+        else if (m.type === "system" && m.subtype === "compact_boundary") {
+          const meta = (m as { compact_metadata?: { trigger?: string; pre_tokens?: number; post_tokens?: number } })
+            .compact_metadata;
+          this.log(
+            `compacted ${session} (${meta?.trigger}): ${meta?.pre_tokens} -> ${meta?.post_tokens ?? "?"} tokens`,
+          );
+          emit({
+            type: "step",
+            itemId: `compact:${m.uuid}`,
+            step: { kind: "think", title: "Tidied its notes to free up memory" },
+          });
+        } else if (m.type === "result") {
+          const result = m as {
+            subtype: string;
+            is_error?: boolean;
+            result?: string;
+            errors?: string[];
+            modelUsage?: Record<string, { contextWindow?: number }>;
+          };
+          const models = result.modelUsage ?? {};
+          this.contextWindow = (models[CLAUDE_MODEL] ?? Object.values(models)[0])?.contextWindow || this.contextWindow;
+          if (usage.lastUsed) emit({ type: "context", usedTokens: usage.lastUsed, windowTokens: this.contextWindow });
           status = result.subtype === "success" && !result.is_error ? "completed" : "failed";
           if (status === "failed") error = result.errors?.join("; ") || result.result || result.subtype;
           inbox.close();
@@ -134,9 +158,7 @@ export class ClaudeHarness implements Harness {
 
   async steer(session: string, text: string) {
     const inbox = this.inboxes.get(session);
-    if (!inbox) return false;
-    inbox.push(text, "now");
-    return true;
+    return inbox ? inbox.push(text, "now") : false;
   }
 
   async limits(): Promise<Limits | null> {
@@ -157,6 +179,7 @@ export class ClaudeHarness implements Harness {
       };
     },
     blocks: Map<string, string>,
+    usage: { lastUsed: number },
     emit: (event: HarnessEvent) => void,
   ) {
     const e = m.event;
@@ -164,7 +187,7 @@ export class ClaudeHarness implements Harness {
       blocks.set("current", e.message.id);
       const u = e.message.usage ?? {};
       const used = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
-      if (used) emit({ type: "context", usedTokens: used, windowTokens: null });
+      if (used) usage.lastUsed = used;
       return;
     }
     const itemId = `${blocks.get("current")}:${e.index}`;

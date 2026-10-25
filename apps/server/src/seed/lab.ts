@@ -13,7 +13,6 @@ export function labEvents(now = Date.now()): EventBody[] {
       task: "Problem Set 4",
       apps: ["drive", "gmail", "moodle"],
       skills: [],
-      prefers: "codex",
       createdAt: ago(430) - 20 * 86_400_000,
     },
     {
@@ -24,7 +23,6 @@ export function labEvents(now = Date.now()): EventBody[] {
       task: "kausthubh.dev",
       apps: ["cf", "github"],
       skills: [],
-      prefers: "codex",
       createdAt: ago(430) - 18 * 86_400_000,
     },
     {
@@ -35,7 +33,6 @@ export function labEvents(now = Date.now()): EventBody[] {
       task: "Morning cleanup",
       apps: ["gmail", "cal"],
       skills: [],
-      prefers: "claude",
       createdAt: ago(430) - 15 * 86_400_000,
     },
     {
@@ -46,7 +43,6 @@ export function labEvents(now = Date.now()): EventBody[] {
       task: "Laptop stand",
       apps: ["notion", "chrome"],
       skills: [],
-      prefers: "codex",
       createdAt: ago(430) - 9 * 86_400_000,
     },
     {
@@ -57,7 +53,6 @@ export function labEvents(now = Date.now()): EventBody[] {
       task: "Dentist",
       apps: ["cal", "chrome"],
       skills: [],
-      prefers: "codex",
       createdAt: ago(430) - 6 * 86_400_000,
     },
   ];

@@ -20,7 +20,6 @@ export const Bot = z.object({
   task: z.string(),
   apps: z.array(z.string()),
   skills: z.array(z.string()),
-  prefers: HarnessName.nullable(),
   createdAt: z.number(),
   template: z.string().optional(),
   memoryFrom: z.array(z.string()).optional(),
@@ -156,7 +155,13 @@ const ItemBase = { id: z.string(), botId: z.string(), at: z.number() };
 export const ChatItem = z.discriminatedUnion("kind", [
   z.object({ ...ItemBase, kind: z.literal("user"), text: z.string() }),
   z.object({ ...ItemBase, kind: z.literal("bot"), text: z.string(), harness: HarnessName.nullable() }),
-  z.object({ ...ItemBase, kind: z.literal("steps"), steps: z.array(Step), open: z.boolean() }),
+  z.object({
+    ...ItemBase,
+    kind: z.literal("steps"),
+    steps: z.array(Step),
+    open: z.boolean(),
+    by: z.enum(["manager", "worker"]).optional(),
+  }),
   z.object({ ...ItemBase, kind: z.literal("card"), card: Card, answer: CardAnswer.nullable() }),
   z.object({ ...ItemBase, kind: z.literal("error"), text: z.string() }),
 ]);
@@ -193,7 +198,7 @@ export const EventBody = z.discriminatedUnion("type", [
     botId: z.string(),
     harness: HarnessName,
     session: z.string(),
-    reason: z.enum(["first", "switch", "rotate"]),
+    reason: z.enum(["first", "switch", "rotate", "lost"]),
   }),
   z.object({
     type: z.literal("session.usage"),
@@ -228,6 +233,14 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("rule.set"), app: z.string(), group: ToolGroup, action: RuleAction }),
   z.object({ type: z.literal("tool.used"), use: ToolUse }),
   z.object({ type: z.literal("device.registered"), device: Device }),
+  z.object({ type: z.literal("work.started"), botId: z.string(), workId: z.string(), task: z.string() }),
+  z.object({
+    type: z.literal("work.ended"),
+    botId: z.string(),
+    workId: z.string(),
+    status: z.enum(["completed", "interrupted", "failed"]),
+    tokens: z.number().optional(),
+  }),
 ]);
 export type EventBody = z.infer<typeof EventBody>;
 
@@ -315,6 +328,7 @@ export type BotState = {
   turn: { id: string; harness: HarnessName; startedAt: number } | null;
   harness: HarnessName | null;
   sessions: Partial<Record<HarnessName, SessionState>>;
+  work?: { id: string; task: string; startedAt: number } | null;
 };
 
 export type SessionState = {

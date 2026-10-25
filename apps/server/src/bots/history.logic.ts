@@ -1,0 +1,80 @@
+import type { CardAnswer, ChatItem, EventBody } from "@chitti/core/protocol";
+
+export const HISTORY_PAGE = 20;
+const TEXT_MAX = 600;
+
+export type HistoryEntry = { item: ChatItem; answer: CardAnswer | null };
+
+export type HistoryQuery = { query?: string; before?: string; limit?: number };
+
+const clip = (text: string) => {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > TEXT_MAX ? `${flat.slice(0, TEXT_MAX - 1)}…` : flat;
+};
+
+function stamp(at: number) {
+  return new Date(at).toISOString().slice(0, 16).replace("T", " ");
+}
+
+function line({ item, answer }: HistoryEntry): string | null {
+  const head = `[${item.id}] ${stamp(item.at)}`;
+  switch (item.kind) {
+    case "user":
+      return `${head} Kausthubh: ${clip(item.text)}`;
+    case "bot":
+      return `${head} You: ${clip(item.text)}`;
+    case "error":
+      return `${head} Error: ${clip(item.text)}`;
+    case "card": {
+      const c = item.card;
+      const asked =
+        c.type === "question" ? c.prompt : c.type === "approval" ? c.title : c.type === "blocked" ? c.reason : c.note;
+      return `${head} Card: ${clip(asked)} (${answer ? `answered: ${answer.type}` : "still open"})`;
+    }
+    case "steps":
+      return null;
+  }
+}
+
+function searchable({ item }: HistoryEntry): string {
+  if (item.kind === "user" || item.kind === "bot" || item.kind === "error") return item.text;
+  if (item.kind === "card") return JSON.stringify(item.card);
+  return "";
+}
+
+export function historyPage(entries: readonly HistoryEntry[], q: HistoryQuery): string {
+  const limit = Math.min(Math.max(q.limit ?? HISTORY_PAGE, 1), 50);
+  let pool = entries.filter((e) => e.item.kind !== "steps");
+  if (q.before) {
+    const index = pool.findIndex((e) => e.item.id === q.before);
+    const date = Date.parse(q.before);
+    if (index >= 0) pool = pool.slice(0, index);
+    else if (!Number.isNaN(date)) pool = pool.filter((e) => e.item.at < date);
+    else return `No message with id ${q.before}, and it isn't a date.`;
+  }
+  const words = (q.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length) pool = pool.filter((e) => words.every((w) => searchable(e).toLowerCase().includes(w)));
+  if (!pool.length) return words.length ? "Nothing in this chat matches that." : "Nothing older in this chat.";
+  const page = pool.slice(-limit);
+  const lines = page.map(line).filter(Boolean);
+  const more =
+    pool.length > page.length
+      ? `\n(${pool.length - page.length} more before this; pass before="${page[0]!.item.id}")`
+      : "";
+  return `${lines.join("\n")}${more}`;
+}
+
+export function historyEntries(events: readonly EventBody[], botId: string): HistoryEntry[] {
+  const byId = new Map<string, HistoryEntry>();
+  for (const e of events) {
+    if (e.type === "item.added" && e.item.botId === botId) {
+      byId.delete(e.item.id);
+      byId.set(e.item.id, { item: e.item, answer: e.item.kind === "card" ? e.item.answer : null });
+    }
+    if (e.type === "card.answered") {
+      const found = byId.get(e.itemId);
+      if (found) found.answer = e.answer;
+    }
+  }
+  return [...byId.values()];
+}

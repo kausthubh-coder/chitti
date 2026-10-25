@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Command, HarnessName, Live, Receipt } from "@chitti/core/protocol";
+import { botTools } from "./bots/botTools.ts";
 import { botFolder, ensureBotFolder, listSharedSkills } from "./bots/folders.ts";
 import { createRunner } from "./bots/runner.ts";
 import { answerForModel, CARD_WAIT_MS, createCards } from "./cards/cards.ts";
@@ -60,8 +61,10 @@ export function createChitti(options: AppOptions) {
   const log = openEventLog(join(options.home, "events.sqlite"));
   const ledger = openLedger(join(options.home, "usage.sqlite"));
   const newId = () => randomUUID();
-  for (const s of Object.values(log.state().bots))
+  for (const s of Object.values(log.state().bots)) {
     if (s.turn) log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
+    if (s.work) log.append({ type: "work.ended", botId: s.bot.id, workId: s.work.id, status: "interrupted" });
+  }
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
   const chrome = options.logins?.chrome ?? null;
   const cards = createCards(
@@ -94,8 +97,31 @@ export function createChitti(options: AppOptions) {
   const leases = createLeases(log);
   for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
   let takeOver: { botId: string | null; itemId: string | null; at: number } | null = null;
+  const tidy = createTidy(log, options.ask ?? (async () => '{"proposals":[]}'), newId);
+  const runner = createRunner({
+    log,
+    leases,
+    harnesses: options.harnesses,
+    tools: (botId, role) => gateway.endpoint(botId, role),
+    browser:
+      options.browse && options.logins
+        ? async (cwd) => {
+            options.logins!.chrome.launch().catch((error) => options.report?.(`Chitti's Chrome: ${error}`));
+            return browserServer(options.logins!.chrome.endpoint, join(cwd, "browser"));
+          }
+        : undefined,
+    home: options.home,
+    sharedSkills: options.sharedSkills ?? null,
+    newId,
+    live: (live) => {
+      for (const listener of liveListeners) listener(live);
+    },
+    report: options.report,
+    onLimits: (limits) => ledger.record(limits),
+  });
   const gateway = createToolGateway(options.toolsBaseUrl, [
     ...cards.tools,
+    ...botTools(log, runner),
     ...memoryTools(log, newId),
     ...routineTools(log, newId),
     ...gatewayTools(log, cards, options.executor ?? null, newId),
@@ -123,28 +149,6 @@ export function createChitti(options: AppOptions) {
         })
       : []),
   ]);
-  const tidy = createTidy(log, options.ask ?? (async () => '{"proposals":[]}'), newId);
-  const runner = createRunner({
-    log,
-    leases,
-    harnesses: options.harnesses,
-    tools: (botId) => gateway.endpoint(botId),
-    browser:
-      options.browse && options.logins
-        ? async (cwd) => {
-            options.logins!.chrome.launch().catch((error) => options.report?.(`Chitti's Chrome: ${error}`));
-            return browserServer(options.logins!.chrome.endpoint, join(cwd, "browser"));
-          }
-        : undefined,
-    home: options.home,
-    sharedSkills: options.sharedSkills ?? null,
-    newId,
-    live: (live) => {
-      for (const listener of liveListeners) listener(live);
-    },
-    report: options.report,
-    onLimits: (limits) => ledger.record(limits),
-  });
 
   log.subscribe((event) => {
     if (event.type !== "routine.ran") return;

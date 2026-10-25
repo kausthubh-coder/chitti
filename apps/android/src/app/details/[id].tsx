@@ -1,3 +1,4 @@
+import { crewLine } from "@chitti/core/crew.logic";
 import { TEAM } from "@chitti/core/protocol";
 import { describeSchedule } from "@chitti/core/schedule.logic";
 import { summarize } from "@chitti/core/state.logic";
@@ -32,7 +33,7 @@ export default function Details() {
         <View style={{ flex: 1 }}>
           <T v="title">{id}</T>
           <T v="meta" color={c.ink3}>
-            {s.harness ? `Last answered with ${s.harness === "codex" ? "Codex" : "Claude"}` : "Hasn't worked yet"}
+            {crewLine(s)}
           </T>
         </View>
       </View>

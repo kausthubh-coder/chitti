@@ -11,7 +11,6 @@ const bot = (id: string, color: Bot["color"]): Bot => ({
   task: "",
   apps: [],
   skills: [],
-  prefers: null,
   createdAt: 0,
 });
 const replay = (bodies: EventBody[]) =>

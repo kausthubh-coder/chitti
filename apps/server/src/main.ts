@@ -4,6 +4,7 @@ import { loadConfig } from "./config.ts";
 import { executorFromSecrets } from "./connections/executor.ts";
 import { askClaude, ClaudeHarness } from "./harness/claude/claudeHarness.ts";
 import { CodexHarness } from "./harness/codex/codexHarness.ts";
+import { prepareCodexHome } from "./harness/codex/codexHome.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import { startHttp } from "./http/server.ts";
 import { chittiChrome } from "./logins/chittiChrome.ts";
@@ -20,7 +21,10 @@ const report = (line: string) => line && console.error(`[chitti] ${line}`);
 const harnesses =
   config.harness === "fake"
     ? { codex: new FakeHarness("codex", 400), claude: new FakeHarness("claude", 400) }
-    : { codex: new CodexHarness(report), claude: new ClaudeHarness(report) };
+    : {
+        codex: new CodexHarness(report, undefined, prepareCodexHome(join(config.home, "codex"))),
+        claude: new ClaudeHarness(report),
+      };
 const kriyanSignIn = kriyanAuth({ file: join(config.home, "kriyan-oauth.json") });
 const chitti = createChitti({
   home: config.home,

@@ -17,12 +17,14 @@ const WINDOW_MINS: Record<string, number> = {
 export function chittiActivity(log: EventLog, harness: HarnessName, from: number, now: number): Activity[] {
   const open = new Map<string, { who: string; start: number }>();
   const out: Activity[] = [];
-  for (const e of log.ofTypes(["turn.started", "turn.ended"], from - DAY)) {
+  for (const e of log.ofTypes(["turn.started", "turn.ended", "work.started", "work.ended"], from - DAY)) {
     if (e.type === "turn.started" && e.harness === harness) open.set(e.turnId, { who: e.botId, start: e.at });
-    if (e.type === "turn.ended") {
-      const o = open.get(e.turnId);
+    if (e.type === "work.started" && harness === "codex") open.set(e.workId, { who: e.botId, start: e.at });
+    if (e.type === "turn.ended" || e.type === "work.ended") {
+      const id = e.type === "turn.ended" ? e.turnId : e.workId;
+      const o = open.get(id);
       if (o) out.push({ ...o, end: e.at });
-      open.delete(e.turnId);
+      open.delete(id);
     }
   }
   for (const o of open.values()) out.push({ ...o, end: now });

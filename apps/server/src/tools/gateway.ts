@@ -1,12 +1,15 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 
+export type ToolRole = "manager" | "worker";
+
 export type ToolContext = { botId: string; signal: AbortSignal };
 
 export type Tool<S extends z.ZodType = z.ZodType> = {
   name: string;
   description: string;
   input: S;
+  managerOnly?: boolean;
   run(args: z.infer<S>, ctx: ToolContext): Promise<string>;
 };
 
@@ -18,20 +21,21 @@ export type ToolGateway = ReturnType<typeof createToolGateway>;
 
 export function createToolGateway(baseUrl: string, tools: Tool[]) {
   const byName = new Map(tools.map((t) => [t.name, t]));
-  const tokens = new Map<string, string>();
+  const tokens = new Map<string, { botId: string; role: ToolRole }>();
   const tokenOf = new Map<string, string>();
+  const offered = (role: ToolRole) => tools.filter((t) => role === "manager" || !t.managerOnly);
 
-  function endpoint(botId: string) {
-    let token = tokenOf.get(botId);
+  function endpoint(botId: string, role: ToolRole = "manager") {
+    let token = tokenOf.get(`${role}:${botId}`);
     if (!token) {
       token = randomBytes(24).toString("hex");
-      tokenOf.set(botId, token);
-      tokens.set(token, botId);
+      tokenOf.set(`${role}:${botId}`, token);
+      tokens.set(token, { botId, role });
     }
     return { url: `${baseUrl}/mcp`, token };
   }
 
-  async function answer(message: RpcMessage, botId: string, signal: AbortSignal): Promise<unknown> {
+  async function answer(message: RpcMessage, botId: string, role: ToolRole, signal: AbortSignal): Promise<unknown> {
     switch (message.method) {
       case "initialize":
         return {
@@ -44,7 +48,7 @@ export function createToolGateway(baseUrl: string, tools: Tool[]) {
         return {};
       case "tools/list":
         return {
-          tools: tools.map((t) => ({
+          tools: offered(role).map((t) => ({
             name: t.name,
             description: t.description,
             inputSchema: z.toJSONSchema(t.input, { target: "draft-7" }),
@@ -53,7 +57,8 @@ export function createToolGateway(baseUrl: string, tools: Tool[]) {
       case "tools/call": {
         const name = String(message.params?.name ?? "");
         const tool = byName.get(name);
-        if (!tool) return { content: [{ type: "text", text: `No tool named ${name}.` }], isError: true };
+        if (!tool || (tool.managerOnly && role !== "manager"))
+          return { content: [{ type: "text", text: `No tool named ${name}.` }], isError: true };
         const parsed = tool.input.safeParse(message.params?.arguments ?? {});
         if (!parsed.success)
           return {
@@ -78,15 +83,19 @@ export function createToolGateway(baseUrl: string, tools: Tool[]) {
   async function handle(req: Request): Promise<Response> {
     if (req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
     const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-    const botId = tokens.get(token);
-    if (!botId) return new Response("unknown bot token", { status: 401 });
+    const caller = tokens.get(token);
+    if (!caller) return new Response("unknown bot token", { status: 401 });
     const body = (await req.json()) as RpcMessage | RpcMessage[];
     const batch = Array.isArray(body) ? body : [body];
     const replies = [];
     for (const message of batch) {
       if (message.id === undefined || message.id === null) continue;
       try {
-        replies.push({ jsonrpc: "2.0", id: message.id, result: await answer(message, botId, req.signal) });
+        replies.push({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: await answer(message, caller.botId, caller.role, req.signal),
+        });
       } catch (error) {
         const e = error as Error & { code?: number };
         replies.push({ jsonrpc: "2.0", id: message.id, error: { code: e.code ?? -32603, message: e.message } });

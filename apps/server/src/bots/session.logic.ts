@@ -1,10 +1,43 @@
-import type { SessionState } from "@chitti/core/protocol";
+import type { HarnessName, SessionState } from "@chitti/core/protocol";
+import type { Limits } from "../harness/harness.ts";
 
-export const ROTATE_IDLE_MS = 8 * 3_600_000;
-export const ROTATE_CONTEXT = 0.85;
+export const BLOCKED_RETRY_MS = 15 * 60_000;
 
-export function shouldRotate(session: SessionState | undefined, now: number): boolean {
-  if (!session) return false;
-  if (now - session.lastTurnAt >= ROTATE_IDLE_MS) return true;
-  return session.windowTokens !== null && session.usedTokens / session.windowTokens >= ROTATE_CONTEXT;
+export type LimitsByHarness = Partial<Record<HarnessName, Limits | null>>;
+
+function fullWindowsReset(limits: Limits): number | null {
+  const resets = limits.windows.flatMap((w) => (w.usedPercent >= 100 && w.resetsAt !== null ? [w.resetsAt] : []));
+  return resets.length ? Math.max(...resets) : null;
 }
+
+export function atLimit(limits: Limits | null | undefined, now: number): boolean {
+  if (!limits?.blocked) return false;
+  const reset = fullWindowsReset(limits);
+  return reset !== null ? reset > now : now - limits.at < BLOCKED_RETRY_MS;
+}
+
+export function limitEndsAt(limits: Limits | null | undefined, now: number): number | null {
+  return limits && atLimit(limits, now) ? fullWindowsReset(limits) : null;
+}
+
+export function pickManager(limits: LimitsByHarness, available: readonly HarnessName[], now: number): HarnessName {
+  if (!available.includes("claude")) return "codex";
+  if (atLimit(limits.claude, now) && available.includes("codex") && !atLimit(limits.codex, now)) return "codex";
+  return "claude";
+}
+
+export function workerReady(limits: LimitsByHarness, available: readonly HarnessName[], now: number): boolean {
+  return available.includes("codex") && !atLimit(limits.codex, now);
+}
+
+export function sessionReason(previous: SessionState | undefined): "first" | "lost" {
+  return previous ? "lost" : "first";
+}
+
+const LOST_SESSION = /no conversation found|session .*not found|no rollout found|thread not found/i;
+
+export function lostSession(error: string | null): boolean {
+  return Boolean(error && LOST_SESSION.test(error));
+}
+
+export const LIMIT_ERROR = /usage limit|rate limit|quota|429|too many requests|credits/i;

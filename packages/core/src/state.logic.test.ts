@@ -10,7 +10,6 @@ const bot: Bot = {
   task: "",
   apps: [],
   skills: [],
-  prefers: null,
   createdAt: 1,
 };
 
