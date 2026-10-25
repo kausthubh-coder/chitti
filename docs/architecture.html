@@ -96,7 +96,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <h1>How Chitti works: one log, two models</h1>
 <p class="lede">Every change is an event in one SQLite log. Each bot's chat is written by one long-lived Opus session that hands real work to a GPT-6.1 Sol worker, and both reach your accounts only through Chitti's own tools.</p>
-<p class="meta">Release v0.5.0, written 25 Oct 2026 from <code>main</code> at <code>c2245cb</code>, after #35 to #40 merged. Paths are under <code>apps/server/src/</code> unless they start with <code>packages/</code> or <code>apps/</code>.</p>
+<p class="meta">Release v0.5.0, written 25 Oct 2026 from <code>main</code> at <code>c2245cb</code>, after #35 to #44 merged. Paths are under <code>apps/server/src/</code> unless they start with <code>packages/</code> or <code>apps/</code>.</p>
 <p class="meta"><span class="tag">inferred</span> means I read it in code but didn't see it run. Sections are numbered so you can reply "4.2: no, do X".</p>
 
 <figure>
@@ -655,13 +655,14 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 <ul>
 <li><b>Sync.</b> On connect, an app sends the last event number it has. Up to 500 behind, the server sends the missing events; further behind, a full snapshot (<code>http/server.ts:17</code>, <code>packages/core/src/client.ts</code>). New: a debug Android build with no server set opens no connection and never registers the device.</li>
 <li><b>Routines.</b> The scheduler checks every 30 s; a due routine becomes the message "It's time for your routine …" to its bot (<code>app.ts:178-184</code>). If the Mac was off, it runs once when the server returns.</li>
+<li><b>School classes in kriyan (#44).</b> Each course's space holds one weekly repeating event per class ("CSC 316 class"), ending Dec 1 and split around Thanksgiving. <code>planner_sync</code> takes only assignments and exams; a <code>class</code> item fails its schema. When MyPack shows a change, the school bot calls <code>planner_class_change</code>: <i>cancelled</i> skips that meeting, <i>moved</i> skips it and adds one single event with the new time or room (linked so a rerun adds nothing), <i>permanent</i> edits the series. Kriyan changes only a series' next meeting, so a change further out waits until that morning. <code>planner_remove</code> refuses a repeating class, since deleting it removes every meeting (<code>planner/plannerTools.ts</code>, <code>classChangePlan</code> in <code>planner/kriyan.logic.ts</code>).</li>
 <li><b>Deploys.</b> <code>node scripts/service.mjs deploy &lt;ref&gt;</code> waits for no bot to be busy, now including Sol's jobs. The web app ships with the server; Android checks <code>/api/android/latest</code> every 6 hours and on open.</li>
 </ul>
 <p class="files"><b>Files to change it:</b> <code>packages/core/src/client.ts</code>, <code>scheduler/scheduler.ts</code>, <code>packages/core/src/schedule.logic.ts</code>, <code>routines/routineTools.ts</code>, <code>scripts/service.mjs</code>, <code>apps/android/src/lib/update.ts</code>.</p>
 
 <!-- 11 -->
 <h2 id="s11"><span class="n">11</span>What changed tonight</h2>
-<p>Seven PRs, in merge order: #38 harness, #39 messages, #35 memory, #40 Claude isolation, #36 browsers, #37 sign-in, then the version bump.</p>
+<p>Seven PRs, in merge order: #38 harness, #39 messages, #35 memory, #40 Claude isolation, #36 browsers, #37 sign-in, then the version bump, and after it #44: classes in kriyan as weekly series.</p>
 <div class="wrap"><table>
 <thead><tr><th scope="col">Area</th><th scope="col">Before (0b20f27)</th><th scope="col">Now</th></tr></thead>
 <tbody>
@@ -675,6 +676,7 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 <tr><td>Memory</td><td>60 shared slots; bot picks <code>everyone</code></td><td>20 global + 40 bot, ranked recall, update and forget, move on the page</td></tr>
 <tr><td>Instructions</td><td>400-char about line only</td><td>Instructions box; AGENTS.md = template + yours, history kept</td></tr>
 <tr><td>Running sessions</td><td>Codex saw new facts only in a new session</td><td>Catch-up notes on every resumed turn</td></tr>
+<tr><td>Classes in kriyan</td><td>One entry per meeting, synced every morning (<code>csc217:class:2026-10-27</code>)</td><td>One weekly series per class; <code>planner_class_change</code> changes a meeting or the series, never adds a second series</td></tr>
 <tr><td>Browser</td><td>One shared Chrome; take-over through VNC</td><td>A Chrome per bot, streamed; take over one bot. The first copy on production needed the old Chrome closed by hand (12.11)</td></tr>
 <tr><td>Sign-in</td><td><code>open_sign_in</code>, <code>fill_login</code>, loose site match</td><td><code>sign_in</code>, private form, exact host, per-bot permission, 2FA cards</td></tr>
 </tbody></table></div>
@@ -753,6 +755,7 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 <tr><td>Bot Chrome idle time, flags</td><td><code>BROWSER_IDLE_MS</code> in <code>screen/browsers.logic.ts</code>; <code>logins/chittiChrome.ts</code></td></tr>
 <tr><td>Stream quality, take-over grace</td><td><code>screen/browserStream.ts</code> (<code>quality</code>, <code>CONTROL_GRACE_MS</code>)</td></tr>
 <tr><td>Sign-in matching or permissions</td><td><code>logins/hosts.logic.ts</code>, <code>loginRuleFor</code> in <code>packages/core/src/rules.logic.ts</code></td></tr>
+<tr><td>How school items reach kriyan</td><td>The "Kriyan sync" section of <code>bots/templates/school/AGENTS.md</code>; <code>planner/plannerTools.ts</code> (<code>planner_sync</code>, <code>planner_class_change</code>); <code>classChangePlan</code> in <code>planner/kriyan.logic.ts</code></td></tr>
 <tr><td>How long a card waits</td><td><code>CARD_WAIT_MS</code> in <code>cards/cards.ts</code></td></tr>
 <tr><td>Notification wording</td><td><code>packages/core/src/notify.logic.ts</code></td></tr>
 <tr><td>A new event or command</td><td><code>packages/core/src/protocol.ts</code>, then <code>state.logic.ts</code> and <code>commands.logic.ts</code></td></tr>
