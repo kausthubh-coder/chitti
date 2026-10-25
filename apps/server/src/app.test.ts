@@ -276,7 +276,7 @@ test("resumed sessions hear about new facts and changed instructions instead of 
   const date = new Date().toISOString().slice(0, 10);
   await say("what changed?", 2);
   expect(replies()[1]).toBe(
-    `(claude) Got it: what changed?\n\nNew in memory since last turn (these replace earlier versions of the same ids):\n- [${factId}] Quizzes close Friday at noon. (scope: school; source: you said it; date: ${date})`,
+    `(claude) Got it: what changed?\n\nNew in memory since last turn (these replace earlier versions of the same ids):\n- [${factId}] Quizzes close Friday at noon. (scope: school; source: you said it; date: ${date})\n\nYour instructions changed. They now read:\nKeep reports to two lines.`,
   );
   await say("and now?", 3);
   expect(replies()[2]).toBe("(claude) Got it: and now?");

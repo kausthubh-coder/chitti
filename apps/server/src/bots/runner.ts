@@ -219,7 +219,7 @@ export function createRunner(deps: RunnerDeps) {
     const role = harness === "claude" ? managerInstructions(s.bot, cwd) : workerInstructions(s.bot, cwd);
     const instructions = role + memoryBlock(factsFor(log.state(), botId)) + (session ? "" : handoff(earlier));
     const now = seenNow(log.state(), botId);
-    const note = session ? catchUp(log.state(), botId, harness, seen.get(session)) : "";
+    const note = session ? catchUp(log.state(), botId, seen.get(session)) : "";
 
     const b = enter(botId, harness);
     const manager: Manager = { harness, session, controller: new AbortController() };
@@ -375,7 +375,7 @@ export function createRunner(deps: RunnerDeps) {
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const instructions = workerInstructions(s.bot, cwd) + memoryBlock(factsFor(log.state(), botId));
     const now = seenNow(log.state(), botId);
-    const note = worker.session ? catchUp(log.state(), botId, "codex", seen.get(worker.session)) : "";
+    const note = worker.session ? catchUp(log.state(), botId, seen.get(worker.session)) : "";
     const browser = deps.browser ? await deps.browser(cwd).catch(() => null) : null;
     let final = "";
     let context: Context | null = null;

@@ -50,8 +50,8 @@ export function seenNow(state: AppState, botId: string): Seen {
   return { seq: state.seq, instructions: state.bots[botId]?.bot.instructions ?? "" };
 }
 
-export function catchUp(state: AppState, botId: string, harness: HarnessName, before: Seen | undefined): string {
+export function catchUp(state: AppState, botId: string, before: Seen | undefined): string {
   const instructions = seenNow(state, botId).instructions;
-  const changed = harness === "codex" && before !== undefined && before.instructions !== instructions;
+  const changed = before !== undefined && before.instructions !== instructions;
   return memoryNote(state, botId, before?.seq ?? 0) + (changed ? instructionsNote(instructions) : "");
 }

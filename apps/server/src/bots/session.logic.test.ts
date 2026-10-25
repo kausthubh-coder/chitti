@@ -66,7 +66,7 @@ test("only a missing conversation counts as a lost session", () => {
   expect(lostSession(null)).toBe(false);
 });
 
-test("a resumed session gets what changed since it last looked: memory for both, instructions only for Codex", () => {
+test("a resumed session gets the facts and instructions that changed since it last looked", () => {
   let seq = 0;
   let state = emptyState();
   const apply = (body: EventBody) => {
@@ -90,8 +90,7 @@ test("a resumed session gets what changed since it last looked: memory for both,
     fact: { id: "f1", scope: TEAM, text: "He lives in Eastern time.", source: "he said it", at: 0, pinned: false },
   });
   const seen = seenNow(state, "school");
-  expect(catchUp(state, "school", "claude", seen)).toBe("");
-  expect(catchUp(state, "school", "codex", seen)).toBe("");
+  expect(catchUp(state, "school", seen)).toBe("");
 
   apply({
     type: "fact.added",
@@ -100,13 +99,12 @@ test("a resumed session gets what changed since it last looked: memory for both,
   apply({ type: "bot.updated", botId: "school", patch: { instructions: "Keep reports to two lines." } });
   const memory =
     "\n\nNew in memory since last turn (these replace earlier versions of the same ids):\n- [f2] Quizzes close Friday at noon. (scope: school; source: Moodle; date: 1970-01-01)";
-  expect(catchUp(state, "school", "claude", seen)).toBe(memory);
-  expect(catchUp(state, "school", "codex", seen)).toBe(
+  expect(catchUp(state, "school", seen)).toBe(
     `${memory}\n\nYour instructions changed. They now read:\nKeep reports to two lines.`,
   );
-  expect(catchUp(state, "school", "codex", seenNow(state, "school"))).toBe("");
+  expect(catchUp(state, "school", seenNow(state, "school"))).toBe("");
 
-  const afterRestart = catchUp(state, "school", "codex", undefined);
+  const afterRestart = catchUp(state, "school", undefined);
   expect(afterRestart).toContain("[f1] He lives in Eastern time.");
   expect(afterRestart).toContain("[f2] Quizzes close Friday at noon.");
   expect(afterRestart).not.toContain("Your instructions changed");
