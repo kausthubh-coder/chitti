@@ -1,27 +1,28 @@
 # Chitti
 
-A team of bots that live on Kausthubh's Mac mini. Each bot has one chat; Chitti picks Codex or Claude for every message, drives the Mac's Chrome and apps through them, asks him through chat cards and phone notifications before paying or submitting, and remembers facts with their sources. He uses it from the web app on his laptop and the Android app; Tailscale is the login. What he cares about most: bots that get chores done without babysitting, and an app that looks as good as the design lab. Bun workspaces, TypeScript strict: a Bun server with a SQLite event log, a Vite + React + Tailwind web app, an Expo Android app.
+A team of bots that live on Kausthubh's Mac mini. Each bot has one chat run by an Opus manager that hands real work to a GPT-6.1 Sol worker; together they drive the Mac's Chrome and apps, ask him through chat cards and phone notifications before paying or submitting, and remember facts with their sources. He uses it from the web app on his laptop and the Android app; Tailscale is the login. What he cares about most: bots that get chores done without babysitting, and an app that looks as good as the design lab. Bun workspaces, TypeScript strict: a Bun server with a SQLite event log, a Vite + React + Tailwind web app, an Expo Android app.
 
 ## Words we use
 
 - **you**: the agent reading this file. **me**: Kausthubh, the developer. **user**: also Kausthubh, as the person using Chitti.
 - **bot**: a named helper (school, inbox, infra) with its own folder, chat, memory and rules.
-- **harness**: Codex (`codex app-server`) or Claude (Agent SDK). A bot's chat stays one chat; the session under it changes.
+- **harness**: Codex (`codex app-server`) or Claude (Agent SDK). Each bot has one long-lived Claude session (the manager, Opus) and one Codex thread (the worker, Sol).
+- **manager / worker**: the manager writes every message he sees; it hands work to the worker with the `work` tool and gets a `[Sol]` report back.
 - **card**: a chat item that needs him: blocked (live screen, Take over), approval (pay, submit), question (A to E).
 - **event log**: every change is an event in SQLite; read models and clients are built by replaying it.
 - **lease**: who may use a Chrome tab, a native app, a site account or the whole Mac right now.
 
 ## Map
 
-| Where                              | What lives there                                                                                           |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `apps/server/src/<feature>/`       | the Bun server, one folder per feature (events, harness, router, bots, memory, leases, tools, usage, push) |
-| `apps/web/src/features/<feature>/` | the web app, one folder per screen; `src/ui/` holds tokens and shared pieces                               |
-| `apps/android/`                    | the Expo app; `modules/chitti-notifications/` is the Kotlin notification module                            |
-| `packages/core/src/`               | what both clients and the server share: protocol schemas, the state reducer, pure logic                    |
-| `docs/build-brief.md`              | every product decision; read it before changing behavior                                                   |
-| `docs/design/lab.html`             | the approved look (source in `docs/design/lab-src/`)                                                       |
-| `docs/research/`                   | research notes with sources, cited by the brief                                                            |
+| Where                              | What lives there                                                                                   |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `apps/server/src/<feature>/`       | the Bun server, one folder per feature (events, harness, bots, memory, leases, tools, usage, push) |
+| `apps/web/src/features/<feature>/` | the web app, one folder per screen; `src/ui/` holds tokens and shared pieces                       |
+| `apps/android/`                    | the Expo app; `modules/chitti-notifications/` is the Kotlin notification module                    |
+| `packages/core/src/`               | what both clients and the server share: protocol schemas, the state reducer, pure logic            |
+| `docs/build-brief.md`              | every product decision; read it before changing behavior                                           |
+| `docs/design/lab.html`             | the approved look (source in `docs/design/lab-src/`)                                               |
+| `docs/research/`                   | research notes with sources, cited by the brief                                                    |
 
 Each feature lives in one folder with its UI, logic and tests. Pure logic goes in `*.logic.ts`. No barrel files.
 
@@ -47,7 +48,7 @@ Each feature lives in one folder with its UI, logic and tests. Pure logic goes i
 
 - Done means you saw it work. Use the `verify-chitti` skill to drive the web app and the Android emulator and capture evidence.
 - Test with real-shaped data: the doctor's data folder (`.chitti-dev/`) starts empty; `CHITTI_SEED=lab bun run dev` loads the lab's five bots.
-- Set `CHITTI_HARNESS=fake` in `.env.local` for UI work so no model usage is spent; use the real harnesses to prove harness or router changes.
+- Set `CHITTI_HARNESS=fake` in `.env.local` for UI work so no model usage is spent; use the real harnesses to prove harness changes.
 - A test calls the code the way its users do and asserts the exact result. Never edit or delete a test to make it pass.
 - A skipped check is not a pass. Report what you ran, what you saw, and what you did not check.
 

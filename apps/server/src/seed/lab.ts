@@ -1,4 +1,4 @@
-import type { Bot, ChatItem, EventBody, Routine } from "@chitti/core/protocol";
+import type { Bot, ChatItem, ChatItemOf, EventBody, Routine } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Ledger } from "../usage/ledger.ts";
 
@@ -59,7 +59,7 @@ export function labEvents(now = Date.now()): EventBody[] {
   let n = 0;
   const id = () => `seed-${++n}`;
   const user = (botId: string, t: number, text: string): ChatItem => ({ kind: "user", id: id(), botId, at: t, text });
-  const bot = (botId: string, t: number, text: string, harness: "codex" | "claude" = "codex"): ChatItem => ({
+  const bot = (botId: string, t: number, text: string, harness: "codex" | "claude" = "claude"): ChatItem => ({
     kind: "bot",
     id: id(),
     botId,
@@ -67,7 +67,7 @@ export function labEvents(now = Date.now()): EventBody[] {
     text,
     harness,
   });
-  const steps = (botId: string, t: number, ...titles: string[]): ChatItem => ({
+  const steps = (botId: string, t: number, ...titles: string[]): ChatItemOf<"steps"> => ({
     kind: "steps",
     id: id(),
     botId,
@@ -75,12 +75,16 @@ export function labEvents(now = Date.now()): EventBody[] {
     steps: titles.map((title) => ({ kind: "tool", title })),
     open: false,
   });
+  const solSteps = (botId: string, t: number, ...titles: string[]): ChatItem => ({
+    ...steps(botId, t, ...titles),
+    by: "worker",
+  });
 
   const items: ChatItem[] = [
     user("school", ago(18), "Submit problem set 4 for Econ 201 on Moodle when it's ready. The PDF is in Drive."),
     steps("school", ago(17), "Searched Drive", "Read PS4_final.pdf"),
     bot("school", ago(16), "Found it. All 5 questions are answered, so I'm signing in to Moodle."),
-    steps("school", ago(8), "Opened Moodle in Chrome", "1Password filled your school login"),
+    solSteps("school", ago(8), "Opened Moodle in Chrome", "1Password filled your school login"),
     {
       kind: "card",
       id: id(),
@@ -136,7 +140,7 @@ export function labEvents(now = Date.now()): EventBody[] {
       answer: null,
     },
     user("research", ago(100), 'Find me a laptop stand under $40 that fits a 14" MacBook.'),
-    steps("research", ago(90), "Searched Amazon and RTINGS", "Saved 4 picks so far"),
+    solSteps("research", ago(90), "Searched Amazon and RTINGS", "Saved 4 picks so far"),
     {
       kind: "card",
       id: id(),
@@ -146,7 +150,7 @@ export function labEvents(now = Date.now()): EventBody[] {
       answer: null,
     },
     user("errands", ago(1710), "Book a dentist cleaning next week, afternoons."),
-    steps("errands", ago(1695), "Signed in to Zocdoc with Chitti's passkey", "Added it to Calendar"),
+    solSteps("errands", ago(1695), "Signed in to Zocdoc with Chitti's passkey", "Added it to Calendar"),
     bot("errands", ago(1688), "Booked Tue Oct 28 at 4:30 with Dr. Patel. It's on your calendar."),
   ];
 

@@ -348,7 +348,7 @@ export function createRunner(deps: RunnerDeps) {
     };
     b.worker = worker;
     interruptedWork.delete(botId);
-    worker.trail.add({ kind: "tool", title: `Asked Sol: ${clip(task)}` });
+    worker.trail.add({ kind: "tool", title: `Asked Sol: ${clip(task, 44)}` });
     log.append({ type: "work.started", botId, workId: worker.id, task });
     runWorker(botId, b, worker)
       .catch((error) => {
