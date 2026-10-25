@@ -1,6 +1,9 @@
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, claudeToolStep } from "../steps.logic.ts";
+import { parentInstructionFiles } from "./claudeIsolation.logic.ts";
 
 export const CLAUDE_EFFORT = "xhigh";
 export const CLAUDE_MODEL = "claude-opus-5-5";
@@ -11,6 +14,14 @@ const WINDOW_LABELS: Record<string, string> = {
   seven_day_opus: "weekly Opus",
   seven_day_sonnet: "weekly Sonnet",
 };
+
+export function botSkills(cwd: string): string[] {
+  const dir = join(cwd, ".claude", "skills");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((name) => existsSync(join(dir, name, "SKILL.md")))
+    .sort();
+}
 
 class Inbox implements AsyncIterable<SDKUserMessage> {
   private queue: SDKUserMessage[] = [];
@@ -83,6 +94,8 @@ export class ClaudeHarness implements Harness {
         permissionMode: "bypassPermissions",
         allowDangerouslySkipPermissions: true,
         settingSources: ["project"],
+        settings: { claudeMdExcludes: parentInstructionFiles(request.cwd) },
+        skills: botSkills(request.cwd),
         strictMcpConfig: true,
         systemPrompt: { type: "preset", preset: "claude_code", append: request.instructions },
         mcpServers: {
@@ -102,7 +115,12 @@ export class ClaudeHarness implements Harness {
               }
             : {}),
         },
-        env: { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
+        env: {
+          ...process.env,
+          CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+          CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: "1",
+          ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+        },
         stderr: (line: string) => this.log(line.trim()),
       },
     });
