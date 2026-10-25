@@ -22,6 +22,19 @@ function fakeKriyan() {
     note: "Building: EB2\nRoom: 1231\nSection: 002",
     reminders: [{ kind: "before", minutes: 30 }],
   });
+  tasks.set("series316", {
+    _id: "series316",
+    title: "CSC 316 class",
+    spaceId: "s316",
+    date: "2026-10-26",
+    time: 810,
+    length: 75,
+    deadline: null,
+    event: true,
+    note: "Building: EB2\nRoom: 1231\nSection: 002",
+    reminders: [{ kind: "before", minutes: 30 }],
+    repeat: { freq: "week", interval: 1, weekdays: ["mon", "wed"], end: { kind: "on", date: "2026-12-01" } },
+  });
   const calls: string[] = [];
   const fetcher = (async (_url: string, init: RequestInit) => {
     const rpc = JSON.parse(String(init.body)) as {
@@ -72,6 +85,14 @@ function fakeKriyan() {
       tasks.delete(String(body.taskId));
       return reply({ taskId: body.taskId });
     }
+    if (op === "skip_occurrence") {
+      const t = tasks.get(String(body.taskId))!;
+      if (body.date !== t.date) return refuse(`That task is on ${t.date} now, so nothing was skipped.`);
+      const next = new Date(`${t.date}T12:00:00Z`);
+      next.setUTCDate(next.getUTCDate() + 7);
+      tasks.set(t._id, { ...t, date: next.toISOString().slice(0, 10) });
+      return reply({ taskId: t._id, skipped: body.date, next: tasks.get(t._id)!.date });
+    }
     if (op === "complete_task") {
       tasks.set(String(body.taskId), { ...tasks.get(String(body.taskId))!, done: true });
       return reply({ completionId: "c1", date: body.date });
@@ -83,7 +104,7 @@ function fakeKriyan() {
 
 const ctx = { botId: "school", signal: new AbortController().signal };
 
-test("syncing school items twice adds each once, reuses his existing class entry, and updates only what changed", async () => {
+test("syncing school items twice adds each once and updates only what changed; class meetings aren't synced", async () => {
   const dir = mkdtempSync(join(tmpdir(), "chitti-planner-"));
   const fake = fakeKriyan();
   const [, sync, done, remove] = plannerTools({
@@ -105,17 +126,6 @@ test("syncing school items twice adds each once, reuses his existing class entry
       deadline: "2026-10-26",
     },
     {
-      key: "csc316:class:2026-10-26",
-      course: "CSC 316-002",
-      kind: "class",
-      title: "CSC 316",
-      date: "2026-10-26",
-      time: 810,
-      length: 75,
-      note: "Building: EB2\nRoom: 1231\nSection: 002",
-      reminders: [{ kind: "before", minutes: 30 }],
-    },
-    {
       key: "csc316:exam2",
       course: "CSC 316-002",
       kind: "exam",
@@ -126,23 +136,33 @@ test("syncing school items twice adds each once, reuses his existing class entry
     },
     { key: "csc999:x", course: "CSC 999-001", kind: "assignment", title: "Nope", date: "2026-10-26" },
   ];
-  expect(await sync!.run({ items }, ctx)).toBe(
+  const perMeeting = {
+    key: "csc316:class:2026-10-28",
+    course: "CSC 316-002",
+    kind: "class",
+    title: "CSC 316",
+    date: "2026-10-28",
+    time: 810,
+  };
+  expect(sync!.input.safeParse({ items: [perMeeting] }).success).toBe(false);
+  expect(sync!.input.safeParse({ items }).success).toBe(true);
+  expect(await sync!.run({ items } as never, ctx)).toBe(
     [
-      "2 added, 0 updated, 1 unchanged, 1 skipped.",
+      "2 added, 0 updated, 0 unchanged, 1 skipped.",
       "added st370:hw17: HW17 (due Oct 26 11:59 PM)",
       "added csc316:exam2: CSC 316 Exam 2",
       "skipped csc999:x: no kriyan space for CSC 999-001",
     ].join("\n"),
   );
-  expect(fake.tasks.size).toBe(3);
-  expect(await sync!.run({ items }, ctx)).toBe(
-    "0 added, 0 updated, 3 unchanged, 1 skipped.\nskipped csc999:x: no kriyan space for CSC 999-001",
+  expect(fake.tasks.size).toBe(4);
+  expect(await sync!.run({ items } as never, ctx)).toBe(
+    "0 added, 0 updated, 2 unchanged, 1 skipped.\nskipped csc999:x: no kriyan space for CSC 999-001",
   );
   const moved = [{ ...items[0]!, title: "HW17 (due Oct 27 11:59 PM)", deadline: "2026-10-27" }];
-  expect(await sync!.run({ items: moved }, ctx)).toBe(
+  expect(await sync!.run({ items: moved } as never, ctx)).toBe(
     "0 added, 1 updated, 0 unchanged.\nupdated st370:hw17 (title, deadline): HW17 (due Oct 27 11:59 PM)",
   );
-  expect(fake.tasks.size).toBe(3);
+  expect(fake.tasks.size).toBe(4);
 
   expect(await done!.run({ key: "st370:hw99", receipt: "WebAssign: 10/10 submitted" }, ctx)).toBe(
     "No kriyan task is linked to st370:hw99; sync it first.",
@@ -150,14 +170,77 @@ test("syncing school items twice adds each once, reuses his existing class entry
   expect(await done!.run({ key: "st370:hw17", receipt: "WebAssign: 10/10, Oct 26 9:02 PM" }, ctx)).toBe(
     "Ticked off HW17 (due Oct 27 11:59 PM).",
   );
-  expect(await sync!.run({ items: moved }, ctx)).toBe("0 added, 0 updated, 1 unchanged.");
-  expect(fake.tasks.size).toBe(3);
+  expect(await sync!.run({ items: moved } as never, ctx)).toBe("0 added, 0 updated, 1 unchanged.");
+  expect(fake.tasks.size).toBe(4);
 
   expect(await remove!.run({ taskId: "old-class", reason: "CSC 316 calendar: no class Oct 26" }, ctx)).toBe(
     'Deleted "CSC 316" (2026-10-26): CSC 316 calendar: no class Oct 26. He can restore it in kriyan for 30 days.',
   );
   expect(fake.tasks.has("old-class")).toBe(false);
-  expect(await sync!.run({ items: [items[1]!] }, ctx)).toBe(
-    "1 added, 0 updated, 0 unchanged.\nadded csc316:class:2026-10-26: CSC 316",
+});
+
+test("a class change touches only that meeting or the series, and never makes a second series", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "chitti-planner-"));
+  const fake = fakeKriyan();
+  const change = plannerTools({
+    kriyan: fake.kriyan,
+    auth: null,
+    openSignIn: null,
+    callbackBase: "http://127.0.0.1:1",
+    log: openEventLog(join(dir, "events.sqlite")),
+    linksFile: join(dir, "kriyan-links.json"),
+    newId: () => crypto.randomUUID(),
+  }).find((t) => t.name === "planner_class_change")!;
+  const room = "Building: EB2\nRoom: 1229\nSection: 002";
+  const run = (args: Record<string, unknown>) =>
+    change.run({ taskId: "series316", reason: "MyPack: CSC 316-002 schedule", ...args } as never, ctx);
+
+  expect(await run({ taskId: "old-class", date: "2026-10-26", change: "cancelled" })).toBe(
+    '"CSC 316" isn\'t a repeating class, so there is no series to change.',
   );
+  expect(await run({ date: "2026-11-02", change: "cancelled" })).toBe(
+    "\"CSC 316 class\" meets next on 2026-10-26, so 2026-11-02 isn't the next meeting yet. Kriyan changes only a series' next meeting: make this change on the morning of 2026-11-02.",
+  );
+
+  expect(await run({ date: "2026-10-26", change: "moved", note: room })).toBe(
+    'Skipped "CSC 316 class" on 2026-10-26. Added a single "CSC 316 class" meeting on 2026-10-26 with the change. Source: MyPack: CSC 316-002 schedule',
+  );
+  const series = fake.tasks.get("series316")!;
+  expect(series.date).toBe("2026-11-02");
+  expect(series.note).toBe("Building: EB2\nRoom: 1231\nSection: 002");
+  const singles = [...fake.tasks.values()].filter((t) => t.title === "CSC 316 class" && !t.repeat);
+  expect(singles.map((t) => [t.date, t.time, t.length, t.note, t.event])).toEqual([
+    ["2026-10-26", 810, 75, room, true],
+  ]);
+  expect(await run({ date: "2026-10-26", change: "moved", note: room })).toBe("Nothing to change.");
+  expect([...fake.tasks.values()].filter((t) => t.title === "CSC 316 class").length).toBe(2);
+
+  expect(await run({ date: "2026-11-02", change: "cancelled" })).toBe(
+    'Skipped "CSC 316 class" on 2026-11-02. Source: MyPack: CSC 316-002 schedule',
+  );
+  expect(fake.tasks.get("series316")!.date).toBe("2026-11-09");
+
+  expect(await run({ date: "2026-11-09", change: "permanent", time: 840 })).toBe(
+    'Changed the "CSC 316 class" series (time). Source: MyPack: CSC 316-002 schedule',
+  );
+  expect(fake.tasks.get("series316")!.time).toBe(840);
+  expect(fake.tasks.get("series316")!.date).toBe("2026-11-09");
+  expect(await run({ date: "2026-11-09", change: "permanent", time: 840 })).toBe(
+    '"CSC 316 class" already has that time, length and note.',
+  );
+  expect(fake.calls.filter((c) => c === "add_task").length).toBe(1);
+
+  const remove = plannerTools({
+    kriyan: fake.kriyan,
+    auth: null,
+    openSignIn: null,
+    callbackBase: "http://127.0.0.1:1",
+    log: openEventLog(join(dir, "events2.sqlite")),
+    linksFile: join(dir, "kriyan-links.json"),
+    newId: () => crypto.randomUUID(),
+  }).find((t) => t.name === "planner_remove")!;
+  expect(await remove.run({ taskId: "series316", reason: "MyPack: no class Nov 9" }, ctx)).toBe(
+    '"CSC 316 class" is a repeating class; deleting it would remove every meeting. Use planner_class_change for a cancelled or moved meeting.',
+  );
+  expect(fake.tasks.has("series316")).toBe(true);
 });

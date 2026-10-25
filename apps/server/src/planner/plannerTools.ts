@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import {
+  classChangePlan,
   fieldsOf,
   findExisting,
   type KriyanSpace,
@@ -23,9 +24,11 @@ const Item = z.object({
     .string()
     .min(3)
     .max(120)
-    .describe("Stable id you choose and reuse every run, e.g. 'csc230:exercise-15' or 'csc316:class:2026-10-27'"),
+    .describe("Stable id you choose and reuse every run, e.g. 'csc230:exercise-15' or 'csc316:exam2'"),
   course: z.string().describe("Course with section, e.g. 'CSC 230-002'"),
-  kind: z.enum(["assignment", "exam", "class"]),
+  kind: z
+    .enum(["assignment", "exam"])
+    .describe("Class meetings aren't synced: they are repeating series, changed with planner_class_change"),
   title: z.string().min(1).max(200),
   date: day.describe("The day it sits on in his planner"),
   time: minutes.optional().describe("Start time in minutes after midnight (13:30 is 810)"),
@@ -86,7 +89,7 @@ export function plannerTools(deps: {
   const sync = defineTool({
     name: "planner_sync",
     description:
-      "Put school items into his kriyan planner without duplicates: each item is added, updated where something changed, or left alone. Items are matched by your key from earlier runs, then by your taskId, then by the same class slot or the same title in the course's space. Never deletes and never ticks anything off.",
+      "Put school items into his kriyan planner without duplicates: each item is added, updated where something changed, or left alone. Items are matched by your key from earlier runs, then by your taskId, then by the same time slot (exams) or the same title in the course's space. Assignments and exams only: class meetings are repeating series already in his planner. Never deletes and never ticks anything off.",
     input: z.object({ items: z.array(Item).min(1).max(150) }),
     async run({ items }, { botId }) {
       const spaces = await kriyan.call<KriyanSpace[]>("list_spaces");
@@ -181,23 +184,86 @@ export function plannerTools(deps: {
   const remove = defineTool({
     name: "planner_remove",
     description:
-      "Delete one entry from his kriyan planner when a live school source shows it's wrong: a cancelled class, a duplicate, work that no longer exists. Kriyan keeps deleted entries restorable for 30 days. Quote the source.",
+      "Delete one entry from his kriyan planner when a live school source shows it's wrong: a duplicate, work that no longer exists. Not for class meetings: a repeating class is changed with planner_class_change. Kriyan keeps deleted entries restorable for 30 days. Quote the source.",
     input: z.object({
       taskId: z.string(),
       reason: z
         .string()
         .min(12)
         .max(300)
-        .describe("What the live source shows, e.g. 'CSC 316 Section 002 calendar: no class Nov 23 (Thanksgiving)'"),
+        .describe("What the live source shows, e.g. 'Moodle: Exercise 16 was removed from the course'"),
     }),
     async run({ taskId, reason }, { botId }) {
       const task = await taskById(taskId);
       if (!task) return "No such kriyan entry.";
+      if (task.repeat && task.event)
+        return `"${task.title}" is a repeating class; deleting it would remove every meeting. Use planner_class_change for a cancelled or moved meeting.`;
       await kriyan.call("delete_task", { taskId, agent: agent(botId) });
       const links = readLinks();
       saveLinks(Object.fromEntries(Object.entries(links).filter(([, id]) => id !== taskId)));
       record(botId, `planner_remove ${task.title}`, "allowed");
       return `Deleted "${task.title}" (${task.date ?? "no date"}): ${reason}. He can restore it in kriyan for 30 days.`;
+    },
+  });
+
+  const classChange = defineTool({
+    name: "planner_class_change",
+    description:
+      "Apply a change MyPack or the course calendar shows to one of his repeating class series (find the series' taskId with planner_read get_space). cancelled: skips that one meeting. moved: that one meeting has another time, length or room; the series skips it and a single event holds the change. permanent: changes the series itself from now on. Kriyan changes only a series' next meeting, so a cancelled or moved meeting further out waits until it is next. Never creates a second series. Quote the source.",
+    input: z.object({
+      taskId: z.string().describe("The class series, e.g. the 'CSC 316 class' repeating event in his CSC 316 space"),
+      date: day.describe("The meeting the source talks about"),
+      change: z.enum(["cancelled", "moved", "permanent"]),
+      time: minutes.optional().describe("New start time, minutes after midnight"),
+      length: z.number().int().min(1).max(1440).optional(),
+      note: z
+        .string()
+        .max(4000)
+        .optional()
+        .describe("New note, same three lines as the series: Building, Room, Section"),
+      reason: z
+        .string()
+        .min(12)
+        .max(300)
+        .describe("What the live source shows, e.g. 'MyPack: CSC 316-002 Nov 10 moved to EB2 1229'"),
+    }),
+    async run({ taskId, date, change, time, length, note, reason }, { botId }) {
+      const series = await taskById(taskId);
+      if (!series) return "No such kriyan entry.";
+      const plan = classChangePlan(series, date, { kind: change, time, length, note });
+      if (plan.outcome !== "apply") return plan.message;
+      const lines: string[] = [];
+      if (Object.keys(plan.seriesPatch).length) {
+        await kriyan.call("update_task", { taskId, ...plan.seriesPatch, agent: agent(botId) });
+        lines.push(`Changed the "${series.title}" series (${Object.keys(plan.seriesPatch).join(", ")}).`);
+      }
+      if (plan.skip) {
+        await kriyan.call("skip_occurrence", { taskId, date, agent: agent(botId) });
+        lines.push(`Skipped "${series.title}" on ${date}.`);
+      }
+      if (plan.oneOff) {
+        const links = readLinks();
+        const linkKey = `class-change:${taskId}:${date}`;
+        const linked = links[linkKey] ? await taskById(links[linkKey]!) : null;
+        if (linked) {
+          const patch = Object.fromEntries(
+            Object.entries(plan.oneOff).filter(
+              ([k, v]) => JSON.stringify(v ?? null) !== JSON.stringify((linked as Record<string, unknown>)[k] ?? null),
+            ),
+          );
+          if (Object.keys(patch).length) {
+            await kriyan.call("update_task", { taskId: linked._id, ...patch, agent: agent(botId) });
+            lines.push(`Updated the single "${series.title}" meeting on ${date}.`);
+          }
+        } else {
+          const added = await kriyan.call<{ taskId: string }>("add_task", { ...plan.oneOff, agent: agent(botId) });
+          links[linkKey] = added.taskId;
+          saveLinks(links);
+          lines.push(`Added a single "${series.title}" meeting on ${date} with the change.`);
+        }
+      }
+      record(botId, `planner_class_change ${change} ${series.title} ${date}`, "allowed");
+      return lines.length ? `${lines.join(" ")} Source: ${reason}` : "Nothing to change.";
     },
   });
 
@@ -224,5 +290,5 @@ export function plannerTools(deps: {
     },
   });
 
-  return [read, sync, done, remove, connect];
+  return [read, sync, done, remove, classChange, connect];
 }
