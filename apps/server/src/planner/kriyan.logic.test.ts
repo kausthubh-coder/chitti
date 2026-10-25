@@ -29,7 +29,7 @@ test("a course finds its kriyan space however the section is written", () => {
   expect(spaceFor(spaces, "CSC 316-002")).toBeNull();
 });
 
-test("an existing class is found by its slot, an assignment by its title without the cutoff", () => {
+test("an existing exam is found by its slot, an assignment by its title without the cutoff", () => {
   const open = [
     task({ _id: "c1", title: "CSC 230 lecture", date: "2026-10-27", time: 900, event: true }),
     task({ _id: "a1", title: "Exercise 15 Structs (due Oct 26 11:59 PM)", date: "2026-10-25", deadline: "2026-10-26" }),
@@ -37,7 +37,7 @@ test("an existing class is found by its slot, an assignment by its title without
   const cls = {
     key: "k",
     course: "CSC 230-002",
-    kind: "class" as const,
+    kind: "exam" as const,
     title: "CSC 230",
     date: "2026-10-27",
     time: 900,

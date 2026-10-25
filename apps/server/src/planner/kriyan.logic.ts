@@ -3,7 +3,7 @@ export type Reminder = { kind: "before"; minutes: number } | { kind: "day"; offs
 export type PlanItem = {
   key: string;
   course: string;
-  kind: "assignment" | "exam" | "class";
+  kind: "assignment" | "exam";
   title: string;
   date: string;
   time?: number;
@@ -26,6 +26,7 @@ export type KriyanTask = {
   reminders?: Reminder[];
   note?: string | null;
   done?: boolean;
+  repeat?: unknown;
 };
 
 export type KriyanSpace = { _id: string; name: string; path?: string; children?: KriyanSpace[] };
@@ -92,4 +93,54 @@ export function patchFor(item: PlanItem, spaceId: string, task: KriyanTask): Rec
   return Object.fromEntries(
     Object.entries(want).filter(([k, v]) => JSON.stringify(v ?? null) !== JSON.stringify(have[k] ?? null)),
   );
+}
+
+export type ClassChange = {
+  kind: "cancelled" | "moved" | "permanent";
+  time?: number;
+  length?: number;
+  note?: string;
+};
+
+export type ClassChangePlan =
+  | { outcome: "refuse" | "wait" | "nothing"; message: string }
+  | { outcome: "apply"; skip: boolean; oneOff: Record<string, unknown> | null; seriesPatch: Record<string, unknown> };
+
+export function classChangePlan(series: KriyanTask, date: string, change: ClassChange): ClassChangePlan {
+  if (!series.repeat || !series.event)
+    return {
+      outcome: "refuse",
+      message: `"${series.title}" isn't a repeating class, so there is no series to change.`,
+    };
+  if (change.kind === "permanent") {
+    const want = { time: change.time, length: change.length, note: change.note };
+    const have: Record<string, unknown> = { time: series.time, length: series.length, note: series.note ?? "" };
+    const seriesPatch = Object.fromEntries(
+      Object.entries(want).filter(([k, v]) => v !== undefined && JSON.stringify(v) !== JSON.stringify(have[k] ?? null)),
+    );
+    return Object.keys(seriesPatch).length
+      ? { outcome: "apply", skip: false, oneOff: null, seriesPatch }
+      : { outcome: "nothing", message: `"${series.title}" already has that time, length and note.` };
+  }
+  if (series.date !== null && series.date < date)
+    return {
+      outcome: "wait",
+      message: `"${series.title}" meets next on ${series.date}, so ${date} isn't the next meeting yet. Kriyan changes only a series' next meeting: make this change on the morning of ${date}.`,
+    };
+  const skip = series.date === date;
+  if (change.kind === "cancelled")
+    return skip
+      ? { outcome: "apply", skip, oneOff: null, seriesPatch: {} }
+      : { outcome: "nothing", message: `"${series.title}" has already moved past ${date}; nothing to cancel.` };
+  const oneOff = {
+    title: series.title,
+    spaceId: series.spaceId,
+    date,
+    time: change.time ?? series.time,
+    length: change.length ?? series.length,
+    note: change.note ?? series.note ?? "",
+    reminders: series.reminders ?? [],
+    event: true,
+  };
+  return { outcome: "apply", skip, oneOff, seriesPatch: {} };
 }
