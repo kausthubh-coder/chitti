@@ -131,16 +131,20 @@ export function chittiChrome(opts: { profileDir: string; binary?: string; headle
     running,
     version: () => json<{ webSocketDebuggerUrl: string }>("/json/version"),
     async quit() {
+      const pid = owner;
       if (await running()) {
         const version = await json<{ webSocketDebuggerUrl: string }>("/json/version");
         const cdp = new Cdp(version.webSocketDebuggerUrl);
         await cdp.send("Browser.close").catch(() => {});
         cdp.close();
-        for (let i = 0; i < 100 && owner && alive(owner); i++) await Bun.sleep(50);
-        if (owner && (await running())) process.kill(owner, "SIGTERM");
       }
       port = null;
       owner = null;
+      if (!pid) return;
+      for (const signal of [null, "SIGTERM", "SIGKILL"] as const) {
+        if (signal && alive(pid)) process.kill(pid, signal);
+        for (let i = 0; i < 100 && alive(pid); i++) await Bun.sleep(50);
+      }
     },
     async open(url: string): Promise<Target> {
       await launch();
