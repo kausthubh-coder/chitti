@@ -1,5 +1,7 @@
-import type { HarnessName, SessionState } from "@chitti/core/protocol";
+import type { AppState, HarnessName, SessionState } from "@chitti/core/protocol";
 import type { Limits } from "../harness/harness.ts";
+import { memoryNote } from "../memory/memory.logic.ts";
+import { instructionsNote } from "./instructions.logic.ts";
 
 export const BLOCKED_RETRY_MS = 15 * 60_000;
 
@@ -41,3 +43,15 @@ export function lostSession(error: string | null): boolean {
 }
 
 export const LIMIT_ERROR = /usage limit|rate limit|quota|429|too many requests|credits/i;
+
+export type Seen = { seq: number; instructions: string };
+
+export function seenNow(state: AppState, botId: string): Seen {
+  return { seq: state.seq, instructions: state.bots[botId]?.bot.instructions ?? "" };
+}
+
+export function catchUp(state: AppState, botId: string, before: Seen | undefined): string {
+  const instructions = seenNow(state, botId).instructions;
+  const changed = before !== undefined && before.instructions !== instructions;
+  return memoryNote(state, botId, before?.seq ?? 0) + (changed ? instructionsNote(instructions) : "");
+}

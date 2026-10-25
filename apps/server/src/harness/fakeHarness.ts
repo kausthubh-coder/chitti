@@ -63,12 +63,12 @@ export class FakeHarness implements Harness {
     const tagged = TAG.exec(request.text);
     const text = heardText(request.text);
     let reply: string | null = `(${this.name}) Got it: ${text}`;
-    const ask = /^ask:\s*(.+?)\s*\|\s*(.+)$/i.exec(text);
-    const approve = /^approve:\s*(.+)$/i.exec(text);
-    const remember = /^remember:\s*(.+)$/i.exec(text);
-    const blocked = /^blocked:\s*(.+)$/i.exec(text);
+    const ask = /^ask:\s*(.+?)\s*\|\s*(.+)$/im.exec(text);
+    const approve = /^approve:\s*(.+)$/im.exec(text);
+    const remember = /^remember:\s*(.+)$/im.exec(text);
+    const blocked = /^blocked:\s*(.+)$/im.exec(text);
     const submit = /^submit:\s*(.+?)\s*\|\s*([\s\S]+)$/i.exec(text);
-    const work = /^work:\s*(.+)$/i.exec(text);
+    const work = /^work:\s*(.+)$/im.exec(text);
     const react = /^react\s+(\S+)\s*([\s\S]*)$/i.exec(text);
     const replyTo = /^reply:\s*([\s\S]+)$/i.exec(text);
     const wondering = /^Kausthubh reacted (❓|👎)/u.exec(request.text);
@@ -95,7 +95,7 @@ export class FakeHarness implements Harness {
         ...(url ? { link: { label: "Open in your browser", url } } : {}),
       });
     } else if (remember) {
-      reply = await callTool(request, "remember", { fact: remember[1], source: "he said it", everyone: false });
+      reply = await callTool(request, "remember", { fact: remember[1], source: "he said it", scope: "bot" });
     } else if (submit) {
       reply = await callTool(request, "request_approval", {
         action: "submit",

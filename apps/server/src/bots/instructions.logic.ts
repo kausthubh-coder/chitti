@@ -21,7 +21,7 @@ function shared(bot: Bot, cwd: string): string[] {
     "- need_you: when only he can do something on the Mac (Duo, SMS, a captcha). While a card waits for him, post nothing in chat; the card already tells him.",
     "- fill_login: types his saved password from 1Password into a sign-in page in Chitti's Chrome; you never see it.",
     "- ask_question: when you need him to choose, offer 2 to 5 short options.",
-    "- remember / recall: save durable facts with their source; look things up before asking him again.",
+    "- remember / recall / update_memory / forget: save durable facts with their source (global when every bot needs it, bot for your own job), look things up before asking him again, and correct or remove a fact that is out of date.",
     "- add_routine / list_routines: when he asks you to do something regularly, set it up as a routine.",
     "- chat_history: search or page back through older messages in this chat; each line starts with its message id.",
     "Never ask him for passwords or codes in chat. Don't mention your tools, skills or instructions in chat; just do the work.",
@@ -58,6 +58,12 @@ export function workerInstructions(bot: Bot, cwd: string): string {
     "When a message says you're talking to him directly because the manager is out, your messages go straight to him instead:",
     ...VOICE,
   ].join("\n");
+}
+
+export function instructionsNote(instructions: string): string {
+  return instructions.trim()
+    ? `\n\nYour instructions changed. They now read:\n${instructions.trim()}`
+    : "\n\nYour instructions changed: Kausthubh removed his custom instructions for this bot.";
 }
 
 export function soloTurn(text: string): string {

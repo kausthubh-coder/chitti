@@ -12,11 +12,15 @@ export const BotId = z
   .max(24)
   .regex(/^[a-z][a-z0-9-]*$/, "lowercase letters, digits and dashes, starting with a letter");
 
+export const BotTemplate = z.enum(["school", "study"]);
+export type BotTemplate = z.infer<typeof BotTemplate>;
+
 export const Bot = z.object({
   id: BotId,
   color: BotColor,
   blob: z.number().int().min(0).max(2),
   about: z.string(),
+  instructions: z.string().max(12000).optional(),
   task: z.string(),
   apps: z.array(z.string()),
   skills: z.array(z.string()),
@@ -225,7 +229,7 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("fact.updated"),
     factId: z.string(),
-    patch: Fact.pick({ text: true, pinned: true, scope: true }).partial(),
+    patch: Fact.pick({ text: true, pinned: true, scope: true, source: true, at: true }).partial(),
   }),
   z.object({ type: z.literal("fact.removed"), factId: z.string() }),
   z.object({ type: z.literal("tidy.proposed"), proposal: TidyProposal }),
@@ -275,16 +279,13 @@ export const Command = z.discriminatedUnion("type", [
     about: z.string().max(400),
     apps: z.array(z.string()).default([]),
     skills: z.array(z.string()).optional(),
-    template: z
-      .string()
-      .regex(/^[a-z][a-z0-9-]*$/)
-      .optional(),
+    template: BotTemplate.optional(),
     memoryFrom: z.array(BotId).optional(),
   }),
   z.object({
     type: z.literal("bot.update"),
     botId: z.string(),
-    patch: Bot.pick({ about: true, apps: true, skills: true, color: true }).partial(),
+    patch: Bot.pick({ about: true, instructions: true, apps: true, skills: true, color: true }).partial(),
   }),
   z.object({ type: z.literal("bot.delete"), botId: z.string() }),
   z.object({
@@ -306,7 +307,7 @@ export const Command = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("fact.update"),
     factId: z.string(),
-    patch: Fact.pick({ text: true, pinned: true }).partial(),
+    patch: Fact.pick({ text: true, pinned: true, scope: true, source: true }).partial(),
   }),
   z.object({ type: z.literal("fact.remove"), factId: z.string() }),
   z.object({ type: z.literal("tidy.resolve"), proposalId: z.string(), accept: z.boolean() }),
@@ -371,6 +372,7 @@ export type AppState = {
   seq: number;
   bots: Record<string, BotState>;
   facts: Record<string, Fact>;
+  memoryChanges: Record<string, { seq: number; scopes: string[] }>;
   tidy: Record<string, TidyProposal>;
   routines: Record<string, Routine>;
   leases: Record<string, Lease>;

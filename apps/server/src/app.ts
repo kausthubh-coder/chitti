@@ -169,6 +169,11 @@ export function createChitti(options: AppOptions) {
     if (!result.ok) return { commandId, ok: false, error: result.error };
     if (!result.events.length && command.type !== "turn.stop") return { commandId, ok: true };
     switch (command.type) {
+      case "bot.update": {
+        const bot = log.state().bots[command.botId]?.bot;
+        if (bot) ensureBotFolder(options.home, bot);
+        break;
+      }
       case "bot.create": {
         const bot = log.state().bots[command.id]?.bot;
         if (bot) ensureBotFolder(options.home, bot);

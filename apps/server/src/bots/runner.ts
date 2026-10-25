@@ -7,11 +7,14 @@ import type { ToolRole } from "../tools/gateway.ts";
 import { ensureBotFolder } from "./folders.ts";
 import { handoff, managerInstructions, soloTurn, WORKER_TAG, workerInstructions } from "./instructions.logic.ts";
 import {
+  catchUp,
   LIMIT_ERROR,
   type LimitsByHarness,
   limitEndsAt,
   lostSession,
   pickManager,
+  type Seen,
+  seenNow,
   sessionReason,
   workerReady,
 } from "./session.logic.ts";
@@ -71,6 +74,7 @@ export function createRunner(deps: RunnerDeps) {
   const available = Object.keys(harnesses) as HarnessName[];
   const paused = new Set<string>();
   const interruptedWork = new Map<string, string>();
+  const seen = new Map<string, Seen>();
 
   function queue(botId: string, text: string, itemId: string | null) {
     queues.set(botId, [...(queues.get(botId) ?? []), { text, itemId }]);
@@ -214,6 +218,8 @@ export function createRunner(deps: RunnerDeps) {
     const earlier = s.items.filter((i) => i.id !== itemId);
     const role = harness === "claude" ? managerInstructions(s.bot, cwd) : workerInstructions(s.bot, cwd);
     const instructions = role + memoryBlock(factsFor(log.state(), botId)) + (session ? "" : handoff(earlier));
+    const now = seenNow(log.state(), botId);
+    const note = session ? catchUp(log.state(), botId, seen.get(session)) : "";
 
     const b = enter(botId, harness);
     const manager: Manager = { harness, session, controller: new AbortController() };
@@ -237,7 +243,7 @@ export function createRunner(deps: RunnerDeps) {
         session,
         cwd,
         instructions,
-        text: harness === "claude" ? text : soloTurn(text),
+        text: (harness === "claude" ? text : soloTurn(text)) + note,
         tools: deps.tools(botId, harness === "claude" ? "manager" : "worker"),
         browser,
         signal: manager.controller.signal,
@@ -285,6 +291,7 @@ export function createRunner(deps: RunnerDeps) {
 
     b.manager = null;
     b.status = result.status;
+    if (result.status !== "failed" && result.session) seen.set(result.session, now);
     for (const [, id] of liveIds) deps.live({ botId, itemId: id, text: null });
     trail.close();
     const usage = context as Context | null;
@@ -367,6 +374,8 @@ export function createRunner(deps: RunnerDeps) {
     if (!s) return null;
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const instructions = workerInstructions(s.bot, cwd) + memoryBlock(factsFor(log.state(), botId));
+    const now = seenNow(log.state(), botId);
+    const note = worker.session ? catchUp(log.state(), botId, seen.get(worker.session)) : "";
     const browser = deps.browser ? await deps.browser(cwd).catch(() => null) : null;
     let final = "";
     let context: Context | null = null;
@@ -377,7 +386,7 @@ export function createRunner(deps: RunnerDeps) {
           session: worker.session,
           cwd,
           instructions,
-          text: worker.task,
+          text: worker.task + note,
           tools: deps.tools(botId, "worker"),
           browser,
           signal: worker.controller.signal,
@@ -414,6 +423,7 @@ export function createRunner(deps: RunnerDeps) {
       }));
 
     worker.trail.close();
+    if (result.status !== "failed" && result.session) seen.set(result.session, now);
     const usage = context as Context | null;
     if (usage && log.state().bots[botId]?.sessions.codex)
       log.append({ type: "session.usage", botId, harness: "codex", ...usage });

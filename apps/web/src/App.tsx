@@ -97,7 +97,7 @@ function Main() {
         {botId ? null : <NavPill route={route} need={need} />}
         {botId && info ? (
           <div className="psheet">
-            <BotDetails key={botId} botId={botId} onClose={() => setInfo(false)} />
+            <BotDetails key={`details-${botId}`} botId={botId} onClose={() => setInfo(false)} />
           </div>
         ) : null}
         {lesson}
@@ -131,7 +131,7 @@ function Main() {
           </div>
         </div>
       )}
-      {botId && info ? <BotDetails key={botId} botId={botId} onClose={() => setInfo(false)} /> : null}
+      {botId && info ? <BotDetails key={`details-${botId}`} botId={botId} onClose={() => setInfo(false)} /> : null}
       {lesson}
       {overlay}
       <ScreenOverlay phone={false} />

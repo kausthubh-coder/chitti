@@ -1,7 +1,7 @@
 import { crewLine } from "@chitti/core/crew.logic";
 import { TEAM } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
-import { Brain, ChevronRight, Trash2, X } from "lucide-react";
+import { Brain, Check, ChevronRight, Pencil, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
@@ -13,6 +13,7 @@ type SharedSkill = { name: string; description: string };
 
 function Skills({ botId, chosen }: { botId: string; chosen: string[] }) {
   const [all, setAll] = useState<SharedSkill[] | null>(null);
+  const [picking, setPicking] = useState(false);
   useEffect(() => {
     fetch("/api/skills")
       .then((r) => r.json())
@@ -25,13 +26,27 @@ function Skills({ botId, chosen }: { botId: string; chosen: string[] }) {
       botId,
       patch: { skills: chosen.includes(name) ? chosen.filter((n) => n !== name) : [...chosen, name] },
     });
+  const shown = picking ? all : all?.filter((skill) => chosen.includes(skill.name));
   return (
     <div>
-      <h4>Skills</h4>
-      <p className="meta">Extra know-how it loads when a task needs it. Pick only what fits its job.</p>
-      {all?.length ? (
+      <h4>
+        Skills
+        <button
+          type="button"
+          className="btn ico"
+          aria-label={picking ? "Done choosing skills" : "Choose skills"}
+          aria-expanded={picking}
+          onClick={() => setPicking(!picking)}
+        >
+          {picking ? <Check className="i s" /> : <Pencil className="i s" />}
+        </button>
+      </h4>
+      {picking ? (
+        <p className="meta">Extra know-how it loads when a task needs it. Pick only what fits its job.</p>
+      ) : null}
+      {shown?.length ? (
         <div className="skills">
-          {all.map((skill) => (
+          {shown.map((skill) => (
             <button
               key={skill.name}
               type="button"
@@ -45,7 +60,7 @@ function Skills({ botId, chosen }: { botId: string; chosen: string[] }) {
           ))}
         </div>
       ) : (
-        <p className="meta">{all ? "No skills on this Mac." : "Loading…"}</p>
+        <p className="meta">{!all ? "Loading…" : all.length ? "None yet." : "No skills on this Mac."}</p>
       )}
     </div>
   );
@@ -55,6 +70,9 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
   const { state } = useChitti();
   const s = state.bots[botId];
   const [about, setAbout] = useState(s?.bot.about ?? "");
+  const [instructions, setInstructions] = useState(s?.bot.instructions ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
   const [confirming, setConfirming] = useState(false);
   if (!s) return null;
   const facts = Object.values(state.facts);
@@ -82,8 +100,8 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
           <X className="i" />
         </button>
       </div>
-      <div>
-        <h4>About</h4>
+      <details>
+        <summary>About</summary>
         <textarea
           className="in ta about"
           value={about}
@@ -92,6 +110,45 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
           rows={3}
           aria-label="What it's for"
         />
+      </details>
+      <div>
+        <h4>Instructions</h4>
+        <textarea
+          className="in ta instructions"
+          rows={5}
+          maxLength={12000}
+          aria-label="Instructions"
+          value={instructions}
+          onChange={(e) => {
+            setInstructions(e.target.value);
+            setSaved(false);
+          }}
+          placeholder="How this bot should work, what to check, and when to ask you."
+        />
+        <div className="acts">
+          <button
+            type="button"
+            className="btn"
+            disabled={instructions === (s.bot.instructions ?? "")}
+            onClick={async () => {
+              const receipt = await client.send({ type: "bot.update", botId, patch: { instructions } });
+              setError(receipt.ok ? null : receipt.error);
+              setSaved(receipt.ok);
+            }}
+          >
+            Save instructions
+          </button>
+          {saved ? (
+            <span className="meta" role="status">
+              Saved
+            </span>
+          ) : null}
+        </div>
+        {error ? (
+          <p className="err" role="alert">
+            {error}
+          </p>
+        ) : null}
       </div>
       <Routines botId={botId} />
       <div>
@@ -113,7 +170,10 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
           <Brain className="i s" />
           <span className="grow">
             {mine} {mine === 1 ? "fact" : "facts"} of its own
-            <span>plus {shared} that every bot shares</span>
+            <span>
+              plus {shared} that every bot shares
+              {s.bot.memoryFrom?.length ? `, and reads ${s.bot.memoryFrom.join(", ")}` : ""}
+            </span>
           </span>
           <ChevronRight className="i s" />
         </button>

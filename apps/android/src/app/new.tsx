@@ -1,9 +1,9 @@
-import { BotId } from "@chitti/core/protocol";
+import { BotId, BotTemplate } from "@chitti/core/protocol";
 import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { Sheet } from "../features/sheet/Sheet";
-import { getClient } from "../lib/store";
+import { getClient, useChitti } from "../lib/store";
 import { TYPE, useTheme } from "../lib/theme";
 import { Brand } from "../ui/Brand";
 import { Button, T } from "../ui/kit";
@@ -19,6 +19,9 @@ const PICKS = [
 
 export default function NewBot() {
   const { c } = useTheme();
+  const { state } = useChitti();
+  const [template, setTemplate] = useState<BotTemplate | "">("");
+  const [memoryFrom, setMemoryFrom] = useState<string[]>([]);
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
   const [apps, setApps] = useState<string[]>([]);
@@ -31,13 +34,36 @@ export default function NewBot() {
   const create = async () => {
     if (!BotId.safeParse(id).success)
       return setError("Use lowercase letters, digits and dashes, starting with a letter.");
-    const receipt = await getClient().send({ type: "bot.create", id, about, apps });
+    const receipt = await getClient().send({
+      type: "bot.create",
+      id,
+      about,
+      apps,
+      ...(template ? { template } : {}),
+      memoryFrom,
+    });
     if (!receipt.ok) return setError(receipt.error);
     router.replace(`/b/${id}`);
   };
   return (
     <Sheet>
       <T v="title">New bot</T>
+      <View style={{ gap: 8 }}>
+        <T v="cap" color={c.ink3}>
+          Template
+        </T>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          <Button title="Blank bot" primary={template === ""} onPress={() => setTemplate("")} />
+          {BotTemplate.options.map((name) => (
+            <Button
+              key={name}
+              title={name[0]!.toUpperCase() + name.slice(1)}
+              primary={template === name}
+              onPress={() => setTemplate(name)}
+            />
+          ))}
+        </View>
+      </View>
       <View style={{ gap: 6 }}>
         <T v="cap" color={c.ink3}>
           Name
@@ -100,6 +126,28 @@ export default function NewBot() {
               </Pressable>
             );
           })}
+        </View>
+      </View>
+      <View style={{ gap: 8 }}>
+        <T v="cap" color={c.ink3}>
+          Read another bot's memory
+        </T>
+        <T v="meta" color={c.ink3}>
+          Everyone is always included.
+        </T>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {Object.keys(state.bots).map((botId) => (
+            <Button
+              key={botId}
+              title={botId}
+              primary={memoryFrom.includes(botId)}
+              onPress={() =>
+                setMemoryFrom((before) =>
+                  before.includes(botId) ? before.filter((b) => b !== botId) : [...before, botId],
+                )
+              }
+            />
+          ))}
         </View>
       </View>
       {error ? (

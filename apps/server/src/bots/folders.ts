@@ -23,10 +23,23 @@ export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | n
   mkdirSync(join(dir, ".claude"), { recursive: true });
   const agents = join(dir, "AGENTS.md");
   const template = bot.template ? join(TEMPLATES, bot.template, "AGENTS.md") : null;
-  if (template && existsSync(template)) {
-    const text = readFileSync(template, "utf8");
-    if (!existsSync(agents) || readFileSync(agents, "utf8") !== text) writeFileSync(agents, text);
-  } else if (!existsSync(agents)) writeFileSync(agents, `# ${bot.id}\n\n${bot.about}\n`);
+  const base =
+    template && existsSync(template)
+      ? readFileSync(template, "utf8").trimEnd()
+      : `# ${bot.id}\n\n${bot.about}`.trimEnd();
+  const instructions = bot.instructions?.trim();
+  const text = instructions
+    ? `${base}\n\n## Your instructions from Kausthubh\n\n${instructions}\n\nChitti writes this file from your template and these instructions, so edits here don't last. Keep your own notes in notes/.\n`
+    : `${base}\n`;
+  const previous = existsSync(agents) ? readFileSync(agents, "utf8") : null;
+  if (previous !== text) {
+    if (previous !== null) {
+      const history = join(dir, "notes", "instruction-history");
+      mkdirSync(history, { recursive: true });
+      writeFileSync(join(history, `${new Date().toISOString().replace(/[:.]/g, "-")}.md`), previous);
+    }
+    writeFileSync(agents, text);
+  }
   const claude = join(dir, "CLAUDE.md");
   if (!existsSync(claude)) writeFileSync(claude, "@AGENTS.md\n");
   const claudeSkills = join(dir, ".claude", "skills");

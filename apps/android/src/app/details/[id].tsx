@@ -20,6 +20,9 @@ export default function Details() {
   const { state } = useChitti();
   const s = state.bots[id];
   const [about, setAbout] = useState(s?.bot.about ?? "");
+  const [instructions, setInstructions] = useState(s?.bot.instructions ?? "");
+  const [showAbout, setShowAbout] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   if (!s) return null;
   const routines = Object.values(state.routines).filter((r) => r.botId === id);
@@ -38,21 +41,56 @@ export default function Details() {
         </View>
       </View>
       <View style={{ gap: 6 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showAbout }}
+          onPress={() => setShowAbout(!showAbout)}
+          style={{ minHeight: 44, justifyContent: "center" }}
+        >
+          <T v="cap" color={c.ink3}>
+            About {showAbout ? "−" : "+"}
+          </T>
+        </Pressable>
+        {showAbout ? (
+          <TextInput
+            value={about}
+            onChangeText={setAbout}
+            onBlur={() =>
+              about.trim() !== s.bot.about &&
+              getClient().send({ type: "bot.update", botId: id, patch: { about: about.trim() } })
+            }
+            multiline
+            style={[
+              TYPE.body,
+              {
+                minHeight: 72,
+                borderRadius: 14,
+                backgroundColor: c.bubble,
+                padding: 14,
+                color: c.ink,
+                textAlignVertical: "top",
+              },
+            ]}
+            accessibilityLabel="What it's for"
+          />
+        ) : null}
+      </View>
+      <View style={{ gap: 8 }}>
         <T v="cap" color={c.ink3}>
-          About
+          Instructions
         </T>
         <TextInput
-          value={about}
-          onChangeText={setAbout}
-          onBlur={() =>
-            about.trim() !== s.bot.about &&
-            getClient().send({ type: "bot.update", botId: id, patch: { about: about.trim() } })
-          }
+          value={instructions}
+          onChangeText={setInstructions}
           multiline
+          maxLength={12000}
+          accessibilityLabel="Instructions"
+          placeholder="How this bot should work and when to ask you."
+          placeholderTextColor={c.ink3}
           style={[
             TYPE.body,
             {
-              minHeight: 72,
+              minHeight: 120,
               borderRadius: 14,
               backgroundColor: c.bubble,
               padding: 14,
@@ -60,8 +98,20 @@ export default function Details() {
               textAlignVertical: "top",
             },
           ]}
-          accessibilityLabel="What it's for"
         />
+        <Button
+          title="Save instructions"
+          disabled={instructions === (s.bot.instructions ?? "")}
+          onPress={async () => {
+            const result = await getClient().send({ type: "bot.update", botId: id, patch: { instructions } });
+            setMessage(result.ok ? "Saved" : result.error);
+          }}
+        />
+        {message ? (
+          <T v="meta" color={c.ink2}>
+            {message}
+          </T>
+        ) : null}
       </View>
       <View style={{ gap: 4 }}>
         <T v="cap" color={c.ink3}>
@@ -153,45 +203,55 @@ export default function Details() {
 
 function BotSkills({ botId, chosen }: { botId: string; chosen: string[] }) {
   const { c } = useTheme();
+  const [expanded, setExpanded] = useState(false);
   const all = useApi<{ name: string; description: string }[]>("/api/skills", 300_000);
   return (
     <View style={{ gap: 8 }}>
-      <T v="cap" color={c.ink3}>
-        Skills
-      </T>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded(!expanded)}
+        style={{ minHeight: 44, justifyContent: "center" }}
+      >
+        <T v="cap" color={c.ink3}>
+          Skills · {chosen.length} selected {expanded ? "−" : "+"}
+        </T>
+      </Pressable>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {(all ?? []).map((skill) => {
-          const on = chosen.includes(skill.name);
-          return (
-            <Pressable
-              key={skill.name}
-              onPress={() => {
-                feel.toggle();
-                getClient().send({
-                  type: "bot.update",
-                  botId,
-                  patch: { skills: on ? chosen.filter((n) => n !== skill.name) : [...chosen, skill.name] },
-                });
-              }}
-              accessibilityRole="switch"
-              accessibilityState={{ checked: on }}
-              accessibilityHint={skill.description}
-              style={{
-                height: 34,
-                paddingHorizontal: 12,
-                borderRadius: 17,
-                justifyContent: "center",
-                backgroundColor: on ? c.ink : c.bg,
-                borderWidth: 1,
-                borderColor: on ? c.ink : c.line2,
-              }}
-            >
-              <T v="cap" color={on ? c.bg : c.ink2}>
-                {skill.name}
-              </T>
-            </Pressable>
-          );
-        })}
+        {(all ?? [])
+          .filter((skill) => expanded || chosen.includes(skill.name))
+          .map((skill) => {
+            const on = chosen.includes(skill.name);
+            return (
+              <Pressable
+                key={skill.name}
+                onPress={() => {
+                  feel.toggle();
+                  getClient().send({
+                    type: "bot.update",
+                    botId,
+                    patch: { skills: on ? chosen.filter((n) => n !== skill.name) : [...chosen, skill.name] },
+                  });
+                }}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: on }}
+                accessibilityHint={skill.description}
+                style={{
+                  height: 34,
+                  paddingHorizontal: 12,
+                  borderRadius: 17,
+                  justifyContent: "center",
+                  backgroundColor: on ? c.ink : c.bg,
+                  borderWidth: 1,
+                  borderColor: on ? c.ink : c.line2,
+                }}
+              >
+                <T v="cap" color={on ? c.bg : c.ink2}>
+                  {skill.name}
+                </T>
+              </Pressable>
+            );
+          })}
         {all && !all.length ? (
           <T v="meta" color={c.ink3}>
             No skills on this Mac.

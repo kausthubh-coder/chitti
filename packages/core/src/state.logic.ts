@@ -6,6 +6,7 @@ export const emptyState = (): AppState => ({
   seq: 0,
   bots: {},
   facts: {},
+  memoryChanges: {},
   tidy: {},
   routines: {},
   leases: {},
@@ -23,13 +24,37 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
   const next = { ...state, seq: event.seq };
   switch (event.type) {
     case "fact.added":
-      return { ...next, facts: { ...state.facts, [event.fact.id]: event.fact } };
+      return {
+        ...next,
+        facts: { ...state.facts, [event.fact.id]: event.fact },
+        memoryChanges: memoryChanged(state.memoryChanges, event.seq, event.fact.id, event.fact.scope),
+      };
     case "fact.updated": {
       const fact = state.facts[event.factId];
-      return fact ? { ...next, facts: { ...state.facts, [fact.id]: { ...fact, ...event.patch } } } : next;
+      return fact
+        ? {
+            ...next,
+            facts: { ...state.facts, [fact.id]: { ...fact, ...event.patch } },
+            memoryChanges: memoryChanged(
+              state.memoryChanges,
+              event.seq,
+              fact.id,
+              fact.scope,
+              event.patch.scope ?? fact.scope,
+            ),
+          }
+        : next;
     }
-    case "fact.removed":
-      return { ...next, facts: without(state.facts, event.factId) };
+    case "fact.removed": {
+      const fact = state.facts[event.factId];
+      return fact
+        ? {
+            ...next,
+            facts: without(state.facts, fact.id),
+            memoryChanges: memoryChanged(state.memoryChanges, event.seq, fact.id, fact.scope),
+          }
+        : next;
+    }
     case "tidy.proposed":
       return { ...next, tidy: { ...state.tidy, [event.proposal.id]: event.proposal } };
     case "tidy.resolved":
@@ -87,6 +112,9 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return {
         ...next,
         bots: without(state.bots, event.botId),
+        memoryChanges: Object.values(state.facts)
+          .filter((fact) => fact.scope === event.botId)
+          .reduce((changes, fact) => memoryChanged(changes, event.seq, fact.id, fact.scope), state.memoryChanges),
         facts: Object.fromEntries(Object.entries(state.facts).filter(([, f]) => f.scope !== event.botId)),
         routines: Object.fromEntries(Object.entries(state.routines).filter(([, r]) => r.botId !== event.botId)),
       };
@@ -104,6 +132,10 @@ function withNote(state: AppState, event: ChittiEvent, botId: string, text: stri
   if (!s) return state;
   const note: ChatItem = { kind: "note", id: `note-${event.seq}`, botId, at: event.at, text };
   return { ...state, bots: { ...state.bots, [botId]: { ...s, items: [...s.items, note].slice(-ITEMS_KEPT) } } };
+}
+
+function memoryChanged(changes: AppState["memoryChanges"], seq: number, factId: string, ...scopes: string[]) {
+  return { ...changes, [factId]: { seq, scopes: [...new Set([...(changes[factId]?.scopes ?? []), ...scopes])] } };
 }
 
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {
