@@ -96,7 +96,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <h1>How Chitti works: one log, two models</h1>
 <p class="lede">Every change is an event in one SQLite log. Each bot's chat is written by one long-lived Opus session that hands real work to a GPT-6.1 Sol worker, and both reach your accounts only through Chitti's own tools.</p>
-<p class="meta">Release v0.5.0, written 25 Oct 2026 from <code>main</code> at <code>4546d40</code>, with #35, #38, #39 and #40 merged; #36 and #37 read from their PR heads. Paths are under <code>apps/server/src/</code> unless they start with <code>packages/</code> or <code>apps/</code>.</p>
+<p class="meta">Release v0.5.0, written 25 Oct 2026 from <code>main</code> at <code>c2245cb</code>, after #35 to #40 merged. Paths are under <code>apps/server/src/</code> unless they start with <code>packages/</code> or <code>apps/</code>.</p>
 <p class="meta"><span class="tag">inferred</span> means I read it in code but didn't see it run. Sections are numbered so you can reply "4.2: no, do X".</p>
 
 <figure>
@@ -233,7 +233,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <details><summary>Event types, receipts, login and what "local" means</summary>
 <p>A <code>receipts</code> table remembers each command id, so a command resent after a dropped connection runs once (<code>events/eventLog.ts</code>).</p>
 <p><b>Events added tonight:</b> <code>work.started</code> and <code>work.ended</code> (Sol's jobs), <code>reaction.set</code>, chat items of kind <code>note</code> for routines, <code>fact.updated</code> with a scope, and <code>rule.set</code> with an optional <code>botId</code>. The schemas live in <code>packages/core/src/protocol.ts</code>; never hand-write a type the schema already gives.</p>
-<p><b>Login.</b> Tailscale adds a <code>tailscale-user-login</code> header, and the server trusts it (<code>http/server.ts:16-21</code>). A request from the Mac itself counts as you ("local"). <code>/mcp</code> skips that check and needs a per-bot token instead (<code>http/server.ts:63</code>, <code>tools/gateway.ts:28-36</code>).</p>
+<p><b>Login.</b> Tailscale adds a <code>tailscale-user-login</code> header, and the server trusts it (<code>http/server.ts:29-34</code>). A request from the Mac itself counts as you ("local"). <code>/mcp</code> skips that check and needs a per-bot token instead (<code>http/server.ts:80</code>, <code>tools/gateway.ts:28-36</code>).</p>
 <p><b>Why "local counts as you" matters.</b> Bots run as the same Mac user and have a shell, so a bot could post <code>card.answer</code> to <code>127.0.0.1:4870/api/commands</code> and approve its own card. The sign-in plan proved this on a dev server. Section 12.2 has the fix.</p>
 <p><b>Kept in state:</b> the last 300 items of each chat (<code>ITEMS_KEPT</code>, <code>state.logic.ts:20</code>), the last 500 tool uses. Older items stay in the log; <code>chat_history</code> reads them from there.</p>
 </details>
@@ -290,16 +290,16 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <details><summary>The same run, step by step with the code that does each step</summary>
 <ol class="steps">
-<li>The app sends <code>chat.send</code>. <code>decide()</code> saves your message as an item; <code>app.ts:182-188</code> tags it with <code>forModel()</code> and calls <code>runner.send</code>.</li>
-<li><code>send()</code> (<code>bots/runner.ts:83-97</code>) sees Opus isn't running, so it starts a manager turn. If Opus were mid-turn, it would steer the message into that turn instead.</li>
-<li><code>runManager()</code> (<code>runner.ts:201-321</code>) picks Claude with <code>pickManager()</code>, reads <code>sessions.claude</code>, refreshes the bot folder, and builds the instructions: manager prompt, memory block, and a recap only if there is no session (<code>runner.ts:215-222</code>).</li>
+<li>The app sends <code>chat.send</code>. <code>decide()</code> saves your message as an item; <code>app.ts:203-209</code> tags it with <code>forModel()</code> and calls <code>runner.send</code>.</li>
+<li><code>send()</code> (<code>bots/runner.ts:83-101</code>) sees Opus isn't running, so it starts a manager turn. If Opus were mid-turn, it would steer the message into that turn instead.</li>
+<li><code>runManager()</code> (<code>runner.ts:204-324</code>) picks Claude with <code>pickManager()</code>, reads <code>sessions.claude</code>, refreshes the bot folder, and builds the instructions: manager prompt, memory block, and a recap only if there is no session (<code>runner.ts:218-225</code>).</li>
 <li>Opus starts (19 s here, because it was a brand new bot). The runner logs <code>session.started</code> with reason <code>first</code>.</li>
-<li>Opus calls <code>work</code>. The tool (<code>bots/botTools.ts:30-47</code>) calls <code>runner.work()</code>, which starts Sol in the background and returns a sentence at once (<code>runner.ts:323-345</code>). The runner logs <code>work.started</code> and a steps item "Asked Sol: …".</li>
+<li>Opus calls <code>work</code>. The tool (<code>bots/botTools.ts:30-47</code>) calls <code>runner.work()</code>, which starts Sol in the background and returns a sentence at once (<code>runner.ts:326-348</code>). The runner logs <code>work.started</code> and a steps item "Asked Sol: …".</li>
 <li>Opus says "Opening it now." and ends its turn. Its words stream to the apps live, and the final text is saved as a bot item.</li>
-<li><code>runWorker()</code> (<code>runner.ts:372-441</code>) resumes Sol's Codex thread with the worker prompt, the memory block, Chitti's tools on a worker token and the bot's Chrome. Sol's steps go into a steps item marked <code>by: "worker"</code>, shown with the Sol pill.</li>
-<li>Sol finishes. The runner logs <code>work.ended</code> with its tokens, and wraps Sol's last message as <code>[Sol] On "&lt;task&gt;": &lt;report&gt;</code> (<code>runner.ts:433-440</code>).</li>
-<li><code>startWorker()</code> sends that report through <code>send()</code> like any message (<code>runner.ts:365-368</code>). Opus resumes and writes "The page title is "Example Domain"."</li>
-<li>Nothing is left running, so <code>settle()</code> releases the bot's leases and logs one <code>turn.ended</code> for the whole busy period (<code>runner.ts:139-145</code>).</li>
+<li><code>runWorker()</code> (<code>runner.ts:375-444</code>) resumes Sol's Codex thread with the worker prompt, the memory block, Chitti's tools on a worker token and the bot's Chrome. Sol's steps go into a steps item marked <code>by: "worker"</code>, shown with the Sol pill.</li>
+<li>Sol finishes. The runner logs <code>work.ended</code> with its tokens, and wraps Sol's last message as <code>[Sol] On "&lt;task&gt;": &lt;report&gt;</code> (<code>runner.ts:436-443</code>).</li>
+<li><code>startWorker()</code> sends that report through <code>send()</code> like any message (<code>runner.ts:368-371</code>). Opus resumes and writes "The page title is "Example Domain"."</li>
+<li>Nothing is left running, so <code>settle()</code> releases the bot's leases and logs one <code>turn.ended</code> for the whole busy period (<code>runner.ts:143-149</code>).</li>
 </ol>
 </details>
 
@@ -334,7 +334,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <p>Details lost to compaction come back through <code>chat_history</code>, which searches the log or pages back by message id or date (<code>bots/history.logic.ts</code>).</p>
 
 <details><summary>What a failed resume does, and what the recap contains</summary>
-<p>If the Claude SDK fails with an error matching <code>no conversation found|session .*not found|no rollout found|thread not found</code>, the runner reports it and reruns the same message with a fresh session (<code>runner.ts:307-310</code>). A fresh session gets a recap of the last 30 chat items as plain lines (<code>handoff()</code>, <code>bots/instructions.logic.ts:73-91</code>):</p>
+<p>If the Claude SDK fails with an error matching <code>no conversation found|session .*not found|no rollout found|thread not found</code>, the runner reports it and reruns the same message with a fresh session (<code>runner.ts:310-313</code>). A fresh session gets a recap of the last 30 chat items as plain lines (<code>handoff()</code>, <code>bots/instructions.logic.ts:73-99</code>):</p>
 <div class="quote">You're continuing this chat in a fresh session. The conversation so far:
 Kausthubh: open example.com in Chrome and tell me the page title
 (Asked Sol: Open https://example.com in Chitti's Chrome…; Used Chrome)
@@ -352,7 +352,7 @@ For anything older, use chat_history.</div>
 <ul>
 <li><b>Opus mid-turn.</b> Your message is steered into the running turn (Claude's input queue with priority "now", <code>claudeHarness.ts:177-180</code>). If that fails, it waits in the bot's queue.</li>
 <li><b>Opus idle, Sol working.</b> Your message starts a new Opus turn on the same session.</li>
-<li><b>Changing the job.</b> <code>work</code> while Sol runs steers "Update from the manager: …" into Sol's turn (<code>runner.ts:335-342</code>).</li>
+<li><b>Changing the job.</b> <code>work</code> while Sol runs steers "Update from the manager: …" into Sol's turn (<code>runner.ts:338-345</code>).</li>
 <li><b>Cancelling.</b> <code>stop_work</code> aborts Sol, and no report comes back.</li>
 <li><b>Stale reports.</b> Each report starts with the task it answers, and the prompt tells Opus to wait for the newer one if it changed the task. This fixed a doubled answer seen in testing.</li>
 </ul>
@@ -365,9 +365,9 @@ For anything older, use chat_history.</div>
 <div class="wrap"><table>
 <thead><tr><th scope="col">Who is out</th><th scope="col">What happens</th><th scope="col">Where</th></tr></thead>
 <tbody>
-<tr><td>Opus</td><td>Sol manages. Its message starts with a note that Opus is out, and its words go straight to you. The details line says "Sol is on it while Opus is at its limit".</td><td><code>pickManager()</code>, <code>soloTurn()</code>, <code>runner.ts:302-306</code></td></tr>
-<tr><td>Sol</td><td><code>work</code> returns "Sol is at its usage limit until … Do this yourself", and Opus gets Chrome for that turn.</td><td><code>runner.ts:323-333</code>, <code>runner.ts:239-240</code></td></tr>
-<tr><td>Both</td><td>Opus runs and fails with the provider's error: "Opus stopped: …" in chat.</td><td><code>runner.ts:311-320</code></td></tr>
+<tr><td>Opus</td><td>Sol manages. Its message starts with a note that Opus is out, and its words go straight to you. The details line says "Sol is on it while Opus is at its limit".</td><td><code>pickManager()</code>, <code>soloTurn()</code>, <code>runner.ts:305-309</code></td></tr>
+<tr><td>Sol</td><td><code>work</code> returns "Sol is at its usage limit until … Do this yourself", and Opus gets Chrome for that turn.</td><td><code>runner.ts:326-336</code>, <code>runner.ts:242-243</code></td></tr>
+<tr><td>Both</td><td>Opus runs and fails with the provider's error: "Opus stopped: …" in chat.</td><td><code>runner.ts:314-323</code></td></tr>
 </tbody></table></div>
 <p><span class="tag">not checked</span> These fallbacks ran only with fake harnesses tonight.</p>
 </details>
@@ -398,9 +398,9 @@ For anything older, use chat_history.</div>
 </details>
 
 <details><summary>One busy period, one turn: how the log records Opus and Sol together</summary>
-<p><code>enter()</code> logs <code>turn.started</code> the first time Opus or Sol starts for a bot; <code>settle()</code> logs <code>turn.ended</code> only when both have stopped and the queue is empty (<code>runner.ts:117-145</code>). Sol's jobs inside it get <code>work.started</code> and <code>work.ended</code>, which the usage page counts as Codex time (<code>usage/usageView.ts</code>).</p>
+<p><code>enter()</code> logs <code>turn.started</code> the first time Opus or Sol starts for a bot; <code>settle()</code> logs <code>turn.ended</code> only when both have stopped and the queue is empty (<code>runner.ts:121-149</code>). Sol's jobs inside it get <code>work.started</code> and <code>work.ended</code>, which the usage page counts as Codex time (<code>usage/usageView.ts</code>).</p>
 <p>The bot details line comes from <code>crewLine()</code> in <code>packages/core/src/crew.logic.ts</code>: "Opus is on it", "Opus is managing, Sol is working", or "Sol is on it while Opus is at its limit".</p>
-<p>On restart, the server closes any turn or work left open as <code>interrupted</code> (<code>app.ts:66-69</code>). The deploy script waits up to 30 minutes for no bot to be mid-turn, which now includes Sol's jobs (<code>scripts/service.mjs:60-78</code>).</p>
+<p>On restart, the server closes any turn or work left open as <code>interrupted</code> (<code>app.ts:69-72</code>). The deploy script waits up to 30 minutes for no bot to be mid-turn, which now includes Sol's jobs (<code>scripts/service.mjs:60-78</code>).</p>
 </details>
 <p class="files"><b>Files to change it:</b> <code>bots/runner.ts</code> (turns, work, steering, fallbacks), <code>bots/session.logic.ts</code> (limits, lost sessions, catch-up), <code>bots/botTools.ts</code> (<code>work</code>, <code>stop_work</code>, <code>chat_history</code>), <code>harness/claude/claudeHarness.ts</code>, <code>harness/codex/codexHarness.ts</code>, <code>harness/codex/codexHome*.ts</code>, <code>harness/steps.logic.ts</code> (step titles).</p>
 
@@ -421,7 +421,7 @@ For anything older, use chat_history.</div>
 <path d="M548 202V316" class="lo"/><text x="560" y="252" font-size="14" font-weight="600" class="to">read every turn</text>
 </svg>
 </div>
-<figcaption>Layers 1-3 are joined in <code>runner.ts:219-220</code> and sent each turn, but a resumed session doesn't take the new copy (measured by the memory thread). So changes to them reach a running bot only through layer 5.</figcaption>
+<figcaption>Layers 1-3 are joined in <code>runner.ts:222-223</code> and sent each turn, but a resumed session doesn't take the new copy (measured by the memory thread). So changes to them reach a running bot only through layer 5.</figcaption>
 </figure>
 
 <p><b>The voice.</b> Both roles get the same lines (<code>VOICE</code>, <code>instructions.logic.ts:31-35</code>): write like a teammate texting, answer first, no headings, "on it" before a long job is fine, and react 👍 instead of writing "ok".</p>
@@ -462,10 +462,10 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 
 <details><summary>Rules and limits in the code</summary>
 <ul>
-<li>One reaction per person per message; picking the same one again removes it (<code>commands.logic.ts:66-71</code>, reducer <code>state.logic.ts:156-167</code>).</li>
+<li>One reaction per person per message; picking the same one again removes it (<code>commands.logic.ts:75-80</code>, reducer <code>state.logic.ts:159-170</code>).</li>
 <li>A reply stores a copy of the quoted text, so the quote still shows after the original falls out of the last 300 items.</li>
-<li>"Since the bot's last turn" means since <code>heardAt</code>, set on <code>turn.started</code> (<code>state.logic.ts:168-174</code>). A turn now spans the whole time Opus and Sol are busy, so during a long job the same reaction is listed again with each message you send. <span class="tag">inferred</span></li>
-<li><code>reply</code> strips any <code>[msg …]</code> tag from its text. Ordinary bot messages are not stripped (<code>runner.ts:268</code>); only the prompt tells the model never to write one (12.8).</li>
+<li>"Since the bot's last turn" means since <code>heardAt</code>, set on <code>turn.started</code> (<code>state.logic.ts:171-177</code>). A turn now spans the whole time Opus and Sol are busy, so during a long job the same reaction is listed again with each message you send. <span class="tag">inferred</span></li>
+<li><code>reply</code> strips any <code>[msg …]</code> tag from its text. Ordinary bot messages are not stripped (<code>runner.ts:271</code>); only the prompt tells the model never to write one (12.8).</li>
 <li>Also from #39: a "New" divider where you stopped reading, a Jump to latest button, and routine events as quiet note lines. Read marks are per device.</li>
 </ul>
 <p><span class="tag">not checked</span> No real Opus run of <code>react</code> or <code>reply</code>; they ran on the fake harness.</p>
@@ -516,7 +516,7 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 <ul>
 <li><code>remember</code> needs <code>scope: global | bot</code>, and refuses text with a 6-digit number, a 13-19 digit number, "password" or "passcode" (<code>memory.logic.ts:35-37</code>).</li>
 <li>A duplicate (same text after normalizing) in the target scope or in global is refused.</li>
-<li>Editing text stamps "you edited it" and today; moving keeps the date. Saving an unchanged fact writes nothing (<code>commands.logic.ts:118-140</code>).</li>
+<li>Editing text stamps "you edited it" and today; moving keeps the date. Saving an unchanged fact writes nothing (<code>commands.logic.ts:136-158</code>).</li>
 <li>More than 12 changes since a session last looked: the note sends the whole memory block again instead of a list (<code>memory.logic.ts:58-73</code>).</li>
 <li>At 3 AM the scheduler asks Claude (no tools, no settings) for merge, rewrite and forget proposals within one scope. Nothing changes until you accept on the Memory page. Proposals whose facts changed while Claude thought are dropped (<code>memory/tidy.ts</code>, <code>scheduler/scheduler.ts:6</code>).</li>
 <li>Claude Code's own auto-memory is off for bots, so Chitti's facts are the only memory.</li>
@@ -527,7 +527,7 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 
 <!-- 7 -->
 <h2 id="s7"><span class="n">7</span>A Chrome per bot</h2>
-<p>Each bot has its own Chrome, shown live in its chat, and Take over pauses only that bot. Screen Sharing (VNC) is now only for the Mac's native apps. <span class="tag pr">#36, merging: read from its PR head</span></p>
+<p>Each bot has its own Chrome, shown live in its chat, and Take over pauses only that bot. Screen Sharing (VNC) is now only for the Mac's native apps.</p>
 
 <figure>
 <div class="fig">
@@ -583,7 +583,7 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 
 <!-- 8 -->
 <h2 id="s8"><span class="n">8</span>Sign-in cards and the vault</h2>
-<p>Bots sign in with one tool, <code>sign_in(site)</code>. Chitti types a saved login for that exact host, or asks you through a private form that never touches the event log or a model. <span class="tag pr">#37, merging: read from its PR head</span></p>
+<p>Bots sign in with one tool, <code>sign_in(site)</code>. Chitti types a saved login for that exact host, or asks you through a private form that never touches the event log or a model.</p>
 
 <figure>
 <div class="fig">
@@ -645,7 +645,7 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 <p>A card is a tool call that hasn't returned. The bot's turn waits, up to 25 minutes, and your answer comes back to the model as a sentence.</p>
 <ul>
 <li><b>Kinds.</b> Question (A to E), approval (before paying or submitting), blocked (live screen, Take over), the four sign-in cards, and the live browser tile (a <code>watch</code> card).</li>
-<li><b>Late answers.</b> If the wait timed out, your answer arrives later as a new message to the bot (<code>app.ts:196-201</code>).</li>
+<li><b>Late answers.</b> If the wait timed out, your answer arrives later as a new message to the bot (<code>app.ts:217-222</code>).</li>
 <li><b>Push.</b> Every open card sends an alert; turn starts and ends send a quiet status at most every 2.5 s; bot replies post on the Replies channel. Deny works from the notification; Approve opens the app and asks for your fingerprint.</li>
 </ul>
 <p class="files"><b>Files to change it:</b> <code>cards/cards.ts</code> (<code>CARD_WAIT_MS</code>, tools, <code>answerForModel</code>), <code>cards/leaving.logic.ts</code> (Duo auto-clear), <code>push/push.ts</code>, <code>packages/core/src/notify.logic.ts</code>, <code>apps/android/modules/chitti-notifications/</code>.</p>
@@ -654,8 +654,8 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 <h2 id="s10"><span class="n">10</span>Sync, routines, deploys</h2>
 <p>These didn't change tonight, apart from one guard.</p>
 <ul>
-<li><b>Sync.</b> On connect, an app sends the last event number it has. Up to 500 behind, the server sends the missing events; further behind, a full snapshot (<code>http/server.ts:10</code>, <code>packages/core/src/client.ts</code>). New: a debug Android build with no server set opens no connection and never registers the device.</li>
-<li><b>Routines.</b> The scheduler checks every 30 s; a due routine becomes the message "It's time for your routine …" to its bot (<code>app.ts:156-164</code>). If the Mac was off, it runs once when the server returns.</li>
+<li><b>Sync.</b> On connect, an app sends the last event number it has. Up to 500 behind, the server sends the missing events; further behind, a full snapshot (<code>http/server.ts:17</code>, <code>packages/core/src/client.ts</code>). New: a debug Android build with no server set opens no connection and never registers the device.</li>
+<li><b>Routines.</b> The scheduler checks every 30 s; a due routine becomes the message "It's time for your routine …" to its bot (<code>app.ts:178-184</code>). If the Mac was off, it runs once when the server returns.</li>
 <li><b>Deploys.</b> <code>node scripts/service.mjs deploy &lt;ref&gt;</code> waits for no bot to be busy, now including Sol's jobs. The web app ships with the server; Android checks <code>/api/android/latest</code> every 6 hours and on open.</li>
 </ul>
 <p class="files"><b>Files to change it:</b> <code>packages/core/src/client.ts</code>, <code>scheduler/scheduler.ts</code>, <code>packages/core/src/schedule.logic.ts</code>, <code>routines/routineTools.ts</code>, <code>scripts/service.mjs</code>, <code>apps/android/src/lib/update.ts</code>.</p>
@@ -689,7 +689,7 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 <p class="rec"><b>Recommend:</b> store a hash of prompt layers 1-2 with each session and start a new session with the recap when it changes. For tonight's deploy, clear <code>sessions.claude</code> once.</p></div>
 
 <div class="dec"><h3><span class="n">12.2</span>Any program on the Mac can answer cards</h3>
-<p>Requests from 127.0.0.1 count as you (<code>http/server.ts:16-21</code>), so a bot with a shell can approve its own payment card. This is still true on main.</p>
+<p>Requests from 127.0.0.1 count as you (<code>http/server.ts:29-34</code>), so a bot with a shell can approve its own payment card. This is still true on main.</p>
 <p class="rec"><b>Recommend:</b> PR 0 of the sign-in plan now: only Tailscale-identified callers answer cards; bots keep their MCP token.</p></div>
 
 <div class="dec"><h3><span class="n">12.3</span>Chitti on its own Mac user</h3>
@@ -713,7 +713,7 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 <p class="rec"><b>Recommend:</b> one short real run per tool on a dev bot before trusting it in a routine.</p></div>
 
 <div class="dec"><h3><span class="n">12.8</span>Message tags can leak into chat</h3>
-<p><code>reply</code> strips <code>[msg …]</code> tags, but ordinary bot messages are saved as written (<code>runner.ts:268</code>). Only the prompt keeps them out.</p>
+<p><code>reply</code> strips <code>[msg …]</code> tags, but ordinary bot messages are saved as written (<code>runner.ts:271</code>). Only the prompt keeps them out.</p>
 <p class="rec"><b>Recommend:</b> run <code>withoutTags()</code> on every bot item in the runner.</p></div>
 
 <div class="dec"><h3><span class="n">12.9</span>Sign-in details before #37 meets real accounts</h3>
@@ -756,7 +756,7 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 </tbody></table></div>
 
 <details><summary>How this page was made, and what I didn't check</summary>
-<p>I read the code on <code>main</code> at <code>4546d40</code>, the PR descriptions and diffs for #35-#39, the agents' final reports, the sign-in plan, and tonight's evidence folders. Timings in 3.1 and 3.3 come from the harness thread's event logs. Screenshots are from the slice threads' dev servers; the reaction shots ran on the fake harness, which is why bubbles start with "(claude)".</p>
+<p>I read the code on <code>main</code> at <code>c2245cb</code>, the PR descriptions and diffs for #35 to #40, the agents' final reports, the sign-in plan, and tonight's evidence folders. Timings in 3.1 and 3.3 come from the harness thread's event logs. Screenshots are from the slice threads' dev servers; the reaction shots ran on the fake harness, which is why bubbles start with "(claude)".</p>
 <ul>
 <li>I ran no model turns myself.</li>
 <li>I didn't read production's data; production facts (device list, sessions) come from the slice threads' read-only checks.</li>
