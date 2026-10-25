@@ -4,7 +4,7 @@ import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
 import { Hand, Shield } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { Image, Pressable, ScrollView, View } from "react-native";
+import { Image, Linking, Pressable, ScrollView, View } from "react-native";
 import { getClient, getServer } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Button, T } from "../../ui/kit";
@@ -264,6 +264,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
       <T color={c.ink2}>{card.reason}</T>
       <View style={{ flexDirection: "row", gap: 8 }}>
         <Button primary title="Take over" onPress={take} />
+        {card.link ? <Button title={card.link.label} onPress={() => Linking.openURL(card.link!.url)} /> : null}
         <Button
           title="I approved it"
           disabled={Boolean(busy)}

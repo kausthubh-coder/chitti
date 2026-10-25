@@ -203,3 +203,40 @@ test("files uploaded into a bot's folder open as sandboxed pages, and a reserved
   expect((await fetch(`${base}/page/.agents/x.html`)).status).toBe(404);
   a.close();
 });
+
+test("a kriyan sign-in finished in his own browser closes the linked card without starting a turn", async () => {
+  const { port, chitti } = boot();
+  const a = await client(port);
+  a.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await a.until((s) => Boolean(s.bots.school));
+  const card = (id: string, url: string) =>
+    chitti.log.append({
+      type: "item.added",
+      item: {
+        kind: "card",
+        id,
+        botId: "school",
+        at: 1,
+        answer: null,
+        card: {
+          type: "blocked",
+          reason: "Tap Yes",
+          screen: "tab",
+          target: null,
+          link: { label: "Open in your browser", url },
+        },
+      },
+    });
+  card("kriyan", "https://aware-glowworm-503.clerk.accounts.dev/oauth/authorize?client_id=x");
+  card("other", "https://example.com/help");
+  chitti.signedInElsewhere("/oauth/authorize");
+  await a.until((s) => s.bots.school!.items.some((i) => i.id === "kriyan" && i.kind === "card" && i.answer !== null));
+  await Bun.sleep(100);
+  const items = a.state().bots.school!.items;
+  expect(items.find((i) => i.id === "kriyan")).toMatchObject({
+    answer: { type: "handled", how: "approved-elsewhere" },
+  });
+  expect(items.find((i) => i.id === "other")).toMatchObject({ answer: null });
+  expect(a.state().bots.school!.turn).toBeNull();
+  a.close();
+});

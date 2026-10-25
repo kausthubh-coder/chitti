@@ -33,6 +33,7 @@ function plist(sha) {
     CHITTI_HOME: PRODUCTION_HOME,
     CHITTI_VERSION: sha,
     CHITTI_HARNESS: "real",
+    CHITTI_PUBLIC_URL: "https://chitti.taile36082.ts.net",
   };
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

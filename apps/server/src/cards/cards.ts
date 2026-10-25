@@ -50,7 +50,10 @@ export type CardWatch = {
   everyMs?: number;
 };
 
-export type Until = () => Promise<boolean>;
+export type Until = () => Promise<boolean | "done" | "back">;
+
+export const WENT_BACK =
+  "The page went back to the sign-in screen without finishing; it probably timed out before he got to it. Look at the page again. Try once more only if you can pick an option that just asks him to tap Yes on his phone; otherwise stop and say what happened.";
 
 export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WAIT_MS, watch: CardWatch | null = null) {
   const waiters = new Map<string, (answer: CardAnswer) => boolean>();
@@ -58,7 +61,16 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
   const releases = new Map<string, () => void>();
 
   async function post(botId: string, card: Card, signal: AbortSignal, until: Until | null = null) {
-    const answer = await ask(botId, card, signal, until);
+    let wentBack = false;
+    const watched: Until | null = until
+      ? async () => {
+          const now = await until();
+          if (now === "back") wentBack = true;
+          return now;
+        }
+      : null;
+    const answer = await ask(botId, card, signal, watched);
+    if (wentBack) return WENT_BACK;
     if (!answer)
       return "No answer yet. Stop here and tell him in one short line that you're waiting on this card; his answer will arrive as a new message.";
     return answerForModel(card, answer);
@@ -78,8 +90,11 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
       const timer = setTimeout(() => finish(null), waitMs);
       const poll = watching
         ? setInterval(async () => {
-            if (!waiters.has(id) || !(await until!().catch(() => false))) return;
-            watching.answer(botId, id, { type: "handled", how: "approved-elsewhere", heldMs: Date.now() - at });
+            if (!waiters.has(id)) return;
+            const now = await until!().catch(() => false);
+            if (now === "back") watching.answer(botId, id, { type: "dismissed" });
+            else if (now)
+              watching.answer(botId, id, { type: "handled", how: "approved-elsewhere", heldMs: Date.now() - at });
           }, watching.everyMs ?? 3000)
         : null;
       const onAbort = () => finish(null);
@@ -161,6 +176,12 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
       reason: z.string().describe("One sentence, e.g. 'Moodle wants a Duo check, and I sent the push to your phone.'"),
       where: z.enum(["tab", "desktop"]).default("tab"),
       site: z.string().nullable().default(null).describe("The site or app, e.g. 'moodle.school.edu'"),
+      link: z
+        .object({ label: z.string().max(40), url: z.string().url() })
+        .optional()
+        .describe(
+          "A page he can open in his own browser instead of taking over, e.g. {label:'Open in your browser', url:<the sign-in address>}",
+        ),
       until_left: z
         .string()
         .optional()
@@ -168,9 +189,14 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
           "A host open in Chitti's Chrome, e.g. 'duosecurity.com'; when no tab shows it anymore, he's done and you continue",
         ),
     }),
-    async run({ reason, where, site, until_left }, ctx) {
+    async run({ reason, where, site, link, until_left }, ctx) {
       const until = until_left && watch ? await watch.leaving(until_left) : null;
-      return post(ctx.botId, { type: "blocked", reason, screen: where, target: site }, ctx.signal, until);
+      return post(
+        ctx.botId,
+        { type: "blocked", reason, screen: where, target: site, ...(link ? { link } : {}) },
+        ctx.signal,
+        until,
+      );
     },
   });
 

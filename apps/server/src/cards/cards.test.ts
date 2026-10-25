@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Card, CardAnswer } from "@chitti/core/protocol";
 import { openEventLog } from "../events/eventLog.ts";
-import { answerItem, createCards } from "./cards.ts";
+import { answerItem, createCards, WENT_BACK } from "./cards.ts";
 
 const pay = (confirm: string): Card => ({
   type: "approval",
@@ -71,4 +71,32 @@ test("a Duo card keeps waiting while reading Chrome fails", async () => {
       { botId: "school", signal: new AbortController().signal },
     ),
   ).toStartWith("No answer yet.");
+});
+
+test("a sign-in card whose page bounces back to sign-in closes and tells the bot it didn't finish", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
+  let now: false | "back" = false;
+  const answered: CardAnswer[] = [];
+  const cards = createCards(log, () => crypto.randomUUID(), 60_000, {
+    leaving: async () => async () => now,
+    answer: (_botId, itemId, answer) => {
+      answered.push(answer);
+      cards.deliver(itemId, answer);
+    },
+    everyMs: 10,
+  });
+  const needYou = cards.tools.find((t) => t.name === "need_you")!;
+  const reply = needYou.run(
+    {
+      reason: "Tap Yes on the Google prompt.",
+      where: "tab",
+      site: "accounts.google.com",
+      until_left: "accounts.google.com",
+    },
+    { botId: "school", signal: new AbortController().signal },
+  );
+  await Bun.sleep(40);
+  now = "back";
+  expect(await reply).toBe(WENT_BACK);
+  expect(answered).toEqual([{ type: "dismissed" }]);
 });

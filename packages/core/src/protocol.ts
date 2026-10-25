@@ -57,6 +57,7 @@ export const BlockedCard = z.object({
   reason: z.string(),
   screen: z.enum(["tab", "desktop"]),
   target: z.string().nullable(),
+  link: z.object({ label: z.string().max(40), url: z.string().url() }).optional(),
 });
 
 export const WatchCard = z.object({
