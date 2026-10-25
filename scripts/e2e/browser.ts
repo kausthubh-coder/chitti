@@ -13,11 +13,15 @@ await mkdir(home, { recursive: true });
 const fixture = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
-  fetch: () =>
-    new Response(
-      `<!doctype html><title>Browser input proof</title><style>body{font:20px system-ui;padding:40px}button,input{font:inherit;padding:16px}main{height:2000px}</style><main><h1>Browser input proof</h1><button id="hit" onclick="this.textContent='Clicked'">Continue</button><form id="form" onsubmit="event.preventDefault();this.dataset.sent='yes'"><input id="notes" aria-label="Notes"></form><a href="/next">Next</a><p id="tick"></p></main><script>setInterval(()=>document.querySelector('#tick').textContent=String(Date.now()),100)</script>`,
-      { headers: { "content-type": "text/html" } },
-    ),
+  fetch: (req) =>
+    new URL(req.url).pathname === "/static"
+      ? new Response("<!doctype html><title>Static page</title><h1>Nothing moves here</h1>", {
+          headers: { "content-type": "text/html" },
+        })
+      : new Response(
+          `<!doctype html><title>Browser input proof</title><style>body{font:20px system-ui;padding:40px}button,input{font:inherit;padding:16px}main{height:2000px}</style><main><h1>Browser input proof</h1><button id="hit" onclick="this.textContent='Clicked'">Continue</button><form id="form" onsubmit="event.preventDefault();this.dataset.sent='yes'"><input id="notes" aria-label="Notes"></form><a href="/next">Next</a><p id="tick"></p></main><script>setInterval(()=>document.querySelector('#tick').textContent=String(Date.now()),100)</script>`,
+          { headers: { "content-type": "text/html" } },
+        ),
 });
 const fixtureUrl = `http://127.0.0.1:${fixture.port}`;
 const legacy = chittiChrome({ profileDir: join(home, "chrome") });
@@ -153,6 +157,25 @@ try {
   await Bun.sleep(10_200);
   assert.equal(app.log.state().leases["browser:school"], undefined);
   console.log("ok disconnected control returns the browser lease after ten seconds");
+  await schoolPage.send("Page.navigate", { url: `${fixtureUrl}/static` });
+  await Bun.sleep(1500);
+  const rejoin = async (width: number) => {
+    const viewer = new WebSocket(`ws://127.0.0.1:${server.port}/browser/school?width=${width}`);
+    sockets.push(viewer);
+    let got: Extract<BrowserMessage, { type: "frame" }> | null = null;
+    viewer.onmessage = (event) => {
+      const message = JSON.parse(String(event.data)) as BrowserMessage;
+      if (message.type === "frame" && message.url.endsWith("/static")) got = message;
+    };
+    const deadline = Date.now() + 3000;
+    while (!got && Date.now() < deadline) await Bun.sleep(50);
+    viewer.close();
+    await Bun.sleep(300);
+    return got;
+  };
+  assert(await rejoin(640), "first viewer of a static page gets a frame");
+  assert(await rejoin(1440), "a viewer joining a static page after the last one left gets a frame");
+  console.log("ok a viewer who joins a page that isn't changing still gets a picture right away");
   const recovered = createBrowsers({ home });
   try {
     const recoveredChrome = await recovered.peek("school");

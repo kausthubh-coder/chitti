@@ -86,6 +86,14 @@ function botStream(deps: StreamDeps, botId: string) {
     if (cdp !== connection) return;
     viewport = { width: metrics.cssLayoutViewport.clientWidth, height: metrics.cssLayoutViewport.clientHeight };
     await connection.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    const first = await connection.send<{ data: string }>("Page.captureScreenshot", {
+      format: "jpeg",
+      quality: 60,
+      clip: { x: 0, y: 0, ...viewport, scale: Math.min(1, width / viewport.width) },
+    });
+    if (cdp !== connection) return;
+    lastFrame = Date.now();
+    broadcast({ type: "frame", data: first.data, ...viewport, targetId: next.id, url: next.url, title: next.title });
     connection.on("Page.screencastFrame", (event) => {
       if (cdp !== connection) return;
       setTimeout(() => connection.send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch(() => {}), 100);
