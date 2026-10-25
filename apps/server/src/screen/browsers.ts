@@ -1,0 +1,137 @@
+import { cp, lstat, mkdir, readdir, rename, rm } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { type ChittiChrome, chittiChrome, profileHolder } from "../logins/chittiChrome.ts";
+import { BROWSER_IDLE_MS, browserProfile, closeIdleBrowser, SKIPPED_PROFILE_FILES } from "./browsers.logic.ts";
+
+export async function seedBrowserProfile(source: string, destination: string) {
+  if (await lstat(destination).catch(() => null)) return;
+  if (await profileHolder(source)) {
+    const shared = chittiChrome({ profileDir: source });
+    if (await shared.attach()) await shared.quit();
+    if (await profileHolder(source)) throw new Error("Close the shared Chitti Chrome before copying sign-ins");
+  }
+  await mkdir(dirname(destination), { recursive: true });
+  const staging = `${destination}.copying`;
+  await rm(staging, { recursive: true, force: true });
+  try {
+    if (await lstat(source).catch(() => null))
+      await cp(source, staging, { recursive: true, filter: (path) => !SKIPPED_PROFILE_FILES.test(basename(path)) });
+    else await mkdir(staging, { recursive: true });
+    await rename(staging, destination);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}
+
+type Entry = { chrome: ChittiChrome; lastUsed: number; viewers: number };
+
+export function createBrowsers(opts: {
+  home: string;
+  binary?: string;
+  headless?: boolean;
+  idleMs?: number;
+  report?: (message: string) => void;
+}) {
+  const entries = new Map<string, Entry>();
+  const opening = new Map<string, Promise<Entry>>();
+  const busy = new Set<string>();
+  let closed = false;
+  let copying = Promise.resolve();
+
+  function add(botId: string) {
+    const entry = {
+      chrome: chittiChrome({
+        profileDir: browserProfile(opts.home, botId),
+        binary: opts.binary,
+        headless: opts.headless,
+      }),
+      lastUsed: Date.now(),
+      viewers: 0,
+    };
+    entries.set(botId, entry);
+    return entry;
+  }
+
+  function entryFor(botId: string) {
+    const profileDir = browserProfile(opts.home, botId);
+    if (closed) throw new Error("Browsers are closed");
+    const known = entries.get(botId);
+    if (known) return Promise.resolve(known);
+    let waiting = opening.get(botId);
+    if (!waiting) {
+      const seeded = copying.then(() => seedBrowserProfile(join(opts.home, "chrome"), profileDir));
+      copying = seeded.catch(() => {});
+      waiting = seeded
+        .then(() => {
+          if (closed) throw new Error("Browsers are closed");
+          return entries.get(botId) ?? add(botId);
+        })
+        .finally(() => opening.delete(botId));
+      opening.set(botId, waiting);
+    }
+    return waiting;
+  }
+
+  async function adopt() {
+    const folders = await readdir(join(opts.home, "browsers")).catch(() => []);
+    for (const botId of folders) {
+      if (!/^[a-z][a-z0-9-]*$/.test(botId) || entries.has(botId)) continue;
+      if (!(await profileHolder(browserProfile(opts.home, botId)))) continue;
+      const entry = add(botId);
+      if (!(await entry.chrome.attach())) entries.delete(botId);
+    }
+  }
+  const adopted = adopt().catch((error) => opts.report?.(`Bot browsers: ${error}`));
+
+  async function sweep(now = Date.now()) {
+    await adopted;
+    for (const [botId, entry] of entries) {
+      if (!closeIdleBrowser(now, entry.lastUsed, busy.has(botId), entry.viewers, opts.idleMs ?? BROWSER_IDLE_MS))
+        continue;
+      entries.delete(botId);
+      await entry.chrome.quit();
+    }
+  }
+  const timer = setInterval(() => sweep().catch((error) => opts.report?.(`Bot browser idle close: ${error}`)), 30_000);
+  timer.unref();
+
+  return {
+    async chromeFor(botId: string) {
+      await adopted;
+      const entry = await entryFor(botId);
+      entry.lastUsed = Date.now();
+      await entry.chrome.launch();
+      return entry.chrome;
+    },
+    async peek(botId: string) {
+      await adopted;
+      return entries.get(botId)?.chrome ?? null;
+    },
+    setBusy(botId: string, value: boolean) {
+      if (value) busy.add(botId);
+      else busy.delete(botId);
+      const entry = entries.get(botId);
+      if (entry) entry.lastUsed = Date.now();
+    },
+    watch(botId: string) {
+      const entry = entries.get(botId);
+      if (!entry) return () => {};
+      entry.viewers++;
+      return () => {
+        entry.viewers--;
+        entry.lastUsed = Date.now();
+      };
+    },
+    sweep,
+    async close() {
+      closed = true;
+      clearInterval(timer);
+      await adopted;
+      await Promise.allSettled(opening.values());
+      await Promise.allSettled([...entries.values()].map((entry) => entry.chrome.quit()));
+      entries.clear();
+    },
+  };
+}
+
+export type Browsers = ReturnType<typeof createBrowsers>;

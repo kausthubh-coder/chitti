@@ -21,15 +21,34 @@ await page.locator(".msg", { hasText: "Got it: Kausthubh picked B: LinkedIn Job 
 step("inbox: answered the question, saw the echo and the bot's follow-up");
 await shot("1-inbox-answered");
 
+const saved = await (
+  await page.request.post(`${base}/api/bots/school/files?name=browser-proof.html`, {
+    data: "<!doctype html><title>Browser verification</title><style>body{font:24px system-ui;padding:48px}button{font:inherit;padding:20px}</style><h1>Browser verification</h1><button onclick=\"this.textContent='Click reached the browser'\">Continue</button>",
+  })
+).json();
+const version = await (await page.request.get(`${base}/api/browsers/school/cdp/json/version`)).json();
+const botBrowser = await chromium.connectOverCDP(version.webSocketDebuggerUrl);
+const botPage = await botBrowser.contexts()[0].newPage();
+await botPage.goto(`${base}/api/bots/school/page/${saved.path}`);
 await page.goto(`${base}/b/school`);
 await page.locator(".screen img.shot").waitFor({ timeout: 10000 });
 await page.getByRole("button", { name: "Take over", exact: true }).click();
-await page.getByRole("dialog", { name: "You have the Mac" }).waitFor();
-await page.locator(".macscreen.connected").waitFor({ timeout: 15000 });
+await page.getByRole("dialog", { name: "You have school's browser" }).waitFor();
+await page.locator(".browser-view .livepage img").waitFor({ timeout: 15000 });
+const target = await botPage.getByRole("button", { name: "Continue", exact: true }).boundingBox();
+const viewport = await botPage.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+const image = await page.locator(".livepage img").boundingBox();
+await page.mouse.click(
+  image.x + ((target.x + target.width / 2) / viewport.width) * image.width,
+  image.y + ((target.y + target.height / 2) / viewport.height) * image.height,
+);
+await botPage.getByRole("button", { name: "Click reached the browser", exact: true }).waitFor();
 await shot("1b-school-take-over");
 await page.getByRole("button", { name: "Give back to school" }).click();
 await page.locator(".steps", { hasText: /You had the Mac for \d+:\d\d, then gave it back/ }).waitFor();
-step("school: live screen in the card, took over the Mac over Screen Sharing, gave it back");
+step("school: live browser in the card, take-over click reached Chrome, gave it back and saw the bot resume");
+await botPage.close();
+await botBrowser.close();
 
 await page.goto(`${base}/b/infra`);
 await page.getByRole("button", { name: "Pay $12.20", exact: true }).click();

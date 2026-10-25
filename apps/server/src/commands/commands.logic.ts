@@ -1,5 +1,14 @@
 import { isTalk, myReaction, quoteOf } from "@chitti/core/chat.logic";
-import { type AppState, BotColor, type Command, DESKTOP, type EventBody, HUMAN, TEAM } from "@chitti/core/protocol";
+import {
+  type AppState,
+  BotColor,
+  browserResource,
+  type Command,
+  DESKTOP,
+  type EventBody,
+  HUMAN,
+  TEAM,
+} from "@chitti/core/protocol";
 import { answerItem } from "../cards/cards.ts";
 import { nextEpoch } from "../leases/leases.logic.ts";
 import { isDuplicate, sensitiveFact } from "../memory/memory.logic.ts";
@@ -196,14 +205,18 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
     case "rule.set":
       return [{ type: "rule.set", app: command.app, group: command.group, action: command.action }];
     case "screen.take": {
-      const held = state.leases[DESKTOP];
-      if (held?.holder === HUMAN) return [];
-      return [{ type: "lease.changed", resource: DESKTOP, holder: HUMAN, epoch: nextEpoch(state.leases, DESKTOP) }];
+      if (command.botId) bot(command.botId);
+      const screen = command.screen ?? "desktop";
+      const resource = screen === "tab" && command.botId ? browserResource(command.botId) : DESKTOP;
+      const held = state.leases[resource];
+      if (held?.holder === HUMAN) throw new Rejected("You already have this screen open.");
+      return [{ type: "lease.changed", resource, holder: HUMAN, epoch: nextEpoch(state.leases, resource) }];
     }
     case "screen.give": {
-      const held = state.leases[DESKTOP];
-      if (held?.holder !== HUMAN) throw new Rejected("You don't have the Mac.");
-      return [{ type: "lease.changed", resource: DESKTOP, holder: null, epoch: held.epoch }];
+      const resource = command.botId ? browserResource(command.botId) : DESKTOP;
+      const held = state.leases[resource];
+      if (held?.holder !== HUMAN) throw new Rejected("You don't have this screen.");
+      return [{ type: "lease.changed", resource, holder: null, epoch: held.epoch }];
     }
     case "routine.run":
       if (!state.routines[command.routineId]) throw new Rejected("That routine is gone.");

@@ -69,6 +69,7 @@ export class FakeHarness implements Harness {
     const blocked = /^blocked:\s*(.+)$/im.exec(text);
     const submit = /^submit:\s*(.+?)\s*\|\s*([\s\S]+)$/i.exec(text);
     const work = /^work:\s*(.+)$/im.exec(text);
+    const browse = /^browse:\s*(\d+)s$/im.exec(text);
     const react = /^react\s+(\S+)\s*([\s\S]*)$/i.exec(text);
     const replyTo = /^reply:\s*([\s\S]+)$/i.exec(text);
     const wondering = /^Kausthubh reacted (❓|👎)/u.exec(request.text);
@@ -94,6 +95,10 @@ export class FakeHarness implements Harness {
         site: "moodle.school.edu",
         ...(url ? { link: { label: "Open in your browser", url } } : {}),
       });
+    } else if (browse) {
+      emit({ type: "step", itemId: `chrome-${turn}`, step: { kind: "browse", title: "Used Chrome" } });
+      await pause(Number(browse[1]) * 1000, request.signal);
+      reply = "Done browsing.";
     } else if (remember) {
       reply = await callTool(request, "remember", { fact: remember[1], source: "he said it", scope: "bot" });
     } else if (submit) {

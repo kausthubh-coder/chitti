@@ -326,8 +326,18 @@ export const Command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("routine.remove"), routineId: z.string() }),
   z.object({ type: z.literal("routine.run"), routineId: z.string() }),
   z.object({ type: z.literal("rule.set"), app: z.string(), group: ToolGroup, action: RuleAction }),
-  z.object({ type: z.literal("screen.take"), botId: z.string().nullable(), itemId: z.string().nullable() }),
-  z.object({ type: z.literal("screen.give"), heldMs: z.number().int().min(0), cancel: z.boolean().default(false) }),
+  z.object({
+    type: z.literal("screen.take"),
+    botId: z.string().nullable(),
+    itemId: z.string().nullable(),
+    screen: z.enum(["tab", "desktop"]).optional(),
+  }),
+  z.object({
+    type: z.literal("screen.give"),
+    heldMs: z.number().int().min(0),
+    cancel: z.boolean().default(false),
+    botId: z.string().nullable().optional(),
+  }),
   z.object({ type: z.literal("device.register"), device: Device.omit({ at: true }) }),
   z.object({ type: z.literal("chat.react"), botId: z.string(), itemId: z.string(), emoji: Emoji.nullable() }),
 ]);
@@ -386,3 +396,43 @@ export type Lease = { holder: string; since: number; epoch: number };
 export const HUMAN = "you";
 export const DESKTOP = "desktop";
 export const APPS = "apps";
+
+export const BrowserInput = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("hold"), epoch: z.number().int().min(1) }),
+  z.object({ type: z.literal("click"), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),
+  z.object({
+    type: z.literal("scroll"),
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+    deltaX: z.number().min(-3000).max(3000),
+    deltaY: z.number().min(-3000).max(3000),
+  }),
+  z.object({ type: z.literal("text"), text: z.string().max(4000) }),
+  z.object({
+    type: z.literal("key"),
+    key: z.enum(["Enter", "Backspace", "Tab", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Delete"]),
+  }),
+  z.object({ type: z.literal("back") }),
+  z.object({ type: z.literal("tab"), targetId: z.string().max(100) }),
+]);
+export type BrowserInput = z.infer<typeof BrowserInput>;
+
+export const BrowserMessage = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("frame"),
+    data: z.string(),
+    width: z.number(),
+    height: z.number(),
+    targetId: z.string(),
+    url: z.string(),
+    title: z.string(),
+  }),
+  z.object({
+    type: z.literal("tabs"),
+    tabs: z.array(z.object({ id: z.string(), url: z.string(), title: z.string() })),
+  }),
+  z.object({ type: z.literal("status"), message: z.string() }),
+]);
+export type BrowserMessage = z.infer<typeof BrowserMessage>;
+
+export const browserResource = (botId: string) => `browser:${botId}`;

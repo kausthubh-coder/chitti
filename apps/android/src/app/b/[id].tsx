@@ -248,7 +248,7 @@ export default function Chat() {
           />
         </View>
       ) : (
-        <Item key={item.id} item={item} working={Boolean(s.turn)} />
+        <Item key={item.id} item={item} working={Boolean(s.turn && item.at >= s.turn.startedAt)} />
       ),
     );
   }

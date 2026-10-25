@@ -24,7 +24,7 @@ export type RunnerDeps = {
   leases: Leases;
   harnesses: Partial<Record<HarnessName, Harness>>;
   tools: (botId: string, role: ToolRole) => ToolServer;
-  browser?: (cwd: string) => Promise<BrowserServer | null>;
+  browser?: (botId: string, cwd: string) => Promise<BrowserServer | null>;
   home: string;
   sharedSkills: string | null;
   newId: () => string;
@@ -81,6 +81,10 @@ export function createRunner(deps: RunnerDeps) {
   }
 
   async function send(botId: string, text: string, itemId: string | null = null) {
+    if (paused.has(botId)) {
+      queue(botId, text, itemId);
+      return;
+    }
     const manager = busy.get(botId)?.manager;
     if (manager) {
       const steered =
@@ -101,7 +105,7 @@ export function createRunner(deps: RunnerDeps) {
     if (b?.manager) return;
     const queued = queues.get(botId) ?? [];
     const waitForWorker = Boolean(b?.worker) && pickManager(limits, available, Date.now()) === "codex";
-    const next = waitForWorker ? undefined : queued.shift();
+    const next = waitForWorker || paused.has(botId) ? undefined : queued.shift();
     if (!queued.length) queues.delete(botId);
     if (next) startManager(botId, next.text, next.itemId);
     else settle(botId);
@@ -138,7 +142,7 @@ export function createRunner(deps: RunnerDeps) {
 
   function settle(botId: string) {
     const b = busy.get(botId);
-    if (!b || b.manager || b.worker || queues.get(botId)?.length) return;
+    if (!b || b.manager || b.worker || (queues.get(botId)?.length && !paused.has(botId))) return;
     busy.delete(botId);
     if (!paused.has(botId)) deps.leases.releaseAll(botId);
     log.append({ type: "turn.ended", botId, turnId: b.turnId, status: b.status, tokens: b.tokens });
@@ -172,11 +176,10 @@ export function createRunner(deps: RunnerDeps) {
   }
 
   function claimScreen(botId: string, step: Step) {
-    if (step.kind !== "browse") return;
-    const resource = step.title === "Used the Mac" ? APPS : `tab:${botId}`;
-    const grant = deps.leases.acquire(resource, botId);
+    if (step.kind !== "browse" || step.title !== "Used the Mac") return;
+    const grant = deps.leases.acquire(APPS, botId);
     if (grant.ok) return;
-    waitForMac(botId, grant.heldBy, resource);
+    waitForMac(botId, grant.heldBy, APPS);
     abortAll(botId);
   }
 
@@ -237,7 +240,7 @@ export function createRunner(deps: RunnerDeps) {
     let context: Context | null = null;
 
     const doesWork = harness === "codex" || !workerReady(limits, available, Date.now());
-    const browser = deps.browser && doesWork ? await deps.browser(cwd).catch(() => null) : null;
+    const browser = deps.browser && doesWork ? await deps.browser(botId, cwd).catch(() => null) : null;
     const result: TurnResult = await harnesses[harness]!.run(
       {
         session,
@@ -376,7 +379,7 @@ export function createRunner(deps: RunnerDeps) {
     const instructions = workerInstructions(s.bot, cwd) + memoryBlock(factsFor(log.state(), botId));
     const now = seenNow(log.state(), botId);
     const note = worker.session ? catchUp(log.state(), botId, seen.get(worker.session)) : "";
-    const browser = deps.browser ? await deps.browser(cwd).catch(() => null) : null;
+    const browser = deps.browser ? await deps.browser(botId, cwd).catch(() => null) : null;
     let final = "";
     let context: Context | null = null;
     let tokens = 0;
@@ -448,7 +451,7 @@ export function createRunner(deps: RunnerDeps) {
     return "Stopped Sol.";
   }
 
-  function waitForMac(botId: string, holder: string, resource: string) {
+  function waitForMac(botId: string, holder: string, resource: string, wake = true) {
     if (paused.has(botId)) return;
     paused.add(botId);
     log.append({
@@ -462,22 +465,29 @@ export function createRunner(deps: RunnerDeps) {
           {
             kind: "you",
             title:
-              holder === "you"
-                ? "Paused while you have the Mac"
-                : `Waiting for ${holder} to finish with the Mac's apps`,
+              holder !== "you"
+                ? `Waiting for ${holder} to finish with the Mac's apps`
+                : resource === APPS || resource === DESKTOP
+                  ? "Paused while you have the Mac"
+                  : "Paused while you have its browser",
           },
         ],
         open: false,
       },
     });
-    const blocker = holder === "you" ? DESKTOP : resource;
-    deps.leases.whenFree(blocker, () => resume(botId, holder === "you"));
+    const mac = resource === APPS || resource === DESKTOP;
+    const blocker = holder === "you" && mac ? DESKTOP : resource;
+    deps.leases.whenFree(blocker, () => resume(botId, holder === "you", mac, wake));
   }
 
-  function resume(botId: string, afterHuman: boolean) {
+  function resume(botId: string, afterHuman: boolean, mac: boolean, wake: boolean) {
     setTimeout(() => {
       if (!paused.delete(botId)) return;
-      if (queues.has(botId)) return;
+      if (queues.get(botId)?.length) {
+        drain(botId);
+        return;
+      }
+      if (!wake) return;
       const task = interruptedWork.get(botId);
       interruptedWork.delete(botId);
       const sol = task
@@ -485,9 +495,12 @@ export function createRunner(deps: RunnerDeps) {
         : "";
       send(
         botId,
-        (afterHuman
-          ? "Kausthubh had the Mac for a while and has given it back. Look at the screen again before you act, then continue where you left off."
-          : "The Mac's apps are free now. Continue where you left off.") + sol,
+        (!afterHuman
+          ? "The Mac's apps are free now. Continue where you left off."
+          : mac
+            ? "Kausthubh had the Mac for a while and has given it back. Look at the screen again before you act, then continue where you left off."
+            : "Kausthubh had your browser for a while and has given it back. Look at the page again before you act, then continue where you left off.") +
+          sol,
       );
     }, 0);
   }
@@ -496,9 +509,8 @@ export function createRunner(deps: RunnerDeps) {
     send,
     work,
     stopWork,
-    pauseForHuman(botId: string) {
-      if (!busy.has(botId)) return;
-      waitForMac(botId, "you", DESKTOP);
+    pauseForHuman(botId: string, resource = DESKTOP) {
+      waitForMac(botId, "you", resource, busy.has(botId));
       deps.leases.releaseAll(botId);
       abortAll(botId);
     },

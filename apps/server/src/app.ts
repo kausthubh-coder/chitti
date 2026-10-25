@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Command, HarnessName, Live, Receipt } from "@chitti/core/protocol";
+import { type Command, DESKTOP, type HarnessName, type Live, type Receipt } from "@chitti/core/protocol";
 import { botTools } from "./bots/botTools.ts";
 import { botFolder, ensureBotFolder, listSharedSkills } from "./bots/folders.ts";
 import { createRunner } from "./bots/runner.ts";
@@ -17,7 +17,6 @@ import { browserServer } from "./harness/browser.ts";
 import type { Harness } from "./harness/harness.ts";
 import { pausedByTakeOver } from "./leases/leases.logic.ts";
 import { createLeases } from "./leases/leases.ts";
-import type { ChittiChrome } from "./logins/chittiChrome.ts";
 import { hostOf, matchesHost } from "./logins/hosts.logic.ts";
 import { loginTools } from "./logins/loginTools.ts";
 import type { LoginSource } from "./logins/onepassword.ts";
@@ -37,6 +36,9 @@ import type { Kriyan, KriyanAuth } from "./planner/kriyan.ts";
 import { plannerTools } from "./planner/plannerTools.ts";
 import { latestAndroidRelease } from "./releases/releases.ts";
 import { routineTools } from "./routines/routineTools.ts";
+import { createBrowserStreams } from "./screen/browserStream.ts";
+import { needsBrowserTile } from "./screen/browsers.logic.ts";
+import { createBrowsers } from "./screen/browsers.ts";
 import { createToolGateway } from "./tools/gateway.ts";
 import { openLedger } from "./usage/ledger.ts";
 import { usageView } from "./usage/usageView.ts";
@@ -48,8 +50,9 @@ export type AppOptions = {
   harnesses: Partial<Record<HarnessName, Harness>>;
   sharedSkills?: string | null;
   executor?: Executor | null;
-  logins?: { chrome: ChittiChrome; source: LoginSource; passkeys: PasskeyStore } | null;
+  logins?: { source: LoginSource; passkeys: PasskeyStore } | null;
   browse?: boolean;
+  headlessChrome?: boolean;
   kriyan?: { client: Kriyan; auth: KriyanAuth | null } | null;
   ask?: Ask;
   t3Db?: string;
@@ -68,50 +71,40 @@ export function createChitti(options: AppOptions) {
     if (s.work) log.append({ type: "work.ended", botId: s.bot.id, workId: s.work.id, status: "interrupted" });
   }
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
-  const chrome = options.logins?.chrome ?? null;
-  const cards = createCards(
-    log,
-    newId,
-    CARD_WAIT_MS,
-    chrome
-      ? {
-          leaving: async (host) => {
-            const pages = await chrome.pages().catch(() => []);
-            const watched = new Set(pages.filter((p) => matchesHost(hostOf(p.url) ?? "", host)).map((p) => p.id));
-            if (!watched.size) return null;
-            return async () =>
-              leftHost(
-                watched,
-                host,
-                (await chrome.pages()).map((p) => ({
-                  id: p.id,
-                  host: hostOf(p.url),
-                  path: URL.canParse(p.url) ? new URL(p.url).pathname : "",
-                  text: () => chrome.textOf(p),
-                })),
-              );
-          },
-          answer: (botId, itemId, answer) =>
-            dispatch(`watch:${itemId}`, { type: "card.answer", botId, itemId, answer }),
-        }
-      : null,
-  );
+  const browsers = createBrowsers({ home: options.home, headless: options.headlessChrome, report: options.report });
+  const cards = createCards(log, newId, CARD_WAIT_MS, {
+    leaving: async (host, botId) => {
+      const chrome = await browsers.peek(botId);
+      if (!chrome) return null;
+      const pages = await chrome.pages().catch(() => []);
+      const watched = new Set(pages.filter((p) => matchesHost(hostOf(p.url) ?? "", host)).map((p) => p.id));
+      if (!watched.size) return null;
+      return async () =>
+        leftHost(
+          watched,
+          host,
+          (await chrome.pages()).map((p) => ({
+            id: p.id,
+            host: hostOf(p.url),
+            path: URL.canParse(p.url) ? new URL(p.url).pathname : "",
+            text: () => chrome.textOf(p),
+          })),
+        );
+    },
+    answer: (botId, itemId, answer) => dispatch(`watch:${itemId}`, { type: "card.answer", botId, itemId, answer }),
+  });
   const leases = createLeases(log);
   for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
-  let takeOver: { botId: string | null; itemId: string | null; at: number } | null = null;
+  const takeOvers = new Map<string, { botId: string | null; itemId: string | null; at: number }>();
   const tidy = createTidy(log, options.ask ?? (async () => '{"proposals":[]}'), newId);
   const runner = createRunner({
     log,
     leases,
     harnesses: options.harnesses,
     tools: (botId, role) => gateway.endpoint(botId, role),
-    browser:
-      options.browse && options.logins
-        ? async (cwd) => {
-            options.logins!.chrome.launch().catch((error) => options.report?.(`Chitti's Chrome: ${error}`));
-            return browserServer(options.logins!.chrome.endpoint, join(cwd, "browser"));
-          }
-        : undefined,
+    browser: options.browse
+      ? async (botId, cwd) => browserServer(`${options.toolsBaseUrl}/api/browsers/${botId}/cdp`, join(cwd, "browser"))
+      : undefined,
     home: options.home,
     sharedSkills: options.sharedSkills ?? null,
     newId,
@@ -132,11 +125,10 @@ export function createChitti(options: AppOptions) {
       ? plannerTools({
           kriyan: options.kriyan.client,
           auth: options.kriyan.auth,
-          openSignIn: options.logins
-            ? async (url) => {
-                await options.logins!.chrome.open(url);
-              }
-            : null,
+          openSignIn: async (url, botId) => {
+            const chrome = await browsers.chromeFor(botId);
+            await chrome.open(url);
+          },
           callbackBase: options.publicUrl ?? options.toolsBaseUrl,
           log,
           linksFile: join(options.home, "kriyan-links.json"),
@@ -145,7 +137,7 @@ export function createChitti(options: AppOptions) {
       : []),
     ...(options.logins
       ? loginTools({
-          chrome: options.logins.chrome,
+          chromeFor: browsers.chromeFor,
           logins: options.logins.source,
           passkeys: options.logins.passkeys,
           log,
@@ -153,7 +145,31 @@ export function createChitti(options: AppOptions) {
       : []),
   ]);
 
+  const browserStreams = createBrowserStreams({
+    browsers,
+    leases: () => log.state().leases,
+    giveBack: (botId, heldMs) => dispatch(randomUUID(), { type: "screen.give", botId, heldMs, cancel: true }),
+  });
+
   log.subscribe((event) => {
+    if (event.type === "turn.started") browsers.setBusy(event.botId, true);
+    if (event.type === "turn.ended") browsers.setBusy(event.botId, false);
+    if (event.type === "item.added" || event.type === "steps.updated") {
+      const botId = event.type === "item.added" ? event.item.botId : event.botId;
+      const s = log.state().bots[botId];
+      if (s && needsBrowserTile(s))
+        log.append({
+          type: "item.added",
+          item: {
+            kind: "card",
+            id: newId(),
+            botId,
+            at: Date.now(),
+            card: { type: "watch", screen: "tab", target: null, note: "Browsing in its own Chrome" },
+            answer: null,
+          },
+        });
+    }
     if (event.type !== "routine.ran") return;
     const routine = log.state().routines[event.routineId];
     if (!routine) return;
@@ -203,16 +219,23 @@ export function createChitti(options: AppOptions) {
         cards.release(command.botId);
         runner.stop(command.botId);
         break;
-      case "screen.take":
-        takeOver = { botId: command.botId, itemId: command.itemId, at: Date.now() };
-        for (const botId of pausedByTakeOver(before.leases)) {
+      case "screen.take": {
+        const lease = result.events.find((e) => e.type === "lease.changed");
+        if (lease?.type !== "lease.changed") break;
+        takeOvers.set(lease.resource, { botId: command.botId, itemId: command.itemId, at: Date.now() });
+        const paused =
+          lease.resource === DESKTOP ? pausedByTakeOver(before.leases) : command.botId ? [command.botId] : [];
+        for (const botId of paused) {
           cards.release(botId);
-          runner.pauseForHuman(botId);
+          runner.pauseForHuman(botId, lease.resource);
         }
         break;
+      }
       case "screen.give": {
-        const from = takeOver;
-        takeOver = null;
+        const lease = result.events.find((e) => e.type === "lease.changed");
+        if (lease?.type !== "lease.changed") break;
+        const from = takeOvers.get(lease.resource);
+        takeOvers.delete(lease.resource);
         if (from?.botId && from.itemId && !command.cancel) {
           const item = log.state().bots[from.botId]?.items.find((i) => i.id === from.itemId);
           if (item?.kind === "card" && !item.answer)
@@ -231,6 +254,8 @@ export function createChitti(options: AppOptions) {
 
   return {
     log,
+    browsers,
+    watchBrowser: browserStreams.watch,
     gateway,
     skills: () => listSharedSkills(options.sharedSkills ?? null),
     androidRelease: () => latestAndroidRelease(options.home),
@@ -292,6 +317,7 @@ export function createChitti(options: AppOptions) {
       return () => liveListeners.delete(listener);
     },
     async close() {
+      await browsers.close();
       for (const harness of Object.values(options.harnesses)) await harness?.close();
       ledger.close();
       log.close();

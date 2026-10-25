@@ -28,5 +28,3 @@ export function heldBy(table: LeaseTable, holder: string): string[] {
     .filter(([, l]) => l.holder === holder)
     .map(([r]) => r);
 }
-
-export const siteResource = (host: string) => `site:${host.replace(/^www\./, "").toLowerCase()}`;

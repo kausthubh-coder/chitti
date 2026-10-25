@@ -48,7 +48,7 @@ type Links = Record<string, string>;
 export function plannerTools(deps: {
   kriyan: Kriyan;
   auth: KriyanAuth | null;
-  openSignIn: ((url: string) => Promise<void>) | null;
+  openSignIn: ((url: string, botId: string) => Promise<void>) | null;
   callbackBase: string;
   log: EventLog;
   linksFile: string;
@@ -206,11 +206,11 @@ export function plannerTools(deps: {
     description:
       "Connect Chitti to his kriyan planner. Use it when a planner tool says Chitti isn't connected. Opens kriyan's sign-in in Chitti's Chrome and tells you how to finish it.",
     input: z.object({}),
-    async run() {
+    async run(_, ctx) {
       if (!deps.auth || !deps.openSignIn) return "Kriyan isn't set up on this Chitti.";
       if (await deps.auth.token()) return "Already connected to kriyan.";
       const url = await deps.auth.connectUrl(`${deps.callbackBase}/api/kriyan/callback`);
-      await deps.openSignIn(url);
+      await deps.openSignIn(url, ctx.botId);
       return [
         `Sign-in address (valid 30 minutes): ${url}`,
         "Opened kriyan's sign-in in a new tab in Chitti's Chrome. Finish it with your chitti_chrome tools, one page at a time:",

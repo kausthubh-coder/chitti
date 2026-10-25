@@ -312,7 +312,9 @@ export function seedUsage(log: EventLog, ledger: Ledger, now = Date.now()) {
   }
   log.importHistory(days);
 
-  log.append({ type: "turn.started", botId: "research", turnId: "seed-turn-2", harness: "codex" });
+  log.importHistory([
+    { at: now - 100 * MIN, body: { type: "turn.started", botId: "research", turnId: "seed-turn-2", harness: "codex" } },
+  ]);
   for (const [minutes, used] of points)
     ledger.record({
       harness: "codex",

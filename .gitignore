@@ -15,3 +15,5 @@ apps/web/dev-dist/
 .verify/
 
 /apps/android/modules/*/android/build/
+
+.agents/reports/

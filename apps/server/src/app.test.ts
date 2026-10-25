@@ -532,3 +532,77 @@ test("a bot reacts to his message and replies to it through Chitti's tools", asy
   });
   c.close();
 });
+
+test("browser take-over pauses only its bot and queues messages until hand-back", async () => {
+  const { port, chitti } = boot(300);
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  c.send({ type: "bot.create", id: "research", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school && s.bots.research));
+  c.send({ type: "chat.send", botId: "school", text: "blocked: Finish the browser check." });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
+  const card = c.state().bots.school!.items.find((i) => i.kind === "card")!;
+  c.send({ type: "screen.take", botId: "school", itemId: card.id, screen: "tab" });
+  await c.until((s) => s.leases["browser:school"]?.holder === "you");
+  expect(chitti.runner.isPaused("school")).toBe(true);
+  expect(c.state().leases.desktop).toBeUndefined();
+  c.send({ type: "chat.send", botId: "school", text: "Keep this message for when I give it back." });
+  c.send({ type: "chat.send", botId: "research", text: "Keep researching while I drive school." });
+  await c.until((s) => !s.bots.research!.turn && s.bots.research!.items.some((i) => i.kind === "bot"));
+  expect(c.state().bots.school!.items.filter((i) => i.kind === "bot")).toEqual([]);
+  c.send({ type: "screen.give", botId: "school", heldMs: 2000 });
+  await c.until((s) => !s.bots.school!.turn && s.bots.school!.items.some((i) => i.kind === "bot"));
+  const texts = c.state().bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
+  expect(texts.join(" ")).toContain("Keep this message for when I give it back.");
+  expect(texts.join(" ")).toContain("took over the screen for 2 seconds");
+  expect(chitti.runner.isPaused("school")).toBe(false);
+  expect(
+    chitti.log.since(0).filter((event) => event.type === "lease.changed" && event.resource.startsWith("tab:")),
+  ).toEqual([]);
+  c.close();
+}, 20_000);
+
+test("a turn that uses Chrome gets one live browser tile, and the next turn gets its own", async () => {
+  const { port } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  const tiles = (s: AppState) =>
+    s.bots.school!.items.filter((i) => i.kind === "card" && i.card.type === "watch").map((i) => i.kind);
+  c.send({ type: "chat.send", botId: "school", text: "browse: 1s" });
+  await c.until((s) => tiles(s).length === 1 && Boolean(s.bots.school!.turn));
+  await c.until((s) => !s.bots.school!.turn && s.bots.school!.items.some((i) => i.kind === "bot"));
+  expect(tiles(c.state())).toEqual(["card"]);
+  c.send({ type: "chat.send", botId: "school", text: "Read this without a browser." });
+  await c.until((s) => s.bots.school!.items.filter((i) => i.kind === "bot").length === 2 && !s.bots.school!.turn);
+  expect(tiles(c.state())).toEqual(["card"]);
+  c.send({ type: "chat.send", botId: "school", text: "browse: 0s" });
+  await c.until((s) => s.bots.school!.items.filter((i) => i.kind === "bot").length === 3 && !s.bots.school!.turn);
+  expect(tiles(c.state())).toEqual(["card", "card"]);
+  c.close();
+}, 20_000);
+
+test("taking over an idle bot's browser queues his messages and wakes the bot only for them", async () => {
+  const { port, chitti } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
+  await c.until((s) => s.leases["browser:school"]?.holder === "you");
+  c.send({ type: "screen.give", botId: "school", heldMs: 500 });
+  await c.until((s) => !s.leases["browser:school"]);
+  await Bun.sleep(200);
+  expect(chitti.runner.isPaused("school")).toBe(false);
+  expect(c.state().bots.school!.turn).toBeNull();
+  expect(c.state().bots.school!.items.filter((i) => i.kind === "bot")).toEqual([]);
+  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
+  await c.until((s) => s.leases["browser:school"]?.holder === "you");
+  c.send({ type: "chat.send", botId: "school", text: "Check the page I left open." });
+  await Bun.sleep(200);
+  expect(c.state().bots.school!.turn).toBeNull();
+  c.send({ type: "screen.give", botId: "school", heldMs: 500 });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot"));
+  const texts = c.state().bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
+  expect(texts).toEqual(["(claude) Got it: Check the page I left open."]);
+  c.close();
+}, 20_000);

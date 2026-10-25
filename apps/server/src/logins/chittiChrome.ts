@@ -1,27 +1,118 @@
 import { spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdir, readFile, readlink, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { Cdp } from "./cdp.ts";
 import { hostOf, matchesHost } from "./hosts.logic.ts";
 
 export const CHROME_BIN = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
-export type Target = { id: string; type: string; url: string; webSocketDebuggerUrl: string };
+export type Target = { id: string; type: string; url: string; title: string; webSocketDebuggerUrl: string };
 
-export function chittiChrome(opts: { port: number; profileDir: string; binary?: string; headless?: boolean }) {
-  const base = `http://127.0.0.1:${opts.port}`;
+export async function profileHolder(profileDir: string) {
+  const lock = await readlink(join(profileDir, "SingletonLock")).catch(() => null);
+  const pid = Number(lock?.split("-").at(-1));
+  return Number.isInteger(pid) && pid > 0 && alive(pid) ? pid : null;
+}
+
+function alive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+async function debuggingPort(profileDir: string) {
+  const text = await readFile(join(profileDir, "DevToolsActivePort"), "utf8").catch(() => "");
+  const port = Number(text.split("\n")[0]);
+  return Number.isInteger(port) && port > 0 && port < 65536 ? port : null;
+}
+
+async function answers(port: number) {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(2000) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export function chittiChrome(opts: { profileDir: string; binary?: string; headless?: boolean }) {
+  let port: number | null = null;
+  let owner: number | null = null;
+  let launching: Promise<void> | null = null;
+
+  const base = () => {
+    if (!port) throw new Error("Chitti's Chrome isn't running");
+    return `http://127.0.0.1:${port}`;
+  };
   const json = async <T>(path: string, init?: RequestInit) =>
-    (await (await fetch(`${base}${path}`, { ...init, signal: AbortSignal.timeout(5000) })).json()) as T;
+    (await (await fetch(`${base()}${path}`, { ...init, signal: AbortSignal.timeout(5000) })).json()) as T;
 
   async function running() {
-    try {
-      await json("/json/version");
-      return true;
-    } catch {
-      return false;
-    }
+    return port !== null && (await answers(port));
   }
 
-  let launching: Promise<void> | null = null;
+  async function attach() {
+    const pid = await profileHolder(opts.profileDir);
+    const found = await debuggingPort(opts.profileDir);
+    if (!pid || !found || !(await answers(found))) return false;
+    const version = (await (await fetch(`http://127.0.0.1:${found}/json/version`)).json()) as {
+      webSocketDebuggerUrl: string;
+    };
+    const cdp = new Cdp(version.webSocketDebuggerUrl);
+    try {
+      const info = await cdp.send<{ processInfo: { type: string; id: number }[] }>("SystemInfo.getProcessInfo");
+      if (!info.processInfo.some((p) => p.type === "browser" && p.id === pid)) return false;
+    } finally {
+      cdp.close();
+    }
+    port = found;
+    owner = pid;
+    return true;
+  }
+
+  async function start() {
+    if (await running()) return;
+    port = null;
+    if (await attach()) return;
+    if (await profileHolder(opts.profileDir)) throw new Error("Another Chrome has this profile open");
+    await mkdir(opts.profileDir, { recursive: true });
+    await rm(join(opts.profileDir, "DevToolsActivePort"), { force: true });
+    const spawned = spawn(
+      opts.binary ?? CHROME_BIN,
+      [
+        `--user-data-dir=${opts.profileDir}`,
+        "--remote-debugging-port=0",
+        "--remote-allow-origins=*",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--window-size=1280,800",
+        "--disable-blink-features=AutomationControlled",
+        ...(opts.headless ? ["--headless=new"] : []),
+        "about:blank",
+      ],
+      { detached: true, stdio: "ignore" },
+    );
+    let failure: Error | null = null;
+    spawned.on("error", (error) => {
+      failure = error;
+    });
+    spawned.unref();
+    for (let i = 0; i < 80; i++) {
+      if (failure) throw failure;
+      const found = await debuggingPort(opts.profileDir);
+      if (found && (await answers(found))) {
+        port = found;
+        owner = spawned.pid ?? null;
+        return;
+      }
+      await Bun.sleep(250);
+    }
+    spawned.kill("SIGTERM");
+    throw new Error("Chitti's Chrome didn't start");
+  }
 
   function launch() {
     launching ??= start().finally(() => {
@@ -30,40 +121,26 @@ export function chittiChrome(opts: { port: number; profileDir: string; binary?: 
     return launching;
   }
 
-  async function start() {
-    if (await running()) return;
-    mkdirSync(opts.profileDir, { recursive: true });
-    const child = spawn(
-      opts.binary ?? CHROME_BIN,
-      [
-        `--user-data-dir=${opts.profileDir}`,
-        `--remote-debugging-port=${opts.port}`,
-        "--remote-allow-origins=*",
-        "--no-first-run",
-        "--no-default-browser-check",
-        ...(opts.headless ? ["--headless=new"] : []),
-        "about:blank",
-      ],
-      { detached: true, stdio: "ignore" },
-    );
-    child.unref();
-    for (let i = 0; i < 240; i++) {
-      if (await running()) return;
-      await Bun.sleep(250);
-    }
-    throw new Error("Chitti's Chrome didn't start");
-  }
-
   return {
-    endpoint: base,
+    profileDir: opts.profileDir,
+    get endpoint() {
+      return base();
+    },
     launch,
+    attach,
     running,
+    version: () => json<{ webSocketDebuggerUrl: string }>("/json/version"),
     async quit() {
-      const version = await json<{ webSocketDebuggerUrl: string }>("/json/version").catch(() => null);
-      if (!version) return;
-      const cdp = new Cdp(version.webSocketDebuggerUrl);
-      await cdp.send("Browser.close").catch(() => {});
-      cdp.close();
+      if (await running()) {
+        const version = await json<{ webSocketDebuggerUrl: string }>("/json/version");
+        const cdp = new Cdp(version.webSocketDebuggerUrl);
+        await cdp.send("Browser.close").catch(() => {});
+        cdp.close();
+        for (let i = 0; i < 100 && owner && alive(owner); i++) await Bun.sleep(50);
+        if (owner && (await running())) process.kill(owner, "SIGTERM");
+      }
+      port = null;
+      owner = null;
     },
     async open(url: string): Promise<Target> {
       await launch();
@@ -72,6 +149,22 @@ export function chittiChrome(opts: { port: number; profileDir: string; binary?: 
     async pages(): Promise<Target[]> {
       if (!(await running())) return [];
       return (await json<Target[]>("/json/list")).filter((t) => t.type === "page");
+    },
+    async activePage(pages: Target[]) {
+      for (const page of pages) {
+        const cdp = new Cdp(page.webSocketDebuggerUrl);
+        try {
+          const result = await cdp.send<{ result: { value: boolean } }>("Runtime.evaluate", {
+            expression: "document.visibilityState === 'visible'",
+            returnByValue: true,
+          });
+          if (result.result.value) return page;
+        } catch {
+        } finally {
+          cdp.close();
+        }
+      }
+      return null;
     },
     async pageFor(host: string): Promise<Target | null> {
       if (!(await running())) return null;

@@ -11,7 +11,6 @@ export type Config = {
   seed: "lab" | null;
   sharedSkills: string | null;
   secretsDir: string;
-  chromePort: number;
   publicUrl: string | null;
   t3Db: string;
 };
@@ -27,7 +26,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     version: env.CHITTI_VERSION ?? "dev",
     harness: env.CHITTI_HARNESS === "fake" || env.CHITTI_SEED === "lab" ? "fake" : "real",
     seed: env.CHITTI_SEED === "lab" ? "lab" : null,
-    chromePort: Number(env.CHITTI_CHROME_PORT) || port + 10_000,
     publicUrl: env.CHITTI_PUBLIC_URL?.replace(/\/+$/, "") || null,
     t3Db:
       env.CHITTI_SEED === "lab" && !env.CHITTI_T3_DB
