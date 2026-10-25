@@ -4,8 +4,17 @@ import { WebView } from "react-native-webview";
 import { getServer } from "../../lib/store";
 
 export default function Screen() {
-  const { id, mode, item } = useLocalSearchParams<{ id: string; mode?: string; item?: string }>();
-  const query = new URLSearchParams({ mode: mode === "take" ? "take" : "watch", ...(item ? { item } : {}) });
+  const { id, mode, item, screen } = useLocalSearchParams<{
+    id: string;
+    mode?: string;
+    item?: string;
+    screen?: string;
+  }>();
+  const query = new URLSearchParams({
+    screen: screen === "desktop" ? "desktop" : "tab",
+    mode: mode === "take" ? "take" : "watch",
+    ...(item ? { item } : {}),
+  });
   return (
     <View style={{ flex: 1, backgroundColor: "#141210" }}>
       <WebView

@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
-import { chittiChrome } from "../logins/chittiChrome.ts";
 import { passkeyStore } from "../logins/passkeys.ts";
 
 const home = mkdtempSync(join(tmpdir(), "chitti-duo-"));
@@ -19,22 +18,18 @@ const site = Bun.serve({
       { headers: { "content-type": "text/html" } },
     ),
 });
-const chrome = chittiChrome({
-  port: 19800 + Math.floor(Math.random() * 300),
-  profileDir: join(home, "chrome"),
-  headless: true,
-});
 const chitti = createChitti({
   home,
   toolsBaseUrl: "http://127.0.0.1:1",
   harnesses: { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) },
+  headlessChrome: true,
   logins: {
-    chrome,
     source: { list: async () => [], secretFor: async () => ({ error: "none" }) },
     passkeys: passkeyStore(join(home, "passkeys.enc"), async () => Buffer.alloc(32, 7)),
   },
 });
 chitti.dispatch("create-school", { type: "bot.create", id: "school", about: "", apps: [] });
+const chrome = await chitti.browsers.chromeFor("school");
 const duoUrl = `http://localhost:${site.port}/duo`;
 await chrome.open(duoUrl);
 const { token } = chitti.gateway.endpoint("school");
@@ -63,7 +58,6 @@ console.log("after 8 other tabs opened, card still open:", cardOpen());
 approved = true;
 const answer = (await (await reply).json()) as { result: { content: { text: string }[] } };
 console.log("after Duo shows success, card open:", cardOpen(), "| bot hears:", answer.result.content[0]!.text);
-await chrome.quit();
 await chitti.close();
 site.stop();
 process.exit(0);

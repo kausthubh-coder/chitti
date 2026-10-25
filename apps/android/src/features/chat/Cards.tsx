@@ -9,6 +9,7 @@ import { getClient, getServer } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Button, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
+import { BrowserPreview } from "../screen/BrowserPreview";
 
 type CardItem = ChatItemOf<"card">;
 
@@ -38,7 +39,17 @@ function useAnswer(item: CardItem) {
   return { busy, error, answer };
 }
 
-export function LiveScreen({ label, onPress }: { label: string; onPress: () => void }) {
+export function LiveScreen({
+  label,
+  onPress,
+  botId,
+  screen = "tab",
+}: {
+  label: string;
+  onPress: () => void;
+  botId?: string;
+  screen?: "tab" | "desktop";
+}) {
   const { c } = useTheme();
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -52,12 +63,16 @@ export function LiveScreen({ label, onPress }: { label: string; onPress: () => v
       accessibilityLabel={`Live screen: ${label.toLowerCase()}`}
       style={{ borderRadius: 14, overflow: "hidden", backgroundColor: c.sunken }}
     >
-      <Image
-        source={{ uri: `${getServer()}/api/screen.jpg?t=${tick}` }}
-        style={{ width: "100%", aspectRatio: 16 / 10 }}
-        resizeMode="cover"
-        fadeDuration={0}
-      />
+      {screen === "tab" && botId ? (
+        <BrowserPreview botId={botId} />
+      ) : (
+        <Image
+          source={{ uri: `${getServer()}/api/screen.jpg?t=${tick}` }}
+          style={{ width: "100%", aspectRatio: 16 / 10 }}
+          resizeMode="cover"
+          fadeDuration={0}
+        />
+      )}
       <View
         style={{
           position: "absolute",
@@ -122,8 +137,12 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
     return (
       <View style={box}>
         <LiveScreen
+          botId={item.botId}
+          screen={card.screen}
           label="Watch"
-          onPress={() => router.push({ pathname: "/screen/[id]", params: { id: item.botId, mode: "watch" } })}
+          onPress={() =>
+            router.push({ pathname: "/screen/[id]", params: { id: item.botId, mode: "watch", screen: card.screen } })
+          }
         />
         <T color={c.ink2}>{card.note}</T>
       </View>
@@ -251,7 +270,11 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
         {err}
       </View>
     );
-  const take = () => router.push({ pathname: "/screen/[id]", params: { id: item.botId, mode: "take", item: item.id } });
+  const take = () =>
+    router.push({
+      pathname: "/screen/[id]",
+      params: { id: item.botId, mode: "take", item: item.id, screen: card.screen },
+    });
   return (
     <View style={box}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -260,7 +283,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
           Needs you
         </T>
       </View>
-      <LiveScreen label="Take over" onPress={take} />
+      <LiveScreen botId={item.botId} screen={card.screen} label="Take over" onPress={take} />
       <T color={c.ink2}>{card.reason}</T>
       <View style={{ flexDirection: "row", gap: 8 }}>
         <Button primary title="Take over" onPress={take} />

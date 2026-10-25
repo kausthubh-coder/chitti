@@ -44,17 +44,23 @@ async function typeInto(cdp: Cdp, which: "user" | "pass", text: string) {
   await cdp.send("Input.insertText", { text });
 }
 
-export function loginTools(deps: { chrome: ChittiChrome; logins: LoginSource; passkeys: PasskeyStore; log: EventLog }) {
+export function loginTools(deps: {
+  chromeFor: (botId: string) => Promise<ChittiChrome>;
+  logins: LoginSource;
+  passkeys: PasskeyStore;
+  log: EventLog;
+}) {
   const open = defineTool({
     name: "open_sign_in",
     description:
       "Open a site's sign-in page in Chitti's own Chrome window on the Mac, with Chitti's passkey ready for that site. Then use fill_login to type the saved password, or let the site use the passkey. You can look at and click that window with computer use.",
     input: z.object({ url: z.string().url() }),
-    async run({ url }) {
+    async run({ url }, { botId }) {
+      const chrome = await deps.chromeFor(botId);
       const host = hostOf(url);
       if (!host) return "That isn't a web address.";
-      const target = await deps.chrome.open(url);
-      const cdp = await deps.chrome.connect(target);
+      const target = await chrome.open(url);
+      const cdp = await chrome.connect(target);
       await deps.passkeys.attach(cdp, host);
       const hasPasskey = (await deps.passkeys.sites()).some((s) => host.endsWith(s));
       return `Opened ${host} in Chitti's browser.${hasPasskey ? " Chitti has a passkey for this site; choose the passkey option if the page offers it." : ""}`;
@@ -73,14 +79,15 @@ export function loginTools(deps: { chrome: ChittiChrome; logins: LoginSource; pa
         .describe("The 1Password item's title, when several logins match or the page needs a specific one"),
     }),
     async run({ site, item }, { botId }) {
+      const chrome = await deps.chromeFor(botId);
       const host = hostOf(site);
       if (!host) return "failed: that isn't a site address";
-      const target = await deps.chrome.pageFor(host);
+      const target = await chrome.pageFor(host);
       if (!target) return `failed: ${host} isn't open in Chitti's browser; open it first`;
       const found = await deps.logins.secretFor(hostOf(target.url) ?? host, item ?? null);
       if ("error" in found) return `failed: ${found.error}`;
       const secret = found.secret;
-      const cdp = await deps.chrome.connect(target);
+      const cdp = await chrome.connect(target);
       try {
         const fields = await cdp.send<{ result: { value: { user: boolean; pass: boolean; typed: boolean } | null } }>(
           "Runtime.evaluate",

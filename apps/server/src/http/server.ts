@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { connect, type Socket as TcpSocket } from "node:net";
 import { join, normalize } from "node:path";
-import { ClientMessage, Command, type ServerMessage } from "@chitti/core/protocol";
+import { BrowserInput, ClientMessage, Command, type ServerMessage } from "@chitti/core/protocol";
 import type { ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
 import { AddAccountRequest, addAccount, completeAccount, connectionsView } from "../connections/view.ts";
@@ -11,7 +11,13 @@ export const REPLAY_LIMIT = 500;
 
 type ChittiData = { kind: "chitti"; user: string; ready: boolean; unsubscribe: (() => void)[] };
 type VncData = { kind: "vnc"; tcp: TcpSocket | null; queue: Buffer[] };
-type Socket = ServerWebSocket<ChittiData | VncData>;
+type BrowserData = {
+  kind: "browser";
+  botId: string;
+  width: number;
+  stream: ReturnType<Chitti["watchBrowser"]> | null;
+};
+type Socket = ServerWebSocket<ChittiData | VncData | BrowserData>;
 
 export function identity(req: Request, remote: string | null) {
   const login = req.headers.get("tailscale-user-login");
@@ -54,7 +60,7 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
     send(ws, { type: "receipt", receipt: chitti.dispatch(parsed.commandId, parsed.command) });
   }
 
-  return Bun.serve<ChittiData | VncData>({
+  return Bun.serve<ChittiData | VncData | BrowserData>({
     port: opts.port,
     hostname: opts.host,
     idleTimeout: 120,
@@ -64,8 +70,32 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
       if (url.pathname === "/api/health")
         return Response.json({ ok: true, version: opts.version, seq: chitti.log.state().seq });
       const user = identity(req, server.requestIP(req)?.address ?? null);
-      const isApi = url.pathname.startsWith("/api/") || url.pathname === "/ws" || url.pathname === "/vnc";
+      const isApi =
+        url.pathname.startsWith("/api/") ||
+        url.pathname === "/ws" ||
+        url.pathname === "/vnc" ||
+        url.pathname.startsWith("/browser/");
       if (isApi && !user) return new Response("Chitti only answers on the tailnet.", { status: 403 });
+      const browserSocket = /^\/browser\/([a-z][a-z0-9-]*)$/.exec(url.pathname);
+      if (browserSocket) {
+        if (!sameOrigin(req)) return new Response("Forbidden", { status: 403 });
+        if (!chitti.log.state().bots[browserSocket[1]!]) return new Response("no such bot", { status: 404 });
+        const width = Math.round(Math.min(1440, Math.max(320, Number(url.searchParams.get("width")) || 640)));
+        if (server.upgrade(req, { data: { kind: "browser", botId: browserSocket[1]!, width, stream: null } }))
+          return undefined;
+        return new Response("expected a websocket", { status: 400 });
+      }
+      const browserCdp = /^\/api\/browsers\/([a-z][a-z0-9-]*)\/cdp\/json\/version\/?$/.exec(url.pathname);
+      if (browserCdp) {
+        const botId = browserCdp[1]!;
+        if (!chitti.log.state().bots[botId]) return new Response("no such bot", { status: 404 });
+        try {
+          const chrome = await chitti.browsers.chromeFor(botId);
+          return Response.json(await chrome.version());
+        } catch (error) {
+          return Response.json({ error: String(error) }, { status: 503 });
+        }
+      }
       if (url.pathname === "/ws") {
         if (server.upgrade(req, { data: { kind: "chitti", user: user!, ready: false, unsubscribe: [] } }))
           return undefined;
@@ -164,6 +194,13 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
     websocket: {
       maxPayloadLength: 16 << 20,
       open(ws: Socket) {
+        if (ws.data.kind === "browser") {
+          ws.data.stream = chitti.watchBrowser(ws.data.botId, ws.data.width, (message) => {
+            if (message.type === "frame" && ws.getBufferedAmount() > 512_000) return;
+            ws.send(JSON.stringify(message));
+          });
+          return;
+        }
         if (ws.data.kind !== "vnc") return;
         const data = ws.data;
         const tcp = connect(SCREEN_SHARING);
@@ -179,6 +216,18 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         tcp.on("close", () => ws.close());
       },
       message(ws: Socket, raw) {
+        if (ws.data.kind === "browser") {
+          let value: unknown;
+          try {
+            value = JSON.parse(String(raw));
+          } catch {
+            return ws.close(1003, "bad browser input");
+          }
+          const parsed = BrowserInput.safeParse(value);
+          if (!parsed.success) return ws.close(1003, "bad browser input");
+          ws.data.stream?.input(parsed.data);
+          return;
+        }
         if (ws.data.kind === "chitti") return onChittiMessage(ws as ServerWebSocket<ChittiData>, raw);
         const data = Buffer.from(raw as string | Uint8Array);
         if (ws.data.tcp?.connecting) ws.data.queue.push(data);
@@ -188,7 +237,8 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         if (ws.data.kind === "vnc") ws.data.tcp?.resume();
       },
       close(ws: Socket) {
-        if (ws.data.kind === "vnc") ws.data.tcp?.destroy();
+        if (ws.data.kind === "browser") ws.data.stream?.close();
+        else if (ws.data.kind === "vnc") ws.data.tcp?.destroy();
         else for (const off of ws.data.unsubscribe) off();
       },
     },

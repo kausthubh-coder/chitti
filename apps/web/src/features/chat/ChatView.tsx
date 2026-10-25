@@ -104,7 +104,7 @@ function ChatItems({
           onReply={() => onReply(item.id)}
         />
       ) : (
-        <Item key={item.id} item={item} working={Boolean(s.turn)} />
+        <Item key={item.id} item={item} working={Boolean(s.turn && item.at >= s.turn.startedAt)} />
       ),
     );
   }

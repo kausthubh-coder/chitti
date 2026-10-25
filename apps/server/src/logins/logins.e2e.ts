@@ -44,15 +44,11 @@ const site = Bun.serve({
   },
 });
 const origin = `http://localhost:${site.port}`;
-const chrome = chittiChrome({
-  port: 19333 + Math.floor(Math.random() * 500),
-  profileDir: join(dir, "chrome"),
-  headless: true,
-});
+const chrome = chittiChrome({ profileDir: join(dir, "chrome"), headless: true });
 const passkeys = passkeyStore(join(dir, "passkeys.enc"), async () => Buffer.alloc(32, 7));
 const log = openEventLog(join(dir, "events.sqlite"));
 const [open, fill] = loginTools({
-  chrome,
+  chromeFor: async () => chrome,
   logins: {
     list: async () => [],
     secretFor: async (h) => (h === "localhost" ? { secret: DUMMY } : { error: `no login for ${h}` }),

@@ -3,7 +3,7 @@
 ## Sub-features
 
 - Templates: `bot.create` with `template: "school"` or `"study"` writes `apps/server/src/bots/templates/<name>/AGENTS.md` into the bot folder, and rewrites it whenever the template changes. `memoryFrom: ["school"]` lets study read school's facts.
-- Chrome for bots: real-harness turns get the `chitti_chrome` MCP server (Playwright MCP over CDP to Chitti's own Chrome at `PORT + 10000`). Steps show "Used Chrome".
+- Chrome for bots: real-harness turns get the `chitti_chrome` MCP server (Playwright MCP over CDP to the bot's own Chrome, through `/api/browsers/<botId>/cdp`, which starts it on demand). Each bot Chrome has the profile `.chitti-dev/browsers/<botId>` and a port Chrome picks and writes to that profile's `DevToolsActivePort`. Steps show "Used Chrome", and the turn's first one adds a live tile to the chat.
 - `fill_login`: matches any URL saved on a 1Password item, takes `item` to pick one, fills a username-only page and then the password page, submits with the form's button. NC State: Moodle → Unity ID Login → Microsoft email (the bot types kvnandim@ncsu.edu) → Microsoft password (`fill_login`, item `shib.ncsu.edu`) → Verification Required → Duo, which pushes by itself.
 - Duo card: `need_you` with `until_left: "duosecurity.com"` watches the Duo tabs open when it was posted. It clears when one of them shows Duo's success or "Is this your device?" screen, or leaves Duo. Other tabs, a closed tab, or a failed read of Chrome's tab list keep it waiting.
 - Kriyan: `planner_connect` opens kriyan's OAuth sign-in (PKCE, Clerk) in Chitti's Chrome with the callback on the Mac (`http://127.0.0.1:<PORT>/api/kriyan/callback`). The bot signs in to Google (saved session, `fill_login` item `gmail`), posts `need_you` only for what needs him, and clicks Allow. Token in `<home>/kriyan-oauth.json`. `planner_sync` upserts by key (links in `<home>/kriyan-links.json`), `planner_done` needs a receipt, `planner_read` reads. Connections shows the status.
@@ -26,5 +26,5 @@ The school and study bots in the sidebar. The morning check runs at 8:00 and the
 
 - A real NC State sign-in reaches Duo, which pushes by itself to the device Duo calls "Android" (•••-4282). Warn him before testing it, and check that device is the one he carries.
 - Codex runs a long tool call (`need_you`, `planner_connect`) in the background and keeps working. The school instructions tell it to wait; check its steps if a card clears early.
-- Chitti's Chrome is headed and stays open after a turn; stop a dev copy's Chrome over CDP (`Browser.close` on `http://127.0.0.1:<PORT+10000>/json/version`), never by killing Chrome processes.
+- Bot Chrome is headful and closes after five idle minutes with no turn or viewers. Stopping the dev server closes its Chromes. Use `bun run e2e:browser` for lifecycle proof.
 - Dev and production keep separate Chrome profiles and separate kriyan tokens, so each needs its own sign-in.

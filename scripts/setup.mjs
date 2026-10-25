@@ -27,8 +27,10 @@ if (!existsSync(stamp) || statSync(stamp).mtimeMs < statSync(join(root, "bun.loc
 }
 
 const SLOTS = 200;
+const CHROME_UNSAFE_PORTS = [5060, 5061];
 const taken = new Set([
   PRODUCTION_PORT,
+  ...CHROME_UNSAFE_PORTS,
   ...otherCheckouts().flatMap((dir) => {
     const env = readEnv(dir);
     return [Number(env?.PORT), Number(env?.PORT_WEB)].filter(Boolean);

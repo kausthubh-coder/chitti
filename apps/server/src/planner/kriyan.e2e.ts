@@ -5,7 +5,6 @@ import { chromium } from "playwright-core";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
-import { chittiChrome } from "../logins/chittiChrome.ts";
 import { passkeyStore } from "../logins/passkeys.ts";
 import { kriyanAuth, kriyanMcp } from "./kriyan.ts";
 
@@ -14,14 +13,13 @@ const PASSWORD = process.env.KRIYAN_TEST_PASSWORD ?? "Calm-planner-2026!";
 
 const home = mkdtempSync(join(tmpdir(), "chitti-kriyan-e2e-"));
 const port = 21000 + Math.floor(Math.random() * 2000);
-const chrome = chittiChrome({ port: port + 10_000, profileDir: join(home, "chrome"), headless: true });
 const auth = kriyanAuth({ file: join(home, "kriyan-oauth.json") });
 const chitti = createChitti({
   home,
   toolsBaseUrl: `http://127.0.0.1:${port}`,
   harnesses: { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) },
+  headlessChrome: true,
   logins: {
-    chrome,
     source: { list: async () => [], secretFor: async () => ({ error: "none" }) },
     passkeys: passkeyStore(join(home, "passkeys.enc"), async () => Buffer.alloc(32, 7)),
   },
@@ -43,7 +41,7 @@ async function tool(name: string, args: unknown = {}) {
 
 console.log("planner_read before:", (await tool("planner_read", { op: "list_spaces" })).slice(0, 80));
 console.log("planner_connect:", (await tool("planner_connect")).split("\n")[0]);
-const browser = await chromium.connectOverCDP(chrome.endpoint);
+const browser = await chromium.connectOverCDP((await chitti.browsers.chromeFor("school")).endpoint);
 const page = browser
   .contexts()[0]!
   .pages()
@@ -79,7 +77,6 @@ console.log("planner_connect again:", await tool("planner_connect"));
 const spaces = await tool("planner_read", { op: "list_spaces" });
 console.log("planner_read list_spaces over MCP:", spaces.slice(0, 160));
 await browser.close().catch(() => {});
-await chrome.quit();
 server.stop(true);
 await chitti.close();
 process.exit(spaces.startsWith("[") ? 0 : 1);

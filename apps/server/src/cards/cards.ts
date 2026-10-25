@@ -45,7 +45,7 @@ function clock(ms: number) {
 export type Cards = ReturnType<typeof createCards>;
 
 export type CardWatch = {
-  leaving: (host: string) => Promise<Until | null>;
+  leaving: (host: string, botId: string) => Promise<Until | null>;
   answer: (botId: string, itemId: string, answer: CardAnswer) => void;
   everyMs?: number;
 };
@@ -198,7 +198,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         ),
     }),
     async run({ reason, where, site, link, until_left }, ctx) {
-      const until = until_left && watch && !link ? await watch.leaving(until_left) : null;
+      const until = until_left && watch && !link ? await watch.leaving(until_left, ctx.botId) : null;
       return post(
         ctx.botId,
         { type: "blocked", reason, screen: where, target: site, ...(link ? { link } : {}) },

@@ -1,0 +1,209 @@
+import { strict as assert } from "node:assert";
+import { mkdir, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import type { BrowserMessage, Command } from "@chitti/core/protocol";
+import { createChitti } from "../../apps/server/src/app.ts";
+import { FakeHarness } from "../../apps/server/src/harness/fakeHarness.ts";
+import { startHttp } from "../../apps/server/src/http/server.ts";
+import { chittiChrome } from "../../apps/server/src/logins/chittiChrome.ts";
+import { createBrowsers } from "../../apps/server/src/screen/browsers.ts";
+
+const home = resolve(".verify", `browser-e2e-${process.pid}`);
+await mkdir(home, { recursive: true });
+const fixture = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  fetch: (req) =>
+    new URL(req.url).pathname === "/static"
+      ? new Response("<!doctype html><title>Static page</title><h1>Nothing moves here</h1>", {
+          headers: { "content-type": "text/html" },
+        })
+      : new Response(
+          `<!doctype html><title>Browser input proof</title><style>body{font:20px system-ui;padding:40px}button,input{font:inherit;padding:16px}main{height:2000px}</style><main><h1>Browser input proof</h1><button id="hit" onclick="this.textContent='Clicked'">Continue</button><form id="form" onsubmit="event.preventDefault();this.dataset.sent='yes'"><input id="notes" aria-label="Notes"></form><a href="/next">Next</a><p id="tick"></p></main><script>setInterval(()=>document.querySelector('#tick').textContent=String(Date.now()),100)</script>`,
+          { headers: { "content-type": "text/html" } },
+        ),
+});
+const fixtureUrl = `http://127.0.0.1:${fixture.port}`;
+const legacy = chittiChrome({ profileDir: join(home, "chrome") });
+const app = createChitti({
+  home,
+  toolsBaseUrl: "http://127.0.0.1:0",
+  harnesses: { codex: new FakeHarness("codex", 5) },
+});
+const server = startHttp({
+  port: 0,
+  host: "127.0.0.1",
+  webDist: join(home, "none"),
+  version: "browser-test",
+  chitti: app,
+});
+const api = `http://127.0.0.1:${server.port}`;
+const sockets: WebSocket[] = [];
+const controllers = new Set<{ close(): void }>();
+const temporary = createBrowsers({ home: join(home, "idle"), idleMs: 1 });
+const command = (value: Command) => {
+  const receipt = app.dispatch(crypto.randomUUID(), value);
+  assert(receipt.ok, JSON.stringify(receipt));
+};
+async function until(check: () => boolean | Promise<boolean>, label: string) {
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await Bun.sleep(50);
+  }
+  throw new Error(`Timed out: ${label}`);
+}
+try {
+  const original = await legacy.open(fixtureUrl);
+  const source = await legacy.connect(original);
+  controllers.add(source);
+  await source.send("Network.setCookie", {
+    name: "chitti-test-session",
+    value: "copied-session",
+    url: fixtureUrl,
+    expires: Date.now() / 1000 + 3600,
+  });
+  source.close();
+  assert(await legacy.running());
+  for (const id of ["school", "research"]) command({ type: "bot.create", id, about: "Browser verification", apps: [] });
+  const [school, research] = await Promise.all([app.browsers.chromeFor("school"), app.browsers.chromeFor("research")]);
+  assert.notEqual(school.endpoint, research.endpoint);
+  assert.equal(school.profileDir, join(home, "browsers", "school"));
+  assert.equal(await app.browsers.chromeFor("school"), school);
+  const schoolTarget = await school.open(fixtureUrl);
+  const schoolPage = await school.connect(schoolTarget);
+  controllers.add(schoolPage);
+  const researchTarget = await research.open(fixtureUrl.replace("127.0.0.1", "localhost"));
+  const researchPage = await research.connect(researchTarget);
+  controllers.add(researchPage);
+  const cookies = await schoolPage.send<{ cookies: { name: string; value: string }[] }>("Network.getCookies", {
+    urls: [fixtureUrl],
+  });
+  assert(cookies.cookies.some((c) => c.name === "chitti-test-session" && c.value === "copied-session"));
+  assert(!(await legacy.running()));
+  console.log("ok closed the live shared Chrome, then copied its persistent cookie into a new per-bot profile");
+  console.log(`ok two independent Chromes: school ${school.endpoint}, research ${research.endpoint}`);
+  const ws = new WebSocket(`ws://127.0.0.1:${server.port}/browser/school?width=390`);
+  sockets.push(ws);
+  let frame: Extract<BrowserMessage, { type: "frame" }> | null = null;
+  ws.onmessage = (event) => {
+    const message = JSON.parse(String(event.data)) as BrowserMessage;
+    if (message.type === "frame") frame = message;
+  };
+  await until(() => Boolean(frame), "first live frame");
+  const read = async <T>(expression: string): Promise<T> =>
+    (await schoolPage.send<{ result: { value: T } }>("Runtime.evaluate", { expression, returnByValue: true })).result
+      .value;
+  const point = await read<{ x: number; y: number }>(
+    `(()=>{const r=document.querySelector('#hit').getBoundingClientRect();return{x:(r.x+r.width/2)/innerWidth,y:(r.y+r.height/2)/innerHeight}})()`,
+  );
+  ws.send(JSON.stringify({ type: "click", ...point }));
+  await Bun.sleep(250);
+  assert.equal(await read("document.querySelector('#hit').textContent"), "Continue");
+  let framesForSecondViewer = 0;
+  const secondViewer = new WebSocket(`ws://127.0.0.1:${server.port}/browser/school?width=1440`);
+  sockets.push(secondViewer);
+  secondViewer.onmessage = (event) => {
+    if (JSON.parse(String(event.data)).type === "frame") framesForSecondViewer++;
+  };
+  await until(() => framesForSecondViewer > 2, "second viewer receives live frames");
+  secondViewer.close();
+  const previousFrame = frame;
+  await until(() => frame !== previousFrame, "first viewer stays live after second viewer closes");
+  console.log("ok simultaneous viewers share a stream; closing either viewer keeps the other live");
+  command({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
+  assert.equal(app.log.state().leases["browser:school"]?.holder, "you");
+  assert.equal(app.log.state().leases.desktop, undefined);
+  assert(app.leases.acquire("apps", "research").ok);
+  ws.send(JSON.stringify({ type: "hold", epoch: app.log.state().leases["browser:school"]!.epoch }));
+  ws.send(JSON.stringify({ type: "click", ...point }));
+  await until(
+    async () => (await read("document.querySelector('#hit').textContent")) === "Clicked",
+    "stream click landed",
+  );
+  const inputPoint = await read<{ x: number; y: number }>(
+    `(()=>{const r=document.querySelector('#notes').getBoundingClientRect();return{x:(r.x+r.width/2)/innerWidth,y:(r.y+r.height/2)/innerHeight}})()`,
+  );
+  ws.send(JSON.stringify({ type: "click", ...inputPoint }));
+  ws.send(JSON.stringify({ type: "text", text: "hello from Chitti" }));
+  await until(
+    async () => (await read("document.querySelector('#notes').value")) === "hello from Chitti",
+    "stream typing landed",
+  );
+  ws.send(JSON.stringify({ type: "key", key: "Enter" }));
+  await until(async () => (await read("document.querySelector('#form').dataset.sent")) === "yes", "Enter submitted");
+  ws.send(JSON.stringify({ type: "scroll", x: 0.5, y: 0.5, deltaX: 0, deltaY: 400 }));
+  await until(async () => (await read<number>("scrollY")) > 0, "stream scroll landed");
+  await schoolPage.send("Page.navigate", { url: `${fixtureUrl}/next` });
+  await until(async () => (await read<string>("location.pathname")) === "/next", "next page");
+  ws.send(JSON.stringify({ type: "back" }));
+  await until(async () => (await read<string>("location.pathname")) === "/", "back navigation");
+  command({ type: "screen.give", botId: "school", heldMs: 1000, cancel: false });
+  console.log(
+    "ok watch input denied; take-over click, typing, Enter, scroll and back reached Chrome; desktop stayed free",
+  );
+  const idle = await temporary.chromeFor("idle");
+  const unwatch = temporary.watch("idle");
+  await temporary.sweep(Date.now() + 1000);
+  assert(await idle.running());
+  unwatch();
+  await temporary.sweep(Date.now() + 1000);
+  await until(async () => !(await idle.running()), "idle browser closed");
+  console.log("ok a viewer keeps Chrome open; idle sweep closes it after the viewer leaves");
+  command({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
+  ws.send(JSON.stringify({ type: "hold", epoch: app.log.state().leases["browser:school"]!.epoch }));
+  await Bun.sleep(100);
+  ws.close();
+  await Bun.sleep(10_200);
+  assert.equal(app.log.state().leases["browser:school"], undefined);
+  console.log("ok disconnected control returns the browser lease after ten seconds");
+  await schoolPage.send("Page.navigate", { url: `${fixtureUrl}/static` });
+  await Bun.sleep(1500);
+  const rejoin = async (width: number) => {
+    const viewer = new WebSocket(`ws://127.0.0.1:${server.port}/browser/school?width=${width}`);
+    sockets.push(viewer);
+    let got: Extract<BrowserMessage, { type: "frame" }> | null = null;
+    viewer.onmessage = (event) => {
+      const message = JSON.parse(String(event.data)) as BrowserMessage;
+      if (message.type === "frame" && message.url.endsWith("/static")) got = message;
+    };
+    const deadline = Date.now() + 3000;
+    while (!got && Date.now() < deadline) await Bun.sleep(50);
+    viewer.close();
+    await Bun.sleep(300);
+    return got;
+  };
+  assert(await rejoin(640), "first viewer of a static page gets a frame");
+  assert(await rejoin(1440), "a viewer joining a static page after the last one left gets a frame");
+  console.log("ok a viewer who joins a page that isn't changing still gets a picture right away");
+  const recovered = createBrowsers({ home });
+  try {
+    const recoveredChrome = await recovered.peek("school");
+    assert.equal(recoveredChrome?.endpoint, school.endpoint);
+    assert(await recoveredChrome?.running());
+    console.log("ok a new browser manager adopts the Chrome still running on that bot's profile and port");
+  } finally {
+    await recovered.close();
+  }
+  const invalid = new WebSocket(`ws://127.0.0.1:${server.port}/browser/research?width=390`);
+  sockets.push(invalid);
+  await new Promise<void>((resolve) => {
+    invalid.onopen = () => resolve();
+  });
+  invalid.send("not json");
+  await new Promise<void>((resolve, reject) => {
+    invalid.onclose = () => resolve();
+    setTimeout(() => reject(new Error("invalid socket stayed open")), 2000).unref();
+  });
+  assert((await fetch(`${api}/api/health`)).ok);
+  console.log("ok malformed browser input closes only its socket");
+} finally {
+  for (const ws of sockets) ws.close();
+  for (const c of controllers) c.close();
+  server.stop(true);
+  await temporary.close();
+  await legacy.quit();
+  await app.close();
+  fixture.stop(true);
+  await rm(home, { recursive: true, force: true });
+}

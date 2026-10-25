@@ -5,6 +5,7 @@ import { ClipboardPaste, Hand, Keyboard, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
+import { BrowserScreen } from "./BrowserScreen";
 import { MacScreen } from "./MacScreen";
 import { closeWatch, giveBack, takeOver, useScreenView } from "./screenStore";
 
@@ -43,6 +44,7 @@ export function ScreenOverlay({ phone }: { phone: boolean }) {
   if (!s) return null;
   const bot = s.bot;
   const status = summarize(s).status;
+  if (view.screen === "tab") return <BrowserScreen view={view} bot={bot} status={status} phone={phone} held={held} />;
 
   if (view.mode === "watch")
     return (
@@ -57,7 +59,7 @@ export function ScreenOverlay({ phone }: { phone: boolean }) {
           <button type="button" className="btn press" onClick={closeWatch}>
             Close
           </button>
-          <button type="button" className="btn give press" onClick={() => takeOver(bot.id)}>
+          <button type="button" className="btn give press" onClick={() => takeOver(bot.id, null, "desktop")}>
             <Hand className="i s" />
             Take over
           </button>
@@ -165,7 +167,8 @@ export function ScreenOverlay({ phone }: { phone: boolean }) {
         {others.map((o) => (
           <span key={o.bot.id} className="lrow">
             <Avatar bot={o.bot} status="work" size={18} />
-            {o.bot.id} {state.leases[APPS]?.holder === o.bot.id ? "waits while you drive" : "keeps working in its tab"}
+            {o.bot.id}{" "}
+            {state.leases[APPS]?.holder === o.bot.id ? "waits while you drive" : "keeps working in its own Chrome"}
           </span>
         ))}
         {!others.length ? <span>Click into the screen to drive. Give it back when you're done.</span> : null}

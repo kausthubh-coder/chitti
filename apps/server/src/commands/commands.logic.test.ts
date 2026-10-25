@@ -195,3 +195,18 @@ test("importing facts keeps their source and date, skips repeats, and refuses an
     "There's no bot named study.",
   );
 });
+
+test("browser take-over holds just that bot's browser and leaves the desktop free", () => {
+  const state = emptyState();
+  const created = decide(state, { type: "bot.create", id: "school", about: "", apps: [] }, 1, id)[0];
+  if (created?.type !== "bot.created") throw new Error("expected bot");
+  state.bots.school = { bot: created.bot, items: [], turn: null, harness: null, sessions: {} };
+  expect(decide(state, { type: "screen.take", botId: "school", itemId: null, screen: "tab" }, 2, id)).toEqual([
+    { type: "lease.changed", resource: "browser:school", holder: "you", epoch: 1 },
+  ]);
+  state.leases["browser:school"] = { holder: "you", since: 2, epoch: 1 };
+  expect(decide(state, { type: "screen.give", botId: "school", heldMs: 1000, cancel: false }, 3, id)).toEqual([
+    { type: "lease.changed", resource: "browser:school", holder: null, epoch: 1 },
+  ]);
+  expect(() => decide(state, { type: "screen.take", botId: "school", itemId: null, screen: "tab" }, 3, id)).toThrow();
+});

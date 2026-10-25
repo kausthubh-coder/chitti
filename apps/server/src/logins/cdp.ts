@@ -10,8 +10,18 @@ export class Cdp {
   constructor(url: string) {
     this.ws = new WebSocket(url);
     this.ready = new Promise((resolve, reject) => {
-      this.ws.onopen = () => resolve();
-      this.ws.onerror = () => reject(new Error("couldn't reach Chrome's debugging port"));
+      const timer = setTimeout(() => {
+        reject(new Error("Chrome connection timed out"));
+        this.ws.close();
+      }, 5000);
+      this.ws.onopen = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      this.ws.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error("couldn't reach Chrome's debugging port"));
+      };
     });
     this.ws.onmessage = (e) => {
       const m = JSON.parse(String(e.data)) as {
@@ -42,7 +52,20 @@ export class Cdp {
     await this.ready;
     const id = this.next++;
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`Chrome timed out: ${method}`));
+      }, 10_000);
+      this.pending.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value as T);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
       this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
   }

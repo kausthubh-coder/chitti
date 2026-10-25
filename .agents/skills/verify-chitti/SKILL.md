@@ -20,8 +20,10 @@ description: "Launch Chitti (Bun server, web app) in this checkout, drive it lik
 
 ## Drive
 
-- `bun run e2e [webUrl]` (default `http://127.0.0.1:5465`, pass yours): needs the lab seed. Answers inbox's question, takes over school's Mac and gives it back (needs Screen Sharing on :5900 and the `box-dashboard-vnc` keychain item), approves infra's payment, creates a bot from the sheet and chats with it, then searches with Ctrl K. Prints `ok` per step.
+- `bun run e2e [webUrl]` (default `http://127.0.0.1:5465`, pass yours): needs the lab seed. Answers inbox's question, opens a disposable page in school's own Chrome, takes it over through CDP, clicks its button, and gives it back, approves infra's payment, creates a bot from the sheet and chats with it, then searches with Ctrl K. Prints `ok` per step.
 - `node scripts/e2e/memory.mjs <webUrl>`: needs the lab seed. Adds, moves, pins and deletes a fact, saves bot instructions and checks AGENTS.md, creates a Study template bot reading school memory. Captures Memory, instructions and the new-bot form at 390 and 1440 in light and dark under `.agents/reports/memory/`.
+- `bun run e2e:browser`: launches disposable Chromes under `.verify/`, sets a persistent cookie in a live shared profile and checks the first bot browser closes it and copies the cookie, then checks separate bot ports, concurrent viewers, input denial while watching, click, typing, Enter, scroll and Back, idle close, controller disconnect, a viewer joining a static page, a new manager adopting a running bot Chrome and malformed input, and cleans up. Needs the Mac Chrome binary; spends no model usage.
+- Live browser tiles without model usage: with `CHITTI_HARNESS=fake`, send a bot `browse: 600s`. The turn reports "Used Chrome" and stays open, so the chat shows its live tile. Open a page in that bot's Chrome with `chromium.connectOverCDP` on the `webSocketDebuggerUrl` from `/api/browsers/<botId>/cdp/json/version`.
 - `bun run shots <webUrl> /b/school /b/inbox /`: screenshots every path at 1440×900 and 390×844, light and dark.
 - `bunx @kausthubh/critly check <webUrl>/b/school <webUrl>/b/inbox <webUrl>/`: must end `0 errors`.
 - Commands without a browser: `curl -s -XPOST 127.0.0.1:$PORT/api/commands -H 'content-type: application/json' -d '{"commandId":"<uuid>","command":{"type":"chat.send","botId":"<id>","text":"..."}}'`, then read `/api/state`.
@@ -29,11 +31,11 @@ description: "Launch Chitti (Bun server, web app) in this checkout, drive it lik
 
 ## Evidence
 
-Everything lands in `.verify/` (gitignored): `.verify/shots/*.png`, `.verify/e2e/*.png`. Look at the screenshots; a passing script is not proof the screen looks right. For real-harness changes, quote the bot's reply, the harness it ran on and the time it took.
+Save task evidence under `.agents/reports/<slice>/` (gitignored). Scripts land in `.verify/` (gitignored): `.verify/shots/*.png`, `.verify/e2e/*.png`. Look at the screenshots; a passing script is not proof the screen looks right. For real-harness changes, quote the bot's reply, the harness it ran on and the time it took.
 
 ## Cleanup
 
-`kill <dev pid>` stops the server and Vite (process groups). Delete `.chitti-dev/` only when you want a fresh seed. Keep `.verify/`.
+`kill <dev pid>` stops the server and Vite (process groups). The server closes the bot Chromes it launched. Before deleting `.chitti-dev/`, check none are left: `ps -axo pid,command | rg "$PWD/.chitti-dev/browsers"`. A bot Chrome whose profile folder is gone can't be adopted by the next server, so stop it by its PID. Browser streams stop when the last visible viewer leaves; a lost controller returns its browser lease after 10 seconds. Native Mac take-over still needs VNC on :5900. Delete `.chitti-dev/` only when you want a fresh seed. Keep `.verify/`.
 
 ## Feature map
 

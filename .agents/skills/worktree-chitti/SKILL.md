@@ -15,7 +15,7 @@ description: "Make a checkout of Chitti ready and isolated: deps, ports, its own
 ## What is isolated, and what isn't
 
 - Isolated per checkout: ports, the data folder (`.chitti-dev/`: event log, bot folders), the dev server.
-- Shared and real: the Codex sign-in (his friend's ChatGPT plan, so usage counts against that plan), the Claude sign-in, the Mac's Chrome and screen. Set `CHITTI_HARNESS=fake` in `.env.local` when you don't need real model answers.
+- Shared and real: the Codex sign-in (his friend's ChatGPT plan, so usage counts against that plan), the Claude sign-in and the Mac's desktop. Bot Chrome profiles and CDP ports belong to this checkout under `.chitti-dev/browsers/<botId>`. A closed `.chitti-dev/chrome` seeds a bot's first profile; production's profile is never a dev seed. Set `CHITTI_HARNESS=fake` in `.env.local` when you don't need real model answers.
 - Production is `~/.chitti/` and the LaunchAgent on port 4870. A worktree never reads or writes it; the doctor fails if `.env.local` points there.
 
 ## Helpers

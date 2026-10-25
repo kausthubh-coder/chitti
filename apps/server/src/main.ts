@@ -7,7 +7,6 @@ import { CodexHarness } from "./harness/codex/codexHarness.ts";
 import { prepareCodexHome } from "./harness/codex/codexHome.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import { startHttp } from "./http/server.ts";
-import { chittiChrome } from "./logins/chittiChrome.ts";
 import { onePassword } from "./logins/onepassword.ts";
 import { keychainKey, passkeyStore } from "./logins/passkeys.ts";
 import { kriyanAuth, kriyanMcp } from "./planner/kriyan.ts";
@@ -34,7 +33,6 @@ const chitti = createChitti({
   executor: executorFromSecrets(config.secretsDir),
   t3Db: config.t3Db,
   logins: {
-    chrome: chittiChrome({ port: config.chromePort, profileDir: join(config.home, "chrome") }),
     source: onePassword(),
     passkeys: passkeyStore(join(config.home, "passkeys.enc"), keychainKey()),
   },

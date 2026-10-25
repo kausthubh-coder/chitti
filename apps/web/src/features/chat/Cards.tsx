@@ -3,7 +3,8 @@ import { Hand, Monitor, Shield } from "lucide-react";
 import { useState } from "react";
 import { client } from "../../lib/store";
 import { Markdown } from "../../ui/Markdown";
-import { takeOver, watch } from "../screen/screenStore";
+import { takeOver, useScreenView, watch } from "../screen/screenStore";
+import { useBrowserStream } from "../screen/useBrowserStream";
 import { useSnapshot } from "../screen/useSnapshot";
 
 type CardItem = ChatItemOf<"card">;
@@ -21,8 +22,24 @@ function useAnswer(item: CardItem) {
   return { busy, error, answer };
 }
 
-export function LiveScreen({ target, label, onOpen }: { target: string | null; label: string; onOpen?: () => void }) {
-  const snap = useSnapshot();
+export function LiveScreen({
+  target,
+  label,
+  onOpen,
+  botId,
+  screen = "tab",
+}: {
+  target: string | null;
+  label: string;
+  onOpen?: () => void;
+  botId?: string;
+  screen?: "tab" | "desktop";
+}) {
+  const view = useScreenView();
+  const streaming = screen === "tab" && Boolean(botId);
+  const browser = useBrowserStream(botId ?? "", 640, streaming && !view);
+  const snap = useSnapshot(1500, !streaming && !view);
+  const src = streaming ? (browser.frame ? `data:image/jpeg;base64,${browser.frame.data}` : null) : snap.src;
   return (
     <button
       type="button"
@@ -32,20 +49,25 @@ export function LiveScreen({ target, label, onOpen }: { target: string | null; l
       disabled={!onOpen}
       ref={(el) => {
         snap.ref.current = el;
+        browser.ref.current = el;
       }}
     >
-      {snap.src ? (
-        <img className="shot" src={snap.src} alt={`The Mac's screen${target ? `, ${target}` : ""}`} />
+      {src ? (
+        <img className="shot" src={src} alt={streaming ? `${botId} live browser` : "The Mac screen"} />
       ) : (
         <div className="noscreen">
           <Monitor className="i" />
-          <span>{snap.failed ? "The screen isn't available" : (target ?? "The Mac's screen")}</span>
+          <span>
+            {streaming ? browser.message : snap.failed ? "The screen isn't available" : (target ?? "The Mac's screen")}
+          </span>
         </div>
       )}
-      <span className="live">
-        <i />
-        Live
-      </span>
+      {src ? (
+        <span className="live">
+          <i />
+          Live
+        </span>
+      ) : null}
       {onOpen ? (
         <span className="go">
           <Hand className="i s" />
@@ -58,14 +80,14 @@ export function LiveScreen({ target, label, onOpen }: { target: string | null; l
 
 export function Card({ item, working }: { item: CardItem; working: boolean }) {
   const { busy, error, answer } = useAnswer(item);
-  const onTakeOver = () => takeOver(item.botId, item.id);
-  const onWatch = () => watch(item.botId);
+  const onTakeOver = () => takeOver(item.botId, item.id, item.card.type === "blocked" ? item.card.screen : "tab");
+  const onWatch = () => watch(item.botId, item.card.type === "watch" ? item.card.screen : "tab");
   const c = item.card;
   if (c.type === "watch") {
     if (!working) return null;
     return (
       <div className="msg card">
-        <LiveScreen target={c.target} label="Watch" onOpen={onWatch} />
+        <LiveScreen botId={item.botId} screen={c.screen} target={c.target} label="Watch" onOpen={onWatch} />
         <p className="d">{c.note}</p>
       </div>
     );
@@ -152,7 +174,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
         <Hand className="i s" />
         Needs you
       </span>
-      <LiveScreen target={c.target} label="Take over" onOpen={onTakeOver} />
+      <LiveScreen botId={item.botId} screen={c.screen} target={c.target} label="Take over" onOpen={onTakeOver} />
       <p className="d">{c.reason}</p>
       <div className="acts">
         <button type="button" className="btn pri press" onClick={onTakeOver}>

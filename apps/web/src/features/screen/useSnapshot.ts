@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
-export function useSnapshot(everyMs = 1500) {
+export function useSnapshot(everyMs = 1500, enabled = true) {
   const ref = useRef<HTMLElement | null>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
+    if (!enabled) return;
     let visible = false;
     let stopped = false;
     let url: string | null = null;
@@ -32,6 +33,6 @@ export function useSnapshot(everyMs = 1500) {
       observer.disconnect();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [everyMs]);
+  }, [everyMs, enabled]);
   return { ref, src, failed };
 }
