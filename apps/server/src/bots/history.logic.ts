@@ -28,7 +28,15 @@ function line({ item, answer }: HistoryEntry): string | null {
     case "card": {
       const c = item.card;
       const asked =
-        c.type === "question" ? c.prompt : c.type === "approval" ? c.title : c.type === "blocked" ? c.reason : c.note;
+        c.type === "question"
+          ? c.prompt
+          : c.type === "approval"
+            ? c.title
+            : c.type === "blocked"
+              ? c.reason
+              : c.type === "watch"
+                ? c.note
+                : `Sign-in on ${c.host}`;
       return `${head} Card: ${clip(asked)} (${answer ? `answered: ${answer.type}` : "still open"})`;
     }
     case "note":

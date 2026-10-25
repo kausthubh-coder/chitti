@@ -53,7 +53,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
           : body.type === "item.added"
             ? body.item.botId
             : "botId" in body
-              ? body.botId
+              ? (body.botId ?? null)
               : null;
       const { seq } = insert.get(body.type, botId, at, commandId, JSON.stringify(body))!;
       return { ...body, seq, at } as ChittiEvent;

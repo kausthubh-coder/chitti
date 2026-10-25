@@ -1,0 +1,269 @@
+import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
+import { Eye, EyeOff, KeyRound, X } from "lucide-react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { takeOver } from "../screen/screenStore";
+
+type SignInItem = ChatItemOf<"card">;
+
+async function sendSecret(body: Record<string, unknown>): Promise<string | null> {
+  try {
+    const response = await fetch("/api/sign-in/secret", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-chitti": "1" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+    });
+    const result = (await response.json()) as { ok: boolean; error?: string };
+    return result.ok ? null : (result.error ?? "Couldn't sign in. Try again.");
+  } catch {
+    return "Couldn't reach Chitti. Your form was cleared. Try again.";
+  }
+}
+
+function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }) {
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement;
+    first.current?.focus();
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, []);
+  const c = item.card;
+  if (c.type !== "login") return null;
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    form.reset();
+    setShow(false);
+    setBusy(true);
+    setError(null);
+    const failed = await sendSecret({
+      type: "login",
+      botId: item.botId,
+      itemId: item.id,
+      username: fields.get("username"),
+      password: fields.get("password"),
+      authenticator: fields.get("authenticator"),
+      save: fields.has("save"),
+    });
+    setBusy(false);
+    if (failed) setError(failed);
+    else onClose();
+  };
+  return createPortal(
+    <>
+      <div className="scrim" onClick={busy ? undefined : onClose} aria-hidden="true" />
+      <form
+        className="sheet signin-sheet"
+        aria-label={`Sign in to ${c.site}`}
+        onSubmit={submit}
+        onKeyDown={(e) => e.key === "Escape" && !busy && onClose()}
+      >
+        <div className="signin-head">
+          <h3>Sign in to {c.site}</h3>
+          <button type="button" className="btn ico" aria-label="Close" onClick={onClose} disabled={busy}>
+            <X className="i" />
+          </button>
+        </div>
+        <label className="fl">
+          <span>Email or username</span>
+          <input
+            ref={first}
+            className="in"
+            name="username"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+            maxLength={1024}
+          />
+        </label>
+        <div className="fl">
+          <span id={`pw-${item.id}`}>Password</span>
+          <div className="signin-pw">
+            <input
+              className="in"
+              name="password"
+              aria-labelledby={`pw-${item.id}`}
+              type={show ? "text" : "password"}
+              autoComplete="new-password"
+              required
+              maxLength={4096}
+            />
+            <button
+              type="button"
+              className="btn ico"
+              aria-label={show ? "Hide password" : "Show password"}
+              aria-pressed={show}
+              onClick={() => setShow(!show)}
+            >
+              {show ? <EyeOff className="i" /> : <Eye className="i" />}
+            </button>
+          </div>
+        </div>
+        <label className="fl">
+          <span>Authenticator setup key (optional)</span>
+          <input
+            className="in"
+            name="authenticator"
+            type="password"
+            autoComplete="off"
+            maxLength={2048}
+            placeholder="From the site's 2FA page"
+          />
+        </label>
+        <label className="signin-save">
+          <input type="checkbox" name="save" defaultChecked />
+          Save to 1Password (agent vault)
+        </label>
+        {error ? (
+          <p className="err" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="signin-foot">
+          <p>Never shown to the bot. Only typed on {c.host}.</p>
+          <button type="submit" className="btn pri press" disabled={busy}>
+            {busy ? "Signing in…" : "Sign in"}
+          </button>
+        </div>
+      </form>
+    </>,
+    document.querySelector(".cx") ?? document.body,
+  );
+}
+
+function CodeCard({ item }: { item: SignInItem }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const c = item.card;
+  if (c.type !== "login-code") return null;
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const code = new FormData(form).get("code");
+    form.reset();
+    setBusy(true);
+    setError(null);
+    const failed = await sendSecret({ type: "code", botId: item.botId, itemId: item.id, code });
+    setBusy(false);
+    setError(failed);
+  };
+  return (
+    <form className="msg card signin-code" onSubmit={submit} aria-label={`Code for ${c.site}`}>
+      <p className="t">{c.sentTo ? `${c.site} sent you a code` : `Enter the code for ${c.site}`}</p>
+      <label className="fl">
+        <span>{c.sentTo ? `Sent to ${c.sentTo}` : "Code from your phone or authenticator"}</span>
+        <input
+          className="in"
+          name="code"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          placeholder="6-digit code"
+          required
+          maxLength={20}
+        />
+      </label>
+      {error ? (
+        <p className="err" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="signin-foot">
+        <p>Typed on {c.host}. The bot never sees it.</p>
+        <button type="submit" className="btn pri press" disabled={busy}>
+          {busy ? "Entering…" : "Enter"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export function SignInCard({
+  item,
+  busy,
+  error,
+  answer,
+}: {
+  item: SignInItem;
+  busy: string | null;
+  error: string | null;
+  answer: (key: string, value: CardAnswer) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const c = item.card;
+  const err = error ? (
+    <p className="err" role="alert">
+      {error}
+    </p>
+  ) : null;
+  if (c.type === "login")
+    return (
+      <>
+        <div className="msg">I need to sign in to {c.site}. Enter it below; I won't see it.</div>
+        <div className="msg card signin-row">
+          <span className="signin-ico" aria-hidden="true">
+            <KeyRound className="i" />
+          </span>
+          <div className="grow">
+            <p className="t">Sign in to {c.site}</p>
+            <p className="d">{c.host} · opens a secure form</p>
+          </div>
+          <button type="button" className="btn pri press" onClick={() => setOpen(true)}>
+            Open
+          </button>
+          {open ? <LoginSheet item={item} onClose={() => setOpen(false)} /> : null}
+        </div>
+      </>
+    );
+  if (c.type === "login-code") return <CodeCard item={item} />;
+  if (c.type === "login-phone")
+    return (
+      <div className="msg card">
+        <p className="t">Approve on your phone</p>
+        <p className="d">{c.reason ?? `Approve the sign-in for ${c.host} on your phone.`}</p>
+        {c.number ? (
+          <p className="d">
+            If it asks for a number, type this one: <span className="signin-num">{c.number}</span>
+          </p>
+        ) : null}
+        <div className="signin-foot">
+          <p>Clears by itself once you approve.</p>
+          <button type="button" className="btn press" onClick={() => takeOver(item.botId, item.id)}>
+            Take over
+          </button>
+        </div>
+      </div>
+    );
+  if (c.type === "login-permission")
+    return (
+      <div className="msg card">
+        <p className="t">
+          Let "{item.botId}" use your {c.site} login?
+        </p>
+        <p className="d">{c.owner ? `It was saved by "${c.owner}".` : `It's saved for ${c.host}.`}</p>
+        {c.reason ? <p className="d">"{c.reason}"</p> : null}
+        <div className="acts">
+          {(["no", "once", "always"] as const).map((decision) => (
+            <button
+              key={decision}
+              type="button"
+              className={`btn press${decision === "always" ? " pri" : ""}`}
+              disabled={Boolean(busy)}
+              onClick={() => answer(decision, { type: "login-permission", decision })}
+            >
+              {decision === "no" ? "No" : decision === "once" ? "Once" : "Always"}
+            </button>
+          ))}
+        </div>
+        {err}
+      </div>
+    );
+  return null;
+}

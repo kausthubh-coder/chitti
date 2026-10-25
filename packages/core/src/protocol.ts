@@ -70,10 +70,67 @@ export const WatchCard = z.object({
   target: z.string().nullable(),
 });
 
-export const Card = z.discriminatedUnion("type", [QuestionCard, ApprovalCard, BlockedCard, WatchCard]);
+export const LoginCard = z.object({ type: z.literal("login"), host: z.string(), site: z.string() });
+export const CodeCard = z.object({
+  type: z.literal("login-code"),
+  host: z.string(),
+  site: z.string(),
+  sentTo: z.string().optional(),
+});
+export const PhoneCard = z.object({
+  type: z.literal("login-phone"),
+  host: z.string(),
+  site: z.string(),
+  reason: z.string().optional(),
+  number: z.string().optional(),
+});
+export const LoginPermissionCard = z.object({
+  type: z.literal("login-permission"),
+  host: z.string(),
+  site: z.string(),
+  itemId: z.string(),
+  owner: z.string().nullable(),
+  reason: z.string().optional(),
+});
+
+export const SecretSubmission = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("login"),
+      botId: BotId,
+      itemId: z.string(),
+      username: z.string().min(1).max(1024),
+      password: z.string().min(1).max(4096),
+      authenticator: z.string().max(2048).default(""),
+      save: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("code"),
+      botId: BotId,
+      itemId: z.string(),
+      code: z.string().regex(/^[a-zA-Z0-9 -]{4,20}$/),
+    })
+    .strict(),
+]);
+export type SecretSubmission = z.infer<typeof SecretSubmission>;
+
+export const Card = z.discriminatedUnion("type", [
+  QuestionCard,
+  ApprovalCard,
+  BlockedCard,
+  WatchCard,
+  LoginCard,
+  CodeCard,
+  PhoneCard,
+  LoginPermissionCard,
+]);
 export type Card = z.infer<typeof Card>;
 
 export const CardAnswer = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("secret"), result: z.enum(["saved", "typed"]) }).strict(),
+  z.object({ type: z.literal("login-permission"), decision: z.enum(["no", "once", "always"]) }).strict(),
   z.object({ type: z.literal("option"), key: z.string() }),
   z.object({ type: z.literal("approve") }),
   z.object({ type: z.literal("decline") }),
@@ -248,7 +305,13 @@ export const EventBody = z.discriminatedUnion("type", [
     holder: z.string().nullable(),
     epoch: z.number().int(),
   }),
-  z.object({ type: z.literal("rule.set"), app: z.string(), group: ToolGroup, action: RuleAction }),
+  z.object({
+    type: z.literal("rule.set"),
+    app: z.string(),
+    group: ToolGroup,
+    action: RuleAction,
+    botId: BotId.optional(),
+  }),
   z.object({ type: z.literal("tool.used"), use: ToolUse }),
   z.object({ type: z.literal("device.registered"), device: Device }),
   z.object({ type: z.literal("work.started"), botId: z.string(), workId: z.string(), task: z.string() }),
@@ -325,7 +388,13 @@ export const Command = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("routine.remove"), routineId: z.string() }),
   z.object({ type: z.literal("routine.run"), routineId: z.string() }),
-  z.object({ type: z.literal("rule.set"), app: z.string(), group: ToolGroup, action: RuleAction }),
+  z.object({
+    type: z.literal("rule.set"),
+    app: z.string(),
+    group: ToolGroup,
+    action: RuleAction,
+    botId: BotId.optional(),
+  }),
   z.object({
     type: z.literal("screen.take"),
     botId: z.string().nullable(),

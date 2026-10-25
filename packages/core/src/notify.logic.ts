@@ -67,9 +67,29 @@ export function alertFor(state: AppState, botId: string): AlertPayload | null {
             : "approve something"
       : c.type === "question"
         ? "answer a question"
-        : "help on the Mac";
+        : c.type === "login"
+          ? `sign in to ${c.site}`
+          : c.type === "login-code"
+            ? `enter a code for ${c.site}`
+            : c.type === "login-phone"
+              ? "approve a sign-in on your phone"
+              : c.type === "login-permission"
+                ? `allow your ${c.site} login`
+                : "help on the Mac";
   const detail =
-    c.type === "approval" ? c.title : c.type === "question" ? c.prompt : c.type === "blocked" ? c.reason : c.note;
+    c.type === "approval"
+      ? c.title
+      : c.type === "question"
+        ? c.prompt
+        : c.type === "blocked"
+          ? c.reason
+          : c.type === "watch"
+            ? c.note
+            : c.type === "login-phone"
+              ? (c.reason ?? `Approve the sign-in for ${c.host}.`)
+              : c.type === "login-permission"
+                ? (c.reason ?? `${botId} wants to use the login saved for ${c.host}.`)
+                : `Only typed on ${c.host}. The bot never sees it.`;
   return {
     id: item.id,
     botId,

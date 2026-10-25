@@ -19,8 +19,8 @@ import { pausedByTakeOver } from "./leases/leases.logic.ts";
 import { createLeases } from "./leases/leases.ts";
 import { hostOf, matchesHost } from "./logins/hosts.logic.ts";
 import { loginTools } from "./logins/loginTools.ts";
-import type { LoginSource } from "./logins/onepassword.ts";
 import type { PasskeyStore } from "./logins/passkeys.ts";
+import type { Vault } from "./logins/vault.ts";
 import { memoryTools } from "./memory/memoryTools.ts";
 import { type Ask, createTidy } from "./memory/tidy.ts";
 import {
@@ -50,7 +50,7 @@ export type AppOptions = {
   harnesses: Partial<Record<HarnessName, Harness>>;
   sharedSkills?: string | null;
   executor?: Executor | null;
-  logins?: { source: LoginSource; passkeys: PasskeyStore } | null;
+  logins?: { source: Vault; passkeys: PasskeyStore } | null;
   browse?: boolean;
   headlessChrome?: boolean;
   kriyan?: { client: Kriyan; auth: KriyanAuth | null } | null;
@@ -114,6 +114,18 @@ export function createChitti(options: AppOptions) {
     report: options.report,
     onLimits: (limits) => ledger.record(limits),
   });
+  const signIns = options.logins
+    ? loginTools({
+        chromeFor: browsers.chromeFor,
+        vault: options.logins.source,
+        passkeys: options.logins.passkeys,
+        log,
+        cards,
+        answer: (botId, itemId, answer) => {
+          dispatch(`secret:${itemId}`, { type: "card.answer", botId, itemId, answer });
+        },
+      })
+    : null;
   const gateway = createToolGateway(options.toolsBaseUrl, [
     ...cards.tools,
     ...botTools(log, runner),
@@ -135,14 +147,7 @@ export function createChitti(options: AppOptions) {
           newId,
         })
       : []),
-    ...(options.logins
-      ? loginTools({
-          chromeFor: browsers.chromeFor,
-          logins: options.logins.source,
-          passkeys: options.logins.passkeys,
-          log,
-        })
-      : []),
+    ...(signIns?.tools ?? []),
   ]);
 
   const browserStreams = createBrowserStreams({
@@ -257,6 +262,7 @@ export function createChitti(options: AppOptions) {
     browsers,
     watchBrowser: browserStreams.watch,
     gateway,
+    signIns,
     skills: () => listSharedSkills(options.sharedSkills ?? null),
     androidRelease: () => latestAndroidRelease(options.home),
     async saveFile(botId: string, name: string, body: ArrayBuffer) {

@@ -1,0 +1,178 @@
+import { spawn } from "node:child_process";
+import type { SecretSubmission } from "@chitti/core/protocol";
+import type { Cdp } from "./cdp.ts";
+import { exactHost, hostOf } from "./hosts.logic.ts";
+
+export type LoginItem = { id: string; title: string; host: string | null; hosts: string[]; category: string };
+export type LoginEntry = Extract<SecretSubmission, { type: "login" }>;
+type Typed = { username: string; password: string } | { code: string };
+
+export interface Vault {
+  list(fresh?: boolean): Promise<LoginItem[]>;
+  typeSaved(cdp: Cdp, host: string, id: string): Promise<void>;
+  typeOtp(cdp: Cdp, host: string, id: string): Promise<boolean>;
+  save(host: string, entry: LoginEntry): Promise<{ id: string; created: boolean }>;
+}
+
+export type OpCommand = (binary: string, args: string[], token?: string, input?: string) => Promise<string>;
+
+export function runCommand(binary: string, args: string[], token?: string, input?: string) {
+  return new Promise<string>((resolve, reject) => {
+    const p = spawn(binary, args, {
+      env: { ...process.env, ...(token ? { OP_SERVICE_ACCOUNT_TOKEN: token, OP_CACHE: "false" } : {}) },
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    const timeout = setTimeout(() => {
+      p.kill();
+      reject(new Error("The vault did not respond. Try again."));
+    }, 20_000);
+    let out = "";
+    p.stdout.on("data", (d) => {
+      out += d;
+    });
+    p.stdin.on("error", () => {});
+    p.stdin.end(input);
+    p.on("error", () => {
+      clearTimeout(timeout);
+      reject(new Error("The vault is unavailable."));
+    });
+    p.on("close", (code) => {
+      clearTimeout(timeout);
+      if (code === 0) resolve(out);
+      else reject(new Error("The vault could not finish that request."));
+    });
+  });
+}
+
+export function onePassword(vault = "agent", command: OpCommand = runCommand): Vault {
+  const token = async () => {
+    const value = (
+      await command("security", ["find-generic-password", "-a", "dabot", "-s", "op-agent-token", "-w"])
+    ).trim();
+    if (!value) throw new Error("The vault is unavailable.");
+    return value;
+  };
+  const op = async (args: string[], input?: string) => command("op", args, await token(), input);
+  let cache: { at: number; items: LoginItem[] } | null = null;
+  let saving = Promise.resolve();
+
+  async function list(fresh = false) {
+    if (!fresh && cache && Date.now() - cache.at < 300_000) return cache.items;
+    const raw = JSON.parse(await op(["item", "list", "--vault", vault, "--format", "json", "--cache=false"])) as {
+      id: string;
+      title: string;
+      category: string;
+      urls?: { href: string }[];
+    }[];
+    const items = raw.map((i) => {
+      const hosts = (i.urls ?? []).map((u) => hostOf(u.href)).filter((h): h is string => Boolean(h));
+      return { id: i.id, title: i.title, category: i.category, host: hosts[0] ?? null, hosts };
+    });
+    cache = { at: Date.now(), items };
+    return items;
+  }
+
+  async function create(host: string, entry: LoginEntry) {
+    const existing = (await list(true)).filter(
+      (i) => i.category === "LOGIN" && i.hosts.some((h) => exactHost(h, host)),
+    );
+    if (existing.length) return { id: existing[0]!.id, created: false };
+    const key = entry.authenticator.trim();
+    const otp = key.startsWith("otpauth://")
+      ? key
+      : `otpauth://totp/${encodeURIComponent(`${host}:${entry.username}`)}?secret=${key.replace(/\s/g, "").toUpperCase()}`;
+    const fields = [
+      { id: "username", type: "STRING", purpose: "USERNAME", label: "username", value: entry.username },
+      { id: "password", type: "CONCEALED", purpose: "PASSWORD", label: "password", value: entry.password },
+      ...(key ? [{ id: "totp", type: "OTP", label: "one-time password", value: otp }] : []),
+    ];
+    const item = JSON.parse(
+      await op(
+        ["item", "create", "--template", "/dev/stdin", "--vault", vault, "--format", "json"],
+        JSON.stringify({
+          category: "LOGIN",
+          title: host,
+          tags: ["chitti"],
+          urls: [{ href: `https://${host}`, primary: true }],
+          fields,
+        }),
+      ),
+    ) as { id: string };
+    cache = null;
+    return { id: item.id, created: true };
+  }
+
+  return {
+    list,
+    async typeSaved(cdp, host, id) {
+      const item = JSON.parse(await op(["item", "get", id, "--vault", vault, "--format", "json", "--reveal"])) as {
+        fields?: { purpose?: string; value?: string }[];
+      };
+      const username = item.fields?.find((f) => f.purpose === "USERNAME")?.value ?? "";
+      const password = item.fields?.find((f) => f.purpose === "PASSWORD")?.value;
+      if (!password) throw new Error("This saved login has no password.");
+      await typeCredentials(cdp, host, { username, password });
+    },
+    async typeOtp(cdp, host, id) {
+      const code = (await op(["item", "get", id, "--vault", vault, "--otp"]).catch(() => "")).trim();
+      if (!/^\d{6,8}$/.test(code)) return false;
+      await typeCredentials(cdp, host, { code });
+      return true;
+    },
+    save(host, entry) {
+      const result = saving.then(() => create(host, entry));
+      saving = result.then(
+        () => {},
+        () => {},
+      );
+      return result;
+    },
+  };
+}
+
+export async function typeCredentials(cdp: Cdp, host: string, secret: Typed) {
+  const kind = "code" in secret ? "code" : "login";
+  const { result } = await cdp.send<{ result: { objectId?: string } }>("Runtime.evaluate", {
+    expression: `(() => {
+      if (location.hostname !== ${JSON.stringify(host)} || !(location.protocol === 'https:' || (['localhost','127.0.0.1','[::1]'].includes(location.hostname) || location.hostname.endsWith('.localhost')))) return null;
+      const visible = e => e.getClientRects().length && !e.disabled && !e.readOnly;
+      const inputs = [...document.querySelectorAll('input')].filter(visible);
+      const field = ${kind === "code" ? "inputs.find(e => e.autocomplete === 'one-time-code' || /otp|verification.?code|passcode|sms.?code/i.test(e.name + ' ' + e.id))" : "inputs.find(e => e.type === 'password') ?? inputs.find(e => e.type === 'email' || /user|loginfmt|j_username/i.test(e.name + ' ' + e.id))"};
+      return field ?? null;
+    })()`,
+  });
+  if (!result.objectId) throw new Error("No supported sign-in field here. Use Take over.");
+  try {
+    const filled = await cdp.send<{ result: { value?: boolean }; exceptionDetails?: unknown }>(
+      "Runtime.callFunctionOn",
+      {
+        objectId: result.objectId,
+        functionDeclaration: `function(host, values) {
+        const doc = this.ownerDocument;
+        if (!this.isConnected || doc !== document || location.hostname !== host || this.getRootNode() !== document) return false;
+        const form = this.form;
+        const safe = value => { const u = new URL(value, location.href); return u.hostname === host && (u.protocol === 'https:' || (['localhost','127.0.0.1','[::1]'].includes(host) || host.endsWith('.localhost'))); };
+        if (form && (form.method.toLowerCase() !== "post" || !safe(form.action) || [...form.querySelectorAll('[formaction]')].some(e => !safe(e.formAction)))) return false;
+        const set = (el, value) => { if (!el || !value) return; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+        if ('code' in values) set(this, values.code);
+        else {
+          const inputs = [...(form ?? document).querySelectorAll('input')].filter(e => e.getClientRects().length && !e.disabled && !e.readOnly);
+          const pass = inputs.find(e => e.type === 'password');
+          const user = inputs.find(e => e.type === 'email' || /user|loginfmt|j_username/i.test(e.name + ' ' + e.id)) ?? (pass ? inputs.slice(0, inputs.indexOf(pass)).reverse().find(e => e.type === 'text') : null);
+          set(user, values.username); set(pass, values.password);
+        }
+        if (location.hostname !== host || !this.isConnected) return false;
+        if (form) { const button = [...form.querySelectorAll('button,input[type="submit"]')].find(e => e.type === 'submit' && e.getClientRects().length && !e.disabled); form.requestSubmit(button ?? undefined); }
+        else [...document.querySelectorAll('button')].find(e => e.getClientRects().length && !e.disabled && /^(next|continue|sign in|log in|verify|submit)$/i.test(e.textContent.trim()))?.click();
+        return true;
+      }`,
+        arguments: [{ value: host }, { value: secret }],
+        returnByValue: true,
+      },
+    );
+    if (!filled.result.value || filled.exceptionDetails)
+      throw new Error("The form is not safe to fill. Use Take over.");
+  } finally {
+    await cdp.send("Runtime.releaseObject", { objectId: result.objectId }).catch(() => {});
+  }
+}

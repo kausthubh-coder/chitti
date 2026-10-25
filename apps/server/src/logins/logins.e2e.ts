@@ -1,10 +1,13 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createCards } from "../cards/cards.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { chittiChrome } from "./chittiChrome.ts";
+import { fakeOp } from "./fakeOp.ts";
 import { loginTools } from "./loginTools.ts";
 import { passkeyStore } from "./passkeys.ts";
+import { onePassword } from "./vault.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "chitti-logins-"));
 const DUMMY = { username: "test@chitti.dev", password: "dummy-pass-123" };
@@ -44,33 +47,41 @@ const site = Bun.serve({
   },
 });
 const origin = `http://localhost:${site.port}`;
-const chrome = chittiChrome({ profileDir: join(dir, "chrome"), headless: true });
+const chrome = chittiChrome({
+  profileDir: join(dir, "chrome"),
+  headless: true,
+});
 const passkeys = passkeyStore(join(dir, "passkeys.enc"), async () => Buffer.alloc(32, 7));
 const log = openEventLog(join(dir, "events.sqlite"));
-const [open, fill] = loginTools({
+const {
+  tools: [signIn],
+} = loginTools({
   chromeFor: async () => chrome,
-  logins: {
-    list: async () => [],
-    secretFor: async (h) => (h === "localhost" ? { secret: DUMMY } : { error: `no login for ${h}` }),
-  },
+  vault: onePassword(
+    "agent",
+    fakeOp([{ id: "local-test", title: "local test", url: "http://localhost", ...DUMMY }]).command,
+  ),
   passkeys,
   log,
+  cards: createCards(log, () => crypto.randomUUID()),
+  answer: () => {},
 });
 const ctx = { botId: "school", signal: new AbortController().signal };
 
-console.log("open:", await open!.run({ url: `${origin}/` }, ctx));
+log.append({ type: "rule.set", app: "login:local-test", group: "read", botId: "school", action: "allow" });
+await chrome.open(`${origin}/`);
 await Bun.sleep(800);
-const result = await fill!.run({ site: "localhost" }, ctx);
-console.log("fill_login returned:", JSON.stringify(result), "| contains password:", result.includes(DUMMY.password));
+const result = await signIn!.run({ site: "localhost" }, ctx);
+console.log("sign_in returned:", JSON.stringify(result), "| contains password:", result.includes(DUMMY.password));
 await Bun.sleep(1000);
 console.log("site saw:", lastLogin);
 
 await (await chrome.connect((await chrome.pageFor("localhost"))!)).send("Page.navigate", { url: `${origin}/two` });
 await Bun.sleep(800);
-console.log("two-step, username page:", await fill!.run({ site: "localhost" }, ctx));
+console.log("two-step, username page:", await signIn!.run({ site: "localhost" }, ctx));
 await Bun.sleep(800);
 console.log("site saw:", lastLogin);
-console.log("two-step, password page:", await fill!.run({ site: "localhost" }, ctx));
+console.log("two-step, password page:", await signIn!.run({ site: "localhost" }, ctx));
 await Bun.sleep(800);
 console.log("site saw:", lastLogin);
 
