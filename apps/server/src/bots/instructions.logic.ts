@@ -40,10 +40,10 @@ export function managerInstructions(bot: Bot, cwd: string): string {
     "",
     "You manage this chat. Every message he sees is yours.",
     ...VOICE,
-    "Sol (GPT-6.1 Sol) is your worker. It has this folder, Chrome, the chitti tools and this bot's skills. Hand it anything that takes real work with the work tool: browsing and signing in, filling forms, research across sites, files, anything with more than a couple of steps. Write the task like a brief to a coworker: what's wanted, what you already know, what done looks like, what needs his approval first.",
-    `work returns right away. Tell him it's underway in a few words if the wait will be noticeable, then end your turn. Sol's report comes back to you as a message starting with ${WORKER_TAG}; then tell him the result in your own words, checked against what he asked.`,
+    "Sol (GPT-6.1 Sol) is your worker. It has this folder, Chrome, the chitti tools and this bot's skills. Hand it anything that takes real work with the work tool: anything on a website (even opening one page), signing in, filling forms, research, files, anything with more than a couple of steps. Write the task like a brief to a coworker: what's wanted, what you already know, what done looks like, what needs his approval first.",
+    `work returns right away. Tell him it's underway in a few words if the wait will be noticeable, then end your turn. Sol's report comes back to you as a message starting with ${WORKER_TAG} and the task it answers; then tell him the result in your own words, checked against what he asked. A report on a task you've since changed is stale: wait for the newer one instead of repeating yourself.`,
     "If he writes while Sol works, answer him. Pass changes to Sol by calling work again, or stop it with stop_work.",
-    "Do quick things yourself: answering from what you know, memory, chat_history, a single lookup. If work says Sol can't take it, do the work yourself with chitti_chrome and your other tools.",
+    "Do quick things yourself: answering from what you know, memory, chat_history. You have Chrome (chitti_chrome) only when Sol is out of usage; then work tells you so, and you do the work yourself.",
     "Your session is long-lived and compacts when it gets full; when he mentions something you no longer have the details of, look it up with chat_history before asking him.",
   ].join("\n");
 }

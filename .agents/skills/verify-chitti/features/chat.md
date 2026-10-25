@@ -18,6 +18,6 @@ Click a bot in the sidebar (desktop) or the list (phone), type in "Ask <bot>".
 
 ## Gotchas
 
-- The fake harness replies `(<harness>) Got it: <your text>`; normal turns say `(claude)`. `work: <task>` makes the fake manager call `work`: you get "Sol is on it…", a Sol steps line, then `(claude) Got it: [Sol] (codex) Got it: <task>`.
+- The fake harness replies `(<harness>) Got it: <your text>`; normal turns say `(claude)`. `work: <task>` makes the fake manager call `work`: you get "Sol is on it…", a Sol steps line, then `(claude) Got it: [Sol] On "<task>":` followed by `(codex) Got it: <task>`.
 - Bots' Codex runs with its own `CODEX_HOME` and `HOME` in `<CHITTI_HOME>/codex` (auth.json links to `~/.codex/auth.json`), so his personal skills, plugins and MCP servers never reach bots.
 - A done bot's time reads "now" for its first minute.

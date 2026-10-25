@@ -230,7 +230,8 @@ export function createRunner(deps: RunnerDeps) {
     };
     let context: Context | null = null;
 
-    const browser = deps.browser ? await deps.browser(cwd).catch(() => null) : null;
+    const doesWork = harness === "codex" || !workerReady(limits, available, Date.now());
+    const browser = deps.browser && doesWork ? await deps.browser(cwd).catch(() => null) : null;
     const result: TurnResult = await harnesses[harness]!.run(
       {
         session,
@@ -419,13 +420,14 @@ export function createRunner(deps: RunnerDeps) {
     b.tokens += tokens;
     log.append({ type: "work.ended", botId, workId: worker.id, status: result.status, tokens });
 
-    if (result.status === "completed") return `${WORKER_TAG} ${final || "Finished without writing a report."}`;
-    if (result.status === "interrupted") return `${WORKER_TAG} Stopped before finishing.`;
+    const head = `${WORKER_TAG} On "${clip(worker.task, 160)}":`;
+    if (result.status === "completed") return `${head}\n${final || "Finished without writing a report."}`;
+    if (result.status === "interrupted") return `${head}\nStopped before finishing.`;
     if (result.error && LIMIT_ERROR.test(result.error)) {
       markLimited("codex");
-      return `${WORKER_TAG} Hit its usage limit before finishing (${result.error}). Do the rest yourself with chitti_chrome and your other tools.`;
+      return `${head}\nHit its usage limit before finishing (${result.error}). Do the rest yourself with chitti_chrome and your other tools.`;
     }
-    return `${WORKER_TAG} Failed: ${result.error ?? "unknown error"}`;
+    return `${head}\nFailed: ${result.error ?? "unknown error"}`;
   }
 
   function stopWork(botId: string): string {

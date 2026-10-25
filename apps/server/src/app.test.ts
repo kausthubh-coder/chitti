@@ -99,7 +99,7 @@ test("the manager hands work to Sol, Sol's steps show as worker steps, and the m
   const said = items.flatMap((i) => (i.kind === "bot" ? [{ text: i.text, harness: i.harness }] : []));
   expect(said[0]!.text).toStartWith("Sol is on it.");
   expect(said[1]).toEqual({
-    text: "(claude) Got it: [Sol] (codex) Got it: open example.com and read the title",
+    text: '(claude) Got it: [Sol] On "open example.com and read the title":\n(codex) Got it: open example.com and read the title',
     harness: "claude",
   });
   expect(c.state().bots.infra!.work).toBeNull();
@@ -126,7 +126,9 @@ test("while Sol works, a new message gets the manager's answer right away", asyn
 
   await c.until((s) => !s.bots.errands!.turn);
   const said = c.state().bots.errands!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
-  expect(said.at(-1)).toBe("(claude) Got it: [Sol] (codex) Got it: compare three standing desks");
+  expect(said.at(-1)).toBe(
+    '(claude) Got it: [Sol] On "compare three standing desks":\n(codex) Got it: compare three standing desks',
+  );
   c.close();
 });
 

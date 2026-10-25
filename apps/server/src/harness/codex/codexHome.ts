@@ -6,6 +6,8 @@ export type CodexHome = { dir: string; home: string };
 
 export function codexHomeConfig(realHome: string): string {
   return [
+    "project_root_markers = []",
+    "",
     "[features]",
     "apps = false",
     "",
