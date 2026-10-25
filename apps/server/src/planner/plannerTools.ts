@@ -189,7 +189,7 @@ export function plannerTools(deps: {
       const url = await deps.auth.connectUrl(`${deps.callbackBase}/api/kriyan/callback`);
       await deps.openSignIn(url);
       return [
-        `Sign-in address (valid 15 minutes): ${url}`,
+        `Sign-in address (valid 30 minutes): ${url}`,
         "Opened kriyan's sign-in in a new tab in Chitti's Chrome. Finish it with your chitti_chrome tools, one page at a time:",
         "- Kriyan's sign-in page: choose Continue with Google. His kriyan account is kausthubh2007@gmail.com.",
         "- Google: if it lists kausthubh2007@gmail.com, pick it. On the email page type kausthubh2007@gmail.com yourself; on the password page call fill_login with item 'gmail'.",

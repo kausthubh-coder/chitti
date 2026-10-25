@@ -100,3 +100,27 @@ test("a sign-in card whose page bounces back to sign-in closes and tells the bot
   expect(await reply).toBe(WENT_BACK);
   expect(answered).toEqual([{ type: "dismissed" }]);
 });
+
+test("a sign-in card with a link ignores the tab and waits for the sign-in itself", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
+  const cards = createCards(log, () => crypto.randomUUID(), 120, {
+    leaving: async () => async () => "done",
+    answer: () => {
+      throw new Error("the tab must not answer a linked card");
+    },
+    everyMs: 10,
+  });
+  const needYou = cards.tools.find((t) => t.name === "need_you")!;
+  expect(
+    await needYou.run(
+      {
+        reason: "Tap Yes on the Google prompt.",
+        where: "tab",
+        site: "accounts.google.com",
+        until_left: "accounts.google.com",
+        link: { label: "Open in your browser", url: "https://example.clerk.accounts.dev/oauth/authorize?x=1" },
+      },
+      { botId: "school", signal: new AbortController().signal },
+    ),
+  ).toStartWith("No answer yet.");
+});

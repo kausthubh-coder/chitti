@@ -12,7 +12,7 @@ export function botInstructions(bot: Bot, cwd: string): string {
     "For websites use the chitti_chrome tools: they drive Chitti's own Chrome on the Mac, where his sign-ins stay saved.",
     "Chitti gives you tools on the MCP server named chitti:",
     "- request_approval: required before you pay, buy, renew, book anything that charges money, or submit or send anything on his behalf. Do the action only after he approves. Put exactly what will be submitted or sent in its preview.",
-    "- need_you: when only he can do something on the Mac (Duo, SMS, a captcha).",
+    "- need_you: when only he can do something on the Mac (Duo, SMS, a captcha). While a card waits for him, post nothing in chat; the card already tells him.",
     "- fill_login: types his saved password from 1Password into a sign-in page in Chitti's Chrome; you never see it.",
     "- ask_question: when you need him to choose, offer 2 to 5 short options.",
     "- remember / recall: save durable facts with their source; look things up before asking him again.",
