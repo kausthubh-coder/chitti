@@ -55,6 +55,7 @@ export type AppOptions = {
   headlessChrome?: boolean;
   kriyan?: { client: Kriyan; auth: KriyanAuth | null } | null;
   ask?: Ask;
+  compactAfterMs?: number;
   t3Db?: string;
   report?: (line: string) => void;
 };
@@ -113,6 +114,7 @@ export function createChitti(options: AppOptions) {
     },
     report: options.report,
     onLimits: (limits) => ledger.record(limits),
+    compactAfterMs: options.compactAfterMs,
   });
   const signIns = options.logins
     ? loginTools({
@@ -323,6 +325,7 @@ export function createChitti(options: AppOptions) {
       return () => liveListeners.delete(listener);
     },
     async close() {
+      await runner.close();
       await browsers.close();
       for (const harness of Object.values(options.harnesses)) await harness?.close();
       ledger.close();

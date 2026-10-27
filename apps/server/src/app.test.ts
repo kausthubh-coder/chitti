@@ -17,11 +17,11 @@ afterEach(async () => {
   }
 });
 
-function boot(stopMs = 0, solMs = 5) {
+function boot(stopMs = 0, solMs = 5, compactAfterMs?: number) {
   const home = mkdtempSync(join(tmpdir(), "chitti-app-"));
   const port = 20000 + Math.floor(Math.random() * 20000);
   const harnesses = { codex: new FakeHarness("codex", solMs, stopMs), claude: new FakeHarness("claude", 5, stopMs) };
-  const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses });
+  const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses, compactAfterMs });
   const server = startHttp({ port, host: "127.0.0.1", webDist: join(home, "no-web"), version: "test", chitti });
   running.push({ stop: () => server.stop(true), close: () => chitti.close() });
   return { home, port, chitti, harnesses, heard: () => [...harnesses.codex.heard, ...harnesses.claude.heard] };
@@ -508,6 +508,53 @@ test("a ❓ on the bot's message asks it to explain; a 👍 doesn't start a turn
   expect(c.state().bots.inbox!.items.find((i) => i.id === answer.id)).toMatchObject({
     reactions: [{ by: "you", emoji: "❓" }],
   });
+  c.close();
+});
+
+test("an idle Opus session with a big context compacts once before its cache expires, with nothing in chat", async () => {
+  const { port, harnesses } = boot(0, 5, 100);
+  harnesses.claude.contextTokens = 80_000;
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.inbox));
+  c.send({ type: "chat.send", botId: "inbox", text: "Archive the promos" });
+  await c.until(idle("inbox"));
+  const items = c.state().bots.inbox!.items.length;
+  await Bun.sleep(400);
+  expect(harnesses.claude.heard.slice(1)).toEqual(["/compact"]);
+  expect(c.state().bots.inbox!.items).toHaveLength(items);
+  expect(c.state().bots.inbox!.turn).toBeNull();
+  c.close();
+});
+
+test("an idle Opus session with a small context is left alone", async () => {
+  const { port, harnesses } = boot(0, 5, 100);
+  harnesses.claude.contextTokens = 20_000;
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.inbox));
+  c.send({ type: "chat.send", botId: "inbox", text: "Archive the promos" });
+  await c.until(idle("inbox"));
+  await Bun.sleep(400);
+  expect(harnesses.claude.heard).toHaveLength(1);
+  c.close();
+});
+
+test("his message during an idle compaction stops it and gets answered right away", async () => {
+  const { port, harnesses } = boot(0, 5, 100);
+  harnesses.claude.contextTokens = 80_000;
+  harnesses.claude.compactMs = 10_000;
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.inbox));
+  c.send({ type: "chat.send", botId: "inbox", text: "Archive the promos" });
+  await c.until(idle("inbox"));
+  await c.until(() => harnesses.claude.heard.includes("/compact"));
+  const sent = Date.now();
+  c.send({ type: "chat.send", botId: "inbox", text: "And the newsletters" });
+  await c.until((s) => idle("inbox")(s) && s.bots.inbox!.items.filter((i) => i.kind === "bot").length === 2);
+  expect(Date.now() - sent).toBeLessThan(2_000);
+  expect(c.state().bots.inbox!.items.at(-1)).toMatchObject({ text: "(claude) Got it: And the newsletters" });
   c.close();
 });
 

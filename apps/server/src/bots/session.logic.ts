@@ -5,6 +5,10 @@ import { instructionsNote } from "./instructions.logic.ts";
 
 export const BLOCKED_RETRY_MS = 15 * 60_000;
 
+export const IDLE_COMPACT_MS = 55 * 60_000;
+
+export const IDLE_COMPACT_MIN_TOKENS = 50_000;
+
 export type LimitsByHarness = Partial<Record<HarnessName, Limits | null>>;
 
 function fullWindowsReset(limits: Limits): number | null {

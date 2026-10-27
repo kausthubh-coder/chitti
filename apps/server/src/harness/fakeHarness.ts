@@ -35,6 +35,8 @@ export class FakeHarness implements Harness {
   readonly heard: string[] = [];
   private steered = new Map<string, string[]>();
   limitsValue: Limits | null = null;
+  contextTokens = 0;
+  compactMs = 15;
 
   constructor(
     readonly name: HarnessName,
@@ -54,6 +56,11 @@ export class FakeHarness implements Harness {
   private async turn(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
     const session = request.session ?? `${this.name}-session-${++this.counter}`;
     if (!request.session) emit({ type: "session", session });
+    if (request.text === "/compact") {
+      this.heard.push(request.text);
+      await pause(this.compactMs, request.signal);
+      return { session, status: request.signal.aborted ? "interrupted" : "completed", error: null };
+    }
     this.steered.set(session, []);
     const turn = ++this.counter;
     emit({ type: "step", itemId: `step-${turn}`, step: { kind: "think", title: `Thought it over on ${this.name}` } });
@@ -142,6 +149,7 @@ export class FakeHarness implements Harness {
     }
     this.steered.delete(session);
     if (this.limitsValue) emit({ type: "limits", limits: this.limitsValue });
+    if (this.contextTokens) emit({ type: "context", usedTokens: this.contextTokens, windowTokens: 1_000_000 });
     return { session, status: "completed", error: null };
   }
 
