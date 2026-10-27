@@ -7,7 +7,10 @@ import type { ToolRole } from "../tools/gateway.ts";
 import { ensureBotFolder } from "./folders.ts";
 import { handoff, managerInstructions, soloTurn, WORKER_TAG, workerInstructions } from "./instructions.logic.ts";
 import {
+  atLimit,
   catchUp,
+  IDLE_COMPACT_MIN_TOKENS,
+  IDLE_COMPACT_MS,
   LIMIT_ERROR,
   type LimitsByHarness,
   limitEndsAt,
@@ -31,6 +34,7 @@ export type RunnerDeps = {
   live: (live: Live | { botId: string; itemId: string; text: null }) => void;
   report?: (line: string) => void;
   onLimits?: (limits: Limits) => void;
+  compactAfterMs?: number;
 };
 
 type Trail = { add: (step: Step) => void; split: () => void; close: () => void };
@@ -75,12 +79,19 @@ export function createRunner(deps: RunnerDeps) {
   const paused = new Set<string>();
   const interruptedWork = new Map<string, string>();
   const seen = new Map<string, Seen>();
+  const idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const compacting = new Map<string, { controller: AbortController; done: Promise<void> }>();
 
   function queue(botId: string, text: string, itemId: string | null) {
     queues.set(botId, [...(queues.get(botId) ?? []), { text, itemId }]);
   }
 
   async function send(botId: string, text: string, itemId: string | null = null) {
+    const compaction = compacting.get(botId);
+    if (compaction) {
+      compaction.controller.abort();
+      await compaction.done;
+    }
     if (paused.has(botId)) {
       queue(botId, text, itemId);
       return;
@@ -295,6 +306,7 @@ export function createRunner(deps: RunnerDeps) {
     b.manager = null;
     b.status = result.status;
     if (result.status !== "failed" && result.session) seen.set(result.session, now);
+    if (harness === "claude" && result.status !== "failed") compactWhenIdle(botId);
     for (const [, id] of liveIds) deps.live({ botId, itemId: id, text: null });
     trail.close();
     const usage = context as Context | null;
@@ -321,6 +333,56 @@ export function createRunner(deps: RunnerDeps) {
         text: `${NAMES[harness]} stopped: ${result.error ?? "unknown error"}`,
       },
     });
+  }
+
+  function compactWhenIdle(botId: string) {
+    clearTimeout(idleTimers.get(botId));
+    idleTimers.set(
+      botId,
+      setTimeout(() => {
+        idleTimers.delete(botId);
+        compactIdle(botId);
+      }, deps.compactAfterMs ?? IDLE_COMPACT_MS),
+    );
+  }
+
+  function compactIdle(botId: string) {
+    const s = log.state().bots[botId];
+    const claude = harnesses.claude;
+    const session = s?.sessions.claude;
+    if (!s || !claude || !session || busy.has(botId) || paused.has(botId) || compacting.has(botId)) return;
+    if (session.usedTokens < IDLE_COMPACT_MIN_TOKENS || atLimit(limits.claude, Date.now())) return;
+    const controller = new AbortController();
+    const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
+    const browser =
+      deps.browser && !workerReady(limits, available, Date.now())
+        ? deps.browser(botId, cwd).catch(() => null)
+        : Promise.resolve(null);
+    const done = browser
+      .then((browser) =>
+        claude.run(
+          {
+            session: session.session,
+            cwd,
+            instructions: managerInstructions(s.bot, cwd) + memoryBlock(factsFor(log.state(), botId)),
+            text: "/compact",
+            tools: deps.tools(botId, "manager"),
+            browser,
+            signal: controller.signal,
+          },
+          (event) => {
+            if (event.type === "limits") recordLimits(event.limits);
+          },
+        ),
+      )
+      .then((result) =>
+        deps.report?.(
+          `${botId}: compacted idle Opus session at ${session.usedTokens} tokens before its cache expired: ${result.status}${result.error ? ` (${result.error})` : ""}`,
+        ),
+      )
+      .catch((error) => deps.report?.(`${botId}: idle compaction crashed: ${error}`))
+      .finally(() => compacting.delete(botId));
+    compacting.set(botId, { controller, done });
   }
 
   async function work(botId: string, task: string): Promise<string> {
@@ -525,6 +587,12 @@ export function createRunner(deps: RunnerDeps) {
       }
     },
     isRunning: (botId: string) => busy.has(botId),
+    async close() {
+      for (const timer of idleTimers.values()) clearTimeout(timer);
+      idleTimers.clear();
+      for (const compaction of compacting.values()) compaction.controller.abort();
+      await Promise.all([...compacting.values()].map((compaction) => compaction.done));
+    },
     limits: () => ({ ...limits }),
     async refreshLimits() {
       for (const name of available) {

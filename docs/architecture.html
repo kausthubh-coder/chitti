@@ -330,6 +330,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 </figure>
 
 <p>Claude Code compacts on its own, and Chitti shows the step "Tidied its notes to free up memory" (<code>claudeHarness.ts:139-149</code>). A forced compact tonight shrank a session from 22,939 to 3,434 tokens and kept its id.</p>
+<p>Chitti also compacts an idle Opus session before its prompt cache expires. The cache lasts an hour on his plan, so 55 minutes after an Opus turn, if the bot is idle and its context is at least 50k tokens, the runner sends <code>/compact</code> to the session (<code>bots/runner.ts</code>, <code>compactIdle</code>). The compaction reads the warm cache, and his next message starts from the small context instead of re-caching the whole one. A message that arrives during it cancels it. A test bot went from 71,755 to 24,316 tokens this way. This step is quiet: nothing shows in chat.</p>
 <p>Details lost to compaction come back through <code>chat_history</code>, which searches the log or pages back by message id or date (<code>bots/history.logic.ts</code>).</p>
 
 <details><summary>What a failed resume does, and what the recap contains</summary>
