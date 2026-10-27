@@ -1,12 +1,15 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { browserServer, throughShim } from "../browserUse.logic.ts";
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, claudeToolStep } from "../steps.logic.ts";
 import { parentInstructionFiles } from "./claudeIsolation.logic.ts";
 
 export const CLAUDE_EFFORT = "xhigh";
 export const CLAUDE_MODEL = "claude-opus-5-5";
+
+const CODEX_BROWSER = join(import.meta.dir, "codexBrowser.ts");
 
 const WINDOW_LABELS: Record<string, string> = {
   five_hour: "5-hour",
@@ -69,7 +72,10 @@ export class ClaudeHarness implements Harness {
   private inboxes = new Map<string, Inbox>();
   private contextWindow: number | null = null;
 
-  constructor(private readonly log: (line: string) => void = () => {}) {}
+  constructor(
+    private readonly log: (line: string) => void = () => {},
+    private readonly cuaRepl: Record<string, unknown> | null = null,
+  ) {}
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
     const inbox = new Inbox();
@@ -81,6 +87,8 @@ export class ClaudeHarness implements Harness {
     const usage = { lastUsed: 0 };
     let status: TurnResult["status"] = "failed";
     let error: string | null = null;
+    const pinned = request.browser && this.cuaRepl ? browserServer(this.cuaRepl, request.browser.socket) : null;
+    const browser = pinned ? { type: "stdio" as const, ...throughShim(pinned, CODEX_BROWSER, process.execPath) } : null;
 
     const run = query({
       prompt: inbox,
@@ -105,21 +113,14 @@ export class ClaudeHarness implements Harness {
             headers: { Authorization: `Bearer ${request.tools.token}` },
             timeout: 1_800_000,
           },
-          ...(request.browser
-            ? {
-                [BROWSER_TOOL_SERVER]: {
-                  type: "stdio" as const,
-                  command: request.browser.command,
-                  args: request.browser.args,
-                },
-              }
-            : {}),
+          ...(browser ? { [BROWSER_TOOL_SERVER]: browser } : {}),
         },
         env: {
           ...process.env,
           CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
           CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: "1",
           ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+          MCP_TIMEOUT: "120000",
         },
         stderr: (line: string) => this.log(line.trim()),
       },

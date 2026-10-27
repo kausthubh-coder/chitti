@@ -69,7 +69,7 @@ function botStream(deps: StreamDeps, botId: string) {
     return disconnecting;
   }
 
-  async function attach(chrome: NonNullable<Awaited<ReturnType<Browsers["peek"]>>>, next: Target) {
+  async function attach(chrome: NonNullable<Awaited<ReturnType<Browsers["peek"]>>>, next: Target, hidden: boolean) {
     await detach();
     const attaching = generation;
     const connection = await chrome.connect(next);
@@ -78,6 +78,7 @@ function botStream(deps: StreamDeps, botId: string) {
       return;
     }
     width = Math.max(...[...viewers].map((v) => v.width));
+    if (hidden) await connection.send("Page.bringToFront");
     cdp = connection;
     target = next;
     const metrics = await connection.send<{ cssLayoutViewport: { clientWidth: number; clientHeight: number } }>(
@@ -148,7 +149,7 @@ function botStream(deps: StreamDeps, botId: string) {
         await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
         return;
       }
-      await attach(chrome, next);
+      await attach(chrome, next, pages.length > 1 && next.id !== active?.id);
     } catch {
       await detach();
       if (viewers.size) broadcast({ type: "status", message: "Waiting for the browser connection…" });

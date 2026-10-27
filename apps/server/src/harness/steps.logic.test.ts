@@ -20,6 +20,16 @@ test("Codex items read as plain steps, and Chitti's own tools are hidden", () =>
   expect(codexItemStep({ type: "reasoning" })).toBeNull();
 });
 
+test("the browser server reads as Chrome for both harnesses, whatever the code says", () => {
+  expect(
+    codexItemStep({ type: "mcpToolCall", server: "chitti_chrome", tool: "js", arguments: { code: "cua.getState()" } }),
+  ).toEqual({ kind: "browse", title: "Used Chrome" });
+  expect(claudeToolStep("mcp__chitti_chrome__js", { code: "await tab.goto('https://example.com')" })).toEqual({
+    kind: "browse",
+    title: "Used Chrome",
+  });
+});
+
 test("Claude tool calls read the same way", () => {
   expect(claudeToolStep("WebFetch", { url: "https://www.rtings.com/laptop-stand" })).toEqual({
     kind: "browse",

@@ -1,3 +1,4 @@
+import { acceptsBrowserUse, browserServer } from "../browserUse.logic.ts";
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, codexItemStep } from "../steps.logic.ts";
 import type { CodexHome } from "./codexHome.ts";
@@ -80,6 +81,9 @@ export class CodexHarness implements Harness {
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
     await this.trimBundledSkills();
+    const cuaRepl = this.home?.cuaRepl;
+    const pinned = request.browser && cuaRepl ? browserServer(cuaRepl, request.browser.socket) : null;
+    const browser = pinned && cuaRepl ? { ...cuaRepl, ...pinned } : null;
     const config = {
       "features.apps": false,
       model_reasoning_effort: CODEX_EFFORT,
@@ -88,15 +92,7 @@ export class CodexHarness implements Harness {
         http_headers: { Authorization: `Bearer ${request.tools.token}` },
         tool_timeout_sec: 1800,
       },
-      ...(request.browser
-        ? {
-            [`mcp_servers.${BROWSER_TOOL_SERVER}`]: {
-              command: request.browser.command,
-              args: request.browser.args,
-              tool_timeout_sec: 120,
-            },
-          }
-        : {}),
+      ...(browser ? { [`mcp_servers.${BROWSER_TOOL_SERVER}`]: browser } : {}),
     };
     let threadId = request.session;
     if (threadId && !this.loaded.has(threadId)) {
@@ -194,7 +190,10 @@ export class CodexHarness implements Harness {
         return { permissions: request.params.permissions ?? {}, scope: "turn" };
       return { decision: "accept" };
     }
-    if (request.method === "mcpServer/elicitation/request") return { action: "decline", content: null, _meta: null };
+    if (request.method === "mcpServer/elicitation/request")
+      return acceptsBrowserUse(request.params._meta)
+        ? { action: "accept", content: {}, _meta: null }
+        : { action: "decline", content: null, _meta: null };
     if (request.method === "item/tool/requestUserInput") return { answers: {} };
     throw new Error(`Chitti doesn't handle ${request.method}`);
   }

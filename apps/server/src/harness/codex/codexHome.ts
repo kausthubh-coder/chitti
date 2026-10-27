@@ -11,9 +11,16 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type ComputerUse, codexHomeConfig, computerUseFrom, newestVersion } from "./codexHome.logic.ts";
+import {
+  type ComputerUse,
+  codexHomeConfig,
+  computerUseFrom,
+  type JsonTable,
+  macAppsEnv,
+  newestVersion,
+} from "./codexHome.logic.ts";
 
-export type CodexHome = { dir: string; home: string; computerUse: boolean };
+export type CodexHome = { dir: string; home: string; computerUse: boolean; cuaRepl: JsonTable | null };
 
 export const computerUsePlugin = (realHome: string) =>
   join(realHome, ".codex", "plugins", "cache", "openai-bundled", "unified-computer-use");
@@ -48,7 +55,12 @@ export function prepareCodexHome(dir: string, realHome = homedir()): CodexHome {
     rmSync(auth, { force: true });
     symlinkSync(source, auth);
   }
-  return { dir, home, computerUse: Boolean(computerUse) };
+  return {
+    dir,
+    home,
+    computerUse: Boolean(computerUse),
+    cuaRepl: computerUse ? { ...computerUse.server, env: macAppsEnv(computerUse.server, realHome) } : null,
+  };
 }
 
 function linkTarget(path: string) {

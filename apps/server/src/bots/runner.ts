@@ -1,6 +1,6 @@
 import { APPS, DESKTOP, type HarnessName, type Live, type Step } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
-import type { BrowserServer, Harness, Limits, ToolServer, TurnResult } from "../harness/harness.ts";
+import type { Harness, Limits, ToolServer, TurnResult } from "../harness/harness.ts";
 import type { Leases } from "../leases/leases.ts";
 import { factsFor, memoryBlock } from "../memory/memory.logic.ts";
 import type { ToolRole } from "../tools/gateway.ts";
@@ -27,7 +27,7 @@ export type RunnerDeps = {
   leases: Leases;
   harnesses: Partial<Record<HarnessName, Harness>>;
   tools: (botId: string, role: ToolRole) => ToolServer;
-  browser?: (botId: string, cwd: string) => Promise<BrowserServer | null>;
+  browser?: (botId: string) => Promise<{ socket: string } | null>;
   home: string;
   sharedSkills: string | null;
   newId: () => string;
@@ -251,7 +251,7 @@ export function createRunner(deps: RunnerDeps) {
     let context: Context | null = null;
 
     const doesWork = harness === "codex" || !workerReady(limits, available, Date.now());
-    const browser = deps.browser && doesWork ? await deps.browser(botId, cwd).catch(() => null) : null;
+    const browser = deps.browser && doesWork ? await deps.browser(botId).catch(() => null) : null;
     const result: TurnResult = await harnesses[harness]!.run(
       {
         session,
@@ -356,7 +356,7 @@ export function createRunner(deps: RunnerDeps) {
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const browser =
       deps.browser && !workerReady(limits, available, Date.now())
-        ? deps.browser(botId, cwd).catch(() => null)
+        ? deps.browser(botId).catch(() => null)
         : Promise.resolve(null);
     const done = browser
       .then((browser) =>
@@ -441,7 +441,7 @@ export function createRunner(deps: RunnerDeps) {
     const instructions = workerInstructions(s.bot, cwd) + memoryBlock(factsFor(log.state(), botId));
     const now = seenNow(log.state(), botId);
     const note = worker.session ? catchUp(log.state(), botId, seen.get(worker.session)) : "";
-    const browser = deps.browser ? await deps.browser(botId, cwd).catch(() => null) : null;
+    const browser = deps.browser ? await deps.browser(botId).catch(() => null) : null;
     let final = "";
     let context: Context | null = null;
     let tokens = 0;

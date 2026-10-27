@@ -27,6 +27,14 @@ test("streams follow the active tab, new tabs, and preserve the last tab when Ch
   expect(browserPage([], null, null, null, new Set())).toBeNull();
 });
 
+test("streams skip Chrome's blank start tab once the bot has opened a page in the background", () => {
+  const blank = { id: "blank", url: "about:blank" };
+  const work = { id: "work", url: "https://www.iana.org/help/example-domains" };
+  expect(browserPage([blank, work], "blank", null, null, new Set(["blank", "work"]))).toEqual(work);
+  expect(browserPage([blank, work], "blank", null, "work", new Set(["blank", "work"]))).toEqual(work);
+  expect(browserPage([blank], "blank", null, null, new Set())).toEqual(blank);
+});
+
 test("a bot browsing in its own Chrome gets one live tile per turn", () => {
   const steps = (at: number, title: string) => ({
     kind: "steps" as const,
