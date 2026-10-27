@@ -8,7 +8,7 @@ export const CARD_WAIT_MS = 25 * 60_000;
 export function answerForModel(card: Card, answer: CardAnswer): string {
   if (answer.type === "option" && card.type === "question") {
     const label = card.options.find((o) => o.key === answer.key)?.label ?? answer.key;
-    return `Kausthubh picked ${answer.key}: ${label}.`;
+    return `On your question "${card.prompt}", Kausthubh picked ${answer.key}: ${label}.`;
   }
   if (answer.type === "secret")
     return answer.result === "saved"
@@ -18,8 +18,10 @@ export function answerForModel(card: Card, answer: CardAnswer): string {
     return answer.decision === "no"
       ? "Kausthubh said no to using that login."
       : "Kausthubh allowed that login. Call sign_in again.";
-  if (answer.type === "approve") return "Kausthubh approved. Go ahead.";
-  if (answer.type === "decline") return "Kausthubh said no. Don't do it; tell him briefly what you'll do instead.";
+  const asked = card.type === "approval" ? ` "${card.title}"` : "";
+  if (answer.type === "approve") return `Kausthubh approved${asked}. Go ahead.`;
+  if (answer.type === "decline")
+    return `Kausthubh said no${asked ? ` to${asked}` : ""}. Don't do it; tell him briefly what you'll do instead.`;
   if (answer.type === "handled")
     return answer.how === "took-over"
       ? `Kausthubh took over the screen for ${Math.round(answer.heldMs / 1000)} seconds and gave it back. Look at the screen again before you continue.`
@@ -70,6 +72,12 @@ export type CardWatch = {
 
 export type Until = () => Promise<boolean | "done" | "back">;
 
+export const ASKED =
+  "The card is up for him. His pick arrives later as a new message. Keep going with anything that doesn't depend on it; when nothing is left, end your turn without repeating the question in chat.";
+
+export const APPROVAL_ASKED =
+  "The approval card is up for him. Don't do this until a message says he approved it. Keep going with anything that doesn't depend on it; when nothing is left, end your turn without repeating the request in chat.";
+
 export const WENT_BACK =
   "The page went back to the sign-in screen without finishing; it probably timed out before he got to it. Look at the page again. Try once more only if you can pick an option that just asks him to tap Yes on his phone; otherwise stop and say what happened.";
 
@@ -92,6 +100,10 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
     if (!answer)
       return "No answer yet. Stop here and tell him in one short line that you're waiting on this card; his answer will arrive as a new message.";
     return answerForModel(card, answer);
+  }
+
+  function show(botId: string, card: Card) {
+    log.append({ type: "item.added", item: { kind: "card", id: newId(), botId, at: Date.now(), card, answer: null } });
   }
 
   async function ask(
@@ -142,7 +154,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
   const askQuestion = defineTool({
     name: "ask_question",
     description:
-      "Ask Kausthubh to pick one option, shown as a card with lettered choices (A to E). Use it whenever you need his decision. Waits for his answer.",
+      "Ask Kausthubh to pick one option, shown as a card with lettered choices (A to E). Use it whenever you need his decision. Returns right away; his pick arrives later as a new message.",
     input: z.object({
       question: z.string().describe("Short question, e.g. 'Unsubscribe from which?'"),
       options: z
@@ -151,18 +163,20 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         .max(5)
         .describe("2 to 5 short options; include a 'keep things as they are' option when it makes sense"),
     }),
-    run: ({ question, options }, ctx) =>
-      post(
-        ctx.botId,
-        { type: "question", prompt: question, options: options.map((label, i) => ({ key: "ABCDE"[i]!, label })) },
-        ctx.signal,
-      ),
+    async run({ question, options }, ctx) {
+      show(ctx.botId, {
+        type: "question",
+        prompt: question,
+        options: options.map((label, i) => ({ key: "ABCDE"[i]!, label })),
+      });
+      return ASKED;
+    },
   });
 
   const requestApproval = defineTool({
     name: "request_approval",
     description:
-      "Required before any payment, purchase, renewal, booking with a charge, or submitting anything on his behalf (assignments, forms, applications, sending mail). Shows an approval card and a phone notification. Waits for his answer; act only if he approves.",
+      "Required before any payment, purchase, renewal, booking with a charge, or submitting anything on his behalf (assignments, forms, applications, sending mail). Shows an approval card and a phone notification. Returns right away; his answer arrives later as a new message, and you act only if it says he approved.",
     input: z.object({
       action: z.enum(["pay", "submit", "send", "other"]),
       title: z.string().describe("The question on the card, e.g. 'Pay $12.20 to Cloudflare?'"),
@@ -180,20 +194,18 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
       confirm: z.string().describe("Button text to approve, e.g. 'Pay $12.20' or 'Submit'"),
       decline: z.string().default("Not now"),
     }),
-    run: ({ action, title, details, preview, confirm, decline }, ctx) =>
-      post(
-        ctx.botId,
-        {
-          type: "approval",
-          action,
-          title,
-          rows: details.map((d): [string, string] => [d.label, d.value]),
-          ...(preview ? { preview } : {}),
-          confirm,
-          decline,
-        },
-        ctx.signal,
-      ),
+    async run({ action, title, details, preview, confirm, decline }, ctx) {
+      show(ctx.botId, {
+        type: "approval",
+        action,
+        title,
+        rows: details.map((d): [string, string] => [d.label, d.value]),
+        ...(preview ? { preview } : {}),
+        confirm,
+        decline,
+      });
+      return APPROVAL_ASKED;
+    },
   });
 
   const needYou = defineTool({

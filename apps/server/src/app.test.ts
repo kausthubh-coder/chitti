@@ -6,6 +6,7 @@ import { crewLine } from "@chitti/core/crew.logic";
 import type { AppState, ServerMessage } from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
 import { createChitti } from "./app.ts";
+import { APPROVAL_ASKED, ASKED } from "./cards/cards.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import { startHttp } from "./http/server.ts";
 
@@ -212,25 +213,46 @@ test("when Codex is at its limit, work tells Opus to do it itself and no Sol run
   c.close();
 });
 
-test("a question card waits for his answer and the bot continues with it", async () => {
-  const { port } = boot();
+test("a question card doesn't hold the turn, and his pick reaches the bot later as a new message", async () => {
+  const { port, heard } = boot();
   const c = await client(port);
   c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.inbox));
   c.send({ type: "chat.send", botId: "inbox", text: "ask: Unsubscribe from which? | Medium, LinkedIn, Keep them all" });
-  await c.until((s) => s.bots.inbox!.items.some((i) => i.kind === "card"));
+  await c.until(idle("inbox"));
   const card = c.state().bots.inbox!.items.find((i) => i.kind === "card")!;
   expect(card).toMatchObject({
+    answer: null,
     card: {
       type: "question",
       options: [{ key: "A", label: "Medium" }, { key: "B" }, { key: "C", label: "Keep them all" }],
     },
   });
+  expect(c.state().bots.inbox!.items.at(-1)).toMatchObject({ kind: "bot", text: ASKED });
 
   c.send({ type: "card.answer", botId: "inbox", itemId: card.id, answer: { type: "option", key: "B" } });
-  await c.until((s) => !s.bots.inbox!.turn && s.bots.inbox!.items.some((i) => i.kind === "bot"));
+  await c.until((s) => idle("inbox")(s) && s.bots.inbox!.items.filter((i) => i.kind === "bot").length === 2);
+  const answer = 'On your question "Unsubscribe from which?", Kausthubh picked B: LinkedIn.';
+  expect(heard()[1]).toBe(answer);
   const texts = c.state().bots.inbox!.items.flatMap((i) => (i.kind === "user" || i.kind === "bot" ? [i.text] : []));
-  expect(texts.slice(-2)).toEqual(["B. LinkedIn", "Kausthubh picked B: LinkedIn."]);
+  expect(texts.slice(-2)).toEqual(["B. LinkedIn", `(claude) Got it: ${answer}`]);
+  c.close();
+});
+
+test("an approval card doesn't hold the turn, and his yes reaches the bot naming what he approved", async () => {
+  const { port, heard } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "infra", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.infra));
+  c.send({ type: "chat.send", botId: "infra", text: "approve: Pay $12.20 to Cloudflare?" });
+  await c.until(idle("infra"));
+  const card = c.state().bots.infra!.items.find((i) => i.kind === "card")!;
+  expect(card).toMatchObject({ answer: null, card: { type: "approval", title: "Pay $12.20 to Cloudflare?" } });
+  expect(c.state().bots.infra!.items.at(-1)).toMatchObject({ kind: "bot", text: APPROVAL_ASKED });
+
+  c.send({ type: "card.answer", botId: "infra", itemId: card.id, answer: { type: "approve" } });
+  await c.until((s) => idle("infra")(s) && s.bots.infra!.items.filter((i) => i.kind === "bot").length === 2);
+  expect(heard()[1]).toBe('Kausthubh approved "Pay $12.20 to Cloudflare?". Go ahead.');
   c.close();
 });
 
