@@ -15,6 +15,10 @@ export function closeIdleBrowser(now: number, lastUsed: number, busy: boolean, v
   return !busy && viewers === 0 && now - lastUsed >= idleMs;
 }
 
+export function seenPageIds(pages: { id: string; url?: string }[]) {
+  return new Set(pages.filter((p) => p.url !== "about:blank").map((p) => p.id));
+}
+
 export function browserPage<T extends { id: string; url?: string }>(
   all: T[],
   activeId: string | null,
@@ -26,9 +30,9 @@ export function browserPage<T extends { id: string; url?: string }>(
   const pages = opened.length ? opened : all;
   return (
     pages.find((p) => p.id === pinnedId) ??
-    pages.find((p) => p.id === activeId) ??
-    pages.find((p) => !previousIds.has(p.id)) ??
+    (previousIds.size ? pages.find((p) => !previousIds.has(p.id)) : undefined) ??
     pages.find((p) => p.id === currentId) ??
+    pages.find((p) => p.id === activeId) ??
     pages[0] ??
     null
   );

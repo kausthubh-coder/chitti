@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { BotState } from "@chitti/core/protocol";
-import { browserPage, browserProfile, closeIdleBrowser, needsBrowserTile } from "./browsers.logic.ts";
+import { browserPage, browserProfile, closeIdleBrowser, needsBrowserTile, seenPageIds } from "./browsers.logic.ts";
 
 test("each bot keeps its profile inside this data folder", () => {
   expect(browserProfile("/work/.chitti-dev", "school")).toBe("/work/.chitti-dev/browsers/school");
@@ -15,12 +15,13 @@ test("idle browsers close only after the deadline with no turn or viewer", () =>
   expect(closeIdleBrowser(600_000, 0, false, 1, 300_000)).toBe(false);
 });
 
-test("streams follow the active tab, new tabs, and preserve the last tab when Chrome is occluded", () => {
+test("streams start on the visible tab, follow new tabs, and keep the streamed tab after that", () => {
   const pages = [
     { id: "new", title: "Sign in" },
     { id: "old", title: "Course" },
   ];
-  expect(browserPage(pages, "old", null, "new", new Set(["old", "new"]))).toEqual({ id: "old", title: "Course" });
+  expect(browserPage(pages, "old", null, null, new Set(["old", "new"]))).toEqual({ id: "old", title: "Course" });
+  expect(browserPage(pages, "old", null, "new", new Set(["old", "new"]))).toEqual({ id: "new", title: "Sign in" });
   expect(browserPage(pages, null, null, "old", new Set(["old"]))).toEqual({ id: "new", title: "Sign in" });
   expect(browserPage(pages, null, null, "old", new Set(["old", "new"]))).toEqual({ id: "old", title: "Course" });
   expect(browserPage(pages, "old", "new", "old", new Set(["old", "new"]))).toEqual({ id: "new", title: "Sign in" });
@@ -33,6 +34,25 @@ test("streams skip Chrome's blank start tab once the bot has opened a page in th
   expect(browserPage([blank, work], "blank", null, null, new Set(["blank", "work"]))).toEqual(work);
   expect(browserPage([blank, work], "blank", null, "work", new Set(["blank", "work"]))).toEqual(work);
   expect(browserPage([blank], "blank", null, null, new Set())).toEqual(blank);
+});
+
+test("streams follow a tab the bot opens in the background, unless he picked a tab", () => {
+  const first = { id: "first", url: "https://canvas.example.edu/" };
+  const second = { id: "second", url: "https://canvas.example.edu/grades" };
+  expect(browserPage([second, first], "first", null, "first", new Set(["first"]))).toEqual(second);
+  expect(browserPage([second, first], "second", null, "second", new Set(["first", "second"]))).toEqual(second);
+  expect(browserPage([second, first], "first", "first", "first", new Set(["first"]))).toEqual(first);
+  expect(browserPage([second, first], "first", null, null, new Set())).toEqual(first);
+});
+
+test("a background tab still loading stays new until it has a page", () => {
+  const first = { id: "first", url: "https://canvas.example.edu/" };
+  const loading = { id: "second", url: "about:blank" };
+  const loaded = { id: "second", url: "https://canvas.example.edu/grades" };
+  const seen = seenPageIds([loading, first]);
+  expect(seen).toEqual(new Set(["first"]));
+  expect(browserPage([loading, first], "first", null, "first", seen)).toEqual(first);
+  expect(browserPage([loaded, first], "first", null, "first", seen)).toEqual(loaded);
 });
 
 test("a bot browsing in its own Chrome gets one live tile per turn", () => {
