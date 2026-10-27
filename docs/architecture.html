@@ -642,10 +642,10 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 
 <!-- 9 -->
 <h2 id="s9"><span class="n">9</span>Cards, notifications, the phone</h2>
-<p>A card is a tool call that hasn't returned. The bot's turn waits, up to 25 minutes, and your answer comes back to the model as a sentence.</p>
+<p>Question and approval cards don't hold the turn. <code>ask_question</code> and <code>request_approval</code> post the card and return right away; the bot keeps working on what doesn't depend on it, then ends its turn. Your answer arrives later as a new message that names the card, e.g. <i>On your question "Lunch spot?", Kausthubh picked B: Sweetgreen.</i> Blocked and sign-in cards are still a tool call that hasn't returned: the turn waits, up to 25 minutes, because the bot can't touch that page until you're done.</p>
 <ul>
 <li><b>Kinds.</b> Question (A to E), approval (before paying or submitting), blocked (live screen, Take over), the four sign-in cards, and the live browser tile (a <code>watch</code> card).</li>
-<li><b>Late answers.</b> If the wait timed out, your answer arrives later as a new message to the bot (<code>app.ts:217-222</code>).</li>
+<li><b>Answers with no waiting tool call.</b> A question or approval answer, or a blocked or sign-in answer after its wait timed out, goes to the bot as a new message (<code>app.ts:217-222</code>). If Sol asked, the manager gets it and hands it back with <code>work</code>.</li>
 <li><b>Push.</b> Every open card sends an alert; turn starts and ends send a quiet status at most every 2.5 s; bot replies post on the Replies channel. Deny works from the notification; Approve opens the app and asks for your fingerprint.</li>
 </ul>
 <p class="files"><b>Files to change it:</b> <code>cards/cards.ts</code> (<code>CARD_WAIT_MS</code>, tools, <code>answerForModel</code>), <code>cards/leaving.logic.ts</code> (Duo auto-clear), <code>push/push.ts</code>, <code>packages/core/src/notify.logic.ts</code>, <code>apps/android/modules/chitti-notifications/</code>.</p>
@@ -757,7 +757,7 @@ For websites use the chitti_chrome tools … For the Mac's own apps … use comp
 <tr><td>Stream quality, take-over grace</td><td><code>screen/browserStream.ts</code> (<code>quality</code>, <code>CONTROL_GRACE_MS</code>)</td></tr>
 <tr><td>Sign-in matching or permissions</td><td><code>logins/hosts.logic.ts</code>, <code>loginRuleFor</code> in <code>packages/core/src/rules.logic.ts</code></td></tr>
 <tr><td>How school items reach kriyan</td><td>The "Kriyan sync" section of <code>bots/templates/school/AGENTS.md</code>; <code>planner/plannerTools.ts</code> (<code>planner_sync</code>, <code>planner_class_change</code>); <code>classChangePlan</code> in <code>planner/kriyan.logic.ts</code></td></tr>
-<tr><td>How long a card waits</td><td><code>CARD_WAIT_MS</code> in <code>cards/cards.ts</code></td></tr>
+<tr><td>How long a blocked or sign-in card waits</td><td><code>CARD_WAIT_MS</code> in <code>cards/cards.ts</code></td></tr>
 <tr><td>Notification wording</td><td><code>packages/core/src/notify.logic.ts</code></td></tr>
 <tr><td>A new event or command</td><td><code>packages/core/src/protocol.ts</code>, then <code>state.logic.ts</code> and <code>commands.logic.ts</code></td></tr>
 <tr><td>The look</td><td><code>docs/design/lab.html</code> first, then <code>apps/web/src/ui/</code>; <code>bun run tokens</code> after theme changes</td></tr>
