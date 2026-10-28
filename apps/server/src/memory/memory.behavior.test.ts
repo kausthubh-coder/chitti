@@ -45,7 +45,7 @@ test("the prompt block a bot gets has a global heading and a bot heading, with i
   const own = add("study", "He reviews flashcards on Sundays.", false, DAY + 60_000);
   const read = add("school", "CS 3330 quizzes close Friday at noon.");
   add("inbox", "The landlord emails on the 1st.");
-  const block = memoryBlock(factsFor(log.state(), "study"));
+  const block = memoryBlock(log.state(), "study");
   console.log(`Prompt block for study:${block}`);
   expect(block).toBe(
     [
@@ -60,31 +60,39 @@ test("the prompt block a bot gets has a global heading and a bot heading, with i
       `- [${read}] CS 3330 quizzes close Friday at noon. (scope: school; source: he said it; date: 2026-10-24)`,
     ].join("\n"),
   );
-  expect(memoryBlock(factsFor(log.state(), "inbox"))).toContain("Bot memory: your own facts");
-  expect(memoryBlock([])).toContain("Nothing saved yet.");
+  expect(memoryBlock(log.state(), "inbox")).toContain("Bot memory: your own facts");
+  expect(memoryBlock(fixture().log.state(), "inbox")).toContain("Nothing saved yet.");
   log.close();
 });
 
-test("global facts get 20 slots and own plus memoryFrom facts get 40, each pinned first then newest", () => {
+const courseNote = (i: number) =>
+  `CSC 230 note ${i}: exercises live on the course GitHub Pages site, homework is graded in Gradescope, and late work loses ten percent a day.`;
+
+test("a bot with a school-sized memory sees every fact it can read, not a fixed count", () => {
   const { log, add } = fixture();
-  const pinnedGlobal = add(TEAM, "Always ask before paying.", true, 1);
-  const pinnedOwn = add("school", "Moodle uses Eastern time.", true, 1);
-  for (let i = 0; i < 70; i++) {
-    add(TEAM, `Global preference ${i}`, false, i + 2);
-    add("school", `Course detail ${i}`, false, i + 2);
-    add("inbox", `Private inbox detail ${i}`, true, i + 2);
-  }
+  add(TEAM, "Always ask before paying.", true, 1);
+  for (let i = 0; i < 94; i++) add("school", courseNote(i), false, i + 2);
+  for (let i = 0; i < 20; i++) add("inbox", `Private inbox detail ${i}`, true, i + 2);
   const found = factsFor(log.state(), "study");
-  const global = found.filter((f) => f.scope === TEAM);
-  const own = found.filter((f) => f.scope === "school");
-  expect(global).toHaveLength(20);
-  expect(own).toHaveLength(40);
+  expect(found).toHaveLength(95);
   expect(found.filter((f) => f.scope === "inbox")).toEqual([]);
-  expect(global[0]!.id).toBe(pinnedGlobal);
-  expect(global[1]!.text).toBe("Global preference 69");
-  expect(global[19]!.text).toBe("Global preference 51");
-  expect(own[0]!.id).toBe(pinnedOwn);
-  expect(own[39]!.text).toBe("Course detail 31");
+  expect(memoryBlock(log.state(), "study")).not.toContain("didn't fit");
+  log.close();
+});
+
+test("past the token budget, pinned facts stay, the oldest drop, and the block says how many to recall", () => {
+  const { log, add } = fixture();
+  const pinnedOld = add("school", "Moodle uses Eastern time.", true, 1);
+  for (let i = 0; i < 400; i++) add("school", courseNote(i), false, i + 2);
+  const found = factsFor(log.state(), "school");
+  const hidden = 401 - found.length;
+  expect(found[0]!.id).toBe(pinnedOld);
+  expect(found[1]!.text).toBe(courseNote(399));
+  expect(found.at(-1)!.text).toBe(courseNote(401 - found.length));
+  expect(found).toHaveLength(392);
+  expect(memoryBlock(log.state(), "school")).toEndWith(
+    `\n\n${hidden} older facts didn't fit here; use recall to find them.`,
+  );
   log.close();
 });
 
@@ -277,5 +285,40 @@ test("a tidy run drops suggestions about facts that changed while the model was 
   );
   expect(await tidy()).toBe(0);
   expect(log.state().tidy).toEqual({});
+  log.close();
+});
+
+test("a suggestion he hasn't answered only holds back its own facts; tidy still works on the rest", async () => {
+  const { log, id, add } = fixture();
+  const a = add("school", "Gmail is read-only for school checks.");
+  const b = add("school", "Never send mail during school checks.");
+  const c = add("study", "He studies in 3 hour blocks.");
+  const d = add("study", "Study blocks are about three hours.");
+  const prompts: string[] = [];
+  const answers = [
+    { proposals: [{ kind: "merge", factIds: [a, b], text: "School Gmail is read-only.", reason: "same rule" }] },
+    {
+      proposals: [
+        { kind: "merge", factIds: [a, b], text: "Again", reason: "pending" },
+        { kind: "merge", factIds: [c, d], text: "He studies in blocks of about three hours.", reason: "same" },
+      ],
+    },
+  ];
+  const tidy = createTidy(
+    log,
+    async (prompt) => {
+      prompts.push(prompt);
+      return JSON.stringify(answers[prompts.length - 1]);
+    },
+    id,
+  );
+  expect(await tidy()).toBe(1);
+  expect(await tidy()).toBe(1);
+  expect(prompts[1]).not.toContain(a);
+  expect(prompts[1]).toContain(c);
+  expect(Object.values(log.state().tidy).map((p) => p.factIds)).toEqual([
+    [a, b],
+    [c, d],
+  ]);
   log.close();
 });

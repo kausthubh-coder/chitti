@@ -30,10 +30,10 @@ test("an MCP server from a plugin becomes TOML tables, nested tables after the k
   ]);
 });
 
-test("the bots' config turns plugins off and adds computer use for the Mac's apps only", () => {
+test("the bots' config turns plugins and Codex memories off and adds computer use for the Mac's apps only", () => {
   const withCu = codexHomeConfig("/Users/me", { server, hooks });
   expect(withCu).toStartWith(
-    'project_root_markers = []\n\n[features]\napps = false\nplugins = false\n\n[shell_environment_policy]\nset = { HOME = "/Users/me" }\n\n[mcp_servers.cua_repl]\n',
+    'project_root_markers = []\n\n[features]\napps = false\nplugins = false\nmemories = false\n\n[memories]\ngenerate_memories = false\nuse_memories = false\n\n[shell_environment_policy]\nset = { HOME = "/Users/me" }\n\n[mcp_servers.cua_repl]\n',
   );
   expect(withCu.match(/^\[mcp_servers\.[a-z_]+\]$/gm)).toEqual(["[mcp_servers.cua_repl]"]);
   expect(withCu).toContain(
