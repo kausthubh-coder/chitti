@@ -1,11 +1,14 @@
-import type { AppState, ChittiEvent, Command, Live, Receipt, ServerMessage } from "./protocol.ts";
+import type { AppState, CallSpeaker, ChittiEvent, Command, Live, Receipt, ServerMessage } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 
 export type ConnectionStatus = "connecting" | "online" | "offline";
 
+export type Captions = Record<string, Partial<Record<CallSpeaker, string>>>;
+
 export type ClientSnapshot = {
   state: AppState;
   live: Record<string, Live>;
+  captions: Captions;
   status: ConnectionStatus;
 };
 
@@ -42,7 +45,7 @@ export function createClient(options: ClientOptions) {
   const open = options.socket ?? ((url: string) => new WebSocket(url) as unknown as Socket);
   const newId = options.newId ?? randomId;
   const retryMs = options.retryMs ?? ((n: number) => Math.min(10_000, 400 * 2 ** n));
-  let snapshot: ClientSnapshot = { state: emptyState(), live: {}, status: "connecting" };
+  let snapshot: ClientSnapshot = { state: emptyState(), live: {}, captions: {}, status: "connecting" };
   const listeners = new Set<() => void>();
   const pending = new Map<string, { command: Command; resolve: (r: Receipt) => void }>();
   let socket: Socket | null = null;
@@ -71,13 +74,23 @@ export function createClient(options: ClientOptions) {
       else if (message.type === "event") {
         const live = { ...snapshot.live };
         if (message.event.type === "item.added") delete live[message.event.item.id];
-        set({ state: applyEvent(snapshot.state, message.event), live });
-        options.onEvent?.(message.event);
+        const event = message.event;
+        const captions =
+          event.type === "call.said"
+            ? { ...snapshot.captions, [event.callId]: { ...snapshot.captions[event.callId], [event.role]: "" } }
+            : event.type === "call.ended"
+              ? Object.fromEntries(Object.entries(snapshot.captions).filter(([id]) => id !== event.callId))
+              : snapshot.captions;
+        set({ state: applyEvent(snapshot.state, event), live, captions });
+        options.onEvent?.(event);
       } else if (message.type === "live") {
         const live = { ...snapshot.live };
         if (message.live.text === null) delete live[message.live.itemId];
         else live[message.live.itemId] = message.live as Live;
         set({ live });
+      } else if (message.type === "caption") {
+        const { callId, role, text } = message.caption;
+        set({ captions: { ...snapshot.captions, [callId]: { ...snapshot.captions[callId], [role]: text } } });
       } else if (message.type === "receipt") {
         pending.get(message.receipt.commandId)?.resolve(message.receipt);
         pending.delete(message.receipt.commandId);

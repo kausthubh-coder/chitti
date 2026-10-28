@@ -1,4 +1,5 @@
 import { APPS, DESKTOP, type HarnessName, type Live, type Step } from "@chitti/core/protocol";
+import type { VoiceThread } from "../calls/voice.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Harness, Limits, ToolServer, TurnResult } from "../harness/harness.ts";
 import type { Leases } from "../leases/leases.ts";
@@ -567,10 +568,26 @@ export function createRunner(deps: RunnerDeps) {
     }, 0);
   }
 
+  async function workerThread(botId: string): Promise<VoiceThread> {
+    const s = log.state().bots[botId];
+    if (!s) throw new Error(`There's no bot named ${botId}.`);
+    const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
+    const browser = deps.browser ? await deps.browser(botId).catch(() => null) : null;
+    return {
+      session: s.sessions.codex?.session ?? null,
+      cwd,
+      instructions: workerInstructions(s.bot, cwd) + memoryBlock(factsFor(log.state(), botId)),
+      tools: deps.tools(botId, "worker"),
+      browser,
+    };
+  }
+
   return {
     send,
     work,
     stopWork,
+    workerThread,
+    trail: (botId: string) => stepTrail(botId, "worker"),
     pauseForHuman(botId: string, resource = DESKTOP) {
       waitForMac(botId, "you", resource, busy.has(botId));
       deps.leases.releaseAll(botId);

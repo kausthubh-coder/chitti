@@ -3,6 +3,8 @@ import { connect, type Socket as TcpSocket } from "node:net";
 import { join, normalize } from "node:path";
 import {
   BrowserInput,
+  CallAnswer,
+  CallOffer,
   ClientMessage,
   Command,
   type Receipt,
@@ -65,6 +67,7 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
           send(ws, { type: "event", event });
         }),
         chitti.onLive((live) => send(ws, { type: "live", live })),
+        chitti.onCaption((caption) => send(ws, { type: "caption", caption })),
       );
       return;
     }
@@ -162,6 +165,23 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
           return Response.json({ ok: false, error: "Check the sign-in fields." }, { status: 400, headers });
         const result = (await chitti.signIns?.submit(input.data)) ?? { ok: false, error: "Sign-in is unavailable." };
         return Response.json(result, { status: result.ok ? 200 : 409, headers });
+      }
+      if (url.pathname === "/api/calls" && req.method === "POST") {
+        if (!sameOrigin(req)) return Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
+        const offer = CallOffer.safeParse(await req.json().catch(() => null));
+        if (!offer.success) return Response.json({ ok: false, error: "bad call offer" }, { status: 400 });
+        const reply = await chitti.call(offer.data.botId, offer.data.sdp);
+        return Response.json(reply, { status: reply.ok ? 200 : 409 });
+      }
+      const callAction = /^\/api\/calls\/([0-9a-f-]{8,64})\/(answer|connected)$/.exec(url.pathname);
+      if (callAction && req.method === "POST") {
+        if (!sameOrigin(req)) return Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
+        const callId = callAction[1]!;
+        if (callAction[2] === "connected") return Response.json({ ok: await chitti.callConnected(callId) });
+        const answer = CallAnswer.safeParse(await req.json().catch(() => null));
+        if (!answer.success) return Response.json({ ok: false, error: "bad call answer" }, { status: 400 });
+        const reply = await chitti.answerCall(callId, answer.data.sdp);
+        return Response.json(reply, { status: reply.ok ? 200 : 409 });
       }
       if (url.pathname === "/api/commands" && req.method === "POST") {
         const body = (await req.json()) as { commandId?: string; command?: unknown };

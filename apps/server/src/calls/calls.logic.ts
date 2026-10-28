@@ -1,0 +1,148 @@
+import { type AppState, type Bot, type Card, type ChatItemOf, TEAM } from "@chitti/core/protocol";
+import { factsFor } from "../memory/memory.logic.ts";
+
+export const VOICES = ["cove", "juniper", "maple", "spruce", "ember", "vale", "breeze", "arbor", "sol"] as const;
+export type CallVoice = (typeof VOICES)[number];
+
+export const RING_MS = 35_000;
+export const CONTEXT_CHARS = 24_000;
+export const CONTEXT_ITEMS = 40;
+export const NOTE_CHARS = 6_000;
+export const CALLS_IN_NOTE = 3;
+
+type CallItem = ChatItemOf<"call">;
+
+export function voiceFor(botId: string): CallVoice {
+  let hash = 0;
+  for (const ch of botId) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return VOICES[hash % VOICES.length]!;
+}
+
+export function callPrompt(bot: Bot, from: "you" | "bot", reason: string | null): string {
+  return [
+    `You are "${bot.id}", one of Kausthubh's bots in Chitti, talking with him on a phone call. ${bot.about}`.trim(),
+    from === "bot"
+      ? `You called him${reason ? ` about this: ${reason}` : ""}. Open with why you're calling in one sentence, like a coworker would.`
+      : "He called you. Pick up like a coworker: a short hello, then let him talk.",
+    "Talk like a teammate on the phone: short turns, plain words, the answer first. Say 'mm-hm' or 'got it' when he's thinking. If he talks over you, stop and listen.",
+    "You can hand real work to Sol, your worker, which has the Mac, Chrome, this bot's folder and Chitti's tools. Do that for anything that needs looking up, a website, an app, a file or more than a quick answer. While it works, say what you're doing in a few words ('give me a sec, pulling it up'), then tell him the result when it comes back.",
+    "Payments, purchases and submissions need his fingerprint on his phone; logins and passwords need him to tap a card. When one of those comes up, tell him it's on his screen. Never say a password or code out loud, and never ask him to say one.",
+    "When an approval for something small and reversible is waiting, ask him plainly for a yes or no.",
+    "When the conversation's done, wrap up in one line ('cool, I'll text you when it's in') and stop talking.",
+  ].join("\n");
+}
+
+const clip = (text: string, max: number) => {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+};
+
+export type ContextItem = { role: "user" | "developer" | "assistant"; text: string };
+
+export function contextItems(state: AppState, botId: string): ContextItem[] {
+  const s = state.bots[botId];
+  if (!s) return [];
+  const facts = factsFor(state, botId);
+  const memory = facts.length
+    ? [
+        {
+          role: "developer" as const,
+          text: `What you remember:\n${facts.map((f) => `- ${f.scope === TEAM ? "" : "(this bot) "}${f.text}`).join("\n")}`,
+        },
+      ]
+    : [];
+  const chat: ContextItem[] = [];
+  for (const item of s.items.slice(-CONTEXT_ITEMS)) {
+    if (item.kind === "user") chat.push({ role: "user", text: clip(item.text, 1200) });
+    else if (item.kind === "bot") chat.push({ role: "assistant", text: clip(item.text, 1200) });
+    else if (item.kind === "call" && item.status === "ended")
+      chat.push({ role: "developer", text: clip(callNote(item), 1500) });
+  }
+  const recent = chat.length
+    ? [{ role: "developer" as const, text: "The latest messages in this bot's chat with him follow." }, ...chat]
+    : [];
+  return fitBudget([...memory, ...recent]);
+}
+
+function fitBudget(items: ContextItem[]): ContextItem[] {
+  const kept: ContextItem[] = [];
+  let used = 0;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!;
+    if (used + item.text.length > CONTEXT_CHARS) {
+      if (i === 0 && item.role === "developer")
+        kept.unshift({ ...item, text: item.text.slice(0, CONTEXT_CHARS - used) });
+      break;
+    }
+    used += item.text.length;
+    kept.unshift(item);
+  }
+  return kept;
+}
+
+const YES =
+  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|do it|go for it|sounds good|please do|approve(?:d)?|that'?s fine|fine)\b/;
+const NO = /^(?:no|nope|nah|don'?t|do not|not now|stop|cancel|hold off|wait)\b/;
+
+export function heard(text: string): "yes" | "no" | null {
+  const said = text
+    .toLowerCase()
+    .replace(/[^a-z' ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (NO.test(said)) return "no";
+  if (YES.test(said)) return "yes";
+  return null;
+}
+
+export function sayYesCard(card: Card): boolean {
+  return card.type === "approval" && (card.action === "send" || card.action === "other");
+}
+
+export function onCallNote(card: Card): string {
+  if (card.type === "approval" && sayYesCard(card))
+    return `An approval is waiting on his screen: "${card.title}". Ask him for a plain yes or no; his answer settles it.`;
+  if (card.type === "approval")
+    return `"${card.title}" is waiting for his fingerprint on his phone. Tell him it's on his screen.`;
+  if (card.type === "question")
+    return `A question card is on his screen: "${card.prompt}" with options ${card.options.map((o) => `${o.key}. ${o.label}`).join("; ")}. He can answer by tapping it.`;
+  if (card.type === "watch") return "";
+  return "Something needs him on his screen (a sign-in or a check on the Mac). Tell him to look at it; never ask for passwords or codes out loud.";
+}
+
+export function callNote(item: CallItem): string {
+  const who = item.from === "bot" ? "You called Kausthubh" : "Kausthubh called you";
+  const when = new Date(item.at).toISOString().slice(0, 16).replace("T", " ");
+  const length = item.answeredAt && item.endedAt ? ` for ${duration(item.endedAt - item.answeredAt)}` : "";
+  const lines = item.lines.map((l) => `${l.role === "you" ? "Kausthubh" : "You"}: ${l.text}`).join("\n");
+  const done = item.done.length ? `\nSol did during the call:\n${item.done.map((d) => `- ${d}`).join("\n")}` : "";
+  return clip(`[Call] ${who} at ${when}${length}.`, 200).concat(
+    `\nTranscript:\n${lines || "(nothing said)"}${done}`.slice(0, NOTE_CHARS),
+  );
+}
+
+export function callsSince(state: AppState, botId: string, seq: number): string {
+  const s = state.bots[botId];
+  if (!s) return "";
+  const calls = s.items
+    .filter((i): i is CallItem => i.kind === "call" && i.endedSeq !== null && i.endedSeq > seq && i.lines.length > 0)
+    .slice(-CALLS_IN_NOTE);
+  if (!calls.length) return "";
+  return `\n\nCalls since your last turn (he saw the transcript; don't recap it unless he asks):\n${calls.map(callNote).join("\n\n")}`;
+}
+
+export function duration(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s} s`;
+  const m = Math.round(s / 60);
+  return `${m} min`;
+}
+
+export const WRAP_UP_MS = 6_000;
+
+const DONE =
+  /\b(?:bye|goodbye|talk (?:to you )?(?:soon|later)|i'?ll (?:text|message|ping) you|catch you later|have a good (?:one|night|day|evening))\b[^a-z]*$/i;
+
+export function soundsDone(text: string): boolean {
+  return DONE.test(text.trim());
+}

@@ -223,6 +223,15 @@ export type Reaction = z.infer<typeof Reaction>;
 export const Quote = z.object({ id: z.string(), from: z.string(), text: z.string() });
 export type Quote = z.infer<typeof Quote>;
 
+export const CallStatus = z.enum(["ringing", "live", "ended", "missed", "declined", "failed"]);
+export type CallStatus = z.infer<typeof CallStatus>;
+
+export const CallSpeaker = z.enum(["you", "bot"]);
+export type CallSpeaker = z.infer<typeof CallSpeaker>;
+
+export const CallLine = z.object({ role: CallSpeaker, text: z.string(), at: z.number() });
+export type CallLine = z.infer<typeof CallLine>;
+
 const ItemBase = { id: z.string(), botId: z.string(), at: z.number() };
 const Talk = { replyTo: Quote.optional(), reactions: z.array(Reaction).optional() };
 
@@ -239,6 +248,18 @@ export const ChatItem = z.discriminatedUnion("kind", [
   z.object({ ...ItemBase, kind: z.literal("card"), card: Card, answer: CardAnswer.nullable() }),
   z.object({ ...ItemBase, kind: z.literal("error"), text: z.string() }),
   z.object({ ...ItemBase, kind: z.literal("note"), text: z.string() }),
+  z.object({
+    ...ItemBase,
+    kind: z.literal("call"),
+    from: CallSpeaker,
+    reason: z.string().nullable(),
+    status: CallStatus,
+    answeredAt: z.number().nullable(),
+    endedAt: z.number().nullable(),
+    endedSeq: z.number().nullable(),
+    lines: z.array(CallLine),
+    done: z.array(z.string()),
+  }),
 ]);
 export type ChatItem = z.infer<typeof ChatItem>;
 export type ChatItemOf<K extends ChatItem["kind"]> = Extract<ChatItem, { kind: K }>;
@@ -321,6 +342,29 @@ export const EventBody = z.discriminatedUnion("type", [
     workId: z.string(),
     status: z.enum(["completed", "interrupted", "failed"]),
     tokens: z.number().optional(),
+  }),
+  z.object({
+    type: z.literal("call.started"),
+    botId: z.string(),
+    callId: z.string(),
+    from: CallSpeaker,
+    reason: z.string().nullable(),
+  }),
+  z.object({ type: z.literal("call.answered"), botId: z.string(), callId: z.string() }),
+  z.object({
+    type: z.literal("call.said"),
+    botId: z.string(),
+    callId: z.string(),
+    role: CallSpeaker,
+    text: z.string(),
+  }),
+  z.object({ type: z.literal("call.did"), botId: z.string(), callId: z.string(), text: z.string() }),
+  z.object({
+    type: z.literal("call.ended"),
+    botId: z.string(),
+    callId: z.string(),
+    status: CallStatus.exclude(["ringing", "live"]),
+    error: z.string().optional(),
   }),
   z.object({
     type: z.literal("reaction.set"),
@@ -409,11 +453,24 @@ export const Command = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("device.register"), device: Device.omit({ at: true }) }),
   z.object({ type: z.literal("chat.react"), botId: z.string(), itemId: z.string(), emoji: Emoji.nullable() }),
+  z.object({ type: z.literal("call.end"), botId: z.string(), callId: z.string() }),
+  z.object({ type: z.literal("call.decline"), botId: z.string(), callId: z.string() }),
 ]);
 export type Command = z.infer<typeof Command>;
 
 export const Live = z.object({ botId: z.string(), itemId: z.string(), text: z.string() });
 export type Live = z.infer<typeof Live>;
+
+export const Caption = z.object({ botId: z.string(), callId: z.string(), role: CallSpeaker, text: z.string() });
+export type Caption = z.infer<typeof Caption>;
+
+export const CallOffer = z.object({ botId: BotId, sdp: z.string().min(10).max(20000) }).strict();
+export type CallOffer = z.infer<typeof CallOffer>;
+
+export const CallAnswer = z.object({ sdp: z.string().min(10).max(20000) }).strict();
+export type CallAnswer = z.infer<typeof CallAnswer>;
+
+export type CallReply = { ok: true; callId: string; sdp: string } | { ok: false; error: string };
 
 export const ClientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("hello"), after: z.number().int() }),
@@ -427,7 +484,8 @@ export type ServerMessage =
   | { type: "snapshot"; state: AppState }
   | { type: "event"; event: ChittiEvent }
   | { type: "live"; live: Live | { botId: string; itemId: string; text: null } }
-  | { type: "receipt"; receipt: Receipt };
+  | { type: "receipt"; receipt: Receipt }
+  | { type: "caption"; caption: Caption };
 
 export type BotState = {
   bot: Bot;
@@ -437,6 +495,7 @@ export type BotState = {
   sessions: Partial<Record<HarnessName, SessionState>>;
   work?: { id: string; task: string; startedAt: number } | null;
   heardAt?: number;
+  call?: { id: string; status: "ringing" | "live"; at: number } | null;
 };
 
 export type SessionState = {

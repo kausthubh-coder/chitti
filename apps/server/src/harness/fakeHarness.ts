@@ -76,6 +76,8 @@ export class FakeHarness implements Harness {
     const blocked = /^blocked:\s*(.+)$/im.exec(text);
     const submit = /^submit:\s*(.+?)\s*\|\s*([\s\S]+)$/i.exec(text);
     const work = /^work:\s*(.+)$/im.exec(text);
+    const callMe = /^call me:\s*(.+)$/im.exec(text);
+    const sendIt = /^send:\s*(.+)$/im.exec(text);
     const browse = /^browse:\s*(\d+)s$/im.exec(text);
     const react = /^react\s+(\S+)\s*([\s\S]*)$/i.exec(text);
     const replyTo = /^reply:\s*([\s\S]+)$/i.exec(text);
@@ -119,6 +121,16 @@ export class FakeHarness implements Harness {
       });
     } else if (work) {
       reply = await callTool(request, "work", { task: work[1] });
+    } else if (callMe) {
+      reply = await callTool(request, "call_me", { reason: callMe[1] });
+    } else if (sendIt) {
+      reply = await callTool(request, "request_approval", {
+        action: "send",
+        title: sendIt[1],
+        details: [{ label: "To", value: "Professor Lee" }],
+        confirm: "Send",
+        decline: "Not now",
+      });
     } else if (approve) {
       reply = await callTool(request, "request_approval", {
         action: "pay",

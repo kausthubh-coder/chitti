@@ -1,3 +1,5 @@
+import type { CallSpeaker } from "@chitti/core/protocol";
+import type { Voice, VoiceEvent, VoiceStart, VoiceThread } from "../../calls/voice.ts";
 import { acceptsBrowserUse, browserServer } from "../browserUse.logic.ts";
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, codexItemStep } from "../steps.logic.ts";
@@ -18,6 +20,18 @@ type ActiveTurn = {
   texts: Map<string, string>;
   done: (status: TurnResult["status"], error: string | null) => void;
 };
+
+type CallListener = {
+  on: (event: VoiceEvent) => void;
+  answered: ((sdp: string) => void) | null;
+  failed: ((message: string) => void) | null;
+  turnId: string | null;
+  final: string;
+};
+
+export const CALL_SETUP_MS = 30_000;
+
+const speaker = (role: unknown): CallSpeaker => (role === "user" ? "you" : "bot");
 
 export function windowLabel(mins: number | null) {
   if (mins === 300) return "5-hour";
@@ -48,6 +62,7 @@ export class CodexHarness implements Harness {
   private rpc: CodexRpc;
   private loaded = new Set<string>();
   private active = new Map<string, ActiveTurn>();
+  private calls = new Map<string, CallListener>();
   private lastLimits: Limits | null = null;
   private skillsTrimmed: Promise<void> | null = null;
 
@@ -79,7 +94,7 @@ export class CodexHarness implements Harness {
     return this.skillsTrimmed;
   }
 
-  async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+  private async openThread(request: VoiceThread, started: (session: string) => void): Promise<string> {
     await this.trimBundledSkills();
     const cuaRepl = this.home?.cuaRepl;
     const pinned = request.browser && cuaRepl ? browserServer(cuaRepl, request.browser.socket) : null;
@@ -111,7 +126,7 @@ export class CodexHarness implements Harness {
       }
     }
     if (!threadId) {
-      const started = await this.rpc.request<{ thread: { id: string } }>("thread/start", {
+      const opened = await this.rpc.request<{ thread: { id: string } }>("thread/start", {
         model: CODEX_MODEL,
         cwd: request.cwd,
         approvalPolicy: "never",
@@ -119,11 +134,15 @@ export class CodexHarness implements Harness {
         developerInstructions: request.instructions,
         config,
       });
-      threadId = started.thread.id;
+      threadId = opened.thread.id;
       this.loaded.add(threadId);
-      emit({ type: "session", session: threadId });
+      started(threadId);
     }
-    const session = threadId;
+    return threadId;
+  }
+
+  async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+    const session = await this.openThread(request, (id) => emit({ type: "session", session: id }));
 
     const finished = new Promise<TurnResult>((resolve) => {
       this.active.set(session, {
@@ -141,6 +160,29 @@ export class CodexHarness implements Harness {
       if (turn?.turnId) this.rpc.request("turn/interrupt", { threadId: session, turnId: turn.turnId }).catch(() => {});
     };
     request.signal.addEventListener("abort", abort, { once: true });
+    const call = this.calls.get(session);
+    if (call?.turnId) {
+      const turnId = call.turnId;
+      call.turnId = null;
+      const turn = this.active.get(session);
+      if (turn) turn.turnId = turnId;
+      const steered = await this.rpc
+        .request("turn/steer", {
+          threadId: session,
+          expectedTurnId: turnId,
+          input: [{ type: "text", text: request.text }],
+        })
+        .then(
+          () => true,
+          () => false,
+        );
+      if (!steered && turn) turn.turnId = null;
+      if (steered) {
+        const result = await finished;
+        request.signal.removeEventListener("abort", abort);
+        return result;
+      }
+    }
     try {
       const started = await this.rpc.request<{ turn: { id: string } }>("turn/start", {
         threadId: session,
@@ -169,6 +211,115 @@ export class CodexHarness implements Harness {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  voice(): Voice {
+    return {
+      start: (start, on) => this.startCall(start, on),
+      speak: (session, text) =>
+        this.rpc.request("thread/realtime/appendSpeech", { threadId: session, text }).then(() => {}),
+      note: (session, text) =>
+        this.rpc.request("thread/realtime/appendText", { threadId: session, text, role: "developer" }).then(() => {}),
+      stop: (session) => this.rpc.request("thread/realtime/stop", { threadId: session }).then(() => {}),
+    };
+  }
+
+  private async startCall(start: VoiceStart, on: (event: VoiceEvent) => void) {
+    const session = await this.openThread(start.thread, (id) => on({ type: "session", session: id }));
+    const previous = this.calls.get(session);
+    if (previous) {
+      this.calls.delete(session);
+      previous.on({ type: "closed", error: "replaced by a new call" });
+      await this.rpc.request("thread/realtime/stop", { threadId: session }).catch(() => {});
+    }
+    const call: CallListener = { on, answered: null, failed: null, turnId: null, final: "" };
+    this.calls.set(session, call);
+    const answer = new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Codex didn't answer the call in time")), CALL_SETUP_MS);
+      call.answered = (sdp) => {
+        clearTimeout(timer);
+        resolve(sdp);
+      };
+      call.failed = (message) => {
+        clearTimeout(timer);
+        reject(new Error(message));
+      };
+    });
+    try {
+      await this.rpc.request("thread/realtime/start", {
+        threadId: session,
+        outputModality: "audio",
+        version: "v3",
+        includeStartupContext: false,
+        transport: { type: "webrtc", sdp: start.sdp },
+        prompt: start.prompt,
+        initialItems: start.context,
+        voice: start.voice,
+        voiceSessionId: start.callId,
+        realtimeStartInstructions: start.workerNote,
+      });
+      const sdp = await answer;
+      call.answered = null;
+      call.failed = null;
+      return { sdp, session };
+    } catch (error) {
+      this.calls.delete(session);
+      throw error;
+    }
+  }
+
+  private onRealtime(threadId: string, call: CallListener, method: string, params: Record<string, unknown>) {
+    switch (method) {
+      case "thread/realtime/sdp":
+        call.answered?.(String(params.sdp ?? ""));
+        return;
+      case "thread/realtime/error": {
+        const message = String(params.message ?? "call failed");
+        if (call.failed) {
+          call.failed(message);
+          return;
+        }
+        this.calls.delete(threadId);
+        call.on({ type: "closed", error: message });
+        return;
+      }
+      case "thread/realtime/closed":
+        if (this.calls.get(threadId) === call) this.calls.delete(threadId);
+        call.on({ type: "closed", error: null });
+        return;
+      case "thread/realtime/transcript/delta":
+        call.on({ type: "caption", role: speaker(params.role), text: String(params.delta ?? "") });
+        return;
+      case "thread/realtime/transcript/done":
+        call.on({ type: "said", role: speaker(params.role), text: String(params.text ?? "") });
+        return;
+    }
+  }
+
+  private onCallTurn(call: CallListener, method: string, params: Record<string, unknown>) {
+    const item = params.item as Record<string, unknown> | undefined;
+    switch (method) {
+      case "turn/started":
+        call.turnId = (params.turn as { id: string }).id;
+        call.final = "";
+        return;
+      case "item/completed": {
+        if (!item) return;
+        if (item.type === "agentMessage") {
+          const text = String(item.text ?? "").trim();
+          if (text) call.final = text;
+          return;
+        }
+        const step = codexItemStep(item);
+        if (step) call.on({ type: "step", step });
+        return;
+      }
+      case "turn/completed":
+        call.turnId = null;
+        call.on({ type: "worked", text: call.final });
+        call.final = "";
+        return;
     }
   }
 
@@ -203,6 +354,8 @@ export class CodexHarness implements Harness {
       this.loaded.clear();
       this.skillsTrimmed = null;
       for (const turn of this.active.values()) turn.done("failed", "Codex stopped unexpectedly");
+      for (const call of this.calls.values()) call.on({ type: "closed", error: "Codex stopped unexpectedly" });
+      this.calls.clear();
       return;
     }
     if (method === "account/rateLimits/updated") {
@@ -217,6 +370,15 @@ export class CodexHarness implements Harness {
     }
     const threadId = params.threadId as string | undefined;
     const turn = threadId ? this.active.get(threadId) : undefined;
+    const call = threadId ? this.calls.get(threadId) : undefined;
+    if (threadId && call && method.startsWith("thread/realtime/")) {
+      this.onRealtime(threadId, call, method, params);
+      return;
+    }
+    if (call && !turn) {
+      this.onCallTurn(call, method, params);
+      return;
+    }
     if (!turn) return;
     const item = params.item as Record<string, unknown> | undefined;
     switch (method) {

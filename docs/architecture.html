@@ -174,6 +174,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li><a href="#s7">A Chrome per bot, and leases</a></li>
 <li><a href="#s8">Sign-in cards and the vault</a></li>
 <li><a href="#s9">Cards, notifications, the phone</a></li>
+<li><a href="#calls">Calls</a></li>
 <li><a href="#s10">Sync, routines, deploys</a></li>
 <li><a href="#s11">What changed tonight</a></li>
 <li><a href="#s12">Gaps and decisions</a></li>
@@ -650,6 +651,18 @@ For websites use your browser tool (chitti_chrome) … Never drive Chrome throug
 </ul>
 <p class="files"><b>Files to change it:</b> <code>cards/cards.ts</code> (<code>CARD_WAIT_MS</code>, tools, <code>answerForModel</code>), <code>cards/leaving.logic.ts</code> (Duo auto-clear), <code>push/push.ts</code>, <code>packages/core/src/notify.logic.ts</code>, <code>apps/android/modules/chitti-notifications/</code>.</p>
 
+<h2 id="calls">Calls</h2>
+<p>You can call a bot from its chat header, and a manager can phone you with <code>call_me</code>. Calls run on Codex's own realtime voice, <code>gpt-live-1-codex</code>, on the ChatGPT plan bots' Codex already uses: no API key, no phone number. The voice lives on the bot's Sol thread, so "have Sol check…" hands work to Sol with Chrome, the Mac and Chitti's tools. If Sol is already busy, Codex steers the request into the running turn.</p>
+<ol>
+<li><b>Setup.</b> The browser (or phone) makes a WebRTC offer and posts it to <code>/api/calls</code> or <code>/api/calls/&lt;id&gt;/answer</code>. Chitti loads the bot's Codex thread with its tools and calls <code>thread/realtime/start</code> (v3, <code>includeStartupContext: false</code>) with a teammate prompt, the bot's memory and its latest chat as <code>initialItems</code>, and a voice picked from the bot's name. Codex creates the call on <code>chatgpt.com/backend-api/codex/realtime/calls</code> and returns the answer SDP.</li>
+<li><b>Audio</b> goes straight between the device and OpenAI. The Mac only carries setup, captions, transcripts and the work Sol does.</li>
+<li><b>During.</b> Captions stream as <code>caption</code> messages (not logged); finished lines become <code>call.said</code> events. Handed-off turns show as Sol steps lines and their first sentence as <code>call.did</code>. What you type in that bot's chat goes to the call as context instead of to Opus.</li>
+<li><b>Approvals.</b> A <code>send</code> or <code>other</code> approval can be settled by saying yes or no (<code>heard()</code>); pay and submit still need the card and fingerprint; sign-ins stay cards. Answers to cards during a call go to the call, which hands back to Sol.</li>
+<li><b>After.</b> No recap message. Opus reads the transcript with your next message (<code>callsSince()</code> in its catch-up). A missed or declined call from a bot tells its manager to text you instead.</li>
+<li><b>Ringing.</b> <code>call_me</code> posts a ringing call item, an FCM <code>call</code> push for the phone and a toast or full-screen ring in an open web app. Unanswered after 35 s it's missed. The bot hangs up by itself 6 s after a goodbye if you stay quiet.</li>
+</ol>
+<p class="files"><b>Files to change it:</b> <code>calls/calls.ts</code> (lifecycle), <code>calls/calls.logic.ts</code> (prompt, context, voices, yes/no, goodbye), <code>calls/callTools.ts</code>, <code>harness/codex/codexHarness.ts</code> (<code>voice()</code>, realtime events, handoff turns), <code>apps/web/src/features/call/</code>, <code>push/push.ts</code>.</p>
+
 <!-- 10 -->
 <h2 id="s10"><span class="n">10</span>Sync, routines, deploys</h2>
 <p>These didn't change tonight, apart from one guard.</p>
@@ -751,6 +764,8 @@ For websites use your browser tool (chitti_chrome) … Never drive Chrome throug
 <tr><td>What bots' Codex loads</td><td><code>harness/codex/codexHome.logic.ts</code> (<code>codexHomeConfig</code>)</td></tr>
 <tr><td>Step titles in chat</td><td><code>harness/steps.logic.ts</code></td></tr>
 <tr><td>A new Chitti tool</td><td>A <code>defineTool</code> in the feature's <code>*Tools.ts</code>, added to the gateway list in <code>app.ts</code>; <code>managerOnly</code> if Sol shouldn't have it</td></tr>
+<tr><td>How a call sounds and what it knows</td><td><code>callPrompt</code>, <code>contextItems</code>, <code>VOICES</code> in <code>calls/calls.logic.ts</code></td></tr>
+<tr><td>When a bot may phone you</td><td>The <code>call_me</code> description in <code>calls/callTools.ts</code> and the manager role text</td></tr>
 <tr><td>Which reactions wake a bot</td><td><code>WAKING_REACTIONS</code> in <code>chat/chat.logic.ts</code></td></tr>
 <tr><td>Memory budgets or ranking</td><td><code>memory/memory.logic.ts</code></td></tr>
 <tr><td>Bot Chrome idle time, flags</td><td><code>BROWSER_IDLE_MS</code> in <code>screen/browsers.logic.ts</code>; <code>logins/chittiChrome.ts</code></td></tr>

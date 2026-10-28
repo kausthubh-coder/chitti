@@ -1,6 +1,6 @@
 import type { BotStatus } from "./bots.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
-import type { AppState, BotState, Card, ChatItem, ChittiEvent } from "./protocol.ts";
+import type { AppState, BotState, Card, ChatItem, ChatItemOf, ChittiEvent } from "./protocol.ts";
 
 export const emptyState = (): AppState => ({
   seq: 0,
@@ -209,6 +209,44 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         },
       };
     }
+    case "call.started": {
+      const item: ChatItem = {
+        kind: "call",
+        id: event.callId,
+        botId: s.bot.id,
+        at: event.at,
+        from: event.from,
+        reason: event.reason,
+        status: "ringing",
+        answeredAt: null,
+        endedAt: null,
+        endedSeq: null,
+        lines: [],
+        done: [],
+      };
+      return {
+        ...s,
+        items: [...s.items, item].slice(-ITEMS_KEPT),
+        call: { id: event.callId, status: "ringing", at: event.at },
+      };
+    }
+    case "call.answered":
+      return {
+        ...mapCall(s, event.callId, (c) => ({ ...c, status: "live", answeredAt: event.at })),
+        call: s.call?.id === event.callId ? { ...s.call, status: "live" } : s.call,
+      };
+    case "call.said":
+      return mapCall(s, event.callId, (c) => ({
+        ...c,
+        lines: [...c.lines, { role: event.role, text: event.text, at: event.at }],
+      }));
+    case "call.did":
+      return mapCall(s, event.callId, (c) => ({ ...c, done: [...c.done, event.text] }));
+    case "call.ended":
+      return {
+        ...mapCall(s, event.callId, (c) => ({ ...c, status: event.status, endedAt: event.at, endedSeq: event.seq })),
+        call: s.call?.id === event.callId ? null : s.call,
+      };
     case "work.started":
       return { ...s, work: { id: event.workId, task: event.task, startedAt: event.at } };
     case "work.ended":
@@ -220,6 +258,10 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
 
 function mapItem(s: BotState, id: string, f: (i: ChatItem) => ChatItem): BotState {
   return { ...s, items: s.items.map((i) => (i.id === id ? f(i) : i)) };
+}
+
+function mapCall(s: BotState, id: string, f: (c: ChatItemOf<"call">) => ChatItemOf<"call">): BotState {
+  return mapItem(s, id, (i) => (i.kind === "call" ? f(i) : i));
 }
 
 export type BotSummary = {
@@ -238,6 +280,17 @@ export function openCard(s: BotState) {
 }
 
 export function summarize(s: BotState): BotSummary {
+  if (s.call?.status === "live") return { id: s.bot.id, status: "work", line: "On a call", statusAt: s.call.at };
+  if (s.call?.status === "ringing") {
+    const item = s.items.find((i) => i.id === s.call?.id);
+    if (item?.kind === "call" && item.from === "bot")
+      return {
+        id: s.bot.id,
+        status: "need",
+        line: item.reason ? `Calling you: ${item.reason}` : "Calling you",
+        statusAt: s.call.at,
+      };
+  }
   const card = openCard(s);
   if (card) return { id: s.bot.id, status: "need", line: cardLine(card.card), statusAt: card.at };
   const last = [...s.items].reverse().find((i) => i.kind === "bot" || i.kind === "steps" || i.kind === "error");

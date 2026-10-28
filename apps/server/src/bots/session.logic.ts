@@ -1,4 +1,5 @@
 import type { AppState, HarnessName, SessionState } from "@chitti/core/protocol";
+import { callsSince } from "../calls/calls.logic.ts";
 import type { Limits } from "../harness/harness.ts";
 import { memoryNote } from "../memory/memory.logic.ts";
 import { instructionsNote } from "./instructions.logic.ts";
@@ -57,5 +58,9 @@ export function seenNow(state: AppState, botId: string): Seen {
 export function catchUp(state: AppState, botId: string, before: Seen | undefined): string {
   const instructions = seenNow(state, botId).instructions;
   const changed = before !== undefined && before.instructions !== instructions;
-  return memoryNote(state, botId, before?.seq ?? 0) + (changed ? instructionsNote(instructions) : "");
+  return (
+    memoryNote(state, botId, before?.seq ?? 0) +
+    (changed ? instructionsNote(instructions) : "") +
+    callsSince(state, botId, before?.seq ?? 0)
+  );
 }

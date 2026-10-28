@@ -1314,3 +1314,518 @@ html {
 .cx .signin-code .in::placeholder {
   color: var(--ink2);
 }
+
+/* Calls: ringing, in-call, call bar, desktop window, call items */
+.cx .callscreen {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: radial-gradient(
+    120% 70% at 50% 28%,
+    color-mix(in oklab, var(--c, var(--blue)) 30%, var(--bg)) 0%,
+    var(--bg) 72%
+  );
+  animation: cx-fade 160ms var(--out);
+}
+.cx .callscreen.bot-blue {
+  --c: var(--blue);
+}
+.cx .callscreen.bot-teal {
+  --c: var(--teal);
+}
+.cx .callscreen.bot-orange {
+  --c: var(--orange);
+}
+.cx .callscreen.bot-purple {
+  --c: var(--purple);
+}
+.cx .callscreen.bot-green {
+  --c: var(--green);
+}
+.cx .callscreen.bot-pink {
+  --c: var(--pink);
+}
+.cx .callscreen .grow {
+  flex: 1;
+}
+.cx .calltop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+}
+.cx .calltop .ttl {
+  flex: 1;
+  text-align: center;
+}
+.cx .calltop .ttl b {
+  display: block;
+  font: var(--t-sub);
+}
+.cx .calltop .ttl span {
+  font: var(--t-cap);
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+.cx .fab.ghost {
+  visibility: hidden;
+}
+.cx .callstage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 150px;
+  height: 150px;
+  margin: 18px 0 6px;
+}
+.cx .talking {
+  transition: transform 80ms linear;
+  transform-origin: 50% 90%;
+}
+.cx .captions {
+  width: 100%;
+  padding: 6px 24px;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.cx .cline {
+  font: 400 17px / 1.4 var(--font);
+  color: var(--ink3);
+}
+.cx .cline.now {
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 500;
+}
+.cx .cline b {
+  display: block;
+  font: var(--t-cap);
+  color: var(--ink3);
+  text-transform: none;
+  margin-bottom: 3px;
+}
+.cx .solnow {
+  align-self: stretch;
+  margin: 0 16px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--bubble);
+  font: var(--t-label);
+  font-size: 14px;
+}
+.cx .solnow .sol {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--on-ink);
+  display: grid;
+  place-items: center;
+  font: 700 12px / 1 var(--font);
+  flex: none;
+}
+.cx .solnow small {
+  display: block;
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .solnow .dots {
+  margin-left: auto;
+}
+.cx .solnow .dots::after {
+  content: "…";
+  color: var(--ink3);
+}
+.cx .callcard {
+  align-self: stretch;
+  margin: 0 12px 12px;
+  max-height: 45%;
+  overflow: auto;
+}
+.cx .callctl {
+  display: flex;
+  justify-content: space-around;
+  width: 100%;
+  padding: 6px 18px 30px;
+}
+.cx .callctl button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font: var(--t-cap);
+  color: var(--ink3);
+}
+.cx .callctl .k {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--bubble);
+  color: var(--ink);
+}
+.cx .callctl .k.on {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.cx .callctl .k.end {
+  background: var(--decline);
+  color: #fff;
+}
+.cx .callctl.compact {
+  padding: 0;
+  gap: 8px;
+}
+.cx .callctl.compact button {
+  flex: 1;
+}
+.cx .callctl.compact .k {
+  width: 100%;
+  height: 36px;
+  border-radius: 18px;
+}
+
+.cx .callscreen.ringing {
+  padding-bottom: 34px;
+}
+.cx .ringlbl {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 20px;
+  font: var(--t-cap);
+  color: var(--ink3);
+}
+.cx .callstage .ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--c, var(--blue));
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cx .callstage .ring {
+    animation: cx-ring 2.4s ease-out infinite;
+  }
+  .cx .callstage .ring.r2 {
+    animation-delay: 0.8s;
+  }
+  .cx .callstage .ring.r3 {
+    animation-delay: 1.6s;
+  }
+  .cx .callbar .wave i {
+    animation: cx-wave 1s ease-in-out infinite;
+  }
+  .cx .callbar .wave i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .cx .callbar .wave i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+  .cx .callbar .wave i:nth-child(4) {
+    animation-delay: 0.45s;
+  }
+}
+@keyframes cx-ring {
+  from {
+    transform: scale(0.7);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+@keyframes cx-wave {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.cx .ringwho {
+  font: var(--t-title);
+  font-size: 30px;
+  line-height: 1.1;
+  margin-top: 18px;
+}
+.cx .ringwhy {
+  font: 400 16px / 1.4 var(--font);
+  color: var(--ink2);
+  margin-top: 8px;
+  max-width: 260px;
+  text-align: center;
+}
+.cx .callscreen .quick {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 26px;
+}
+.cx .callscreen .quick button {
+  font: var(--t-cap);
+  font-size: 13px;
+  padding: 9px 12px;
+  border-radius: 16px;
+  background: color-mix(in oklab, var(--bg) 70%, transparent);
+  box-shadow: var(--float);
+  color: var(--ink2);
+}
+.cx .ringbtns {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0 40px;
+}
+.cx .ringbtns button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font: var(--t-cap);
+  color: var(--ink2);
+}
+.cx .round {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  flex: none;
+}
+.cx .round.no {
+  background: var(--decline);
+}
+.cx .round.yes {
+  background: var(--answer);
+}
+.cx .calltoast .round {
+  width: 40px;
+  height: 40px;
+}
+
+.cx .callbar {
+  position: absolute;
+  z-index: 25;
+  top: calc(env(safe-area-inset-top, 0px) + 6px);
+  left: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 20px;
+  background: var(--answer);
+  color: #fff;
+  font: var(--t-label);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.cx .callbar .grow {
+  flex: 1;
+}
+.cx .callbar .wave {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  height: 14px;
+}
+.cx .callbar .wave i {
+  display: block;
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: #fff;
+}
+
+.cx .callpip {
+  position: absolute;
+  z-index: 25;
+  right: 20px;
+  bottom: 96px;
+  width: 280px;
+  border-radius: 22px;
+  background: var(--bg);
+  box-shadow: var(--pop);
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  animation: cx-fade 160ms var(--out);
+}
+.cx .callpip .piphead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cx .callpip .piphead b {
+  display: block;
+  font: var(--t-sub);
+  font-size: 15px;
+}
+.cx .callpip .piphead span {
+  font: var(--t-meta);
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+.cx .callpip .captions {
+  padding: 0;
+  gap: 6px;
+  flex: none;
+}
+.cx .callpip .cline {
+  font-size: 14px;
+}
+.cx .callpip .cline.now {
+  font-size: 15px;
+}
+.cx .callpip .solnow {
+  margin: 0;
+}
+.cx .calltoast {
+  position: absolute;
+  z-index: 26;
+  top: 70px;
+  right: 20px;
+  width: 320px;
+  border-radius: 20px;
+  background: var(--bubble-2);
+  box-shadow: var(--pop);
+  padding: 12px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  animation: cx-fade 160ms var(--out);
+}
+.cx .calltoast .grow {
+  flex: 1;
+  min-width: 0;
+}
+.cx .calltoast b {
+  display: block;
+  font: var(--t-label);
+  font-size: 14px;
+}
+.cx .calltoast span {
+  display: block;
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .callerr {
+  position: absolute;
+  z-index: 27;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  max-width: min(420px, calc(100% - 32px));
+  padding: 10px 10px 10px 16px;
+  border-radius: 16px;
+  background: var(--me);
+  color: var(--on-me);
+  box-shadow: var(--pop);
+  font: var(--t-body);
+  font-size: 14px;
+}
+.cx .callerr button {
+  font: var(--t-label);
+  font-size: 14px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.14);
+}
+
+.cx .callitem {
+  align-self: flex-start;
+  width: min(86%, 360px);
+  border-radius: 20px;
+  background: var(--bubble);
+  padding: 11px 14px;
+  font: var(--t-body);
+  font-size: 14px;
+}
+.cx .callitem .h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: var(--t-sub);
+  font-size: 15px;
+}
+.cx .callitem .ico {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: color-mix(in oklab, var(--answer) 16%, transparent);
+  color: var(--answer);
+}
+.cx .callitem.missed .ico {
+  background: color-mix(in oklab, var(--decline) 14%, transparent);
+  color: var(--decline);
+}
+.cx .callitem .sub,
+.cx .callitem .why {
+  color: var(--ink3);
+  font-size: 13px;
+  margin-top: 2px;
+}
+.cx .callitem .did {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--ink2);
+  display: grid;
+  gap: 3px;
+}
+.cx .callitem .did span {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.cx .callitem .did svg {
+  color: var(--ok);
+}
+.cx .callitem .transcript {
+  list-style: none;
+  margin-top: 8px;
+  display: grid;
+  gap: 4px;
+  color: var(--ink2);
+}
+.cx .callitem .transcript b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.cx .callitem .lnk {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+}
+.cx .callitem .lnk button {
+  font: var(--t-label);
+  font-size: 13px;
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: var(--bg);
+  box-shadow: var(--float);
+}
+.cx .callitem .lnk button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
