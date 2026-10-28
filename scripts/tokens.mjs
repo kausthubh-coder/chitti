@@ -30,6 +30,8 @@ const NAMES = [
   "purple",
   "green",
   "pink",
+  "answer",
+  "decline",
 ];
 
 function oklchToHex(l, c, h, alpha) {

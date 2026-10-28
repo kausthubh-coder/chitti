@@ -17,6 +17,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../modules/chitti-notifications";
+import { CallOverlay } from "../features/call/CallViews";
 import { setupNotifications } from "../features/notifications/notifications";
 import { getServer, serverChosen, useClient } from "../lib/store";
 import { type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
@@ -66,7 +67,9 @@ function Shell() {
         <Stack.Screen name="details/[id]" options={{ presentation: "transparentModal", animation: "fade" }} />
         <Stack.Screen name="screen/[id]" options={{ animation: "fade" }} />
         <Stack.Screen name="share" options={{ presentation: "transparentModal", animation: "fade" }} />
+        <Stack.Screen name="call" options={{ animation: "fade_from_bottom" }} />
       </Stack>
+      <CallOverlay />
     </>
   );
 }
