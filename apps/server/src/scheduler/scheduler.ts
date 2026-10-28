@@ -13,11 +13,13 @@ export function createScheduler(opts: {
   log: EventLog;
   home: string;
   tidy: () => Promise<unknown>;
+  takeNotes?: () => Promise<unknown>;
   report?: (line: string) => void;
   everyMs?: number;
 }) {
   const stamp = join(opts.home, "tidy-last");
   let tidying = false;
+  let noting = false;
 
   function tick(now = Date.now()) {
     for (const r of Object.values(opts.log.state().routines)) {
@@ -33,6 +35,15 @@ export function createScheduler(opts: {
         .catch((error) => opts.report?.(`nightly tidy failed: ${error instanceof Error ? error.message : error}`))
         .finally(() => {
           tidying = false;
+        });
+    }
+    if (!noting && opts.takeNotes) {
+      noting = true;
+      opts
+        .takeNotes()
+        .catch((error) => opts.report?.(`taking notes failed: ${error instanceof Error ? error.message : error}`))
+        .finally(() => {
+          noting = false;
         });
     }
   }

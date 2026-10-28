@@ -174,6 +174,20 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       if (!proposal) throw new Rejected("That suggestion is gone.");
       const resolved: EventBody = { type: "tidy.resolved", proposalId: proposal.id, accepted: command.accept };
       if (!command.accept) return [resolved];
+      if (proposal.kind === "add") {
+        const scope = proposal.scope ?? "";
+        const text = proposal.text ?? "";
+        if (!text || (scope !== TEAM && !state.bots[scope]) || sensitiveFact(text) || isDuplicate(state, scope, text))
+          return [{ ...resolved, accepted: false }];
+        const until = proposal.until == null ? {} : { until: proposal.until };
+        return [
+          resolved,
+          {
+            type: "fact.added",
+            fact: { id: newId(), scope, text, source: "learned from chat", at: now, pinned: false, ...until },
+          },
+        ];
+      }
       const live = proposal.factIds.filter((id) => state.facts[id]);
       const first = state.facts[live[0] ?? ""];
       if (

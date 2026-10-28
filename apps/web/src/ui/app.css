@@ -1062,6 +1062,18 @@ html {
   width: 13px;
   height: 13px;
 }
+.cx .note .undo {
+  font: inherit;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  padding: 12px 8px;
+  margin: -12px 0;
+  min-width: 44px;
+  min-height: 44px;
+  text-decoration: underline;
+  cursor: pointer;
+}
 .cx .newline {
   display: flex;
   align-items: center;

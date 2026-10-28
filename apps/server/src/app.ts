@@ -25,6 +25,7 @@ import { loginTools } from "./logins/loginTools.ts";
 import type { PasskeyStore } from "./logins/passkeys.ts";
 import type { Vault } from "./logins/vault.ts";
 import { memoryTools } from "./memory/memoryTools.ts";
+import { createNoteTaker } from "./memory/notes.ts";
 import { type Ask, createTidy } from "./memory/tidy.ts";
 import {
   ancestors,
@@ -118,6 +119,7 @@ export function createChitti(options: AppOptions) {
   for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
   const takeOvers = new Map<string, { botId: string | null; itemId: string | null; at: number }>();
   const tidy = createTidy(log, options.ask ?? (async () => '{"proposals":[]}'), newId);
+  const takeNotes = createNoteTaker(log, options.ask ?? (async () => '{"facts":[]}'), newId);
   const runner = createRunner({
     log,
     leases,
@@ -405,6 +407,7 @@ export function createChitti(options: AppOptions) {
     usage: () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() }),
     logins: options.logins ?? null,
     tidy,
+    takeNotes,
     call: (botId: string, sdp: string) => calls.call(botId, sdp),
     answerCall: (callId: string, sdp: string) => calls.answer(callId, sdp),
     callConnected: (callId: string) => calls.connected(callId),

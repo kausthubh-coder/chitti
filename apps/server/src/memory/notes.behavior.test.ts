@@ -1,0 +1,163 @@
+import { expect, test } from "bun:test";
+import { TEAM } from "@chitti/core/protocol";
+import { decide } from "../commands/commands.logic.ts";
+import { openEventLog } from "../events/eventLog.ts";
+import { NOTE_IDLE_MS } from "./notes.logic.ts";
+import { createNoteTaker } from "./notes.ts";
+
+const T0 = Date.UTC(2026, 9, 28, 14);
+
+function fixture(answers: unknown[]) {
+  const log = openEventLog(":memory:", () => T0);
+  let n = 0;
+  const id = () => `id-${++n}`;
+  log.append(...decide(log.state(), { type: "bot.create", id: "school", about: "", apps: [] }, T0, id));
+  const say = (kind: "user" | "bot", text: string, at: number) => {
+    const itemId = id();
+    log.append({
+      type: "item.added",
+      item:
+        kind === "user"
+          ? { id: itemId, botId: "school", at, kind, text }
+          : { id: itemId, botId: "school", at, kind, text, harness: "claude" },
+    });
+    return itemId;
+  };
+  const prompts: string[] = [];
+  const takeNotes = createNoteTaker(
+    log,
+    async (prompt) => {
+      prompts.push(prompt);
+      return JSON.stringify(answers[prompts.length - 1] ?? { facts: [] });
+    },
+    id,
+  );
+  return { log, id, say, prompts, takeNotes };
+}
+
+test("the first look at a bot only marks where its chat is, so old history isn't mined", async () => {
+  const { log, say, prompts, takeNotes } = fixture([]);
+  say("user", "I'm vegetarian.", T0);
+  expect(await takeNotes(T0 + NOTE_IDLE_MS * 2)).toBe(0);
+  expect(prompts).toEqual([]);
+  expect(log.state().notedAt).toEqual({ school: T0 });
+  log.close();
+});
+
+test("after a quiet chat, his own words save with Undo, guesses wait for review, and nothing is read twice", async () => {
+  const later = T0 + 60_000;
+  const answers: unknown[] = [];
+  const { log, say, prompts, takeNotes } = fixture(answers);
+  say("bot", "Older message.", T0);
+  await takeNotes(T0);
+  const mine = say("user", "Remember I'm vegetarian, and ST 370 HW19 is due Oct 29.", later);
+  const relay = say("user", "(From the Mac setup thread) He wants dark mode everywhere.", later + 1);
+  const reply = say("bot", "Noted. Moodle's Panopto videos need a normal tab.", later + 2);
+  const answer = {
+    facts: [
+      { text: "He is vegetarian.", scope: "global", said: true, itemId: mine, quote: "I'm vegetarian" },
+      {
+        text: "ST 370 HW19 is due October 29.",
+        scope: "bot",
+        said: true,
+        itemId: mine,
+        quote: "ST 370 HW19 is due Oct 29",
+        until: "2026-10-29",
+      },
+      { text: "He wants dark mode everywhere.", scope: "global", said: true, itemId: relay, quote: "dark mode" },
+      {
+        text: "Panopto videos on Moodle need a normal tab.",
+        scope: "bot",
+        said: true,
+        itemId: reply,
+        quote: "Panopto",
+      },
+      { text: "He likes oat milk.", scope: "global", said: true, itemId: mine, quote: "oat milk" },
+      { text: "His Duo code is 482913.", scope: "bot", said: true, itemId: mine, quote: "vegetarian" },
+    ],
+  };
+  answers.push(answer);
+  expect(await takeNotes(later + NOTE_IDLE_MS - 1)).toBe(0);
+  expect(prompts).toEqual([]);
+  expect(await takeNotes(later + NOTE_IDLE_MS + 5)).toBe(5);
+  expect(prompts[0]).toContain(`[${mine}] him: Remember I'm vegetarian`);
+  expect(prompts[0]).not.toContain("Older message.");
+
+  const facts = Object.values(log.state().facts);
+  expect(facts.map((f) => [f.scope, f.text, f.source, f.until ?? null])).toEqual([
+    [TEAM, "He is vegetarian.", "you said it in chat", null],
+    [
+      "school",
+      "ST 370 HW19 is due October 29.",
+      "you said it in chat",
+      new Date(2026, 9, 29, 23, 59, 59, 999).getTime(),
+    ],
+  ]);
+  const notes = log.state().bots.school!.items.filter((item) => item.kind === "note");
+  expect(notes.map((item) => (item.kind === "note" ? [item.text, item.factId] : null))).toEqual([
+    ["Remembered: He is vegetarian.", facts[0]!.id],
+    ["Remembered: ST 370 HW19 is due October 29.", facts[1]!.id],
+  ]);
+  expect(Object.values(log.state().tidy).map((p) => [p.kind, p.text, p.scope])).toEqual([
+    ["add", "He wants dark mode everywhere.", TEAM],
+    ["add", "Panopto videos on Moodle need a normal tab.", "school"],
+    ["add", "He likes oat milk.", TEAM],
+  ]);
+  expect(log.state().notedAt.school).toBe(later + 2);
+  expect(await takeNotes(later + NOTE_IDLE_MS * 3)).toBe(0);
+  expect(prompts).toHaveLength(1);
+  log.close();
+});
+
+test("a correction in his words updates the old fact; Undo and Remember work from the chat and the Memory page", async () => {
+  const later = T0 + 60_000;
+  const answers: unknown[] = [];
+  const { log, id, say, takeNotes } = fixture(answers);
+  say("bot", "Hi.", T0);
+  await takeNotes(T0);
+  log.append({
+    type: "fact.added",
+    fact: { id: "old", scope: "school", text: "Office hours are Monday.", source: "Moodle", at: T0, pinned: false },
+  });
+  const mine = say("user", "Office hours moved to Tuesday 2 PM.", later);
+  answers.push({
+    facts: [
+      {
+        text: "Office hours are Tuesday at 2 PM.",
+        scope: "bot",
+        said: true,
+        itemId: mine,
+        quote: "moved to Tuesday 2 PM",
+        replaces: "old",
+      },
+      { text: "He prefers afternoon office hours.", scope: "bot", said: false },
+    ],
+  });
+  expect(await takeNotes(later + NOTE_IDLE_MS)).toBe(2);
+  expect(log.state().facts.old).toMatchObject({
+    text: "Office hours are Tuesday at 2 PM.",
+    source: "you said it in chat",
+  });
+  const notes = log.state().bots.school!.items.filter((item) => item.kind === "note");
+  expect(notes.map((item) => (item.kind === "note" ? item.text : ""))).toEqual([
+    "Updated memory: Office hours are Tuesday at 2 PM.",
+  ]);
+  const proposal = Object.values(log.state().tidy)[0]!;
+  log.append(...decide(log.state(), { type: "tidy.resolve", proposalId: proposal.id, accept: true }, later, id));
+  const added = Object.values(log.state().facts).find((f) => f.text === "He prefers afternoon office hours.");
+  expect(added).toMatchObject({ scope: "school", source: "learned from chat", pinned: false });
+  log.append(...decide(log.state(), { type: "fact.remove", factId: added!.id }, later, id));
+  expect(log.state().facts[added!.id]).toBeUndefined();
+  log.close();
+});
+
+test("a bot mid-turn isn't read until its turn ends and the chat has been quiet", async () => {
+  const { log, say, prompts, takeNotes } = fixture([]);
+  say("bot", "Hi.", T0);
+  await takeNotes(T0);
+  say("user", "I'm vegetarian.", T0 + 1000);
+  log.append({ type: "turn.started", botId: "school", turnId: "t1", harness: "claude" });
+  expect(await takeNotes(T0 + 1000 + NOTE_IDLE_MS * 2)).toBe(0);
+  expect(prompts).toEqual([]);
+  log.close();
+});

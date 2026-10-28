@@ -1,4 +1,4 @@
-import { untilLabel } from "@chitti/core/memory.logic";
+import { proposalButtons, proposalTitle, untilLabel } from "@chitti/core/memory.logic";
 import { type Fact, TEAM } from "@chitti/core/protocol";
 import { Check, Pencil, Pin, Plus, Trash2, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
@@ -159,13 +159,7 @@ export function MemoryPage({ phone }: { phone: boolean }) {
         const old = p.factIds.map((id) => state.facts[id]).filter(Boolean) as Fact[];
         return (
           <div key={p.id} className="review">
-            <b>
-              {p.kind === "merge"
-                ? `Last night's tidy wants to merge ${old.length} facts`
-                : p.kind === "forget"
-                  ? "Last night's tidy wants to forget this"
-                  : "Last night's tidy wants to reword this"}
-            </b>
+            <b>{proposalTitle(p, old.length)}</b>
             <div>
               {old
                 .filter((f) => f.text !== p.text)
@@ -182,14 +176,14 @@ export function MemoryPage({ phone }: { phone: boolean }) {
                 className="btn pri"
                 onClick={() => client.send({ type: "tidy.resolve", proposalId: p.id, accept: true })}
               >
-                {p.kind === "merge" ? "Merge" : p.kind === "forget" ? "Forget" : "Reword"}
+                {proposalButtons(p).accept}
               </button>
               <button
                 type="button"
                 className="btn"
                 onClick={() => client.send({ type: "tidy.resolve", proposalId: p.id, accept: false })}
               >
-                {p.kind === "merge" ? "Keep both" : "Keep it"}
+                {proposalButtons(p).reject}
               </button>
             </div>
           </div>
