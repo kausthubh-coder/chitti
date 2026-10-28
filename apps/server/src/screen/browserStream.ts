@@ -1,7 +1,7 @@
 import { type BrowserInput, type BrowserMessage, browserResource, HUMAN, type Lease } from "@chitti/core/protocol";
 import type { Cdp } from "../logins/cdp.ts";
 import type { Target } from "../logins/chittiChrome.ts";
-import { browserPage, KEYS } from "./browsers.logic.ts";
+import { browserPage, KEYS, seenPageIds } from "./browsers.logic.ts";
 import type { Browsers } from "./browsers.ts";
 
 type Viewer = { width: number; send: (message: BrowserMessage) => void };
@@ -69,7 +69,7 @@ function botStream(deps: StreamDeps, botId: string) {
     return disconnecting;
   }
 
-  async function attach(chrome: NonNullable<Awaited<ReturnType<Browsers["peek"]>>>, next: Target) {
+  async function attach(chrome: NonNullable<Awaited<ReturnType<Browsers["peek"]>>>, next: Target, hidden: boolean) {
     await detach();
     const attaching = generation;
     const connection = await chrome.connect(next);
@@ -78,6 +78,7 @@ function botStream(deps: StreamDeps, botId: string) {
       return;
     }
     width = Math.max(...[...viewers].map((v) => v.width));
+    if (hidden) await connection.send("Page.bringToFront");
     cdp = connection;
     target = next;
     const metrics = await connection.send<{ cssLayoutViewport: { clientWidth: number; clientHeight: number } }>(
@@ -135,7 +136,7 @@ function botStream(deps: StreamDeps, botId: string) {
       if (cdp && pages.length > 1 && !pinned) await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
       const active = chrome && pages.length > 1 ? await chrome.activePage(pages) : null;
       const next = browserPage(pages, active?.id ?? null, pinned, target?.id ?? null, previousIds);
-      previousIds = new Set(pages.map((p) => p.id));
+      previousIds = seenPageIds(pages);
       if (!chrome || !next) {
         await detach();
         broadcast({ type: "status", message: "The browser opens when this bot needs it." });
@@ -148,7 +149,7 @@ function botStream(deps: StreamDeps, botId: string) {
         await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
         return;
       }
-      await attach(chrome, next);
+      await attach(chrome, next, pages.length > 1 && next.id !== active?.id);
     } catch {
       await detach();
       if (viewers.size) broadcast({ type: "status", message: "Waiting for the browser connection…" });

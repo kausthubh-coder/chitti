@@ -1,5 +1,14 @@
 # Chitti: Codex browser, computer use, credentials, and approvals
 
+## Proven on the Mac, 2026-10-27
+
+- A bare `codex app-server` with Chitti's Codex home drives Chrome through ChatGPT's extension. The runtime (`@oai/browser-desktop`) finds browsers as Unix sockets in `/tmp/codex-browser-use/`, one per extension host; `BROWSER_USE_BACKEND_PATHS` limits it to the listed sockets. Without it, a bot's `cua_repl` sees every Chrome with the extension, including his own.
+- The extension loads into any `--user-data-dir` Chrome with CDP `Extensions.loadUnpacked` (Chrome 155, no extra flag), keeping its ID because the manifest's `key` comes from the Web Store CRX header. It needs `NativeMessagingHosts/com.openai.codexextension.json` inside that profile. It doesn't survive a restart, so Chitti loads it at every launch.
+- The extension host checks the caller's audit token and code signature (OpenAI team `2DC432GLL2`, `node_repl`, `com.openai.codex*`). A relay through another process is refused with "Browser is not available"; a symlink works.
+- `cua_repl` needs `_meta["x-codex-turn-metadata"]` (`session_id`, `turn_id`) on every call, and asks per site through MCP elicitation (`connector_id: "browser-use"`, `tool_name: "access_browser_origin"`). Claude Code doesn't send the metadata, and the Agent SDK's Claude Code sends a `server/discover` probe that `cua_repl` rejects before `initialize`.
+- A CDP backend type exists in the runtime, but its server ships only in OpenAI's training setup.
+- Extension tabs open in the background, so the window's visible tab stays `about:blank` until something brings the bot's tab forward.
+
 Research date: **2026-10-24**. Recommendation: use the bundled Chrome integration on the real Mac, preserve its signed-in sessions, serialize desktop work, and show screenshots or Screen Sharing only when needed. **Do not yet assume that a standalone `codex app-server` client receives the desktop app's browser services, permission prompts, or secure login delivery.** Those are the main integration gaps.
 
 This is read-only research, not a working Mac deployment. The Mac mini, macOS 26.4, `agent` vault, service account, and 45 items are user-provided facts, not independently verified. No passwords, tokens, `auth.json`, or `secrets/` were read. Only this report was written.

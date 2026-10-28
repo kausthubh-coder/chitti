@@ -28,7 +28,12 @@ test("the bots' Codex home links his sign-in, turns plugins off and keeps only c
   installComputerUse(realHome, "26.1021.2", "new-node");
   mkdirSync(join(dir, "plugins", "cache", "openai-curated-remote", "github"), { recursive: true });
 
-  expect(prepareCodexHome(dir, realHome)).toEqual({ dir, home: join(dir, "home"), computerUse: true });
+  expect(prepareCodexHome(dir, realHome)).toEqual({
+    dir,
+    home: join(dir, "home"),
+    computerUse: true,
+    cuaRepl: { command: "new-node", args: [], env: { CUA_REPL_ENABLED_SURFACES: "computer", HOME: realHome } },
+  });
   expect(readlinkSync(join(dir, "auth.json"))).toBe(join(realHome, ".codex", "auth.json"));
   const config = readFileSync(join(dir, "config.toml"), "utf8");
   expect(config).toContain("plugins = false");
@@ -41,7 +46,7 @@ test("without the computer use plugin the bots' Codex gets no MCP servers and no
   const { realHome, dir } = fakeHome();
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "hooks.json"), "{}");
-  expect(prepareCodexHome(dir, realHome).computerUse).toBe(false);
+  expect(prepareCodexHome(dir, realHome)).toMatchObject({ computerUse: false, cuaRepl: null });
   expect(readFileSync(join(dir, "config.toml"), "utf8")).not.toContain("mcp_servers");
   expect(existsSync(join(dir, "hooks.json"))).toBe(false);
 });

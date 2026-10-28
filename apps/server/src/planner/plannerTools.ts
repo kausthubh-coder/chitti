@@ -279,7 +279,7 @@ export function plannerTools(deps: {
       await deps.openSignIn(url, ctx.botId);
       return [
         `Sign-in address (valid 30 minutes): ${url}`,
-        "Opened kriyan's sign-in in a new tab in Chitti's Chrome. Finish it with your chitti_chrome tools, one page at a time:",
+        "Opened kriyan's sign-in in a new tab in Chitti's Chrome. Finish it with your browser tool, one page at a time:",
         "- Kriyan's sign-in page: choose Continue with Google. His kriyan account is kausthubh2007@gmail.com.",
         "- Google: if it lists kausthubh2007@gmail.com, pick it. On the email page type kausthubh2007@gmail.com yourself; on the password page call sign_in with site 'accounts.google.com'.",
         "- Google 'Verifying it's you' asking for a passkey: don't wait on the passkey, it times out on the Mac within a minute. Click 'Try another way', then choose 'Tap Yes on your phone or tablet' (a Google prompt on his phone). If Google offers no phone option, choose the passkey again and post the card right away.",

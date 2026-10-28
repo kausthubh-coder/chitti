@@ -30,13 +30,15 @@ test("an MCP server from a plugin becomes TOML tables, nested tables after the k
   ]);
 });
 
-test("the bots' config turns plugins off and adds only the computer use server", () => {
+test("the bots' config turns plugins off and adds computer use for the Mac's apps only", () => {
   const withCu = codexHomeConfig("/Users/me", { server, hooks });
   expect(withCu).toStartWith(
     'project_root_markers = []\n\n[features]\napps = false\nplugins = false\n\n[shell_environment_policy]\nset = { HOME = "/Users/me" }\n\n[mcp_servers.cua_repl]\n',
   );
   expect(withCu.match(/^\[mcp_servers\.[a-z_]+\]$/gm)).toEqual(["[mcp_servers.cua_repl]"]);
-  expect(withCu).toContain('[mcp_servers.cua_repl."env"]\n"CODEX_HOME" = "/Users/me/.codex"\n"HOME" = "/Users/me"\n');
+  expect(withCu).toContain(
+    '[mcp_servers.cua_repl."env"]\n"CODEX_HOME" = "/Users/me/.codex"\n"CUA_REPL_ENABLED_SURFACES" = "computer"\n"HOME" = "/Users/me"\n',
+  );
   expect(codexHomeConfig("/Users/me", null)).not.toContain("mcp_servers");
 });
 

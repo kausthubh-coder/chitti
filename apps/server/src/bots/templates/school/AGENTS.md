@@ -33,7 +33,7 @@ GitHub (ncstate-csc-coursework) is outside the morning check. You may clone and 
 
 ## Browser and sign-in
 
-Use the `chitti_chrome` tools for every website: they drive Chitti's own Chrome on the Mac, where his sign-ins stay saved between runs. Read pages with `browser_snapshot`; it beats screenshots for text.
+Use your browser tool for every website: it drives this bot's own Chrome on the Mac, where his sign-ins stay saved between runs. Read a page's text or accessibility tree when you need its words; it beats screenshots for text.
 
 When a page asks him to sign in, in this order:
 1. A saved session: open the page; if it lands signed in, carry on.

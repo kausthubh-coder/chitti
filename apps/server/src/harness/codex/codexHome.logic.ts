@@ -17,6 +17,10 @@ export function tomlTable(name: string, table: JsonTable): string[] {
   return lines;
 }
 
+export function macAppsEnv(server: JsonTable, realHome: string) {
+  return { ...(isTable(server.env) ? server.env : {}), CUA_REPL_ENABLED_SURFACES: "computer", HOME: realHome };
+}
+
 export function codexHomeConfig(realHome: string, computerUse: ComputerUse | null): string {
   return [
     "project_root_markers = []",
@@ -31,7 +35,7 @@ export function codexHomeConfig(realHome: string, computerUse: ComputerUse | nul
     ...(computerUse
       ? tomlTable(`mcp_servers.${COMPUTER_USE_SERVER}`, {
           ...computerUse.server,
-          env: { ...(isTable(computerUse.server.env) ? computerUse.server.env : {}), HOME: realHome },
+          env: macAppsEnv(computerUse.server, realHome),
         })
       : []),
   ].join("\n");

@@ -21,7 +21,7 @@ const codexHome = config.harness === "fake" ? null : prepareCodexHome(join(confi
 if (codexHome && !codexHome.computerUse)
   report("bots' Codex has no computer use: ChatGPT's unified-computer-use plugin isn't in ~/.codex/plugins/cache");
 const harnesses = codexHome
-  ? { codex: new CodexHarness(report, undefined, codexHome), claude: new ClaudeHarness(report) }
+  ? { codex: new CodexHarness(report, undefined, codexHome), claude: new ClaudeHarness(report, codexHome.cuaRepl) }
   : { codex: new FakeHarness("codex", 400), claude: new FakeHarness("claude", 400) };
 const kriyanSignIn = kriyanAuth({ file: join(config.home, "kriyan-oauth.json") });
 const chitti = createChitti({

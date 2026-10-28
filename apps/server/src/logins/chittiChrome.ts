@@ -90,6 +90,7 @@ export function chittiChrome(opts: { profileDir: string; binary?: string; headle
         "--no-default-browser-check",
         "--window-size=1280,800",
         "--disable-blink-features=AutomationControlled",
+        "--silent-debugger-extension-api",
         ...(opts.headless ? ["--headless=new"] : []),
         "about:blank",
       ],
@@ -126,10 +127,25 @@ export function chittiChrome(opts: { profileDir: string; binary?: string; headle
     get endpoint() {
       return base();
     },
+    get pid() {
+      return owner;
+    },
     launch,
     attach,
     running,
     version: () => json<{ webSocketDebuggerUrl: string }>("/json/version"),
+    async send<T>(method: string, params: Record<string, unknown> = {}) {
+      const cdp = new Cdp((await json<{ webSocketDebuggerUrl: string }>("/json/version")).webSocketDebuggerUrl);
+      try {
+        await cdp.ready;
+        return await cdp.send<T>(method, params);
+      } finally {
+        cdp.close();
+      }
+    },
+    async close(target: Target) {
+      await fetch(`${base()}/json/close/${target.id}`, { signal: AbortSignal.timeout(5000) }).catch(() => {});
+    },
     async quit() {
       const pid = owner;
       if (await running()) {

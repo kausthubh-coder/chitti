@@ -13,7 +13,6 @@ import { decide } from "./commands/commands.logic.ts";
 import type { Executor } from "./connections/executor.ts";
 import { gatewayTools } from "./connections/gatewayTools.ts";
 import { openEventLog } from "./events/eventLog.ts";
-import { browserServer } from "./harness/browser.ts";
 import type { Harness } from "./harness/harness.ts";
 import { pausedByTakeOver } from "./leases/leases.logic.ts";
 import { createLeases } from "./leases/leases.ts";
@@ -39,6 +38,8 @@ import { routineTools } from "./routines/routineTools.ts";
 import { createBrowserStreams } from "./screen/browserStream.ts";
 import { needsBrowserTile } from "./screen/browsers.logic.ts";
 import { createBrowsers } from "./screen/browsers.ts";
+import { createBrowserUse } from "./screen/browserUse.ts";
+import { chatgptExtension } from "./screen/chatgptExtension.ts";
 import { createToolGateway } from "./tools/gateway.ts";
 import { openLedger } from "./usage/ledger.ts";
 import { usageView } from "./usage/usageView.ts";
@@ -73,6 +74,11 @@ export function createChitti(options: AppOptions) {
   }
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
   const browsers = createBrowsers({ home: options.home, headless: options.headlessChrome, report: options.report });
+  const extension = options.browse ? chatgptExtension({ home: options.home, report: options.report }) : null;
+  extension?.prefetch().catch((error) => options.report?.(String(error)));
+  const browserUse = extension
+    ? createBrowserUse({ home: options.home, chromeFor: browsers.chromeFor, extension })
+    : null;
   const cards = createCards(log, newId, CARD_WAIT_MS, {
     leaving: async (host, botId) => {
       const chrome = await browsers.peek(botId);
@@ -103,8 +109,15 @@ export function createChitti(options: AppOptions) {
     leases,
     harnesses: options.harnesses,
     tools: (botId, role) => gateway.endpoint(botId, role),
-    browser: options.browse
-      ? async (botId, cwd) => browserServer(`${options.toolsBaseUrl}/api/browsers/${botId}/cdp`, join(cwd, "browser"))
+    browser: browserUse
+      ? (botId) =>
+          browserUse.socketFor(botId).then(
+            (socket) => ({ socket }),
+            (error) => {
+              options.report?.(`${botId}'s Chrome isn't ready for browser use: ${error}`);
+              throw error;
+            },
+          )
       : undefined,
     home: options.home,
     sharedSkills: options.sharedSkills ?? null,
@@ -326,6 +339,7 @@ export function createChitti(options: AppOptions) {
     },
     async close() {
       await runner.close();
+      await browserUse?.close();
       await browsers.close();
       for (const harness of Object.values(options.harnesses)) await harness?.close();
       ledger.close();
