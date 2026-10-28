@@ -175,6 +175,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li><a href="#s8">Sign-in cards and the vault</a></li>
 <li><a href="#s9">Cards, notifications, the phone</a></li>
 <li><a href="#calls">Calls</a></li>
+<li><a href="#plugins">Chitti plugins</a></li>
 <li><a href="#s10">Sync, routines, deploys</a></li>
 <li><a href="#s11">What changed tonight</a></li>
 <li><a href="#s12">Gaps and decisions</a></li>
@@ -675,6 +676,14 @@ For websites use your browser tool (chitti_chrome) … Never drive Chrome throug
 </ol>
 <p class="files"><b>Files to change it:</b> <code>packages/core/src/phone.logic.ts</code> (catalog, defaults, <code>looksSecret</code>), <code>phone/phone.ts</code> (cards, queue, waits), <code>phone/phone.logic.ts</code> (arguments, wording), <code>phone/phoneTools.ts</code>, <code>apps/android/modules/chitti-notifications/</code> (<code>ChittiPhone</code>, <code>PhoneActions</code>, <code>ChittiAlarms</code>, <code>ChittiNotificationListener</code>), <code>apps/android/src/app/phone.tsx</code>, the Phone section of <code>apps/web/src/features/connections/ConnectionsPage.tsx</code>.</p>
 
+<h2 id="plugins">Chitti plugins: handoffs and T3 Code</h2>
+<p>Plugins are Chitti's own optional powers. He turns each one on or off for all of Chitti and gives it to chosen bots on the Connections page. A plugin is an app key <code>plugin.&lt;id&gt;</code>, like accounts and phone plugins. A tool belongs to a plugin through its <code>available</code> check, and the gateway leaves it out of <code>tools/list</code> and refuses the call unless the plugin is on and the bot has the key. Rules are Allow, Ask or Never per tool group (<code>pluginRuleFor</code>); Ask posts an approval card and waits.</p>
+<ol>
+<li><b>Handoffs.</b> <code>ask_bot</code> appends <code>handoff.asked</code> and sends the other bot "[from jarvis, handoff h1] …". That bot gets <code>reply_bot</code> while a handoff to it is open, even without the plugin, and its answer goes back as "[school] Answer to your handoff h1 …". Both chats show a note from the reducer.</li>
+<li><b>T3 Code.</b> <code>t3/t3.ts</code> runs the <code>t3 thread</code> command line on the Mac (<code>--json</code>, the JSON is the last line because T3 prints warnings first). <code>t3_start</code> starts a thread in a worktree on <code>CHITTI_T3_MODEL</code> and records a <code>t3.thread</code> event. Every minute <code>poll()</code> reads each active thread and tells its bot, with a "[T3] …" message, when the thread finishes a turn, waits on him, opens a PR, or the PR is merged or closed (<code>threadNews</code>). <code>t3_merge</code> asks him first by default, then tells the thread to merge once CI is green.</li>
+</ol>
+<p class="files"><b>Files to change it:</b> <code>packages/core/src/plugins.logic.ts</code> (the list, groups, defaults), <code>plugins/plugins.ts</code> (the gate and rules), <code>handoff/handoffTools.ts</code>, <code>t3/t3.ts</code>, <code>t3/t3.logic.ts</code>, <code>t3/t3Tools.ts</code>, <code>tools/gateway.ts</code> (<code>available</code>), the Plugins section of <code>apps/web/src/features/connections/ConnectionsPage.tsx</code> and <code>apps/android/src/app/connections.tsx</code>.</p>
+
 <!-- 10 -->
 <h2 id="s10"><span class="n">10</span>Sync, routines, deploys</h2>
 <p>These didn't change tonight, apart from one guard.</p>
@@ -775,6 +784,7 @@ For websites use your browser tool (chitti_chrome) … Never drive Chrome throug
 <tr><td>Session recap</td><td><code>handoff()</code>, <code>HANDOFF_ITEMS</code> in <code>bots/instructions.logic.ts</code></td></tr>
 <tr><td>What bots' Codex loads</td><td><code>harness/codex/codexHome.logic.ts</code> (<code>codexHomeConfig</code>)</td></tr>
 <tr><td>Step titles in chat</td><td><code>harness/steps.logic.ts</code></td></tr>
+<tr><td>A new plugin bots can be given</td><td>An entry in <code>packages/core/src/plugins.logic.ts</code>, and tools with <code>available: gate.available("&lt;id&gt;")</code> in the gateway list in <code>app.ts</code></td></tr>
 <tr><td>A new Chitti tool</td><td>A <code>defineTool</code> in the feature's <code>*Tools.ts</code>, added to the gateway list in <code>app.ts</code>; <code>managerOnly</code> if Sol shouldn't have it</td></tr>
 <tr><td>How a call sounds and what it knows</td><td><code>callPrompt</code>, <code>contextItems</code>, <code>VOICES</code> in <code>calls/calls.logic.ts</code></td></tr>
 <tr><td>When a bot may phone you</td><td>The <code>call_me</code> description in <code>calls/callTools.ts</code> and the manager role text</td></tr>

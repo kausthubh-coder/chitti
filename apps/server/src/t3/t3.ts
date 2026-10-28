@@ -1,0 +1,147 @@
+import { existsSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
+import type { T3Thread } from "@chitti/core/protocol";
+import type { EventLog } from "../events/eventLog.ts";
+import { lastJson, type RawMessage, type RawThread, stillActive, threadNews, toThread } from "./t3.logic.ts";
+
+export type T3Options = { bin: string; baseDir: string | null; projects: string; model: string | null };
+
+export type T3 = ReturnType<typeof createT3>;
+
+const COMMAND_MS = 60_000;
+
+export function createT3(
+  options: T3Options,
+  deps: { log: EventLog; tell: (botId: string, text: string) => void; report?: (line: string) => void },
+) {
+  const { log } = deps;
+
+  async function run(args: string[], stdin: string | null = null): Promise<unknown> {
+    const proc = Bun.spawn(
+      [
+        options.bin,
+        ...args.slice(0, 2),
+        "--json",
+        ...(options.baseDir ? ["--base-dir", options.baseDir] : []),
+        ...args.slice(2),
+      ],
+      { stdin: stdin === null ? "ignore" : new Blob([stdin]), stdout: "pipe", stderr: "pipe" },
+    );
+    const timer = setTimeout(() => proc.kill(), COMMAND_MS);
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]).finally(() => clearTimeout(timer));
+    try {
+      return lastJson(stdout);
+    } catch (error) {
+      const why =
+        (stderr.trim() || stdout.trim())
+          .split("\n")
+          .find((l) => /error|not found|failed|no such/i.test(l))
+          ?.trim() ?? `exit ${code}`;
+      throw new Error(code === 0 ? (error as Error).message : `T3 Code failed: ${why}`);
+    }
+  }
+
+  function projectPath(project: string): string {
+    const path = isAbsolute(project) ? project : resolve(join(options.projects, project));
+    if (!existsSync(path)) throw new Error(`No project folder at ${path}.`);
+    return path;
+  }
+
+  async function show(threadId: string, messages = 3) {
+    const result = (await run(["thread", "show", threadId, "--messages", String(messages)])) as {
+      thread: RawThread & { projectId: string };
+      messages: RawMessage[];
+    };
+    return result;
+  }
+
+  function record(thread: T3Thread) {
+    const before = log.state().t3Threads[thread.id];
+    if (
+      before &&
+      before.status === thread.status &&
+      before.waiting === thread.waiting &&
+      before.pr?.state === thread.pr?.state &&
+      before.pr?.url === thread.pr?.url &&
+      before.botId === thread.botId
+    )
+      return before;
+    log.append({ type: "t3.thread", thread });
+    return before;
+  }
+
+  async function check(tracked: T3Thread) {
+    const { thread, messages } = await show(tracked.id, 1);
+    const next = toThread(thread, tracked.botId, tracked.project);
+    const before = record(next);
+    const reply = messages.findLast((m) => m.role === "assistant")?.text ?? null;
+    const news = threadNews(before, next, reply);
+    if (news) deps.tell(tracked.botId, news);
+  }
+
+  let polling = false;
+  async function poll() {
+    if (polling) return;
+    polling = true;
+    try {
+      for (const tracked of Object.values(log.state().t3Threads).filter(stillActive))
+        await check(tracked).catch((error) => deps.report?.(`T3 check of ${tracked.id} failed: ${error}`));
+    } finally {
+      polling = false;
+    }
+  }
+
+  return {
+    available: () => existsSync(options.bin) || !options.bin.includes("/"),
+    poll,
+    async list(project: string) {
+      return (await run(["thread", "list", "--project", projectPath(project)])) as RawThread[];
+    },
+    show,
+    async start(
+      botId: string,
+      input: { project: string; task: string; worktree?: string; branch?: string; title?: string },
+    ) {
+      const path = projectPath(input.project);
+      const model = options.model?.split("/");
+      const started = (await run(
+        [
+          "thread",
+          "start",
+          ...(input.worktree ? ["--worktree", input.worktree] : []),
+          ...(input.branch ? ["--branch", input.branch] : []),
+          ...(input.title ? ["--title", input.title] : []),
+          ...(model?.length === 2 ? ["--provider", model[0]!, "--model", model[1]!] : []),
+          path,
+          "-",
+        ],
+        input.task,
+      )) as { threadId?: string };
+      if (!started.threadId) throw new Error("T3 Code started a thread but didn't say its id.");
+      record({
+        id: started.threadId,
+        botId,
+        title: input.title ?? input.task.split("\n")[0]!.slice(0, 80),
+        project: input.project,
+        status: "running",
+        waiting: false,
+        pr: null,
+        updatedAt: new Date().toISOString(),
+      });
+      return started.threadId;
+    },
+    async send(botId: string, threadId: string, message: string) {
+      await run(["thread", "send", threadId, "-"], message);
+      const known = log.state().t3Threads[threadId];
+      const { thread } = await show(threadId, 0);
+      record({
+        ...toThread(thread, known?.botId ?? botId, known?.project ?? thread.worktreePath ?? ""),
+        status: "running",
+      });
+    },
+  };
+}

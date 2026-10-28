@@ -35,6 +35,7 @@ const chitti = createChitti({
   sharedSkills: config.sharedSkills,
   executor: executorFromSecrets(config.secretsDir),
   t3Db: config.t3Db,
+  t3: config.t3,
   logins: {
     source: onePassword(),
     passkeys: passkeyStore(join(config.home, "passkeys.enc"), keychainKey()),
@@ -59,6 +60,7 @@ chitti.phone.onWake(push.wakePhone);
 const sampleLimits = () => chitti.runner.refreshLimits().catch(() => {});
 sampleLimits();
 const sampler = setInterval(sampleLimits, 120_000);
+const t3Poller = setInterval(() => chitti.t3?.poll(), 60_000);
 const scheduler = createScheduler({ log: chitti.log, home: config.home, tidy: chitti.tidy, report });
 console.log(
   `chitti listening on http://${server.hostname}:${server.port} (home ${config.home}, harnesses ${config.harness}, push ${push.enabled ? "fcm" : "off: no firebase-service-account.json"})`,
@@ -67,6 +69,7 @@ console.log(
 const shutdown = async () => {
   scheduler.stop();
   clearInterval(sampler);
+  clearInterval(t3Poller);
   server.stop();
   await chitti.close();
   process.exit(0);

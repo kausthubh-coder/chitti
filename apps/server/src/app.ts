@@ -16,6 +16,7 @@ import { decide } from "./commands/commands.logic.ts";
 import type { Executor } from "./connections/executor.ts";
 import { gatewayTools } from "./connections/gatewayTools.ts";
 import { openEventLog } from "./events/eventLog.ts";
+import { handoffTools } from "./handoff/handoffTools.ts";
 import type { Harness } from "./harness/harness.ts";
 import { pausedByTakeOver } from "./leases/leases.logic.ts";
 import { createLeases } from "./leases/leases.ts";
@@ -38,6 +39,7 @@ import { createPhone } from "./phone/phone.ts";
 import { phoneTools } from "./phone/phoneTools.ts";
 import type { Kriyan, KriyanAuth } from "./planner/kriyan.ts";
 import { plannerTools } from "./planner/plannerTools.ts";
+import { pluginGate } from "./plugins/plugins.ts";
 import { latestAndroidRelease } from "./releases/releases.ts";
 import { routineTools } from "./routines/routineTools.ts";
 import { createBrowserStreams } from "./screen/browserStream.ts";
@@ -45,6 +47,8 @@ import { needsBrowserTile } from "./screen/browsers.logic.ts";
 import { createBrowsers } from "./screen/browsers.ts";
 import { createBrowserUse } from "./screen/browserUse.ts";
 import { chatgptExtension } from "./screen/chatgptExtension.ts";
+import { createT3, type T3Options } from "./t3/t3.ts";
+import { t3Tools } from "./t3/t3Tools.ts";
 import { createToolGateway } from "./tools/gateway.ts";
 import { openLedger } from "./usage/ledger.ts";
 import { usageView } from "./usage/usageView.ts";
@@ -66,6 +70,7 @@ export type AppOptions = {
   ask?: Ask;
   compactAfterMs?: number;
   t3Db?: string;
+  t3?: T3Options | null;
   report?: (line: string) => void;
 };
 
@@ -185,7 +190,14 @@ export function createChitti(options: AppOptions) {
         },
       })
     : null;
+  const gate = pluginGate(log, cards, newId);
+  const tellBot = (botId: string, text: string) => {
+    runner.send(botId, text);
+  };
+  const t3 = options.t3 ? createT3(options.t3, { log, tell: tellBot, report: options.report }) : null;
   const gateway = createToolGateway(options.toolsBaseUrl, [
+    ...handoffTools({ log, gate, tell: tellBot, newId }),
+    ...t3Tools({ log, gate, t3: () => t3 }),
     ...cards.tools,
     ...botTools(log, runner),
     ...chatTools(log, newId),
@@ -336,6 +348,7 @@ export function createChitti(options: AppOptions) {
     watchBrowser: browserStreams.watch,
     gateway,
     phone,
+    t3,
     signIns,
     skills: () => listSharedSkills(options.sharedSkills ?? null),
     androidRelease: () => latestAndroidRelease(options.home),

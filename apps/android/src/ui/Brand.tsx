@@ -1,6 +1,7 @@
 import { BRANDS } from "@chitti/core/brands";
 import { pluginOfApp } from "@chitti/core/phone.logic";
-import { Smartphone } from "lucide-react-native";
+import { chittiPluginOfApp } from "@chitti/core/plugins.logic";
+import { ArrowLeftRight, Code2, Smartphone } from "lucide-react-native";
 import { Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { FONTS } from "../lib/theme";
@@ -8,9 +9,11 @@ import { FONTS } from "../lib/theme";
 export function Brand({ name, size = 32 }: { name: string; size?: number }) {
   const mark = BRANDS[name];
   const phone = pluginOfApp(name);
+  const plugin = chittiPluginOfApp(name);
+  const PluginIcon = plugin?.id === "t3" ? Code2 : ArrowLeftRight;
   return (
     <View
-      accessibilityLabel={phone ? `${phone.name} on your phone` : name}
+      accessibilityLabel={phone ? `${phone.name} on your phone` : (plugin?.name ?? name)}
       style={{
         width: size,
         height: size,
@@ -22,7 +25,9 @@ export function Brand({ name, size = 32 }: { name: string; size?: number }) {
         borderColor: "rgba(0,0,0,0.08)",
       }}
     >
-      {phone ? (
+      {plugin ? (
+        <PluginIcon size={size * 0.56} color="#333" strokeWidth={1.75} />
+      ) : phone ? (
         <Smartphone size={size * 0.56} color="#333" strokeWidth={1.75} />
       ) : mark ? (
         <Svg width={size * 0.56} height={size * 0.56} viewBox="0 0 24 24">

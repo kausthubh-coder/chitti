@@ -14,6 +14,9 @@ export const emptyState = (): AppState => ({
   rules: {},
   activity: [],
   devices: {},
+  plugins: {},
+  handoffs: {},
+  t3Threads: {},
 });
 
 export const ACTIVITY_KEPT = 500;
@@ -87,6 +90,34 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         ...next,
         rules: { ...state.rules, [`${event.botId ? `${event.botId}:` : ""}${event.app}:${event.group}`]: event.action },
       };
+    case "plugin.set":
+      return { ...next, plugins: { ...state.plugins, [event.plugin]: event.on } };
+    case "handoff.asked": {
+      const h = { ...event.handoff, askedAt: event.at, answer: null, answeredAt: null };
+      const asked = { ...next, handoffs: { ...state.handoffs, [h.id]: h } };
+      return withNote(
+        withNote(asked, event, h.from, `Asked ${h.to}: ${gist(h.task)}`),
+        event,
+        h.to,
+        `${h.from} asked: ${gist(h.task)}`,
+      );
+    }
+    case "handoff.answered": {
+      const h = state.handoffs[event.handoffId];
+      if (!h) return next;
+      const answered = {
+        ...next,
+        handoffs: { ...state.handoffs, [h.id]: { ...h, answer: event.text, answeredAt: event.at } },
+      };
+      return withNote(
+        withNote(answered, event, h.to, `Answered ${h.from}`),
+        event,
+        h.from,
+        `${h.to} answered: ${gist(event.text)}`,
+      );
+    }
+    case "t3.thread":
+      return { ...next, t3Threads: { ...state.t3Threads, [event.thread.id]: event.thread } };
     case "device.registered":
       return { ...next, devices: { ...state.devices, [event.device.id]: event.device } };
     case "tool.used":
@@ -130,6 +161,11 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     }
   }
 }
+
+const gist = (text: string) => {
+  const line = plainLine(text);
+  return line.length > 140 ? `${line.slice(0, 139)}…` : line;
+};
 
 function withNote(state: AppState, event: ChittiEvent, botId: string, text: string): AppState {
   const s = state.bots[botId];

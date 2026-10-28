@@ -1,0 +1,26 @@
+# Chitti plugins
+
+## Sub-features
+
+- Plugins section on Connections (web and Android): each plugin has Turn on / Turn off for all of Chitti, the bots that may use it (`plugin.<id>` in a bot's `apps`), and Allow/Ask/Never per rule group.
+- A bot only gets a plugin's tools while the plugin is on and it has the key. Check with `tools/list` over the bot's MCP endpoint, as `handoff.test.ts` and `t3.test.ts` do.
+- Handoffs: `ask_bot` and `reply_bot`; notes in both chats; the answer reaches the asking bot as a `[bot]` message.
+- T3 Code: `t3_threads`, `t3_thread`, `t3_start`, `t3_send`, `t3_merge` (asks first). The watcher (`chitti.t3.poll()`, every 60 s from `main.ts`) tells the bot when a thread finishes, waits on him, opens a PR, or the PR is merged or closed. Threads bots started are listed in the T3 Code plugin's details.
+
+## How to get to it (user POV)
+
+Settings, then Connections, then Plugins near the bottom.
+
+## Driving it
+
+- UI: lab seed (`CHITTI_SEED=lab CHITTI_T3=none bun run dev`), then `node scripts/e2e/plugins.mjs <webUrl>`. It turns T3 Code on, gives it to school, sets the merge rule, checks `/api/state` after each step, and saves screenshots at 390 and 1440, light and dark, under `.agents/reports/plugins/`. It can be rerun on the same data.
+- Real T3 without touching his threads: start a throwaway T3 with `t3 serve --base-dir /tmp/<dir>/ --port <free port> --host 127.0.0.1` (note its PID), `git init` a tiny repo and `t3 project add <repo> --base-dir /tmp/<dir>`. Run Chitti with `CHITTI_T3_BASE_DIR=/tmp/<dir> CHITTI_PROJECTS=/tmp/<dir> CHITTI_T3_MODEL=claudeAgent/claude-haiku-5-5 bun run dev` on an empty `.chitti-dev/`.
+- Real handoff: create two bots, give one `plugin.handoff`, turn Handoffs on (`plugin.set` command), then ask the first to ask the second a question that needs no website. Read `/api/state`: `handoffs` has the answer, both chats have notes.
+
+## Gotchas
+
+- `t3` prints a database warning on stdout before the JSON; the client reads the last JSON line.
+- Put flags right after `thread <verb>`; the message goes on stdin with `-`.
+- A thread can finish within seconds, so a started or messaged thread is recorded as running and the next poll announces the finish.
+- Real T3's `/mcp` needs OAuth that finishes only over HTTPS or on the Mac's localhost; Chitti uses the CLI instead.
+- `/api/state` can hold characters Python's strict JSON parser rejects; use `json.loads(text, strict=False)` in quick checks.

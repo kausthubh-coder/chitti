@@ -1,0 +1,49 @@
+import { botMayUsePlugin, plugin, pluginApp, pluginOn, pluginRuleFor } from "@chitti/core/plugins.logic";
+import type { PluginId, ToolGroup } from "@chitti/core/protocol";
+import type { Cards } from "../cards/cards.ts";
+import type { EventLog } from "../events/eventLog.ts";
+
+export type PluginGate = ReturnType<typeof pluginGate>;
+
+export function pluginGate(log: EventLog, cards: Cards, newId: () => string) {
+  return {
+    available: (id: PluginId) => (botId: string) => {
+      const state = log.state();
+      return pluginOn(state, id) && botMayUsePlugin(state.bots[botId]?.bot.apps ?? [], id);
+    },
+    async allowed(
+      id: PluginId,
+      group: ToolGroup,
+      botId: string,
+      tool: string,
+      ask: { title: string; rows: [string, string][]; preview?: string },
+      signal: AbortSignal,
+    ): Promise<string | null> {
+      const record = (outcome: "allowed" | "approved" | "declined" | "refused") =>
+        log.append({
+          type: "tool.used",
+          use: { id: newId(), at: Date.now(), botId, app: pluginApp(id), tool, outcome },
+        });
+      const rule = pluginRuleFor(log.state(), id, group);
+      if (rule === "never") {
+        record("refused");
+        return `Kausthubh's rules don't allow "${plugin(id)?.groups[group] ?? group}". Tell him what you wanted to do instead.`;
+      }
+      if (rule === "ask") {
+        const answer = await cards.ask(
+          botId,
+          { type: "approval", action: "other", ...ask, confirm: "Allow", decline: "Don't" },
+          signal,
+        );
+        if (answer?.type !== "approve") {
+          record("declined");
+          return answer ? "Kausthubh said no. Don't do it." : "No answer yet. Tell him you're waiting on his OK.";
+        }
+        record("approved");
+        return null;
+      }
+      record("allowed");
+      return null;
+    },
+  };
+}
