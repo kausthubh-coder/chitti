@@ -1,15 +1,16 @@
 import Constants from "expo-constants";
 import { router } from "expo-router";
-import { ChevronLeft } from "lucide-react-native";
+import { Brain, ChevronLeft, ChevronRight, Gauge, KeyRound, type LucideIcon, Plug } from "lucide-react-native";
 import { useContext, useState } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../modules/chitti-notifications";
+import { feel } from "../lib/haptics";
 import { saveServer } from "../lib/server";
-import { getServer, switchServer, useChitti } from "../lib/store";
+import { getServer, serverChosen, switchServer, useChitti } from "../lib/store";
 import { type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../lib/theme";
 import { checkForUpdate, installUpdate, useUpdate } from "../lib/update";
-import { Button, Fab, Section, T } from "../ui/kit";
+import { Button, Divider, Fab, Panel, Section, T } from "../ui/kit";
 
 function AppVersion() {
   const { c } = useTheme();
@@ -44,6 +45,61 @@ function AppVersion() {
   );
 }
 
+const PLACES: {
+  path: "/connections" | "/passwords" | "/memory" | "/usage";
+  label: string;
+  line: string;
+  Icon: LucideIcon;
+}[] = [
+  { path: "/connections", label: "Connections", line: "Accounts bots can use, and your rules", Icon: Plug },
+  { path: "/passwords", label: "Passwords", line: "Logins from the 1Password agent vault", Icon: KeyRound },
+  { path: "/memory", label: "Memory", line: "What your bots remember, with sources", Icon: Brain },
+  { path: "/usage", label: "Usage limits", line: "Codex and Claude plan usage", Icon: Gauge },
+];
+
+function Places() {
+  const { c } = useTheme();
+  return (
+    <Panel>
+      {PLACES.map(({ path, label, line, Icon }, i) => (
+        <View key={path}>
+          {i ? <Divider /> : null}
+          <Pressable
+            onPress={() => {
+              feel.toggle();
+              router.push(path);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            android_ripple={{ color: c.line2 }}
+            style={{ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 64, paddingHorizontal: 16 }}
+          >
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 12,
+                backgroundColor: c.bubble,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Icon size={19} color={c.ink} strokeWidth={1.75} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <T v="label">{label}</T>
+              <T v="meta" color={c.ink3} lines={1}>
+                {line}
+              </T>
+            </View>
+            <ChevronRight size={18} color={c.ink3} strokeWidth={1.75} />
+          </Pressable>
+        </View>
+      ))}
+    </Panel>
+  );
+}
+
 export default function Settings() {
   const { c } = useTheme();
   const { status } = useChitti();
@@ -66,6 +122,7 @@ export default function Settings() {
         </Fab>
         <T v="head">Settings</T>
       </View>
+      {serverChosen() ? <Places /> : null}
       <Section title="The Mac" aside={status === "online" ? "connected" : status}>
         <TextInput
           value={server}

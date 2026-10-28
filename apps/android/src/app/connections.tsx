@@ -1,7 +1,7 @@
 import { canUse, toggleAccount } from "@chitti/core/access.logic";
 import type { RuleAction, ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
-import { ChevronDown, KeyRound } from "lucide-react-native";
+import { ChevronDown } from "lucide-react-native";
 import { useState } from "react";
 import { Linking, Pressable, TextInput, View } from "react-native";
 import { feel } from "../lib/haptics";
@@ -348,29 +348,6 @@ export default function Connections() {
               </View>
             );
           })}
-        </Panel>
-      </Section>
-      <Section title="Logins" aside={`1Password · ${v?.vault.name ?? "agent"} · ${v?.vault.items ?? 0}`}>
-        <Panel>
-          {(v?.logins ?? []).slice(0, 10).map((l, i) => (
-            <View key={l.host}>
-              {i ? <Divider /> : null}
-              <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingHorizontal: 16 }}
-              >
-                <Brand name={l.host.split(".").at(-2) ?? l.host} />
-                <View style={{ flex: 1 }}>
-                  <T v="label" style={{ fontSize: 15 }} lines={1}>
-                    {l.host}
-                  </T>
-                  <T v="meta" color={c.ink3}>
-                    {l.method === "passkey" ? "Chitti's passkey" : "Password from 1Password"}
-                  </T>
-                </View>
-                {l.method === "passkey" ? <KeyRound size={15} color={c.ink2} /> : null}
-              </View>
-            </View>
-          ))}
         </Panel>
       </Section>
       <Section title="Recent activity">

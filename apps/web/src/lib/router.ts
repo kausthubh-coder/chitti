@@ -3,7 +3,9 @@ import { useSyncExternalStore } from "react";
 export type Route =
   | { name: "home" }
   | { name: "bot"; botId: string; page?: string }
+  | { name: "settings" }
   | { name: "connections" }
+  | { name: "passwords" }
   | { name: "memory" }
   | { name: "usage" }
   | { name: "screen"; botId: string };
@@ -15,7 +17,9 @@ export function parse(pathname: string): Route {
   if (bot) return { name: "bot", botId: bot[1]! };
   const screen = /^\/screen\/([a-z][a-z0-9-]*)\/?$/.exec(pathname);
   if (screen) return { name: "screen", botId: screen[1]! };
+  if (pathname === "/settings") return { name: "settings" };
   if (pathname === "/connections") return { name: "connections" };
+  if (pathname === "/passwords") return { name: "passwords" };
   if (pathname === "/memory") return { name: "memory" };
   if (pathname === "/usage") return { name: "usage" };
   return { name: "home" };

@@ -57,6 +57,7 @@ object ChittiCalls {
   private const val TAG = "ChittiCalls"
 
   private fun set(next: State) {
+    ChittiTones.changed(state.phase, next.phase)
     if (next.phase != state.phase) Log.i(TAG, "call ${next.callId ?: "-"} with ${next.botId ?: "-"}: ${state.phase} -> ${next.phase}${next.error?.let { " ($it)" } ?: ""}")
     state = next
     listener?.invoke(next)

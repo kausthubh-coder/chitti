@@ -4,7 +4,7 @@
 
 - Tiles: connected accounts, tool calls today, approvals asked this week, accounts needing a reconnect.
 - Accounts: the eight apps from the brief plus anything else in Executor, with status read live from Executor (`/api/connections` on the server, cached 20 s). An app can have several accounts (Executor connections, each named by him: `gmail/kausthubh`, `gmail/school`). Expanding a row shows Allow/Ask/Never per kind of action (read, write, send, delete; rules are per app), each account with the bots allowed on only that account, the bots allowed on all accounts, and Add account: a name, then Sign in opens the provider's consent page (`POST /api/connections/accounts`). A bot's `apps` holds `gmail` (every Gmail account) or `gmail/school` (one).
-- Logins: `LOGIN` items in the 1Password `agent` vault (title and host only), marked Passkey when Chitti holds a passkey for the site.
+- Passwords (its own page, `/passwords` on web, `chitti://passwords` on Android, reached from Settings): `LOGIN` items in the 1Password `agent` vault (title and host only), marked Passkey when Chitti holds a passkey for the site.
 - Recent activity: every `use_account` and `sign_in` call, with its outcome.
 
 ## How to get to it (user POV)

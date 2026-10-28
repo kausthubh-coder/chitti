@@ -1981,51 +1981,6 @@
   width: auto;
   bottom: 84px;
 }
-/* The nav pill floats at the bottom of the phone */
-.cx .navpill {
-  position: absolute;
-  z-index: 5;
-  left: 50%;
-  bottom: 22px;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 4px;
-  padding: 5px;
-  border-radius: 32px;
-  background: var(--field);
-  box-shadow: var(--float);
-}
-.cx .navpill button {
-  width: 56px;
-  height: 48px;
-  border-radius: 24px;
-  display: grid;
-  place-items: center;
-  color: var(--ink3);
-  position: relative;
-}
-.cx .navpill button svg.i {
-  width: 22px;
-  height: 22px;
-}
-.cx .navpill button[aria-current="page"] {
-  background: var(--ink);
-  color: var(--on-ink);
-}
-.cx .navpill .badge {
-  position: absolute;
-  top: 5px;
-  right: 9px;
-  min-width: 16px;
-  height: 16px;
-  border-radius: 8px;
-  background: var(--need);
-  color: #fff;
-  font: 700 10px / 16px var(--font);
-  text-align: center;
-  padding: 0 4px;
-  box-shadow: 0 0 0 2px var(--field);
-}
 .cx .plogo {
   width: 36px;
   height: 36px;

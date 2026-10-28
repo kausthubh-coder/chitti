@@ -24,6 +24,7 @@ import { Card } from "../../features/chat/Cards";
 import { Composer } from "../../features/chat/Composer";
 import { type BubbleRect, Message } from "../../features/chat/Message";
 import { Tapback } from "../../features/chat/Tapback";
+import { feel } from "../../lib/haptics";
 import { useChitti, useNow } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
@@ -179,6 +180,12 @@ export default function Chat() {
   }, [s, latest]);
   const lastId = s?.items.at(-1)?.id;
   const lastMine = s?.items.at(-1)?.kind === "user";
+  const heard = useRef(lastId);
+  useEffect(() => {
+    if (lastId === heard.current) return;
+    heard.current = lastId;
+    if (s?.items.at(-1)?.kind === "bot") feel.toggle();
+  }, [lastId, s]);
   useEffect(() => {
     if (!lastId || !lastMine) return;
     stuck.current = true;
