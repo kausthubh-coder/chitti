@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crewLine } from "@chitti/core/crew.logic";
 import type { AppState, ServerMessage } from "@chitti/core/protocol";
-import { applyEvent, emptyState } from "@chitti/core/state.logic";
+import { applyEvent, emptyState, summarize } from "@chitti/core/state.logic";
 import { createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { APPROVAL_ASKED, ASKED } from "./cards/cards.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
@@ -700,4 +700,40 @@ test("a bot cut off by a restart is told so and picks its work back up", async (
   expect(notes("inbox")).toEqual([]);
   expect(again.log.ofTypes(["turn.ended"], 0).map((e) => e.type === "turn.ended" && e.status)).toContain("interrupted");
   while (first.chitti.log.state().bots.school!.turn) await Bun.sleep(20);
+});
+
+test("stopping a bot while its Duo card waits closes the card, so the bot no longer needs him", async () => {
+  const { port } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "blocked: MyPack sign-in: Duo says Sent to Android." });
+  await c.until((s) => summarize(s.bots.school!).status === "need");
+  c.send({ type: "turn.stop", botId: "school" });
+  await c.until((s) => !s.bots.school!.turn);
+  const card = c.state().bots.school!.items.find((i) => i.kind === "card");
+  expect(card).toMatchObject({ card: { type: "blocked" }, answer: { type: "dismissed" } });
+  expect(summarize(c.state().bots.school!).status).toBe("done");
+  c.close();
+});
+
+test("a Duo card left waiting when Chitti restarts is closed on startup instead of asking for him forever", async () => {
+  const first = boot();
+  const c = await client(first.port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "blocked: MyPack sign-in: Duo says Sent to Android." });
+  await c.until((s) => summarize(s.bots.school!).status === "need");
+
+  const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
+  const again = createChitti({ home: first.home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
+  running.push({ stop: () => {}, close: () => again.close() });
+  const school = again.log.state().bots.school!;
+  expect(school.items.find((i) => i.kind === "card")).toMatchObject({ answer: { type: "dismissed" } });
+  expect(summarize(school).status).not.toBe("need");
+
+  c.send({ type: "turn.stop", botId: "school" });
+  await c.until((s) => !s.bots.school!.turn);
+  c.close();
+  while (again.log.state().bots.school!.turn) await Bun.sleep(20);
 });

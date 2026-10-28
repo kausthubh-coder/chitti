@@ -77,6 +77,8 @@ export type AppOptions = {
 
 export type Chitti = ReturnType<typeof createChitti>;
 
+const WAITING_CARDS = new Set(["blocked", "login", "login-code", "login-phone", "login-permission"]);
+
 export const RESTARTED_NOTE = "Chitti restarted for an update; picking up where it left off.";
 
 export const RESUME_AFTER_RESTART =
@@ -89,6 +91,9 @@ export function createChitti(options: AppOptions) {
   const newId = () => randomUUID();
   const cutOff: string[] = [];
   for (const s of Object.values(log.state().bots)) {
+    for (const item of s.items)
+      if (item.kind === "card" && !item.answer && WAITING_CARDS.has(item.card.type))
+        log.append({ type: "card.answered", botId: s.bot.id, itemId: item.id, answer: { type: "dismissed" } });
     if (s.turn) {
       cutOff.push(s.bot.id);
       log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
@@ -317,7 +322,7 @@ export function createChitti(options: AppOptions) {
         break;
       }
       case "turn.stop":
-        cards.release(command.botId);
+        cards.release(command.botId, true);
         runner.stop(command.botId);
         break;
       case "screen.take": {
