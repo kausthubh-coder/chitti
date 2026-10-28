@@ -77,13 +77,22 @@ export type AppOptions = {
 
 export type Chitti = ReturnType<typeof createChitti>;
 
+export const RESTARTED_NOTE = "Chitti restarted for an update; picking up where it left off.";
+
+export const RESUME_AFTER_RESTART =
+  "Chitti restarted for an update while you were working, which stopped your last turn partway. Pick up where you left off: first check where things stand (Chrome keeps its tabs and sign-ins; Sol's task was stopped), then carry on. Don't redo anything that already went through. If you were waiting on Kausthubh, ask him again.";
+
 export function createChitti(options: AppOptions) {
   mkdirSync(options.home, { recursive: true });
   const log = openEventLog(join(options.home, "events.sqlite"));
   const ledger = openLedger(join(options.home, "usage.sqlite"));
   const newId = () => randomUUID();
+  const cutOff: string[] = [];
   for (const s of Object.values(log.state().bots)) {
-    if (s.turn) log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
+    if (s.turn) {
+      cutOff.push(s.bot.id);
+      log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
+    }
     if (s.work) log.append({ type: "work.ended", botId: s.bot.id, workId: s.work.id, status: "interrupted" });
   }
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
@@ -342,6 +351,14 @@ export function createChitti(options: AppOptions) {
       }
     }
     return { commandId, ok: true };
+  }
+
+  for (const botId of cutOff) {
+    log.append({
+      type: "item.added",
+      item: { id: newId(), botId, at: Date.now(), kind: "note", text: RESTARTED_NOTE },
+    });
+    void runner.send(botId, RESUME_AFTER_RESTART);
   }
 
   return {

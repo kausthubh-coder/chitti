@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { crewLine } from "@chitti/core/crew.logic";
 import type { AppState, ServerMessage } from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
-import { createChitti } from "./app.ts";
+import { createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { APPROVAL_ASKED, ASKED } from "./cards/cards.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import { startHttp } from "./http/server.ts";
@@ -675,3 +675,29 @@ test("taking over an idle bot's browser queues his messages and wakes the bot on
   expect(texts).toEqual(["(claude) Got it: Check the page I left open."]);
   c.close();
 }, 20_000);
+
+test("a bot cut off by a restart is told so and picks its work back up", async () => {
+  const first = boot(0, 1_000);
+  const c = await client(first.port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.inbox));
+  c.send({ type: "chat.send", botId: "school", text: "work: sign in to WebAssign and list what's due" });
+  await c.until((s) => Boolean(s.bots.school!.work));
+  c.close();
+
+  const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
+  const again = createChitti({ home: first.home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
+  running.push({ stop: () => {}, close: () => again.close() });
+  const deadline = Date.now() + 5_000;
+  while (!harnesses.claude.heard.some((text) => text.includes(RESUME_AFTER_RESTART)) && Date.now() < deadline)
+    await Bun.sleep(20);
+  expect(harnesses.claude.heard.filter((text) => text.includes(RESUME_AFTER_RESTART))).toHaveLength(1);
+  const notes = (botId: string) =>
+    again.log.state().bots[botId]!.items.flatMap((i) => (i.kind === "note" ? [i.text] : []));
+  expect(notes("school")).toEqual([RESTARTED_NOTE]);
+  expect(notes("inbox")).toEqual([]);
+  expect(again.log.ofTypes(["turn.ended"], 0).map((e) => e.type === "turn.ended" && e.status)).toContain("interrupted");
+  while (first.chitti.log.state().bots.school!.turn) await Bun.sleep(20);
+});
