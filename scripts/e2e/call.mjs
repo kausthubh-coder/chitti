@@ -126,10 +126,10 @@ if (process.env.DELEGATE) {
   let shot = false;
   while (Date.now() < deadline && !call.done.length) {
     await page.waitForTimeout(1000);
-    if (!shot && (await page.locator(".solnow").count())) {
+    if (!shot && (await page.locator(".doingnow").count())) {
       shot = true;
-      await page.screenshot({ path: `${dir}sol-${width}-${dark ? "dark" : "light"}.png` });
-      log("Sol is working on the call screen");
+      await page.screenshot({ path: `${dir}working-${width}-${dark ? "dark" : "light"}.png` });
+      log("the bot's step shows on the call screen");
     }
     call = await lines();
   }

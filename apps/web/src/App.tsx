@@ -124,9 +124,7 @@ function Main() {
         <div className="col">
           <div className="hello">
             <b>Make your first bot</b>
-            <span>
-              Each bot has its own chat, folder and memory. Opus runs the chat and hands the heavy lifting to Sol.
-            </span>
+            <span>Each bot has its own chat, folder and memory, and gets chores done on your Mac.</span>
             <button type="button" className="btn pri" onClick={openNew}>
               New bot
             </button>
