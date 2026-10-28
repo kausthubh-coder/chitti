@@ -25,8 +25,23 @@ const SERVER_NAMES: Record<string, { kind: Step["kind"]; label: string }> = {
 export const CHITTI_TOOL_SERVER = "chitti";
 export const BROWSER_TOOL_SERVER = "chitti_chrome";
 
+const PHONE_STEPS: Record<string, string> = {
+  phone_alarms: "Used your phone's alarms",
+  phone_calendar: "Used your phone's calendar",
+  phone_contacts: "Looked in your contacts",
+  phone_messages: "Used your texts",
+  phone_location: "Checked where your phone is",
+  phone_notifications: "Read your phone's notifications",
+  phone_focus: "Used Do Not Disturb",
+  phone_device: "Checked your phone's battery",
+  phone_open: "Sent something to your phone",
+};
+
 export function toolStep(server: string, tool: string): Step | null {
-  if (server === CHITTI_TOOL_SERVER) return null;
+  if (server === CHITTI_TOOL_SERVER) {
+    const phone = PHONE_STEPS[tool];
+    return phone ? { kind: "tool", title: phone } : null;
+  }
   const known = SERVER_NAMES[server];
   if (known) return { kind: known.kind, title: known.label };
   return { kind: "tool", title: `Used ${humanTool(server)}: ${humanTool(tool)}` };

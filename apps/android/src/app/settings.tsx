@@ -1,6 +1,15 @@
 import Constants from "expo-constants";
 import { router } from "expo-router";
-import { Brain, ChevronLeft, ChevronRight, Gauge, KeyRound, type LucideIcon, Plug } from "lucide-react-native";
+import {
+  Brain,
+  ChevronLeft,
+  ChevronRight,
+  Gauge,
+  KeyRound,
+  type LucideIcon,
+  Plug,
+  Smartphone,
+} from "lucide-react-native";
 import { useContext, useState } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -46,12 +55,13 @@ function AppVersion() {
 }
 
 const PLACES: {
-  path: "/connections" | "/passwords" | "/memory" | "/usage";
+  path: "/connections" | "/phone" | "/passwords" | "/memory" | "/usage";
   label: string;
   line: string;
   Icon: LucideIcon;
 }[] = [
   { path: "/connections", label: "Connections", line: "Accounts bots can use, and your rules", Icon: Plug },
+  { path: "/phone", label: "Phone", line: "Alarms, calendar, texts and more on this phone", Icon: Smartphone },
   { path: "/passwords", label: "Passwords", line: "Logins from the 1Password agent vault", Icon: KeyRound },
   { path: "/memory", label: "Memory", line: "What your bots remember, with sources", Icon: Brain },
   { path: "/usage", label: "Usage limits", line: "Codex and Claude plan usage", Icon: Gauge },

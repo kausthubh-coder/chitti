@@ -1,7 +1,31 @@
 import { canUse, toggleAccount } from "@chitti/core/access.logic";
+import {
+  botMayUsePhone,
+  PHONE_GROUP_LABELS,
+  PHONE_PLUGINS,
+  type PhonePlugin,
+  phoneApp,
+  phoneDevice,
+  phoneRuleFor,
+  pluginGroups,
+  togglePhoneApp,
+} from "@chitti/core/phone.logic";
 import type { RuleAction, ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
-import { ChevronDown, Plus } from "lucide-react";
+import {
+  AlarmClock,
+  BatteryMedium,
+  Bell,
+  CalendarDays,
+  ChevronDown,
+  ExternalLink,
+  type LucideIcon,
+  MapPin,
+  MessageSquare,
+  MoonStar,
+  Plus,
+  UserRound,
+} from "lucide-react";
 import { useState } from "react";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
@@ -172,6 +196,132 @@ function AccountDetail({ app }: { app: AppStatus }) {
   );
 }
 
+const PHONE_ICONS: Record<string, LucideIcon> = {
+  alarms: AlarmClock,
+  calendar: CalendarDays,
+  contacts: UserRound,
+  messages: MessageSquare,
+  location: MapPin,
+  notifications: Bell,
+  focus: MoonStar,
+  device: BatteryMedium,
+  open: ExternalLink,
+};
+
+function PhoneDetail({ plugin, on }: { plugin: PhonePlugin; on: boolean }) {
+  const { state } = useChitti();
+  const bots = Object.values(state.bots).map((s) => s.bot);
+  return (
+    <div className="detail">
+      {on ? null : <p className="meta">Turn it on in Chitti on your phone: Settings, then Phone.</p>}
+      <p className="dlabel">Bots that can use it</p>
+      <div className="botpick">
+        {bots.map((b) => {
+          const allowed = botMayUsePhone(b.apps, plugin.id);
+          return (
+            <button
+              key={b.id}
+              type="button"
+              className={`meth${allowed ? " on" : ""}`}
+              aria-pressed={allowed}
+              onClick={() =>
+                client.send({ type: "bot.update", botId: b.id, patch: { apps: togglePhoneApp(b.apps, plugin.id) } })
+              }
+            >
+              <Avatar bot={b} status="done" size={18} dot={false} />
+              {b.id}
+            </button>
+          );
+        })}
+      </div>
+      <p className="meta">Other bots get a card asking you first: No, Once or Always.</p>
+      <p className="dlabel">Rules for every bot</p>
+      {pluginGroups(plugin).map((group) => {
+        const current = phoneRuleFor(state, plugin.id, group);
+        return (
+          <div key={group} className="pol">
+            <span>{PHONE_GROUP_LABELS[group]}</span>
+            <span className="seg3">
+              {ACTIONS.map((a) => (
+                <button
+                  key={a.value}
+                  type="button"
+                  aria-pressed={current === a.value}
+                  aria-label={`${a.label}: ${PHONE_GROUP_LABELS[group]} on ${plugin.name}`}
+                  className={current === a.value ? `on${a.value === "ask" ? " ask" : ""}` : ""}
+                  onClick={() => client.send({ type: "rule.set", app: phoneApp(plugin.id), group, action: a.value })}
+                >
+                  {a.label}
+                </button>
+              ))}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function PhoneSection() {
+  const { state } = useChitti();
+  const [open, setOpen] = useState<string | null>(null);
+  const device = phoneDevice(state);
+  const ready = device?.plugins ?? [];
+  const bots = Object.values(state.bots).map((s) => s.bot);
+  return (
+    <div className="sec">
+      <h3>
+        Phone
+        <span>
+          {device
+            ? `${device.name} · ${ready.length} of ${PHONE_PLUGINS.length} on`
+            : "Open Chitti on your Android phone to connect it"}
+        </span>
+      </h3>
+      <div className="panel">
+        {PHONE_PLUGINS.map((plugin) => {
+          const Icon = PHONE_ICONS[plugin.id] ?? Bell;
+          const on = ready.includes(plugin.id);
+          const users = bots.filter((b) => botMayUsePhone(b.apps, plugin.id));
+          const expanded = open === plugin.id;
+          return (
+            <div key={plugin.id} className="acct">
+              <div className="prrow">
+                <button
+                  type="button"
+                  className="pr"
+                  aria-expanded={expanded}
+                  onClick={() => setOpen(expanded ? null : plugin.id)}
+                >
+                  <span className="logo">
+                    <Icon className="i s" aria-hidden="true" />
+                  </span>
+                  <span className="grow">
+                    <b>{plugin.name}</b>
+                    <span>{plugin.about}</span>
+                  </span>
+                  {users.length ? (
+                    <span className="stack">
+                      {users.slice(0, 4).map((b) => (
+                        <Avatar key={b.id} bot={b} status="done" size={22} dot={false} />
+                      ))}
+                    </span>
+                  ) : null}
+                  <span className="status">
+                    {on ? <i className="dot" /> : null}
+                    {on ? "On" : "Off"}
+                  </span>
+                </button>
+              </div>
+              {expanded ? <PhoneDetail plugin={plugin} on={on} /> : null}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function accountsLine(app: AppStatus) {
   if (!app.accounts.length) return "Not connected yet";
   if (app.accounts.length === 1) return app.accounts[0]!.identity ?? app.accounts[0]!.name;
@@ -277,6 +427,8 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
           </button>
         </div>
       </div>
+
+      <PhoneSection />
 
       {view?.kriyan ? (
         <div className="sec">

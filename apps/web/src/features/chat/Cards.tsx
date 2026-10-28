@@ -1,5 +1,6 @@
+import { phonePlugin } from "@chitti/core/phone.logic";
 import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
-import { Hand, Monitor, Shield } from "lucide-react";
+import { Hand, Monitor, Shield, Smartphone } from "lucide-react";
 import { useState } from "react";
 import { client } from "../../lib/store";
 import { Markdown } from "../../ui/Markdown";
@@ -147,8 +148,8 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
         ) : null}
         {c.preview ? (
           <div className="preview">
-            <span className="cap">What will be submitted</span>
-            <Markdown text={c.preview} />
+            <span className="cap">{c.action === "send" ? "What will be sent" : "What will be submitted"}</span>
+            {c.action === "send" ? <p className="plain">{c.preview}</p> : <Markdown text={c.preview} />}
           </div>
         ) : null}
         <div className="acts">
@@ -168,6 +169,34 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
           >
             {c.decline}
           </button>
+        </div>
+        {err}
+      </div>
+    );
+  if (c.type === "phone-access")
+    return (
+      <div className="msg card">
+        <span className="flag">
+          <Smartphone className="i s" />
+          On your phone
+        </span>
+        <p className="t">
+          Let "{item.botId}" use {phonePlugin(c.plugin)?.name ?? c.plugin}?
+        </p>
+        <p className="d">It wants to {c.action}.</p>
+        {c.reason ? <p className="d">"{c.reason}"</p> : null}
+        <div className="acts">
+          {(["no", "once", "always"] as const).map((decision) => (
+            <button
+              key={decision}
+              type="button"
+              className={`btn press${decision === "always" ? " pri" : ""}`}
+              disabled={Boolean(busy)}
+              onClick={() => answer(decision, { type: "access", decision })}
+            >
+              {decision === "no" ? "No" : decision === "once" ? "10 min" : "Always"}
+            </button>
+          ))}
         </div>
         {err}
       </div>

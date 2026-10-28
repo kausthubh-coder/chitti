@@ -1,4 +1,5 @@
 import { orderBots } from "./bots.logic.ts";
+import { phonePlugin } from "./phone.logic.ts";
 import { type AppState, type Card, type ChatItem, HUMAN } from "./protocol.ts";
 import { openCard, summarize } from "./state.logic.ts";
 
@@ -75,7 +76,9 @@ export function alertFor(state: AppState, botId: string): AlertPayload | null {
               ? "approve a sign-in on your phone"
               : c.type === "login-permission"
                 ? `allow your ${c.site} login`
-                : "help on the Mac";
+                : c.type === "phone-access"
+                  ? `allow ${phonePlugin(c.plugin)?.name ?? c.plugin} on your phone`
+                  : "help on the Mac";
   const detail =
     c.type === "approval"
       ? c.title
@@ -89,7 +92,9 @@ export function alertFor(state: AppState, botId: string): AlertPayload | null {
               ? (c.reason ?? `Approve the sign-in for ${c.host}.`)
               : c.type === "login-permission"
                 ? (c.reason ?? `${botId} wants to use the login saved for ${c.host}.`)
-                : `Only typed on ${c.host}. The bot never sees it.`;
+                : c.type === "phone-access"
+                  ? (c.reason ?? `${botId} wants to ${c.action}.`)
+                  : `Only typed on ${c.host}. The bot never sees it.`;
   return {
     id: item.id,
     botId,

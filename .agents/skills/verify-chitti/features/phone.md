@@ -1,0 +1,34 @@
+# Phone plugins
+
+## Sub-features
+
+- Nine plugins bots call as Chitti tools: `phone_alarms`, `phone_calendar`, `phone_contacts`, `phone_messages`, `phone_location`, `phone_notifications`, `phone_focus`, `phone_device`, `phone_open`.
+- Android Phone screen (`/phone`, from Settings → Phone): a switch per plugin that asks Android for the permission (or opens the settings page for notification access and Do Not Disturb), the bots that may use it, Allow/Ask/Never per tool group, recent uses.
+- Web Connections → Phone: which plugins the phone has on, bot access, rules. Plugins can only be turned on from the phone.
+- Cards: `phone-access` (No, Once, Always) when a bot lacks the plugin; an approval card when the rule is Ask (a text shows its exact words). Neither card holds the turn; Chitti runs the action on Allow/Approve and messages the bot the result.
+- A text or notification about a code, password or sign-in reaches bots only as `[hidden: …]`, with its sender and time.
+
+## How to get to it (user POV)
+
+Phone: Settings → Phone. Web: Connections, the Phone section under Accounts. A bot asks in chat ("set an alarm for 6:30").
+
+## Driving it
+
+Server only, no phone and no model usage (lab seed, fake harness):
+1. Pretend to be a phone: `POST /api/commands` with `{"type":"device.register","device":{"id":"fake-phone-1","name":"Fake phone","platform":"android","pushToken":null,"plugins":["device","calendar"]}}`.
+2. Make a bot call a tool: send it `phone: phone_device {"action":"status"}` (the fake harness calls that tool with that JSON).
+3. Answer the `phone-access` card with `{"type":"access","decision":"always"}`, then `GET /api/phone/requests?device=fake-phone-1` and `POST /api/phone/results` with `{"id":"<request id>","ok":true,"data":{"battery":64,"charging":false,"network":"Wi-Fi","ringer":"vibrate"}}`.
+4. `/api/state`: the bot's `apps` has `phone.device`, `activity` has `phone.device device.status approved`, and the bot got a `[Phone] …Battery 64%…` message.
+
+On the emulator (real Kotlin side):
+1. Build and install the debug APK with `CHITTI_SERVER=http://localhost:$PORT` (see `android.md`), `adb reverse tcp:$PORT tcp:$PORT`.
+2. Open `chitti://phone` and turn plugins on; allow Android's prompts. For Do Not Disturb and notifications Android opens a settings page; `adb shell cmd notification allow_dnd dev.kausthubh.chitti` and `adb shell cmd notification allow_listener dev.kausthubh.chitti/dev.kausthubh.chitti.notifications.ChittiNotificationListener` do the same from the Mac.
+3. Send a lab bot `phone: phone_alarms {"action":"set","in_minutes":1,"label":"Test"}` and allow its card in the app. Within a minute the alarm notification rings with Stop and Snooze (`dumpsys notification --noredact | rg chitti-alarm`).
+4. Calendar: `phone: phone_calendar {"action":"add","title":"Dentist","start":"<tomorrow>T14:00"}`, then `{"action":"events"}` lists it. Texts: `adb emu sms send 5551234 "Your verification code is 482913"`, then `phone: phone_messages {"action":"read"}` shows that text as `[hidden: …]`.
+
+## Gotchas
+
+- Without FCM (no `firebase-service-account.json`) the phone only hears about requests over its WebSocket, so the app must be open; with FCM it works with the app closed.
+- Location from the background needs "Allow all the time"; without it the phone answers only while Chitti is open.
+- On his real phone, notification access is a restricted setting for a sideloaded app: App info → ⋮ → Allow restricted settings first.
+- The emulator has no SIM: `messages.send` fails with "no signal" unless the emulator's modem is up (it usually is on Google APIs images).

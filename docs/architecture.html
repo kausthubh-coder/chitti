@@ -664,6 +664,17 @@ For websites use your browser tool (chitti_chrome) … Never drive Chrome throug
 </ol>
 <p class="files"><b>Files to change it:</b> <code>calls/calls.ts</code> (lifecycle), <code>calls/calls.logic.ts</code> (prompt, context, voices, yes/no, goodbye), <code>calls/callTools.ts</code>, <code>harness/codex/codexHarness.ts</code> (<code>voice()</code>, realtime events, handoff turns), <code>apps/web/src/features/call/</code>, <code>apps/android/src/features/call/</code>, <code>apps/android/modules/chitti-notifications/</code> (<code>ChittiCalls</code>, <code>ChittiRing</code>, <code>ChittiCallService</code>, <code>ChittiRingActivity</code>), <code>push/push.ts</code>.</p>
 
+<h2 id="phone">Phone plugins</h2>
+<p>Bots can use his Android phone through nine plugins: alarms and timers, calendar, contacts, text messages, location, notifications from other apps, Do Not Disturb, battery and status, and open on phone. Each is one Chitti tool (<code>phone_alarms</code>, <code>phone_calendar</code>…) with an <code>action</code> field, offered to both Opus and Sol, so a quick "set an alarm" needs no hand-off.</p>
+<ol>
+<li><b>Permission.</b> A plugin is an app key <code>phone.&lt;id&gt;</code>. The bot needs it in its <code>apps</code>; if not, it gets a <code>phone-access</code> card (No, Once, Always). Rules per tool group come from <code>phoneRuleFor</code>: read and write allow, send and delete ask. Ask posts an approval card with the exact text. Neither card holds the turn: on Allow or Approve, <code>phone.answered()</code> runs the action and the result reaches the bot as a <code>[Phone] …</code> message.</li>
+<li><b>Which phone.</b> The newest Android device in <code>state.devices</code> whose <code>plugins</code> list has the plugin. The phone sends that list in <code>device.register</code> when it starts, comes back to the foreground, or changes a switch.</li>
+<li><b>Getting there.</b> The request waits in memory on the Mac. An FCM <code>phone</code> push and a <code>phone</code> WebSocket message wake the phone; <code>ChittiPhone.pullNow</code> fetches <code>/api/phone/requests?device=</code>, runs each request in <code>PhoneActions.kt</code> and posts <code>/api/phone/results</code>. No phone data goes through FCM. The bot waits up to 45 s, then hears the phone didn't answer.</li>
+<li><b>What the bot sees.</b> <code>phone/phone.logic.ts</code> checks the phone's answer against a schema and writes it as short lines. A text or notification that mentions a code, password, PIN or sign-in is replaced whole by <code>[hidden: …]</code> (<code>looksSecret</code>); the bot keeps only its sender and time.</li>
+<li><b>Alarms</b> are Chitti's own: <code>AlarmManager.setAlarmClock</code>, then an insistent notification on the Alarms channel with Stop and Snooze; they come back after a reboot.</li>
+</ol>
+<p class="files"><b>Files to change it:</b> <code>packages/core/src/phone.logic.ts</code> (catalog, defaults, <code>looksSecret</code>), <code>phone/phone.ts</code> (cards, queue, waits), <code>phone/phone.logic.ts</code> (arguments, wording), <code>phone/phoneTools.ts</code>, <code>apps/android/modules/chitti-notifications/</code> (<code>ChittiPhone</code>, <code>PhoneActions</code>, <code>ChittiAlarms</code>, <code>ChittiNotificationListener</code>), <code>apps/android/src/app/phone.tsx</code>, the Phone section of <code>apps/web/src/features/connections/ConnectionsPage.tsx</code>.</p>
+
 <!-- 10 -->
 <h2 id="s10"><span class="n">10</span>Sync, routines, deploys</h2>
 <p>These didn't change tonight, apart from one guard.</p>
@@ -774,6 +785,8 @@ For websites use your browser tool (chitti_chrome) … Never drive Chrome throug
 <tr><td>Sign-in matching or permissions</td><td><code>logins/hosts.logic.ts</code>, <code>loginRuleFor</code> in <code>packages/core/src/rules.logic.ts</code></td></tr>
 <tr><td>How school items reach kriyan</td><td>The "Kriyan sync" section of <code>bots/templates/school/AGENTS.md</code>; <code>planner/plannerTools.ts</code> (<code>planner_sync</code>, <code>planner_class_change</code>); <code>classChangePlan</code> in <code>planner/kriyan.logic.ts</code></td></tr>
 <tr><td>How long a blocked or sign-in card waits</td><td><code>CARD_WAIT_MS</code> in <code>cards/cards.ts</code></td></tr>
+<tr><td>What bots can do on the phone</td><td><code>PHONE_PLUGINS</code> in <code>packages/core/src/phone.logic.ts</code>, the tool in <code>phone/phoneTools.ts</code>, its arguments and wording in <code>phone/phone.logic.ts</code>, the Android side in <code>PhoneActions.kt</code></td></tr>
+<tr><td>Which phone actions ask first</td><td><code>PHONE_DEFAULTS</code> and a plugin's <code>defaults</code> in <code>packages/core/src/phone.logic.ts</code></td></tr>
 <tr><td>Notification wording</td><td><code>packages/core/src/notify.logic.ts</code></td></tr>
 <tr><td>A new event or command</td><td><code>packages/core/src/protocol.ts</code>, then <code>state.logic.ts</code> and <code>commands.logic.ts</code></td></tr>
 <tr><td>The look</td><td><code>docs/design/lab.html</code> first, then <code>apps/web/src/ui/</code>; <code>bun run tokens</code> after theme changes</td></tr>

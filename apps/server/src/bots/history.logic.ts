@@ -37,7 +37,9 @@ function line({ item, answer }: HistoryEntry): string | null {
               ? c.reason
               : c.type === "watch"
                 ? c.note
-                : `Sign-in on ${c.host}`;
+                : c.type === "phone-access"
+                  ? `Phone: ${c.action}`
+                  : `Sign-in on ${c.host}`;
       return `${head} Card: ${clip(asked)} (${answer ? `answered: ${answer.type}` : "still open"})`;
     }
     case "note":

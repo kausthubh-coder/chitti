@@ -79,6 +79,7 @@ export class FakeHarness implements Harness {
     const callMe = /^call me:\s*(.+)$/im.exec(text);
     const sendIt = /^send:\s*(.+)$/im.exec(text);
     const browse = /^browse:\s*(\d+)s$/im.exec(text);
+    const phone = /^phone:\s*(phone_[a-z]+)\s+(\{[\s\S]*\})\s*$/im.exec(text);
     const react = /^react\s+(\S+)\s*([\s\S]*)$/i.exec(text);
     const replyTo = /^reply:\s*([\s\S]+)$/i.exec(text);
     const wondering = /^Kausthubh reacted (❓|👎)/u.exec(request.text);
@@ -108,6 +109,8 @@ export class FakeHarness implements Harness {
       emit({ type: "step", itemId: `chrome-${turn}`, step: { kind: "browse", title: "Used Chrome" } });
       await pause(Number(browse[1]) * 1000, request.signal);
       reply = "Done browsing.";
+    } else if (phone) {
+      reply = await callTool(request, phone[1]!, JSON.parse(phone[2]!));
     } else if (remember) {
       reply = await callTool(request, "remember", { fact: remember[1], source: "he said it", scope: "bot" });
     } else if (submit) {

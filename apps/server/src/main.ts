@@ -55,6 +55,7 @@ if (config.seed === "lab") {
 }
 const server = startHttp({ ...config, chitti });
 const push = startPush(chitti.log, fcmFromFile(join(config.secretsDir, "firebase-service-account.json")), report);
+chitti.phone.onWake(push.wakePhone);
 const sampleLimits = () => chitti.runner.refreshLimits().catch(() => {});
 sampleLimits();
 const sampler = setInterval(sampleLimits, 120_000);

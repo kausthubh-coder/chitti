@@ -91,7 +91,9 @@ export function handoff(items: readonly ChatItem[]): string {
                 ? c.reason
                 : c.type === "watch"
                   ? c.note
-                  : `Sign-in on ${c.host}`;
+                  : c.type === "phone-access"
+                    ? `Phone: ${c.action}`
+                    : `Sign-in on ${c.host}`;
         return `(card: ${asked}${item.answer ? `, answered ${item.answer.type}` : ", still open"})`;
       }
       return null;

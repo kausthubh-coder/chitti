@@ -92,6 +92,12 @@ export const LoginPermissionCard = z.object({
   owner: z.string().nullable(),
   reason: z.string().optional(),
 });
+export const PhoneAccessCard = z.object({
+  type: z.literal("phone-access"),
+  plugin: z.string(),
+  action: z.string(),
+  reason: z.string().optional(),
+});
 
 export const SecretSubmission = z.discriminatedUnion("type", [
   z
@@ -125,12 +131,14 @@ export const Card = z.discriminatedUnion("type", [
   CodeCard,
   PhoneCard,
   LoginPermissionCard,
+  PhoneAccessCard,
 ]);
 export type Card = z.infer<typeof Card>;
 
 export const CardAnswer = z.discriminatedUnion("type", [
   z.object({ type: z.literal("secret"), result: z.enum(["saved", "typed"]) }).strict(),
   z.object({ type: z.literal("login-permission"), decision: z.enum(["no", "once", "always"]) }).strict(),
+  z.object({ type: z.literal("access"), decision: z.enum(["no", "once", "always"]) }).strict(),
   z.object({ type: z.literal("option"), key: z.string() }),
   z.object({ type: z.literal("approve") }),
   z.object({ type: z.literal("decline") }),
@@ -161,9 +169,30 @@ export const Device = z.object({
   name: z.string().max(80),
   platform: z.enum(["android", "web"]),
   pushToken: z.string().max(4096).nullable(),
+  plugins: z.array(z.string().max(40)).max(40).optional(),
   at: z.number(),
 });
 export type Device = z.infer<typeof Device>;
+
+export const PhoneRequest = z.object({
+  id: z.string(),
+  botId: z.string(),
+  plugin: z.string(),
+  action: z.string(),
+  args: z.record(z.string(), z.unknown()),
+});
+export type PhoneRequest = z.infer<typeof PhoneRequest>;
+
+export const PhoneResult = z.discriminatedUnion("ok", [
+  z.object({ id: z.string(), ok: z.literal(true), data: z.unknown() }),
+  z.object({
+    id: z.string(),
+    ok: z.literal(false),
+    reason: z.enum(["permission", "off", "failed"]),
+    error: z.string().max(2000),
+  }),
+]);
+export type PhoneResult = z.infer<typeof PhoneResult>;
 
 export const Fact = z.object({
   id: z.string(),
@@ -485,7 +514,8 @@ export type ServerMessage =
   | { type: "event"; event: ChittiEvent }
   | { type: "live"; live: Live | { botId: string; itemId: string; text: null } }
   | { type: "receipt"; receipt: Receipt }
-  | { type: "caption"; caption: Caption };
+  | { type: "caption"; caption: Caption }
+  | { type: "phone" };
 
 export type BotState = {
   bot: Bot;

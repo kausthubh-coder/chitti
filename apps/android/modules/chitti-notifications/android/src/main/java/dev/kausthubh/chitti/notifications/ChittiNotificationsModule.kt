@@ -94,6 +94,73 @@ class ChittiNotificationsModule : Module() {
       }
     }
 
+    Function("phoneConfigure") { deviceId: String ->
+      appContext.reactContext?.let { ChittiPhone.configure(it, deviceId) }
+    }
+
+    Function("phonePlugins") {
+      appContext.reactContext?.let { ChittiPhone.states(it) } ?: emptyList<Map<String, Any?>>()
+    }
+
+    Function("phoneReady") {
+      appContext.reactContext?.let { ChittiPhone.ready(it) } ?: emptyList<String>()
+    }
+
+    AsyncFunction("phoneEnable") { id: String, promise: expo.modules.kotlin.Promise ->
+      val context = appContext.reactContext
+      if (context == null) {
+        promise.resolve("no-context")
+        return@AsyncFunction
+      }
+      ChittiPhone.setEnabled(context, id, true)
+      val runtime = ChittiPhone.runtimePermissions(id).filter { !ChittiPhone.granted(context, it) }
+      when {
+        runtime.isNotEmpty() ->
+          expo.modules.interfaces.permissions.Permissions.askForPermissionsWithPermissionsManager(
+            appContext.permissions,
+            promise,
+            *runtime.toTypedArray(),
+          )
+        ChittiPhone.missing(context, id) == "background" ->
+          expo.modules.interfaces.permissions.Permissions.askForPermissionsWithPermissionsManager(
+            appContext.permissions,
+            promise,
+            android.Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+          )
+        ChittiPhone.missing(context, id) == "special" -> {
+          try {
+            context.startActivity(ChittiPhone.settingsIntent(context, id))
+            promise.resolve("settings")
+          } catch (_: ActivityNotFoundException) {
+            promise.resolve("no-settings")
+          }
+        }
+        else -> promise.resolve("on")
+      }
+    }
+
+    Function("phoneDisable") { id: String ->
+      appContext.reactContext?.let { ChittiPhone.setEnabled(it, id, false) }
+    }
+
+    Function("phoneOpenSettings") { id: String ->
+      val context = appContext.reactContext
+      if (context == null) {
+        false
+      } else {
+        try {
+          context.startActivity(ChittiPhone.settingsIntent(context, id))
+          true
+        } catch (_: ActivityNotFoundException) {
+          false
+        }
+      }
+    }
+
+    Function("phonePull") {
+      appContext.reactContext?.let { ChittiPhone.pullSoon(it) }
+    }
+
     Function("versionCode") {
       appContext.reactContext?.let { ChittiUpdater.versionCode(it) } ?: 0L
     }

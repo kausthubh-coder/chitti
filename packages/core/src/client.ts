@@ -28,6 +28,7 @@ export type ClientOptions = {
   newId?: () => string;
   retryMs?: (attempt: number) => number;
   onEvent?: (event: ChittiEvent) => void;
+  onPhone?: () => void;
 };
 
 export type ChittiClient = ReturnType<typeof createClient>;
@@ -91,6 +92,8 @@ export function createClient(options: ClientOptions) {
       } else if (message.type === "caption") {
         const { callId, role, text } = message.caption;
         set({ captions: { ...snapshot.captions, [callId]: { ...snapshot.captions[callId], [role]: text } } });
+      } else if (message.type === "phone") {
+        options.onPhone?.();
       } else if (message.type === "receipt") {
         pending.get(message.receipt.commandId)?.resolve(message.receipt);
         pending.delete(message.receipt.commandId);
