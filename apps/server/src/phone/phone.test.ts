@@ -293,3 +293,85 @@ test("a code in a notification's text is hidden when its title says it's a code"
     "- Tue, Oct 27 at 9:00 AM Chase: [hidden: this looks like a sign-in code or password message]",
   );
 });
+
+test("searching texts never reveals whether a hidden code matches", async () => {
+  const { use, phoneAnswers } = setup();
+  const reply = use("phone_messages", { action: "read", query: "48" });
+  await phoneAnswers(() => [
+    { address: "22395", body: "Use 482913 to log into your account", at: NOW, sent: false },
+    { address: "+19195550142", body: "Room 48 at 7", at: NOW, sent: false },
+  ]);
+  expect(await reply).toBe("- Tue, Oct 27 at 9:00 AM from +19195550142: Room 48 at 7");
+});
+
+test("a code message that says 'log into' is hidden in texts and notifications", async () => {
+  const { use, phoneAnswers } = setup({
+    plugins: ["messages", "notifications"],
+    apps: ["phone.messages", "phone.notifications"],
+  });
+  const texts = use("phone_messages", { action: "read" });
+  await phoneAnswers(() => [{ address: "22395", body: "Use 482913 to log into your account", at: NOW, sent: false }]);
+  expect(await texts).toBe(
+    "- Tue, Oct 27 at 9:00 AM from 22395: [hidden: this looks like a sign-in code or password message]",
+  );
+  const notes = use("phone_notifications", { action: "recent" });
+  await phoneAnswers(() => [{ app: "Bank", title: "Bank", text: "Use ABCDEF to sign into your account", at: NOW }]);
+  expect(await notes).toBe(
+    "- Tue, Oct 27 at 9:00 AM Bank: [hidden: this looks like a sign-in code or password message]",
+  );
+});
+
+test("a queued request is dropped if access is removed before the phone picks it up", async () => {
+  const { use, phone, log, activity } = setup();
+  const reply = use("phone_alarms", { action: "list" });
+  await Bun.sleep(5);
+  log.append({ type: "rule.set", app: "phone.alarms", group: "read", action: "never" });
+  expect(phone.pull("pixel")).toEqual([]);
+  expect(await reply).toBe("Kausthubh's access or rules changed, so Chitti didn't see your alarms.");
+  expect(activity()).toEqual(["phone.alarms alarms.list refused"]);
+});
+
+test("Once ends when he removes the bot's access", async () => {
+  const { use, phone, lastCard, log, phoneAnswers } = setup({ apps: [] });
+  await use("phone_alarms", { action: "list" });
+  phone.answered("school", lastCard(), { type: "access", decision: "once" });
+  await phoneAnswers(() => []);
+  log.append({ type: "bot.updated", botId: "school", patch: { apps: [] } });
+  expect(await use("phone_alarms", { action: "list" })).toBe(ACCESS_ASKED);
+});
+
+test("a timer approved later still runs for its length from the moment it runs", async () => {
+  let clock = NOW;
+  const { log, told } = setup({ apps: [] });
+  const phone = createPhone({
+    log,
+    newId: () => `t-${Math.random()}`,
+    tellBot: (_, t) => told.push(t),
+    grant: () => {},
+    waitMs: 300,
+    now: () => clock,
+  });
+  const tools = Object.fromEntries(phoneTools(() => phone).map((t) => [t.name, t]));
+  await tools.phone_alarms!.run(
+    { action: "set", in_minutes: 5 },
+    { botId: "school", signal: new AbortController().signal },
+  );
+  const card = log.state().bots.school!.items.findLast((i) => i.kind === "card")!;
+  clock = NOW + 10 * 60_000;
+  phone.answered("school", card as never, { type: "access", decision: "once" });
+  await Bun.sleep(5);
+  const [request] = phone.pull("pixel");
+  expect(request?.args).toEqual({ label: "5 minute timer", at: clock + 5 * 60_000 });
+});
+
+test("deleting an event names it on the card and needs its current title", async () => {
+  const { use, lastCard } = setup();
+  expect(await use("phone_calendar", { action: "delete", event_id: "77" })).toBe(
+    "Give the event's current title from events (event_title).",
+  );
+  expect(await use("phone_calendar", { action: "delete", event_id: "77", event_title: "Dentist" })).toBe(
+    PHONE_APPROVAL_ASKED,
+  );
+  const card = lastCard();
+  expect(card.card.type === "approval" && card.card.title).toBe('Let school delete "Dentist" from your calendar?');
+});

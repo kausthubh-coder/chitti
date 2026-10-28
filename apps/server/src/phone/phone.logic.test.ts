@@ -46,3 +46,10 @@ test("phone answers read like a person wrote them", () => {
 test("a phone answer in the wrong shape is an error, not garbage for the bot", () => {
   expect(() => phoneText("device", "status", { battery: "full" }, NOW)).toThrow();
 });
+
+test("turning Do Not Disturb off says so when his own Do Not Disturb stays on", () => {
+  expect(phoneText("focus", "set", { mode: "off" }, NOW, { on: false })).toBe("Do Not Disturb is off.");
+  expect(phoneText("focus", "set", { mode: "priority" }, NOW, { on: false })).toBe(
+    "Chitti turned its own Do Not Disturb off, but his phone still has Do Not Disturb on from him or a schedule. Only he can turn that off.",
+  );
+});

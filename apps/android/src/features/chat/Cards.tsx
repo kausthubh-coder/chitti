@@ -264,7 +264,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
             <T color={c.ink3} style={{ fontSize: 13 }}>
               {card.action === "send" ? "What will be sent" : "What will be submitted"}
             </T>
-            <Markdown text={card.preview} color={c.ink} />
+            {card.action === "send" ? <T>{card.preview}</T> : <Markdown text={card.preview} color={c.ink} />}
           </ScrollView>
         ) : null}
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
@@ -299,7 +299,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
           {(["no", "once", "always"] as const).map((decision) => (
             <Button
               key={decision}
-              title={decision === "no" ? "No" : decision === "once" ? "Once" : "Always"}
+              title={decision === "no" ? "No" : decision === "once" ? "10 min" : "Always"}
               primary={decision === "always"}
               disabled={Boolean(busy)}
               onPress={() => answer(decision, { type: "access", decision })}

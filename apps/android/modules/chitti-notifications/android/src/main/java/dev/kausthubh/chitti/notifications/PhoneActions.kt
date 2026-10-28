@@ -49,7 +49,7 @@ object PhoneActions {
       "calendar.events" -> events(context, args.getLong("from"), args.getLong("to"), args.optString("query", ""))
       "calendar.add" -> addEvent(context, args)
       "calendar.update" -> JSONObject().put("updated", updateEvent(context, args))
-      "calendar.delete" -> JSONObject().put("deleted", deleteEvent(context, eventId(args)))
+      "calendar.delete" -> JSONObject().put("deleted", deleteEvent(context, args))
       "contacts.search" -> contacts(context, args.getString("name"))
       "messages.read" -> texts(context, args.optInt("limit", 15), args.optString("from", ""), args.optString("query", ""))
       "messages.send" -> sendText(context, args.getString("to"), args.getString("text"))
@@ -186,18 +186,24 @@ object PhoneActions {
   private fun eventId(args: JSONObject) = args.getString("eventId").toLongOrNull()
     ?: throw PhoneDenied("failed", "event_id has to be an id from events.")
 
-  private fun refuseRepeating(context: Context, id: Long) {
+  private fun checkEvent(context: Context, id: Long, args: JSONObject) {
     val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
-    context.contentResolver.query(uri, arrayOf(CalendarContract.Events.RRULE, CalendarContract.Events.RDATE), null, null, null)?.use {
-      if (it.moveToFirst() && (!it.getString(0).isNullOrBlank() || !it.getString(1).isNullOrBlank()))
+    val projection = arrayOf(CalendarContract.Events.RRULE, CalendarContract.Events.RDATE, CalendarContract.Events.TITLE)
+    context.contentResolver.query(uri, projection, null, null, null)?.use {
+      if (!it.moveToFirst()) return
+      if (!it.getString(0).isNullOrBlank() || !it.getString(1).isNullOrBlank())
         throw PhoneDenied("failed", "That event repeats, and changing it here would change every time it happens. Ask him to change it in his calendar app.")
+      val title = it.getString(2) ?: ""
+      val expected = args.optString("expectTitle", "")
+      if (!title.trim().equals(expected.trim(), ignoreCase = true))
+        throw PhoneDenied("failed", "Event $id is called \"$title\", not \"$expected\". Read the calendar again and use the right event.")
     }
   }
 
   private fun updateEvent(context: Context, args: JSONObject): Boolean {
     need(context, Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
     val id = eventId(args)
-    refuseRepeating(context, id)
+    checkEvent(context, id, args)
     val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
     var start = 0L
     var end = 0L
@@ -229,9 +235,10 @@ object PhoneActions {
     return context.contentResolver.update(uri, values, null, null) > 0
   }
 
-  private fun deleteEvent(context: Context, id: Long): Boolean {
+  private fun deleteEvent(context: Context, args: JSONObject): Boolean {
     need(context, Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
-    refuseRepeating(context, id)
+    val id = eventId(args)
+    checkEvent(context, id, args)
     return context.contentResolver.delete(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id), null, null) > 0
   }
 

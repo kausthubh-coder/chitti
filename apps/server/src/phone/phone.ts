@@ -36,11 +36,19 @@ export function createPhone(deps: PhoneDeps) {
   const { log, newId } = deps;
   const now = deps.now ?? Date.now;
   const waitMs = deps.waitMs ?? PHONE_WAIT_MS;
-  const queue = new Map<string, { request: PhoneRequest; deviceId: string }>();
+  const queue = new Map<string, { request: PhoneRequest; deviceId: string; held: Held }>();
   const waiting = new Map<string, (result: PhoneResult | null) => void>();
   const held = new Map<string, Held>();
   const once = new Map<string, number>();
+  const revoked = new Set<string>();
   const wakeListeners = new Set<() => void>();
+  log.subscribe((event) => {
+    if (event.type !== "bot.updated" || !event.patch.apps) return;
+    for (const key of [...once.keys()]) {
+      const [botId, pluginId] = key.split(":");
+      if (botId === event.botId && !event.patch.apps.includes(phoneApp(pluginId!))) once.delete(key);
+    }
+  });
 
   const record = (botId: string, plugin: string, action: string, outcome: ToolUse["outcome"]) =>
     log.append({
@@ -72,16 +80,25 @@ export function createPhone(deps: PhoneDeps) {
     };
   }
 
-  async function execute(h: Held, outcome: "allowed" | "approved", signal?: AbortSignal): Promise<string> {
+  function permitted(botId: string, plugin: PhonePlugin, action: string) {
     const state = log.state();
     const allowed =
-      botMayUsePhone(state.bots[h.botId]?.bot.apps ?? [], h.plugin.id) ||
-      (once.get(`${h.botId}:${h.plugin.id}`) ?? 0) > now();
-    if (!allowed || phoneRuleFor(state, h.plugin.id, h.plugin.actions[h.action]!) === "never") {
+      botMayUsePhone(state.bots[botId]?.bot.apps ?? [], plugin.id) || (once.get(`${botId}:${plugin.id}`) ?? 0) > now();
+    return allowed && phoneRuleFor(state, plugin.id, plugin.actions[action]!) !== "never";
+  }
+
+  async function execute(h: Held, outcome: "allowed" | "approved", signal?: AbortSignal): Promise<string> {
+    if (!permitted(h.botId, h.plugin, h.action)) {
       record(h.botId, h.plugin.id, h.action, "refused");
       return `Kausthubh's access or rules changed, so Chitti didn't ${describe(h.plugin.id, h.action, h.args)}.`;
     }
-    const device = phoneFor(state, h.plugin.id);
+    const { inMinutes, ...rest } = h.args;
+    const args = typeof inMinutes === "number" ? { ...rest, at: now() + inMinutes * 60_000 } : h.args;
+    if (typeof args.at === "number" && args.at < now()) {
+      record(h.botId, h.plugin.id, h.action, "refused");
+      return `That time passed while it waited for his OK, so Chitti didn't ${describe(h.plugin.id, h.action, h.args)}.`;
+    }
+    const device = phoneFor(log.state(), h.plugin.id);
     if (!device) {
       record(h.botId, h.plugin.id, h.action, "failed");
       return `${h.plugin.name} is off on his phone now.`;
@@ -91,9 +108,9 @@ export function createPhone(deps: PhoneDeps) {
       botId: h.botId,
       plugin: h.plugin.id,
       action: h.action,
-      args: h.args,
+      args,
     };
-    queue.set(request.id, { request, deviceId: device.id });
+    queue.set(request.id, { request, deviceId: device.id, held: h });
     const result = await new Promise<PhoneResult | null>((resolve) => {
       const timer = setTimeout(() => finish(null), waitMs);
       const onAbort = () => finish(null);
@@ -108,9 +125,15 @@ export function createPhone(deps: PhoneDeps) {
       signal?.addEventListener("abort", onAbort, { once: true });
       for (const listener of wakeListeners) listener();
     });
+    if (revoked.delete(request.id)) {
+      record(h.botId, h.plugin.id, h.action, "refused");
+      return `Kausthubh's access or rules changed, so Chitti didn't ${describe(h.plugin.id, h.action, h.args)}.`;
+    }
     if (!result) {
       record(h.botId, h.plugin.id, h.action, "failed");
-      return "His phone didn't answer in time. It may be off or offline. Don't retry right away; tell him if it matters.";
+      return h.plugin.actions[h.action] === "read"
+        ? "His phone didn't answer in time. It may be off or offline. Don't retry right away; tell him if it matters."
+        : `His phone didn't confirm in time, so it may or may not have done it (${describe(h.plugin.id, h.action, h.args)}). Don't retry; check first or ask him.`;
     }
     if (!result.ok) {
       record(h.botId, h.plugin.id, h.action, "failed");
@@ -119,7 +142,7 @@ export function createPhone(deps: PhoneDeps) {
       return `His phone couldn't do it: ${result.error}`;
     }
     try {
-      const text = phoneText(h.plugin.id, h.action, result.data, now());
+      const text = phoneText(h.plugin.id, h.action, result.data, now(), args);
       record(h.botId, h.plugin.id, h.action, outcome);
       return text;
     } catch {
@@ -256,11 +279,15 @@ export function createPhone(deps: PhoneDeps) {
     answered,
     pull(deviceId: string): PhoneRequest[] {
       const out: PhoneRequest[] = [];
-      for (const [id, q] of queue)
-        if (q.deviceId === deviceId) {
-          out.push(q.request);
-          queue.delete(id);
+      for (const [id, q] of queue) {
+        if (q.deviceId !== deviceId) continue;
+        queue.delete(id);
+        if (permitted(q.held.botId, q.held.plugin, q.held.action)) out.push(q.request);
+        else {
+          revoked.add(id);
+          waiting.get(id)?.(null);
         }
+      }
       return out;
     },
     complete(result: PhoneResult): boolean {

@@ -149,7 +149,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
         {c.preview ? (
           <div className="preview">
             <span className="cap">{c.action === "send" ? "What will be sent" : "What will be submitted"}</span>
-            <Markdown text={c.preview} />
+            {c.action === "send" ? <p className="plain">{c.preview}</p> : <Markdown text={c.preview} />}
           </div>
         ) : null}
         <div className="acts">
@@ -194,7 +194,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
               disabled={Boolean(busy)}
               onClick={() => answer(decision, { type: "access", decision })}
             >
-              {decision === "no" ? "No" : decision === "once" ? "Once" : "Always"}
+              {decision === "no" ? "No" : decision === "once" ? "10 min" : "Always"}
             </button>
           ))}
         </div>

@@ -742,6 +742,11 @@ html {
   font: var(--t-cap);
   color: var(--ink3);
 }
+.cx .msg.card .preview .plain {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 .cx .pageview {
   position: absolute;

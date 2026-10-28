@@ -11,6 +11,8 @@ test("messages about codes or passwords are recognized, whatever the code looks 
     "Use 482913 to log in to your account",
     "Your Microsoft security code is X7K9Q2",
     "Your one-time PIN: 7731",
+    "Use 482913 to log into your account",
+    "Use ABCDEF to sign into your account",
   ])
     expect(looksSecret(text)).toBe(true);
   for (const text of [

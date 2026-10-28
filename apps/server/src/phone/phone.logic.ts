@@ -84,6 +84,11 @@ export const CalendarInput = z.object({
   calendar_id: z.string().optional().describe("add: from calendars; defaults to his main calendar"),
   remind_minutes: z.number().int().min(0).max(40320).optional().describe("add: a reminder this many minutes before"),
   event_id: z.string().optional().describe("update/delete: the id from events"),
+  event_title: z
+    .string()
+    .max(200)
+    .optional()
+    .describe("update/delete: the event's current title from events; the phone checks it matches"),
 });
 
 export const ContactsInput = z.object({
@@ -129,12 +134,11 @@ export function phoneArgs(plugin: string, input: PhoneArgs, now: number): PhoneA
   const s = (k: string) => (typeof a[k] === "string" ? (a[k] as string).trim() : undefined);
   switch (`${plugin}.${a.action}`) {
     case "alarms.set": {
-      const at =
-        typeof a.in_minutes === "number"
-          ? now + a.in_minutes * 60_000
-          : time(s("at"), "a time (at) or in_minutes", now);
+      const label = s("label") ?? (typeof a.in_minutes === "number" ? `${a.in_minutes} minute timer` : "Alarm");
+      if (typeof a.in_minutes === "number") return { inMinutes: a.in_minutes, label };
+      const at = time(s("at"), "a time (at) or in_minutes", now);
       if (at < now) throw new PhoneArgsError("That time has already passed.");
-      return { at, label: s("label") ?? (typeof a.in_minutes === "number" ? `${a.in_minutes} minute timer` : "Alarm") };
+      return { at, label };
     }
     case "alarms.cancel":
       return { id: need(s("id"), "the alarm id from list") };
@@ -166,17 +170,23 @@ export function phoneArgs(plugin: string, input: PhoneArgs, now: number): PhoneA
       };
     }
     case "calendar.update": {
-      const patch: PhoneArgs = { eventId: need(s("event_id"), "the event_id from events") };
+      const patch: PhoneArgs = {
+        eventId: need(s("event_id"), "the event_id from events"),
+        expectTitle: need(s("event_title"), "the event's current title from events (event_title)"),
+      };
       if (s("title")) patch.title = s("title");
       if (s("start")) patch.start = time(s("start"), "start", now);
       if (s("end")) patch.end = time(s("end"), "end", now);
       if (s("location") !== undefined) patch.location = s("location");
       if (s("notes") !== undefined) patch.notes = s("notes");
-      if (Object.keys(patch).length === 1) throw new PhoneArgsError("Say what to change.");
+      if (Object.keys(patch).length === 2) throw new PhoneArgsError("Say what to change.");
       return patch;
     }
     case "calendar.delete":
-      return { eventId: need(s("event_id"), "the event_id from events") };
+      return {
+        eventId: need(s("event_id"), "the event_id from events"),
+        expectTitle: need(s("event_title"), "the event's current title from events (event_title)"),
+      };
     case "contacts.search":
       return { name: need(s("name"), "a name") };
     case "messages.read":
@@ -220,7 +230,9 @@ export function describe(plugin: string, action: string, args: PhoneArgs): strin
     case "alarms.list":
       return "see your alarms";
     case "alarms.set":
-      return `set an alarm for ${when(Number(args.at))} (${s("label")})`;
+      return typeof args.inMinutes === "number"
+        ? `set a ${args.inMinutes} minute timer (${s("label")})`
+        : `set an alarm for ${when(Number(args.at))} (${s("label")})`;
     case "alarms.cancel":
       return "cancel an alarm";
     case "calendar.calendars":
@@ -230,9 +242,9 @@ export function describe(plugin: string, action: string, args: PhoneArgs): strin
     case "calendar.add":
       return `add "${s("title")}" to your calendar on ${when(Number(args.start))}`;
     case "calendar.update":
-      return "change an event on your calendar";
+      return `change "${s("expectTitle")}" on your calendar`;
     case "calendar.delete":
-      return "delete an event from your calendar";
+      return `delete "${s("expectTitle")}" from your calendar`;
     case "contacts.search":
       return `look up ${s("name")} in your contacts`;
     case "messages.read":
@@ -311,7 +323,7 @@ const FOCUS_WORDS: Record<z.infer<typeof Focus>["mode"], string> = {
   unknown: "Couldn't tell whether Do Not Disturb is on.",
 };
 
-export function phoneText(plugin: string, action: string, data: unknown, now: number): string {
+export function phoneText(plugin: string, action: string, data: unknown, now: number, args: PhoneArgs = {}): string {
   switch (`${plugin}.${action}`) {
     case "alarms.list": {
       const alarms = z.array(Alarm).parse(data);
@@ -371,7 +383,10 @@ export function phoneText(plugin: string, action: string, data: unknown, now: nu
         .join("\n");
     }
     case "messages.read": {
-      const texts = z.array(Text).parse(data);
+      const texts = z
+        .array(Text)
+        .parse(data)
+        .filter((t) => !args.query || !looksSecret(t.body));
       if (!texts.length) return "No texts match.";
       return texts
         .map(
@@ -398,8 +413,13 @@ export function phoneText(plugin: string, action: string, data: unknown, now: nu
         .join("\n");
     }
     case "focus.get":
-    case "focus.set":
       return FOCUS_WORDS[Focus.parse(data).mode];
+    case "focus.set": {
+      const mode = Focus.parse(data).mode;
+      if (args.on === false && mode !== "off")
+        return "Chitti turned its own Do Not Disturb off, but his phone still has Do Not Disturb on from him or a schedule. Only he can turn that off.";
+      return FOCUS_WORDS[mode];
+    }
     case "device.status": {
       const s = Status.parse(data);
       return `Battery ${Math.round(s.battery)}%${s.charging ? ", charging" : ""}. Network: ${s.network}. Ringer: ${s.ringer}.`;

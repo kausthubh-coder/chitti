@@ -146,7 +146,7 @@ export function phoneFor(state: Pick<AppState, "devices">, pluginId: string): De
 }
 
 const SECRET_WORDS =
-  /\b(codes?|otp|passcodes?|passwords?|passphrase|pin|verification|verify|one[- ]time|2fa|mfa|two[- ](factor|step)|2[- ]step|security|log[- ]?in|log[- ]?on|sign[- ]?in|confirm\w*|auth\w*|credentials?|token)\b/i;
+  /\b(codes?|otp|passcodes?|passwords?|passphrase|pins?|verification|verify|one[- ]time|2fa|mfa|two[- ](factor|step)|2[- ]step|log[- ]?(in|into|on)|sign[- ]?(in|into|on)|credentials?)\b/i;
 
 export const SECRET_HIDDEN = "[hidden: this looks like a sign-in code or password message]";
 

@@ -32,8 +32,8 @@ class ChittiNotificationListener : NotificationListenerService() {
         .put("key", sbn.key)
         .put("package", sbn.packageName)
         .put("app", app)
-        .put("title", title.take(200))
-        .put("text", text.take(1000))
+        .put("title", title)
+        .put("text", text)
         .put("at", sbn.postTime)
     }
 

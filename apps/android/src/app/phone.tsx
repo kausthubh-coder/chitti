@@ -48,7 +48,7 @@ const ICONS: Record<string, LucideIcon> = {
 };
 
 const NEEDS: Record<NonNullable<NativePhonePlugin["needs"]>, string> = {
-  permission: "Allow it in Android's prompt",
+  permission: "Allow it in Android's prompt, or in App info if the prompt doesn't show",
   background: 'Pick "Allow all the time" so bots can ask while Chitti is closed',
   special: "Turn on Chitti in the Android settings page that opens",
 };
@@ -69,6 +69,15 @@ const ACTIONS: [RuleAction, string][] = [
 type Bot = ReturnType<typeof useChitti>["state"]["bots"][string]["bot"];
 
 const readPlugins = () => ChittiNotifications?.phonePlugins() ?? [];
+
+async function enablePlugin(id: string) {
+  const result = (await ChittiNotifications?.phoneEnable(id).catch(() => null)) as {
+    granted?: boolean;
+    canAskAgain?: boolean;
+  } | null;
+  if (result && typeof result === "object" && result.granted === false && result.canAskAgain === false)
+    ChittiNotifications?.phoneOpenSettings(id);
+}
 
 function usePhonePlugins() {
   const [plugins, setPlugins] = useState<NativePhonePlugin[]>(readPlugins);
@@ -161,7 +170,17 @@ function Rules({ plugin }: { plugin: PhonePlugin }) {
   );
 }
 
-function Detail({ plugin, bots, native }: { plugin: PhonePlugin; bots: Bot[]; native: NativePhonePlugin | undefined }) {
+function Detail({
+  plugin,
+  bots,
+  native,
+  onFinish,
+}: {
+  plugin: PhonePlugin;
+  bots: Bot[];
+  native: NativePhonePlugin | undefined;
+  onFinish: () => void;
+}) {
   const { c } = useTheme();
   const { state } = useChitti();
   const uses = state.activity
@@ -175,12 +194,7 @@ function Detail({ plugin, bots, native }: { plugin: PhonePlugin; bots: Bot[]; na
           <T color={c.need} style={{ fontSize: 15 }}>
             {NEEDS[native.needs]}
           </T>
-          <Button
-            title="Finish setup"
-            primary
-            style={{ alignSelf: "flex-start", minHeight: 38 }}
-            onPress={() => ChittiNotifications?.phoneEnable(plugin.id)}
-          />
+          <Button title="Finish setup" primary style={{ alignSelf: "flex-start", minHeight: 38 }} onPress={onFinish} />
         </View>
       ) : null}
       <View style={{ gap: 8 }}>
@@ -263,6 +277,7 @@ function PluginRow({
   open,
   onOpen,
   onToggle,
+  onFinish,
 }: {
   plugin: PhonePlugin;
   native: NativePhonePlugin | undefined;
@@ -270,6 +285,7 @@ function PluginRow({
   open: boolean;
   onOpen: () => void;
   onToggle: () => void;
+  onFinish: () => void;
 }) {
   const { c } = useTheme();
   const Icon = ICONS[plugin.id] ?? Bell;
@@ -355,7 +371,7 @@ function PluginRow({
         </View>
         <Switch on={on} need={need} label={`Let bots use ${plugin.name}`} onPress={onToggle} />
       </Pressable>
-      {open ? <Detail plugin={plugin} bots={bots} native={native} /> : null}
+      {open ? <Detail plugin={plugin} bots={bots} native={native} onFinish={onFinish} /> : null}
     </View>
   );
 }
@@ -377,7 +393,7 @@ export default function Phone() {
     const native = plugins.find((p) => p.id === plugin.id);
     feel.toggle();
     if (native?.state === "off") {
-      await ChittiNotifications?.phoneEnable(plugin.id).catch(() => null);
+      await enablePlugin(plugin.id);
       if (!bots.some((b) => botMayUsePhone(b.apps, plugin.id))) setOpen(plugin.id);
     } else ChittiNotifications?.phoneDisable(plugin.id);
     refresh();
@@ -428,6 +444,7 @@ export default function Phone() {
                 open={open === plugin.id}
                 onOpen={() => setOpen(open === plugin.id ? null : plugin.id)}
                 onToggle={() => toggle(plugin)}
+                onFinish={() => enablePlugin(plugin.id).then(refresh)}
               />
             </View>
           ))}
