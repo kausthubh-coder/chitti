@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type Command, DESKTOP, type HarnessName, type Live, type Receipt } from "@chitti/core/protocol";
+import { type Caption, type Command, DESKTOP, type HarnessName, type Live, type Receipt } from "@chitti/core/protocol";
 import { botTools } from "./bots/botTools.ts";
 import { botFolder, ensureBotFolder, listSharedSkills } from "./bots/folders.ts";
 import { createRunner } from "./bots/runner.ts";
+import { createCalls } from "./calls/calls.ts";
+import { callTools } from "./calls/callTools.ts";
+import type { Voice } from "./calls/voice.ts";
 import { answerForModel, CARD_WAIT_MS, createCards } from "./cards/cards.ts";
 import { leftHost } from "./cards/leaving.logic.ts";
 import { forModel, WAKING_REACTIONS } from "./chat/chat.logic.ts";
@@ -49,6 +52,9 @@ export type AppOptions = {
   toolsBaseUrl: string;
   publicUrl?: string | null;
   harnesses: Partial<Record<HarnessName, Harness>>;
+  voice?: Voice | null;
+  callRingMs?: number;
+  callWrapUpMs?: number;
   sharedSkills?: string | null;
   executor?: Executor | null;
   logins?: { source: Vault; passkeys: PasskeyStore } | null;
@@ -73,6 +79,7 @@ export function createChitti(options: AppOptions) {
     if (s.work) log.append({ type: "work.ended", botId: s.bot.id, workId: s.work.id, status: "interrupted" });
   }
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
+  const captionListeners = new Set<(caption: Caption) => void>();
   const browsers = createBrowsers({ home: options.home, headless: options.headlessChrome, report: options.report });
   const extension = options.browse ? chatgptExtension({ home: options.home, report: options.report }) : null;
   extension?.prefetch().catch((error) => options.report?.(String(error)));
@@ -129,6 +136,31 @@ export function createChitti(options: AppOptions) {
     onLimits: (limits) => ledger.record(limits),
     compactAfterMs: options.compactAfterMs,
   });
+  const calls = createCalls({
+    log,
+    voice: options.voice ?? null,
+    newId,
+    thread: (botId) => runner.workerThread(botId),
+    trail: (botId) => runner.trail(botId),
+    caption: (caption) => {
+      for (const listener of captionListeners) listener(caption);
+    },
+    tellManager: (botId, text) => runner.send(botId, text),
+    answerCard: (botId, itemId, answer) =>
+      dispatch(`call-answer:${itemId}`, { type: "card.answer", botId, itemId, answer }),
+    report: options.report,
+    ringMs: options.callRingMs,
+    wrapUpMs: options.callWrapUpMs,
+  });
+  for (const s of Object.values(log.state().bots))
+    if (s.call)
+      log.append({
+        type: "call.ended",
+        botId: s.bot.id,
+        callId: s.call.id,
+        status: "failed",
+        error: "Chitti restarted",
+      });
   const signIns = options.logins
     ? loginTools({
         chromeFor: browsers.chromeFor,
@@ -147,6 +179,7 @@ export function createChitti(options: AppOptions) {
     ...chatTools(log, newId),
     ...memoryTools(log, newId),
     ...routineTools(log, newId),
+    ...callTools(() => calls),
     ...gatewayTools(log, cards, options.executor ?? null, newId),
     ...(options.kriyan
       ? plannerTools({
@@ -172,6 +205,7 @@ export function createChitti(options: AppOptions) {
   });
 
   log.subscribe((event) => {
+    if (event.type === "item.added" && event.item.kind === "card" && !event.item.answer) calls.cardShown(event.item);
     if (event.type === "turn.started") browsers.setBusy(event.botId, true);
     if (event.type === "turn.ended") browsers.setBusy(event.botId, false);
     if (event.type === "item.added" || event.type === "steps.updated") {
@@ -219,7 +253,8 @@ export function createChitti(options: AppOptions) {
         const added = result.events.find((e) => e.type === "item.added");
         const itemId = added?.type === "item.added" ? added.item.id : null;
         const s = log.state().bots[command.botId];
-        if (s) runner.send(command.botId, forModel(s, command.text.trim(), itemId), itemId);
+        if (s && calls.liveWith(command.botId)) calls.typed(command.botId, command.text.trim());
+        else if (s) runner.send(command.botId, forModel(s, command.text.trim(), itemId), itemId);
         break;
       }
       case "chat.react": {
@@ -232,7 +267,16 @@ export function createChitti(options: AppOptions) {
       case "card.answer": {
         if (cards.deliver(command.itemId, command.answer)) break;
         const item = log.state().bots[command.botId]?.items.find((i) => i.id === command.itemId);
-        if (item?.kind === "card") runner.send(command.botId, answerForModel(item.card, command.answer));
+        if (item?.kind !== "card") break;
+        const told = answerForModel(item.card, command.answer);
+        if (!calls.takesAnswer(command.botId, item, told)) runner.send(command.botId, told);
+        break;
+      }
+      case "call.end":
+      case "call.decline": {
+        const ended = result.events.find((e) => e.type === "call.ended");
+        if (ended?.type === "call.ended")
+          calls.ended(command.callId, ended.status === "declined" ? "declined" : "ended");
         break;
       }
       case "turn.stop":
@@ -333,11 +377,19 @@ export function createChitti(options: AppOptions) {
     usage: () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() }),
     logins: options.logins ?? null,
     tidy,
+    call: (botId: string, sdp: string) => calls.call(botId, sdp),
+    answerCall: (callId: string, sdp: string) => calls.answer(callId, sdp),
+    callConnected: (callId: string) => calls.connected(callId),
+    onCaption(listener: (caption: Caption) => void) {
+      captionListeners.add(listener);
+      return () => captionListeners.delete(listener);
+    },
     onLive(listener: (live: Live | { botId: string; itemId: string; text: null }) => void) {
       liveListeners.add(listener);
       return () => liveListeners.delete(listener);
     },
     async close() {
+      calls.close();
       await runner.close();
       await browserUse?.close();
       await browsers.close();

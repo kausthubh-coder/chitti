@@ -31,6 +31,8 @@
   --purple: oklch(58% 0.14 305);
   --green: oklch(64% 0.13 150);
   --pink: oklch(62% 0.15 345);
+  --answer: oklch(47% 0.13 150);
+  --decline: oklch(52% 0.2 27);
 }
 
 [data-theme="dark"] {
@@ -62,6 +64,8 @@
   --purple: oklch(72% 0.11 305);
   --green: oklch(76% 0.11 150);
   --pink: oklch(74% 0.12 345);
+  --answer: oklch(50% 0.12 150);
+  --decline: oklch(55% 0.18 27);
 }
 
 @theme inline {

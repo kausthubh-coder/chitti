@@ -70,7 +70,14 @@ export class CodexRpc {
     });
     await this.send("initialize", {
       clientInfo: { name: "chitti", title: "Chitti", version: "0.1.0" },
-      capabilities: { optOutNotificationMethods: ["turn/diff/updated", "item/commandExecution/outputDelta"] },
+      capabilities: {
+        experimentalApi: true,
+        optOutNotificationMethods: [
+          "turn/diff/updated",
+          "item/commandExecution/outputDelta",
+          "thread/realtime/outputAudio/delta",
+        ],
+      },
     });
     this.write({ method: "initialized" });
   }

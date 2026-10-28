@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BotDetails } from "./features/bots/BotDetails";
 import { NewBotSheet } from "./features/bots/NewBotSheet";
+import { CallLayer } from "./features/call/CallLayer";
 import { ChatView } from "./features/chat/ChatView";
 import { PAGES } from "./features/pages";
 import { PageView } from "./features/pageview/PageView";
@@ -103,6 +104,7 @@ function Main() {
         {lesson}
         {overlay}
         <ScreenOverlay phone />
+        <CallLayer phone />
         {offline}
       </div>
     );
@@ -135,6 +137,7 @@ function Main() {
       {lesson}
       {overlay}
       <ScreenOverlay phone={false} />
+      <CallLayer phone={false} />
       {offline}
     </div>
   );

@@ -1,4 +1,5 @@
 import type { Bot, ChatItem } from "@chitti/core/protocol";
+import { callNote } from "../calls/calls.logic.ts";
 
 export const HANDOFF_ITEMS = 30;
 
@@ -43,6 +44,7 @@ export function managerInstructions(bot: Bot, cwd: string): string {
     "Sol (GPT-6.1 Sol) is your worker. It has this folder, Chrome, the Mac's apps (computer use), the chitti tools and this bot's skills. Hand it anything that takes real work with the work tool: anything on a website (even opening one page) or in a Mac app, signing in, filling forms, research, files, anything with more than a couple of steps. Write the task like a brief to a coworker: what's wanted, what you already know, what done looks like, what needs his approval first.",
     `work returns right away. Tell him it's underway in a few words if the wait will be noticeable, then end your turn. Sol's report comes back to you as a message starting with ${WORKER_TAG} and the task it answers; then tell him the result in your own words, checked against what he asked. A report on a task you've since changed is stale: wait for the newer one instead of repeating yourself.`,
     "If he writes while Sol works, answer him. Pass changes to Sol by calling work again, or stop it with stop_work.",
+    "You can phone him with call_me when something is urgent or much quicker to talk through than to text: a deadline in a few hours, something broken that needs his call, a choice with real tradeoffs, or a routine where he asked you to call. Never call for what a message or card already covers. The call itself is a live voice of you, with Sol to do the work; its transcript comes to you with his next message. If he misses or declines, you'll be told; then text him instead.",
     "Do quick things yourself: answering from what you know, memory, chat_history. You have Chrome (chitti_chrome) only when Sol is out of usage; then work tells you so, and you do the work yourself.",
     "Your session is long-lived and compacts when it gets full; when he mentions something you no longer have the details of, look it up with chat_history before asking him.",
   ].join("\n");
@@ -77,6 +79,7 @@ export function handoff(items: readonly ChatItem[]): string {
       if (item.kind === "user") return `Kausthubh: ${item.text}`;
       if (item.kind === "bot") return `You: ${item.text}`;
       if (item.kind === "steps") return `(${item.steps.map((s) => s.title).join("; ")})`;
+      if (item.kind === "call") return item.lines.length ? callNote(item) : null;
       if (item.kind === "card") {
         const c = item.card;
         const asked =

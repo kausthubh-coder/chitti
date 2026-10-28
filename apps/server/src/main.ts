@@ -20,15 +20,18 @@ const report = (line: string) => line && console.error(`[chitti] ${line}`);
 const codexHome = config.harness === "fake" ? null : prepareCodexHome(join(config.home, "codex"));
 if (codexHome && !codexHome.computerUse)
   report("bots' Codex has no computer use: ChatGPT's unified-computer-use plugin isn't in ~/.codex/plugins/cache");
-const harnesses = codexHome
-  ? { codex: new CodexHarness(report, undefined, codexHome), claude: new ClaudeHarness(report, codexHome.cuaRepl) }
-  : { codex: new FakeHarness("codex", 400), claude: new FakeHarness("claude", 400) };
+const codex = codexHome ? new CodexHarness(report, undefined, codexHome) : null;
+const harnesses =
+  codex && codexHome
+    ? { codex, claude: new ClaudeHarness(report, codexHome.cuaRepl) }
+    : { codex: new FakeHarness("codex", 400), claude: new FakeHarness("claude", 400) };
 const kriyanSignIn = kriyanAuth({ file: join(config.home, "kriyan-oauth.json") });
 const chitti = createChitti({
   home: config.home,
   toolsBaseUrl: `http://127.0.0.1:${config.port}`,
   publicUrl: config.publicUrl,
   harnesses,
+  voice: codex?.voice() ?? null,
   sharedSkills: config.sharedSkills,
   executor: executorFromSecrets(config.secretsDir),
   t3Db: config.t3Db,

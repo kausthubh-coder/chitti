@@ -1,0 +1,97 @@
+import { expect, test } from "bun:test";
+import type { AppState, ChittiEvent, EventBody } from "@chitti/core/protocol";
+import { applyEvent, emptyState } from "@chitti/core/state.logic";
+import { CONTEXT_CHARS, callsSince, contextItems, heard, soundsDone, VOICES, voiceFor } from "./calls.logic.ts";
+
+function play(bodies: EventBody[]): AppState {
+  let state = emptyState();
+  bodies.forEach((body, i) => {
+    state = applyEvent(state, { ...body, seq: i + 1, at: 1_793_000_000_000 + i * 1000 } as ChittiEvent);
+  });
+  return state;
+}
+
+const school: EventBody = {
+  type: "bot.created",
+  bot: {
+    id: "school",
+    color: "blue",
+    blob: 0,
+    about: "Keeps track of classes.",
+    task: "",
+    apps: [],
+    skills: [],
+    createdAt: 0,
+  },
+};
+
+test("a spoken yes or no is read from how he starts the sentence", () => {
+  expect(heard("Yeah, go ahead.")).toBe("yes");
+  expect(heard("ok do it")).toBe("yes");
+  expect(heard("Sure!")).toBe("yes");
+  expect(heard("No, not yet.")).toBe("no");
+  expect(heard("Don't send it")).toBe("no");
+  expect(heard("Wait, what's in it?")).toBe("no");
+  expect(heard("What does it say?")).toBe(null);
+  expect(heard("I guess yes")).toBe(null);
+});
+
+test("the bot's goodbye is recognised only at the end of what it said", () => {
+  expect(soundsDone("Cool, I'll text you when it's in. Bye!")).toBe(true);
+  expect(soundsDone("Talk soon.")).toBe(true);
+  expect(soundsDone("Bye the way, the rubric says ten pages")).toBe(false);
+  expect(soundsDone("I'll text you the link and then we can go over problem 7")).toBe(false);
+});
+
+test("each bot keeps the same voice, picked from the English voices", () => {
+  expect(voiceFor("school")).toBe(voiceFor("school"));
+  expect(VOICES).toContain(voiceFor("infra"));
+  expect(new Set(["school", "infra", "inbox", "errands", "research"].map(voiceFor)).size).toBeGreaterThan(1);
+});
+
+test("the call starts with memory and the latest chat, newest kept when it's long", () => {
+  const long = "x".repeat(1100);
+  const state = play([
+    school,
+    {
+      type: "fact.added",
+      fact: { id: "f1", scope: "team", text: "He's at NC State.", source: "he said", at: 1, pinned: false },
+    },
+    ...Array.from(
+      { length: 40 },
+      (_, i): EventBody => ({
+        type: "item.added",
+        item: {
+          kind: i % 2 ? "bot" : "user",
+          id: `m${i}`,
+          botId: "school",
+          at: i,
+          text: `${i} ${long}`,
+          harness: null,
+        },
+      }),
+    ),
+  ]);
+  const items = contextItems(state, "school");
+  expect(items.reduce((n, i) => n + i.text.length, 0)).toBeLessThanOrEqual(CONTEXT_CHARS);
+  expect(items.at(-1)).toEqual({ role: "assistant", text: `39 ${long}` });
+  expect(items.some((i) => i.text.includes("He's at NC State."))).toBe(false);
+  expect(contextItems(play([school]), "school")).toEqual([]);
+});
+
+test("Opus gets only calls that ended since its last turn, with who said what", () => {
+  const state = play([
+    school,
+    { type: "call.started", botId: "school", callId: "c1", from: "you", reason: null },
+    { type: "call.answered", botId: "school", callId: "c1" },
+    { type: "call.said", botId: "school", callId: "c1", role: "you", text: "Is PS4 in?" },
+    { type: "call.said", botId: "school", callId: "c1", role: "bot", text: "Yes, submitted at 9." },
+    { type: "call.did", botId: "school", callId: "c1", text: "Checked Moodle." },
+    { type: "call.ended", botId: "school", callId: "c1", status: "ended" },
+  ]);
+  const note = callsSince(state, "school", 0);
+  expect(note).toContain("[Call] Kausthubh called you at 2026-10-26 07:33 for 4 s.");
+  expect(note).toContain("Kausthubh: Is PS4 in?\nYou: Yes, submitted at 9.");
+  expect(note).toContain("Sol did during the call:\n- Checked Moodle.");
+  expect(callsSince(state, "school", 7)).toBe("");
+});

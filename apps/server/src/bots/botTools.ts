@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
-import { historyEntries, historyPage } from "./history.logic.ts";
+import { HISTORY_EVENTS, historyEntries, historyPage } from "./history.logic.ts";
 
 export type WorkDesk = {
   work(botId: string, task: string): Promise<string>;
@@ -23,7 +23,7 @@ export function botTools(log: EventLog, desk: WorkDesk) {
       limit: z.number().int().min(1).max(50).optional().describe("How many messages, newest last (default 20)"),
     }),
     async run(args, { botId }) {
-      return historyPage(historyEntries(log.ofTypes(["item.added", "card.answered"], 0), botId), args);
+      return historyPage(historyEntries(log.ofTypes([...HISTORY_EVENTS], 0), botId), args);
     },
   });
 

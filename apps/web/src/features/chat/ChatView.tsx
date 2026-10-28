@@ -1,12 +1,15 @@
 import { dayLabel, firstUnread, isTalk, stepsLine, type Talk } from "@chitti/core/chat.logic";
 import type { BotState, ChatItem, ChatItemOf, Live } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
-import { ArrowDown, ChevronLeft, ChevronRight, Monitor, Repeat } from "lucide-react";
+import { ArrowDown, ChevronLeft, ChevronRight, Monitor, Phone, Repeat } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Markdown } from "../../ui/Markdown";
+import { CallItem } from "../call/CallItem";
+import { useCallSession } from "../call/CallLayer";
+import { calls } from "../call/callSession";
 import { watch } from "../screen/screenStore";
 import { Card } from "./Cards";
 import { Composer } from "./Composer";
@@ -55,6 +58,8 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
       return <div className="msg err">{item.text}</div>;
     case "card":
       return <Card item={item} working={working} />;
+    case "call":
+      return <CallItem item={item} />;
   }
 }
 
@@ -204,6 +209,8 @@ export function ChatView({
   const scroller = useStickToBottom(s?.items.at(-1)?.id, s?.items.at(-1)?.kind === "user");
   const unread = useUnread(s, scroller.stuck);
   const [replyTo, setReplyTo] = useState<string | null>(null);
+  const call = useCallSession();
+  const onCall = call.phase === "connecting" || call.phase === "live";
   if (!s)
     return (
       <div className="col">
@@ -235,6 +242,16 @@ export function ChatView({
         {s.bot.task && !phone ? <span className="chip">{s.bot.task}</span> : null}
       </button>
       <span className="grow" />
+      <button
+        type="button"
+        className="fab"
+        aria-label={`Call ${botId}`}
+        title={onCall ? "You're on a call" : `Call ${botId}`}
+        disabled={onCall}
+        onClick={() => calls.start(botId)}
+      >
+        <Phone className="i" />
+      </button>
       <button
         type="button"
         className="fab"

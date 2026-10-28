@@ -1,4 +1,5 @@
 import type { CardAnswer, ChatItem, EventBody } from "@chitti/core/protocol";
+import { callNote } from "../calls/calls.logic.ts";
 
 export const HISTORY_PAGE = 20;
 const TEXT_MAX = 600;
@@ -41,6 +42,10 @@ function line({ item, answer }: HistoryEntry): string | null {
     }
     case "note":
       return `${head} ${clip(item.text)}`;
+    case "call":
+      return item.status === "ended" || item.status === "failed"
+        ? `${head} ${clip(callNote(item))}`
+        : `${head} Call ${item.from === "bot" ? "to" : "from"} Kausthubh: ${item.status}`;
     case "steps":
       return null;
   }
@@ -49,6 +54,7 @@ function line({ item, answer }: HistoryEntry): string | null {
 function searchable({ item }: HistoryEntry): string {
   if (item.kind === "user" || item.kind === "bot" || item.kind === "error") return item.text;
   if (item.kind === "card") return JSON.stringify(item.card);
+  if (item.kind === "call") return item.lines.map((l) => l.text).join(" ");
   return "";
 }
 
@@ -74,9 +80,39 @@ export function historyPage(entries: readonly HistoryEntry[], q: HistoryQuery): 
   return `${lines.join("\n")}${more}`;
 }
 
-export function historyEntries(events: readonly EventBody[], botId: string): HistoryEntry[] {
+export const HISTORY_EVENTS = [
+  "item.added",
+  "card.answered",
+  "call.started",
+  "call.answered",
+  "call.said",
+  "call.did",
+  "call.ended",
+] as const satisfies EventBody["type"][];
+
+export function historyEntries(events: readonly (EventBody & { at?: number })[], botId: string): HistoryEntry[] {
   const byId = new Map<string, HistoryEntry>();
   for (const e of events) {
+    if (e.type === "call.started" && e.botId === botId) {
+      const at = e.at ?? 0;
+      byId.set(e.callId, {
+        item: {
+          kind: "call",
+          id: e.callId,
+          botId,
+          at,
+          from: e.from,
+          reason: e.reason,
+          status: "ringing",
+          answeredAt: null,
+          endedAt: null,
+          endedSeq: null,
+          lines: [],
+          done: [],
+        },
+        answer: null,
+      });
+    }
     if (e.type === "item.added" && e.item.botId === botId) {
       byId.delete(e.item.id);
       byId.set(e.item.id, { item: e.item, answer: e.item.kind === "card" ? e.item.answer : null });
@@ -84,6 +120,19 @@ export function historyEntries(events: readonly EventBody[], botId: string): His
     if (e.type === "card.answered") {
       const found = byId.get(e.itemId);
       if (found) found.answer = e.answer;
+    }
+    if (e.type === "call.said" || e.type === "call.did" || e.type === "call.answered" || e.type === "call.ended") {
+      const found = byId.get(e.callId);
+      if (found?.item.kind !== "call") continue;
+      const c = found.item;
+      found.item =
+        e.type === "call.said"
+          ? { ...c, lines: [...c.lines, { role: e.role, text: e.text, at: e.at ?? c.at }] }
+          : e.type === "call.did"
+            ? { ...c, done: [...c.done, e.text] }
+            : e.type === "call.answered"
+              ? { ...c, status: "live", answeredAt: e.at ?? c.at }
+              : { ...c, status: e.status, endedAt: e.at ?? c.at };
     }
   }
   return [...byId.values()];

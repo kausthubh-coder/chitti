@@ -1,0 +1,301 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AppState, Caption, ChatItemOf, ServerMessage } from "@chitti/core/protocol";
+import { applyEvent, emptyState, summarize } from "@chitti/core/state.logic";
+import { createChitti } from "../app.ts";
+import { FakeHarness } from "../harness/fakeHarness.ts";
+import { startHttp } from "../http/server.ts";
+import { FAKE_ANSWER, FakeVoice } from "./fakeVoice.ts";
+
+const OFFER = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=browser offer\r\n";
+
+const running: { stop: () => void; close: () => Promise<void>; idle: () => boolean }[] = [];
+afterEach(async () => {
+  for (const r of running.splice(0)) {
+    const deadline = Date.now() + 5_000;
+    while (!r.idle() && Date.now() < deadline) await new Promise((done) => setTimeout(done, 20));
+    r.stop();
+    await r.close();
+  }
+});
+
+function boot(voice: FakeVoice | null = new FakeVoice(), ringMs = 5_000) {
+  const home = mkdtempSync(join(tmpdir(), "chitti-calls-"));
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const harnesses = { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) };
+  const chitti = createChitti({
+    home,
+    toolsBaseUrl: `http://127.0.0.1:${port}`,
+    harnesses,
+    voice,
+    callRingMs: ringMs,
+    callWrapUpMs: 40,
+  });
+  const server = startHttp({ port, host: "127.0.0.1", webDist: join(home, "no-web"), version: "test", chitti });
+  running.push({
+    stop: () => server.stop(true),
+    close: () => chitti.close(),
+    idle: () => Object.values(chitti.log.state().bots).every((b) => !b.turn),
+  });
+  return { port, chitti, voice, harnesses };
+}
+
+async function client(port: number) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  let state: AppState = emptyState();
+  const captions: Caption[] = [];
+  const waiters: (() => void)[] = [];
+  ws.onmessage = (e) => {
+    const m = JSON.parse(String(e.data)) as ServerMessage;
+    if (m.type === "snapshot") state = m.state;
+    if (m.type === "event") state = applyEvent(state, m.event);
+    if (m.type === "caption") captions.push(m.caption);
+    for (const w of waiters.splice(0)) w();
+  };
+  await new Promise((r) => (ws.onopen = r));
+  ws.send(JSON.stringify({ type: "hello", after: 0 }));
+  let n = 0;
+  return {
+    send: (command: unknown) =>
+      ws.send(JSON.stringify({ type: "command", commandId: `call-cmd-${++n}-${Math.random()}`, command })),
+    state: () => state,
+    captions,
+    async until(check: (s: AppState) => boolean) {
+      const deadline = Date.now() + 10_000;
+      while (!check(state)) {
+        if (Date.now() > deadline) throw new Error(`timed out; state: ${JSON.stringify(state).slice(-1500)}`);
+        await new Promise<void>((r) => {
+          waiters.push(r);
+          setTimeout(r, 25);
+        });
+      }
+    },
+  };
+}
+
+const post = (port: number, path: string, body: unknown) =>
+  fetch(`http://127.0.0.1:${port}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  }).then(async (r) => ({ status: r.status, body: (await r.json()) as Record<string, unknown> }));
+
+const callOf = (s: AppState, botId: string) =>
+  s.bots[botId]!.items.find((i): i is ChatItemOf<"call"> => i.kind === "call")!;
+
+async function withBot(port: number, botId = "school") {
+  const c = await client(port);
+  c.send({ type: "bot.create", id: botId, about: "Keeps track of classes.", apps: [] });
+  await c.until((s) => Boolean(s.bots[botId]));
+  return c;
+}
+
+test("he calls a bot: the voice gets the bot's context, captions stream, and the transcript lands in the chat", async () => {
+  const { port, voice } = boot();
+  const c = await withBot(port);
+  c.send({ type: "chat.send", botId: "school", text: "PS4 is due Friday at 11:59" });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot") && !s.bots.school!.turn);
+
+  const reply = await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  expect(reply).toEqual({ status: 200, body: { ok: true, callId: expect.any(String), sdp: FAKE_ANSWER } });
+  await c.until((s) => callOf(s, "school")?.status === "live");
+
+  const start = voice!.started[0]!;
+  expect(start.sdp).toBe(OFFER);
+  expect(start.prompt).toContain('You are "school"');
+  expect(start.prompt).toContain("He called you.");
+  expect(start.context.map((i) => i.text)).toContain("PS4 is due Friday at 11:59");
+  expect(summarize(c.state().bots.school!)).toMatchObject({ status: "work", line: "On a call" });
+
+  const session = c.state().bots.school!.sessions.codex!.session;
+  expect(await post(port, `/api/calls/${reply.body.callId}/connected`, {})).toEqual({
+    status: 200,
+    body: { ok: true },
+  });
+  expect(voice!.spoken).toEqual(["Hey, it's school. What's up?"]);
+
+  voice!.emit(session, { type: "caption", role: "you", text: "When is" });
+  voice!.emit(session, { type: "caption", role: "you", text: " PS4 due?" });
+  voice!.emit(session, { type: "said", role: "you", text: "When is PS4 due?" });
+  voice!.emit(session, { type: "step", step: { kind: "browse", title: "Opened Moodle" } });
+  voice!.emit(session, { type: "worked", text: "PS4 is due Friday at 11:59 PM. Nothing else is open." });
+  voice!.emit(session, { type: "said", role: "bot", text: "Friday at 11:59." });
+  await c.until((s) => callOf(s, "school").lines.length === 2 && callOf(s, "school").done.length === 1);
+
+  expect(c.captions.map((x) => x.text)).toEqual(["When is", "When is PS4 due?"]);
+  expect(callOf(c.state(), "school")).toMatchObject({
+    from: "you",
+    lines: [
+      { role: "you", text: "When is PS4 due?" },
+      { role: "bot", text: "Friday at 11:59." },
+    ],
+    done: ["PS4 is due Friday at 11:59 PM."],
+  });
+  expect(c.state().bots.school!.items.some((i) => i.kind === "steps" && i.by === "worker")).toBe(true);
+
+  c.send({ type: "call.end", botId: "school", callId: reply.body.callId });
+  await c.until((s) => callOf(s, "school").status === "ended" && !s.bots.school!.call);
+  expect(voice!.stopped).toEqual([session]);
+});
+
+test("Opus reads the call with his next message, and what he types during a call goes to the call instead", async () => {
+  const { port, voice, harnesses } = boot();
+  const c = await withBot(port);
+  c.send({ type: "chat.send", botId: "school", text: "hi" });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot") && !s.bots.school!.turn);
+  const reply = await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  await c.until((s) => callOf(s, "school")?.status === "live");
+  const thread = c.state().bots.school!.sessions.codex!.session;
+
+  c.send({ type: "chat.send", botId: "school", text: "here's the rubric link" });
+  await c.until((s) => callOf(s, "school").lines.length === 1);
+  expect(voice!.notes).toEqual(["He typed this in the chat during the call: here's the rubric link"]);
+  expect(harnesses.claude.heard).toHaveLength(1);
+
+  voice!.emit(thread, { type: "said", role: "bot", text: "Got it, reading it now." });
+  c.send({ type: "call.end", botId: "school", callId: reply.body.callId });
+  await c.until((s) => callOf(s, "school").status === "ended");
+
+  c.send({ type: "chat.send", botId: "school", text: "thanks" });
+  await c.until(() => harnesses.claude.heard.length === 2);
+  const heard = harnesses.claude.heard[1]!;
+  expect(heard).toContain("Calls since your last turn");
+  expect(heard).toContain("Kausthubh called you");
+  expect(heard).toContain("Kausthubh: (typed) here's the rubric link");
+  expect(heard).toContain("You: Got it, reading it now.");
+});
+
+test("a bot calls him: the phone rings with its reason, and the opener is its first line once audio flows", async () => {
+  const { port, voice } = boot();
+  const c = await withBot(port);
+  c.send({
+    type: "chat.send",
+    botId: "school",
+    text: "call me: PS4 is due at 11:59 and still needs your OK. Got a sec?",
+  });
+  await c.until((s) => callOf(s, "school")?.status === "ringing");
+  expect(summarize(c.state().bots.school!)).toMatchObject({
+    status: "need",
+    line: "Calling you: PS4 is due at 11:59 and still needs your OK. Got a sec?",
+  });
+
+  const callId = callOf(c.state(), "school").id;
+  const answered = await post(port, `/api/calls/${callId}/answer`, { sdp: OFFER });
+  expect(answered).toEqual({ status: 200, body: { ok: true, callId, sdp: FAKE_ANSWER } });
+  await c.until((s) => callOf(s, "school").status === "live");
+  expect(voice!.started[0]!.prompt).toContain("You called him about this: PS4 is due at 11:59");
+  await post(port, `/api/calls/${callId}/connected`, {});
+  expect(voice!.spoken).toEqual(["PS4 is due at 11:59 and still needs your OK. Got a sec?"]);
+
+  const again = await post(port, `/api/calls/${callId}/answer`, { sdp: OFFER });
+  expect(again).toEqual({ status: 409, body: { ok: false, error: "That call isn't ringing anymore." } });
+});
+
+test("a missed call turns into a text from the manager", async () => {
+  const { port, harnesses } = boot(new FakeVoice(), 60);
+  const c = await withBot(port);
+  c.send({ type: "chat.send", botId: "school", text: "call me: The site is down. I can roll back." });
+  await c.until((s) => callOf(s, "school")?.status === "missed");
+  await c.until(() => harnesses.claude.heard.some((h) => h.startsWith("[Call] He didn't pick up")));
+  expect(harnesses.claude.heard.at(-1)).toBe(
+    "[Call] He didn't pick up your call about: The site is down. I can roll back.. Text him what you needed instead, the way a coworker follows up after a missed call: one or two short messages.",
+  );
+});
+
+test("declining a ringing call tells the manager to text instead", async () => {
+  const { port, harnesses } = boot();
+  const c = await withBot(port);
+  c.send({ type: "chat.send", botId: "school", text: "call me: Dentist has Thursday at 3 held. Take it?" });
+  await c.until((s) => callOf(s, "school")?.status === "ringing" && !s.bots.school!.turn);
+  c.send({ type: "call.decline", botId: "school", callId: callOf(c.state(), "school").id });
+  await c.until((s) => callOf(s, "school").status === "declined");
+  await c.until(() => harnesses.claude.heard.some((h) => h.startsWith("[Call] He declined")));
+});
+
+async function solAsks(port: number, chitti: ReturnType<typeof boot>["chitti"], botId: string, args: unknown) {
+  const { url, token } = chitti.gateway.endpoint(botId, "worker");
+  const res = await fetch(url.replace(/^http:\/\/127\.0\.0\.1:\d+/, `http://127.0.0.1:${port}`), {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "request_approval", arguments: args },
+    }),
+  });
+  return res.json();
+}
+
+test("on a call, a spoken yes settles a small approval and the answer goes to the call, not the manager", async () => {
+  const { port, voice, harnesses, chitti } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  await c.until((s) => callOf(s, "school")?.status === "live");
+  const thread = c.state().bots.school!.sessions.codex!.session;
+
+  await solAsks(port, chitti, "school", {
+    action: "send",
+    title: "Send the extension email to Professor Lee?",
+    details: [{ label: "To", value: "Professor Lee" }],
+    confirm: "Send",
+    decline: "Not now",
+  });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
+  expect(voice!.notes).toEqual([
+    'An approval is waiting on his screen: "Send the extension email to Professor Lee?". Ask him for a plain yes or no; his answer settles it.',
+  ]);
+
+  voice!.emit(thread, { type: "said", role: "you", text: "Yeah, go ahead." });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card" && i.answer?.type === "approve"));
+  await c.until(() => voice!.notes.length === 2);
+  expect(voice!.notes[1]).toBe(
+    'Kausthubh approved "Send the extension email to Professor Lee?". Go ahead. If Sol needs to continue, hand it back to Sol now, then tell him in a few words.',
+  );
+  expect(harnesses.claude.heard).toEqual([]);
+});
+
+test("payments still need his fingerprint: a spoken yes doesn't settle them", async () => {
+  const { port, voice, chitti } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  await c.until((s) => callOf(s, "school")?.status === "live");
+  const thread = c.state().bots.school!.sessions.codex!.session;
+
+  await solAsks(port, chitti, "school", {
+    action: "pay",
+    title: "Pay $12.20 to Cloudflare?",
+    details: [{ label: "Card", value: "Visa ending 4242" }],
+    confirm: "Pay $12.20",
+    decline: "Not now",
+  });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
+  expect(voice!.notes).toEqual([
+    '"Pay $12.20 to Cloudflare?" is waiting for his fingerprint on his phone. Tell him it\'s on his screen.',
+  ]);
+  voice!.emit(thread, { type: "said", role: "you", text: "yes" });
+  await new Promise((r) => setTimeout(r, 100));
+  expect(c.state().bots.school!.items.find((i) => i.kind === "card")).toMatchObject({ answer: null });
+});
+
+test("the bot hangs up by itself after it says goodbye and he stays quiet", async () => {
+  const { port, voice } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  await c.until((s) => callOf(s, "school")?.status === "live");
+  const thread = c.state().bots.school!.sessions.codex!.session;
+  voice!.emit(thread, { type: "said", role: "bot", text: "Cool, I'll text you when it's in. Bye!" });
+  await c.until((s) => callOf(s, "school").status === "ended");
+  expect(voice!.stopped).toEqual([thread]);
+});
+
+test("without the real Codex harness, calls say so instead of ringing", async () => {
+  const { port } = boot(null);
+  await withBot(port);
+  expect(await post(port, "/api/calls", { botId: "school", sdp: OFFER })).toEqual({
+    status: 409,
+    body: { ok: false, error: "Calls need the real Codex harness on this Mac." },
+  });
+});

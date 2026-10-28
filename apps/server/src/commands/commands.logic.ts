@@ -238,6 +238,25 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
     case "routine.run":
       if (!state.routines[command.routineId]) throw new Rejected("That routine is gone.");
       return [{ type: "routine.ran", routineId: command.routineId }];
+    case "call.end":
+    case "call.decline": {
+      const s = bot(command.botId);
+      const call = s.items.find((i) => i.id === command.callId);
+      if (call?.kind !== "call") throw new Rejected("That call is gone.");
+      if (command.type === "call.decline" && call.status !== "ringing") return [];
+      if (call.status !== "ringing" && call.status !== "live") return [];
+      return [
+        {
+          type: "call.ended",
+          botId: command.botId,
+          callId: command.callId,
+          status:
+            command.type === "call.decline" || (call.status === "ringing" && call.from === "bot")
+              ? "declined"
+              : "ended",
+        },
+      ];
+    }
   }
 }
 
