@@ -147,10 +147,18 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
         ...(command.patch.text !== undefined ? { text } : {}),
         ...(rewritten ? { source: command.patch.source ?? "you edited it", at: now } : {}),
       };
-      if (!moved && !rewritten)
-        return command.patch.pinned === undefined || command.patch.pinned === fact.pinned
-          ? []
-          : [{ type: "fact.updated", factId: fact.id, patch: { pinned: command.patch.pinned } }];
+      if (!moved && !rewritten) {
+        const { pinned, until } = command.patch;
+        const quiet = {
+          ...(pinned !== undefined && pinned !== fact.pinned ? { pinned } : {}),
+          ...(until !== undefined && until !== (fact.until ?? null) ? { until } : {}),
+        };
+        if (!Object.keys(quiet).length) return [];
+        return [
+          ...("until" in quiet ? staleTidy(state, fact.id) : []),
+          { type: "fact.updated", factId: fact.id, patch: quiet },
+        ];
+      }
       if (scope !== TEAM) bot(scope);
       if (!text || sensitiveFact(text))
         throw new Rejected("Facts cannot be empty or hold codes, passwords or card numbers.");

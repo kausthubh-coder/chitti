@@ -3,12 +3,20 @@ import { z } from "zod";
 import { decide } from "../commands/commands.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
-import { factLine, isDuplicate, recall, sensitiveFact } from "./memory.logic.ts";
+import { endOfDay, factLine, isDuplicate, recall, sensitiveFact } from "./memory.logic.ts";
 
 const Scope = z
   .enum(["global", "bot"])
   .describe(
     "global: true for every bot, about Kausthubh himself (name, timezone, how he likes answers, money rules). bot: only your job (courses, projects, accounts, how a site works).",
+  );
+
+const Until = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .optional()
+  .describe(
+    "Last day this stays true, YYYY-MM-DD: a due date, an exam, a trip, an offer's end. After it the fact leaves your prompt but recall still finds it. Leave it out for lasting facts.",
   );
 
 export function memoryTools(log: EventLog, newId: () => string) {
@@ -33,15 +41,24 @@ export function memoryTools(log: EventLog, newId: () => string) {
         .max(60)
         .describe("Where it came from: 'he said it', 'learned from the chat', or the site or app, e.g. 'Moodle'"),
       scope: Scope,
+      until: Until,
     }),
-    async run({ fact, source, scope }, { botId }) {
+    async run({ fact, source, scope, until }, { botId }) {
       if (sensitiveFact(fact)) return "Not saved: facts can't hold codes, passwords or card numbers.";
       const target = scope === "global" ? TEAM : botId;
       if (isDuplicate(log.state(), target, fact)) return "Already remembered.";
       const id = newId();
       log.append({
         type: "fact.added",
-        fact: { id, scope: target, text: fact, source, at: Date.now(), pinned: false },
+        fact: {
+          id,
+          scope: target,
+          text: fact,
+          source,
+          at: Date.now(),
+          pinned: false,
+          ...(until ? { until: endOfDay(until) } : {}),
+        },
       });
       return `Saved [${id}] ${scope === "global" ? "for every bot" : "in your memory"}.`;
     },
@@ -67,8 +84,9 @@ export function memoryTools(log: EventLog, newId: () => string) {
       fact: z.string().trim().min(3).max(300),
       source: z.string().trim().min(1).max(60).describe("Where the correction came from"),
       scope: Scope.optional(),
+      until: Until,
     }),
-    async run({ factId, fact, source, scope }, { botId }) {
+    async run({ factId, fact, source, scope, until }, { botId }) {
       const refused = changeable(factId, botId);
       if (refused) return refused;
       log.append(
@@ -77,7 +95,12 @@ export function memoryTools(log: EventLog, newId: () => string) {
           {
             type: "fact.update",
             factId,
-            patch: { text: fact, source, ...(scope ? { scope: scope === "global" ? TEAM : botId } : {}) },
+            patch: {
+              text: fact,
+              source,
+              ...(scope ? { scope: scope === "global" ? TEAM : botId } : {}),
+              ...(until ? { until: endOfDay(until) } : {}),
+            },
           },
           Date.now(),
           newId,

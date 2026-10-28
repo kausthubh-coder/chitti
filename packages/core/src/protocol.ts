@@ -227,6 +227,7 @@ export const Fact = z.object({
   source: z.string().max(80),
   at: z.number(),
   pinned: z.boolean(),
+  until: z.number().nullable().optional(),
 });
 export type Fact = z.infer<typeof Fact>;
 
@@ -362,7 +363,7 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("fact.updated"),
     factId: z.string(),
-    patch: Fact.pick({ text: true, pinned: true, scope: true, source: true, at: true }).partial(),
+    patch: Fact.pick({ text: true, pinned: true, scope: true, source: true, at: true, until: true }).partial(),
   }),
   z.object({ type: z.literal("fact.removed"), factId: z.string() }),
   z.object({ type: z.literal("tidy.proposed"), proposal: TidyProposal }),
@@ -474,7 +475,7 @@ export const Command = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("fact.update"),
     factId: z.string(),
-    patch: Fact.pick({ text: true, pinned: true, scope: true, source: true }).partial(),
+    patch: Fact.pick({ text: true, pinned: true, scope: true, source: true, until: true }).partial(),
   }),
   z.object({ type: z.literal("fact.remove"), factId: z.string() }),
   z.object({ type: z.literal("tidy.resolve"), proposalId: z.string(), accept: z.boolean() }),

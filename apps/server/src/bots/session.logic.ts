@@ -49,17 +49,17 @@ export function lostSession(error: string | null): boolean {
 
 export const LIMIT_ERROR = /usage limit|rate limit|quota|429|too many requests|credits/i;
 
-export type Seen = { seq: number; instructions: string };
+export type Seen = { seq: number; at: number; instructions: string };
 
-export function seenNow(state: AppState, botId: string): Seen {
-  return { seq: state.seq, instructions: state.bots[botId]?.bot.instructions ?? "" };
+export function seenNow(state: AppState, botId: string, now = Date.now()): Seen {
+  return { seq: state.seq, at: now, instructions: state.bots[botId]?.bot.instructions ?? "" };
 }
 
-export function catchUp(state: AppState, botId: string, before: Seen | undefined): string {
-  const instructions = seenNow(state, botId).instructions;
+export function catchUp(state: AppState, botId: string, before: Seen | undefined, now = Date.now()): string {
+  const instructions = seenNow(state, botId, now).instructions;
   const changed = before !== undefined && before.instructions !== instructions;
   return (
-    memoryNote(state, botId, before?.seq ?? 0) +
+    memoryNote(state, botId, before?.seq ?? 0, before?.at ?? now, now) +
     (changed ? instructionsNote(instructions) : "") +
     callsSince(state, botId, before?.seq ?? 0)
   );
