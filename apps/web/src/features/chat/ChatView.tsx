@@ -1,4 +1,4 @@
-import { dayLabel, firstUnread, isTalk, stepsLine, type Talk } from "@chitti/core/chat.logic";
+import { activity, dayLabel, firstUnread, isTalk, stepsLine, type Talk } from "@chitti/core/chat.logic";
 import type { BotState, ChatItem, ChatItemOf, Live } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { ArrowDown, ChevronLeft, ChevronRight, Monitor, Phone, Repeat } from "lucide-react";
@@ -28,9 +28,7 @@ function Steps({ item }: { item: ChatItemOf<"steps"> }) {
         disabled={mine}
       >
         {mine ? null : <ChevronRight className="i" />}
-        {item.by === "worker" ? <span className="who">Sol</span> : null}
         {stepsLine(item.steps)}
-        {item.open ? <span className="dots" aria-hidden="true" /> : null}
       </button>
       {open ? (
         <ol className="steplist">
@@ -121,13 +119,12 @@ function ChatItems({
         <Markdown text={l.text} botId={l.botId} />
       </div>,
     );
-  const last = s.items.at(-1);
-  if (s.turn && !streaming.length && !(last?.kind === "card" && !last.answer && last.card.type !== "watch"))
+  const doing = streaming.length ? null : activity(s, false);
+  if (doing)
     out.push(
-      <div key="typing" className="typing" role="status" aria-label={`${s.bot.id} is working`}>
-        <i />
-        <i />
-        <i />
+      <div key="typing" className="working" role="status">
+        <Avatar bot={s.bot} status="work" size={26} dot={false} />
+        <span className="shimmer">{doing}</span>
       </div>,
     );
   if (!s.items.length && !s.turn)
@@ -223,6 +220,10 @@ export function ChatView({
       </div>
     );
   const status = summarize(s).status;
+  const doing = activity(
+    s,
+    Object.values(live).some((l) => l.botId === botId),
+  );
   const head = (
     <div className={phone ? "ptop float" : "chathead"}>
       {phone ? (
@@ -238,7 +239,10 @@ export function ChatView({
         aria-label={`${botId}: details`}
       >
         <Avatar bot={s.bot} status={status} size={32} dot={false} />
-        {botId}
+        <span className="names">
+          {botId}
+          {doing ? <small>{doing}</small> : null}
+        </span>
         {s.bot.task && !phone ? <span className="chip">{s.bot.task}</span> : null}
       </button>
       <span className="grow" />

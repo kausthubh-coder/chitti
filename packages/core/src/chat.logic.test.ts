@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { firstUnread, quoteOf, reactionGroups, replyLabel, stepsLine } from "./chat.logic.ts";
+import { activity, firstUnread, quoteOf, reactionGroups, replyLabel, stepsLine } from "./chat.logic.ts";
+import type { BotState, ChatItem } from "./protocol.ts";
 
 test("one or two steps read as one sentence; more are counted", () => {
   expect(
@@ -68,4 +69,53 @@ test("the line above a reply says who answered whom", () => {
   expect(replyLabel("you", "you")).toBe("You replied to yourself");
   expect(replyLabel("inbox", "you")).toBe("inbox replied to you");
   expect(replyLabel("inbox", "inbox")).toBe("inbox replied to itself");
+});
+
+const working = (items: ChatItem[], work: BotState["work"] = null): BotState => ({
+  bot: { id: "inbox", color: "teal", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+  items,
+  turn: { id: "t1", harness: "claude", startedAt: 10 },
+  harness: "claude",
+  sessions: {},
+  work,
+});
+
+test("the status says what the bot is doing right now, in words, until the turn ends or it asks him", () => {
+  const asked: ChatItem = { kind: "user", id: "u1", botId: "inbox", at: 9, text: "Find my train" };
+  expect(activity(working([asked]), false)).toBe("Thinking…");
+  expect(activity(working([asked]), true)).toBe("Typing…");
+  const searching: ChatItem = {
+    kind: "steps",
+    id: "s1",
+    botId: "inbox",
+    at: 11,
+    open: true,
+    by: "worker",
+    steps: [
+      { kind: "browse", title: "Opened trainline.com" },
+      { kind: "search", title: "Searched the web for “9:40 to Oxford”" },
+    ],
+  };
+  expect(activity(working([asked, searching]), false)).toBe("Searching…");
+  expect(activity(working([asked, { ...searching, open: false }]), false)).toBe("Thinking…");
+  expect(
+    activity(working([asked, { ...searching, open: false }], { id: "w1", task: "Book it", startedAt: 12 }), false),
+  ).toBe("Working…");
+  const question: ChatItem = {
+    kind: "card",
+    id: "c1",
+    botId: "inbox",
+    at: 13,
+    answer: null,
+    card: {
+      type: "question",
+      prompt: "Window or aisle?",
+      options: [
+        { key: "A", label: "Window" },
+        { key: "B", label: "Aisle" },
+      ],
+    },
+  };
+  expect(activity(working([asked, question]), false)).toBeNull();
+  expect(activity({ ...working([asked]), turn: null }, false)).toBeNull();
 });

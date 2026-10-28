@@ -1,5 +1,5 @@
-import { dayLabel, firstUnread, isTalk, stepsLine, type Talk } from "@chitti/core/chat.logic";
-import type { ChatItem, ChatItemOf } from "@chitti/core/protocol";
+import { activity, dayLabel, firstUnread, isTalk, stepsLine, type Talk } from "@chitti/core/chat.logic";
+import type { Bot, ChatItem, ChatItemOf } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as SecureStore from "expo-secure-store";
@@ -10,7 +10,6 @@ import { useKeyboardState } from "react-native-keyboard-controller";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
-  withDelay,
   withRepeat,
   withSequence,
   withTiming,
@@ -54,16 +53,8 @@ function Steps({ item }: { item: ChatItemOf<"steps"> }) {
         {mine ? null : (
           <ChevronRight size={14} color={c.ink3} style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }} />
         )}
-        {item.by === "worker" ? (
-          <View style={{ backgroundColor: c.bubble, borderRadius: 999, paddingHorizontal: 7, paddingVertical: 1 }}>
-            <T v="cap" color={c.ink2}>
-              Sol
-            </T>
-          </View>
-        ) : null}
         <T v="meta" color={c.ink3} style={{ flexShrink: 1 }}>
           {stepsLine(item.steps)}
-          {item.open ? "…" : ""}
         </T>
       </Pressable>
       {open ? (
@@ -88,17 +79,26 @@ function Steps({ item }: { item: ChatItemOf<"steps"> }) {
   );
 }
 
-function Dot({ delay }: { delay: number }) {
+function Working({ bot, doing }: { bot: Bot; doing: string }) {
   const { c } = useTheme();
   const o = useSharedValue(1);
   useEffect(() => {
-    o.value = withDelay(
-      delay,
-      withRepeat(withSequence(withTiming(0.35, { duration: 600 }), withTiming(1, { duration: 600 })), -1),
-    );
-  }, [delay, o]);
+    o.value = withRepeat(withSequence(withTiming(0.4, { duration: 800 }), withTiming(1, { duration: 800 })), -1);
+  }, [o]);
   const style = useAnimatedStyle(() => ({ opacity: o.value }));
-  return <Animated.View style={[{ width: 7, height: 7, borderRadius: 4, backgroundColor: c.ink3 }, style]} />;
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 6 }}
+    >
+      <Avatar bot={bot} status="work" size={26} dot={false} />
+      <Animated.View style={style}>
+        <T v="label" color={c.ink3} style={{ fontSize: 14 }}>
+          {doing}
+        </T>
+      </Animated.View>
+    </View>
+  );
 }
 
 function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
@@ -275,27 +275,8 @@ export default function Chat() {
         <Markdown text={l.text} color={c.ink} botId={l.botId} />
       </View>,
     );
-  const last = s.items.at(-1);
-  if (s.turn && !streaming.length && !(last?.kind === "card" && !last.answer && last.card.type !== "watch"))
-    out.push(
-      <View
-        key="typing"
-        accessibilityLabel={`${id} is working`}
-        style={{
-          alignSelf: "flex-start",
-          flexDirection: "row",
-          gap: 4,
-          paddingHorizontal: 16,
-          paddingVertical: 14,
-          borderRadius: 22,
-          backgroundColor: c.bubble,
-        }}
-      >
-        <Dot delay={0} />
-        <Dot delay={200} />
-        <Dot delay={400} />
-      </View>,
-    );
+  const doing = activity(s, streaming.length > 0);
+  if (doing && !streaming.length) out.push(<Working key="typing" bot={s.bot} doing={doing} />);
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -373,9 +354,16 @@ export default function Chat() {
             ]}
           >
             <Avatar bot={s.bot} status={status} size={32} dot={false} />
-            <T v="label" style={{ fontFamily: FONTS.semibold }}>
-              {id}
-            </T>
+            <View>
+              <T v="label" style={{ fontFamily: FONTS.semibold }}>
+                {id}
+              </T>
+              {doing ? (
+                <T v="meta" color={c.ink3} style={{ fontSize: 12, lineHeight: 15, marginTop: -2 }}>
+                  {doing}
+                </T>
+              ) : null}
+            </View>
           </Pressable>
           <View style={{ flex: 1 }} />
           {onCall(call) ? null : (

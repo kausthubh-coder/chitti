@@ -1,5 +1,5 @@
 import { plainLine } from "./markdown.logic.ts";
-import { type ChatItem, HUMAN, type Quote, type Reaction, type Step } from "./protocol.ts";
+import { type BotState, type ChatItem, HUMAN, type Quote, type Reaction, type Step } from "./protocol.ts";
 
 export function stepsLine(steps: readonly Step[]): string {
   const titles = steps.map((s) => s.title.trim()).filter(Boolean);
@@ -96,4 +96,27 @@ export function firstUnread(items: readonly ChatItem[], readAt: number): string 
   if (!readAt) return null;
   const first = items.find((i) => i.at > readAt && i.kind !== "user");
   return first ? first.id : null;
+}
+
+const DOING: Record<Step["kind"], string> = {
+  browse: "Browsing",
+  search: "Searching",
+  command: "Running a command",
+  edit: "Writing",
+  tool: "Working",
+  think: "Thinking",
+  you: "Working",
+};
+
+export function activity(s: BotState, typing: boolean): string | null {
+  if (!s.turn) return null;
+  const last = s.items.at(-1);
+  if (last?.kind === "card" && last.answer === null && last.card.type !== "watch") return null;
+  if (typing) return "Typing…";
+  if (last?.kind === "card" && last.card.type === "watch") return "Browsing…";
+  if (last?.kind === "steps" && last.open && last.at >= s.turn.startedAt) {
+    const step = last.steps.at(-1);
+    if (step) return `${DOING[step.kind]}…`;
+  }
+  return s.work ? "Working…" : "Thinking…";
 }

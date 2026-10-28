@@ -109,6 +109,15 @@
   font: var(--t-label);
   font-weight: 600;
 }
+.cx .namepill .names {
+  display: grid;
+  text-align: left;
+}
+.cx .namepill .names small {
+  font: var(--t-meta);
+  color: var(--ink3);
+  margin-top: -2px;
+}
 .cx .btn {
   display: inline-flex;
   align-items: center;
@@ -627,39 +636,35 @@
   width: 13px;
   height: 13px;
 }
-.cx .steps .who {
-  font: var(--t-cap);
-  color: var(--ink2);
-  background: var(--bubble);
-  padding: 1px 7px;
-  border-radius: 999px;
-}
 .cx .day {
   align-self: center;
   font: var(--t-meta);
   color: var(--ink3);
   padding: 10px 0 4px;
 }
-.cx .typing {
+.cx .working {
   align-self: flex-start;
   display: inline-flex;
-  gap: 4px;
-  padding: 14px 16px;
-  border-radius: 22px;
-  background: var(--bubble);
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0 6px 2px;
+  font: var(--t-label);
+  font-size: 14px;
 }
-.cx .typing i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ink3);
-  animation: cx-pulse 1.2s infinite;
+.cx .shimmer {
+  background: linear-gradient(90deg, var(--ink3) 40%, var(--ink) 50%, var(--ink3) 60%) 0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: cx-shimmer 1.8s linear infinite;
 }
-.cx .typing i:nth-child(2) {
-  animation-delay: 0.2s;
-}
-.cx .typing i:nth-child(3) {
-  animation-delay: 0.4s;
+@keyframes cx-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
 }
 .cx .rows {
   display: grid;
@@ -1018,15 +1023,18 @@
   padding: 16px;
 }
 
-/* Composer: + circle and a pill input, Grok-style */
+/* Composer: + circle and a pill input floating over the chat, Grok-style */
 .cx .comp {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
   padding: 24px 20px 18px;
-  background: linear-gradient(to top, var(--bg) 55%, transparent);
+  pointer-events: none;
   z-index: 2;
+}
+.cx .comp > * {
+  pointer-events: auto;
 }
 .cx .comp .row {
   max-width: 680px;

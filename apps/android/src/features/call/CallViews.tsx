@@ -199,9 +199,7 @@ export function InCallScreen() {
   const status =
     call.phase === "connecting" ? "Connecting…" : item?.answeredAt ? clock(now - item.answeredAt) : "Connecting…";
   const steps = item
-    ? [...s.items]
-        .reverse()
-        .find((i): i is ChatItemOf<"steps"> => i.kind === "steps" && i.by === "worker" && i.at >= item.at)
+    ? [...s.items].reverse().find((i): i is ChatItemOf<"steps"> => i.kind === "steps" && i.at >= item.at)
     : undefined;
   const card = openCard(s);
   const pending = card && item && card.at >= item.at ? card : null;
@@ -251,28 +249,10 @@ export function InCallScreen() {
             backgroundColor: c.bubble,
           }}
         >
-          <View
-            style={{
-              width: 26,
-              height: 26,
-              borderRadius: 8,
-              backgroundColor: c.ink,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <T v="cap" color={c.onInk}>
-              S
-            </T>
-          </View>
-          <View style={{ flex: 1 }}>
-            <T v="label" lines={1} style={{ fontSize: 14 }}>
-              {steps.steps.at(-1)?.title ?? "Working"}
-            </T>
-            <T v="meta" color={c.ink3}>
-              Sol
-            </T>
-          </View>
+          <Avatar bot={s.bot} status="work" size={26} dot={false} />
+          <T v="label" lines={1} style={{ flex: 1, fontSize: 14 }}>
+            {steps.steps.at(-1)?.title ?? "Working"}
+          </T>
         </View>
       ) : null}
       {pending ? (
