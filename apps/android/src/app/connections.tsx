@@ -1,7 +1,16 @@
 import { canUse, toggleAccount } from "@chitti/core/access.logic";
+import {
+  botMayUsePlugin,
+  PLUGINS,
+  pluginApp,
+  pluginOn,
+  pluginRuleFor,
+  pluginRuleGroups,
+  togglePluginApp,
+} from "@chitti/core/plugins.logic";
 import type { RuleAction, ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
-import { ChevronDown } from "lucide-react-native";
+import { ArrowLeftRight, ChevronDown, Code2 } from "lucide-react-native";
 import { useState } from "react";
 import { Linking, Pressable, TextInput, View } from "react-native";
 import { feel } from "../lib/haptics";
@@ -174,6 +183,208 @@ const ACTIONS: [RuleAction, string][] = [
   ["never", "Never"],
 ];
 
+function RulePicker({
+  label,
+  where,
+  current,
+  pick,
+}: {
+  label: string;
+  where: string;
+  current: RuleAction;
+  pick: (a: RuleAction) => void;
+}) {
+  const { c } = useTheme();
+  return (
+    <View style={{ gap: 8, paddingVertical: 8 }}>
+      <T style={{ fontSize: 15 }}>{label}</T>
+      <View
+        style={{
+          flexDirection: "row",
+          gap: 2,
+          padding: 2,
+          borderRadius: 10,
+          backgroundColor: c.sunken,
+          borderWidth: 1,
+          borderColor: c.line,
+          alignSelf: "flex-start",
+        }}
+      >
+        {ACTIONS.map(([a, text]) => (
+          <Pressable
+            key={a}
+            onPress={() => {
+              feel.toggle();
+              pick(a);
+            }}
+            accessibilityLabel={`${text}: ${label} on ${where}`}
+            accessibilityState={{ selected: current === a }}
+            style={{
+              height: 34,
+              paddingHorizontal: 14,
+              borderRadius: 8,
+              justifyContent: "center",
+              backgroundColor: current === a ? c.bg : "transparent",
+              borderWidth: current === a ? 1 : 0,
+              borderColor: c.line2,
+            }}
+          >
+            <T v="cap" color={current === a ? (a === "ask" ? c.need : c.ink) : c.ink3}>
+              {text}
+            </T>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+const PLUGIN_ICONS = { handoff: ArrowLeftRight, t3: Code2 };
+
+function PluginsSection({ bots }: { bots: Bot[] }) {
+  const { c } = useTheme();
+  const { state } = useChitti();
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <Section title="Plugins">
+      <Panel>
+        {PLUGINS.map((plugin, i) => {
+          const Icon = PLUGIN_ICONS[plugin.id];
+          const on = pluginOn(state, plugin.id);
+          const users = bots.filter((b) => botMayUsePlugin(b.apps, plugin.id));
+          const expanded = open === plugin.id;
+          return (
+            <View key={plugin.id}>
+              {i ? <Divider /> : null}
+              <Pressable
+                onPress={() => setOpen(expanded ? null : plugin.id)}
+                android_ripple={{ color: c.select }}
+                accessibilityState={{ expanded }}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                  minHeight: 62,
+                  paddingHorizontal: 16,
+                  backgroundColor: expanded ? c.hover : "transparent",
+                }}
+              >
+                <View
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 9,
+                    backgroundColor: "#fff",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderWidth: 1,
+                    borderColor: "rgba(0,0,0,0.08)",
+                  }}
+                >
+                  <Icon size={18} color="#333" strokeWidth={1.75} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <T v="label" style={{ fontSize: 15 }}>
+                    {plugin.name}
+                  </T>
+                  <T v="meta" color={c.ink3} lines={2}>
+                    {plugin.about}
+                  </T>
+                </View>
+                <View style={{ flexDirection: "row" }}>
+                  {users.slice(0, 3).map((b, j) => (
+                    <View key={b.id} style={{ marginLeft: j ? -6 : 0 }}>
+                      <Avatar bot={b} status="done" size={22} dot={false} />
+                    </View>
+                  ))}
+                </View>
+                <Pressable
+                  onPress={() => {
+                    feel.toggle();
+                    getClient().send({ type: "plugin.set", plugin: plugin.id, on: !on });
+                  }}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: on }}
+                  accessibilityLabel={`${plugin.name} on`}
+                  style={{
+                    minHeight: 36,
+                    minWidth: 56,
+                    paddingHorizontal: 12,
+                    borderRadius: 18,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: on ? c.ink : c.bubble,
+                  }}
+                >
+                  <T v="cap" color={on ? c.bg : c.ink2}>
+                    {on ? "On" : "Off"}
+                  </T>
+                </Pressable>
+              </Pressable>
+              {expanded ? (
+                <View style={{ paddingHorizontal: 16, paddingBottom: 14, backgroundColor: c.hover, gap: 4 }}>
+                  <T v="cap" color={c.ink3} style={{ paddingTop: 8 }}>
+                    Bots that can use it
+                  </T>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingVertical: 6 }}>
+                    {bots.map((b) => {
+                      const allowed = botMayUsePlugin(b.apps, plugin.id);
+                      return (
+                        <Pressable
+                          key={b.id}
+                          onPress={() => {
+                            feel.toggle();
+                            getClient().send({
+                              type: "bot.update",
+                              botId: b.id,
+                              patch: { apps: togglePluginApp(b.apps, plugin.id) },
+                            });
+                          }}
+                          accessibilityRole="switch"
+                          accessibilityState={{ checked: allowed }}
+                          accessibilityLabel={`${b.id} may use ${plugin.name}`}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 6,
+                            height: 36,
+                            paddingHorizontal: 12,
+                            borderRadius: 18,
+                            backgroundColor: allowed ? c.ink : c.bubble,
+                          }}
+                        >
+                          <Avatar bot={b} status="done" size={18} dot={false} />
+                          <T v="cap" color={allowed ? c.bg : c.ink2}>
+                            {b.id}
+                          </T>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <T v="cap" color={c.ink3} style={{ paddingTop: 8 }}>
+                    Rules for every bot
+                  </T>
+                  {pluginRuleGroups(plugin).map((g) => (
+                    <RulePicker
+                      key={g}
+                      label={plugin.groups[g]!}
+                      where={plugin.name}
+                      current={pluginRuleFor(state, plugin.id, g)}
+                      pick={(a) =>
+                        getClient().send({ type: "rule.set", app: pluginApp(plugin.id), group: g, action: a })
+                      }
+                    />
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          );
+        })}
+      </Panel>
+    </Section>
+  );
+}
+
 export default function Connections() {
   const { c } = useTheme();
   const { state } = useChitti();
@@ -298,51 +509,15 @@ export default function Connections() {
                     <T v="cap" color={c.ink3} style={{ paddingTop: 12 }}>
                       Rules for {app.accounts.length > 1 ? `every ${app.name} account` : app.name}
                     </T>
-                    {GROUPS.map((g) => {
-                      const current = ruleFor(state, app.key, g);
-                      return (
-                        <View key={g} style={{ gap: 8, paddingVertical: 8 }}>
-                          <T style={{ fontSize: 15 }}>{GROUP_LABELS[g]}</T>
-                          <View
-                            style={{
-                              flexDirection: "row",
-                              gap: 2,
-                              padding: 2,
-                              borderRadius: 10,
-                              backgroundColor: c.sunken,
-                              borderWidth: 1,
-                              borderColor: c.line,
-                              alignSelf: "flex-start",
-                            }}
-                          >
-                            {ACTIONS.map(([a, label]) => (
-                              <Pressable
-                                key={a}
-                                onPress={() => {
-                                  feel.toggle();
-                                  getClient().send({ type: "rule.set", app: app.key, group: g, action: a });
-                                }}
-                                accessibilityLabel={`${label}: ${GROUP_LABELS[g]} on ${app.name}`}
-                                accessibilityState={{ selected: current === a }}
-                                style={{
-                                  height: 34,
-                                  paddingHorizontal: 14,
-                                  borderRadius: 8,
-                                  justifyContent: "center",
-                                  backgroundColor: current === a ? c.bg : "transparent",
-                                  borderWidth: current === a ? 1 : 0,
-                                  borderColor: c.line2,
-                                }}
-                              >
-                                <T v="cap" color={current === a ? (a === "ask" ? c.need : c.ink) : c.ink3}>
-                                  {label}
-                                </T>
-                              </Pressable>
-                            ))}
-                          </View>
-                        </View>
-                      );
-                    })}
+                    {GROUPS.map((g) => (
+                      <RulePicker
+                        key={g}
+                        label={GROUP_LABELS[g]}
+                        where={app.name}
+                        current={ruleFor(state, app.key, g)}
+                        pick={(a) => getClient().send({ type: "rule.set", app: app.key, group: g, action: a })}
+                      />
+                    ))}
                   </View>
                 ) : null}
               </View>
@@ -350,6 +525,7 @@ export default function Connections() {
           })}
         </Panel>
       </Section>
+      <PluginsSection bots={bots} />
       <Section title="Recent activity">
         <View style={{ borderRadius: 14, backgroundColor: c.sunken, padding: 14, gap: 4 }}>
           {[...state.activity]

@@ -10,14 +10,26 @@ import {
   pluginGroups,
   togglePhoneApp,
 } from "@chitti/core/phone.logic";
+import {
+  botMayUsePlugin,
+  type ChittiPlugin,
+  PLUGINS,
+  pluginApp,
+  pluginOn,
+  pluginRuleFor,
+  pluginRuleGroups,
+  togglePluginApp,
+} from "@chitti/core/plugins.logic";
 import type { RuleAction, ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
 import {
   AlarmClock,
+  ArrowLeftRight,
   BatteryMedium,
   Bell,
   CalendarDays,
   ChevronDown,
+  Code2,
   ExternalLink,
   type LucideIcon,
   MapPin,
@@ -294,7 +306,7 @@ function PhoneSection() {
                   onClick={() => setOpen(expanded ? null : plugin.id)}
                 >
                   <span className="logo">
-                    <Icon className="i s" aria-hidden="true" />
+                    <Icon className="i s" aria-hidden="true" style={{ color: "#333" }} />
                   </span>
                   <span className="grow">
                     <b>{plugin.name}</b>
@@ -314,6 +326,155 @@ function PhoneSection() {
                 </button>
               </div>
               {expanded ? <PhoneDetail plugin={plugin} on={on} /> : null}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+const PLUGIN_ICONS: Record<string, LucideIcon> = { handoff: ArrowLeftRight, t3: Code2 };
+
+function PluginDetail({ plugin }: { plugin: ChittiPlugin }) {
+  const { state } = useChitti();
+  const bots = Object.values(state.bots).map((s) => s.bot);
+  const threads = Object.values(state.t3Threads).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return (
+    <div className="detail">
+      <p className="meta">For example: {plugin.example}.</p>
+      <p className="dlabel">Bots that can use it</p>
+      <div className="botpick">
+        {bots.map((b) => {
+          const allowed = botMayUsePlugin(b.apps, plugin.id);
+          return (
+            <button
+              key={b.id}
+              type="button"
+              className={`meth${allowed ? " on" : ""}`}
+              aria-pressed={allowed}
+              onClick={() =>
+                client.send({ type: "bot.update", botId: b.id, patch: { apps: togglePluginApp(b.apps, plugin.id) } })
+              }
+            >
+              <Avatar bot={b} status="done" size={18} dot={false} />
+              {b.id}
+            </button>
+          );
+        })}
+      </div>
+      <p className="dlabel">Rules for every bot</p>
+      {pluginRuleGroups(plugin).map((group) => {
+        const current = pluginRuleFor(state, plugin.id, group);
+        const label = plugin.groups[group]!;
+        return (
+          <div key={group} className="pol">
+            <span>{label}</span>
+            <span className="seg3">
+              {ACTIONS.map((a) => (
+                <button
+                  key={a.value}
+                  type="button"
+                  aria-pressed={current === a.value}
+                  aria-label={`${a.label}: ${label} with ${plugin.name}`}
+                  className={current === a.value ? `on${a.value === "ask" ? " ask" : ""}` : ""}
+                  onClick={() => client.send({ type: "rule.set", app: pluginApp(plugin.id), group, action: a.value })}
+                >
+                  {a.label}
+                </button>
+              ))}
+            </span>
+          </div>
+        );
+      })}
+      {plugin.id === "t3" && threads.length ? (
+        <>
+          <p className="dlabel">Threads bots started</p>
+          <div className="acctlist">
+            {threads.slice(0, 8).map((t) => (
+              <div key={t.id} className="acctrow">
+                <span className="grow">
+                  <b>{t.title}</b>
+                  <span>
+                    {t.botId} · {t.project} · {t.waiting ? "waiting on you" : t.status}
+                    {t.pr ? (
+                      <>
+                        {" · "}
+                        <a href={t.pr.url} target="_blank" rel="noopener noreferrer">
+                          PR #{t.pr.number} {t.pr.state}
+                        </a>
+                      </>
+                    ) : null}
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function PluginsSection() {
+  const { state } = useChitti();
+  const [open, setOpen] = useState<string | null>(null);
+  const bots = Object.values(state.bots).map((s) => s.bot);
+  const onCount = PLUGINS.filter((p) => pluginOn(state, p.id)).length;
+  return (
+    <div className="sec">
+      <h3>
+        Plugins
+        <span>
+          {onCount} of {PLUGINS.length} on
+        </span>
+      </h3>
+      <div className="panel">
+        {PLUGINS.map((plugin) => {
+          const Icon = PLUGIN_ICONS[plugin.id] ?? Code2;
+          const on = pluginOn(state, plugin.id);
+          const users = bots.filter((b) => botMayUsePlugin(b.apps, plugin.id));
+          const expanded = open === plugin.id;
+          return (
+            <div key={plugin.id} className="acct">
+              <div className="prrow">
+                <button
+                  type="button"
+                  className="pr"
+                  aria-expanded={expanded}
+                  onClick={() => setOpen(expanded ? null : plugin.id)}
+                >
+                  <span className="logo">
+                    <Icon className="i s" aria-hidden="true" style={{ color: "#333" }} />
+                  </span>
+                  <span className="grow">
+                    <b>{plugin.name}</b>
+                    <span>{plugin.about}</span>
+                  </span>
+                  {users.length ? (
+                    <span className="stack">
+                      {users.slice(0, 4).map((b) => (
+                        <Avatar key={b.id} bot={b} status="done" size={22} dot={false} />
+                      ))}
+                    </span>
+                  ) : null}
+                  {on ? (
+                    <span className="status">
+                      <i className="dot" />
+                      On
+                    </span>
+                  ) : null}
+                </button>
+                <button
+                  type="button"
+                  className="btn connect"
+                  aria-label={`${on ? "Turn off" : "Turn on"} ${plugin.name}`}
+                  onClick={() => client.send({ type: "plugin.set", plugin: plugin.id, on: !on })}
+                >
+                  {on ? "Turn off" : "Turn on"}
+                </button>
+              </div>
+              {expanded ? <PluginDetail plugin={plugin} /> : null}
             </div>
           );
         })}
@@ -429,6 +590,8 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
       </div>
 
       <PhoneSection />
+
+      <PluginsSection />
 
       {view?.kriyan ? (
         <div className="sec">

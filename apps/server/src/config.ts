@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import type { T3Options } from "./t3/t3.ts";
 
 export type Config = {
   port: number;
@@ -13,6 +14,7 @@ export type Config = {
   secretsDir: string;
   publicUrl: string | null;
   t3Db: string;
+  t3: T3Options | null;
 };
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -31,6 +33,15 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       env.CHITTI_SEED === "lab" && !env.CHITTI_T3_DB
         ? ""
         : resolve(env.CHITTI_T3_DB ?? join(homedir(), ".t3", "userdata", "statev2.sqlite")),
+    t3:
+      env.CHITTI_T3 === "none" || (env.CHITTI_SEED === "lab" && !env.CHITTI_T3)
+        ? null
+        : {
+            bin: resolve(env.CHITTI_T3 ?? join(homedir(), ".local", "bin", "t3")),
+            baseDir: env.CHITTI_T3_BASE_DIR ? resolve(env.CHITTI_T3_BASE_DIR) : null,
+            projects: resolve(env.CHITTI_PROJECTS ?? join(homedir(), "dev")),
+            model: env.CHITTI_T3_MODEL ?? "claudeAgent/claude-opus-5-5",
+          },
     secretsDir: resolve(env.CHITTI_SECRETS ?? join(homedir(), ".chitti", "secrets")),
     sharedSkills:
       env.CHITTI_SHARED_SKILLS === "none"

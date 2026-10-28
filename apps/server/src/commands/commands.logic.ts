@@ -213,6 +213,8 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       return [{ type: "routine.removed", routineId: command.routineId }];
     case "device.register":
       return [{ type: "device.registered", device: { ...command.device, at: now } }];
+    case "plugin.set":
+      return [{ type: "plugin.set", plugin: command.plugin, on: command.on }];
     case "rule.set":
       return [
         {

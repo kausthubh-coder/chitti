@@ -10,6 +10,7 @@ export type Tool<S extends z.ZodType = z.ZodType> = {
   description: string;
   input: S;
   managerOnly?: boolean;
+  available?: (botId: string) => boolean;
   run(args: z.infer<S>, ctx: ToolContext): Promise<string>;
 };
 
@@ -23,7 +24,8 @@ export function createToolGateway(baseUrl: string, tools: Tool[]) {
   const byName = new Map(tools.map((t) => [t.name, t]));
   const tokens = new Map<string, { botId: string; role: ToolRole }>();
   const tokenOf = new Map<string, string>();
-  const offered = (role: ToolRole) => tools.filter((t) => role === "manager" || !t.managerOnly);
+  const offers = (t: Tool, botId: string, role: ToolRole) =>
+    (role === "manager" || !t.managerOnly) && (t.available?.(botId) ?? true);
 
   function endpoint(botId: string, role: ToolRole = "manager") {
     let token = tokenOf.get(`${role}:${botId}`);
@@ -48,16 +50,18 @@ export function createToolGateway(baseUrl: string, tools: Tool[]) {
         return {};
       case "tools/list":
         return {
-          tools: offered(role).map((t) => ({
-            name: t.name,
-            description: t.description,
-            inputSchema: z.toJSONSchema(t.input, { target: "draft-7" }),
-          })),
+          tools: tools
+            .filter((t) => offers(t, botId, role))
+            .map((t) => ({
+              name: t.name,
+              description: t.description,
+              inputSchema: z.toJSONSchema(t.input, { target: "draft-7" }),
+            })),
         };
       case "tools/call": {
         const name = String(message.params?.name ?? "");
         const tool = byName.get(name);
-        if (!tool || (tool.managerOnly && role !== "manager"))
+        if (!tool || !offers(tool, botId, role))
           return { content: [{ type: "text", text: `No tool named ${name}.` }], isError: true };
         const parsed = tool.input.safeParse(message.params?.arguments ?? {});
         if (!parsed.success)

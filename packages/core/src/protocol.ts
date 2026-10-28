@@ -154,6 +154,32 @@ export type ToolGroup = z.infer<typeof ToolGroup>;
 export const RuleAction = z.enum(["allow", "ask", "never"]);
 export type RuleAction = z.infer<typeof RuleAction>;
 
+export const PluginId = z.enum(["handoff", "t3"]);
+export type PluginId = z.infer<typeof PluginId>;
+
+export const Handoff = z.object({
+  id: z.string(),
+  from: z.string(),
+  to: z.string(),
+  task: z.string(),
+  askedAt: z.number(),
+  answer: z.string().nullable(),
+  answeredAt: z.number().nullable(),
+});
+export type Handoff = z.infer<typeof Handoff>;
+
+export const T3Thread = z.object({
+  id: z.string(),
+  botId: z.string(),
+  title: z.string(),
+  project: z.string(),
+  status: z.string(),
+  waiting: z.boolean(),
+  pr: z.object({ url: z.string(), number: z.number(), state: z.string() }).nullable(),
+  updatedAt: z.string(),
+});
+export type T3Thread = z.infer<typeof T3Thread>;
+
 export const ToolUse = z.object({
   id: z.string(),
   botId: z.string(),
@@ -362,6 +388,10 @@ export const EventBody = z.discriminatedUnion("type", [
     action: RuleAction,
     botId: BotId.optional(),
   }),
+  z.object({ type: z.literal("plugin.set"), plugin: PluginId, on: z.boolean() }),
+  z.object({ type: z.literal("handoff.asked"), handoff: Handoff.pick({ id: true, from: true, to: true, task: true }) }),
+  z.object({ type: z.literal("handoff.answered"), handoffId: z.string(), text: z.string() }),
+  z.object({ type: z.literal("t3.thread"), thread: T3Thread }),
   z.object({ type: z.literal("tool.used"), use: ToolUse }),
   z.object({ type: z.literal("device.registered"), device: Device }),
   z.object({ type: z.literal("work.started"), botId: z.string(), workId: z.string(), task: z.string() }),
@@ -409,6 +439,7 @@ export const ChittiEvent = z.intersection(EventBody, z.object({ seq: z.number().
 export type ChittiEvent = EventBody & { seq: number; at: number };
 
 export const Command = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("plugin.set"), plugin: PluginId, on: z.boolean() }),
   z.object({
     type: z.literal("bot.create"),
     id: BotId,
@@ -547,6 +578,9 @@ export type AppState = {
   rules: Record<string, RuleAction>;
   activity: ToolUse[];
   devices: Record<string, Device>;
+  plugins: Partial<Record<PluginId, boolean>>;
+  handoffs: Record<string, Handoff>;
+  t3Threads: Record<string, T3Thread>;
 };
 
 export type Lease = { holder: string; since: number; epoch: number };
