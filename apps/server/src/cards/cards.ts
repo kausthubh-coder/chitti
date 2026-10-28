@@ -18,6 +18,10 @@ export function answerForModel(card: Card, answer: CardAnswer): string {
     return answer.decision === "no"
       ? "Kausthubh said no to using that login."
       : "Kausthubh allowed that login. Call sign_in again.";
+  if (answer.type === "access")
+    return answer.decision === "no"
+      ? "Kausthubh said no to that on his phone. Don't try it again; tell him briefly what you'll do instead."
+      : "Kausthubh allowed it. Call the phone tool again.";
   const asked = card.type === "approval" ? ` "${card.title}"` : "";
   if (answer.type === "approve") return `Kausthubh approved${asked}. Go ahead.`;
   if (answer.type === "decline")
@@ -41,7 +45,7 @@ export function answerItem(card: Card, answer: CardAnswer, botId: string, id: st
         : card.type === "login-code"
           ? "You entered the code"
           : "You signed in privately"
-      : answer.type === "login-permission"
+      : answer.type === "login-permission" || answer.type === "access"
         ? answer.decision === "no"
           ? "You said no"
           : `You let ${botId} use it ${answer.decision === "once" ? "once" : "from now on"}`

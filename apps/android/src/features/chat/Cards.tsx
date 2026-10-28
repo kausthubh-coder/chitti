@@ -1,8 +1,9 @@
+import { phonePlugin } from "@chitti/core/phone.logic";
 import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
 import * as Haptics from "expo-haptics";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
-import { Hand, Shield } from "lucide-react-native";
+import { Hand, Shield, Smartphone } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, View } from "react-native";
 import { getClient, getServer } from "../../lib/store";
@@ -260,7 +261,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
             contentContainerStyle={{ padding: 14, gap: 6 }}
           >
             <T color={c.ink3} style={{ fontSize: 13 }}>
-              What will be submitted
+              {card.action === "send" ? "What will be sent" : "What will be submitted"}
             </T>
             <Markdown text={card.preview} color={c.ink} />
           </ScrollView>
@@ -275,6 +276,34 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
             }}
           />
           <Button title={card.decline} disabled={Boolean(busy)} onPress={() => answer("no", { type: "decline" })} />
+        </View>
+        {err}
+      </View>
+    );
+  if (card.type === "phone-access")
+    return (
+      <View style={box}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Smartphone size={15} color={c.need} strokeWidth={1.75} />
+          <T v="cap" color={c.need}>
+            On this phone
+          </T>
+        </View>
+        <T v="sub">
+          Let "{item.botId}" use {phonePlugin(card.plugin)?.name ?? card.plugin}?
+        </T>
+        <T color={c.ink2}>It wants to {card.action}.</T>
+        {card.reason ? <T color={c.ink2}>"{card.reason}"</T> : null}
+        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+          {(["no", "once", "always"] as const).map((decision) => (
+            <Button
+              key={decision}
+              title={decision === "no" ? "No" : decision === "once" ? "Once" : "Always"}
+              primary={decision === "always"}
+              disabled={Boolean(busy)}
+              onPress={() => answer(decision, { type: "access", decision })}
+            />
+          ))}
         </View>
         {err}
       </View>

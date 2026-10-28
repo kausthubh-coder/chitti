@@ -89,7 +89,9 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
           ? a.type === "secret" || a.type === "dismissed" || a.type === "handled"
           : c.type === "login-permission"
             ? a.type === "login-permission" || a.type === "dismissed"
-            : a.type !== "secret" && a.type !== "login-permission";
+            : c.type === "phone-access"
+              ? a.type === "access" || a.type === "dismissed"
+              : a.type !== "secret" && a.type !== "login-permission" && a.type !== "access";
       if (!valid) throw new Rejected("That answer does not belong to this card.");
       const echo = answerItem(item.card, command.answer, command.botId, newId(), now);
       return [

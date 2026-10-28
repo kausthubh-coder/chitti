@@ -1,0 +1,209 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { PhoneRequest } from "@chitti/core/protocol";
+import { openEventLog } from "../events/eventLog.ts";
+import { ACCESS_ASKED, createPhone, PHONE_APPROVAL_ASKED } from "./phone.ts";
+import { phoneTools } from "./phoneTools.ts";
+
+const NOW = new Date("2026-10-27T09:00").getTime();
+
+function setup({
+  apps = ["phone.calendar", "phone.messages", "phone.alarms"],
+  plugins = ["calendar", "messages", "alarms"],
+} = {}) {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-phone-")), "e.sqlite"));
+  log.append({
+    type: "bot.created",
+    bot: { id: "school", color: "blue", blob: 0, about: "", task: "", apps, skills: [], createdAt: 0 },
+  });
+  if (plugins)
+    log.append({
+      type: "device.registered",
+      device: { id: "pixel", name: "Pixel 9 Pro", platform: "android", pushToken: null, plugins, at: 1 },
+    });
+  let n = 0;
+  const told: string[] = [];
+  const phone = createPhone({
+    log,
+    newId: () => `id-${++n}`,
+    tellBot: (_, text) => told.push(text),
+    grant: (botId, app) => {
+      const bot = log.state().bots[botId]!.bot;
+      log.append({ type: "bot.updated", botId, patch: { apps: [...bot.apps, app] } });
+    },
+    waitMs: 300,
+    now: () => NOW,
+  });
+  let wakes = 0;
+  phone.onWake(() => wakes++);
+  const tools = Object.fromEntries(phoneTools(() => phone).map((t) => [t.name, t]));
+  const use = (name: string, args: Record<string, unknown>) =>
+    tools[name]!.run(args, { botId: "school", signal: new AbortController().signal });
+  async function phoneAnswers(data: (r: PhoneRequest) => unknown, device = "pixel") {
+    for (let i = 0; i < 50; i++) {
+      const [request] = phone.pull(device);
+      if (request) {
+        phone.complete({ id: request.id, ok: true, data: data(request) });
+        return request;
+      }
+      await Bun.sleep(5);
+    }
+    throw new Error("the phone never got a request");
+  }
+  const lastCard = () => {
+    const item = log.state().bots.school!.items.findLast((i) => i.kind === "card");
+    if (item?.kind !== "card") throw new Error("no card");
+    return item;
+  };
+  const activity = () => log.state().activity.map((a) => `${a.app} ${a.tool} ${a.outcome}`);
+  return { log, phone, use, phoneAnswers, told, lastCard, activity, wakes: () => wakes };
+}
+
+test("an allowed read goes to the phone and comes back as plain lines", async () => {
+  const { use, phoneAnswers, activity, wakes } = setup();
+  const reply = use("phone_calendar", { action: "events", from: "2026-10-30", to: "2026-10-31" });
+  const request = await phoneAnswers(() => [
+    {
+      id: "77",
+      title: "CSC 316 class",
+      start: new Date("2026-10-30T13:30").getTime(),
+      end: new Date("2026-10-30T14:45").getTime(),
+      allDay: false,
+      location: "Talley 2101",
+      calendar: "School",
+    },
+  ]);
+  expect(request).toEqual({
+    id: request.id,
+    botId: "school",
+    plugin: "calendar",
+    action: "events",
+    args: { from: new Date("2026-10-30T00:00").getTime(), to: new Date("2026-10-31T00:00").getTime() },
+  });
+  expect(await reply).toBe("- [77] Fri, Oct 30 at 1:30 PM–2:45 PM: CSC 316 class @ Talley 2101 (School)");
+  expect(activity()).toEqual(["phone.calendar calendar.events allowed"]);
+  expect(wakes()).toBe(1);
+});
+
+test("codes in texts never reach the bot", async () => {
+  const { use, phoneAnswers } = setup();
+  const reply = use("phone_messages", { action: "read", limit: 2 });
+  await phoneAnswers(() => [
+    { address: "22395", body: "Your Duo verification code is 482 913. It expires in 10 min.", at: NOW, sent: false },
+    { address: "+19195550142", name: "Mom", body: "Dinner at 7, bring $20", at: NOW - 60_000, sent: false },
+  ]);
+  const text = await reply;
+  expect(text).not.toContain("482");
+  expect(text).toContain("Your Duo verification code is [code hidden]. It expires in 10 min.");
+  expect(text).toContain("from Mom (+19195550142): Dinner at 7, bring $20");
+});
+
+test("a bot without access gets a card, and Always lets it through and remembers", async () => {
+  const { use, phone, phoneAnswers, told, lastCard, log } = setup({ apps: [] });
+  expect(await use("phone_alarms", { action: "set", at: "2026-10-28T06:30", label: "Gym" })).toBe(ACCESS_ASKED);
+  const card = lastCard();
+  expect(card.card).toEqual({
+    type: "phone-access",
+    plugin: "alarms",
+    action: "set an alarm for Wed, Oct 28 at 6:30 AM (Gym)",
+  });
+  expect(phone.answered(card.id, { type: "access", decision: "always" })).toBe(true);
+  await phoneAnswers((r) => ({ id: "a1", at: r.args.at }));
+  await Bun.sleep(5);
+  expect(told).toEqual([
+    "[Phone] Kausthubh let you use Alarms and timers. You asked to set an alarm for Wed, Oct 28 at 6:30 AM (Gym): Alarm set on his phone for Wed, Oct 28 at 6:30 AM [a1].",
+  ]);
+  expect(log.state().bots.school!.bot.apps).toEqual(["phone.alarms"]);
+});
+
+test("Once allows the plugin for a while without saving it", async () => {
+  const { use, phone, phoneAnswers, lastCard, log } = setup({ apps: [] });
+  await use("phone_alarms", { action: "list" });
+  phone.answered(lastCard().id, { type: "access", decision: "once" });
+  await phoneAnswers(() => []);
+  const second = use("phone_alarms", { action: "list" });
+  await phoneAnswers(() => []);
+  expect(await second).toBe("No alarms set by Chitti on his phone.");
+  expect(log.state().bots.school!.bot.apps).toEqual([]);
+});
+
+test("sending a text asks first and shows exactly what will be sent", async () => {
+  const { use, phone, phoneAnswers, told, lastCard, activity } = setup();
+  expect(await use("phone_messages", { action: "send", to: "(919) 555-0142", text: "Running 10 late" })).toBe(
+    PHONE_APPROVAL_ASKED,
+  );
+  const card = lastCard();
+  expect(card.card).toEqual({
+    type: "approval",
+    action: "send",
+    title: "Let school text 9195550142?",
+    rows: [
+      ["On your phone", "Text messages"],
+      ["To", "9195550142"],
+    ],
+    preview: "Running 10 late",
+    confirm: "Send",
+    decline: "Don't",
+  });
+  expect(phone.answered(card.id, { type: "approve" })).toBe(true);
+  const sent = await phoneAnswers(() => ({ sent: true }));
+  expect(sent.args).toEqual({ to: "9195550142", text: "Running 10 late" });
+  await Bun.sleep(5);
+  expect(told).toEqual(["[Phone] Kausthubh approved: text 9195550142. Sent the text from his phone."]);
+  expect(activity()).toEqual(["phone.messages messages.send approved"]);
+});
+
+test("a declined text is never sent", async () => {
+  const { use, phone, told, lastCard, activity } = setup();
+  await use("phone_messages", { action: "send", to: "9195550142", text: "hi" });
+  phone.answered(lastCard().id, { type: "decline" });
+  expect(phone.pull("pixel")).toEqual([]);
+  expect(told).toEqual([
+    "[Phone] Kausthubh said no to letting you text 9195550142. Don't try again; tell him briefly what you'll do instead.",
+  ]);
+  expect(activity()).toEqual(["phone.messages messages.send declined"]);
+});
+
+test("rules, plugins that are off, and a phone that doesn't answer", async () => {
+  const { use, log, activity } = setup();
+  log.append({ type: "rule.set", app: "phone.calendar", group: "write", action: "never" });
+  expect(await use("phone_calendar", { action: "add", title: "x", start: "2026-10-30T10:00" })).toBe(
+    "Kausthubh's rules don't allow bots to add \"x\" to your calendar on Fri, Oct 30 at 10:00 AM. Tell him what you wanted instead.",
+  );
+  expect(await use("phone_location", { action: "here" })).toBe(
+    "Location is turned off on his phone. If you need it, tell him he can turn it on in the Chitti app: Connections, then Phone.",
+  );
+  expect(await use("phone_calendar", { action: "calendars" })).toBe(
+    "His phone didn't answer in time. It may be off or offline. Don't retry right away; tell him if it matters.",
+  );
+  expect(activity()).toEqual(["phone.calendar calendar.add refused", "phone.calendar calendar.calendars failed"]);
+});
+
+test("bad arguments are explained before anything reaches the phone", async () => {
+  const { use, phone } = setup();
+  expect(await use("phone_alarms", { action: "set", at: "tomorrow-ish" })).toBe(
+    "a time (at) or in_minutes isn't a date and time I can read. Use 2026-10-28T06:30.",
+  );
+  expect(await use("phone_messages", { action: "send", to: "Mom", text: "hi" })).toBe(
+    "to has to be a phone number. Look the person up with phone_contacts first.",
+  );
+  expect(phone.pull("pixel")).toEqual([]);
+});
+
+test("without the app set up, the bot hears that phone tools don't work yet", async () => {
+  const { use } = setup({ plugins: null as unknown as string[] });
+  expect(await use("phone_calendar", { action: "calendars" })).toBe(
+    "Kausthubh hasn't set up the Chitti app on his phone, so phone tools don't work yet.",
+  );
+});
+
+test("a request is only handed to the phone it was meant for", async () => {
+  const { use, phone, phoneAnswers } = setup();
+  const reply = use("phone_alarms", { action: "list" });
+  await Bun.sleep(5);
+  expect(phone.pull("someone-else")).toEqual([]);
+  await phoneAnswers(() => [{ id: "a1", at: NOW + 3_600_000, label: "Gym", botId: "school" }]);
+  expect(await reply).toBe("- [a1] Tue, Oct 27 at 10:00 AM: Gym (set by school)");
+});

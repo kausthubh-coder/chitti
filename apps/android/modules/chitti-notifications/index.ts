@@ -9,6 +9,12 @@ export type NativeCallState = {
   error: string | null;
 };
 
+export type NativePhonePlugin = {
+  id: string;
+  state: "off" | "on" | "needs-access";
+  needs: "permission" | "background" | "special" | null;
+};
+
 type Native = {
   startCall(botId: string, color: string, blob: number): void;
   answerCall(botId: string, callId: string): void;
@@ -26,6 +32,13 @@ type Native = {
   takeSharedText(): string | null;
   setBotOnScreen(botId: string | null): void;
   openLiveUpdateSettings(): boolean;
+  phoneConfigure(deviceId: string): void;
+  phonePlugins(): NativePhonePlugin[];
+  phoneReady(): string[];
+  phoneEnable(id: string): Promise<unknown>;
+  phoneDisable(id: string): void;
+  phoneOpenSettings(id: string): boolean;
+  phonePull(): void;
   versionCode(): number;
   installUpdate(
     url: string,

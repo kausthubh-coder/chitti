@@ -1,5 +1,6 @@
 import type { BotStatus } from "./bots.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
+import { phonePlugin } from "./phone.logic.ts";
 import type { AppState, BotState, Card, ChatItem, ChatItemOf, ChittiEvent } from "./protocol.ts";
 
 export const emptyState = (): AppState => ({
@@ -319,6 +320,7 @@ function cardLine(card: Card): string {
   if (card.type === "login-code") return `Enter the code for ${card.site}`;
   if (card.type === "login-phone") return `Approve the sign-in for ${card.site} on your phone`;
   if (card.type === "login-permission") return `Allow your ${card.site} login?`;
+  if (card.type === "phone-access") return `Allow ${phonePlugin(card.plugin)?.name ?? card.plugin} on your phone?`;
   return card.note;
 }
 

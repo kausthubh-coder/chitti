@@ -5,9 +5,23 @@ import * as Device from "expo-constants";
 import { randomUUID } from "expo-crypto";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
+import { AppState as RNAppState } from "react-native";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
 
 const DEVICE_KEY = "chitti-device-id";
+
+let pushToken: string | null = null;
+let registered = "";
+
+export function registerThisPhone(client: ChittiClient) {
+  const plugins = ChittiNotifications?.phoneReady() ?? [];
+  const name = String(Device.default.deviceName ?? "Android phone");
+  const device = { id: deviceId(), name, platform: "android" as const, pushToken, plugins };
+  const key = JSON.stringify(device);
+  if (key === registered) return;
+  registered = key;
+  client.send({ type: "device.register", device });
+}
 
 function deviceId() {
   let id = SecureStore.getItem(DEVICE_KEY);
@@ -22,15 +36,17 @@ const strings = (o: Record<string, unknown>) => Object.fromEntries(Object.entrie
 
 export async function setupNotifications(client: ChittiClient, server: string) {
   ChittiNotifications?.configure(server, "chitti");
+  ChittiNotifications?.phoneConfigure(deviceId());
   const perm = await Notifications.requestPermissionsAsync().catch(() => null);
-  let pushToken: string | null = null;
   if (perm?.granted) {
     pushToken = await Notifications.getDevicePushTokenAsync()
       .then((t) => String(t.data))
       .catch(() => null);
   }
-  const name = String(Device.default.deviceName ?? "Android phone");
-  client.send({ type: "device.register", device: { id: deviceId(), name, platform: "android", pushToken } });
+  registered = "";
+  registerThisPhone(client);
+  ChittiNotifications?.phonePull();
+  const appState = RNAppState.addEventListener("change", (s) => s === "active" && registerThisPhone(client));
 
   let last = "";
   const showActivity = () => {
@@ -92,6 +108,7 @@ export async function setupNotifications(client: ChittiClient, server: string) {
   return () => {
     off();
     offEvents();
+    appState.remove();
   };
 }
 

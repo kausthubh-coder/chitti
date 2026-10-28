@@ -1,9 +1,12 @@
 import { canUse, toggleAccount } from "@chitti/core/access.logic";
+import { PHONE_PLUGINS } from "@chitti/core/phone.logic";
 import type { RuleAction, ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
-import { ChevronDown, KeyRound } from "lucide-react-native";
-import { useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { ChevronDown, ChevronRight, KeyRound, Smartphone } from "lucide-react-native";
+import { useCallback, useState } from "react";
 import { Linking, Pressable, TextInput, View } from "react-native";
+import { ChittiNotifications } from "../../modules/chitti-notifications";
 import { feel } from "../lib/haptics";
 import { getClient, getServer, useApi, useChitti } from "../lib/store";
 import { useTheme } from "../lib/theme";
@@ -168,6 +171,48 @@ function AddAccount({ app }: { app: AppStatus }) {
     </View>
   );
 }
+function PhoneEntry() {
+  const { c } = useTheme();
+  const [ready, setReady] = useState<string[]>(() => ChittiNotifications?.phoneReady() ?? []);
+  useFocusEffect(useCallback(() => setReady(ChittiNotifications?.phoneReady() ?? []), []));
+  const names = PHONE_PLUGINS.filter((p) => ready.includes(p.id)).map((p) => p.name);
+  return (
+    <Panel>
+      <Pressable
+        onPress={() => router.push("/phone")}
+        android_ripple={{ color: c.select }}
+        accessibilityRole="button"
+        accessibilityLabel="Phone: what bots can use on this phone"
+        style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 66, paddingHorizontal: 16 }}
+      >
+        <View
+          style={{
+            width: 32,
+            height: 32,
+            borderRadius: 9,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: c.ink,
+          }}
+        >
+          <Smartphone size={18} color={c.onInk} strokeWidth={1.75} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <T v="label" style={{ fontSize: 15 }}>
+            This phone
+          </T>
+          <T v="meta" color={c.ink3} lines={1}>
+            {names.length
+              ? `${names.length} of ${PHONE_PLUGINS.length} on · ${names.join(", ")}`
+              : "Alarms, calendar, texts, location and more"}
+          </T>
+        </View>
+        <ChevronRight size={18} color={c.ink3} />
+      </Pressable>
+    </Panel>
+  );
+}
+
 const ACTIONS: [RuleAction, string][] = [
   ["allow", "Allow"],
   ["ask", "Ask"],
@@ -219,6 +264,9 @@ export default function Connections() {
           </View>
         ))}
       </View>
+      <Section title="Phone">
+        <PhoneEntry />
+      </Section>
       <Section title="Accounts">
         <Panel>
           {apps.map((app, i) => {

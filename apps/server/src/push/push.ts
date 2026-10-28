@@ -94,5 +94,9 @@ export function startPush(log: EventLog, fcm: FcmSender | null, report: (line: s
       activity();
     }
   });
-  return { enabled: Boolean(fcm), stop: off };
+  return {
+    enabled: Boolean(fcm),
+    stop: off,
+    wakePhone: () => send({ chitti_kind: "phone", updated_at: String(Date.now()) }, "chitti-phone"),
+  };
 }

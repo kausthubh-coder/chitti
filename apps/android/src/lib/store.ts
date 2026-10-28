@@ -2,14 +2,18 @@ import { type ChittiClient, createClient } from "@chitti/core/client";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
+import { ChittiNotifications } from "../../modules/chitti-notifications";
 import { savedServer, wsUrl } from "./server";
 
 let server = savedServer();
-let client: ChittiClient = createClient({ url: server ? wsUrl(server) : null, newId: randomUUID });
+const onPhone = () => ChittiNotifications?.phonePull();
+let client: ChittiClient = createClient({ url: server ? wsUrl(server) : null, newId: randomUUID, onPhone });
 const listeners = new Set<() => void>();
 
 AppState.addEventListener("change", (s) => {
-  if (s === "active") client.reconnectNow();
+  if (s !== "active") return;
+  client.reconnectNow();
+  ChittiNotifications?.phonePull();
 });
 
 export const getClient = () => client;
@@ -19,7 +23,7 @@ export const serverChosen = () => server !== null;
 export function switchServer(next: string) {
   client.close();
   server = next.replace(/\/$/, "");
-  client = createClient({ url: wsUrl(server), newId: randomUUID });
+  client = createClient({ url: wsUrl(server), newId: randomUUID, onPhone });
   for (const l of listeners) l();
 }
 

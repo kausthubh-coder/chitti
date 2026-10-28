@@ -66,6 +66,7 @@ object ChittiNotifications {
       "message" -> showMessage(context, data)
       "activity" -> showActivity(context, data)
       "call" -> ChittiRing.show(context, data)
+      "phone" -> ChittiPhone.pullNow(context)
       "call-answered" -> data["call_id"]?.let { ChittiRing.cancel(context, it) }
       "call-ended" -> data["call_id"]?.let {
         ChittiRing.cancel(context, it)

@@ -59,6 +59,7 @@ function Shell() {
       >
         <Stack.Screen name="index" options={{ animation: "none" }} />
         <Stack.Screen name="connections" options={{ animation: "none" }} />
+        <Stack.Screen name="phone" />
         <Stack.Screen name="memory" options={{ animation: "none" }} />
         <Stack.Screen name="usage" options={{ animation: "none" }} />
         <Stack.Screen name="sign-in/[bot]/[item]" options={{ presentation: "transparentModal", animation: "fade" }} />

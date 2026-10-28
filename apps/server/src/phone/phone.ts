@@ -1,0 +1,231 @@
+import {
+  botMayUsePhone,
+  type PhonePlugin,
+  phoneApp,
+  phoneDevice,
+  phoneFor,
+  phonePlugin,
+  phoneRuleFor,
+} from "@chitti/core/phone.logic";
+import type { Card, CardAnswer, PhoneRequest, PhoneResult, ToolUse } from "@chitti/core/protocol";
+import type { EventLog } from "../events/eventLog.ts";
+import { describe, PhoneArgsError, phoneArgs, phoneText } from "./phone.logic.ts";
+
+export const PHONE_WAIT_MS = 45_000;
+export const ONCE_MS = 10 * 60_000;
+
+export const ACCESS_ASKED =
+  "Kausthubh has a card to allow this on his phone. If he allows it, Chitti does it and tells you the result in a new message; don't call it again. Keep going with anything that doesn't depend on it.";
+export const PHONE_APPROVAL_ASKED =
+  "His rules say to ask first, so he has an approval card. If he approves, Chitti does it and tells you the result in a new message; don't call it again. Keep going with anything that doesn't depend on it.";
+
+type Held = { botId: string; plugin: PhonePlugin; action: string; args: Record<string, unknown>; why: string | null };
+
+export type PhoneDeps = {
+  log: EventLog;
+  newId: () => string;
+  tellBot: (botId: string, text: string) => void;
+  grant: (botId: string, app: string) => void;
+  waitMs?: number;
+  now?: () => number;
+};
+
+export type Phone = ReturnType<typeof createPhone>;
+
+export function createPhone(deps: PhoneDeps) {
+  const { log, newId } = deps;
+  const now = deps.now ?? Date.now;
+  const waitMs = deps.waitMs ?? PHONE_WAIT_MS;
+  const queue = new Map<string, { request: PhoneRequest; deviceId: string }>();
+  const waiting = new Map<string, (result: PhoneResult | null) => void>();
+  const held = new Map<string, Held>();
+  const once = new Map<string, number>();
+  const wakeListeners = new Set<() => void>();
+
+  const record = (botId: string, plugin: string, action: string, outcome: ToolUse["outcome"]) =>
+    log.append({
+      type: "tool.used",
+      use: { id: newId(), botId, app: phoneApp(plugin), tool: `${plugin}.${action}`, outcome, at: now() },
+    });
+
+  function postCard(botId: string, card: Card) {
+    const id = newId();
+    log.append({ type: "item.added", item: { kind: "card", id, botId, at: now(), card, answer: null } });
+    return id;
+  }
+
+  function approvalCard(h: Held): Card {
+    const what = describe(h.plugin.id, h.action, h.args);
+    const text = typeof h.args.text === "string" ? h.args.text : null;
+    return {
+      type: "approval",
+      action: h.plugin.actions[h.action] === "send" ? "send" : "other",
+      title: h.why ?? `Let ${h.botId} ${what}?`,
+      rows: [
+        ["On your phone", h.plugin.name],
+        ...(typeof h.args.to === "string" ? [["To", h.args.to] as [string, string]] : []),
+      ],
+      ...(text ? { preview: text } : {}),
+      confirm: h.plugin.actions[h.action] === "send" ? "Send" : "Allow",
+      decline: "Don't",
+    };
+  }
+
+  async function execute(h: Held, outcome: "allowed" | "approved", signal?: AbortSignal): Promise<string> {
+    const device = phoneFor(log.state(), h.plugin.id);
+    if (!device) {
+      record(h.botId, h.plugin.id, h.action, "failed");
+      return `${h.plugin.name} is off on his phone now.`;
+    }
+    const request: PhoneRequest = {
+      id: newId(),
+      botId: h.botId,
+      plugin: h.plugin.id,
+      action: h.action,
+      args: h.args,
+    };
+    queue.set(request.id, { request, deviceId: device.id });
+    const result = await new Promise<PhoneResult | null>((resolve) => {
+      const timer = setTimeout(() => finish(null), waitMs);
+      const onAbort = () => finish(null);
+      function finish(value: PhoneResult | null) {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        waiting.delete(request.id);
+        queue.delete(request.id);
+        resolve(value);
+      }
+      waiting.set(request.id, finish);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      for (const listener of wakeListeners) listener();
+    });
+    if (!result) {
+      record(h.botId, h.plugin.id, h.action, "failed");
+      return "His phone didn't answer in time. It may be off or offline. Don't retry right away; tell him if it matters.";
+    }
+    if (!result.ok) {
+      record(h.botId, h.plugin.id, h.action, "failed");
+      if (result.reason === "permission" || result.reason === "off")
+        return `${h.plugin.name} needs his OK on the phone: ${result.error} He can fix it in Chitti on his phone under Connections, Phone.`;
+      return `His phone couldn't do it: ${result.error}`;
+    }
+    try {
+      const text = phoneText(h.plugin.id, h.action, result.data, now());
+      record(h.botId, h.plugin.id, h.action, outcome);
+      return text;
+    } catch {
+      record(h.botId, h.plugin.id, h.action, "failed");
+      return "His phone answered with something Chitti couldn't read. The Chitti app on his phone may need an update.";
+    }
+  }
+
+  async function call(
+    botId: string,
+    pluginId: string,
+    input: Record<string, unknown> & { action: string },
+    why: string | null,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const plugin = phonePlugin(pluginId);
+    if (!plugin) return `There's no phone plugin named ${pluginId}.`;
+    const group = plugin.actions[input.action];
+    if (!group) return `${plugin.name} can't ${input.action}.`;
+    let args: Record<string, unknown>;
+    try {
+      args = phoneArgs(plugin.id, input, now());
+    } catch (error) {
+      if (error instanceof PhoneArgsError) return error.message;
+      throw error;
+    }
+    const state = log.state();
+    const bot = state.bots[botId]?.bot;
+    if (!bot) return "No such bot.";
+    const rule = phoneRuleFor(state, plugin.id, group);
+    if (rule === "never") {
+      record(botId, plugin.id, input.action, "refused");
+      return `Kausthubh's rules don't allow bots to ${describe(plugin.id, input.action, args)}. Tell him what you wanted instead.`;
+    }
+    if (!phoneDevice(state))
+      return "Kausthubh hasn't set up the Chitti app on his phone, so phone tools don't work yet.";
+    if (!phoneFor(state, plugin.id))
+      return `${plugin.name} is turned off on his phone. If you need it, tell him he can turn it on in the Chitti app: Connections, then Phone.`;
+    const h: Held = { botId, plugin, action: input.action, args, why };
+    const allowedOnce = (once.get(`${botId}:${plugin.id}`) ?? 0) > now();
+    if (!botMayUsePhone(bot.apps, plugin.id) && !allowedOnce) {
+      const id = postCard(botId, {
+        type: "phone-access",
+        plugin: plugin.id,
+        action: describe(plugin.id, input.action, args),
+        ...(why ? { reason: why } : {}),
+      });
+      held.set(id, h);
+      return ACCESS_ASKED;
+    }
+    if (rule === "ask") {
+      held.set(postCard(botId, approvalCard(h)), h);
+      return PHONE_APPROVAL_ASKED;
+    }
+    return execute(h, "allowed", signal);
+  }
+
+  function later(h: Held, intro: string) {
+    execute(h, "approved").then(
+      (text) => deps.tellBot(h.botId, `${intro} ${text}`),
+      (error) => deps.tellBot(h.botId, `${intro} It failed: ${error instanceof Error ? error.message : error}`),
+    );
+  }
+
+  function answered(itemId: string, answer: CardAnswer): boolean {
+    const h = held.get(itemId);
+    if (!h) return false;
+    held.delete(itemId);
+    const what = describe(h.plugin.id, h.action, h.args);
+    const no =
+      answer.type === "dismissed"
+        ? `Kausthubh closed the card asking to ${what}. Don't do it; ask him in chat if it still matters.`
+        : `Kausthubh said no to letting you ${what}. Don't try again; tell him briefly what you'll do instead.`;
+    if (answer.type === "access" && answer.decision !== "no") {
+      if (answer.decision === "always") deps.grant(h.botId, phoneApp(h.plugin.id));
+      else once.set(`${h.botId}:${h.plugin.id}`, now() + ONCE_MS);
+      const intro = `[Phone] Kausthubh let you use ${h.plugin.name}${answer.decision === "once" ? " for the next 10 minutes" : ""}. You asked to ${what}:`;
+      const group = h.plugin.actions[h.action]!;
+      if (phoneRuleFor(log.state(), h.plugin.id, group) === "ask") {
+        held.set(postCard(h.botId, approvalCard(h)), h);
+        return true;
+      }
+      later(h, intro);
+      return true;
+    }
+    if (answer.type === "approve") {
+      later(h, `[Phone] Kausthubh approved: ${what}.`);
+      return true;
+    }
+    record(h.botId, h.plugin.id, h.action, "declined");
+    deps.tellBot(h.botId, `[Phone] ${no}`);
+    return true;
+  }
+
+  return {
+    call,
+    answered,
+    pull(deviceId: string): PhoneRequest[] {
+      const out: PhoneRequest[] = [];
+      for (const [id, q] of queue)
+        if (q.deviceId === deviceId) {
+          out.push(q.request);
+          queue.delete(id);
+        }
+      return out;
+    },
+    complete(result: PhoneResult): boolean {
+      const finish = waiting.get(result.id);
+      if (!finish) return false;
+      finish(result);
+      return true;
+    },
+    onWake(listener: () => void) {
+      wakeListeners.add(listener);
+      return () => wakeListeners.delete(listener);
+    },
+  };
+}

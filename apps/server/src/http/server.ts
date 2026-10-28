@@ -7,6 +7,7 @@ import {
   CallOffer,
   ClientMessage,
   Command,
+  PhoneResult,
   type Receipt,
   SecretSubmission,
   type ServerMessage,
@@ -68,6 +69,7 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         }),
         chitti.onLive((live) => send(ws, { type: "live", live })),
         chitti.onCaption((caption) => send(ws, { type: "caption", caption })),
+        chitti.phone.onWake(() => send(ws, { type: "phone" })),
       );
       return;
     }
@@ -189,6 +191,16 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         if (!command.success || !body.commandId)
           return Response.json({ ok: false, error: "bad command" }, { status: 400 });
         return Response.json(dispatchFromClient(body.commandId, command.data));
+      }
+      if (url.pathname === "/api/phone/requests") {
+        const device = url.searchParams.get("device");
+        if (!device) return Response.json({ error: "which device?" }, { status: 400 });
+        return Response.json(chitti.phone.pull(device));
+      }
+      if (url.pathname === "/api/phone/results" && req.method === "POST") {
+        const result = PhoneResult.safeParse(await req.json().catch(() => null));
+        if (!result.success) return Response.json({ ok: false, error: "bad phone result" }, { status: 400 });
+        return Response.json({ ok: chitti.phone.complete(result.data) });
       }
       if (url.pathname === "/api/usage") return Response.json(chitti.usage());
       if (url.pathname === "/api/skills") return Response.json(chitti.skills());

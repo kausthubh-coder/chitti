@@ -34,6 +34,8 @@ import {
   type Reserved,
   uploadPath,
 } from "./pages/pages.logic.ts";
+import { createPhone } from "./phone/phone.ts";
+import { phoneTools } from "./phone/phoneTools.ts";
 import type { Kriyan, KriyanAuth } from "./planner/kriyan.ts";
 import { plannerTools } from "./planner/plannerTools.ts";
 import { latestAndroidRelease } from "./releases/releases.ts";
@@ -161,6 +163,16 @@ export function createChitti(options: AppOptions) {
         status: "failed",
         error: "Chitti restarted",
       });
+  const phone = createPhone({
+    log,
+    newId,
+    tellBot: (botId, text) => runner.send(botId, text),
+    grant: (botId, app) => {
+      const bot = log.state().bots[botId]?.bot;
+      if (bot && !bot.apps.includes(app))
+        dispatch(`phone-grant:${newId()}`, { type: "bot.update", botId, patch: { apps: [...bot.apps, app] } });
+    },
+  });
   const signIns = options.logins
     ? loginTools({
         chromeFor: browsers.chromeFor,
@@ -181,6 +193,7 @@ export function createChitti(options: AppOptions) {
     ...routineTools(log, newId),
     ...callTools(() => calls),
     ...gatewayTools(log, cards, options.executor ?? null, newId),
+    ...phoneTools(() => phone),
     ...(options.kriyan
       ? plannerTools({
           kriyan: options.kriyan.client,
@@ -266,6 +279,7 @@ export function createChitti(options: AppOptions) {
       }
       case "card.answer": {
         if (cards.deliver(command.itemId, command.answer)) break;
+        if (phone.answered(command.itemId, command.answer)) break;
         const item = log.state().bots[command.botId]?.items.find((i) => i.id === command.itemId);
         if (item?.kind !== "card") break;
         const told = answerForModel(item.card, command.answer);
@@ -321,6 +335,7 @@ export function createChitti(options: AppOptions) {
     browsers,
     watchBrowser: browserStreams.watch,
     gateway,
+    phone,
     signIns,
     skills: () => listSharedSkills(options.sharedSkills ?? null),
     androidRelease: () => latestAndroidRelease(options.home),
