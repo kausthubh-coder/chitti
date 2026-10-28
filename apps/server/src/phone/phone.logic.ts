@@ -86,7 +86,7 @@ export const CalendarInput = z.object({
   event_id: z.string().optional().describe("update/delete: the id from events"),
   event_title: z
     .string()
-    .max(200)
+    .max(2000)
     .optional()
     .describe("update/delete: the event's current title from events; the phone checks it matches"),
 });

@@ -375,3 +375,14 @@ test("deleting an event names it on the card and needs its current title", async
   const card = lastCard();
   expect(card.card.type === "approval" && card.card.title).toBe('Let school delete "Dentist" from your calendar?');
 });
+
+test("a long title listed by events can be passed back to delete it", async () => {
+  const { use, lastCard } = setup();
+  const title = `Office hours ${"about the final project ".repeat(9)}`.trim();
+  expect(title.length).toBeGreaterThan(200);
+  expect(await use("phone_calendar", { action: "delete", event_id: "5", event_title: title })).toBe(
+    PHONE_APPROVAL_ASKED,
+  );
+  const card = lastCard().card;
+  expect(card.type === "approval" && card.title).toBe(`Let school delete "${title}" from your calendar?`);
+});
