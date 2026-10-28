@@ -27,7 +27,7 @@ export const BROWSER_TOOL_SERVER = "chitti_chrome";
 
 const PHONE_STEPS: Record<string, string> = {
   phone_alarms: "Used your phone's alarms",
-  phone_calendar: "Checked your phone's calendar",
+  phone_calendar: "Used your phone's calendar",
   phone_contacts: "Looked in your contacts",
   phone_messages: "Used your texts",
   phone_location: "Checked where your phone is",

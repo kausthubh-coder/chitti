@@ -99,11 +99,11 @@ class ChittiNotificationsModule : Module() {
     }
 
     Function("phonePlugins") {
-      appContext.reactContext?.let { ChittiPhone.states(it) } ?: emptyList()
+      appContext.reactContext?.let { ChittiPhone.states(it) } ?: emptyList<Map<String, Any?>>()
     }
 
     Function("phoneReady") {
-      appContext.reactContext?.let { ChittiPhone.ready(it) } ?: emptyList()
+      appContext.reactContext?.let { ChittiPhone.ready(it) } ?: emptyList<String>()
     }
 
     AsyncFunction("phoneEnable") { id: String, promise: expo.modules.kotlin.Promise ->

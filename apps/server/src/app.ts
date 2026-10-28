@@ -279,9 +279,9 @@ export function createChitti(options: AppOptions) {
       }
       case "card.answer": {
         if (cards.deliver(command.itemId, command.answer)) break;
-        if (phone.answered(command.itemId, command.answer)) break;
         const item = log.state().bots[command.botId]?.items.find((i) => i.id === command.itemId);
         if (item?.kind !== "card") break;
+        if (phone.answered(command.botId, item, command.answer)) break;
         const told = answerForModel(item.card, command.answer);
         if (!calls.takesAnswer(command.botId, item, told)) runner.send(command.botId, told);
         break;

@@ -43,11 +43,9 @@ function setup({
     tools[name]!.run(args, { botId: "school", signal: new AbortController().signal });
   async function phoneAnswers(data: (r: PhoneRequest) => unknown, device = "pixel") {
     for (let i = 0; i < 50; i++) {
-      const [request] = phone.pull(device);
-      if (request) {
-        phone.complete({ id: request.id, ok: true, data: data(request) });
-        return request;
-      }
+      const requests = phone.pull(device);
+      for (const request of requests) phone.complete({ id: request.id, ok: true, data: data(request) });
+      if (requests[0]) return requests[0];
       await Bun.sleep(5);
     }
     throw new Error("the phone never got a request");
@@ -109,7 +107,7 @@ test("a bot without access gets a card, and Always lets it through and remembers
     plugin: "alarms",
     action: "set an alarm for Wed, Oct 28 at 6:30 AM (Gym)",
   });
-  expect(phone.answered(card.id, { type: "access", decision: "always" })).toBe(true);
+  expect(phone.answered("school", card, { type: "access", decision: "always" })).toBe(true);
   await phoneAnswers((r) => ({ id: "a1", at: r.args.at }));
   await Bun.sleep(5);
   expect(told).toEqual([
@@ -121,7 +119,7 @@ test("a bot without access gets a card, and Always lets it through and remembers
 test("Once allows the plugin for a while without saving it", async () => {
   const { use, phone, phoneAnswers, lastCard, log } = setup({ apps: [] });
   await use("phone_alarms", { action: "list" });
-  phone.answered(lastCard().id, { type: "access", decision: "once" });
+  phone.answered("school", lastCard(), { type: "access", decision: "once" });
   await phoneAnswers(() => []);
   const second = use("phone_alarms", { action: "list" });
   await phoneAnswers(() => []);
@@ -140,14 +138,14 @@ test("sending a text asks first and shows exactly what will be sent", async () =
     action: "send",
     title: "Let school text 9195550142?",
     rows: [
-      ["On your phone", "Text messages"],
+      ["Phone", "Text messages"],
       ["To", "9195550142"],
     ],
     preview: "Running 10 late",
     confirm: "Send",
     decline: "Don't",
   });
-  expect(phone.answered(card.id, { type: "approve" })).toBe(true);
+  expect(phone.answered("school", card, { type: "approve" })).toBe(true);
   const sent = await phoneAnswers(() => ({ sent: true }));
   expect(sent.args).toEqual({ to: "9195550142", text: "Running 10 late" });
   await Bun.sleep(5);
@@ -158,7 +156,7 @@ test("sending a text asks first and shows exactly what will be sent", async () =
 test("a declined text is never sent", async () => {
   const { use, phone, told, lastCard, activity } = setup();
   await use("phone_messages", { action: "send", to: "9195550142", text: "hi" });
-  phone.answered(lastCard().id, { type: "decline" });
+  phone.answered("school", lastCard(), { type: "decline" });
   expect(phone.pull("pixel")).toEqual([]);
   expect(told).toEqual([
     "[Phone] Kausthubh said no to letting you text 9195550142. Don't try again; tell him briefly what you'll do instead.",
@@ -206,4 +204,42 @@ test("a request is only handed to the phone it was meant for", async () => {
   expect(phone.pull("someone-else")).toEqual([]);
   await phoneAnswers(() => [{ id: "a1", at: NOW + 3_600_000, label: "Gym", botId: "school" }]);
   expect(await reply).toBe("- [a1] Tue, Oct 27 at 10:00 AM: Gym (set by school)");
+});
+
+test("after a restart, Always on an open card still saves the access and the bot is told to retry", async () => {
+  const { use, lastCard, log, told } = setup({ apps: [] });
+  await use("phone_alarms", { action: "list" });
+  const card = lastCard();
+  const restarted = createPhone({
+    log,
+    newId: () => "after",
+    tellBot: (_, text) => told.push(text),
+    grant: (botId, app) => {
+      const bot = log.state().bots[botId]!.bot;
+      log.append({ type: "bot.updated", botId, patch: { apps: [...bot.apps, app] } });
+    },
+    now: () => NOW,
+  });
+  expect(restarted.answered("school", card, { type: "access", decision: "always" })).toBe(true);
+  expect(log.state().bots.school!.bot.apps).toEqual(["phone.alarms"]);
+  expect(told).toEqual([
+    "[Phone] Kausthubh let you use Alarms and timers. Chitti restarted before it could do what you asked, so call the phone tool again now.",
+  ]);
+  expect(restarted.answered("school", card, { type: "approve" })).toBe(false);
+});
+
+test("one Always answers every open card for that plugin and runs each request", async () => {
+  const { use, phone, phoneAnswers, lastCard, log, told } = setup({ apps: [] });
+  await use("phone_alarms", { action: "set", at: "2026-10-28T06:30", label: "Gym" });
+  const first = lastCard();
+  await use("phone_alarms", { action: "list" });
+  phone.answered("school", first, { type: "access", decision: "always" });
+  const open = log.state().bots.school!.items.filter((i) => i.kind === "card" && !i.answer);
+  expect(open).toEqual([]);
+  await phoneAnswers((r) => (r.action === "list" ? [] : { id: "a2", at: r.args.at }));
+  await Bun.sleep(5);
+  expect(told.sort()).toEqual([
+    "[Phone] Kausthubh let you use Alarms and timers. You asked to see your alarms: No alarms set by Chitti on his phone.",
+    "[Phone] Kausthubh let you use Alarms and timers. You asked to set an alarm for Wed, Oct 28 at 6:30 AM (Gym): Alarm set on his phone for Wed, Oct 28 at 6:30 AM [a2].",
+  ]);
 });

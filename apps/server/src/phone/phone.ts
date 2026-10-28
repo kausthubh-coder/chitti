@@ -7,7 +7,7 @@ import {
   phonePlugin,
   phoneRuleFor,
 } from "@chitti/core/phone.logic";
-import type { Card, CardAnswer, PhoneRequest, PhoneResult, ToolUse } from "@chitti/core/protocol";
+import type { Card, CardAnswer, ChatItemOf, PhoneRequest, PhoneResult, ToolUse } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import { describe, PhoneArgsError, phoneArgs, phoneText } from "./phone.logic.ts";
 
@@ -62,7 +62,7 @@ export function createPhone(deps: PhoneDeps) {
       action: h.plugin.actions[h.action] === "send" ? "send" : "other",
       title: h.why ?? `Let ${h.botId} ${what}?`,
       rows: [
-        ["On your phone", h.plugin.name],
+        ["Phone", h.plugin.name],
         ...(typeof h.args.to === "string" ? [["To", h.args.to] as [string, string]] : []),
       ],
       ...(text ? { preview: text } : {}),
@@ -175,25 +175,48 @@ export function createPhone(deps: PhoneDeps) {
     );
   }
 
-  function answered(itemId: string, answer: CardAnswer): boolean {
-    const h = held.get(itemId);
-    if (!h) return false;
-    held.delete(itemId);
+  function proceed(h: Held, decision: "once" | "always") {
     const what = describe(h.plugin.id, h.action, h.args);
-    const no =
-      answer.type === "dismissed"
-        ? `Kausthubh closed the card asking to ${what}. Don't do it; ask him in chat if it still matters.`
-        : `Kausthubh said no to letting you ${what}. Don't try again; tell him briefly what you'll do instead.`;
+    if (phoneRuleFor(log.state(), h.plugin.id, h.plugin.actions[h.action]!) === "ask") {
+      held.set(postCard(h.botId, approvalCard(h)), h);
+      return;
+    }
+    later(
+      h,
+      `[Phone] Kausthubh let you use ${h.plugin.name}${decision === "once" ? " for the next 10 minutes" : ""}. You asked to ${what}:`,
+    );
+  }
+
+  function allow(botId: string, plugin: PhonePlugin, decision: "once" | "always") {
+    if (decision === "always") deps.grant(botId, phoneApp(plugin.id));
+    else once.set(`${botId}:${plugin.id}`, now() + ONCE_MS);
+    for (const item of log.state().bots[botId]?.items ?? []) {
+      if (item.kind !== "card" || item.answer || item.card.type !== "phone-access" || item.card.plugin !== plugin.id)
+        continue;
+      log.append({ type: "card.answered", botId, itemId: item.id, answer: { type: "access", decision } });
+      const sibling = held.get(item.id);
+      held.delete(item.id);
+      if (sibling) proceed(sibling, decision);
+    }
+  }
+
+  function answered(botId: string, item: ChatItemOf<"card">, answer: CardAnswer): boolean {
+    const h = held.get(item.id);
+    if (!h) {
+      const plugin = item.card.type === "phone-access" ? phonePlugin(item.card.plugin) : null;
+      if (!plugin || answer.type !== "access" || answer.decision === "no") return false;
+      allow(botId, plugin, answer.decision);
+      deps.tellBot(
+        botId,
+        `[Phone] Kausthubh let you use ${plugin.name}${answer.decision === "once" ? " for the next 10 minutes" : ""}. Chitti restarted before it could do what you asked, so call the phone tool again now.`,
+      );
+      return true;
+    }
+    held.delete(item.id);
+    const what = describe(h.plugin.id, h.action, h.args);
     if (answer.type === "access" && answer.decision !== "no") {
-      if (answer.decision === "always") deps.grant(h.botId, phoneApp(h.plugin.id));
-      else once.set(`${h.botId}:${h.plugin.id}`, now() + ONCE_MS);
-      const intro = `[Phone] Kausthubh let you use ${h.plugin.name}${answer.decision === "once" ? " for the next 10 minutes" : ""}. You asked to ${what}:`;
-      const group = h.plugin.actions[h.action]!;
-      if (phoneRuleFor(log.state(), h.plugin.id, group) === "ask") {
-        held.set(postCard(h.botId, approvalCard(h)), h);
-        return true;
-      }
-      later(h, intro);
+      allow(h.botId, h.plugin, answer.decision);
+      proceed(h, answer.decision);
       return true;
     }
     if (answer.type === "approve") {
@@ -201,7 +224,12 @@ export function createPhone(deps: PhoneDeps) {
       return true;
     }
     record(h.botId, h.plugin.id, h.action, "declined");
-    deps.tellBot(h.botId, `[Phone] ${no}`);
+    deps.tellBot(
+      h.botId,
+      answer.type === "dismissed"
+        ? `[Phone] Kausthubh closed the card asking to ${what}. Don't do it; ask him in chat if it still matters.`
+        : `[Phone] Kausthubh said no to letting you ${what}. Don't try again; tell him briefly what you'll do instead.`,
+    );
     return true;
   }
 
