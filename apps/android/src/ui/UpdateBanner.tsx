@@ -1,21 +1,15 @@
+import { offersGitHub, releasePage, updateView } from "@chitti/core/update.logic";
 import { Download } from "lucide-react-native";
-import { View } from "react-native";
+import { Linking, Pressable, View } from "react-native";
 import { useTheme } from "../lib/theme";
-import { installUpdate, useUpdate } from "../lib/update";
+import { updateAction, useUpdate } from "../lib/update";
 import { Button, T } from "./kit";
-
-const NOTE: Record<string, string> = {
-  downloading: "Downloading…",
-  installing: "Confirm the update in the prompt.",
-  "needs-permission": "Allow installs from Chitti, then tap Update again.",
-  failed: "Couldn't update. Try again.",
-};
 
 export function UpdateBanner() {
   const { c } = useTheme();
   const update = useUpdate();
   if (!update.available) return null;
-  const busy = update.phase === "downloading" || update.phase === "installing";
+  const view = updateView(update.phase, update.available.bytes, update.received);
   return (
     <View
       style={{
@@ -33,10 +27,26 @@ export function UpdateBanner() {
       <View style={{ flex: 1, gap: 2 }}>
         <T v="label">Chitti {update.available.version} is ready</T>
         <T v="meta" color={c.ink3}>
-          {NOTE[update.phase] ?? `${Math.round(update.available.bytes / 1_000_000)} MB from the Mac`}
+          {view.note}
         </T>
+        {offersGitHub(update.phase) ? (
+          <Pressable
+            accessibilityRole="link"
+            hitSlop={10}
+            onPress={() => Linking.openURL(releasePage(update.available!.version))}
+          >
+            <T v="meta" color={c.ink} style={{ textDecorationLine: "underline" }}>
+              Get it from GitHub instead
+            </T>
+          </Pressable>
+        ) : null}
       </View>
-      <Button title={busy ? "Updating" : "Update"} onPress={installUpdate} disabled={busy} style={{ minHeight: 40 }} />
+      <Button
+        title={view.label}
+        onPress={() => updateAction(view.action)}
+        disabled={view.action === null}
+        style={{ minHeight: 40 }}
+      />
     </View>
   );
 }
