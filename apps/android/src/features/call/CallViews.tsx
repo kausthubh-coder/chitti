@@ -199,7 +199,7 @@ export function InCallScreen() {
   const status =
     call.phase === "connecting" ? "Connecting…" : item?.answeredAt ? clock(now - item.answeredAt) : "Connecting…";
   const steps = item
-    ? [...s.items].reverse().find((i): i is ChatItemOf<"steps"> => i.kind === "steps" && i.at >= item.at)
+    ? [...s.items].reverse().find((i): i is ChatItemOf<"steps"> => i.kind === "steps" && i.open && i.at >= item.at)
     : undefined;
   const card = openCard(s);
   const pending = card && item && card.at >= item.at ? card : null;

@@ -75,8 +75,10 @@ function Captions({ call, captions }: { call: Call; captions: { you?: string; bo
 }
 
 function DoingNow({ s, call }: { s: BotState; call: Call }) {
-  const steps = [...s.items].reverse().find((i): i is ChatItemOf<"steps"> => i.kind === "steps" && i.at >= call.at);
-  if (!steps?.open) return null;
+  const steps = [...s.items]
+    .reverse()
+    .find((i): i is ChatItemOf<"steps"> => i.kind === "steps" && i.open && i.at >= call.at);
+  if (!steps) return null;
   return (
     <div className="doingnow" role="status">
       <Avatar bot={s.bot} status="work" size={26} dot={false} />
