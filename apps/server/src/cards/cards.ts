@@ -88,7 +88,7 @@ export const WENT_BACK =
 export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WAIT_MS, watch: CardWatch | null = null) {
   const waiters = new Map<string, (answer: CardAnswer) => boolean>();
   const owners = new Map<string, string>();
-  const releases = new Map<string, () => void>();
+  const releases = new Map<string, (stopped: boolean) => void>();
 
   async function post(botId: string, card: Card, signal: AbortSignal, until: Until | null = null) {
     let wentBack = false;
@@ -132,7 +132,15 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
               watching.answer(botId, id, { type: "handled", how: "approved-elsewhere", heldMs: Date.now() - at });
           }, watching.everyMs ?? 3000)
         : null;
-      const onAbort = () => finish(null);
+      const dropBlocked = () => {
+        const item = log.state().bots[botId]?.items.find((i) => i.id === id);
+        if (card.type === "blocked" && item?.kind === "card" && !item.answer)
+          log.append({ type: "card.answered", botId, itemId: id, answer: { type: "dismissed" } });
+      };
+      const onAbort = () => {
+        dropBlocked();
+        finish(null);
+      };
       function finish(value: CardAnswer | null) {
         clearTimeout(timer);
         if (poll) clearInterval(poll);
@@ -143,7 +151,10 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         resolve(value);
       }
       owners.set(id, botId);
-      releases.set(id, () => finish(null));
+      releases.set(id, (stopped) => {
+        if (stopped) dropBlocked();
+        finish(null);
+      });
       waiters.set(id, (value) => {
         if (signal.aborted) return false;
         finish(value);
@@ -247,8 +258,8 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
   return {
     ask,
     tools: [askQuestion, requestApproval, needYou],
-    release(botId: string) {
-      for (const [id, owner] of owners) if (owner === botId) releases.get(id)?.();
+    release(botId: string, stopped = false) {
+      for (const [id, owner] of owners) if (owner === botId) releases.get(id)?.(stopped);
     },
     deliver(itemId: string, answer: CardAnswer) {
       return waiters.get(itemId)?.(answer) ?? false;
