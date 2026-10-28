@@ -177,17 +177,17 @@ test("the memory note lists what changed since the cursor: additions, correction
   const { log, add, run } = fixture();
   const factId = add("school", "Old cutoff");
   const since = log.state().seq;
-  expect(memoryNote(log.state(), "study", since)).toBe("");
+  expect(memoryNote(log.state(), "study", since, DAY)).toBe("");
   add("inbox", "Private inbox fact");
-  expect(memoryNote(log.state(), "study", since)).toBe("");
+  expect(memoryNote(log.state(), "study", since, DAY)).toBe("");
   run({ type: "fact.update", factId, patch: { text: "New cutoff" } });
-  expect(memoryNote(log.state(), "study", since)).toBe(
+  expect(memoryNote(log.state(), "study", since, DAY)).toBe(
     `\n\nNew in memory since last turn (these replace earlier versions of the same ids):\n- [${factId}] New cutoff (scope: school; source: you edited it; date: 2026-10-24)`,
   );
   run({ type: "fact.update", factId, patch: { scope: "inbox" } });
   const globalId = add(TEAM, "Team fact");
   run({ type: "fact.remove", factId: globalId });
-  expect(memoryNote(log.state(), "study", since)).toBe(
+  expect(memoryNote(log.state(), "study", since, DAY)).toBe(
     [
       "",
       "",
@@ -196,8 +196,8 @@ test("the memory note lists what changed since the cursor: additions, correction
       `- [${factId}] Removed from your memory; disregard it.`,
     ].join("\n"),
   );
-  expect(memoryNote(log.state(), "inbox", since)).toContain(`[${factId}] New cutoff (scope: inbox;`);
-  expect(memoryNote(log.state(), "study", log.state().seq)).toBe("");
+  expect(memoryNote(log.state(), "inbox", since, DAY)).toContain(`[${factId}] New cutoff (scope: inbox;`);
+  expect(memoryNote(log.state(), "study", log.state().seq, DAY)).toBe("");
   log.close();
 });
 
@@ -205,7 +205,7 @@ test("a note with more than 12 changes is a fresh memory snapshot instead", () =
   const { log, add } = fixture();
   const since = log.state().seq;
   for (let i = 0; i < 13; i++) add(TEAM, `Rule number ${i}`);
-  const note = memoryNote(log.state(), "school", since);
+  const note = memoryNote(log.state(), "school", since, DAY);
   expect(note).toStartWith(
     "\n\nNew in memory since last turn. This replaces the memory you saw before; use recall for older facts.\n\nGlobal memory, shared by every bot",
   );
@@ -218,7 +218,7 @@ test("deleting a bot tells the bots that read its memory to drop those facts; Ev
   const factId = add("school", "Course deadline rule");
   const since = log.state().seq;
   run({ type: "bot.delete", botId: "school" });
-  expect(memoryNote(log.state(), "study", since)).toContain(`[${factId}] Removed from your memory; disregard it.`);
+  expect(memoryNote(log.state(), "study", since, DAY)).toContain(`[${factId}] Removed from your memory; disregard it.`);
   expect(() => decide(log.state(), { type: "bot.create", id: TEAM, about: "", apps: [] }, 2, id)).toThrow("reserved");
   expect(() =>
     decide(log.state(), { type: "bot.create", id: "notes", about: "", apps: [], memoryFrom: ["school"] }, 2, id),
@@ -352,5 +352,27 @@ test("a fact with an end date leaves the prompt after that day, but recall still
     until: "2026-10-30",
   });
   expect(memoryBlock(log.state(), "school", after)).toContain(factId);
+  log.close();
+});
+
+test("a session hears when a fact ends, even with no new event, and when its end date moves out", () => {
+  const { log, add, run } = fixture();
+  const due = add("school", "Problem Set 4 is due tonight.");
+  run({ type: "fact.update", factId: due, patch: { until: new Date(2026, 9, 26, 23, 59, 59, 999).getTime() } });
+  const since = log.state().seq;
+  const sawAt = new Date(2026, 9, 26, 12).getTime();
+  expect(memoryNote(log.state(), "school", since, sawAt, new Date(2026, 9, 26, 20).getTime())).toBe("");
+  expect(memoryNote(log.state(), "school", since, sawAt, new Date(2026, 9, 27, 9).getTime())).toBe(
+    `\n\nNew in memory since last turn (these replace earlier versions of the same ids):\n- [${due}] Ended 2026-10-26; no longer current. recall still finds it.`,
+  );
+  log.append({
+    type: "tidy.proposed",
+    proposal: { id: "p1", kind: "forget", factIds: [due], text: null, reason: "past", at: DAY },
+  });
+  run({ type: "fact.update", factId: due, patch: { until: new Date(2026, 9, 30, 23, 59, 59, 999).getTime() } });
+  expect(log.state().tidy).toEqual({});
+  expect(memoryNote(log.state(), "school", since, sawAt, new Date(2026, 9, 27, 9).getTime())).toContain(
+    `- [${due}] Problem Set 4 is due tonight. (scope: school; source: he said it; date: 2026-10-24; until: 2026-10-30)`,
+  );
   log.close();
 });

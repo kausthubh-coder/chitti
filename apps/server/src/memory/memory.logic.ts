@@ -82,17 +82,32 @@ export function memoryBlock(state: AppState, botId: string, now = Date.now()): s
 
 const NOTE_CHANGES = 12;
 
-export function memoryNote(state: AppState, botId: string, sinceEventId: number): string {
+export function memoryNote(
+  state: AppState,
+  botId: string,
+  sinceEventId: number,
+  sinceAt: number,
+  now = Date.now(),
+): string {
   const scopes = scopesFor(state, botId);
   const changed = Object.entries(state.memoryChanges)
     .filter(([, change]) => change.seq > sinceEventId && change.scopes.some((scope) => scopes.has(scope)))
-    .sort((a, b) => b[1].seq - a[1].seq);
-  if (!changed.length) return "";
-  if (changed.length > NOTE_CHANGES)
-    return `\n\nNew in memory since last turn. This replaces the memory you saw before; use recall for older facts.${memoryBlock(state, botId)}`;
-  const lines = changed.map(([factId]) => {
+    .sort((a, b) => b[1].seq - a[1].seq)
+    .map(([factId]) => factId);
+  const ended = Object.values(state.facts)
+    .filter((f) => scopes.has(f.scope) && f.until != null && f.until >= sinceAt && f.until < now)
+    .map((f) => f.id)
+    .filter((factId) => !changed.includes(factId));
+  const ids = [...changed, ...ended];
+  if (!ids.length) return "";
+  if (ids.length > NOTE_CHANGES)
+    return `\n\nNew in memory since last turn. This replaces the memory you saw before; use recall for older facts.${memoryBlock(state, botId, now)}`;
+  const lines = ids.map((factId) => {
     const fact = state.facts[factId];
-    return fact && scopes.has(fact.scope) ? factLine(fact) : `- [${factId}] Removed from your memory; disregard it.`;
+    if (!fact || !scopes.has(fact.scope)) return `- [${factId}] Removed from your memory; disregard it.`;
+    if (!isCurrent(fact, now))
+      return `- [${factId}] Ended ${localDay(fact.until!)}; no longer current. recall still finds it.`;
+    return factLine(fact);
   });
   return `\n\nNew in memory since last turn (these replace earlier versions of the same ids):\n${lines.join("\n")}`;
 }

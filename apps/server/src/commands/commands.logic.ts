@@ -153,7 +153,11 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
           ...(pinned !== undefined && pinned !== fact.pinned ? { pinned } : {}),
           ...(until !== undefined && until !== (fact.until ?? null) ? { until } : {}),
         };
-        return Object.keys(quiet).length ? [{ type: "fact.updated", factId: fact.id, patch: quiet }] : [];
+        if (!Object.keys(quiet).length) return [];
+        return [
+          ...("until" in quiet ? staleTidy(state, fact.id) : []),
+          { type: "fact.updated", factId: fact.id, patch: quiet },
+        ];
       }
       if (scope !== TEAM) bot(scope);
       if (!text || sensitiveFact(text))
