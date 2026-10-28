@@ -15,14 +15,12 @@ Phone: Connections → This phone. Web: Connections, the Phone section under Acc
 ## Driving it
 
 Server only, no phone and no model usage (lab seed, fake harness):
-
 1. Pretend to be a phone: `POST /api/commands` with `{"type":"device.register","device":{"id":"fake-phone-1","name":"Fake phone","platform":"android","pushToken":null,"plugins":["device","calendar"]}}`.
 2. Make a bot call a tool: send it `phone: phone_device {"action":"status"}` (the fake harness calls that tool with that JSON).
 3. Answer the `phone-access` card with `{"type":"access","decision":"always"}`, then `GET /api/phone/requests?device=fake-phone-1` and `POST /api/phone/results` with `{"id":"<request id>","ok":true,"data":{"battery":64,"charging":false,"network":"Wi-Fi","ringer":"vibrate"}}`.
 4. `/api/state`: the bot's `apps` has `phone.device`, `activity` has `phone.device device.status approved`, and the bot got a `[Phone] …Battery 64%…` message.
 
 On the emulator (real Kotlin side):
-
 1. Build and install the debug APK with `CHITTI_SERVER=http://localhost:$PORT` (see `android.md`), `adb reverse tcp:$PORT tcp:$PORT`.
 2. Open `chitti://phone` and turn plugins on; allow Android's prompts. For Do Not Disturb and notifications Android opens a settings page; `adb shell cmd notification allow_dnd dev.kausthubh.chitti` and `adb shell cmd notification allow_listener dev.kausthubh.chitti/dev.kausthubh.chitti.notifications.ChittiNotificationListener` do the same from the Mac.
 3. Send a lab bot `phone: phone_alarms {"action":"set","in_minutes":1,"label":"Test"}` and allow its card in the app. Within a minute the alarm notification rings with Stop and Snooze (`dumpsys notification --noredact | rg chitti-alarm`).
