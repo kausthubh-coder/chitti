@@ -49,18 +49,27 @@ export function startPush(log: EventLog, fcm: FcmSender | null, report: (line: s
         body: reply.body,
         path: reply.path,
       });
-    if (event.type === "call.started" && event.from === "bot")
+    if (event.type === "call.started" && event.from === "bot") {
+      const bot = log.state().bots[event.botId]?.bot;
       send({
         chitti_kind: "call",
         updated_at: String(Date.now()),
         call_id: event.callId,
         bot_id: event.botId,
+        bot_color: bot?.color ?? "blue",
+        bot_blob: String(bot?.blob ?? 0),
         title: event.botId,
         body: event.reason ?? "Calling you",
         path: `/b/${event.botId}`,
       });
+    }
     if (event.type === "call.answered" || event.type === "call.ended")
-      send({ chitti_kind: "call-ended", updated_at: String(Date.now()), call_id: event.callId, bot_id: event.botId });
+      send({
+        chitti_kind: event.type === "call.answered" ? "call-answered" : "call-ended",
+        updated_at: String(Date.now()),
+        call_id: event.callId,
+        bot_id: event.botId,
+      });
     if (event.type === "turn.started" || event.type === "turn.ended" || event.type === "card.answered") activity();
     if (
       event.type === "item.added" &&

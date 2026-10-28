@@ -1,6 +1,23 @@
-import { requireOptionalNativeModule } from "expo-modules-core";
+import { type EventSubscription, requireOptionalNativeModule } from "expo-modules-core";
+
+export type NativeCallState = {
+  phase: "idle" | "connecting" | "live" | "error";
+  botId: string | null;
+  callId: string | null;
+  muted: boolean;
+  speaker: boolean;
+  error: string | null;
+};
 
 type Native = {
+  startCall(botId: string, color: string, blob: number): void;
+  answerCall(botId: string, callId: string): void;
+  endCall(): void;
+  setCallMuted(muted: boolean): void;
+  setCallSpeaker(speaker: boolean): void;
+  callState(): NativeCallState;
+  requestMicrophone(): Promise<{ granted: boolean; status: string }>;
+  addListener(event: "onCallState", listener: (state: NativeCallState) => void): EventSubscription;
   configure(server: string, scheme: string): void;
   showActivity(data: Record<string, string>): void;
   showAlert(data: Record<string, string>): void;

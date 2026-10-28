@@ -24,7 +24,9 @@ export const TOKENS = {
     "orange": "#df8623",
     "purple": "#8e62bc",
     "green": "#48a260",
-    "pink": "#c35c9b"
+    "pink": "#c35c9b",
+    "answer": "#006e30",
+    "decline": "#c2181d"
   },
   "dark": {
     "bg": "#0c0b09",
@@ -51,7 +53,9 @@ export const TOKENS = {
     "orange": "#eea563",
     "purple": "#b593dc",
     "green": "#7cc58c",
-    "pink": "#e08bbc"
+    "pink": "#e08bbc",
+    "answer": "#21763c",
+    "decline": "#c53732"
   }
 } as const;
 

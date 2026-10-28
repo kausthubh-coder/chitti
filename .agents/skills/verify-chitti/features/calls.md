@@ -8,6 +8,13 @@
 - During a call, typing in that bot's chat goes to the call (shown as `(typed)` in the transcript). Small `send`/`other` approvals settle by saying yes or no; pay and submit still need the card.
 - After a call, Opus gets the transcript with the next message ("Calls since your last turn"). A missed or declined bot call makes the manager text instead.
 
+## Android
+
+- Calls run natively in `modules/chitti-notifications` (`ChittiCalls.kt`): WebRTC (`io.getstream:stream-webrtc-android`), the mic, the call setup with the Mac (`/api/calls`, `/answer`, `/connected`), mute and speaker. A `microphone` foreground service (`ChittiCallService`) keeps the call alive with the screen off and shows Android's ongoing-call notification with Hang up.
+- A `call` push rings through the "Calls" channel (ringtone, CallStyle with Decline and Answer, full-screen intent). The full-screen intent opens `ChittiRingActivity`, a native ring screen that shows over the lock screen. Answer starts the call natively, then opens the app's `/call` screen. `call-answered` and `call-ended` pushes stop the ring; `call-ended` also ends a call the app still holds.
+- With the app open, React Native rings instead (`CallOverlay`). `/call` is the in-call screen (captions, Sol's step, pending card, Mute, Speaker, Chat, End), and other screens show a green "Tap to return" bar.
+- JS talks to the native call through `ChittiNotifications.startCall`, `answerCall`, `endCall`, `setCallMuted`, `setCallSpeaker`, `requestMicrophone` and the `onCallState` event (`src/features/call/callStore.ts`).
+
 ## How to get to it (user POV)
 
 Open a bot's chat and press the phone button. To be called, tell a bot "call me about …".

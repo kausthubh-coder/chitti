@@ -66,3 +66,52 @@ test("a bot reacting to his message stays silent; a bot replying to it buzzes hi
   push.stop();
   log.close();
 });
+
+test("a bot calling rings his phone with its reason and look; answering or hanging up stops the ring", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
+  log.append({
+    type: "bot.created",
+    bot: { id: "infra", color: "teal", blob: 1, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+  });
+  log.append({
+    type: "device.registered",
+    device: { id: "android-1234", name: "Pixel", platform: "android", pushToken: "tok", at: 0 },
+  });
+  const sent: Record<string, string>[] = [];
+  const push = startPush(log, {
+    project: "test",
+    send: async (_token, data) => {
+      sent.push(data);
+      return "sent";
+    },
+  });
+
+  log.append({ type: "call.started", botId: "infra", callId: "c1", from: "you", reason: null });
+  log.append({
+    type: "call.started",
+    botId: "infra",
+    callId: "c2",
+    from: "bot",
+    reason: "Your site's down. I can roll back.",
+  });
+  log.append({ type: "call.answered", botId: "infra", callId: "c2" });
+  log.append({ type: "call.ended", botId: "infra", callId: "c2", status: "ended" });
+  await Bun.sleep(10);
+  expect(sent.filter((d) => d.chitti_kind?.startsWith("call"))).toEqual([
+    {
+      chitti_kind: "call",
+      updated_at: expect.any(String),
+      call_id: "c2",
+      bot_id: "infra",
+      bot_color: "teal",
+      bot_blob: "1",
+      title: "infra",
+      body: "Your site's down. I can roll back.",
+      path: "/b/infra",
+    },
+    { chitti_kind: "call-answered", updated_at: expect.any(String), call_id: "c2", bot_id: "infra" },
+    { chitti_kind: "call-ended", updated_at: expect.any(String), call_id: "c2", bot_id: "infra" },
+  ]);
+  push.stop();
+  log.close();
+});

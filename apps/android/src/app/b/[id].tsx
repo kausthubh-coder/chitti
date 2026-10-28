@@ -3,7 +3,7 @@ import type { ChatItem, ChatItemOf } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import { ArrowDown, ChevronLeft, ChevronRight, Monitor, Repeat } from "lucide-react-native";
+import { ArrowDown, ChevronLeft, ChevronRight, Monitor, Phone, Repeat } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
@@ -18,6 +18,8 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
+import { CallItem } from "../../features/call/CallViews";
+import { calls, onCall, useCall } from "../../features/call/callStore";
 import { Card } from "../../features/chat/Cards";
 import { Composer } from "../../features/chat/Composer";
 import { type BubbleRect, Message } from "../../features/chat/Message";
@@ -133,6 +135,8 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
       );
     case "card":
       return <Card item={item} working={working} />;
+    case "call":
+      return <CallItem item={item} />;
   }
 }
 
@@ -146,6 +150,8 @@ export default function Chat() {
   const { state, live } = useChitti();
   const now = useNow(60_000);
   const insets = useSafeAreaInsets();
+  const call = useCall();
+  const barSpace = onCall(call) ? 52 : 0;
   const float = useFloat();
   const scroll = useRef<ScrollView>(null);
   const stuck = useRef(true);
@@ -312,7 +318,7 @@ export default function Chat() {
           }}
           scrollEventThrottle={64}
           contentContainerStyle={{
-            paddingTop: insets.top + 72,
+            paddingTop: insets.top + 72 + barSpace,
             paddingBottom: composerHeight + keyboard.height + 8,
             paddingHorizontal: 14,
             gap: 6,
@@ -327,7 +333,7 @@ export default function Chat() {
             top: 0,
             left: 0,
             right: 0,
-            paddingTop: insets.top + 8,
+            paddingTop: insets.top + 8 + barSpace,
             paddingHorizontal: 16,
             paddingBottom: 22,
             flexDirection: "row",
@@ -372,6 +378,11 @@ export default function Chat() {
             </T>
           </Pressable>
           <View style={{ flex: 1 }} />
+          {onCall(call) ? null : (
+            <Fab label={`Call ${id}`} onPress={() => calls.start(s.bot).then((ok) => ok && router.push("/call"))}>
+              <Phone size={20} color={c.ink} strokeWidth={1.75} />
+            </Fab>
+          )}
           <Fab
             label={`See ${id}'s screen`}
             onPress={() => router.push({ pathname: "/screen/[id]", params: { id, mode: "watch" } })}

@@ -11,6 +11,51 @@ class ChittiNotificationsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ChittiNotifications")
 
+    Events("onCallState")
+
+    OnCreate {
+      ChittiCalls.listener = { state -> sendEvent("onCallState", state.toMap()) }
+    }
+
+    OnDestroy {
+      ChittiCalls.listener = null
+    }
+
+    Function("startCall") { botId: String, color: String, blob: Int ->
+      appContext.reactContext?.let {
+        ChittiRing.remember(it, botId, color, blob)
+        ChittiCalls.start(it, botId)
+      }
+    }
+
+    Function("answerCall") { botId: String, callId: String ->
+      appContext.reactContext?.let { ChittiCalls.answer(it, botId, callId) }
+    }
+
+    Function("endCall") {
+      appContext.reactContext?.let { ChittiCalls.end(it) }
+    }
+
+    Function("setCallMuted") { muted: Boolean ->
+      ChittiCalls.setMuted(muted)
+    }
+
+    Function("setCallSpeaker") { speaker: Boolean ->
+      appContext.reactContext?.let { ChittiCalls.setSpeaker(it, speaker) }
+    }
+
+    Function("callState") {
+      ChittiCalls.state.toMap()
+    }
+
+    AsyncFunction("requestMicrophone") { promise: expo.modules.kotlin.Promise ->
+      expo.modules.interfaces.permissions.Permissions.askForPermissionsWithPermissionsManager(
+        appContext.permissions,
+        promise,
+        android.Manifest.permission.RECORD_AUDIO,
+      )
+    }
+
     Function("configure") { server: String, scheme: String ->
       appContext.reactContext?.let { ChittiNotifications.configure(it, server, scheme) }
     }

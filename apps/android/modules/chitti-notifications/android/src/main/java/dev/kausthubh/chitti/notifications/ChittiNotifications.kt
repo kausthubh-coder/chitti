@@ -65,10 +65,16 @@ object ChittiNotifications {
       "alert" -> showAlert(context, data)
       "message" -> showMessage(context, data)
       "activity" -> showActivity(context, data)
+      "call" -> ChittiRing.show(context, data)
+      "call-answered" -> data["call_id"]?.let { ChittiRing.cancel(context, it) }
+      "call-ended" -> data["call_id"]?.let {
+        ChittiRing.cancel(context, it)
+        ChittiCalls.endedRemotely(context, it)
+      }
     }
   }
 
-  private fun openIntent(context: Context, path: String, requestCode: Int): PendingIntent {
+  fun openIntent(context: Context, path: String, requestCode: Int): PendingIntent {
     val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent()
     launch.action = Intent.ACTION_VIEW
     launch.data = Uri.parse("${scheme(context)}:/${if (path.startsWith("/")) path else "/$path"}")
@@ -76,7 +82,7 @@ object ChittiNotifications {
     return PendingIntent.getActivity(context, requestCode, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
 
-  private fun appInForeground() =
+  fun appInForeground() =
     ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
 
   fun showAlert(context: Context, data: Map<String, String>) {
