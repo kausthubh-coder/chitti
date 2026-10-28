@@ -61,7 +61,13 @@ const sampleLimits = () => chitti.runner.refreshLimits().catch(() => {});
 sampleLimits();
 const sampler = setInterval(sampleLimits, 120_000);
 const t3Poller = setInterval(() => chitti.t3?.poll(), 60_000);
-const scheduler = createScheduler({ log: chitti.log, home: config.home, tidy: chitti.tidy, report });
+const scheduler = createScheduler({
+  log: chitti.log,
+  home: config.home,
+  tidy: chitti.tidy,
+  takeNotes: chitti.takeNotes,
+  report,
+});
 console.log(
   `chitti listening on http://${server.hostname}:${server.port} (home ${config.home}, harnesses ${config.harness}, push ${push.enabled ? "fcm" : "off: no firebase-service-account.json"})`,
 );

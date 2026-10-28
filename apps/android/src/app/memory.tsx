@@ -1,4 +1,4 @@
-import { untilLabel } from "@chitti/core/memory.logic";
+import { proposalButtons, proposalTitle, untilLabel } from "@chitti/core/memory.logic";
 import { type Fact, TEAM } from "@chitti/core/protocol";
 import { Pencil, Pin, Trash2 } from "lucide-react-native";
 import { useState } from "react";
@@ -43,11 +43,7 @@ export default function Memory() {
       {Object.values(state.tidy).map((p) => (
         <View key={p.id} style={{ gap: 10, padding: 16, borderRadius: 14, backgroundColor: c.bubble }}>
           <T v="sub" style={{ fontSize: 16 }}>
-            {p.kind === "merge"
-              ? `Last night's tidy wants to merge ${p.factIds.length} facts`
-              : p.kind === "forget"
-                ? "Last night's tidy wants to forget this"
-                : "Last night's tidy wants to reword this"}
+            {proposalTitle(p, p.factIds.length)}
           </T>
           {p.factIds
             .map((id) => state.facts[id])
@@ -61,11 +57,11 @@ export default function Memory() {
           <View style={{ flexDirection: "row", gap: 8 }}>
             <Button
               primary
-              title={p.kind === "merge" ? "Merge" : p.kind === "forget" ? "Forget" : "Reword"}
+              title={proposalButtons(p).accept}
               onPress={() => getClient().send({ type: "tidy.resolve", proposalId: p.id, accept: true })}
             />
             <Button
-              title={p.kind === "merge" ? "Keep both" : "Keep it"}
+              title={proposalButtons(p).reject}
               onPress={() => getClient().send({ type: "tidy.resolve", proposalId: p.id, accept: false })}
             />
           </View>

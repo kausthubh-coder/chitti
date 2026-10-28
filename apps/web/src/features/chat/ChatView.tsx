@@ -4,7 +4,7 @@ import { summarize } from "@chitti/core/state.logic";
 import { ArrowDown, ChevronLeft, Monitor, Phone, Repeat } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
-import { useChitti, useNow } from "../../lib/store";
+import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Markdown } from "../../ui/Markdown";
 import { CallItem } from "../call/CallItem";
@@ -15,6 +15,16 @@ import { Card } from "./Cards";
 import { Composer } from "./Composer";
 import { Message, type Opened } from "./Message";
 
+function Undo({ factId }: { factId: string }) {
+  const { state } = useChitti();
+  if (!state.facts[factId]) return null;
+  return (
+    <button type="button" className="undo" onClick={() => client.send({ type: "fact.remove", factId })}>
+      Undo
+    </button>
+  );
+}
+
 function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
   switch (item.kind) {
     case "note":
@@ -22,6 +32,7 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
         <div className="note">
           <Repeat className="i s" />
           {item.text}
+          {item.factId ? <Undo factId={item.factId} /> : null}
         </div>
       );
     case "steps": {

@@ -259,11 +259,13 @@ export type Routine = z.infer<typeof Routine>;
 
 export const TidyProposal = z.object({
   id: z.string(),
-  kind: z.enum(["merge", "forget", "rewrite"]),
-  factIds: z.array(z.string()).min(1),
+  kind: z.enum(["merge", "forget", "rewrite", "add"]),
+  factIds: z.array(z.string()),
   text: z.string().nullable(),
   reason: z.string(),
   at: z.number(),
+  scope: z.string().optional(),
+  until: z.number().nullable().optional(),
 });
 export type TidyProposal = z.infer<typeof TidyProposal>;
 
@@ -303,7 +305,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
   }),
   z.object({ ...ItemBase, kind: z.literal("card"), card: Card, answer: CardAnswer.nullable() }),
   z.object({ ...ItemBase, kind: z.literal("error"), text: z.string() }),
-  z.object({ ...ItemBase, kind: z.literal("note"), text: z.string() }),
+  z.object({ ...ItemBase, kind: z.literal("note"), text: z.string(), factId: z.string().optional() }),
   z.object({
     ...ItemBase,
     kind: z.literal("call"),
@@ -366,6 +368,7 @@ export const EventBody = z.discriminatedUnion("type", [
     patch: Fact.pick({ text: true, pinned: true, scope: true, source: true, at: true, until: true }).partial(),
   }),
   z.object({ type: z.literal("fact.removed"), factId: z.string() }),
+  z.object({ type: z.literal("memory.noted"), botId: z.string(), through: z.number() }),
   z.object({ type: z.literal("tidy.proposed"), proposal: TidyProposal }),
   z.object({ type: z.literal("tidy.resolved"), proposalId: z.string(), accepted: z.boolean() }),
   z.object({ type: z.literal("routine.added"), routine: Routine }),
@@ -574,6 +577,7 @@ export type AppState = {
   facts: Record<string, Fact>;
   memoryChanges: Record<string, { seq: number; scopes: string[] }>;
   tidy: Record<string, TidyProposal>;
+  notedAt: Record<string, number>;
   routines: Record<string, Routine>;
   leases: Record<string, Lease>;
   rules: Record<string, RuleAction>;

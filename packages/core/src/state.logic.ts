@@ -9,6 +9,7 @@ export const emptyState = (): AppState => ({
   facts: {},
   memoryChanges: {},
   tidy: {},
+  notedAt: {},
   routines: {},
   leases: {},
   rules: {},
@@ -61,6 +62,8 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     }
     case "tidy.proposed":
       return { ...next, tidy: { ...state.tidy, [event.proposal.id]: event.proposal } };
+    case "memory.noted":
+      return { ...next, notedAt: { ...state.notedAt, [event.botId]: event.through } };
     case "tidy.resolved":
       return { ...next, tidy: without(state.tidy, event.proposalId) };
     case "routine.added":

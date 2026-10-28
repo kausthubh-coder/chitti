@@ -25,7 +25,7 @@ import { Composer } from "../../features/chat/Composer";
 import { type BubbleRect, Message } from "../../features/chat/Message";
 import { Tapback } from "../../features/chat/Tapback";
 import { feel } from "../../lib/haptics";
-import { useChitti, useNow } from "../../lib/store";
+import { getClient, useChitti, useNow } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Fab, T, useFloat } from "../../ui/kit";
@@ -91,6 +91,24 @@ function Typing({ botId }: { botId: string }) {
   );
 }
 
+function Undo({ factId }: { factId: string }) {
+  const { c } = useTheme();
+  const { state } = useChitti();
+  if (!state.facts[factId]) return null;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      hitSlop={12}
+      onPress={() => getClient().send({ type: "fact.remove", factId })}
+      style={{ paddingHorizontal: 6 }}
+    >
+      <T v="meta" color={c.ink} style={{ textDecorationLine: "underline" }}>
+        Undo
+      </T>
+    </Pressable>
+  );
+}
+
 function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
   const { c } = useTheme();
   const bubble = { maxWidth: "88%" as const, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 22 };
@@ -111,6 +129,7 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
           <T v="meta" color={c.ink3}>
             {item.text}
           </T>
+          {item.factId ? <Undo factId={item.factId} /> : null}
         </View>
       );
     case "steps": {
