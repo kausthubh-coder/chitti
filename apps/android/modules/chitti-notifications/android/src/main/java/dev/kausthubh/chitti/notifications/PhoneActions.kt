@@ -201,21 +201,30 @@ object PhoneActions {
     val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
     var start = 0L
     var end = 0L
-    context.contentResolver.query(uri, arrayOf(CalendarContract.Events.DTSTART, CalendarContract.Events.DTEND), null, null, null)?.use {
+    var allDay = false
+    context.contentResolver.query(
+      uri,
+      arrayOf(CalendarContract.Events.DTSTART, CalendarContract.Events.DTEND, CalendarContract.Events.ALL_DAY),
+      null,
+      null,
+      null,
+    )?.use {
       if (!it.moveToFirst()) return false
       start = it.getLong(0)
       end = it.getLong(1)
+      allDay = it.getInt(2) == 1
     } ?: return false
+    val day = { at: Long -> if (allDay) localDayToUtc(at) else at }
     val values = ContentValues()
     if (args.has("title")) values.put(CalendarContract.Events.TITLE, args.getString("title"))
     if (args.has("location")) values.put(CalendarContract.Events.EVENT_LOCATION, args.getString("location"))
     if (args.has("notes")) values.put(CalendarContract.Events.DESCRIPTION, args.getString("notes"))
     if (args.has("start")) {
-      val newStart = args.getLong("start")
+      val newStart = day(args.getLong("start"))
       values.put(CalendarContract.Events.DTSTART, newStart)
-      values.put(CalendarContract.Events.DTEND, if (args.has("end")) args.getLong("end") else newStart + (end - start).coerceAtLeast(0))
+      values.put(CalendarContract.Events.DTEND, if (args.has("end")) day(args.getLong("end")) else newStart + (end - start).coerceAtLeast(0))
     } else if (args.has("end")) {
-      values.put(CalendarContract.Events.DTEND, args.getLong("end"))
+      values.put(CalendarContract.Events.DTEND, day(args.getLong("end")))
     }
     return context.contentResolver.update(uri, values, null, null) > 0
   }

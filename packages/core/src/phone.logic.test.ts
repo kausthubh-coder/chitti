@@ -1,23 +1,24 @@
 import { expect, test } from "bun:test";
-import { hideCodes, phoneFor, phoneRuleFor, togglePhoneApp } from "./phone.logic.ts";
+import { looksSecret, phoneFor, phoneRuleFor, togglePhoneApp } from "./phone.logic.ts";
 import type { Device } from "./protocol.ts";
 
-test("codes are hidden only in texts that talk about codes", () => {
-  expect(hideCodes("Your Chase verification code is 123456. Don't share it.")).toBe(
-    "Your Chase verification code is [code hidden]. Don't share it.",
-  );
-  expect(hideCodes("G-482913 is your Google verification code.")).toBe(
-    "G-[code hidden] is your Google verification code.",
-  );
-  expect(hideCodes("Use 4829-1337 to sign in")).toBe("Use [code hidden] to sign in");
-  expect(hideCodes("Your Microsoft verification code is X7K9Q2")).toBe(
-    "Your Microsoft verification code is [code hidden]",
-  );
-  expect(hideCodes("482913", "Verification code 482913")).toBe("[code hidden]");
-  expect(hideCodes("Your order 12345678 shipped. Total $1250.00")).toBe("Your order 12345678 shipped. Total $1250.00");
-  expect(hideCodes("Your login code is ready; you owe $1250.00 or 12.5%")).toBe(
-    "Your login code is ready; you owe $1250.00 or 12.5%",
-  );
+test("messages about codes or passwords are recognized, whatever the code looks like", () => {
+  for (const text of [
+    "Your Chase verification code is 123456. Don't share it.",
+    "G-482913 is your Google verification code.",
+    "Your verification code is ABCDEF",
+    "Your temporary password is sunflower",
+    "Use 482913 to log in to your account",
+    "Your Microsoft security code is X7K9Q2",
+    "Your one-time PIN: 7731",
+  ])
+    expect(looksSecret(text)).toBe(true);
+  for (const text of [
+    "Your order 12345678 shipped. Total $1250.00",
+    "Dinner at 7? Bring the 2 bags",
+    "Package delivered",
+  ])
+    expect(looksSecret(text)).toBe(false);
 });
 
 test("phone rules fall back to safe defaults per plugin", () => {

@@ -1,4 +1,4 @@
-import { hideCodes } from "@chitti/core/phone.logic";
+import { looksSecret, SECRET_HIDDEN } from "@chitti/core/phone.logic";
 import { z } from "zod";
 
 export type PhoneArgs = Record<string, unknown>;
@@ -375,7 +375,7 @@ export function phoneText(plugin: string, action: string, data: unknown, now: nu
       return texts
         .map(
           (t) =>
-            `- ${when(t.at)} ${t.sent ? "to" : "from"} ${t.name ? `${t.name} (${t.address})` : t.address}: ${clip(hideCodes(t.body), 400)}`,
+            `- ${when(t.at)} ${t.sent ? "to" : "from"} ${t.name ? `${t.name} (${t.address})` : t.address}: ${looksSecret(t.body) ? SECRET_HIDDEN : clip(t.body, 400)}`,
         )
         .join("\n");
     }
@@ -391,8 +391,8 @@ export function phoneText(plugin: string, action: string, data: unknown, now: nu
       if (!notes.length) return "No notifications match.";
       return notes
         .map((n) => {
-          const about = `${n.title} ${n.text}`;
-          return `- ${when(n.at)} ${n.app}: ${clip(hideCodes(n.title, about), 80)}${n.text ? ` — ${clip(hideCodes(n.text, about), 240)}` : ""}`;
+          if (looksSecret(`${n.title} ${n.text}`)) return `- ${when(n.at)} ${n.app}: ${SECRET_HIDDEN}`;
+          return `- ${when(n.at)} ${n.app}: ${clip(n.title, 80)}${n.text ? ` — ${clip(n.text, 240)}` : ""}`;
         })
         .join("\n");
     }

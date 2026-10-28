@@ -145,12 +145,11 @@ export function phoneFor(state: Pick<AppState, "devices">, pluginId: string): De
   return device?.plugins?.includes(pluginId) ? device : null;
 }
 
-const CODE_WORDS =
-  /\b(code|codes|otp|passcode|password|pin|verification|verify|one[- ]time|2fa|two[- ]factor|security|login|sign[- ]in|confirm)\b/i;
+const SECRET_WORDS =
+  /\b(codes?|otp|passcodes?|passwords?|passphrase|pin|verification|verify|one[- ]time|2fa|mfa|two[- ](factor|step)|2[- ]step|security|log[- ]?in|log[- ]?on|sign[- ]?in|confirm\w*|auth\w*|credentials?|token)\b/i;
 
-export function hideCodes(text: string, about = text): string {
-  if (!CODE_WORDS.test(about)) return text;
-  return text
-    .replace(/(?<!\d|\$|\d[.,])(?:\d[ -]?){3,7}\d(?!\d|%|[.,]\d)/g, "[code hidden]")
-    .replace(/\b(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{4,10}\b/g, "[code hidden]");
+export const SECRET_HIDDEN = "[hidden: this looks like a sign-in code or password message]";
+
+export function looksSecret(text: string): boolean {
+  return SECRET_WORDS.test(text);
 }

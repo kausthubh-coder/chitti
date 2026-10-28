@@ -94,7 +94,7 @@ test("codes in texts never reach the bot", async () => {
   ]);
   const text = await reply;
   expect(text).not.toContain("482");
-  expect(text).toContain("Your Duo verification code is [code hidden]. It expires in 10 min.");
+  expect(text).toContain("from 22395: [hidden: this looks like a sign-in code or password message]");
   expect(text).toContain("from Mom (+19195550142): Dinner at 7, bring $20");
 });
 
@@ -289,5 +289,7 @@ test("a code in a notification's text is hidden when its title says it's a code"
   const { use, phoneAnswers } = setup({ plugins: ["notifications"], apps: ["phone.notifications"] });
   const reply = use("phone_notifications", { action: "recent" });
   await phoneAnswers(() => [{ app: "Chase", title: "Verification code", text: "482913", at: NOW }]);
-  expect(await reply).toBe("- Tue, Oct 27 at 9:00 AM Chase: Verification code — [code hidden]");
+  expect(await reply).toBe(
+    "- Tue, Oct 27 at 9:00 AM Chase: [hidden: this looks like a sign-in code or password message]",
+  );
 });
