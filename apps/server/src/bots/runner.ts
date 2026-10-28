@@ -3,7 +3,7 @@ import type { VoiceThread } from "../calls/voice.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Harness, Limits, ToolServer, TurnResult } from "../harness/harness.ts";
 import type { Leases } from "../leases/leases.ts";
-import { factsFor, memoryBlock } from "../memory/memory.logic.ts";
+import { memoryBlock } from "../memory/memory.logic.ts";
 import type { ToolRole } from "../tools/gateway.ts";
 import { ensureBotFolder } from "./folders.ts";
 import { handoff, managerInstructions, soloTurn, WORKER_TAG, workerInstructions } from "./instructions.logic.ts";
@@ -232,7 +232,7 @@ export function createRunner(deps: RunnerDeps) {
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const earlier = s.items.filter((i) => i.id !== itemId);
     const role = harness === "claude" ? managerInstructions(s.bot, cwd) : workerInstructions(s.bot, cwd);
-    const instructions = role + memoryBlock(factsFor(log.state(), botId)) + (session ? "" : handoff(earlier));
+    const instructions = role + memoryBlock(log.state(), botId) + (session ? "" : handoff(earlier));
     const now = seenNow(log.state(), botId);
     const note = session ? catchUp(log.state(), botId, seen.get(session)) : "";
 
@@ -365,7 +365,7 @@ export function createRunner(deps: RunnerDeps) {
           {
             session: session.session,
             cwd,
-            instructions: managerInstructions(s.bot, cwd) + memoryBlock(factsFor(log.state(), botId)),
+            instructions: managerInstructions(s.bot, cwd) + memoryBlock(log.state(), botId),
             text: "/compact",
             tools: deps.tools(botId, "manager"),
             browser,
@@ -439,7 +439,7 @@ export function createRunner(deps: RunnerDeps) {
     const s = log.state().bots[botId];
     if (!s) return null;
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
-    const instructions = workerInstructions(s.bot, cwd) + memoryBlock(factsFor(log.state(), botId));
+    const instructions = workerInstructions(s.bot, cwd) + memoryBlock(log.state(), botId);
     const now = seenNow(log.state(), botId);
     const note = worker.session ? catchUp(log.state(), botId, seen.get(worker.session)) : "";
     const browser = deps.browser ? await deps.browser(botId).catch(() => null) : null;
@@ -576,7 +576,7 @@ export function createRunner(deps: RunnerDeps) {
     return {
       session: s.sessions.codex?.session ?? null,
       cwd,
-      instructions: workerInstructions(s.bot, cwd) + memoryBlock(factsFor(log.state(), botId)),
+      instructions: workerInstructions(s.bot, cwd) + memoryBlock(log.state(), botId),
       tools: deps.tools(botId, "worker"),
       browser,
     };

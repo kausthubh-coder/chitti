@@ -1,7 +1,8 @@
 import { type AppState, type Fact, TEAM, type TidyProposal } from "@chitti/core/protocol";
 
-export const GLOBAL_FACTS_IN_PROMPT = 20;
-export const BOT_FACTS_IN_PROMPT = 40;
+export const MEMORY_PROMPT_TOKENS = 20_000;
+
+const tokensIn = (text: string) => Math.ceil(text.length / 4);
 
 const normal = (text: string) =>
   text
@@ -13,14 +14,22 @@ export function scopesFor(state: AppState, botId: string): Set<string> {
   return new Set([TEAM, botId, ...(state.bots[botId]?.bot.memoryFrom ?? [])]);
 }
 
-export function factsFor(state: AppState, botId: string): Fact[] {
+function readableFacts(state: AppState, botId: string): Fact[] {
   const scopes = scopesFor(state, botId);
-  const pool = Object.values(state.facts)
+  return Object.values(state.facts)
     .filter((f) => scopes.has(f.scope))
     .sort(factOrder);
-  const global = pool.filter((f) => f.scope === TEAM).slice(0, GLOBAL_FACTS_IN_PROMPT);
-  const own = pool.filter((f) => f.scope !== TEAM).slice(0, BOT_FACTS_IN_PROMPT);
-  return [...global, ...own].sort(factOrder);
+}
+
+export function factsFor(state: AppState, botId: string): Fact[] {
+  const shown: Fact[] = [];
+  let tokens = 0;
+  for (const fact of readableFacts(state, botId)) {
+    tokens += tokensIn(factLine(fact));
+    if (tokens > MEMORY_PROMPT_TOKENS) break;
+    shown.push(fact);
+  }
+  return shown;
 }
 
 const factOrder = (a: Fact, b: Fact) => Number(b.pinned) - Number(a.pinned) || b.at - a.at || a.id.localeCompare(b.id);
@@ -41,7 +50,9 @@ export function factLine(f: Fact): string {
   return `- [${f.id}] ${f.text} (scope: ${f.scope === TEAM ? "global" : f.scope}; source: ${f.source}; date: ${date}${f.pinned ? "; pinned" : ""})`;
 }
 
-export function memoryBlock(facts: readonly Fact[]): string {
+export function memoryBlock(state: AppState, botId: string): string {
+  const facts = factsFor(state, botId);
+  const hidden = readableFacts(state, botId).length - facts.length;
   const global = facts.filter((f) => f.scope === TEAM).map(factLine);
   const own = facts.filter((f) => f.scope !== TEAM).map(factLine);
   return [
@@ -52,6 +63,7 @@ export function memoryBlock(facts: readonly Fact[]): string {
     "",
     "Bot memory: your own facts and those of bots you read from (pinned first, then newest; newer beats older):",
     ...(own.length ? own : ["Nothing saved yet."]),
+    ...(hidden > 0 ? ["", `${hidden} older facts didn't fit here; use recall to find them.`] : []),
   ].join("\n");
 }
 
@@ -64,7 +76,7 @@ export function memoryNote(state: AppState, botId: string, sinceEventId: number)
     .sort((a, b) => b[1].seq - a[1].seq);
   if (!changed.length) return "";
   if (changed.length > NOTE_CHANGES)
-    return `\n\nNew in memory since last turn. This replaces the memory you saw before; use recall for older facts.${memoryBlock(factsFor(state, botId))}`;
+    return `\n\nNew in memory since last turn. This replaces the memory you saw before; use recall for older facts.${memoryBlock(state, botId)}`;
   const lines = changed.map(([factId]) => {
     const fact = state.facts[factId];
     return fact && scopes.has(fact.scope) ? factLine(fact) : `- [${factId}] Removed from your memory; disregard it.`;
