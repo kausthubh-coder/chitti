@@ -1,3 +1,4 @@
+import { untilLabel } from "@chitti/core/memory.logic";
 import { type Fact, TEAM } from "@chitti/core/protocol";
 import { Check, Pencil, Pin, Plus, Trash2, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
@@ -65,6 +66,7 @@ function FactRow({ fact, color, now, scopes }: { fact: Fact; color: string; now:
       )}
       <div className="src">
         {fact.source} · {dateLabel(fact.at, now)}
+        {untilLabel(fact, now)}
         {fact.pinned ? " · pinned" : ""}
       </div>
       {editing ? null : (

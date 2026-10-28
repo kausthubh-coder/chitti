@@ -38,6 +38,22 @@ function fixture() {
   return { log, id, add, run };
 }
 
+function toolsFor(log: ReturnType<typeof fixture>["log"], id: () => string, botId: string) {
+  const gateway = createToolGateway("http://local", memoryTools(log, id));
+  const endpoint = gateway.endpoint(botId);
+  return async (name: string, args: unknown) => {
+    const response = await gateway.handle(
+      new Request(endpoint.url, {
+        method: "POST",
+        headers: { authorization: `Bearer ${endpoint.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      }),
+    );
+    const { result } = (await response.json()) as { result: { isError: boolean; content: { text: string }[] } };
+    return { error: result.isError, text: result.content[0]!.text };
+  };
+}
+
 test("the prompt block a bot gets has a global heading and a bot heading, with ids, scope, source and date", () => {
   const { log, add } = fixture();
   const rule = add(TEAM, "Always ask before paying.", true);
@@ -212,19 +228,7 @@ test("deleting a bot tells the bots that read its memory to drop those facts; Ev
 
 test("bots save with an explicit scope, find facts with ids, and correct or forget only global and their own", async () => {
   const { log, id, add } = fixture();
-  const gateway = createToolGateway("http://local", memoryTools(log, id));
-  const endpoint = gateway.endpoint("study");
-  async function call(name: string, args: unknown) {
-    const response = await gateway.handle(
-      new Request(endpoint.url, {
-        method: "POST",
-        headers: { authorization: `Bearer ${endpoint.token}`, "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-      }),
-    );
-    const { result } = (await response.json()) as { result: { isError: boolean; content: { text: string }[] } };
-    return { error: result.isError, text: result.content[0]!.text };
-  }
+  const call = toolsFor(log, id, "study");
   expect((await call("remember", { fact: "He prefers tea", source: "he said it" })).error).toBe(true);
   expect((await call("remember", { fact: "His code is 123456", source: "chat", scope: "global" })).text).toBe(
     "Not saved: facts can't hold codes, passwords or card numbers.",
@@ -320,5 +324,33 @@ test("a suggestion he hasn't answered only holds back its own facts; tidy still 
     [a, b],
     [c, d],
   ]);
+  log.close();
+});
+
+test("a fact with an end date leaves the prompt after that day, but recall still finds it", async () => {
+  const { log, id } = fixture();
+  const call = toolsFor(log, id, "school");
+  const saved = await call("remember", {
+    fact: "ST 370 HW17 is due in WebAssign",
+    source: "WebAssign",
+    scope: "bot",
+    until: "2026-10-26",
+  });
+  const factId = /\[(.+?)\]/.exec(saved.text)![1]!;
+  const lastDay = new Date(2026, 9, 26, 22).getTime();
+  const after = new Date(2026, 9, 27, 9).getTime();
+  expect(log.state().facts[factId]!.until).toBe(new Date(2026, 9, 26, 23, 59, 59, 999).getTime());
+  expect(memoryBlock(log.state(), "school", lastDay)).toContain(
+    `- [${factId}] ST 370 HW17 is due in WebAssign (scope: school; source: WebAssign; date: ${new Date().toISOString().slice(0, 10)}; until: 2026-10-26)`,
+  );
+  expect(memoryBlock(log.state(), "school", after)).not.toContain(factId);
+  expect(recall(log.state(), "school", "HW17").map((f) => f.id)).toEqual([factId]);
+  await call("update_memory", {
+    factId,
+    fact: "ST 370 HW17 is due in WebAssign",
+    source: "extension",
+    until: "2026-10-30",
+  });
+  expect(memoryBlock(log.state(), "school", after)).toContain(factId);
   log.close();
 });

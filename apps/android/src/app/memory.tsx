@@ -1,3 +1,4 @@
+import { untilLabel } from "@chitti/core/memory.logic";
 import { type Fact, TEAM } from "@chitti/core/protocol";
 import { Pencil, Pin, Trash2 } from "lucide-react-native";
 import { useState } from "react";
@@ -119,6 +120,7 @@ export default function Memory() {
                   </T>
                   <T v="meta" color={c.ink3}>
                     {f.source} · {date(f)}
+                    {untilLabel(f, now)}
                     {f.pinned ? " · pinned" : ""}
                   </T>
                 </View>

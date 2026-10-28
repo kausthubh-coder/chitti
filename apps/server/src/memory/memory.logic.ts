@@ -14,17 +14,30 @@ export function scopesFor(state: AppState, botId: string): Set<string> {
   return new Set([TEAM, botId, ...(state.bots[botId]?.bot.memoryFrom ?? [])]);
 }
 
-function readableFacts(state: AppState, botId: string): Fact[] {
+export const isCurrent = (fact: Fact, now: number) => fact.until == null || fact.until >= now;
+
+export function endOfDay(day: string): number {
+  return new Date(`${day}T23:59:59.999`).getTime();
+}
+
+const day = (at: number) => new Date(at).toISOString().slice(0, 10);
+
+const localDay = (at: number) => {
+  const date = new Date(at);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
+
+function readableFacts(state: AppState, botId: string, now: number): Fact[] {
   const scopes = scopesFor(state, botId);
   return Object.values(state.facts)
-    .filter((f) => scopes.has(f.scope))
+    .filter((f) => scopes.has(f.scope) && isCurrent(f, now))
     .sort(factOrder);
 }
 
-export function factsFor(state: AppState, botId: string): Fact[] {
+export function factsFor(state: AppState, botId: string, now = Date.now()): Fact[] {
   const shown: Fact[] = [];
   let tokens = 0;
-  for (const fact of readableFacts(state, botId)) {
+  for (const fact of readableFacts(state, botId, now)) {
     tokens += tokensIn(factLine(fact));
     if (tokens > MEMORY_PROMPT_TOKENS) break;
     shown.push(fact);
@@ -46,13 +59,13 @@ export function sensitiveFact(text: string) {
 }
 
 export function factLine(f: Fact): string {
-  const date = new Date(f.at).toISOString().slice(0, 10);
-  return `- [${f.id}] ${f.text} (scope: ${f.scope === TEAM ? "global" : f.scope}; source: ${f.source}; date: ${date}${f.pinned ? "; pinned" : ""})`;
+  const until = f.until == null ? "" : `; until: ${localDay(f.until)}`;
+  return `- [${f.id}] ${f.text} (scope: ${f.scope === TEAM ? "global" : f.scope}; source: ${f.source}; date: ${day(f.at)}${until}${f.pinned ? "; pinned" : ""})`;
 }
 
-export function memoryBlock(state: AppState, botId: string): string {
-  const facts = factsFor(state, botId);
-  const hidden = readableFacts(state, botId).length - facts.length;
+export function memoryBlock(state: AppState, botId: string, now = Date.now()): string {
+  const facts = factsFor(state, botId, now);
+  const hidden = readableFacts(state, botId, now).length - facts.length;
   const global = facts.filter((f) => f.scope === TEAM).map(factLine);
   const own = facts.filter((f) => f.scope !== TEAM).map(factLine);
   return [
@@ -105,14 +118,17 @@ export function recall(state: AppState, botId: string, query: string, limit = 12
     .map(({ f }) => f);
 }
 
-export function tidyPrompt(facts: readonly Fact[]): string {
+export function tidyPrompt(facts: readonly Fact[], now: number): string {
   return [
-    "You tidy a personal assistant's memory. Below are facts, each with an id, a scope and a source.",
-    "Propose only clear improvements: merge facts that say the same thing, forget facts that a newer fact contradicts, rewrite a fact that is confusing.",
+    `You tidy a personal assistant's memory. Today is ${day(now)}. Below are facts, each with an id, a scope, a source, the date it was saved and sometimes the last day it stays true.`,
+    "Propose only clear improvements: merge facts that say the same thing, forget facts that a newer fact contradicts, forget facts whose last day has passed or that only describe a deadline or event already over, rewrite a fact that is confusing.",
     "Never merge facts from different scopes. Prefer fewer, better proposals. Propose nothing if the memory is fine.",
     'Answer with JSON only: {"proposals":[{"kind":"merge"|"forget"|"rewrite","factIds":["..."],"text":"the merged or rewritten fact, or null for forget","reason":"one short sentence"}]}',
     "",
-    ...facts.map((f) => `${f.id} [${f.scope}] (${f.source}, ${new Date(f.at).toISOString().slice(0, 10)}): ${f.text}`),
+    ...facts.map(
+      (f) =>
+        `${f.id} [${f.scope}] (${f.source}, ${day(f.at)}${f.until == null ? "" : `, until ${localDay(f.until)}`}): ${f.text}`,
+    ),
   ].join("\n");
 }
 
