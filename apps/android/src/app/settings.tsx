@@ -1,3 +1,4 @@
+import { releasePage, updateView } from "@chitti/core/update.logic";
 import Constants from "expo-constants";
 import { router } from "expo-router";
 import {
@@ -11,44 +12,44 @@ import {
   Smartphone,
 } from "lucide-react-native";
 import { useContext, useState } from "react";
-import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { Linking, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../modules/chitti-notifications";
 import { feel } from "../lib/haptics";
 import { saveServer } from "../lib/server";
 import { getServer, serverChosen, switchServer, useChitti } from "../lib/store";
 import { type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../lib/theme";
-import { checkForUpdate, installUpdate, useUpdate } from "../lib/update";
+import { checkForUpdate, updateAction, useUpdate } from "../lib/update";
 import { Button, Divider, Fab, Panel, Section, T } from "../ui/kit";
 
 function AppVersion() {
   const { c } = useTheme();
   const update = useUpdate();
   const version = String(Constants.expoConfig?.version ?? "");
-  const line = update.available
-    ? `${update.available.version} is ready on the Mac.`
+  const view = update.available ? updateView(update.phase, update.available.bytes, update.received) : null;
+  const line = view
+    ? `${update.available?.version}: ${view.note}`
     : update.phase === "up-to-date"
       ? "You have the latest."
       : update.phase === "checking"
         ? "Checking…"
-        : update.phase === "failed"
+        : update.phase === "check-failed"
           ? "Couldn't check. Is the Mac reachable?"
           : "";
   return (
     <Section title="Chitti" aside={`${version} (${update.current})`}>
-      {update.available ? (
-        <Button
-          title={update.phase === "downloading" ? "Downloading…" : `Update to ${update.available.version}`}
-          onPress={installUpdate}
-          disabled={update.phase === "downloading"}
-        />
+      {view ? (
+        <Button title={view.label} onPress={() => updateAction(view.action)} disabled={view.action === null} />
       ) : (
         <Button title="Check for updates" onPress={() => checkForUpdate(true)} />
       )}
       {line ? (
         <T v="meta" color={c.ink3}>
-          {update.phase === "needs-permission" ? "Allow installs from Chitti, then tap Update again." : line}
+          {line}
         </T>
+      ) : null}
+      {update.available ? (
+        <Button title="Get it from GitHub" onPress={() => Linking.openURL(releasePage(update.available!.version))} />
       ) : null}
     </Section>
   );

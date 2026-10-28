@@ -11,14 +11,22 @@ class ChittiNotificationsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ChittiNotifications")
 
-    Events("onCallState")
+    Events("onCallState", "onUpdateProgress", "onUpdateStatus")
 
     OnCreate {
       ChittiCalls.listener = { state -> sendEvent("onCallState", state.toMap()) }
+      ChittiUpdater.progressListener = { received, total ->
+        sendEvent("onUpdateProgress", mapOf("received" to received.toDouble(), "total" to total.toDouble()))
+      }
+      ChittiUpdater.statusListener = { status -> sendEvent("onUpdateStatus", mapOf("status" to status)) }
+      ChittiUpdater.currentActivity = { appContext.currentActivity }
     }
 
     OnDestroy {
       ChittiCalls.listener = null
+      ChittiUpdater.progressListener = null
+      ChittiUpdater.statusListener = null
+      ChittiUpdater.currentActivity = null
     }
 
     Function("startCall") { botId: String, color: String, blob: Int ->
@@ -165,9 +173,18 @@ class ChittiNotificationsModule : Module() {
       appContext.reactContext?.let { ChittiUpdater.versionCode(it) } ?: 0L
     }
 
-    AsyncFunction("installUpdate") { url: String, sha256: String ->
+    AsyncFunction("downloadUpdate") { url: String, sha256: String ->
       val context = appContext.reactContext ?: return@AsyncFunction "no-context"
-      ChittiUpdater.install(context, url, sha256)
+      ChittiUpdater.download(context, url, sha256)
+    }
+
+    AsyncFunction("installUpdate") { sha256: String ->
+      val context = appContext.reactContext ?: return@AsyncFunction "no-context"
+      ChittiUpdater.install(context, sha256)
+    }
+
+    Function("showUpdatePrompt") {
+      ChittiUpdater.showPrompt()
     }
 
     Function("openLiveUpdateSettings") {

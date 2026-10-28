@@ -9,6 +9,8 @@ export type NativeCallState = {
   error: string | null;
 };
 
+export type UpdateStatus = "prompt" | "needs-prompt" | "installed" | "cancelled" | "failed";
+
 export type NativePhonePlugin = {
   id: string;
   state: "off" | "on" | "needs-access";
@@ -24,6 +26,11 @@ type Native = {
   callState(): NativeCallState;
   requestMicrophone(): Promise<{ granted: boolean; status: string }>;
   addListener(event: "onCallState", listener: (state: NativeCallState) => void): EventSubscription;
+  addListener(
+    event: "onUpdateProgress",
+    listener: (progress: { received: number; total: number }) => void,
+  ): EventSubscription;
+  addListener(event: "onUpdateStatus", listener: (update: { status: UpdateStatus }) => void): EventSubscription;
   configure(server: string, scheme: string): void;
   showActivity(data: Record<string, string>): void;
   showAlert(data: Record<string, string>): void;
@@ -40,10 +47,12 @@ type Native = {
   phoneOpenSettings(id: string): boolean;
   phonePull(): void;
   versionCode(): number;
-  installUpdate(
+  downloadUpdate(
     url: string,
     sha256: string,
-  ): Promise<"started" | "needs-permission" | "download-failed" | "checksum-mismatch" | "no-context">;
+  ): Promise<"ready" | "download-failed" | "checksum-mismatch" | "no-context">;
+  installUpdate(sha256: string): Promise<"started" | "needs-permission" | "not-downloaded" | "no-context">;
+  showUpdatePrompt(): boolean;
 };
 
 export const ChittiNotifications = requireOptionalNativeModule<Native>("ChittiNotifications");
