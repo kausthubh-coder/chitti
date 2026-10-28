@@ -1,10 +1,10 @@
 import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
-import * as Haptics from "expo-haptics";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
 import { Hand, Shield } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, View } from "react-native";
+import { feel } from "../../lib/haptics";
 import { getClient, getServer } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Button, T } from "../../ui/kit";
@@ -31,12 +31,13 @@ function useAnswer(item: CardItem) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const answer = async (key: string, value: CardAnswer) => {
+    feel.commit();
     setBusy(key);
     setError(null);
     const receipt = await getClient().send({ type: "card.answer", botId: item.botId, itemId: item.id, answer: value });
     setBusy(null);
     if (!receipt.ok) setError(receipt.error);
-    else Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    else feel.success();
   };
   return { busy, error, answer };
 }

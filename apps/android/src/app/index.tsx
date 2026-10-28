@@ -13,7 +13,6 @@ import { FONTS, useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
 import { Chip, Fab, T } from "../ui/kit";
 import { Logo } from "../ui/Logo";
-import { NavPill } from "../ui/NavPill";
 import { Offline } from "../ui/Offline";
 import { UpdateBanner } from "../ui/UpdateBanner";
 
@@ -23,7 +22,6 @@ export default function Home() {
   const bots = useOrderedBots(state);
   const now = useNow();
   const insets = useSafeAreaInsets();
-  const need = bots.filter((b) => b.status === "need").length;
   const openRow = useRef<SwipeableMethods | null>(null);
   if (!serverChosen()) return <Redirect href="/settings" />;
   return (
@@ -56,7 +54,7 @@ export default function Home() {
       <FlatList
         data={bots}
         keyExtractor={(b) => b.id}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 110 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
         ListHeaderComponent={UpdateBanner}
         ListEmptyComponent={
           status === "online" ? (
@@ -71,7 +69,6 @@ export default function Home() {
         }
         renderItem={({ item: b }) => <BotRow b={b} now={now} openRow={openRow} />}
       />
-      <NavPill need={need} />
       <Offline />
     </View>
   );
@@ -132,7 +129,10 @@ function BotRow({
       )}
     >
       <SwipePressable
-        onPress={() => router.push(`/b/${b.id}`)}
+        onPress={() => {
+          feel.toggle();
+          router.push(`/b/${b.id}`);
+        }}
         accessibilityActions={[
           { name: "details", label: "Details" },
           ...(working ? [{ name: "stop", label: "Stop" }] : []),

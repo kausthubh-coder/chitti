@@ -1,3 +1,4 @@
+import { ChevronLeft } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BotDetails } from "./features/bots/BotDetails";
 import { NewBotSheet } from "./features/bots/NewBotSheet";
@@ -6,10 +7,10 @@ import { ChatView } from "./features/chat/ChatView";
 import { PAGES } from "./features/pages";
 import { PageView } from "./features/pageview/PageView";
 import { Palette } from "./features/palette/Palette";
-import { NavPill } from "./features/phone/NavPill";
 import { PhoneHome } from "./features/phone/PhoneHome";
 import { ScreenOnly } from "./features/screen/ScreenOnly";
 import { ScreenOverlay } from "./features/screen/TakeOver";
+import { SettingsPage } from "./features/settings/SettingsPage";
 import { Sidebar } from "./features/sidebar/Sidebar";
 import { useOrderedBots } from "./lib/bots";
 import { navigate, useRoute } from "./lib/router";
@@ -75,7 +76,10 @@ function Main() {
   const offline = status === "offline" ? <div className="offline">Can't reach the Mac. Retrying…</div> : null;
   const botId = route.name === "bot" ? route.botId : null;
   const lesson = route.name === "bot" && route.page ? <PageView botId={route.botId} page={route.page} /> : null;
-  const page = PAGES.find((p) => p.name === route.name);
+  const page =
+    route.name === "settings"
+      ? { label: "Settings", Page: SettingsPage, back: { name: "home" } as const }
+      : PAGES.map((p) => ({ ...p, back: { name: "settings" } as const })).find((p) => p.name === route.name);
 
   if (phone)
     return (
@@ -86,6 +90,9 @@ function Main() {
           <div className="pscreen">
             <div className="sbar-space" />
             <div className="ptop">
+              <button type="button" className="fab" onClick={() => navigate(page.back)} aria-label="Back">
+                <ChevronLeft className="i" />
+              </button>
               <h2>{page.label}</h2>
             </div>
             <div className="scroll">
@@ -95,7 +102,6 @@ function Main() {
         ) : (
           <PhoneHome onSearch={() => setSheet("search")} onNewBot={openNew} />
         )}
-        {botId ? null : <NavPill route={route} need={need} />}
         {botId && info ? (
           <div className="psheet">
             <BotDetails key={`details-${botId}`} botId={botId} onClose={() => setInfo(false)} />

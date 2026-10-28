@@ -1,5 +1,5 @@
 import { timeLabel } from "@chitti/core/chat.logic";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useOrderedBots } from "../../lib/bots";
 import { navigate, type Route } from "../../lib/router";
@@ -78,19 +78,16 @@ export function Sidebar({
         ) : null}
       </nav>
       <div className="foot" ref={foot}>
-        {PAGES.map((p) => (
-          <button
-            key={p.name}
-            type="button"
-            className="navi"
-            aria-current={route.name === p.name ? "page" : undefined}
-            aria-label={p.label}
-            title={p.label}
-            onClick={() => navigate({ name: p.name })}
-          >
-            <p.icon className="i" />
-          </button>
-        ))}
+        <button
+          type="button"
+          className="navi"
+          aria-current={route.name === "settings" || PAGES.some((p) => p.name === route.name) ? "page" : undefined}
+          aria-label="Settings"
+          title="Settings"
+          onClick={() => navigate({ name: "settings" })}
+        >
+          <Settings className="i" />
+        </button>
         <span className="grow" />
         <button
           type="button"

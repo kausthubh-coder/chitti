@@ -335,7 +335,7 @@
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
 }
 .cx.phone .scroll > .bot:last-child {
-  margin-bottom: 120px;
+  margin-bottom: 24px;
 }
 .cx.phone .psheet {
   position: absolute;
@@ -455,11 +455,27 @@ html {
   display: flex;
   gap: 8px;
 }
-.cx.phone .navpill {
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
-}
 .cx.phone .scroll > .page {
-  padding-bottom: 120px;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 32px);
+}
+.cx .ph1 p {
+  max-width: 52ch;
+}
+.cx .place {
+  min-height: 64px;
+  text-align: left;
+}
+.cx .place .ic {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--bubble);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.cx .place > svg.i.s {
+  color: var(--ink3);
 }
 
 .cx .screen .shot {
