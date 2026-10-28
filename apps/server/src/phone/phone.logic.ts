@@ -38,6 +38,14 @@ export function parseWhen(text: string, now: number): number | null {
   return at > now - 366 * 86_400_000 ? at : null;
 }
 
+const nextDay = (at: number) => {
+  const d = new Date(at);
+  d.setDate(d.getDate() + 1);
+  return d.getTime();
+};
+
+const dateOnly = (text: string | undefined) => /^\d{4}-\d{2}-\d{2}$/.test(text ?? "");
+
 export class PhoneArgsError extends Error {}
 
 function need<T>(value: T | undefined | null, what: string): T {
@@ -129,7 +137,11 @@ export function phoneArgs(plugin: string, input: PhoneArgs, now: number): PhoneA
       return { id: need(s("id"), "the alarm id from list") };
     case "calendar.events": {
       const from = s("from") ? time(s("from"), "from", now) : now;
-      const to = s("to") ? time(s("to"), "to", now) : from + 7 * 86_400_000;
+      const to = s("to")
+        ? dateOnly(s("to"))
+          ? nextDay(time(s("to"), "to", now))
+          : time(s("to"), "to", now)
+        : from + 7 * 86_400_000;
       if (to <= from) throw new PhoneArgsError("to has to be after from.");
       if (to - from > 92 * 86_400_000) throw new PhoneArgsError("Ask for at most three months at a time.");
       return { from, to, ...(s("query") ? { query: s("query") } : {}) };
@@ -137,7 +149,7 @@ export function phoneArgs(plugin: string, input: PhoneArgs, now: number): PhoneA
     case "calendar.add": {
       const allDay = a.all_day === true;
       const start = time(s("start"), "start", now);
-      const end = s("end") ? time(s("end"), "end", now) : start + (allDay ? 86_400_000 : 3_600_000);
+      const end = s("end") ? time(s("end"), "end", now) : allDay ? nextDay(start) : start + 3_600_000;
       if (end <= start) throw new PhoneArgsError("end has to be after start.");
       return {
         title: need(s("title"), "a title"),
@@ -378,10 +390,10 @@ export function phoneText(plugin: string, action: string, data: unknown, now: nu
       const notes = z.array(Note).parse(data);
       if (!notes.length) return "No notifications match.";
       return notes
-        .map(
-          (n) =>
-            `- ${when(n.at)} ${n.app}: ${clip(hideCodes(n.title), 80)}${n.text ? ` — ${clip(hideCodes(n.text), 240)}` : ""}`,
-        )
+        .map((n) => {
+          const about = `${n.title} ${n.text}`;
+          return `- ${when(n.at)} ${n.app}: ${clip(hideCodes(n.title, about), 80)}${n.text ? ` — ${clip(hideCodes(n.text, about), 240)}` : ""}`;
+        })
         .join("\n");
     }
     case "focus.get":

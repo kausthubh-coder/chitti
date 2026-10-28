@@ -60,9 +60,10 @@ export function createPhone(deps: PhoneDeps) {
     return {
       type: "approval",
       action: h.plugin.actions[h.action] === "send" ? "send" : "other",
-      title: h.why ?? `Let ${h.botId} ${what}?`,
+      title: `Let ${h.botId} ${what}?`,
       rows: [
         ["Phone", h.plugin.name],
+        ...(h.why ? [["Why", h.why] as [string, string]] : []),
         ...(typeof h.args.to === "string" ? [["To", h.args.to] as [string, string]] : []),
       ],
       ...(text ? { preview: text } : {}),
@@ -72,7 +73,15 @@ export function createPhone(deps: PhoneDeps) {
   }
 
   async function execute(h: Held, outcome: "allowed" | "approved", signal?: AbortSignal): Promise<string> {
-    const device = phoneFor(log.state(), h.plugin.id);
+    const state = log.state();
+    const allowed =
+      botMayUsePhone(state.bots[h.botId]?.bot.apps ?? [], h.plugin.id) ||
+      (once.get(`${h.botId}:${h.plugin.id}`) ?? 0) > now();
+    if (!allowed || phoneRuleFor(state, h.plugin.id, h.plugin.actions[h.action]!) === "never") {
+      record(h.botId, h.plugin.id, h.action, "refused");
+      return `Kausthubh's access or rules changed, so Chitti didn't ${describe(h.plugin.id, h.action, h.args)}.`;
+    }
+    const device = phoneFor(state, h.plugin.id);
     if (!device) {
       record(h.botId, h.plugin.id, h.action, "failed");
       return `${h.plugin.name} is off on his phone now.`;
@@ -190,14 +199,20 @@ export function createPhone(deps: PhoneDeps) {
   function allow(botId: string, plugin: PhonePlugin, decision: "once" | "always") {
     if (decision === "always") deps.grant(botId, phoneApp(plugin.id));
     else once.set(`${botId}:${plugin.id}`, now() + ONCE_MS);
+    for (const sibling of settle(botId, plugin, decision)) proceed(sibling, decision);
+  }
+
+  function settle(botId: string, plugin: PhonePlugin, decision: "no" | "once" | "always"): Held[] {
+    const settled: Held[] = [];
     for (const item of log.state().bots[botId]?.items ?? []) {
       if (item.kind !== "card" || item.answer || item.card.type !== "phone-access" || item.card.plugin !== plugin.id)
         continue;
       log.append({ type: "card.answered", botId, itemId: item.id, answer: { type: "access", decision } });
       const sibling = held.get(item.id);
       held.delete(item.id);
-      if (sibling) proceed(sibling, decision);
+      if (sibling) settled.push(sibling);
     }
+    return settled;
   }
 
   function answered(botId: string, item: ChatItemOf<"card">, answer: CardAnswer): boolean {
@@ -224,6 +239,9 @@ export function createPhone(deps: PhoneDeps) {
       return true;
     }
     record(h.botId, h.plugin.id, h.action, "declined");
+    if (answer.type === "access")
+      for (const sibling of settle(h.botId, h.plugin, "no"))
+        record(sibling.botId, sibling.plugin.id, sibling.action, "declined");
     deps.tellBot(
       h.botId,
       answer.type === "dismissed"

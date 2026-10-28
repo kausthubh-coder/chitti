@@ -10,6 +10,10 @@ test("codes are hidden only in texts that talk about codes", () => {
     "G-[code hidden] is your Google verification code.",
   );
   expect(hideCodes("Use 4829-1337 to sign in")).toBe("Use [code hidden] to sign in");
+  expect(hideCodes("Your Microsoft verification code is X7K9Q2")).toBe(
+    "Your Microsoft verification code is [code hidden]",
+  );
+  expect(hideCodes("482913", "Verification code 482913")).toBe("[code hidden]");
   expect(hideCodes("Your order 12345678 shipped. Total $1250.00")).toBe("Your order 12345678 shipped. Total $1250.00");
   expect(hideCodes("Your login code is ready; you owe $1250.00 or 12.5%")).toBe(
     "Your login code is ready; you owe $1250.00 or 12.5%",

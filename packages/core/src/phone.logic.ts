@@ -148,7 +148,9 @@ export function phoneFor(state: Pick<AppState, "devices">, pluginId: string): De
 const CODE_WORDS =
   /\b(code|codes|otp|passcode|password|pin|verification|verify|one[- ]time|2fa|two[- ]factor|security|login|sign[- ]in|confirm)\b/i;
 
-export function hideCodes(text: string): string {
-  if (!CODE_WORDS.test(text)) return text;
-  return text.replace(/(?<!\d|\$|\d[.,])(?:\d[ -]?){3,7}\d(?!\d|%|[.,]\d)/g, "[code hidden]");
+export function hideCodes(text: string, about = text): string {
+  if (!CODE_WORDS.test(about)) return text;
+  return text
+    .replace(/(?<!\d|\$|\d[.,])(?:\d[ -]?){3,7}\d(?!\d|%|[.,]\d)/g, "[code hidden]")
+    .replace(/\b(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{4,10}\b/g, "[code hidden]");
 }

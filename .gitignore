@@ -17,3 +17,4 @@ apps/web/dev-dist/
 /apps/android/modules/*/android/build/
 
 .agents/reports/
+.chitti-lab/

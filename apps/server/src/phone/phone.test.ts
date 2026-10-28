@@ -61,7 +61,7 @@ function setup({
 
 test("an allowed read goes to the phone and comes back as plain lines", async () => {
   const { use, phoneAnswers, activity, wakes } = setup();
-  const reply = use("phone_calendar", { action: "events", from: "2026-10-30", to: "2026-10-31" });
+  const reply = use("phone_calendar", { action: "events", from: "2026-10-30", to: "2026-10-30" });
   const request = await phoneAnswers(() => [
     {
       id: "77",
@@ -242,4 +242,52 @@ test("one Always answers every open card for that plugin and runs each request",
     "[Phone] Kausthubh let you use Alarms and timers. You asked to see your alarms: No alarms set by Chitti on his phone.",
     "[Phone] Kausthubh let you use Alarms and timers. You asked to set an alarm for Wed, Oct 28 at 6:30 AM (Gym): Alarm set on his phone for Wed, Oct 28 at 6:30 AM [a2].",
   ]);
+});
+
+test("No on one access card settles every open card for that plugin", async () => {
+  const { use, phone, lastCard, log, activity, told } = setup({ apps: [] });
+  await use("phone_alarms", { action: "list" });
+  const first = lastCard();
+  await use("phone_alarms", { action: "set", in_minutes: 5 });
+  phone.answered("school", first, { type: "access", decision: "no" });
+  expect(log.state().bots.school!.items.filter((i) => i.kind === "card" && !i.answer)).toEqual([]);
+  expect(phone.pull("pixel")).toEqual([]);
+  expect(activity()).toEqual(["phone.alarms alarms.list declined", "phone.alarms alarms.set declined"]);
+  expect(told.length).toBe(1);
+});
+
+test("a card answered after the rule became Never doesn't run", async () => {
+  const { use, phone, lastCard, log, told, activity } = setup();
+  await use("phone_messages", { action: "send", to: "9195550142", text: "hi", why: "Say hi to Mom" });
+  const card = lastCard();
+  expect(card.card.type === "approval" && card.card.title).toBe("Let school text 9195550142?");
+  expect(card.card.type === "approval" && card.card.rows).toEqual([
+    ["Phone", "Text messages"],
+    ["Why", "Say hi to Mom"],
+    ["To", "9195550142"],
+  ]);
+  log.append({ type: "rule.set", app: "phone.messages", group: "send", action: "never" });
+  phone.answered("school", card, { type: "approve" });
+  await Bun.sleep(5);
+  expect(phone.pull("pixel")).toEqual([]);
+  expect(told).toEqual([
+    "[Phone] Kausthubh approved: text 9195550142. Kausthubh's access or rules changed, so Chitti didn't text 9195550142.",
+  ]);
+  expect(activity()).toEqual(["phone.messages messages.send refused"]);
+});
+
+test("an all-day event ends on the next date, even across a clock change", async () => {
+  const { use, phoneAnswers } = setup();
+  const reply = use("phone_calendar", { action: "add", title: "Fall back", start: "2026-11-01", all_day: true });
+  const request = await phoneAnswers(() => ({ id: "9" }));
+  expect(request.args.start).toBe(new Date(2026, 10, 1).getTime());
+  expect(request.args.end).toBe(new Date(2026, 10, 2).getTime());
+  expect(await reply).toBe("Added to his calendar [9].");
+});
+
+test("a code in a notification's text is hidden when its title says it's a code", async () => {
+  const { use, phoneAnswers } = setup({ plugins: ["notifications"], apps: ["phone.notifications"] });
+  const reply = use("phone_notifications", { action: "recent" });
+  await phoneAnswers(() => [{ app: "Chase", title: "Verification code", text: "482913", at: NOW }]);
+  expect(await reply).toBe("- Tue, Oct 27 at 9:00 AM Chase: Verification code — [code hidden]");
 });

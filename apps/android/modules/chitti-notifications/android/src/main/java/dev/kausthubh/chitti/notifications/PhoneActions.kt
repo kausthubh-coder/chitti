@@ -49,7 +49,7 @@ object PhoneActions {
       "calendar.events" -> events(context, args.getLong("from"), args.getLong("to"), args.optString("query", ""))
       "calendar.add" -> addEvent(context, args)
       "calendar.update" -> JSONObject().put("updated", updateEvent(context, args))
-      "calendar.delete" -> JSONObject().put("deleted", deleteEvent(context, args.getString("eventId").toLong()))
+      "calendar.delete" -> JSONObject().put("deleted", deleteEvent(context, eventId(args)))
       "contacts.search" -> contacts(context, args.getString("name"))
       "messages.read" -> texts(context, args.optInt("limit", 15), args.optString("from", ""), args.optString("query", ""))
       "messages.send" -> sendText(context, args.getString("to"), args.getString("text"))
@@ -183,9 +183,22 @@ object PhoneActions {
     return JSONObject().put("id", id.toString())
   }
 
+  private fun eventId(args: JSONObject) = args.getString("eventId").toLongOrNull()
+    ?: throw PhoneDenied("failed", "event_id has to be an id from events.")
+
+  private fun refuseRepeating(context: Context, id: Long) {
+    val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
+    context.contentResolver.query(uri, arrayOf(CalendarContract.Events.RRULE, CalendarContract.Events.RDATE), null, null, null)?.use {
+      if (it.moveToFirst() && (!it.getString(0).isNullOrBlank() || !it.getString(1).isNullOrBlank()))
+        throw PhoneDenied("failed", "That event repeats, and changing it here would change every time it happens. Ask him to change it in his calendar app.")
+    }
+  }
+
   private fun updateEvent(context: Context, args: JSONObject): Boolean {
     need(context, Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
-    val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, args.getString("eventId").toLong())
+    val id = eventId(args)
+    refuseRepeating(context, id)
+    val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
     var start = 0L
     var end = 0L
     context.contentResolver.query(uri, arrayOf(CalendarContract.Events.DTSTART, CalendarContract.Events.DTEND), null, null, null)?.use {
@@ -208,7 +221,8 @@ object PhoneActions {
   }
 
   private fun deleteEvent(context: Context, id: Long): Boolean {
-    need(context, Manifest.permission.WRITE_CALENDAR)
+    need(context, Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+    refuseRepeating(context, id)
     return context.contentResolver.delete(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id), null, null) > 0
   }
 
@@ -263,6 +277,8 @@ object PhoneActions {
     val out = JSONArray()
     val names = mutableMapOf<String, String?>()
     val digits = from.filter { it.isDigit() }
+    if (from.isNotBlank() && digits.length < 4 && !ChittiPhone.granted(context, Manifest.permission.READ_CONTACTS))
+      throw PhoneDenied("permission", "Finding texts by a person's name needs Contacts turned on too; or ask with their number.")
     val selection = StringBuilder("${Telephony.Sms.TYPE} IN (${Telephony.Sms.MESSAGE_TYPE_INBOX}, ${Telephony.Sms.MESSAGE_TYPE_SENT})")
     val selectionArgs = mutableListOf<String>()
     if (query.isNotBlank()) {
