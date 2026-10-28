@@ -115,7 +115,7 @@ export function createPhone(deps: PhoneDeps) {
     if (!result.ok) {
       record(h.botId, h.plugin.id, h.action, "failed");
       if (result.reason === "permission" || result.reason === "off")
-        return `${h.plugin.name} needs his OK on the phone: ${result.error} He can fix it in Chitti on his phone under Connections, Phone.`;
+        return `${h.plugin.name} needs his OK on the phone: ${result.error} He can fix it in Chitti on his phone under Settings, Phone.`;
       return `His phone couldn't do it: ${result.error}`;
     }
     try {
@@ -157,7 +157,7 @@ export function createPhone(deps: PhoneDeps) {
     if (!phoneDevice(state))
       return "Kausthubh hasn't set up the Chitti app on his phone, so phone tools don't work yet.";
     if (!phoneFor(state, plugin.id))
-      return `${plugin.name} is turned off on his phone. If you need it, tell him he can turn it on in the Chitti app: Connections, then Phone.`;
+      return `${plugin.name} is turned off on his phone. If you need it, tell him he can turn it on in the Chitti app: Settings, then Phone.`;
     const h: Held = { botId, plugin, action: input.action, args, why };
     const allowedOnce = (once.get(`${botId}:${plugin.id}`) ?? 0) > now();
     if (!botMayUsePhone(bot.apps, plugin.id) && !allowedOnce) {

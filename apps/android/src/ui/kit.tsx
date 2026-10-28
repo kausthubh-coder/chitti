@@ -1,6 +1,6 @@
-import * as Haptics from "expo-haptics";
 import type { ReactNode } from "react";
 import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View, type ViewStyle } from "react-native";
+import { feel } from "../lib/haptics";
 import { TYPE, useTheme } from "../lib/theme";
 
 type Variant = keyof typeof TYPE;
@@ -66,7 +66,14 @@ export function Fab({
   const float = useFloat();
   return (
     <Pressable
-      onPress={onPress}
+      onPress={
+        onPress
+          ? () => {
+              feel.toggle();
+              onPress();
+            }
+          : undefined
+      }
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={6}
@@ -107,7 +114,7 @@ export function Button({
   return (
     <Pressable
       onPress={() => {
-        Haptics.selectionAsync().catch(() => {});
+        feel.toggle();
         onPress?.();
       }}
       disabled={disabled}

@@ -1,10 +1,9 @@
 import { quoteOf, type Talk } from "@chitti/core/chat.logic";
 import { ArrowUp, Plus, Square, X } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Pressable, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { feel } from "../../lib/haptics";
 import { getClient } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
@@ -54,8 +53,10 @@ export function Composer({
     <KeyboardStickyView
       offset={{ closed: 0, opened: insets.bottom }}
       style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
+      pointerEvents="box-none"
     >
       <View
+        pointerEvents="box-none"
         onLayout={(e) => onHeight(e.nativeEvent.layout.height)}
         style={{
           flexDirection: "row",
@@ -63,20 +64,10 @@ export function Composer({
           alignItems: "flex-end",
           gap: 10,
           paddingHorizontal: 14,
-          paddingTop: 28,
+          paddingTop: 10,
           paddingBottom: insets.bottom + 12,
         }}
       >
-        <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
-          <Defs>
-            <LinearGradient id="composer-fade" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={c.bg} stopOpacity={0} />
-              <Stop offset="0.45" stopColor={c.bg} stopOpacity={1} />
-              <Stop offset="1" stopColor={c.bg} stopOpacity={1} />
-            </LinearGradient>
-          </Defs>
-          <Rect width="100%" height="100%" fill="url(#composer-fade)" />
-        </Svg>
         {replying ? (
           <View style={{ width: "100%", paddingLeft: 58 }}>
             <View

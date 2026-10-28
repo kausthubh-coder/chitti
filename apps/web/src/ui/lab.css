@@ -109,6 +109,15 @@
   font: var(--t-label);
   font-weight: 600;
 }
+.cx .namepill .names {
+  display: grid;
+  text-align: left;
+}
+.cx .namepill .names small {
+  font: var(--t-meta);
+  color: var(--ink3);
+  margin-top: -2px;
+}
 .cx .btn {
   display: inline-flex;
   align-items: center;
@@ -610,30 +619,6 @@
   color: var(--need);
   padding: 0 2px;
 }
-.cx .steps {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font: var(--t-meta);
-  color: var(--ink3);
-  padding: 4px 16px;
-  border-radius: 12px;
-}
-.cx .steps:hover {
-  color: var(--ink2);
-}
-.cx .steps svg {
-  width: 13px;
-  height: 13px;
-}
-.cx .steps .who {
-  font: var(--t-cap);
-  color: var(--ink2);
-  background: var(--bubble);
-  padding: 1px 7px;
-  border-radius: 999px;
-}
 .cx .day {
   align-self: center;
   font: var(--t-meta);
@@ -642,24 +627,72 @@
 }
 .cx .typing {
   align-self: flex-start;
+  position: relative;
   display: inline-flex;
-  gap: 4px;
-  padding: 14px 16px;
+  gap: 5px;
+  margin: 2px 0 10px 4px;
+  padding: 15px 16px;
   border-radius: 22px;
   background: var(--bubble);
 }
-.cx .typing i {
+.cx .typing::before,
+.cx .typing::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  background: var(--bubble);
+}
+.cx .typing::before {
+  width: 13px;
+  height: 13px;
+  left: -2px;
+  bottom: -2px;
+}
+.cx .typing::after {
   width: 7px;
   height: 7px;
+  left: -8px;
+  bottom: -9px;
+}
+.cx .typing i {
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--ink3);
-  animation: cx-pulse 1.2s infinite;
+  animation: cx-typing 1.4s ease-in-out infinite;
 }
 .cx .typing i:nth-child(2) {
   animation-delay: 0.2s;
 }
 .cx .typing i:nth-child(3) {
   animation-delay: 0.4s;
+}
+@keyframes cx-typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: none;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+.cx .shimmer {
+  background: linear-gradient(90deg, var(--ink3) 40%, var(--ink) 50%, var(--ink3) 60%) 0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: cx-shimmer 1.8s linear infinite;
+}
+@keyframes cx-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
 }
 .cx .rows {
   display: grid;
@@ -1018,15 +1051,18 @@
   padding: 16px;
 }
 
-/* Composer: + circle and a pill input, Grok-style */
+/* Composer: + circle and a pill input floating over the chat, Grok-style */
 .cx .comp {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
   padding: 24px 20px 18px;
-  background: linear-gradient(to top, var(--bg) 55%, transparent);
+  pointer-events: none;
   z-index: 2;
+}
+.cx .comp > * {
+  pointer-events: auto;
 }
 .cx .comp .row {
   max-width: 680px;
@@ -1944,51 +1980,6 @@
   right: 14px;
   width: auto;
   bottom: 84px;
-}
-/* The nav pill floats at the bottom of the phone */
-.cx .navpill {
-  position: absolute;
-  z-index: 5;
-  left: 50%;
-  bottom: 22px;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 4px;
-  padding: 5px;
-  border-radius: 32px;
-  background: var(--field);
-  box-shadow: var(--float);
-}
-.cx .navpill button {
-  width: 56px;
-  height: 48px;
-  border-radius: 24px;
-  display: grid;
-  place-items: center;
-  color: var(--ink3);
-  position: relative;
-}
-.cx .navpill button svg.i {
-  width: 22px;
-  height: 22px;
-}
-.cx .navpill button[aria-current="page"] {
-  background: var(--ink);
-  color: var(--on-ink);
-}
-.cx .navpill .badge {
-  position: absolute;
-  top: 5px;
-  right: 9px;
-  min-width: 16px;
-  height: 16px;
-  border-radius: 8px;
-  background: var(--need);
-  color: #fff;
-  font: 700 10px / 16px var(--font);
-  text-align: center;
-  padding: 0 4px;
-  box-shadow: 0 0 0 2px var(--field);
 }
 .cx .plogo {
   width: 36px;

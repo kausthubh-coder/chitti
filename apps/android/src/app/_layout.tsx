@@ -12,13 +12,14 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
 import { useEffect, useMemo, useState } from "react";
-import { AppState } from "react-native";
+import { AppState, BackHandler } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../modules/chitti-notifications";
 import { CallOverlay } from "../features/call/CallViews";
 import { setupNotifications } from "../features/notifications/notifications";
+import { feel } from "../lib/haptics";
 import { getServer, serverChosen, useClient } from "../lib/store";
 import { type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
 
@@ -39,6 +40,13 @@ function Shell() {
     return () => off?.();
   }, [client]);
   useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      feel.toggle();
+      return false;
+    });
+    return () => sub.remove();
+  }, []);
+  useEffect(() => {
     const check = () => {
       const text = ChittiNotifications?.takeSharedText();
       if (text) router.push({ pathname: "/share", params: { text } });
@@ -55,13 +63,9 @@ function Shell() {
     <>
       <StatusBar style={dark ? "light" : "dark"} />
       <Stack
-        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: "slide_from_right" }}
+        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: "ios_from_right" }}
       >
         <Stack.Screen name="index" options={{ animation: "none" }} />
-        <Stack.Screen name="connections" options={{ animation: "none" }} />
-        <Stack.Screen name="phone" />
-        <Stack.Screen name="memory" options={{ animation: "none" }} />
-        <Stack.Screen name="usage" options={{ animation: "none" }} />
         <Stack.Screen name="sign-in/[bot]/[item]" options={{ presentation: "transparentModal", animation: "fade" }} />
         <Stack.Screen name="new" options={{ presentation: "transparentModal", animation: "fade" }} />
         <Stack.Screen name="search" options={{ presentation: "transparentModal", animation: "fade" }} />

@@ -74,19 +74,15 @@ function Captions({ call, captions }: { call: Call; captions: { you?: string; bo
   );
 }
 
-function SolNow({ s, call }: { s: BotState; call: Call }) {
+function DoingNow({ s, call }: { s: BotState; call: Call }) {
   const steps = [...s.items]
     .reverse()
-    .find((i): i is ChatItemOf<"steps"> => i.kind === "steps" && i.by === "worker" && i.at >= call.at);
-  if (!steps?.open) return null;
+    .find((i): i is ChatItemOf<"steps"> => i.kind === "steps" && i.open && i.at >= call.at);
+  if (!steps) return null;
   return (
-    <div className="solnow">
-      <span className="sol">S</span>
-      <span>
-        {steps.steps.at(-1)?.title ?? "Working"}
-        <small>Sol</small>
-      </span>
-      <span className="dots" aria-hidden="true" />
+    <div className="doingnow" role="status">
+      <Avatar bot={s.bot} status="work" size={26} dot={false} />
+      <span className="shimmer">{steps.steps.at(-1)?.title ?? "Working"}</span>
     </div>
   );
 }
@@ -144,7 +140,7 @@ function InCall({ s, phone }: { s: BotState; phone: boolean }) {
           </div>
         </div>
         {call ? <Captions call={call} captions={captions[call.id] ?? {}} /> : null}
-        {call ? <SolNow s={s} call={call} /> : null}
+        {call ? <DoingNow s={s} call={call} /> : null}
         <Controls botId={s.bot.id} compact />
       </div>
     );
@@ -179,7 +175,7 @@ function InCall({ s, phone }: { s: BotState; phone: boolean }) {
         <Talking s={s} size={pending ? 84 : 120} />
       </div>
       {call ? <Captions call={call} captions={captions[call.id] ?? {}} /> : <div className="captions" />}
-      {call ? <SolNow s={s} call={call} /> : null}
+      {call ? <DoingNow s={s} call={call} /> : null}
       {pending ? (
         <div className="callcard">
           <Card item={pending} working={false} />

@@ -1,5 +1,5 @@
 import { timeLabel } from "@chitti/core/chat.logic";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Settings } from "lucide-react";
 import { useOrderedBots } from "../../lib/bots";
 import { navigate } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
@@ -17,6 +17,9 @@ export function PhoneHome({ onSearch, onNewBot }: { onSearch: () => void; onNewB
         <Logo />
         <h2>Chitti</h2>
         <span className="grow" />
+        <button type="button" className="fab" onClick={() => navigate({ name: "settings" })} aria-label="Settings">
+          <Settings className="i" />
+        </button>
         <button type="button" className="fab" onClick={onSearch} aria-label="Search">
           <Search className="i" />
         </button>

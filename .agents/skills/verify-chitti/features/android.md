@@ -2,13 +2,15 @@
 
 ## Sub-features
 
-- Home: logo header, round Settings, Search and New bot buttons, bots sorted needs-you first with live blobs, the floating nav pill with a needs-you badge.
-- Chat: floating Back, name pill (details) and screen buttons; bubbles; steps line; question, approval (fingerprint) and blocked cards with the bot's live browser or native Mac screen; the composer with send and stop.
+- Home: logo header, round Settings, Search and New bot buttons, bots sorted needs-you first with live blobs. There is no bottom tab bar.
+- Chat: floating Back, name pill (details) and screen buttons; bubbles; typing bubble while it works with the status under its name; question, approval (fingerprint) and blocked cards with the bot's live browser or native Mac screen; the composer with send and stop.
 - Chat messages: hold a bubble for the tapback overlay (emoji bar, more emoji, Reply), swipe a bubble right to reply (a reply arrow fades in, a tick of haptics at the threshold), reaction badges, quotes that scroll to the original, the composer's "Replying to" bar, a "New" divider, Jump to latest, routine notes.
 - Take over and watch: a full-screen WebView of the web app's `/screen/<bot>` route (CDP browser stream with click, scroll, typing, Back, Zoom and Give back; `screen=desktop` keeps noVNC for native apps).
-- Connections, Memory, Usage, Settings, New bot and details sheets, Search, share-to-Chitti (`ACTION_SEND` text picks a bot and drafts it).
+- Settings is the hub: Connections, Passwords, Memory and Usage limits rows (each opens a page with Back), then the Mac, Theme, updates and notifications. New bot and details sheets, Search, share-to-Chitti (`ACTION_SEND` text picks a bot and drafts it).
 - Updates: Home shows "Chitti <version> is ready" with Update when the Mac has a newer build (`/api/android/latest`); Settings shows the version and Check for updates. Update downloads the APK in Kotlin, checks its SHA-256 and opens Android's update prompt (the first time, Android asks to allow installs from Chitti). To test, install build A, then build B with a higher versionCode and `CHITTI_RELEASES=<worktree>/.chitti-dev/releases bun run android:release`, point the app at the dev server, and tap Update.
 - Notifications: a bot's reply to his message posts on the "Replies" channel ("<bot> replied to you", Re: his words); a bot's reaction posts nothing. One ongoing live-status notification (promoted on Android 16) and an alert per new card; approval alerts have Approve (opens the app, fingerprint, approves) and Deny (answers the server natively).
+
+- Feel: pushes and pops use the 200 ms `ios_from_right` transition; every Back (button or swipe) ticks a haptic; round buttons, bot rows, card answers and settings rows tick; a bot message landing in the open chat ticks; calls buzz on connect, end and error. Calls play native tones from `ChittiTones.kt`: ringback while connecting, a beep when live, a drop tone at the end.
 
 ## How to get to it (user POV)
 

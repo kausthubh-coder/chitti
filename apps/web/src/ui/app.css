@@ -18,8 +18,7 @@
   cursor: default;
   opacity: 0.5;
 }
-.cx .opt:disabled,
-.cx .steps:disabled {
+.cx .opt:disabled {
   opacity: 1;
 }
 .cx .empty-bots {
@@ -159,27 +158,6 @@
   font: var(--t-meta);
   color: var(--need);
   padding: 0 2px;
-}
-.cx .steps svg {
-  transition: transform 160ms var(--out);
-}
-.cx .steps.open svg {
-  transform: rotate(90deg);
-}
-.cx .steps .dots::after {
-  content: "…";
-  animation: cx-pulse 1.2s infinite;
-}
-.cx .steplist {
-  align-self: flex-start;
-  list-style: none;
-  display: grid;
-  gap: 4px;
-  margin: -2px 0 6px 35px;
-  padding-left: 12px;
-  box-shadow: inset 1px 0 0 var(--line2);
-  font: var(--t-meta);
-  color: var(--ink3);
 }
 .cx .kv .kvr {
   display: contents;
@@ -357,7 +335,7 @@
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
 }
 .cx.phone .scroll > .bot:last-child {
-  margin-bottom: 120px;
+  margin-bottom: 24px;
 }
 .cx.phone .psheet {
   position: absolute;
@@ -379,11 +357,9 @@
 html {
   background: var(--bg);
 }
-.cx .steps,
 .cx .mic {
   position: relative;
 }
-.cx .steps::after,
 .cx .mic::after {
   content: "";
   position: absolute;
@@ -479,11 +455,27 @@ html {
   display: flex;
   gap: 8px;
 }
-.cx.phone .navpill {
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
-}
 .cx.phone .scroll > .page {
-  padding-bottom: 120px;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 32px);
+}
+.cx .ph1 p {
+  max-width: 52ch;
+}
+.cx .place {
+  min-height: 64px;
+  text-align: left;
+}
+.cx .place .ic {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--bubble);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.cx .place > svg.i.s {
+  color: var(--ink3);
 }
 
 .cx .screen .shot {
@@ -634,9 +626,6 @@ html {
 }
 .cx.screenonly .take {
   animation: none;
-}
-.cx .steps:disabled {
-  padding-left: 35px;
 }
 .cx .pol code {
   font: 400 12.5px / 16px var(--mono);
@@ -1412,7 +1401,7 @@ html {
   text-transform: none;
   margin-bottom: 3px;
 }
-.cx .solnow {
+.cx .doingnow {
   align-self: stretch;
   margin: 0 16px 12px;
   display: flex;
@@ -1424,28 +1413,11 @@ html {
   font: var(--t-label);
   font-size: 14px;
 }
-.cx .solnow .sol {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  background: var(--ink);
-  color: var(--on-ink);
-  display: grid;
-  place-items: center;
-  font: 700 12px / 1 var(--font);
-  flex: none;
-}
-.cx .solnow small {
-  display: block;
-  font: var(--t-meta);
-  color: var(--ink3);
-}
-.cx .solnow .dots {
-  margin-left: auto;
-}
-.cx .solnow .dots::after {
-  content: "…";
-  color: var(--ink3);
+.cx .doingnow .shimmer {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cx .callcard {
   align-self: stretch;
@@ -1692,7 +1664,7 @@ html {
 .cx .callpip .cline.now {
   font-size: 15px;
 }
-.cx .callpip .solnow {
+.cx .callpip .doingnow {
   margin: 0;
 }
 .cx .calltoast {
