@@ -3,17 +3,20 @@ import { z } from "zod";
 
 export type PhoneArgs = Record<string, unknown>;
 
-const when = (at: number) =>
-  new Date(at).toLocaleString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-const day = (at: number) =>
-  new Date(at).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+const day = (at: number) => {
+  const d = new Date(at);
+  return `${WEEKDAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`;
+};
+
+const clock = (at: number) => {
+  const d = new Date(at);
+  return `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "AM" : "PM"}`;
+};
+
+const when = (at: number) => `${day(at)} at ${clock(at)}`;
 
 const clip = (text: string, max: number) => {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -340,9 +343,7 @@ export function phoneText(plugin: string, action: string, data: unknown, now: nu
       return events
         .sort((a, b) => a.start - b.start)
         .map((e) => {
-          const span = e.allDay
-            ? `${day(e.start)}, all day`
-            : `${when(e.start)}–${new Date(e.end).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+          const span = e.allDay ? `${day(e.start)}, all day` : `${when(e.start)}–${clock(e.end)}`;
           return `- [${e.id}] ${span}: ${clip(e.title, 120)}${e.location ? ` @ ${clip(e.location, 80)}` : ""} (${e.calendar})`;
         })
         .join("\n");
