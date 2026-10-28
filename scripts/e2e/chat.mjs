@@ -45,14 +45,14 @@ await page.mouse.click(
 await botPage.getByRole("button", { name: "Click reached the browser", exact: true }).waitFor();
 await shot("1b-school-take-over");
 await page.getByRole("button", { name: "Give back to school" }).click();
-await page.locator(".steps", { hasText: /You had the Mac for \d+:\d\d, then gave it back/ }).waitFor();
+await page.locator(".note", { hasText: /You had the Mac for \d+:\d\d, then gave it back/ }).waitFor();
 step("school: live browser in the card, take-over click reached Chrome, gave it back and saw the bot resume");
 await botPage.close();
 await botBrowser.close();
 
 await page.goto(`${base}/b/infra`);
 await page.getByRole("button", { name: "Pay $12.20", exact: true }).click();
-await page.locator(".steps", { hasText: "You approved $12.20" }).waitFor();
+await page.locator(".note", { hasText: "You approved $12.20" }).waitFor();
 await page
   .locator(".msg", { hasText: 'Kausthubh approved "Pay $12.20 to renew kausthubh.dev?". Go ahead.' })
   .waitFor({ timeout: 15000 });
@@ -69,7 +69,7 @@ await page.waitForURL(`${base}/b/money`);
 await page.getByLabel("Message money").fill("Find my Netflix receipts and plan what to cancel");
 await page.keyboard.press("Enter");
 await page.locator(".msg.me", { hasText: "Find my Netflix receipts" }).waitFor();
-await page.locator(".working, .steps").first().waitFor();
+await page.locator(".typing, .msg:not(.me)").first().waitFor();
 await shot("4-money-working");
 await page.locator(".msg:not(.me)", { hasText: "Got it: Find my Netflix receipts" }).waitFor({ timeout: 15000 });
 step("money: created from the sheet, answered a message");

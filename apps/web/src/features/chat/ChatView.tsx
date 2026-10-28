@@ -1,7 +1,7 @@
 import { activity, dayLabel, firstUnread, isTalk, stepsLine, type Talk } from "@chitti/core/chat.logic";
-import type { BotState, ChatItem, ChatItemOf, Live } from "@chitti/core/protocol";
+import type { BotState, ChatItem, Live } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
-import { ArrowDown, ChevronLeft, ChevronRight, Monitor, Phone, Repeat } from "lucide-react";
+import { ArrowDown, ChevronLeft, Monitor, Phone, Repeat } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
@@ -15,32 +15,6 @@ import { Card } from "./Cards";
 import { Composer } from "./Composer";
 import { Message, type Opened } from "./Message";
 
-function Steps({ item }: { item: ChatItemOf<"steps"> }) {
-  const [open, setOpen] = useState(false);
-  const mine = item.steps.every((s) => s.kind === "you");
-  return (
-    <>
-      <button
-        type="button"
-        className={`steps${open ? " open" : ""}`}
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        disabled={mine}
-      >
-        {mine ? null : <ChevronRight className="i" />}
-        {stepsLine(item.steps)}
-      </button>
-      {open ? (
-        <ol className="steplist">
-          {item.steps.map((s, i) => (
-            <li key={i}>{s.title}</li>
-          ))}
-        </ol>
-      ) : null}
-    </>
-  );
-}
-
 function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
   switch (item.kind) {
     case "note":
@@ -50,8 +24,10 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
           {item.text}
         </div>
       );
-    case "steps":
-      return <Steps item={item} />;
+    case "steps": {
+      const yours = item.steps.filter((step) => step.kind === "you");
+      return yours.length ? <div className="note">{stepsLine(yours)}</div> : null;
+    }
     case "error":
       return <div className="msg err">{item.text}</div>;
     case "card":
@@ -119,12 +95,12 @@ function ChatItems({
         <Markdown text={l.text} botId={l.botId} />
       </div>,
     );
-  const doing = streaming.length ? null : activity(s, false);
-  if (doing)
+  if (!streaming.length && activity(s, false))
     out.push(
-      <div key="typing" className="working" role="status">
-        <Avatar bot={s.bot} status="work" size={26} dot={false} />
-        <span className="shimmer">{doing}</span>
+      <div key="typing" className="typing" role="status" aria-label={`${s.bot.id} is typing`}>
+        <i />
+        <i />
+        <i />
       </div>,
     );
   if (!s.items.length && !s.turn)

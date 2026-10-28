@@ -99,24 +99,24 @@ export function firstUnread(items: readonly ChatItem[], readAt: number): string 
 }
 
 const DOING: Record<Step["kind"], string> = {
-  browse: "Browsing",
-  search: "Searching",
-  command: "Running a command",
-  edit: "Writing",
-  tool: "Working",
-  think: "Thinking",
-  you: "Working",
+  browse: "browsing",
+  search: "searching",
+  command: "running a command",
+  edit: "writing",
+  tool: "working",
+  think: "thinking",
+  you: "working",
 };
 
 export function activity(s: BotState, typing: boolean): string | null {
   if (!s.turn) return null;
   const last = s.items.at(-1);
   if (last?.kind === "card" && last.answer === null && last.card.type !== "watch") return null;
-  if (typing) return "Typing…";
-  if (last?.kind === "card" && last.card.type === "watch") return "Browsing…";
+  if (typing) return "typing…";
+  if (last?.kind === "card" && last.card.type === "watch") return "browsing…";
   if (last?.kind === "steps" && last.open && last.at >= s.turn.startedAt) {
     const step = last.steps.at(-1);
     if (step) return `${DOING[step.kind]}…`;
   }
-  return s.work ? "Working…" : "Thinking…";
+  return s.work ? "working…" : "thinking…";
 }

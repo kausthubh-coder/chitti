@@ -1,15 +1,16 @@
 import { activity, dayLabel, firstUnread, isTalk, stepsLine, type Talk } from "@chitti/core/chat.logic";
-import type { Bot, ChatItem, ChatItemOf } from "@chitti/core/protocol";
+import type { ChatItem } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import { ArrowDown, ChevronLeft, ChevronRight, Monitor, Phone, Repeat } from "lucide-react-native";
+import { ArrowDown, ChevronLeft, Monitor, Phone, Repeat } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
+  withDelay,
   withRepeat,
   withSequence,
   withTiming,
@@ -29,74 +30,62 @@ import { Avatar } from "../../ui/Avatar";
 import { Fab, T, useFloat } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 
-function Steps({ item }: { item: ChatItemOf<"steps"> }) {
+function Dot({ delay }: { delay: number }) {
   const { c } = useTheme();
-  const [open, setOpen] = useState(false);
-  const mine = item.steps.every((s) => s.kind === "you");
-  return (
-    <View style={{ alignSelf: "flex-start", paddingLeft: 4 }}>
-      <Pressable
-        disabled={mine}
-        onPress={() => setOpen((o) => !o)}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        hitSlop={8}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 6,
-          paddingVertical: 6,
-          paddingRight: 8,
-          paddingLeft: mine ? 20 : 0,
-        }}
-      >
-        {mine ? null : (
-          <ChevronRight size={14} color={c.ink3} style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }} />
-        )}
-        <T v="meta" color={c.ink3} style={{ flexShrink: 1 }}>
-          {stepsLine(item.steps)}
-        </T>
-      </Pressable>
-      {open ? (
-        <View
-          style={{
-            marginLeft: 6,
-            paddingLeft: 12,
-            borderLeftWidth: 1,
-            borderLeftColor: c.line2,
-            gap: 4,
-            marginBottom: 6,
-          }}
-        >
-          {item.steps.map((s, i) => (
-            <T key={i} v="meta" color={c.ink3}>
-              {s.title}
-            </T>
-          ))}
-        </View>
-      ) : null}
-    </View>
-  );
+  const o = useSharedValue(0.35);
+  useEffect(() => {
+    o.value = withDelay(
+      delay,
+      withRepeat(withSequence(withTiming(1, { duration: 420 }), withTiming(0.35, { duration: 420 })), -1),
+    );
+  }, [delay, o]);
+  const style = useAnimatedStyle(() => ({ opacity: o.value }));
+  return <Animated.View style={[{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.ink3 }, style]} />;
 }
 
-function Working({ bot, doing }: { bot: Bot; doing: string }) {
+function Typing({ botId }: { botId: string }) {
   const { c } = useTheme();
-  const o = useSharedValue(1);
-  useEffect(() => {
-    o.value = withRepeat(withSequence(withTiming(0.4, { duration: 800 }), withTiming(1, { duration: 800 })), -1);
-  }, [o]);
-  const style = useAnimatedStyle(() => ({ opacity: o.value }));
   return (
     <View
-      accessibilityLiveRegion="polite"
-      style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 6 }}
+      accessibilityLabel={`${botId} is typing`}
+      style={{ alignSelf: "flex-start", marginLeft: 4, marginTop: 2, marginBottom: 10 }}
     >
-      <Avatar bot={bot} status="work" size={26} dot={false} />
-      <Animated.View style={style}>
-        <T v="label" color={c.ink3} style={{ fontSize: 14 }}>
-          {doing}
-        </T>
-      </Animated.View>
+      <View
+        style={{
+          position: "absolute",
+          left: -2,
+          bottom: -2,
+          width: 13,
+          height: 13,
+          borderRadius: 7,
+          backgroundColor: c.bubble,
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          left: -8,
+          bottom: -9,
+          width: 7,
+          height: 7,
+          borderRadius: 4,
+          backgroundColor: c.bubble,
+        }}
+      />
+      <View
+        style={{
+          flexDirection: "row",
+          gap: 5,
+          paddingHorizontal: 16,
+          paddingVertical: 15,
+          borderRadius: 22,
+          backgroundColor: c.bubble,
+        }}
+      >
+        <Dot delay={0} />
+        <Dot delay={200} />
+        <Dot delay={400} />
+      </View>
     </View>
   );
 }
@@ -123,8 +112,18 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
           </T>
         </View>
       );
-    case "steps":
-      return <Steps item={item} />;
+    case "steps": {
+      const yours = item.steps.filter((step) => step.kind === "you");
+      return yours.length ? (
+        <T
+          v="meta"
+          color={c.ink3}
+          style={{ alignSelf: "center", textAlign: "center", paddingVertical: 6, paddingHorizontal: 12 }}
+        >
+          {stepsLine(yours)}
+        </T>
+      ) : null;
+    }
     case "error":
       return (
         <View style={[bubble, { alignSelf: "flex-start", backgroundColor: `${c.need}1a` }]}>
@@ -276,7 +275,7 @@ export default function Chat() {
       </View>,
     );
   const doing = activity(s, streaming.length > 0);
-  if (doing && !streaming.length) out.push(<Working key="typing" bot={s.bot} doing={doing} />);
+  if (doing && !streaming.length) out.push(<Typing key="typing" botId={id} />);
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>

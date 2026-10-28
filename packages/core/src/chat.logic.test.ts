@@ -82,8 +82,8 @@ const working = (items: ChatItem[], work: BotState["work"] = null): BotState => 
 
 test("the status says what the bot is doing right now, in words, until the turn ends or it asks him", () => {
   const asked: ChatItem = { kind: "user", id: "u1", botId: "inbox", at: 9, text: "Find my train" };
-  expect(activity(working([asked]), false)).toBe("Thinking…");
-  expect(activity(working([asked]), true)).toBe("Typing…");
+  expect(activity(working([asked]), false)).toBe("thinking…");
+  expect(activity(working([asked]), true)).toBe("typing…");
   const searching: ChatItem = {
     kind: "steps",
     id: "s1",
@@ -96,11 +96,11 @@ test("the status says what the bot is doing right now, in words, until the turn 
       { kind: "search", title: "Searched the web for “9:40 to Oxford”" },
     ],
   };
-  expect(activity(working([asked, searching]), false)).toBe("Searching…");
-  expect(activity(working([asked, { ...searching, open: false }]), false)).toBe("Thinking…");
+  expect(activity(working([asked, searching]), false)).toBe("searching…");
+  expect(activity(working([asked, { ...searching, open: false }]), false)).toBe("thinking…");
   expect(
     activity(working([asked, { ...searching, open: false }], { id: "w1", task: "Book it", startedAt: 12 }), false),
-  ).toBe("Working…");
+  ).toBe("working…");
   const question: ChatItem = {
     kind: "card",
     id: "c1",

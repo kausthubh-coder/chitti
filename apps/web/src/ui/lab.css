@@ -619,37 +619,65 @@
   color: var(--need);
   padding: 0 2px;
 }
-.cx .steps {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font: var(--t-meta);
-  color: var(--ink3);
-  padding: 4px 16px;
-  border-radius: 12px;
-}
-.cx .steps:hover {
-  color: var(--ink2);
-}
-.cx .steps svg {
-  width: 13px;
-  height: 13px;
-}
 .cx .day {
   align-self: center;
   font: var(--t-meta);
   color: var(--ink3);
   padding: 10px 0 4px;
 }
-.cx .working {
+.cx .typing {
   align-self: flex-start;
+  position: relative;
   display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 0 6px 2px;
-  font: var(--t-label);
-  font-size: 14px;
+  gap: 5px;
+  margin: 2px 0 10px 4px;
+  padding: 15px 16px;
+  border-radius: 22px;
+  background: var(--bubble);
+}
+.cx .typing::before,
+.cx .typing::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  background: var(--bubble);
+}
+.cx .typing::before {
+  width: 13px;
+  height: 13px;
+  left: -2px;
+  bottom: -2px;
+}
+.cx .typing::after {
+  width: 7px;
+  height: 7px;
+  left: -8px;
+  bottom: -9px;
+}
+.cx .typing i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink3);
+  animation: cx-typing 1.4s ease-in-out infinite;
+}
+.cx .typing i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.cx .typing i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes cx-typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: none;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
 }
 .cx .shimmer {
   background: linear-gradient(90deg, var(--ink3) 40%, var(--ink) 50%, var(--ink3) 60%) 0 0 / 250% 100%;
