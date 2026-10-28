@@ -97,7 +97,8 @@ object ChittiPhone {
           .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(context, ChittiNotificationListener::class.java).flattenToString())
       id == "notifications" -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
       id == "focus" -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-      id == "alarms" && Build.VERSION.SDK_INT >= 31 -> Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, app)
+      id == "alarms" && Build.VERSION.SDK_INT >= 31 && missing(context, id) == "special" ->
+        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, app)
       else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)
     }
     return intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

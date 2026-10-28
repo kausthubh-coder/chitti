@@ -53,3 +53,15 @@ test("turning Do Not Disturb off says so when his own Do Not Disturb stays on", 
     "Chitti turned its own Do Not Disturb off, but his phone still has Do Not Disturb on from him or a schedule. Only he can turn that off.",
   );
 });
+
+test("calendar titles come back whole, so the bot can pass them back as event_title", () => {
+  const title = `Office hours with Professor Lee about the final project proposal and the dataset questions ${"x".repeat(80)}`;
+  expect(
+    phoneText(
+      "calendar",
+      "events",
+      [{ id: "5", title, start: NOW, end: NOW + 3_600_000, allDay: false, calendar: "School" }],
+      NOW,
+    ),
+  ).toBe(`- [5] Tue, Oct 27 at 9:00 AM–10:00 AM: ${title} (School)`);
+});

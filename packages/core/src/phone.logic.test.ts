@@ -13,6 +13,8 @@ test("messages about codes or passwords are recognized, whatever the code looks 
     "Your one-time PIN: 7731",
     "Use 482913 to log into your account",
     "Use ABCDEF to sign into your account",
+    "Your authentication token is ABCDEF",
+    "Authenticator: 123 456",
   ])
     expect(looksSecret(text)).toBe(true);
   for (const text of [

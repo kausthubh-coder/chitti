@@ -195,7 +195,8 @@ object PhoneActions {
         throw PhoneDenied("failed", "That event repeats, and changing it here would change every time it happens. Ask him to change it in his calendar app.")
       val title = it.getString(2) ?: ""
       val expected = args.optString("expectTitle", "")
-      if (!title.trim().equals(expected.trim(), ignoreCase = true))
+      val same = { a: String -> a.replace(Regex("\\s+"), " ").trim() }
+      if (!same(title).equals(same(expected), ignoreCase = true))
         throw PhoneDenied("failed", "Event $id is called \"$title\", not \"$expected\". Read the calendar again and use the right event.")
     }
   }

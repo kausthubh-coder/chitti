@@ -356,7 +356,7 @@ export function phoneText(plugin: string, action: string, data: unknown, now: nu
         .sort((a, b) => a.start - b.start)
         .map((e) => {
           const span = e.allDay ? `${day(e.start)}, all day` : `${when(e.start)}–${clock(e.end)}`;
-          return `- [${e.id}] ${span}: ${clip(e.title, 120)}${e.location ? ` @ ${clip(e.location, 80)}` : ""} (${e.calendar})`;
+          return `- [${e.id}] ${span}: ${e.title.replace(/\s+/g, " ").trim()}${e.location ? ` @ ${clip(e.location, 80)}` : ""} (${e.calendar})`;
         })
         .join("\n");
     }
