@@ -28,7 +28,16 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
     description:
       "List coding threads in T3 Code: a project's threads newest first, or with no project the threads you started and are still tracking.",
     input: z.object({ project: project.optional() }),
-    async run({ project: p }, { botId }) {
+    async run({ project: p }, { botId, signal }) {
+      const refused = await gate.allowed(
+        "t3",
+        "read",
+        botId,
+        "t3_threads",
+        { title: `Let ${botId} read T3 threads?`, rows: [["Project", p ?? "its own threads"]] },
+        signal,
+      );
+      if (refused) return refused;
       if (!p) {
         const mine = Object.values(log.state().t3Threads).filter((t) => t.botId === botId);
         return mine.length
@@ -62,7 +71,16 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
       thread: z.string().min(1).max(100).describe("The thread id"),
       messages: z.number().int().min(1).max(10).optional().describe("How many latest messages (default 3)"),
     }),
-    async run({ thread: id, messages }) {
+    async run({ thread: id, messages }, { botId, signal }) {
+      const refused = await gate.allowed(
+        "t3",
+        "read",
+        botId,
+        "t3_thread",
+        { title: `Let ${botId} read T3 thread ${id}?`, rows: [["Thread", id]] },
+        signal,
+      );
+      if (refused) return refused;
       const result = await client().show(id, messages ?? 3);
       const t = result.thread;
       const head = threadLine({

@@ -56,7 +56,6 @@ export function handoffTools(deps: {
 
   const replyBot = defineTool({
     name: "reply_bot",
-    managerOnly: true,
     available: (botId) => openTo(botId).length > 0,
     description:
       "Send your answer back to a bot that handed you a task with ask_bot. Give the handoff id from its message. Include exact facts (dates, links, names) and anything still waiting on Kausthubh.",

@@ -199,3 +199,13 @@ test("merging asks him first, and only an approval sends the merge message", asy
   expect(log.state().t3Threads["mcp:t1"]!.status).toBe("running");
   log.close();
 });
+
+test("a Never rule on reading stops both read tools before T3 runs", async () => {
+  const { dir, log, tools, ctx } = setup();
+  log.append({ type: "rule.set", app: "plugin.t3", group: "read", action: "never" });
+  const refusal = `Kausthubh's rules don't allow "Read threads". Tell him what you wanted to do instead.`;
+  expect(await tools.t3_threads!.run({ project: "kriyan" }, ctx)).toBe(refusal);
+  expect(await tools.t3_thread!.run({ thread: "mcp:t1" }, ctx)).toBe(refusal);
+  expect(await Bun.file(join(dir, "calls.log")).exists()).toBe(false);
+  log.close();
+});

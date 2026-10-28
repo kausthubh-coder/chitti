@@ -34,8 +34,13 @@ function team() {
     "http://127.0.0.1:1",
     handoffTools({ log, gate, tell: (botId, text) => told.push({ botId, text }), newId }),
   );
-  async function rpc(botId: string, method: string, params: Record<string, unknown> = {}) {
-    const { url, token } = gateway.endpoint(botId, "manager");
+  async function rpc(
+    botId: string,
+    method: string,
+    params: Record<string, unknown> = {},
+    role: "manager" | "worker" = "manager",
+  ) {
+    const { url, token } = gateway.endpoint(botId, role);
     const res = await gateway.handle(
       new Request(url, {
         method: "POST",
@@ -45,8 +50,8 @@ function team() {
     );
     return ((await res.json()) as { result: Record<string, unknown> }).result;
   }
-  const tools = async (botId: string) =>
-    ((await rpc(botId, "tools/list")).tools as { name: string }[]).map((t) => t.name);
+  const tools = async (botId: string, role: "manager" | "worker" = "manager") =>
+    ((await rpc(botId, "tools/list", {}, role)).tools as { name: string }[]).map((t) => t.name);
   const call = async (botId: string, name: string, args: Record<string, unknown>) =>
     ((await rpc(botId, "tools/call", { name, arguments: args })).content as { text: string }[])[0]!.text;
   return { log, told, tools, call };
@@ -119,5 +124,14 @@ test("a rule of never stops the handoff and records it", async () => {
   );
   expect(told).toEqual([]);
   expect(log.state().activity.at(-1)).toMatchObject({ botId: "jarvis", app: "plugin.handoff", outcome: "refused" });
+  log.close();
+});
+
+test("a bot running on Codex while Opus is at its limit can still answer a handoff", async () => {
+  const { log, tools, call } = team();
+  log.append({ type: "plugin.set", plugin: "handoff", on: true });
+  await call("jarvis", "ask_bot", { bot: "school", task: "What's due this week?" });
+  expect(await tools("school", "worker")).toEqual(["reply_bot"]);
+  expect(await tools("jarvis", "worker")).toEqual([]);
   log.close();
 });
