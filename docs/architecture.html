@@ -448,7 +448,7 @@ For anything older, use chat_history.</div>
 </figure>
 
 <p><b>The voice.</b> Both roles get the same lines (<code>VOICE</code>, <code>instructions.logic.ts:32-36</code>): write like a teammate texting, answer first, no headings, "on it" before a long job is fine, and react 👍 instead of writing "ok".</p>
-<p><b>AGENTS.md is generated.</b> <code>ensureBotFolder()</code> writes the template (or the name and about line), then "Your instructions from Kausthubh" and your text (<code>bots/folders.ts:19-49</code>). The old file goes to <code>notes/instruction-history/</code> first.</p>
+<p><b>AGENTS.md is generated.</b> <code>ensureBotFolder()</code> writes the template (or the name and about line), then "Your instructions from Kausthubh" and your text, then a "Your own notes" heading (<code>bots/folders.ts:20-51</code>). What the bot writes under that heading is carried into every rewrite; anything else it edits is replaced. The old file goes to <code>notes/instruction-history/</code> first.</p>
 <p><b>Catch-up notes.</b> A resumed turn ends with "New in memory since last turn", the new text after you edit the instructions, and the transcripts of calls since its last turn (<code>catchUp()</code>, <code>session.logic.ts:58-66</code>).</p>
 
 <details><summary>The shared prompt's first lines, and what's bot-specific</summary>
