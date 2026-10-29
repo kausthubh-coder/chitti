@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Card } from "@chitti/core/protocol";
 import { openEventLog } from "../events/eventLog.ts";
-import { startPush } from "./push.ts";
+import { ACTIVITY_DEBOUNCE_MS, startPush } from "./push.ts";
 
 test("a bot reacting to his message stays silent; a bot replying to it buzzes his phone", async () => {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
@@ -190,3 +190,43 @@ test("a card closing for any reason takes its alert off his phone; a browser til
   push.stop();
   log.close();
 });
+
+test("the live card follows what a bot is doing as its steps come in, and an unchanged card is not sent again", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
+  log.append({
+    type: "bot.created",
+    bot: { id: "school", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+  });
+  log.append({
+    type: "device.registered",
+    device: { id: "android-1234", name: "Pixel", platform: "android", pushToken: "tok", at: 0 },
+  });
+  const sent: Record<string, string>[] = [];
+  const push = startPush(log, {
+    project: "test",
+    send: async (_token, data) => {
+      sent.push(data);
+      return "sent";
+    },
+  });
+  log.append({ type: "turn.started", botId: "school", turnId: "t1", harness: "claude" });
+  log.append({
+    type: "item.added",
+    item: { kind: "steps", id: "s1", botId: "school", at: Date.now() + 1000, open: true, steps: [] },
+  });
+  log.append({
+    type: "steps.updated",
+    botId: "school",
+    itemId: "s1",
+    open: true,
+    steps: [{ kind: "browse", title: "Finding Problem Set 4 on Moodle" }],
+  });
+  await Bun.sleep(ACTIVITY_DEBOUNCE_MS + 100);
+  log.append({ type: "bot.updated", botId: "school", patch: { task: "" } });
+  await Bun.sleep(ACTIVITY_DEBOUNCE_MS + 100);
+  expect(sent.filter((d) => d.chitti_kind === "activity").map((d) => [d.title, d.text, d.chip, d.face_0])).toEqual([
+    ["school is browsing…", "Finding Problem Set 4 on Moodle…", "school", "blue\t0\twork"],
+  ]);
+  push.stop();
+  log.close();
+}, 10_000);

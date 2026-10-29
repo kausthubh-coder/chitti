@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import { activityFor, alertFor, replyAlertFor } from "./notify.logic.ts";
-import type { Bot, ChittiEvent, EventBody } from "./protocol.ts";
+import { activityData, activityFor, alertData, alertFor, replyAlertFor } from "./notify.logic.ts";
+import type { Bot, Card, ChittiEvent, EventBody } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 
-const bot = (id: string, color: Bot["color"]): Bot => ({
+const bot = (id: string, color: Bot["color"], blob = 0): Bot => ({
   id,
   color,
-  blob: 0,
+  blob,
   about: "",
   task: "",
   apps: [],
@@ -15,55 +15,84 @@ const bot = (id: string, color: Bot["color"]): Bot => ({
 });
 const replay = (bodies: EventBody[]) =>
   bodies.reduce((s, b, i) => applyEvent(s, { ...b, seq: i + 1, at: 1000 + i } as ChittiEvent), emptyState());
+const card = (botId: string, id: string, c: Card): EventBody => ({
+  type: "item.added",
+  item: { kind: "card", id, botId, at: 5000, answer: null, card: c },
+});
+const pay: Card = {
+  type: "approval",
+  action: "pay",
+  title: "Pay $12.20 to renew kausthubh.dev?",
+  rows: [
+    ["For", "kausthubh.dev, 1 year"],
+    ["Card", "Visa ending 4242"],
+  ],
+  confirm: "Pay $12.20",
+  decline: "Not now",
+};
 
-test("the live status counts who needs him and who's working, and an approval alert says which bot and what kind", () => {
+test("when one bot needs him the live card leads with it, by name, and carries that card's buttons", () => {
   const s = replay([
-    { type: "bot.created", bot: bot("infra", "teal") },
-    { type: "bot.created", bot: bot("research", "purple") },
+    { type: "bot.created", bot: bot("infra", "teal", 1) },
+    { type: "bot.created", bot: bot("research", "purple", 1) },
     { type: "bot.created", bot: bot("errands", "green") },
     { type: "turn.started", botId: "research", turnId: "t", harness: "codex" },
-    {
-      type: "item.added",
-      item: {
-        kind: "card",
-        id: "c1",
-        botId: "infra",
-        at: 5,
-        answer: null,
-        card: {
-          type: "approval",
-          action: "pay",
-          title: "Pay $12.20 to renew kausthubh.dev?",
-          rows: [],
-          confirm: "Pay",
-          decline: "Not now",
-        },
-      },
-    },
+    card("infra", "c1", pay),
   ]);
-  expect(activityFor(s)).toMatchObject({
+  const live = activityFor(s);
+  expect(live).toEqual({
     active: true,
-    needs: 1,
-    working: 1,
-    title: "1 needs you · 1 working",
-    chip: "1 need you",
-    path: "/b/infra",
+    mood: "need",
+    title: "infra needs you",
+    text: "Pay $12.20 to renew kausthubh.dev? research is still on it.",
     lines: [
-      { botId: "infra", status: "need", text: "Pay $12.20 to renew kausthubh.dev?" },
-      { botId: "research", status: "work", text: "Working…" },
+      { botId: "infra", name: "infra", text: "Pay $12.20 to renew kausthubh.dev?" },
+      { botId: "research", name: "research", text: "thinking…" },
     ],
+    chip: "infra",
+    faces: [
+      { color: "teal", blob: 1, mood: "need" },
+      { color: "purple", blob: 1, mood: "work" },
+    ],
+    since: 1003,
+    path: "/b/infra",
+    card: alertFor(s, "infra"),
   });
   expect(alertFor(s, "infra")).toEqual({
     id: "c1",
     botId: "infra",
     itemId: "c1",
     kind: "approval",
-    title: "infra needs you to approve a payment",
-    body: "Pay $12.20 to renew kausthubh.dev?",
+    name: "infra",
+    face: { color: "teal", blob: 1, mood: "need" },
+    badge: "💳",
+    title: "Pay $12.20 to renew kausthubh.dev?",
+    body: "For: kausthubh.dev, 1 year\nCard: Visa ending 4242",
     path: "/b/infra",
-    approve: true,
+    actions: [
+      { type: "open", label: "Pay $12.20", path: "/approve/infra/c1" },
+      { type: "answer", label: "Not now", answer: { type: "decline" } },
+    ],
+    picture: null,
   });
   expect(alertFor(s, "errands")).toBeNull();
+  expect(activityData(live)).toEqual({
+    chitti_kind: "activity",
+    active: "true",
+    mood: "need",
+    title: "infra needs you",
+    text: "Pay $12.20 to renew kausthubh.dev? research is still on it.",
+    chip: "infra",
+    since: "1003",
+    path: "/b/infra",
+    line_0: "infra\tPay $12.20 to renew kausthubh.dev?",
+    line_1: "research\tthinking…",
+    face_0: "teal\t1\tneed",
+    face_1: "purple\t1\twork",
+    bot_id: "infra",
+    item_id: "c1",
+    actions: JSON.stringify(alertFor(s, "infra")!.actions),
+  });
   const renamed = applyEvent(s, {
     type: "bot.updated",
     botId: "infra",
@@ -71,20 +100,222 @@ test("the live status counts who needs him and who's working, and an approval al
     seq: 99,
     at: 3000,
   });
-  expect(alertFor(renamed, "infra")).toMatchObject({
-    botId: "infra",
-    title: "Infra desk needs you to approve a payment",
-    path: "/b/infra",
+  expect(activityFor(renamed)).toMatchObject({ title: "Infra desk needs you", chip: "Infra desk" });
+  expect(alertFor(renamed, "infra")).toMatchObject({ name: "Infra desk" });
+});
+
+test("one bot at work shows what it is doing in the chat header's words; several share one card", () => {
+  const one = replay([
+    { type: "bot.created", bot: bot("school", "blue") },
+    { type: "turn.started", botId: "school", turnId: "t", harness: "claude" },
+    {
+      type: "item.added",
+      item: {
+        kind: "steps",
+        id: "s1",
+        botId: "school",
+        at: 5000,
+        open: true,
+        steps: [{ kind: "browse", title: "Finding Problem Set 4 on Moodle" }],
+      },
+    },
+  ]);
+  expect(activityFor(one)).toMatchObject({
+    mood: "work",
+    title: "school is browsing…",
+    text: "Finding Problem Set 4 on Moodle…",
+    lines: [],
+    chip: "school",
+    faces: [{ color: "blue", blob: 0, mood: "work" }],
+    path: "/b/school",
+    card: null,
   });
-  expect(activityFor(renamed).lines[0]).toEqual({
-    botId: "infra",
-    name: "Infra desk",
-    status: "need",
-    text: "Pay $12.20 to renew kausthubh.dev?",
+  const three = replay([
+    { type: "bot.created", bot: bot("school", "blue") },
+    { type: "bot.created", bot: bot("research", "purple", 1) },
+    { type: "bot.created", bot: bot("inbox", "orange", 2) },
+    { type: "turn.started", botId: "school", turnId: "a", harness: "claude" },
+    { type: "turn.started", botId: "research", turnId: "b", harness: "claude" },
+    { type: "turn.started", botId: "inbox", turnId: "c", harness: "claude" },
+  ]);
+  expect(activityFor(three)).toMatchObject({
+    title: "3 bots are on it",
+    text: "inbox, research and school",
+    chip: "3 on it",
+    since: 1003,
+    path: "/",
+    lines: [
+      { name: "inbox", text: "thinking…" },
+      { name: "research", text: "thinking…" },
+      { name: "school", text: "thinking…" },
+    ],
   });
   expect(activityFor(replay([{ type: "bot.created", bot: bot("errands", "green") }]))).toMatchObject({
     active: false,
     title: "All caught up",
+    since: 0,
+  });
+});
+
+test("every card's alert says what the bot needs by name and offers the buttons that answer it", () => {
+  const cards: [string, Card][] = [
+    ["login", { type: "login", host: "moodle.school.edu", site: "Moodle" }],
+    ["code", { type: "login-code", host: "moodle.school.edu", site: "Moodle", sentTo: "•••• 4821" }],
+    ["duo", { type: "login-phone", host: "api-1.duosecurity.com", site: "Moodle", number: "47" }],
+    ["push", { type: "login-phone", host: "accounts.google.com", site: "Google" }],
+    ["allow", { type: "login-permission", host: "moodle.school.edu", site: "Moodle", itemId: "op1", owner: "inbox" }],
+    ["phone", { type: "phone-access", plugin: "messages", action: "read your recent texts" }],
+    ["stuck", { type: "blocked", reason: "Moodle wants a Duo check.", screen: "tab", target: "moodle.school.edu" }],
+    [
+      "ask",
+      {
+        type: "question",
+        prompt: "Unsubscribe from which?",
+        options: [
+          { key: "A", label: "Medium Daily Digest" },
+          { key: "B", label: "Keep them all" },
+        ],
+      },
+    ],
+    [
+      "send",
+      {
+        type: "approval",
+        action: "send",
+        title: "Send the reply to Prof. Lee?",
+        rows: [["To", "lee@school.edu"]],
+        confirm: "Send",
+        decline: "Not now",
+      },
+    ],
+  ];
+  const seen = cards.map(([id, c]) => {
+    const s = replay([{ type: "bot.created", bot: bot("school", "blue") }, card("school", id, c)]);
+    const { title, body, badge, actions, picture } = alertFor(s, "school")!;
+    return { id, title, body, badge, actions, picture };
+  });
+  expect(seen).toEqual([
+    {
+      id: "login",
+      title: "school needs your Moodle password",
+      body: "You type it. school never sees it.",
+      badge: "🔑",
+      actions: [
+        { type: "open", label: "Sign in", path: "/sign-in/school/login" },
+        { type: "answer", label: "Not now", answer: { type: "dismissed" } },
+      ],
+      picture: null,
+    },
+    {
+      id: "code",
+      title: "school needs the Moodle code",
+      body: "Sent to •••• 4821",
+      badge: "🔢",
+      actions: [
+        { type: "code", label: "Type the code" },
+        { type: "answer", label: "Not now", answer: { type: "dismissed" } },
+      ],
+      picture: null,
+    },
+    {
+      id: "duo",
+      title: "Tap 47 on your phone",
+      body: "school is signing in to Moodle.",
+      badge: "📱",
+      actions: [
+        { type: "app", label: "Open Duo", app: "com.duosecurity.duomobile", path: "/b/school" },
+        { type: "open", label: "Open chat", path: "/b/school" },
+      ],
+      picture: null,
+    },
+    {
+      id: "push",
+      title: "Approve the sign-in on your phone",
+      body: "school is signing in to Google.",
+      badge: "📱",
+      actions: [{ type: "open", label: "Open chat", path: "/b/school" }],
+      picture: null,
+    },
+    {
+      id: "allow",
+      title: "school wants to use your Moodle login",
+      body: "The one saved for moodle.school.edu.",
+      badge: "🔐",
+      actions: [
+        { type: "answer", label: "Once", answer: { type: "login-permission", decision: "once" } },
+        { type: "answer", label: "Always", answer: { type: "login-permission", decision: "always" } },
+        { type: "answer", label: "No", answer: { type: "login-permission", decision: "no" } },
+      ],
+      picture: null,
+    },
+    {
+      id: "phone",
+      title: "school wants to read your recent texts",
+      body: "It uses Text messages on your phone.",
+      badge: "📲",
+      actions: [
+        { type: "answer", label: "Once", answer: { type: "access", decision: "once" } },
+        { type: "answer", label: "Always", answer: { type: "access", decision: "always" } },
+        { type: "answer", label: "No", answer: { type: "access", decision: "no" } },
+      ],
+      picture: null,
+    },
+    {
+      id: "stuck",
+      title: "school is stuck on moodle.school.edu",
+      body: "Moodle wants a Duo check.",
+      badge: "✋",
+      actions: [
+        { type: "open", label: "Take over", path: "/screen/school?mode=take&item=stuck&screen=tab" },
+        { type: "open", label: "Open chat", path: "/b/school" },
+      ],
+      picture: "/api/bots/school/snapshot.jpg?item=stuck",
+    },
+    {
+      id: "ask",
+      title: "Unsubscribe from which?",
+      body: "Medium Daily Digest · Keep them all",
+      badge: "❓",
+      actions: [
+        {
+          type: "choices",
+          label: "Answer",
+          options: [
+            { key: "A", label: "Medium Daily Digest" },
+            { key: "B", label: "Keep them all" },
+          ],
+        },
+        { type: "open", label: "Open chat", path: "/b/school" },
+      ],
+      picture: null,
+    },
+    {
+      id: "send",
+      title: "Send the reply to Prof. Lee?",
+      body: "school is waiting for your OK.",
+      badge: "✉️",
+      actions: [
+        { type: "answer", label: "Send", answer: { type: "approve" } },
+        { type: "answer", label: "Not now", answer: { type: "decline" } },
+      ],
+      picture: null,
+    },
+  ]);
+  const s = replay([{ type: "bot.created", bot: bot("school", "blue") }, card("school", "stuck", cards[6]![1])]);
+  expect(alertData(alertFor(s, "school")!)).toEqual({
+    chitti_kind: "alert",
+    alert_id: "stuck",
+    bot_id: "school",
+    item_id: "stuck",
+    card_kind: "blocked",
+    bot_name: "school",
+    face: "blue\t0\tneed",
+    badge: "✋",
+    title: "school is stuck on moodle.school.edu",
+    body: "Moodle wants a Duo check.",
+    path: "/b/school",
+    actions: JSON.stringify(alertFor(s, "school")!.actions),
+    picture: "/api/bots/school/snapshot.jpg?item=stuck",
   });
 });
 
@@ -108,4 +339,47 @@ test("a bot's reply buzzes with whose message it answers, quoting his words, nev
   expect(
     replyAlertFor(emptyState(), { kind: "bot", id: "m3", botId: "inbox", at: 1, text: "Done.", harness: null }),
   ).toBeNull();
+});
+
+test("when several bots need him the card counts them and shows the first one's ask, with the rest listed below", () => {
+  const s = replay([
+    { type: "bot.created", bot: bot("school", "blue") },
+    { type: "bot.created", bot: bot("inbox", "orange", 2) },
+    { type: "bot.created", bot: bot("infra", "teal", 1) },
+    { type: "bot.created", bot: bot("research", "purple", 1) },
+    { type: "turn.started", botId: "research", turnId: "t", harness: "codex" },
+    {
+      type: "item.added",
+      item: {
+        kind: "steps",
+        id: "s1",
+        botId: "research",
+        at: 4000,
+        open: false,
+        steps: [{ kind: "search", title: "Saved 4 picks so far" }],
+      },
+    },
+    card("infra", "c1", pay),
+    card("inbox", "c2", {
+      type: "question",
+      prompt: "Unsubscribe from which?",
+      options: [
+        { key: "A", label: "All" },
+        { key: "B", label: "None" },
+      ],
+    }),
+    card("school", "c3", { type: "login", host: "moodle.school.edu", site: "Moodle" }),
+  ]);
+  expect(activityFor(s)).toMatchObject({
+    title: "3 bots need you",
+    text: "Sign in to Moodle",
+    chip: "3 need you",
+    lines: [
+      { name: "school", text: "Sign in to Moodle" },
+      { name: "inbox", text: "Unsubscribe from which?" },
+      { name: "infra", text: "Pay $12.20 to renew kausthubh.dev?" },
+      { name: "research", text: "thinking… Saved 4 picks so far" },
+    ],
+    card: { botId: "school", itemId: "c3" },
+  });
 });
