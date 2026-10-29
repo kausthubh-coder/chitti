@@ -231,11 +231,13 @@ export function Composer({
             <Pressable
               onPress={send}
               accessibilityLabel="Send"
-              hitSlop={8}
+              hitSlop={10}
               style={{
-                width: 32,
-                height: 32,
-                borderRadius: 16,
+                width: 36,
+                height: 28,
+                marginRight: 2,
+                marginBottom: 2,
+                borderRadius: 14,
                 alignItems: "center",
                 justifyContent: "center",
                 backgroundColor: c.ink,

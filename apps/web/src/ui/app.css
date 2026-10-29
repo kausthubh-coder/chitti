@@ -193,8 +193,18 @@
   align-items: flex-end;
 }
 .cx .mic.send {
+  width: 40px;
+  height: 30px;
+  margin: 0 2px 3px 0;
+  border-radius: 15px;
   background: var(--ink);
   color: var(--on-ink);
+}
+.cx.phone .mic.send {
+  width: 36px;
+  height: 28px;
+  margin: 0 2px 2px 0;
+  border-radius: 14px;
 }
 .cx .mic.halt {
   background: var(--bubble);
