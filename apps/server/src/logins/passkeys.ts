@@ -67,6 +67,13 @@ export function passkeyStore(file: string, key: KeySource) {
     all[cred.rpId] = [...list, cred];
     await save(all);
   }
+  async function refresh(cred: StoredCredential) {
+    const all = await load();
+    const list = all[cred.rpId] ?? [];
+    if (!list.some((c) => c.credentialId === cred.credentialId)) return;
+    all[cred.rpId] = list.map((c) => (c.credentialId === cred.credentialId ? cred : c));
+    await save(all);
+  }
   return {
     load,
     remember,
@@ -100,12 +107,18 @@ export function passkeyStore(file: string, key: KeySource) {
         if (host !== rpId && !host.endsWith(`.${rpId}`)) continue;
         for (const c of creds) await cdp.send("WebAuthn.addCredential", { authenticatorId, credential: c });
       }
-      const persist = (p: Record<string, unknown>) => {
+      const stored = (p: Record<string, unknown>) => {
         const c = p.credential as StoredCredential | undefined;
-        if (c?.rpId && c.privateKey) remember(c).catch(() => {});
+        return c?.rpId && c.privateKey ? c : null;
       };
-      cdp.on("WebAuthn.credentialAdded", persist);
-      cdp.on("WebAuthn.credentialAsserted", persist);
+      cdp.on("WebAuthn.credentialAdded", (p) => {
+        const c = stored(p);
+        if (c) remember(c).catch(() => {});
+      });
+      cdp.on("WebAuthn.credentialAsserted", (p) => {
+        const c = stored(p);
+        if (c) refresh(c).catch(() => {});
+      });
       return authenticatorId;
     },
   };

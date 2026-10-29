@@ -2140,7 +2140,7 @@ html {
   font-variant-numeric: tabular-nums;
 }
 .cx .msg.card .pull .add {
-  color: var(--ok);
+  color: color-mix(in oklch, var(--ok), var(--ink) 35%);
 }
 .cx .msg.card .pull .del {
   color: var(--need);

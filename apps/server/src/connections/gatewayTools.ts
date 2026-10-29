@@ -113,6 +113,10 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
           record({ botId, app, tool, outcome: "declined" });
           return answer ? "Kausthubh said no. Don't do it." : UNANSWERED;
         }
+        if (email && JSON.stringify(await emailOf(address, args)) !== JSON.stringify(email)) {
+          record({ botId, app, tool, outcome: "refused" });
+          return "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.";
+        }
         outcome = "approved";
       }
       try {

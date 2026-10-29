@@ -77,7 +77,7 @@ await box.fill(marker);
 await page.screenshot({ path: join(out, "tray.png") });
 console.log("ok   picked and pasted images wait in the tray");
 
-await page.getByRole("button", { name: "Send" }).click();
+await page.getByRole("button", { name: "Send", exact: true }).click();
 const deadline = Date.now() + 30_000;
 let sent = null;
 let reply = null;

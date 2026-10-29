@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { chromium } from "playwright";
+import { chromium } from "playwright-core";
 
 const web = process.argv[2] ?? "http://127.0.0.1:5388";
 const width = Number(process.argv[3] ?? 1440);
