@@ -26,7 +26,7 @@ export function BrowserScreen({
   const lease = state.leases[browserResource(bot.id)];
   const control = view.mode === "take" && lease?.holder === HUMAN;
   const [zoom, setZoom] = useState(1);
-  const width = Math.min(1440, Math.round(innerWidth * Math.min(devicePixelRatio, 2) * zoom));
+  const width = Math.min(1440, Math.round(innerWidth * Math.min(window.devicePixelRatio || 1, 2) * zoom));
   const stream = useBrowserStream(bot.id, width, true, control ? lease.epoch : undefined);
   const tab = stream.tabs.find((t) => t.id === stream.frame?.targetId);
   const image = useRef<HTMLImageElement>(null);
