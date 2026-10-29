@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
+import { GlassSeg, useLiquid } from "../../ui/Glass";
 import {
   addLogin,
   forgetPasskey,
@@ -42,7 +43,7 @@ function SiteSwitch({ site }: { site: string }) {
   return (
     <div className="pol">
       <span>Bots can sign in to {site}</span>
-      <span className="seg3">
+      <GlassSeg selected={off ? "Off" : "On"}>
         {(["On", "Off"] as const).map((label) => {
           const pressed = label === "Off" ? off : !off;
           return (
@@ -65,7 +66,7 @@ function SiteSwitch({ site }: { site: string }) {
             </button>
           );
         })}
-      </span>
+      </GlassSeg>
     </div>
   );
 }
@@ -84,7 +85,7 @@ function LoginDetail({ login }: { login: VaultLogin }) {
               <Avatar bot={b} status="done" size={18} dot={false} />
               {botName(b)}
             </span>
-            <span className="seg3">
+            <GlassSeg selected={current}>
               {ACTIONS.map((a) => (
                 <button
                   key={a.value}
@@ -105,7 +106,7 @@ function LoginDetail({ login }: { login: VaultLogin }) {
                   {a.label}
                 </button>
               ))}
-            </span>
+            </GlassSeg>
           </div>
         );
       })}
@@ -220,6 +221,7 @@ function PasskeyDetail({
 }
 
 function AddLoginSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const lens = useLiquid();
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -261,7 +263,7 @@ function AddLoginSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   return createPortal(
     <>
       <div className="scrim" onClick={busy ? undefined : onClose} aria-hidden="true" />
-      <form className="sheet signin-sheet" aria-label="Add a login" onSubmit={submit}>
+      <form className="sheet signin-sheet liquid" ref={lens} aria-label="Add a login" onSubmit={submit}>
         <div className="signin-head">
           <h3>Add a login</h3>
           <button type="button" className="btn ico" aria-label="Close" onClick={onClose} disabled={busy}>

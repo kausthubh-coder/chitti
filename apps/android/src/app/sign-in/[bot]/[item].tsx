@@ -1,11 +1,12 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { Eye, EyeOff, X } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { AppState, Pressable, Switch, TextInput, View } from "react-native";
+import { AppState, Pressable, TextInput, View } from "react-native";
 import { sendSecret } from "../../../features/chat/SignInCard";
 import { Sheet } from "../../../features/sheet/Sheet";
 import { useChitti } from "../../../lib/store";
 import { TYPE, useTheme } from "../../../lib/theme";
+import { GlassSwitch } from "../../../ui/Glass";
 import { Button, T } from "../../../ui/kit";
 
 export default function SignIn() {
@@ -160,13 +161,7 @@ export default function SignIn() {
         />
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 }}>
-        <Switch
-          value={save}
-          onValueChange={setSave}
-          trackColor={{ false: c.line2, true: c.ink }}
-          thumbColor={c.field}
-          accessibilityLabel="Save to 1Password (agent vault)"
-        />
+        <GlassSwitch on={save} label="Save to 1Password (agent vault)" onChange={setSave} />
         <T style={{ flex: 1 }}>Save to 1Password (agent vault)</T>
       </View>
       {error ? <T color={c.need}>{error}</T> : null}

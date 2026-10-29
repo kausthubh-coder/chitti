@@ -3,6 +3,7 @@ import type { Attachment } from "@chitti/core/protocol";
 import { ArrowUp, FileText, Mic, Paperclip, Plus, Square, X } from "lucide-react";
 import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
+import { useLiquid } from "../../ui/Glass";
 
 type Recognition = {
   start(): void;
@@ -48,6 +49,7 @@ export function Composer({
   replying: Talk | null;
   onCancelReply: () => void;
 }) {
+  const lens = useLiquid();
   const [text, setText] = useState(() => drafts.get(botId) ?? "");
   const [listening, setListening] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -191,7 +193,8 @@ export function Composer({
         <div className="plus">
           <button
             type="button"
-            className="fab"
+            className="fab liquid"
+            ref={lens}
             aria-label="Add"
             aria-expanded={menu}
             onClick={() => setMenu((m) => !m)}
@@ -199,7 +202,7 @@ export function Composer({
             <Plus className="i" />
           </button>
           {menu ? (
-            <div className="menu plusmenu">
+            <div className="menu plusmenu liquid" ref={lens}>
               <button type="button" className="mi" onClick={() => file.current?.click()}>
                 <Paperclip className="i s" />
                 <span className="grow">
@@ -219,7 +222,7 @@ export function Composer({
             }}
           />
         </div>
-        <div className="field">
+        <div className="field liquid" ref={lens}>
           <textarea
             ref={area}
             rows={1}

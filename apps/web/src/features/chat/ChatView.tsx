@@ -7,6 +7,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { navigate } from "../../lib/router";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
+import { useLiquid } from "../../ui/Glass";
 import { Markdown } from "../../ui/Markdown";
 import { CallItem } from "../call/CallItem";
 import { useCallSession } from "../call/CallLayer";
@@ -197,6 +198,7 @@ export function ChatView({
   infoOpen: boolean;
   onInfo: () => void;
 }) {
+  const lens = useLiquid();
   const { state, live } = useChitti();
   const s = state.bots[botId];
   const scroller = useStickToBottom(s?.items.at(-1)?.id, s?.items.at(-1)?.kind === "user");
@@ -224,7 +226,13 @@ export function ChatView({
   const head = (
     <div className={phone ? "ptop float" : "chathead"}>
       {phone ? (
-        <button type="button" className="fab" onClick={() => navigate({ name: "home" })} aria-label="Back">
+        <button
+          type="button"
+          className="fab liquid"
+          ref={lens}
+          onClick={() => navigate({ name: "home" })}
+          aria-label="Back"
+        >
           <ChevronLeft className="i" />
         </button>
       ) : null}
@@ -246,7 +254,8 @@ export function ChatView({
       ) : (
         <button
           type="button"
-          className="namepill"
+          className="namepill liquid"
+          ref={lens}
           onClick={onInfo}
           aria-expanded={infoOpen}
           aria-label={`${name}: details`}
@@ -262,7 +271,8 @@ export function ChatView({
       <span className="grow" />
       <button
         type="button"
-        className="fab"
+        className="fab liquid"
+        ref={lens}
         aria-label={`Call ${name}`}
         title={onCall ? "You're on a call" : `Call ${name}`}
         disabled={onCall}
@@ -272,7 +282,8 @@ export function ChatView({
       </button>
       <button
         type="button"
-        className="fab"
+        className="fab liquid"
+        ref={lens}
         aria-label={`See ${name}'s screen`}
         title={`See ${name}'s screen`}
         onClick={() => watch(botId)}
@@ -291,7 +302,13 @@ export function ChatView({
         </div>
       </div>
       {scroller.away ? (
-        <button type="button" className="fab jump" onClick={scroller.jump} aria-label="Jump to latest">
+        <button
+          type="button"
+          className="fab jump liquid"
+          ref={lens}
+          onClick={scroller.jump}
+          aria-label="Jump to latest"
+        >
           <ArrowDown className="i" />
         </button>
       ) : null}

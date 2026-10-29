@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
 import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View, type ViewStyle } from "react-native";
+import Animated from "react-native-reanimated";
 import { feel } from "../lib/haptics";
 import { TYPE, useTheme } from "../lib/theme";
+import { GlassSheen, LiquidFill, useGlassPress } from "./Glass";
+
+const GlassPressable = Animated.createAnimatedComponent(Pressable);
 
 type Variant = keyof typeof TYPE;
 
@@ -56,6 +60,7 @@ export function Fab({
 }) {
   const { c } = useTheme();
   const float = useFloat();
+  const squish = useGlassPress();
   return (
     <Pressable
       onPress={
@@ -66,23 +71,30 @@ export function Fab({
             }
           : undefined
       }
+      onPressIn={squish.onPressIn}
+      onPressOut={squish.onPressOut}
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={6}
-      style={({ pressed }) => [
-        {
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: flat ? c.bubble : c.field,
-        },
-        flat ? null : float,
-        pressed ? { transform: [{ scale: 0.94 }], backgroundColor: c.bubble } : null,
-      ]}
     >
-      {children}
+      <Animated.View
+        style={[
+          {
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: flat ? c.bubble : undefined,
+          },
+          flat ? null : float,
+          squish.style,
+        ]}
+      >
+        {flat ? null : <LiquidFill radius={size / 2} />}
+        {children}
+        <GlassSheen radius={size / 2} press={squish.press} />
+      </Animated.View>
     </Pressable>
   );
 }
@@ -105,16 +117,19 @@ export function Button({
   accessibilityLabel?: string;
 }) {
   const { c } = useTheme();
+  const squish = useGlassPress([1.05, 1.1]);
   return (
-    <Pressable
+    <GlassPressable
       onPress={() => {
         feel.toggle();
         onPress?.();
       }}
+      onPressIn={squish.onPressIn}
+      onPressOut={squish.onPressOut}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
-      style={({ pressed }) => [
+      style={[
         {
           minHeight: 44,
           paddingHorizontal: 18,
@@ -128,15 +143,16 @@ export function Button({
           borderColor: c.line2,
           opacity: disabled ? 0.5 : 1,
         },
-        pressed ? { transform: [{ scale: 0.96 }] } : null,
         style,
+        squish.style,
       ]}
     >
       {icon}
       <T v="label" color={primary ? c.onInk : c.ink} style={{ fontSize: 15 }}>
         {title}
       </T>
-    </Pressable>
+      <GlassSheen radius={22} press={squish.press} />
+    </GlassPressable>
   );
 }
 

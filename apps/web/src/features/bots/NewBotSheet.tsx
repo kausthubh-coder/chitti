@@ -3,10 +3,12 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
 import { APP_NAMES, Brand } from "../../ui/Brand";
+import { useLiquid } from "../../ui/Glass";
 
 const PICKS = ["gmail", "drive", "chrome", "cal", "github", "notion"];
 
 export function NewBotSheet({ onClose }: { onClose: () => void }) {
+  const lens = useLiquid();
   const { state } = useChitti();
   const [template, setTemplate] = useState<BotTemplate | "">("");
   const [memoryFrom, setMemoryFrom] = useState<string[]>([]);
@@ -48,7 +50,13 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
   return (
     <>
       <div className="scrim" onClick={onClose} aria-hidden="true" />
-      <form className="sheet" onSubmit={submit} onKeyDown={(e) => e.key === "Escape" && onClose()} aria-label="New bot">
+      <form
+        className="sheet liquid"
+        ref={lens}
+        onSubmit={submit}
+        onKeyDown={(e) => e.key === "Escape" && onClose()}
+        aria-label="New bot"
+      >
         <h3>New bot</h3>
         <label className="fl">
           <span>Template</span>

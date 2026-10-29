@@ -1,0 +1,357 @@
+.cx {
+  --spring: linear(
+    0,
+    0.056,
+    0.193,
+    0.37,
+    0.556,
+    0.728,
+    0.873,
+    0.984,
+    1.06,
+    1.105,
+    1.125,
+    1.125,
+    1.112,
+    1.091,
+    1.068,
+    1.045,
+    1.024,
+    1.008,
+    0.997,
+    0.989,
+    0.985,
+    0.984,
+    0.985,
+    0.987,
+    0.99,
+    0.993,
+    0.996,
+    0.998,
+    1,
+    1.001,
+    1.002,
+    1.002,
+    1
+  );
+  --glide: linear(
+    0,
+    0.025,
+    0.089,
+    0.177,
+    0.278,
+    0.383,
+    0.487,
+    0.585,
+    0.673,
+    0.751,
+    0.818,
+    0.874,
+    0.92,
+    0.956,
+    0.983,
+    1.003,
+    1.017,
+    1.027,
+    1.032,
+    1.034,
+    1.034,
+    1.032,
+    1.03,
+    1.026,
+    1.023,
+    1.019,
+    1.016,
+    1.013,
+    1.01,
+    1.007,
+    1.005,
+    1.003,
+    1
+  );
+  --glass-hi: rgb(255 255 255 / 0.6);
+  --glass-lo: rgb(255 255 255 / 0.22);
+  --glass-rim: rgb(255 255 255 / 0.85);
+  --glass-shade: rgb(0 0 0 / 0.08);
+  --glass-fill: rgb(255 255 255 / 0.3);
+  --liquid-tint: color-mix(in oklab, var(--field) 58%, transparent);
+  --liquid-hover: color-mix(in oklab, var(--field) 72%, transparent);
+  --liquid-edge: rgb(0 0 0 / 0.1);
+  --liquid-spec: rgb(255 255 255 / 0.95);
+  --liquid-spec-lo: rgb(255 255 255 / 0.5);
+  --liquid-glow: rgb(255 255 255 / 0.55);
+  --liquid-drop: 0 10px 30px rgb(0 0 0 / 0.1), 0 1px 3px rgb(0 0 0 / 0.07);
+  --liquid-lens: blur(0);
+}
+[data-theme="dark"] .cx {
+  --glass-hi: rgb(255 255 255 / 0.18);
+  --glass-lo: rgb(255 255 255 / 0.07);
+  --glass-rim: rgb(255 255 255 / 0.28);
+  --glass-shade: rgb(0 0 0 / 0.35);
+  --glass-fill: rgb(255 255 255 / 0.06);
+  --liquid-tint: color-mix(in oklab, var(--field) 52%, transparent);
+  --liquid-hover: color-mix(in oklab, var(--bubble-2) 70%, transparent);
+  --liquid-edge: rgb(255 255 255 / 0.1);
+  --liquid-spec: rgb(255 255 255 / 0.34);
+  --liquid-spec-lo: rgb(255 255 255 / 0.12);
+  --liquid-glow: rgb(255 255 255 / 0.08);
+  --liquid-drop: 0 12px 36px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+}
+
+.cx .liquid,
+.cx .comp .liquid {
+  background: var(--liquid-tint);
+  -webkit-backdrop-filter: blur(12px) saturate(1.8);
+  backdrop-filter: blur(12px) saturate(1.8);
+  box-shadow:
+    inset 1.5px 1.5px 1px -1px var(--liquid-spec),
+    inset -1px -1px 1px -0.5px var(--liquid-spec-lo),
+    inset 0 -10px 18px -14px var(--liquid-glow),
+    inset 0 0 0 0.5px var(--liquid-edge),
+    var(--liquid-drop);
+}
+[data-lens] .cx .liquid,
+[data-lens] .cx .comp .liquid {
+  backdrop-filter: var(--liquid-lens) blur(5px) saturate(1.9) brightness(1.03);
+}
+.cx :is(.namepill, .field).liquid,
+.cx .comp .field.liquid {
+  --liquid-tint: color-mix(in oklab, var(--field) 90%, transparent);
+}
+.cx :is(.sheet, .pal, .menu, .callpip, .calltoast).liquid {
+  --liquid-tint: color-mix(in oklab, var(--field) 82%, transparent);
+}
+.cx button.liquid:hover:not(:disabled) {
+  background: var(--liquid-hover);
+}
+.cx .comp .liquid:focus-within {
+  box-shadow:
+    inset 1.5px 1.5px 1px -1px var(--liquid-spec),
+    inset -1px -1px 1px -0.5px var(--liquid-spec-lo),
+    inset 0 0 0 1px var(--line2),
+    var(--liquid-drop);
+}
+.cx .chathead {
+  background: linear-gradient(color-mix(in oklab, var(--bg) 60%, transparent), transparent);
+}
+.cx .namepill.stack::before {
+  content: none;
+}
+
+.cx :is(.fab:not(.jump), .namepill, .btn:not(.ico, .ghost), .callctl .k) {
+  position: relative;
+}
+.cx :is(.fab, .namepill, .mic, .btn:not(.ico, .ghost), .callctl .k) {
+  transition:
+    scale 485ms var(--spring),
+    background-color 160ms var(--out);
+}
+.cx :is(.fab, .namepill, .btn:not(.ico, .ghost), .callctl .k)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(90% 55% at 50% 0%, var(--glass-hi), transparent 70%),
+    radial-gradient(70% 40% at 50% 104%, var(--glass-lo), transparent 70%);
+  box-shadow:
+    inset 0 1px 0.5px var(--glass-rim),
+    inset 0 -1px 1px var(--glass-shade);
+  opacity: 0.65;
+  transition: opacity 485ms var(--out);
+}
+.cx .mic::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(90% 55% at 50% 0%, var(--glass-hi), transparent 70%);
+  box-shadow: inset 0 1px 0.5px var(--glass-rim);
+  opacity: 0.65;
+}
+.cx :is(.fab, .mic, .callctl .k) {
+  --swell: 1.12 1.05;
+}
+.cx :is(.namepill, .btn, .callctl.compact .k) {
+  --swell: 1.05 1.1;
+}
+.cx :is(.fab, .namepill, .mic, .btn:not(.ico, .ghost)):active:not(:disabled),
+.cx .callctl button:active > .k {
+  scale: var(--swell);
+  transition: scale 130ms var(--out);
+}
+.cx :is(.fab, .namepill, .mic, .btn:not(.ico, .ghost)):active:not(:disabled)::before,
+.cx .callctl button:active > .k::before {
+  opacity: 1;
+  transition-duration: 130ms;
+}
+.cx .press:active {
+  transform: none;
+}
+
+.cx .seg3.glassseg {
+  position: relative;
+}
+.cx .seg3.glassseg > button.on {
+  background: none;
+  box-shadow: none;
+}
+.cx .seg3.glassseg::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: var(--w, 0);
+  translate: var(--x, 0) 0;
+  border-radius: 8px;
+  pointer-events: none;
+  background: radial-gradient(90% 60% at 50% 0%, var(--glass-hi), transparent 75%), var(--glass-fill);
+  box-shadow:
+    0 0 0 1px var(--line2),
+    inset 1px 1px 1px -0.5px var(--glass-rim),
+    inset -1px -1px 1px -0.5px var(--glass-lo),
+    0 1px 4px var(--glass-shade);
+  transition: scale 485ms var(--spring);
+}
+[data-lens] .cx .seg3.glassseg[data-moving]::before,
+[data-lens] .cx .seg3.glassseg:has(> button:active)::before {
+  backdrop-filter: url(#cx-lens);
+}
+.cx .seg3.glassseg:has(> button:active)::before {
+  scale: 1.06 1.16;
+  transition: scale 130ms var(--out);
+}
+
+.cx .gswitch {
+  position: relative;
+  flex: none;
+  width: 52px;
+  height: 32px;
+  border-radius: 16px;
+  background: var(--line2);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.14);
+  transition: background-color 260ms var(--out);
+}
+.cx .gswitch::after {
+  content: "";
+  position: absolute;
+  inset: -6px -4px;
+}
+.cx .prrow > .gswitch {
+  margin-right: 20px;
+}
+.cx .gswitch.on {
+  background: var(--ok);
+}
+.cx .gswitch .knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  background: radial-gradient(120% 90% at 50% 0%, #fff, rgb(255 255 255 / 0.86) 65%, rgb(255 255 255 / 0.74));
+  box-shadow:
+    inset 0 1px 1px #fff,
+    inset 0 -1px 2px rgb(0 0 0 / 0.08),
+    0 0 0 0.5px rgb(0 0 0 / 0.06),
+    0 3px 8px rgb(0 0 0 / 0.18);
+  transition:
+    translate 420ms var(--glide),
+    scale 485ms var(--spring),
+    background 200ms var(--out);
+}
+.cx .gswitch.on .knob {
+  translate: 20px 0;
+}
+.cx .gswitch:active .knob {
+  scale: 1.5 1.32;
+  background: radial-gradient(
+    110% 80% at 50% 8%,
+    rgb(255 255 255 / 0.7),
+    rgb(255 255 255 / 0.12) 62%,
+    rgb(255 255 255 / 0.3)
+  );
+  box-shadow:
+    inset 1px 1.5px 1px -0.5px #fff,
+    inset -1px -1px 1.5px -0.5px rgb(255 255 255 / 0.7),
+    inset 0 0 0 0.5px rgb(0 0 0 / 0.08),
+    0 6px 14px rgb(0 0 0 / 0.16);
+  transition:
+    translate 420ms var(--glide),
+    scale 140ms var(--out),
+    background 140ms var(--out);
+}
+[data-lens] .cx .gswitch:active .knob {
+  backdrop-filter: url(#cx-lens) saturate(1.4);
+}
+
+.cx .signin-save {
+  position: relative;
+}
+.cx .signin-save input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.cx .signin-save input:checked + .gswitch {
+  background: var(--ok);
+}
+.cx .signin-save input:checked + .gswitch .knob {
+  translate: 20px 0;
+}
+.cx .signin-save input:focus-visible + .gswitch {
+  outline: 2px solid var(--ink2);
+  outline-offset: 2px;
+}
+.cx .signin-save:active .gswitch .knob {
+  scale: 1.5 1.32;
+  transition:
+    translate 420ms var(--glide),
+    scale 140ms var(--out);
+}
+
+.cx .in {
+  background: color-mix(in oklab, var(--bubble) 78%, transparent);
+  box-shadow:
+    inset 0 1px 2px rgb(0 0 0 / 0.07),
+    inset 0 -1px 0 var(--glass-lo),
+    inset 0 0 0 0.5px var(--line);
+  transition: box-shadow 200ms var(--out);
+}
+.cx .in:focus {
+  outline: none;
+  box-shadow:
+    inset 0 1px 2px rgb(0 0 0 / 0.05),
+    0 0 0 1px var(--line2),
+    0 0 0 4px color-mix(in oklab, var(--blue) 22%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cx :is(.fab, .namepill, .mic, .btn:not(.ico, .ghost)):active:not(:disabled),
+  .cx .callctl button:active > .k,
+  .cx .seg3.glassseg:has(> button:active)::before,
+  .cx .gswitch:active .knob,
+  .cx .signin-save:active .gswitch .knob {
+    scale: none;
+  }
+  [data-lens] .cx .liquid,
+  [data-lens] .cx .comp .liquid {
+    backdrop-filter: blur(12px) saturate(1.8);
+  }
+  [data-lens] .cx .seg3.glassseg[data-moving]::before,
+  [data-lens] .cx .seg3.glassseg:has(> button:active)::before,
+  [data-lens] .cx .gswitch:active .knob {
+    backdrop-filter: none;
+  }
+  .cx :is(.fab, .namepill, .btn, .callctl .k)::before,
+  .cx .seg3.glassseg::before,
+  .cx .gswitch .knob {
+    transition: none;
+  }
+}

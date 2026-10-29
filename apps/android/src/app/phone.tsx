@@ -33,6 +33,7 @@ import { feel } from "../lib/haptics";
 import { getClient, useChitti } from "../lib/store";
 import { useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
+import { GlassSwitch } from "../ui/Glass";
 import { Button, Divider, Panel, Section, T } from "../ui/kit";
 import { Page } from "../ui/Page";
 
@@ -92,30 +93,6 @@ function usePhonePlugins() {
     return () => sub.remove();
   }, [refresh]);
   return { plugins, refresh };
-}
-
-function Switch({ on, need, label, onPress }: { on: boolean; need: boolean; label: string; onPress: () => void }) {
-  const { c } = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      hitSlop={8}
-      accessibilityRole="switch"
-      accessibilityState={{ checked: on }}
-      accessibilityLabel={label}
-      style={{
-        width: 50,
-        height: 30,
-        borderRadius: 15,
-        padding: 3,
-        justifyContent: "center",
-        alignItems: on ? "flex-end" : "flex-start",
-        backgroundColor: on ? (need ? c.need : c.ink) : c.line2,
-      }}
-    >
-      <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: on ? c.onInk : c.bg }} />
-    </Pressable>
-  );
 }
 
 function Rules({ plugin }: { plugin: PhonePlugin }) {
@@ -370,7 +347,12 @@ function PluginRow({
             ) : null}
           </View>
         </View>
-        <Switch on={on} need={need} label={`Let bots use ${plugin.name}`} onPress={onToggle} />
+        <GlassSwitch
+          on={on}
+          label={`Let bots use ${plugin.name}`}
+          tint={need ? c.need : undefined}
+          onChange={onToggle}
+        />
       </Pressable>
       {open ? <Detail plugin={plugin} bots={bots} native={native} onFinish={onFinish} /> : null}
     </View>

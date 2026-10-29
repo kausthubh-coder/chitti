@@ -27,6 +27,7 @@ import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { getClient, useChitti, useNow } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
+import { GlassSheen, useGlassPress } from "../../ui/Glass";
 import { T } from "../../ui/kit";
 import { Card } from "../chat/Cards";
 import { calls, onCall, useCall } from "./callStore";
@@ -126,26 +127,33 @@ function Control({
   children: ReactNode;
 }) {
   const { c } = useTheme();
+  const squish = useGlassPress();
   return (
     <Pressable
       onPress={onPress}
+      onPressIn={squish.onPressIn}
+      onPressOut={squish.onPressOut}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: on }}
       style={{ alignItems: "center", gap: 6 }}
     >
-      <View
-        style={{
-          width: 56,
-          height: 56,
-          borderRadius: 28,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: danger ? c.decline : on ? c.ink : c.bubble,
-        }}
+      <Animated.View
+        style={[
+          {
+            width: 56,
+            height: 56,
+            borderRadius: 28,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: danger ? c.decline : on ? c.ink : c.bubble,
+          },
+          squish.style,
+        ]}
       >
         {children}
-      </View>
+        <GlassSheen radius={28} press={squish.press} />
+      </Animated.View>
       <T v="meta" color={c.ink3}>
         {label}
       </T>

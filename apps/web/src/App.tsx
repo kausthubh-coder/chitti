@@ -17,6 +17,7 @@ import { useOrderedBots } from "./lib/bots";
 import { navigate, useRoute } from "./lib/router";
 import { useChitti, useMedia } from "./lib/store";
 import { followPointer } from "./ui/Avatar";
+import { GlassLens } from "./ui/Glass";
 
 function useUser() {
   const [user, setUser] = useState("local");
@@ -114,6 +115,7 @@ function Main() {
           <ScreenOverlay phone />
         </ScreenBoundary>
         <CallLayer phone />
+        <GlassLens />
         {offline}
       </div>
     );
@@ -147,6 +149,7 @@ function Main() {
         <ScreenOverlay phone={false} />
       </ScreenBoundary>
       <CallLayer phone={false} />
+      <GlassLens />
       {offline}
     </div>
   );
