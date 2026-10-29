@@ -1,3 +1,4 @@
+import { nameOf } from "@chitti/core/bots.logic";
 import type { AppState, HarnessName, SessionState } from "@chitti/core/protocol";
 import { callsSince } from "../calls/calls.logic.ts";
 import type { Limits } from "../harness/harness.ts";
@@ -49,17 +50,24 @@ export function lostSession(error: string | null): boolean {
 
 export const LIMIT_ERROR = /usage limit|rate limit|quota|429|too many requests|credits/i;
 
-export type Seen = { seq: number; at: number; instructions: string };
+export type Seen = { seq: number; at: number; instructions: string; name: string };
 
 export function seenNow(state: AppState, botId: string, now = Date.now()): Seen {
-  return { seq: state.seq, at: now, instructions: state.bots[botId]?.bot.instructions ?? "" };
+  return {
+    seq: state.seq,
+    at: now,
+    instructions: state.bots[botId]?.bot.instructions ?? "",
+    name: nameOf(state, botId),
+  };
 }
 
 export function catchUp(state: AppState, botId: string, before: Seen | undefined, now = Date.now()): string {
-  const instructions = seenNow(state, botId, now).instructions;
+  const { instructions, name } = seenNow(state, botId, now);
   const changed = before !== undefined && before.instructions !== instructions;
+  const renamed = before !== undefined && before.name !== name;
   return (
     memoryNote(state, botId, before?.seq ?? 0, before?.at ?? now, now) +
+    (renamed ? `\n\nKausthubh renamed you to "${name}". Go by that name from now on.` : "") +
     (changed ? instructionsNote(instructions) : "") +
     callsSince(state, botId, before?.seq ?? 0)
   );

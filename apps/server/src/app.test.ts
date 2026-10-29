@@ -474,15 +474,19 @@ test("renaming a bot changes the name it shows and answers to, and keeps its id,
   });
   await a.until((s) => Object.keys(s.facts).length === 1 && Object.keys(s.routines).length === 1);
 
-  const rename = (botId: string, name: string) =>
-    first.chitti.dispatch("rename", { type: "bot.update", botId, patch: { name } });
-  expect(rename("cto", "  Potibo CTO ")).toEqual({ commandId: "rename", ok: true });
-  expect(rename("school", "potibo cto")).toEqual({
-    commandId: "rename",
+  const rename = (commandId: string, botId: string, name: string) =>
+    first.chitti.dispatch(commandId, { type: "bot.update", botId, patch: { name } });
+  expect(rename("r1", "cto", "  Potibo CTO ")).toEqual({ commandId: "r1", ok: true });
+  expect(rename("r2", "school", "potibo cto")).toEqual({
+    commandId: "r2",
     ok: false,
     error: "There's already a bot named Potibo CTO.",
   });
-  expect(rename("school", "CTO")).toEqual({ commandId: "rename", ok: false, error: "There's already a bot named cto." });
+  expect(rename("r3", "school", "CTO")).toEqual({
+    commandId: "r3",
+    ok: false,
+    error: "There's already a bot named cto.",
+  });
 
   a.send({ type: "chat.send", botId: "cto", text: "who are you?" });
   await a.until((s) => s.bots.cto!.items.filter((i) => i.kind === "bot").length === 2 && !s.bots.cto!.turn);

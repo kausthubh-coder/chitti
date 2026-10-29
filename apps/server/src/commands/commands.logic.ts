@@ -1,3 +1,4 @@
+import { botName } from "@chitti/core/bots.logic";
 import { isTalk, myReaction, quoteOf } from "@chitti/core/chat.logic";
 import {
   type AppState,
@@ -49,9 +50,19 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
         },
       ];
     }
-    case "bot.update":
+    case "bot.update": {
       bot(command.botId);
-      return [{ type: "bot.updated", botId: command.botId, patch: command.patch }];
+      const name = command.patch.name?.trim();
+      if (name === undefined) return [{ type: "bot.updated", botId: command.botId, patch: command.patch }];
+      const others = Object.values(state.bots)
+        .map((s) => s.bot)
+        .filter((b) => b.id !== command.botId);
+      const sameName = others.find((b) => botName(b).toLowerCase() === name.toLowerCase());
+      if (name && sameName) throw new Rejected(`There's already a bot named ${botName(sameName)}.`);
+      const sameId = others.find((b) => b.id === name.toLowerCase());
+      if (sameId) throw new Rejected(`There's already a bot named ${sameId.id}.`);
+      return [{ type: "bot.updated", botId: command.botId, patch: { ...command.patch, name } }];
+    }
     case "bot.delete":
       bot(command.botId);
       return [{ type: "bot.deleted", botId: command.botId }];

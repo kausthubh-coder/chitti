@@ -15,8 +15,11 @@ export const BotId = z
 export const BotTemplate = z.enum(["school", "study"]);
 export type BotTemplate = z.infer<typeof BotTemplate>;
 
+export const BotName = z.string().max(40);
+
 export const Bot = z.object({
   id: BotId,
+  name: BotName.optional(),
   color: BotColor,
   blob: z.number().int().min(0).max(2),
   about: z.string(),
@@ -465,7 +468,7 @@ export const Command = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("bot.update"),
     botId: z.string(),
-    patch: Bot.pick({ about: true, instructions: true, apps: true, skills: true, color: true }).partial(),
+    patch: Bot.pick({ name: true, about: true, instructions: true, apps: true, skills: true, color: true }).partial(),
   }),
   z.object({ type: z.literal("bot.delete"), botId: z.string() }),
   z.object({

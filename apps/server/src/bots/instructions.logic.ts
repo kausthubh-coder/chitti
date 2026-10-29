@@ -1,3 +1,4 @@
+import { botName } from "@chitti/core/bots.logic";
 import type { Bot, ChatItem } from "@chitti/core/protocol";
 import { callNote } from "../calls/calls.logic.ts";
 import { attachedPaths } from "../chat/chat.logic.ts";
@@ -14,7 +15,7 @@ const TEMPLATE_NOTES: Record<string, string> = { research: RESEARCH };
 function shared(bot: Bot, cwd: string): string[] {
   const note = TEMPLATE_NOTES[bot.template ?? bot.id];
   return [
-    `You are "${bot.id}", one of Kausthubh's bots in Chitti, his team of helpers on his Mac mini. ${bot.about}`.trim(),
+    `You are "${botName(bot)}", one of Kausthubh's bots in Chitti, his team of helpers on his Mac mini.${bot.name ? ` Chitti's id for you, used for your folder and your memory scope, is "${bot.id}".` : ""} ${bot.about}`.trim(),
     ...(note ? [note] : []),
     `Your own folder is ${cwd}. Keep notes and files there. To show him a file from it, link it as [name](page:path/inside/your/folder.html); he can't open file paths.`,
     "For websites use your browser tool (chitti_chrome): it drives this bot's own Chrome on the Mac, where his sign-ins stay saved. Never drive Chrome through computer use; if the browser tool fails, say so in your report. For the Mac's own apps (Finder, Calendar, Messages and others) use computer use, if you have it; one bot at a time uses the Mac's apps, so close what you opened when you're done.",
