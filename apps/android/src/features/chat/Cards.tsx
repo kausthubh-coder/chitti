@@ -122,14 +122,14 @@ export function LiveScreen({
   );
 }
 
-export function Card({ item, working }: { item: CardItem; working: boolean }) {
+export function Card({ item, working, wide = false }: { item: CardItem; working: boolean; wide?: boolean }) {
   const { c } = useTheme();
   const { busy, error, answer } = useAnswer(item);
   const { state } = useChitti();
   const card = item.card;
   const box = {
     alignSelf: "flex-start" as const,
-    width: "92%" as const,
+    width: wide ? ("100%" as const) : ("92%" as const),
     padding: 14,
     gap: 12,
     borderRadius: 22,
@@ -163,7 +163,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
     card.type === "login-phone" ||
     card.type === "login-permission"
   )
-    return <SignInCard item={item} busy={busy} error={error} answer={answer} />;
+    return <SignInCard item={item} busy={busy} error={error} answer={answer} wide={wide} />;
   if (card.type === "question")
     return (
       <View style={box}>
