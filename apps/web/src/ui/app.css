@@ -1939,3 +1939,92 @@ html {
 .cx .phead .rename .err {
   font-size: 14px;
 }
+
+.cx .msg.card .email .mail {
+  display: grid;
+  gap: 8px;
+  max-height: 300px;
+  overflow: auto;
+  padding: 12px 14px;
+  font-size: 14px;
+  overscroll-behavior: contain;
+}
+.cx .msg.card .email .subj {
+  font-weight: 600;
+}
+.cx .msg.card .email .plain {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink2);
+}
+.cx .msg.card .pull .prhead {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+}
+.cx .msg.card .pull .repo {
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .msg.card .pull .prt {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.cx .msg.card .pull .branches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink3);
+}
+.cx .msg.card .pull .branches code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--bubble);
+  color: var(--ink2);
+}
+.cx .msg.card .pull .prstats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 14px;
+  font: var(--t-meta);
+  color: var(--ink2);
+  font-variant-numeric: tabular-nums;
+}
+.cx .msg.card .pull .add {
+  color: var(--ok);
+}
+.cx .msg.card .pull .del {
+  color: var(--need);
+}
+.cx .msg.card .pull .checks {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.cx .msg.card .pull .checks i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink3);
+}
+.cx .msg.card .pull .checks.good i {
+  background: var(--ok);
+}
+.cx .msg.card .pull .checks.bad {
+  color: var(--need);
+}
+.cx .msg.card .pull .checks.bad i {
+  background: var(--need);
+}
+.cx .msg.card .pull .checks.wait i {
+  background: var(--ink3);
+  animation: cx-pulse 1.6s ease-in-out infinite;
+}

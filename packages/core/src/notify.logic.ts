@@ -1,3 +1,4 @@
+import { approvalAsk } from "./approval.logic.ts";
 import { botName, nameOf, orderBots } from "./bots.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
 import { type AppState, type Card, type ChatItem, HUMAN } from "./protocol.ts";
@@ -61,13 +62,7 @@ export function alertFor(state: AppState, botId: string): AlertPayload | null {
   const c = item.card;
   const what =
     c.type === "approval"
-      ? c.action === "pay"
-        ? "approve a payment"
-        : c.action === "submit"
-          ? "approve a submission"
-          : c.action === "send"
-            ? "approve sending"
-            : "approve something"
+      ? approvalAsk(c)
       : c.type === "question"
         ? "answer a question"
         : c.type === "login"

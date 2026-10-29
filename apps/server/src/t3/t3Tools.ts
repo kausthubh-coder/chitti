@@ -127,9 +127,20 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
         botId,
         "t3_start",
         {
-          title: `Let ${botId} start a T3 thread in ${input.project}?`,
-          rows: [["Project", input.project]],
+          action: "code",
+          title: input.title
+            ? `Start "${input.title}" in ${input.project}?`
+            : `Start a coding thread in ${input.project}?`,
+          rows: [],
           preview: input.task,
+          about: {
+            kind: "code",
+            project: input.project,
+            thread: null,
+            worktree: input.worktree ?? null,
+            branch: input.branch ?? null,
+          },
+          confirm: "Start",
         },
         signal,
       );
@@ -147,12 +158,26 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
       "Send a follow-up to a T3 Code thread: answer its question, change the plan, ask for a fix. A busy thread gets it as its next turn. Never use it to tell a thread to merge; use t3_merge.",
     input: z.object({ thread: z.string().min(1).max(100), message: z.string().min(1).max(12000) }),
     async run({ thread: id, message }, { botId, signal }) {
+      const known = log.state().t3Threads[id];
       const refused = await gate.allowed(
         "t3",
         "write",
         botId,
         "t3_send",
-        { title: `Let ${botId} message T3 thread ${id}?`, rows: [["Thread", id]], preview: message },
+        {
+          action: "code",
+          title: `Message "${known?.title ?? id}"?`,
+          rows: [],
+          preview: message,
+          about: {
+            kind: "code",
+            project: known?.project ?? null,
+            thread: known?.title ?? id,
+            worktree: null,
+            branch: null,
+          },
+          confirm: "Send",
+        },
         signal,
       );
       if (refused) return refused;
@@ -173,18 +198,29 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
       const pr = pullRequestOf(t);
       if (!pr) return "That thread has no pull request yet.";
       if (pr.state !== "open") return `PR #${pr.number} is already ${pr.state}.`;
+      const facts = await client().pullRequest(pr);
       const refused = await gate.allowed(
         "t3",
         "send",
         botId,
         "t3_merge",
-        {
-          title: `Merge PR #${pr.number}?`,
-          rows: [
-            ["Thread", t.title],
-            ["Pull request", pr.url],
-          ],
-        },
+        facts
+          ? {
+              action: "merge",
+              title: `Merge PR #${pr.number} into ${facts.base}?`,
+              rows: [],
+              about: { kind: "pr", pr: facts, thread: t.title },
+              confirm: `Merge #${pr.number}`,
+            }
+          : {
+              action: "merge",
+              title: `Merge PR #${pr.number}?`,
+              rows: [
+                ["Thread", t.title],
+                ["Pull request", pr.url],
+              ],
+              confirm: `Merge #${pr.number}`,
+            },
         signal,
       );
       if (refused) return refused;

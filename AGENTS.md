@@ -48,7 +48,7 @@ Each feature lives in one folder with its UI, logic and tests. Pure logic goes i
 ## Proving a change works
 
 - Done means you saw it work. Use the `verify-chitti` skill to drive the web app and the Android emulator and capture evidence.
-- Test with real-shaped data: the doctor's data folder (`.chitti-dev/`) starts empty; `CHITTI_SEED=lab bun run dev` loads the lab's five bots.
+- Test with real-shaped data: the doctor's data folder (`.chitti-dev/`) starts empty; `CHITTI_SEED=lab bun run dev` loads the lab's six bots.
 - Set `CHITTI_HARNESS=fake` in `.env.local` for UI work so no model usage is spent; use the real harnesses to prove harness changes.
 - A test calls the code the way its users do and asserts the exact result. Never edit or delete a test to make it pass.
 - A skipped check is not a pass. Report what you ran, what you saw, and what you did not check.

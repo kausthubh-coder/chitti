@@ -1,8 +1,9 @@
+import { approvalFlag, checksSummary, previewCaption } from "@chitti/core/approval.logic";
 import { nameOf } from "@chitti/core/bots.logic";
 import { phonePlugin } from "@chitti/core/phone.logic";
-import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
-import { Hand, Monitor, Shield, Smartphone } from "lucide-react";
-import { useState } from "react";
+import type { ApprovalCard, CardAnswer, ChatItemOf, PullRequestFacts } from "@chitti/core/protocol";
+import { ExternalLink, GitMerge, Hand, Mail, Monitor, Shield, Smartphone, SquareTerminal } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { client, useChitti } from "../../lib/store";
 import { Markdown } from "../../ui/Markdown";
 import { takeOver, useScreenView, watch } from "../screen/screenStore";
@@ -122,59 +123,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
         {err}
       </div>
     );
-  if (c.type === "approval")
-    return (
-      <div className="msg card">
-        <span className="flag">
-          <Shield className="i s" />
-          {c.action === "pay"
-            ? "Approve to pay"
-            : c.action === "submit"
-              ? "Approve to submit"
-              : c.action === "send"
-                ? "Approve to send"
-                : "Approve"}
-        </span>
-        <p className="t">{c.title}</p>
-        {c.rows.length ? (
-          <div className="rows">
-            <dl className="kv">
-              {c.rows.map(([k, v]) => (
-                <div key={k} className="kvr">
-                  <dt>{k}</dt>
-                  <dd>{v}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        ) : null}
-        {c.preview ? (
-          <div className="preview">
-            <span className="cap">{c.action === "send" ? "What will be sent" : "What will be submitted"}</span>
-            {c.action === "send" ? <p className="plain">{c.preview}</p> : <Markdown text={c.preview} />}
-          </div>
-        ) : null}
-        <div className="acts">
-          <button
-            type="button"
-            className="btn pri press"
-            disabled={Boolean(busy)}
-            onClick={() => answer("yes", { type: "approve" })}
-          >
-            {busy === "yes" ? "Approving…" : c.confirm}
-          </button>
-          <button
-            type="button"
-            className="btn press"
-            disabled={Boolean(busy)}
-            onClick={() => answer("no", { type: "decline" })}
-          >
-            {c.decline}
-          </button>
-        </div>
-        {err}
-      </div>
-    );
+  if (c.type === "approval") return <Approval card={c} busy={busy} answer={answer} err={err} />;
   if (c.type === "phone-access")
     return (
       <div className="msg card">
@@ -230,6 +179,147 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
         </button>
       </div>
       {err}
+    </div>
+  );
+}
+
+function Approval({
+  card,
+  busy,
+  answer,
+  err,
+}: {
+  card: ApprovalCard;
+  busy: string | null;
+  answer: (key: string, value: CardAnswer) => void;
+  err: ReactNode;
+}) {
+  const about = card.about;
+  const Icon =
+    card.action === "merge"
+      ? GitMerge
+      : card.action === "code"
+        ? SquareTerminal
+        : about?.kind === "email"
+          ? Mail
+          : Shield;
+  const facts = (
+    about?.kind === "code"
+      ? [
+          ["Project", about.project],
+          ["Thread", about.thread],
+          ["Worktree", about.worktree && `New, from ${about.worktree}`],
+          ["Branch", about.branch],
+        ]
+      : card.rows
+  ).filter((row): row is [string, string] => Boolean(row[1]));
+  return (
+    <div className="msg card">
+      <span className="flag">
+        <Icon className="i s" />
+        {approvalFlag(card)}
+      </span>
+      <p className="t">{card.title}</p>
+      {about?.kind === "email" ? (
+        <div className="rows email">
+          <dl className="kv">
+            {about.email.from ? (
+              <div className="kvr">
+                <dt>From</dt>
+                <dd>{about.email.from}</dd>
+              </div>
+            ) : null}
+            <div className="kvr">
+              <dt>To</dt>
+              <dd>{about.email.to.join(", ")}</dd>
+            </div>
+            {about.email.cc.length ? (
+              <div className="kvr">
+                <dt>Cc</dt>
+                <dd>{about.email.cc.join(", ")}</dd>
+              </div>
+            ) : null}
+          </dl>
+          <div className="mail">
+            <p className="subj">{about.email.subject || "(no subject)"}</p>
+            <p className="plain">{about.email.body}</p>
+          </div>
+        </div>
+      ) : null}
+      {about?.kind === "pr" ? <PullRequest pr={about.pr} /> : null}
+      {facts.length ? (
+        <div className="rows">
+          <dl className="kv">
+            {facts.map(([k, v]) => (
+              <div key={k} className="kvr">
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ) : null}
+      {card.preview ? (
+        <div className="preview">
+          <span className="cap">{previewCaption(card)}</span>
+          {card.action === "send" ? <p className="plain">{card.preview}</p> : <Markdown text={card.preview} />}
+        </div>
+      ) : null}
+      <div className="acts">
+        <button
+          type="button"
+          className="btn pri press"
+          disabled={Boolean(busy)}
+          onClick={() => answer("yes", { type: "approve" })}
+        >
+          {busy === "yes" ? "Approving…" : card.confirm}
+        </button>
+        <button
+          type="button"
+          className="btn press"
+          disabled={Boolean(busy)}
+          onClick={() => answer("no", { type: "decline" })}
+        >
+          {card.decline}
+        </button>
+        {about?.kind === "pr" ? (
+          <a className="btn ghost press" href={about.pr.url} target="_blank" rel="noreferrer">
+            <ExternalLink className="i s" />
+            GitHub
+          </a>
+        ) : null}
+      </div>
+      {err}
+    </div>
+  );
+}
+
+function PullRequest({ pr }: { pr: PullRequestFacts }) {
+  const checks = checksSummary(pr.checks);
+  return (
+    <div className="rows pull">
+      <div className="prhead">
+        <span className="repo">
+          {pr.repo} #{pr.number}
+        </span>
+        <p className="prt">{pr.title}</p>
+        <span className="branches">
+          <code>{pr.head}</code>
+          <span aria-hidden="true">→</span>
+          <code>{pr.base}</code>
+        </span>
+      </div>
+      <div className="prstats">
+        <span className="add">+{pr.additions.toLocaleString()}</span>
+        <span className="del">−{pr.deletions.toLocaleString()}</span>
+        <span>
+          {pr.files} {pr.files === 1 ? "file" : "files"}
+        </span>
+        <span className={`checks ${checks.tone}`}>
+          <i />
+          {checks.text}
+        </span>
+      </div>
     </div>
   );
 }

@@ -49,7 +49,7 @@ export function answerItem(card: Card, answer: CardAnswer, botId: string, id: st
           ? "You said no"
           : `You let ${botId} use it ${answer.decision === "once" ? "once" : "from now on"}`
         : answer.type === "approve"
-          ? `You approved ${card.type === "approval" && card.action === "pay" ? card.confirm.replace(/^Pay\b\s*/i, "") : ""}`.trim()
+          ? approvedLine(card)
           : answer.type === "decline"
             ? "You said no"
             : answer.type === "handled"
@@ -58,6 +58,14 @@ export function answerItem(card: Card, answer: CardAnswer, botId: string, id: st
                 : "You handled it on your side"
               : null;
   return title ? { kind: "steps", id, botId, at, steps: [{ kind: "you", title }], open: false } : null;
+}
+
+function approvedLine(card: Card): string {
+  if (card.type !== "approval") return "You approved";
+  if (card.about?.kind === "pr") return `You approved merging PR #${card.about.pr.number}`;
+  if (card.about?.kind === "email") return `You approved sending "${card.about.email.subject}"`;
+  if (card.action === "pay") return `You approved ${card.confirm.replace(/^Pay\b\s*/i, "")}`.trim();
+  return "You approved";
 }
 
 function clock(ms: number) {
@@ -210,16 +218,29 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         .describe(
           "Exactly what will be submitted or sent, in Markdown: every quiz answer, the files and commit message, the email text. He reads it before approving.",
         ),
+      email: z
+        .object({
+          from: z.string().max(320).optional(),
+          to: z.array(z.string().max(320)).min(1).max(50),
+          cc: z.array(z.string().max(320)).max(50).default([]),
+          subject: z.string().max(400),
+          body: z.string().max(12000),
+        })
+        .optional()
+        .describe(
+          "For an email (action send): the sender, recipients, subject and exact words. The card shows it as the email he'll send; leave out preview.",
+        ),
       confirm: z.string().describe("Button text to approve, e.g. 'Pay $12.20' or 'Submit'"),
       decline: z.string().default("Not now"),
     }),
-    async run({ action, title, details, preview, confirm, decline }, ctx) {
+    async run({ action, title, details, preview, email, confirm, decline }, ctx) {
       show(ctx.botId, {
         type: "approval",
         action,
         title,
         rows: details.map((d): [string, string] => [d.label, d.value]),
         ...(preview ? { preview } : {}),
+        ...(email ? { about: { kind: "email" as const, email: { ...email, from: email.from ?? null } } } : {}),
         confirm,
         decline,
       });

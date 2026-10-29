@@ -28,6 +28,77 @@ test("approving a payment echoes the amount, and nothing odd when the button has
   ).toBe("You approved");
 });
 
+test("approving a merge or an email echoes which one", () => {
+  const facts = {
+    repo: "k/kriyan",
+    number: 9,
+    title: "Dark mode",
+    url: "https://github.com/k/kriyan/pull/9",
+    head: "dark",
+    base: "main",
+    additions: 1,
+    deletions: 0,
+    files: 1,
+    checks: { passed: 1, failed: 0, pending: 0 },
+  };
+  expect(
+    title({
+      type: "approval",
+      action: "merge",
+      title: "Merge?",
+      rows: [],
+      about: { kind: "pr", pr: facts, thread: "Dark mode" },
+      confirm: "Merge #9",
+      decline: "Don't",
+    }),
+  ).toBe("You approved merging PR #9");
+  expect(
+    title({
+      type: "approval",
+      action: "send",
+      title: "Send?",
+      rows: [],
+      about: { kind: "email", email: { from: null, to: ["a@b.c"], cc: [], subject: "PS4 extension", body: "Hi" } },
+      confirm: "Send",
+      decline: "Don't",
+    }),
+  ).toBe('You approved sending "PS4 extension"');
+});
+
+test("request_approval with an email posts it as an email card", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
+  log.append({
+    type: "bot.created",
+    bot: { id: "school", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+  });
+  const cards = createCards(log, () => "card-1");
+  const request = cards.tools.find((t) => t.name === "request_approval")!;
+  await request.run(
+    {
+      action: "send",
+      title: "Send the extension request to Professor Lee?",
+      details: [],
+      email: { to: ["lee@ncsu.edu"], cc: [], subject: "PS4 extension", body: "Could I have until Friday?" },
+      confirm: "Send",
+      decline: "Not now",
+    },
+    { botId: "school", signal: new AbortController().signal },
+  );
+  const item = log.state().bots.school?.items.find((i) => i.kind === "card");
+  expect(item?.kind === "card" && item.card).toEqual({
+    type: "approval",
+    action: "send",
+    title: "Send the extension request to Professor Lee?",
+    rows: [],
+    about: {
+      kind: "email",
+      email: { from: null, to: ["lee@ncsu.edu"], cc: [], subject: "PS4 extension", body: "Could I have until Friday?" },
+    },
+    confirm: "Send",
+    decline: "Not now",
+  });
+});
+
 test("a Duo card clears by itself once the watch says he's done, and the bot hears he handled it", async () => {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
   let done = false;

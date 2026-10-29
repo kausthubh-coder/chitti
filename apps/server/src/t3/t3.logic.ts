@@ -1,4 +1,4 @@
-import type { T3Thread } from "@chitti/core/protocol";
+import type { PullRequestFacts, T3Thread } from "@chitti/core/protocol";
 
 export type RawPullRequest = { url: string; number: number; state?: string };
 
@@ -68,4 +68,46 @@ export function threadNews(before: T3Thread | undefined, after: T3Thread, lastRe
   if (before?.status === "running" && after.status !== "running")
     return `[T3] ${name} finished its turn: ${after.status}.${after.pr ? ` PR #${after.pr.number} is ${after.pr.state}: ${after.pr.url}.` : ""}${reply}`;
   return null;
+}
+
+type RawCheck = { __typename?: string; status?: string; conclusion?: string | null; state?: string };
+
+export type RawPullRequestView = {
+  title: string;
+  headRefName: string;
+  baseRefName: string;
+  additions: number;
+  deletions: number;
+  changedFiles: number;
+  statusCheckRollup?: RawCheck[] | null;
+};
+
+const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
+const WAITING = new Set(["PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"]);
+
+export function pullRequestFacts(pr: { url: string; number: number }, view: RawPullRequestView): PullRequestFacts {
+  const checks = { passed: 0, failed: 0, pending: 0 };
+  for (const check of view.statusCheckRollup ?? []) {
+    const result =
+      check.__typename === "StatusContext"
+        ? check.state
+        : check.status === "COMPLETED"
+          ? check.conclusion
+          : check.status;
+    if (result && PASSED.has(result)) checks.passed++;
+    else if (!result || WAITING.has(result)) checks.pending++;
+    else checks.failed++;
+  }
+  return {
+    repo: pr.url.match(/github\.com\/([^/]+\/[^/]+)\/pull\//)?.[1] ?? "",
+    number: pr.number,
+    title: view.title,
+    url: pr.url,
+    head: view.headRefName,
+    base: view.baseRefName,
+    additions: view.additions,
+    deletions: view.deletions,
+    files: view.changedFiles,
+    checks,
+  };
 }

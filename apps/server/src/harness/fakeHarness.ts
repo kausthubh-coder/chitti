@@ -85,6 +85,7 @@ export class FakeHarness implements Harness {
     const work = /^work:\s*(.+)$/im.exec(text);
     const callMe = /^call me:\s*(.+)$/im.exec(text);
     const sendIt = /^send:\s*(.+)$/im.exec(text);
+    const email = /^email:\s*(.+?)\s*\|\s*(.+?)\s*\|\s*([\s\S]+)$/i.exec(text);
     const browse = /^browse:\s*(\d+)s$/im.exec(text);
     const phone = /^phone:\s*(phone_[a-z]+)\s+(\{[\s\S]*\})\s*$/im.exec(text);
     const react = /^react\s+(\S+)\s*([\s\S]*)$/i.exec(text);
@@ -133,6 +134,15 @@ export class FakeHarness implements Harness {
       reply = await callTool(request, "work", { task: work[1] });
     } else if (callMe) {
       reply = await callTool(request, "call_me", { reason: callMe[1] });
+    } else if (email) {
+      reply = await callTool(request, "request_approval", {
+        action: "send",
+        title: `Send "${email[1]}"?`,
+        details: [],
+        email: { to: email[2]!.split(/\s*,\s*/), subject: email[1], body: email[3] },
+        confirm: "Send",
+        decline: "Not now",
+      });
     } else if (sendIt) {
       reply = await callTool(request, "request_approval", {
         action: "send",
