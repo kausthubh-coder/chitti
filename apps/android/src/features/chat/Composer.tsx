@@ -110,7 +110,7 @@ export function Composer({
           flexWrap: "wrap",
           alignItems: "flex-end",
           gap: 10,
-          paddingHorizontal: 14,
+          paddingHorizontal: 20,
           paddingTop: 10,
           paddingBottom: insets.bottom + 12,
         }}
@@ -211,7 +211,7 @@ export function Composer({
               minHeight: 40,
               borderRadius: 20,
               overflow: "hidden",
-              backgroundColor: `${c.field}e6`,
+              backgroundColor: c.field,
               flexDirection: "row",
               alignItems: "flex-end",
               paddingLeft: 16,
@@ -229,12 +229,13 @@ export function Composer({
             pointerEvents="none"
             style={StyleSheet.absoluteFill}
           />
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: `${c.field}e0` }]} />
           <TextInput
             ref={input}
             value={text}
             onChangeText={update}
             placeholder={`Ask ${name}`}
-            placeholderTextColor={c.ink3}
+            placeholderTextColor={`${c.ink3}99`}
             multiline
             accessibilityLabel={`Message ${name}`}
             style={[TYPE.msg, { flex: 1, color: c.ink, maxHeight: 140, paddingVertical: 5 }]}

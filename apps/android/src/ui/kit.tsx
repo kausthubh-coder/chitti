@@ -32,20 +32,12 @@ export function useFloat(): ViewStyle {
     ? {
         borderWidth: StyleSheet.hairlineWidth,
         borderColor: "rgba(255,255,255,0.09)",
-        shadowColor: "#000",
-        shadowOpacity: 0.4,
-        shadowRadius: 12,
-        shadowOffset: { width: 0, height: 8 },
-        elevation: 6,
+        boxShadow: "0 6px 22px rgba(0,0,0,0.45)",
       }
     : {
         borderWidth: StyleSheet.hairlineWidth,
-        borderColor: "rgba(0,0,0,0.06)",
-        shadowColor: "#000",
-        shadowOpacity: 0.1,
-        shadowRadius: 10,
-        shadowOffset: { width: 0, height: 6 },
-        elevation: 4,
+        borderColor: "rgba(0,0,0,0.05)",
+        boxShadow: "0 4px 20px rgba(0,0,0,0.07)",
       };
 }
 
