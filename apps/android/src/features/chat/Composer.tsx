@@ -1,15 +1,20 @@
 import { quoteOf, type Talk } from "@chitti/core/chat.logic";
+import type { Attachment } from "@chitti/core/protocol";
+import { launchImageLibraryAsync } from "expo-image-picker";
 import { ArrowUp, Plus, Square, X } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Image, Pressable, ScrollView, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
-import { getClient } from "../../lib/store";
+import { getClient, getServer } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { Fab, T, useFloat } from "../../ui/kit";
 
 const drafts = new Map<string, string>();
+
+type Pending = Attachment & { uri: string };
+const pendingDrafts = new Map<string, Pending[]>();
 
 export function setDraft(botId: string, text: string) {
   drafts.set(botId, text);
@@ -32,6 +37,8 @@ export function Composer({
   const float = useFloat();
   const insets = useSafeAreaInsets();
   const [text, setText] = useState(() => drafts.get(botId) ?? "");
+  const [pending, setPending] = useState<Pending[]>(() => pendingDrafts.get(botId) ?? []);
+  const [note, setNote] = useState<string | null>(null);
   const input = useRef<TextInput>(null);
   useEffect(() => {
     if (replying) input.current?.focus();
@@ -40,15 +47,50 @@ export function Composer({
     setText(v);
     drafts.set(botId, v);
   };
+  const keep = (next: Pending[]) => {
+    setPending(next);
+    pendingDrafts.set(botId, next);
+  };
+  const attach = async () => {
+    const picked = await launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true });
+    if (picked.canceled) return;
+    setNote(picked.assets.length === 1 ? "Uploading…" : `Uploading ${picked.assets.length} images…`);
+    const added: Pending[] = [];
+    for (const asset of picked.assets) {
+      const name = asset.fileName ?? `photo-${Date.now()}.${asset.mimeType === "image/png" ? "png" : "jpg"}`;
+      const saved = await fetch(asset.uri)
+        .then((r) => r.blob())
+        .then((body) =>
+          fetch(`${getServer()}/api/bots/${botId}/files?name=${encodeURIComponent(name)}`, { method: "POST", body }),
+        )
+        .then((r) => (r.ok ? (r.json() as Promise<{ path: string }>) : null))
+        .catch(() => null);
+      if (!saved) {
+        setNote(`Couldn't upload ${name}.`);
+        keep([...(pendingDrafts.get(botId) ?? []), ...added]);
+        return;
+      }
+      added.push({ path: saved.path, uri: asset.uri });
+    }
+    setNote(null);
+    keep([...(pendingDrafts.get(botId) ?? []), ...added]);
+  };
   const send = () => {
     const value = text.trim();
-    if (!value) return;
+    if (!value && !pending.length) return;
     update("");
+    keep([]);
     feel.commit();
-    getClient().send({ type: "chat.send", botId, text: value, ...(replying ? { replyTo: replying.id } : {}) });
+    getClient().send({
+      type: "chat.send",
+      botId,
+      text: value,
+      ...(pending.length ? { attachments: pending.map(({ path }) => ({ path })) } : {}),
+      ...(replying ? { replyTo: replying.id } : {}),
+    });
     onCancelReply();
   };
-  const showSend = text.trim().length > 0;
+  const showSend = text.trim().length > 0 || pending.length > 0;
   return (
     <KeyboardStickyView
       offset={{ closed: 0, opened: insets.bottom }}
@@ -114,7 +156,47 @@ export function Composer({
             </View>
           </View>
         ) : null}
-        <Fab label="Add" size={48}>
+        {note ? (
+          <View style={{ width: "100%", paddingLeft: 58 }}>
+            <T v="meta" color={c.ink3}>
+              {note}
+            </T>
+          </View>
+        ) : null}
+        {pending.length ? (
+          <ScrollView
+            horizontal
+            accessibilityLabel="Attachments"
+            style={{ width: "100%" }}
+            contentContainerStyle={{ gap: 8, paddingLeft: 58 }}
+          >
+            {pending.map((a) => (
+              <View key={a.path} style={[{ width: 64, height: 64, borderRadius: 14, overflow: "hidden" }, float]}>
+                <Image source={{ uri: a.uri }} style={{ width: 64, height: 64 }} accessibilityLabel={a.path} />
+                <Pressable
+                  onPress={() => keep(pending.filter((p) => p.path !== a.path))}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${a.path.split("/").at(-1)}`}
+                  hitSlop={10}
+                  style={{
+                    position: "absolute",
+                    top: 4,
+                    right: 4,
+                    width: 24,
+                    height: 24,
+                    borderRadius: 12,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: "rgba(0,0,0,0.55)",
+                  }}
+                >
+                  <X size={14} color="#fff" strokeWidth={2} />
+                </Pressable>
+              </View>
+            ))}
+          </ScrollView>
+        ) : null}
+        <Fab label="Attach images" size={48} onPress={attach}>
           <Plus size={21} color={c.ink} strokeWidth={1.75} />
         </Fab>
         <View
