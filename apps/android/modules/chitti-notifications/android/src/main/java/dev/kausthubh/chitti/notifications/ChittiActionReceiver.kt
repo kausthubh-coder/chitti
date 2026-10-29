@@ -56,7 +56,9 @@ class ChittiActionReceiver : BroadcastReceiver() {
           }
           else -> return@Thread
         }
-        if (failed == null) ChittiNotifications.cancelAlert(app, itemId)
+        if (failed == null && typed != null && intent.action == ACTION_CODE) ChittiNotifications.answeredInline(app, itemId, "the code")
+        else if (failed == null && typed != null) ChittiNotifications.answeredInline(app, itemId, typed)
+        else if (failed == null) ChittiNotifications.cancelAlert(app, itemId)
         else ChittiNotifications.answerFailed(app, itemId, failed)
       } finally {
         pending.finish()

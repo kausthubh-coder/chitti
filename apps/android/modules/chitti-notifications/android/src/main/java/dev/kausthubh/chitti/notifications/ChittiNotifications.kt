@@ -183,12 +183,12 @@ object ChittiNotifications {
             putExtra("answer", action.getJSONObject("answer").toString())
           },
         )
-        "code" -> if (!inline) null else NotificationCompat.Action.Builder(
+        "code" -> if (!inline) NotificationCompat.Action(0, label, openIntent(context, "/b/$botId", requestCode)) else NotificationCompat.Action.Builder(
           0,
           label,
           actionIntent(context, ChittiActionReceiver.ACTION_CODE, botId, itemId, requestCode, mutable = true) {},
         ).addRemoteInput(RemoteInput.Builder(ChittiActionReceiver.KEY_TEXT).setLabel(label).build()).build()
-        "choices" -> if (!inline) null else {
+        "choices" -> if (!inline) NotificationCompat.Action(0, label, openIntent(context, "/b/$botId", requestCode)) else {
           val options = action.optJSONArray("options") ?: JSONArray()
           val labels = (0 until options.length()).map { options.getJSONObject(it).optString("label") }
           NotificationCompat.Action.Builder(
@@ -234,6 +234,21 @@ object ChittiNotifications {
     val launch = context.packageManager.getLaunchIntentForPackage(app) ?: return openIntent(context, path, requestCode)
     launch.flags = Intent.FLAG_ACTIVITY_NEW_TASK
     return PendingIntent.getActivity(context, requestCode, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  }
+
+  fun answeredInline(context: Context, itemId: String, said: String) {
+    val data = shownAlerts.remove(itemId) ?: return cancelAlert(context, itemId)
+    val face = Face.parse(data["face"]) ?: Face("blue", 0, "need")
+    val builder = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+      .setSmallIcon(R.drawable.chitti_face_work)
+      .setLargeIcon(ChittiFaces.face(face.copy(mood = "done"), 192))
+      .setSubText(data["bot_name"] ?: data["bot_id"])
+      .setContentTitle(data["title"] ?: "")
+      .setContentText("Sent: $said")
+      .setOnlyAlertOnce(true)
+      .setGroup("chitti-alerts")
+      .setTimeoutAfter(2_500)
+    notify(context, ALERT_TAG, itemId.hashCode(), builder)
   }
 
   fun answerFailed(context: Context, itemId: String, why: String) {
