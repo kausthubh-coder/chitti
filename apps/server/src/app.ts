@@ -72,6 +72,7 @@ export type AppOptions = {
   kriyan?: { client: Kriyan; auth: KriyanAuth | null } | null;
   ask?: Ask;
   compactAfterMs?: number;
+  holdReportsMs?: number;
   t3Db?: string;
   t3?: T3Options | null;
   report?: (line: string) => void;
@@ -105,7 +106,8 @@ export function createChitti(options: AppOptions) {
       cutOff.push(s.bot.id);
       log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
     }
-    if (s.work) log.append({ type: "work.ended", botId: s.bot.id, workId: s.work.id, status: "interrupted" });
+    for (const w of s.works ?? [])
+      log.append({ type: "work.ended", botId: s.bot.id, workId: w.id, status: "interrupted" });
     if (s.call) log.append({ type: "call.ended", botId: s.bot.id, callId: s.call.id, status: "ended" });
     closeEnded(s.bot.id);
   }
@@ -168,6 +170,7 @@ export function createChitti(options: AppOptions) {
     report: options.report,
     onLimits: (limits) => ledger.record(limits),
     compactAfterMs: options.compactAfterMs,
+    holdReportsMs: options.holdReportsMs,
   });
   const calls = createCalls({
     log,

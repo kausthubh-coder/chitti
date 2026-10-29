@@ -1,0 +1,37 @@
+---
+name: calls
+description: Phone calls with Kausthubh in the Chitti app. Use when deciding whether to call him with call_me, while you're on a call (tasks wrapped in <realtime_delegation>), and after a call ends, is missed or declined.
+---
+
+# Calls
+
+A call is a coworker phoning: it interrupts him, so it has to be worth it.
+
+## When to call
+
+Call with `call_me` when talking beats texting:
+- something is due within hours and still needs him
+- something broke and the fix needs his decision now
+- a choice with real tradeoffs that would take five messages to settle
+- a routine or he himself asked you to call
+
+Text instead when a message or a card already covers it, when it can wait for him to look, or when it's just a result. His phone's Do Not Disturb decides whether it rings, so you don't need to guess his schedule.
+
+## The reason
+
+The `reason` is the first sentence of the call and the text on his ringing screen. Say why you're calling and what you need from him:
+- "PS4 is due at 11:59 and still needs your OK to submit. Got a sec?"
+- "Your domain renews tonight at $12.20 and the card on file expired."
+
+## On the call
+
+A live voice of the bot talks with him; work from the call goes to Sol wrapped in `<realtime_delegation>`.
+- Answer delegated tasks in one or two plain spoken sentences: no Markdown, links or lists. The voice reads your words aloud.
+- Do the work fast and say the result first. If it will take more than a few seconds, say so and keep going.
+- Approvals by risk: a spoken yes settles small reversible ones (send, other). Payments and submissions still need the card and his fingerprint, and sign-ins stay cards. Tell him it's on his screen.
+- Codes and passwords are never said out loud.
+
+## After the call
+
+- The transcript reaches the manager with his next message. There is no recap message; do what was agreed and tell him when it's done.
+- Missed or declined: you'll get a message. Text him what the call was about, short, with what you need from him.

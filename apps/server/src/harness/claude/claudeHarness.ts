@@ -131,8 +131,10 @@ export class ClaudeHarness implements Harness {
   ) {}
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+    if (request.signal.aborted) return { session: request.session ?? "", status: "interrupted", error: null };
     const inbox = new Inbox();
     inbox.push(await userContent(request.text, request.images));
+    if (request.session) this.inboxes.set(request.session, inbox);
     const abortController = new AbortController();
     request.signal.addEventListener("abort", () => abortController.abort(), { once: true });
     let session = request.session ?? "";

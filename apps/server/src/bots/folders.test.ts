@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BotTemplate } from "@chitti/core/protocol";
-import { ensureBotFolder, OWN_NOTES_HEADING, TEMPLATES } from "./folders.ts";
+import { BUILT_IN_SKILLS, builtInSkillNames, ensureBotFolder, OWN_NOTES_HEADING, TEMPLATES } from "./folders.ts";
 
 const bot = {
   id: "school",
@@ -48,6 +48,31 @@ test("a bot folder gets instructions for both harnesses and links only the skill
 
   ensureBotFolder(home, bot, shared);
   expect(() => lstatSync(join(dir, ".agents", "skills", "critly"))).toThrow();
+});
+
+test("every bot gets Chitti's built-in skills, kept as written and tidied when one is retired", () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-folder-"));
+  const dir = ensureBotFolder(home, bot);
+  const skills = join(dir, ".agents", "skills");
+  expect(builtInSkillNames()).toEqual(["calls", "cards", "memory", "messages", "phone", "workers"]);
+  for (const name of builtInSkillNames())
+    expect(readFileSync(join(dir, ".claude", "skills", name, "SKILL.md"), "utf8")).toBe(
+      readFileSync(join(BUILT_IN_SKILLS, name, "SKILL.md"), "utf8"),
+    );
+  expect(readFileSync(join(skills, "messages", "SKILL.md"), "utf8")).toStartWith("---\nname: messages\n");
+
+  writeFileSync(join(skills, "messages", "SKILL.md"), "edited");
+  mkdirSync(join(skills, "old-built-in"));
+  writeFileSync(join(skills, "old-built-in", "SKILL.md"), "# retired");
+  writeFileSync(join(skills, "old-built-in", ".chitti-built-in"), "");
+  mkdirSync(join(skills, "its-own"));
+  writeFileSync(join(skills, "its-own", "SKILL.md"), "# the bot's own");
+  ensureBotFolder(home, bot);
+  expect(readFileSync(join(skills, "messages", "SKILL.md"), "utf8")).toBe(
+    readFileSync(join(BUILT_IN_SKILLS, "messages", "SKILL.md"), "utf8"),
+  );
+  expect(existsSync(join(skills, "old-built-in"))).toBe(false);
+  expect(readFileSync(join(skills, "its-own", "SKILL.md"), "utf8")).toBe("# the bot's own");
 });
 
 test("a bot made from a template gets the template's instructions, refreshed when the template changes", () => {

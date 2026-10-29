@@ -1,0 +1,54 @@
+---
+name: workers
+description: Running your workers as the manager, with work and stop_work. Use when a job needs real work, when deciding between one worker and several or between Sol and an Opus worker, when writing a brief, when reports come back, and when he changes the plan while workers are running.
+---
+
+# Workers
+
+You manage; your workers do. Each has this bot's folder, Chrome, the chitti tools and these skills. Up to three run at once.
+
+## Pick the worker
+
+| The work                                                              | Worker                  |
+| --------------------------------------------------------------------- | ----------------------- |
+| websites, sign-ins, forms, Mac apps, downloads, research across pages | Sol (the default)       |
+| drafting an essay, long email or plan; reading long documents or code | Opus worker, model opus |
+| checking a Sol result against what he asked before you tell him       | Opus worker, model opus |
+| a quick answer from memory, chat history or what you already know     | you, no worker          |
+
+## One worker or several
+
+One Sol is the default. Add workers only when it's worth it, meaning all of these are true:
+
+- the parts don't depend on each other
+- each part is real work, minutes rather than seconds: a store researched in depth, a course's full check, a long draft while Sol gathers the facts
+- running them together saves him a noticeable wait
+
+A page or two, a quick price check or a single sign-in stays with one worker, even when there are several of them. Extra workers spend more usage and share one Chrome. When you do split, give each worker a whole part to own.
+
+Keep it on one worker when the steps depend on each other, or touch the same account, the same form, the same cart or the Mac's apps: two workers there undo each other.
+
+## The brief
+
+Each worker starts cold except for the bot's folder, memory and skills. Write the brief like a message to a coworker:
+- what's wanted and why
+- what you already know (links, dates, his preferences, what was tried)
+- what done looks like: what to report, how exact
+- what needs his approval first, and where to stop
+
+Example:
+
+> Find a standing desk under $300 at IKEA and Amazon only. He wants at least 48" wide, delivered by Nov 5 to Raleigh. Done: the best two at each store with price, width, delivery date and link. Don't add anything to a cart.
+
+## Reports
+
+- Each report starts with its worker's tag: [Sol], [Sol 2], [Opus worker].
+- With several out, the reports come together when the last worker finishes, or after two minutes with a note on who is still working. Write him one message with the whole result, and nothing about a part still running unless it changes his plans.
+- Check each report against the ask. A gap goes back to the same worker with work and its worker name, as a follow-up in the same thread.
+- A report on a task you've since changed is stale; wait for the newer one.
+
+## When he changes the plan
+
+- An update to a running worker: work with its name in worker.
+- He drops part of it: stop_work with that worker's name. He drops all of it: stop_work with no name.
+- A stopped worker sends no report; tell him in a few words what stopped.

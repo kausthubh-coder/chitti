@@ -291,9 +291,23 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         call: s.call?.id === event.callId ? null : s.call,
       };
     case "work.started":
-      return { ...s, work: { id: event.workId, task: event.task, startedAt: event.at } };
+      return {
+        ...s,
+        works: [
+          ...(s.works ?? []),
+          {
+            id: event.workId,
+            task: event.task,
+            worker: event.worker ?? "sol",
+            harness: event.harness ?? "codex",
+            startedAt: event.at,
+          },
+        ],
+      };
     case "work.ended":
-      return s.work?.id === event.workId ? { ...s, work: null } : s;
+      return s.works?.some((w) => w.id === event.workId)
+        ? { ...s, works: s.works.filter((w) => w.id !== event.workId) }
+        : s;
     default:
       return s;
   }

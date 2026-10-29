@@ -6,7 +6,15 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!docs", "!**/dist", "!apps/android/android", "!apps/android/ios", "!**/*.gen.*"]
+    "includes": [
+      "**",
+      "!docs",
+      "!**/dist",
+      "!apps/android/android",
+      "!apps/android/ios",
+      "!**/*.gen.*",
+      "!apps/server/src/bots/skills"
+    ]
   },
   "formatter": {
     "indentStyle": "space",

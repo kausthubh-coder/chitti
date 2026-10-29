@@ -83,6 +83,8 @@ export class FakeHarness implements Harness {
     const blocked = /^blocked:\s*(.+)$/im.exec(text);
     const submit = /^submit:\s*(.+?)\s*\|\s*([\s\S]+)$/i.exec(text);
     const work = /^work:\s*(.+)$/im.exec(text);
+    const split = /^split:\s*(.+)$/im.exec(text);
+    const draft = /^draft:\s*(.+)$/im.exec(text);
     const callMe = /^call me:\s*(.+)$/im.exec(text);
     const sendIt = /^send:\s*(.+)$/im.exec(text);
     const email = /^email:\s*(.+?)\s*\|\s*(.+?)\s*\|\s*([\s\S]+)$/i.exec(text);
@@ -130,6 +132,12 @@ export class FakeHarness implements Harness {
         confirm: "Submit",
         decline: "Not yet",
       });
+    } else if (split) {
+      const said: string[] = [];
+      for (const task of split[1]!.split(/\s*\|\s*/)) said.push(await callTool(request, "work", { task }));
+      reply = said.join("\n");
+    } else if (draft) {
+      reply = await callTool(request, "work", { task: draft[1], model: "opus" });
     } else if (work) {
       reply = await callTool(request, "work", { task: work[1] });
     } else if (callMe) {

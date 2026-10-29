@@ -457,7 +457,14 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("t3.thread"), thread: T3Thread }),
   z.object({ type: z.literal("tool.used"), use: ToolUse }),
   z.object({ type: z.literal("device.registered"), device: Device }),
-  z.object({ type: z.literal("work.started"), botId: z.string(), workId: z.string(), task: z.string() }),
+  z.object({
+    type: z.literal("work.started"),
+    botId: z.string(),
+    workId: z.string(),
+    task: z.string(),
+    worker: z.string().optional(),
+    harness: HarnessName.optional(),
+  }),
   z.object({
     type: z.literal("work.ended"),
     botId: z.string(),
@@ -617,10 +624,12 @@ export type BotState = {
   turn: { id: string; harness: HarnessName; startedAt: number } | null;
   harness: HarnessName | null;
   sessions: Partial<Record<HarnessName, SessionState>>;
-  work?: { id: string; task: string; startedAt: number } | null;
+  works?: WorkState[];
   heardAt?: number;
   call?: { id: string; status: "ringing" | "live"; at: number } | null;
 };
+
+export type WorkState = { id: string; task: string; worker: string; harness: HarnessName; startedAt: number };
 
 export type SessionState = {
   session: string;
