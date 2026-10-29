@@ -85,3 +85,34 @@ test("a bot that reads another bot's memory sees those facts too, and other bots
   expect(recall(withStudy, "study", "courses").map((f) => f.id)).toEqual(["c"]);
   expect(factsFor(withStudy, "inbox").map((f) => f.id)).toEqual(["b", "d", "a"]);
 });
+
+test("the nightly tidy never adds or rewrites a rule about using AI", () => {
+  const add = {
+    kind: "add" as const,
+    factIds: [],
+    scope: "team",
+    text: "Using Copilot on CSC 217 labs is misconduct.",
+  };
+  expect(tidyEvents(state, add, 9, () => "x")).toEqual([]);
+  expect(
+    tidyEvents(
+      state,
+      { kind: "rewrite", factIds: ["c"], text: "Courses: Econ 201, CS 220; AI is banned in all." },
+      9,
+      () => "x",
+    ),
+  ).toEqual([]);
+  expect(tidyEvents(state, { ...add, text: "CSC 217 labs are done in teams of 2-3." }, 9, () => "x")).toEqual([
+    {
+      type: "fact.added",
+      fact: {
+        id: "x",
+        scope: "team",
+        text: "CSC 217 labs are done in teams of 2-3.",
+        source: "learned from chat",
+        at: 9,
+        pinned: false,
+      },
+    },
+  ]);
+});
