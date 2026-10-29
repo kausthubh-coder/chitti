@@ -11,7 +11,7 @@ import {
 } from "@chitti/core/plugins.logic";
 import type { RuleAction, ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
-import { ArrowLeftRight, ChevronDown, Code2 } from "lucide-react-native";
+import { ArrowLeftRight, ChevronDown, Code2, Plus } from "lucide-react-native";
 import { useState } from "react";
 import { Linking, Pressable, TextInput, View } from "react-native";
 import { feel } from "../lib/haptics";
@@ -30,10 +30,14 @@ type AppStatus = {
   accounts: AccountStatus[];
   tools: number;
   state: "connected" | "expired" | "not-connected";
+  featured: boolean;
+  signIn: "oauth" | "token";
+  tokenPage: string | null;
 };
 type ViewData = {
   consoleUrl: string | null;
   apps: AppStatus[];
+  kriyan: { connected: boolean } | null;
   logins: { host: string; method: "passkey" | "password" }[];
   vault: { name: string; items: number };
 };
@@ -128,48 +132,105 @@ function AccountRow({ bots, app, account }: { bots: Bot[]; app: AppStatus; accou
   );
 }
 
+type ConnectResult = { url?: string; connected?: true; error?: string };
+
+async function connectVia(path: string, body: unknown, name: string): Promise<string> {
+  const res: ConnectResult = await fetch(`${getServer()}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  })
+    .then((r) => r.json() as Promise<ConnectResult>)
+    .catch(() => ({ error: "Couldn't reach the Mac." }));
+  if (res.url) {
+    Linking.openURL(res.url);
+    return `Finish signing in to ${name} in the browser.`;
+  }
+  if (res.connected) return `${name} is connected.`;
+  return res.error ?? "That didn't work. Try again.";
+}
+
+function Field(props: {
+  value: string;
+  onChangeText: (v: string) => void;
+  placeholder: string;
+  label: string;
+  secret?: boolean;
+}) {
+  const { c } = useTheme();
+  return (
+    <TextInput
+      value={props.value}
+      onChangeText={props.onChangeText}
+      placeholder={props.placeholder}
+      placeholderTextColor={c.ink2}
+      autoCapitalize="none"
+      autoCorrect={false}
+      secureTextEntry={props.secret}
+      accessibilityLabel={props.label}
+      style={{
+        flex: 1,
+        minHeight: 44,
+        borderRadius: 22,
+        paddingHorizontal: 16,
+        backgroundColor: c.bubble,
+        color: c.ink,
+      }}
+    />
+  );
+}
+
 function AddAccount({ app }: { app: AppStatus }) {
   const { c } = useTheme();
-  const [name, setName] = useState("");
+  const token = app.signIn === "token";
+  const [name, setName] = useState(app.accounts.length ? "" : "main");
+  const [secret, setSecret] = useState("");
   const [note, setNote] = useState<string | null>(null);
   const submit = async () => {
     setNote(null);
-    const res = await fetch(`${getServer()}/api/connections/accounts`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ app: app.key, name: name.trim().toLowerCase() }),
-    })
-      .then((r) => r.json() as Promise<{ url?: string; error?: string }>)
-      .catch(() => ({ error: "Couldn't reach the Mac." }) as { url?: string; error?: string });
-    if (res.url) {
-      setName("");
-      setNote(`Finish signing in to ${app.name} in the browser.`);
-      Linking.openURL(res.url);
-    } else setNote(res.error ?? "Connected.");
+    const account = name.trim().toLowerCase();
+    setNote(
+      await connectVia(
+        "/api/connections/accounts",
+        token ? { app: app.key, name: account, token: secret.trim() } : { app: app.key, name: account },
+        app.name,
+      ),
+    );
+    setSecret("");
   };
   return (
     <View style={{ gap: 8, paddingTop: 12 }}>
-      <T v="label">Add account</T>
+      <T v="label">{app.accounts.length ? "Add account" : `Connect ${app.name}`}</T>
+      <Field
+        value={name}
+        onChangeText={setName}
+        placeholder="Name it, like school"
+        label={`Name for the new ${app.name} account`}
+      />
       <View style={{ flexDirection: "row", gap: 8 }}>
-        <TextInput
-          value={name}
-          onChangeText={setName}
-          placeholder="Name it, like school"
-          placeholderTextColor={c.ink2}
-          autoCapitalize="none"
-          autoCorrect={false}
-          accessibilityLabel={`Name for the new ${app.name} account`}
-          style={{
-            flex: 1,
-            minHeight: 44,
-            borderRadius: 22,
-            paddingHorizontal: 16,
-            backgroundColor: c.bubble,
-            color: c.ink,
-          }}
+        {token ? (
+          <Field
+            value={secret}
+            onChangeText={setSecret}
+            placeholder={`Paste a ${app.name} token`}
+            label={`${app.name} token`}
+            secret
+          />
+        ) : null}
+        <Button
+          title={token ? "Connect" : "Sign in"}
+          onPress={submit}
+          disabled={!name.trim() || (token && !secret.trim())}
+          style={{ minHeight: 44, flexGrow: token ? 0 : 1 }}
         />
-        <Button title="Sign in" onPress={submit} disabled={!name.trim()} style={{ minHeight: 44 }} />
       </View>
+      {token && app.tokenPage ? (
+        <Pressable onPress={() => app.tokenPage && Linking.openURL(app.tokenPage)} accessibilityRole="link">
+          <T v="meta" color={c.ink2}>
+            Make a token on {app.name}, give it access to the repos the bots should use, and paste it here.
+          </T>
+        </Pressable>
+      ) : null}
       {note ? (
         <T v="meta" color={c.ink3}>
           {note}
@@ -178,6 +239,60 @@ function AddAccount({ app }: { app: AppStatus }) {
     </View>
   );
 }
+
+function ConnectMore({ more, consoleUrl }: { more: AppStatus[]; consoleUrl: string | null }) {
+  const { c } = useTheme();
+  const [url, setUrl] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  return (
+    <View style={{ paddingHorizontal: 16, paddingBottom: 14, backgroundColor: c.hover, gap: 10 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {more.map((app) => (
+          <Pressable
+            key={app.key}
+            onPress={async () =>
+              setNote(await connectVia("/api/connections/accounts", { app: app.key, name: "main" }, app.name))
+            }
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              minHeight: 40,
+              paddingHorizontal: 12,
+              borderRadius: 20,
+              backgroundColor: c.bubble,
+            }}
+          >
+            <Brand name={app.key} size={22} />
+            <T v="meta">{app.name}</T>
+          </Pressable>
+        ))}
+      </View>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Field value={url} onChangeText={setUrl} placeholder="Paste an MCP server URL" label="MCP server address" />
+        <Button
+          title="Sign in"
+          onPress={async () => setNote(await connectVia("/api/connections/servers", { url: url.trim() }, "the server"))}
+          disabled={!url.trim()}
+          style={{ minHeight: 44 }}
+        />
+      </View>
+      {note ? (
+        <T v="meta" color={c.ink3}>
+          {note}
+        </T>
+      ) : null}
+      {consoleUrl ? (
+        <Pressable onPress={() => Linking.openURL(consoleUrl)} accessibilityRole="link">
+          <T v="meta" color={c.ink2}>
+            A Google or Microsoft app, an API key or an OpenAPI spec? Add it in Executor.
+          </T>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 const ACTIONS: [RuleAction, string][] = [
   ["allow", "Allow"],
   ["ask", "Ask"],
@@ -397,6 +512,19 @@ export default function Connections() {
     (a) => (a.outcome === "approved" || a.outcome === "declined") && Date.now() - a.at < 7 * 86_400_000,
   ).length;
   const apps = v?.apps ?? [];
+  const listed = apps.filter((a) => a.featured || a.integration);
+  const more = apps.filter((a) => !a.featured && !a.integration);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const connect = async (app: AppStatus) => {
+    if (app.signIn === "token") return setOpen(app.key);
+    const expired = app.accounts.find((a) => a.state === "expired");
+    const note = await connectVia(
+      "/api/connections/accounts",
+      { app: app.key, name: expired?.name ?? "main" },
+      app.name,
+    );
+    setNotes((n) => ({ ...n, [app.key]: note }));
+  };
   const tiles: [string, string | number, boolean][] = [
     ["Accounts", v ? apps.filter((a) => a.state === "connected").length : "–", false],
     ["Tool calls today", today, false],
@@ -433,7 +561,7 @@ export default function Connections() {
       </View>
       <Section title="Accounts">
         <Panel>
-          {apps.map((app, i) => {
+          {listed.map((app, i) => {
             const users = bots.filter((b) => b.apps.some((a) => a === app.key || a.startsWith(`${app.key}/`)));
             const expanded = open === app.key;
             return (
@@ -456,12 +584,13 @@ export default function Connections() {
                     <T v="label" style={{ fontSize: 15 }}>
                       {app.name}
                     </T>
-                    <T v="meta" color={c.ink3} lines={1}>
-                      {!app.accounts.length
-                        ? "Not connected yet"
-                        : app.accounts.length === 1
-                          ? (app.accounts[0]!.identity ?? app.accounts[0]!.name)
-                          : `${app.accounts.length} accounts · ${app.accounts.map((a) => a.name).join(", ")}`}
+                    <T v="meta" color={c.ink3} lines={notes[app.key] ? 2 : 1}>
+                      {notes[app.key] ??
+                        (!app.accounts.length
+                          ? "Not connected yet"
+                          : app.accounts.length === 1
+                            ? (app.accounts[0]!.identity ?? app.accounts[0]!.name)
+                            : `${app.accounts.length} accounts · ${app.accounts.map((a) => a.name).join(", ")}`)}
                     </T>
                   </View>
                   <View style={{ flexDirection: "row" }}>
@@ -475,38 +604,36 @@ export default function Connections() {
                     <T v="meta" color={c.ink3}>
                       {app.tools} tools
                     </T>
-                  ) : (
+                  ) : expanded && app.signIn === "token" ? null : (
                     <Button
                       title={app.state === "expired" ? "Reconnect" : "Connect"}
-                      onPress={() => v?.consoleUrl && Linking.openURL(v.consoleUrl)}
+                      onPress={() => connect(app)}
                       style={{ minHeight: 36, paddingHorizontal: 12 }}
                     />
                   )}
                 </Pressable>
                 {expanded ? (
                   <View style={{ paddingHorizontal: 16, paddingBottom: 14, backgroundColor: c.hover, gap: 4 }}>
-                    {app.integration ? (
-                      <View
-                        style={{
-                          borderRadius: 14,
-                          backgroundColor: c.bg,
-                          borderWidth: 1,
-                          borderColor: c.line,
-                          marginTop: 4,
-                        }}
-                      >
-                        {app.accounts.map((a, i) => (
-                          <View key={a.name}>
-                            {i ? <Divider /> : null}
-                            <AccountRow bots={bots} app={app} account={a} />
-                          </View>
-                        ))}
-                        {app.accounts.length ? <Divider /> : null}
-                        <View style={{ paddingHorizontal: 14, paddingBottom: 12 }}>
-                          <AddAccount app={app} />
+                    <View
+                      style={{
+                        borderRadius: 14,
+                        backgroundColor: c.bg,
+                        borderWidth: 1,
+                        borderColor: c.line,
+                        marginTop: 4,
+                      }}
+                    >
+                      {app.accounts.map((a, i) => (
+                        <View key={a.name}>
+                          {i ? <Divider /> : null}
+                          <AccountRow bots={bots} app={app} account={a} />
                         </View>
+                      ))}
+                      {app.accounts.length ? <Divider /> : null}
+                      <View style={{ paddingHorizontal: 14, paddingBottom: 12 }}>
+                        <AddAccount app={app} />
                       </View>
-                    ) : null}
+                    </View>
                     <T v="cap" color={c.ink3} style={{ paddingTop: 12 }}>
                       Rules for {app.accounts.length > 1 ? `every ${app.name} account` : app.name}
                     </T>
@@ -524,6 +651,81 @@ export default function Connections() {
               </View>
             );
           })}
+          {v?.kriyan ? (
+            <View>
+              <Divider />
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 62, paddingHorizontal: 16 }}
+              >
+                <Brand name="kriyan" />
+                <View style={{ flex: 1 }}>
+                  <T v="label" style={{ fontSize: 15 }}>
+                    Kriyan
+                  </T>
+                  <T v="meta" color={c.ink3} lines={2}>
+                    {notes.kriyan ??
+                      (v.kriyan.connected
+                        ? "Connected. The school bot keeps your planner in sync."
+                        : "Not connected yet")}
+                  </T>
+                </View>
+                {v.kriyan.connected ? (
+                  <T v="meta" color={c.ink3}>
+                    Planner
+                  </T>
+                ) : (
+                  <Button
+                    title="Connect"
+                    onPress={async () => {
+                      const note = await connectVia("/api/kriyan/connect", {}, "Kriyan");
+                      setNotes((n) => ({ ...n, kriyan: note }));
+                    }}
+                    style={{ minHeight: 36, paddingHorizontal: 12 }}
+                  />
+                )}
+              </View>
+            </View>
+          ) : null}
+          <Divider />
+          <Pressable
+            onPress={() => setOpen(open === "+" ? null : "+")}
+            android_ripple={{ color: c.select }}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 12,
+              minHeight: 62,
+              paddingHorizontal: 16,
+              backgroundColor: open === "+" ? c.hover : "transparent",
+            }}
+          >
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: c.bubble,
+              }}
+            >
+              <Plus size={18} color={c.ink2} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <T v="label" style={{ fontSize: 15 }}>
+                Connect an account
+              </T>
+              <T v="meta" color={c.ink3} lines={1}>
+                {more.length
+                  ? `${more
+                      .slice(0, 3)
+                      .map((a) => a.name)
+                      .join(", ")} and more, or any MCP server`
+                  : "Any MCP server"}
+              </T>
+            </View>
+          </Pressable>
+          {open === "+" ? <ConnectMore more={more} consoleUrl={v?.consoleUrl ?? null} /> : null}
         </Panel>
       </Section>
       <PluginsSection bots={bots} />

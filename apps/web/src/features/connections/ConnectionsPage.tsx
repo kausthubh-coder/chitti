@@ -42,7 +42,16 @@ import { useState } from "react";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
-import { type AppStatus, addAccount, useConnections } from "./useConnections";
+import {
+  type AppStatus,
+  addAccount,
+  addServer,
+  type ConnectResult,
+  connectKriyan,
+  refreshConnections,
+  signInTab,
+  useConnections,
+} from "./useConnections";
 
 const GROUPS: ToolGroup[] = ["read", "write", "send", "delete"];
 const ACTIONS: { value: RuleAction; label: string }[] = [
@@ -125,25 +134,40 @@ function AccountRow({ app, account }: { app: AppStatus; account: AppStatus["acco
   );
 }
 
+function resultNote(result: ConnectResult, name: string) {
+  if (result.url) return `Finish signing in to ${name} in the new tab.`;
+  if (result.connected) return `${name} is connected.`;
+  return result.error ?? "That didn't work. Try again.";
+}
+
 function AddAccount({ app }: { app: AppStatus }) {
-  const [name, setName] = useState("");
-  const [open, setOpen] = useState(false);
+  const first = !app.accounts.length;
+  const token = app.signIn === "token";
+  const [name, setName] = useState(first ? "main" : "");
+  const [secret, setSecret] = useState("");
+  const [open, setOpen] = useState(first && token);
+  const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setNote(null);
-    const result = await addAccount(app.key, name.trim().toLowerCase());
-    if (result.url) {
-      window.open(result.url, "_blank", "noopener");
-      setNote(`Finish signing in to ${app.name} in the new tab.`);
-      setName("");
-    } else setNote(result.error ?? "Connected.");
+    setBusy(true);
+    const account = name.trim().toLowerCase();
+    const result = token
+      ? await addAccount(app.key, account, secret.trim())
+      : await signInTab(() => addAccount(app.key, account));
+    setBusy(false);
+    setNote(resultNote(result, app.name));
+    if (result.connected) {
+      setSecret("");
+      refreshConnections();
+    }
   };
   if (!open)
     return (
       <button type="button" className="acctadd" onClick={() => setOpen(true)}>
         <Plus className="i s" />
-        Add {app.accounts.length ? "another" : "an"} account
+        {first ? `Connect ${app.name}` : "Add another account"}
       </button>
     );
   return (
@@ -155,13 +179,36 @@ function AddAccount({ app }: { app: AppStatus }) {
         placeholder="Name it, like school or work"
         aria-label={`Name for the new ${app.name} account`}
       />
-      <button type="submit" className="btn pri" disabled={!name.trim()}>
-        Sign in
+      {token ? (
+        <input
+          className="in"
+          type="password"
+          autoComplete="off"
+          value={secret}
+          onChange={(e) => setSecret(e.target.value)}
+          placeholder={`Paste a ${app.name} token`}
+          aria-label={`${app.name} token`}
+        />
+      ) : null}
+      <button type="submit" className="btn pri" disabled={busy || !name.trim() || (token && !secret.trim())}>
+        {token ? "Connect" : "Sign in"}
       </button>
       <button type="button" className="btn ghost" onClick={() => setOpen(false)}>
         Cancel
       </button>
-      {note ? <p className="meta">{note}</p> : null}
+      {token && app.tokenPage ? (
+        <p className="meta">
+          <a href={app.tokenPage} target="_blank" rel="noopener noreferrer">
+            Make a token on {app.name}
+          </a>
+          , give it access to the repos the bots should use, and paste it here. Chitti keeps it in Executor.
+        </p>
+      ) : null}
+      {note ? (
+        <p className="meta" role="status">
+          {note}
+        </p>
+      ) : null}
     </form>
   );
 }
@@ -170,14 +217,12 @@ function AccountDetail({ app }: { app: AppStatus }) {
   const { state } = useChitti();
   return (
     <div className="detail">
-      {app.integration ? (
-        <div className="acctlist">
-          {app.accounts.map((account) => (
-            <AccountRow key={account.name} app={app} account={account} />
-          ))}
-          <AddAccount app={app} />
-        </div>
-      ) : null}
+      <div className="acctlist">
+        {app.accounts.map((account) => (
+          <AccountRow key={account.name} app={app} account={account} />
+        ))}
+        <AddAccount app={app} />
+      </div>
       <p className="dlabel">Rules for {app.accounts.length > 1 ? `every ${app.name} account` : app.name}</p>
       {GROUPS.map((group) => {
         const current = ruleFor(state, app.key, group);
@@ -489,6 +534,69 @@ function accountsLine(app: AppStatus) {
   return `${app.accounts.length} accounts · ${app.accounts.map((a) => a.name).join(", ")}`;
 }
 
+function ConnectMore({
+  more,
+  consoleUrl,
+  note,
+  onApp,
+  onServer,
+}: {
+  more: AppStatus[];
+  consoleUrl: string | null;
+  note: string | undefined;
+  onApp: (app: AppStatus) => void;
+  onServer: (url: string) => void;
+}) {
+  const [url, setUrl] = useState("");
+  return (
+    <div className="detail">
+      {more.length ? (
+        <div className="skills">
+          {more.map((app) => (
+            <button key={app.key} type="button" className="meth" onClick={() => onApp(app)}>
+              <Brand name={app.key} small />
+              {app.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <form
+        className="addacct"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onServer(url.trim());
+        }}
+      >
+        <input
+          className="in"
+          type="url"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder="Paste an MCP server URL"
+          aria-label="MCP server address"
+        />
+        <button type="submit" className="btn pri" disabled={!url.trim()}>
+          Sign in
+        </button>
+        {note ? (
+          <p className="meta" role="status">
+            {note}
+          </p>
+        ) : null}
+      </form>
+      {consoleUrl ? (
+        <p className="meta">
+          A Google or Microsoft app, an API key or an OpenAPI spec?{" "}
+          <a href={consoleUrl} target="_blank" rel="noopener noreferrer">
+            Add it in Executor
+          </a>
+          .
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function ConnectionsPage({ phone }: { phone: boolean }) {
   const view = useConnections();
   const { state } = useChitti();
@@ -503,7 +611,19 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
   const apps = view?.apps ?? [];
   const connected = apps.filter((a) => a.state === "connected").length;
   const needs = apps.filter((a) => a.state === "expired").length;
-  const connect = () => view?.consoleUrl && window.open(view.consoleUrl, "_blank", "noopener");
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const listed = apps.filter((a) => a.featured || a.integration);
+  const more = apps.filter((a) => !a.featured && !a.integration);
+  const signIn = async (key: string, name: string, start: () => Promise<ConnectResult>) => {
+    setNotes((n) => ({ ...n, [key]: "Opening the sign-in page…" }));
+    const result = await signInTab(start);
+    setNotes((n) => ({ ...n, [key]: resultNote(result, name) }));
+  };
+  const connect = (app: AppStatus) => {
+    if (app.signIn === "token") return setOpen(app.key);
+    const expired = app.accounts.find((a) => a.state === "expired");
+    return signIn(app.key, app.name, () => addAccount(app.key, expired?.name ?? "main"));
+  };
 
   return (
     <div className="page">
@@ -536,7 +656,7 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
           {view?.executorError ? <span className="bad">{view.executorError}</span> : null}
         </h3>
         <div className="panel">
-          {apps.map((app) => {
+          {listed.map((app) => {
             const users = bots.filter((b) => b.apps.some((a) => a === app.key || a.startsWith(`${app.key}/`)));
             const expanded = open === app.key;
             return (
@@ -551,7 +671,7 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
                     <Brand name={app.key} />
                     <span className="grow">
                       <b>{app.name}</b>
-                      <span>{accountsLine(app)}</span>
+                      <span>{notes[app.key] ?? accountsLine(app)}</span>
                     </span>
                     {users.length ? (
                       <span className="stack">
@@ -567,8 +687,8 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
                       </span>
                     ) : null}
                   </button>
-                  {app.state === "connected" ? null : (
-                    <button type="button" className="btn connect" onClick={connect} disabled={!view?.consoleUrl}>
+                  {app.state === "connected" || (expanded && app.signIn === "token") ? null : (
+                    <button type="button" className="btn connect" onClick={() => connect(app)}>
                       {app.state === "expired" ? "Reconnect" : "Connect"}
                     </button>
                   )}
@@ -577,43 +697,77 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
               </div>
             );
           })}
-          <button type="button" className="pr" onClick={connect} disabled={!view?.consoleUrl}>
-            <span className="logo plus">
-              <Plus className="i s" />
-            </span>
-            <span className="grow">
-              <b>Connect an account</b>
-              <span>Google, Microsoft, any MCP server or API, in Executor</span>
-            </span>
-          </button>
+          {view?.kriyan ? (
+            <div className="acct">
+              <div className="prrow">
+                <div className="pr">
+                  <Brand name="kriyan" />
+                  <span className="grow">
+                    <b>Kriyan</b>
+                    <span>
+                      {notes.kriyan ??
+                        (view.kriyan.connected
+                          ? "Connected. The school bot keeps assignments, classes and exams in sync."
+                          : "Not connected yet. The school bot's planner tools use it.")}
+                    </span>
+                  </span>
+                  {view.kriyan.connected ? (
+                    <span className="status">
+                      <i className="dot" />
+                      Planner
+                    </span>
+                  ) : null}
+                </div>
+                {view.kriyan.connected ? null : (
+                  <button
+                    type="button"
+                    className="btn connect"
+                    onClick={() => signIn("kriyan", "Kriyan", connectKriyan)}
+                  >
+                    Connect
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : null}
+          <div className="acct">
+            <button
+              type="button"
+              className="pr"
+              aria-expanded={open === "+"}
+              onClick={() => setOpen(open === "+" ? null : "+")}
+            >
+              <span className="logo plus">
+                <Plus className="i s" />
+              </span>
+              <span className="grow">
+                <b>Connect an account</b>
+                <span>
+                  {more.length
+                    ? `${more
+                        .slice(0, 3)
+                        .map((a) => a.name)
+                        .join(", ")} and more, or any MCP server`
+                    : "Any MCP server that lets apps sign in"}
+                </span>
+              </span>
+            </button>
+            {open === "+" ? (
+              <ConnectMore
+                more={more}
+                consoleUrl={view?.consoleUrl ?? null}
+                note={notes["+"]}
+                onApp={(app) => signIn("+", app.name, () => addAccount(app.key, "main"))}
+                onServer={(url) => signIn("+", "the server", () => addServer(url))}
+              />
+            ) : null}
+          </div>
         </div>
       </div>
 
       <PhoneSection />
 
       <PluginsSection />
-
-      {view?.kriyan ? (
-        <div className="sec">
-          <h3>
-            Planner
-            <span>kriyan, through its MCP server</span>
-          </h3>
-          <div className="panel">
-            <div className="pr">
-              <Brand name="kriyan" />
-              <span className="grow">
-                <b>kriyan</b>
-                <span>
-                  {view.kriyan.connected
-                    ? "Connected. The school bot keeps assignments, classes and exams in sync."
-                    : "Not connected yet. The school bot signs in to kriyan in Chitti's Chrome and asks you on a card when it needs you."}
-                </span>
-              </span>
-            </div>
-          </div>
-        </div>
-      ) : null}
 
       <div className="sec">
         <h3>Recent activity</h3>

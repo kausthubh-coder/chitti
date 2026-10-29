@@ -4,10 +4,20 @@ import { join } from "node:path";
 export type AuthMethod = {
   kind: string;
   template: string;
-  oauth?: { authorizationUrl: string } | null;
+  oauth?: { authorizationUrl?: string; discoveryUrl?: string } | null;
 };
 export type Integration = { slug: string; name: string; description: string; kind: string; authMethods?: AuthMethod[] };
 type OAuthClient = { owner: "org" | "user"; slug: string; grant: string; authorizationUrl: string };
+export type OAuthProbe = {
+  issuer?: string | null;
+  authorizationUrl: string;
+  tokenUrl: string;
+  resource?: string | null;
+  scopesSupported?: string[];
+  registrationEndpoint?: string | null;
+  tokenEndpointAuthMethodsSupported?: string[];
+};
+export type ServerAuth = "oauth" | "token";
 export type AddAccountResult = { url: string } | { connected: true } | { error: string };
 export type CompleteAccountResult = { integration: string; name: string; identity: string | null } | { error: string };
 export type Connection = {
@@ -26,7 +36,10 @@ export interface Executor {
   connections(): Promise<Connection[]>;
   tools(integration?: string): Promise<ExecutorTool[]>;
   call(path: string, args: unknown): Promise<CallResult>;
+  probe(url: string): Promise<OAuthProbe | null>;
+  addServer(slug: string, name: string, url: string, auth: ServerAuth): Promise<void>;
   addAccount(integration: string, name: string, redirectUri: string): Promise<AddAccountResult>;
+  addToken(integration: string, name: string, token: string): Promise<AddAccountResult>;
   completeAccount(state: string, code: string): Promise<CompleteAccountResult>;
   resume(executionId: string, action: "accept" | "decline"): Promise<CallResult>;
 }
@@ -57,7 +70,10 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json", ...(init.headers ?? {}) },
       signal: AbortSignal.timeout(60_000),
     });
-    if (!res.ok) throw new Error(`Executor answered ${res.status} for ${path}`);
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { message?: unknown } | null;
+      throw new Error(typeof body?.message === "string" ? body.message : `Executor answered ${res.status} for ${path}`);
+    }
     return (await res.json()) as T;
   };
   const toResult = (r: {
@@ -71,6 +87,8 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
     isError: Boolean(r.isError),
     executionId: r.structured?.executionId ?? null,
   });
+  const probe = (url: string) =>
+    api<OAuthProbe>("/oauth/probe", { method: "POST", body: JSON.stringify({ url }) }).catch(() => null);
   return {
     consoleUrl,
     integrations: async () => (await api<Integration[]>("/integrations")).filter((i) => i.slug !== ADMIN_INTEGRATION),
@@ -84,15 +102,55 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
       const code = `let call = tools; for (const p of ${path}) call = call[p]; return await call(${JSON.stringify(args ?? {})});`;
       return toResult(await api("/executions", { method: "POST", body: JSON.stringify({ code }) }));
     },
+    probe,
+    async addServer(slug, name, url, auth) {
+      await api("/mcp/servers", {
+        method: "POST",
+        body: JSON.stringify({
+          transport: "remote",
+          name,
+          endpoint: url,
+          slug,
+          ...(auth === "oauth"
+            ? { authenticationTemplate: [{ kind: "oauth2" }] }
+            : { auth: { kind: "header", headerName: "Authorization", prefix: "Bearer " } }),
+        }),
+      });
+    },
     async addAccount(integration, name, redirectUri) {
       const found = (await api<Integration[]>("/integrations")).find((i) => i.slug === integration);
+      const label = found?.name ?? integration;
       const method = found?.authMethods?.find((m) => m.kind === "oauth" && m.oauth);
-      if (!method?.oauth)
-        return { error: `${found?.name ?? integration} doesn't sign in with OAuth; add it in Executor.` };
-      const client = (await api<OAuthClient[]>("/oauth/clients")).find(
-        (c) => c.grant === "authorization_code" && c.authorizationUrl === method.oauth?.authorizationUrl,
-      );
-      if (!client) return { error: `No OAuth app for ${found?.name ?? integration} yet; add one in Executor.` };
+      if (!method?.oauth) return { error: `${label} doesn't sign in with OAuth; add it in Executor.` };
+      const discoveryUrl = method.oauth.discoveryUrl;
+      let client: Pick<OAuthClient, "slug" | "owner"> | undefined;
+      if (discoveryUrl) {
+        const discovered = await probe(discoveryUrl);
+        if (!discovered?.registrationEndpoint)
+          return { error: `${label} needs an app registered with it before anyone can sign in; add it in Executor.` };
+        const registered = await api<{ client: string }>("/oauth/clients/register-dynamic", {
+          method: "POST",
+          body: JSON.stringify({
+            owner: "org",
+            slug: `${integration}-chitti`,
+            issuer: discovered.issuer ?? null,
+            registrationEndpoint: discovered.registrationEndpoint,
+            authorizationUrl: discovered.authorizationUrl,
+            tokenUrl: discovered.tokenUrl,
+            resource: discovered.resource ?? null,
+            scopes: discovered.scopesSupported ?? [],
+            tokenEndpointAuthMethodsSupported: discovered.tokenEndpointAuthMethodsSupported,
+            clientName: "Chitti",
+            redirectUri,
+            originIntegration: integration,
+          }),
+        });
+        client = { owner: "org", slug: registered.client };
+      } else
+        client = (await api<OAuthClient[]>("/oauth/clients")).find(
+          (c) => c.grant === "authorization_code" && c.authorizationUrl === method.oauth?.authorizationUrl,
+        );
+      if (!client) return { error: `No OAuth app for ${label} yet; add one in Executor.` };
       const started = await api<{ status: string; authorizationUrl?: string }>("/oauth/start", {
         method: "POST",
         body: JSON.stringify({
@@ -106,6 +164,22 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
         }),
       });
       return started.authorizationUrl ? { url: started.authorizationUrl } : { connected: true };
+    },
+    async addToken(integration, name, token) {
+      const found = (await api<Integration[]>("/integrations")).find((i) => i.slug === integration);
+      const method = found?.authMethods?.find((m) => m.kind === "apikey");
+      if (!method) return { error: `${found?.name ?? integration} doesn't take a token; add it in Executor.` };
+      const made = await api<Connection>("/connections", {
+        method: "POST",
+        body: JSON.stringify({ owner: "org", name, integration, template: method.template, value: token }),
+      });
+      if (made.lastHealth && made.lastHealth.status !== "healthy") {
+        await api(`/connections/org/${encodeURIComponent(integration)}/${encodeURIComponent(name)}`, {
+          method: "DELETE",
+        });
+        return { error: `${found?.name ?? integration} didn't accept that token. Check it and paste it again.` };
+      }
+      return { connected: true };
     },
     async completeAccount(state, code) {
       try {
