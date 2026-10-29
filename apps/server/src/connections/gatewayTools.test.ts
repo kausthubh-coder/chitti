@@ -195,3 +195,24 @@ test("an approved draft that didn't change is sent", async () => {
     "gmail.org.school.gmail.users.drafts.send",
   ]);
 });
+
+test("a Bcc added to the draft while his card waits stops the send", async () => {
+  const { log, calls, cards, run, editDraft } = setup();
+  const pending = run(`${S}.drafts.send`, new AbortController().signal, { userId: "me", body: { id: "r-9" } });
+  await Bun.sleep(5);
+  const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
+  editDraft(
+    mime([
+      "To: ta@ncsu.edu",
+      "Bcc: someone@else.com",
+      "Subject: Lab section swap",
+      "",
+      "Can I move to Thursday's lab?",
+    ]),
+  );
+  cards.deliver(card.id, { type: "approve" });
+  expect(await pending).toBe(
+    "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.",
+  );
+  expect(calls).not.toContain("gmail.org.school.gmail.users.drafts.send");
+});
