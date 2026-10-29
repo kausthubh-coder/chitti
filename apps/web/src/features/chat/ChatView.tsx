@@ -2,7 +2,7 @@ import { botName } from "@chitti/core/bots.logic";
 import { activity, firstUnread, isTalk, placeItems, receipt, stepsLine, type Talk } from "@chitti/core/chat.logic";
 import type { BotState, ChatItem, Live } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
-import { ArrowDown, ChevronLeft, Monitor, Phone } from "lucide-react";
+import { ArrowDown, ChevronLeft, ChevronRight, Monitor, Phone } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti, useNow } from "../../lib/store";
@@ -228,20 +228,37 @@ export function ChatView({
           <ChevronLeft className="i" />
         </button>
       ) : null}
-      <button
-        type="button"
-        className="namepill"
-        onClick={onInfo}
-        aria-expanded={infoOpen}
-        aria-label={`${name}: details`}
-      >
-        <Avatar bot={s.bot} status={status} size={32} dot={false} />
-        <span className="names">
-          {name}
+      {phone ? (
+        <button
+          type="button"
+          className="namepill stack"
+          onClick={onInfo}
+          aria-expanded={infoOpen}
+          aria-label={`${name}: details`}
+        >
+          <Avatar bot={s.bot} status={status} size={52} dot={false} />
+          <span className="names">
+            {name}
+            <ChevronRight className="i s" />
+          </span>
           {doing ? <small>{doing}</small> : null}
-        </span>
-        {s.bot.task && !phone ? <span className="chip">{s.bot.task}</span> : null}
-      </button>
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="namepill"
+          onClick={onInfo}
+          aria-expanded={infoOpen}
+          aria-label={`${name}: details`}
+        >
+          <Avatar bot={s.bot} status={status} size={32} dot={false} />
+          <span className="names">
+            {name}
+            {doing ? <small>{doing}</small> : null}
+          </span>
+          {s.bot.task ? <span className="chip">{s.bot.task}</span> : null}
+        </button>
+      )}
       <span className="grow" />
       <button
         type="button"

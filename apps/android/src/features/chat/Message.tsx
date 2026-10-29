@@ -2,7 +2,7 @@ import { type Receipt, reactionGroups, replyLabel, type Talk } from "@chitti/cor
 import { HUMAN, type Quote } from "@chitti/core/protocol";
 import { Reply } from "lucide-react-native";
 import { useEffect, useRef } from "react";
-import { Image, Pressable, View } from "react-native";
+import { Image, Pressable, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   interpolate,
@@ -33,57 +33,56 @@ export function Bubble({ item, tail = false }: { item: Talk; tail?: boolean }) {
   const { c } = useTheme();
   const mine = item.kind === "user";
   const color = mine ? c.me : c.bubble;
-  return (
-    <View style={{ paddingHorizontal: 13, paddingVertical: 7, borderRadius: 18, backgroundColor: color }}>
-      {tail ? (
-        <Svg
-          width={24}
-          height={18}
-          viewBox="0 0 24 18"
-          pointerEvents="none"
-          style={{ position: "absolute", bottom: 0, ...(mine ? { right: -6 } : { left: -6 }) }}
-        >
-          <Path d={mine ? TAIL_RIGHT : TAIL_LEFT} fill={color} />
-        </Svg>
-      ) : null}
-      {item.kind === "user" && item.attachments?.length ? (
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            justifyContent: "flex-end",
-            gap: 6,
-            marginHorizontal: -10,
-            marginTop: -4,
-            marginBottom: item.text ? 6 : -4,
-          }}
-        >
-          {item.attachments.map((a) =>
-            /\.(png|jpe?g|gif|webp)$/i.test(a.path) ? (
-              <Image
-                key={a.path}
-                source={{
-                  uri: `${getServer()}/api/bots/${item.botId}/page/${a.path.split("/").map(encodeURIComponent).join("/")}`,
-                }}
-                accessibilityLabel={a.path.split("/").at(-1)}
-                resizeMode="cover"
-                style={{ width: 200, height: 150, borderRadius: 16, backgroundColor: c.bubble }}
-              />
-            ) : (
-              <T key={a.path} v="meta" color={c.onMe}>
-                📎 {a.path.split("/").at(-1)}
-              </T>
-            ),
-          )}
-        </View>
-      ) : null}
-      {mine ? (
-        item.text ? (
-          <T color={c.onMe}>{item.text}</T>
-        ) : null
-      ) : (
-        <Markdown text={item.text} color={c.ink} botId={item.botId} />
+  const attachments = item.kind === "user" ? (item.attachments ?? []) : [];
+  const hasText = item.text.trim().length > 0;
+  const media = attachments.length ? (
+    <View style={{ alignItems: mine ? "flex-end" : "flex-start", gap: 4, marginBottom: hasText ? 4 : 0 }}>
+      {attachments.map((a) =>
+        /\.(png|jpe?g|gif|webp)$/i.test(a.path) ? (
+          <Image
+            key={a.path}
+            source={{
+              uri: `${getServer()}/api/bots/${item.botId}/page/${a.path.split("/").map(encodeURIComponent).join("/")}`,
+            }}
+            accessibilityLabel={a.path.split("/").at(-1)}
+            resizeMode="cover"
+            style={{ width: 240, height: 180, maxWidth: "100%", borderRadius: 18, backgroundColor: c.bubble }}
+          />
+        ) : (
+          <View
+            key={a.path}
+            style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18, backgroundColor: c.bubble }}
+          >
+            <T v="msgMeta">📎 {a.path.split("/").at(-1)}</T>
+          </View>
+        ),
       )}
+    </View>
+  ) : null;
+  if (!hasText) return media;
+  return (
+    <View style={{ alignItems: mine ? "flex-end" : "flex-start" }}>
+      {media}
+      <View style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 18, backgroundColor: color }}>
+        {tail ? (
+          <Svg
+            width={24}
+            height={18}
+            viewBox="0 0 24 18"
+            pointerEvents="none"
+            style={{ position: "absolute", bottom: 0, ...(mine ? { right: -6 } : { left: -6 }) }}
+          >
+            <Path d={mine ? TAIL_RIGHT : TAIL_LEFT} fill={color} />
+          </Svg>
+        ) : null}
+        {mine ? (
+          <T v="msg" color={c.onMe}>
+            {item.text}
+          </T>
+        ) : (
+          <Markdown text={item.text} color={c.ink} botId={item.botId} chat />
+        )}
+      </View>
     </View>
   );
 }
@@ -158,6 +157,7 @@ export function Message({
   onQuote: (id: string) => void;
 }) {
   const { c } = useTheme();
+  const screen = useWindowDimensions();
   const mine = item.kind === "user";
   const groups = reactionGroups(item.reactions);
   const bubble = useRef<View>(null);
@@ -245,7 +245,7 @@ export function Message({
               { name: "activate", label: "Reply" },
             ]}
             onAccessibilityAction={(e) => (e.nativeEvent.actionName === "longpress" ? hold() : onReply())}
-            style={{ maxWidth: "76%", opacity: hidden ? 0 : 1 }}
+            style={{ maxWidth: Math.min(screen.width * 0.72, 280), opacity: hidden ? 0 : 1 }}
           >
             <Bubble item={item} tail={last} />
             <Animated.View
@@ -258,7 +258,7 @@ export function Message({
             {groups.length ? <Badge groups={groups} mine={mine} /> : null}
           </View>
           {receipt ? (
-            <T v="meta" color={c.ink3} style={{ marginTop: 3, marginHorizontal: 4 }}>
+            <T v="msgMeta" color={c.ink3} style={{ marginTop: 3, marginHorizontal: 4 }}>
               {receipt}
             </T>
           ) : null}

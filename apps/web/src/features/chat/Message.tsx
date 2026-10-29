@@ -183,6 +183,11 @@ export function Message({
 }) {
   const mine = item.kind === "user";
   const groups = reactionGroups(item.reactions);
+  const media =
+    item.kind === "user" && item.attachments?.length ? (
+      <Attachments botId={item.botId} attachments={item.attachments} />
+    ) : null;
+  const mediaOnly = media !== null && !item.text.trim();
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
   const pressed = useRef(false);
   const line = useRef<HTMLDivElement>(null);
@@ -221,9 +226,10 @@ export function Message({
       {item.replyTo && !follows ? (
         <QuoteLine quote={item.replyTo} by={mine ? HUMAN : item.botId} present={present(item.replyTo.id)} />
       ) : null}
+      {media && !mediaOnly ? media : null}
       <div className="mline" ref={line}>
         <article
-          className={`msg${mine ? " me" : ""}`}
+          className={`msg${mine ? " me" : ""}${mediaOnly ? " media" : ""}`}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={cancelPress}
@@ -240,10 +246,8 @@ export function Message({
             openHere(true);
           }}
         >
-          {item.kind === "user" && item.attachments?.length ? (
-            <Attachments botId={item.botId} attachments={item.attachments} />
-          ) : null}
-          {mine ? item.text : <Markdown text={item.text} botId={item.botId} />}
+          {mediaOnly ? media : null}
+          {mediaOnly ? null : mine ? item.text : <Markdown text={item.text} botId={item.botId} />}
           {groups.length ? (
             <button
               type="button"

@@ -1,9 +1,10 @@
 import { quoteOf, type Talk } from "@chitti/core/chat.logic";
 import type { Attachment } from "@chitti/core/protocol";
+import { BlurView } from "expo-blur";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { ArrowUp, Plus, Square, X } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
-import { Image, Pressable, ScrollView, TextInput, View } from "react-native";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { Image, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
@@ -27,6 +28,7 @@ export function Composer({
   onHeight,
   replying,
   onCancelReply,
+  blurTarget,
 }: {
   botId: string;
   name: string;
@@ -34,8 +36,9 @@ export function Composer({
   onHeight: (height: number) => void;
   replying: Talk | null;
   onCancelReply: () => void;
+  blurTarget: RefObject<View | null>;
 }) {
-  const { c } = useTheme();
+  const { c, dark } = useTheme();
   const float = useFloat();
   const insets = useSafeAreaInsets();
   const [text, setText] = useState(() => drafts.get(botId) ?? "");
@@ -207,7 +210,8 @@ export function Composer({
               flex: 1,
               minHeight: 40,
               borderRadius: 20,
-              backgroundColor: c.field,
+              overflow: "hidden",
+              backgroundColor: `${c.field}e6`,
               flexDirection: "row",
               alignItems: "flex-end",
               paddingLeft: 16,
@@ -217,6 +221,14 @@ export function Composer({
             float,
           ]}
         >
+          <BlurView
+            blurTarget={blurTarget}
+            blurMethod="dimezisBlurViewSdk31Plus"
+            intensity={30}
+            tint={dark ? "systemChromeMaterialDark" : "systemChromeMaterialLight"}
+            pointerEvents="none"
+            style={StyleSheet.absoluteFill}
+          />
           <TextInput
             ref={input}
             value={text}
@@ -225,7 +237,7 @@ export function Composer({
             placeholderTextColor={c.ink3}
             multiline
             accessibilityLabel={`Message ${name}`}
-            style={[TYPE.body, { flex: 1, color: c.ink, maxHeight: 140, paddingVertical: 4.5 }]}
+            style={[TYPE.msg, { flex: 1, color: c.ink, maxHeight: 140, paddingVertical: 5 }]}
           />
           {showSend ? (
             <Pressable

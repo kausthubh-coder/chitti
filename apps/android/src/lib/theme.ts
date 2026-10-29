@@ -11,8 +11,15 @@ export const FONTS = {
   bold: "Figtree_700Bold",
 };
 
+export const MSG_FONTS = {
+  regular: "Inter_400Regular",
+  semibold: "Inter_600SemiBold",
+};
+
 export const TYPE = {
   body: { fontFamily: FONTS.regular, fontSize: 16, lineHeight: 23 },
+  msg: { fontFamily: MSG_FONTS.regular, fontSize: 17, lineHeight: 22, letterSpacing: -0.19, includeFontPadding: false },
+  msgMeta: { fontFamily: MSG_FONTS.regular, fontSize: 13, lineHeight: 18, includeFontPadding: false },
   label: { fontFamily: FONTS.medium, fontSize: 16, lineHeight: 22 },
   meta: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 18 },
   cap: { fontFamily: FONTS.medium, fontSize: 13, lineHeight: 18 },

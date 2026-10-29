@@ -1,5 +1,7 @@
 .cx {
   --font: "Figtree Variable", "Figtree", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-msg: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --t-msg: 400 15px / 21px var(--font-msg);
   --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", monospace;
   --t-meta: 400 12px / 16px var(--font);
   --t-cap: 500 12px / 16px var(--font);
@@ -1820,6 +1822,7 @@
 .cx.phone {
   height: 100%;
   --t-body: 400 16px / 23px var(--font);
+  --t-msg: 400 17px / 22px var(--font-msg);
   --t-label: 500 16px / 22px var(--font);
   --t-meta: 400 13px / 18px var(--font);
   --t-cap: 500 13px / 18px var(--font);
@@ -1858,7 +1861,18 @@
   padding-top: 50px;
   padding-bottom: 24px;
   z-index: 3;
-  background: linear-gradient(var(--bg) 62%, transparent);
+}
+.cx.phone .ptop.float::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -16px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(color-mix(in oklch, var(--bg) 92%, transparent) 45%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  -webkit-mask-image: linear-gradient(black 50%, transparent);
+  mask-image: linear-gradient(black 50%, transparent);
 }
 .cx.phone .ptop h2 {
   font: 600 28px / 34px var(--font);

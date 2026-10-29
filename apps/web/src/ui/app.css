@@ -293,43 +293,49 @@
 .cx .pscreen:has(.comp .tray) .chat {
   padding-bottom: 200px;
 }
-.cx .msg:has(> .atts) {
-  flex-wrap: wrap;
-}
-.cx .msg .atts {
-  flex: 0 0 calc(100% + 14px);
+.cx .atts {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-  margin: -1px -7px 6px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: min(82%, 300px);
 }
-.cx .msg .atts:only-child {
-  margin-bottom: -1px;
+.cx .mrow > .atts {
+  margin-bottom: 4px;
 }
-.cx .msg .atts .shot {
+.cx .atts .shot {
   display: block;
-  border-radius: 16px;
+  border-radius: 18px;
   overflow: hidden;
 }
-.cx .msg .atts .shot img {
+.cx .atts .shot img {
   display: block;
   width: 240px;
   max-width: 100%;
   height: auto;
-  aspect-ratio: 3 / 2;
+  max-height: 320px;
   object-fit: cover;
   background: var(--bubble);
 }
-.cx .msg .atts .doc {
+.cx .atts .doc {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
-  border-radius: 12px;
-  background: rgb(255 255 255 / 0.12);
-  color: inherit;
+  padding: 8px 12px;
+  border-radius: 18px;
+  background: var(--bubble);
+  color: var(--ink);
   font: var(--t-meta);
+}
+.cx .mline > .msg.media {
+  padding: 0;
+  background: none;
+}
+.cx .mline > .msg.media .atts {
+  max-width: none;
+}
+.cx .mrow.last > .mline > .msg.media::after {
+  display: none;
 }
 
 .cx .youmenu .seg3 button {
@@ -490,7 +496,7 @@
   padding-top: calc(env(safe-area-inset-top, 0px) + 8px);
 }
 .cx.phone .chat {
-  padding-top: calc(env(safe-area-inset-top, 0px) + 72px);
+  padding-top: calc(env(safe-area-inset-top, 0px) + 104px);
 }
 .cx.phone .comp {
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
@@ -536,12 +542,12 @@ html {
 }
 .cx .comp textarea {
   min-height: 36px;
-  padding: 7px 0;
+  padding: 7.5px 0;
 }
 .cx.phone .comp textarea {
   min-height: 44px;
   margin: -6px 0;
-  padding: 10.5px 0;
+  padding: 11px 0;
 }
 
 .cx .fact .acts .btn.on {
@@ -1039,7 +1045,7 @@ html {
   min-width: 0;
 }
 .cx.phone .mline {
-  max-width: 76%;
+  max-width: min(72%, 280px);
 }
 .cx .macts {
   position: absolute;
@@ -2177,4 +2183,71 @@ html {
 }
 .cx .pol:has(> .btn) {
   padding: 4px 0;
+}
+
+.cx .mline > .msg:not(.card),
+.cx .comp textarea {
+  font: var(--t-msg);
+  letter-spacing: -0.011em;
+}
+.cx .day,
+.cx .receipt {
+  font-family: var(--font-msg);
+}
+.cx .comp::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(transparent, color-mix(in oklch, var(--bg) 55%, transparent));
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  -webkit-mask-image: linear-gradient(transparent, black 55%);
+  mask-image: linear-gradient(transparent, black 55%);
+}
+.cx .comp .field,
+.cx .comp .fab {
+  background: color-mix(in oklch, var(--field) 72%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  backdrop-filter: blur(20px) saturate(1.8);
+}
+.cx.phone .namepill.stack {
+  position: absolute;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 2px);
+  transform: translateX(-50%);
+  flex-direction: column;
+  gap: 0;
+  height: auto;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.cx.phone .namepill.stack .names {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: -6px;
+  padding: 3px 8px 3px 12px;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--field) 80%, transparent);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow: var(--float);
+  font: 600 14px / 20px var(--font);
+}
+.cx.phone .namepill.stack .names .i {
+  color: var(--ink3);
+}
+.cx.phone .namepill.stack > small {
+  font: var(--t-meta);
+  color: var(--ink3);
+  margin-top: 2px;
+}
+.cx.phone button.namepill.stack:hover {
+  background: none;
+}
+.cx.phone .ptop.float:has(.stack) {
+  padding-bottom: 44px;
 }
