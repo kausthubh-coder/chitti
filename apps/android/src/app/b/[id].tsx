@@ -339,7 +339,7 @@ export default function Chat() {
             scrollEventThrottle={64}
             contentContainerStyle={{
               paddingTop: insets.top + barSpace + 114,
-              paddingBottom: composerHeight + keyboard.height + 8,
+              paddingBottom: composerHeight + keyboard.height + FADE,
               paddingHorizontal: 14,
               gap: 6,
             }}
