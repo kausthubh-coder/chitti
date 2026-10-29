@@ -9,7 +9,7 @@ import {
   pluginRuleGroups,
   togglePluginApp,
 } from "@chitti/core/plugins.logic";
-import type { RuleAction, ToolGroup } from "@chitti/core/protocol";
+import type { ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
 import { ArrowLeftRight, ChevronDown, Code2, Plus } from "lucide-react-native";
 import { useState } from "react";
@@ -21,6 +21,7 @@ import { Avatar } from "../ui/Avatar";
 import { Brand } from "../ui/Brand";
 import { Button, Divider, Panel, Section, T } from "../ui/kit";
 import { Page } from "../ui/Page";
+import { RulePicker } from "../ui/RulePicker";
 
 type AccountStatus = { name: string; identity: string | null; state: "connected" | "expired" };
 type AppStatus = {
@@ -289,68 +290,6 @@ function ConnectMore({ more, consoleUrl }: { more: AppStatus[]; consoleUrl: stri
           </T>
         </Pressable>
       ) : null}
-    </View>
-  );
-}
-
-const ACTIONS: [RuleAction, string][] = [
-  ["allow", "Allow"],
-  ["ask", "Ask"],
-  ["never", "Never"],
-];
-
-function RulePicker({
-  label,
-  where,
-  current,
-  pick,
-}: {
-  label: string;
-  where: string;
-  current: RuleAction;
-  pick: (a: RuleAction) => void;
-}) {
-  const { c } = useTheme();
-  return (
-    <View style={{ gap: 8, paddingVertical: 8 }}>
-      <T style={{ fontSize: 15 }}>{label}</T>
-      <View
-        style={{
-          flexDirection: "row",
-          gap: 2,
-          padding: 2,
-          borderRadius: 10,
-          backgroundColor: c.sunken,
-          borderWidth: 1,
-          borderColor: c.line,
-          alignSelf: "flex-start",
-        }}
-      >
-        {ACTIONS.map(([a, text]) => (
-          <Pressable
-            key={a}
-            onPress={() => {
-              feel.toggle();
-              pick(a);
-            }}
-            accessibilityLabel={`${text}: ${label} on ${where}`}
-            accessibilityState={{ selected: current === a }}
-            style={{
-              height: 34,
-              paddingHorizontal: 14,
-              borderRadius: 8,
-              justifyContent: "center",
-              backgroundColor: current === a ? c.bg : "transparent",
-              borderWidth: current === a ? 1 : 0,
-              borderColor: c.line2,
-            }}
-          >
-            <T v="cap" color={current === a ? (a === "ask" ? c.need : c.ink) : c.ink3}>
-              {text}
-            </T>
-          </Pressable>
-        ))}
-      </View>
     </View>
   );
 }

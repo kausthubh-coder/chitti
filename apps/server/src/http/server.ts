@@ -7,6 +7,7 @@ import {
   CallOffer,
   ClientMessage,
   Command,
+  NewLogin,
   PhoneResult,
   type Receipt,
   SecretSubmission,
@@ -18,6 +19,7 @@ import {
   AddAccountRequest,
   AddServerRequest,
   addAccount,
+  addLogin,
   addServer,
   completeAccount,
   connectionsView,
@@ -167,22 +169,22 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         return saved ? Response.json(saved) : new Response("no such bot", { status: 404 });
       }
       if (url.pathname === "/api/sign-in/secret" && req.method === "POST") {
-        const headers = { "cache-control": "no-store" };
-        if (req.headers.get("x-chitti") !== "1" || !sameOrigin(req) || req.headers.get("authorization"))
-          return Response.json({ ok: false, error: "Forbidden" }, { status: 403, headers });
-        if (Number(req.headers.get("content-length") ?? 0) > 16384)
-          return Response.json({ ok: false, error: "Form too large" }, { status: 413, headers });
-        const raw = await req.text();
-        if (raw.length > 16384) return Response.json({ ok: false, error: "Form too large" }, { status: 413, headers });
-        const input = SecretSubmission.safeParse(
-          await Promise.resolve()
-            .then(() => JSON.parse(raw))
-            .catch(() => null),
-        );
+        const form = await privateForm(req);
+        if (form instanceof Response) return form;
+        const input = SecretSubmission.safeParse(form);
         if (!input.success)
-          return Response.json({ ok: false, error: "Check the sign-in fields." }, { status: 400, headers });
+          return Response.json({ ok: false, error: "Check the sign-in fields." }, { status: 400, headers: NO_STORE });
         const result = (await chitti.signIns?.submit(input.data)) ?? { ok: false, error: "Sign-in is unavailable." };
-        return Response.json(result, { status: result.ok ? 200 : 409, headers });
+        return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
+      }
+      if (url.pathname === "/api/logins" && req.method === "POST") {
+        const form = await privateForm(req);
+        if (form instanceof Response) return form;
+        const input = NewLogin.safeParse(form);
+        if (!input.success)
+          return Response.json({ ok: false, error: "Check the login fields." }, { status: 400, headers: NO_STORE });
+        const result = await addLogin(chitti, input.data);
+        return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
       }
       if (url.pathname === "/api/calls" && req.method === "POST") {
         if (!sameOrigin(req)) return Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
@@ -342,6 +344,23 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
       },
     },
   });
+}
+
+const NO_STORE = { "cache-control": "no-store" };
+
+async function privateForm(req: Request): Promise<unknown> {
+  if (req.headers.get("x-chitti") !== "1" || !sameOrigin(req) || req.headers.get("authorization"))
+    return Response.json({ ok: false, error: "Forbidden" }, { status: 403, headers: NO_STORE });
+  if (Number(req.headers.get("content-length") ?? 0) > 16384)
+    return Response.json({ ok: false, error: "Form too large" }, { status: 413, headers: NO_STORE });
+  const raw = await req.text();
+  if (raw.length > 16384)
+    return Response.json({ ok: false, error: "Form too large" }, { status: 413, headers: NO_STORE });
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
 }
 
 function sameOrigin(req: Request) {

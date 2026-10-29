@@ -1963,3 +1963,16 @@ html {
 .cx .phead .rename .err {
   font-size: 14px;
 }
+.cx .polbot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cx .loginsearch {
+  width: 100%;
+  margin: 0 0 10px;
+}
+.cx .loginsearch::placeholder {
+  color: var(--ink2);
+}

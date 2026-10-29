@@ -1,8 +1,8 @@
-import type { ToolGroup } from "@chitti/core/protocol";
+import type { NewLogin, ToolGroup } from "@chitti/core/protocol";
 import { toolGroup } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import type { Chitti } from "../app.ts";
-import { hostOf } from "../logins/hosts.logic.ts";
+import { hostOf, signInHost } from "../logins/hosts.logic.ts";
 import { ACCOUNT_NAME, appStatuses, CATALOG, executorState, serverKey } from "./catalog.logic.ts";
 
 let cache: { at: number; value: Awaited<ReturnType<typeof build>> } | null = null;
@@ -42,12 +42,13 @@ async function build(chitti: Chitti) {
   const logins = items
     .filter((i) => i.category === "LOGIN" && i.host)
     .map((i) => ({
+      id: i.id,
       title: i.title,
+      account: i.account,
       host: i.host!,
       method: passkeySites.some((s) => i.host!.endsWith(s)) ? "passkey" : "password",
     }))
-    .filter((l, i, all) => all.findIndex((x) => x.host === l.host) === i)
-    .sort((a, b) => a.host.localeCompare(b.host));
+    .sort((a, b) => a.host.localeCompare(b.host) || (a.account ?? "").localeCompare(b.account ?? ""));
   return {
     consoleUrl: executor?.consoleUrl ?? null,
     executorError,
@@ -126,4 +127,15 @@ export async function completeAccount(chitti: Chitti, state: string | null, code
     return { error: "This sign-in link is incomplete. Start again from Connections." };
   cache = null;
   return chitti.executor.completeAccount(executorState(state), code);
+}
+
+export async function addLogin(chitti: Pick<Chitti, "logins">, request: NewLogin) {
+  if (!chitti.logins) return { ok: false as const, error: "1Password isn't set up on this Mac." };
+  const host = signInHost(request.host);
+  if (!host) return { ok: false as const, error: "Enter the website's address, like github.com." };
+  const saved = await chitti.logins.source.save(host, request).catch(() => null);
+  if (!saved) return { ok: false as const, error: "1Password didn't save it. Try again." };
+  if (!saved.created) return { ok: false as const, error: `A login for ${host} is already in the agent vault.` };
+  cache = null;
+  return { ok: true as const, host, id: saved.id };
 }

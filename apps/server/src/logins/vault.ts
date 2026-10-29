@@ -1,10 +1,17 @@
 import { spawn } from "node:child_process";
-import type { SecretSubmission } from "@chitti/core/protocol";
+import type { NewLogin } from "@chitti/core/protocol";
 import type { Cdp } from "./cdp.ts";
 import { exactHost, hostOf } from "./hosts.logic.ts";
 
-export type LoginItem = { id: string; title: string; host: string | null; hosts: string[]; category: string };
-export type LoginEntry = Extract<SecretSubmission, { type: "login" }>;
+export type LoginItem = {
+  id: string;
+  title: string;
+  account: string | null;
+  host: string | null;
+  hosts: string[];
+  category: string;
+};
+export type LoginEntry = Pick<NewLogin, "username" | "password" | "authenticator">;
 type Typed = { username: string; password: string } | { code: string };
 
 export interface Vault {
@@ -62,11 +69,19 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
       id: string;
       title: string;
       category: string;
+      additional_information?: string;
       urls?: { href: string }[];
     }[];
     const items = raw.map((i) => {
       const hosts = (i.urls ?? []).map((u) => hostOf(u.href)).filter((h): h is string => Boolean(h));
-      return { id: i.id, title: i.title, category: i.category, host: hosts[0] ?? null, hosts };
+      return {
+        id: i.id,
+        title: i.title,
+        account: /[\p{L}\p{N}]/u.test(i.additional_information ?? "") ? i.additional_information! : null,
+        category: i.category,
+        host: hosts[0] ?? null,
+        hosts,
+      };
     });
     cache = { at: Date.now(), items };
     return items;

@@ -24,7 +24,13 @@ export function fakeOp(logins: FakeLogin[] = []) {
     const [, verb, id] = args;
     if (verb === "list")
       return JSON.stringify(
-        logins.map((l) => ({ id: l.id, title: l.title, category: "LOGIN", urls: [{ href: l.url }] })),
+        logins.map((l) => ({
+          id: l.id,
+          title: l.title,
+          category: "LOGIN",
+          additional_information: l.username,
+          urls: [{ href: l.url }],
+        })),
       );
     if (verb === "create") {
       const template = JSON.parse(input!) as {
