@@ -7,7 +7,7 @@ export function createTidy(log: EventLog, ask: Ask, newId: () => string) {
   return async function tidy() {
     const state = log.state();
     const facts = Object.values(state.facts).filter((fact) => !fact.pinned);
-    if (facts.length < 2) return 0;
+    if (!facts.length) return 0;
     const now = Date.now();
     let applied = 0;
     for (const change of parseTidy(await ask(tidyPrompt(facts, now)), state)) {

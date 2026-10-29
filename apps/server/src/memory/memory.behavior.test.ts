@@ -313,6 +313,25 @@ test("the nightly tidy applies its changes at once and never shows the model a p
   log.close();
 });
 
+test("a lone unpinned fact next to pinned ones is still tidied", async () => {
+  const { log, id, add } = fixture();
+  const pinned = add("school", "Always ask before paying.", true);
+  const past = add("school", "The ST 370 midterm is Oct 20.");
+  let asked = 0;
+  const tidy = createTidy(
+    log,
+    async () => {
+      asked++;
+      return JSON.stringify({ changes: [{ kind: "forget", factIds: [past], text: null }] });
+    },
+    id,
+  );
+  expect(await tidy()).toBe(1);
+  expect(asked).toBe(1);
+  expect(Object.keys(log.state().facts)).toEqual([pinned]);
+  log.close();
+});
+
 test("suggestions left from before memory managed itself are applied when the server starts", () => {
   const { log, id, add } = fixture();
   const a = add("school", "Prefers brief answers.");
