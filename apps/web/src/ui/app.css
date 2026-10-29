@@ -318,9 +318,6 @@
   font: var(--t-meta);
 }
 
-.cx .youmenu .themes {
-  pointer-events: auto;
-}
 .cx .youmenu .seg3 button {
   height: 26px;
   padding: 0 8px;
@@ -335,10 +332,6 @@
   background: var(--bg);
   color: var(--ink);
   box-shadow: 0 0 0 1px var(--line2);
-}
-.cx .youmenu .seg3 svg.i.s {
-  width: 12px;
-  height: 12px;
 }
 
 .cx .pane .about {
