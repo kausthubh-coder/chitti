@@ -1,6 +1,6 @@
 # Memory
 
-Open Memory from the sidebar or phone navigation. Everyone is global; bot tabs show only their own facts. Edit or move fact opens its text and a Belongs to picker. A move keeps the fact's source and date; a text edit marks it "you edited it", today. Duplicates in the destination or Everyone are refused. Pin puts a fact first; Forget removes it.
+Open Memory from Settings (the gear at the bottom of the sidebar, or Settings on the phone). Everyone is global; bot tabs show only their own facts. Edit or move fact opens its text and a Belongs to picker. A move keeps the fact's source and date; a text edit marks it "you edited it", today. Duplicates in the destination or Everyone are refused. Pin puts a fact first; Forget removes it.
 
 Run `node scripts/e2e/memory.mjs <webUrl>` on the lab seed. It drives add, move, pin and delete at 390 and 1440 in light and dark, then checks instructions and template creation. Screenshots go to `.agents/reports/memory/`.
 

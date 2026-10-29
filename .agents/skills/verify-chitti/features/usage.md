@@ -9,7 +9,7 @@
 
 ## How to get to it (user POV)
 
-The gauge icon at the bottom of the sidebar, or in the phone's nav pill.
+Settings (the gear at the bottom of the sidebar), then Usage limits. On the phone, Settings then Usage limits.
 
 ## Driving it with Playwright
 

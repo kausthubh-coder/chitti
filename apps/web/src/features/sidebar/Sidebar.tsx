@@ -79,6 +79,13 @@ export function Sidebar({
         ) : null}
       </nav>
       <div className="foot" ref={foot}>
+        <button type="button" className="you" onClick={() => setMenu((m) => !m)} aria-label="You" aria-expanded={menu}>
+          <span className="face">K</span>
+          <span className="who">
+            <b>Kausthubh</b>
+            <span>{user === "local" ? "on this Mac" : user}</span>
+          </span>
+        </button>
         <button
           type="button"
           className="navi"
@@ -89,19 +96,8 @@ export function Sidebar({
         >
           <Settings className="i" />
         </button>
-        <span className="grow" />
-        <button
-          type="button"
-          className="face"
-          onClick={() => setMenu((m) => !m)}
-          aria-label="You"
-          aria-expanded={menu}
-          title="Kausthubh"
-        >
-          K
-        </button>
       </div>
-      {menu ? <YouMenu user={user} onClose={() => setMenu(false)} /> : null}
+      {menu ? <YouMenu onClose={() => setMenu(false)} /> : null}
     </aside>
   );
 }
