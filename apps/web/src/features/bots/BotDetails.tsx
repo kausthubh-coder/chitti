@@ -1,9 +1,8 @@
 import { botName } from "@chitti/core/bots.logic";
-import { crewLine } from "@chitti/core/crew.logic";
 import { TEAM } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { Brain, Check, ChevronRight, Pencil, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
@@ -48,6 +47,54 @@ function Rename({ botId, current, onDone }: { botId: string; current: string; on
         <span>Clear it to go back to {botId}</span>
       )}
     </span>
+  );
+}
+
+function About({ botId, current }: { botId: string; current: string }) {
+  const [editing, setEditing] = useState(false);
+  const [about, setAbout] = useState(current);
+  const cancelled = useRef(false);
+  const save = () => {
+    setEditing(false);
+    if (cancelled.current) cancelled.current = false;
+    else if (about.trim() !== current) client.send({ type: "bot.update", botId, patch: { about: about.trim() } });
+  };
+  if (!editing)
+    return (
+      <button
+        type="button"
+        className={`about${current ? "" : " empty"}`}
+        aria-label={current ? `What it's for: ${current}. Edit` : "Add what it's for"}
+        onClick={() => {
+          setAbout(current);
+          setEditing(true);
+        }}
+      >
+        {current || "Add what it's for"}
+      </button>
+    );
+  return (
+    <textarea
+      className="in ta about"
+      value={about}
+      maxLength={400}
+      rows={2}
+      aria-label="What it's for"
+      placeholder="What this bot is for"
+      ref={(el) => el?.focus()}
+      onChange={(e) => setAbout(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+        if (e.key === "Escape") {
+          cancelled.current = true;
+          e.currentTarget.blur();
+        }
+      }}
+    />
   );
 }
 
@@ -99,8 +146,14 @@ function Skills({ botId, chosen }: { botId: string; chosen: string[] }) {
             </button>
           ))}
         </div>
+      ) : !all ? (
+        <p className="meta">Loading…</p>
+      ) : all.length ? (
+        <button type="button" className="meta more" onClick={() => setPicking(true)}>
+          None yet. Choose from {all.length} on this Mac
+        </button>
       ) : (
-        <p className="meta">{!all ? "Loading…" : all.length ? "None yet." : "No skills on this Mac."}</p>
+        <p className="meta">No skills on this Mac.</p>
       )}
     </div>
   );
@@ -109,7 +162,6 @@ function Skills({ botId, chosen }: { botId: string; chosen: string[] }) {
 export function BotDetails({ botId, onClose }: { botId: string; onClose: () => void }) {
   const { state } = useChitti();
   const s = state.bots[botId];
-  const [about, setAbout] = useState(s?.bot.about ?? "");
   const [instructions, setInstructions] = useState(s?.bot.instructions ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -120,9 +172,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
   const facts = Object.values(state.facts);
   const mine = facts.filter((f) => f.scope === botId).length;
   const shared = facts.filter((f) => f.scope === TEAM).length;
-  const saveAbout = () => {
-    if (about.trim() !== s.bot.about) client.send({ type: "bot.update", botId, patch: { about: about.trim() } });
-  };
+  const savedInstructions = s.bot.instructions ?? "";
   const remove = async () => {
     const receipt = await client.send({ type: "bot.delete", botId });
     if (receipt.ok) {
@@ -144,29 +194,18 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
                 <Pencil className="i s" />
               </button>
             </b>
-            <span>{s.bot.name ? `${botId} · ${crewLine(s)}` : crewLine(s)}</span>
+            <About key={s.bot.about} botId={botId} current={s.bot.about} />
           </span>
         )}
         <button type="button" className="btn ico" onClick={onClose} aria-label="Close">
           <X className="i" />
         </button>
       </div>
-      <details>
-        <summary>About</summary>
-        <textarea
-          className="in ta about"
-          value={about}
-          onChange={(e) => setAbout(e.target.value)}
-          onBlur={saveAbout}
-          rows={3}
-          aria-label="What it's for"
-        />
-      </details>
       <div>
         <h4>Instructions</h4>
         <textarea
           className="in ta instructions"
-          rows={5}
+          rows={3}
           maxLength={12000}
           aria-label="Instructions"
           value={instructions}
@@ -176,25 +215,35 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
           }}
           placeholder="How this bot should work, what to check, and when to ask you."
         />
-        <div className="acts">
-          <button
-            type="button"
-            className="btn"
-            disabled={instructions === (s.bot.instructions ?? "")}
-            onClick={async () => {
-              const receipt = await client.send({ type: "bot.update", botId, patch: { instructions } });
-              setError(receipt.ok ? null : receipt.error);
-              setSaved(receipt.ok);
-            }}
-          >
-            Save instructions
-          </button>
-          {saved ? (
-            <span className="meta" role="status">
-              Saved
-            </span>
-          ) : null}
-        </div>
+        {instructions !== savedInstructions ? (
+          <div className="acts">
+            <button
+              type="button"
+              className="btn pri"
+              onClick={async () => {
+                const receipt = await client.send({ type: "bot.update", botId, patch: { instructions } });
+                setError(receipt.ok ? null : receipt.error);
+                setSaved(receipt.ok);
+              }}
+            >
+              Save instructions
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => {
+                setInstructions(savedInstructions);
+                setError(null);
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : saved ? (
+          <p className="meta" role="status">
+            Saved. It uses them from its next message.
+          </p>
+        ) : null}
         {error ? (
           <p className="err" role="alert">
             {error}
@@ -220,7 +269,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
         <button type="button" className="lrow wide" onClick={() => navigate({ name: "memory" })}>
           <Brain className="i s" />
           <span className="grow">
-            {mine} {mine === 1 ? "fact" : "facts"} of its own
+            {mine ? `${mine} ${mine === 1 ? "fact" : "facts"} of its own` : "Nothing of its own yet"}
             <span>
               plus {shared} that every bot shares
               {s.bot.memoryFrom?.length ? `, and reads ${s.bot.memoryFrom.join(", ")}` : ""}
@@ -240,7 +289,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
             </button>
           </div>
         ) : (
-          <button type="button" className="btn ghost" onClick={() => setConfirming(true)}>
+          <button type="button" className="btn ghost del" onClick={() => setConfirming(true)}>
             <Trash2 className="i s" />
             Delete bot
           </button>

@@ -334,12 +334,54 @@
   box-shadow: 0 0 0 1px var(--line2);
 }
 
-.cx .pane .about {
+.cx .phead .about {
+  display: block;
   width: 100%;
-  border: 0;
-  resize: vertical;
-  font: var(--t-body);
+  margin: 2px 0 0 -8px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  text-align: left;
+  font: var(--t-meta);
   font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink2);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.cx .phead button.about:hover {
+  background: var(--hover);
+}
+.cx .phead .about.empty {
+  color: var(--ink3);
+}
+.cx .phead textarea.in.about {
+  width: calc(100% + 8px);
+  min-height: 0;
+  resize: none;
+  field-sizing: content;
+  background: var(--bubble);
+  color: var(--ink);
+}
+.cx .pane h4 {
+  min-height: 32px;
+  margin-bottom: 4px;
+}
+.cx .pane h4 .btn.ico {
+  width: 32px;
+  height: 32px;
+  margin-right: -6px;
+}
+.cx.phone .pane h4 .btn.ico {
+  width: 44px;
+  height: 44px;
+  margin: -6px -12px -6px 0;
+}
+.cx .pane .meta.more {
+  text-align: left;
+  padding: 6px 0;
+  margin: -6px 0;
+}
+.cx .pane .meta.more:hover {
   color: var(--ink);
 }
 .cx .pane .brands {
@@ -349,6 +391,15 @@
 }
 .cx .pane .danger {
   margin-top: auto;
+  padding-top: 16px;
+  box-shadow: inset 0 1px 0 var(--line);
+}
+.cx .pane .danger .btn.del {
+  margin-left: -14px;
+  color: var(--ink3);
+}
+.cx .pane .danger .btn.del:hover {
+  color: var(--need);
 }
 
 .cx input.in,
@@ -1290,7 +1341,6 @@ html {
   width: min(280px, calc(100vw - 28px));
 }
 
-.cx .pane details > summary,
 .cx .sheet details > summary {
   cursor: pointer;
   min-height: 44px;
@@ -1298,15 +1348,22 @@ html {
   font: var(--t-cap);
   color: var(--ink3);
 }
-.cx .pane .instructions {
+.cx .pane textarea.instructions {
   width: 100%;
-  resize: vertical;
-  margin-bottom: 10px;
+  min-height: 88px;
+  max-height: 360px;
+  resize: none;
+  field-sizing: content;
+  color: var(--ink);
 }
-.cx .pane .instructions + .acts {
+.cx .pane .instructions ~ .acts {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  margin-top: 10px;
+}
+.cx .pane .instructions ~ .meta {
+  margin-top: 8px;
 }
 .cx .factedit {
   flex-wrap: wrap;
