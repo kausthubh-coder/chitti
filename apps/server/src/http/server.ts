@@ -14,7 +14,14 @@ import {
 } from "@chitti/core/protocol";
 import type { ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
-import { AddAccountRequest, addAccount, completeAccount, connectionsView } from "../connections/view.ts";
+import {
+  AddAccountRequest,
+  AddServerRequest,
+  addAccount,
+  addServer,
+  completeAccount,
+  connectionsView,
+} from "../connections/view.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 
 export const REPLAY_LIMIT = 500;
@@ -234,6 +241,25 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
             { status: 400 },
           );
         return Response.json(await addAccount(chitti, request.data, publicOrigin(req, url)));
+      }
+      if (url.pathname === "/api/connections/servers" && req.method === "POST") {
+        const request = AddServerRequest.safeParse(await req.json().catch(() => null));
+        if (!request.success)
+          return Response.json(
+            { error: "Paste the server's https address, like https://mcp.example.com/mcp." },
+            { status: 400 },
+          );
+        return Response.json(await addServer(chitti, request.data, publicOrigin(req, url)));
+      }
+      if (url.pathname === "/api/kriyan/connect" && req.method === "POST") {
+        if (!chitti.kriyanAuth) return Response.json({ error: "kriyan isn't set up here" });
+        try {
+          return Response.json({
+            url: await chitti.kriyanAuth.connectUrl(`${publicOrigin(req, url)}/api/kriyan/callback`),
+          });
+        } catch (error) {
+          return Response.json({ error: error instanceof Error ? error.message : String(error) });
+        }
       }
       if (url.pathname === "/api/kriyan/callback") {
         const p = url.searchParams;
