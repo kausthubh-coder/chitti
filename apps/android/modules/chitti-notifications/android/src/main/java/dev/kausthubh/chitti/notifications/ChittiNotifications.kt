@@ -72,6 +72,7 @@ object ChittiNotifications {
       "call-ended" -> data["call_id"]?.let {
         ChittiRing.cancel(context, it)
         ChittiCalls.endedRemotely(context, it)
+        if (data["status"] == "missed") ChittiRing.showMissed(context, data)
       }
     }
   }

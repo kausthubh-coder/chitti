@@ -1,4 +1,4 @@
-import { activityFor, alertFor, replyAlertFor } from "@chitti/core/notify.logic";
+import { activityFor, alertFor, missedCallFor, replyAlertFor } from "@chitti/core/notify.logic";
 import type { EventLog } from "../events/eventLog.ts";
 import type { FcmSender } from "./fcm.ts";
 
@@ -63,12 +63,21 @@ export function startPush(log: EventLog, fcm: FcmSender | null, report: (line: s
         path: `/b/${event.botId}`,
       });
     }
-    if (event.type === "call.answered" || event.type === "call.ended")
+    if (event.type === "call.answered")
       send({
-        chitti_kind: event.type === "call.answered" ? "call-answered" : "call-ended",
+        chitti_kind: "call-answered",
         updated_at: String(Date.now()),
         call_id: event.callId,
         bot_id: event.botId,
+      });
+    if (event.type === "call.ended")
+      send({
+        chitti_kind: "call-ended",
+        updated_at: String(Date.now()),
+        call_id: event.callId,
+        bot_id: event.botId,
+        status: event.status,
+        ...missedCallFor(log.state(), event.botId, event.callId),
       });
     if (event.type === "turn.started" || event.type === "turn.ended" || event.type === "card.answered") activity();
     const closed =

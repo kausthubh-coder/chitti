@@ -111,7 +111,48 @@ test("a bot calling rings his phone with its reason and look; answering or hangi
       path: "/b/infra",
     },
     { chitti_kind: "call-answered", updated_at: expect.any(String), call_id: "c2", bot_id: "infra" },
-    { chitti_kind: "call-ended", updated_at: expect.any(String), call_id: "c2", bot_id: "infra" },
+    { chitti_kind: "call-ended", updated_at: expect.any(String), call_id: "c2", bot_id: "infra", status: "ended" },
+  ]);
+  push.stop();
+  log.close();
+});
+
+test("a bot call he doesn't pick up leaves a missed call on his phone; one he declines just stops ringing", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
+  log.append({
+    type: "bot.created",
+    bot: { id: "infra", name: "Ops", color: "teal", blob: 1, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+  });
+  log.append({
+    type: "device.registered",
+    device: { id: "android-1234", name: "Pixel", platform: "android", pushToken: "tok", at: 0 },
+  });
+  const sent: Record<string, string>[] = [];
+  const push = startPush(log, {
+    project: "test",
+    send: async (_token, data) => {
+      sent.push(data);
+      return "sent";
+    },
+  });
+
+  log.append({ type: "call.started", botId: "infra", callId: "c1", from: "bot", reason: "Your site's down." });
+  log.append({ type: "call.ended", botId: "infra", callId: "c1", status: "missed" });
+  log.append({ type: "call.started", botId: "infra", callId: "c2", from: "bot", reason: "Still down." });
+  log.append({ type: "call.ended", botId: "infra", callId: "c2", status: "declined" });
+  await Bun.sleep(10);
+  expect(sent.filter((d) => d.chitti_kind === "call-ended")).toEqual([
+    {
+      chitti_kind: "call-ended",
+      updated_at: expect.any(String),
+      call_id: "c1",
+      bot_id: "infra",
+      status: "missed",
+      title: "Missed call from Ops",
+      body: "Your site's down.",
+      path: "/b/infra",
+    },
+    { chitti_kind: "call-ended", updated_at: expect.any(String), call_id: "c2", bot_id: "infra", status: "declined" },
   ]);
   push.stop();
   log.close();

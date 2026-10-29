@@ -22,7 +22,9 @@ import androidx.core.graphics.drawable.IconCompat
 object ChittiRing {
   const val CHANNEL_CALLS = "chitti-calls"
   const val CHANNEL_ONGOING = "chitti-ongoing-call"
+  const val CHANNEL_MISSED = "chitti-missed-calls"
   private const val TAG = "chitti-call"
+  private const val MISSED_TAG = "chitti-missed-call"
   private const val PREFS = "chitti-bots"
   const val RING_MS = 35_000L
 
@@ -61,6 +63,11 @@ object ChittiRing {
       NotificationChannel(CHANNEL_ONGOING, "Ongoing call", NotificationManager.IMPORTANCE_LOW).apply {
         description = "The call you're on"
         setShowBadge(false)
+      }
+    )
+    manager.createNotificationChannel(
+      NotificationChannel(CHANNEL_MISSED, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT).apply {
+        description = "A bot called and you didn't pick up"
       }
     )
   }
@@ -143,6 +150,27 @@ object ChittiRing {
       .setFullScreenIntent(ringIntent(context, data, false, code + 4), true)
     try {
       NotificationManagerCompat.from(context).notify(TAG, code, builder.build())
+    } catch (_: SecurityException) {
+    }
+  }
+
+  fun showMissed(context: Context, data: Map<String, String>) {
+    channels(context)
+    val botId = data["bot_id"] ?: return
+    val callId = data["call_id"] ?: return
+    if (ChittiNotifications.appInForeground() && ChittiNotifications.botOnScreen == botId) return
+    val code = callId.hashCode()
+    val builder = NotificationCompat.Builder(context, CHANNEL_MISSED)
+      .setSmallIcon(R.drawable.chitti_mark)
+      .setLargeIcon(blobBitmap(context, botId, 192))
+      .setContentTitle(data["title"] ?: "Missed call from $botId")
+      .setContentText(data["body"] ?: "")
+      .setStyle(NotificationCompat.BigTextStyle().bigText(data["body"] ?: ""))
+      .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+      .setAutoCancel(true)
+      .setContentIntent(ChittiNotifications.openIntent(context, data["path"] ?: "/b/$botId", code + 5))
+    try {
+      NotificationManagerCompat.from(context).notify(MISSED_TAG, code, builder.build())
     } catch (_: SecurityException) {
     }
   }
