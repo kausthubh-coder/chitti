@@ -1,12 +1,13 @@
 import { botName } from "@chitti/core/bots.logic";
-import { activity, dayLabel, firstUnread, isTalk, stepsLine, type Talk } from "@chitti/core/chat.logic";
+import { activity, firstUnread, isTalk, placeItems, receipt, stepsLine, type Talk } from "@chitti/core/chat.logic";
 import type { ChatItem } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
+import { BlurTargetView } from "expo-blur";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import { ArrowDown, ChevronLeft, Monitor, Phone, Repeat } from "lucide-react-native";
+import { ArrowDown, ChevronLeft, ChevronRight, Monitor, Phone } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import Animated, {
   useAnimatedStyle,
@@ -27,7 +28,7 @@ import { type BubbleRect, Message } from "../../features/chat/Message";
 import { Tapback } from "../../features/chat/Tapback";
 import { feel } from "../../lib/haptics";
 import { getClient, useChitti, useNow } from "../../lib/store";
-import { FONTS, useTheme } from "../../lib/theme";
+import { FONTS, MSG_FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Fab, T, useFloat } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
@@ -78,9 +79,9 @@ function Typing({ name }: { name: string }) {
         style={{
           flexDirection: "row",
           gap: 5,
-          paddingHorizontal: 16,
-          paddingVertical: 15,
-          borderRadius: 22,
+          paddingHorizontal: 13,
+          paddingVertical: 14,
+          borderRadius: 18,
           backgroundColor: c.bubble,
         }}
       >
@@ -112,7 +113,7 @@ function Undo({ factId }: { factId: string }) {
 
 function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
   const { c } = useTheme();
-  const bubble = { maxWidth: "88%" as const, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 22 };
+  const bubble = { maxWidth: "88%" as const, paddingHorizontal: 13, paddingVertical: 7, borderRadius: 18 };
   switch (item.kind) {
     case "note":
       return (
@@ -126,7 +127,6 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
             paddingHorizontal: 12,
           }}
         >
-          <Repeat size={13} color={c.ink3} strokeWidth={1.75} />
           <T v="meta" color={c.ink3}>
             {item.text}
           </T>
@@ -167,6 +167,7 @@ const readKey = (botId: string) => `chitti-read-${botId}`;
 export default function Chat() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { c } = useTheme();
+  const screen = useWindowDimensions();
   const { state, live } = useChitti();
   const now = useNow(60_000);
   const insets = useSafeAreaInsets();
@@ -174,6 +175,7 @@ export default function Chat() {
   const barSpace = onCall(call) ? 52 : 0;
   const float = useFloat();
   const scroll = useRef<ScrollView>(null);
+  const blurTarget = useRef<View>(null);
   const stuck = useRef(true);
   const grew = useRef(false);
   const positions = useRef(new Map<string, number>());
@@ -240,22 +242,24 @@ export default function Chat() {
   const heldItem = held ? s.items.find((i): i is Talk => i.id === held.id && isTalk(i)) : undefined;
   const replying = s.items.find((i): i is Talk => i.id === replyTo && isTalk(i)) ?? null;
   const out: ReactNode[] = [];
-  let day = "";
-  for (const item of s.items) {
-    const label = dayLabel(item.at, now);
-    if (label !== day) {
-      day = label;
+  const placed = placeItems(s.items, now);
+  const sent = receipt(s);
+  for (const [index, item] of s.items.entries()) {
+    const place = placed[index]!;
+    if (place.stamp)
       out.push(
         <T
           key={`d-${item.id}`}
-          v="meta"
+          v="msgMeta"
           color={c.ink3}
           style={{ alignSelf: "center", paddingTop: 10, paddingBottom: 4 }}
         >
-          {label}
+          <T v="msgMeta" color={c.ink3} style={{ fontFamily: MSG_FONTS.semibold }}>
+            {place.stamp.day}
+          </T>{" "}
+          {place.stamp.time}
         </T>,
       );
-    }
     if (item.id === unread)
       out.push(
         <View key="new" style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 8, marginBottom: 4 }}>
@@ -274,6 +278,9 @@ export default function Chat() {
             present={present}
             flash={flash === item.id}
             hidden={held?.id === item.id}
+            first={place.first}
+            last={place.last}
+            receipt={sent?.id === item.id ? sent.label : null}
             onReply={() => setReplyTo(item.id)}
             onHold={(rect) => setHeld({ id: item.id, rect })}
             onQuote={showOriginal}
@@ -291,14 +298,14 @@ export default function Chat() {
         key={l.itemId}
         style={{
           alignSelf: "flex-start",
-          maxWidth: "88%",
-          paddingHorizontal: 16,
-          paddingVertical: 10,
-          borderRadius: 22,
+          maxWidth: Math.min(screen.width * 0.72, 280),
+          paddingHorizontal: 12,
+          paddingVertical: 7,
+          borderRadius: 18,
           backgroundColor: c.bubble,
         }}
       >
-        <Markdown text={l.text} color={c.ink} botId={l.botId} />
+        <Markdown text={l.text} color={c.ink} botId={l.botId} chat />
       </View>,
     );
   const doing = activity(s, streaming.length > 0);
@@ -307,33 +314,35 @@ export default function Chat() {
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <View style={{ flex: 1 }}>
-        <ScrollView
-          ref={scroll}
-          onContentSizeChange={() => {
-            if (stuck.current) scroll.current?.scrollToEnd({ animated: false });
-            else {
-              grew.current = true;
-              setAway(true);
-            }
-          }}
-          onScroll={(e) => {
-            const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-            const fromBottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
-            stuck.current = fromBottom < 80;
-            if (stuck.current) grew.current = false;
-            setAway(!stuck.current && (fromBottom > JUMP_AFTER || grew.current));
-          }}
-          scrollEventThrottle={64}
-          contentContainerStyle={{
-            paddingTop: insets.top + 72 + barSpace,
-            paddingBottom: composerHeight + keyboard.height + 8,
-            paddingHorizontal: 14,
-            gap: 6,
-          }}
-          keyboardShouldPersistTaps="handled"
-        >
-          {out}
-        </ScrollView>
+        <BlurTargetView ref={blurTarget} style={{ flex: 1, backgroundColor: c.bg }}>
+          <ScrollView
+            ref={scroll}
+            onContentSizeChange={() => {
+              if (stuck.current) scroll.current?.scrollToEnd({ animated: false });
+              else {
+                grew.current = true;
+                setAway(true);
+              }
+            }}
+            onScroll={(e) => {
+              const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+              const fromBottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
+              stuck.current = fromBottom < 80;
+              if (stuck.current) grew.current = false;
+              setAway(!stuck.current && (fromBottom > JUMP_AFTER || grew.current));
+            }}
+            scrollEventThrottle={64}
+            contentContainerStyle={{
+              paddingTop: insets.top + 108 + barSpace,
+              paddingBottom: composerHeight + keyboard.height + 8,
+              paddingHorizontal: 14,
+              gap: 6,
+            }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {out}
+          </ScrollView>
+        </BlurTargetView>
         <View
           style={{
             position: "absolute",
@@ -342,17 +351,18 @@ export default function Chat() {
             right: 0,
             paddingTop: insets.top + 8 + barSpace,
             paddingHorizontal: 16,
-            paddingBottom: 22,
+            paddingBottom: 48,
             flexDirection: "row",
-            alignItems: "center",
+            alignItems: "flex-start",
             gap: 10,
           }}
         >
           <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
             <Defs>
               <LinearGradient id="header-fade" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor={c.bg} stopOpacity={1} />
-                <Stop offset="0.55" stopColor={c.bg} stopOpacity={1} />
+                <Stop offset="0" stopColor={c.bg} stopOpacity={0.96} />
+                <Stop offset="0.55" stopColor={c.bg} stopOpacity={0.85} />
+                <Stop offset="0.8" stopColor={c.bg} stopOpacity={0.6} />
                 <Stop offset="1" stopColor={c.bg} stopOpacity={0} />
               </LinearGradient>
             </Defs>
@@ -361,36 +371,45 @@ export default function Chat() {
           <Fab label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}>
             <ChevronLeft size={22} color={c.ink} strokeWidth={1.75} />
           </Fab>
-          <Pressable
-            onPress={() => router.push({ pathname: "/details/[id]", params: { id } })}
-            accessibilityRole="button"
-            accessibilityLabel={`${botName(s.bot)}: details`}
-            style={[
-              {
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 10,
-                height: 44,
-                paddingLeft: 6,
-                paddingRight: 16,
-                borderRadius: 22,
-                backgroundColor: c.field,
-              },
-              float,
-            ]}
+          <View
+            pointerEvents="box-none"
+            style={{ position: "absolute", left: 0, right: 0, top: insets.top + 2 + barSpace, alignItems: "center" }}
           >
-            <Avatar bot={s.bot} status={status} size={32} dot={false} />
-            <View>
-              <T v="label" style={{ fontFamily: FONTS.semibold }}>
-                {botName(s.bot)}
-              </T>
+            <Pressable
+              onPress={() => router.push({ pathname: "/details/[id]", params: { id } })}
+              accessibilityRole="button"
+              accessibilityLabel={`${botName(s.bot)}: details`}
+              style={{ alignItems: "center" }}
+            >
+              <Avatar bot={s.bot} status={status} size={52} dot={false} />
+              <View
+                style={[
+                  {
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 2,
+                    marginTop: -6,
+                    paddingLeft: 12,
+                    paddingRight: 8,
+                    paddingVertical: 3,
+                    borderRadius: 999,
+                    backgroundColor: c.field,
+                  },
+                  float,
+                ]}
+              >
+                <T v="label" style={{ fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20 }}>
+                  {botName(s.bot)}
+                </T>
+                <ChevronRight size={14} color={c.ink3} strokeWidth={2} />
+              </View>
               {doing ? (
-                <T v="meta" color={c.ink3} style={{ fontSize: 12, lineHeight: 15, marginTop: -2 }}>
+                <T v="meta" color={c.ink3} style={{ fontSize: 12, lineHeight: 16, marginTop: 2 }}>
                   {doing}
                 </T>
               ) : null}
-            </View>
-          </Pressable>
+            </Pressable>
+          </View>
           <View style={{ flex: 1 }} />
           {onCall(call) ? null : (
             <Fab
@@ -431,6 +450,7 @@ export default function Chat() {
           name={botName(s.bot)}
           working={Boolean(s.turn)}
           onHeight={setComposerHeight}
+          blurTarget={blurTarget}
           replying={replying}
           onCancelReply={() => setReplyTo(null)}
         />

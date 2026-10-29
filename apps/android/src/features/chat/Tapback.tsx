@@ -90,7 +90,7 @@ export function Tapback({
             width: rect.width,
             maxHeight: bubbleBottom - rect.y,
             overflow: "hidden",
-            borderRadius: 22,
+            borderRadius: 18,
           }}
         >
           <Bubble item={item} />

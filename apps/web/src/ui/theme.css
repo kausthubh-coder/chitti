@@ -1,12 +1,13 @@
 @import "tailwindcss";
 @import "@fontsource-variable/figtree";
+@import "@fontsource-variable/inter";
 
 :root,
 [data-theme="light"] {
   color-scheme: light;
   --bg: oklch(100% 0 0);
   --side: oklch(98.6% 0.002 70);
-  --bubble: oklch(96.4% 0.003 70);
+  --bubble: oklch(93.6% 0.004 70);
   --bubble-2: oklch(100% 0 0);
   --me: oklch(30% 0.006 70);
   --on-me: oklch(98% 0.003 85);

@@ -1,10 +1,11 @@
 import { blocks, type Inline, pageOf } from "@chitti/core/markdown.logic";
 import { createContext, useContext } from "react";
-import { Linking, ScrollView, Text, View } from "react-native";
+import { Linking, ScrollView, Text, type TextStyle, View } from "react-native";
 import { getServer } from "../lib/store";
-import { FONTS, TYPE, useTheme } from "../lib/theme";
+import { FONTS, MSG_FONTS, TYPE, useTheme } from "../lib/theme";
 
 const BotContext = createContext<string | null>(null);
+const TypeContext = createContext<{ body: TextStyle; bold: string }>({ body: TYPE.body, bold: FONTS.semibold });
 
 function open(href: string, botId: string | null) {
   const page = pageOf(href);
@@ -16,10 +17,11 @@ function open(href: string, botId: string | null) {
 function Inlines({ parts, color }: { parts: Inline[]; color: string }) {
   const { c } = useTheme();
   const botId = useContext(BotContext);
+  const { bold } = useContext(TypeContext);
   return parts.map((p, i) => {
     if (p.t === "b")
       return (
-        <Text key={i} style={{ fontFamily: FONTS.semibold }}>
+        <Text key={i} style={{ fontFamily: bold }}>
           <Inlines parts={p.c} color={color} />
         </Text>
       );
@@ -60,16 +62,31 @@ function Lines({ lines, color }: { lines: Inline[][]; color: string }) {
   ));
 }
 
-export function Markdown({ text, color, botId = null }: { text: string; color: string; botId?: string | null }) {
+export function Markdown({
+  text,
+  color,
+  botId = null,
+  chat = false,
+}: {
+  text: string;
+  color: string;
+  botId?: string | null;
+  chat?: boolean;
+}) {
   return (
     <BotContext.Provider value={botId}>
-      <Blocks text={text} color={color} />
+      <TypeContext.Provider
+        value={chat ? { body: TYPE.msg, bold: MSG_FONTS.semibold } : { body: TYPE.body, bold: FONTS.semibold }}
+      >
+        <Blocks text={text} color={color} />
+      </TypeContext.Provider>
     </BotContext.Provider>
   );
 }
 
 function Blocks({ text, color }: { text: string; color: string }) {
   const { c } = useTheme();
+  const { body } = useContext(TypeContext);
   return (
     <View style={{ gap: 8 }}>
       {blocks(text).map((b, i) => {
@@ -85,10 +102,7 @@ function Blocks({ text, color }: { text: string; color: string }) {
             <Text
               key={i}
               accessibilityRole="header"
-              style={[
-                TYPE.body,
-                { color, fontFamily: FONTS.semibold, fontSize: b.level === 1 ? 18 : 17, marginTop: 4 },
-              ]}
+              style={[body, { color, fontFamily: FONTS.semibold, fontSize: b.level === 1 ? 18 : 17, marginTop: 4 }]}
             >
               <Inlines parts={b.c} color={color} />
             </Text>
@@ -96,7 +110,7 @@ function Blocks({ text, color }: { text: string; color: string }) {
         if (b.t === "quote")
           return (
             <View key={i} style={{ borderLeftWidth: 2, borderLeftColor: c.line2, paddingLeft: 12 }}>
-              <Text style={[TYPE.body, { color: c.ink2 }]}>
+              <Text style={[body, { color: c.ink2 }]}>
                 <Lines lines={b.lines} color={c.ink2} />
               </Text>
             </View>
@@ -111,7 +125,7 @@ function Blocks({ text, color }: { text: string; color: string }) {
                       <Text
                         key={j}
                         style={[
-                          TYPE.body,
+                          body,
                           {
                             color: r === 0 ? c.ink3 : color,
                             fontSize: 14.5,
@@ -137,7 +151,7 @@ function Blocks({ text, color }: { text: string; color: string }) {
           return (
             <View key={i} style={{ gap: 4 }}>
               {b.items.map((item, j) => (
-                <Text key={j} style={[TYPE.body, { color }]}>
+                <Text key={j} style={[body, { color }]}>
                   <Text style={{ color: c.ink3 }}>{b.t === "ul" ? "•  " : `${j + 1}.  `}</Text>
                   <Inlines parts={item} color={color} />
                 </Text>
@@ -145,7 +159,7 @@ function Blocks({ text, color }: { text: string; color: string }) {
             </View>
           );
         return (
-          <Text key={i} style={[TYPE.body, { color }]}>
+          <Text key={i} style={[body, { color }]}>
             <Lines lines={b.lines} color={color} />
           </Text>
         );

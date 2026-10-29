@@ -17,13 +17,63 @@ export function needsFingerprint(card: Extract<Card, { type: "approval" }>): boo
   return card.action === "pay" || card.action === "submit";
 }
 
-export type DayGroup<T> = { label: string; items: T[] };
+export const STAMP_GAP_MS = 3_600_000;
 
-export function dayLabel(at: number, now: number): string {
+export type Stamp = { day: string; time: string };
+
+export function stampLabel(at: number, now: number): Stamp {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ");
   const day = (t: number) => new Date(t).toDateString();
-  if (day(at) === day(now)) return "Today";
-  if (day(at) === day(now - 86_400_000)) return "Yesterday";
-  return new Date(at).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  if (day(at) === day(now)) return { day: "Today", time };
+  if (day(at) === day(now - 86_400_000)) return { day: "Yesterday", time };
+  if (now - at < 6 * 86_400_000) return { day: d.toLocaleDateString("en-US", { weekday: "long" }), time };
+  return {
+    day: d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }),
+    time: `at ${time}`,
+  };
+}
+
+export type Placement = { stamp: Stamp | null; first: boolean; last: boolean };
+
+function shows(item: ChatItem): boolean {
+  if (item.kind === "steps") return item.steps.some((step) => step.kind === "you");
+  if (item.kind === "card") return item.answer === null;
+  return true;
+}
+
+export function placeItems(items: readonly ChatItem[], now: number): Placement[] {
+  const placed: Placement[] = items.map(() => ({ stamp: null, first: false, last: false }));
+  let previous: ChatItem | null = null;
+  let previousIndex = -1;
+  for (const [index, item] of items.entries()) {
+    if (!shows(item)) continue;
+    const place = placed[index]!;
+    const newDay = !previous || new Date(previous.at).toDateString() !== new Date(item.at).toDateString();
+    if (newDay || item.at - previous!.at >= STAMP_GAP_MS) place.stamp = stampLabel(item.at, now);
+    const sameRun = Boolean(previous && !place.stamp && isTalk(item) && previous.kind === item.kind);
+    place.first = isTalk(item) && !sameRun;
+    if (isTalk(item)) place.last = true;
+    if (sameRun) placed[previousIndex]!.last = false;
+    previous = item;
+    previousIndex = index;
+  }
+  return placed;
+}
+
+export type Receipt = { id: string; label: "Delivered" | "Read" };
+
+export function receipt(s: BotState): Receipt | null {
+  for (let index = s.items.length - 1; index >= 0; index--) {
+    const mine = s.items[index]!;
+    if (mine.kind !== "user") continue;
+    const answered = s.items
+      .slice(index + 1)
+      .some((later) => later.kind === "bot" || later.kind === "steps" || later.kind === "card");
+    const picked = (s.turn !== null && s.turn.startedAt >= mine.at) || (s.heardAt ?? -1) >= mine.at;
+    return { id: mine.id, label: answered || picked ? "Read" : "Delivered" };
+  }
+  return null;
 }
 
 export function timeLabel(at: number, now: number): string {

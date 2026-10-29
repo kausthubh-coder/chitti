@@ -1,14 +1,15 @@
 import { quoteOf, type Talk } from "@chitti/core/chat.logic";
 import type { Attachment } from "@chitti/core/protocol";
+import { BlurView } from "expo-blur";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { ArrowUp, Plus, Square, X } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
-import { Image, Pressable, ScrollView, TextInput, View } from "react-native";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { Image, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
 import { getClient, getServer } from "../../lib/store";
-import { TYPE, useTheme } from "../../lib/theme";
+import { MSG_FONTS, TYPE, useTheme } from "../../lib/theme";
 import { Fab, T, useFloat } from "../../ui/kit";
 
 const drafts = new Map<string, string>();
@@ -27,6 +28,7 @@ export function Composer({
   onHeight,
   replying,
   onCancelReply,
+  blurTarget,
 }: {
   botId: string;
   name: string;
@@ -34,8 +36,9 @@ export function Composer({
   onHeight: (height: number) => void;
   replying: Talk | null;
   onCancelReply: () => void;
+  blurTarget: RefObject<View | null>;
 }) {
-  const { c } = useTheme();
+  const { c, dark } = useTheme();
   const float = useFloat();
   const insets = useSafeAreaInsets();
   const [text, setText] = useState(() => drafts.get(botId) ?? "");
@@ -107,13 +110,13 @@ export function Composer({
           flexWrap: "wrap",
           alignItems: "flex-end",
           gap: 10,
-          paddingHorizontal: 14,
+          paddingHorizontal: 20,
           paddingTop: 10,
           paddingBottom: insets.bottom + 12,
         }}
       >
         {replying ? (
-          <View style={{ width: "100%", paddingLeft: 58 }}>
+          <View style={{ width: "100%", paddingLeft: 56 }}>
             <View
               style={[
                 {
@@ -159,7 +162,7 @@ export function Composer({
           </View>
         ) : null}
         {note ? (
-          <View style={{ width: "100%", paddingLeft: 58 }}>
+          <View style={{ width: "100%", paddingLeft: 56 }}>
             <T v="meta" color={c.ink3}>
               {note}
             </T>
@@ -170,7 +173,7 @@ export function Composer({
             horizontal
             accessibilityLabel="Attachments"
             style={{ width: "100%" }}
-            contentContainerStyle={{ gap: 8, paddingLeft: 58 }}
+            contentContainerStyle={{ gap: 8, paddingLeft: 56 }}
           >
             {pending.map((a) => (
               <View key={a.path} style={[{ width: 64, height: 64, borderRadius: 14, overflow: "hidden" }, float]}>
@@ -198,70 +201,93 @@ export function Composer({
             ))}
           </ScrollView>
         ) : null}
-        <Fab label="Attach images" size={48} onPress={attach}>
-          <Plus size={21} color={c.ink} strokeWidth={1.75} />
+        <Fab label="Attach images" size={46} onPress={attach}>
+          <Plus size={20} color={c.ink} strokeWidth={2} />
         </Fab>
         <View
           style={[
             {
               flex: 1,
-              minHeight: 48,
-              borderRadius: 24,
+              minHeight: 46,
+              borderRadius: 23,
+              overflow: "hidden",
               backgroundColor: c.field,
               flexDirection: "row",
               alignItems: "flex-end",
-              paddingLeft: 18,
+              paddingLeft: 16,
               paddingRight: 4,
               paddingVertical: 4,
             },
             float,
           ]}
         >
+          <BlurView
+            blurTarget={blurTarget}
+            blurMethod="dimezisBlurViewSdk31Plus"
+            intensity={30}
+            tint={dark ? "systemChromeMaterialDark" : "systemChromeMaterialLight"}
+            pointerEvents="none"
+            style={StyleSheet.absoluteFill}
+          />
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: `${c.field}e0` }]} />
           <TextInput
             ref={input}
             value={text}
             onChangeText={update}
             placeholder={`Ask ${name}`}
-            placeholderTextColor={c.ink3}
+            placeholderTextColor={`${c.ink3}99`}
             multiline
             accessibilityLabel={`Message ${name}`}
-            style={[TYPE.body, { flex: 1, color: c.ink, maxHeight: 140, paddingVertical: 9 }]}
+            style={[
+              TYPE.msg,
+              {
+                fontFamily: text ? MSG_FONTS.regular : MSG_FONTS.medium,
+                flex: 1,
+                color: c.ink,
+                maxHeight: 140,
+                paddingVertical: 8,
+              },
+            ]}
           />
-          {showSend || !working ? (
+          {showSend ? (
             <Pressable
               onPress={send}
-              disabled={!showSend}
               accessibilityLabel="Send"
+              hitSlop={10}
               style={{
-                width: 40,
-                height: 40,
-                borderRadius: 20,
+                width: 36,
+                height: 28,
+                marginRight: 2,
+                marginBottom: 5,
+                borderRadius: 14,
                 alignItems: "center",
                 justifyContent: "center",
-                backgroundColor: showSend ? c.ink : c.bubble,
+                backgroundColor: c.ink,
               }}
             >
-              <ArrowUp size={18} color={showSend ? c.onInk : c.ink3} strokeWidth={2} />
+              <ArrowUp size={17} color={c.onInk} strokeWidth={2.5} />
             </Pressable>
-          ) : (
+          ) : working ? (
             <Pressable
               onPress={() => {
                 feel.stop();
                 getClient().send({ type: "turn.stop", botId });
               }}
               accessibilityLabel={`Stop ${name}`}
+              hitSlop={8}
               style={{
-                width: 40,
-                height: 40,
-                borderRadius: 20,
+                width: 32,
+                height: 32,
+                marginBottom: 3,
+                borderRadius: 16,
                 alignItems: "center",
                 justifyContent: "center",
                 backgroundColor: c.bubble,
               }}
             >
-              <Square size={14} color={c.ink2} fill={c.ink2} />
+              <Square size={12} color={c.ink2} fill={c.ink2} />
             </Pressable>
-          )}
+          ) : null}
         </View>
       </View>
     </KeyboardStickyView>

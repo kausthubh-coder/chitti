@@ -2,7 +2,7 @@ export const TOKENS = {
   "light": {
     "bg": "#ffffff",
     "side": "#fbfaf9",
-    "bubble": "#f4f3f1",
+    "bubble": "#ece9e7",
     "bubble2": "#ffffff",
     "me": "#302d2b",
     "onMe": "#f9f8f6",
