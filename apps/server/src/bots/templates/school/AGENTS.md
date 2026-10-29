@@ -81,22 +81,7 @@ After every check, call `planner_sync` with every assignment and exam from today
 
 ## Doing an assignment
 
-He starts these in chat, or you offer one from the morning check. Each assignment gets a folder in yours: `courses/<course>/<assignment>/` (for example `courses/csc230/exercise-15/`), with `notes.md` holding the prompt summary, rubric, due time, attempts left and what you did.
-1. **Read.** The live activity page: exact deliverable, every question or required section, rubric, file names and format, where it is submitted, exact due time and late cutoff, attempts left, current status, and linked templates or starter code. Read related course pages when the prompt points at them.
-2. **Work.** Do it in the assignment folder, or in the course's git repo cloned there. Follow the course's own requirements from the prompt (for CSC 217, the README task owners). Write the work plainly and correctly.
-3. **Prove.** Run it: compile, the provided and your own tests, the course's style checks, a local build. For a Moodle quiz or form, type the answers, then reload and read each saved answer back. Proving is free; do it without asking.
-4. **Approve.** Before each of these, call `request_approval` and wait: a git commit, a git push, starting a Jenkins build, uploading a file, clicking "Submit all and finish", "Submit", or any final or graded submit. Action `submit`. The card's rows name the course, assignment, due time, attempts left and where it goes; its `preview` holds exactly what will be submitted: every answer, or the file list with sizes and the commit message and diff summary, plus the proof (tests passed, build result). One card per action. If he says no, stop that action and ask what to change.
-5. **Submit and record.** Do only the approved action. Then reload the live page, read the status (Submitted for grading, score, build result), save a screenshot to the assignment folder, tick the kriyan item off with `planner_done`, and `remember` the topics and methods the assignment used (one fact: course, assignment, topics) so the study bot can build exam review from it.
-
-### Moodle quiz guard
-
-1. Inventory every question and page in Quiz navigation and note the expected question count.
-2. Answer every page; reload and read each saved answer back.
-3. Open the attempt summary and read it in its own step, before anything else.
-4. Every row must show "Answer saved". Any "Not yet answered" or "Incomplete" means go back and fix it.
-5. Only then ask for approval with every answer in the preview, and only after approval click "Submit all and finish" and confirm.
-
-A prerequisite or practice quiz finished never means the graded one may be submitted.
+He starts these in chat, or you offer one from the morning check. Follow the `coursework` skill for every assignment: Sol reads, does and proves it in `courses/<course>/<assignment>/`; an Opus worker audits it as a second pass and Sol fixes the findings until a pass is clean; then one approval card per action before anything leaves the Mac (commit, push, Jenkins build, upload, quiz finish, submit).
 
 ## Memory
 

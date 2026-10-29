@@ -136,3 +136,26 @@ test("what the bot writes under its own notes heading survives every rewrite", (
 test("every template a new bot can pick has an AGENTS.md", () => {
   for (const name of BotTemplate.options) expect(existsSync(join(TEMPLATES, name, "AGENTS.md"))).toBe(true);
 });
+
+test("a bot made from a template gets the template's skills, restored when the copy drifts", () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-folder-"));
+  const shared = join(home, "shared");
+  mkdirSync(join(shared, "coursework"), { recursive: true });
+  writeFileSync(join(shared, "coursework", "SKILL.md"), "# someone else's coursework");
+  const school = { ...bot, template: "school" };
+  const dir = ensureBotFolder(home, school);
+  const skill = join(dir, ".claude", "skills", "coursework");
+  const original = readFileSync(join(TEMPLATES, "school", "skills", "coursework", "SKILL.md"), "utf8");
+  expect(readFileSync(join(skill, "SKILL.md"), "utf8")).toBe(original);
+  expect(readFileSync(join(skill, "csc316-workshop.md"), "utf8")).toBe(
+    readFileSync(join(TEMPLATES, "school", "skills", "coursework", "csc316-workshop.md"), "utf8"),
+  );
+
+  writeFileSync(join(skill, "SKILL.md"), "edited by the bot");
+  ensureBotFolder(home, { ...school, skills: ["coursework"] }, shared);
+  expect(readFileSync(join(skill, "SKILL.md"), "utf8")).toBe(original);
+  expect(lstatSync(join(dir, ".agents", "skills", "coursework")).isSymbolicLink()).toBe(false);
+
+  const plain = ensureBotFolder(home, { ...bot, id: "inbox" });
+  expect(existsSync(join(plain, ".agents", "skills", "coursework"))).toBe(false);
+});

@@ -7,6 +7,7 @@ import {
   readFileSync,
   readlinkSync,
   rmSync,
+  statSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -54,34 +55,51 @@ export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | n
   if (!existsSync(claude)) writeFileSync(claude, "@AGENTS.md\n");
   const claudeSkills = join(dir, ".claude", "skills");
   if (!existsSync(claudeSkills)) symlinkSync("../.agents/skills", claudeSkills);
-  copyBuiltInSkills(skills);
+  copyChittiSkills(
+    skills,
+    bot.template ? [BUILT_IN_SKILLS, join(TEMPLATES, bot.template, "skills")] : [BUILT_IN_SKILLS],
+  );
   if (sharedSkills) linkSharedSkills(skills, sharedSkills, bot.skills);
   return dir;
 }
 
 export function builtInSkillNames(): string[] {
-  return readdirSync(BUILT_IN_SKILLS, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && existsSync(join(BUILT_IN_SKILLS, d.name, "SKILL.md")))
+  return skillNames(BUILT_IN_SKILLS);
+}
+
+function skillNames(from: string): string[] {
+  if (!existsSync(from)) return [];
+  return readdirSync(from, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && existsSync(join(from, d.name, "SKILL.md")))
     .map((d) => d.name)
     .sort();
 }
 
-function copyBuiltInSkills(into: string) {
-  const names = builtInSkillNames();
+function copyChittiSkills(into: string, sources: readonly string[]) {
+  const skills = sources.flatMap((from) => skillNames(from).map((name) => ({ name, from: join(from, name) })));
   for (const name of readdirSync(into)) {
     const path = join(into, name);
-    if (!names.includes(name) && existsSync(join(path, BUILT_IN_MARK))) rmSync(path, { recursive: true, force: true });
+    if (!skills.some((skill) => skill.name === name) && existsSync(join(path, BUILT_IN_MARK)))
+      rmSync(path, { recursive: true, force: true });
   }
-  for (const name of names) {
-    const from = join(BUILT_IN_SKILLS, name, "SKILL.md");
+  for (const { name, from } of skills) {
     const to = join(into, name);
     if (isLink(to)) unlinkSync(to);
-    if (existsSync(join(to, "SKILL.md")) && readFileSync(join(to, "SKILL.md"), "utf8") === readFileSync(from, "utf8"))
-      continue;
+    if (sameFiles(from, to)) continue;
     rmSync(to, { recursive: true, force: true });
-    cpSync(join(BUILT_IN_SKILLS, name), to, { recursive: true });
-    writeFileSync(join(to, BUILT_IN_MARK), "Chitti writes this skill for every bot and replaces edits to it.\n");
+    cpSync(from, to, { recursive: true });
+    writeFileSync(join(to, BUILT_IN_MARK), "Chitti writes this skill and replaces edits to it.\n");
   }
+}
+
+function sameFiles(from: string, to: string) {
+  if (!existsSync(to)) return false;
+  return (readdirSync(from, { recursive: true }) as string[]).every((file) => {
+    const source = join(from, file);
+    if (!statSync(source).isFile()) return true;
+    const copy = join(to, file);
+    return existsSync(copy) && readFileSync(copy, "utf8") === readFileSync(source, "utf8");
+  });
 }
 
 function linkSharedSkills(into: string, from: string, chosen: readonly string[]) {

@@ -13,7 +13,8 @@
       "!apps/android/android",
       "!apps/android/ios",
       "!**/*.gen.*",
-      "!apps/server/src/bots/skills"
+      "!apps/server/src/bots/skills",
+      "!apps/server/src/bots/templates/*/skills"
     ]
   },
   "formatter": {
