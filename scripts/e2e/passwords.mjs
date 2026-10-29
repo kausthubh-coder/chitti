@@ -41,6 +41,7 @@ const sheet = page.getByRole("form", { name: "Add a login" });
 await sheet.getByLabel("Website").fill("https://discord.com/login");
 await sheet.getByLabel("Email or username").fill("someone");
 await sheet.getByLabel("Password", { exact: true }).fill("verify-not-saved");
+await page.waitForTimeout(800);
 await page.screenshot({ path: `${out}/1440-dark-add.png` });
 await sheet.getByRole("button", { name: "Save" }).click();
 await sheet.getByRole("alert").waitFor();
