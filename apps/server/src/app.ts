@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Caption, type Command, DESKTOP, type HarnessName, type Live, type Receipt } from "@chitti/core/protocol";
+import { endedCards } from "@chitti/core/state.logic";
 import { botTools } from "./bots/botTools.ts";
 import { botFolder, ensureBotFolder, listSharedSkills } from "./bots/folders.ts";
 import { createRunner } from "./bots/runner.ts";
@@ -10,7 +11,7 @@ import { callTools } from "./calls/callTools.ts";
 import type { Voice } from "./calls/voice.ts";
 import { answerForModel, CARD_WAIT_MS, createCards } from "./cards/cards.ts";
 import { leftHost } from "./cards/leaving.logic.ts";
-import { attachedImages, forModel, WAKING_REACTIONS } from "./chat/chat.logic.ts";
+import { attachedImages, closedQuestions, forModel, WAKING_REACTIONS } from "./chat/chat.logic.ts";
 import { chatTools } from "./chat/chatTools.ts";
 import { decide } from "./commands/commands.logic.ts";
 import type { Executor } from "./connections/executor.ts";
@@ -89,6 +90,11 @@ export function createChitti(options: AppOptions) {
   const log = openEventLog(join(options.home, "events.sqlite"));
   const ledger = openLedger(join(options.home, "usage.sqlite"));
   const newId = () => randomUUID();
+  const closeEnded = (botId: string) => {
+    const s = log.state().bots[botId];
+    for (const itemId of s ? endedCards(s) : [])
+      log.append({ type: "card.answered", botId, itemId, answer: { type: "dismissed" } });
+  };
   const cutOff: string[] = [];
   for (const s of Object.values(log.state().bots)) {
     for (const item of s.items)
@@ -99,6 +105,8 @@ export function createChitti(options: AppOptions) {
       log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
     }
     if (s.work) log.append({ type: "work.ended", botId: s.bot.id, workId: s.work.id, status: "interrupted" });
+    if (s.call) log.append({ type: "call.ended", botId: s.bot.id, callId: s.call.id, status: "ended" });
+    closeEnded(s.bot.id);
   }
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
   const captionListeners = new Set<(caption: Caption) => void>();
@@ -249,6 +257,8 @@ export function createChitti(options: AppOptions) {
     if (event.type === "item.added" && event.item.kind === "card" && !event.item.answer) calls.cardShown(event.item);
     if (event.type === "turn.started") browsers.setBusy(event.botId, true);
     if (event.type === "turn.ended") browsers.setBusy(event.botId, false);
+    if (event.type === "turn.ended" || event.type === "item.added")
+      closeEnded(event.type === "item.added" ? event.item.botId : event.botId);
     if (event.type === "item.added" || event.type === "steps.updated") {
       const botId = event.type === "item.added" ? event.item.botId : event.botId;
       const s = log.state().bots[botId];
@@ -298,7 +308,7 @@ export function createChitti(options: AppOptions) {
         else if (s)
           runner.send(
             command.botId,
-            forModel(s, command.text.trim(), itemId),
+            forModel(s, command.text.trim(), itemId, closedQuestions(before.bots[command.botId], s)),
             itemId,
             attachedImages(command.attachments).map((path) => join(botFolder(options.home, command.botId), path)),
           );
@@ -348,13 +358,16 @@ export function createChitti(options: AppOptions) {
         if (lease?.type !== "lease.changed") break;
         const from = takeOvers.get(lease.resource);
         takeOvers.delete(lease.resource);
-        if (from?.botId && from.itemId && !command.cancel) {
-          const item = log.state().bots[from.botId]?.items.find((i) => i.id === from.itemId);
-          if (item?.kind === "card" && !item.answer)
+        const item =
+          from?.botId && from.itemId ? log.state().bots[from.botId]?.items.find((i) => i.id === from.itemId) : null;
+        if (from?.botId && item?.kind === "card" && !item.answer) {
+          if (command.cancel)
+            log.append({ type: "card.answered", botId: from.botId, itemId: item.id, answer: { type: "dismissed" } });
+          else
             dispatch(`${commandId}:card`, {
               type: "card.answer",
               botId: from.botId,
-              itemId: from.itemId,
+              itemId: item.id,
               answer: { type: "handled", how: "took-over", heldMs: command.heldMs },
             });
         }

@@ -63,6 +63,7 @@ object ChittiNotifications {
     channels(context)
     when (data["chitti_kind"]) {
       "alert" -> showAlert(context, data)
+      "alert-closed" -> data["item_id"]?.let { cancelAlert(context, it) }
       "message" -> showMessage(context, data)
       "activity" -> showActivity(context, data)
       "call" -> ChittiRing.show(context, data)

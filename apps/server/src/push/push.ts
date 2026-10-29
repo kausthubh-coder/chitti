@@ -71,6 +71,17 @@ export function startPush(log: EventLog, fcm: FcmSender | null, report: (line: s
         bot_id: event.botId,
       });
     if (event.type === "turn.started" || event.type === "turn.ended" || event.type === "card.answered") activity();
+    const closed =
+      event.type === "card.answered"
+        ? log.state().bots[event.botId]?.items.find((i) => i.id === event.itemId)
+        : undefined;
+    if (event.type === "card.answered" && closed?.kind === "card" && closed.card.type !== "watch")
+      send({
+        chitti_kind: "alert-closed",
+        updated_at: String(Date.now()),
+        bot_id: event.botId,
+        item_id: event.itemId,
+      });
     if (
       event.type === "item.added" &&
       event.item.kind === "card" &&

@@ -1,6 +1,6 @@
 import { botMayUsePlugin, plugin, pluginApp, pluginOn, pluginRuleFor } from "@chitti/core/plugins.logic";
 import type { PluginId, ToolGroup } from "@chitti/core/protocol";
-import type { Cards } from "../cards/cards.ts";
+import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import type { EventLog } from "../events/eventLog.ts";
 
 export type PluginGate = ReturnType<typeof pluginGate>;
@@ -37,7 +37,7 @@ export function pluginGate(log: EventLog, cards: Cards, newId: () => string) {
         );
         if (answer?.type !== "approve") {
           record("declined");
-          return answer ? "Kausthubh said no. Don't do it." : "No answer yet. Tell him you're waiting on his OK.";
+          return answer ? "Kausthubh said no. Don't do it." : UNANSWERED;
         }
         record("approved");
         return null;
