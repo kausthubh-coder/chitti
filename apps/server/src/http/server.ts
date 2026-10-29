@@ -7,11 +7,13 @@ import {
   CallOffer,
   ClientMessage,
   Command,
+  ForgetPasskeyRequest,
   NewLogin,
   PhoneResult,
   type Receipt,
   SecretSubmission,
   type ServerMessage,
+  SignOutRequest,
 } from "@chitti/core/protocol";
 import type { ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
@@ -24,6 +26,7 @@ import {
   completeAccount,
   connectionsView,
 } from "../connections/view.ts";
+import { forgetPasskey, signInsView, signOut } from "../logins/sitesView.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 
 export const REPLAY_LIMIT = 500;
@@ -175,6 +178,25 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         if (!input.success)
           return Response.json({ ok: false, error: "Check the sign-in fields." }, { status: 400, headers: NO_STORE });
         const result = (await chitti.signIns?.submit(input.data)) ?? { ok: false, error: "Sign-in is unavailable." };
+        return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
+      }
+      if (url.pathname === "/api/sign-ins") return Response.json(await signInsView(chitti), { headers: NO_STORE });
+      if (url.pathname === "/api/sign-ins/sign-out" && req.method === "POST") {
+        const form = await privateForm(req);
+        if (form instanceof Response) return form;
+        const input = SignOutRequest.safeParse(form);
+        if (!input.success)
+          return Response.json({ ok: false, error: "Pick a bot and a site." }, { status: 400, headers: NO_STORE });
+        const result = await signOut(chitti, input.data);
+        return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
+      }
+      if (url.pathname === "/api/sign-ins/forget-passkey" && req.method === "POST") {
+        const form = await privateForm(req);
+        if (form instanceof Response) return form;
+        const input = ForgetPasskeyRequest.safeParse(form);
+        if (!input.success)
+          return Response.json({ ok: false, error: "Pick a passkey." }, { status: 400, headers: NO_STORE });
+        const result = await forgetPasskey(chitti, input.data);
         return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
       }
       if (url.pathname === "/api/logins" && req.method === "POST") {
