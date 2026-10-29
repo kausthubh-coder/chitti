@@ -70,7 +70,7 @@ export function receipt(s: BotState): Receipt | null {
     const answered = s.items
       .slice(index + 1)
       .some((later) => later.kind === "bot" || later.kind === "steps" || later.kind === "card");
-    const picked = s.turn !== null && s.turn.startedAt >= mine.at;
+    const picked = (s.turn !== null && s.turn.startedAt >= mine.at) || (s.heardAt ?? -1) >= mine.at;
     return { id: mine.id, label: answered || picked ? "Read" : "Delivered" };
   }
   return null;

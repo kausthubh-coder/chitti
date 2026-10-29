@@ -216,3 +216,9 @@ test("his last message says Delivered until the bot starts on it or answers, the
   expect(receipt({ ...working([sent, answer]), turn: null })).toEqual({ id: "u1", label: "Read" });
   expect(receipt({ ...working([answer]), turn: null })).toBeNull();
 });
+
+test("his message stays Read after he stops the bot before it says anything", () => {
+  const sent: ChatItem = { kind: "user", id: "u1", botId: "inbox", at: 20, text: "And the return?" };
+  expect(receipt({ ...working([sent]), turn: null, heardAt: 21 })).toEqual({ id: "u1", label: "Read" });
+  expect(receipt({ ...working([sent]), turn: null, heardAt: 10 })).toEqual({ id: "u1", label: "Delivered" });
+});

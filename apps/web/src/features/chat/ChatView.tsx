@@ -111,7 +111,7 @@ function ChatItems({
   const streaming = Object.values(live).filter((l) => l.botId === s.bot.id);
   for (const l of streaming)
     out.push(
-      <div key={l.itemId} className="msg">
+      <div key={l.itemId} className="msg live">
         <Markdown text={l.text} botId={l.botId} />
       </div>,
     );

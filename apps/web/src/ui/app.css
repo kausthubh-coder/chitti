@@ -1045,7 +1045,8 @@ html {
   position: relative;
   min-width: 0;
 }
-.cx.phone .mline {
+.cx.phone .mline,
+.cx.phone .msg.live {
   max-width: min(72%, 280px);
 }
 .cx .macts {
@@ -2187,6 +2188,7 @@ html {
 }
 
 .cx .mline > .msg:not(.card),
+.cx .msg.live,
 .cx .comp textarea {
   font: var(--t-msg);
   letter-spacing: -0.011em;

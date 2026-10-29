@@ -7,7 +7,7 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { ArrowDown, ChevronLeft, ChevronRight, Monitor, Phone } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import Animated, {
   useAnimatedStyle,
@@ -167,6 +167,7 @@ const readKey = (botId: string) => `chitti-read-${botId}`;
 export default function Chat() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { c } = useTheme();
+  const screen = useWindowDimensions();
   const { state, live } = useChitti();
   const now = useNow(60_000);
   const insets = useSafeAreaInsets();
@@ -297,8 +298,8 @@ export default function Chat() {
         key={l.itemId}
         style={{
           alignSelf: "flex-start",
-          maxWidth: "76%",
-          paddingHorizontal: 13,
+          maxWidth: Math.min(screen.width * 0.72, 280),
+          paddingHorizontal: 12,
           paddingVertical: 7,
           borderRadius: 18,
           backgroundColor: c.bubble,
