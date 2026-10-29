@@ -8,7 +8,7 @@
 - Duo card: `need_you` with `until_left: "duosecurity.com"` watches the Duo tabs open when it was posted. It clears when one of them shows Duo's success or "Is this your device?" screen, or leaves Duo. Other tabs, a closed tab, or a failed read of Chrome's tab list keep it waiting.
 - Kriyan: `planner_connect` opens kriyan's OAuth sign-in (PKCE, Clerk) in Chitti's Chrome with the callback on the Mac (`http://127.0.0.1:<PORT>/api/kriyan/callback`). The bot signs in to Google (saved session, `sign_in` on `accounts.google.com`), posts `need_you` only for what needs him, and clicks Allow. Token in `<home>/kriyan-oauth.json`. `planner_sync` upserts assignments and exams by key (links in `<home>/kriyan-links.json`) and refuses class items; class meetings are one weekly repeating event per course, changed with `planner_class_change` (cancelled or moved: that meeting only, once it's the series' next; permanent: the series), and `planner_remove` refuses a repeating class. `planner_done` needs a receipt, `planner_read` reads. Connections shows the status.
 - Pages: `GET /api/bots/<id>/page/<path>` serves a bot's files under a sandbox CSP that blocks network calls. A folder holding an `OPENS` file (a date) answers 403 until that day. `[Title](page:lessons/x.html)` in a reply opens the viewer at `/b/<bot>/page/<path>`; Android opens it in the browser.
-- Uploads: `POST /api/bots/<id>/files?name=<folder/path>` writes into that path; a bare name goes to `files/`.
+- Uploads: `POST /api/bots/<id>/files?name=<folder/path>` writes into that path; a bare name goes to `files/`, as `name-2.ext` and so on when that name is taken, so chat attachments never overwrite each other.
 
 ## How to get to it (user POV)
 
