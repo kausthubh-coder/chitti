@@ -7,14 +7,26 @@ import {
   CallOffer,
   ClientMessage,
   Command,
+  ForgetPasskeyRequest,
+  NewLogin,
   PhoneResult,
   type Receipt,
   SecretSubmission,
   type ServerMessage,
+  SignOutRequest,
 } from "@chitti/core/protocol";
 import type { ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
-import { AddAccountRequest, addAccount, completeAccount, connectionsView } from "../connections/view.ts";
+import {
+  AddAccountRequest,
+  AddServerRequest,
+  addAccount,
+  addLogin,
+  addServer,
+  completeAccount,
+  connectionsView,
+} from "../connections/view.ts";
+import { forgetPasskey, signInsView, signOut } from "../logins/sitesView.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 
 export const REPLAY_LIMIT = 500;
@@ -139,6 +151,15 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         if (req.headers.get("x-chitti") !== "1") return new Response("Forbidden", { status: 403 });
         return Response.json({ credential: await readVncCredential() }, { headers: { "cache-control": "no-store" } });
       }
+      const shot = /^\/api\/bots\/([a-z][a-z0-9-]*)\/snapshot\.jpg$/.exec(url.pathname);
+      if (shot && req.method === "GET") {
+        const jpeg = await chitti.cardSnapshot(shot[1]!, url.searchParams.get("item") ?? "");
+        return jpeg
+          ? new Response(jpeg as Uint8Array<ArrayBuffer>, {
+              headers: { "content-type": "image/jpeg", "cache-control": "no-store" },
+            })
+          : new Response("no open card with a screen", { status: 404 });
+      }
       const page = /^\/api\/bots\/([a-z][a-z0-9-]*)\/page\/(.+)$/.exec(url.pathname);
       if (page && req.method === "GET") return chitti.page(page[1]!, page[2]!);
       const upload = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/.exec(url.pathname);
@@ -151,22 +172,41 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         return saved ? Response.json(saved) : new Response("no such bot", { status: 404 });
       }
       if (url.pathname === "/api/sign-in/secret" && req.method === "POST") {
-        const headers = { "cache-control": "no-store" };
-        if (req.headers.get("x-chitti") !== "1" || !sameOrigin(req) || req.headers.get("authorization"))
-          return Response.json({ ok: false, error: "Forbidden" }, { status: 403, headers });
-        if (Number(req.headers.get("content-length") ?? 0) > 16384)
-          return Response.json({ ok: false, error: "Form too large" }, { status: 413, headers });
-        const raw = await req.text();
-        if (raw.length > 16384) return Response.json({ ok: false, error: "Form too large" }, { status: 413, headers });
-        const input = SecretSubmission.safeParse(
-          await Promise.resolve()
-            .then(() => JSON.parse(raw))
-            .catch(() => null),
-        );
+        const form = await privateForm(req);
+        if (form instanceof Response) return form;
+        const input = SecretSubmission.safeParse(form);
         if (!input.success)
-          return Response.json({ ok: false, error: "Check the sign-in fields." }, { status: 400, headers });
+          return Response.json({ ok: false, error: "Check the sign-in fields." }, { status: 400, headers: NO_STORE });
         const result = (await chitti.signIns?.submit(input.data)) ?? { ok: false, error: "Sign-in is unavailable." };
-        return Response.json(result, { status: result.ok ? 200 : 409, headers });
+        return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
+      }
+      if (url.pathname === "/api/sign-ins") return Response.json(await signInsView(chitti), { headers: NO_STORE });
+      if (url.pathname === "/api/sign-ins/sign-out" && req.method === "POST") {
+        const form = await privateForm(req);
+        if (form instanceof Response) return form;
+        const input = SignOutRequest.safeParse(form);
+        if (!input.success)
+          return Response.json({ ok: false, error: "Pick a bot and a site." }, { status: 400, headers: NO_STORE });
+        const result = await signOut(chitti, input.data);
+        return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
+      }
+      if (url.pathname === "/api/sign-ins/forget-passkey" && req.method === "POST") {
+        const form = await privateForm(req);
+        if (form instanceof Response) return form;
+        const input = ForgetPasskeyRequest.safeParse(form);
+        if (!input.success)
+          return Response.json({ ok: false, error: "Pick a passkey." }, { status: 400, headers: NO_STORE });
+        const result = await forgetPasskey(chitti, input.data);
+        return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
+      }
+      if (url.pathname === "/api/logins" && req.method === "POST") {
+        const form = await privateForm(req);
+        if (form instanceof Response) return form;
+        const input = NewLogin.safeParse(form);
+        if (!input.success)
+          return Response.json({ ok: false, error: "Check the login fields." }, { status: 400, headers: NO_STORE });
+        const result = await addLogin(chitti, input.data);
+        return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
       }
       if (url.pathname === "/api/calls" && req.method === "POST") {
         if (!sameOrigin(req)) return Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
@@ -234,6 +274,25 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
             { status: 400 },
           );
         return Response.json(await addAccount(chitti, request.data, publicOrigin(req, url)));
+      }
+      if (url.pathname === "/api/connections/servers" && req.method === "POST") {
+        const request = AddServerRequest.safeParse(await req.json().catch(() => null));
+        if (!request.success)
+          return Response.json(
+            { error: "Paste the server's https address, like https://mcp.example.com/mcp." },
+            { status: 400 },
+          );
+        return Response.json(await addServer(chitti, request.data, publicOrigin(req, url)));
+      }
+      if (url.pathname === "/api/kriyan/connect" && req.method === "POST") {
+        if (!chitti.kriyanAuth) return Response.json({ error: "kriyan isn't set up here" });
+        try {
+          return Response.json({
+            url: await chitti.kriyanAuth.connectUrl(`${publicOrigin(req, url)}/api/kriyan/callback`),
+          });
+        } catch (error) {
+          return Response.json({ error: error instanceof Error ? error.message : String(error) });
+        }
       }
       if (url.pathname === "/api/kriyan/callback") {
         const p = url.searchParams;
@@ -307,6 +366,23 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
       },
     },
   });
+}
+
+const NO_STORE = { "cache-control": "no-store" };
+
+async function privateForm(req: Request): Promise<unknown> {
+  if (req.headers.get("x-chitti") !== "1" || !sameOrigin(req) || req.headers.get("authorization"))
+    return Response.json({ ok: false, error: "Forbidden" }, { status: 403, headers: NO_STORE });
+  if (Number(req.headers.get("content-length") ?? 0) > 16384)
+    return Response.json({ ok: false, error: "Form too large" }, { status: 413, headers: NO_STORE });
+  const raw = await req.text();
+  if (raw.length > 16384)
+    return Response.json({ ok: false, error: "Form too large" }, { status: 413, headers: NO_STORE });
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
 }
 
 function sameOrigin(req: Request) {

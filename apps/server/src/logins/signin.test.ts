@@ -143,8 +143,8 @@ test("a new login opens a private card, types and saves it, and only the word sa
   const card = await f.waitCard();
   expect(card.card).toEqual({ type: "login", host: "account.cengage.com", site: "cengage.com" });
   expect(alertFor(f.log.state(), "school")).toMatchObject({
-    title: "school needs you to sign in to cengage.com",
-    body: "Only typed on account.cengage.com. The bot never sees it.",
+    title: "school needs your cengage.com password",
+    body: "You type it. school never sees it.",
   });
   expect(await f.service.submit(entry("school", card.id))).toEqual({ ok: true });
   const said = await waiting;
@@ -339,4 +339,17 @@ test("an Allow card nobody answers closes and tells the bot it wasn't answered, 
   const allow = f.log.state().bots.inbox!.items.find((i) => i.kind === "card");
   expect(allow).toMatchObject({ card: { type: "login-permission" }, answer: { type: "dismissed" } });
   expect(f.reveals()).toBe(0);
+});
+
+test("a site he turned off refuses sign-in for every bot before the vault, a card or Chrome is used", async () => {
+  const f = setup([{ ...SAVED }]);
+  f.allow("school", "allow");
+  f.log.append({ type: "rule.set", app: "site:cengage.com", group: "read", action: "never" });
+  expect(await f.run("school")).toBe(
+    "failed: he turned off sign-in for cengage.com on the Passwords page. Don't sign in there another way; tell him in one line what you needed.",
+  );
+  expect(f.op.calls).toEqual([]);
+  expect(f.card()).toBeUndefined();
+  f.log.append({ type: "rule.set", app: "site:cengage.com", group: "read", action: "allow" });
+  expect(await f.run("school")).not.toStartWith("failed: he turned off");
 });

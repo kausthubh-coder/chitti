@@ -51,11 +51,27 @@ export function useNow(everyMs = 30_000) {
   return now;
 }
 
+let apiVersion = 0;
+const apiListeners = new Set<() => void>();
+
+export function refreshApi() {
+  apiVersion++;
+  for (const l of apiListeners) l();
+}
+
 export function useApi<T>(path: string, everyMs = 30_000) {
   const [data, setData] = useState<T | null>(null);
   useClient();
   const base = getServer();
+  const version = useSyncExternalStore(
+    (n) => {
+      apiListeners.add(n);
+      return () => apiListeners.delete(n);
+    },
+    () => apiVersion,
+  );
   useEffect(() => {
+    void version;
     let alive = true;
     const load = () =>
       fetch(`${base}${path}`)
@@ -68,6 +84,21 @@ export function useApi<T>(path: string, everyMs = 30_000) {
       alive = false;
       clearInterval(t);
     };
-  }, [path, everyMs, base]);
+  }, [path, everyMs, base, version]);
   return data;
+}
+
+export async function postPrivate(path: string, body: unknown, failed: string): Promise<string | null> {
+  try {
+    const response = await fetch(`${getServer()}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-chitti": "1" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+    });
+    const result = (await response.json()) as { ok: boolean; error?: string };
+    return result.ok ? null : (result.error ?? failed);
+  } catch {
+    return "Couldn't reach Chitti. Try again.";
+  }
 }

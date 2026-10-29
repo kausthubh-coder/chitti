@@ -1,5 +1,6 @@
 import { approvalFlag, checksSummary, previewCaption } from "@chitti/core/approval.logic";
 import { nameOf } from "@chitti/core/bots.logic";
+import { needsFingerprint } from "@chitti/core/chat.logic";
 import { phonePlugin } from "@chitti/core/phone.logic";
 import type { ApprovalCard, CardAnswer, ChatItemOf, PullRequestFacts } from "@chitti/core/protocol";
 import * as LocalAuthentication from "expo-local-authentication";
@@ -225,7 +226,8 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
             title={busy === "yes" ? "Approving…" : card.confirm}
             disabled={Boolean(busy)}
             onPress={async () => {
-              if (await confirmWithFingerprint(card.title)) answer("yes", { type: "approve" });
+              if (!needsFingerprint(card) || (await confirmWithFingerprint(card.title)))
+                answer("yes", { type: "approve" });
             }}
           />
           <Button title={card.decline} disabled={Boolean(busy)} onPress={() => answer("no", { type: "decline" })} />

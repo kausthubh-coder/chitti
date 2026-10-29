@@ -1,6 +1,7 @@
 import { cp, lstat, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { type ChittiChrome, chittiChrome, profileHolder } from "../logins/chittiChrome.ts";
+import { clearLiveSite, clearSavedSite, liveCookies, savedCookies } from "../logins/cookies.ts";
 import { BROWSER_IDLE_MS, browserProfile, closeIdleBrowser, SKIPPED_PROFILE_FILES } from "./browsers.logic.ts";
 
 export async function seedBrowserProfile(source: string, destination: string) {
@@ -106,6 +107,19 @@ export function createBrowsers(opts: {
     async peek(botId: string) {
       await adopted;
       return entries.get(botId)?.chrome ?? null;
+    },
+    async cookies(botId: string) {
+      await adopted;
+      const chrome = entries.get(botId)?.chrome;
+      if (chrome && (await chrome.running())) return liveCookies(chrome);
+      return savedCookies(browserProfile(opts.home, botId));
+    },
+    async signOut(botId: string, site: string) {
+      await adopted;
+      await opening.get(botId)?.catch(() => {});
+      const chrome = entries.get(botId)?.chrome;
+      if (chrome && (await chrome.running())) return clearLiveSite(chrome, site);
+      return clearSavedSite(browserProfile(opts.home, botId), site);
     },
     setBusy(botId: string, value: boolean) {
       if (value) busy.add(botId);

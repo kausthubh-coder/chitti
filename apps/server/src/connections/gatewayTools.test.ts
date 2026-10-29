@@ -50,7 +50,10 @@ function setup(apps = ["gmail"]) {
         };
       return { status: "completed", text: `ran ${path}`, isError: false, executionId: null };
     },
+    probe: async () => null,
+    addServer: async () => {},
     addAccount: async () => ({ error: "not in tests" }),
+    addToken: async () => ({ error: "not in tests" }),
     completeAccount: async () => ({ error: "not in tests" }),
     resume: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
   };

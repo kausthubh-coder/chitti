@@ -1,3 +1,4 @@
+import { siteOff } from "@chitti/core/logins.logic";
 import type { Card, CardAnswer, SecretSubmission } from "@chitti/core/protocol";
 import { loginRuleFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
@@ -193,6 +194,8 @@ export function loginTools(deps: {
     async run({ site, reason, item, step }, { botId, signal }) {
       const host = signInHost(site);
       if (!host) return "failed: pass the sign-in page's full host, like account.cengage.com";
+      if (siteOff(deps.log.state(), siteOf(host)))
+        return `failed: he turned off sign-in for ${siteOf(host)} on the Passwords page. Don't sign in there another way; tell him in one line what you needed.`;
       const key = `${botId}:${host}`;
       if (active.has(key)) return "A sign-in for this site is already waiting. Use its card.";
       active.add(key);

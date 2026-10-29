@@ -6,17 +6,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Matrix
-import android.graphics.Paint
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
-import androidx.core.graphics.PathParser
 import androidx.core.graphics.drawable.IconCompat
 
 object ChittiRing {
@@ -27,20 +22,6 @@ object ChittiRing {
   private const val MISSED_TAG = "chitti-missed-call"
   private const val PREFS = "chitti-bots"
   const val RING_MS = 35_000L
-
-  private val BLOBS = listOf(
-    "M12 1.8c5.6 0 10.2 3.9 10.2 10.1 0 6.1-4.4 10.3-10.2 10.3S1.8 18 1.8 11.9C1.8 5.7 6.4 1.8 12 1.8z",
-    "M12.6 2c5.2.3 9.6 4.6 9.4 10.4-.2 5.6-4.6 9.8-10.3 9.6C6 21.8 1.8 17.6 2 11.8 2.2 6 6.9 1.7 12.6 2z",
-    "M11.4 2.2c6-.6 10.9 3.6 10.6 9.6-.3 6-4.6 10.4-10.5 10.2C5.8 21.8 2 17.8 2 12.2 2 6.9 5.9 2.8 11.4 2.2z",
-  )
-  private val COLORS = mapOf(
-    "blue" to "#348DCF",
-    "teal" to "#289F9F",
-    "orange" to "#DF8623",
-    "purple" to "#8E62BC",
-    "green" to "#48A260",
-    "pink" to "#C35C9B",
-  )
 
   fun channels(context: Context) {
     if (Build.VERSION.SDK_INT < 26) return
@@ -79,31 +60,12 @@ object ChittiRing {
     edit.apply()
   }
 
-  fun colorOf(context: Context, botId: String): Int {
-    val name = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("$botId.color", "blue")
-    return Color.parseColor(COLORS[name] ?: COLORS.getValue("blue"))
-  }
+  fun colorOf(context: Context, botId: String): Int =
+    ChittiFaces.color(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("$botId.color", "blue"))
 
-  private fun blobOf(context: Context, botId: String) =
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("$botId.blob", 0).coerceIn(0, 2)
-
-  fun blobBitmap(context: Context, botId: String, size: Int, wide: Boolean = true): Bitmap {
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    val scale = size / 24f
-    val path = PathParser.createPathFromPathData(BLOBS[blobOf(context, botId)])
-    path.transform(Matrix().apply { setScale(scale, scale) })
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    paint.color = colorOf(context, botId)
-    canvas.drawPath(path, paint)
-    paint.color = Color.WHITE
-    val eye = if (wide) 2.9f else 2.4f
-    canvas.drawCircle(8.6f * scale, 10.6f * scale, eye * scale, paint)
-    canvas.drawCircle(15.4f * scale, 10.6f * scale, eye * scale, paint)
-    paint.color = Color.parseColor("#17140F")
-    canvas.drawCircle(8.6f * scale, 10.9f * scale, 1.5f * scale, paint)
-    canvas.drawCircle(15.4f * scale, 10.9f * scale, 1.5f * scale, paint)
-    return bitmap
+  fun blobBitmap(context: Context, botId: String, size: Int): Bitmap {
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    return ChittiFaces.face(Face(prefs.getString("$botId.color", "blue") ?: "blue", prefs.getInt("$botId.blob", 0), "need"), size)
   }
 
   fun blobIcon(context: Context, botId: String): IconCompat =

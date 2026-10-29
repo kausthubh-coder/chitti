@@ -70,6 +70,16 @@ export function passkeyStore(file: string, key: KeySource) {
   return {
     load,
     remember,
+    async forget(rpId: string, credentialId: string) {
+      const all = await load();
+      const list = all[rpId] ?? [];
+      const kept = list.filter((c) => c.credentialId !== credentialId);
+      if (kept.length === list.length) return false;
+      if (kept.length) all[rpId] = kept;
+      else delete all[rpId];
+      await save(all);
+      return true;
+    },
     async sites() {
       return Object.keys(await load());
     },

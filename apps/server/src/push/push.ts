@@ -1,4 +1,11 @@
-import { activityFor, alertFor, missedCallFor, replyAlertFor } from "@chitti/core/notify.logic";
+import {
+  activityData,
+  activityFor,
+  alertData,
+  alertFor,
+  missedCallFor,
+  replyAlertFor,
+} from "@chitti/core/notify.logic";
 import type { EventLog } from "../events/eventLog.ts";
 import type { FcmSender } from "./fcm.ts";
 
@@ -18,23 +25,16 @@ export function startPush(log: EventLog, fcm: FcmSender | null, report: (line: s
     }
   }
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let lastActivity = "";
   const activity = () => {
     if (timer) return;
     timer = setTimeout(() => {
       timer = null;
-      const a = activityFor(log.state());
-      send(
-        {
-          chitti_kind: "activity",
-          updated_at: String(Date.now()),
-          active: String(a.active),
-          title: a.title,
-          chip: a.chip,
-          path: a.path,
-          ...Object.fromEntries(a.lines.map((l, i) => [`line_${i}`, `${l.status}\t${l.name}\t${l.text}`])),
-        },
-        "chitti-activity",
-      );
+      const data = activityData(activityFor(log.state()));
+      const key = JSON.stringify(data);
+      if (key === lastActivity) return;
+      lastActivity = key;
+      send({ ...data, updated_at: String(Date.now()) }, "chitti-activity");
     }, ACTIVITY_DEBOUNCE_MS);
   };
   const off = log.subscribe((event) => {
@@ -79,7 +79,15 @@ export function startPush(log: EventLog, fcm: FcmSender | null, report: (line: s
         status: event.status,
         ...missedCallFor(log.state(), event.botId, event.callId),
       });
-    if (event.type === "turn.started" || event.type === "turn.ended" || event.type === "card.answered") activity();
+    if (
+      event.type === "turn.started" ||
+      event.type === "turn.ended" ||
+      event.type === "card.answered" ||
+      event.type === "steps.updated" ||
+      event.type === "item.added" ||
+      event.type === "bot.updated"
+    )
+      activity();
     const closed =
       event.type === "card.answered"
         ? log.state().bots[event.botId]?.items.find((i) => i.id === event.itemId)
@@ -98,20 +106,7 @@ export function startPush(log: EventLog, fcm: FcmSender | null, report: (line: s
       !event.item.answer
     ) {
       const alert = alertFor(log.state(), event.item.botId);
-      if (alert)
-        send({
-          chitti_kind: "alert",
-          updated_at: String(Date.now()),
-          alert_id: alert.id,
-          bot_id: alert.botId,
-          item_id: alert.itemId,
-          card_kind: alert.kind,
-          title: alert.title,
-          body: alert.body,
-          path: alert.path,
-          approve: String(alert.approve),
-        });
-      activity();
+      if (alert) send({ ...alertData(alert), updated_at: String(Date.now()) });
     }
   });
   return {
