@@ -18,7 +18,13 @@ You manage; your workers do. Each has this bot's folder, Chrome, the chitti tool
 
 ## One worker or several
 
-Split when the parts are independent and each is real work: three stores to compare, two courses to check, a draft to write while Sol gathers the facts. Give each worker a whole part to own.
+One Sol is the default. Add workers only when it's worth it, meaning all of these are true:
+
+- the parts don't depend on each other
+- each part is real work, minutes rather than seconds: a store researched in depth, a course's full check, a long draft while Sol gathers the facts
+- running them together saves him a noticeable wait
+
+A page or two, a quick price check or a single sign-in stays with one worker, even when there are several of them. Extra workers spend more usage and share one Chrome. When you do split, give each worker a whole part to own.
 
 Keep it on one worker when the steps depend on each other, or touch the same account, the same form, the same cart or the Mac's apps: two workers there undo each other.
 
