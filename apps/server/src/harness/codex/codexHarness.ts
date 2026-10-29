@@ -31,6 +31,11 @@ type CallListener = {
 
 export const CALL_SETUP_MS = 30_000;
 
+export const codexInput = (text: string, images: string[]) => [
+  ...images.map((path) => ({ type: "localImage" as const, path })),
+  { type: "text" as const, text },
+];
+
 const speaker = (role: unknown): CallSpeaker => (role === "user" ? "you" : "bot");
 
 export function windowLabel(mins: number | null) {
@@ -170,7 +175,7 @@ export class CodexHarness implements Harness {
         .request("turn/steer", {
           threadId: session,
           expectedTurnId: turnId,
-          input: [{ type: "text", text: request.text }],
+          input: codexInput(request.text, request.images),
         })
         .then(
           () => true,
@@ -186,7 +191,7 @@ export class CodexHarness implements Harness {
     try {
       const started = await this.rpc.request<{ turn: { id: string } }>("turn/start", {
         threadId: session,
-        input: [{ type: "text", text: request.text }],
+        input: codexInput(request.text, request.images),
       });
       const turn = this.active.get(session);
       if (turn) turn.turnId ??= started.turn.id;
@@ -199,14 +204,14 @@ export class CodexHarness implements Harness {
     return result;
   }
 
-  async steer(session: string, text: string) {
+  async steer(session: string, text: string, images: string[]) {
     const turn = this.active.get(session);
     if (!turn?.turnId) return false;
     try {
       await this.rpc.request("turn/steer", {
         threadId: session,
         expectedTurnId: turn.turnId,
-        input: [{ type: "text", text }],
+        input: codexInput(text, images),
       });
       return true;
     } catch {

@@ -1,5 +1,6 @@
-import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { extname, join } from "node:path";
 import { query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { browserServer, throughShim } from "../browserUse.logic.ts";
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
@@ -26,16 +27,68 @@ export function botSkills(cwd: string): string[] {
     .sort();
 }
 
+const IMAGE_TYPES: Record<string, "image/png" | "image/jpeg" | "image/gif" | "image/webp"> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+};
+export const MAX_IMAGE_BYTES = 3_750_000;
+export const MAX_IMAGE_SIDE = 7_999;
+const SHRUNK_SIDE = 2_048;
+
+type ImageBlock = {
+  type: "image";
+  source: { type: "base64"; media_type: (typeof IMAGE_TYPES)[string]; data: string };
+};
+type UserContent = string | (ImageBlock | { type: "text"; text: string })[];
+
+async function sips(args: string[]) {
+  if (!Bun.which("sips")) return null;
+  const proc = Bun.spawn(["sips", ...args], { stdout: "pipe", stderr: "ignore" });
+  const out = await new Response(proc.stdout).text();
+  return (await proc.exited) === 0 ? out : null;
+}
+
+async function imageBlock(path: string): Promise<ImageBlock | null> {
+  const mediaType = IMAGE_TYPES[extname(path).toLowerCase()];
+  const file = Bun.file(path);
+  if (!mediaType || !(await file.exists())) return null;
+  const sides = (await sips(["-g", "pixelWidth", "-g", "pixelHeight", path])) ?? "";
+  const longest = Math.max(0, ...[...sides.matchAll(/pixel(?:Width|Height): (\d+)/g)].map((m) => Number(m[1])));
+  if (file.size <= MAX_IMAGE_BYTES && longest <= MAX_IMAGE_SIDE)
+    return {
+      type: "image",
+      source: { type: "base64", media_type: mediaType, data: Buffer.from(await file.arrayBuffer()).toString("base64") },
+    };
+  const dir = mkdtempSync(join(tmpdir(), "chitti-image-"));
+  try {
+    const out = join(dir, "image.jpg");
+    if ((await sips(["-Z", String(SHRUNK_SIDE), "-s", "format", "jpeg", path, "--out", out])) === null) return null;
+    const data = Buffer.from(await Bun.file(out).arrayBuffer()).toString("base64");
+    return { type: "image", source: { type: "base64", media_type: "image/jpeg", data } };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export async function userContent(text: string, images: string[]): Promise<UserContent> {
+  if (!images.length) return text;
+  const blocks = (await Promise.all(images.map(imageBlock))).filter((b) => b !== null);
+  return [...blocks, { type: "text", text }];
+}
+
 class Inbox implements AsyncIterable<SDKUserMessage> {
   private queue: SDKUserMessage[] = [];
   private wake: (() => void) | null = null;
   private closed = false;
 
-  push(text: string, priority?: "now") {
+  push(content: UserContent, priority?: "now") {
     if (this.closed) return false;
     this.queue.push({
       type: "user",
-      message: { role: "user", content: text },
+      message: { role: "user", content },
       parent_tool_use_id: null,
       ...(priority ? { priority } : {}),
     });
@@ -79,7 +132,7 @@ export class ClaudeHarness implements Harness {
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
     const inbox = new Inbox();
-    inbox.push(request.text);
+    inbox.push(await userContent(request.text, request.images));
     const abortController = new AbortController();
     request.signal.addEventListener("abort", () => abortController.abort(), { once: true });
     let session = request.session ?? "";
@@ -175,9 +228,9 @@ export class ClaudeHarness implements Harness {
     return { session, status, error: status === "failed" ? error : null };
   }
 
-  async steer(session: string, text: string) {
+  async steer(session: string, text: string, images: string[]) {
     const inbox = this.inboxes.get(session);
-    return inbox ? inbox.push(text, "now") : false;
+    return inbox ? inbox.push(await userContent(text, images), "now") : false;
   }
 
   async limits(): Promise<Limits | null> {

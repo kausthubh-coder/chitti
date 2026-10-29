@@ -45,13 +45,19 @@ export function lockedUntil(path: string, reserved: readonly Reserved[], now: Da
   return hit && today < hit.from ? hit.from : null;
 }
 
-export function uploadPath(name: string): string {
+export function uploadPath(name: string, taken: (path: string) => boolean): string {
   const parts = name
     .split("/")
     .map((p) => p.replace(/[^\w.\- ]+/g, "_").slice(0, 120))
     .filter((p) => p && p !== "." && p !== ".." && !p.startsWith("."));
   if (parts.length > 1) return parts.join("/");
-  return `files/${parts[0] || "file"}`;
+  const file = parts[0] || "file";
+  const dot = file.lastIndexOf(".");
+  const [stem, ext] = dot > 0 ? [file.slice(0, dot), file.slice(dot)] : [file, ""];
+  for (let n = 1; ; n++) {
+    const path = `files/${n === 1 ? file : `${stem}-${n}${ext}`}`;
+    if (!taken(path)) return path;
+  }
 }
 
 export function ancestors(path: string): string[] {

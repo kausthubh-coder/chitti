@@ -12,6 +12,7 @@ import {
 import { answerItem } from "../cards/cards.ts";
 import { nextEpoch } from "../leases/leases.logic.ts";
 import { isDuplicate, sensitiveFact } from "../memory/memory.logic.ts";
+import { pagePath } from "../pages/pages.logic.ts";
 
 export class Rejected extends Error {}
 
@@ -58,6 +59,10 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       const s = bot(command.botId);
       const original = command.replyTo ? s.items.find((i) => i.id === command.replyTo) : undefined;
       if (command.replyTo && !isTalk(original)) throw new Rejected("That message is gone.");
+      const attachments = command.attachments ?? [];
+      if (!command.text.trim() && !attachments.length) throw new Rejected("Write something or attach a file.");
+      if (attachments.some((a) => pagePath(a.path) !== a.path))
+        throw new Rejected(`That attachment isn't in ${command.botId}'s folder.`);
       return [
         {
           type: "item.added",
@@ -67,6 +72,7 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
             botId: command.botId,
             at: now,
             text: command.text.trim(),
+            ...(attachments.length ? { attachments } : {}),
             ...(isTalk(original) ? { replyTo: quoteOf(original) } : {}),
           },
         },

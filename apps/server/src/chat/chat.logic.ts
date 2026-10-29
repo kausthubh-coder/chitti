@@ -1,5 +1,5 @@
 import { isTalk, quoteOf, type Talk } from "@chitti/core/chat.logic";
-import { type BotState, HUMAN, type Quote } from "@chitti/core/protocol";
+import { type Attachment, type BotState, HUMAN, type Quote } from "@chitti/core/protocol";
 
 export const WAKING_REACTIONS = ["❓", "👎"];
 
@@ -37,12 +37,28 @@ export function unseenReactions(s: BotState): string[] {
   );
 }
 
+export const attachedPaths = (attachments: readonly Attachment[] | undefined) =>
+  attachments?.length ? ` [attached ${attachments.map((a) => a.path).join(", ")}]` : "";
+
+const MODEL_IMAGE = /\.(png|jpe?g|gif|webp)$/i;
+
+export function attachedImages(attachments: readonly Attachment[] | undefined): string[] {
+  return (attachments ?? []).map((a) => a.path).filter((path) => MODEL_IMAGE.test(path));
+}
+
 export function forModel(s: BotState, text: string, itemId: string | null): string {
   const item = itemId ? s.items.find((i) => i.id === itemId) : undefined;
+  const attached = item?.kind === "user" ? (item.attachments ?? []) : [];
+  const said = [
+    text,
+    attached.length ? `Kausthubh attached ${attached.map((a) => a.path).join(", ")} (in your folder).` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
   const message = !isTalk(item)
-    ? text
+    ? said
     : item.replyTo
-      ? `${tagOf(item.id)} Kausthubh replied to ${quoted(item.replyTo)}: ${text}`
-      : `${tagOf(item.id)} ${text}`;
+      ? `${tagOf(item.id)} Kausthubh replied to ${quoted(item.replyTo)}: ${said}`
+      : `${tagOf(item.id)} ${said}`;
   return [...unseenReactions(s), message].filter(Boolean).join("\n");
 }

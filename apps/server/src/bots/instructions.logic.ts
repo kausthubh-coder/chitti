@@ -1,5 +1,6 @@
 import type { Bot, ChatItem } from "@chitti/core/protocol";
 import { callNote } from "../calls/calls.logic.ts";
+import { attachedPaths } from "../chat/chat.logic.ts";
 
 export const HANDOFF_ITEMS = 30;
 
@@ -76,7 +77,7 @@ export function handoff(items: readonly ChatItem[]): string {
   const lines = items
     .slice(-HANDOFF_ITEMS)
     .map((item) => {
-      if (item.kind === "user") return `Kausthubh: ${item.text}`;
+      if (item.kind === "user") return `Kausthubh: ${item.text}${attachedPaths(item.attachments)}`;
       if (item.kind === "bot") return `You: ${item.text}`;
       if (item.kind === "steps") return `(${item.steps.map((s) => s.title).join("; ")})`;
       if (item.kind === "call") return item.lines.length ? callNote(item) : null;

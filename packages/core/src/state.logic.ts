@@ -1,4 +1,5 @@
 import type { BotStatus } from "./bots.logic.ts";
+import { isTalk, talkText } from "./chat.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
 import type { AppState, BotState, Card, ChatItem, ChatItemOf, ChittiEvent } from "./protocol.ts";
@@ -347,7 +348,7 @@ export function summarize(s: BotState): BotSummary {
     return { id: s.bot.id, status: "work", line: firstLine(line), statusAt: s.turn.startedAt };
   }
   const said = [...s.items].reverse().find((i) => i.kind === "bot" || i.kind === "error" || i.kind === "user");
-  const line = said && "text" in said ? said.text : s.bot.about;
+  const line = isTalk(said) ? talkText(said) : said && "text" in said ? said.text : s.bot.about;
   return { id: s.bot.id, status: "done", line: firstLine(line), statusAt: said?.at ?? s.bot.createdAt };
 }
 

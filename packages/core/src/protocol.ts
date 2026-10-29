@@ -293,8 +293,17 @@ export type CallLine = z.infer<typeof CallLine>;
 const ItemBase = { id: z.string(), botId: z.string(), at: z.number() };
 const Talk = { replyTo: Quote.optional(), reactions: z.array(Reaction).optional() };
 
+export const Attachment = z.object({ path: z.string().min(1).max(400) });
+export type Attachment = z.infer<typeof Attachment>;
+
 export const ChatItem = z.discriminatedUnion("kind", [
-  z.object({ ...ItemBase, kind: z.literal("user"), text: z.string(), ...Talk }),
+  z.object({
+    ...ItemBase,
+    kind: z.literal("user"),
+    text: z.string(),
+    attachments: z.array(Attachment).optional(),
+    ...Talk,
+  }),
   z.object({ ...ItemBase, kind: z.literal("bot"), text: z.string(), harness: HarnessName.nullable(), ...Talk }),
   z.object({
     ...ItemBase,
@@ -462,7 +471,8 @@ export const Command = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("chat.send"),
     botId: z.string(),
-    text: z.string().min(1).max(20000),
+    text: z.string().max(20000),
+    attachments: z.array(Attachment).max(10).optional(),
     replyTo: z.string().optional(),
   }),
   z.object({ type: z.literal("card.answer"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),

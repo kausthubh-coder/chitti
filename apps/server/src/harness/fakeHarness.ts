@@ -33,6 +33,7 @@ const heardText = (raw: string) =>
 export class FakeHarness implements Harness {
   private counter = 0;
   readonly heard: string[] = [];
+  readonly images: string[][] = [];
   private steered = new Map<string, string[]>();
   limitsValue: Limits | null = null;
   contextTokens = 0;
@@ -67,9 +68,13 @@ export class FakeHarness implements Harness {
     await pause(this.delayMs, request.signal);
 
     this.heard.push(request.text);
+    if (request.images.length) this.images.push(request.images);
     const tagged = TAG.exec(request.text);
     const text = heardText(request.text);
-    let reply: string | null = `(${this.name}) Got it: ${text}`;
+    const saw = request.images.length
+      ? ` (saw ${request.images.length} ${request.images.length === 1 ? "image" : "images"})`
+      : "";
+    let reply: string | null = `(${this.name}) Got it: ${text}${saw}`;
     const ask = /^ask:\s*(.+?)\s*\|\s*(.+)$/im.exec(text);
     const approve = /^approve:\s*(.+)$/im.exec(text);
     const remember = /^remember:\s*(.+)$/im.exec(text);
@@ -168,9 +173,10 @@ export class FakeHarness implements Harness {
     return { session, status: "completed", error: null };
   }
 
-  async steer(session: string, text: string) {
+  async steer(session: string, text: string, images: string[]) {
     const list = this.steered.get(session);
     if (!list) return false;
+    if (images.length) this.images.push(images);
     list.push(heardText(text));
     return true;
   }

@@ -447,7 +447,12 @@ test("a message needs words or an attachment, and an attachment must stay inside
     error: "Write something or attach a file.",
   });
   expect(
-    chitti.dispatch("c3", { type: "chat.send", botId: "helper", text: "x", attachments: [{ path: "../events.sqlite" }] }),
+    chitti.dispatch("c3", {
+      type: "chat.send",
+      botId: "helper",
+      text: "x",
+      attachments: [{ path: "../events.sqlite" }],
+    }),
   ).toEqual({ commandId: "c3", ok: false, error: "That attachment isn't in helper's folder." });
 });
 

@@ -21,11 +21,22 @@ test("a reserved practice form stays locked until its day, then opens", () => {
 });
 
 test("uploads land in files/ unless they name a folder path", () => {
-  expect(uploadPath("report.pdf")).toBe("files/report.pdf");
-  expect(uploadPath("courses/csc230/exam2/LEARNING_PROGRESS.md")).toBe("courses/csc230/exam2/LEARNING_PROGRESS.md");
-  expect(uploadPath("../../etc/passwd")).toBe("etc/passwd");
-  expect(uploadPath(".claude/settings.json")).toBe("files/settings.json");
-  expect(uploadPath("")).toBe("files/file");
+  const empty = () => false;
+  expect(uploadPath("report.pdf", empty)).toBe("files/report.pdf");
+  expect(uploadPath("courses/csc230/exam2/LEARNING_PROGRESS.md", empty)).toBe(
+    "courses/csc230/exam2/LEARNING_PROGRESS.md",
+  );
+  expect(uploadPath("../../etc/passwd", empty)).toBe("etc/passwd");
+  expect(uploadPath(".claude/settings.json", empty)).toBe("files/settings.json");
+  expect(uploadPath("", empty)).toBe("files/file");
+});
+
+test("a file dropped in files/ never replaces one already there; a folder path still does", () => {
+  const taken = new Set(["files/image.png", "files/image-2.png", "files/README", "notes/plan.md"]);
+  const has = (path: string) => taken.has(path);
+  expect(uploadPath("image.png", has)).toBe("files/image-3.png");
+  expect(uploadPath("README", has)).toBe("files/README-2");
+  expect(uploadPath("notes/plan.md", has)).toBe("notes/plan.md");
 });
 
 test("a page's folders are checked from the top down for an OPENS date", () => {
