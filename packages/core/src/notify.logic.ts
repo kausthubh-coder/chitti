@@ -109,6 +109,18 @@ export function alertFor(state: AppState, botId: string): AlertPayload | null {
   };
 }
 
+export type MissedCallPayload = { title: string; body: string; path: string };
+
+export function missedCallFor(state: AppState, botId: string, callId: string): MissedCallPayload | null {
+  const call = state.bots[botId]?.items.find((i) => i.id === callId);
+  if (call?.kind !== "call" || call.from !== "bot" || call.status !== "missed") return null;
+  return {
+    title: `Missed call from ${nameOf(state, botId)}`,
+    body: call.reason ?? "Tap to see what it needed",
+    path: `/b/${botId}`,
+  };
+}
+
 export function replyAlertFor(state: AppState, item: ChatItem): ReplyPayload | null {
   if (item.kind !== "bot" || !item.replyTo) return null;
   return {
