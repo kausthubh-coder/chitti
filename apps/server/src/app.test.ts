@@ -401,6 +401,56 @@ test("files uploaded into a bot's folder open as sandboxed pages, and a reserved
   a.close();
 });
 
+test("screenshots he attaches reach the bot's turn as images, and other files as paths in its folder", async () => {
+  const { port, home, harnesses } = boot();
+  const a = await client(port);
+  a.send({ type: "bot.create", id: "helper", about: "Helps.", apps: [] });
+  await a.until((s) => Boolean(s.bots.helper));
+  const upload = (name: string, body: string) =>
+    fetch(`http://127.0.0.1:${port}/api/bots/helper/files?name=${encodeURIComponent(name)}`, {
+      method: "POST",
+      body,
+    }).then((r) => r.json());
+  expect(await upload("image.png", "first")).toEqual({ path: "files/image.png" });
+  expect(await upload("image.png", "second")).toEqual({ path: "files/image-2.png" });
+  expect(await upload("notes.pdf", "pdf")).toEqual({ path: "files/notes.pdf" });
+
+  a.send({
+    type: "chat.send",
+    botId: "helper",
+    text: "",
+    attachments: [{ path: "files/image.png" }, { path: "files/image-2.png" }, { path: "files/notes.pdf" }],
+  });
+  await a.until((s) => s.bots.helper!.items.some((i) => i.kind === "bot") && !s.bots.helper!.turn);
+
+  expect(a.state().bots.helper!.items.find((i) => i.kind === "user")).toMatchObject({
+    text: "",
+    attachments: [{ path: "files/image.png" }, { path: "files/image-2.png" }, { path: "files/notes.pdf" }],
+  });
+  const folder = join(home, "bots", "helper");
+  expect(harnesses.claude.images).toEqual([[join(folder, "files/image.png"), join(folder, "files/image-2.png")]]);
+  expect(harnesses.claude.heard.at(-1)).toEndWith(
+    "Kausthubh attached files/image.png, files/image-2.png, files/notes.pdf (in your folder).",
+  );
+  expect(a.state().bots.helper!.items.find((i) => i.kind === "bot")).toMatchObject({
+    text: "(claude) Got it: Kausthubh attached files/image.png, files/image-2.png, files/notes.pdf (in your folder). (saw 2 images)",
+  });
+  a.close();
+});
+
+test("a message needs words or an attachment, and an attachment must stay inside the bot's folder", async () => {
+  const { chitti } = boot();
+  chitti.dispatch("c1", { type: "bot.create", id: "helper", about: "Helps.", apps: [] });
+  expect(chitti.dispatch("c2", { type: "chat.send", botId: "helper", text: "  " })).toEqual({
+    commandId: "c2",
+    ok: false,
+    error: "Write something or attach a file.",
+  });
+  expect(
+    chitti.dispatch("c3", { type: "chat.send", botId: "helper", text: "x", attachments: [{ path: "../events.sqlite" }] }),
+  ).toEqual({ commandId: "c3", ok: false, error: "That attachment isn't in helper's folder." });
+});
+
 test("a kriyan sign-in finished in his own browser closes the linked card without starting a turn", async () => {
   const { port, chitti } = boot();
   const a = await client(port);
