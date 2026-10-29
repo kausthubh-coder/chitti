@@ -44,7 +44,7 @@ test("the first look at a bot only marks where its chat is, so old history isn't
   log.close();
 });
 
-test("after a quiet chat, his own words save with Undo, guesses wait for review, and nothing is read twice", async () => {
+test("after a quiet chat, facts save at once with Undo, his own words marked as his, and nothing is read twice", async () => {
   const later = T0 + 60_000;
   const answers: unknown[] = [];
   const { log, say, prompts, takeNotes } = fixture(answers);
@@ -92,16 +92,17 @@ test("after a quiet chat, his own words save with Undo, guesses wait for review,
       "you said it in chat",
       new Date(2026, 9, 29, 23, 59, 59, 999).getTime(),
     ],
+    [TEAM, "He wants dark mode everywhere.", "learned from chat", null],
+    ["school", "Panopto videos on Moodle need a normal tab.", "learned from chat", null],
+    [TEAM, "He likes oat milk.", "learned from chat", null],
   ]);
   const notes = log.state().bots.school!.items.filter((item) => item.kind === "note");
   expect(notes.map((item) => (item.kind === "note" ? [item.text, item.factId] : null))).toEqual([
     ["Remembered: He is vegetarian.", facts[0]!.id],
     ["Remembered: ST 370 HW19 is due October 29.", facts[1]!.id],
-  ]);
-  expect(Object.values(log.state().tidy).map((p) => [p.kind, p.text, p.scope])).toEqual([
-    ["add", "He wants dark mode everywhere.", TEAM],
-    ["add", "Panopto videos on Moodle need a normal tab.", "school"],
-    ["add", "He likes oat milk.", TEAM],
+    ["Remembered: He wants dark mode everywhere.", facts[2]!.id],
+    ["Remembered: Panopto videos on Moodle need a normal tab.", facts[3]!.id],
+    ["Remembered: He likes oat milk.", facts[4]!.id],
   ]);
   expect(log.state().notedAt.school).toBe(later + 2);
   expect(await takeNotes(later + NOTE_IDLE_MS * 3)).toBe(0);
@@ -109,7 +110,7 @@ test("after a quiet chat, his own words save with Undo, guesses wait for review,
   log.close();
 });
 
-test("a correction in his words updates the old fact; Undo and Remember work from the chat and the Memory page", async () => {
+test("a correction in his words updates the old fact; a guess saves at once and Undo removes it", async () => {
   const later = T0 + 60_000;
   const answers: unknown[] = [];
   const { log, id, say, takeNotes } = fixture(answers);
@@ -139,13 +140,12 @@ test("a correction in his words updates the old fact; Undo and Remember work fro
     source: "you said it in chat",
   });
   const notes = log.state().bots.school!.items.filter((item) => item.kind === "note");
-  expect(notes.map((item) => (item.kind === "note" ? item.text : ""))).toEqual([
-    "Updated memory: Office hours are Tuesday at 2 PM.",
-  ]);
-  const proposal = Object.values(log.state().tidy)[0]!;
-  log.append(...decide(log.state(), { type: "tidy.resolve", proposalId: proposal.id, accept: true }, later, id));
   const added = Object.values(log.state().facts).find((f) => f.text === "He prefers afternoon office hours.");
   expect(added).toMatchObject({ scope: "school", source: "learned from chat", pinned: false });
+  expect(notes.map((item) => (item.kind === "note" ? [item.text, item.factId ?? null] : null))).toEqual([
+    ["Updated memory: Office hours are Tuesday at 2 PM.", null],
+    ["Remembered: He prefers afternoon office hours.", added!.id],
+  ]);
   log.append(...decide(log.state(), { type: "fact.remove", factId: added!.id }, later, id));
   expect(log.state().facts[added!.id]).toBeUndefined();
   log.close();

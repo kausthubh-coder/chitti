@@ -8,6 +8,14 @@ const out = join(root, ".verify", "e2e");
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+await page.addInitScript(() => {
+  delete Window.prototype.devicePixelRatio;
+  delete window.devicePixelRatio;
+});
+page.on("pageerror", (error) => {
+  console.error(`crash  ${error.message}`);
+  process.exit(1);
+});
 const shot = async (name) => {
   await page.screenshot({ path: join(out, `${name}.png`) });
   console.log(`shot   ${name}.png`);

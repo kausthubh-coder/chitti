@@ -13,7 +13,7 @@
 
 ## How to get to it (user POV)
 
-The plug icon at the bottom of the sidebar, or the plug in the phone's nav pill.
+Settings (the gear at the bottom of the sidebar), then Connections. On the phone, Settings then Connections.
 
 ## Driving it with Playwright
 

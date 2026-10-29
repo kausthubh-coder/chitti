@@ -5,15 +5,12 @@ import type { Ask } from "./tidy.ts";
 
 export function createNoteTaker(log: EventLog, ask: Ask, newId: () => string) {
   const save = (botId: string, note: Note, now: number) => {
-    if (note.replaces && note.said) {
+    const source = note.said ? "you said it in chat" : "learned from chat";
+    if (note.replaces) {
       log.append(
         ...decide(
           log.state(),
-          {
-            type: "fact.update",
-            factId: note.replaces,
-            patch: { text: note.text, source: "you said it in chat", until: note.until },
-          },
+          { type: "fact.update", factId: note.replaces, patch: { text: note.text, source, until: note.until } },
           now,
           newId,
         ),
@@ -24,50 +21,25 @@ export function createNoteTaker(log: EventLog, ask: Ask, newId: () => string) {
       );
       return;
     }
-    if (note.said) {
-      const factId = newId();
-      log.append(
-        {
-          type: "fact.added",
-          fact: {
-            id: factId,
-            scope: note.scope,
-            text: note.text,
-            source: "you said it in chat",
-            at: now,
-            pinned: false,
-            ...(note.until == null ? {} : { until: note.until }),
-          },
+    const factId = newId();
+    log.append(
+      {
+        type: "fact.added",
+        fact: {
+          id: factId,
+          scope: note.scope,
+          text: note.text,
+          source,
+          at: now,
+          pinned: false,
+          ...(note.until == null ? {} : { until: note.until }),
         },
-        {
-          type: "item.added",
-          item: { id: newId(), botId, at: now, kind: "note", text: `Remembered: ${note.text}`, factId },
-        },
-      );
-      return;
-    }
-    log.append({
-      type: "tidy.proposed",
-      proposal: note.replaces
-        ? {
-            id: newId(),
-            kind: "rewrite",
-            factIds: [note.replaces],
-            text: note.text,
-            reason: `From ${botId}'s chat`,
-            at: now,
-          }
-        : {
-            id: newId(),
-            kind: "add",
-            factIds: [],
-            text: note.text,
-            reason: `From ${botId}'s chat`,
-            at: now,
-            scope: note.scope,
-            until: note.until,
-          },
-    });
+      },
+      {
+        type: "item.added",
+        item: { id: newId(), botId, at: now, kind: "note", text: `Remembered: ${note.text}`, factId },
+      },
+    );
   };
 
   return async function takeNotes(now = Date.now()) {

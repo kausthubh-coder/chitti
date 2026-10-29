@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { connect, type Socket as TcpSocket } from "node:net";
 import { join, normalize } from "node:path";
 import {
@@ -45,7 +45,7 @@ export function identity(req: Request, remote: string | null) {
 
 export function startHttp(opts: { port: number; host: string; webDist: string; version: string; chitti: Chitti }) {
   const { chitti } = opts;
-  const send = (ws: ServerWebSocket<ChittiData>, message: ServerMessage) => ws.send(JSON.stringify(message));
+  const send = (ws: ServerWebSocket<ChittiData>, message: ServerMessage) => ws.send(JSON.stringify(message), true);
   const dispatchFromClient = (commandId: string, command: Command): Receipt =>
     command.type === "card.answer" && command.answer.type === "secret"
       ? { commandId, ok: false, error: "A sign-in card is answered through its private form." }
@@ -275,14 +275,14 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
           { headers: { "content-type": "text/html; charset=utf-8" } },
         );
       }
-      if (url.pathname === "/api/tidy" && req.method === "POST")
-        return Response.json({ proposals: await chitti.tidy() });
+      if (url.pathname === "/api/tidy" && req.method === "POST") return Response.json({ applied: await chitti.tidy() });
       if (url.pathname === "/api/limits") return Response.json(await chitti.runner.refreshLimits());
       if (url.pathname.startsWith("/api/")) return new Response("not found", { status: 404 });
-      return serveWeb(opts.webDist, url.pathname);
+      return serveWeb(opts.webDist, url.pathname, req.headers.get("accept-encoding") ?? "");
     },
     websocket: {
       maxPayloadLength: 16 << 20,
+      perMessageDeflate: true,
       open(ws: Socket) {
         if (ws.data.kind === "browser") {
           ws.data.stream = chitti.watchBrowser(ws.data.botId, ws.data.width, (message) => {
@@ -345,13 +345,30 @@ function sameOrigin(req: Request) {
   }
 }
 
-function serveWeb(dist: string, pathname: string) {
+const gzippedAssets = new Map<string, Uint8Array<ArrayBuffer>>();
+
+function acceptsGzip(acceptEncoding: string) {
+  return acceptEncoding.split(",").some((entry) => {
+    const [name, ...params] = entry.split(";").map((part) => part.trim().toLowerCase());
+    const quality = params.find((param) => param.startsWith("q="));
+    return name === "gzip" && (quality === undefined || Number(quality.slice(2)) > 0);
+  });
+}
+
+function serveWeb(dist: string, pathname: string, acceptEncoding: string) {
   const path = normalize(join(dist, pathname));
   if (path.startsWith(dist) && pathname !== "/" && existsSync(path) && !path.endsWith("/")) {
     const immutable = pathname.startsWith("/assets/");
-    return new Response(Bun.file(path), {
-      headers: immutable ? { "cache-control": "public, max-age=31536000, immutable" } : {},
-    });
+    if (!immutable) return new Response(Bun.file(path));
+    const file = Bun.file(path);
+    const cached = { "cache-control": "public, max-age=31536000, immutable", vary: "accept-encoding" };
+    if (!/\.(js|css)$/.test(path) || !acceptsGzip(acceptEncoding)) return new Response(file, { headers: cached });
+    let gzipped = gzippedAssets.get(path);
+    if (!gzipped) {
+      gzipped = Bun.gzipSync(readFileSync(path));
+      gzippedAssets.set(path, gzipped);
+    }
+    return new Response(gzipped, { headers: { ...cached, "content-type": file.type, "content-encoding": "gzip" } });
   }
   const index = join(dist, "index.html");
   if (existsSync(index)) return new Response(Bun.file(index), { headers: { "cache-control": "no-cache" } });

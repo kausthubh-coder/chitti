@@ -424,8 +424,41 @@
   margin-top: auto;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 10px 4px 0;
+  gap: 4px;
+  padding-top: 8px;
+}
+.cx .side .you {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 56px;
+  padding: 0 14px;
+  border-radius: 14px;
+  text-align: left;
+}
+.cx .side .you:hover {
+  background: var(--hover);
+}
+.cx .side .you[aria-expanded="true"] {
+  background: var(--select);
+}
+.cx .side .who {
+  display: grid;
+  min-width: 0;
+}
+.cx .side .who b {
+  font: var(--t-label);
+  font-size: 14px;
+  font-weight: 600;
+}
+.cx .side .who span {
+  font: var(--t-meta);
+  color: var(--ink3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .cx .navi {
   position: relative;
@@ -466,17 +499,15 @@
   flex: none;
   text-align: center;
 }
-.cx .youmenu {
+.cx .side .youmenu {
   left: 10px;
-  bottom: 62px;
-  width: 280px;
+  right: 10px;
+  bottom: 84px;
+  width: auto;
 }
 .cx .youmenu a.mi {
   text-decoration: none;
   color: inherit;
-}
-.cx .youmenu .mi:first-child {
-  pointer-events: none;
 }
 .cx .nav {
   display: flex;
@@ -1567,20 +1598,6 @@
   font: var(--t-cap);
   color: var(--need);
   margin-left: 6px;
-}
-.cx .review {
-  display: grid;
-  gap: 10px;
-  padding: 14px 16px;
-  border-radius: 14px;
-  background: var(--bubble);
-}
-.cx .review .acts {
-  display: flex;
-  gap: 8px;
-}
-.cx .review s {
-  color: var(--ink3);
 }
 .cx .figs {
   display: flex;
