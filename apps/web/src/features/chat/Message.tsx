@@ -47,7 +47,7 @@ function Attachments({ botId, attachments }: { botId: string; attachments: Attac
         const name = a.path.split("/").at(-1) ?? a.path;
         return IMAGE.test(a.path) ? (
           <a key={a.path} className="shot" href={url} target="_blank" rel="noreferrer">
-            <img src={url} alt={name} loading="lazy" />
+            <img src={url} alt={name} width={240} height={160} />
           </a>
         ) : (
           <a key={a.path} className="doc" href={url} target="_blank" rel="noreferrer">
