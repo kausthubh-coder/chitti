@@ -14,13 +14,14 @@ try {
   await page.goto(`${base}/connections`);
   await page.getByRole("heading", { name: /Plugins/ }).waitFor();
 
+  const t3 = (checked) => page.getByRole("switch", { name: "T3 Code on", checked });
   if ((await state()).plugins.t3) {
-    await page.getByRole("button", { name: "Turn off T3 Code" }).click();
-    await page.getByRole("button", { name: "Turn on T3 Code" }).waitFor();
+    await t3(true).click();
+    await t3(false).waitFor();
   }
   assert.notEqual((await state()).plugins.t3, true);
-  await page.getByRole("button", { name: "Turn on T3 Code" }).click();
-  await page.getByRole("button", { name: "Turn off T3 Code" }).waitFor();
+  await t3(false).click();
+  await t3(true).waitFor();
   assert.equal((await state()).plugins.t3, true);
   console.log("ok  T3 Code turned on");
 

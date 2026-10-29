@@ -13,11 +13,12 @@ import { loginRuleFor } from "@chitti/core/rules.logic";
 import { router } from "expo-router";
 import { KeyRound, Plus } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
-import { Pressable, Switch, TextInput, View } from "react-native";
+import { Pressable, TextInput, View } from "react-native";
 import { getClient, postPrivate, refreshApi, useApi, useChitti, useNow } from "../lib/store";
 import { TYPE, useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
 import { Brand } from "../ui/Brand";
+import { GlassSwitch } from "../ui/Glass";
 import { Button, Divider, Panel, Section, T } from "../ui/kit";
 import { Page } from "../ui/Page";
 import { RulePicker } from "../ui/RulePicker";
@@ -106,20 +107,17 @@ function Row({
 }
 
 function SiteSwitch({ site }: { site: string }) {
-  const { c } = useTheme();
   const { state } = useChitti();
   const on = !siteOff(state, site);
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48 }}>
       <T style={{ flex: 1, fontSize: 15 }}>Bots can sign in to {site}</T>
-      <Switch
-        value={on}
-        onValueChange={(next) => {
+      <GlassSwitch
+        on={on}
+        label={`Bots can sign in to ${site}`}
+        onChange={(next) => {
           getClient().send({ type: "rule.set", app: siteApp(site), group: "read", action: next ? "allow" : "never" });
         }}
-        trackColor={{ false: c.line2, true: c.ink }}
-        thumbColor={c.field}
-        accessibilityLabel={`Bots can sign in to ${site}`}
       />
     </View>
   );

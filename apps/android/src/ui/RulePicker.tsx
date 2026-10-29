@@ -1,8 +1,8 @@
 import type { RuleAction } from "@chitti/core/protocol";
 import type { ReactNode } from "react";
-import { Pressable, View } from "react-native";
-import { feel } from "../lib/haptics";
+import { View } from "react-native";
 import { useTheme } from "../lib/theme";
+import { GlassSegments } from "./GlassSegments";
 import { T } from "./kit";
 
 const ACTIONS: [RuleAction, string][] = [
@@ -31,43 +31,16 @@ export function RulePicker({
         {icon}
         <T style={{ fontSize: 15 }}>{label}</T>
       </View>
-      <View
-        style={{
-          flexDirection: "row",
-          gap: 2,
-          padding: 2,
-          borderRadius: 10,
-          backgroundColor: c.sunken,
-          borderWidth: 1,
-          borderColor: c.line,
-          alignSelf: "flex-start",
-        }}
-      >
-        {ACTIONS.map(([a, text]) => (
-          <Pressable
-            key={a}
-            onPress={() => {
-              feel.toggle();
-              pick(a);
-            }}
-            accessibilityLabel={`${text}: ${label} on ${where}`}
-            accessibilityState={{ selected: current === a }}
-            style={{
-              height: 34,
-              paddingHorizontal: 14,
-              borderRadius: 8,
-              justifyContent: "center",
-              backgroundColor: current === a ? c.bg : "transparent",
-              borderWidth: current === a ? 1 : 0,
-              borderColor: c.line2,
-            }}
-          >
-            <T v="cap" color={current === a ? (a === "ask" ? c.need : c.ink) : c.ink3}>
-              {text}
-            </T>
-          </Pressable>
-        ))}
-      </View>
+      <GlassSegments
+        value={current}
+        onPick={pick}
+        segments={ACTIONS.map(([a, text]) => ({
+          value: a,
+          label: text,
+          color: a === "ask" ? c.need : undefined,
+          a11y: `${text}: ${label} on ${where}`,
+        }))}
+      />
     </View>
   );
 }

@@ -42,6 +42,7 @@ import { useState } from "react";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
+import { GlassSeg, GlassSwitch } from "../../ui/Glass";
 import {
   type AppStatus,
   addAccount,
@@ -232,7 +233,7 @@ function AccountDetail({ app }: { app: AppStatus }) {
               {GROUP_LABELS[group]}
               {app.examples[group]?.length ? <code>{app.examples[group]!.join(", ")}</code> : null}
             </span>
-            <span className="seg3">
+            <GlassSeg selected={current}>
               {ACTIONS.map((a) => (
                 <button
                   key={a.value}
@@ -245,7 +246,7 @@ function AccountDetail({ app }: { app: AppStatus }) {
                   {a.label}
                 </button>
               ))}
-            </span>
+            </GlassSeg>
           </div>
         );
       })}
@@ -298,7 +299,7 @@ function PhoneDetail({ plugin, on }: { plugin: PhonePlugin; on: boolean }) {
         return (
           <div key={group} className="pol">
             <span>{PHONE_GROUP_LABELS[group]}</span>
-            <span className="seg3">
+            <GlassSeg selected={current}>
               {ACTIONS.map((a) => (
                 <button
                   key={a.value}
@@ -311,7 +312,7 @@ function PhoneDetail({ plugin, on }: { plugin: PhonePlugin; on: boolean }) {
                   {a.label}
                 </button>
               ))}
-            </span>
+            </GlassSeg>
           </div>
         );
       })}
@@ -415,7 +416,7 @@ function PluginDetail({ plugin }: { plugin: ChittiPlugin }) {
         return (
           <div key={group} className="pol">
             <span>{label}</span>
-            <span className="seg3">
+            <GlassSeg selected={current}>
               {ACTIONS.map((a) => (
                 <button
                   key={a.value}
@@ -428,7 +429,7 @@ function PluginDetail({ plugin }: { plugin: ChittiPlugin }) {
                   {a.label}
                 </button>
               ))}
-            </span>
+            </GlassSeg>
           </div>
         );
       })}
@@ -510,14 +511,11 @@ function PluginsSection() {
                     </span>
                   ) : null}
                 </button>
-                <button
-                  type="button"
-                  className="btn connect"
-                  aria-label={`${on ? "Turn off" : "Turn on"} ${plugin.name}`}
-                  onClick={() => client.send({ type: "plugin.set", plugin: plugin.id, on: !on })}
-                >
-                  {on ? "Turn off" : "Turn on"}
-                </button>
+                <GlassSwitch
+                  on={on}
+                  label={`${plugin.name} on`}
+                  onChange={(next) => client.send({ type: "plugin.set", plugin: plugin.id, on: next })}
+                />
               </div>
               {expanded ? <PluginDetail plugin={plugin} /> : null}
             </div>

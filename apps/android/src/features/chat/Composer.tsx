@@ -1,15 +1,16 @@
 import { quoteOf, type Talk } from "@chitti/core/chat.logic";
 import type { Attachment } from "@chitti/core/protocol";
-import { BlurView } from "expo-blur";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { ArrowUp, Plus, Square, X } from "lucide-react-native";
-import { type RefObject, useEffect, useRef, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Image, Pressable, ScrollView, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
 import { getClient, getServer } from "../../lib/store";
 import { MSG_FONTS, TYPE, useTheme } from "../../lib/theme";
+import { GlassSheen, LiquidFill, useGlassPress } from "../../ui/Glass";
 import { Fab, T, useFloat } from "../../ui/kit";
 
 const drafts = new Map<string, string>();
@@ -28,7 +29,6 @@ export function Composer({
   onHeight,
   replying,
   onCancelReply,
-  blurTarget,
 }: {
   botId: string;
   name: string;
@@ -36,10 +36,10 @@ export function Composer({
   onHeight: (height: number) => void;
   replying: Talk | null;
   onCancelReply: () => void;
-  blurTarget: RefObject<View | null>;
 }) {
-  const { c, dark } = useTheme();
+  const { c } = useTheme();
   const float = useFloat();
+  const squish = useGlassPress();
   const insets = useSafeAreaInsets();
   const [text, setText] = useState(() => drafts.get(botId) ?? "");
   const [pending, setPending] = useState<Pending[]>(() => pendingDrafts.get(botId) ?? []);
@@ -211,7 +211,6 @@ export function Composer({
               minHeight: 46,
               borderRadius: 23,
               overflow: "hidden",
-              backgroundColor: c.field,
               flexDirection: "row",
               alignItems: "flex-end",
               paddingLeft: 16,
@@ -221,15 +220,7 @@ export function Composer({
             float,
           ]}
         >
-          <BlurView
-            blurTarget={blurTarget}
-            blurMethod="dimezisBlurViewSdk31Plus"
-            intensity={30}
-            tint={dark ? "systemChromeMaterialDark" : "systemChromeMaterialLight"}
-            pointerEvents="none"
-            style={StyleSheet.absoluteFill}
-          />
-          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: `${c.field}e0` }]} />
+          <LiquidFill radius={23} fill="e0" />
           <TextInput
             ref={input}
             value={text}
@@ -252,20 +243,28 @@ export function Composer({
           {showSend ? (
             <Pressable
               onPress={send}
+              onPressIn={squish.onPressIn}
+              onPressOut={squish.onPressOut}
               accessibilityLabel="Send"
               hitSlop={10}
-              style={{
-                width: 36,
-                height: 28,
-                marginRight: 2,
-                marginBottom: 5,
-                borderRadius: 14,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: c.ink,
-              }}
+              style={{ marginRight: 2, marginBottom: 5 }}
             >
-              <ArrowUp size={17} color={c.onInk} strokeWidth={2.5} />
+              <Animated.View
+                style={[
+                  {
+                    width: 36,
+                    height: 28,
+                    borderRadius: 14,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: c.ink,
+                  },
+                  squish.style,
+                ]}
+              >
+                <ArrowUp size={17} color={c.onInk} strokeWidth={2.5} />
+                <GlassSheen radius={14} press={squish.press} />
+              </Animated.View>
             </Pressable>
           ) : working ? (
             <Pressable

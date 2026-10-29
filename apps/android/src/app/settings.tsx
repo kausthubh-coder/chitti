@@ -20,6 +20,7 @@ import { saveServer } from "../lib/server";
 import { getServer, serverChosen, switchServer, useChitti } from "../lib/store";
 import { type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../lib/theme";
 import { checkForUpdate, updateAction, useUpdate } from "../lib/update";
+import { GlassSegments } from "../ui/GlassSegments";
 import { Button, Divider, Fab, Panel, Section, T } from "../ui/kit";
 
 function AppVersion() {
@@ -163,38 +164,17 @@ export default function Settings() {
         </T>
       </Section>
       <Section title="Theme">
-        <View
-          style={{
-            flexDirection: "row",
-            gap: 2,
-            padding: 2,
-            borderRadius: 12,
-            backgroundColor: c.sunken,
-            borderWidth: 1,
-            borderColor: c.line,
-            alignSelf: "flex-start",
-          }}
-        >
-          {(["light", "dark", "system"] as ThemeChoice[]).map((t) => (
-            <Pressable
-              key={t}
-              onPress={() => setChoice(t)}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: choice === t }}
-              style={{
-                height: 36,
-                paddingHorizontal: 14,
-                borderRadius: 10,
-                justifyContent: "center",
-                backgroundColor: choice === t ? c.bg : "transparent",
-              }}
-            >
-              <T v="cap" color={choice === t ? c.ink : c.ink3}>
-                {t[0]!.toUpperCase() + t.slice(1)}
-              </T>
-            </Pressable>
-          ))}
-        </View>
+        <GlassSegments
+          value={choice}
+          onPick={setChoice}
+          role="radio"
+          height={36}
+          radius={10}
+          segments={(["light", "dark", "system"] as ThemeChoice[]).map((t) => ({
+            value: t,
+            label: t[0]!.toUpperCase() + t.slice(1),
+          }))}
+        />
       </Section>
       <AppVersion />
       <Section title="Notifications">

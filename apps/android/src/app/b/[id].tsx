@@ -30,6 +30,7 @@ import { feel } from "../../lib/haptics";
 import { getClient, useChitti, useNow } from "../../lib/store";
 import { FONTS, MSG_FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
+import { BlurTarget, LiquidFill } from "../../ui/Glass";
 import { Fab, T, useFloat } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 
@@ -318,174 +319,178 @@ export default function Chat() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <View style={{ flex: 1 }}>
-        <BlurTargetView ref={blurTarget} style={{ flex: 1, backgroundColor: c.bg }}>
-          <ScrollView
-            ref={scroll}
-            onContentSizeChange={() => {
-              if (stuck.current) scroll.current?.scrollToEnd({ animated: false });
-              else {
-                grew.current = true;
-                setAway(true);
-              }
-            }}
-            onScroll={(e) => {
-              const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-              const fromBottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
-              stuck.current = fromBottom < 80;
-              if (stuck.current) grew.current = false;
-              setAway(!stuck.current && (fromBottom > JUMP_AFTER || grew.current));
-            }}
-            scrollEventThrottle={64}
-            contentContainerStyle={{
-              paddingTop: insets.top + barSpace + 114,
-              paddingBottom: composerHeight + keyboard.height + FADE,
-              paddingHorizontal: 14,
-              gap: 6,
-            }}
-            keyboardShouldPersistTaps="handled"
-          >
-            {out}
-          </ScrollView>
-        </BlurTargetView>
-        <View
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            height: headerHeight,
-            paddingTop: insets.top + 8 + barSpace,
-            paddingHorizontal: 16,
-            flexDirection: "row",
-            alignItems: "flex-start",
-            gap: 10,
-          }}
-        >
-          <View
-            pointerEvents="none"
-            style={{ position: "absolute", top: 0, left: 0, right: 0, height: headerSolid, backgroundColor: c.bg }}
-          />
-          <Svg pointerEvents="none" style={{ position: "absolute", top: headerSolid, left: 0, right: 0, height: FADE }}>
-            <Defs>
-              <LinearGradient id="header-fade" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor={c.bg} stopOpacity={1} />
-                <Stop offset="1" stopColor={c.bg} stopOpacity={0} />
-              </LinearGradient>
-            </Defs>
-            <Rect width="100%" height="100%" fill="url(#header-fade)" />
-          </Svg>
-          <Fab label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}>
-            <ChevronLeft size={22} color={c.ink} strokeWidth={1.75} />
-          </Fab>
-          <View
-            pointerEvents="box-none"
-            style={{ position: "absolute", left: 0, right: 0, top: insets.top + 2 + barSpace, alignItems: "center" }}
-          >
-            <Pressable
-              onPress={() => router.push({ pathname: "/details/[id]", params: { id } })}
-              accessibilityRole="button"
-              accessibilityLabel={`${botName(s.bot)}: details`}
-              style={{ alignItems: "center" }}
+      <BlurTarget value={blurTarget}>
+        <View style={{ flex: 1 }}>
+          <BlurTargetView ref={blurTarget} style={{ flex: 1, backgroundColor: c.bg }}>
+            <ScrollView
+              ref={scroll}
+              onContentSizeChange={() => {
+                if (stuck.current) scroll.current?.scrollToEnd({ animated: false });
+                else {
+                  grew.current = true;
+                  setAway(true);
+                }
+              }}
+              onScroll={(e) => {
+                const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+                const fromBottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
+                stuck.current = fromBottom < 80;
+                if (stuck.current) grew.current = false;
+                setAway(!stuck.current && (fromBottom > JUMP_AFTER || grew.current));
+              }}
+              scrollEventThrottle={64}
+              contentContainerStyle={{
+                paddingTop: insets.top + barSpace + 114,
+                paddingBottom: composerHeight + keyboard.height + FADE,
+                paddingHorizontal: 14,
+                gap: 6,
+              }}
+              keyboardShouldPersistTaps="handled"
             >
-              <Avatar bot={s.bot} status={status} size={52} dot={false} />
-              <View
-                style={[
-                  {
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 3,
-                    height: 34,
-                    marginTop: -6,
-                    paddingLeft: 15,
-                    paddingRight: 11,
-                    borderRadius: 17,
-                    backgroundColor: c.field,
-                  },
-                  float,
-                ]}
-              >
-                <T v="label" style={{ fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 20 }}>
-                  {botName(s.bot)}
-                </T>
-                <ChevronRight size={16} color={c.ink3} strokeWidth={2} />
-              </View>
-              {doing ? (
-                <T v="meta" color={c.ink3} style={{ fontSize: 12, lineHeight: 16, marginTop: 2 }}>
-                  {doing}
-                </T>
-              ) : null}
-            </Pressable>
-          </View>
-          <View style={{ flex: 1 }} />
-          {onCall(call) ? null : (
-            <Fab
-              label={`Call ${botName(s.bot)}`}
-              onPress={() => calls.start(s.bot).then((ok) => ok && router.push("/call"))}
-            >
-              <Phone size={20} color={c.ink} strokeWidth={1.75} />
-            </Fab>
-          )}
-          <Fab
-            label={`See ${botName(s.bot)}'s screen`}
-            onPress={() => router.push({ pathname: "/screen/[id]", params: { id, mode: "watch" } })}
-          >
-            <Monitor size={20} color={c.ink} strokeWidth={1.75} />
-          </Fab>
-        </View>
-        <Svg
-          pointerEvents="none"
-          style={{ position: "absolute", left: 0, right: 0, bottom: footerSolid, height: FADE }}
-        >
-          <Defs>
-            <LinearGradient id="footer-fade" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={c.bg} stopOpacity={0} />
-              <Stop offset="1" stopColor={c.bg} stopOpacity={1} />
-            </LinearGradient>
-          </Defs>
-          <Rect width="100%" height="100%" fill="url(#footer-fade)" />
-        </Svg>
-        <View
-          pointerEvents="none"
-          style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: footerSolid, backgroundColor: c.bg }}
-        />
-        {away ? (
+              {out}
+            </ScrollView>
+          </BlurTargetView>
           <View
             style={{
               position: "absolute",
-              alignSelf: "center",
-              bottom: composerHeight + keyboard.height - 8,
+              top: 0,
+              left: 0,
+              right: 0,
+              height: headerHeight,
+              paddingTop: insets.top + 8 + barSpace,
+              paddingHorizontal: 16,
+              flexDirection: "row",
+              alignItems: "flex-start",
+              gap: 10,
             }}
           >
-            <Fab
-              label="Jump to latest"
-              onPress={() => {
-                stuck.current = true;
-                scroll.current?.scrollToEnd({ animated: true });
-              }}
+            <View
+              pointerEvents="none"
+              style={{ position: "absolute", top: 0, left: 0, right: 0, height: headerSolid, backgroundColor: c.bg }}
+            />
+            <Svg
+              pointerEvents="none"
+              style={{ position: "absolute", top: headerSolid, left: 0, right: 0, height: FADE }}
             >
-              <ArrowDown size={20} color={c.ink} strokeWidth={1.75} />
+              <Defs>
+                <LinearGradient id="header-fade" x1="0" y1="0" x2="0" y2="1">
+                  <Stop offset="0" stopColor={c.bg} stopOpacity={1} />
+                  <Stop offset="1" stopColor={c.bg} stopOpacity={0} />
+                </LinearGradient>
+              </Defs>
+              <Rect width="100%" height="100%" fill="url(#header-fade)" />
+            </Svg>
+            <Fab label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}>
+              <ChevronLeft size={22} color={c.ink} strokeWidth={1.75} />
+            </Fab>
+            <View
+              pointerEvents="box-none"
+              style={{ position: "absolute", left: 0, right: 0, top: insets.top + 2 + barSpace, alignItems: "center" }}
+            >
+              <Pressable
+                onPress={() => router.push({ pathname: "/details/[id]", params: { id } })}
+                accessibilityRole="button"
+                accessibilityLabel={`${botName(s.bot)}: details`}
+                style={{ alignItems: "center" }}
+              >
+                <Avatar bot={s.bot} status={status} size={52} dot={false} />
+                <View
+                  style={[
+                    {
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 3,
+                      height: 34,
+                      marginTop: -6,
+                      paddingLeft: 15,
+                      paddingRight: 11,
+                      borderRadius: 17,
+                    },
+                    float,
+                  ]}
+                >
+                  <LiquidFill radius={17} />
+                  <T v="label" style={{ fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 20 }}>
+                    {botName(s.bot)}
+                  </T>
+                  <ChevronRight size={16} color={c.ink3} strokeWidth={2} />
+                </View>
+                {doing ? (
+                  <T v="meta" color={c.ink3} style={{ fontSize: 12, lineHeight: 16, marginTop: 2 }}>
+                    {doing}
+                  </T>
+                ) : null}
+              </Pressable>
+            </View>
+            <View style={{ flex: 1 }} />
+            {onCall(call) ? null : (
+              <Fab
+                label={`Call ${botName(s.bot)}`}
+                onPress={() => calls.start(s.bot).then((ok) => ok && router.push("/call"))}
+              >
+                <Phone size={20} color={c.ink} strokeWidth={1.75} />
+              </Fab>
+            )}
+            <Fab
+              label={`See ${botName(s.bot)}'s screen`}
+              onPress={() => router.push({ pathname: "/screen/[id]", params: { id, mode: "watch" } })}
+            >
+              <Monitor size={20} color={c.ink} strokeWidth={1.75} />
             </Fab>
           </View>
-        ) : null}
-        <Composer
-          botId={id}
-          name={botName(s.bot)}
-          working={Boolean(s.turn)}
-          onHeight={setComposerHeight}
-          blurTarget={blurTarget}
-          replying={replying}
-          onCancelReply={() => setReplyTo(null)}
-        />
-        {held && heldItem ? (
-          <Tapback
-            item={heldItem}
-            rect={held.rect}
-            onReply={() => setReplyTo(heldItem.id)}
-            onClose={() => setHeld(null)}
+          <Svg
+            pointerEvents="none"
+            style={{ position: "absolute", left: 0, right: 0, bottom: footerSolid, height: FADE }}
+          >
+            <Defs>
+              <LinearGradient id="footer-fade" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor={c.bg} stopOpacity={0} />
+                <Stop offset="1" stopColor={c.bg} stopOpacity={1} />
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill="url(#footer-fade)" />
+          </Svg>
+          <View
+            pointerEvents="none"
+            style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: footerSolid, backgroundColor: c.bg }}
           />
-        ) : null}
-      </View>
+          {away ? (
+            <View
+              style={{
+                position: "absolute",
+                alignSelf: "center",
+                bottom: composerHeight + keyboard.height - 8,
+              }}
+            >
+              <Fab
+                label="Jump to latest"
+                onPress={() => {
+                  stuck.current = true;
+                  scroll.current?.scrollToEnd({ animated: true });
+                }}
+              >
+                <ArrowDown size={20} color={c.ink} strokeWidth={1.75} />
+              </Fab>
+            </View>
+          ) : null}
+          <Composer
+            botId={id}
+            name={botName(s.bot)}
+            working={Boolean(s.turn)}
+            onHeight={setComposerHeight}
+            replying={replying}
+            onCancelReply={() => setReplyTo(null)}
+          />
+          {held && heldItem ? (
+            <Tapback
+              item={heldItem}
+              rect={held.rect}
+              onReply={() => setReplyTo(heldItem.id)}
+              onClose={() => setHeld(null)}
+            />
+          ) : null}
+        </View>
+      </BlurTarget>
     </View>
   );
 }

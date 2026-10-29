@@ -19,6 +19,7 @@ import { getClient, getServer, useApi, useChitti } from "../lib/store";
 import { useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
 import { Brand } from "../ui/Brand";
+import { GlassSwitch } from "../ui/Glass";
 import { Button, Divider, Panel, Section, T } from "../ui/kit";
 import { Page } from "../ui/Page";
 import { RulePicker } from "../ui/RulePicker";
@@ -353,28 +354,11 @@ function PluginsSection({ bots }: { bots: Bot[] }) {
                     </View>
                   ))}
                 </View>
-                <Pressable
-                  onPress={() => {
-                    feel.toggle();
-                    getClient().send({ type: "plugin.set", plugin: plugin.id, on: !on });
-                  }}
-                  accessibilityRole="switch"
-                  accessibilityState={{ checked: on }}
-                  accessibilityLabel={`${plugin.name} on`}
-                  style={{
-                    minHeight: 36,
-                    minWidth: 56,
-                    paddingHorizontal: 12,
-                    borderRadius: 18,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    backgroundColor: on ? c.ink : c.bubble,
-                  }}
-                >
-                  <T v="cap" color={on ? c.bg : c.ink2}>
-                    {on ? "On" : "Off"}
-                  </T>
-                </Pressable>
+                <GlassSwitch
+                  on={on}
+                  label={`${plugin.name} on`}
+                  onChange={(next) => getClient().send({ type: "plugin.set", plugin: plugin.id, on: next })}
+                />
               </Pressable>
               {expanded ? (
                 <View style={{ paddingHorizontal: 16, paddingBottom: 14, backgroundColor: c.hover, gap: 4 }}>

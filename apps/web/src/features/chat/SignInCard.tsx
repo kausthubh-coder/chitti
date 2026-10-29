@@ -4,6 +4,7 @@ import { Eye, EyeOff, KeyRound, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useChitti } from "../../lib/store";
+import { useLiquid } from "../../ui/Glass";
 import { takeOver } from "../screen/screenStore";
 
 type SignInItem = ChatItemOf<"card">;
@@ -24,6 +25,7 @@ async function sendSecret(body: Record<string, unknown>): Promise<string | null>
 }
 
 function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }) {
+  const lens = useLiquid();
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +64,8 @@ function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }
     <>
       <div className="scrim" onClick={busy ? undefined : onClose} aria-hidden="true" />
       <form
-        className="sheet signin-sheet"
+        className="sheet signin-sheet liquid"
+        ref={lens}
         aria-label={`Sign in to ${c.site}`}
         onSubmit={submit}
         onKeyDown={(e) => e.key === "Escape" && !busy && onClose()}
@@ -122,6 +125,9 @@ function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }
         </label>
         <label className="signin-save">
           <input type="checkbox" name="save" defaultChecked />
+          <span className="gswitch" aria-hidden="true">
+            <span className="knob" />
+          </span>
           Save to 1Password (agent vault)
         </label>
         {error ? (

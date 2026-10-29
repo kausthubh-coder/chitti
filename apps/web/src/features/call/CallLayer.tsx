@@ -6,6 +6,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
+import { useLiquid } from "../../ui/Glass";
 import { Card } from "../chat/Cards";
 import { calls } from "./callSession";
 
@@ -123,6 +124,7 @@ function Controls({ botId, compact }: { botId: string; compact: boolean }) {
 }
 
 function InCall({ s, phone }: { s: BotState; phone: boolean }) {
+  const lens = useLiquid();
   const session = useCallSession();
   const { captions } = useChitti();
   const now = useNow(1000);
@@ -133,7 +135,7 @@ function InCall({ s, phone }: { s: BotState; phone: boolean }) {
   const pending = card && call && card.at >= call.at ? card : null;
   if (!phone)
     return (
-      <div className="callpip" role="dialog" aria-label={`Call with ${botName(s.bot)}`}>
+      <div className="callpip liquid" ref={lens} role="dialog" aria-label={`Call with ${botName(s.bot)}`}>
         <div className="piphead">
           <Talking s={s} size={40} />
           <div>
@@ -189,6 +191,7 @@ function InCall({ s, phone }: { s: BotState; phone: boolean }) {
 }
 
 function Incoming({ s, call, phone }: { s: BotState; call: Call; phone: boolean }) {
+  const lens = useLiquid();
   const decline = () => client.send({ type: "call.decline", botId: s.bot.id, callId: call.id });
   const textInstead = () => {
     decline();
@@ -197,7 +200,7 @@ function Incoming({ s, call, phone }: { s: BotState; call: Call; phone: boolean 
   const answer = () => calls.answer(s.bot.id, call.id);
   if (!phone)
     return (
-      <div className="calltoast" role="alertdialog" aria-label={`${botName(s.bot)} is calling`}>
+      <div className="calltoast liquid" ref={lens} role="alertdialog" aria-label={`${botName(s.bot)} is calling`}>
         <Avatar bot={s.bot} status="need" size={40} dot={false} />
         <div className="grow">
           <b>{botName(s.bot)} is calling</b>
