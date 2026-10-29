@@ -3,10 +3,11 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crewLine } from "@chitti/core/crew.logic";
-import type { AppState, ServerMessage } from "@chitti/core/protocol";
+import type { AppState, Card, ChatItemOf, ServerMessage } from "@chitti/core/protocol";
 import { applyEvent, emptyState, summarize } from "@chitti/core/state.logic";
 import { createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { APPROVAL_ASKED, ASKED } from "./cards/cards.ts";
+import { openEventLog } from "./events/eventLog.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import { startHttp } from "./http/server.ts";
 
@@ -848,4 +849,107 @@ test("a Duo card left waiting when Chitti restarts is closed on startup instead 
   await c.until((s) => !s.bots.school!.turn);
   c.close();
   while (again.log.state().bots.school!.turn) await Bun.sleep(20);
+});
+
+test("a question he answers by writing instead of tapping closes, and the bot hears its question is closed", async () => {
+  const { port, heard } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({
+    type: "chat.send",
+    botId: "school",
+    text: "ask: WebAssign: what next? | I'll sign in on the live screen, Try NC State sign-in instead",
+  });
+  await c.until(idle("school"));
+  expect(summarize(c.state().bots.school!)).toMatchObject({ status: "need", line: "WebAssign: what next?" });
+
+  c.send({ type: "chat.send", botId: "school", text: "is ther no way for you to let me do the form agian ?" });
+  await c.until((s) => idle("school")(s) && s.bots.school!.items.filter((i) => i.kind === "bot").length === 2);
+  const question = c.state().bots.school!.items.find((i) => i.kind === "card");
+  expect(question).toMatchObject({ card: { type: "question" }, answer: { type: "dismissed" } });
+  expect(summarize(c.state().bots.school!).status).toBe("done");
+  expect(heard()[1]).toContain(
+    'Your question "WebAssign: what next?" is closed: he wrote this instead of picking. Ask again only if you still need his pick.',
+  );
+  c.close();
+});
+
+test("a live browser tile closes when the turn that browsed ends", async () => {
+  const { port } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  const tile = (s: AppState) =>
+    s.bots.school!.items.find((i): i is ChatItemOf<"card"> => i.kind === "card" && i.card.type === "watch");
+  c.send({ type: "chat.send", botId: "school", text: "browse: 1s" });
+  await c.until((s) => Boolean(tile(s)) && Boolean(s.bots.school!.turn));
+  expect(tile(c.state())).toMatchObject({ answer: null });
+  expect(summarize(c.state().bots.school!).line).toBe("Browsing in its own Chrome");
+  await c.until((s) => !s.bots.school!.turn && Boolean(tile(s)?.answer));
+  expect(tile(c.state())).toMatchObject({ answer: { type: "dismissed" } });
+  c.close();
+}, 20_000);
+
+test("closing a take-over without Give back closes the card he took over from", async () => {
+  const { port } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "blocked: WebAssign: type your Cengage password on this page." });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
+  const card = c.state().bots.school!.items.find((i) => i.kind === "card")!;
+  c.send({ type: "screen.take", botId: "school", itemId: card.id, screen: "tab" });
+  await c.until((s) => s.leases["browser:school"]?.holder === "you");
+  c.send({ type: "screen.give", botId: "school", heldMs: 13_000, cancel: true });
+  await c.until((s) => !s.leases["browser:school"]);
+  const closed = (s: AppState) => {
+    const item = s.bots.school!.items.find((i) => i.id === card.id);
+    return item?.kind === "card" && item.answer !== null;
+  };
+  await c.until((s) => closed(s) && !s.bots.school!.turn && s.bots.school!.items.some((i) => i.kind === "bot"));
+  expect(c.state().bots.school!.items.find((i) => i.id === card.id)).toMatchObject({ answer: { type: "dismissed" } });
+  expect(summarize(c.state().bots.school!).status).not.toBe("need");
+  c.close();
+}, 20_000);
+
+test("starting on an old log closes what already ended: a question he wrote past, a finished turn's tile, a cut-off call", () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-app-"));
+  const old = openEventLog(join(home, "events.sqlite"));
+  const card = (id: string, card: Card) =>
+    old.append({ type: "item.added", item: { kind: "card", id, botId: "school", at: Date.now(), card, answer: null } });
+  old.append({
+    type: "bot.created",
+    bot: { id: "school", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+  });
+  old.append({ type: "turn.started", botId: "school", turnId: "t1", harness: "claude" });
+  card("w1", { type: "watch", screen: "tab", target: null, note: "Browsing in its own Chrome" });
+  card("q1", {
+    type: "question",
+    prompt: "WebAssign: what next?",
+    options: [
+      { key: "A", label: "I'll sign in on the live screen" },
+      { key: "B", label: "Try NC State sign-in instead" },
+    ],
+  });
+  old.append({
+    type: "item.added",
+    item: { kind: "user", id: "u1", botId: "school", at: Date.now(), text: "is ther no way to do the form agian ?" },
+  });
+  old.append({ type: "turn.ended", botId: "school", turnId: "t1", status: "interrupted" });
+  old.append({ type: "call.started", botId: "school", callId: "call1", from: "you", reason: null });
+  old.append({ type: "call.answered", botId: "school", callId: "call1" });
+  old.close();
+  expect(summarize(openEventLog(join(home, "events.sqlite")).state().bots.school!).line).toBe("On a call");
+
+  const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
+  const chitti = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
+  running.push({ stop: () => {}, close: () => chitti.close() });
+  const school = chitti.log.state().bots.school!;
+  expect(school.items.filter((i) => i.kind === "card").map((i) => [i.id, i.kind === "card" && i.answer])).toEqual([
+    ["w1", { type: "dismissed" }],
+    ["q1", { type: "dismissed" }],
+  ]);
+  expect(school.call).toBeNull();
+  expect(summarize(school)).toMatchObject({ status: "done", line: "is ther no way to do the form agian ?" });
 });

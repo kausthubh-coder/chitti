@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { alertFor } from "@chitti/core/notify.logic";
 import { CardAnswer, type ChatItemOf, SecretSubmission } from "@chitti/core/protocol";
 import { loginRuleFor } from "@chitti/core/rules.logic";
-import { createCards } from "../cards/cards.ts";
+import { createCards, UNANSWERED } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import type { ChittiChrome } from "./chittiChrome.ts";
@@ -333,11 +333,10 @@ test("a site that isn't a real host is refused before Chrome is touched", async 
   );
 });
 
-test("an Allow card nobody answers tells the bot it's waiting, not declined", async () => {
+test("an Allow card nobody answers closes and tells the bot it wasn't answered, not declined", async () => {
   const f = setup([{ ...SAVED }]);
-  expect(await f.run("inbox")).toStartWith(
-    "No answer yet. Stop here and tell him in one short line that you're waiting on the Allow card",
-  );
-  expect(f.card("inbox")?.card.type).toBe("login-permission");
+  expect(await f.run("inbox")).toBe(UNANSWERED);
+  const allow = f.log.state().bots.inbox!.items.find((i) => i.kind === "card");
+  expect(allow).toMatchObject({ card: { type: "login-permission" }, answer: { type: "dismissed" } });
   expect(f.reveals()).toBe(0);
 });

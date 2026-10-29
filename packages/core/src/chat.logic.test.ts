@@ -119,3 +119,16 @@ test("the status says what the bot is doing right now, in words, until the turn 
   expect(activity(working([asked, question]), false)).toBeNull();
   expect(activity({ ...working([asked]), turn: null }, false)).toBeNull();
 });
+
+test("the chat preview says browsing only while the live browser tile is still open", () => {
+  const tile: ChatItem = {
+    kind: "card",
+    id: "w1",
+    botId: "inbox",
+    at: 11,
+    answer: null,
+    card: { type: "watch", screen: "tab", target: null, note: "Browsing in its own Chrome" },
+  };
+  expect(activity(working([tile]), false)).toBe("browsing…");
+  expect(activity(working([{ ...tile, answer: { type: "dismissed" } }]), false)).toBe("thinking…");
+});
