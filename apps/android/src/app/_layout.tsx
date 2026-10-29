@@ -5,7 +5,7 @@ import {
   Figtree_700Bold,
   useFonts,
 } from "@expo-google-fonts/figtree";
-import { Inter_400Regular, Inter_600SemiBold } from "@expo-google-fonts/inter";
+import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from "@expo-google-fonts/inter";
 import * as Linking from "expo-linking";
 import { router, Stack } from "expo-router";
 import * as SecureStore from "expo-secure-store";
@@ -89,6 +89,7 @@ export default function Layout() {
     Figtree_600SemiBold,
     Figtree_700Bold,
     Inter_400Regular,
+    Inter_500Medium,
     Inter_600SemiBold,
   });
   const [choice, setChoiceState] = useState<ThemeChoice>(

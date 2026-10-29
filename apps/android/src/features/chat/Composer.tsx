@@ -9,7 +9,7 @@ import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
 import { getClient, getServer } from "../../lib/store";
-import { TYPE, useTheme } from "../../lib/theme";
+import { MSG_FONTS, TYPE, useTheme } from "../../lib/theme";
 import { Fab, T, useFloat } from "../../ui/kit";
 
 const drafts = new Map<string, string>();
@@ -202,7 +202,7 @@ export function Composer({
           </ScrollView>
         ) : null}
         <Fab label="Attach images" size={40} onPress={attach}>
-          <Plus size={20} color={c.ink} strokeWidth={1.75} />
+          <Plus size={20} color={c.ink} strokeWidth={2} />
         </Fab>
         <View
           style={[
@@ -238,7 +238,16 @@ export function Composer({
             placeholderTextColor={`${c.ink3}99`}
             multiline
             accessibilityLabel={`Message ${name}`}
-            style={[TYPE.msg, { flex: 1, color: c.ink, maxHeight: 140, paddingVertical: 5 }]}
+            style={[
+              TYPE.msg,
+              {
+                fontFamily: text ? MSG_FONTS.regular : MSG_FONTS.medium,
+                flex: 1,
+                color: c.ink,
+                maxHeight: 140,
+                paddingVertical: 5,
+              },
+            ]}
           />
           {showSend ? (
             <Pressable

@@ -183,6 +183,7 @@
 }
 .cx .comp textarea::placeholder {
   color: var(--ink3);
+  font-weight: 500;
 }
 .cx .comp .field:focus-within {
   box-shadow:
