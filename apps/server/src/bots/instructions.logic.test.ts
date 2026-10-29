@@ -23,6 +23,7 @@ test("the manager writes every message and hands real work to Sol", () => {
   expect(prompt).toContain("message starting with [Sol]");
   expect(prompt).toContain("react 👍 to acknowledge");
   expect(prompt).toContain("- chat_history:");
+  expect(prompt).toContain("Every bot has Chitti's own skills for doing these well: messages");
 });
 
 test("Sol reports to the manager, and talks to him directly only when told to", () => {

@@ -19,11 +19,17 @@ afterEach(async () => {
   }
 });
 
-function boot(stopMs = 0, solMs = 5, compactAfterMs?: number) {
+function boot(stopMs = 0, solMs = 5, compactAfterMs?: number, holdReportsMs?: number) {
   const home = mkdtempSync(join(tmpdir(), "chitti-app-"));
   const port = 20000 + Math.floor(Math.random() * 20000);
   const harnesses = { codex: new FakeHarness("codex", solMs, stopMs), claude: new FakeHarness("claude", 5, stopMs) };
-  const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses, compactAfterMs });
+  const chitti = createChitti({
+    home,
+    toolsBaseUrl: `http://127.0.0.1:${port}`,
+    harnesses,
+    compactAfterMs,
+    holdReportsMs,
+  });
   const server = startHttp({ port, host: "127.0.0.1", webDist: join(home, "no-web"), version: "test", chitti });
   running.push({ stop: () => server.stop(true), close: () => chitti.close() });
   return { home, port, chitti, harnesses, heard: () => [...harnesses.codex.heard, ...harnesses.claude.heard] };
@@ -109,7 +115,7 @@ test("the manager hands work to Sol, Sol's steps show as worker steps, and the m
     text: '(claude) Got it: [Sol] On "open example.com and read the title":\n(codex) Got it: open example.com and read the title',
     harness: "claude",
   });
-  expect(c.state().bots.infra!.work).toBeNull();
+  expect(c.state().bots.infra!.works).toEqual([]);
   expect(Object.keys(c.state().bots.infra!.sessions).sort()).toEqual(["claude", "codex"]);
 
   const types = chitti.log
@@ -125,10 +131,10 @@ test("while Sol works, a new message gets the manager's answer right away", asyn
   c.send({ type: "bot.create", id: "errands", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.errands));
   c.send({ type: "chat.send", botId: "errands", text: "work: compare three standing desks" });
-  await c.until((s) => Boolean(s.bots.errands!.work) && s.bots.errands!.items.some((i) => i.kind === "bot"));
+  await c.until((s) => Boolean(s.bots.errands!.works?.length) && s.bots.errands!.items.some((i) => i.kind === "bot"));
   c.send({ type: "chat.send", botId: "errands", text: "make it under $300" });
   await c.until((s) => s.bots.errands!.items.some((i) => i.kind === "bot" && i.text.endsWith("make it under $300")));
-  expect(c.state().bots.errands!.work).toMatchObject({ task: "compare three standing desks" });
+  expect(c.state().bots.errands!.works).toMatchObject([{ task: "compare three standing desks" }]);
   expect(c.state().bots.errands!.turn).not.toBeNull();
 
   await c.until((s) => !s.bots.errands!.turn);
@@ -145,14 +151,120 @@ test("stopping while Sol works stops Sol too, and no report follows", async () =
   c.send({ type: "bot.create", id: "errands", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.errands));
   c.send({ type: "chat.send", botId: "errands", text: "work: book a haircut" });
-  await c.until((s) => Boolean(s.bots.errands!.work) && s.bots.errands!.items.some((i) => i.kind === "bot"));
+  await c.until((s) => Boolean(s.bots.errands!.works?.length) && s.bots.errands!.items.some((i) => i.kind === "bot"));
   c.send({ type: "turn.stop", botId: "errands" });
   await c.until((s) => !s.bots.errands!.turn);
   await Bun.sleep(200);
-  expect(c.state().bots.errands!.work).toBeNull();
+  expect(c.state().bots.errands!.works).toEqual([]);
   expect(c.state().bots.errands!.items.filter((i) => i.kind === "bot")).toHaveLength(1);
   const ended = chitti.log.ofTypes(["work.ended"], 0)[0];
   expect(ended).toMatchObject({ type: "work.ended", status: "interrupted" });
+  c.close();
+});
+
+test("the manager splits a job across Sol workers that run at once, and hears every report", async () => {
+  const { port, chitti } = boot(0, 300);
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "split: check Moodle | check WebAssign" });
+  await c.until((s) => s.bots.school!.works?.length === 2);
+  expect(c.state().bots.school!.works).toMatchObject([
+    { task: "check Moodle", worker: "sol", harness: "codex" },
+    { task: "check WebAssign", worker: "sol-2", harness: "codex" },
+  ]);
+  expect(crewLine(c.state().bots.school!)).toBe("Opus is managing, 2 workers are on it");
+  await c.until((s) => !s.bots.school!.turn);
+
+  const said = c.state().bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
+  expect(said[0]).toBe(
+    [
+      'Sol is on it. Its report comes back to you as a message starting with [Sol]; to pass it an update, call work with worker "sol". If the wait will be noticeable, tell Kausthubh it\'s underway in a few words; then end your turn without waiting.',
+      'Sol 2 is on it. Its report comes back to you as a message starting with [Sol 2]; to pass it an update, call work with worker "sol-2". Sol is still working too. If the wait will be noticeable, tell Kausthubh it\'s underway in a few words; then end your turn without waiting.',
+    ].join("\n"),
+  );
+  expect(said.slice(1)).toEqual([
+    '(claude) Got it: [Sol] On "check Moodle":\n(codex) Got it: check Moodle\n\n[Sol 2] On "check WebAssign":\n(codex) Got it: check WebAssign',
+  ]);
+  const types = chitti.log.ofTypes(["turn.started", "turn.ended"], 0).map((e) => e.type);
+  expect(types).toEqual(["turn.started", "turn.ended"]);
+  expect(Object.keys(c.state().bots.school!.sessions).sort()).toEqual(["claude", "codex"]);
+  c.close();
+});
+
+test("a quick report waits for a slow worker only so long, then goes through with who is still working", async () => {
+  const { port } = boot(0, 50, undefined, 300);
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "split: check Moodle | browse: 3s" });
+  await c.until((s) => s.bots.school!.items.filter((i) => i.kind === "bot").length === 2);
+  const early = c
+    .state()
+    .bots.school!.items.filter((i) => i.kind === "bot")
+    .at(-1);
+  expect(early?.kind === "bot" && early.text).toBe(
+    '(claude) Got it: [Sol] On "check Moodle":\n(codex) Got it: check Moodle\n\n(Still working: Sol 2 on "browse: 3s". Their reports come to you when they finish.)',
+  );
+  expect(c.state().bots.school!.works).toMatchObject([{ worker: "sol-2" }]);
+  await c.until((s) => !s.bots.school!.turn);
+  const late = c
+    .state()
+    .bots.school!.items.filter((i) => i.kind === "bot")
+    .at(-1);
+  expect(late?.kind === "bot" && late.text).toBe('(claude) Got it: [Sol 2] On "browse: 3s":\nDone browsing.');
+  c.close();
+});
+
+test("writing work goes to an Opus worker in its own session, apart from the manager's", async () => {
+  const { port, harnesses } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "writer", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.writer));
+  c.send({ type: "chat.send", botId: "writer", text: "draft: the email to Professor Lee about the extension" });
+  await c.until((s) => s.bots.writer!.items.filter((i) => i.kind === "bot").length === 2 && !s.bots.writer!.turn);
+
+  const said = c.state().bots.writer!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
+  expect(said[0]).toStartWith(
+    "Opus worker is on it. Its report comes back to you as a message starting with [Opus worker];",
+  );
+  expect(said[1]).toEndWith(
+    ': [Opus worker] On "the email to Professor Lee about the extension":\n(claude) Got it: the email to Professor Lee about the extension',
+  );
+  expect(harnesses.codex.heard).toEqual([]);
+  const sessions = c.state().bots.writer!.sessions;
+  expect(Object.keys(sessions)).toEqual(["claude"]);
+  expect(sessions.claude!.session).toBe("claude-session-1");
+  const worker = harnesses.claude.instructions.find((i) =>
+    i.includes("You are Opus worker, one of this bot's workers."),
+  );
+  expect(worker).toContain("End with a short report for the manager");
+  c.close();
+});
+
+test("a bot runs at most three workers at once, and stop_work can stop one by name", async () => {
+  const { port, chitti } = boot(0, 2000);
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "research", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.research));
+  c.send({ type: "chat.send", botId: "research", text: "split: desk A | desk B | desk C | desk D" });
+  await c.until((s) => s.bots.research!.items.some((i) => i.kind === "bot"));
+  const first = c.state().bots.research!.items.find((i) => i.kind === "bot");
+  expect(first?.kind === "bot" && first.text.split("\n").at(-1)).toBe(
+    "You already have 3 workers running: sol (desk A), sol-2 (desk B), sol-3 (desk C). Wait for a report, pass an update to one with worker, or stop one with stop_work.",
+  );
+  expect(chitti.runner.stopWork("research", "sol-2")).toBe("Stopped Sol 2.");
+  expect(chitti.runner.stopWork("research", "opus")).toBe(
+    "Opus worker isn't working on anything. Running: sol, sol-3.",
+  );
+  expect(chitti.runner.stopWork("research")).toBe("Stopped Sol and Sol 3.");
+  await c.until((s) => !s.bots.research!.turn);
+  expect(chitti.log.ofTypes(["work.ended"], 0).map((e) => e.type === "work.ended" && e.status)).toEqual([
+    "interrupted",
+    "interrupted",
+    "interrupted",
+  ]);
+  expect(c.state().bots.research!.items.filter((i) => i.kind === "bot")).toHaveLength(1);
   c.close();
 });
 
@@ -797,7 +909,7 @@ test("a bot cut off by a restart is told so and picks its work back up", async (
   c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.inbox));
   c.send({ type: "chat.send", botId: "school", text: "work: sign in to WebAssign and list what's due" });
-  await c.until((s) => Boolean(s.bots.school!.work));
+  await c.until((s) => Boolean(s.bots.school!.works?.length));
   c.close();
 
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };

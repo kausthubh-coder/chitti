@@ -6,7 +6,7 @@ import type { Leases } from "../leases/leases.ts";
 import { memoryBlock } from "../memory/memory.logic.ts";
 import type { ToolRole } from "../tools/gateway.ts";
 import { ensureBotFolder } from "./folders.ts";
-import { handoff, managerInstructions, soloTurn, WORKER_TAG, workerInstructions } from "./instructions.logic.ts";
+import { handoff, managerInstructions, soloTurn, workerInstructions } from "./instructions.logic.ts";
 import {
   atLimit,
   catchUp,
@@ -22,6 +22,16 @@ import {
   sessionReason,
   workerReady,
 } from "./session.logic.ts";
+import {
+  freeWorker,
+  MAIN_WORKER,
+  MAX_WORKERS,
+  WORKER_HARNESS,
+  type WorkerKind,
+  workerKind,
+  workerLabel,
+  workerTag,
+} from "./workers.logic.ts";
 
 export type RunnerDeps = {
   log: EventLog;
@@ -36,7 +46,10 @@ export type RunnerDeps = {
   report?: (line: string) => void;
   onLimits?: (limits: Limits) => void;
   compactAfterMs?: number;
+  holdReportsMs?: number;
 };
+
+export const HOLD_REPORTS_MS = 2 * 60_000;
 
 type Trail = { add: (step: Step) => void; split: () => void; close: () => void };
 
@@ -44,6 +57,8 @@ type Manager = { harness: HarnessName; session: string | null; controller: Abort
 
 type Worker = {
   id: string;
+  name: string;
+  kind: WorkerKind;
   task: string;
   session: string | null;
   controller: AbortController;
@@ -57,8 +72,10 @@ type Busy = {
   status: TurnResult["status"];
   tokens: number;
   manager: Manager | null;
-  worker: Worker | null;
+  workers: Map<string, Worker>;
 };
+
+export type WorkRequest = { task: string; worker?: string; model?: WorkerKind };
 
 type Context = { usedTokens: number; windowTokens: number | null };
 
@@ -78,7 +95,10 @@ export function createRunner(deps: RunnerDeps) {
   const limits: LimitsByHarness = {};
   const available = Object.keys(harnesses) as HarnessName[];
   const paused = new Set<string>();
-  const interruptedWork = new Map<string, string>();
+  const interruptedWork = new Map<string, string[]>();
+  const sideThreads = new Map<string, Map<string, string>>();
+  const held = new Map<string, string[]>();
+  const holdTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const seen = new Map<string, Seen>();
   const idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const compacting = new Map<string, { controller: AbortController; done: Promise<void> }>();
@@ -116,7 +136,8 @@ export function createRunner(deps: RunnerDeps) {
     const b = busy.get(botId);
     if (b?.manager) return;
     const queued = queues.get(botId) ?? [];
-    const waitForWorker = Boolean(b?.worker) && pickManager(limits, available, Date.now()) === "codex";
+    const waitForWorker =
+      Boolean(b?.workers.has(MAIN_WORKER)) && pickManager(limits, available, Date.now()) === "codex";
     const next = waitForWorker || paused.has(botId) ? undefined : queued.shift();
     if (!queued.length) queues.delete(botId);
     if (next) startManager(botId, next.text, next.itemId, next.images);
@@ -145,7 +166,7 @@ export function createRunner(deps: RunnerDeps) {
       status: "completed",
       tokens: 0,
       manager: null,
-      worker: null,
+      workers: new Map(),
     };
     busy.set(botId, fresh);
     log.append({ type: "turn.started", botId, turnId: fresh.turnId, harness });
@@ -154,7 +175,7 @@ export function createRunner(deps: RunnerDeps) {
 
   function settle(botId: string) {
     const b = busy.get(botId);
-    if (!b || b.manager || b.worker || (queues.get(botId)?.length && !paused.has(botId))) return;
+    if (!b || b.manager || b.workers.size || (queues.get(botId)?.length && !paused.has(botId))) return;
     busy.delete(botId);
     if (!paused.has(botId)) deps.leases.releaseAll(botId);
     log.append({ type: "turn.ended", botId, turnId: b.turnId, status: b.status, tokens: b.tokens });
@@ -198,9 +219,12 @@ export function createRunner(deps: RunnerDeps) {
   function abortAll(botId: string) {
     const b = busy.get(botId);
     b?.manager?.controller.abort();
-    if (b?.worker) {
-      interruptedWork.set(botId, b.worker.task);
-      b.worker.controller.abort();
+    if (b?.workers.size) {
+      interruptedWork.set(
+        botId,
+        [...b.workers.values()].map((w) => w.task),
+      );
+      for (const w of b.workers.values()) w.controller.abort();
     }
   }
 
@@ -224,7 +248,7 @@ export function createRunner(deps: RunnerDeps) {
     const s = log.state().bots[botId];
     if (!s) return;
     const harness = forced ?? pickManager(limits, available, Date.now());
-    if (harness === "codex" && busy.get(botId)?.worker) {
+    if (harness === "codex" && busy.get(botId)?.workers.has(MAIN_WORKER)) {
       queue(botId, text, itemId, images);
       return;
     }
@@ -389,135 +413,214 @@ export function createRunner(deps: RunnerDeps) {
     compacting.set(botId, { controller, done });
   }
 
-  async function work(botId: string, task: string): Promise<string> {
-    const codex = harnesses.codex;
-    if (!codex) return "Sol isn't set up on this Mac. Do this yourself with chitti_chrome and your other tools.";
-    const now = Date.now();
-    if (!workerReady(limits, available, now)) {
+  function unavailable(kind: WorkerKind, now: number): string | null {
+    if (kind === "sol") {
+      if (!harnesses.codex)
+        return "Sol isn't set up on this Mac. Do this yourself with chitti_chrome and your other tools.";
+      if (workerReady(limits, available, now)) return null;
       const until = limitEndsAt(limits.codex, now);
       const when = until
         ? ` until ${new Date(until).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}`
         : "";
       return `Sol is at its usage limit${when}. Do this yourself with chitti_chrome and your other tools.`;
     }
-    const b = busy.get(botId) ?? enter(botId, "claude");
-    if (b.worker) {
-      const running = b.worker;
-      const steered = running.session
-        ? await codex.steer(running.session, `Update from the manager: ${task}`, [])
-        : false;
-      if (!steered)
-        return "Sol is wrapping up its current task and couldn't take an update. Send it again after its report arrives.";
-      running.trail.add({ kind: "think", title: `Passed on: ${clip(task)}` });
-      return "Passed to Sol while it works. Its report still comes to you when it's done.";
-    }
-    startWorker(botId, b, task);
-    return `Sol is on it. Its report comes back to you as a message starting with ${WORKER_TAG}. If the wait will be noticeable, tell Kausthubh it's underway in a few words; then end your turn without waiting.`;
+    if (!harnesses.claude) return "There's no Opus worker on this Mac. Hand it to Sol instead.";
+    if (atLimit(limits.claude, now))
+      return "Opus is at its usage limit, so there's no Opus worker right now. Hand it to Sol instead.";
+    return null;
   }
 
-  function startWorker(botId: string, b: Busy, task: string) {
+  function threadOf(botId: string, name: string): string | null {
+    if (name === MAIN_WORKER) return log.state().bots[botId]?.sessions.codex?.session ?? null;
+    return sideThreads.get(botId)?.get(name) ?? null;
+  }
+
+  async function work(botId: string, request: WorkRequest): Promise<string> {
+    const { task } = request;
+    const named = request.worker?.trim().toLowerCase() || null;
+    const b0 = busy.get(botId);
+    const running = b0?.workers.get(named ?? "");
+    if (named && running) {
+      const steered = running.session
+        ? await harnesses[WORKER_HARNESS[running.kind]]!.steer(running.session, `Update from the manager: ${task}`, [])
+        : false;
+      if (!steered)
+        return `${workerLabel(named)} is wrapping up its current task and couldn't take an update. Send it again after its report arrives.`;
+      running.trail.add({ kind: "think", title: `Passed on: ${clip(task)}` });
+      return `Passed to ${workerLabel(named)} while it works. Its report still comes to you when it's done.`;
+    }
+    const kind = named ? workerKind(named) : (request.model ?? "sol");
+    if (!kind) return `There's no worker named "${named}". Workers are sol, sol-2, sol-3, opus, opus-2 and opus-3.`;
+    if (request.model && request.model !== kind)
+      return `${named} is a ${kind} worker; leave out model, or leave out worker to start a new ${request.model} one.`;
+    const blocked = unavailable(kind, Date.now());
+    if (blocked) return blocked;
+    const busyNames = [...(b0?.workers.keys() ?? [])];
+    const name = named ?? freeWorker(kind, busyNames);
+    if (!name || (named && busyNames.length >= MAX_WORKERS)) {
+      const list = busyNames.map((n) => `${n} (${clip(b0!.workers.get(n)!.task, 60)})`).join(", ");
+      return `You already have ${MAX_WORKERS} workers running: ${list}. Wait for a report, pass an update to one with worker, or stop one with stop_work.`;
+    }
+    const b = b0 ?? enter(botId, "claude");
+    startWorker(botId, b, name, kind, task);
+    const others = busyNames.length
+      ? ` ${busyNames.length === 1 ? `${workerLabel(busyNames[0]!)} is` : `${busyNames.map(workerLabel).join(" and ")} are`} still working too.`
+      : "";
+    return `${workerLabel(name)} is on it. Its report comes back to you as a message starting with ${workerTag(name)}; to pass it an update, call work with worker "${name}".${others} If the wait will be noticeable, tell Kausthubh it's underway in a few words; then end your turn without waiting.`;
+  }
+
+  function startWorker(botId: string, b: Busy, name: string, kind: WorkerKind, task: string) {
     const worker: Worker = {
       id: deps.newId(),
+      name,
+      kind,
       task,
-      session: log.state().bots[botId]?.sessions.codex?.session ?? null,
+      session: threadOf(botId, name),
       controller: new AbortController(),
       trail: stepTrail(botId, "worker"),
       quiet: false,
     };
-    b.worker = worker;
+    b.workers.set(name, worker);
     interruptedWork.delete(botId);
-    worker.trail.add({ kind: "tool", title: `Asked Sol: ${clip(task, 44)}` });
-    log.append({ type: "work.started", botId, workId: worker.id, task });
+    worker.trail.add({ kind: "tool", title: `Asked ${workerLabel(name)}: ${clip(task, 44)}` });
+    log.append({ type: "work.started", botId, workId: worker.id, task, worker: name, harness: WORKER_HARNESS[kind] });
     runWorker(botId, b, worker)
       .catch((error) => {
-        deps.report?.(`Sol for ${botId} crashed: ${error instanceof Error ? error.stack : error}`);
-        return `${WORKER_TAG} Failed: ${error instanceof Error ? error.message : String(error)}`;
+        deps.report?.(`${workerLabel(name)} for ${botId} crashed: ${error instanceof Error ? error.stack : error}`);
+        return `${workerTag(name)} Failed: ${error instanceof Error ? error.message : String(error)}`;
       })
       .then((report) => {
-        b.worker = null;
-        if (report && !worker.quiet && !paused.has(botId)) send(botId, report);
-        else drain(botId);
+        if (b.workers.get(name) === worker) b.workers.delete(name);
+        if (report && !worker.quiet) held.set(botId, [...(held.get(botId) ?? []), report]);
+        const still = [...b.workers.values()].some((w) => !w.quiet);
+        if (still && held.get(botId)?.length) holdReports(botId, b);
+        else if (!deliverReports(botId)) drain(botId);
       });
+  }
+
+  function holdReports(botId: string, b: Busy) {
+    if (holdTimers.has(botId)) return;
+    holdTimers.set(
+      botId,
+      setTimeout(() => {
+        holdTimers.delete(botId);
+        const still = [...b.workers.values()].filter((w) => !w.quiet);
+        const note = still.length
+          ? `\n\n(Still working: ${still.map((w) => `${workerLabel(w.name)} on "${clip(w.task, 80)}"`).join("; ")}. Their reports come to you when they finish.)`
+          : "";
+        if (!deliverReports(botId, note)) drain(botId);
+      }, deps.holdReportsMs ?? HOLD_REPORTS_MS),
+    );
+  }
+
+  function deliverReports(botId: string, note = ""): boolean {
+    clearTimeout(holdTimers.get(botId));
+    holdTimers.delete(botId);
+    const reports = held.get(botId) ?? [];
+    held.delete(botId);
+    if (!reports.length || paused.has(botId)) return false;
+    send(botId, reports.join("\n\n") + note);
+    return true;
+  }
+
+  function rememberThread(botId: string, worker: Worker, session: string) {
+    worker.session = session;
+    if (worker.name === MAIN_WORKER) {
+      const reason = sessionReason(log.state().bots[botId]?.sessions.codex);
+      log.append({ type: "session.started", botId, harness: "codex", session, reason });
+      return;
+    }
+    const threads = sideThreads.get(botId) ?? new Map<string, string>();
+    threads.set(worker.name, session);
+    sideThreads.set(botId, threads);
   }
 
   async function runWorker(botId: string, b: Busy, worker: Worker): Promise<string | null> {
     const s = log.state().bots[botId];
     if (!s) return null;
+    const harness = WORKER_HARNESS[worker.kind];
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
-    const instructions = workerInstructions(s.bot, cwd) + memoryBlock(log.state(), botId);
+    const instructions = workerInstructions(s.bot, cwd, worker.name) + memoryBlock(log.state(), botId);
     const now = seenNow(log.state(), botId);
     const note = worker.session ? catchUp(log.state(), botId, seen.get(worker.session)) : "";
     const browser = deps.browser ? await deps.browser(botId).catch(() => null) : null;
     let final = "";
     let context: Context | null = null;
     let tokens = 0;
-    const result: TurnResult = await harnesses
-      .codex!.run(
-        {
-          session: worker.session,
-          cwd,
-          instructions,
-          text: worker.task + note,
-          images: [],
-          tools: deps.tools(botId, "worker"),
-          browser,
-          signal: worker.controller.signal,
-        },
-        (event) => {
-          switch (event.type) {
-            case "session": {
-              worker.session = event.session;
-              const reason = sessionReason(log.state().bots[botId]?.sessions.codex);
-              log.append({ type: "session.started", botId, harness: "codex", session: event.session, reason });
-              return;
-            }
-            case "text":
-              if (event.done) final = event.text.trim();
-              return;
-            case "step":
-              claimScreen(botId, event.step);
-              worker.trail.add(event.step);
-              return;
-            case "limits":
-              recordLimits(event.limits);
-              return;
-            case "context":
-              context = { usedTokens: event.usedTokens, windowTokens: event.windowTokens };
-              tokens += event.usedTokens;
-              return;
-          }
-        },
-      )
-      .catch((error: unknown) => ({
-        session: worker.session ?? "",
-        status: worker.controller.signal.aborted ? ("interrupted" as const) : ("failed" as const),
-        error: error instanceof Error ? error.message : String(error),
-      }));
+    const result: TurnResult = await harnesses[harness]!.run(
+      {
+        session: worker.session,
+        cwd,
+        instructions,
+        text: worker.task + note,
+        images: [],
+        tools: deps.tools(botId, "worker"),
+        browser,
+        signal: worker.controller.signal,
+      },
+      (event) => {
+        switch (event.type) {
+          case "session":
+            rememberThread(botId, worker, event.session);
+            return;
+          case "text":
+            if (event.done) final = event.text.trim();
+            return;
+          case "step":
+            claimScreen(botId, event.step);
+            worker.trail.add(event.step);
+            return;
+          case "limits":
+            recordLimits(event.limits);
+            return;
+          case "context":
+            context = { usedTokens: event.usedTokens, windowTokens: event.windowTokens };
+            tokens += event.usedTokens;
+            return;
+        }
+      },
+    ).catch((error: unknown) => ({
+      session: worker.session ?? "",
+      status: worker.controller.signal.aborted ? ("interrupted" as const) : ("failed" as const),
+      error: error instanceof Error ? error.message : String(error),
+    }));
 
     worker.trail.close();
     if (result.status !== "failed" && result.session) seen.set(result.session, now);
     const usage = context as Context | null;
-    if (usage && log.state().bots[botId]?.sessions.codex)
+    if (usage && worker.name === MAIN_WORKER && log.state().bots[botId]?.sessions.codex)
       log.append({ type: "session.usage", botId, harness: "codex", ...usage });
     b.tokens += tokens;
     log.append({ type: "work.ended", botId, workId: worker.id, status: result.status, tokens });
 
-    const head = `${WORKER_TAG} On "${clip(worker.task, 160)}":`;
+    const head = `${workerTag(worker.name)} On "${clip(worker.task, 160)}":`;
     if (result.status === "completed") return `${head}\n${final || "Finished without writing a report."}`;
     if (result.status === "interrupted") return `${head}\nStopped before finishing.`;
     if (result.error && LIMIT_ERROR.test(result.error)) {
-      markLimited("codex");
-      return `${head}\nHit its usage limit before finishing (${result.error}). Do the rest yourself with chitti_chrome and your other tools.`;
+      markLimited(harness);
+      return `${head}\nHit its usage limit before finishing (${result.error}). ${
+        worker.kind === "sol"
+          ? "Do the rest yourself with chitti_chrome and your other tools."
+          : "Hand the rest to Sol."
+      }`;
     }
+    if (worker.session && worker.name !== MAIN_WORKER && lostSession(result.error))
+      sideThreads.get(botId)?.delete(worker.name);
     return `${head}\nFailed: ${result.error ?? "unknown error"}`;
   }
 
-  function stopWork(botId: string): string {
-    const worker = busy.get(botId)?.worker;
-    if (!worker) return "Sol isn't working on anything.";
-    worker.quiet = true;
-    worker.controller.abort();
-    return "Stopped Sol.";
+  function stopWork(botId: string, name?: string): string {
+    const working = [...(busy.get(botId)?.workers.values() ?? [])].filter((w) => !w.quiet);
+    if (!working.length) return "No worker is working on anything.";
+    const named = name?.trim().toLowerCase();
+    const chosen = named ? working.filter((w) => w.name === named) : working;
+    if (!chosen.length)
+      return `${workerLabel(named!)} isn't working on anything. Running: ${working.map((w) => w.name).join(", ")}.`;
+    for (const worker of chosen) {
+      worker.quiet = true;
+      worker.controller.abort();
+    }
+    return `Stopped ${chosen.map((w) => workerLabel(w.name)).join(" and ")}.`;
   }
 
   function waitForMac(botId: string, holder: string, resource: string, wake = true) {
@@ -557,10 +660,10 @@ export function createRunner(deps: RunnerDeps) {
         return;
       }
       if (!wake) return;
-      const task = interruptedWork.get(botId);
+      const tasks = interruptedWork.get(botId) ?? [];
       interruptedWork.delete(botId);
-      const sol = task
-        ? ` Sol was stopped in the middle of "${clip(task, 200)}"; hand it back with work if it still needs doing.`
+      const sol = tasks.length
+        ? ` ${tasks.length === 1 ? "Your worker was" : "Your workers were"} stopped in the middle of ${tasks.map((t) => `"${clip(t, 200)}"`).join(" and ")}; hand ${tasks.length === 1 ? "it" : "them"} back with work if ${tasks.length === 1 ? "it still needs" : "they still need"} doing.`
         : "";
       send(
         botId,
@@ -602,17 +705,22 @@ export function createRunner(deps: RunnerDeps) {
     isPaused: (botId: string) => paused.has(botId),
     stop(botId: string) {
       queues.delete(botId);
+      held.delete(botId);
+      clearTimeout(holdTimers.get(botId));
+      holdTimers.delete(botId);
       const b = busy.get(botId);
       b?.manager?.controller.abort();
-      if (b?.worker) {
-        b.worker.quiet = true;
-        b.worker.controller.abort();
+      for (const w of b?.workers.values() ?? []) {
+        w.quiet = true;
+        w.controller.abort();
       }
     },
     isRunning: (botId: string) => busy.has(botId),
     async close() {
       for (const timer of idleTimers.values()) clearTimeout(timer);
       idleTimers.clear();
+      for (const timer of holdTimers.values()) clearTimeout(timer);
+      holdTimers.clear();
       for (const compaction of compacting.values()) compaction.controller.abort();
       await Promise.all([...compacting.values()].map((compaction) => compaction.done));
     },

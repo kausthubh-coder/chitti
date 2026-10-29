@@ -133,5 +133,5 @@ export function activity(s: BotState, typing: boolean): string | null {
     const step = last.steps.at(-1);
     if (step) return `${DOING[step.kind]}…`;
   }
-  return s.work ? "working…" : "thinking…";
+  return s.works?.length ? "working…" : "thinking…";
 }

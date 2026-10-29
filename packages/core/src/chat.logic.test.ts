@@ -71,13 +71,13 @@ test("the line above a reply says who answered whom", () => {
   expect(replyLabel("inbox", "inbox")).toBe("inbox replied to itself");
 });
 
-const working = (items: ChatItem[], work: BotState["work"] = null): BotState => ({
+const working = (items: ChatItem[], works: BotState["works"] = []): BotState => ({
   bot: { id: "inbox", color: "teal", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
   items,
   turn: { id: "t1", harness: "claude", startedAt: 10 },
   harness: "claude",
   sessions: {},
-  work,
+  works,
 });
 
 test("the status says what the bot is doing right now, in words, until the turn ends or it asks him", () => {
@@ -99,7 +99,13 @@ test("the status says what the bot is doing right now, in words, until the turn 
   expect(activity(working([asked, searching]), false)).toBe("searching…");
   expect(activity(working([asked, { ...searching, open: false }]), false)).toBe("thinking…");
   expect(
-    activity(working([asked, { ...searching, open: false }], { id: "w1", task: "Book it", startedAt: 12 }), false),
+    activity(
+      working(
+        [asked, { ...searching, open: false }],
+        [{ id: "w1", task: "Book it", worker: "sol", harness: "codex", startedAt: 12 }],
+      ),
+      false,
+    ),
   ).toBe("working…");
   const question: ChatItem = {
     kind: "card",

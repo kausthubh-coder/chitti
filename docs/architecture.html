@@ -194,7 +194,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <dl class="gl">
 <dt>Bot</dt><dd>A named helper (school, inbox, errands) with its own chat, folder, memory, Chrome and rules.</dd>
 <dt>Manager (Opus)</dt><dd>Claude Opus 5.5 at effort <code>xhigh</code>, run through the Claude Agent SDK. It writes every message in a bot's chat.</dd>
-<dt>Worker (Sol)</dt><dd>GPT-6.1 Sol at effort <code>xhigh</code>, run through <code>codex app-server</code>. It does the browsing, the Mac apps and the long jobs, and reports back to Opus. It also carries voice calls. You never read Sol's words directly unless Opus is out of usage, and the chat doesn't name it.</dd>
+<dt>Worker (Sol)</dt><dd>GPT-6.1 Sol at effort <code>xhigh</code>, run through <code>codex app-server</code>. It does the browsing, the Mac apps and the long jobs, and reports back to Opus. It also carries voice calls. A bot runs up to three workers at once: <code>sol</code>, <code>sol-2</code>, <code>sol-3</code>, and Opus workers (<code>opus</code>, <code>opus-2</code>) for drafting, checking and long reading. Only <code>sol</code> keeps its Codex thread in the event log; the others keep theirs in memory until the server restarts. You never read Sol's words directly unless Opus is out of usage, and the chat doesn't name it.</dd>
 <dt>Session</dt><dd>A model's own conversation: everything it saw in earlier turns. Opus has one per bot (<code>sessions.claude</code>), and Sol has one Codex thread per bot (<code>sessions.codex</code>).</dd>
 <dt>Turn</dt><dd>One run of a model on one input. In Chitti's log, a turn is the whole time a bot is busy, from your message until Opus and Sol are both done.</dd>
 <dt>Compaction</dt><dd>When a session gets near its context limit, the model summarizes its older parts to make room. The session keeps its id. Chitti also compacts an Opus session that has sat idle for 55 minutes (3.2).</dd>
@@ -202,7 +202,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <dt>Card</dt><dd>A chat item that needs you: a question, an approval, a blocked step, a sign-in, phone access, a live browser tile. Blocked and sign-in cards keep the bot's tool call open until you answer. Questions and approvals return at once, and your answer arrives later as a new message. A card is open only while its reason lasts; when the reason ends, the server closes it with <code>card.answered</code> (3.7).</dd>
 <dt>Lease</dt><dd>A record of who may use a shared thing right now: the Mac's apps, the whole desktop, or one bot's browser.</dd>
 <dt>MCP</dt><dd>Model Context Protocol, the standard way to give a model tools. Chitti serves its own MCP, named <code>chitti</code>, at <code>/mcp</code>.</dd>
-<dt>Skill</dt><dd>A folder with a <code>SKILL.md</code> that tells a model how to do one kind of task. A bot gets only the skills you turn on for it.</dd>
+<dt>Skill</dt><dd>A folder with a <code>SKILL.md</code> that tells a model how to do one kind of task. Every bot gets Chitti's six built-in skills (<code>messages</code>, <code>cards</code>, <code>calls</code>, <code>phone</code>, <code>memory</code>, <code>workers</code>, from <code>apps/server/src/bots/skills/</code>), plus the skills from your library you turn on for it.</dd>
 <dt>Plugin</dt><dd>An optional power you give to chosen bots: a phone plugin (alarms, texts, calendar…) or a Chitti plugin (handoffs, T3 Code). Like an account, it is an app key on the bot.</dd>
 <dt>Call</dt><dd>A live voice conversation with a bot over WebRTC. It runs on the bot's Sol thread with Codex's realtime voice.</dd>
 <dt>Fact, scope</dt><dd>A fact is one remembered sentence with a source and date. Its scope is either global (every bot reads it) or one bot.</dd>
@@ -313,6 +313,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 </ol>
 </details>
 
+<p><b>Several workers.</b> <code>work</code> takes <code>model</code> (<code>sol</code> or <code>opus</code>) and <code>worker</code> (a name, to update a running worker or follow up with an idle one). With no name it starts the first free worker of that kind, up to <code>MAX_WORKERS</code> (3) running per bot (<code>freeWorker()</code> in <code>bots/workers.logic.ts</code>). Each worker logs its own <code>work.started</code> with <code>worker</code> and <code>harness</code>, and the read model keeps a <code>works</code> list. Parallel Sol workers share the bot's Chrome, each in its own tabs; on 2026-10-29 three of them read three sites at once in 25 seconds. A finished report is held while other workers are still running and reaches Opus together with theirs when the last one ends, or after two minutes (<code>HOLD_REPORTS_MS</code>) with a "Still working" note, so the chat gets one result instead of "one of three is back".</p>
+
 <h3 id="s3-2"><span class="n">3.2</span>Opus keeps one session forever</h3>
 <p>Each bot has one Opus session, resumed on every turn. Chitti starts a new one only when resume fails.</p>
 
@@ -380,7 +382,7 @@ For anything older, use chat_history.</div>
 </details>
 
 <h3 id="s3-5"><span class="n">3.5</span>What each model gets</h3>
-<p>Both work in the bot's folder with the bot's skills and Chitti's tools. Only Sol gets Chrome, the Mac's apps and calls; only Opus gets <code>work</code>, <code>stop_work</code>, <code>react</code>, <code>reply</code>, <code>call_me</code>, <code>ask_bot</code> and the T3 tools.</p>
+<p>Both work in the bot's folder with the bot's skills and Chitti's tools. Only workers (Sol and Opus workers) get Chrome and the Mac's apps, and only <code>sol</code> carries calls; only Opus gets <code>work</code>, <code>stop_work</code>, <code>react</code>, <code>reply</code>, <code>call_me</code>, <code>ask_bot</code> and the T3 tools.</p>
 <details><summary>Side by side: prompt, tools, browser, skills</summary>
 <div class="wrap"><table>
 <thead><tr><th scope="col"></th><th scope="col">Opus (manager)</th><th scope="col">Sol (worker)</th></tr></thead>
@@ -391,7 +393,7 @@ For anything older, use chat_history.</div>
 <tr><td>Chrome</td><td>Only when Sol is out of usage</td><td>Every task (Codex browser use, <code>chitti_chrome</code>)</td></tr>
 <tr><td>Voice calls</td><td>No; reads the transcript afterwards</td><td>Yes, on its own thread (section 10)</td></tr>
 <tr><td>Mac apps</td><td>No</td><td>Computer use (<code>cua_repl</code>), when ChatGPT's plugin is installed</td></tr>
-<tr><td>Skills</td><td>Chosen skills in <code>.claude/skills</code></td><td>Same skills in <code>.agents/skills</code></td></tr>
+<tr><td>Skills</td><td>Built-in and chosen skills in <code>.claude/skills</code></td><td>Same skills in <code>.agents/skills</code></td></tr>
 <tr><td>Shell and files</td><td>Yes (Claude Code's tools)</td><td>Yes, full access, no approval prompts</td></tr>
 </tbody></table></div>
 </details>
@@ -865,6 +867,8 @@ For websites use your browser tool (chitti_chrome) … Never drive Chrome throug
 <tr><td>What every bot is told</td><td><code>bots/instructions.logic.ts</code> (<code>shared</code>, <code>VOICE</code>, manager and worker roles)</td></tr>
 <tr><td>One bot's job description</td><td>Its Instructions box, or <code>bots/templates/&lt;name&gt;/AGENTS.md</code></td></tr>
 <tr><td>When Opus hands work to Sol</td><td>Manager role text, and the <code>work</code> description in <code>bots/botTools.ts</code></td></tr>
+<tr><td>How many workers run at once, their names, Sol or Opus</td><td><code>bots/workers.logic.ts</code> (<code>MAX_WORKERS</code>, <code>freeWorker</code>, <code>workerLabel</code>); <code>work()</code>, <code>startWorker()</code>, <code>holdReports()</code> in <code>bots/runner.ts</code></td></tr>
+<tr><td>What every bot knows about texting, cards, calls, the phone, memory and workers</td><td><code>apps/server/src/bots/skills/&lt;name&gt;/SKILL.md</code>; <code>ensureBotFolder()</code> copies them into each bot's <code>.agents/skills</code> on every turn</td></tr>
 <tr><td>Models, effort, context</td><td><code>CLAUDE_MODEL</code>, <code>CLAUDE_EFFORT</code> in <code>claudeHarness.ts:9-10</code>; <code>CODEX_MODEL</code>, <code>CODEX_EFFORT</code> in <code>codexHarness.ts:9-10</code></td></tr>
 <tr><td>Limit fallbacks</td><td><code>bots/session.logic.ts</code> (<code>atLimit</code>, <code>pickManager</code>, <code>LIMIT_ERROR</code>)</td></tr>
 <tr><td>Session recap</td><td><code>handoff()</code>, <code>HANDOFF_ITEMS</code> in <code>bots/instructions.logic.ts</code></td></tr>

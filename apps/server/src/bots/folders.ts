@@ -1,10 +1,12 @@
 import {
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   readlinkSync,
+  rmSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -14,6 +16,8 @@ import type { Bot } from "@chitti/core/protocol";
 
 export const botsRoot = (home: string) => join(home, "bots");
 export const TEMPLATES = join(import.meta.dir, "templates");
+export const BUILT_IN_SKILLS = join(import.meta.dir, "skills");
+const BUILT_IN_MARK = ".chitti-built-in";
 export const botFolder = (home: string, id: string) => join(botsRoot(home), id);
 
 export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | null = null) {
@@ -44,8 +48,34 @@ export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | n
   if (!existsSync(claude)) writeFileSync(claude, "@AGENTS.md\n");
   const claudeSkills = join(dir, ".claude", "skills");
   if (!existsSync(claudeSkills)) symlinkSync("../.agents/skills", claudeSkills);
+  copyBuiltInSkills(skills);
   if (sharedSkills) linkSharedSkills(skills, sharedSkills, bot.skills);
   return dir;
+}
+
+export function builtInSkillNames(): string[] {
+  return readdirSync(BUILT_IN_SKILLS, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && existsSync(join(BUILT_IN_SKILLS, d.name, "SKILL.md")))
+    .map((d) => d.name)
+    .sort();
+}
+
+function copyBuiltInSkills(into: string) {
+  const names = builtInSkillNames();
+  for (const name of readdirSync(into)) {
+    const path = join(into, name);
+    if (!names.includes(name) && existsSync(join(path, BUILT_IN_MARK))) rmSync(path, { recursive: true, force: true });
+  }
+  for (const name of names) {
+    const from = join(BUILT_IN_SKILLS, name, "SKILL.md");
+    const to = join(into, name);
+    if (isLink(to)) unlinkSync(to);
+    if (existsSync(join(to, "SKILL.md")) && readFileSync(join(to, "SKILL.md"), "utf8") === readFileSync(from, "utf8"))
+      continue;
+    rmSync(to, { recursive: true, force: true });
+    cpSync(join(BUILT_IN_SKILLS, name), to, { recursive: true });
+    writeFileSync(join(to, BUILT_IN_MARK), "Chitti writes this skill for every bot and replaces edits to it.\n");
+  }
 }
 
 function linkSharedSkills(into: string, from: string, chosen: readonly string[]) {
