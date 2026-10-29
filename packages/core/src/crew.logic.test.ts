@@ -10,6 +10,9 @@ test("the details line says who is running right now", () => {
   expect(crewLine({ turn: null, harness: null })).toBe("Hasn't worked yet");
   expect(crewLine({ turn: turn("claude"), harness: "claude", works: [] })).toBe("Opus is on it");
   expect(crewLine({ turn: turn("claude"), harness: "claude", works: [work] })).toBe("Opus is managing, Sol is working");
+  expect(crewLine({ turn: turn("claude"), harness: "claude", works: [draft] })).toBe(
+    "Opus is managing, an Opus worker is on it",
+  );
   expect(crewLine({ turn: turn("claude"), harness: "claude", works: [work, draft] })).toBe(
     "Opus is managing, 2 workers are on it",
   );
