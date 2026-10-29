@@ -232,12 +232,12 @@ export function Composer({
           />
           {showSend ? (
             <button type="button" className="mic send" onClick={send} aria-label="Send">
-              <ArrowUp className="i s" />
+              <ArrowUp className="i s" strokeWidth={2.5} />
             </button>
           ) : working ? (
             <button
               type="button"
-              className="mic"
+              className="mic halt"
               onClick={() => client.send({ type: "turn.stop", botId })}
               aria-label={`Stop ${name}`}
               title="Stop"

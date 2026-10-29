@@ -113,7 +113,7 @@ export function Composer({
         }}
       >
         {replying ? (
-          <View style={{ width: "100%", paddingLeft: 58 }}>
+          <View style={{ width: "100%", paddingLeft: 50 }}>
             <View
               style={[
                 {
@@ -159,7 +159,7 @@ export function Composer({
           </View>
         ) : null}
         {note ? (
-          <View style={{ width: "100%", paddingLeft: 58 }}>
+          <View style={{ width: "100%", paddingLeft: 50 }}>
             <T v="meta" color={c.ink3}>
               {note}
             </T>
@@ -170,7 +170,7 @@ export function Composer({
             horizontal
             accessibilityLabel="Attachments"
             style={{ width: "100%" }}
-            contentContainerStyle={{ gap: 8, paddingLeft: 58 }}
+            contentContainerStyle={{ gap: 8, paddingLeft: 50 }}
           >
             {pending.map((a) => (
               <View key={a.path} style={[{ width: 64, height: 64, borderRadius: 14, overflow: "hidden" }, float]}>
@@ -198,19 +198,19 @@ export function Composer({
             ))}
           </ScrollView>
         ) : null}
-        <Fab label="Attach images" size={48} onPress={attach}>
-          <Plus size={21} color={c.ink} strokeWidth={1.75} />
+        <Fab label="Attach images" size={40} onPress={attach}>
+          <Plus size={20} color={c.ink} strokeWidth={1.75} />
         </Fab>
         <View
           style={[
             {
               flex: 1,
-              minHeight: 48,
-              borderRadius: 24,
+              minHeight: 40,
+              borderRadius: 20,
               backgroundColor: c.field,
               flexDirection: "row",
               alignItems: "flex-end",
-              paddingLeft: 18,
+              paddingLeft: 16,
               paddingRight: 4,
               paddingVertical: 4,
             },
@@ -225,43 +225,44 @@ export function Composer({
             placeholderTextColor={c.ink3}
             multiline
             accessibilityLabel={`Message ${name}`}
-            style={[TYPE.body, { flex: 1, color: c.ink, maxHeight: 140, paddingVertical: 9 }]}
+            style={[TYPE.body, { flex: 1, color: c.ink, maxHeight: 140, paddingVertical: 4.5 }]}
           />
-          {showSend || !working ? (
+          {showSend ? (
             <Pressable
               onPress={send}
-              disabled={!showSend}
               accessibilityLabel="Send"
+              hitSlop={8}
               style={{
-                width: 40,
-                height: 40,
-                borderRadius: 20,
+                width: 32,
+                height: 32,
+                borderRadius: 16,
                 alignItems: "center",
                 justifyContent: "center",
-                backgroundColor: showSend ? c.ink : c.bubble,
+                backgroundColor: c.ink,
               }}
             >
-              <ArrowUp size={18} color={showSend ? c.onInk : c.ink3} strokeWidth={2} />
+              <ArrowUp size={17} color={c.onInk} strokeWidth={2.5} />
             </Pressable>
-          ) : (
+          ) : working ? (
             <Pressable
               onPress={() => {
                 feel.stop();
                 getClient().send({ type: "turn.stop", botId });
               }}
               accessibilityLabel={`Stop ${name}`}
+              hitSlop={8}
               style={{
-                width: 40,
-                height: 40,
-                borderRadius: 20,
+                width: 32,
+                height: 32,
+                borderRadius: 16,
                 alignItems: "center",
                 justifyContent: "center",
                 backgroundColor: c.bubble,
               }}
             >
-              <Square size={14} color={c.ink2} fill={c.ink2} />
+              <Square size={12} color={c.ink2} fill={c.ink2} />
             </Pressable>
-          )}
+          ) : null}
         </View>
       </View>
     </KeyboardStickyView>

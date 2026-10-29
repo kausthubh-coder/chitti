@@ -196,6 +196,10 @@
   background: var(--ink);
   color: var(--on-ink);
 }
+.cx .mic.halt {
+  background: var(--bubble);
+  color: var(--ink);
+}
 .cx .mic.on {
   background: var(--need);
   color: #fff;
@@ -204,7 +208,7 @@
   position: relative;
 }
 .cx .plusmenu {
-  bottom: 60px;
+  bottom: 52px;
   left: 0;
   width: 280px;
 }
@@ -217,14 +221,14 @@
 .cx .tray {
   max-width: 680px;
   margin: 0 auto 8px;
-  padding-left: 62px;
+  padding-left: 54px;
   display: flex;
   gap: 8px;
   overflow-x: auto;
   list-style: none;
 }
 .cx.phone .tray {
-  padding-left: 58px;
+  padding-left: 50px;
 }
 .cx .tray li {
   position: relative;
@@ -510,11 +514,24 @@ html {
 .cx .mic::after {
   content: "";
   position: absolute;
-  inset: -9px -4px;
+  inset: -9px -6px;
+}
+.cx .comp .fab {
+  position: relative;
+}
+.cx .comp .fab::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
 }
 .cx .comp textarea {
+  min-height: 36px;
+  padding: 7px 0;
+}
+.cx.phone .comp textarea {
   min-height: 44px;
-  padding: 11px 0;
+  margin: -6px 0;
+  padding: 10.5px 0;
 }
 
 .cx .fact .acts .btn.on {
