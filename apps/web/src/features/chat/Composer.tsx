@@ -209,7 +209,7 @@ export function Composer({
               <button type="button" className="mi" onClick={() => file.current?.click()}>
                 <Paperclip className="i s" />
                 <span className="grow">
-                  Attach screenshots or files<span>{name} sees images; files go in its folder</span>
+                  Attach screenshots or files<span>{name} sees the images</span>
                 </span>
               </button>
             </div>
