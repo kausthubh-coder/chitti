@@ -3,24 +3,9 @@ import { Eye, EyeOff, X } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { AppState, Pressable, TextInput, View } from "react-native";
 import { Sheet } from "../features/sheet/Sheet";
-import { getServer, refreshApi } from "../lib/store";
+import { postPrivate, refreshApi } from "../lib/store";
 import { TYPE, useTheme } from "../lib/theme";
 import { Button, T } from "../ui/kit";
-
-async function saveLogin(body: { host: string; username: string; password: string; authenticator: string }) {
-  try {
-    const response = await fetch(`${getServer()}/api/logins`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-chitti": "1" },
-      body: JSON.stringify(body),
-      cache: "no-store",
-    });
-    const result = (await response.json()) as { ok: boolean; error?: string };
-    return result.ok ? null : (result.error ?? "Couldn't save the login. Try again.");
-  } catch {
-    return "Couldn't reach Chitti. Your form was cleared. Try again.";
-  }
-}
 
 export default function AddLogin() {
   const { c } = useTheme();
@@ -53,7 +38,7 @@ export default function AddLogin() {
     clearSecrets();
     setBusy(true);
     setError(null);
-    const failed = await saveLogin(body);
+    const failed = await postPrivate("/api/logins", body, "Couldn't save the login. Try again.");
     setBusy(false);
     if (failed) setError(failed);
     else {

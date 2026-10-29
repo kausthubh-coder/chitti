@@ -102,6 +102,7 @@ export function Button({
   disabled = false,
   icon,
   style,
+  accessibilityLabel,
 }: {
   title: string;
   onPress?: () => void;
@@ -109,6 +110,7 @@ export function Button({
   disabled?: boolean;
   icon?: ReactNode;
   style?: StyleProp<ViewStyle>;
+  accessibilityLabel?: string;
 }) {
   const { c } = useTheme();
   return (
@@ -119,7 +121,7 @@ export function Button({
       }}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={accessibilityLabel ?? title}
       style={({ pressed }) => [
         {
           minHeight: 44,

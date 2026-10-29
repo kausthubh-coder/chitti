@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { botsAllowedLogin, loginAccessLine, matchesLogin } from "./logins.logic.ts";
+import {
+  botsAllowedLogin,
+  expiryLine,
+  loginAccessLine,
+  matchesLogin,
+  offSites,
+  siteApp,
+  siteOff,
+} from "./logins.logic.ts";
 import type { Bot, ChittiEvent, EventBody } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 
@@ -53,4 +61,26 @@ test("search matches the host, the 1Password title or the account, ignoring case
   expect(matchesLogin(google, "kausthubh2007")).toBe(true);
   expect(matchesLogin({ ...google, account: null }, "kausthubh")).toBe(false);
   expect(matchesLogin(google, "stripe")).toBe(false);
+});
+
+test("a site is Off only while its rule is Never, and the Off list holds just those sites", () => {
+  const state = replay([
+    { type: "rule.set", app: siteApp("chase.com"), group: "read", action: "never" },
+    { type: "rule.set", app: siteApp("amazon.com"), group: "read", action: "never" },
+    { type: "rule.set", app: siteApp("amazon.com"), group: "read", action: "allow" },
+    { type: "rule.set", app: "gmail", group: "read", action: "never" },
+  ]);
+  expect(siteOff(state, "chase.com")).toBe(true);
+  expect(siteOff(state, "amazon.com")).toBe(false);
+  expect(siteOff(state, "github.com")).toBe(false);
+  expect(offSites(state)).toEqual(["chase.com"]);
+});
+
+test("a session's time left reads in whole days, and a cookie with no expiry lasts until Chrome closes", () => {
+  const now = Date.UTC(2026, 9, 29);
+  const day = 86_400_000;
+  expect(expiryLine(null, now)).toBe("until its Chrome closes");
+  expect(expiryLine(now + 3 * 3_600_000, now)).toBe("less than a day left");
+  expect(expiryLine(now + day + 60_000, now)).toBe("1 day left");
+  expect(expiryLine(now + 12 * day + 5, now)).toBe("12 days left");
 });

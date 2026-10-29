@@ -2,7 +2,7 @@ import type { NewLogin, ToolGroup } from "@chitti/core/protocol";
 import { toolGroup } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import type { Chitti } from "../app.ts";
-import { hostOf, signInHost } from "../logins/hosts.logic.ts";
+import { signInHost, siteOf } from "../logins/hosts.logic.ts";
 import { ACCOUNT_NAME, appStatuses, CATALOG, executorState, serverKey } from "./catalog.logic.ts";
 
 let cache: { at: number; value: Awaited<ReturnType<typeof build>> } | null = null;
@@ -46,6 +46,7 @@ async function build(chitti: Chitti) {
       title: i.title,
       account: i.account,
       host: i.host!,
+      site: siteOf(i.host!),
       method: passkeySites.some((s) => i.host!.endsWith(s)) ? "passkey" : "password",
     }))
     .sort((a, b) => a.host.localeCompare(b.host) || (a.account ?? "").localeCompare(b.account ?? ""));
@@ -55,7 +56,6 @@ async function build(chitti: Chitti) {
     apps,
     logins,
     vault: { name: "agent", items: items.length },
-    passkeys: passkeySites.map((s) => hostOf(s) ?? s),
   };
 }
 

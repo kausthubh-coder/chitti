@@ -135,6 +135,12 @@ export const NewLogin = z
   .strict();
 export type NewLogin = z.infer<typeof NewLogin>;
 
+export const SignOutRequest = z.object({ botId: BotId, site: z.string().min(1).max(253) }).strict();
+
+export const ForgetPasskeyRequest = z
+  .object({ rpId: z.string().min(1).max(253), credentialId: z.string().min(1).max(1024) })
+  .strict();
+
 export const Card = z.discriminatedUnion("type", [
   QuestionCard,
   ApprovalCard,

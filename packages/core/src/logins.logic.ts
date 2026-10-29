@@ -20,3 +20,27 @@ export function matchesLogin(login: { host: string; title: string; account: stri
   const q = query.trim().toLowerCase();
   return !q || [login.host, login.title, login.account ?? ""].some((text) => text.toLowerCase().includes(q));
 }
+
+export function siteApp(site: string) {
+  return `site:${site}`;
+}
+
+export function siteOff(state: Pick<AppState, "rules">, site: string): boolean {
+  return state.rules[`${siteApp(site)}:read`] === "never";
+}
+
+export function offSites(state: Pick<AppState, "rules">): string[] {
+  return Object.entries(state.rules)
+    .filter(([key, action]) => key.startsWith("site:") && key.endsWith(":read") && action === "never")
+    .map(([key]) => key.slice("site:".length, -":read".length))
+    .sort();
+}
+
+const DAY = 86_400_000;
+
+export function expiryLine(expiresAt: number | null, now: number): string {
+  if (expiresAt === null) return "until its Chrome closes";
+  const days = Math.floor((expiresAt - now) / DAY);
+  if (days < 1) return "less than a day left";
+  return days === 1 ? "1 day left" : `${days} days left`;
+}

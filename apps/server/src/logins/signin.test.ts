@@ -340,3 +340,16 @@ test("an Allow card nobody answers closes and tells the bot it wasn't answered, 
   expect(allow).toMatchObject({ card: { type: "login-permission" }, answer: { type: "dismissed" } });
   expect(f.reveals()).toBe(0);
 });
+
+test("a site he turned off refuses sign-in for every bot before the vault, a card or Chrome is used", async () => {
+  const f = setup([{ ...SAVED }]);
+  f.allow("school", "allow");
+  f.log.append({ type: "rule.set", app: "site:cengage.com", group: "read", action: "never" });
+  expect(await f.run("school")).toBe(
+    "failed: he turned off sign-in for cengage.com on the Passwords page. Don't sign in there another way; tell him in one line what you needed.",
+  );
+  expect(f.op.calls).toEqual([]);
+  expect(f.card()).toBeUndefined();
+  f.log.append({ type: "rule.set", app: "site:cengage.com", group: "read", action: "allow" });
+  expect(await f.run("school")).not.toStartWith("failed: he turned off");
+});
