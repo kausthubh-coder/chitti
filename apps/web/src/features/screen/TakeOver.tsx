@@ -1,3 +1,4 @@
+import { botName } from "@chitti/core/bots.logic";
 import { APPS } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import type RFB from "@novnc/novnc";
@@ -48,10 +49,10 @@ export function ScreenOverlay({ phone }: { phone: boolean }) {
 
   if (view.mode === "watch")
     return (
-      <div className="take" role="dialog" aria-label={`${bot.id}'s screen`}>
+      <div className="take" role="dialog" aria-label={`${botName(bot)}'s screen`}>
         <div className="tbar">
           <Avatar bot={bot} status={status} size={28} dot={false} />
-          <b>{bot.id}'s screen</b>
+          <b>{botName(bot)}'s screen</b>
           <span className="meta">
             {phone ? "it keeps working" : "the Mac's screen · it keeps working while you watch"}
           </span>
@@ -75,7 +76,7 @@ export function ScreenOverlay({ phone }: { phone: boolean }) {
   const give = (
     <button type="button" className="btn give press" onClick={() => giveBack()}>
       <Undo2 className="i s" />
-      Give back to {bot.id}
+      Give back to {botName(bot)}
     </button>
   );
   if (phone)
@@ -85,7 +86,7 @@ export function ScreenOverlay({ phone }: { phone: boolean }) {
           <span className="rec" />
           <b>You have the Mac</b>
           <span className="meta">
-            {bot.id} is paused · {held}
+            {botName(bot)} is paused · {held}
           </span>
           <span className="grow" />
           <button
@@ -152,7 +153,7 @@ export function ScreenOverlay({ phone }: { phone: boolean }) {
         <span className="rec" />
         <b>You have the Mac</b>
         <span className="meta">
-          {bot.id} is paused · {held}
+          {botName(bot)} is paused · {held}
         </span>
         <span className="grow" />
         <button type="button" className="btn press" onClick={() => giveBack(true)}>
@@ -167,7 +168,7 @@ export function ScreenOverlay({ phone }: { phone: boolean }) {
         {others.map((o) => (
           <span key={o.bot.id} className="lrow">
             <Avatar bot={o.bot} status="work" size={18} />
-            {o.bot.id}{" "}
+            {botName(o.bot)}{" "}
             {state.leases[APPS]?.holder === o.bot.id ? "waits while you drive" : "keeps working in its own Chrome"}
           </span>
         ))}

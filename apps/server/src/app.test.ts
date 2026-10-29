@@ -401,6 +401,118 @@ test("files uploaded into a bot's folder open as sandboxed pages, and a reserved
   a.close();
 });
 
+test("screenshots he attaches reach the bot's turn as images, and other files as paths in its folder", async () => {
+  const { port, home, harnesses } = boot();
+  const a = await client(port);
+  a.send({ type: "bot.create", id: "helper", about: "Helps.", apps: [] });
+  await a.until((s) => Boolean(s.bots.helper));
+  const upload = (name: string, body: string) =>
+    fetch(`http://127.0.0.1:${port}/api/bots/helper/files?name=${encodeURIComponent(name)}`, {
+      method: "POST",
+      body,
+    }).then((r) => r.json());
+  expect(await upload("image.png", "first")).toEqual({ path: "files/image.png" });
+  expect(await upload("image.png", "second")).toEqual({ path: "files/image-2.png" });
+  expect(await upload("notes.pdf", "pdf")).toEqual({ path: "files/notes.pdf" });
+
+  a.send({
+    type: "chat.send",
+    botId: "helper",
+    text: "",
+    attachments: [{ path: "files/image.png" }, { path: "files/image-2.png" }, { path: "files/notes.pdf" }],
+  });
+  await a.until((s) => s.bots.helper!.items.some((i) => i.kind === "bot") && !s.bots.helper!.turn);
+
+  expect(a.state().bots.helper!.items.find((i) => i.kind === "user")).toMatchObject({
+    text: "",
+    attachments: [{ path: "files/image.png" }, { path: "files/image-2.png" }, { path: "files/notes.pdf" }],
+  });
+  const folder = join(home, "bots", "helper");
+  expect(harnesses.claude.images).toEqual([[join(folder, "files/image.png"), join(folder, "files/image-2.png")]]);
+  expect(harnesses.claude.heard.at(-1)).toEndWith(
+    "Kausthubh attached files/image.png, files/image-2.png, files/notes.pdf (in your folder).",
+  );
+  expect(a.state().bots.helper!.items.find((i) => i.kind === "bot")).toMatchObject({
+    text: "(claude) Got it: Kausthubh attached files/image.png, files/image-2.png, files/notes.pdf (in your folder). (saw 2 images)",
+  });
+  a.close();
+});
+
+test("a message needs words or an attachment, and an attachment must stay inside the bot's folder", async () => {
+  const { chitti } = boot();
+  chitti.dispatch("c1", { type: "bot.create", id: "helper", about: "Helps.", apps: [] });
+  expect(chitti.dispatch("c2", { type: "chat.send", botId: "helper", text: "  " })).toEqual({
+    commandId: "c2",
+    ok: false,
+    error: "Write something or attach a file.",
+  });
+  expect(
+    chitti.dispatch("c3", {
+      type: "chat.send",
+      botId: "helper",
+      text: "x",
+      attachments: [{ path: "../events.sqlite" }],
+    }),
+  ).toEqual({ commandId: "c3", ok: false, error: "That attachment isn't in helper's folder." });
+});
+
+test("renaming a bot changes the name it shows and answers to, and keeps its id, chat, memory and routines", async () => {
+  const first = boot();
+  const a = await client(first.port);
+  a.send({ type: "bot.create", id: "cto", about: "Runs tech.", apps: [] });
+  a.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await a.until((s) => Boolean(s.bots.cto && s.bots.school));
+  a.send({ type: "chat.send", botId: "cto", text: "hello" });
+  await a.until((s) => s.bots.cto!.items.some((i) => i.kind === "bot") && !s.bots.cto!.turn);
+  a.send({ type: "fact.add", scope: "cto", text: "Deploys go through ship-chitti." });
+  a.send({
+    type: "routine.add",
+    botId: "cto",
+    title: "Nightly check",
+    prompt: "Check CI.",
+    schedule: { kind: "weekly", time: "02:00", days: [1] },
+  });
+  await a.until((s) => Object.keys(s.facts).length === 1 && Object.keys(s.routines).length === 1);
+
+  const rename = (commandId: string, botId: string, name: string) =>
+    first.chitti.dispatch(commandId, { type: "bot.update", botId, patch: { name } });
+  expect(rename("r1", "cto", "  Potibo CTO ")).toEqual({ commandId: "r1", ok: true });
+  expect(rename("r2", "school", "potibo cto")).toEqual({
+    commandId: "r2",
+    ok: false,
+    error: "There's already a bot named Potibo CTO.",
+  });
+  expect(rename("r3", "school", "CTO")).toEqual({
+    commandId: "r3",
+    ok: false,
+    error: "There's already a bot named cto.",
+  });
+
+  a.send({ type: "chat.send", botId: "cto", text: "who are you?" });
+  await a.until((s) => s.bots.cto!.items.filter((i) => i.kind === "bot").length === 2 && !s.bots.cto!.turn);
+  expect(first.harnesses.claude.instructions.at(-1)).toStartWith('You are "Potibo CTO", one of Kausthubh\'s bots');
+  expect(first.harnesses.claude.heard.at(-1)).toContain('Kausthubh renamed you to "Potibo CTO".');
+
+  const state = a.state();
+  expect(Object.keys(state.bots).sort()).toEqual(["cto", "school"]);
+  expect(state.bots.cto!.bot).toMatchObject({ id: "cto", name: "Potibo CTO" });
+  expect(state.bots.cto!.items.filter((i) => i.kind === "user").map((i) => i.kind === "user" && i.text)).toEqual([
+    "hello",
+    "who are you?",
+  ]);
+  expect(Object.values(state.facts).map((f) => f.scope)).toEqual(["cto"]);
+  expect(Object.values(state.routines).map((r) => r.botId)).toEqual(["cto"]);
+  a.close();
+
+  const again = createChitti({ home: first.home, toolsBaseUrl: "http://127.0.0.1:1", harnesses: first.harnesses });
+  running.push({ stop: () => {}, close: () => again.close() });
+  expect(again.log.state().bots.cto!.bot).toMatchObject({ id: "cto", name: "Potibo CTO" });
+  expect(again.log.state().bots.cto!.items).toEqual(state.bots.cto!.items);
+
+  expect(again.dispatch("reset", { type: "bot.update", botId: "cto", patch: { name: "" } }).ok).toBe(true);
+  expect(again.log.state().bots.cto!.bot.name).toBeUndefined();
+});
+
 test("a kriyan sign-in finished in his own browser closes the linked card without starting a turn", async () => {
   const { port, chitti } = boot();
   const a = await client(port);

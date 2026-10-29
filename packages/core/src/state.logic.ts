@@ -1,4 +1,5 @@
-import type { BotStatus } from "./bots.logic.ts";
+import { type BotStatus, botName } from "./bots.logic.ts";
+import { isTalk, talkText } from "./chat.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
 import type { AppState, BotState, Card, ChatItem, ChatItemOf, ChittiEvent } from "./protocol.ts";
@@ -188,8 +189,10 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
 
 function reduceBot(s: BotState, event: ChittiEvent): BotState {
   switch (event.type) {
-    case "bot.updated":
-      return { ...s, bot: { ...s.bot, ...event.patch } };
+    case "bot.updated": {
+      const { name, ...bot } = { ...s.bot, ...event.patch };
+      return { ...s, bot: name ? { ...bot, name } : bot };
+    }
     case "item.added":
       return { ...s, items: [...s.items.filter((i) => i.id !== event.item.id), event.item].slice(-ITEMS_KEPT) };
     case "steps.updated":
@@ -306,6 +309,7 @@ function mapCall(s: BotState, id: string, f: (c: ChatItemOf<"call">) => ChatItem
 
 export type BotSummary = {
   id: string;
+  name: string;
   status: BotStatus;
   line: string;
   statusAt: number;
@@ -320,19 +324,21 @@ export function openCard(s: BotState) {
 }
 
 export function summarize(s: BotState): BotSummary {
-  if (s.call?.status === "live") return { id: s.bot.id, status: "work", line: "On a call", statusAt: s.call.at };
+  if (s.call?.status === "live")
+    return { id: s.bot.id, name: botName(s.bot), status: "work", line: "On a call", statusAt: s.call.at };
   if (s.call?.status === "ringing") {
     const item = s.items.find((i) => i.id === s.call?.id);
     if (item?.kind === "call" && item.from === "bot")
       return {
         id: s.bot.id,
+        name: botName(s.bot),
         status: "need",
         line: item.reason ? `Calling you: ${item.reason}` : "Calling you",
         statusAt: s.call.at,
       };
   }
   const card = openCard(s);
-  if (card) return { id: s.bot.id, status: "need", line: cardLine(card.card), statusAt: card.at };
+  if (card) return { id: s.bot.id, name: botName(s.bot), status: "need", line: cardLine(card.card), statusAt: card.at };
   const last = [...s.items].reverse().find((i) => i.kind === "bot" || i.kind === "steps" || i.kind === "error");
   if (s.turn) {
     const watching = s.items.at(-1);
@@ -344,11 +350,17 @@ export function summarize(s: BotState): BotSummary {
           : last?.kind === "bot" && last.at >= s.turn.startedAt
             ? last.text
             : "Working…";
-    return { id: s.bot.id, status: "work", line: firstLine(line), statusAt: s.turn.startedAt };
+    return { id: s.bot.id, name: botName(s.bot), status: "work", line: firstLine(line), statusAt: s.turn.startedAt };
   }
   const said = [...s.items].reverse().find((i) => i.kind === "bot" || i.kind === "error" || i.kind === "user");
-  const line = said && "text" in said ? said.text : s.bot.about;
-  return { id: s.bot.id, status: "done", line: firstLine(line), statusAt: said?.at ?? s.bot.createdAt };
+  const line = isTalk(said) ? talkText(said) : said && "text" in said ? said.text : s.bot.about;
+  return {
+    id: s.bot.id,
+    name: botName(s.bot),
+    status: "done",
+    line: firstLine(line),
+    statusAt: said?.at ?? s.bot.createdAt,
+  };
 }
 
 function cardLine(card: Card): string {

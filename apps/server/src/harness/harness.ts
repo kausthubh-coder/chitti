@@ -7,6 +7,7 @@ export type TurnRequest = {
   cwd: string;
   instructions: string;
   text: string;
+  images: string[];
   tools: ToolServer;
   browser: { socket: string } | null;
   signal: AbortSignal;
@@ -28,7 +29,7 @@ export type TurnResult = { session: string; status: "completed" | "interrupted" 
 export interface Harness {
   readonly name: HarnessName;
   run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult>;
-  steer(session: string, text: string): Promise<boolean>;
+  steer(session: string, text: string, images: string[]): Promise<boolean>;
   limits(): Promise<Limits | null>;
   close(): Promise<void>;
 }

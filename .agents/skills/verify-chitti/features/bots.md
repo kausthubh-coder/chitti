@@ -4,7 +4,7 @@
 
 - Sidebar: logo, search (Ctrl K), new bot; bots sorted needs-you, working, done; status dot on the blob; blobs breathe, blink, bob, hop and watch the pointer.
 - New bot sheet: name (lowercase, digits, dashes), what it's for, apps it can use, template and memoryFrom selections.
-- Details pane (click the name pill): About collapsed (edit and blur saves), Instructions with Save instructions (regenerates the bot's AGENTS.md), routines, apps, the bot's chosen skills (Choose skills opens the full picker), memory and delete.
+- Details pane (click the name pill): the name with a pencil to rename it (Enter or blur saves, Escape cancels, empty goes back to the id; a name or id another bot has is refused), About collapsed (edit and blur saves), Instructions with Save instructions (regenerates the bot's AGENTS.md), routines, apps, the bot's chosen skills (Choose skills opens the full picker), memory and delete.
 - Phone (≤700px): list with logo header, round floating buttons; chat with a floating back button.
 
 ## How to get to it (user POV)
@@ -18,5 +18,7 @@
 `node scripts/e2e/memory.mjs <webUrl>` saves instructions and checks the generated AGENTS.md, then creates a Study template bot reading school memory at both widths and themes.
 
 ## Gotchas
+
+- Renaming sets `bot.name` only. Routes (`/b/<id>`), folders, memory scopes, routines and sessions keep the id; labels use the name, so after a rename the composer is `getByLabel("Message <name>")` and the pill is `"<name>: details"`.
 
 - Each new bot gets a folder in `<CHITTI_HOME>/bots/<id>/` with AGENTS.md and CLAUDE.md.

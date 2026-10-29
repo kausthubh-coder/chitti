@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Caption, type Command, DESKTOP, type HarnessName, type Live, type Receipt } from "@chitti/core/protocol";
 import { botTools } from "./bots/botTools.ts";
@@ -10,7 +10,7 @@ import { callTools } from "./calls/callTools.ts";
 import type { Voice } from "./calls/voice.ts";
 import { answerForModel, CARD_WAIT_MS, createCards } from "./cards/cards.ts";
 import { leftHost } from "./cards/leaving.logic.ts";
-import { forModel, WAKING_REACTIONS } from "./chat/chat.logic.ts";
+import { attachedImages, forModel, WAKING_REACTIONS } from "./chat/chat.logic.ts";
 import { chatTools } from "./chat/chatTools.ts";
 import { decide } from "./commands/commands.logic.ts";
 import type { Executor } from "./connections/executor.ts";
@@ -295,7 +295,13 @@ export function createChitti(options: AppOptions) {
         const itemId = added?.type === "item.added" ? added.item.id : null;
         const s = log.state().bots[command.botId];
         if (s && calls.liveWith(command.botId)) calls.typed(command.botId, command.text.trim());
-        else if (s) runner.send(command.botId, forModel(s, command.text.trim(), itemId), itemId);
+        else if (s)
+          runner.send(
+            command.botId,
+            forModel(s, command.text.trim(), itemId),
+            itemId,
+            attachedImages(command.attachments).map((path) => join(botFolder(options.home, command.botId), path)),
+          );
         break;
       }
       case "chat.react": {
@@ -379,8 +385,9 @@ export function createChitti(options: AppOptions) {
     async saveFile(botId: string, name: string, body: ArrayBuffer) {
       const bot = log.state().bots[botId]?.bot;
       if (!bot) return null;
-      const path = uploadPath(name);
-      const target = join(ensureBotFolder(options.home, bot), path);
+      const folder = ensureBotFolder(options.home, bot);
+      const path = uploadPath(name, (candidate) => existsSync(join(folder, candidate)));
+      const target = join(folder, path);
       mkdirSync(dirname(target), { recursive: true });
       await Bun.write(target, body);
       return { path };

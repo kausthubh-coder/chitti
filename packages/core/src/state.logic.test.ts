@@ -35,6 +35,7 @@ test("an unanswered question makes the bot need you, and answering it clears tha
   ]);
   expect(summarize(asked.bots.inbox!)).toEqual({
     id: "inbox",
+    name: "inbox",
     status: "need",
     line: "Unsubscribe from which?",
     statusAt: 2000,

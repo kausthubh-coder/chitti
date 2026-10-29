@@ -1,3 +1,4 @@
+import { botName } from "@chitti/core/bots.logic";
 import { activity, dayLabel, firstUnread, isTalk, stepsLine, type Talk } from "@chitti/core/chat.logic";
 import type { ChatItem } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
@@ -44,11 +45,11 @@ function Dot({ delay }: { delay: number }) {
   return <Animated.View style={[{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.ink3 }, style]} />;
 }
 
-function Typing({ botId }: { botId: string }) {
+function Typing({ name }: { name: string }) {
   const { c } = useTheme();
   return (
     <View
-      accessibilityLabel={`${botId} is typing`}
+      accessibilityLabel={`${name} is typing`}
       style={{ alignSelf: "flex-start", marginLeft: 4, marginTop: 2, marginBottom: 10 }}
     >
       <View
@@ -301,7 +302,7 @@ export default function Chat() {
       </View>,
     );
   const doing = activity(s, streaming.length > 0);
-  if (doing && !streaming.length) out.push(<Typing key="typing" botId={id} />);
+  if (doing && !streaming.length) out.push(<Typing key="typing" name={botName(s.bot)} />);
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -363,7 +364,7 @@ export default function Chat() {
           <Pressable
             onPress={() => router.push({ pathname: "/details/[id]", params: { id } })}
             accessibilityRole="button"
-            accessibilityLabel={`${id}: details`}
+            accessibilityLabel={`${botName(s.bot)}: details`}
             style={[
               {
                 flexDirection: "row",
@@ -381,7 +382,7 @@ export default function Chat() {
             <Avatar bot={s.bot} status={status} size={32} dot={false} />
             <View>
               <T v="label" style={{ fontFamily: FONTS.semibold }}>
-                {id}
+                {botName(s.bot)}
               </T>
               {doing ? (
                 <T v="meta" color={c.ink3} style={{ fontSize: 12, lineHeight: 15, marginTop: -2 }}>
@@ -392,12 +393,15 @@ export default function Chat() {
           </Pressable>
           <View style={{ flex: 1 }} />
           {onCall(call) ? null : (
-            <Fab label={`Call ${id}`} onPress={() => calls.start(s.bot).then((ok) => ok && router.push("/call"))}>
+            <Fab
+              label={`Call ${botName(s.bot)}`}
+              onPress={() => calls.start(s.bot).then((ok) => ok && router.push("/call"))}
+            >
               <Phone size={20} color={c.ink} strokeWidth={1.75} />
             </Fab>
           )}
           <Fab
-            label={`See ${id}'s screen`}
+            label={`See ${botName(s.bot)}'s screen`}
             onPress={() => router.push({ pathname: "/screen/[id]", params: { id, mode: "watch" } })}
           >
             <Monitor size={20} color={c.ink} strokeWidth={1.75} />
@@ -424,6 +428,7 @@ export default function Chat() {
         ) : null}
         <Composer
           botId={id}
+          name={botName(s.bot)}
           working={Boolean(s.turn)}
           onHeight={setComposerHeight}
           replying={replying}

@@ -1,4 +1,5 @@
 import { canUse, toggleAccount } from "@chitti/core/access.logic";
+import { botName } from "@chitti/core/bots.logic";
 import {
   botMayUsePlugin,
   PLUGINS,
@@ -116,7 +117,7 @@ function AccountRow({ bots, app, account }: { bots: Bot[]; app: AppStatus; accou
               >
                 <Avatar bot={b} status="done" size={18} dot={false} />
                 <T v="cap" color={on ? c.bg : c.ink2}>
-                  {b.id}
+                  {botName(b)}
                 </T>
               </Pressable>
             );
@@ -355,7 +356,7 @@ function PluginsSection({ bots }: { bots: Bot[] }) {
                         >
                           <Avatar bot={b} status="done" size={18} dot={false} />
                           <T v="cap" color={allowed ? c.bg : c.ink2}>
-                            {b.id}
+                            {botName(b)}
                           </T>
                         </Pressable>
                       );

@@ -1,3 +1,4 @@
+import { botName } from "@chitti/core/bots.logic";
 import { isTalk, myReaction, quoteOf } from "@chitti/core/chat.logic";
 import {
   type AppState,
@@ -12,6 +13,7 @@ import {
 import { answerItem } from "../cards/cards.ts";
 import { nextEpoch } from "../leases/leases.logic.ts";
 import { isDuplicate, sensitiveFact } from "../memory/memory.logic.ts";
+import { pagePath } from "../pages/pages.logic.ts";
 
 export class Rejected extends Error {}
 
@@ -48,9 +50,19 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
         },
       ];
     }
-    case "bot.update":
+    case "bot.update": {
       bot(command.botId);
-      return [{ type: "bot.updated", botId: command.botId, patch: command.patch }];
+      const name = command.patch.name?.trim();
+      if (name === undefined) return [{ type: "bot.updated", botId: command.botId, patch: command.patch }];
+      const others = Object.values(state.bots)
+        .map((s) => s.bot)
+        .filter((b) => b.id !== command.botId);
+      const sameName = others.find((b) => botName(b).toLowerCase() === name.toLowerCase());
+      if (name && sameName) throw new Rejected(`There's already a bot named ${botName(sameName)}.`);
+      const sameId = others.find((b) => b.id === name.toLowerCase());
+      if (sameId) throw new Rejected(`There's already a bot named ${sameId.id}.`);
+      return [{ type: "bot.updated", botId: command.botId, patch: { ...command.patch, name } }];
+    }
     case "bot.delete":
       bot(command.botId);
       return [{ type: "bot.deleted", botId: command.botId }];
@@ -58,6 +70,10 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       const s = bot(command.botId);
       const original = command.replyTo ? s.items.find((i) => i.id === command.replyTo) : undefined;
       if (command.replyTo && !isTalk(original)) throw new Rejected("That message is gone.");
+      const attachments = command.attachments ?? [];
+      if (!command.text.trim() && !attachments.length) throw new Rejected("Write something or attach a file.");
+      if (attachments.some((a) => pagePath(a.path) !== a.path))
+        throw new Rejected(`That attachment isn't in ${command.botId}'s folder.`);
       return [
         {
           type: "item.added",
@@ -67,6 +83,7 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
             botId: command.botId,
             at: now,
             text: command.text.trim(),
+            ...(attachments.length ? { attachments } : {}),
             ...(isTalk(original) ? { replyTo: quoteOf(original) } : {}),
           },
         },

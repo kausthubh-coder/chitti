@@ -1,3 +1,4 @@
+import { botName } from "@chitti/core/bots.logic";
 import { crewLine } from "@chitti/core/crew.logic";
 import { TEAM } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
@@ -10,6 +11,45 @@ import { Brand } from "../../ui/Brand";
 import { Routines } from "../routines/Routines";
 
 type SharedSkill = { name: string; description: string };
+
+function Rename({ botId, current, onDone }: { botId: string; current: string; onDone: () => void }) {
+  const [name, setName] = useState(current);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    if (name.trim() === current) return onDone();
+    const receipt = await client.send({ type: "bot.update", botId, patch: { name: name.trim() } });
+    if (receipt.ok) onDone();
+    else setError(receipt.error);
+  };
+  return (
+    <span className="grow rename">
+      <input
+        className="in"
+        value={name}
+        maxLength={40}
+        aria-label="Name"
+        placeholder={botId}
+        ref={(el) => el?.focus()}
+        onChange={(e) => {
+          setName(e.target.value);
+          setError(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") save();
+          if (e.key === "Escape") onDone();
+        }}
+        onBlur={save}
+      />
+      {error ? (
+        <span className="err" role="alert">
+          {error}
+        </span>
+      ) : (
+        <span>Clear it to go back to {botId}</span>
+      )}
+    </span>
+  );
+}
 
 function Skills({ botId, chosen }: { botId: string; chosen: string[] }) {
   const [all, setAll] = useState<SharedSkill[] | null>(null);
@@ -74,7 +114,9 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   if (!s) return null;
+  const name = botName(s.bot);
   const facts = Object.values(state.facts);
   const mine = facts.filter((f) => f.scope === botId).length;
   const shared = facts.filter((f) => f.scope === TEAM).length;
@@ -89,13 +131,22 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
     }
   };
   return (
-    <aside className="pane" aria-label={`${botId} details`}>
+    <aside className="pane" aria-label={`${name} details`}>
       <div className="phead">
         <Avatar bot={s.bot} status={summarize(s).status} size={56} />
-        <span className="grow">
-          <b>{botId}</b>
-          <span>{crewLine(s)}</span>
-        </span>
+        {renaming ? (
+          <Rename botId={botId} current={s.bot.name ?? ""} onDone={() => setRenaming(false)} />
+        ) : (
+          <span className="grow">
+            <b>
+              {name}
+              <button type="button" className="btn ico" aria-label={`Rename ${name}`} onClick={() => setRenaming(true)}>
+                <Pencil className="i s" />
+              </button>
+            </b>
+            <span>{s.bot.name ? `${botId} · ${crewLine(s)}` : crewLine(s)}</span>
+          </span>
+        )}
         <button type="button" className="btn ico" onClick={onClose} aria-label="Close">
           <X className="i" />
         </button>
@@ -182,7 +233,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
         {confirming ? (
           <div className="acts">
             <button type="button" className="btn pri" onClick={remove}>
-              Delete {botId} and its chat
+              Delete {name} and its chat
             </button>
             <button type="button" className="btn ghost" onClick={() => setConfirming(false)}>
               Keep it

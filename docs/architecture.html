@@ -299,7 +299,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <details><summary>The same run, step by step with the code that does each step</summary>
 <ol class="steps">
-<li>The app sends <code>chat.send</code>. <code>decide()</code> saves your message as an item; <code>app.ts:293-300</code> tags it with <code>forModel()</code> and calls <code>runner.send</code>. During a call with that bot, the text goes to the call instead.</li>
+<li>The app sends <code>chat.send</code>. <code>decide()</code> saves your message as an item; <code>app.ts:293-306</code> tags it with <code>forModel()</code> and calls <code>runner.send</code>. During a call with that bot, the text goes to the call instead.</li>
+<li>Screenshots ride along. The composer's + (or a paste on the web) uploads each file to <code>POST /api/bots/&lt;id&gt;/files</code>, which puts it in the bot's <code>files/</code> folder under a name nothing else uses yet, and <code>chat.send</code> carries their paths as <code>attachments</code>. <code>forModel()</code> adds "Kausthubh attached files/x.png (in your folder)", and the png, jpg, gif and webp ones go to the turn itself (<code>attachedImages()</code>): image blocks for Claude, shrunk with <code>sips</code> past 3.75 MB or 8000 px (<code>userContent()</code> in <code>claudeHarness.ts</code>), and <code>localImage</code> input for Codex (<code>codexInput()</code>). A steer or a queued message keeps its images. Sol gets only the paths when Opus hands work on.</li>
 <li><code>send()</code> (<code>bots/runner.ts:90-113</code>) cancels an idle compaction if one is running, sees Opus isn't running, and starts a manager turn. If Opus were mid-turn, it would steer the message into that turn instead.</li>
 <li><code>runManager()</code> (<code>runner.ts:216-337</code>) picks Claude with <code>pickManager()</code>, reads <code>sessions.claude</code>, refreshes the bot folder, and builds the instructions: manager prompt, memory block, and a recap only if there is no session (<code>runner.ts:225-237</code>).</li>
 <li>Opus starts (19 s here, because it was a brand new bot). The runner logs <code>session.started</code> with reason <code>first</code>.</li>
@@ -851,6 +852,8 @@ For websites use your browser tool (chitti_chrome) … Never drive Chrome throug
 <div class="wrap"><table>
 <thead><tr><th scope="col">I want to change…</th><th scope="col">Open</th></tr></thead>
 <tbody>
+<tr><td>What a bot is called</td><td><code>bot.name</code> (optional, set from bot details); <code>botName()</code> in <code>packages/core/src/bots.logic.ts</code>. The id stays the key for the folder, chat, sessions, memory scope and routines, so a rename moves nothing. A resumed session hears "Kausthubh renamed you to …" from <code>catchUp()</code>.</td></tr>
+<tr><td>What reaches the model with an attachment</td><td><code>forModel()</code>, <code>attachedImages()</code> in <code>chat/chat.logic.ts</code>; <code>userContent()</code> in <code>claudeHarness.ts</code>; <code>codexInput()</code> in <code>codexHarness.ts</code></td></tr>
 <tr><td>What every bot is told</td><td><code>bots/instructions.logic.ts</code> (<code>shared</code>, <code>VOICE</code>, manager and worker roles)</td></tr>
 <tr><td>One bot's job description</td><td>Its Instructions box, or <code>bots/templates/&lt;name&gt;/AGENTS.md</code></td></tr>
 <tr><td>When Opus hands work to Sol</td><td>Manager role text, and the <code>work</code> description in <code>bots/botTools.ts</code></td></tr>

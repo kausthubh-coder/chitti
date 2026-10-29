@@ -1,5 +1,6 @@
 import type { CardAnswer, ChatItem, EventBody } from "@chitti/core/protocol";
 import { callNote } from "../calls/calls.logic.ts";
+import { attachedPaths } from "../chat/chat.logic.ts";
 
 export const HISTORY_PAGE = 20;
 const TEXT_MAX = 600;
@@ -21,7 +22,7 @@ function line({ item, answer }: HistoryEntry): string | null {
   const head = `[${item.id}] ${stamp(item.at)}`;
   switch (item.kind) {
     case "user":
-      return `${head} Kausthubh: ${clip(item.text)}`;
+      return `${head} Kausthubh: ${clip(item.text)}${attachedPaths(item.attachments)}`;
     case "bot":
       return `${head} You: ${clip(item.text)}`;
     case "error":

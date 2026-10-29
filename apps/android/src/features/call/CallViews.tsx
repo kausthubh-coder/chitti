@@ -1,3 +1,4 @@
+import { botName, nameOf } from "@chitti/core/bots.logic";
 import type { BotState, ChatItemOf } from "@chitti/core/protocol";
 import { openCard } from "@chitti/core/state.logic";
 import { router, usePathname } from "expo-router";
@@ -222,7 +223,7 @@ export function InCallScreen() {
           <ChevronDown size={20} color={c.ink} strokeWidth={1.75} />
         </Pressable>
         <View style={{ flex: 1, alignItems: "center" }}>
-          <T v="sub">{s.bot.id}</T>
+          <T v="sub">{botName(s.bot)}</T>
           <T v="meta" color={c.ink3}>
             {status}
           </T>
@@ -320,7 +321,7 @@ function Ringing({ s, item }: { s: BotState; item: Call }) {
         <Avatar bot={s.bot} status="need" size={128} dot={false} />
       </View>
       <T v="head" style={{ fontSize: 30, lineHeight: 36, marginTop: 18 }}>
-        {s.bot.id}
+        {botName(s.bot)}
       </T>
       {item.reason ? (
         <T color={c.ink2} style={{ marginTop: 8, maxWidth: 260, textAlign: "center" }}>
@@ -443,12 +444,13 @@ export function CallItem({ item }: { item: Call }) {
   const call = useCall();
   const { state } = useChitti();
   const bot = state.bots[item.botId]?.bot;
+  const name = nameOf(state, item.botId);
   const missed = item.status === "missed" || item.status === "declined" || item.status === "failed";
   const time = new Date(item.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const title =
     item.status === "ringing"
       ? item.from === "bot"
-        ? `${item.botId} is calling`
+        ? `${name} is calling`
         : "Calling…"
       : item.status === "live"
         ? "On a call"
@@ -494,8 +496,8 @@ export function CallItem({ item }: { item: Call }) {
       </View>
       <T v="meta" color={c.ink3}>
         {item.status === "missed"
-          ? `${item.botId} tried calling at ${time}`
-          : `${item.from === "bot" ? `${item.botId} called you` : `You called ${item.botId}`} at ${time}`}
+          ? `${name} tried calling at ${time}`
+          : `${item.from === "bot" ? `${name} called you` : `You called ${name}`} at ${time}`}
       </T>
       {item.done.length ? (
         <View

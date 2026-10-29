@@ -1,3 +1,4 @@
+import { botName } from "@chitti/core/bots.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
 import { Plus, Search, Settings } from "lucide-react";
 import { useOrderedBots } from "../../lib/bots";
@@ -32,7 +33,7 @@ export function PhoneHome({ onSearch, onNewBot }: { onSearch: () => void; onNewB
           <button key={b.id} type="button" className="bot" onClick={() => navigate({ name: "bot", botId: b.id })}>
             <Avatar bot={b.state.bot} status={b.status} size={52} />
             <span className="nm">
-              <b>{b.id}</b>
+              <b>{botName(b.state.bot)}</b>
               {b.state.bot.task ? <span className="chip">{b.state.bot.task}</span> : null}
             </span>
             <span className={`tm${b.status === "need" ? " need" : ""}`}>

@@ -62,9 +62,16 @@ export type Talk = Extract<ChatItem, { kind: "user" | "bot" }>;
 
 export const isTalk = (item: ChatItem | undefined): item is Talk => item?.kind === "user" || item?.kind === "bot";
 
+export function talkText(item: Talk): string {
+  if (item.kind !== "user" || !item.attachments?.length) return item.text;
+  const names = item.attachments.map((a) => a.path.split("/").at(-1)).join(", ");
+  return [item.text, `📎 ${names}`].filter(Boolean).join("\n");
+}
+
 export function quoteOf(item: Talk): Quote {
-  const lines = item.text.split("\n").filter((l) => l.trim());
-  const first = plainLine(item.text);
+  const full = talkText(item);
+  const lines = full.split("\n").filter((l) => l.trim());
+  const first = plainLine(full);
   const text =
     first.length > QUOTE_CHARS ? `${first.slice(0, QUOTE_CHARS - 1)}…` : lines.length > 1 ? `${first} …` : first;
   return { id: item.id, from: item.kind === "user" ? HUMAN : item.botId, text };

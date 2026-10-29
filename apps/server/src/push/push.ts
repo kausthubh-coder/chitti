@@ -31,14 +31,14 @@ export function startPush(log: EventLog, fcm: FcmSender | null, report: (line: s
           title: a.title,
           chip: a.chip,
           path: a.path,
-          ...Object.fromEntries(a.lines.map((l, i) => [`line_${i}`, `${l.status}\t${l.botId}\t${l.text}`])),
+          ...Object.fromEntries(a.lines.map((l, i) => [`line_${i}`, `${l.status}\t${l.name}\t${l.text}`])),
         },
         "chitti-activity",
       );
     }, ACTIVITY_DEBOUNCE_MS);
   };
   const off = log.subscribe((event) => {
-    const reply = event.type === "item.added" ? replyAlertFor(event.item) : null;
+    const reply = event.type === "item.added" ? replyAlertFor(log.state(), event.item) : null;
     if (reply)
       send({
         chitti_kind: "message",

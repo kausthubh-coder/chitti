@@ -1,3 +1,4 @@
+import { botName } from "@chitti/core/bots.logic";
 import { type Bot, BrowserInput, browserResource, HUMAN } from "@chitti/core/protocol";
 import type { BotSummary } from "@chitti/core/state.logic";
 import { ArrowLeft, Hand, Keyboard, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
@@ -43,7 +44,7 @@ export function BrowserScreen({
   const give = (
     <button type="button" className="btn give press" onClick={() => giveBack()}>
       <Undo2 className="i s" />
-      Give back to {bot.id}
+      Give back to {botName(bot)}
     </button>
   );
 
@@ -58,13 +59,17 @@ export function BrowserScreen({
     <div
       className={`take browser-view${zoom > 1 ? " zoomed" : ""}`}
       role="dialog"
-      aria-label={control ? `You have ${bot.id}'s browser` : `${bot.id}'s browser`}
+      aria-label={control ? `You have ${botName(bot)}'s browser` : `${botName(bot)}'s browser`}
     >
       <div className="tbar">
         {control ? <span className="rec" /> : <Avatar bot={bot} status={status} size={28} dot={false} />}
-        <b>{control ? `You have ${bot.id}'s browser` : `${bot.id}'s browser`}</b>
+        <b>{control ? `You have ${botName(bot)}'s browser` : `${botName(bot)}'s browser`}</b>
         <span className="meta">
-          {control ? `${bot.id} is paused · ${held}` : phone ? "it keeps working" : "it keeps working while you watch"}
+          {control
+            ? `${botName(bot)} is paused · ${held}`
+            : phone
+              ? "it keeps working"
+              : "it keeps working while you watch"}
         </span>
         <span className="grow" />
         {phone ? (
@@ -165,7 +170,7 @@ export function BrowserScreen({
             <img
               ref={image}
               src={`data:image/jpeg;base64,${stream.frame.data}`}
-              alt={`${bot.id}'s browser: ${stream.frame.title || stream.frame.url}`}
+              alt={`${botName(bot)}'s browser: ${stream.frame.title || stream.frame.url}`}
               style={{ aspectRatio: `${stream.frame.width} / ${stream.frame.height}` }}
               draggable={false}
             />

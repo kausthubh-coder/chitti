@@ -2,7 +2,7 @@ import { reactionGroups, replyLabel, type Talk } from "@chitti/core/chat.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
 import { Reply } from "lucide-react-native";
 import { useEffect, useRef } from "react";
-import { Pressable, View } from "react-native";
+import { Image, Pressable, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   interpolate,
@@ -15,6 +15,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { feel } from "../../lib/haptics";
+import { getServer } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
@@ -31,7 +32,44 @@ export function Bubble({ item }: { item: Talk }) {
     <View
       style={{ paddingHorizontal: 16, paddingVertical: 10, borderRadius: 22, backgroundColor: mine ? c.me : c.bubble }}
     >
-      {mine ? <T color={c.onMe}>{item.text}</T> : <Markdown text={item.text} color={c.ink} botId={item.botId} />}
+      {item.kind === "user" && item.attachments?.length ? (
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            justifyContent: "flex-end",
+            gap: 6,
+            marginHorizontal: -10,
+            marginTop: -4,
+            marginBottom: item.text ? 6 : -4,
+          }}
+        >
+          {item.attachments.map((a) =>
+            /\.(png|jpe?g|gif|webp)$/i.test(a.path) ? (
+              <Image
+                key={a.path}
+                source={{
+                  uri: `${getServer()}/api/bots/${item.botId}/page/${a.path.split("/").map(encodeURIComponent).join("/")}`,
+                }}
+                accessibilityLabel={a.path.split("/").at(-1)}
+                resizeMode="cover"
+                style={{ width: 200, height: 150, borderRadius: 16, backgroundColor: c.bubble }}
+              />
+            ) : (
+              <T key={a.path} v="meta" color={c.onMe}>
+                📎 {a.path.split("/").at(-1)}
+              </T>
+            ),
+          )}
+        </View>
+      ) : null}
+      {mine ? (
+        item.text ? (
+          <T color={c.onMe}>{item.text}</T>
+        ) : null
+      ) : (
+        <Markdown text={item.text} color={c.ink} botId={item.botId} />
+      )}
     </View>
   );
 }

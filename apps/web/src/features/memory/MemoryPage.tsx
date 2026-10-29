@@ -1,3 +1,4 @@
+import { botName, nameOf } from "@chitti/core/bots.logic";
 import { proposalButtons, proposalTitle, untilLabel } from "@chitti/core/memory.logic";
 import { type Fact, TEAM } from "@chitti/core/protocol";
 import { Check, Pencil, Pin, Plus, Trash2, X } from "lucide-react";
@@ -205,7 +206,7 @@ export function MemoryPage({ phone }: { phone: boolean }) {
               onClick={() => setScope(s.id)}
             >
               {s.color ? <i className="dot" style={{ ["--c" as string]: `var(--${s.color})` }} /> : null}
-              {s.id === TEAM ? "Everyone" : s.id}
+              {s.id === TEAM ? "Everyone" : nameOf(state, s.id)}
             </button>
           ))}
         </div>
@@ -243,7 +244,7 @@ export function MemoryPage({ phone }: { phone: boolean }) {
           {conversations.map((c) => (
             <div key={c.bot.id} className="goal">
               <div className="top">
-                {c.bot.id}
+                {botName(c.bot)}
                 <span>
                   {c.pct === null ? "size unknown" : `${c.pct}%`} · fresh since {dateLabel(c.startedAt, now)}
                 </span>

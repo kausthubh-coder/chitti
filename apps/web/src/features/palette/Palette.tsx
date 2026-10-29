@@ -1,3 +1,4 @@
+import { botName } from "@chitti/core/bots.logic";
 import { openCard } from "@chitti/core/state.logic";
 import { Plus, Search } from "lucide-react";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -33,17 +34,17 @@ export function Palette({ onClose, onNewBot }: { onClose: () => void; onNewBot: 
         list.push({
           key: `${b.id}-card`,
           label: what,
-          meta: b.id,
-          haystack: `${b.id} ${what} ${b.line}`,
+          meta: botName(b.state.bot),
+          haystack: `${b.id} ${botName(b.state.bot)} ${what} ${b.line}`,
           run: go,
           icon: <Avatar bot={b.state.bot} status={b.status} size={24} dot={false} />,
         });
       }
       list.push({
         key: b.id,
-        label: b.id,
+        label: botName(b.state.bot),
         meta: b.line,
-        haystack: `${b.id} ${b.state.bot.about} ${b.state.bot.task} ${b.line}`,
+        haystack: `${b.id} ${botName(b.state.bot)} ${b.state.bot.about} ${b.state.bot.task} ${b.line}`,
         run: go,
         icon: <Avatar bot={b.state.bot} status={b.status} size={24} dot={false} />,
       });

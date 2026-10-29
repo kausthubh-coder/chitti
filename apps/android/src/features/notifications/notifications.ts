@@ -56,7 +56,7 @@ export async function setupNotifications(client: ChittiClient, server: string) {
       title: a.title,
       chip: a.chip,
       path: a.path,
-      ...Object.fromEntries(a.lines.map((l, i) => [`line_${i}`, `${l.status}\t${l.botId}\t${l.text}`])),
+      ...Object.fromEntries(a.lines.map((l, i) => [`line_${i}`, `${l.status}\t${l.name}\t${l.text}`])),
     });
     const key = JSON.stringify(data);
     if (key === last) return;
@@ -91,7 +91,7 @@ export async function setupNotifications(client: ChittiClient, server: string) {
     },
     showActivity,
     (item) => {
-      const reply = replyAlertFor(item);
+      const reply = replyAlertFor(client.getSnapshot().state, item);
       if (reply)
         ChittiNotifications?.showMessage(
           strings({

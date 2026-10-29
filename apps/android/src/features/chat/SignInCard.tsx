@@ -1,9 +1,10 @@
+import { nameOf } from "@chitti/core/bots.logic";
 import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
 import { router } from "expo-router";
 import { KeyRound } from "lucide-react-native";
 import { useState } from "react";
 import { TextInput, View } from "react-native";
-import { getServer } from "../../lib/store";
+import { getServer, useChitti } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { Button, T } from "../../ui/kit";
 
@@ -86,6 +87,7 @@ export function SignInCard({
   answer: (key: string, value: CardAnswer) => Promise<void>;
 }) {
   const { c } = useTheme();
+  const { state } = useChitti();
   const card = item.card;
   const box = {
     alignSelf: "flex-start" as const,
@@ -189,7 +191,7 @@ export function SignInCard({
     return (
       <View style={box}>
         <T v="sub">
-          Let "{item.botId}" use your {card.site} login?
+          Let "{nameOf(state, item.botId)}" use your {card.site} login?
         </T>
         <T color={c.ink2}>{card.owner ? `It was saved by "${card.owner}".` : `It's saved for ${card.host}.`}</T>
         {card.reason ? <T color={c.ink2}>"{card.reason}"</T> : null}

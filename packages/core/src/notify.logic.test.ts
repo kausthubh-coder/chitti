@@ -64,6 +64,24 @@ test("the live status counts who needs him and who's working, and an approval al
     approve: true,
   });
   expect(alertFor(s, "errands")).toBeNull();
+  const renamed = applyEvent(s, {
+    type: "bot.updated",
+    botId: "infra",
+    patch: { name: "Infra desk" },
+    seq: 99,
+    at: 3000,
+  });
+  expect(alertFor(renamed, "infra")).toMatchObject({
+    botId: "infra",
+    title: "Infra desk needs you to approve a payment",
+    path: "/b/infra",
+  });
+  expect(activityFor(renamed).lines[0]).toEqual({
+    botId: "infra",
+    name: "Infra desk",
+    status: "need",
+    text: "Pay $12.20 to renew kausthubh.dev?",
+  });
   expect(activityFor(replay([{ type: "bot.created", bot: bot("errands", "green") }]))).toMatchObject({
     active: false,
     title: "All caught up",
@@ -71,7 +89,7 @@ test("the live status counts who needs him and who's working, and an approval al
 });
 
 test("a bot's reply buzzes with whose message it answers, quoting his words, never the reply itself", () => {
-  const reply = replyAlertFor({
+  const reply = replyAlertFor(emptyState(), {
     kind: "bot",
     id: "m2",
     botId: "inbox",
@@ -87,5 +105,7 @@ test("a bot's reply buzzes with whose message it answers, quoting his words, nev
     body: "Re: “What's my balance?”",
     path: "/b/inbox",
   });
-  expect(replyAlertFor({ kind: "bot", id: "m3", botId: "inbox", at: 1, text: "Done.", harness: null })).toBeNull();
+  expect(
+    replyAlertFor(emptyState(), { kind: "bot", id: "m3", botId: "inbox", at: 1, text: "Done.", harness: null }),
+  ).toBeNull();
 });

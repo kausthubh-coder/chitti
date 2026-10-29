@@ -1,3 +1,4 @@
+import { botName } from "@chitti/core/bots.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
 import { Plus, Search, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -62,7 +63,7 @@ export function Sidebar({
           >
             <Avatar bot={b.state.bot} status={b.status} />
             <span className="nm">
-              <b>{b.id}</b>
+              <b>{botName(b.state.bot)}</b>
             </span>
             <span className={`tm${b.status === "need" ? " need" : ""}`}>
               {b.status === "work" ? "now" : timeLabel(b.statusAt, now)}
