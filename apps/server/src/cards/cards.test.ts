@@ -3,8 +3,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Card, CardAnswer } from "@chitti/core/protocol";
+import { summarize } from "@chitti/core/state.logic";
 import { openEventLog } from "../events/eventLog.ts";
-import { answerItem, createCards, WENT_BACK } from "./cards.ts";
+import { answerItem, createCards, UNANSWERED, WENT_BACK } from "./cards.ts";
 
 const pay = (confirm: string): Card => ({
   type: "approval",
@@ -70,7 +71,7 @@ test("a Duo card keeps waiting while reading Chrome fails", async () => {
       { reason: "Approve the Duo push.", where: "tab", site: null, until_left: "duosecurity.com" },
       { botId: "school", signal: new AbortController().signal },
     ),
-  ).toStartWith("No answer yet.");
+  ).toBe(UNANSWERED);
 });
 
 test("a sign-in card whose page bounces back to sign-in closes and tells the bot it didn't finish", async () => {
@@ -122,5 +123,65 @@ test("a sign-in card with a link ignores the tab and waits for the sign-in itsel
       },
       { botId: "school", signal: new AbortController().signal },
     ),
-  ).toStartWith("No answer yet.");
+  ).toBe(UNANSWERED);
+});
+
+const school = {
+  id: "school",
+  color: "blue" as const,
+  blob: 0,
+  about: "",
+  task: "",
+  apps: [],
+  skills: [],
+  createdAt: 0,
+};
+
+test("a live-screen card nobody gets to closes when its wait runs out, so the bot stops needing him", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
+  log.append({ type: "bot.created", bot: school });
+  const cards = createCards(log, () => crypto.randomUUID(), 50);
+  const needYou = cards.tools.find((t) => t.name === "need_you")!;
+  const reply = needYou.run(
+    {
+      reason:
+        "WebAssign: the saved Cengage login keeps failing. Type your Cengage email and password on this page yourself.",
+      where: "tab",
+      site: "account.cengage.com",
+    },
+    { botId: "school", signal: new AbortController().signal },
+  );
+  await Bun.sleep(10);
+  expect(summarize(log.state().bots.school!).status).toBe("need");
+  expect(await reply).toBe(UNANSWERED);
+  expect(log.state().bots.school!.items).toMatchObject([{ kind: "card", answer: { type: "dismissed" } }]);
+  expect(summarize(log.state().bots.school!).status).toBe("done");
+});
+
+test("any card a tool waits on closes when that tool call is cut off, not only live-screen cards", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
+  log.append({ type: "bot.created", bot: school });
+  const cards = createCards(log, () => crypto.randomUUID(), 60_000);
+  const call = new AbortController();
+  const waiting = cards.ask("school", pay("Allow"), call.signal);
+  await Bun.sleep(10);
+  call.abort();
+  expect(await waiting).toBeNull();
+  expect(log.state().bots.school!.items).toMatchObject([{ kind: "card", answer: { type: "dismissed" } }]);
+  expect(summarize(log.state().bots.school!).status).toBe("done");
+});
+
+test("taking over the screen ends the wait but keeps the card open, so Give back can answer it", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
+  log.append({ type: "bot.created", bot: school });
+  const cards = createCards(log, () => crypto.randomUUID(), 60_000);
+  const waiting = cards.ask(
+    "school",
+    { type: "blocked", reason: "Duo", screen: "tab", target: null },
+    new AbortController().signal,
+  );
+  await Bun.sleep(10);
+  cards.release("school");
+  expect(await waiting).toBeNull();
+  expect(log.state().bots.school!.items).toMatchObject([{ kind: "card", answer: null }]);
 });

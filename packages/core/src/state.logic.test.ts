@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Bot, Card, ChittiEvent, EventBody } from "./protocol.ts";
-import { applyEvent, emptyState, summarize } from "./state.logic.ts";
+import { applyEvent, emptyState, endedCards, summarize } from "./state.logic.ts";
 
 const bot: Bot = {
   id: "inbox",
@@ -209,4 +209,83 @@ test("adding, running and removing a routine shows as quiet notes in the bot's c
     { kind: "note", id: "note-4", botId: "inbox", at: 4000, text: 'Removed routine "Weekly sweep"' },
   ]);
   expect(summarize(s.bots.inbox!).line).toBe("Keeps Gmail tidy.");
+});
+
+const webAssign: Card = {
+  type: "question",
+  prompt: "WebAssign: what next?",
+  options: [
+    { key: "A", label: "I'll sign in on the live screen" },
+    { key: "B", label: "Try NC State sign-in instead" },
+  ],
+};
+const tile: Card = { type: "watch", screen: "tab", target: null, note: "Browsing in its own Chrome" };
+const cardAt = (id: string, at: number, card: Card): EventBody => ({
+  type: "item.added",
+  item: { kind: "card", id, botId: "inbox", at, card, answer: null },
+});
+const saidAt = (id: string, at: number, text: string): EventBody => ({
+  type: "item.added",
+  item: { kind: "user", id, botId: "inbox", at, text },
+});
+
+test("a question he answers by writing in the chat has ended, so the bot stops needing him for it", () => {
+  const asked = replay([{ type: "bot.created", bot }, cardAt("q1", 2000, webAssign)]);
+  expect(endedCards(asked.bots.inbox!)).toEqual([]);
+  expect(summarize(asked.bots.inbox!)).toMatchObject({ status: "need", line: "WebAssign: what next?" });
+
+  const wrote = replay([
+    { type: "bot.created", bot },
+    cardAt("q1", 2000, webAssign),
+    saidAt("u1", 3000, "is ther no way for you to let me do the form agian ?"),
+  ]);
+  expect(endedCards(wrote.bots.inbox!)).toEqual(["q1"]);
+});
+
+test("tapping an option on a newer question leaves an older open question alone", () => {
+  const slot: Card = {
+    type: "question",
+    prompt: "Which OIS slot?",
+    options: [
+      { key: "A", label: "Friday" },
+      { key: "B", label: "Monday" },
+    ],
+  };
+  const s = replay([
+    { type: "bot.created", bot },
+    cardAt("q1", 2000, webAssign),
+    cardAt("q2", 3000, slot),
+    { type: "card.answered", botId: "inbox", itemId: "q2", answer: { type: "option", key: "B" } },
+    saidAt("u1", 5000, "B. Monday"),
+  ]);
+  expect(endedCards(s.bots.inbox!)).toEqual([]);
+  expect(summarize(s.bots.inbox!)).toMatchObject({ status: "need", line: "WebAssign: what next?" });
+});
+
+test("a live browser tile ends with its turn, and a closed tile no longer names the next turn's status", () => {
+  const browsing = replay([
+    { type: "bot.created", bot },
+    { type: "turn.started", botId: "inbox", turnId: "t1", harness: "claude" },
+    cardAt("w1", 2500, tile),
+  ]);
+  expect(endedCards(browsing.bots.inbox!)).toEqual([]);
+  expect(summarize(browsing.bots.inbox!).line).toBe("Browsing in its own Chrome");
+
+  const nextTurn = replay([
+    { type: "bot.created", bot },
+    { type: "turn.started", botId: "inbox", turnId: "t1", harness: "claude" },
+    cardAt("w1", 2500, tile),
+    { type: "turn.ended", botId: "inbox", turnId: "t1", status: "completed" },
+    { type: "turn.started", botId: "inbox", turnId: "t2", harness: "claude" },
+  ]);
+  expect(endedCards(nextTurn.bots.inbox!)).toEqual(["w1"]);
+  const closed = applyEvent(nextTurn, {
+    type: "card.answered",
+    botId: "inbox",
+    itemId: "w1",
+    answer: { type: "dismissed" },
+    seq: 6,
+    at: 6000,
+  });
+  expect(summarize(closed.bots.inbox!)).toMatchObject({ status: "work", line: "Working…" });
 });

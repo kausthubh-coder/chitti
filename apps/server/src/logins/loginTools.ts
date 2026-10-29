@@ -1,7 +1,7 @@
 import type { Card, CardAnswer, SecretSubmission } from "@chitti/core/protocol";
 import { loginRuleFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
-import type { Cards } from "../cards/cards.ts";
+import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import { leftHost } from "../cards/leaving.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
@@ -101,11 +101,9 @@ export function loginTools(deps: {
       if (answer?.type === "handled") return "He handled it on the screen. Look at the page before you continue.";
       if (answer?.type === "dismissed")
         return "He closed the sign-in card. Stop and tell him in one line what you needed.";
-      return "No answer yet. Stop here and tell him in one short line that you're waiting on the sign-in card.";
+      return UNANSWERED;
     } finally {
       pending.delete(id);
-      const item = deps.log.state().bots[task.botId]?.items.find((i) => i.id === id);
-      if (item?.kind === "card" && !item.answer) deps.answer(task.botId, id, { type: "dismissed" });
     }
   }
 
@@ -173,7 +171,7 @@ export function loginTools(deps: {
     if (answer?.type === "handled") return "He approved it. Look at the page before you continue.";
     if (answer?.type === "dismissed")
       return "The page went back to sign-in or he closed the card. Look at the page again before you try once more.";
-    return "No answer yet. Stop here and tell him in one short line that you're waiting on his phone approval.";
+    return UNANSWERED;
   }
 
   const signIn = defineTool({
@@ -222,7 +220,7 @@ export function loginTools(deps: {
           );
           return answer?.type === "handled"
             ? "He handled it on the screen. Look at the page before you continue."
-            : "No answer yet. Stop here and tell him in one short line that you're waiting on the card.";
+            : UNANSWERED;
         }
         const matching = (await deps.vault.list()).filter(
           (i) => i.category === "LOGIN" && i.hosts.some((h) => exactHost(h, host)),
@@ -243,8 +241,7 @@ export function loginTools(deps: {
           (phase === "login" ? once.next === "password" && page.password && !page.username : once.next === "code");
         if (loginRuleFor(deps.log.state(), botId, picked.id) === "never") return "Login permission declined.";
         const allowed = sameSignIn || (await permitted(botId, host, picked.id, reason, signal));
-        if (allowed === "waiting")
-          return "No answer yet. Stop here and tell him in one short line that you're waiting on the Allow card; his answer will arrive as a new message.";
+        if (allowed === "waiting") return UNANSWERED;
         if (!allowed) return "Login permission declined.";
         if (signal.aborted) return "Sign-in stopped.";
         if (phase === "sms") {

@@ -199,7 +199,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <dt>Turn</dt><dd>One run of a model on one input. In Chitti's log, a turn is the whole time a bot is busy, from your message until Opus and Sol are both done.</dd>
 <dt>Compaction</dt><dd>When a session gets near its context limit, the model summarizes its older parts to make room. The session keeps its id. Chitti also compacts an Opus session that has sat idle for 55 minutes (3.2).</dd>
 <dt>Event log</dt><dd>The <code>events</code> table in <code>~/.chitti/events.sqlite</code>. Every change is appended there and never edited.</dd>
-<dt>Card</dt><dd>A chat item that needs you: a question, an approval, a blocked step, a sign-in, phone access, a live browser tile. Blocked and sign-in cards keep the bot's tool call open until you answer. Questions and approvals return at once, and your answer arrives later as a new message.</dd>
+<dt>Card</dt><dd>A chat item that needs you: a question, an approval, a blocked step, a sign-in, phone access, a live browser tile. Blocked and sign-in cards keep the bot's tool call open until you answer. Questions and approvals return at once, and your answer arrives later as a new message. A card is open only while its reason lasts; when the reason ends, the server closes it with <code>card.answered</code> (3.7).</dd>
 <dt>Lease</dt><dd>A record of who may use a shared thing right now: the Mac's apps, the whole desktop, or one bot's browser.</dd>
 <dt>MCP</dt><dd>Model Context Protocol, the standard way to give a model tools. Chitti serves its own MCP, named <code>chitti</code>, at <code>/mcp</code>.</dd>
 <dt>Skill</dt><dd>A folder with a <code>SKILL.md</code> that tells a model how to do one kind of task. A bot gets only the skills you turn on for it.</dd>
@@ -412,11 +412,13 @@ For anything older, use chat_history.</div>
 </details>
 
 <h3 id="s3-7"><span class="n">3.7</span>A restart picks the work back up</h3>
-<p>Since #62, a bot that a restart cut off mid-turn starts again by itself. Since #63, cards that no turn waits on any more close.</p>
+<p>Since #62, a bot that a restart cut off mid-turn starts again by itself. Since #63, cards that no turn waits on any more close. Since CH-002, every card closes when its reason ends, not only on a restart or Stop, so a bot's status, its chat preview and the phone show what it is doing now.</p>
 <ul>
 <li><b>On startup</b> the server ends any open turn or Sol job as <code>interrupted</code>. For each bot it cut off, it posts the note "Chitti restarted for an update; picking up where it left off." and sends the bot <code>RESUME_AFTER_RESTART</code> as a message (<code>app.ts:82-102</code>, <code>app.ts:361-367</code>). Bots that were idle get nothing.</li>
-<li><b>Open blocked and sign-in cards</b> (<code>blocked</code>, <code>login</code>, <code>login-code</code>, <code>login-phone</code>, <code>login-permission</code>) are dismissed at startup, since nothing waits on them now (<code>WAITING_CARDS</code>, <code>app.ts:80</code>, <code>app.ts:94-96</code>). Questions and approvals stay open; their answers arrive as messages anyway.</li>
-<li><b>Stop</b> does the same for a waiting Duo or live-screen card: <code>turn.stop</code> calls <code>cards.release(botId, true)</code> (<code>app.ts:324-327</code>). Taking over the screen still only pauses the bot, so Give back can say how long you had it.</li>
+<li><b>Open blocked and sign-in cards</b> (<code>blocked</code>, <code>login</code>, <code>login-code</code>, <code>login-phone</code>, <code>login-permission</code>) are dismissed at startup, since nothing waits on them now (<code>WAITING_CARDS</code> in <code>app.ts</code>). A call left ringing or live is ended too.</li>
+<li><b>A card a tool waits on</b> (<code>cards.ask</code>) closes when the wait ends without your answer: the 25-minute timeout, the tool call cut off, or Stop (<code>cards.release(botId, true)</code>). The tool tells the bot <code>UNANSWERED</code>: the card is closed and you can ask it to try again. Taking over the screen keeps the card open so Give back can say how long you had it; closing the take-over without Give back closes it.</li>
+<li><b>Cards the state can judge</b> close through <code>endedCards()</code> in <code>packages/core/src/state.logic.ts</code>, run after every <code>item.added</code> and <code>turn.ended</code> and once at startup for old logs: a question you answered by writing in the chat instead of tapping (the bot hears "Your question ... is closed"), and a live browser tile whose turn ended. A tap on another question's option doesn't count as writing.</li>
+<li><b>Approvals</b> from <code>request_approval</code> stay open until you answer, because the bot is still waiting on you. When any card closes, <code>push.ts</code> sends <code>alert-closed</code> and the Android module takes that alert out of the shade.</li>
 </ul>
 <div class="quote">Chitti restarted for an update while you were working, which stopped your last turn partway. Pick up where you left off: first check where things stand (Chrome keeps its tabs and sign-ins; Sol's task was stopped), then carry on. Don't redo anything that already went through. If you were waiting on Kausthubh, ask him again.</div>
 <p>A step in flight, like a Duo push or a half-typed form, is still lost and gets redone. So <code>service.mjs deploy</code> still waits for every bot to go idle by default. <span class="tag">not checked</span> #62 is covered by a test that starts a second Chitti on the same data; I didn't watch a real deploy resume a real model.</p>
@@ -762,6 +764,7 @@ For websites use your browser tool (chitti_chrome) … Never drive Chrome throug
 <tr><td>Memory</td><td>20 global + 40 bot facts in the prompt</td><td>Every readable fact up to 20k tokens; end dates; a note-taker (6)</td><td>#57, #58, #59</td></tr>
 <tr><td>Android updates</td><td>Downloaded after you tapped; could get stuck</td><td>Background download, one tap, no prompt after the first (9.1)</td><td>#60</td></tr>
 <tr><td>Restarts</td><td>Cut the turn off; the bot waited for you</td><td>The bot resumes with a note; stale Duo and sign-in cards close (3.7)</td><td>#62, #63</td></tr>
+<tr><td>Stale statuses</td><td>A timed-out live-screen card, a question answered in words, or an old browser tile kept "needs you" or "browsing" for hours or days</td><td>Every card closes when its reason ends; the phone alert goes too (3.7)</td><td>CH-002</td></tr>
 </tbody></table></div>
 
 <details><summary>The 0.5.0 night, #35 to #42, against <code>0b20f27</code></summary>

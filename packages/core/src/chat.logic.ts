@@ -1,5 +1,5 @@
 import { plainLine } from "./markdown.logic.ts";
-import { type BotState, type ChatItem, HUMAN, type Quote, type Reaction, type Step } from "./protocol.ts";
+import { type BotState, type Card, type ChatItem, HUMAN, type Quote, type Reaction, type Step } from "./protocol.ts";
 
 export function stepsLine(steps: readonly Step[]): string {
   const titles = steps.map((s) => s.title.trim()).filter(Boolean);
@@ -7,6 +7,10 @@ export function stepsLine(steps: readonly Step[]): string {
   const lower = (t: string) => (/^[A-Z][a-z]/.test(t) ? t[0]!.toLowerCase() + t.slice(1) : t);
   if (titles.length <= 2) return titles.map((t, i) => (i === 0 ? t : lower(t))).join(", ");
   return `${titles[0]}, ${lower(titles.at(-1)!)} and ${titles.length - 2} more`;
+}
+
+export function pickedText(card: Extract<Card, { type: "question" }>, key: string): string {
+  return `${key}. ${card.options.find((o) => o.key === key)?.label ?? ""}`;
 }
 
 export type DayGroup<T> = { label: string; items: T[] };
@@ -120,7 +124,7 @@ export function activity(s: BotState, typing: boolean): string | null {
   const last = s.items.at(-1);
   if (last?.kind === "card" && last.answer === null && last.card.type !== "watch") return null;
   if (typing) return "typing…";
-  if (last?.kind === "card" && last.card.type === "watch") return "browsing…";
+  if (last?.kind === "card" && last.card.type === "watch" && !last.answer) return "browsing…";
   if (last?.kind === "steps" && last.open && last.at >= s.turn.startedAt) {
     const step = last.steps.at(-1);
     if (step) return `${DOING[step.kind]}…`;

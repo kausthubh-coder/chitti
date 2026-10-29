@@ -1,3 +1,4 @@
+import { pickedText } from "@chitti/core/chat.logic";
 import type { Card, CardAnswer, ChatItem } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
@@ -34,10 +35,8 @@ export function answerForModel(card: Card, answer: CardAnswer): string {
 }
 
 export function answerItem(card: Card, answer: CardAnswer, botId: string, id: string, at: number): ChatItem | null {
-  if (answer.type === "option" && card.type === "question") {
-    const label = card.options.find((o) => o.key === answer.key)?.label ?? "";
-    return { kind: "user", id, botId, at, text: `${answer.key}. ${label}` };
-  }
+  if (answer.type === "option" && card.type === "question")
+    return { kind: "user", id, botId, at, text: pickedText(card, answer.key) };
   const title =
     answer.type === "secret"
       ? answer.result === "saved"
@@ -82,6 +81,9 @@ export const ASKED =
 export const APPROVAL_ASKED =
   "The approval card is up for him. Don't do this until a message says he approved it. Keep going with anything that doesn't depend on it; when nothing is left, end your turn without repeating the request in chat.";
 
+export const UNANSWERED =
+  "He didn't get to the card in time, so Chitti closed it. Stop here and tell him in one short line what you needed; he can ask you to try again.";
+
 export const WENT_BACK =
   "The page went back to the sign-in screen without finishing; it probably timed out before he got to it. Look at the page again. Try once more only if you can pick an option that just asks him to tap Yes on his phone; otherwise stop and say what happened.";
 
@@ -101,8 +103,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
       : null;
     const answer = await ask(botId, card, signal, watched);
     if (wentBack) return WENT_BACK;
-    if (!answer)
-      return "No answer yet. Stop here and tell him in one short line that you're waiting on this card; his answer will arrive as a new message.";
+    if (!answer) return UNANSWERED;
     return answerForModel(card, answer);
   }
 
@@ -122,7 +123,15 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
     const watching = until && watch ? watch : null;
     log.append({ type: "item.added", item: { kind: "card", id, botId, at, card, answer: null } });
     const answer = await new Promise<CardAnswer | null>((resolve) => {
-      const timer = setTimeout(() => finish(null), waitMs);
+      const close = () => {
+        const item = log.state().bots[botId]?.items.find((i) => i.id === id);
+        if (item?.kind === "card" && !item.answer)
+          log.append({ type: "card.answered", botId, itemId: id, answer: { type: "dismissed" } });
+      };
+      const timer = setTimeout(() => {
+        close();
+        finish(null);
+      }, waitMs);
       const poll = watching
         ? setInterval(async () => {
             if (!waiters.has(id)) return;
@@ -132,13 +141,8 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
               watching.answer(botId, id, { type: "handled", how: "approved-elsewhere", heldMs: Date.now() - at });
           }, watching.everyMs ?? 3000)
         : null;
-      const dropBlocked = () => {
-        const item = log.state().bots[botId]?.items.find((i) => i.id === id);
-        if (card.type === "blocked" && item?.kind === "card" && !item.answer)
-          log.append({ type: "card.answered", botId, itemId: id, answer: { type: "dismissed" } });
-      };
       const onAbort = () => {
-        dropBlocked();
+        close();
         finish(null);
       };
       function finish(value: CardAnswer | null) {
@@ -152,7 +156,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
       }
       owners.set(id, botId);
       releases.set(id, (stopped) => {
-        if (stopped) dropBlocked();
+        if (stopped) close();
         finish(null);
       });
       waiters.set(id, (value) => {

@@ -46,7 +46,14 @@ export function attachedImages(attachments: readonly Attachment[] | undefined): 
   return (attachments ?? []).map((a) => a.path).filter((path) => MODEL_IMAGE.test(path));
 }
 
-export function forModel(s: BotState, text: string, itemId: string | null): string {
+export function closedQuestions(before: BotState | undefined, after: BotState): string[] {
+  const answered = new Set(after.items.flatMap((i) => (i.kind === "card" && i.answer ? [i.id] : [])));
+  return (before?.items ?? []).flatMap((i) =>
+    i.kind === "card" && i.card.type === "question" && !i.answer && answered.has(i.id) ? [i.card.prompt] : [],
+  );
+}
+
+export function forModel(s: BotState, text: string, itemId: string | null, closed: readonly string[] = []): string {
   const item = itemId ? s.items.find((i) => i.id === itemId) : undefined;
   const attached = item?.kind === "user" ? (item.attachments ?? []) : [];
   const said = [
@@ -60,5 +67,9 @@ export function forModel(s: BotState, text: string, itemId: string | null): stri
     : item.replyTo
       ? `${tagOf(item.id)} Kausthubh replied to ${quoted(item.replyTo)}: ${said}`
       : `${tagOf(item.id)} ${said}`;
-  return [...unseenReactions(s), message].filter(Boolean).join("\n");
+  const notes = closed.map(
+    (prompt) =>
+      `Your question "${prompt}" is closed: he wrote this instead of picking. Ask again only if you still need his pick.`,
+  );
+  return [...unseenReactions(s), ...notes, message].filter(Boolean).join("\n");
 }

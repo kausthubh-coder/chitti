@@ -2,7 +2,7 @@ import { canUse } from "@chitti/core/access.logic";
 import type { Card, ToolUse } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor, toolGroup } from "@chitti/core/rules.logic";
 import { z } from "zod";
-import type { Cards } from "../cards/cards.ts";
+import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { appKeyFor, parseToolAddress } from "./catalog.logic.ts";
@@ -99,7 +99,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         const answer = await cards.ask(botId, card, signal);
         if (answer?.type !== "approve") {
           record({ botId, app, tool, outcome: "declined" });
-          return answer ? "Kausthubh said no. Don't do it." : "No answer yet. Tell him you're waiting on his OK.";
+          return answer ? "Kausthubh said no. Don't do it." : UNANSWERED;
         }
         outcome = "approved";
       }

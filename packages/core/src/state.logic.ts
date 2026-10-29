@@ -1,5 +1,5 @@
 import { type BotStatus, botName } from "./bots.logic.ts";
-import { isTalk, talkText } from "./chat.logic.ts";
+import { isTalk, pickedText, talkText } from "./chat.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
 import type { AppState, BotState, Card, ChatItem, ChatItemOf, ChittiEvent } from "./protocol.ts";
@@ -323,6 +323,26 @@ export function openCard(s: BotState) {
   return null;
 }
 
+export function endedCards(s: BotState): string[] {
+  const picks = new Set(
+    s.items.flatMap((i) =>
+      i.kind === "card" && i.card.type === "question" && i.answer?.type === "option"
+        ? [pickedText(i.card, i.answer.key)]
+        : [],
+    ),
+  );
+  const ended: string[] = [];
+  let heAnswered = false;
+  for (let i = s.items.length - 1; i >= 0; i--) {
+    const item = s.items[i]!;
+    if (item.kind === "user" && !picks.has(item.text)) heAnswered = true;
+    if (item.kind !== "card" || item.answer) continue;
+    const thisTurn = Boolean(s.turn && item.at >= s.turn.startedAt);
+    if ((item.card.type === "watch" && !thisTurn) || (item.card.type === "question" && heAnswered)) ended.push(item.id);
+  }
+  return ended;
+}
+
 export function summarize(s: BotState): BotSummary {
   if (s.call?.status === "live")
     return { id: s.bot.id, name: botName(s.bot), status: "work", line: "On a call", statusAt: s.call.at };
@@ -343,7 +363,7 @@ export function summarize(s: BotState): BotSummary {
   if (s.turn) {
     const watching = s.items.at(-1);
     const line =
-      watching?.kind === "card" && watching.card.type === "watch"
+      watching?.kind === "card" && watching.card.type === "watch" && !watching.answer
         ? watching.card.note
         : last?.kind === "steps" && last.at >= s.turn.startedAt
           ? `${last.steps.at(-1)?.title ?? "Working"}…`
