@@ -27,7 +27,7 @@ import type { PasskeyStore } from "./logins/passkeys.ts";
 import type { Vault } from "./logins/vault.ts";
 import { memoryTools } from "./memory/memoryTools.ts";
 import { createNoteTaker } from "./memory/notes.ts";
-import { type Ask, createTidy } from "./memory/tidy.ts";
+import { type Ask, applyLeftoverSuggestions, createTidy } from "./memory/tidy.ts";
 import {
   ancestors,
   lockedUntil,
@@ -140,7 +140,8 @@ export function createChitti(options: AppOptions) {
   const leases = createLeases(log);
   for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
   const takeOvers = new Map<string, { botId: string | null; itemId: string | null; at: number }>();
-  const tidy = createTidy(log, options.ask ?? (async () => '{"proposals":[]}'), newId);
+  applyLeftoverSuggestions(log, newId);
+  const tidy = createTidy(log, options.ask ?? (async () => '{"changes":[]}'), newId);
   const takeNotes = createNoteTaker(log, options.ask ?? (async () => '{"facts":[]}'), newId);
   const runner = createRunner({
     log,

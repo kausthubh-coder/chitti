@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { emptyState } from "@chitti/core/state.logic";
-import { factsFor, isDuplicate, parseTidy, recall } from "./memory.logic.ts";
+import { factsFor, isDuplicate, parseTidy, recall, tidyEvents } from "./memory.logic.ts";
 
 const fact = (id: string, scope: string, text: string, at = 1, pinned = false) => ({
   id,
@@ -31,25 +31,35 @@ test("the same fact in other words isn't saved twice", () => {
   expect(isDuplicate(state, "school", "Goes by K.")).toBe(false);
 });
 
-test("tidy proposals that touch unknown facts or mix scopes are dropped", () => {
-  let n = 0;
-  const answer = `Sure: {"proposals":[
-    {"kind":"merge","factIds":["a","b"],"text":"Eastern time; Visa 4242, ask first.","reason":"related"},
-    {"kind":"merge","factIds":["c","d"],"text":"x","reason":"mixes scopes"},
-    {"kind":"forget","factIds":["zzz"],"text":null,"reason":"unknown"},
-    {"kind":"rewrite","factIds":["d"],"text":"Keep Lenny's Newsletter, always.","reason":"clearer"}]}`;
-  expect(parseTidy(answer, state, () => `p${++n}`, 9)).toEqual([
-    {
-      id: "p1",
-      kind: "merge",
-      factIds: ["a", "b"],
-      text: "Eastern time; Visa 4242, ask first.",
-      reason: "related",
-      at: 9,
-    },
-    { id: "p2", kind: "rewrite", factIds: ["d"], text: "Keep Lenny's Newsletter, always.", reason: "clearer", at: 9 },
+test("tidy changes that touch unknown facts or mix scopes are dropped", () => {
+  const answer = `Sure: {"changes":[
+    {"kind":"merge","factIds":["a","b"],"text":"Eastern time; Visa 4242, ask first."},
+    {"kind":"merge","factIds":["c","d"],"text":"x"},
+    {"kind":"forget","factIds":["zzz"],"text":null},
+    {"kind":"rewrite","factIds":["d"],"text":"Keep Lenny's Newsletter, always."}]}`;
+  expect(parseTidy(answer, state)).toEqual([
+    { kind: "merge", factIds: ["a", "b"], text: "Eastern time; Visa 4242, ask first." },
+    { kind: "rewrite", factIds: ["d"], text: "Keep Lenny's Newsletter, always." },
   ]);
-  expect(parseTidy("no json here", state, () => "x", 9)).toEqual([]);
+  expect(parseTidy("no json here", state)).toEqual([]);
+});
+
+test("a merge keeps the first fact with the merged text and forgets the rest; pinned facts are never touched", () => {
+  const merging = {
+    ...state,
+    facts: {
+      ...state.facts,
+      e: fact("e", "school", "Prefers brief answers."),
+      f: fact("f", "school", "Likes short replies; reads on his phone between classes."),
+    },
+  };
+  const text = "Likes short replies; reads on his phone between classes.";
+  expect(tidyEvents(merging, { kind: "merge", factIds: ["f", "e"], text }, 9, () => "x")).toEqual([
+    { type: "fact.removed", factId: "e" },
+    { type: "fact.updated", factId: "f", patch: { text } },
+  ]);
+  expect(tidyEvents(merging, { kind: "forget", factIds: ["b"], text: null }, 9, () => "x")).toEqual([]);
+  expect(tidyEvents(merging, { kind: "merge", factIds: ["a", "b"], text: "Eastern" }, 9, () => "x")).toEqual([]);
 });
 
 test("a bot that reads another bot's memory sees those facts too, and other bots still don't", () => {

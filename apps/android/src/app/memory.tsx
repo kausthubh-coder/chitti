@@ -1,5 +1,5 @@
 import { botName } from "@chitti/core/bots.logic";
-import { proposalButtons, proposalTitle, untilLabel } from "@chitti/core/memory.logic";
+import { untilLabel } from "@chitti/core/memory.logic";
 import { type Fact, TEAM } from "@chitti/core/protocol";
 import { Pencil, Pin, Trash2 } from "lucide-react-native";
 import { useState } from "react";
@@ -41,33 +41,6 @@ export default function Memory() {
           tidied <T style={{ fontSize: 15 }}>3:00 AM</T>
         </T>
       </View>
-      {Object.values(state.tidy).map((p) => (
-        <View key={p.id} style={{ gap: 10, padding: 16, borderRadius: 14, backgroundColor: c.bubble }}>
-          <T v="sub" style={{ fontSize: 16 }}>
-            {proposalTitle(p, p.factIds.length)}
-          </T>
-          {p.factIds
-            .map((id) => state.facts[id])
-            .filter((f): f is Fact => Boolean(f) && f!.text !== p.text)
-            .map((f) => (
-              <T key={f.id} color={c.ink3} style={{ textDecorationLine: "line-through" }}>
-                {f.text}
-              </T>
-            ))}
-          {p.text ? <T>{p.text}</T> : null}
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            <Button
-              primary
-              title={proposalButtons(p).accept}
-              onPress={() => getClient().send({ type: "tidy.resolve", proposalId: p.id, accept: true })}
-            />
-            <Button
-              title={proposalButtons(p).reject}
-              onPress={() => getClient().send({ type: "tidy.resolve", proposalId: p.id, accept: false })}
-            />
-          </View>
-        </View>
-      ))}
       <View style={{ gap: 10 }}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
           {[TEAM, ...Object.keys(state.bots)].map((s) => {

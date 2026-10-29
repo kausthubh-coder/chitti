@@ -249,8 +249,7 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
           { headers: { "content-type": "text/html; charset=utf-8" } },
         );
       }
-      if (url.pathname === "/api/tidy" && req.method === "POST")
-        return Response.json({ proposals: await chitti.tidy() });
+      if (url.pathname === "/api/tidy" && req.method === "POST") return Response.json({ applied: await chitti.tidy() });
       if (url.pathname === "/api/limits") return Response.json(await chitti.runner.refreshLimits());
       if (url.pathname.startsWith("/api/")) return new Response("not found", { status: 404 });
       return serveWeb(opts.webDist, url.pathname, req.headers.get("accept-encoding") ?? "");
