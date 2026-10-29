@@ -26,13 +26,12 @@ export function QuoteLine({ quote, by, present }: { quote: Quote; by: string; pr
       className="quote"
       disabled={!present}
       onClick={() => showOriginal(quote.id)}
+      aria-label={`${replyLabel(by, quote.from)}: ${quote.text}`}
       title={present ? "Show the original" : "No longer in this chat"}
     >
-      <span className="who">
-        <Reply className="i s" />
-        {replyLabel(by, quote.from)}
+      <span className="qt">
+        <span>{quote.text}</span>
       </span>
-      <span className="qt">{quote.text}</span>
     </button>
   );
 }
@@ -155,6 +154,7 @@ export function Message({
   item,
   opened,
   present,
+  follows,
   onOpen,
   onClose,
   onReply,
@@ -162,6 +162,7 @@ export function Message({
   item: Talk;
   opened: Opened;
   present: (id: string) => boolean;
+  follows: boolean;
   onOpen: (menu: boolean) => void;
   onClose: () => void;
   onReply: () => void;
@@ -203,7 +204,7 @@ export function Message({
       id={`m-${item.id}`}
       className={`mrow${mine ? " me" : ""}${groups.length ? " reacted" : ""}${open ? " lifted" : ""}`}
     >
-      {item.replyTo ? (
+      {item.replyTo && !follows ? (
         <QuoteLine quote={item.replyTo} by={mine ? HUMAN : item.botId} present={present(item.replyTo.id)} />
       ) : null}
       <div className="mline" ref={line}>
