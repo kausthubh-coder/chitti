@@ -1568,20 +1568,6 @@
   color: var(--need);
   margin-left: 6px;
 }
-.cx .review {
-  display: grid;
-  gap: 10px;
-  padding: 14px 16px;
-  border-radius: 14px;
-  background: var(--bubble);
-}
-.cx .review .acts {
-  display: flex;
-  gap: 8px;
-}
-.cx .review s {
-  color: var(--ink3);
-}
 .cx .figs {
   display: flex;
   gap: 48px;

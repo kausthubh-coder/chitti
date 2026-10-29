@@ -201,17 +201,6 @@ export function labEvents(now = Date.now()): EventBody[] {
     ...items.map((item): EventBody => ({ type: "item.added", item })),
     ...facts,
     ...routines,
-    {
-      type: "tidy.proposed",
-      proposal: {
-        id: id(),
-        kind: "merge",
-        factIds: [facts[3], facts[2]].map((e) => (e?.type === "fact.added" ? e.fact.id : "")),
-        text: "Likes short replies; reads on his phone between classes.",
-        reason: "Both say he wants short answers.",
-        at: now,
-      },
-    },
     ...(["school", "inbox", "research", "infra"] as const).flatMap((botId, i): EventBody[] => [
       {
         type: "session.started",

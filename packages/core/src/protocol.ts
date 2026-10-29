@@ -494,7 +494,6 @@ export const Command = z.discriminatedUnion("type", [
     patch: Fact.pick({ text: true, pinned: true, scope: true, source: true, until: true }).partial(),
   }),
   z.object({ type: z.literal("fact.remove"), factId: z.string() }),
-  z.object({ type: z.literal("tidy.resolve"), proposalId: z.string(), accept: z.boolean() }),
   z.object({
     type: z.literal("routine.add"),
     botId: z.string(),

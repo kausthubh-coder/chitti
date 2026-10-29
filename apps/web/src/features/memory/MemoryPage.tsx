@@ -1,5 +1,5 @@
 import { botName, nameOf } from "@chitti/core/bots.logic";
-import { proposalButtons, proposalTitle, untilLabel } from "@chitti/core/memory.logic";
+import { untilLabel } from "@chitti/core/memory.logic";
 import { type Fact, TEAM } from "@chitti/core/protocol";
 import { Check, Pencil, Pin, Plus, Trash2, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
@@ -120,7 +120,6 @@ export function MemoryPage({ phone }: { phone: boolean }) {
     .filter((f) => f.scope === scope)
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
   const color = scope === TEAM ? "var(--ink3)" : `var(--${state.bots[scope]?.bot.color ?? "ink3"})`;
-  const proposals = Object.values(state.tidy);
   const add = async (e: FormEvent) => {
     e.preventDefault();
     if (!adding.trim()) return;
@@ -155,41 +154,6 @@ export function MemoryPage({ phone }: { phone: boolean }) {
           </span>
         </div>
       </div>
-
-      {proposals.map((p) => {
-        const old = p.factIds.map((id) => state.facts[id]).filter(Boolean) as Fact[];
-        return (
-          <div key={p.id} className="review">
-            <b>{proposalTitle(p, old.length)}</b>
-            <div>
-              {old
-                .filter((f) => f.text !== p.text)
-                .map((f) => (
-                  <div key={f.id}>
-                    <s>{f.text}</s>
-                  </div>
-                ))}
-              {p.text ? <div>{p.text}</div> : null}
-            </div>
-            <div className="acts">
-              <button
-                type="button"
-                className="btn pri"
-                onClick={() => client.send({ type: "tidy.resolve", proposalId: p.id, accept: true })}
-              >
-                {proposalButtons(p).accept}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => client.send({ type: "tidy.resolve", proposalId: p.id, accept: false })}
-              >
-                {proposalButtons(p).reject}
-              </button>
-            </div>
-          </div>
-        );
-      })}
 
       <div className="sec">
         <div className="scopes" role="tablist" aria-label="Whose memory">
