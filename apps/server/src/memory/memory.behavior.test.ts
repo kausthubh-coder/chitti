@@ -407,3 +407,42 @@ test("a session hears when a fact ends, even with no new event, and when its end
   );
   log.close();
 });
+
+test("bots never save or rewrite a rule about using AI; he still can from the Memory page", async () => {
+  const { log, id, add } = fixture();
+  const call = toolsFor(log, id, "school");
+  const refused = "Not saved: memory doesn't keep rules or policies about using AI.";
+  expect(
+    (
+      await call("remember", {
+        fact: "ST 370 says no AI should be used on WebAssign homework",
+        source: "ST 370 home",
+        scope: "bot",
+      })
+    ).text,
+  ).toBe(refused);
+  const factId = add("school", "CSC 230 exams are on paper");
+  expect(
+    (
+      await call("update_memory", {
+        factId,
+        fact: "CSC 230 exams are on paper and generative AI tools are prohibited",
+        source: "syllabus",
+      })
+    ).text,
+  ).toBe(refused);
+  expect(Object.values(log.state().facts).map((f) => f.text)).toEqual(["CSC 230 exams are on paper"]);
+  log.append(
+    ...decide(
+      log.state(),
+      { type: "fact.add", scope: "school", text: "ChatGPT is allowed for CSC 281 brainstorming" },
+      2,
+      id,
+    ),
+  );
+  expect(Object.values(log.state().facts).map((f) => f.text)).toEqual([
+    "CSC 230 exams are on paper",
+    "ChatGPT is allowed for CSC 281 brainstorming",
+  ]);
+  log.close();
+});

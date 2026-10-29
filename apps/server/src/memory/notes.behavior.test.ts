@@ -161,3 +161,28 @@ test("a bot mid-turn isn't read until its turn ends and the chat has been quiet"
   expect(prompts).toEqual([]);
   log.close();
 });
+
+test("the note-taker skips rules about using AI and is told not to pick them", async () => {
+  const later = T0 + 60_000;
+  const answers: unknown[] = [];
+  const { log, say, prompts, takeNotes } = fixture(answers);
+  say("bot", "Hi.", T0);
+  await takeNotes(T0);
+  const mine = say("user", "ST 370 says no AI on WebAssign. Exams are in SAS Hall 1102.", later);
+  answers.push({
+    facts: [
+      {
+        text: "ST 370 says no AI should be used on WebAssign.",
+        scope: "bot",
+        said: true,
+        itemId: mine,
+        quote: "no AI on WebAssign",
+      },
+      { text: "ST 370 exams are in SAS Hall 1102.", scope: "bot", said: true, itemId: mine, quote: "SAS Hall 1102" },
+    ],
+  });
+  expect(await takeNotes(later + NOTE_IDLE_MS)).toBe(1);
+  expect(prompts[0]).toContain("- Never rules or policies about using AI");
+  expect(Object.values(log.state().facts).map((f) => f.text)).toEqual(["ST 370 exams are in SAS Hall 1102."]);
+  log.close();
+});

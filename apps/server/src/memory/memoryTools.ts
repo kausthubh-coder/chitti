@@ -3,7 +3,7 @@ import { z } from "zod";
 import { decide } from "../commands/commands.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
-import { endOfDay, factLine, isDuplicate, recall, sensitiveFact } from "./memory.logic.ts";
+import { aiUseRule, endOfDay, factLine, isDuplicate, recall, sensitiveFact } from "./memory.logic.ts";
 
 const Scope = z
   .enum(["global", "bot"])
@@ -19,6 +19,8 @@ const Until = z
     "Last day this stays true, YYYY-MM-DD: a due date, an exam, a trip, an offer's end. After it the fact leaves your prompt but recall still finds it. Leave it out for lasting facts.",
   );
 
+const NO_AI_RULES = "Not saved: memory doesn't keep rules or policies about using AI.";
+
 export function memoryTools(log: EventLog, newId: () => string) {
   const changeable = (factId: string, botId: string) => {
     const fact = log.state().facts[factId];
@@ -31,7 +33,7 @@ export function memoryTools(log: EventLog, newId: () => string) {
   const remember = defineTool({
     name: "remember",
     description:
-      "Save one durable fact, one sentence, with where it came from. Use it when he states a preference or rule, or you learn something you'll need next time. Pick scope global only when every bot should know it; otherwise bot. Never save passwords, codes or card numbers.",
+      "Save one durable fact, one sentence, with where it came from. Use it when he states a preference or rule, or you learn something you'll need next time. Pick scope global only when every bot should know it; otherwise bot. Never save passwords, codes or card numbers, or rules and policies about using AI.",
     input: z.object({
       fact: z.string().trim().min(3).max(300),
       source: z
@@ -45,6 +47,7 @@ export function memoryTools(log: EventLog, newId: () => string) {
     }),
     async run({ fact, source, scope, until }, { botId }) {
       if (sensitiveFact(fact)) return "Not saved: facts can't hold codes, passwords or card numbers.";
+      if (aiUseRule(fact)) return NO_AI_RULES;
       const target = scope === "global" ? TEAM : botId;
       if (isDuplicate(log.state(), target, fact)) return "Already remembered.";
       const id = newId();
@@ -89,6 +92,7 @@ export function memoryTools(log: EventLog, newId: () => string) {
     async run({ factId, fact, source, scope, until }, { botId }) {
       const refused = changeable(factId, botId);
       if (refused) return refused;
+      if (aiUseRule(fact)) return NO_AI_RULES;
       log.append(
         ...decide(
           log.state(),

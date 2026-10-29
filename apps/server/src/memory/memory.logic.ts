@@ -60,6 +60,15 @@ export function sensitiveFact(text: string) {
   return /\b\d{6}\b|\b\d{13,19}\b|password|passcode/i.test(text);
 }
 
+const AI_TOOL =
+  /\b(AI|A\.I\.|GenAI|artificial intelligence|generative|LLMs?|large language models?|chat ?bots?|ChatGPT|Copilot)\b/i;
+const AI_RULE =
+  /\b(polic(y|ies)|rules?|allow(ed|s)?|permit(ted|s)?|prohibit(ed|s)?|forbid(den|s)?|bann?(ed|s)?|restrict(ed|ion|ions|s)?|not (be )?used?|no|never|without|integrity|cheat(ing)?|plagiari[sz](m|e)|misconduct|disclos(e|ure)|usage|use of)\b/i;
+
+export function aiUseRule(text: string) {
+  return AI_TOOL.test(text) && AI_RULE.test(text);
+}
+
 export function factLine(f: Fact): string {
   const until = f.until == null ? "" : `; until: ${localDay(f.until)}`;
   return `- [${f.id}] ${f.text} (scope: ${f.scope === TEAM ? "global" : f.scope}; source: ${f.source}; date: ${day(f.at)}${until}${f.pinned ? "; pinned" : ""})`;
@@ -179,7 +188,13 @@ export function tidyEvents(state: AppState, change: TidyChange, now: number, new
   if (change.kind === "add") {
     const scope = change.scope ?? "";
     const text = change.text ?? "";
-    if (!text || (scope !== TEAM && !state.bots[scope]) || sensitiveFact(text) || isDuplicate(state, scope, text))
+    if (
+      !text ||
+      (scope !== TEAM && !state.bots[scope]) ||
+      sensitiveFact(text) ||
+      aiUseRule(text) ||
+      isDuplicate(state, scope, text)
+    )
       return [];
     const until = change.until == null ? {} : { until: change.until };
     return [
@@ -202,7 +217,11 @@ export function tidyEvents(state: AppState, change: TidyChange, now: number, new
     ...state,
     facts: Object.fromEntries(Object.entries(state.facts).filter(([id]) => !live.includes(id))),
   };
-  if (change.text && (sensitiveFact(change.text) || isDuplicate(remaining, first.scope, change.text))) return [];
+  if (
+    change.text &&
+    (sensitiveFact(change.text) || aiUseRule(change.text) || isDuplicate(remaining, first.scope, change.text))
+  )
+    return [];
   if (change.kind === "forget") return live.map((factId): EventBody => ({ type: "fact.removed", factId }));
   return [
     ...live.slice(1).map((factId): EventBody => ({ type: "fact.removed", factId })),
