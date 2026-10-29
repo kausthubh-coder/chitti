@@ -322,6 +322,14 @@ function sameOrigin(req: Request) {
 
 const gzippedAssets = new Map<string, Uint8Array<ArrayBuffer>>();
 
+function acceptsGzip(acceptEncoding: string) {
+  return acceptEncoding.split(",").some((entry) => {
+    const [name, ...params] = entry.split(";").map((part) => part.trim().toLowerCase());
+    const quality = params.find((param) => param.startsWith("q="));
+    return name === "gzip" && (quality === undefined || Number(quality.slice(2)) > 0);
+  });
+}
+
 function serveWeb(dist: string, pathname: string, acceptEncoding: string) {
   const path = normalize(join(dist, pathname));
   if (path.startsWith(dist) && pathname !== "/" && existsSync(path) && !path.endsWith("/")) {
@@ -329,7 +337,7 @@ function serveWeb(dist: string, pathname: string, acceptEncoding: string) {
     if (!immutable) return new Response(Bun.file(path));
     const file = Bun.file(path);
     const cached = { "cache-control": "public, max-age=31536000, immutable", vary: "accept-encoding" };
-    if (!/\.(js|css)$/.test(path) || !/\bgzip\b/.test(acceptEncoding)) return new Response(file, { headers: cached });
+    if (!/\.(js|css)$/.test(path) || !acceptsGzip(acceptEncoding)) return new Response(file, { headers: cached });
     let gzipped = gzippedAssets.get(path);
     if (!gzipped) {
       gzipped = Bun.gzipSync(readFileSync(path));

@@ -116,7 +116,12 @@ test("the web app's scripts reach a browser gzipped and cached for good, and unc
   expect(body.length).toBeLessThan(script.length / 10);
   expect(gunzipSync(body).toString()).toBe(script);
 
-  const plain = await fetch(url, { headers: { "accept-encoding": "identity" }, decompress: false });
-  expect(plain.headers.get("content-encoding")).toBeNull();
-  expect(await plain.text()).toBe(script);
+  for (const refusing of ["identity", "gzip;q=0, identity;q=1", "br, GZIP; q=0.0"]) {
+    const plain = await fetch(url, { headers: { "accept-encoding": refusing }, decompress: false });
+    expect(plain.headers.get("content-encoding")).toBeNull();
+    expect(await plain.text()).toBe(script);
+  }
+
+  const weighted = await fetch(url, { headers: { "accept-encoding": "br;q=1, gzip;q=0.5" }, decompress: false });
+  expect(weighted.headers.get("content-encoding")).toBe("gzip");
 });
