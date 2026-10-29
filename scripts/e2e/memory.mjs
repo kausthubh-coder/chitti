@@ -49,7 +49,8 @@ try {
       await page.getByLabel("Instructions", { exact: true }).fill(`${instructions} ${prefix}.`);
       await page.getByRole("button", { name: "Save instructions", exact: true }).click();
       await page.getByRole("status").filter({ hasText: "Saved" }).waitFor();
-      assert.equal(await page.locator(".pane details[open]").count(), 0);
+      assert.equal(await page.locator(".pane textarea.about").count(), 0);
+      assert.equal(await page.getByRole("button", { name: "Save instructions", exact: true }).count(), 0);
       await page.getByRole("button", { name: "Choose skills", exact: true }).waitFor();
       await page.locator(".pane").evaluate((element) => {
         element.scrollTop = 0;
@@ -58,7 +59,7 @@ try {
       const generated = readFileSync(join(readEnv().CHITTI_HOME, "bots", "school", "AGENTS.md"), "utf8");
       assert.ok(generated.includes(`${instructions} ${prefix}.`));
       console.log(
-        `ok ${prefix}: instructions saved and read back from AGENTS.md; About collapsed, skills picker closed`,
+        `ok ${prefix}: instructions saved and read back from AGENTS.md; Save hidden once saved, About not in edit, skills picker closed`,
       );
 
       await page.goto(`${base}/`);
