@@ -7,7 +7,7 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { ArrowDown, ChevronLeft, ChevronRight, Monitor, Phone } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import Animated, {
   useAnimatedStyle,
@@ -120,14 +120,15 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
         <View
           style={{
             alignSelf: "center",
+            maxWidth: "100%",
             flexDirection: "row",
             alignItems: "center",
             gap: 6,
             paddingVertical: 6,
-            paddingHorizontal: 12,
+            paddingHorizontal: 16,
           }}
         >
-          <T v="meta" color={c.ink3}>
+          <T v="meta" color={c.ink3} style={{ flexShrink: 1, textAlign: "center" }}>
             {item.text}
           </T>
           {item.factId ? <Undo factId={item.factId} /> : null}
@@ -161,6 +162,7 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
 }
 
 const JUMP_AFTER = 400;
+const FADE = 28;
 
 const readKey = (botId: string) => `chitti-read-${botId}`;
 
@@ -310,6 +312,9 @@ export default function Chat() {
     );
   const doing = activity(s, streaming.length > 0);
   if (doing && !streaming.length) out.push(<Typing key="typing" name={botName(s.bot)} />);
+  const headerSolid = insets.top + barSpace + 86 + (doing ? 18 : 0);
+  const headerHeight = headerSolid + FADE;
+  const footerSolid = composerHeight + keyboard.height;
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -333,7 +338,7 @@ export default function Chat() {
             }}
             scrollEventThrottle={64}
             contentContainerStyle={{
-              paddingTop: insets.top + 108 + barSpace,
+              paddingTop: insets.top + barSpace + 114,
               paddingBottom: composerHeight + keyboard.height + 8,
               paddingHorizontal: 14,
               gap: 6,
@@ -349,20 +354,22 @@ export default function Chat() {
             top: 0,
             left: 0,
             right: 0,
+            height: headerHeight,
             paddingTop: insets.top + 8 + barSpace,
             paddingHorizontal: 16,
-            paddingBottom: 48,
             flexDirection: "row",
             alignItems: "flex-start",
             gap: 10,
           }}
         >
-          <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
+          <View
+            pointerEvents="none"
+            style={{ position: "absolute", top: 0, left: 0, right: 0, height: headerSolid, backgroundColor: c.bg }}
+          />
+          <Svg pointerEvents="none" style={{ position: "absolute", top: headerSolid, left: 0, right: 0, height: FADE }}>
             <Defs>
               <LinearGradient id="header-fade" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor={c.bg} stopOpacity={0.96} />
-                <Stop offset="0.55" stopColor={c.bg} stopOpacity={0.85} />
-                <Stop offset="0.8" stopColor={c.bg} stopOpacity={0.6} />
+                <Stop offset="0" stopColor={c.bg} stopOpacity={1} />
                 <Stop offset="1" stopColor={c.bg} stopOpacity={0} />
               </LinearGradient>
             </Defs>
@@ -387,21 +394,21 @@ export default function Chat() {
                   {
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 2,
+                    gap: 3,
+                    height: 34,
                     marginTop: -6,
-                    paddingLeft: 12,
-                    paddingRight: 8,
-                    paddingVertical: 3,
-                    borderRadius: 999,
+                    paddingLeft: 15,
+                    paddingRight: 11,
+                    borderRadius: 17,
                     backgroundColor: c.field,
                   },
                   float,
                 ]}
               >
-                <T v="label" style={{ fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20 }}>
+                <T v="label" style={{ fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 20 }}>
                   {botName(s.bot)}
                 </T>
-                <ChevronRight size={14} color={c.ink3} strokeWidth={2} />
+                <ChevronRight size={16} color={c.ink3} strokeWidth={2} />
               </View>
               {doing ? (
                 <T v="meta" color={c.ink3} style={{ fontSize: 12, lineHeight: 16, marginTop: 2 }}>
@@ -426,6 +433,22 @@ export default function Chat() {
             <Monitor size={20} color={c.ink} strokeWidth={1.75} />
           </Fab>
         </View>
+        <Svg
+          pointerEvents="none"
+          style={{ position: "absolute", left: 0, right: 0, bottom: footerSolid, height: FADE }}
+        >
+          <Defs>
+            <LinearGradient id="footer-fade" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={c.bg} stopOpacity={0} />
+              <Stop offset="1" stopColor={c.bg} stopOpacity={1} />
+            </LinearGradient>
+          </Defs>
+          <Rect width="100%" height="100%" fill="url(#footer-fade)" />
+        </Svg>
+        <View
+          pointerEvents="none"
+          style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: footerSolid, backgroundColor: c.bg }}
+        />
         {away ? (
           <View
             style={{
