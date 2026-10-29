@@ -212,7 +212,8 @@ test("every card's alert says what the bot needs by name and offers the buttons 
       body: "Sent to •••• 4821",
       badge: "🔢",
       actions: [
-        { type: "code", label: "Type the code" },
+        { type: "texted-code" },
+        { type: "open", label: "Type it", path: "/card/school/code" },
         { type: "answer", label: "Not now", answer: { type: "dismissed" } },
       ],
       picture: null,
@@ -277,15 +278,8 @@ test("every card's alert says what the bot needs by name and offers the buttons 
       body: "Medium Daily Digest · Keep them all",
       badge: "❓",
       actions: [
-        {
-          type: "choices",
-          label: "Answer",
-          options: [
-            { key: "A", label: "Medium Daily Digest" },
-            { key: "B", label: "Keep them all" },
-          ],
-        },
-        { type: "open", label: "Open chat", path: "/b/school" },
+        { type: "answer", label: "Medium Daily Digest", answer: { type: "option", key: "A" } },
+        { type: "answer", label: "Keep them all", answer: { type: "option", key: "B" } },
       ],
       picture: null,
     },
@@ -382,4 +376,36 @@ test("when several bots need him the card counts them and shows the first one's 
     ],
     card: { botId: "school", itemId: "c3" },
   });
+});
+
+test("a question with more options than fit shows the first two and More, which opens the card in a sheet", () => {
+  const s = replay([
+    { type: "bot.created", bot: bot("inbox", "orange", 2) },
+    card("inbox", "q1", {
+      type: "question",
+      prompt: "Unsubscribe from which?",
+      options: ["Medium", "LinkedIn", "Product Hunt", "All three", "Keep them all"].map((label, i) => ({
+        key: "ABCDE"[i]!,
+        label,
+      })),
+    }),
+    card("inbox", "c1", { type: "login-code", host: "accounts.google.com", site: "Google", sentTo: "k••@gmail.com" }),
+  ]);
+  const ask = applyEvent(s, {
+    type: "card.answered",
+    botId: "inbox",
+    itemId: "c1",
+    answer: { type: "dismissed" },
+    seq: 50,
+    at: 6000,
+  });
+  expect(alertFor(ask, "inbox")!.actions).toEqual([
+    { type: "answer", label: "Medium", answer: { type: "option", key: "A" } },
+    { type: "answer", label: "LinkedIn", answer: { type: "option", key: "B" } },
+    { type: "open", label: "More", path: "/card/inbox/q1" },
+  ]);
+  expect(alertFor(s, "inbox")!.actions).toEqual([
+    { type: "open", label: "Type it", path: "/card/inbox/c1" },
+    { type: "answer", label: "Not now", answer: { type: "dismissed" } },
+  ]);
 });

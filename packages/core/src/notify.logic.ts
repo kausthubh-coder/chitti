@@ -20,8 +20,7 @@ export type Face = { color: BotColor; blob: number; mood: Mood };
 export type NotifyAction =
   | { type: "open"; label: string; path: string }
   | { type: "answer"; label: string; answer: CardAnswer }
-  | { type: "code"; label: string }
-  | { type: "choices"; label: string; options: { key: string; label: string }[] }
+  | { type: "texted-code" }
   | { type: "app"; label: string; app: string; path: string };
 
 export type AlertPayload = {
@@ -85,6 +84,12 @@ function cardAlert(s: BotState, item: ChatItemOf<"card">): CardView {
   const chat = `/b/${s.bot.id}`;
   const open = (label: string, path = chat): NotifyAction => ({ type: "open", label, path });
   const notNow: NotifyAction = { type: "answer", label: "Not now", answer: { type: "dismissed" } };
+  const sheet = `/card/${s.bot.id}/${item.id}`;
+  const pick = (key: string, label: string): NotifyAction => ({
+    type: "answer",
+    label,
+    answer: { type: "option", key },
+  });
   switch (c.type) {
     case "approval": {
       const rows = c.rows.map(([k, v]) => `${k}: ${v}`).join("\n");
@@ -108,7 +113,14 @@ function cardAlert(s: BotState, item: ChatItemOf<"card">): CardView {
         badge: "❓",
         title: c.prompt,
         body: c.options.map((o) => o.label).join(" · "),
-        actions: [{ type: "choices", label: "Answer", options: c.options }, open("Open chat")],
+        actions:
+          c.options.length <= 3
+            ? c.options.map((o) => pick(o.key, o.label))
+            : [
+                pick(c.options[0]!.key, c.options[0]!.label),
+                pick(c.options[1]!.key, c.options[1]!.label),
+                open("More", sheet),
+              ],
       };
     case "blocked": {
       const where = c.screen === "tab" && c.target ? c.target : "the Mac";
@@ -135,7 +147,11 @@ function cardAlert(s: BotState, item: ChatItemOf<"card">): CardView {
         badge: "🔢",
         title: `${name} needs the ${c.site} code`,
         body: c.sentTo ? `Sent to ${c.sentTo}` : `Only typed on ${c.host}. ${name} never sees it.`,
-        actions: [{ type: "code", label: "Type the code" }, notNow],
+        actions: [
+          ...(c.sentTo && !c.sentTo.includes("@") ? [{ type: "texted-code" as const }] : []),
+          open("Type it", sheet),
+          notNow,
+        ],
       };
     case "login-phone": {
       const app = APPS.find((a) => a.match.test(`${c.host} ${c.reason ?? ""}`));

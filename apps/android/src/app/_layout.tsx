@@ -68,6 +68,7 @@ function Shell() {
         <Stack.Screen name="index" options={{ animation: "none" }} />
         <Stack.Screen name="sign-in/[bot]/[item]" options={{ presentation: "transparentModal", animation: "fade" }} />
         <Stack.Screen name="add-login" options={{ presentation: "transparentModal", animation: "fade" }} />
+        <Stack.Screen name="card/[bot]/[item]" options={{ presentation: "transparentModal", animation: "fade" }} />
         <Stack.Screen name="new" options={{ presentation: "transparentModal", animation: "fade" }} />
         <Stack.Screen name="search" options={{ presentation: "transparentModal", animation: "fade" }} />
         <Stack.Screen name="details/[id]" options={{ presentation: "transparentModal", animation: "fade" }} />

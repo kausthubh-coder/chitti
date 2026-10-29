@@ -15,7 +15,6 @@ import android.text.Spanned
 import android.text.style.StyleSpan
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.app.RemoteInput
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import org.json.JSONArray
@@ -135,7 +134,7 @@ object ChittiNotifications {
       .setAutoCancel(true)
       .setGroup("chitti-alerts")
       .setContentIntent(openIntent(context, data["path"] ?: "/b/$botId", code))
-    addActions(context, builder, botId, itemId, data["actions"], code, inline = true)
+    addActions(context, builder, botId, itemId, data["actions"], code)
     return builder
   }
 
@@ -161,7 +160,6 @@ object ChittiNotifications {
     itemId: String,
     raw: String?,
     code: Int,
-    inline: Boolean,
   ) {
     val actions = try {
       JSONArray(raw ?: "[]").let { list -> (0 until list.length()).map { list.getJSONObject(it) } }
@@ -183,27 +181,17 @@ object ChittiNotifications {
             putExtra("answer", action.getJSONObject("answer").toString())
           },
         )
-        "code" -> if (!inline) NotificationCompat.Action(0, label, openIntent(context, "/b/$botId", requestCode)) else NotificationCompat.Action.Builder(
-          0,
-          label,
-          actionIntent(context, ChittiActionReceiver.ACTION_CODE, botId, itemId, requestCode, mutable = true) {},
-        ).addRemoteInput(RemoteInput.Builder(ChittiActionReceiver.KEY_TEXT).setLabel(label).build()).build()
-        "choices" -> if (!inline) NotificationCompat.Action(0, label, openIntent(context, "/b/$botId", requestCode)) else {
-          val options = action.optJSONArray("options") ?: JSONArray()
-          val labels = (0 until options.length()).map { options.getJSONObject(it).optString("label") }
-          NotificationCompat.Action.Builder(
-            0,
-            label,
-            actionIntent(context, ChittiActionReceiver.ACTION_CHOICE, botId, itemId, requestCode, mutable = true) {
-              putExtra("options", options.toString())
-            },
-          ).addRemoteInput(
-            RemoteInput.Builder(ChittiActionReceiver.KEY_TEXT)
-              .setLabel(label)
-              .setChoices(labels.toTypedArray())
-              .setAllowFreeFormInput(false)
-              .build()
-          ).build()
+        "texted-code" -> {
+          ChittiTextedCodes.watch(context, itemId) { refresh(context.applicationContext, itemId) }
+          ChittiTextedCodes.codeFor(itemId)?.let { found ->
+            NotificationCompat.Action(
+              0,
+              "Use $found",
+              actionIntent(context, ChittiActionReceiver.ACTION_USE_CODE, botId, itemId, requestCode, mutable = false) {
+                putExtra("code", found)
+              },
+            )
+          }
         }
         else -> null
       } ?: continue
@@ -236,19 +224,9 @@ object ChittiNotifications {
     return PendingIntent.getActivity(context, requestCode, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
 
-  fun answeredInline(context: Context, itemId: String, said: String) {
-    val data = shownAlerts.remove(itemId) ?: return cancelAlert(context, itemId)
-    val face = Face.parse(data["face"]) ?: Face("blue", 0, "need")
-    val builder = NotificationCompat.Builder(context, CHANNEL_ALERTS)
-      .setSmallIcon(R.drawable.chitti_face_work)
-      .setLargeIcon(ChittiFaces.face(face.copy(mood = "done"), 192))
-      .setSubText(data["bot_name"] ?: data["bot_id"])
-      .setContentTitle(data["title"] ?: "")
-      .setContentText("Sent: $said")
-      .setOnlyAlertOnce(true)
-      .setGroup("chitti-alerts")
-      .setTimeoutAfter(2_500)
-    notify(context, ALERT_TAG, itemId.hashCode(), builder)
+  private fun refresh(context: Context, itemId: String) {
+    shownAlerts[itemId]?.let { notify(context, ALERT_TAG, itemId.hashCode(), alertBuilder(context, it, null).setOnlyAlertOnce(true)) }
+    lastActivity?.takeIf { it["item_id"] == itemId }?.let { data -> handler.post { postActivity(context, data) } }
   }
 
   fun answerFailed(context: Context, itemId: String, why: String) {
@@ -277,6 +255,7 @@ object ChittiNotifications {
 
   fun cancelAlert(context: Context, itemId: String) {
     shownAlerts.remove(itemId)
+    ChittiTextedCodes.forget(itemId)
     NotificationManagerCompat.from(context).cancel(ALERT_TAG, itemId.hashCode())
   }
 
@@ -296,8 +275,11 @@ object ChittiNotifications {
     }, ACTIVITY_SETTLE_MS)
   }
 
+  @Volatile private var lastActivity: Map<String, String>? = null
+
   private fun postActivity(context: Context, data: Map<String, String>) {
     channels(context)
+    lastActivity = data
     val manager = NotificationManagerCompat.from(context)
     if (data["active"] != "true") {
       latestActivity = null
@@ -335,7 +317,7 @@ object ChittiNotifications {
     data["chip"]?.takeIf { it.isNotBlank() }?.let { builder.setShortCriticalText(it) }
     val botId = data["bot_id"]
     val itemId = data["item_id"]
-    if (botId != null && itemId != null) addActions(context, builder, botId, itemId, data["actions"], ACTIVITY_ID, inline = false)
+    if (botId != null && itemId != null) addActions(context, builder, botId, itemId, data["actions"], ACTIVITY_ID)
     val notification = builder.build()
     latestActivity = notification
     try {
