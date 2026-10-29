@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { ScreenBoundary } from "./ScreenBoundary";
 import { closeWatch, takeOver, useScreenView, watch } from "./screenStore";
 import { ScreenOverlay } from "./TakeOver";
 
@@ -26,7 +27,9 @@ export function ScreenOnly({ botId }: { botId: string }) {
   }, [view]);
   return (
     <div className="cx phone screenonly">
-      <ScreenOverlay phone />
+      <ScreenBoundary>
+        <ScreenOverlay phone />
+      </ScreenBoundary>
     </div>
   );
 }

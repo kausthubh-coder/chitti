@@ -8,6 +8,7 @@ import { PAGES } from "./features/pages";
 import { PageView } from "./features/pageview/PageView";
 import { Palette } from "./features/palette/Palette";
 import { PhoneHome } from "./features/phone/PhoneHome";
+import { ScreenBoundary } from "./features/screen/ScreenBoundary";
 import { ScreenOnly } from "./features/screen/ScreenOnly";
 import { ScreenOverlay } from "./features/screen/TakeOver";
 import { SettingsPage } from "./features/settings/SettingsPage";
@@ -109,7 +110,9 @@ function Main() {
         ) : null}
         {lesson}
         {overlay}
-        <ScreenOverlay phone />
+        <ScreenBoundary>
+          <ScreenOverlay phone />
+        </ScreenBoundary>
         <CallLayer phone />
         {offline}
       </div>
@@ -140,7 +143,9 @@ function Main() {
       {botId && info ? <BotDetails key={`details-${botId}`} botId={botId} onClose={() => setInfo(false)} /> : null}
       {lesson}
       {overlay}
-      <ScreenOverlay phone={false} />
+      <ScreenBoundary>
+        <ScreenOverlay phone={false} />
+      </ScreenBoundary>
       <CallLayer phone={false} />
       {offline}
     </div>
