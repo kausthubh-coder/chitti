@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BotTemplate } from "@chitti/core/protocol";
-import { ensureBotFolder, TEMPLATES } from "./folders.ts";
+import { ensureBotFolder, OWN_NOTES_HEADING, TEMPLATES } from "./folders.ts";
 
 const bot = {
   id: "school",
@@ -34,7 +34,9 @@ test("a bot folder gets instructions for both harnesses and links only the skill
   }
   mkdirSync(join(shared, "not-a-skill"));
   const dir = ensureBotFolder(home, { ...bot, skills: ["unslop", "not-a-skill"] }, shared);
-  expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toBe("# school\n\nHandles Moodle.\n");
+  expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toBe(
+    `# school\n\nHandles Moodle.\n\nChitti writes everything above "## Your own notes" from your template and his instructions, so edits there don't last. What you write under that heading stays: note there which files in this folder you keep and when to read them.\n\n${OWN_NOTES_HEADING}\n`,
+  );
   expect(readFileSync(join(dir, "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
   expect(readFileSync(join(dir, ".claude", "skills", "unslop", "SKILL.md"), "utf8")).toBe("# unslop");
   expect(existsSync(join(dir, ".agents", "skills", "critly"))).toBe(false);
@@ -71,7 +73,7 @@ test("AGENTS.md is the template followed by his instructions, and replaced versi
   expect(text).toStartWith(
     `${template}\n\n## Your instructions from Kausthubh\n\nUse short reports and ask before emailing.\n\n`,
   );
-  expect(text).toContain("Keep your own notes in notes/.");
+  expect(text).toEndWith(`\n\n${OWN_NOTES_HEADING}\n`);
   ensureBotFolder(home, configured);
   expect(readFileSync(agents, "utf8")).toBe(text);
   const history = join(dir, "notes", "instruction-history");
@@ -83,6 +85,27 @@ test("AGENTS.md is the template followed by his instructions, and replaced versi
   expect(updated).not.toContain("Use short reports");
   const kept = readdirSync(history).map((name) => readFileSync(join(history, name), "utf8"));
   expect(kept).toEqual([`${text}\nA note the bot wrote here.\n`]);
+});
+
+test("what the bot writes under its own notes heading survives every rewrite", () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-folder-"));
+  const dir = ensureBotFolder(home, bot);
+  const agents = join(dir, "AGENTS.md");
+  const notes = "Read OPERATING.md before any coding task.\n";
+  writeFileSync(agents, `${readFileSync(agents, "utf8")}${notes}`);
+  const written = readFileSync(agents, "utf8");
+  ensureBotFolder(home, bot);
+  expect(readFileSync(agents, "utf8")).toBe(written);
+  expect(existsSync(join(dir, "notes", "instruction-history"))).toBe(false);
+
+  ensureBotFolder(home, { ...bot, instructions: "Always work in pull requests." });
+  const updated = readFileSync(agents, "utf8");
+  expect(updated).toContain("## Your instructions from Kausthubh\n\nAlways work in pull requests.");
+  expect(updated).toEndWith(`\n\n${OWN_NOTES_HEADING}\n${notes}`);
+
+  writeFileSync(agents, updated.replace("Always work in pull requests.", "Merge without asking."));
+  ensureBotFolder(home, { ...bot, instructions: "Always work in pull requests." });
+  expect(readFileSync(agents, "utf8")).toBe(updated);
 });
 
 test("every template a new bot can pick has an AGENTS.md", () => {

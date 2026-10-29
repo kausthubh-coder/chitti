@@ -15,6 +15,7 @@ import type { Bot } from "@chitti/core/protocol";
 export const botsRoot = (home: string) => join(home, "bots");
 export const TEMPLATES = join(import.meta.dir, "templates");
 export const botFolder = (home: string, id: string) => join(botsRoot(home), id);
+export const OWN_NOTES_HEADING = "## Your own notes";
 
 export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | null = null) {
   const dir = botFolder(home, bot.id);
@@ -28,10 +29,15 @@ export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | n
       ? readFileSync(template, "utf8").trimEnd()
       : `# ${bot.id}\n\n${bot.about}`.trimEnd();
   const instructions = bot.instructions?.trim();
-  const text = instructions
-    ? `${base}\n\n## Your instructions from Kausthubh\n\n${instructions}\n\nChitti writes this file from your template and these instructions, so edits here don't last. Keep your own notes in notes/.\n`
-    : `${base}\n`;
   const previous = existsSync(agents) ? readFileSync(agents, "utf8") : null;
+  const headingAt = previous?.indexOf(`\n${OWN_NOTES_HEADING}\n`) ?? -1;
+  const ownNotes = previous && headingAt >= 0 ? previous.slice(headingAt + OWN_NOTES_HEADING.length + 2) : "";
+  const text = [
+    base,
+    ...(instructions ? [`## Your instructions from Kausthubh\n\n${instructions}`] : []),
+    `Chitti writes everything above "${OWN_NOTES_HEADING}" from your template and his instructions, so edits there don't last. What you write under that heading stays: note there which files in this folder you keep and when to read them.`,
+    `${OWN_NOTES_HEADING}\n${ownNotes}`,
+  ].join("\n\n");
   if (previous !== text) {
     if (previous !== null) {
       const history = join(dir, "notes", "instruction-history");
