@@ -18,8 +18,8 @@ Open Chitti. Deep links: `chitti://b/<bot>`, `chitti://memory`, `chitti://settin
 
 ## Driving it with adb
 
-`scripts/e2e/adb.sh` wraps adb for `emulator-5580`: `ui` prints the visible labels with their centers, `tapon "<label>"` taps one, `tap x y`, `text "..."`, `key KEYCODE_HOME`, `open /b/school`, `shot <name>` (saves `.verify/android/<name>.png`). Labels in `ui` are cut at 70 characters, so prefer `open` deep links for long ones. WebView content (take over) isn't in `ui`; tap by position: "Give back" is near `640 2725`.
-- Notifications: `adb -s emulator-5580 shell cmd statusbar expand-notifications`, then `ui` shows "Approve" and "Deny" once the alert is expanded (`tapon Expand` first). Read what was posted with `adb shell dumpsys notification --noredact | rg -A30 "pkg=dev.kausthubh.chitti" | rg "android.title="`.
+`scripts/e2e/adb.sh` wraps adb for `$CHITTI_EMULATOR` (from `emu get`, see `apps/android/README.md`): `ui` prints the visible labels with their centers, `tapon "<label>"` taps one, `tap x y`, `text "..."`, `key KEYCODE_HOME`, `open /b/school`, `shot <name>` (saves `.verify/android/<name>.png`). Labels in `ui` are cut at 70 characters, so prefer `open` deep links for long ones. WebView content (take over) isn't in `ui`; tap by position: "Give back" is near `640 2725`.
+- Notifications: `adb -s $CHITTI_EMULATOR shell cmd statusbar expand-notifications`, then `ui` shows "Approve" and "Deny" once the alert is expanded (`tapon Expand` first). Read what was posted with `adb shell dumpsys notification --noredact | rg -A30 "pkg=dev.kausthubh.chitti" | rg "android.title="`.
 - Make a card from the Mac side with the fake harness: `curl -s -XPOST 127.0.0.1:$PORT/api/commands -H 'content-type: application/json' -d '{"commandId":"<uuid>","command":{"type":"chat.send","botId":"<idle bot>","text":"approve: Pay $5 for X?"}}'`. A bot with a running turn takes the message as a steer, not a new card.
 
 ## Gotchas
@@ -28,4 +28,4 @@ Open Chitti. Deep links: `chitti://b/<bot>`, `chitti://memory`, `chitti://settin
 - Android freezes background apps within seconds. Alerts while the app is in the background only arrive while bots are active (the foreground service), until FCM's service-account key is in place.
 - After a reinstall, the app's notifications are cleared; the server address in Settings survives `install -r`.
 - Build debug APKs with `CHITTI_SERVER=http://localhost:$PORT` (prebuild and gradle). The address is baked in at build time, not read from Metro. Without it a fresh install has no server and opens Settings; only `bun run android:release` defaults to production. On 2026-10-25 a debug build that still defaulted to production registered two emulator devices in production's event log on first launch.
-- The shared AVD `chitti-pixel-9-pro` runs without `-read-only`, so a second copy can't start; if another thread holds `emulator-5580`, make your own AVD from the same image and delete it when done.
+- Every thread shares the one AVD through `emu get`; don't make your own AVD. When `emu get` waits, another thread holds every copy and the Mac has no room for one more; it hands you a copy as soon as one is free.
