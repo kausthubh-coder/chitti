@@ -5,7 +5,7 @@ import { openEventLog } from "../events/eventLog.ts";
 import { createToolGateway } from "../tools/gateway.ts";
 import { factsFor, memoryBlock, memoryNote, recall } from "./memory.logic.ts";
 import { memoryTools } from "./memoryTools.ts";
-import { createTidy } from "./tidy.ts";
+import { applyLeftoverSuggestions, createTidy } from "./tidy.ts";
 
 const DAY = Date.UTC(2026, 9, 24);
 
@@ -125,19 +125,13 @@ test("recall ranks the whole phrase, then whole words, then prefixes, and never 
   log.close();
 });
 
-test("moving a fact keeps its id, source and date, rejects duplicates and drops tidy suggestions touching it", () => {
+test("moving a fact keeps its id, source and date and rejects duplicates", () => {
   const { log, add, run, id } = fixture();
   const factId = add("school", "Uses Eastern time", true, 7);
-  const other = add("school", "Prefers concise answers");
-  log.append({
-    type: "tidy.proposed",
-    proposal: { id: "p", kind: "merge", factIds: [factId, other], text: "Eastern, concise", reason: "", at: 1 },
-  });
   expect(
     decide(log.state(), { type: "fact.update", factId, patch: { text: "Uses Eastern time", scope: "school" } }, 2, id),
   ).toEqual([]);
   run({ type: "fact.update", factId, patch: { pinned: false } });
-  expect(Object.keys(log.state().tidy)).toEqual(["p"]);
   run({ type: "fact.update", factId, patch: { scope: TEAM } });
   expect(log.state().facts[factId]).toEqual({
     id: factId,
@@ -147,7 +141,6 @@ test("moving a fact keeps its id, source and date, rejects duplicates and drops 
     at: 7,
     source: "he said it",
   });
-  expect(log.state().tidy).toEqual({});
   const duplicate = add("inbox", "uses eastern  time!");
   expect(() => decide(log.state(), { type: "fact.update", factId: duplicate, patch: { scope: TEAM } }, 3, id)).toThrow(
     "Already remembered in this memory or Everyone.",
@@ -273,7 +266,7 @@ test("bots save with an explicit scope, find facts with ids, and correct or forg
   log.close();
 });
 
-test("a tidy run drops suggestions about facts that changed while the model was thinking", async () => {
+test("a tidy run skips changes to facts that changed while the model was thinking", async () => {
   const { log, id, add } = fixture();
   const a = add("school", "Old rule");
   const b = add("school", "Another rule");
@@ -281,48 +274,72 @@ test("a tidy run drops suggestions about facts that changed while the model was 
     log,
     async () => {
       log.append(...decide(log.state(), { type: "fact.update", factId: a, patch: { scope: TEAM } }, 3, id));
-      return JSON.stringify({
-        proposals: [{ kind: "merge", factIds: [a, b], text: "Merged rule", reason: "shorter" }],
-      });
+      return JSON.stringify({ changes: [{ kind: "merge", factIds: [a, b], text: "Merged rule" }] });
     },
     id,
   );
   expect(await tidy()).toBe(0);
-  expect(log.state().tidy).toEqual({});
+  expect([log.state().facts[a]!.text, log.state().facts[b]!.text]).toEqual(["Old rule", "Another rule"]);
   log.close();
 });
 
-test("a suggestion he hasn't answered only holds back its own facts; tidy still works on the rest", async () => {
+test("the nightly tidy applies its changes at once and never shows the model a pinned fact", async () => {
   const { log, id, add } = fixture();
   const a = add("school", "Gmail is read-only for school checks.");
   const b = add("school", "Never send mail during school checks.");
-  const c = add("study", "He studies in 3 hour blocks.");
-  const d = add("study", "Study blocks are about three hours.");
+  const c = add("study", "Exam week ended Oct 20.");
+  const pinned = add("study", "Always ask before paying.", true);
   const prompts: string[] = [];
-  const answers = [
-    { proposals: [{ kind: "merge", factIds: [a, b], text: "School Gmail is read-only.", reason: "same rule" }] },
-    {
-      proposals: [
-        { kind: "merge", factIds: [a, b], text: "Again", reason: "pending" },
-        { kind: "merge", factIds: [c, d], text: "He studies in blocks of about three hours.", reason: "same" },
-      ],
-    },
-  ];
   const tidy = createTidy(
     log,
     async (prompt) => {
       prompts.push(prompt);
-      return JSON.stringify(answers[prompts.length - 1]);
+      return JSON.stringify({
+        changes: [
+          { kind: "merge", factIds: [a, b], text: "School Gmail is read-only." },
+          { kind: "forget", factIds: [c], text: null },
+          { kind: "forget", factIds: [pinned], text: null },
+        ],
+      });
     },
     id,
   );
-  expect(await tidy()).toBe(1);
-  expect(await tidy()).toBe(1);
-  expect(prompts[1]).not.toContain(a);
-  expect(prompts[1]).toContain(c);
-  expect(Object.values(log.state().tidy).map((p) => p.factIds)).toEqual([
-    [a, b],
-    [c, d],
+  expect(await tidy()).toBe(2);
+  expect(prompts[0]).not.toContain(pinned);
+  expect(Object.values(log.state().facts).map((f) => [f.id, f.text])).toEqual([
+    [a, "School Gmail is read-only."],
+    [pinned, "Always ask before paying."],
+  ]);
+  log.close();
+});
+
+test("suggestions left from before memory managed itself are applied when the server starts", () => {
+  const { log, id, add } = fixture();
+  const a = add("school", "Prefers brief answers.");
+  const b = add("school", "Likes short replies.");
+  log.append(
+    {
+      type: "tidy.proposed",
+      proposal: { id: "p1", kind: "merge", factIds: [a, b], text: "Likes short replies.", reason: "", at: 1 },
+    },
+    {
+      type: "tidy.proposed",
+      proposal: {
+        id: "p2",
+        kind: "add",
+        factIds: [],
+        text: "Rythm's blood test is $79 per kit.",
+        reason: "From inbox's chat",
+        at: 1,
+        scope: "inbox",
+      },
+    },
+  );
+  applyLeftoverSuggestions(log, id, DAY);
+  expect(log.state().tidy).toEqual({});
+  expect(Object.values(log.state().facts).map((f) => [f.scope, f.text, f.source])).toEqual([
+    ["school", "Likes short replies.", "he said it"],
+    ["inbox", "Rythm's blood test is $79 per kit.", "learned from chat"],
   ]);
   log.close();
 });
@@ -365,12 +382,7 @@ test("a session hears when a fact ends, even with no new event, and when its end
   expect(memoryNote(log.state(), "school", since, sawAt, new Date(2026, 9, 27, 9).getTime())).toBe(
     `\n\nNew in memory since last turn (these replace earlier versions of the same ids):\n- [${due}] Ended 2026-10-26; no longer current. recall still finds it.`,
   );
-  log.append({
-    type: "tidy.proposed",
-    proposal: { id: "p1", kind: "forget", factIds: [due], text: null, reason: "past", at: DAY },
-  });
   run({ type: "fact.update", factId: due, patch: { until: new Date(2026, 9, 30, 23, 59, 59, 999).getTime() } });
-  expect(log.state().tidy).toEqual({});
   expect(memoryNote(log.state(), "school", since, sawAt, new Date(2026, 9, 27, 9).getTime())).toContain(
     `- [${due}] Problem Set 4 is due tonight. (scope: school; source: he said it; date: 2026-10-24; until: 2026-10-30)`,
   );

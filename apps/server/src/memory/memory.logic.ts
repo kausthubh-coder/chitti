@@ -1,4 +1,6 @@
-import { type AppState, type Fact, TEAM, type TidyProposal } from "@chitti/core/protocol";
+import { type AppState, type EventBody, type Fact, TEAM, type TidyProposal } from "@chitti/core/protocol";
+
+export type TidyChange = Pick<TidyProposal, "kind" | "factIds" | "text" | "scope" | "until">;
 
 export const MEMORY_PROMPT_TOKENS = 20_000;
 
@@ -136,9 +138,9 @@ export function recall(state: AppState, botId: string, query: string, limit = 12
 export function tidyPrompt(facts: readonly Fact[], now: number): string {
   return [
     `You tidy a personal assistant's memory. Today is ${day(now)}. Below are facts, each with an id, a scope, a source, the date it was saved and sometimes the last day it stays true.`,
-    "Propose only clear improvements: merge facts that say the same thing, forget facts that a newer fact contradicts, forget facts whose last day has passed or that only describe a deadline or event already over, rewrite a fact that is confusing.",
-    "Never merge facts from different scopes. Prefer fewer, better proposals. Propose nothing if the memory is fine.",
-    'Answer with JSON only: {"proposals":[{"kind":"merge"|"forget"|"rewrite","factIds":["..."],"text":"the merged or rewritten fact, or null for forget","reason":"one short sentence"}]}',
+    "Your changes apply at once, so make only clear improvements: merge facts that say the same thing, forget facts that a newer fact contradicts, forget facts whose last day has passed or that only describe a deadline or event already over, rewrite a fact that is confusing.",
+    "Never merge facts from different scopes. Prefer fewer, better changes. Change nothing if the memory is fine.",
+    'Answer with JSON only: {"changes":[{"kind":"merge"|"forget"|"rewrite","factIds":["..."],"text":"the merged or rewritten fact, or null for forget"}]}',
     "",
     ...facts.map(
       (f) =>
@@ -147,7 +149,7 @@ export function tidyPrompt(facts: readonly Fact[], now: number): string {
   ].join("\n");
 }
 
-export function parseTidy(answer: string, state: AppState, newId: () => string, now: number): TidyProposal[] {
+export function parseTidy(answer: string, state: AppState): TidyChange[] {
   const json = answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1);
   let raw: unknown;
   try {
@@ -155,9 +157,9 @@ export function parseTidy(answer: string, state: AppState, newId: () => string, 
   } catch {
     return [];
   }
-  const list = (raw as { proposals?: unknown }).proposals;
+  const list = (raw as { changes?: unknown }).changes;
   if (!Array.isArray(list)) return [];
-  const out: TidyProposal[] = [];
+  const out: TidyChange[] = [];
   for (const p of list as Record<string, unknown>[]) {
     const kind = p.kind;
     if (kind !== "merge" && kind !== "forget" && kind !== "rewrite") continue;
@@ -168,14 +170,42 @@ export function parseTidy(answer: string, state: AppState, newId: () => string, 
     if (new Set(ids.map((id) => state.facts[id]!.scope)).size > 1) continue;
     const text = typeof p.text === "string" && p.text.trim() ? p.text.trim() : null;
     if (kind !== "forget" && !text) continue;
-    out.push({
-      id: newId(),
-      kind,
-      factIds: ids,
-      text: kind === "forget" ? null : text,
-      reason: String(p.reason ?? ""),
-      at: now,
-    });
+    out.push({ kind, factIds: ids, text: kind === "forget" ? null : text });
   }
   return out;
+}
+
+export function tidyEvents(state: AppState, change: TidyChange, now: number, newId: () => string): EventBody[] {
+  if (change.kind === "add") {
+    const scope = change.scope ?? "";
+    const text = change.text ?? "";
+    if (!text || (scope !== TEAM && !state.bots[scope]) || sensitiveFact(text) || isDuplicate(state, scope, text))
+      return [];
+    const until = change.until == null ? {} : { until: change.until };
+    return [
+      {
+        type: "fact.added",
+        fact: { id: newId(), scope, text, source: "learned from chat", at: now, pinned: false, ...until },
+      },
+    ];
+  }
+  const live = change.factIds.filter((id) => state.facts[id]);
+  const first = state.facts[live[0] ?? ""];
+  if (
+    !first ||
+    live.length !== change.factIds.length ||
+    live.some((id) => state.facts[id]!.pinned) ||
+    new Set(live.map((id) => state.facts[id]!.scope)).size !== 1
+  )
+    return [];
+  const remaining = {
+    ...state,
+    facts: Object.fromEntries(Object.entries(state.facts).filter(([id]) => !live.includes(id))),
+  };
+  if (change.text && (sensitiveFact(change.text) || isDuplicate(remaining, first.scope, change.text))) return [];
+  if (change.kind === "forget") return live.map((factId): EventBody => ({ type: "fact.removed", factId }));
+  return [
+    ...live.slice(1).map((factId): EventBody => ({ type: "fact.removed", factId })),
+    { type: "fact.updated", factId: first.id, patch: { text: change.text ?? first.text } },
+  ];
 }

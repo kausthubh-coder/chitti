@@ -86,15 +86,13 @@ export function parseNotes(answer: string, state: AppState, botId: string, chat:
   }
   const list = (raw as { facts?: unknown }).facts;
   if (!Array.isArray(list)) return [];
-  const pending = new Set(Object.values(state.tidy).flatMap((proposal) => proposal.factIds));
   const notes: Note[] = [];
   for (const entry of list as Record<string, unknown>[]) {
     const text = typeof entry.text === "string" ? entry.text.trim() : "";
     if (text.length < 3 || text.length > 500 || sensitiveFact(text)) continue;
     const scope = entry.scope === "global" ? TEAM : botId;
     const old = typeof entry.replaces === "string" ? state.facts[entry.replaces] : undefined;
-    const replaces =
-      old && !old.pinned && !pending.has(old.id) && (old.scope === TEAM || old.scope === botId) ? old.id : null;
+    const replaces = old && !old.pinned && (old.scope === TEAM || old.scope === botId) ? old.id : null;
     if (isDuplicate(state, scope, text, replaces ?? undefined)) continue;
     if (notes.some((note) => normal(note.text) === normal(text))) continue;
     const item = chat.find((line) => line.id === entry.itemId);

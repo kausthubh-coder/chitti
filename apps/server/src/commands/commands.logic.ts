@@ -171,62 +171,18 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
           ...(until !== undefined && until !== (fact.until ?? null) ? { until } : {}),
         };
         if (!Object.keys(quiet).length) return [];
-        return [
-          ...("until" in quiet ? staleTidy(state, fact.id) : []),
-          { type: "fact.updated", factId: fact.id, patch: quiet },
-        ];
+        return [{ type: "fact.updated", factId: fact.id, patch: quiet }];
       }
       if (scope !== TEAM) bot(scope);
       if (!text || sensitiveFact(text))
         throw new Rejected("Facts cannot be empty or hold codes, passwords or card numbers.");
       if (isDuplicate(state, scope, text, fact.id))
         throw new Rejected("Already remembered in this memory or Everyone.");
-      return [...staleTidy(state, fact.id), { type: "fact.updated", factId: fact.id, patch }];
+      return [{ type: "fact.updated", factId: fact.id, patch }];
     }
     case "fact.remove":
       if (!state.facts[command.factId]) throw new Rejected("That fact is gone.");
-      return [...staleTidy(state, command.factId), { type: "fact.removed", factId: command.factId }];
-    case "tidy.resolve": {
-      const proposal = state.tidy[command.proposalId];
-      if (!proposal) throw new Rejected("That suggestion is gone.");
-      const resolved: EventBody = { type: "tidy.resolved", proposalId: proposal.id, accepted: command.accept };
-      if (!command.accept) return [resolved];
-      if (proposal.kind === "add") {
-        const scope = proposal.scope ?? "";
-        const text = proposal.text ?? "";
-        if (!text || (scope !== TEAM && !state.bots[scope]) || sensitiveFact(text) || isDuplicate(state, scope, text))
-          return [{ ...resolved, accepted: false }];
-        const until = proposal.until == null ? {} : { until: proposal.until };
-        return [
-          resolved,
-          {
-            type: "fact.added",
-            fact: { id: newId(), scope, text, source: "learned from chat", at: now, pinned: false, ...until },
-          },
-        ];
-      }
-      const live = proposal.factIds.filter((id) => state.facts[id]);
-      const first = state.facts[live[0] ?? ""];
-      if (
-        !first ||
-        live.length !== proposal.factIds.length ||
-        new Set(live.map((id) => state.facts[id]!.scope)).size !== 1
-      )
-        return [{ ...resolved, accepted: false }];
-      const remaining = {
-        ...state,
-        facts: Object.fromEntries(Object.entries(state.facts).filter(([id]) => !live.includes(id))),
-      };
-      if (proposal.text && (sensitiveFact(proposal.text) || isDuplicate(remaining, first.scope, proposal.text)))
-        return [{ ...resolved, accepted: false }];
-      if (proposal.kind === "forget")
-        return [resolved, ...live.map((factId): EventBody => ({ type: "fact.removed", factId }))];
-      return [
-        resolved,
-        ...live.slice(1).map((factId): EventBody => ({ type: "fact.removed", factId })),
-        { type: "fact.updated", factId: first.id, patch: { text: proposal.text ?? first.text } },
-      ];
-    }
+      return [{ type: "fact.removed", factId: command.factId }];
     case "routine.add":
       bot(command.botId);
       return [
@@ -301,10 +257,4 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       ];
     }
   }
-}
-
-function staleTidy(state: AppState, factId: string): EventBody[] {
-  return Object.values(state.tidy)
-    .filter((p) => p.factIds.includes(factId))
-    .map((p) => ({ type: "tidy.resolved", proposalId: p.id, accepted: false }));
 }
