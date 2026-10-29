@@ -125,6 +125,16 @@ export const SecretSubmission = z.discriminatedUnion("type", [
 ]);
 export type SecretSubmission = z.infer<typeof SecretSubmission>;
 
+export const NewLogin = z
+  .object({
+    host: z.string().min(1).max(2048),
+    username: z.string().min(1).max(1024),
+    password: z.string().min(1).max(4096),
+    authenticator: z.string().max(2048).default(""),
+  })
+  .strict();
+export type NewLogin = z.infer<typeof NewLogin>;
+
 export const Card = z.discriminatedUnion("type", [
   QuestionCard,
   ApprovalCard,

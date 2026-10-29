@@ -74,15 +74,7 @@ test("an existing exact-host item is never edited or replaced", async () => {
     ]);
   });
   expect(
-    await vault.save("account.cengage.com", {
-      type: "login",
-      botId: "school",
-      itemId: "card",
-      username: "different",
-      password: "another",
-      authenticator: "",
-      save: true,
-    }),
+    await vault.save("account.cengage.com", { username: "different", password: "another", authenticator: "" }),
   ).toEqual({ id: "existing-id", created: false });
   expect(commands).toEqual([["item", "list", "--vault", "agent", "--format", "json", "--cache=false"]]);
 });
@@ -96,4 +88,20 @@ test("an empty keychain token cannot fall back to another 1Password account", as
   });
   await expect(vault.list()).rejects.toThrow("The vault is unavailable.");
   expect(opCalls).toBe(0);
+});
+
+test("the list carries each login's account name, and 1Password's dash placeholder means none", async () => {
+  const vault = onePassword("agent", async (binary) => {
+    if (binary === "security") return "test-token";
+    return JSON.stringify([
+      { id: "a", title: "Live", category: "LOGIN", additional_information: "me@live.com", urls: [] },
+      { id: "b", title: "Live", category: "LOGIN", additional_information: "—", urls: [] },
+      { id: "c", title: "Live", category: "LOGIN", urls: [] },
+    ]);
+  });
+  expect((await vault.list()).map((i) => [i.id, i.account])).toEqual([
+    ["a", "me@live.com"],
+    ["b", null],
+    ["c", null],
+  ]);
 });

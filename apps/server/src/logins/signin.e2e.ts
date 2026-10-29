@@ -215,15 +215,7 @@ try {
     check(pw?.type === "CONCEALED" && pw.value === password, "item has the password field with the typed password");
     check(otp?.type === "OTP" && Boolean(otp.value), "item has the authenticator field");
   }
-  const again = await vault.save(host, {
-    type: "login",
-    botId: "school",
-    itemId: "x",
-    username,
-    password,
-    authenticator,
-    save: true,
-  });
+  const again = await vault.save(host, { username, password, authenticator });
   check(
     !again.created && again.id === itemId,
     "a second save re-lists without cache and reuses the item, no second write",

@@ -13,11 +13,18 @@ export type AppStatus = {
   signIn: "oauth" | "token";
   tokenPage: string | null;
 };
+export type VaultLogin = {
+  id: string;
+  title: string;
+  account: string | null;
+  host: string;
+  method: "passkey" | "password";
+};
 export type ConnectionsView = {
   consoleUrl: string | null;
   executorError: string | null;
   apps: AppStatus[];
-  logins: { title: string; host: string; method: "passkey" | "password" }[];
+  logins: VaultLogin[];
   vault: { name: string; items: number };
   passkeys: string[];
   kriyan: { connected: boolean } | null;
@@ -54,6 +61,26 @@ export async function signInTab(start: () => Promise<ConnectResult>): Promise<Co
     if (result.url) window.open(result.url, "_blank", "noopener");
   }
   return result;
+}
+
+export async function addLogin(fields: {
+  host: string;
+  username: string;
+  password: string;
+  authenticator: string;
+}): Promise<string | null> {
+  try {
+    const response = await fetch("/api/logins", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-chitti": "1" },
+      body: JSON.stringify(fields),
+      cache: "no-store",
+    });
+    const result = (await response.json()) as { ok: boolean; error?: string };
+    return result.ok ? null : (result.error ?? "Couldn't save the login. Try again.");
+  } catch {
+    return "Couldn't reach Chitti. Your form was cleared. Try again.";
+  }
 }
 
 const CHANGED = "chitti:connections";
