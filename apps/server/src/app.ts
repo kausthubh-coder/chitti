@@ -49,6 +49,7 @@ import { needsBrowserTile } from "./screen/browsers.logic.ts";
 import { createBrowsers } from "./screen/browsers.ts";
 import { createBrowserUse } from "./screen/browserUse.ts";
 import { chatgptExtension } from "./screen/chatgptExtension.ts";
+import { snapshot } from "./screen/screen.ts";
 import { createT3, type T3Options } from "./t3/t3.ts";
 import { t3Tools } from "./t3/t3Tools.ts";
 import { createToolGateway } from "./tools/gateway.ts";
@@ -405,6 +406,28 @@ export function createChitti(options: AppOptions) {
       mkdirSync(dirname(target), { recursive: true });
       await Bun.write(target, body);
       return { path };
+    },
+    async cardSnapshot(botId: string, itemId: string): Promise<Uint8Array | null> {
+      const item = log.state().bots[botId]?.items.find((i) => i.id === itemId);
+      if (item?.kind !== "card" || item.answer || item.card.type !== "blocked") return null;
+      if (item.card.screen === "desktop") return snapshot();
+      const chrome = await browsers.peek(botId);
+      const pages = (await chrome?.pages()) ?? [];
+      const target = item.card.target;
+      const page =
+        (target ? pages.find((p) => matchesHost(hostOf(p.url) ?? "", target)) : undefined) ??
+        (await chrome?.activePage(pages)) ??
+        pages[0];
+      if (!chrome || !page) return null;
+      const cdp = await chrome.connect(page);
+      try {
+        const shot = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 60 });
+        return Uint8Array.from(Buffer.from(shot.data, "base64"));
+      } catch {
+        return null;
+      } finally {
+        cdp.close();
+      }
     },
     async page(botId: string, raw: string): Promise<Response> {
       const bot = log.state().bots[botId]?.bot;

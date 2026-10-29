@@ -143,8 +143,8 @@ test("a new login opens a private card, types and saves it, and only the word sa
   const card = await f.waitCard();
   expect(card.card).toEqual({ type: "login", host: "account.cengage.com", site: "cengage.com" });
   expect(alertFor(f.log.state(), "school")).toMatchObject({
-    title: "school needs you to sign in to cengage.com",
-    body: "Only typed on account.cengage.com. The bot never sees it.",
+    title: "school needs your cengage.com password",
+    body: "You type it. school never sees it.",
   });
   expect(await f.service.submit(entry("school", card.id))).toEqual({ ok: true });
   const said = await waiting;

@@ -13,6 +13,10 @@ export function pickedText(card: Extract<Card, { type: "question" }>, key: strin
   return `${key}. ${card.options.find((o) => o.key === key)?.label ?? ""}`;
 }
 
+export function needsFingerprint(card: Extract<Card, { type: "approval" }>): boolean {
+  return card.action === "pay" || card.action === "submit";
+}
+
 export type DayGroup<T> = { label: string; items: T[] };
 
 export function dayLabel(at: number, now: number): string {

@@ -139,6 +139,15 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         if (req.headers.get("x-chitti") !== "1") return new Response("Forbidden", { status: 403 });
         return Response.json({ credential: await readVncCredential() }, { headers: { "cache-control": "no-store" } });
       }
+      const shot = /^\/api\/bots\/([a-z][a-z0-9-]*)\/snapshot\.jpg$/.exec(url.pathname);
+      if (shot && req.method === "GET") {
+        const jpeg = await chitti.cardSnapshot(shot[1]!, url.searchParams.get("item") ?? "");
+        return jpeg
+          ? new Response(jpeg as Uint8Array<ArrayBuffer>, {
+              headers: { "content-type": "image/jpeg", "cache-control": "no-store" },
+            })
+          : new Response("no open card with a screen", { status: 404 });
+      }
       const page = /^\/api\/bots\/([a-z][a-z0-9-]*)\/page\/(.+)$/.exec(url.pathname);
       if (page && req.method === "GET") return chitti.page(page[1]!, page[2]!);
       const upload = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/.exec(url.pathname);

@@ -1,5 +1,5 @@
 import type { ChittiClient } from "@chitti/core/client";
-import { activityFor, alertFor, replyAlertFor } from "@chitti/core/notify.logic";
+import { activityData, activityFor, alertData, alertFor, replyAlertFor } from "@chitti/core/notify.logic";
 import type { ChatItem } from "@chitti/core/protocol";
 import * as Device from "expo-constants";
 import { randomUUID } from "expo-crypto";
@@ -50,14 +50,7 @@ export async function setupNotifications(client: ChittiClient, server: string) {
 
   let last = "";
   const showActivity = () => {
-    const a = activityFor(client.getSnapshot().state);
-    const data = strings({
-      active: a.active,
-      title: a.title,
-      chip: a.chip,
-      path: a.path,
-      ...Object.fromEntries(a.lines.map((l, i) => [`line_${i}`, `${l.status}\t${l.name}\t${l.text}`])),
-    });
+    const data = activityData(activityFor(client.getSnapshot().state));
     const key = JSON.stringify(data);
     if (key === last) return;
     last = key;
@@ -74,20 +67,7 @@ export async function setupNotifications(client: ChittiClient, server: string) {
     client,
     (botId) => {
       const alert = alertFor(client.getSnapshot().state, botId);
-      if (alert)
-        ChittiNotifications?.showAlert(
-          strings({
-            chitti_kind: "alert",
-            alert_id: alert.id,
-            bot_id: alert.botId,
-            item_id: alert.itemId,
-            card_kind: alert.kind,
-            title: alert.title,
-            body: alert.body,
-            path: alert.path,
-            approve: alert.approve,
-          }),
-        );
+      if (alert) ChittiNotifications?.showAlert(alertData(alert));
     },
     showActivity,
     (item) => {
