@@ -1,5 +1,5 @@
 import { canUse } from "@chitti/core/access.logic";
-import type { Card, EmailDraft, ToolUse } from "@chitti/core/protocol";
+import type { Card, ToolUse } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor, toolGroup } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { type Cards, UNANSWERED } from "../cards/cards.ts";
@@ -86,7 +86,8 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       }
       let outcome: ToolUse["outcome"] = "allowed";
       if (rule === "ask") {
-        const email = group === "send" && app === "gmail" ? await emailOf(address, args) : null;
+        const raw = group === "send" && app === "gmail" ? await rawOf(address, args) : null;
+        const email = raw ? emailFromRaw(raw) : null;
         const card: Card = email
           ? {
               type: "approval",
@@ -113,6 +114,10 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
           record({ botId, app, tool, outcome: "declined" });
           return answer ? "Kausthubh said no. Don't do it." : UNANSWERED;
         }
+        if (email && (await rawOf(address, args)) !== raw) {
+          record({ botId, app, tool, outcome: "refused" });
+          return "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.";
+        }
         outcome = "approved";
       }
       try {
@@ -128,24 +133,22 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     },
   });
 
-  async function emailOf(address: ToolAddress, args: Record<string, unknown>): Promise<EmailDraft | null> {
+  async function rawOf(address: ToolAddress, args: Record<string, unknown>): Promise<string | null> {
     const send = gmailSendOf(address.method, args);
     if (!send || !executor) return null;
-    const raw =
-      "raw" in send
-        ? send.raw
-        : rawOfDraft(
-            (
-              await executor
-                .call(address.path.replace(/drafts\.send$/, "drafts.get"), {
-                  userId: "me",
-                  id: send.draftId,
-                  format: "raw",
-                })
-                .catch(() => null)
-            )?.text ?? "",
-          );
-    return raw ? emailFromRaw(raw) : null;
+    return "raw" in send
+      ? send.raw
+      : rawOfDraft(
+          (
+            await executor
+              .call(address.path.replace(/drafts\.send$/, "drafts.get"), {
+                userId: "me",
+                id: send.draftId,
+                format: "raw",
+              })
+              .catch(() => null)
+          )?.text ?? "",
+        ) || null;
   }
 
   async function identityOf(address: ToolAddress): Promise<string> {

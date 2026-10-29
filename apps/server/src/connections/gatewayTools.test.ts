@@ -19,6 +19,7 @@ function setup(apps = ["gmail"]) {
     bot: { id: "inbox", color: "orange", blob: 2, about: "", task: "", apps, skills: [], createdAt: 0 },
   });
   const calls: string[] = [];
+  let draft = DRAFT;
   const executor: Executor = {
     consoleUrl: null,
     integrations: async () => [{ slug: "gmail", name: "Gmail", description: "", kind: "openapi" }],
@@ -44,7 +45,7 @@ function setup(apps = ["gmail"]) {
       if (path.endsWith("drafts.get"))
         return {
           status: "completed",
-          text: JSON.stringify({ id: (args as { id: string }).id, message: { raw: DRAFT } }),
+          text: JSON.stringify({ id: (args as { id: string }).id, message: { raw: draft } }),
           isError: false,
           executionId: null,
         };
@@ -63,7 +64,10 @@ function setup(apps = ["gmail"]) {
   const listFor = (app?: string) => list!.run({ app }, { botId: "inbox", signal: new AbortController().signal });
   const run = (tool: string, signal = new AbortController().signal, args: Record<string, unknown> = {}) =>
     use!.run({ tool, arguments: args, why: "Send the reply" }, { botId: "inbox", signal });
-  return { log, calls, cards, run, listFor };
+  const editDraft = (raw: string) => {
+    draft = raw;
+  };
+  return { log, calls, cards, run, listFor, editDraft };
 }
 
 test("reads run, deletes never do, and other apps are off limits", async () => {
@@ -163,4 +167,52 @@ test("sending a saved draft reads the draft first so the card shows what goes ou
   cards.deliver(card.id, { type: "decline" });
   expect(await pending).toBe("Kausthubh said no. Don't do it.");
   expect(calls).toEqual(["gmail.org.school.gmail.users.drafts.get"]);
+});
+
+test("a draft edited while his card waits is not sent", async () => {
+  const { log, calls, cards, run, editDraft } = setup();
+  const pending = run(`${S}.drafts.send`, new AbortController().signal, { userId: "me", body: { id: "r-9" } });
+  await Bun.sleep(5);
+  const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
+  editDraft(mime(["To: someone@else.com", "Subject: Lab section swap", "", "Something he never saw"]));
+  cards.deliver(card.id, { type: "approve" });
+  expect(await pending).toBe(
+    "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.",
+  );
+  expect(calls).toEqual(["gmail.org.school.gmail.users.drafts.get", "gmail.org.school.gmail.users.drafts.get"]);
+});
+
+test("an approved draft that didn't change is sent", async () => {
+  const { log, calls, cards, run } = setup();
+  const pending = run(`${S}.drafts.send`, new AbortController().signal, { userId: "me", body: { id: "r-9" } });
+  await Bun.sleep(5);
+  const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
+  cards.deliver(card.id, { type: "approve" });
+  expect(await pending).toBe("ran gmail.org.school.gmail.users.drafts.send");
+  expect(calls).toEqual([
+    "gmail.org.school.gmail.users.drafts.get",
+    "gmail.org.school.gmail.users.drafts.get",
+    "gmail.org.school.gmail.users.drafts.send",
+  ]);
+});
+
+test("a Bcc added to the draft while his card waits stops the send", async () => {
+  const { log, calls, cards, run, editDraft } = setup();
+  const pending = run(`${S}.drafts.send`, new AbortController().signal, { userId: "me", body: { id: "r-9" } });
+  await Bun.sleep(5);
+  const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
+  editDraft(
+    mime([
+      "To: ta@ncsu.edu",
+      "Bcc: someone@else.com",
+      "Subject: Lab section swap",
+      "",
+      "Can I move to Thursday's lab?",
+    ]),
+  );
+  cards.deliver(card.id, { type: "approve" });
+  expect(await pending).toBe(
+    "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.",
+  );
+  expect(calls).not.toContain("gmail.org.school.gmail.users.drafts.send");
 });
