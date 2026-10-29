@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { activity, firstUnread, quoteOf, reactionGroups, replyLabel, stepsLine } from "./chat.logic.ts";
+import {
+  activity,
+  firstUnread,
+  placeItems,
+  quoteOf,
+  reactionGroups,
+  receipt,
+  replyLabel,
+  stampLabel,
+  stepsLine,
+} from "./chat.logic.ts";
 import type { BotState, ChatItem } from "./protocol.ts";
 
 test("one or two steps read as one sentence; more are counted", () => {
@@ -137,4 +147,72 @@ test("the chat preview says browsing only while the live browser tile is still o
   };
   expect(activity(working([tile]), false)).toBe("browsing…");
   expect(activity(working([{ ...tile, answer: { type: "dismissed" } }]), false)).toBe("thinking…");
+});
+
+const at = (text: string) => new Date(text).getTime();
+
+test("a time header reads like Messages: today, yesterday, this week by name, then the date", () => {
+  const now = at("2026-10-29T15:00:00");
+  expect(stampLabel(at("2026-10-29T09:22:00"), now)).toEqual({ day: "Today", time: "9:22 AM" });
+  expect(stampLabel(at("2026-10-28T14:14:00"), now)).toEqual({ day: "Yesterday", time: "2:14 PM" });
+  expect(stampLabel(at("2026-10-26T08:05:00"), now)).toEqual({ day: "Monday", time: "8:05 AM" });
+  expect(stampLabel(at("2026-10-20T16:30:00"), now)).toEqual({ day: "Tue, Oct 20", time: "at 4:30 PM" });
+});
+
+test("bubbles group into runs by sender; a time header goes on each new day and after an hour's quiet", () => {
+  const now = at("2026-10-29T15:00:00");
+  const user = (id: string, time: string): ChatItem => ({ kind: "user", id, botId: "x", at: at(time), text: id });
+  const bot = (id: string, time: string): ChatItem => ({
+    kind: "bot",
+    id,
+    botId: "x",
+    at: at(time),
+    text: id,
+    harness: null,
+  });
+  const hiddenSteps: ChatItem = {
+    kind: "steps",
+    id: "s",
+    botId: "x",
+    at: at("2026-10-29T09:02:30"),
+    open: false,
+    by: "worker",
+    steps: [{ kind: "browse", title: "Opened a page" }],
+  };
+  const note: ChatItem = { kind: "note", id: "n", botId: "x", at: at("2026-10-29T09:04:00"), text: "New routine" };
+  const items = [
+    user("u1", "2026-10-28T20:00:00"),
+    user("u2", "2026-10-29T09:00:00"),
+    bot("b1", "2026-10-29T09:02:00"),
+    hiddenSteps,
+    bot("b2", "2026-10-29T09:03:00"),
+    note,
+    bot("b3", "2026-10-29T09:05:00"),
+    bot("b4", "2026-10-29T10:30:00"),
+  ];
+  expect(placeItems(items, now)).toEqual([
+    { stamp: { day: "Yesterday", time: "8:00 PM" }, first: true, last: true },
+    { stamp: { day: "Today", time: "9:00 AM" }, first: true, last: true },
+    { stamp: null, first: true, last: false },
+    { stamp: null, first: false, last: false },
+    { stamp: null, first: false, last: true },
+    { stamp: null, first: false, last: false },
+    { stamp: null, first: true, last: true },
+    { stamp: { day: "Today", time: "10:30 AM" }, first: true, last: true },
+  ]);
+});
+
+test("his last message says Delivered until the bot starts on it or answers, then Read", () => {
+  const sent: ChatItem = { kind: "user", id: "u1", botId: "inbox", at: 20, text: "And the return?" };
+  expect(receipt({ ...working([sent]), turn: { id: "t1", harness: "claude", startedAt: 10 } })).toEqual({
+    id: "u1",
+    label: "Delivered",
+  });
+  expect(receipt({ ...working([sent]), turn: { id: "t2", harness: "claude", startedAt: 21 } })).toEqual({
+    id: "u1",
+    label: "Read",
+  });
+  const answer: ChatItem = { kind: "bot", id: "b1", botId: "inbox", at: 30, text: "6:10 back", harness: null };
+  expect(receipt({ ...working([sent, answer]), turn: null })).toEqual({ id: "u1", label: "Read" });
+  expect(receipt({ ...working([answer]), turn: null })).toBeNull();
 });

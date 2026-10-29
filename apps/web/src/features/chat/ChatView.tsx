@@ -1,8 +1,8 @@
 import { botName } from "@chitti/core/bots.logic";
-import { activity, dayLabel, firstUnread, isTalk, stepsLine, type Talk } from "@chitti/core/chat.logic";
+import { activity, firstUnread, isTalk, placeItems, receipt, stepsLine, type Talk } from "@chitti/core/chat.logic";
 import type { BotState, ChatItem, Live } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
-import { ArrowDown, ChevronLeft, Monitor, Phone, Repeat } from "lucide-react";
+import { ArrowDown, ChevronLeft, Monitor, Phone } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti, useNow } from "../../lib/store";
@@ -31,7 +31,6 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
     case "note":
       return (
         <div className="note">
-          <Repeat className="i s" />
           {item.text}
           {item.factId ? <Undo factId={item.factId} /> : null}
         </div>
@@ -66,16 +65,16 @@ function ChatItems({
   const ids = new Set(s.items.map((i) => i.id));
   const present = (id: string) => ids.has(id);
   const out: ReactNode[] = [];
-  let day = "";
+  const placed = placeItems(s.items, now);
+  const sent = receipt(s);
   let above: string | null = null;
-  for (const item of s.items) {
-    const label = dayLabel(item.at, now);
-    if (label !== day) {
-      day = label;
+  for (const [index, item] of s.items.entries()) {
+    const place = placed[index]!;
+    if (place.stamp) {
       above = null;
       out.push(
         <div key={`day-${item.id}`} className="day">
-          {label}
+          <b>{place.stamp.day}</b> {place.stamp.time}
         </div>,
       );
     }
@@ -95,6 +94,9 @@ function ChatItems({
           opened={opened}
           present={present}
           follows={item.replyTo?.id === above}
+          first={place.first}
+          last={place.last}
+          receipt={sent?.id === item.id ? sent.label : null}
           onOpen={(menu) => setOpened({ id: item.id, menu })}
           onClose={close}
           onReply={() => onReply(item.id)}

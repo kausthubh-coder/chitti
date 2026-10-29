@@ -3,7 +3,7 @@
 ## Sub-features
 
 - Home: logo header, round Settings, Search and New bot buttons, bots sorted needs-you first with live blobs. There is no bottom tab bar.
-- Chat: floating Back, name pill (details) and screen buttons; bubbles; typing bubble while it works with the status under its name; question, approval (fingerprint) and blocked cards with the bot's live browser or native Mac screen; the composer with send and stop.
+- Chat: floating Back, name pill (details) and screen buttons; bubbles in runs with a tail on the last of each, time headers, Delivered/Read under his last message; typing bubble while it works with the status under its name; question, approval (fingerprint) and blocked cards with the bot's live browser or native Mac screen; the composer with send and stop.
 - Chat messages: hold a bubble for the tapback overlay (emoji bar, more emoji, Reply), swipe a bubble right to reply (a reply arrow fades in, a tick of haptics at the threshold), reaction badges, quotes that scroll to the original, the composer's "Replying to" bar, a "New" divider, Jump to latest, routine notes.
 - Take over and watch: a full-screen WebView of the web app's `/screen/<bot>` route (CDP browser stream with click, scroll, typing, Back, Zoom and Give back; `screen=desktop` keeps noVNC for native apps).
 - Settings is the hub: Connections, Passwords, Memory and Usage limits rows (each opens a page with Back), then the Mac, Theme, updates and notifications. New bot and details sheets, Search, share-to-Chitti (`ACTION_SEND` text picks a bot and drafts it).

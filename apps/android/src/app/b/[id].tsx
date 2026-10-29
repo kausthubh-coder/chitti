@@ -1,10 +1,10 @@
 import { botName } from "@chitti/core/bots.logic";
-import { activity, dayLabel, firstUnread, isTalk, stepsLine, type Talk } from "@chitti/core/chat.logic";
+import { activity, firstUnread, isTalk, placeItems, receipt, stepsLine, type Talk } from "@chitti/core/chat.logic";
 import type { ChatItem } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import { ArrowDown, ChevronLeft, Monitor, Phone, Repeat } from "lucide-react-native";
+import { ArrowDown, ChevronLeft, Monitor, Phone } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
@@ -78,9 +78,9 @@ function Typing({ name }: { name: string }) {
         style={{
           flexDirection: "row",
           gap: 5,
-          paddingHorizontal: 16,
-          paddingVertical: 15,
-          borderRadius: 22,
+          paddingHorizontal: 13,
+          paddingVertical: 14,
+          borderRadius: 18,
           backgroundColor: c.bubble,
         }}
       >
@@ -112,7 +112,7 @@ function Undo({ factId }: { factId: string }) {
 
 function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
   const { c } = useTheme();
-  const bubble = { maxWidth: "88%" as const, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 22 };
+  const bubble = { maxWidth: "88%" as const, paddingHorizontal: 13, paddingVertical: 7, borderRadius: 18 };
   switch (item.kind) {
     case "note":
       return (
@@ -126,7 +126,6 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
             paddingHorizontal: 12,
           }}
         >
-          <Repeat size={13} color={c.ink3} strokeWidth={1.75} />
           <T v="meta" color={c.ink3}>
             {item.text}
           </T>
@@ -240,11 +239,11 @@ export default function Chat() {
   const heldItem = held ? s.items.find((i): i is Talk => i.id === held.id && isTalk(i)) : undefined;
   const replying = s.items.find((i): i is Talk => i.id === replyTo && isTalk(i)) ?? null;
   const out: ReactNode[] = [];
-  let day = "";
-  for (const item of s.items) {
-    const label = dayLabel(item.at, now);
-    if (label !== day) {
-      day = label;
+  const placed = placeItems(s.items, now);
+  const sent = receipt(s);
+  for (const [index, item] of s.items.entries()) {
+    const place = placed[index]!;
+    if (place.stamp)
       out.push(
         <T
           key={`d-${item.id}`}
@@ -252,10 +251,12 @@ export default function Chat() {
           color={c.ink3}
           style={{ alignSelf: "center", paddingTop: 10, paddingBottom: 4 }}
         >
-          {label}
+          <T v="meta" color={c.ink3} style={{ fontFamily: FONTS.semibold }}>
+            {place.stamp.day}
+          </T>{" "}
+          {place.stamp.time}
         </T>,
       );
-    }
     if (item.id === unread)
       out.push(
         <View key="new" style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 8, marginBottom: 4 }}>
@@ -274,6 +275,9 @@ export default function Chat() {
             present={present}
             flash={flash === item.id}
             hidden={held?.id === item.id}
+            first={place.first}
+            last={place.last}
+            receipt={sent?.id === item.id ? sent.label : null}
             onReply={() => setReplyTo(item.id)}
             onHold={(rect) => setHeld({ id: item.id, rect })}
             onQuote={showOriginal}
@@ -291,10 +295,10 @@ export default function Chat() {
         key={l.itemId}
         style={{
           alignSelf: "flex-start",
-          maxWidth: "88%",
-          paddingHorizontal: 16,
-          paddingVertical: 10,
-          borderRadius: 22,
+          maxWidth: "76%",
+          paddingHorizontal: 13,
+          paddingVertical: 7,
+          borderRadius: 18,
           backgroundColor: c.bubble,
         }}
       >

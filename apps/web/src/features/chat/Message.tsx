@@ -1,4 +1,12 @@
-import { MORE_EMOJI, myReaction, reactionGroups, replyLabel, TAPBACKS, type Talk } from "@chitti/core/chat.logic";
+import {
+  MORE_EMOJI,
+  myReaction,
+  type Receipt,
+  reactionGroups,
+  replyLabel,
+  TAPBACKS,
+  type Talk,
+} from "@chitti/core/chat.logic";
 import { type Attachment, HUMAN, type Quote } from "@chitti/core/protocol";
 import { Copy, FileText, Plus, Reply, SmilePlus } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
@@ -155,6 +163,9 @@ export function Message({
   opened,
   present,
   follows,
+  first,
+  last,
+  receipt,
   onOpen,
   onClose,
   onReply,
@@ -163,6 +174,9 @@ export function Message({
   opened: Opened;
   present: (id: string) => boolean;
   follows: boolean;
+  first: boolean;
+  last: boolean;
+  receipt: Receipt["label"] | null;
   onOpen: (menu: boolean) => void;
   onClose: () => void;
   onReply: () => void;
@@ -202,7 +216,7 @@ export function Message({
   return (
     <div
       id={`m-${item.id}`}
-      className={`mrow${mine ? " me" : ""}${groups.length ? " reacted" : ""}${open ? " lifted" : ""}`}
+      className={`mrow${mine ? " me" : ""}${first ? " first" : ""}${last ? " last" : ""}${groups.length ? " reacted" : ""}${open ? " lifted" : ""}`}
     >
       {item.replyTo && !follows ? (
         <QuoteLine quote={item.replyTo} by={mine ? HUMAN : item.botId} present={present(item.replyTo.id)} />
@@ -256,6 +270,7 @@ export function Message({
         </div>
         {open ? <Tapback item={item} menu={opened.menu} below={below} onReply={onReply} onClose={onClose} /> : null}
       </div>
+      {receipt ? <p className="receipt">{receipt}</p> : null}
     </div>
   );
 }

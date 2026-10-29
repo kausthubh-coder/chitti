@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-- Plain bubbles; his messages right, the bot's left with markdown (paragraphs, lists, links, code).
+- Plain bubbles; his messages right, the bot's left with markdown (paragraphs, lists, links, code). Back-to-back bubbles from one side form a run (`.mrow.first` starts it, 2px gaps inside), and only `.mrow.last` gets a tail. A `.day` header ("**Today** 9:22 AM") starts each day and returns after an hour's quiet. His last message has `.receipt` under it: Delivered, then Read once a turn starts after it or the bot posts. The fake harness answers in milliseconds, so Delivered only shows when the bot's turn started before the message; `chat.logic.test.ts` covers it.
 - What the bot did is one quiet expandable line (`.steps`), with `…` while it is still working.
 - Typing dots while a turn runs with no text yet; live text streams in.
 - Composer: Enter sends, Shift+Enter is a new line, mic dictates (Chrome), the stop square interrupts a turn. "+" (web: one or more files; Android: the photo picker) and pasting an image on the web upload into the bot's `files/` and show a tray above the composer; Send carries them as `attachments`, and image files reach the model as images. A message can be only attachments.

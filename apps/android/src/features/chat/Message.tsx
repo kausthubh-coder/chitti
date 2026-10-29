@@ -1,4 +1,4 @@
-import { reactionGroups, replyLabel, type Talk } from "@chitti/core/chat.logic";
+import { type Receipt, reactionGroups, replyLabel, type Talk } from "@chitti/core/chat.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
 import { Reply } from "lucide-react-native";
 import { useEffect, useRef } from "react";
@@ -13,6 +13,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
+import Svg, { Path } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
 import { feel } from "../../lib/haptics";
 import { getServer } from "../../lib/store";
@@ -25,13 +26,26 @@ const REPLY_MAX = 76;
 
 export type BubbleRect = { x: number; y: number; width: number; height: number };
 
-export function Bubble({ item }: { item: Talk }) {
+const TAIL_RIGHT = "M0 18V0H18C18 8 20 14 24 17.6C20 18.4 15.5 17.6 13 15.8C10 17.4 6 18 0 18Z";
+const TAIL_LEFT = "M24 18V0H6C6 8 4 14 0 17.6C4 18.4 8.5 17.6 11 15.8C14 17.4 18 18 24 18Z";
+
+export function Bubble({ item, tail = false }: { item: Talk; tail?: boolean }) {
   const { c } = useTheme();
   const mine = item.kind === "user";
+  const color = mine ? c.me : c.bubble;
   return (
-    <View
-      style={{ paddingHorizontal: 16, paddingVertical: 10, borderRadius: 22, backgroundColor: mine ? c.me : c.bubble }}
-    >
+    <View style={{ paddingHorizontal: 13, paddingVertical: 7, borderRadius: 18, backgroundColor: color }}>
+      {tail ? (
+        <Svg
+          width={24}
+          height={18}
+          viewBox="0 0 24 18"
+          pointerEvents="none"
+          style={{ position: "absolute", bottom: 0, ...(mine ? { right: -6 } : { left: -6 }) }}
+        >
+          <Path d={mine ? TAIL_RIGHT : TAIL_LEFT} fill={color} />
+        </Svg>
+      ) : null}
       {item.kind === "user" && item.attachments?.length ? (
         <View
           style={{
@@ -125,6 +139,9 @@ export function Message({
   present,
   flash,
   hidden,
+  first,
+  last,
+  receipt,
   onReply,
   onHold,
   onQuote,
@@ -133,6 +150,9 @@ export function Message({
   present: (id: string) => boolean;
   flash: boolean;
   hidden: boolean;
+  first: boolean;
+  last: boolean;
+  receipt: Receipt["label"] | null;
   onReply: () => void;
   onHold: (rect: BubbleRect) => void;
   onQuote: (id: string) => void;
@@ -186,7 +206,7 @@ export function Message({
   const outline = useAnimatedStyle(() => ({ opacity: ring.value }));
 
   return (
-    <View style={{ alignItems: mine ? "flex-end" : "flex-start", marginTop: groups.length ? 14 : 0 }}>
+    <View style={{ alignItems: mine ? "flex-end" : "flex-start", marginTop: groups.length ? 14 : first ? 4 : -4 }}>
       <Animated.View
         style={[{ position: "absolute", left: 4, top: 0, bottom: 0, justifyContent: "center" }, icon]}
         pointerEvents="none"
@@ -225,18 +245,23 @@ export function Message({
               { name: "activate", label: "Reply" },
             ]}
             onAccessibilityAction={(e) => (e.nativeEvent.actionName === "longpress" ? hold() : onReply())}
-            style={{ maxWidth: "88%", opacity: hidden ? 0 : 1 }}
+            style={{ maxWidth: "76%", opacity: hidden ? 0 : 1 }}
           >
-            <Bubble item={item} />
+            <Bubble item={item} tail={last} />
             <Animated.View
               pointerEvents="none"
               style={[
-                { position: "absolute", inset: -3, borderRadius: 25, borderWidth: 2, borderColor: c.ink3 },
+                { position: "absolute", inset: -3, borderRadius: 21, borderWidth: 2, borderColor: c.ink3 },
                 outline,
               ]}
             />
             {groups.length ? <Badge groups={groups} mine={mine} /> : null}
           </View>
+          {receipt ? (
+            <T v="meta" color={c.ink3} style={{ marginTop: 3, marginHorizontal: 4 }}>
+              {receipt}
+            </T>
+          ) : null}
         </Animated.View>
       </GestureDetector>
     </View>
