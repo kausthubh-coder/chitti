@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -e
 ADB=${ADB:-$HOME/Library/Android/sdk/platform-tools/adb}
-DEV=${CHITTI_EMULATOR:-emulator-5580}
+DEV=${CHITTI_EMULATOR:?set it to the serial from emu get, see apps/android/README.md}
 OUT=${0:a:h}/../../.verify/android
 mkdir -p $OUT
 ui() { $ADB -s $DEV exec-out uiautomator dump /dev/tty 2>/dev/null | python3 -c '
