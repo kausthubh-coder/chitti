@@ -67,22 +67,26 @@ function ChatItems({
   const present = (id: string) => ids.has(id);
   const out: ReactNode[] = [];
   let day = "";
+  let above: string | null = null;
   for (const item of s.items) {
     const label = dayLabel(item.at, now);
     if (label !== day) {
       day = label;
+      above = null;
       out.push(
         <div key={`day-${item.id}`} className="day">
           {label}
         </div>,
       );
     }
-    if (item.id === unread)
+    if (item.id === unread) {
+      above = null;
       out.push(
         <div key="new" className="newline">
           <span>New</span>
         </div>,
       );
+    }
     out.push(
       isTalk(item) ? (
         <Message
@@ -90,6 +94,7 @@ function ChatItems({
           item={item}
           opened={opened}
           present={present}
+          follows={item.replyTo?.id === above}
           onOpen={(menu) => setOpened({ id: item.id, menu })}
           onClose={close}
           onReply={() => onReply(item.id)}
@@ -98,6 +103,7 @@ function ChatItems({
         <Item key={item.id} item={item} working={Boolean(s.turn && item.at >= s.turn.startedAt)} />
       ),
     );
+    above = item.id;
   }
   if (opened) out.push(<div key="scrim" className="tbscrim" onClick={close} aria-hidden="true" />);
   const streaming = Object.values(live).filter((l) => l.botId === s.bot.id);
@@ -269,6 +275,9 @@ export function ChatView({
         <button type="button" className="fab jump" onClick={scroller.jump} aria-label="Jump to latest">
           <ArrowDown className="i" />
         </button>
+      ) : null}
+      {replyTo ? (
+        <button type="button" className="replyscrim" onClick={() => setReplyTo(null)} aria-label="Cancel reply" />
       ) : null}
       <Composer
         botId={botId}

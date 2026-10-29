@@ -1,4 +1,4 @@
-import { quoteOf, type Talk } from "@chitti/core/chat.logic";
+import { type Talk, talkText } from "@chitti/core/chat.logic";
 import type { Attachment } from "@chitti/core/protocol";
 import { ArrowUp, FileText, Mic, Paperclip, Plus, Square, X } from "lucide-react";
 import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
@@ -181,16 +181,10 @@ export function Composer({
         </ul>
       ) : null}
       {replying ? (
-        <div className="replyrow">
-          <div className="replybar">
-            <div className="grow">
-              <b>Replying to {replying.kind === "user" ? "yourself" : name}</b>
-              <span>{quoteOf(replying).text}</span>
-            </div>
-            <button type="button" className="x" onClick={onCancelReply} aria-label="Cancel reply">
-              <X className="i s" />
-            </button>
-          </div>
+        <div className={`replyto${replying.kind === "user" ? " me" : ""}`}>
+          <p className={`msg${replying.kind === "user" ? " me" : ""}`}>
+            <span>{talkText(replying)}</span>
+          </p>
         </div>
       ) : null}
       <div className="row">
@@ -230,7 +224,7 @@ export function Composer({
             ref={area}
             rows={1}
             value={text}
-            placeholder={`Ask ${name}`}
+            placeholder={replying ? "Reply" : `Ask ${name}`}
             aria-label={`Message ${name}`}
             onChange={(e) => update(e.target.value)}
             onKeyDown={onKey}

@@ -31,12 +31,12 @@ if (!process.env.SKIP_JOURNEY) {
 
   await lastBot(desk).hover();
   await lastBot(desk).getByRole("button", { name: "Reply" }).click();
-  await desk.locator(".replybar", { hasText: "Replying to errands" }).waitFor();
+  await desk.locator(".replyto", { hasText: "Booked Tue Oct 28" }).waitFor();
   await desk.getByLabel("Message errands").fill("Can you move it to Thursday instead?");
   await shot(desk, "desk-light-3-reply-composer");
   await desk.keyboard.press("Enter");
   await lastMine(desk).locator(".quote", { hasText: "Booked Tue Oct 28" }).waitFor();
-  await desk.locator(".replybar").waitFor({ state: "detached" });
+  await desk.locator(".replyto").waitFor({ state: "detached" });
   step("replied to errands' message; the sent bubble carries the quote and the composer cleared");
   await lastBot(desk)
     .locator(".msg", { hasText: "Got it: Can you move it to Thursday instead?" })
@@ -140,7 +140,7 @@ for (const theme of ["light", "dark"])
     await page.getByRole("button", { name: "More emoji" }).click();
     await shot(page, `${name}-tapback-more`);
     await page.locator(".tbmenu").getByRole("button", { name: "Reply" }).click();
-    await page.locator(".replybar").waitFor();
+    await page.locator(".replyto").waitFor();
     await shot(page, `${name}-reply-composer`);
     await page.getByRole("button", { name: "Cancel reply" }).click();
     await page.getByRole("button", { name: "Add", exact: true }).click();
