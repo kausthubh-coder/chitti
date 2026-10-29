@@ -115,25 +115,13 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
       branch: z.string().max(100).optional().describe("Name for the new branch"),
       title: z.string().max(80).optional(),
     }),
-    async run(input, { botId, signal }) {
+    async run(input, { botId }) {
       const running = Object.values(log.state().t3Threads).filter(
         (t) => t.project === input.project && t.status === "running",
       );
       if (running.length >= 2)
         return `Two threads are already running in ${input.project}: ${running.map((t) => t.id).join(", ")}. Wait for one to finish.`;
-      const refused = await gate.allowed(
-        "t3",
-        "write",
-        botId,
-        "t3_start",
-        {
-          title: `Let ${botId} start a T3 thread in ${input.project}?`,
-          rows: [["Project", input.project]],
-          preview: input.task,
-        },
-        signal,
-      );
-      if (refused) return refused;
+      gate.used("t3", botId, "t3_start");
       const id = await client().start(botId, input);
       return `Started thread ${id} in ${input.project}. You'll get a [T3] message when it finishes, needs him, or opens a PR.`;
     },
@@ -146,16 +134,8 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
     description:
       "Send a follow-up to a T3 Code thread: answer its question, change the plan, ask for a fix. A busy thread gets it as its next turn. Never use it to tell a thread to merge; use t3_merge.",
     input: z.object({ thread: z.string().min(1).max(100), message: z.string().min(1).max(12000) }),
-    async run({ thread: id, message }, { botId, signal }) {
-      const refused = await gate.allowed(
-        "t3",
-        "write",
-        botId,
-        "t3_send",
-        { title: `Let ${botId} message T3 thread ${id}?`, rows: [["Thread", id]], preview: message },
-        signal,
-      );
-      if (refused) return refused;
+    async run({ thread: id, message }, { botId }) {
+      gate.used("t3", botId, "t3_send");
       await client().send(botId, id, message);
       return `Sent to ${id}. You'll get a [T3] message when it finishes its turn.`;
     },
@@ -173,18 +153,29 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
       const pr = pullRequestOf(t);
       if (!pr) return "That thread has no pull request yet.";
       if (pr.state !== "open") return `PR #${pr.number} is already ${pr.state}.`;
+      const facts = await client().pullRequest(pr);
       const refused = await gate.allowed(
         "t3",
         "send",
         botId,
         "t3_merge",
-        {
-          title: `Merge PR #${pr.number}?`,
-          rows: [
-            ["Thread", t.title],
-            ["Pull request", pr.url],
-          ],
-        },
+        facts
+          ? {
+              action: "merge",
+              title: `Merge PR #${pr.number} into ${facts.base}?`,
+              rows: [],
+              about: { kind: "pr", pr: facts, thread: t.title },
+              confirm: `Merge #${pr.number}`,
+            }
+          : {
+              action: "merge",
+              title: `Merge PR #${pr.number}?`,
+              rows: [
+                ["Thread", t.title],
+                ["Pull request", pr.url],
+              ],
+              confirm: `Merge #${pr.number}`,
+            },
         signal,
       );
       if (refused) return refused;

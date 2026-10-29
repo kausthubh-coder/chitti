@@ -1,0 +1,92 @@
+import { describe, expect, test } from "bun:test";
+import { emailFromRaw, gmailSendOf, rawOfDraft } from "./email.logic.ts";
+
+const raw = (mime: string) => Buffer.from(mime.replace(/\n/g, "\r\n"), "utf8").toString("base64url");
+
+describe("emailFromRaw", () => {
+  test("reads a plain message the way a bot builds it", () => {
+    const message = raw(
+      [
+        "From: Kausthubh <k@school.edu>",
+        'To: "Lee, Dana" <lee@school.edu>, ta@school.edu',
+        "Cc: advisor@school.edu",
+        "Subject: PS4 extension",
+        "Content-Type: text/plain; charset=utf-8",
+        "",
+        "Hi Professor Lee,",
+        "",
+        "Could I have until Friday?",
+      ].join("\n"),
+    );
+    expect(emailFromRaw(message)).toEqual({
+      from: "Kausthubh <k@school.edu>",
+      to: ['"Lee, Dana" <lee@school.edu>', "ta@school.edu"],
+      cc: ["advisor@school.edu"],
+      subject: "PS4 extension",
+      body: "Hi Professor Lee,\n\nCould I have until Friday?",
+    });
+  });
+
+  test("picks the plain part of a multipart message and decodes its encodings", () => {
+    const message = raw(
+      [
+        "To: lee@school.edu",
+        "Subject: =?UTF-8?B?w4l0dWRlIGRlIGNhcw==?=",
+        'Content-Type: multipart/alternative; boundary="b1"',
+        "",
+        "--b1",
+        "Content-Type: text/html; charset=utf-8",
+        "",
+        "<p>html version</p>",
+        "--b1",
+        "Content-Type: text/plain; charset=utf-8",
+        "Content-Transfer-Encoding: quoted-printable",
+        "",
+        "Caf=C3=A9 at noon, a long line that wraps=",
+        " softly.",
+        "--b1--",
+      ].join("\n"),
+    );
+    expect(emailFromRaw(message)).toEqual({
+      from: null,
+      to: ["lee@school.edu"],
+      cc: [],
+      subject: "Étude de cas",
+      body: "Café at noon, a long line that wraps softly.",
+    });
+  });
+
+  test("falls back to the html part as text when there is no plain part", () => {
+    const message = raw(
+      [
+        "To: a@b.com",
+        "Subject: Hi",
+        "Content-Type: text/html; charset=utf-8",
+        "Content-Transfer-Encoding: base64",
+        "",
+        Buffer.from("<div>Line one<br>Line &amp; two</div>").toString("base64"),
+      ].join("\n"),
+    );
+    expect(emailFromRaw(message)?.body).toBe("Line one\nLine & two");
+  });
+
+  test("gives up on a message with no recipients", () => {
+    expect(emailFromRaw(raw("Subject: nobody\n\nbody"))).toBeNull();
+  });
+});
+
+describe("gmailSendOf", () => {
+  test("finds the message in a send, an inline draft send and a saved draft send", () => {
+    expect(gmailSendOf("gmail.users.messages.send", { userId: "me", body: { raw: "abc" } })).toEqual({ raw: "abc" });
+    expect(gmailSendOf("gmail.users.drafts.send", { body: { message: { raw: "xyz" } } })).toEqual({ raw: "xyz" });
+    expect(gmailSendOf("gmail.users.drafts.send", { userId: "me", body: { id: "r-123" } })).toEqual({
+      draftId: "r-123",
+    });
+    expect(gmailSendOf("gmail.users.messages.list", { body: { raw: "abc" } })).toBeNull();
+  });
+
+  test("reads the raw message out of a drafts.get answer", () => {
+    expect(rawOfDraft(JSON.stringify({ id: "r-1", message: { id: "m", raw: "abc" } }))).toBe("abc");
+    expect(rawOfDraft("not json")).toBeNull();
+  });
+});

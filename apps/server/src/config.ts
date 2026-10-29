@@ -38,6 +38,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
         ? null
         : {
             bin: resolve(env.CHITTI_T3 ?? join(homedir(), ".local", "bin", "t3")),
+            gh: env.CHITTI_GH ?? "gh",
             baseDir: env.CHITTI_T3_BASE_DIR ? resolve(env.CHITTI_T3_BASE_DIR) : null,
             projects: resolve(env.CHITTI_PROJECTS ?? join(homedir(), "dev")),
             model: env.CHITTI_T3_MODEL ?? "claudeAgent/claude-opus-5-5",

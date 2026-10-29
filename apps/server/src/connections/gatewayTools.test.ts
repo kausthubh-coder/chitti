@@ -9,6 +9,8 @@ import { gatewayTools } from "./gatewayTools.ts";
 
 const P = "tools.gmail.org.personal.gmail.users";
 const S = "tools.gmail.org.school.gmail.users";
+const mime = (lines: string[]) => Buffer.from(lines.join("\r\n")).toString("base64url");
+const DRAFT = mime(["To: ta@ncsu.edu", "Subject: Lab section swap", "", "Can I move to Thursday's lab?"]);
 
 function setup(apps = ["gmail"]) {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-gw-")), "e.sqlite"));
@@ -37,8 +39,15 @@ function setup(apps = ["gmail"]) {
         name: address.split(".").at(-1)!,
         description: null,
       })),
-    call: async (path) => {
+    call: async (path, args) => {
       calls.push(path);
+      if (path.endsWith("drafts.get"))
+        return {
+          status: "completed",
+          text: JSON.stringify({ id: (args as { id: string }).id, message: { raw: DRAFT } }),
+          isError: false,
+          executionId: null,
+        };
       return { status: "completed", text: `ran ${path}`, isError: false, executionId: null };
     },
     probe: async () => null,
@@ -52,8 +61,8 @@ function setup(apps = ["gmail"]) {
   const cards = createCards(log, () => `card-${++n}`);
   const [list, use] = gatewayTools(log, cards, executor, () => `use-${++n}`);
   const listFor = (app?: string) => list!.run({ app }, { botId: "inbox", signal: new AbortController().signal });
-  const run = (tool: string, signal = new AbortController().signal) =>
-    use!.run({ tool, arguments: {}, why: "Send the reply" }, { botId: "inbox", signal });
+  const run = (tool: string, signal = new AbortController().signal, args: Record<string, unknown> = {}) =>
+    use!.run({ tool, arguments: args, why: "Send the reply" }, { botId: "inbox", signal });
   return { log, calls, cards, run, listFor };
 }
 
@@ -105,4 +114,53 @@ test("sending waits for his approval card and only runs if he approves", async (
   cards.deliver(second.id, { type: "decline" });
   expect(await declined).toBe("Kausthubh said no. Don't do it.");
   expect(calls).toEqual(["gmail.org.school.gmail.users.messages.send"]);
+});
+
+test("a Gmail send asks with the email itself: who it goes to, the subject and the words", async () => {
+  const { log, calls, cards, run } = setup();
+  const raw = mime(["To: Dana Lee <lee@ncsu.edu>", "Subject: PS4 extension", "", "Could I have until Friday?"]);
+  const pending = run(`${S}.messages.send`, new AbortController().signal, { userId: "me", body: { raw } });
+  await Bun.sleep(5);
+  const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
+  expect(card.kind === "card" && card.card).toEqual({
+    type: "approval",
+    action: "send",
+    title: "Send the reply",
+    rows: [],
+    about: {
+      kind: "email",
+      email: {
+        from: "kvnandim@ncsu.edu",
+        to: ["Dana Lee <lee@ncsu.edu>"],
+        cc: [],
+        subject: "PS4 extension",
+        body: "Could I have until Friday?",
+      },
+    },
+    confirm: "Send",
+    decline: "Don't",
+  });
+  cards.deliver(card.id, { type: "approve" });
+  expect(await pending).toBe("ran gmail.org.school.gmail.users.messages.send");
+  expect(calls).toEqual(["gmail.org.school.gmail.users.messages.send"]);
+});
+
+test("sending a saved draft reads the draft first so the card shows what goes out", async () => {
+  const { log, calls, cards, run } = setup();
+  const pending = run(`${S}.drafts.send`, new AbortController().signal, { userId: "me", body: { id: "r-9" } });
+  await Bun.sleep(5);
+  const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
+  expect(card.kind === "card" && card.card.type === "approval" && card.card.about).toEqual({
+    kind: "email",
+    email: {
+      from: "kvnandim@ncsu.edu",
+      to: ["ta@ncsu.edu"],
+      cc: [],
+      subject: "Lab section swap",
+      body: "Can I move to Thursday's lab?",
+    },
+  });
+  cards.deliver(card.id, { type: "decline" });
+  expect(await pending).toBe("Kausthubh said no. Don't do it.");
+  expect(calls).toEqual(["gmail.org.school.gmail.users.drafts.get"]);
 });

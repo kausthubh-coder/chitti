@@ -378,6 +378,76 @@ test("when several bots need him the card counts them and shows the first one's 
   });
 });
 
+test("email and merge alerts say what goes out, not just that the bot is waiting", () => {
+  const cards: [string, Card][] = [
+    [
+      "email",
+      {
+        type: "approval",
+        action: "send",
+        title: "Ask Professor Lee for an extension?",
+        rows: [],
+        about: {
+          kind: "email",
+          email: {
+            from: null,
+            to: ["lee@ncsu.edu"],
+            cc: [],
+            subject: "PS4 extension",
+            body: "Could I have until Friday?",
+          },
+        },
+        confirm: "Send",
+        decline: "Don't",
+      },
+    ],
+    [
+      "merge",
+      {
+        type: "approval",
+        action: "merge",
+        title: "Merge PR #42 into main?",
+        rows: [],
+        about: {
+          kind: "pr",
+          thread: "Dark mode",
+          pr: {
+            repo: "k/kriyan",
+            number: 42,
+            title: "Dark mode toggle",
+            url: "https://github.com/k/kriyan/pull/42",
+            head: "dark",
+            base: "main",
+            additions: 186,
+            deletions: 23,
+            files: 5,
+            checks: { passed: 2, failed: 0, pending: 1 },
+          },
+        },
+        confirm: "Merge #42",
+        decline: "Don't",
+      },
+    ],
+  ];
+  const seen = cards.map(([id, c]) => {
+    const s = replay([{ type: "bot.created", bot: bot("cto", "pink") }, card("cto", id, c)]);
+    const { body, badge, actions } = alertFor(s, "cto")!;
+    return { body, badge, approve: actions[0] };
+  });
+  expect(seen).toEqual([
+    {
+      body: "To lee@ncsu.edu: PS4 extension",
+      badge: "✉️",
+      approve: { type: "answer", label: "Send", answer: { type: "approve" } },
+    },
+    {
+      body: "Dark mode toggle · +186 −23 · 1 of 3 checks running",
+      badge: "🔀",
+      approve: { type: "answer", label: "Merge #42", answer: { type: "approve" } },
+    },
+  ]);
+});
+
 test("a question with more options than fit shows the first two and More, which opens the card in a sheet", () => {
   const s = replay([
     { type: "bot.created", bot: bot("inbox", "orange", 2) },

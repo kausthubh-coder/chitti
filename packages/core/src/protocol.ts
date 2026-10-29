@@ -48,15 +48,46 @@ export const QuestionCard = z.object({
     .max(5),
 });
 
+export const EmailDraft = z.object({
+  from: z.string().max(320).nullable(),
+  to: z.array(z.string().max(320)).max(50),
+  cc: z.array(z.string().max(320)).max(50),
+  subject: z.string().max(400),
+  body: z.string().max(12000),
+});
+export type EmailDraft = z.infer<typeof EmailDraft>;
+
+export const PullRequestFacts = z.object({
+  repo: z.string(),
+  number: z.number().int(),
+  title: z.string(),
+  url: z.string().url(),
+  head: z.string(),
+  base: z.string(),
+  additions: z.number().int(),
+  deletions: z.number().int(),
+  files: z.number().int(),
+  checks: z.object({ passed: z.number().int(), failed: z.number().int(), pending: z.number().int() }),
+});
+export type PullRequestFacts = z.infer<typeof PullRequestFacts>;
+
+export const ApprovalAbout = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("email"), email: EmailDraft }),
+  z.object({ kind: z.literal("pr"), pr: PullRequestFacts, thread: z.string() }),
+]);
+export type ApprovalAbout = z.infer<typeof ApprovalAbout>;
+
 export const ApprovalCard = z.object({
   type: z.literal("approval"),
-  action: z.enum(["pay", "submit", "send", "other"]),
+  action: z.enum(["pay", "submit", "send", "merge", "other"]),
   title: z.string(),
   rows: z.array(z.tuple([z.string(), z.string()])),
   preview: z.string().max(12000).optional(),
+  about: ApprovalAbout.optional(),
   confirm: z.string(),
   decline: z.string(),
 });
+export type ApprovalCard = z.infer<typeof ApprovalCard>;
 
 export const BlockedCard = z.object({
   type: z.literal("blocked"),

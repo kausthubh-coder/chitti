@@ -1,14 +1,24 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
-import type { T3Thread } from "@chitti/core/protocol";
+import type { PullRequestFacts, T3Thread } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
-import { lastJson, type RawMessage, type RawThread, stillActive, threadNews, toThread } from "./t3.logic.ts";
+import {
+  lastJson,
+  pullRequestFacts,
+  type RawMessage,
+  type RawPullRequestView,
+  type RawThread,
+  stillActive,
+  threadNews,
+  toThread,
+} from "./t3.logic.ts";
 
-export type T3Options = { bin: string; baseDir: string | null; projects: string; model: string | null };
+export type T3Options = { bin: string; gh: string; baseDir: string | null; projects: string; model: string | null };
 
 export type T3 = ReturnType<typeof createT3>;
 
 const COMMAND_MS = 60_000;
+const GH_MS = 20_000;
 
 export function createT3(
   options: T3Options,
@@ -95,8 +105,32 @@ export function createT3(
     }
   }
 
+  async function pullRequest(pr: { url: string; number: number }): Promise<PullRequestFacts | null> {
+    const proc = Bun.spawn(
+      [
+        options.gh,
+        "pr",
+        "view",
+        pr.url,
+        "--json",
+        "title,headRefName,baseRefName,additions,deletions,changedFiles,statusCheckRollup",
+      ],
+      { stdin: "ignore", stdout: "pipe", stderr: "ignore" },
+    );
+    const timer = setTimeout(() => proc.kill(), GH_MS);
+    try {
+      const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+      return code === 0 ? pullRequestFacts(pr, JSON.parse(stdout) as RawPullRequestView) : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   return {
     available: () => existsSync(options.bin) || !options.bin.includes("/"),
+    pullRequest,
     poll,
     async list(project: string) {
       return (await run(["thread", "list", "--project", projectPath(project)])) as RawThread[];

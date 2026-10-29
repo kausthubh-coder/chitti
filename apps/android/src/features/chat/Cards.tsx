@@ -1,15 +1,16 @@
+import { approvalFlag, checksSummary, previewCaption } from "@chitti/core/approval.logic";
 import { nameOf } from "@chitti/core/bots.logic";
 import { needsFingerprint } from "@chitti/core/chat.logic";
 import { phonePlugin } from "@chitti/core/phone.logic";
-import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
+import type { ApprovalCard, CardAnswer, ChatItemOf, PullRequestFacts } from "@chitti/core/protocol";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
-import { Hand, Shield, Smartphone } from "lucide-react-native";
+import { ExternalLink, GitMerge, Hand, Mail, Shield, Smartphone } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { getClient, getServer, useChitti } from "../../lib/store";
-import { useTheme } from "../../lib/theme";
+import { FONTS, useTheme } from "../../lib/theme";
 import { Button, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { BrowserPreview } from "../screen/BrowserPreview";
@@ -218,58 +219,7 @@ export function Card({ item, working, wide = false }: { item: CardItem; working:
   if (card.type === "approval")
     return (
       <View style={box}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Shield size={15} color={c.need} strokeWidth={1.75} />
-          <T v="cap" color={c.need}>
-            {card.action === "pay"
-              ? "Approve to pay"
-              : card.action === "submit"
-                ? "Approve to submit"
-                : card.action === "send"
-                  ? "Approve to send"
-                  : "Approve"}
-          </T>
-        </View>
-        <T v="sub">{card.title}</T>
-        {card.rows.length ? (
-          <View
-            style={{
-              borderRadius: 14,
-              backgroundColor: c.bubble2,
-              borderWidth: 1,
-              borderColor: c.line,
-              padding: 14,
-              gap: 6,
-            }}
-          >
-            {card.rows.map(([k, v]) => (
-              <View key={k} style={{ flexDirection: "row", gap: 10 }}>
-                <T color={c.ink3} style={{ width: 76, fontSize: 15 }}>
-                  {k}
-                </T>
-                <T style={{ flex: 1, fontSize: 15 }}>{v}</T>
-              </View>
-            ))}
-          </View>
-        ) : null}
-        {card.preview ? (
-          <ScrollView
-            nestedScrollEnabled
-            style={{
-              maxHeight: 320,
-              borderRadius: 14,
-              backgroundColor: c.bubble2,
-              borderWidth: 1,
-              borderColor: c.line,
-            }}
-            contentContainerStyle={{ padding: 14, gap: 6 }}
-          >
-            <T color={c.ink3} style={{ fontSize: 13 }}>
-              {card.action === "send" ? "What will be sent" : "What will be submitted"}
-            </T>
-            {card.action === "send" ? <T>{card.preview}</T> : <Markdown text={card.preview} color={c.ink} />}
-          </ScrollView>
-        ) : null}
+        <ApprovalBody card={card} />
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
           <Button
             primary
@@ -281,6 +231,13 @@ export function Card({ item, working, wide = false }: { item: CardItem; working:
             }}
           />
           <Button title={card.decline} disabled={Boolean(busy)} onPress={() => answer("no", { type: "decline" })} />
+          {card.about?.kind === "pr" ? (
+            <Button
+              title="GitHub"
+              icon={<ExternalLink size={15} color={c.ink2} strokeWidth={1.75} />}
+              onPress={() => Linking.openURL(card.about?.kind === "pr" ? card.about.pr.url : "")}
+            />
+          ) : null}
         </View>
         {err}
       </View>
@@ -338,6 +295,127 @@ export function Card({ item, working, wide = false }: { item: CardItem; working:
         />
       </View>
       {err}
+    </View>
+  );
+}
+
+function ApprovalBody({ card }: { card: ApprovalCard }) {
+  const { c } = useTheme();
+  const about = card.about;
+  const Icon = card.action === "merge" ? GitMerge : about?.kind === "email" ? Mail : Shield;
+  const panel = { borderRadius: 14, backgroundColor: c.bubble2, borderWidth: 1, borderColor: c.line };
+  const facts = card.rows;
+  const kv = (rows: [string, string][]) =>
+    rows.map(([k, v]) => (
+      <View key={k} style={{ flexDirection: "row", gap: 10 }}>
+        <T color={c.ink3} style={{ width: 76, fontSize: 15 }}>
+          {k}
+        </T>
+        <T style={{ flex: 1, fontSize: 15 }}>{v}</T>
+      </View>
+    ));
+  return (
+    <>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <Icon size={15} color={c.need} strokeWidth={1.75} />
+        <T v="cap" color={c.need}>
+          {approvalFlag(card)}
+        </T>
+      </View>
+      <T v="sub">{card.title}</T>
+      {about?.kind === "email" ? (
+        <View style={{ ...panel, overflow: "hidden" }}>
+          <View style={{ padding: 14, gap: 6 }}>
+            {kv([
+              ...(about.email.from ? [["From", about.email.from] as [string, string]] : []),
+              ["To", about.email.to.join(", ")],
+              ...(about.email.cc.length ? [["Cc", about.email.cc.join(", ")] as [string, string]] : []),
+            ])}
+          </View>
+          <ScrollView
+            nestedScrollEnabled
+            style={{ maxHeight: 320, borderTopWidth: 1, borderTopColor: c.line }}
+            contentContainerStyle={{ padding: 14, gap: 8 }}
+          >
+            <T style={{ fontFamily: FONTS.semibold }}>{about.email.subject || "(no subject)"}</T>
+            <T color={c.ink2}>{about.email.body}</T>
+          </ScrollView>
+        </View>
+      ) : null}
+      {about?.kind === "pr" ? <PullRequest pr={about.pr} /> : null}
+      {facts.length ? <View style={{ ...panel, padding: 14, gap: 6 }}>{kv(facts)}</View> : null}
+      {card.preview ? (
+        <ScrollView
+          nestedScrollEnabled
+          style={{ ...panel, maxHeight: 320 }}
+          contentContainerStyle={{ padding: 14, gap: 6 }}
+        >
+          <T color={c.ink3} style={{ fontSize: 13 }}>
+            {previewCaption(card)}
+          </T>
+          {card.action === "send" ? <T>{card.preview}</T> : <Markdown text={card.preview} color={c.ink} />}
+        </ScrollView>
+      ) : null}
+    </>
+  );
+}
+
+function PullRequest({ pr }: { pr: PullRequestFacts }) {
+  const { c } = useTheme();
+  const checks = checksSummary(pr.checks);
+  const tone = checks.tone === "good" ? c.ok : checks.tone === "bad" ? c.need : c.ink3;
+  const branch = (name: string) => (
+    <View
+      style={{ flexShrink: 1, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6, backgroundColor: c.bubble }}
+    >
+      <T v="meta" color={c.ink2} lines={1} style={{ fontFamily: "monospace", fontSize: 12 }}>
+        {name}
+      </T>
+    </View>
+  );
+  return (
+    <View style={{ borderRadius: 14, backgroundColor: c.bubble2, borderWidth: 1, borderColor: c.line }}>
+      <View style={{ padding: 14, gap: 4 }}>
+        <T v="meta" color={c.ink3}>
+          {pr.repo} #{pr.number}
+        </T>
+        <T style={{ fontFamily: FONTS.semibold }}>{pr.title}</T>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          {branch(pr.head)}
+          <T v="meta" color={c.ink3}>
+            →
+          </T>
+          {branch(pr.base)}
+        </View>
+      </View>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 12,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          borderTopWidth: 1,
+          borderTopColor: c.line,
+        }}
+      >
+        <T v="meta" color={c.ok}>
+          +{pr.additions.toLocaleString()}
+        </T>
+        <T v="meta" color={c.need}>
+          −{pr.deletions.toLocaleString()}
+        </T>
+        <T v="meta" color={c.ink2}>
+          {pr.files} {pr.files === 1 ? "file" : "files"}
+        </T>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginLeft: "auto" }}>
+          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tone }} />
+          <T v="meta" color={checks.tone === "bad" ? c.need : c.ink2}>
+            {checks.text}
+          </T>
+        </View>
+      </View>
     </View>
   );
 }

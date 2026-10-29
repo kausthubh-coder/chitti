@@ -1,11 +1,12 @@
 import { canUse } from "@chitti/core/access.logic";
-import type { Card, ToolUse } from "@chitti/core/protocol";
+import type { Card, EmailDraft, ToolUse } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor, toolGroup } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
-import { appKeyFor, parseToolAddress } from "./catalog.logic.ts";
+import { appKeyFor, parseToolAddress, type ToolAddress } from "./catalog.logic.ts";
+import { emailFromRaw, gmailSendOf, rawOfDraft } from "./email.logic.ts";
 import { ADMIN_INTEGRATION, type Executor } from "./executor.ts";
 
 const MAX_RESULT = 12_000;
@@ -85,17 +86,28 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       }
       let outcome: ToolUse["outcome"] = "allowed";
       if (rule === "ask") {
-        const card: Card = {
-          type: "approval",
-          action: group === "send" ? "send" : "other",
-          title: why || `Let ${botId} use ${tool}?`,
-          rows: [
-            ["Account", `${app}/${account}`],
-            ["Tool", address.method],
-          ],
-          confirm: "Allow",
-          decline: "Don't",
-        };
+        const email = group === "send" && app === "gmail" ? await emailOf(address, args) : null;
+        const card: Card = email
+          ? {
+              type: "approval",
+              action: "send",
+              title: why || `Send "${email.subject}"?`,
+              rows: [],
+              about: { kind: "email", email: { ...email, from: email.from ?? (await identityOf(address)) } },
+              confirm: "Send",
+              decline: "Don't",
+            }
+          : {
+              type: "approval",
+              action: group === "send" ? "send" : "other",
+              title: why || `Let ${botId} use ${tool}?`,
+              rows: [
+                ["Account", `${app}/${account}`],
+                ["Tool", address.method],
+              ],
+              confirm: "Allow",
+              decline: "Don't",
+            };
         const answer = await cards.ask(botId, card, signal);
         if (answer?.type !== "approve") {
           record({ botId, app, tool, outcome: "declined" });
@@ -115,6 +127,32 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       }
     },
   });
+
+  async function emailOf(address: ToolAddress, args: Record<string, unknown>): Promise<EmailDraft | null> {
+    const send = gmailSendOf(address.method, args);
+    if (!send || !executor) return null;
+    const raw =
+      "raw" in send
+        ? send.raw
+        : rawOfDraft(
+            (
+              await executor
+                .call(address.path.replace(/drafts\.send$/, "drafts.get"), {
+                  userId: "me",
+                  id: send.draftId,
+                  format: "raw",
+                })
+                .catch(() => null)
+            )?.text ?? "",
+          );
+    return raw ? emailFromRaw(raw) : null;
+  }
+
+  async function identityOf(address: ToolAddress): Promise<string> {
+    const connections = (await executor?.connections().catch(() => [])) ?? [];
+    const found = connections.find((c) => c.integration === address.integration && c.name === address.account);
+    return found?.identityLabel ?? `${address.app}/${address.account}`;
+  }
 
   return [list, use];
 }

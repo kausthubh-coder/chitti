@@ -1,3 +1,4 @@
+import { approvalBadge, approvalSummary } from "./approval.logic.ts";
 import { botName, nameOf, orderBots } from "./bots.logic.ts";
 import { activity, needsFingerprint } from "./chat.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
@@ -92,19 +93,19 @@ function cardAlert(s: BotState, item: ChatItemOf<"card">): CardView {
   });
   switch (c.type) {
     case "approval": {
-      const rows = c.rows.map(([k, v]) => `${k}: ${v}`).join("\n");
+      const rows = approvalSummary(c) ?? c.rows.map(([k, v]) => `${k}: ${v}`).join("\n");
       const decline: NotifyAction = { type: "answer", label: c.decline, answer: { type: "decline" } };
       if (needsFingerprint(c))
         return {
-          badge: c.action === "pay" ? "💳" : "📤",
+          badge: approvalBadge(c),
           title: c.title,
           body: rows || `${name} is waiting for your OK.`,
           actions: [open(c.confirm, `/approve/${s.bot.id}/${item.id}`), decline],
         };
       return {
-        badge: c.action === "send" ? "✉️" : "✅",
+        badge: approvalBadge(c),
         title: c.title,
-        body: `${name} is waiting for your OK.`,
+        body: approvalSummary(c) ?? `${name} is waiting for your OK.`,
         actions: [{ type: "answer", label: c.confirm, answer: { type: "approve" } }, decline],
       };
     }

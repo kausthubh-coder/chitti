@@ -1,5 +1,5 @@
 import { botMayUsePlugin, plugin, pluginApp, pluginOn, pluginRuleFor } from "@chitti/core/plugins.logic";
-import type { PluginId, ToolGroup } from "@chitti/core/protocol";
+import type { ApprovalCard, PluginId, ToolGroup } from "@chitti/core/protocol";
 import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import type { EventLog } from "../events/eventLog.ts";
 
@@ -11,12 +11,19 @@ export function pluginGate(log: EventLog, cards: Cards, newId: () => string) {
       const state = log.state();
       return pluginOn(state, id) && botMayUsePlugin(state.bots[botId]?.bot.apps ?? [], id);
     },
+    used(id: PluginId, botId: string, tool: string) {
+      log.append({
+        type: "tool.used",
+        use: { id: newId(), at: Date.now(), botId, app: pluginApp(id), tool, outcome: "allowed" },
+      });
+    },
     async allowed(
       id: PluginId,
       group: ToolGroup,
       botId: string,
       tool: string,
-      ask: { title: string; rows: [string, string][]; preview?: string },
+      ask: Pick<ApprovalCard, "title" | "rows" | "preview" | "about"> &
+        Partial<Pick<ApprovalCard, "action" | "confirm">>,
       signal: AbortSignal,
     ): Promise<string | null> {
       const record = (outcome: "allowed" | "approved" | "declined" | "refused") =>
@@ -32,7 +39,7 @@ export function pluginGate(log: EventLog, cards: Cards, newId: () => string) {
       if (rule === "ask") {
         const answer = await cards.ask(
           botId,
-          { type: "approval", action: "other", ...ask, confirm: "Allow", decline: "Don't" },
+          { type: "approval", action: "other", confirm: "Allow", decline: "Don't", ...ask },
           signal,
         );
         if (answer?.type !== "approve") {
