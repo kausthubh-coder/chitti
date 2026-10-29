@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { chmod, mkdir, rename, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
@@ -32,8 +32,7 @@ export function createBrowserUse(opts: {
       await mkdir(folder, { recursive: true, mode: 0o700 });
       await chmod(folder, 0o700);
       const link = join(folder, `${botId}.sock`);
-      const fresh = `${link}.${process.pid}`;
-      await rm(fresh, { force: true });
+      const fresh = `${link}.${process.pid}.${randomUUID()}`;
       await symlink(host, fresh);
       await rename(fresh, link);
       return link;

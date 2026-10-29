@@ -216,6 +216,27 @@ test("a quick report waits for a slow worker only so long, then goes through wit
   c.close();
 });
 
+test("a report held for a slow worker survives his take-over and reaches the manager when he gives it back", async () => {
+  const { port } = boot(0, 50);
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "split: check Moodle | browse: 30s" });
+  await c.until((s) => s.bots.school!.works?.length === 1 && s.bots.school!.items.some((i) => i.kind === "bot"));
+  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
+  await c.until((s) => s.leases["browser:school"]?.holder === "you" && !s.bots.school!.works?.length);
+  c.send({ type: "screen.give", botId: "school", heldMs: 1000 });
+  await c.until((s) => s.bots.school!.items.filter((i) => i.kind === "bot").length === 2 && !s.bots.school!.turn);
+  const last = c
+    .state()
+    .bots.school!.items.filter((i) => i.kind === "bot")
+    .at(-1);
+  expect(last?.kind === "bot" && last.text).toBe(
+    '(claude) Got it: [Sol] On "check Moodle":\n(codex) Got it: check Moodle\n\nKausthubh had your browser for a while and has given it back. Look at the page again before you act, then continue where you left off. Your worker was stopped in the middle of "browse: 30s"; hand it back with work if it still needs doing.',
+  );
+  c.close();
+}, 20_000);
+
 test("writing work goes to an Opus worker in its own session, apart from the manager's", async () => {
   const { port, harnesses } = boot();
   const c = await client(port);

@@ -491,7 +491,7 @@ export function createRunner(deps: RunnerDeps) {
       })
       .then((report) => {
         if (b.workers.get(name) === worker) b.workers.delete(name);
-        if (report && !worker.quiet) held.set(botId, [...(held.get(botId) ?? []), report]);
+        if (report && !worker.quiet && !paused.has(botId)) held.set(botId, [...(held.get(botId) ?? []), report]);
         const still = [...b.workers.values()].some((w) => !w.quiet);
         if (still && held.get(botId)?.length) holdReports(botId, b);
         else if (!deliverReports(botId)) drain(botId);
@@ -513,13 +513,17 @@ export function createRunner(deps: RunnerDeps) {
     );
   }
 
-  function deliverReports(botId: string, note = ""): boolean {
+  function takeReports(botId: string): string {
     clearTimeout(holdTimers.get(botId));
     holdTimers.delete(botId);
     const reports = held.get(botId) ?? [];
     held.delete(botId);
-    if (!reports.length || paused.has(botId)) return false;
-    send(botId, reports.join("\n\n") + note);
+    return reports.join("\n\n");
+  }
+
+  function deliverReports(botId: string, note = ""): boolean {
+    if (paused.has(botId) || !held.get(botId)?.length) return false;
+    send(botId, takeReports(botId) + note);
     return true;
   }
 
@@ -655,11 +659,16 @@ export function createRunner(deps: RunnerDeps) {
   function resume(botId: string, afterHuman: boolean, mac: boolean, wake: boolean) {
     setTimeout(() => {
       if (!paused.delete(botId)) return;
+      const reports = takeReports(botId);
       if (queues.get(botId)?.length) {
+        if (reports) queue(botId, reports, null, []);
         drain(botId);
         return;
       }
-      if (!wake) return;
+      if (!wake) {
+        if (reports) send(botId, reports);
+        return;
+      }
       const tasks = interruptedWork.get(botId) ?? [];
       interruptedWork.delete(botId);
       const sol = tasks.length
@@ -667,11 +676,12 @@ export function createRunner(deps: RunnerDeps) {
         : "";
       send(
         botId,
-        (!afterHuman
-          ? "The Mac's apps are free now. Continue where you left off."
-          : mac
-            ? "Kausthubh had the Mac for a while and has given it back. Look at the screen again before you act, then continue where you left off."
-            : "Kausthubh had your browser for a while and has given it back. Look at the page again before you act, then continue where you left off.") +
+        (reports ? `${reports}\n\n` : "") +
+          (!afterHuman
+            ? "The Mac's apps are free now. Continue where you left off."
+            : mac
+              ? "Kausthubh had the Mac for a while and has given it back. Look at the screen again before you act, then continue where you left off."
+              : "Kausthubh had your browser for a while and has given it back. Look at the page again before you act, then continue where you left off.") +
           sol,
       );
     }, 0);
