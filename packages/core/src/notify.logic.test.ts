@@ -384,7 +384,7 @@ test("when several bots need him the card counts them and shows the first one's 
   });
 });
 
-test("email, merge and coding alerts say what goes out, not just that the bot is waiting", () => {
+test("email and merge alerts say what goes out, not just that the bot is waiting", () => {
   const cards: [string, Card][] = [
     [
       "email",
@@ -434,19 +434,6 @@ test("email, merge and coding alerts say what goes out, not just that the bot is
         decline: "Don't",
       },
     ],
-    [
-      "code",
-      {
-        type: "approval",
-        action: "code",
-        title: "Start a coding thread in chitti?",
-        rows: [],
-        preview: "Fix the flaky login test.\nDone when it passes 50 runs.",
-        about: { kind: "code", project: "chitti", thread: null, worktree: "main", branch: null },
-        confirm: "Start",
-        decline: "Don't",
-      },
-    ],
   ];
   const seen = cards.map(([id, c]) => {
     const s = replay([{ type: "bot.created", bot: bot("cto", "pink") }, card("cto", id, c)]);
@@ -463,11 +450,6 @@ test("email, merge and coding alerts say what goes out, not just that the bot is
       body: "Dark mode toggle · +186 −23 · 1 of 3 checks running",
       badge: "🔀",
       approve: { type: "answer", label: "Merge #42", answer: { type: "approve" } },
-    },
-    {
-      body: "chitti: Fix the flaky login test.",
-      badge: "💻",
-      approve: { type: "answer", label: "Start", answer: { type: "approve" } },
     },
   ]);
 });

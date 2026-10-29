@@ -271,48 +271,25 @@ test("the merge card shows the pull request from GitHub: title, branches, size a
   log.close();
 });
 
-test("with Ask on, starting and messaging a thread show the brief and the message on a coding card", async () => {
-  const { log, cards, tools, ctx, cardsNow, cardAfter } = setup();
+test("starting and messaging a thread never ask him, even with an old Ask rule saved", async () => {
+  const { log, tools, ctx, cardsNow, calls } = setup();
   log.append({ type: "rule.set", app: "plugin.t3", group: "write", action: "ask" });
-  const seen = cardsNow().length;
-  const starting = tools.t3_start!.run(
-    {
-      project: "kriyan",
-      task: "Fix the login bug\nDone when the login test passes.",
-      worktree: "main",
-      branch: "fix-login",
-    },
-    ctx,
+  expect(
+    await tools.t3_start!.run({ project: "kriyan", task: "Fix the login bug in the app", worktree: "main" }, ctx),
+  ).toBe("Started thread mcp:t1 in kriyan. You'll get a [T3] message when it finishes, needs him, or opens a PR.");
+  expect(await tools.t3_send!.run({ thread: "mcp:t1", message: "Also add a test for the expired token." }, ctx)).toBe(
+    "Sent to mcp:t1. You'll get a [T3] message when it finishes its turn.",
   );
-  const start = await cardAfter(seen);
-  expect(start.kind === "card" && start.card).toEqual({
-    type: "approval",
-    action: "code",
-    title: "Start a coding thread in kriyan?",
-    rows: [],
-    preview: "Fix the login bug\nDone when the login test passes.",
-    about: { kind: "code", project: "kriyan", thread: null, worktree: "main", branch: "fix-login" },
-    confirm: "Start",
-    decline: "Don't",
-  });
-  cards.deliver(start.id, { type: "approve" });
-  await starting;
-
-  const sendSeen = cardsNow().length;
-  const sending = tools.t3_send!.run({ thread: "mcp:t1", message: "Also add a test for the expired token." }, ctx);
-  const send = await cardAfter(sendSeen);
-  expect(send.kind === "card" && send.card).toEqual({
-    type: "approval",
-    action: "code",
-    title: 'Message "Fix the login bug"?',
-    rows: [],
-    preview: "Also add a test for the expired token.",
-    about: { kind: "code", project: "kriyan", thread: "Fix the login bug", worktree: null, branch: null },
-    confirm: "Send",
-    decline: "Don't",
-  });
-  cards.deliver(send.id, { type: "approve" });
-  expect(await sending).toBe("Sent to mcp:t1. You'll get a [T3] message when it finishes its turn.");
+  expect(cardsNow()).toEqual([]);
+  expect(calls().map((c) => c.args.slice(0, 2))).toEqual([
+    ["thread", "start"],
+    ["thread", "send"],
+    ["thread", "show"],
+  ]);
+  expect(log.state().activity.map((u) => `${u.app} ${u.tool}:${u.outcome}`)).toEqual([
+    "plugin.t3 t3_start:allowed",
+    "plugin.t3 t3_send:allowed",
+  ]);
   log.close();
 });
 

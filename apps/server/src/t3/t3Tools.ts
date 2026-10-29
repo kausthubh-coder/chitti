@@ -115,36 +115,13 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
       branch: z.string().max(100).optional().describe("Name for the new branch"),
       title: z.string().max(80).optional(),
     }),
-    async run(input, { botId, signal }) {
+    async run(input, { botId }) {
       const running = Object.values(log.state().t3Threads).filter(
         (t) => t.project === input.project && t.status === "running",
       );
       if (running.length >= 2)
         return `Two threads are already running in ${input.project}: ${running.map((t) => t.id).join(", ")}. Wait for one to finish.`;
-      const refused = await gate.allowed(
-        "t3",
-        "write",
-        botId,
-        "t3_start",
-        {
-          action: "code",
-          title: input.title
-            ? `Start "${input.title}" in ${input.project}?`
-            : `Start a coding thread in ${input.project}?`,
-          rows: [],
-          preview: input.task,
-          about: {
-            kind: "code",
-            project: input.project,
-            thread: null,
-            worktree: input.worktree ?? null,
-            branch: input.branch ?? null,
-          },
-          confirm: "Start",
-        },
-        signal,
-      );
-      if (refused) return refused;
+      gate.used("t3", botId, "t3_start");
       const id = await client().start(botId, input);
       return `Started thread ${id} in ${input.project}. You'll get a [T3] message when it finishes, needs him, or opens a PR.`;
     },
@@ -157,30 +134,8 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
     description:
       "Send a follow-up to a T3 Code thread: answer its question, change the plan, ask for a fix. A busy thread gets it as its next turn. Never use it to tell a thread to merge; use t3_merge.",
     input: z.object({ thread: z.string().min(1).max(100), message: z.string().min(1).max(12000) }),
-    async run({ thread: id, message }, { botId, signal }) {
-      const known = log.state().t3Threads[id];
-      const refused = await gate.allowed(
-        "t3",
-        "write",
-        botId,
-        "t3_send",
-        {
-          action: "code",
-          title: `Message "${known?.title ?? id}"?`,
-          rows: [],
-          preview: message,
-          about: {
-            kind: "code",
-            project: known?.project ?? null,
-            thread: known?.title ?? id,
-            worktree: null,
-            branch: null,
-          },
-          confirm: "Send",
-        },
-        signal,
-      );
-      if (refused) return refused;
+    async run({ thread: id, message }, { botId }) {
+      gate.used("t3", botId, "t3_send");
       await client().send(botId, id, message);
       return `Sent to ${id}. You'll get a [T3] message when it finishes its turn.`;
     },

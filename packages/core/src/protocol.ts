@@ -74,19 +74,12 @@ export type PullRequestFacts = z.infer<typeof PullRequestFacts>;
 export const ApprovalAbout = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("email"), email: EmailDraft }),
   z.object({ kind: z.literal("pr"), pr: PullRequestFacts, thread: z.string() }),
-  z.object({
-    kind: z.literal("code"),
-    project: z.string().nullable(),
-    thread: z.string().nullable(),
-    worktree: z.string().nullable(),
-    branch: z.string().nullable(),
-  }),
 ]);
 export type ApprovalAbout = z.infer<typeof ApprovalAbout>;
 
 export const ApprovalCard = z.object({
   type: z.literal("approval"),
-  action: z.enum(["pay", "submit", "send", "merge", "code", "other"]),
+  action: z.enum(["pay", "submit", "send", "merge", "other"]),
   title: z.string(),
   rows: z.array(z.tuple([z.string(), z.string()])),
   preview: z.string().max(12000).optional(),

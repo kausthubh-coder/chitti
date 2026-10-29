@@ -6,7 +6,6 @@
 - Approval: flag "Approve to pay/submit/send", rows, an optional "What will be submitted" box (`preview`, Markdown, scrolls), confirm and decline; approving adds the quiet line "You approved $12.20".
 - Email approval: "Approve to send email", From/To/Cc, then the subject and body (scrolls). Comes from a Gmail send through `use_account` or `request_approval` with `email`. Approving adds "You approved sending "<subject>"".
 - Merge approval: "Approve to merge", the PR box (repo #n, title, head → base, +/- lines, files, checks dot), Merge #n, Don't and GitHub. Approving adds "You approved merging PR #n".
-- Coding approval: "Approve to start coding" or "Approve a message to T3 Code", Project/Thread/Worktree/Branch rows and "The brief" or "The message". Shows only when T3 writes are set to Ask.
 - Blocked: "Needs you", a live preview of that bot's Chrome over `/browser/<botId>` for `screen: "tab"`, or `/api/screen.jpg` for native `screen: "desktop"` cards, Take over, "I approved it".
 - Take over: a full view of the bot's Chrome with title, URL, tab selector, Zoom, click, scroll, typing and Back; native desktop cards use Screen Sharing (`/vnc`, keychain item `box-dashboard-vnc`); Cancel releases without telling the bot, "Give back to <bot>" answers its card with how long he held it and resumes the bot. Browser take-over pauses only its bot and queues its incoming messages until hand-back. Desktop take-over pauses the bot holding apps. Other bot browsers keep going.
 - Watch: the monitor button in the chat header opens the same screen view-only, with Take over.
@@ -14,7 +13,7 @@
 
 ## How to get to it (user POV)
 
-Open the bot that needs you; the card is the last thing in its chat. In the lab seed: inbox has an email card above its question, cto has a merge card and a start-coding card.
+Open the bot that needs you; the card is the last thing in its chat. In the lab seed: inbox has an email card above its question, cto has a merge card.
 
 ## Driving it with Playwright
 

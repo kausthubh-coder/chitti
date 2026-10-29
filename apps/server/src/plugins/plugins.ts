@@ -11,6 +11,12 @@ export function pluginGate(log: EventLog, cards: Cards, newId: () => string) {
       const state = log.state();
       return pluginOn(state, id) && botMayUsePlugin(state.bots[botId]?.bot.apps ?? [], id);
     },
+    used(id: PluginId, botId: string, tool: string) {
+      log.append({
+        type: "tool.used",
+        use: { id: newId(), at: Date.now(), botId, app: pluginApp(id), tool, outcome: "allowed" },
+      });
+    },
     async allowed(
       id: PluginId,
       group: ToolGroup,

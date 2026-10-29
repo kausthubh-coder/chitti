@@ -2,7 +2,7 @@ import { approvalFlag, checksSummary, previewCaption } from "@chitti/core/approv
 import { nameOf } from "@chitti/core/bots.logic";
 import { phonePlugin } from "@chitti/core/phone.logic";
 import type { ApprovalCard, CardAnswer, ChatItemOf, PullRequestFacts } from "@chitti/core/protocol";
-import { ExternalLink, GitMerge, Hand, Mail, Monitor, Shield, Smartphone, SquareTerminal } from "lucide-react";
+import { ExternalLink, GitMerge, Hand, Mail, Monitor, Shield, Smartphone } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { client, useChitti } from "../../lib/store";
 import { Markdown } from "../../ui/Markdown";
@@ -195,24 +195,8 @@ function Approval({
   err: ReactNode;
 }) {
   const about = card.about;
-  const Icon =
-    card.action === "merge"
-      ? GitMerge
-      : card.action === "code"
-        ? SquareTerminal
-        : about?.kind === "email"
-          ? Mail
-          : Shield;
-  const facts = (
-    about?.kind === "code"
-      ? [
-          ["Project", about.project],
-          ["Thread", about.thread],
-          ["Worktree", about.worktree && `New, from ${about.worktree}`],
-          ["Branch", about.branch],
-        ]
-      : card.rows
-  ).filter((row): row is [string, string] => Boolean(row[1]));
+  const Icon = card.action === "merge" ? GitMerge : about?.kind === "email" ? Mail : Shield;
+  const facts = card.rows;
   return (
     <div className="msg card">
       <span className="flag">

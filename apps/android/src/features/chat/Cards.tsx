@@ -5,7 +5,7 @@ import { phonePlugin } from "@chitti/core/phone.logic";
 import type { ApprovalCard, CardAnswer, ChatItemOf, PullRequestFacts } from "@chitti/core/protocol";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
-import { ExternalLink, GitMerge, Hand, Mail, Shield, Smartphone, SquareTerminal } from "lucide-react-native";
+import { ExternalLink, GitMerge, Hand, Mail, Shield, Smartphone } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
@@ -302,25 +302,9 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
 function ApprovalBody({ card }: { card: ApprovalCard }) {
   const { c } = useTheme();
   const about = card.about;
-  const Icon =
-    card.action === "merge"
-      ? GitMerge
-      : card.action === "code"
-        ? SquareTerminal
-        : about?.kind === "email"
-          ? Mail
-          : Shield;
+  const Icon = card.action === "merge" ? GitMerge : about?.kind === "email" ? Mail : Shield;
   const panel = { borderRadius: 14, backgroundColor: c.bubble2, borderWidth: 1, borderColor: c.line };
-  const facts = (
-    about?.kind === "code"
-      ? [
-          ["Project", about.project],
-          ["Thread", about.thread],
-          ["Worktree", about.worktree && `New, from ${about.worktree}`],
-          ["Branch", about.branch],
-        ]
-      : card.rows
-  ).filter((row): row is [string, string] => Boolean(row[1]));
+  const facts = card.rows;
   const kv = (rows: [string, string][]) =>
     rows.map(([k, v]) => (
       <View key={k} style={{ flexDirection: "row", gap: 10 }}>
