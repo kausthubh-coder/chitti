@@ -214,6 +214,106 @@
   font: var(--t-meta);
   color: var(--ink3);
 }
+.cx .tray {
+  max-width: 680px;
+  margin: 0 auto 8px;
+  padding-left: 62px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  list-style: none;
+}
+.cx.phone .tray {
+  padding-left: 58px;
+}
+.cx .tray li {
+  position: relative;
+  flex: none;
+  height: 64px;
+  border-radius: 14px;
+  background: var(--field);
+  box-shadow: var(--float);
+  animation: cx-pop 180ms var(--out);
+}
+.cx .tray li.shot {
+  width: 64px;
+  overflow: hidden;
+}
+.cx .tray li.shot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cx .tray li.doc {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 220px;
+  padding: 0 40px 0 14px;
+  font: var(--t-meta);
+  color: var(--ink2);
+}
+.cx .tray li.doc span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .tray .x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgb(0 0 0 / 0.55);
+}
+.cx .tray .x::before {
+  content: "";
+  position: absolute;
+  inset: -10px;
+}
+.cx .col:has(.comp .tray) .chat,
+.cx .pscreen:has(.comp .tray) .chat {
+  padding-bottom: 200px;
+}
+.cx .msg:has(> .atts) {
+  flex-wrap: wrap;
+}
+.cx .msg .atts {
+  flex: 0 0 calc(100% + 20px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: -4px -10px 6px;
+}
+.cx .msg .atts:only-child {
+  margin-bottom: -4px;
+}
+.cx .msg .atts .shot {
+  display: block;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.cx .msg .atts .shot img {
+  display: block;
+  max-width: min(320px, 100%);
+  max-height: 240px;
+  object-fit: cover;
+}
+.cx .msg .atts .doc {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.12);
+  color: inherit;
+  font: var(--t-meta);
+}
 
 .cx .youmenu .themes {
   pointer-events: auto;

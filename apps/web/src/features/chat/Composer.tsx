@@ -1,6 +1,7 @@
 import { quoteOf, type Talk } from "@chitti/core/chat.logic";
-import { ArrowUp, Mic, Paperclip, Plus, Square, X } from "lucide-react";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import type { Attachment } from "@chitti/core/protocol";
+import { ArrowUp, FileText, Mic, Paperclip, Plus, Square, X } from "lucide-react";
+import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
 
 type Recognition = {
@@ -23,6 +24,17 @@ const Speech =
 
 const drafts = new Map<string, string>();
 
+type Pending = Attachment & { name: string; preview: string | null };
+const pendingDrafts = new Map<string, Pending[]>();
+
+const pastedName = (file: File, index: number) => {
+  const ext = file.type.split("/")[1]?.replace("jpeg", "jpg") ?? "png";
+  const d = new Date();
+  const two = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+  return `screenshot-${stamp}${index ? `-${index + 1}` : ""}.${ext}`;
+};
+
 export function Composer({
   botId,
   working,
@@ -38,6 +50,7 @@ export function Composer({
   const [listening, setListening] = useState(false);
   const [menu, setMenu] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [pending, setPending] = useState<Pending[]>(() => pendingDrafts.get(botId) ?? []);
   const area = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const recognition = useRef<Recognition | null>(null);
@@ -63,11 +76,23 @@ export function Composer({
     requestAnimationFrame(resize);
   };
 
+  const keep = (next: Pending[]) => {
+    setPending(next);
+    pendingDrafts.set(botId, next);
+  };
+
   const send = () => {
     const value = text.trim();
-    if (!value) return;
+    if (!value && !pending.length) return;
     update("");
-    client.send({ type: "chat.send", botId, text: value, ...(replying ? { replyTo: replying.id } : {}) });
+    keep([]);
+    client.send({
+      type: "chat.send",
+      botId,
+      text: value,
+      ...(pending.length ? { attachments: pending.map(({ path }) => ({ path })) } : {}),
+      ...(replying ? { replyTo: replying.id } : {}),
+    });
     onCancelReply();
   };
 
@@ -96,26 +121,63 @@ export function Composer({
     r.start();
   };
 
-  const upload = async (files: FileList | null) => {
+  const upload = async (files: { file: File; name: string }[]) => {
     setMenu(false);
-    const f = files?.[0];
-    if (!f) return;
-    setNote(`Uploading ${f.name}…`);
-    const res = await fetch(`/api/bots/${botId}/files?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
-    if (!res.ok) {
-      setNote(`Couldn't upload ${f.name}.`);
-      return;
+    if (!files.length) return;
+    setNote(files.length === 1 ? `Uploading ${files[0]!.name}…` : `Uploading ${files.length} files…`);
+    const added: Pending[] = [];
+    for (const { file, name } of files) {
+      const res = await fetch(`/api/bots/${botId}/files?name=${encodeURIComponent(name)}`, {
+        method: "POST",
+        body: file,
+      }).catch(() => null);
+      if (!res?.ok) {
+        setNote(`Couldn't upload ${name}.`);
+        keep([...(pendingDrafts.get(botId) ?? []), ...added]);
+        return;
+      }
+      const { path } = (await res.json()) as { path: string };
+      added.push({ path, name, preview: file.type.startsWith("image/") ? URL.createObjectURL(file) : null });
     }
-    const { path } = (await res.json()) as { path: string };
     setNote(null);
-    update(`${text ? `${text}\n` : ""}I put ${f.name} in your folder at ${path}.`);
+    keep([...(pendingDrafts.get(botId) ?? []), ...added]);
     area.current?.focus();
   };
 
-  const showSend = text.trim().length > 0;
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const images = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
+    if (!images.length) return;
+    e.preventDefault();
+    upload(
+      images.map((file, i) => ({
+        file,
+        name: file.name && file.name !== "image.png" ? file.name : pastedName(file, i),
+      })),
+    );
+  };
+
+  const showSend = text.trim().length > 0 || pending.length > 0;
   return (
     <div className="comp">
       {note ? <p className="compnote">{note}</p> : null}
+      {pending.length ? (
+        <ul className="tray" aria-label="Attachments">
+          {pending.map((a) => (
+            <li key={a.path} className={a.preview ? "shot" : "doc"}>
+              {a.preview ? <img src={a.preview} alt={a.name} /> : <FileText className="i s" />}
+              {a.preview ? null : <span>{a.name}</span>}
+              <button
+                type="button"
+                className="x"
+                aria-label={`Remove ${a.name}`}
+                onClick={() => keep(pending.filter((p) => p.path !== a.path))}
+              >
+                <X className="i s" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {replying ? (
         <div className="replyrow">
           <div className="replybar">
@@ -145,12 +207,21 @@ export function Composer({
               <button type="button" className="mi" onClick={() => file.current?.click()}>
                 <Paperclip className="i s" />
                 <span className="grow">
-                  Attach a file<span>It goes in {botId}'s folder</span>
+                  Attach screenshots or files<span>{botId} sees images; files go in its folder</span>
                 </span>
               </button>
             </div>
           ) : null}
-          <input ref={file} type="file" hidden onChange={(e) => upload(e.target.files)} />
+          <input
+            ref={file}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              upload(Array.from(e.target.files ?? [], (f) => ({ file: f, name: f.name })));
+              e.target.value = "";
+            }}
+          />
         </div>
         <div className="field">
           <textarea
@@ -161,6 +232,7 @@ export function Composer({
             aria-label={`Message ${botId}`}
             onChange={(e) => update(e.target.value)}
             onKeyDown={onKey}
+            onPaste={onPaste}
           />
           {showSend ? (
             <button type="button" className="mic send" onClick={send} aria-label="Send">

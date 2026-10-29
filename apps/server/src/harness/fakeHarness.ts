@@ -30,6 +30,9 @@ const heardText = (raw: string) =>
     .join("\n")
     .replace(/^\[msg \w+\] (?:Kausthubh replied to .*?": )?/m, "");
 
+const sawImages = (images: string[]) =>
+  images.length ? ` (saw ${images.length} ${images.length === 1 ? "image" : "images"})` : "";
+
 export class FakeHarness implements Harness {
   private counter = 0;
   readonly heard: string[] = [];
@@ -71,10 +74,7 @@ export class FakeHarness implements Harness {
     if (request.images.length) this.images.push(request.images);
     const tagged = TAG.exec(request.text);
     const text = heardText(request.text);
-    const saw = request.images.length
-      ? ` (saw ${request.images.length} ${request.images.length === 1 ? "image" : "images"})`
-      : "";
-    let reply: string | null = `(${this.name}) Got it: ${text}${saw}`;
+    let reply: string | null = `(${this.name}) Got it: ${text}${sawImages(request.images)}`;
     const ask = /^ask:\s*(.+?)\s*\|\s*(.+)$/im.exec(text);
     const approve = /^approve:\s*(.+)$/im.exec(text);
     const remember = /^remember:\s*(.+)$/im.exec(text);
@@ -177,7 +177,7 @@ export class FakeHarness implements Harness {
     const list = this.steered.get(session);
     if (!list) return false;
     if (images.length) this.images.push(images);
-    list.push(heardText(text));
+    list.push(heardText(text) + sawImages(images));
     return true;
   }
 

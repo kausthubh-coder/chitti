@@ -1,6 +1,6 @@
 import { MORE_EMOJI, myReaction, reactionGroups, replyLabel, TAPBACKS, type Talk } from "@chitti/core/chat.logic";
-import { HUMAN, type Quote } from "@chitti/core/protocol";
-import { Copy, Plus, Reply, SmilePlus } from "lucide-react";
+import { type Attachment, HUMAN, type Quote } from "@chitti/core/protocol";
+import { Copy, FileText, Plus, Reply, SmilePlus } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
 import { Markdown } from "../../ui/Markdown";
@@ -34,6 +34,29 @@ export function QuoteLine({ quote, by, present }: { quote: Quote; by: string; pr
       </span>
       <span className="qt">{quote.text}</span>
     </button>
+  );
+}
+
+const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
+
+function Attachments({ botId, attachments }: { botId: string; attachments: Attachment[] }) {
+  return (
+    <div className="atts">
+      {attachments.map((a) => {
+        const url = `/api/bots/${botId}/page/${a.path.split("/").map(encodeURIComponent).join("/")}`;
+        const name = a.path.split("/").at(-1) ?? a.path;
+        return IMAGE.test(a.path) ? (
+          <a key={a.path} className="shot" href={url} target="_blank" rel="noreferrer">
+            <img src={url} alt={name} loading="lazy" />
+          </a>
+        ) : (
+          <a key={a.path} className="doc" href={url} target="_blank" rel="noreferrer">
+            <FileText className="i s" />
+            <span>{name}</span>
+          </a>
+        );
+      })}
+    </div>
   );
 }
 
@@ -202,6 +225,9 @@ export function Message({
             openHere(true);
           }}
         >
+          {item.kind === "user" && item.attachments?.length ? (
+            <Attachments botId={item.botId} attachments={item.attachments} />
+          ) : null}
           {mine ? item.text : <Markdown text={item.text} botId={item.botId} />}
           {groups.length ? (
             <button
