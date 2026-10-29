@@ -37,6 +37,7 @@ export class FakeHarness implements Harness {
   private counter = 0;
   readonly heard: string[] = [];
   readonly images: string[][] = [];
+  readonly instructions: string[] = [];
   private steered = new Map<string, string[]>();
   limitsValue: Limits | null = null;
   contextTokens = 0;
@@ -71,6 +72,7 @@ export class FakeHarness implements Harness {
     await pause(this.delayMs, request.signal);
 
     this.heard.push(request.text);
+    this.instructions.push(request.instructions);
     if (request.images.length) this.images.push(request.images);
     const tagged = TAG.exec(request.text);
     const text = heardText(request.text);
