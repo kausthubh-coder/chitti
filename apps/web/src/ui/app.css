@@ -204,7 +204,7 @@
 .cx.phone .mic.send {
   width: 36px;
   height: 28px;
-  margin: 0 2px 2px 0;
+  margin: 0 2px 5px 0;
   border-radius: 14px;
 }
 .cx .mic.halt {
@@ -239,7 +239,7 @@
   list-style: none;
 }
 .cx.phone .tray {
-  padding-left: 50px;
+  padding-left: 56px;
 }
 .cx .tray li {
   position: relative;
@@ -547,7 +547,7 @@ html {
 }
 .cx.phone .comp textarea {
   min-height: 44px;
-  margin: -6px 0;
+  margin: -3px 0;
   padding: 11px 0;
 }
 
@@ -2251,4 +2251,11 @@ html {
 }
 .cx.phone .ptop.float:has(.stack) {
   padding-bottom: 44px;
+}
+
+.cx.phone .comp .mic:not(.send) {
+  margin-bottom: 3px;
+}
+.cx.phone .plusmenu {
+  bottom: 58px;
 }

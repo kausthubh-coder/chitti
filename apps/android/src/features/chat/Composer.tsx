@@ -116,7 +116,7 @@ export function Composer({
         }}
       >
         {replying ? (
-          <View style={{ width: "100%", paddingLeft: 50 }}>
+          <View style={{ width: "100%", paddingLeft: 56 }}>
             <View
               style={[
                 {
@@ -162,7 +162,7 @@ export function Composer({
           </View>
         ) : null}
         {note ? (
-          <View style={{ width: "100%", paddingLeft: 50 }}>
+          <View style={{ width: "100%", paddingLeft: 56 }}>
             <T v="meta" color={c.ink3}>
               {note}
             </T>
@@ -173,7 +173,7 @@ export function Composer({
             horizontal
             accessibilityLabel="Attachments"
             style={{ width: "100%" }}
-            contentContainerStyle={{ gap: 8, paddingLeft: 50 }}
+            contentContainerStyle={{ gap: 8, paddingLeft: 56 }}
           >
             {pending.map((a) => (
               <View key={a.path} style={[{ width: 64, height: 64, borderRadius: 14, overflow: "hidden" }, float]}>
@@ -201,15 +201,15 @@ export function Composer({
             ))}
           </ScrollView>
         ) : null}
-        <Fab label="Attach images" size={40} onPress={attach}>
+        <Fab label="Attach images" size={46} onPress={attach}>
           <Plus size={20} color={c.ink} strokeWidth={2} />
         </Fab>
         <View
           style={[
             {
               flex: 1,
-              minHeight: 40,
-              borderRadius: 20,
+              minHeight: 46,
+              borderRadius: 23,
               overflow: "hidden",
               backgroundColor: c.field,
               flexDirection: "row",
@@ -245,7 +245,7 @@ export function Composer({
                 flex: 1,
                 color: c.ink,
                 maxHeight: 140,
-                paddingVertical: 5,
+                paddingVertical: 8,
               },
             ]}
           />
@@ -258,7 +258,7 @@ export function Composer({
                 width: 36,
                 height: 28,
                 marginRight: 2,
-                marginBottom: 2,
+                marginBottom: 5,
                 borderRadius: 14,
                 alignItems: "center",
                 justifyContent: "center",
@@ -278,6 +278,7 @@ export function Composer({
               style={{
                 width: 32,
                 height: 32,
+                marginBottom: 3,
                 borderRadius: 16,
                 alignItems: "center",
                 justifyContent: "center",

@@ -1900,13 +1900,13 @@
   padding: 20px 14px 22px;
 }
 .cx.phone .comp .fab {
-  width: 40px;
-  height: 40px;
+  width: 46px;
+  height: 46px;
 }
 .cx.phone .comp .field {
-  min-height: 40px;
+  min-height: 46px;
   padding-left: 16px;
-  border-radius: 20px;
+  border-radius: 23px;
 }
 .cx.phone .mic {
   width: 32px;
