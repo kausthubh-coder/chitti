@@ -1,3 +1,4 @@
+import { nameOf } from "@chitti/core/bots.logic";
 import { summarize } from "@chitti/core/state.logic";
 import { ExternalLink, X } from "lucide-react";
 import { useEffect } from "react";
@@ -24,7 +25,7 @@ export function PageView({ botId, page }: { botId: string; page: string }) {
         {s ? <Avatar bot={s.bot} status={summarize(s).status} size={28} dot={false} /> : null}
         <div className="pvt">
           <b>{title}</b>
-          <span className="meta">{botId}'s page</span>
+          <span className="meta">{nameOf(state, botId)}'s page</span>
         </div>
         <span className="grow" />
         <a className="btn press" href={src} target="_blank" rel="noreferrer" aria-label="Open in a new tab">

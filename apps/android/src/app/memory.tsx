@@ -1,3 +1,4 @@
+import { botName } from "@chitti/core/bots.logic";
 import { proposalButtons, proposalTitle, untilLabel } from "@chitti/core/memory.logic";
 import { type Fact, TEAM } from "@chitti/core/protocol";
 import { Pencil, Pin, Trash2 } from "lucide-react-native";
@@ -233,7 +234,7 @@ export default function Memory() {
             <View key={s.bot.id} style={{ gap: 8 }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
                 <T v="label" style={{ fontSize: 15 }}>
-                  {s.bot.id}
+                  {botName(s.bot)}
                 </T>
                 <T v="meta" color={c.ink3}>
                   {pct}%

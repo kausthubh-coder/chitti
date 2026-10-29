@@ -1,3 +1,4 @@
+import { botName } from "@chitti/core/bots.logic";
 import { activity, dayLabel, firstUnread, isTalk, stepsLine, type Talk } from "@chitti/core/chat.logic";
 import type { BotState, ChatItem, Live } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
@@ -108,7 +109,7 @@ function ChatItems({
     );
   if (!streaming.length && activity(s, false))
     out.push(
-      <div key="typing" className="typing" role="status" aria-label={`${s.bot.id} is typing`}>
+      <div key="typing" className="typing" role="status" aria-label={`${botName(s.bot)} is typing`}>
         <i />
         <i />
         <i />
@@ -118,7 +119,7 @@ function ChatItems({
     out.push(
       <div key="hello" className="hello">
         <Avatar bot={s.bot} status="done" size={64} dot={false} />
-        <b>{s.bot.id}</b>
+        <b>{botName(s.bot)}</b>
         <span>{s.bot.about || "Tell it what it's for, and what to do first."}</span>
       </div>,
     );
@@ -207,6 +208,7 @@ export function ChatView({
       </div>
     );
   const status = summarize(s).status;
+  const name = botName(s.bot);
   const doing = activity(
     s,
     Object.values(live).some((l) => l.botId === botId),
@@ -223,11 +225,11 @@ export function ChatView({
         className="namepill"
         onClick={onInfo}
         aria-expanded={infoOpen}
-        aria-label={`${botId}: details`}
+        aria-label={`${name}: details`}
       >
         <Avatar bot={s.bot} status={status} size={32} dot={false} />
         <span className="names">
-          {botId}
+          {name}
           {doing ? <small>{doing}</small> : null}
         </span>
         {s.bot.task && !phone ? <span className="chip">{s.bot.task}</span> : null}
@@ -236,8 +238,8 @@ export function ChatView({
       <button
         type="button"
         className="fab"
-        aria-label={`Call ${botId}`}
-        title={onCall ? "You're on a call" : `Call ${botId}`}
+        aria-label={`Call ${name}`}
+        title={onCall ? "You're on a call" : `Call ${name}`}
         disabled={onCall}
         onClick={() => calls.start(botId)}
       >
@@ -246,8 +248,8 @@ export function ChatView({
       <button
         type="button"
         className="fab"
-        aria-label={`See ${botId}'s screen`}
-        title={`See ${botId}'s screen`}
+        aria-label={`See ${name}'s screen`}
+        title={`See ${name}'s screen`}
         onClick={() => watch(botId)}
       >
         <Monitor className="i" />
@@ -270,6 +272,7 @@ export function ChatView({
       ) : null}
       <Composer
         botId={botId}
+        name={name}
         working={Boolean(s.turn)}
         replying={s.items.find((i): i is Talk => i.id === replyTo && isTalk(i)) ?? null}
         onCancelReply={() => setReplyTo(null)}

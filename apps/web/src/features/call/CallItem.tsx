@@ -1,6 +1,8 @@
+import { nameOf } from "@chitti/core/bots.logic";
 import type { ChatItemOf } from "@chitti/core/protocol";
 import { Check, Phone, PhoneMissed, PhoneOff } from "lucide-react";
 import { useState } from "react";
+import { useChitti } from "../../lib/store";
 import { useCallSession } from "./CallLayer";
 import { calls } from "./callSession";
 
@@ -14,12 +16,14 @@ const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeri
 export function CallItem({ item }: { item: ChatItemOf<"call"> }) {
   const [open, setOpen] = useState(false);
   const session = useCallSession();
+  const { state } = useChitti();
+  const name = nameOf(state, item.botId);
   const missed = item.status === "missed" || item.status === "declined";
-  const who = item.from === "bot" ? `${item.botId} called you` : `You called ${item.botId}`;
+  const who = item.from === "bot" ? `${name} called you` : `You called ${name}`;
   const title =
     item.status === "ringing"
       ? item.from === "bot"
-        ? `${item.botId} is calling`
+        ? `${name} is calling`
         : "Calling…"
       : item.status === "live"
         ? "On a call"
@@ -46,7 +50,7 @@ export function CallItem({ item }: { item: ChatItemOf<"call"> }) {
         {title}
       </div>
       <div className="sub">
-        {item.status === "missed" ? `${item.botId} tried calling at ${time(item.at)}` : `${who} at ${time(item.at)}`}
+        {item.status === "missed" ? `${name} tried calling at ${time(item.at)}` : `${who} at ${time(item.at)}`}
       </div>
       {item.reason && missed ? <div className="why">“{item.reason}”</div> : null}
       {item.done.length ? (
@@ -63,7 +67,7 @@ export function CallItem({ item }: { item: ChatItemOf<"call"> }) {
         <ol className="transcript">
           {item.lines.map((l, i) => (
             <li key={i}>
-              <b>{l.role === "you" ? "You" : item.botId}</b> {l.text}
+              <b>{l.role === "you" ? "You" : name}</b> {l.text}
             </li>
           ))}
         </ol>

@@ -1,3 +1,4 @@
+import { botName } from "@chitti/core/bots.logic";
 import {
   botMayUsePhone,
   PHONE_GROUP_LABELS,
@@ -232,7 +233,7 @@ function Detail({
               >
                 <Avatar bot={b} status="done" size={18} dot={false} />
                 <T v="cap" color={on ? c.bg : c.ink2}>
-                  {b.id}
+                  {botName(b)}
                 </T>
               </Pressable>
             );

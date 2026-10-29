@@ -37,11 +37,13 @@ const pastedName = (file: File, index: number) => {
 
 export function Composer({
   botId,
+  name,
   working,
   replying,
   onCancelReply,
 }: {
   botId: string;
+  name: string;
   working: boolean;
   replying: Talk | null;
   onCancelReply: () => void;
@@ -182,7 +184,7 @@ export function Composer({
         <div className="replyrow">
           <div className="replybar">
             <div className="grow">
-              <b>Replying to {replying.kind === "user" ? "yourself" : botId}</b>
+              <b>Replying to {replying.kind === "user" ? "yourself" : name}</b>
               <span>{quoteOf(replying).text}</span>
             </div>
             <button type="button" className="x" onClick={onCancelReply} aria-label="Cancel reply">
@@ -207,7 +209,7 @@ export function Composer({
               <button type="button" className="mi" onClick={() => file.current?.click()}>
                 <Paperclip className="i s" />
                 <span className="grow">
-                  Attach screenshots or files<span>{botId} sees images; files go in its folder</span>
+                  Attach screenshots or files<span>{name} sees images; files go in its folder</span>
                 </span>
               </button>
             </div>
@@ -228,8 +230,8 @@ export function Composer({
             ref={area}
             rows={1}
             value={text}
-            placeholder={`Ask ${botId}`}
-            aria-label={`Message ${botId}`}
+            placeholder={`Ask ${name}`}
+            aria-label={`Message ${name}`}
             onChange={(e) => update(e.target.value)}
             onKeyDown={onKey}
             onPaste={onPaste}
@@ -243,7 +245,7 @@ export function Composer({
               type="button"
               className="mic"
               onClick={() => client.send({ type: "turn.stop", botId })}
-              aria-label={`Stop ${botId}`}
+              aria-label={`Stop ${name}`}
               title="Stop"
             >
               <Square className="i s" fill="currentColor" />

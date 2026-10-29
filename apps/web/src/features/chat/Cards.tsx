@@ -1,8 +1,9 @@
+import { nameOf } from "@chitti/core/bots.logic";
 import { phonePlugin } from "@chitti/core/phone.logic";
 import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
 import { Hand, Monitor, Shield, Smartphone } from "lucide-react";
 import { useState } from "react";
-import { client } from "../../lib/store";
+import { client, useChitti } from "../../lib/store";
 import { Markdown } from "../../ui/Markdown";
 import { takeOver, useScreenView, watch } from "../screen/screenStore";
 import { useBrowserStream } from "../screen/useBrowserStream";
@@ -83,6 +84,7 @@ export function LiveScreen({
 
 export function Card({ item, working }: { item: CardItem; working: boolean }) {
   const { busy, error, answer } = useAnswer(item);
+  const { state } = useChitti();
   const onTakeOver = () => takeOver(item.botId, item.id, item.card.type === "blocked" ? item.card.screen : "tab");
   const onWatch = () => watch(item.botId, item.card.type === "watch" ? item.card.screen : "tab");
   const c = item.card;
@@ -181,7 +183,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
           On your phone
         </span>
         <p className="t">
-          Let "{item.botId}" use {phonePlugin(c.plugin)?.name ?? c.plugin}?
+          Let "{nameOf(state, item.botId)}" use {phonePlugin(c.plugin)?.name ?? c.plugin}?
         </p>
         <p className="d">It wants to {c.action}.</p>
         {c.reason ? <p className="d">"{c.reason}"</p> : null}

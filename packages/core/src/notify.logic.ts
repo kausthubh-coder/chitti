@@ -1,4 +1,4 @@
-import { orderBots } from "./bots.logic.ts";
+import { botName, nameOf, orderBots } from "./bots.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
 import { type AppState, type Card, type ChatItem, HUMAN } from "./protocol.ts";
 import { openCard, summarize } from "./state.logic.ts";
@@ -9,7 +9,7 @@ export type ActivityPayload = {
   needs: number;
   title: string;
   chip: string;
-  lines: { botId: string; status: "need" | "work"; text: string }[];
+  lines: { botId: string; name: string; status: "need" | "work"; text: string }[];
   path: string;
 };
 
@@ -36,9 +36,9 @@ export function activityFor(state: AppState): ActivityPayload {
     needs.length && working.length
       ? `${needs.length} need${needs.length === 1 ? "s" : ""} you · ${working.length} working`
       : needs.length
-        ? `${needs.length === 1 ? `${needs[0]!.id} needs` : `${needs.length} bots need`} you`
+        ? `${needs.length === 1 ? `${needs[0]!.name} needs` : `${needs.length} bots need`} you`
         : working.length
-          ? `${working.length === 1 ? `${working[0]!.id} is` : `${working.length} bots are`} working`
+          ? `${working.length === 1 ? `${working[0]!.name} is` : `${working.length} bots are`} working`
           : "All caught up";
   return {
     active: bots.length > 0,
@@ -46,7 +46,9 @@ export function activityFor(state: AppState): ActivityPayload {
     needs: needs.length,
     title,
     chip: needs.length ? `${needs.length} need you` : working.length ? `${working.length} working` : "",
-    lines: bots.slice(0, 5).map((b) => ({ botId: b.id, status: b.status as "need" | "work", text: clip(b.line, 60) })),
+    lines: bots
+      .slice(0, 5)
+      .map((b) => ({ botId: b.id, name: b.name, status: b.status as "need" | "work", text: clip(b.line, 60) })),
     path: needs.length === 1 ? `/b/${needs[0]!.id}` : "/",
   };
 }
@@ -91,28 +93,28 @@ export function alertFor(state: AppState, botId: string): AlertPayload | null {
             : c.type === "login-phone"
               ? (c.reason ?? `Approve the sign-in for ${c.host}.`)
               : c.type === "login-permission"
-                ? (c.reason ?? `${botId} wants to use the login saved for ${c.host}.`)
+                ? (c.reason ?? `${botName(s.bot)} wants to use the login saved for ${c.host}.`)
                 : c.type === "phone-access"
-                  ? (c.reason ?? `${botId} wants to ${c.action}.`)
+                  ? (c.reason ?? `${botName(s.bot)} wants to ${c.action}.`)
                   : `Only typed on ${c.host}. The bot never sees it.`;
   return {
     id: item.id,
     botId,
     itemId: item.id,
     kind: c.type,
-    title: `${botId} needs you to ${what}`,
+    title: `${botName(s.bot)} needs you to ${what}`,
     body: clip(detail),
     path: `/b/${botId}`,
     approve: c.type === "approval",
   };
 }
 
-export function replyAlertFor(item: ChatItem): ReplyPayload | null {
+export function replyAlertFor(state: AppState, item: ChatItem): ReplyPayload | null {
   if (item.kind !== "bot" || !item.replyTo) return null;
   return {
     botId: item.botId,
     itemId: item.id,
-    title: `${item.botId} replied to ${item.replyTo.from === HUMAN ? "you" : "its message"}`,
+    title: `${nameOf(state, item.botId)} replied to ${item.replyTo.from === HUMAN ? "you" : "its message"}`,
     body: `Re: “${clip(item.replyTo.text, 60)}”`,
     path: `/b/${item.botId}`,
   };

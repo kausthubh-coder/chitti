@@ -1,3 +1,4 @@
+import { nameOf } from "@chitti/core/bots.logic";
 import { phonePlugin } from "@chitti/core/phone.logic";
 import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
 import * as LocalAuthentication from "expo-local-authentication";
@@ -6,7 +7,7 @@ import { Hand, Shield, Smartphone } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
-import { getClient, getServer } from "../../lib/store";
+import { getClient, getServer, useChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Button, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
@@ -122,6 +123,7 @@ export function LiveScreen({
 export function Card({ item, working }: { item: CardItem; working: boolean }) {
   const { c } = useTheme();
   const { busy, error, answer } = useAnswer(item);
+  const { state } = useChitti();
   const card = item.card;
   const box = {
     alignSelf: "flex-start" as const,
@@ -291,7 +293,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
           </T>
         </View>
         <T v="sub">
-          Let "{item.botId}" use {phonePlugin(card.plugin)?.name ?? card.plugin}?
+          Let "{nameOf(state, item.botId)}" use {phonePlugin(card.plugin)?.name ?? card.plugin}?
         </T>
         <T color={c.ink2}>It wants to {card.action}.</T>
         {card.reason ? <T color={c.ink2}>"{card.reason}"</T> : null}

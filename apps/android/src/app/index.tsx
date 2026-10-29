@@ -102,7 +102,7 @@ function BotRow({
       key={label}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${label} ${b.id}`}
+      accessibilityLabel={`${label} ${b.name}`}
       style={{ width: 84, alignItems: "center", justifyContent: "center", backgroundColor: background }}
     >
       <T v="label" color={color}>
@@ -139,7 +139,7 @@ function BotRow({
         ]}
         onAccessibilityAction={(e) => (e.nativeEvent.actionName === "stop" ? stop() : details())}
         accessibilityRole="button"
-        accessibilityLabel={`${b.id}, ${b.status === "need" ? "needs you" : b.status === "work" ? "working" : "done"}: ${b.line}`}
+        accessibilityLabel={`${b.name}, ${b.status === "need" ? "needs you" : b.status === "work" ? "working" : "done"}: ${b.line}`}
         android_ripple={{ color: c.select }}
         style={{
           flexDirection: "row",
@@ -154,7 +154,7 @@ function BotRow({
         <View style={{ flex: 1, gap: 2 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <T v="sub" lines={1}>
-              {b.id}
+              {b.name}
             </T>
             {b.state.bot.task ? <Chip>{b.state.bot.task}</Chip> : null}
             <View style={{ flex: 1 }} />

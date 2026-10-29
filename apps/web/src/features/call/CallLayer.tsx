@@ -1,3 +1,4 @@
+import { botName, nameOf } from "@chitti/core/bots.logic";
 import type { BotState, ChatItemOf } from "@chitti/core/protocol";
 import { openCard } from "@chitti/core/state.logic";
 import { ChevronDown, MessageCircle, Mic, MicOff, Phone, PhoneOff } from "lucide-react";
@@ -54,6 +55,7 @@ function Talking({ s, size }: { s: BotState; size: number }) {
 }
 
 function Captions({ call, captions }: { call: Call; captions: { you?: string; bot?: string } }) {
+  const { state } = useChitti();
   const last = (role: "you" | "bot") => [...call.lines].reverse().find((l) => l.role === role)?.text ?? "";
   const current = captions.bot ? "bot" : captions.you ? "you" : (call.lines.at(-1)?.role ?? "bot");
   const other = current === "bot" ? "you" : "bot";
@@ -61,7 +63,7 @@ function Captions({ call, captions }: { call: Call; captions: { you?: string; bo
     const text = (now ? captions[role] : "") || last(role);
     return text ? (
       <p key={role} className={`cline${now ? " now" : ""}`}>
-        <b>{role === "you" ? "You" : call.botId}</b>
+        <b>{role === "you" ? "You" : nameOf(state, call.botId)}</b>
         {text}
       </p>
     ) : null;
@@ -131,11 +133,11 @@ function InCall({ s, phone }: { s: BotState; phone: boolean }) {
   const pending = card && call && card.at >= call.at ? card : null;
   if (!phone)
     return (
-      <div className="callpip" role="dialog" aria-label={`Call with ${s.bot.id}`}>
+      <div className="callpip" role="dialog" aria-label={`Call with ${botName(s.bot)}`}>
         <div className="piphead">
           <Talking s={s} size={40} />
           <div>
-            <b>{s.bot.id}</b>
+            <b>{botName(s.bot)}</b>
             <span>{status}</span>
           </div>
         </div>
@@ -153,20 +155,20 @@ function InCall({ s, phone }: { s: BotState; phone: boolean }) {
           <i />
           <i />
         </span>
-        {s.bot.id} · {status}
+        {botName(s.bot)} · {status}
         <span className="grow" />
         Tap to return
       </button>
     );
   return (
-    <div className={`callscreen bot-${s.bot.color}`} role="dialog" aria-label={`Call with ${s.bot.id}`}>
+    <div className={`callscreen bot-${s.bot.color}`} role="dialog" aria-label={`Call with ${botName(s.bot)}`}>
       <div className="sbar-space" />
       <div className="calltop">
         <button type="button" className="fab" onClick={() => calls.minimize(true)} aria-label="Minimize call">
           <ChevronDown className="i" />
         </button>
         <div className="ttl">
-          <b>{s.bot.id}</b>
+          <b>{botName(s.bot)}</b>
           <span>{status}</span>
         </div>
         <span className="fab ghost" />
@@ -195,10 +197,10 @@ function Incoming({ s, call, phone }: { s: BotState; call: Call; phone: boolean 
   const answer = () => calls.answer(s.bot.id, call.id);
   if (!phone)
     return (
-      <div className="calltoast" role="alertdialog" aria-label={`${s.bot.id} is calling`}>
+      <div className="calltoast" role="alertdialog" aria-label={`${botName(s.bot)} is calling`}>
         <Avatar bot={s.bot} status="need" size={40} dot={false} />
         <div className="grow">
-          <b>{s.bot.id} is calling</b>
+          <b>{botName(s.bot)} is calling</b>
           <span>{call.reason}</span>
         </div>
         <button type="button" className="round no" onClick={decline} aria-label="Decline">
@@ -210,7 +212,11 @@ function Incoming({ s, call, phone }: { s: BotState; call: Call; phone: boolean 
       </div>
     );
   return (
-    <div className={`callscreen ringing bot-${s.bot.color}`} role="alertdialog" aria-label={`${s.bot.id} is calling`}>
+    <div
+      className={`callscreen ringing bot-${s.bot.color}`}
+      role="alertdialog"
+      aria-label={`${botName(s.bot)} is calling`}
+    >
       <div className="sbar-space" />
       <div className="ringlbl">
         <Phone className="i s" />
@@ -222,7 +228,7 @@ function Incoming({ s, call, phone }: { s: BotState; call: Call; phone: boolean 
         <span className="ring r3" />
         <Avatar bot={s.bot} status="need" size={128} dot={false} />
       </div>
-      <div className="ringwho">{s.bot.id}</div>
+      <div className="ringwho">{botName(s.bot)}</div>
       {call.reason ? <p className="ringwhy">“{call.reason}”</p> : null}
       <span className="grow" />
       <div className="quick">

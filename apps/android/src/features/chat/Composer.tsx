@@ -22,12 +22,14 @@ export function setDraft(botId: string, text: string) {
 
 export function Composer({
   botId,
+  name,
   working,
   onHeight,
   replying,
   onCancelReply,
 }: {
   botId: string;
+  name: string;
   working: boolean;
   onHeight: (height: number) => void;
   replying: Talk | null;
@@ -131,7 +133,7 @@ export function Composer({
             >
               <View style={{ flex: 1 }}>
                 <T v="cap" color={c.ink2}>
-                  Replying to {replying.kind === "user" ? "yourself" : botId}
+                  Replying to {replying.kind === "user" ? "yourself" : name}
                 </T>
                 <T v="meta" color={c.ink3} lines={1}>
                   {quoteOf(replying).text}
@@ -219,10 +221,10 @@ export function Composer({
             ref={input}
             value={text}
             onChangeText={update}
-            placeholder={`Ask ${botId}`}
+            placeholder={`Ask ${name}`}
             placeholderTextColor={c.ink3}
             multiline
-            accessibilityLabel={`Message ${botId}`}
+            accessibilityLabel={`Message ${name}`}
             style={[TYPE.body, { flex: 1, color: c.ink, maxHeight: 140, paddingVertical: 9 }]}
           />
           {showSend || !working ? (
@@ -247,7 +249,7 @@ export function Composer({
                 feel.stop();
                 getClient().send({ type: "turn.stop", botId });
               }}
-              accessibilityLabel={`Stop ${botId}`}
+              accessibilityLabel={`Stop ${name}`}
               style={{
                 width: 40,
                 height: 40,

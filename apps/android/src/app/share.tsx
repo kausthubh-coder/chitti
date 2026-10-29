@@ -1,3 +1,4 @@
+import { botName } from "@chitti/core/bots.logic";
 import { router, useLocalSearchParams } from "expo-router";
 import { Pressable } from "react-native";
 import { setDraft } from "../features/chat/Composer";
@@ -30,7 +31,7 @@ export default function Share() {
           accessibilityRole="button"
         >
           <Avatar bot={b.state.bot} status={b.status} size={36} ring={c.field} />
-          <T v="sub">{b.id}</T>
+          <T v="sub">{botName(b.state.bot)}</T>
         </Pressable>
       ))}
     </Sheet>

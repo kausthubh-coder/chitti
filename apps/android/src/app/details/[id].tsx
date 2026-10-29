@@ -1,3 +1,4 @@
+import { botName } from "@chitti/core/bots.logic";
 import { crewLine } from "@chitti/core/crew.logic";
 import { TEAM } from "@chitti/core/protocol";
 import { describeSchedule } from "@chitti/core/schedule.logic";
@@ -19,6 +20,8 @@ export default function Details() {
   const { c } = useTheme();
   const { state } = useChitti();
   const s = state.bots[id];
+  const [name, setName] = useState(s?.bot.name ?? "");
+  const [nameError, setNameError] = useState<string | null>(null);
   const [about, setAbout] = useState(s?.bot.about ?? "");
   const [instructions, setInstructions] = useState(s?.bot.instructions ?? "");
   const [showAbout, setShowAbout] = useState(false);
@@ -29,16 +32,48 @@ export default function Details() {
   const facts = Object.values(state.facts);
   const mine = facts.filter((f) => f.scope === id).length;
   const shared = facts.filter((f) => f.scope === TEAM).length;
+  const rename = async () => {
+    if (name.trim() === (s.bot.name ?? "")) return;
+    const result = await getClient().send({ type: "bot.update", botId: id, patch: { name: name.trim() } });
+    setNameError(result.ok ? null : result.error);
+    if (result.ok) feel.commit();
+  };
   return (
     <Sheet>
       <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
         <Avatar bot={s.bot} status={summarize(s).status} size={56} ring={c.field} />
         <View style={{ flex: 1 }}>
-          <T v="title">{id}</T>
+          <T v="title">{botName(s.bot)}</T>
           <T v="meta" color={c.ink3}>
-            {crewLine(s)}
+            {s.bot.name ? `${id} · ${crewLine(s)}` : crewLine(s)}
           </T>
         </View>
+      </View>
+      <View style={{ gap: 8 }}>
+        <T v="cap" color={c.ink3}>
+          Name
+        </T>
+        <TextInput
+          value={name}
+          onChangeText={(v) => {
+            setName(v);
+            setNameError(null);
+          }}
+          onBlur={rename}
+          onSubmitEditing={rename}
+          returnKeyType="done"
+          maxLength={40}
+          placeholder={id}
+          placeholderTextColor={c.ink3}
+          accessibilityLabel="Name"
+          style={[
+            TYPE.body,
+            { minHeight: 48, borderRadius: 14, backgroundColor: c.bubble, paddingHorizontal: 14, color: c.ink },
+          ]}
+        />
+        <T v="meta" color={nameError ? c.need : c.ink3}>
+          {nameError ?? `Leave it empty to go back to ${id}.`}
+        </T>
       </View>
       <View style={{ gap: 6 }}>
         <Pressable
@@ -178,7 +213,7 @@ export default function Details() {
         <View style={{ flexDirection: "row", gap: 8 }}>
           <Button
             primary
-            title={`Delete ${id} and its chat`}
+            title={`Delete ${botName(s.bot)} and its chat`}
             onPress={async () => {
               feel.warn();
               const r = await getClient().send({ type: "bot.delete", botId: id });

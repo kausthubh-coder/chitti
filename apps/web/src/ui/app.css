@@ -1918,3 +1918,28 @@ html {
   opacity: 0.5;
   cursor: default;
 }
+.cx .phead .grow > b {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cx .phead .grow > b .btn.ico {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  color: var(--ink3);
+}
+.cx .phead .rename {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.cx .phead .rename .in {
+  font: var(--t-sub);
+  font-size: 18px;
+}
+.cx .phead .rename .err {
+  font-size: 14px;
+}

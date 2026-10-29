@@ -1,7 +1,9 @@
+import { nameOf } from "@chitti/core/bots.logic";
 import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
 import { Eye, EyeOff, KeyRound, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useChitti } from "../../lib/store";
 import { takeOver } from "../screen/screenStore";
 
 type SignInItem = ChatItemOf<"card">;
@@ -197,6 +199,7 @@ export function SignInCard({
   answer: (key: string, value: CardAnswer) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
+  const { state } = useChitti();
   const c = item.card;
   const err = error ? (
     <p className="err" role="alert">
@@ -245,7 +248,7 @@ export function SignInCard({
     return (
       <div className="msg card">
         <p className="t">
-          Let "{item.botId}" use your {c.site} login?
+          Let "{nameOf(state, item.botId)}" use your {c.site} login?
         </p>
         <p className="d">{c.owner ? `It was saved by "${c.owner}".` : `It's saved for ${c.host}.`}</p>
         {c.reason ? <p className="d">"{c.reason}"</p> : null}
