@@ -80,18 +80,20 @@ export function SignInCard({
   busy,
   error,
   answer,
+  wide,
 }: {
   item: CardItem;
   busy: string | null;
   error: string | null;
   answer: (key: string, value: CardAnswer) => Promise<void>;
+  wide: boolean;
 }) {
   const { c } = useTheme();
   const { state } = useChitti();
   const card = item.card;
   const box = {
     alignSelf: "flex-start" as const,
-    width: "92%" as const,
+    width: wide ? ("100%" as const) : ("92%" as const),
     padding: 14,
     gap: 12,
     borderRadius: 22,
