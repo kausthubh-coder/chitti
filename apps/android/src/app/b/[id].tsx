@@ -94,24 +94,6 @@ function Typing({ name }: { name: string }) {
   );
 }
 
-function Undo({ factId }: { factId: string }) {
-  const { c } = useTheme();
-  const { state } = useChitti();
-  if (!state.facts[factId]) return null;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      hitSlop={12}
-      onPress={() => getClient().send({ type: "fact.remove", factId })}
-      style={{ paddingHorizontal: 6 }}
-    >
-      <T v="meta" color={c.ink} style={{ textDecorationLine: "underline" }}>
-        Undo
-      </T>
-    </Pressable>
-  );
-}
-
 const HANDOFF_LABEL = {
   asked: { open: "Talking to", done: "Talked to" },
   helped: { open: "Helping", done: "Helped" },
@@ -229,7 +211,6 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
           <T v="meta" color={c.ink3} style={{ flexShrink: 1, textAlign: "center" }}>
             {item.text}
           </T>
-          {item.factId ? <Undo factId={item.factId} /> : null}
         </View>
       );
     case "steps": {

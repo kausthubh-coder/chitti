@@ -205,6 +205,10 @@ function answerHandoffNote(state: AppState, botId: string, handoffId: string, te
   return { ...state, bots: { ...state.bots, [botId]: { ...s, items } } };
 }
 
+function isMemoryNote(item: ChatItem) {
+  return item.kind === "note" && (item.text.startsWith("Remembered: ") || item.text.startsWith("Updated memory: "));
+}
+
 function memoryChanged(changes: AppState["memoryChanges"], seq: number, factId: string, ...scopes: string[]) {
   return { ...changes, [factId]: { seq, scopes: [...new Set([...(changes[factId]?.scopes ?? []), ...scopes])] } };
 }
@@ -221,6 +225,7 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       return { ...s, bot: name ? { ...bot, name } : bot };
     }
     case "item.added":
+      if (isMemoryNote(event.item)) return s;
       return { ...s, items: [...s.items.filter((i) => i.id !== event.item.id), event.item].slice(-ITEMS_KEPT) };
     case "steps.updated":
       return mapItem(s, event.itemId, (i) => (i.kind === "steps" ? { ...i, steps: event.steps, open: event.open } : i));

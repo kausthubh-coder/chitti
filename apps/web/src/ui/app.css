@@ -1297,18 +1297,6 @@ html {
   padding: 6px 12px;
   text-align: center;
 }
-.cx .note .undo {
-  font: inherit;
-  color: var(--ink);
-  background: none;
-  border: 0;
-  padding: 12px 8px;
-  margin: -12px 0;
-  min-width: 44px;
-  min-height: 44px;
-  text-decoration: underline;
-  cursor: pointer;
-}
 .cx .handoff {
   align-self: center;
   display: flex;

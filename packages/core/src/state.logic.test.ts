@@ -230,6 +230,26 @@ const saidAt = (id: string, at: number, text: string): EventBody => ({
   item: { kind: "user", id, botId: "inbox", at, text },
 });
 
+test("memory lines saved in older chats stay out of the chat; other notes still show", () => {
+  const note = (id: string, text: string) =>
+    ({ type: "item.added", item: { kind: "note", id, botId: "inbox", at: 2000, text } }) as const;
+  const s = replay([
+    { type: "bot.created", bot },
+    note("n1", "Remembered: He wants dentist visits on Saturday mornings."),
+    note("n2", "Updated memory: His dentist is Dr. Patel."),
+    note("n3", "Chitti restarted for an update; picking up where it left off."),
+  ]);
+  expect(s.bots.inbox!.items).toEqual([
+    {
+      kind: "note",
+      id: "n3",
+      botId: "inbox",
+      at: 2000,
+      text: "Chitti restarted for an update; picking up where it left off.",
+    },
+  ]);
+});
+
 test("a question he answers by writing in the chat has ended, so the bot stops needing him for it", () => {
   const asked = replay([{ type: "bot.created", bot }, cardAt("q1", 2000, webAssign)]);
   expect(endedCards(asked.bots.inbox!)).toEqual([]);

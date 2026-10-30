@@ -377,7 +377,6 @@ export const ChatItem = z.discriminatedUnion("kind", [
     ...ItemBase,
     kind: z.literal("note"),
     text: z.string(),
-    factId: z.string().optional(),
     handoff: NoteHandoff.optional(),
   }),
   z.object({
