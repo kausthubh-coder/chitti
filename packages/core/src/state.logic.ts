@@ -207,6 +207,8 @@ const RETIRED_STEPS = [
   "You entered the code",
   "You had the Mac for ",
   "You handled it on your side",
+  "You let ",
+  "You approved merging PR ",
 ];
 
 function isRetired(item: ChatItem) {

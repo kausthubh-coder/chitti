@@ -1,5 +1,5 @@
 import { pickedText } from "@chitti/core/chat.logic";
-import type { Card, CardAnswer, ChatItem } from "@chitti/core/protocol";
+import type { ApprovalCard, Card, CardAnswer, ChatItem } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
@@ -37,22 +37,14 @@ export function answerForModel(card: Card, answer: CardAnswer): string {
 export function answerItem(card: Card, answer: CardAnswer, botId: string, id: string, at: number): ChatItem | null {
   if (answer.type === "option" && card.type === "question")
     return { kind: "user", id, botId, at, text: pickedText(card, answer.key) };
-  const title =
-    answer.type === "login-permission" || answer.type === "access"
-      ? answer.decision === "no"
-        ? "You said no"
-        : `You let ${botId} use it ${answer.decision === "once" ? "once" : "from now on"}`
-      : answer.type === "approve"
-        ? approvedLine(card)
-        : answer.type === "decline"
-          ? "You said no"
-          : null;
+  if (card.type !== "approval" || !LINE_AFTER.has(card.action)) return null;
+  const title = answer.type === "approve" ? approvedLine(card) : answer.type === "decline" ? "You said no" : null;
   return title ? { kind: "steps", id, botId, at, steps: [{ kind: "you", title }], open: false } : null;
 }
 
-function approvedLine(card: Card): string {
-  if (card.type !== "approval") return "You approved";
-  if (card.about?.kind === "pr") return `You approved merging PR #${card.about.pr.number}`;
+const LINE_AFTER = new Set<ApprovalCard["action"]>(["pay", "submit", "send"]);
+
+function approvedLine(card: ApprovalCard): string {
   if (card.about?.kind === "email") return `You approved sending "${card.about.email.subject}"`;
   if (card.action === "pay") return `You approved ${card.confirm.replace(/^Pay\b\s*/i, "")}`.trim();
   return "You approved";

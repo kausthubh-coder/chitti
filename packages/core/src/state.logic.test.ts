@@ -297,6 +297,8 @@ test("lines older versions wrote that Chitti no longer shows stay out of the cha
     yours("y4", "You entered the code"),
     yours("y5", "You had the Mac for 2:10, then gave it back"),
     yours("y6", "You handled it on your side"),
+    yours("y8", "You let school use it once"),
+    yours("y9", "You approved merging PR #42"),
     note("n6", "Chitti restarted for an update; picking up where it left off."),
     yours("y7", "You approved $48.00 to Bright Smiles Dental"),
     { type: "item.added", item: { kind: "steps", id: "w1", botId: "inbox", at: 2000, steps: [], open: true } },
