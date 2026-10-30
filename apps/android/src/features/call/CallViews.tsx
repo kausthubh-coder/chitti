@@ -152,7 +152,7 @@ function Control({
         ]}
       >
         {children}
-        <GlassSheen radius={28} press={squish.press} />
+        <GlassSheen radius={28} press={squish.press} keepSheen />
       </Animated.View>
       <T v="meta" color={c.ink3}>
         {label}

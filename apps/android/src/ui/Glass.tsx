@@ -364,13 +364,21 @@ export function useGlassPress(grow: [number, number] = [1.12, 1.05], squash: [nu
   };
 }
 
-export function GlassSheen({ radius, press }: { radius: number; press?: SharedValue<number> }) {
+export function GlassSheen({
+  radius,
+  press,
+  keepSheen = false,
+}: {
+  radius: number;
+  press?: SharedValue<number>;
+  keepSheen?: boolean;
+}) {
   const { dark } = useTheme();
   const glass = useGlass();
   const glow = useAnimatedStyle(() => ({ opacity: 0.6 + 0.4 * Math.max(0, press?.value ?? 0) }));
   const critlyHeld = useAnimatedStyle(() => ({ opacity: 0.45 * Math.max(0, press?.value ?? 0) }));
   const plainHeld = useAnimatedStyle(() => ({ opacity: Math.max(0, press?.value ?? 0) }));
-  if (glass === "critly")
+  if (glass === "critly" && !keepSheen)
     return (
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius }, critlyHeld]}>
         <Svg width="100%" height="100%">

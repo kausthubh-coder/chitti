@@ -127,7 +127,7 @@
   box-shadow: none;
   opacity: 0;
 }
-[data-glass="critly"] .cx :is(.btn:not(.ico, .ghost), .callctl .k)::before {
+[data-glass="critly"] .cx .btn:not(.ico, .ghost)::before {
   background: radial-gradient(circle at 50% 50%, var(--bubble-glow), transparent 70%);
   box-shadow: none;
   opacity: 0;
@@ -148,12 +148,12 @@
 [data-glass="critly"] .cx :is(.fab, .namepill):active:not(:disabled)::before {
   opacity: 0.85;
 }
-[data-glass="critly"] .cx .btn:not(.ico, .ghost):active:not(:disabled)::before,
-[data-glass="critly"] .cx .callctl button:active > .k::before {
+[data-glass="critly"] .cx .btn:not(.ico, .ghost):active:not(:disabled)::before {
   opacity: 0.4;
 }
 
 [data-glass="critly"] .cx .seg3.glassseg::before {
+  --bubble-rim: inherit;
   top: 2px;
   bottom: 2px;
   background:
