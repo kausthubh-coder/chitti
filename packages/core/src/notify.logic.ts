@@ -222,7 +222,8 @@ export function activityFor(state: AppState): ActivityPayload {
   const needs = bots.filter((b) => b.status === "need");
   const working = bots.filter((b) => b.status === "work");
   const doing = (s: BotState) => activity(s, false) ?? "working…";
-  const saysOnlyDoing = (b: (typeof bots)[number]) => b.line === "Working…" || b.line.toLowerCase() === doing(b.s);
+  const saysOnlyDoing = (b: (typeof bots)[number]) =>
+    b.line === "Working…" || b.line.toLowerCase() === doing(b.s).toLowerCase();
   const workLine = (b: (typeof bots)[number]) =>
     saysOnlyDoing(b) ? doing(b.s) : `${doing(b.s)} ${b.line.replace(/…$/, "")}`;
   const front = needs[0] ?? working[0];
