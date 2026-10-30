@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-- Sidebar: logo, search (Ctrl K), new bot; bots sorted needs-you, working, done; at the bottom your row (K, name, "on this Mac" or your Tailscale login) opens the menu with the Mac dashboard, T3 Code and Theme, and the gear opens Settings; status dot on the blob; blobs breathe, blink, bob, hop and watch the pointer.
+- Sidebar: logo, search (Ctrl K), new bot; bots sorted needs-you, working, done; at the bottom your row (K, name, "on this Mac" or your Tailscale login) opens the menu with the Mac dashboard, T3 Code and Theme, and the gear opens Settings (its Appearance section holds the Glass UI (Beta) switch: off by default, saved per browser in localStorage `chitti-glass`; on sets `data-glass="bubble"` on `<html>` and turns every glass surface into bubble glass, with refraction on Chromium and frost plus the bubble rim on Safari and Firefox); status dot on the blob; blobs breathe, blink, bob, hop and watch the pointer.
 - New bot sheet: name (lowercase, digits, dashes), what it's for, apps it can use, template and memoryFrom selections.
 - Details pane (click the name pill): the name with a pencil to rename it (Enter or blur saves, Escape cancels, empty goes back to the id; a name or id another bot has is refused), what it's for under the name (click it to edit; Enter or blur saves, Escape cancels; empty shows Add what it's for), Instructions with Save instructions and Cancel shown only after an edit (Save regenerates the bot's AGENTS.md), routines, apps, the bot's chosen skills (Choose skills opens the full picker), memory and delete.
 - Phone (≤700px): list with logo header, round floating buttons; chat with a floating back button.

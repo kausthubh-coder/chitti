@@ -20,8 +20,8 @@ import {
   withTiming,
 } from "react-native-reanimated";
 import { feel } from "../lib/haptics";
-import { TYPE, useTheme } from "../lib/theme";
-import { GLIDE, LENS, SETTLE } from "./Glass";
+import { TYPE, useBubble, useTheme } from "../lib/theme";
+import { BubbleRim, GLIDE, LENS, SETTLE } from "./Glass";
 import { T } from "./kit";
 
 const FIGTREE_MEDIUM = require("@expo-google-fonts/figtree/500Medium/Figtree_500Medium.ttf");
@@ -44,6 +44,7 @@ export function GlassSegments<V extends string>({
   role?: AccessibilityRole;
 }) {
   const { c, dark } = useTheme();
+  const bubble = useBubble();
   const still = useReducedMotion();
   const dpr = PixelRatio.get();
   const font = useFont(FIGTREE_MEDIUM, TYPE.cap.fontSize * PixelRatio.getFontScale());
@@ -86,6 +87,7 @@ export function GlassSegments<V extends string>({
   }));
   const shineEnd = useDerivedValue(() => vec(0, ry.value + rh.value * 0.6));
   const shineStart = useDerivedValue(() => vec(0, ry.value));
+  const thumbCenter = useDerivedValue(() => vec(rx.value + rw.value / 2, ry.value + rh.value / 2));
 
   return (
     <View
@@ -103,7 +105,14 @@ export function GlassSegments<V extends string>({
     >
       {font && box ? (
         <Canvas pointerEvents="none" style={{ position: "absolute", left: -1, top: -1, width: size.w, height: size.h }}>
-          <RoundedRect x={rx} y={ry} width={rw} height={rh} r={radius} color={c.bg} />
+          <RoundedRect
+            x={rx}
+            y={ry}
+            width={rw}
+            height={rh}
+            r={radius}
+            color={bubble ? (dark ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.82)") : c.bg}
+          />
           <Group transform={[{ scale: 1 / dpr }]}>
             <Group
               transform={[{ scale: dpr }]}
@@ -137,7 +146,20 @@ export function GlassSegments<V extends string>({
               colors={[dark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.5)", "rgba(255,255,255,0)"]}
             />
           </RoundedRect>
-          <RoundedRect x={rx} y={ry} width={rw} height={rh} r={radius} color={c.line2} style="stroke" strokeWidth={1} />
+          {bubble ? (
+            <BubbleRim x={rx} y={ry} width={rw} height={rh} r={radius} center={thumbCenter} dark={dark} />
+          ) : (
+            <RoundedRect
+              x={rx}
+              y={ry}
+              width={rw}
+              height={rh}
+              r={radius}
+              color={c.line2}
+              style="stroke"
+              strokeWidth={1}
+            />
+          )}
         </Canvas>
       ) : null}
       {segments.map((s) => (

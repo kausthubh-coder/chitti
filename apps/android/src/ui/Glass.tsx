@@ -6,10 +6,13 @@ import {
   RoundedRect,
   RuntimeShader,
   Skia,
+  RadialGradient as SkiaRadial,
+  SweepGradient,
+  type Vector,
   vec,
 } from "@shopify/react-native-skia";
 import { BlurView } from "expo-blur";
-import { createContext, type RefObject, useContext, useEffect, useRef } from "react";
+import { createContext, type RefObject, useContext, useEffect, useRef, useState } from "react";
 import { PixelRatio, Pressable, StyleSheet, View } from "react-native";
 import Animated, {
   interpolateColor,
@@ -24,7 +27,7 @@ import Animated, {
 } from "react-native-reanimated";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { feel } from "../lib/haptics";
-import { useTheme } from "../lib/theme";
+import { useBubble, useTheme } from "../lib/theme";
 
 export const SETTLE = { stiffness: 560, damping: 26, mass: 1 };
 export const GLIDE = { stiffness: 420, damping: 30, mass: 1 };
@@ -48,9 +51,136 @@ half4 main(float2 p) {
 
 export const BlurTarget = createContext<RefObject<View | null> | null>(null);
 
+const FILM_LIGHT = [
+  "rgba(120,190,255,0.5)",
+  "rgba(190,140,255,0.45)",
+  "rgba(255,140,190,0.4)",
+  "rgba(255,205,130,0.4)",
+  "rgba(160,235,170,0.45)",
+  "rgba(120,190,255,0.5)",
+];
+const FILM_DARK = [
+  "rgba(120,190,255,0.3)",
+  "rgba(190,140,255,0.27)",
+  "rgba(255,140,190,0.24)",
+  "rgba(255,205,130,0.24)",
+  "rgba(160,235,170,0.27)",
+  "rgba(120,190,255,0.3)",
+];
+const GLINT_AT = [0, 0.07, 0.125, 0.18, 0.56, 0.625, 0.69, 1];
+
+function glints(dark: boolean) {
+  const hi = dark ? "rgba(255,255,255,0.6)" : "rgba(255,255,255,0.95)";
+  const lo = dark ? "rgba(255,255,255,0.4)" : "rgba(255,255,255,0.75)";
+  const clear = "rgba(255,255,255,0)";
+  return [clear, clear, lo, clear, clear, hi, clear, clear];
+}
+
+type Num = number | SharedValue<number>;
+
+export function BubbleRim({
+  x,
+  y,
+  width,
+  height,
+  r,
+  center,
+  dark,
+}: {
+  x: Num;
+  y: Num;
+  width: Num;
+  height: Num;
+  r: Num;
+  center: Vector | SharedValue<Vector>;
+  dark: boolean;
+}) {
+  return (
+    <Group>
+      <RoundedRect x={x} y={y} width={width} height={height} r={r} style="stroke" strokeWidth={1.4}>
+        <SweepGradient c={center} colors={dark ? FILM_DARK : FILM_LIGHT} />
+      </RoundedRect>
+      <RoundedRect x={x} y={y} width={width} height={height} r={r} style="stroke" strokeWidth={2.2}>
+        <SweepGradient c={center} colors={glints(dark)} positions={GLINT_AT} />
+      </RoundedRect>
+    </Group>
+  );
+}
+
+function BubbleFilm({ radius, dense }: { radius: number; dense: boolean }) {
+  const { dark } = useTheme();
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const { w, h } = size;
+  const milk = dark
+    ? ["rgba(255,255,255,0.09)", "rgba(255,255,255,0.03)"]
+    : dense
+      ? ["rgba(255,255,255,0.9)", "rgba(255,255,255,0.68)"]
+      : ["rgba(255,255,255,0.74)", "rgba(255,255,255,0.3)"];
+  return (
+    <View
+      pointerEvents="none"
+      style={StyleSheet.absoluteFill}
+      onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
+    >
+      {w && h ? (
+        <Canvas style={StyleSheet.absoluteFill}>
+          <RoundedRect x={0} y={0} width={w} height={h} r={radius}>
+            <SkiaRadial c={vec(w / 2, h * 0.48)} r={Math.max(w, h) * 0.6} colors={milk} />
+          </RoundedRect>
+          <BubbleRim
+            x={1.5}
+            y={1.5}
+            width={w - 3}
+            height={h - 3}
+            r={Math.max(radius - 1.5, 0)}
+            center={vec(w / 2, h / 2)}
+            dark={dark}
+          />
+          <RoundedRect
+            x={0.25}
+            y={0.25}
+            width={w - 0.5}
+            height={h - 0.5}
+            r={radius}
+            style="stroke"
+            strokeWidth={0.5}
+            color={dark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)"}
+          />
+        </Canvas>
+      ) : null}
+    </View>
+  );
+}
+
 export function LiquidFill({ radius, fill }: { radius: number; fill?: string }) {
   const target = useContext(BlurTarget);
   const { c, dark } = useTheme();
+  const bubble = useBubble();
+  if (bubble)
+    return (
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: "hidden" }]}>
+        {target ? (
+          <BlurView
+            blurTarget={target}
+            blurMethod="dimezisBlurViewSdk31Plus"
+            intensity={dark ? 36 : 40}
+            tint={dark ? "dark" : "light"}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+        {dark ? (
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: target ? `${c.field}${fill === "e0" ? "cc" : "80"}` : c.field },
+            ]}
+          />
+        ) : target ? null : (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: c.field }]} />
+        )}
+        <BubbleFilm radius={radius} dense={fill === "e0"} />
+      </View>
+    );
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: "hidden" }]}>
       {target ? (
@@ -77,8 +207,10 @@ export function LiquidFill({ radius, fill }: { radius: number; fill?: string }) 
   );
 }
 
-export function useGlassPress(swell: [number, number] = [1.12, 1.05]) {
+export function useGlassPress(grow: [number, number] = [1.12, 1.05]) {
   const still = useReducedMotion();
+  const bubble = useBubble();
+  const swell: [number, number] = bubble ? [1.06, 0.9] : grow;
   const press = useSharedValue(0);
   const style = useAnimatedStyle(() => ({
     transform: [{ scaleX: 1 + (swell[0] - 1) * press.value }, { scaleY: 1 + (swell[1] - 1) * press.value }],
@@ -97,7 +229,23 @@ export function useGlassPress(swell: [number, number] = [1.12, 1.05]) {
 
 export function GlassSheen({ radius, press }: { radius: number; press?: SharedValue<number> }) {
   const { dark } = useTheme();
+  const bubble = useBubble();
   const glow = useAnimatedStyle(() => ({ opacity: 0.6 + 0.4 * Math.max(0, press?.value ?? 0) }));
+  const held = useAnimatedStyle(() => ({ opacity: 0.45 * Math.max(0, press?.value ?? 0) }));
+  if (bubble)
+    return (
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius }, held]}>
+        <Svg width="100%" height="100%">
+          <Defs>
+            <RadialGradient id="glow" cx="50%" cy="50%" rx="60%" ry="60%">
+              <Stop offset="0" stopColor="#fff" stopOpacity={dark ? 0.3 : 0.9} />
+              <Stop offset="1" stopColor="#fff" stopOpacity={0} />
+            </RadialGradient>
+          </Defs>
+          <Rect width="100%" height="100%" rx={radius} fill="url(#glow)" />
+        </Svg>
+      </Animated.View>
+    );
   return (
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, glow]}>
       <Svg width="100%" height="100%">
@@ -142,6 +290,7 @@ export function GlassSwitch({
   onChange: (on: boolean) => void;
 }) {
   const { c, dark } = useTheme();
+  const bubble = useBubble();
   const still = useReducedMotion();
   const dpr = PixelRatio.get();
   const x = useSharedValue(on ? 20 : 0);
@@ -158,15 +307,19 @@ export function GlassSwitch({
     x.value = withSpring(on ? 20 : 0, GLIDE);
     stretch.value = withSequence(withTiming(1.25, { duration: 150 }), withSpring(1, SETTLE));
   }, [on, still, x, stretch]);
-  const off = c.line2;
+  const off = bubble ? (dark ? "rgba(255,255,255,0.14)" : "rgba(120,120,128,0.16)") : c.line2;
   const lit = tint ?? c.ok;
+  const grow = bubble ? 0.6 : 0.32;
   const track = useDerivedValue(() => interpolateColor(x.value, [0, 20], [off, lit]));
   const kw = useDerivedValue(() => 28 * (1 + 0.5 * press.value) * stretch.value);
-  const kh = useDerivedValue(() => 28 * (1 + 0.32 * press.value) * (1 - (stretch.value - 1) * 0.5));
+  const kh = useDerivedValue(() => 28 * (1 + grow * press.value) * (1 - (stretch.value - 1) * 0.5));
   const kx = useDerivedValue(() => PAD + 16 + x.value - kw.value / 2);
   const ky = useDerivedValue(() => PAD + 16 - kh.value / 2);
   const kr = useDerivedValue(() => kh.value / 2);
-  const fill = useDerivedValue(() => `rgba(255,255,255,${0.96 - 0.72 * press.value})`);
+  const fill = useDerivedValue(() =>
+    bubble ? `rgba(255,255,255,${0.42 - 0.26 * press.value})` : `rgba(255,255,255,${0.96 - 0.72 * press.value})`,
+  );
+  const knobCenter = useDerivedValue(() => vec(kx.value + kw.value / 2, ky.value + kh.value / 2));
   const shineTop = useDerivedValue(() => vec(0, ky.value));
   const shineBottom = useDerivedValue(() => vec(0, ky.value + kh.value * 0.7));
   const uniforms = useDerivedValue(() => ({
@@ -216,6 +369,7 @@ export function GlassSwitch({
             colors={[dark ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.9)", "rgba(255,255,255,0)"]}
           />
         </RoundedRect>
+        {bubble ? <BubbleRim x={kx} y={ky} width={kw} height={kh} r={kr} center={knobCenter} dark={dark} /> : null}
         <RoundedRect
           x={kx}
           y={ky}
@@ -223,8 +377,8 @@ export function GlassSwitch({
           height={kh}
           r={kr}
           style="stroke"
-          strokeWidth={1}
-          color="rgba(0,0,0,0.12)"
+          strokeWidth={bubble ? 0.5 : 1}
+          color={bubble ? "rgba(0,0,0,0.1)" : "rgba(0,0,0,0.12)"}
         />
       </Canvas>
     </Pressable>
