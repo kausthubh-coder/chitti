@@ -91,7 +91,7 @@ export function Fab({
           squish.style,
         ]}
       >
-        {flat ? null : <LiquidFill radius={size / 2} />}
+        {flat ? null : <LiquidFill radius={size / 2} rim={false} />}
         {children}
         <GlassSheen radius={size / 2} press={squish.press} />
       </Animated.View>
@@ -117,7 +117,7 @@ export function Button({
   accessibilityLabel?: string;
 }) {
   const { c } = useTheme();
-  const squish = useGlassPress([1.05, 1.1]);
+  const squish = useGlassPress([1.05, 1.1], [1.02, 0.96]);
   return (
     <GlassPressable
       onPress={() => {

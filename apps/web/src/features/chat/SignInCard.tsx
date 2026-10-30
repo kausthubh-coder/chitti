@@ -26,6 +26,7 @@ async function sendSecret(body: Record<string, unknown>): Promise<string | null>
 
 function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }) {
   const lens = useLiquid();
+  const knobRim = useLiquid(false);
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -126,7 +127,7 @@ function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }
         <label className="signin-save">
           <input type="checkbox" name="save" defaultChecked />
           <span className="gswitch" aria-hidden="true">
-            <span className="knob" />
+            <span className="knob" ref={knobRim} />
           </span>
           Save to 1Password (agent vault)
         </label>

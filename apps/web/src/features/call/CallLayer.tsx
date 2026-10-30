@@ -125,6 +125,7 @@ function Controls({ botId, compact }: { botId: string; compact: boolean }) {
 
 function InCall({ s, phone }: { s: BotState; phone: boolean }) {
   const lens = useLiquid();
+  const rim = useLiquid(false);
   const session = useCallSession();
   const { captions } = useChitti();
   const now = useNow(1000);
@@ -166,7 +167,7 @@ function InCall({ s, phone }: { s: BotState; phone: boolean }) {
     <div className={`callscreen bot-${s.bot.color}`} role="dialog" aria-label={`Call with ${botName(s.bot)}`}>
       <div className="sbar-space" />
       <div className="calltop">
-        <button type="button" className="fab" onClick={() => calls.minimize(true)} aria-label="Minimize call">
+        <button type="button" className="fab" ref={rim} onClick={() => calls.minimize(true)} aria-label="Minimize call">
           <ChevronDown className="i" />
         </button>
         <div className="ttl">

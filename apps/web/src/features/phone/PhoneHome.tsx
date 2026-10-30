@@ -5,9 +5,11 @@ import { useOrderedBots } from "../../lib/bots";
 import { navigate } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
+import { useLiquid } from "../../ui/Glass";
 import { Logo } from "../../ui/Logo";
 
 export function PhoneHome({ onSearch, onNewBot }: { onSearch: () => void; onNewBot: () => void }) {
+  const rim = useLiquid(false);
   const { state } = useChitti();
   const bots = useOrderedBots(state);
   const now = useNow();
@@ -18,13 +20,19 @@ export function PhoneHome({ onSearch, onNewBot }: { onSearch: () => void; onNewB
         <Logo />
         <h2>Chitti</h2>
         <span className="grow" />
-        <button type="button" className="fab" onClick={() => navigate({ name: "settings" })} aria-label="Settings">
+        <button
+          type="button"
+          className="fab"
+          ref={rim}
+          onClick={() => navigate({ name: "settings" })}
+          aria-label="Settings"
+        >
           <Settings className="i" />
         </button>
-        <button type="button" className="fab" onClick={onSearch} aria-label="Search">
+        <button type="button" className="fab" ref={rim} onClick={onSearch} aria-label="Search">
           <Search className="i" />
         </button>
-        <button type="button" className="fab" onClick={onNewBot} aria-label="New bot">
+        <button type="button" className="fab" ref={rim} onClick={onNewBot} aria-label="New bot">
           <Plus className="i" />
         </button>
       </div>

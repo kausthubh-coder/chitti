@@ -18,7 +18,7 @@ import { ChittiNotifications } from "../../modules/chitti-notifications";
 import { feel } from "../lib/haptics";
 import { saveServer } from "../lib/server";
 import { getServer, serverChosen, switchServer, useChitti } from "../lib/store";
-import { type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../lib/theme";
+import { type GlassChoice, GlassContext, type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../lib/theme";
 import { checkForUpdate, updateAction, useUpdate } from "../lib/update";
 import { GlassSegments } from "../ui/GlassSegments";
 import { Button, Divider, Fab, Panel, Section, T } from "../ui/kit";
@@ -117,6 +117,7 @@ export default function Settings() {
   const { status } = useChitti();
   const insets = useSafeAreaInsets();
   const { choice, setChoice } = useContext(ThemeChoiceContext);
+  const glass = useContext(GlassContext);
   const [server, setServer] = useState(getServer());
   return (
     <ScrollView
@@ -163,7 +164,7 @@ export default function Settings() {
           http://10.0.2.2:&lt;port&gt;.
         </T>
       </Section>
-      <Section title="Theme">
+      <Section title="Appearance">
         <GlassSegments
           value={choice}
           onPick={setChoice}
@@ -175,6 +176,26 @@ export default function Settings() {
             label: t[0]!.toUpperCase() + t.slice(1),
           }))}
         />
+        <Panel>
+          <View style={{ gap: 12, paddingHorizontal: 16, paddingVertical: 12 }}>
+            <View>
+              <T v="label">Glass UI (Beta)</T>
+              <T v="meta" color={c.ink3}>
+                Bubble glass, on this phone
+              </T>
+            </View>
+            <GlassSegments<GlassChoice>
+              role="radio"
+              value={glass.choice}
+              onPick={glass.setChoice}
+              segments={[
+                { value: "off", label: "Off" },
+                { value: "critly", label: "Critly" },
+                { value: "plain", label: "Plain" },
+              ]}
+            />
+          </View>
+        </Panel>
       </Section>
       <AppVersion />
       <Section title="Notifications">

@@ -37,6 +37,15 @@ export const ThemeChoiceContext = createContext<{ choice: ThemeChoice; setChoice
   setChoice: () => {},
 });
 
+export type GlassChoice = "off" | "critly" | "plain";
+
+export const GlassContext = createContext<{ choice: GlassChoice; setChoice: (c: GlassChoice) => void }>({
+  choice: "off",
+  setChoice: () => {},
+});
+
+export const useGlass = () => useContext(GlassContext).choice;
+
 export function useTheme(): Theme {
   const system = useColorScheme();
   const { choice } = useContext(ThemeChoiceContext);
