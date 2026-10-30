@@ -3,7 +3,7 @@
   inherits: false;
 }
 
-[data-glass="bubble"] .cx {
+[data-glass="critly"] .cx {
   --bubble-tint:
     radial-gradient(
       ellipse 75% 70% at 50% 48%,
@@ -31,7 +31,7 @@
   --bubble-knob: radial-gradient(ellipse 80% 70% at 50% 40%, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.16));
   --bubble-track: rgb(120 120 128 / 0.16);
 }
-[data-glass="bubble"][data-theme="dark"] .cx {
+[data-glass="critly"][data-theme="dark"] .cx {
   --bubble-tint:
     radial-gradient(
       ellipse 75% 70% at 50% 48%,
@@ -57,8 +57,8 @@
   --bubble-track: rgb(255 255 255 / 0.14);
 }
 
-[data-glass="bubble"] .cx .liquid,
-[data-glass="bubble"] .cx .comp .liquid {
+[data-glass="critly"] .cx .liquid,
+[data-glass="critly"] .cx .comp .liquid {
   background:
     var(--bubble-rim, none) center / 100% 100% no-repeat,
     var(--bubble-tint);
@@ -68,13 +68,13 @@
     0 0 0 0.5px var(--bubble-edge),
     var(--bubble-drop);
 }
-[data-glass="bubble"] .cx :is(.namepill, .field).liquid,
-[data-glass="bubble"] .cx .comp .field.liquid {
+[data-glass="critly"] .cx :is(.namepill, .field).liquid,
+[data-glass="critly"] .cx .comp .field.liquid {
   background:
     var(--bubble-rim, none) center / 100% 100% no-repeat,
     var(--bubble-text-tint);
 }
-[data-glass="bubble"] .cx :is(.sheet, .pal, .menu, .callpip, .calltoast).liquid {
+[data-glass="critly"] .cx :is(.sheet, .pal, .menu, .callpip, .calltoast).liquid {
   background:
     var(--bubble-rim, none) center / 100% 100% no-repeat,
     var(--bubble-panel-tint);
@@ -82,114 +82,114 @@
     0 0 0 0.5px var(--bubble-edge),
     var(--bubble-panel-drop);
 }
-[data-lens][data-glass="bubble"] .cx .liquid,
-[data-lens][data-glass="bubble"] .cx .comp .liquid {
+[data-lens][data-glass="critly"] .cx .liquid,
+[data-lens][data-glass="critly"] .cx .comp .liquid {
   backdrop-filter: var(--liquid-lens) blur(3px) saturate(1.5) brightness(1.04);
 }
-[data-lens][data-glass="bubble"] .cx :is(.sheet, .pal, .menu, .callpip, .calltoast).liquid {
+[data-lens][data-glass="critly"] .cx :is(.sheet, .pal, .menu, .callpip, .calltoast).liquid {
   backdrop-filter: var(--liquid-lens) blur(7px) saturate(1.9);
 }
-[data-glass="bubble"] .cx button.liquid:hover:not(:disabled) {
+[data-glass="critly"] .cx button.liquid:hover:not(:disabled) {
   background:
     var(--bubble-rim, none) center / 100% 100% no-repeat,
     linear-gradient(var(--bubble-hover-now, transparent), var(--bubble-hover-now, transparent)),
     var(--bubble-tint);
 }
-[data-glass="bubble"] .cx button.namepill.liquid:hover:not(:disabled) {
+[data-glass="critly"] .cx button.namepill.liquid:hover:not(:disabled) {
   background:
     var(--bubble-rim, none) center / 100% 100% no-repeat,
     linear-gradient(var(--bubble-hover-now, transparent), var(--bubble-hover-now, transparent)),
     var(--bubble-text-tint);
 }
 @media (hover: hover) {
-  [data-glass="bubble"] .cx button.liquid:hover:not(:disabled) {
+  [data-glass="critly"] .cx button.liquid:hover:not(:disabled) {
     --bubble-hover-now: var(--bubble-hover);
   }
 }
-[data-glass="bubble"] .cx .fab:not(.liquid) {
+[data-glass="critly"] .cx .fab:not(.liquid) {
   background-image: var(--bubble-rim, none);
   background-position: center;
   background-size: 100% 100%;
   background-repeat: no-repeat;
 }
-[data-glass="bubble"] .cx .comp .liquid:focus-within {
+[data-glass="critly"] .cx .comp .liquid:focus-within {
   box-shadow:
     0 0 0 1px var(--line2),
     var(--bubble-drop);
 }
-[data-glass="bubble"] .cx:has(.scrim) .go,
-[data-glass="bubble"] .cx:has(.scrim) .liquid:not(.sheet, .pal, .sheet *, .pal *) {
+[data-glass="critly"] .cx:has(.scrim) .go,
+[data-glass="critly"] .cx:has(.scrim) .liquid:not(.sheet, .pal, .sheet *, .pal *) {
   backdrop-filter: none;
 }
 
-[data-glass="bubble"] .cx :is(.fab, .namepill)::before {
+[data-glass="critly"] .cx :is(.fab, .namepill)::before {
   background: radial-gradient(circle at 50% 50%, var(--bubble-glow), transparent 70%);
   box-shadow: none;
   opacity: 0;
 }
-[data-glass="bubble"] .cx :is(.btn:not(.ico, .ghost), .callctl .k)::before {
+[data-glass="critly"] .cx :is(.btn:not(.ico, .ghost), .callctl .k)::before {
   background: radial-gradient(circle at 50% 50%, var(--bubble-glow), transparent 70%);
   box-shadow: none;
   opacity: 0;
 }
-[data-glass="bubble"] .cx .mic::before {
+[data-glass="critly"] .cx .mic::before {
   opacity: 0;
 }
-[data-glass="bubble"] .cx :is(.fab, .namepill, .mic, .callctl .k) {
+[data-glass="critly"] .cx :is(.fab, .namepill, .mic, .callctl .k) {
   --swell: 1.04 0.94;
 }
-[data-glass="bubble"] .cx :is(.btn, .callctl.compact .k) {
+[data-glass="critly"] .cx :is(.btn, .callctl.compact .k) {
   --swell: 1.02 0.96;
 }
-[data-glass="bubble"] .cx :is(.fab, .namepill, .mic, .btn:not(.ico, .ghost)):active:not(:disabled),
-[data-glass="bubble"] .cx .callctl button:active > .k {
+[data-glass="critly"] .cx :is(.fab, .namepill, .mic, .btn:not(.ico, .ghost)):active:not(:disabled),
+[data-glass="critly"] .cx .callctl button:active > .k {
   transition: scale 100ms var(--out);
 }
-[data-glass="bubble"] .cx :is(.fab, .namepill):active:not(:disabled)::before {
+[data-glass="critly"] .cx :is(.fab, .namepill):active:not(:disabled)::before {
   opacity: 0.85;
 }
-[data-glass="bubble"] .cx .btn:not(.ico, .ghost):active:not(:disabled)::before,
-[data-glass="bubble"] .cx .callctl button:active > .k::before {
+[data-glass="critly"] .cx .btn:not(.ico, .ghost):active:not(:disabled)::before,
+[data-glass="critly"] .cx .callctl button:active > .k::before {
   opacity: 0.4;
 }
 
-[data-glass="bubble"] .cx .seg3.glassseg::before {
+[data-glass="critly"] .cx .seg3.glassseg::before {
   top: 2px;
   bottom: 2px;
   background:
     var(--bubble-rim, none) center / 100% 100% no-repeat,
-    radial-gradient(ellipse 80% 70% at 50% 45%, rgb(255 255 255 / 0.8), rgb(255 255 255 / 0.5));
+    radial-gradient(ellipse 80% 70% at 50% 45%, rgb(255 255 255 / 0.42), rgb(255 255 255 / 0.2));
   box-shadow:
     0 0 0 0.5px var(--bubble-edge),
     0 1px 6px rgb(0 0 0 / 0.07);
 }
-[data-glass="bubble"][data-theme="dark"] .cx .seg3.glassseg::before {
+[data-glass="critly"][data-theme="dark"] .cx .seg3.glassseg::before {
   background:
     var(--bubble-rim, none) center / 100% 100% no-repeat,
     radial-gradient(ellipse 80% 70% at 50% 45%, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.08));
 }
-[data-lens][data-glass="bubble"] .cx .seg3.glassseg[data-moving]::before,
-[data-lens][data-glass="bubble"] .cx .seg3.glassseg:has(> button:active)::before {
+[data-lens][data-glass="critly"] .cx .seg3.glassseg[data-moving]::before,
+[data-lens][data-glass="critly"] .cx .seg3.glassseg:has(> button:active)::before {
   backdrop-filter: url(#cx-bubble-lens) saturate(1.25);
 }
-[data-lens][data-glass="bubble"] .cx .liquid .seg3.glassseg[data-moving]::before,
-[data-lens][data-glass="bubble"] .cx .liquid .seg3.glassseg:has(> button:active)::before {
+[data-lens][data-glass="critly"] .cx .liquid .seg3.glassseg[data-moving]::before,
+[data-lens][data-glass="critly"] .cx .liquid .seg3.glassseg:has(> button:active)::before {
   backdrop-filter: none;
 }
-[data-glass="bubble"] .cx .seg3.glassseg:has(> button:active)::before {
+[data-glass="critly"] .cx .seg3.glassseg:has(> button:active)::before {
   scale: 1.04 0.94;
   transition: scale 100ms var(--out);
 }
 
-[data-glass="bubble"] .cx .gswitch {
+[data-glass="critly"] .cx .gswitch {
   background: var(--bubble-track);
   box-shadow: inset 0 0 0 0.5px var(--bubble-edge);
 }
-[data-glass="bubble"] .cx .gswitch.on,
-[data-glass="bubble"] .cx .signin-save input:checked + .gswitch {
+[data-glass="critly"] .cx .gswitch.on,
+[data-glass="critly"] .cx .signin-save input:checked + .gswitch {
   background: var(--ok);
 }
-[data-glass="bubble"] .cx .gswitch .knob {
+[data-glass="critly"] .cx .gswitch .knob {
   background:
     var(--bubble-rim, none) center / 100% 100% no-repeat,
     var(--bubble-knob);
@@ -197,8 +197,8 @@
     0 2px 8px rgb(0 0 0 / 0.12),
     0 0 0 0.5px rgb(0 0 0 / 0.08);
 }
-[data-glass="bubble"] .cx .gswitch:active .knob,
-[data-glass="bubble"] .cx .signin-save:active .gswitch .knob {
+[data-glass="critly"] .cx .gswitch:active .knob,
+[data-glass="critly"] .cx .signin-save:active .gswitch .knob {
   scale: 1.5 1.6;
   background:
     var(--bubble-rim, none) center / 100% 100% no-repeat,
@@ -207,11 +207,11 @@
     0 6px 14px rgb(0 0 0 / 0.14),
     0 0 0 0.5px rgb(0 0 0 / 0.06);
 }
-[data-lens][data-glass="bubble"] .cx .gswitch:active .knob {
+[data-lens][data-glass="critly"] .cx .gswitch:active .knob {
   backdrop-filter: url(#cx-bubble-lens) saturate(1.3);
 }
 
-[data-glass="bubble"] .cx .in {
+[data-glass="critly"] .cx .in {
   background:
     radial-gradient(ellipse 90% 80% at 50% 0%, rgb(255 255 255 / 0.5), transparent 70%),
     color-mix(in oklab, var(--bubble) 70%, transparent);
@@ -219,12 +219,12 @@
     inset 0 1px 2px rgb(0 0 0 / 0.05),
     inset 0 0 0 0.5px var(--bubble-edge);
 }
-[data-glass="bubble"][data-theme="dark"] .cx .in {
+[data-glass="critly"][data-theme="dark"] .cx .in {
   background:
     radial-gradient(ellipse 90% 80% at 50% 0%, rgb(255 255 255 / 0.05), transparent 70%),
     color-mix(in oklab, var(--bubble) 78%, transparent);
 }
-[data-glass="bubble"] .cx .in:focus {
+[data-glass="critly"] .cx .in:focus {
   box-shadow:
     inset 0 1px 2px rgb(0 0 0 / 0.04),
     0 0 0 1px var(--line2),
@@ -232,39 +232,39 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-glass="bubble"] .cx :is(.fab, .namepill, .mic, .btn:not(.ico, .ghost)):active:not(:disabled),
-  [data-glass="bubble"] .cx .callctl button:active > .k,
-  [data-glass="bubble"] .cx .seg3.glassseg:has(> button:active)::before,
-  [data-glass="bubble"] .cx .gswitch:active .knob,
-  [data-glass="bubble"] .cx .signin-save:active .gswitch .knob {
+  [data-glass="critly"] .cx :is(.fab, .namepill, .mic, .btn:not(.ico, .ghost)):active:not(:disabled),
+  [data-glass="critly"] .cx .callctl button:active > .k,
+  [data-glass="critly"] .cx .seg3.glassseg:has(> button:active)::before,
+  [data-glass="critly"] .cx .gswitch:active .knob,
+  [data-glass="critly"] .cx .signin-save:active .gswitch .knob {
     scale: none;
   }
-  [data-lens][data-glass="bubble"] .cx .liquid,
-  [data-lens][data-glass="bubble"] .cx .comp .liquid,
-  [data-lens][data-glass="bubble"] .cx :is(.sheet, .pal, .menu, .callpip, .calltoast).liquid {
+  [data-lens][data-glass="critly"] .cx .liquid,
+  [data-lens][data-glass="critly"] .cx .comp .liquid,
+  [data-lens][data-glass="critly"] .cx :is(.sheet, .pal, .menu, .callpip, .calltoast).liquid {
     backdrop-filter: blur(12px) saturate(1.8);
   }
-  [data-lens][data-glass="bubble"] .cx .seg3.glassseg[data-moving]::before,
-  [data-lens][data-glass="bubble"] .cx .seg3.glassseg:has(> button:active)::before,
-  [data-lens][data-glass="bubble"] .cx .gswitch:active .knob {
+  [data-lens][data-glass="critly"] .cx .seg3.glassseg[data-moving]::before,
+  [data-lens][data-glass="critly"] .cx .seg3.glassseg:has(> button:active)::before,
+  [data-lens][data-glass="critly"] .cx .gswitch:active .knob {
     backdrop-filter: none;
   }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  [data-glass="bubble"] .cx .liquid {
+  [data-glass="critly"] .cx .liquid {
     background: var(--field) !important;
     backdrop-filter: none !important;
     box-shadow:
       0 0 0 1px var(--line2),
       var(--bubble-drop) !important;
   }
-  [data-glass="bubble"] .cx .seg3.glassseg::before {
+  [data-glass="critly"] .cx .seg3.glassseg::before {
     background: var(--field) !important;
     backdrop-filter: none !important;
     box-shadow: 0 0 0 1px var(--line2) !important;
   }
-  [data-glass="bubble"] .cx .gswitch .knob {
+  [data-glass="critly"] .cx .gswitch .knob {
     background: var(--field) !important;
     backdrop-filter: none !important;
     box-shadow: 0 0 0 1px var(--line2) !important;

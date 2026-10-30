@@ -1,11 +1,17 @@
 import { ChevronRight, Sparkles } from "lucide-react";
-import { setBubbleGlass, useBubbleGlass } from "../../lib/glass";
+import { type GlassChoice, setGlass, useGlass } from "../../lib/glass";
 import { navigate } from "../../lib/router";
-import { GlassSwitch } from "../../ui/Glass";
+import { GlassSeg } from "../../ui/Glass";
 import { PAGES } from "../pages";
 
+const GLASS_CHOICES: { value: GlassChoice; label: string }[] = [
+  { value: "off", label: "Off" },
+  { value: "critly", label: "Critly" },
+  { value: "plain", label: "Plain" },
+];
+
 export function SettingsPage({ phone }: { phone: boolean }) {
-  const glass = useBubbleGlass();
+  const glass = useGlass();
   return (
     <div className="page">
       <div className="ph1">
@@ -29,16 +35,28 @@ export function SettingsPage({ phone }: { phone: boolean }) {
         <h3>Appearance</h3>
         <div className="panel">
           <div className="prrow">
-            <label className="pr place" htmlFor="glass-ui">
+            <div className="pr place">
               <span className="ic">
                 <Sparkles className="i" />
               </span>
               <span className="grow">
                 <b>Glass UI (Beta)</b>
-                <span>Bubble glass on buttons, menus and sheets, on this device</span>
+                <span>Bubble glass, on this device</span>
               </span>
-            </label>
-            <GlassSwitch id="glass-ui" on={glass} label="Glass UI (Beta)" onChange={setBubbleGlass} />
+            </div>
+            <GlassSeg selected={glass}>
+              {GLASS_CHOICES.map((choice) => (
+                <button
+                  key={choice.value}
+                  type="button"
+                  className={glass === choice.value ? "on" : ""}
+                  onClick={() => setGlass(choice.value)}
+                  aria-pressed={glass === choice.value}
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </GlassSeg>
           </div>
         </div>
       </div>

@@ -18,9 +18,8 @@ import { ChittiNotifications } from "../../modules/chitti-notifications";
 import { feel } from "../lib/haptics";
 import { saveServer } from "../lib/server";
 import { getServer, serverChosen, switchServer, useChitti } from "../lib/store";
-import { GlassContext, type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../lib/theme";
+import { type GlassChoice, GlassContext, type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../lib/theme";
 import { checkForUpdate, updateAction, useUpdate } from "../lib/update";
-import { GlassSwitch } from "../ui/Glass";
 import { GlassSegments } from "../ui/GlassSegments";
 import { Button, Divider, Fab, Panel, Section, T } from "../ui/kit";
 
@@ -118,7 +117,7 @@ export default function Settings() {
   const { status } = useChitti();
   const insets = useSafeAreaInsets();
   const { choice, setChoice } = useContext(ThemeChoiceContext);
-  const { bubble, setBubble } = useContext(GlassContext);
+  const glass = useContext(GlassContext);
   const [server, setServer] = useState(getServer());
   return (
     <ScrollView
@@ -178,23 +177,23 @@ export default function Settings() {
           }))}
         />
         <Panel>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 14,
-              minHeight: 64,
-              paddingHorizontal: 16,
-              paddingVertical: 12,
-            }}
-          >
-            <View style={{ flex: 1 }}>
+          <View style={{ gap: 12, paddingHorizontal: 16, paddingVertical: 12 }}>
+            <View>
               <T v="label">Glass UI (Beta)</T>
               <T v="meta" color={c.ink3}>
-                Bubble glass on buttons, menus and sheets, on this phone
+                Bubble glass, on this phone
               </T>
             </View>
-            <GlassSwitch on={bubble} label="Glass UI (Beta)" onChange={setBubble} />
+            <GlassSegments<GlassChoice>
+              role="radio"
+              value={glass.choice}
+              onPick={glass.setChoice}
+              segments={[
+                { value: "off", label: "Off" },
+                { value: "critly", label: "Critly" },
+                { value: "plain", label: "Plain" },
+              ]}
+            />
           </View>
         </Panel>
       </Section>

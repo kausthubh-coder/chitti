@@ -1,25 +1,30 @@
 import { useSyncExternalStore } from "react";
 
+export type GlassChoice = "off" | "critly" | "plain";
 const KEY = "chitti-glass";
 const listeners = new Set<() => void>();
 
-export const bubbleGlassOn = () => localStorage.getItem(KEY) === "bubble";
+export const glassChoice = (): GlassChoice => {
+  const saved = localStorage.getItem(KEY);
+  return saved === "critly" || saved === "plain" ? saved : "off";
+};
 
 export function applyGlass() {
-  if (bubbleGlassOn()) document.documentElement.dataset.glass = "bubble";
-  else delete document.documentElement.dataset.glass;
+  const choice = glassChoice();
+  if (choice === "off") delete document.documentElement.dataset.glass;
+  else document.documentElement.dataset.glass = choice;
 }
 
-export function setBubbleGlass(on: boolean) {
-  if (on) localStorage.setItem(KEY, "bubble");
-  else localStorage.removeItem(KEY);
+export function setGlass(choice: GlassChoice) {
+  if (choice === "off") localStorage.removeItem(KEY);
+  else localStorage.setItem(KEY, choice);
   applyGlass();
   for (const l of listeners) l();
 }
 
-export function useBubbleGlass() {
+export function useGlass() {
   return useSyncExternalStore((notify) => {
     listeners.add(notify);
     return () => listeners.delete(notify);
-  }, bubbleGlassOn);
+  }, glassChoice);
 }

@@ -91,7 +91,7 @@ export function Fab({
           squish.style,
         ]}
       >
-        {flat ? null : <LiquidFill radius={size / 2} />}
+        {flat ? null : <LiquidFill radius={size / 2} rim={false} />}
         {children}
         <GlassSheen radius={size / 2} press={squish.press} />
       </Animated.View>

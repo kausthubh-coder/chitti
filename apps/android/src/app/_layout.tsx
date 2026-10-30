@@ -22,7 +22,7 @@ import { CallOverlay } from "../features/call/CallViews";
 import { setupNotifications } from "../features/notifications/notifications";
 import { feel } from "../lib/haptics";
 import { getServer, serverChosen, useClient } from "../lib/store";
-import { GlassContext, type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
+import { type GlassChoice, GlassContext, type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -105,16 +105,19 @@ export default function Layout() {
     }),
     [choice],
   );
-  const [bubble, setBubbleState] = useState(() => SecureStore.getItem("chitti-glass") === "bubble");
+  const [glassChoice, setGlassChoice] = useState<GlassChoice>(() => {
+    const saved = SecureStore.getItem("chitti-glass");
+    return saved === "critly" || saved === "plain" ? saved : "off";
+  });
   const glass = useMemo(
     () => ({
-      bubble,
-      setBubble: (on: boolean) => {
-        SecureStore.setItem("chitti-glass", on ? "bubble" : "off");
-        setBubbleState(on);
+      choice: glassChoice,
+      setChoice: (next: GlassChoice) => {
+        SecureStore.setItem("chitti-glass", next);
+        setGlassChoice(next);
       },
     }),
-    [bubble],
+    [glassChoice],
   );
   useEffect(() => {
     if (loaded) SplashScreen.hideAsync().catch(() => {});

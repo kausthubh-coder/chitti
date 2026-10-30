@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useGlass } from "../lib/glass";
 import { BUBBLE_LENS, BUBBLE_PANEL, bubbleMap, bubbleRim, colorSplit, DARK_RIM, LIGHT_RIM } from "./bubble.logic";
-import { liquidMap } from "./liquid.logic";
+import { liquidMap, PLAIN_RIM_DARK, PLAIN_RIM_LIGHT, plainRim } from "./liquid.logic";
 
 const GLIDE =
   "linear(0, 0.025, 0.089, 0.177, 0.278, 0.383, 0.487, 0.585, 0.673, 0.751, 0.818, 0.874, 0.92, 0.956, 0.983, 1.003, 1.017, 1.027, 1.032, 1.034, 1.034, 1.032, 1.03, 1.026, 1.023, 1.019, 1.016, 1.013, 1.01, 1.007, 1.005, 1.003, 1)";
@@ -159,6 +160,33 @@ function dropRim(key: string) {
   if (rim && --rim.users <= 0) rims.delete(key);
 }
 
+const plainRims = new Map<string, { light: string; dark: string }>();
+
+function plainRimFor(width: number, height: number, radius: number) {
+  const key = `${Math.round(width)}x${Math.round(height)}r${Math.round(radius)}`;
+  const known = plainRims.get(key);
+  if (known) return known;
+  const scale = Math.min(devicePixelRatio || 1, 2);
+  const made = {
+    light: `url(${paint(plainRim(width, height, radius, scale, PLAIN_RIM_LIGHT)).toDataURL()})`,
+    dark: `url(${paint(plainRim(width, height, radius, scale, PLAIN_RIM_DARK)).toDataURL()})`,
+  };
+  plainRims.set(key, made);
+  if (plainRims.size > 64) plainRims.delete(plainRims.keys().next().value ?? key);
+  return made;
+}
+
+function wearPlainRim(el: HTMLElement, prefix: string, width: number, height: number, radius: number) {
+  const rim = plainRimFor(width, height, radius);
+  el.style.setProperty(`${prefix}-light`, rim.light);
+  el.style.setProperty(`${prefix}-dark`, rim.dark);
+}
+
+function shedPlainRim(el: HTMLElement, prefix: string) {
+  el.style.removeProperty(`${prefix}-light`);
+  el.style.removeProperty(`${prefix}-dark`);
+}
+
 const looks = new Set<() => void>();
 let lookWatch: MutationObserver | null = null;
 
@@ -188,10 +216,10 @@ export function useLiquid(refract = true) {
       const place = () => {
         if (!width || !height) return;
         const root = document.documentElement.dataset;
-        const bubble = root.glass === "bubble";
+        const bubble = root.glass === "critly";
         const dark = root.theme === "dark";
         const radius = Number.parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
-        const next = `${bubble}${dark}${width}x${height}r${radius}`;
+        const next = `${root.glass}${dark}${width}x${height}r${radius}`;
         if (next === look) return;
         look = next;
         if (lensable && refract) {
@@ -205,6 +233,9 @@ export function useLiquid(refract = true) {
         rim = key;
         if (key) el.style.setProperty("--bubble-rim", `url("${rims.get(key)?.url}")`);
         else el.style.removeProperty("--bubble-rim");
+        if (root.glass === "plain" && refract)
+          wearPlainRim(el, "--bubble-rim", width, height, Math.min(radius, width / 2, height / 2));
+        else shedPlainRim(el, "--bubble-rim");
       };
       const resized = new ResizeObserver(([entry]) => {
         const size = entry?.borderBoxSize[0];
@@ -259,7 +290,7 @@ export function GlassSwitch({
           knob.current?.animate(
             {
               scale: [
-                document.documentElement.dataset.glass === "bubble" ? "1.5 1.6" : "1.5 1.32",
+                document.documentElement.dataset.glass === "critly" ? "1.5 1.6" : "1.5 1.32",
                 "1.42 0.94",
                 "0.96 1.04",
                 "1 1",
@@ -277,9 +308,16 @@ export function GlassSwitch({
 }
 
 export function GlassLens() {
+  const glass = useGlass();
   useEffect(() => {
     if (lensable) document.documentElement.dataset.lens = "";
   }, []);
+  useEffect(() => {
+    if (glass !== "plain") return;
+    const root = document.documentElement;
+    wearPlainRim(root, "--bubble-knob", 28, 28, 14);
+    return () => shedPlainRim(root, "--bubble-knob");
+  }, [glass]);
   return (
     <svg id="cx-liquid" width="0" height="0" aria-hidden="true" style={{ position: "absolute" }}>
       <filter
@@ -319,11 +357,13 @@ export function GlassSeg({ selected, children }: { selected: string; children: R
     let rim: string | null = null;
     const film = (width: number, height: number) => {
       const root = document.documentElement.dataset;
-      const key = root.glass === "bubble" && width && height ? takeRim(width, height, 8, root.theme === "dark") : null;
+      const key = root.glass === "critly" && width && height ? takeRim(width, height, 8, root.theme === "dark") : null;
       if (rim) dropRim(rim);
       rim = key;
       if (key) seg.style.setProperty("--bubble-rim", `url("${rims.get(key)?.url}")`);
       else seg.style.removeProperty("--bubble-rim");
+      if (root.glass === "plain" && width && height) wearPlainRim(seg, "--bubble-rim", width, seg.offsetHeight - 4, 8);
+      else shedPlainRim(seg, "--bubble-rim");
     };
     const place = () => {
       const on = seg.querySelector<HTMLElement>(':scope > [aria-pressed="true"]');

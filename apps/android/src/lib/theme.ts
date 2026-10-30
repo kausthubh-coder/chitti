@@ -37,12 +37,14 @@ export const ThemeChoiceContext = createContext<{ choice: ThemeChoice; setChoice
   setChoice: () => {},
 });
 
-export const GlassContext = createContext<{ bubble: boolean; setBubble: (on: boolean) => void }>({
-  bubble: false,
-  setBubble: () => {},
+export type GlassChoice = "off" | "critly" | "plain";
+
+export const GlassContext = createContext<{ choice: GlassChoice; setChoice: (c: GlassChoice) => void }>({
+  choice: "off",
+  setChoice: () => {},
 });
 
-export const useBubble = () => useContext(GlassContext).bubble;
+export const useGlass = () => useContext(GlassContext).choice;
 
 export function useTheme(): Theme {
   const system = useColorScheme();
