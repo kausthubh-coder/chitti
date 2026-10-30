@@ -366,7 +366,16 @@ export function GlassSwitch({
           <LinearGradient
             start={shineTop}
             end={shineBottom}
-            colors={[dark ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.9)", "rgba(255,255,255,0)"]}
+            colors={[
+              dark
+                ? bubble
+                  ? "rgba(255,255,255,0.3)"
+                  : "rgba(255,255,255,0.5)"
+                : bubble
+                  ? "rgba(255,255,255,0.45)"
+                  : "rgba(255,255,255,0.9)",
+              "rgba(255,255,255,0)",
+            ]}
           />
         </RoundedRect>
         {bubble ? <BubbleRim x={kx} y={ky} width={kw} height={kh} r={kr} center={knobCenter} dark={dark} /> : null}
