@@ -6,7 +6,8 @@ import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
-import { useTheme } from "../../lib/theme";
+import { FloatingLayer, useTheme } from "../../lib/theme";
+import { GlassFace } from "../../ui/Glass";
 
 const CLOSE_DISTANCE = 120;
 const CLOSE_VELOCITY = 900;
@@ -51,6 +52,9 @@ export function Sheet({ children, top = false, footer }: { children: ReactNode; 
           follow,
         ]}
       >
+        <FloatingLayer value>
+          <GlassFace radius={28} dense />
+        </FloatingLayer>
         {top ? null : (
           <GestureDetector gesture={pull}>
             <View

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View, type ViewStyle } from "react-native";
 import Animated from "react-native-reanimated";
 import { feel } from "../lib/haptics";
-import { TYPE, useTheme } from "../lib/theme";
+import { FloatingLayer, TYPE, useTheme } from "../lib/theme";
 import { GlassSheen, LiquidFill, useGlassPress } from "./Glass";
 
 const GlassPressable = Animated.createAnimatedComponent(Pressable);
@@ -45,19 +45,17 @@ export function useFloat(): ViewStyle {
       };
 }
 
-export function Fab({
-  onPress,
-  label,
-  children,
-  size = 44,
-  flat = false,
-}: {
-  onPress?: () => void;
-  label: string;
-  children: ReactNode;
-  size?: number;
-  flat?: boolean;
-}) {
+type FabProps = { onPress?: () => void; label: string; children: ReactNode; size?: number; flat?: boolean };
+
+export function Fab(props: FabProps) {
+  return (
+    <FloatingLayer value>
+      <FloatingFab {...props} />
+    </FloatingLayer>
+  );
+}
+
+function FloatingFab({ onPress, label, children, size = 44, flat = false }: FabProps) {
   const { c } = useTheme();
   const float = useFloat();
   const squish = useGlassPress();

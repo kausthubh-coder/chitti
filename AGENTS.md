@@ -18,7 +18,7 @@ A team of bots that live on Kausthubh's Mac mini. Each bot has one chat run by a
 | ---------------------------------- | -------------------------------------------------------------------------------------------------- |
 | `apps/server/src/<feature>/`       | the Bun server, one folder per feature (events, harness, bots, memory, leases, tools, usage, push) |
 | `apps/web/src/features/<feature>/` | the web app, one folder per screen; `src/ui/` holds tokens and shared pieces                       |
-| `apps/android/`                    | the Expo app; `modules/chitti-notifications/` is the Kotlin notification module                    |
+| `apps/android/`                    | the Expo app; `modules/` holds its Kotlin modules: notifications and the refracting glass view     |
 | `packages/core/src/`               | what both clients and the server share: protocol schemas, the state reducer, pure logic            |
 | `docs/build-brief.md`              | every product decision; read it before changing behavior                                           |
 | `docs/architecture.html`           | how Chitti works, with diagrams and a "where to change X" map; update it when a flow changes       |

@@ -44,7 +44,12 @@ export const GlassContext = createContext<{ choice: GlassChoice; setChoice: (c: 
   setChoice: () => {},
 });
 
-export const useGlass = () => useContext(GlassContext).choice;
+export const FloatingLayer = createContext(false);
+
+export function useGlass(): GlassChoice {
+  const { choice } = useContext(GlassContext);
+  return useContext(FloatingLayer) ? choice : "off";
+}
 
 export function useTheme(): Theme {
   const system = useColorScheme();
