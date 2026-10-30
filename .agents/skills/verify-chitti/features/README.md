@@ -13,4 +13,5 @@
 | Chitti plugins: handoffs between bots, T3 Code threads       | `plugins.md`     | `bun test apps/server/src/handoff/ apps/server/src/t3/`, `node scripts/e2e/plugins.mjs <webUrl>`, real-harness drive in `plugins.md` |
 | Usage: share, limits, history                                | `usage.md`       | screenshots, `/api/usage` on the lab seed                                                                                            |
 | Android app: every phone screen, notifications, take over    | `android.md`     | `scripts/e2e/adb.sh` drives, emulator screenshots                                                                                    |
+| Glass UI (Beta): bubble glass toggle on web and Android      | `glass.md`       | screenshots on and off in Chromium, WebKit, Firefox and the emulator, `bun test apps/web/src/ui/liquid.logic.test.ts`                |
 | School and study bots: Chrome, sign-in, kriyan, lesson pages | `school.md`      | `bun run e2e:logins`, planner tests, real-harness drive                                                                              |
