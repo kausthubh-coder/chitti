@@ -1,8 +1,11 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Sparkles } from "lucide-react";
+import { setBubbleGlass, useBubbleGlass } from "../../lib/glass";
 import { navigate } from "../../lib/router";
+import { GlassSwitch } from "../../ui/Glass";
 import { PAGES } from "../pages";
 
 export function SettingsPage({ phone }: { phone: boolean }) {
+  const glass = useBubbleGlass();
   return (
     <div className="page">
       <div className="ph1">
@@ -21,6 +24,23 @@ export function SettingsPage({ phone }: { phone: boolean }) {
             <ChevronRight className="i s" />
           </button>
         ))}
+      </div>
+      <div className="sec">
+        <h3>Appearance</h3>
+        <div className="panel">
+          <div className="prrow">
+            <label className="pr place" htmlFor="glass-ui">
+              <span className="ic">
+                <Sparkles className="i" />
+              </span>
+              <span className="grow">
+                <b>Glass UI (Beta)</b>
+                <span>Bubble glass on buttons, menus and sheets, on this device</span>
+              </span>
+            </label>
+            <GlassSwitch id="glass-ui" on={glass} label="Glass UI (Beta)" onChange={setBubbleGlass} />
+          </div>
+        </div>
       </div>
     </div>
   );
