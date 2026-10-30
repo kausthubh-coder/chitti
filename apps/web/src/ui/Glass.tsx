@@ -139,7 +139,7 @@ function dropLens(key: string) {
 }
 
 function takeRim(width: number, height: number, radius: number, dark: boolean) {
-  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const key = `${dark ? "d" : "l"}${width}x${height}r${Math.round(radius)}@${dpr}`;
   const known = rims.get(key);
   if (known) {
@@ -166,7 +166,7 @@ function plainRimFor(width: number, height: number, radius: number) {
   const key = `${Math.round(width)}x${Math.round(height)}r${Math.round(radius)}`;
   const known = plainRims.get(key);
   if (known) return known;
-  const scale = Math.min(devicePixelRatio || 1, 2);
+  const scale = Math.min(window.devicePixelRatio || 1, 2);
   const made = {
     light: `url(${paint(plainRim(width, height, radius, scale, PLAIN_RIM_LIGHT)).toDataURL()})`,
     dark: `url(${paint(plainRim(width, height, radius, scale, PLAIN_RIM_DARK)).toDataURL()})`,

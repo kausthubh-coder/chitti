@@ -25,7 +25,15 @@
     "rules": {
       "preset": "recommended",
       "style": {
-        "noNonNullAssertion": "off"
+        "noNonNullAssertion": "off",
+        "noRestrictedGlobals": {
+          "level": "error",
+          "options": {
+            "deniedGlobals": {
+              "devicePixelRatio": "Read window.devicePixelRatio. A bare read throws when the page has none, which blanked the web app in 0.12.0."
+            }
+          }
+        }
       },
       "a11y": {
         "noSvgWithoutTitle": "off"
