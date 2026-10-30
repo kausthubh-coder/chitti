@@ -68,26 +68,20 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     case "tidy.resolved":
       return { ...next, tidy: without(state.tidy, event.proposalId) };
     case "routine.added":
-      return withNote(
-        { ...next, routines: { ...state.routines, [event.routine.id]: event.routine } },
-        event,
-        event.routine.botId,
-        `New routine "${event.routine.title}"`,
-      );
+      return { ...next, routines: { ...state.routines, [event.routine.id]: event.routine } };
     case "routine.updated": {
       const r = state.routines[event.routineId];
       return r ? { ...next, routines: { ...state.routines, [r.id]: { ...r, ...event.patch } } } : next;
     }
-    case "routine.removed": {
-      const r = state.routines[event.routineId];
-      const removed = { ...next, routines: without(state.routines, event.routineId) };
-      return r ? withNote(removed, event, r.botId, `Removed routine "${r.title}"`) : removed;
-    }
+    case "routine.removed":
+      return { ...next, routines: without(state.routines, event.routineId) };
     case "routine.ran": {
       const r = state.routines[event.routineId];
       if (!r) return next;
       const ran = { ...next, routines: { ...state.routines, [r.id]: { ...r, lastRunAt: event.at } } };
-      return withNote(ran, event, r.botId, `Ran routine "${r.title}"`);
+      const s = ran.bots[r.botId];
+      if (!s) return ran;
+      return { ...ran, bots: { ...ran.bots, [r.botId]: { ...s, routineRan: { title: r.title, at: event.at } } } };
     }
     case "rule.set":
       return {
@@ -205,6 +199,28 @@ function answerHandoffNote(state: AppState, botId: string, handoffId: string, te
   return { ...state, bots: { ...state.bots, [botId]: { ...s, items } } };
 }
 
+const RETIRED_NOTES = ["Remembered: ", "Updated memory: ", 'New routine "', 'Removed routine "', 'Ran routine "'];
+const RETIRED_STEPS = [
+  "Paused while you have ",
+  "Waiting for ",
+  "You signed in",
+  "You entered the code",
+  "You had the Mac for ",
+  "You handled it on your side",
+  "You let ",
+  "You approved merging PR ",
+];
+
+function isRetired(item: ChatItem) {
+  if (item.kind === "note") return RETIRED_NOTES.some((start) => item.text.startsWith(start));
+  if (item.kind === "steps")
+    return (
+      item.steps.length > 0 &&
+      item.steps.every((step) => step.kind === "you" && RETIRED_STEPS.some((start) => step.title.startsWith(start)))
+    );
+  return false;
+}
+
 function memoryChanged(changes: AppState["memoryChanges"], seq: number, factId: string, ...scopes: string[]) {
   return { ...changes, [factId]: { seq, scopes: [...new Set([...(changes[factId]?.scopes ?? []), ...scopes])] } };
 }
@@ -220,8 +236,21 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       const { name, ...bot } = { ...s.bot, ...event.patch };
       return { ...s, bot: name ? { ...bot, name } : bot };
     }
-    case "item.added":
-      return { ...s, items: [...s.items.filter((i) => i.id !== event.item.id), event.item].slice(-ITEMS_KEPT) };
+    case "item.added": {
+      if (isRetired(event.item)) return s;
+      const routine = event.item.kind === "bot" ? s.routineRan : undefined;
+      const item = routine && event.item.kind === "bot" ? { ...event.item, routine: routine.title } : event.item;
+      const items = [...s.items.filter((i) => i.id !== item.id), item].slice(-ITEMS_KEPT);
+      if (!routine) return { ...s, items };
+      const { routineRan: _ran, ...rest } = s;
+      return { ...rest, items };
+    }
+    case "bot.paused":
+      return { ...s, paused: event.reason };
+    case "bot.resumed": {
+      const { paused: _paused, ...rest } = s;
+      return rest;
+    }
     case "steps.updated":
       return mapItem(s, event.itemId, (i) => (i.kind === "steps" ? { ...i, steps: event.steps, open: event.open } : i));
     case "card.answered":
@@ -248,8 +277,11 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
     case "turn.ended": {
       if (s.turn?.id !== event.turnId) return s;
       const session = s.sessions[s.turn.harness];
+      const { routineRan, ...rest } = s;
+      const keepRoutine = routineRan && routineRan.at > s.turn.startedAt ? { routineRan } : {};
       return {
-        ...s,
+        ...rest,
+        ...keepRoutine,
         turn: null,
         sessions: session ? { ...s.sessions, [s.turn.harness]: { ...session, lastTurnAt: event.at } } : s.sessions,
       };

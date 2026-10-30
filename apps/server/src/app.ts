@@ -109,6 +109,7 @@ export function createChitti(options: AppOptions) {
     for (const w of s.works ?? [])
       log.append({ type: "work.ended", botId: s.bot.id, workId: w.id, status: "interrupted" });
     if (s.call) log.append({ type: "call.ended", botId: s.bot.id, callId: s.call.id, status: "ended" });
+    if (s.paused) log.append({ type: "bot.resumed", botId: s.bot.id });
     closeEnded(s.bot.id);
   }
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();

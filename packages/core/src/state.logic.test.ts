@@ -187,29 +187,74 @@ test("starting a turn marks when the bot last heard from him", () => {
   expect(s.bots.inbox!.heardAt).toBe(2000);
 });
 
-test("adding, running and removing a routine shows as quiet notes in the bot's chat", () => {
-  const routine = {
-    id: "r1",
-    botId: "inbox",
-    title: "Weekly sweep",
-    prompt: "Archive promos.",
-    schedule: { kind: "weekly" as const, time: "09:00", days: [1] },
-    enabled: true,
-    createdAt: 1,
-    lastRunAt: null,
-  };
+const sweep = {
+  id: "r1",
+  botId: "inbox",
+  title: "Weekly sweep",
+  prompt: "Archive promos.",
+  schedule: { kind: "weekly" as const, time: "09:00", days: [1] },
+  enabled: true,
+  createdAt: 1,
+  lastRunAt: null,
+};
+const botSaid = (id: string, text: string): EventBody => ({
+  type: "item.added",
+  item: { kind: "bot", id, botId: "inbox", at: 0, text, harness: "claude" },
+});
+
+test("a routine adds no grey lines; the first reply after it runs carries its title, later replies don't", () => {
   const s = replay([
     { type: "bot.created", bot },
-    { type: "routine.added", routine },
+    { type: "routine.added", routine: sweep },
     { type: "routine.ran", routineId: "r1" },
+    { type: "turn.started", botId: "inbox", turnId: "t1", harness: "claude" },
+    botSaid("b1", "Archived 14 promos."),
+    botSaid("b2", "Anything else?"),
+    { type: "turn.ended", botId: "inbox", turnId: "t1", status: "completed" },
     { type: "routine.removed", routineId: "r1" },
   ]);
-  expect(s.bots.inbox!.items).toEqual([
-    { kind: "note", id: "note-2", botId: "inbox", at: 2000, text: 'New routine "Weekly sweep"' },
-    { kind: "note", id: "note-3", botId: "inbox", at: 3000, text: 'Ran routine "Weekly sweep"' },
-    { kind: "note", id: "note-4", botId: "inbox", at: 4000, text: 'Removed routine "Weekly sweep"' },
+  expect(s.bots.inbox!.items.map((i) => [i.kind, i.kind === "bot" ? (i.routine ?? null) : null])).toEqual([
+    ["bot", "Weekly sweep"],
+    ["bot", null],
   ]);
-  expect(summarize(s.bots.inbox!).line).toBe("Keeps Gmail tidy.");
+  expect(summarize(s.bots.inbox!).line).toBe("Anything else?");
+});
+
+test("a routine turn that ends without a reply doesn't label the next one", () => {
+  const s = replay([
+    { type: "bot.created", bot },
+    { type: "routine.added", routine: sweep },
+    { type: "routine.ran", routineId: "r1" },
+    { type: "turn.started", botId: "inbox", turnId: "t1", harness: "claude" },
+    { type: "turn.ended", botId: "inbox", turnId: "t1", status: "completed" },
+    botSaid("b1", "Hi."),
+  ]);
+  expect(s.bots.inbox!.items).toMatchObject([{ kind: "bot", text: "Hi." }]);
+  expect(s.bots.inbox!.items[0]).not.toHaveProperty("routine");
+});
+
+test("a routine that runs during a turn labels the next reply, even after that turn ends", () => {
+  const s = replay([
+    { type: "bot.created", bot },
+    { type: "routine.added", routine: sweep },
+    { type: "turn.started", botId: "inbox", turnId: "t1", harness: "claude" },
+    { type: "routine.ran", routineId: "r1" },
+    { type: "turn.ended", botId: "inbox", turnId: "t1", status: "completed" },
+    { type: "turn.started", botId: "inbox", turnId: "t2", harness: "claude" },
+    botSaid("b1", "Archived 14 promos."),
+  ]);
+  expect(s.bots.inbox!.items).toMatchObject([{ kind: "bot", routine: "Weekly sweep" }]);
+});
+
+test("a paused bot says why under its name until it resumes", () => {
+  const paused = replay([
+    { type: "bot.created", bot },
+    { type: "bot.paused", botId: "inbox", reason: "paused while you have the Mac" },
+  ]);
+  expect(activity(paused.bots.inbox!, false)).toBe("paused while you have the Mac");
+  const resumed = applyEvent(paused, { type: "bot.resumed", botId: "inbox", seq: 3, at: 3000 });
+  expect(resumed.bots.inbox!.paused).toBeUndefined();
+  expect(activity(resumed.bots.inbox!, false)).toBeNull();
 });
 
 const webAssign: Card = {
@@ -228,6 +273,37 @@ const cardAt = (id: string, at: number, card: Card): EventBody => ({
 const saidAt = (id: string, at: number, text: string): EventBody => ({
   type: "item.added",
   item: { kind: "user", id, botId: "inbox", at, text },
+});
+
+test("lines older versions wrote that Chitti no longer shows stay out of the chat; other lines still show", () => {
+  const note = (id: string, text: string): EventBody => ({
+    type: "item.added",
+    item: { kind: "note", id, botId: "inbox", at: 2000, text },
+  });
+  const yours = (id: string, title: string): EventBody => ({
+    type: "item.added",
+    item: { kind: "steps", id, botId: "inbox", at: 2000, steps: [{ kind: "you", title }], open: false },
+  });
+  const s = replay([
+    { type: "bot.created", bot },
+    note("n1", "Remembered: He wants dentist visits on Saturday mornings."),
+    note("n2", "Updated memory: His dentist is Dr. Patel."),
+    note("n3", 'New routine "Weekly sweep"'),
+    note("n4", 'Ran routine "Weekly sweep"'),
+    note("n5", 'Removed routine "Weekly sweep"'),
+    yours("y1", "Paused while you have the Mac"),
+    yours("y2", "Waiting for school to finish with the Mac's apps"),
+    yours("y3", "You signed in to brightsmiles.com and saved it to 1Password"),
+    yours("y4", "You entered the code"),
+    yours("y5", "You had the Mac for 2:10, then gave it back"),
+    yours("y6", "You handled it on your side"),
+    yours("y8", "You let school use it once"),
+    yours("y9", "You approved merging PR #42"),
+    note("n6", "Chitti restarted for an update; picking up where it left off."),
+    yours("y7", "You approved $48.00 to Bright Smiles Dental"),
+    { type: "item.added", item: { kind: "steps", id: "w1", botId: "inbox", at: 2000, steps: [], open: true } },
+  ]);
+  expect(s.bots.inbox!.items.map((i) => i.id)).toEqual(["n6", "y7", "w1"]);
 });
 
 test("a question he answers by writing in the chat has ended, so the bot stops needing him for it", () => {

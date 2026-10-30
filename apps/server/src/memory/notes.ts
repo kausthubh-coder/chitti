@@ -4,7 +4,7 @@ import { chatSince, type Note, notesDue, notesPrompt, parseNotes } from "./notes
 import type { Ask } from "./tidy.ts";
 
 export function createNoteTaker(log: EventLog, ask: Ask, newId: () => string) {
-  const save = (botId: string, note: Note, now: number) => {
+  const save = (note: Note, now: number) => {
     const source = note.said ? "you said it in chat" : "learned from chat";
     if (note.replaces) {
       log.append(
@@ -14,32 +14,21 @@ export function createNoteTaker(log: EventLog, ask: Ask, newId: () => string) {
           now,
           newId,
         ),
-        {
-          type: "item.added",
-          item: { id: newId(), botId, at: now, kind: "note", text: `Updated memory: ${note.text}` },
-        },
       );
       return;
     }
-    const factId = newId();
-    log.append(
-      {
-        type: "fact.added",
-        fact: {
-          id: factId,
-          scope: note.scope,
-          text: note.text,
-          source,
-          at: now,
-          pinned: false,
-          ...(note.until == null ? {} : { until: note.until }),
-        },
+    log.append({
+      type: "fact.added",
+      fact: {
+        id: newId(),
+        scope: note.scope,
+        text: note.text,
+        source,
+        at: now,
+        pinned: false,
+        ...(note.until == null ? {} : { until: note.until }),
       },
-      {
-        type: "item.added",
-        item: { id: newId(), botId, at: now, kind: "note", text: `Remembered: ${note.text}`, factId },
-      },
-    );
+    });
   };
 
   return async function takeNotes(now = Date.now()) {
@@ -53,7 +42,7 @@ export function createNoteTaker(log: EventLog, ask: Ask, newId: () => string) {
         const notes = parseNotes(await ask(notesPrompt(log.state(), botId, chat, now)), log.state(), botId, chat);
         for (const note of notes) {
           try {
-            save(botId, note, now);
+            save(note, now);
             saved++;
           } catch {}
         }

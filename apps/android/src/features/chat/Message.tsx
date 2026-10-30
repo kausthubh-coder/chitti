@@ -1,6 +1,6 @@
 import { type Receipt, reactionGroups, replyLabel, type Talk } from "@chitti/core/chat.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
-import { Reply } from "lucide-react-native";
+import { Repeat, Reply } from "lucide-react-native";
 import { useEffect, useRef } from "react";
 import { Image, Pressable, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -226,6 +226,14 @@ export function Message({
       </Animated.View>
       <GestureDetector gesture={gesture}>
         <Animated.View style={[{ alignItems: mine ? "flex-end" : "flex-start", width: "100%" }, slide]}>
+          {item.kind === "bot" && item.routine ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginLeft: 14, marginBottom: 4 }}>
+              <Repeat size={13} color={c.ink3} strokeWidth={2} />
+              <T v="meta" color={c.ink3}>
+                {item.routine}
+              </T>
+            </View>
+          ) : null}
           {item.replyTo ? (
             <QuoteLine
               quote={item.replyTo}

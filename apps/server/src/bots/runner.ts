@@ -144,8 +144,14 @@ export function createRunner(deps: RunnerDeps) {
     else settle(botId);
   }
 
+  function unpause(botId: string) {
+    if (!paused.delete(botId)) return false;
+    log.append({ type: "bot.resumed", botId });
+    return true;
+  }
+
   function startManager(botId: string, text: string, itemId: string | null, images: string[]) {
-    paused.delete(botId);
+    unpause(botId);
     runManager(botId, text, itemId, images, null, false)
       .catch((error) => deps.report?.(`turn for ${botId} crashed: ${error instanceof Error ? error.stack : error}`))
       .finally(() => drain(botId));
@@ -631,25 +637,14 @@ export function createRunner(deps: RunnerDeps) {
     if (paused.has(botId)) return;
     paused.add(botId);
     log.append({
-      type: "item.added",
-      item: {
-        kind: "steps",
-        id: deps.newId(),
-        botId,
-        at: Date.now(),
-        steps: [
-          {
-            kind: "you",
-            title:
-              holder !== "you"
-                ? `Waiting for ${holder} to finish with the Mac's apps`
-                : resource === APPS || resource === DESKTOP
-                  ? "Paused while you have the Mac"
-                  : "Paused while you have its browser",
-          },
-        ],
-        open: false,
-      },
+      type: "bot.paused",
+      botId,
+      reason:
+        holder !== "you"
+          ? `waiting for ${holder} to finish with the Mac's apps`
+          : resource === APPS || resource === DESKTOP
+            ? "paused while you have the Mac"
+            : "paused while you have its browser",
     });
     const mac = resource === APPS || resource === DESKTOP;
     const blocker = holder === "you" && mac ? DESKTOP : resource;
@@ -658,7 +653,7 @@ export function createRunner(deps: RunnerDeps) {
 
   function resume(botId: string, afterHuman: boolean, mac: boolean, wake: boolean) {
     setTimeout(() => {
-      if (!paused.delete(botId)) return;
+      if (!unpause(botId)) return;
       const reports = takeReports(botId);
       if (queues.get(botId)?.length) {
         if (reports) queue(botId, reports, null, []);

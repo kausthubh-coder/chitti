@@ -8,7 +8,7 @@ import {
   type Talk,
 } from "@chitti/core/chat.logic";
 import { type Attachment, HUMAN, type Quote } from "@chitti/core/protocol";
-import { Copy, FileText, Plus, Reply, SmilePlus } from "lucide-react";
+import { Copy, FileText, Plus, Repeat, Reply, SmilePlus } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
 import { Markdown } from "../../ui/Markdown";
@@ -223,6 +223,12 @@ export function Message({
       id={`m-${item.id}`}
       className={`mrow${mine ? " me" : ""}${first ? " first" : ""}${last ? " last" : ""}${groups.length ? " reacted" : ""}${open ? " lifted" : ""}`}
     >
+      {item.kind === "bot" && item.routine ? (
+        <p className="routine">
+          <Repeat className="i s" aria-hidden="true" />
+          {item.routine}
+        </p>
+      ) : null}
       {item.replyTo && !follows ? (
         <QuoteLine quote={item.replyTo} by={mine ? HUMAN : item.botId} present={present(item.replyTo.id)} />
       ) : null}

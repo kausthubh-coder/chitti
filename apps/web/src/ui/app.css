@@ -1121,6 +1121,14 @@ html {
     transform: scale(0.6);
   }
 }
+.cx .routine {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 2px 0 4px 14px;
+  font: var(--t-meta);
+  color: var(--ink3);
+}
 .cx .quote {
   position: relative;
   max-width: min(72%, 400px);
@@ -1296,18 +1304,6 @@ html {
   color: var(--ink3);
   padding: 6px 12px;
   text-align: center;
-}
-.cx .note .undo {
-  font: inherit;
-  color: var(--ink);
-  background: none;
-  border: 0;
-  padding: 12px 8px;
-  margin: -12px 0;
-  min-width: 44px;
-  min-height: 44px;
-  text-decoration: underline;
-  cursor: pointer;
 }
 .cx .handoff {
   align-self: center;

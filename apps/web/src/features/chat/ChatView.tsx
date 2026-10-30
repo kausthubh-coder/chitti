@@ -5,7 +5,7 @@ import { summarize } from "@chitti/core/state.logic";
 import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Monitor, Phone } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
-import { client, useChitti, useNow } from "../../lib/store";
+import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { useLiquid } from "../../ui/Glass";
 import { Markdown } from "../../ui/Markdown";
@@ -16,16 +16,6 @@ import { watch } from "../screen/screenStore";
 import { Card } from "./Cards";
 import { Composer } from "./Composer";
 import { Message, type Opened } from "./Message";
-
-function Undo({ factId }: { factId: string }) {
-  const { state } = useChitti();
-  if (!state.facts[factId]) return null;
-  return (
-    <button type="button" className="undo" onClick={() => client.send({ type: "fact.remove", factId })}>
-      Undo
-    </button>
-  );
-}
 
 const HANDOFF_LABEL = {
   asked: { open: "Talking to", done: "Talked to" },
@@ -78,12 +68,7 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
   switch (item.kind) {
     case "note":
       if (item.handoff) return <HandoffNote handoff={item.handoff} />;
-      return (
-        <div className="note">
-          {item.text}
-          {item.factId ? <Undo factId={item.factId} /> : null}
-        </div>
-      );
+      return <div className="note">{item.text}</div>;
     case "steps": {
       const yours = item.steps.filter((step) => step.kind === "you");
       return yours.length ? <div className="note">{stepsLine(yours)}</div> : null;

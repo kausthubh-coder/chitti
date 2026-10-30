@@ -20,6 +20,22 @@ const title = (card: Card) => {
   return item?.kind === "steps" ? item.steps[0]?.title : null;
 };
 
+test("only pay, submit and send approvals leave a line; access answers leave none", () => {
+  const line = (card: Card, answer: Parameters<typeof answerItem>[1]) => answerItem(card, answer, "infra", "x", 1);
+  expect(line(pay("Pay $12.20"), { type: "decline" })).toMatchObject({
+    steps: [{ kind: "you", title: "You said no" }],
+  });
+  expect(
+    line(
+      { type: "approval", action: "other", title: "Rename?", rows: [], confirm: "Rename", decline: "No" },
+      { type: "approve" },
+    ),
+  ).toBeNull();
+  expect(
+    line({ type: "phone-access", plugin: "sms", action: "read your texts" }, { type: "access", decision: "once" }),
+  ).toBeNull();
+});
+
 test("approving a payment echoes the amount, and nothing odd when the button has none", () => {
   expect(title(pay("Pay $12.20"))).toBe("You approved $12.20");
   expect(title(pay("Pay"))).toBe("You approved");
@@ -28,7 +44,7 @@ test("approving a payment echoes the amount, and nothing odd when the button has
   ).toBe("You approved");
 });
 
-test("approving a merge or an email echoes which one", () => {
+test("approving an email echoes which one; a merge leaves no line", () => {
   const facts = {
     repo: "k/kriyan",
     number: 9,
@@ -51,7 +67,7 @@ test("approving a merge or an email echoes which one", () => {
       confirm: "Merge #9",
       decline: "Don't",
     }),
-  ).toBe("You approved merging PR #9");
+  ).toBeNull();
   expect(
     title({
       type: "approval",

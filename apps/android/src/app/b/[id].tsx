@@ -27,7 +27,7 @@ import { Composer } from "../../features/chat/Composer";
 import { type BubbleRect, Message } from "../../features/chat/Message";
 import { Tapback } from "../../features/chat/Tapback";
 import { feel } from "../../lib/haptics";
-import { getClient, useChitti, useNow } from "../../lib/store";
+import { useChitti, useNow } from "../../lib/store";
 import { FONTS, MSG_FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { BlurTarget, LiquidFill } from "../../ui/Glass";
@@ -91,24 +91,6 @@ function Typing({ name }: { name: string }) {
         <Dot delay={400} />
       </View>
     </View>
-  );
-}
-
-function Undo({ factId }: { factId: string }) {
-  const { c } = useTheme();
-  const { state } = useChitti();
-  if (!state.facts[factId]) return null;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      hitSlop={12}
-      onPress={() => getClient().send({ type: "fact.remove", factId })}
-      style={{ paddingHorizontal: 6 }}
-    >
-      <T v="meta" color={c.ink} style={{ textDecorationLine: "underline" }}>
-        Undo
-      </T>
-    </Pressable>
   );
 }
 
@@ -229,7 +211,6 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
           <T v="meta" color={c.ink3} style={{ flexShrink: 1, textAlign: "center" }}>
             {item.text}
           </T>
-          {item.factId ? <Undo factId={item.factId} /> : null}
         </View>
       );
     case "steps": {

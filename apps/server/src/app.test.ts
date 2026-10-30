@@ -452,7 +452,7 @@ test("resumed sessions hear about new facts and changed instructions instead of 
   c.close();
 });
 
-test("running a routine now posts a quiet line and starts the bot's turn", async () => {
+test("running a routine now starts the bot's turn and labels its reply with the routine, with no grey lines", async () => {
   const { port } = boot();
   const c = await client(port);
   c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
@@ -469,18 +469,16 @@ test("running a routine now posts a quiet line and starts the bot's turn", async
   c.send({ type: "routine.run", routineId: routine.id });
   await c.until((s) => !s.bots.inbox!.turn && s.bots.inbox!.items.some((i) => i.kind === "bot"));
   const items = c.state().bots.inbox!.items;
-  expect(items.slice(0, 2)).toMatchObject([
-    { kind: "note", text: 'New routine "Morning cleanup"' },
-    { kind: "note", text: 'Ran routine "Morning cleanup"' },
-  ]);
+  expect(items.filter((i) => i.kind === "note")).toEqual([]);
   expect(items.find((i) => i.kind === "bot")).toMatchObject({
     text: expect.stringContaining('routine "Morning cleanup". Archive newsletters.'),
+    routine: "Morning cleanup",
   });
   expect(c.state().routines[routine.id]!.lastRunAt).toBeNumber();
   c.close();
 });
 
-test("taking over pauses the bot using the Mac's apps; giving back answers its card and resumes it", async () => {
+test("taking over pauses the bot using the Mac's apps, shown as its status; giving back answers its card and resumes it", async () => {
   const { port } = boot(300);
   const c = await client(port);
   c.send({ type: "bot.create", id: "school", about: "", apps: [] });
@@ -493,17 +491,17 @@ test("taking over pauses the bot using the Mac's apps; giving back answers its c
 
   c.send({ type: "screen.take", botId: "school", itemId: card.id });
   await c.until((s) => s.leases.desktop?.holder === "you");
+  await c.until((s) => s.bots.school!.paused === "paused while you have the Mac");
   c.send({ type: "screen.give", heldMs: 48_000 });
   await c.until(
     (s) => !s.leases.desktop && !s.bots.school!.turn && s.bots.school!.items.filter((i) => i.kind === "bot").length > 0,
   );
-  const texts = c
-    .state()
-    .bots.school!.items.flatMap((i) =>
-      i.kind === "steps" ? i.steps.map((s) => s.title) : i.kind === "bot" ? [i.text] : [],
-    );
-  expect(texts).toContain("You had the Mac for 0:48, then gave it back");
-  expect(texts.at(-1)).toContain("took over the screen for 48 seconds");
+  expect(c.state().bots.school!.paused).toBeUndefined();
+  const items = c.state().bots.school!.items;
+  expect(items.filter((i) => i.kind === "steps" && i.steps.some((s) => s.kind === "you"))).toEqual([]);
+  expect(items.findLast((i) => i.kind === "bot")).toMatchObject({
+    text: expect.stringContaining("took over the screen for 48 seconds"),
+  });
   c.close();
 }, 20_000);
 

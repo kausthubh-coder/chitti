@@ -96,24 +96,17 @@ test("after a quiet chat, facts save at once with Undo, his own words marked as 
     ["school", "Panopto videos on Moodle need a normal tab.", "learned from chat", null],
     [TEAM, "He likes oat milk.", "learned from chat", null],
   ]);
-  const notes = log.state().bots.school!.items.filter((item) => item.kind === "note");
-  expect(notes.map((item) => (item.kind === "note" ? [item.text, item.factId] : null))).toEqual([
-    ["Remembered: He is vegetarian.", facts[0]!.id],
-    ["Remembered: ST 370 HW19 is due October 29.", facts[1]!.id],
-    ["Remembered: He wants dark mode everywhere.", facts[2]!.id],
-    ["Remembered: Panopto videos on Moodle need a normal tab.", facts[3]!.id],
-    ["Remembered: He likes oat milk.", facts[4]!.id],
-  ]);
+  expect(log.state().bots.school!.items.filter((item) => item.kind === "note")).toEqual([]);
   expect(log.state().notedAt.school).toBe(later + 2);
   expect(await takeNotes(later + NOTE_IDLE_MS * 3)).toBe(0);
   expect(prompts).toHaveLength(1);
   log.close();
 });
 
-test("a correction in his words updates the old fact; a guess saves at once and Undo removes it", async () => {
+test("a correction in his words updates the old fact; a guess saves at once, both without a chat line", async () => {
   const later = T0 + 60_000;
   const answers: unknown[] = [];
-  const { log, id, say, takeNotes } = fixture(answers);
+  const { log, say, takeNotes } = fixture(answers);
   say("bot", "Hi.", T0);
   await takeNotes(T0);
   log.append({
@@ -139,15 +132,9 @@ test("a correction in his words updates the old fact; a guess saves at once and 
     text: "Office hours are Tuesday at 2 PM.",
     source: "you said it in chat",
   });
-  const notes = log.state().bots.school!.items.filter((item) => item.kind === "note");
   const added = Object.values(log.state().facts).find((f) => f.text === "He prefers afternoon office hours.");
   expect(added).toMatchObject({ scope: "school", source: "learned from chat", pinned: false });
-  expect(notes.map((item) => (item.kind === "note" ? [item.text, item.factId ?? null] : null))).toEqual([
-    ["Updated memory: Office hours are Tuesday at 2 PM.", null],
-    ["Remembered: He prefers afternoon office hours.", added!.id],
-  ]);
-  log.append(...decide(log.state(), { type: "fact.remove", factId: added!.id }, later, id));
-  expect(log.state().facts[added!.id]).toBeUndefined();
+  expect(log.state().bots.school!.items.filter((item) => item.kind === "note")).toEqual([]);
   log.close();
 });
 
