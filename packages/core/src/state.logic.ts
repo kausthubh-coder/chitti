@@ -1,8 +1,8 @@
-import { type BotStatus, botName } from "./bots.logic.ts";
-import { isTalk, pickedText, talkText } from "./chat.logic.ts";
+import { type BotStatus, botName, nameOf } from "./bots.logic.ts";
+import { andList, isTalk, openHandoffs, pickedText, talkText } from "./chat.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
-import type { AppState, BotState, Card, ChatItem, ChatItemOf, ChittiEvent } from "./protocol.ts";
+import type { AppState, BotState, Card, ChatItem, ChatItemOf, ChittiEvent, NoteHandoff } from "./protocol.ts";
 
 export const emptyState = (): AppState => ({
   seq: 0,
@@ -99,11 +99,20 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     case "handoff.asked": {
       const h = { ...event.handoff, askedAt: event.at, answer: null, answeredAt: null };
       const asked = { ...next, handoffs: { ...state.handoffs, [h.id]: h } };
+      const from = nameOf(state, h.from);
+      const to = nameOf(state, h.to);
       return withNote(
-        withNote(asked, event, h.from, `Asked ${h.to}: ${gist(h.task)}`),
+        withNote(asked, event, h.from, `Asked ${to}: ${gist(h.task)}`, {
+          id: h.id,
+          with: h.to,
+          name: to,
+          role: "asked",
+          answered: false,
+        }),
         event,
         h.to,
-        `${h.from} asked: ${gist(h.task)}`,
+        `${from} asked: ${gist(h.task)}`,
+        { id: h.id, with: h.from, name: from, role: "helped", answered: false },
       );
     }
     case "handoff.answered": {
@@ -113,11 +122,11 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         ...next,
         handoffs: { ...state.handoffs, [h.id]: { ...h, answer: event.text, answeredAt: event.at } },
       };
-      return withNote(
-        withNote(answered, event, h.to, `Answered ${h.from}`),
-        event,
-        h.from,
-        `${h.to} answered: ${gist(event.text)}`,
+      return answerHandoffNote(
+        answerHandoffNote(answered, h.from, h.id, `${nameOf(state, h.to)} answered: ${gist(event.text)}`),
+        h.to,
+        h.id,
+        `Answered ${nameOf(state, h.from)}`,
       );
     }
     case "t3.thread":
@@ -171,11 +180,29 @@ const gist = (text: string) => {
   return line.length > 140 ? `${line.slice(0, 139)}…` : line;
 };
 
-function withNote(state: AppState, event: ChittiEvent, botId: string, text: string): AppState {
+function withNote(state: AppState, event: ChittiEvent, botId: string, text: string, handoff?: NoteHandoff): AppState {
   const s = state.bots[botId];
   if (!s) return state;
-  const note: ChatItem = { kind: "note", id: `note-${event.seq}`, botId, at: event.at, text };
+  const note: ChatItem = {
+    kind: "note",
+    id: `note-${event.seq}`,
+    botId,
+    at: event.at,
+    text,
+    ...(handoff ? { handoff } : {}),
+  };
   return { ...state, bots: { ...state.bots, [botId]: { ...s, items: [...s.items, note].slice(-ITEMS_KEPT) } } };
+}
+
+function answerHandoffNote(state: AppState, botId: string, handoffId: string, text: string): AppState {
+  const s = state.bots[botId];
+  if (!s) return state;
+  const items = s.items.map((item) =>
+    item.kind === "note" && item.handoff?.id === handoffId
+      ? { ...item, text, handoff: { ...item.handoff, answered: true } }
+      : item,
+  );
+  return { ...state, bots: { ...state.bots, [botId]: { ...s, items } } };
 }
 
 function memoryChanged(changes: AppState["memoryChanges"], seq: number, factId: string, ...scopes: string[]) {
@@ -375,6 +402,7 @@ export function summarize(s: BotState): BotSummary {
   if (card) return { id: s.bot.id, name: botName(s.bot), status: "need", line: cardLine(card.card), statusAt: card.at };
   const last = [...s.items].reverse().find((i) => i.kind === "bot" || i.kind === "steps" || i.kind === "error");
   if (s.turn) {
+    const helping = openHandoffs(s, "helped");
     const watching = s.items.at(-1);
     const line =
       watching?.kind === "card" && watching.card.type === "watch" && !watching.answer
@@ -383,8 +411,21 @@ export function summarize(s: BotState): BotSummary {
           ? `${last.steps.at(-1)?.title ?? "Working"}…`
           : last?.kind === "bot" && last.at >= s.turn.startedAt
             ? last.text
-            : "Working…";
+            : helping.length
+              ? `Helping ${andList(helping)}…`
+              : "Working…";
     return { id: s.bot.id, name: botName(s.bot), status: "work", line: firstLine(line), statusAt: s.turn.startedAt };
+  }
+  const asking = openHandoffs(s, "asked");
+  if (asking.length) {
+    const asked = s.items.findLast((i) => i.kind === "note" && i.handoff?.role === "asked" && !i.handoff.answered);
+    return {
+      id: s.bot.id,
+      name: botName(s.bot),
+      status: "work",
+      line: `Talking to ${andList(asking)}…`,
+      statusAt: asked?.at ?? s.bot.createdAt,
+    };
   }
   const said = [...s.items].reverse().find((i) => i.kind === "bot" || i.kind === "error" || i.kind === "user");
   const line = isTalk(said) ? talkText(said) : said && "text" in said ? said.text : s.bot.about;

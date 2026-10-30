@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { activity } from "./chat.logic.ts";
 import type { Bot, Card, ChittiEvent, EventBody } from "./protocol.ts";
 import { applyEvent, emptyState, endedCards, summarize } from "./state.logic.ts";
 
@@ -288,4 +289,70 @@ test("a live browser tile ends with its turn, and a closed tile no longer names 
     at: 6000,
   });
   expect(summarize(closed.bots.inbox!)).toMatchObject({ status: "work", line: "Working…" });
+});
+
+test("a handoff puts one line in each chat that turns from talking to talked when the answer comes back", () => {
+  const errands: Bot = { ...bot, id: "errands", name: "Errands" };
+  const school: Bot = { ...bot, id: "school" };
+  const asking: EventBody[] = [
+    { type: "bot.created", bot: errands },
+    { type: "bot.created", bot: school },
+    { type: "handoff.asked", handoff: { id: "h1", from: "errands", to: "school", task: "Class times this week?" } },
+  ];
+  const open = replay(asking);
+  expect(open.bots.errands!.items).toEqual([
+    {
+      kind: "note",
+      id: "note-3",
+      botId: "errands",
+      at: 3000,
+      text: "Asked school: Class times this week?",
+      handoff: { id: "h1", with: "school", name: "school", role: "asked", answered: false },
+    },
+  ]);
+  expect(open.bots.school!.items).toEqual([
+    {
+      kind: "note",
+      id: "note-3",
+      botId: "school",
+      at: 3000,
+      text: "Errands asked: Class times this week?",
+      handoff: { id: "h1", with: "errands", name: "Errands", role: "helped", answered: false },
+    },
+  ]);
+  expect(summarize(open.bots.errands!)).toEqual({
+    id: "errands",
+    name: "Errands",
+    status: "work",
+    line: "Talking to school…",
+    statusAt: 3000,
+  });
+  expect(activity(open.bots.errands!, false)).toBe("talking to school…");
+
+  const done = replay([...asking, { type: "handoff.answered", handoffId: "h1", text: "Mon/Wed/Fri 9 to 11:50" }]);
+  expect(done.bots.errands!.items).toEqual([
+    {
+      kind: "note",
+      id: "note-3",
+      botId: "errands",
+      at: 3000,
+      text: "school answered: Mon/Wed/Fri 9 to 11:50",
+      handoff: { id: "h1", with: "school", name: "school", role: "asked", answered: true },
+    },
+  ]);
+  expect(done.bots.school!.items.map((i) => i.kind === "note" && [i.text, i.handoff?.answered])).toEqual([
+    ["Answered Errands", true],
+  ]);
+  expect(summarize(done.bots.errands!).status).toBe("done");
+  expect(activity(done.bots.errands!, false)).toBeNull();
+});
+
+test("a bot working on another bot's question says who it's helping", () => {
+  const helping = replay([
+    { type: "bot.created", bot: { ...bot, id: "errands" } },
+    { type: "bot.created", bot: { ...bot, id: "school" } },
+    { type: "handoff.asked", handoff: { id: "h1", from: "errands", to: "school", task: "Class times?" } },
+    { type: "turn.started", botId: "school", turnId: "t1", harness: "claude" },
+  ]);
+  expect(summarize(helping.bots.school!)).toMatchObject({ status: "work", line: "Helping errands…" });
 });

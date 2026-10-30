@@ -479,3 +479,18 @@ test("a question with more options than fit shows the first two and More, which 
     { type: "answer", label: "Not now", answer: { type: "dismissed" } },
   ]);
 });
+
+test("a bot waiting on another bot's answer stays on the phone as talking to it", () => {
+  const s = replay([
+    { type: "bot.created", bot: bot("errands", "green") },
+    { type: "bot.created", bot: bot("school", "blue") },
+    { type: "handoff.asked", handoff: { id: "h1", from: "errands", to: "school", task: "Class times this week?" } },
+  ]);
+  expect(activityFor(s)).toMatchObject({
+    active: true,
+    mood: "work",
+    title: "errands is talking to school…",
+    text: "",
+    chip: "errands",
+  });
+});

@@ -1,5 +1,14 @@
 import { plainLine } from "./markdown.logic.ts";
-import { type BotState, type Card, type ChatItem, HUMAN, type Quote, type Reaction, type Step } from "./protocol.ts";
+import {
+  type BotState,
+  type Card,
+  type ChatItem,
+  HUMAN,
+  type NoteHandoff,
+  type Quote,
+  type Reaction,
+  type Step,
+} from "./protocol.ts";
 
 export function stepsLine(steps: readonly Step[]): string {
   const titles = steps.map((s) => s.title.trim()).filter(Boolean);
@@ -173,8 +182,21 @@ const DOING: Record<Step["kind"], string> = {
   you: "working",
 };
 
+export function openHandoffs(s: BotState, role: NoteHandoff["role"]): string[] {
+  const names = s.items.flatMap((i) =>
+    i.kind === "note" && i.handoff?.role === role && !i.handoff.answered ? [i.handoff.name] : [],
+  );
+  return [...new Set(names)];
+}
+
+export const andList = (list: readonly string[]) =>
+  list.length <= 1 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
+
 export function activity(s: BotState, typing: boolean): string | null {
-  if (!s.turn) return null;
+  if (!s.turn) {
+    const asking = openHandoffs(s, "asked");
+    return asking.length ? `talking to ${andList(asking)}…` : null;
+  }
   const last = s.items.at(-1);
   if (last?.kind === "card" && last.answer === null && last.card.type !== "watch") return null;
   if (typing) return "typing…";

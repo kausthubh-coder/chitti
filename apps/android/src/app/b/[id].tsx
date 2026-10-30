@@ -1,11 +1,11 @@
 import { botName } from "@chitti/core/bots.logic";
 import { activity, firstUnread, isTalk, placeItems, receipt, stepsLine, type Talk } from "@chitti/core/chat.logic";
-import type { ChatItem } from "@chitti/core/protocol";
+import type { ChatItem, NoteHandoff } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { BlurTargetView } from "expo-blur";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import { ArrowDown, ChevronLeft, ChevronRight, Monitor, Phone } from "lucide-react-native";
+import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Monitor, Phone } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
@@ -112,11 +112,108 @@ function Undo({ factId }: { factId: string }) {
   );
 }
 
+const HANDOFF_LABEL = {
+  asked: { open: "Talking to", done: "Talked to" },
+  helped: { open: "Helping", done: "Helped" },
+} as const;
+
+function Pulse({ on, children }: { on: boolean; children: ReactNode }) {
+  const o = useSharedValue(1);
+  useEffect(() => {
+    o.value = on
+      ? withRepeat(withSequence(withTiming(0.45, { duration: 700 }), withTiming(1, { duration: 700 })), -1)
+      : 1;
+  }, [on, o]);
+  const style = useAnimatedStyle(() => ({ opacity: o.value }));
+  return <Animated.View style={style}>{children}</Animated.View>;
+}
+
+function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
+  const { c } = useTheme();
+  const { state } = useChitti();
+  const [open, setOpen] = useState(false);
+  const other = state.bots[handoff.with]?.bot;
+  const name = other ? botName(other) : handoff.name;
+  const record = state.handoffs[handoff.id];
+  const label = HANDOFF_LABEL[handoff.role][handoff.answered ? "done" : "open"];
+  const asker = handoff.role === "asked" ? null : name;
+  return (
+    <View style={{ alignSelf: "center", alignItems: "center", maxWidth: "100%", paddingHorizontal: 16 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${label} ${name}`}
+        onPress={() => {
+          feel.toggle();
+          setOpen(!open);
+        }}
+        style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 8 }}
+      >
+        <Pulse on={!handoff.answered}>
+          <T v="meta" color={c.ink3}>
+            {label}
+          </T>
+        </Pulse>
+        {other ? <Avatar bot={other} status={handoff.answered ? "done" : "work"} size={18} dot={false} /> : null}
+        <T v="meta" color={c.ink2} style={{ fontWeight: "600" }}>
+          {name}
+        </T>
+        <ChevronDown size={14} color={c.ink3} style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }} />
+      </Pressable>
+      {open && record ? (
+        <View
+          style={{
+            alignSelf: "stretch",
+            marginBottom: 6,
+            paddingHorizontal: 14,
+            paddingVertical: 12,
+            borderRadius: 16,
+            backgroundColor: c.bubble,
+            gap: 8,
+          }}
+        >
+          <View>
+            <T v="meta" color={c.ink3}>
+              {asker ? `${asker} asked` : "Asked"}
+            </T>
+            <T v="meta">{record.task}</T>
+          </View>
+          {record.answer ? (
+            <View>
+              <T v="meta" color={c.ink3}>
+                {asker ? "Answer" : `${name} answered`}
+              </T>
+              <T v="meta">{record.answer}</T>
+            </View>
+          ) : (
+            <T v="meta" color={c.ink3}>
+              {asker ? "Still on it" : `Waiting for ${name}`}
+            </T>
+          )}
+          {other ? (
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => router.navigate(`/b/${handoff.with}`)}
+              style={{ flexDirection: "row", alignItems: "center", gap: 2, minHeight: 44 }}
+            >
+              <T v="meta" style={{ fontWeight: "600" }}>
+                Open {name}
+              </T>
+              <ChevronRight size={14} color={c.ink} />
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
   const { c } = useTheme();
   const bubble = { maxWidth: "88%" as const, paddingHorizontal: 13, paddingVertical: 7, borderRadius: 18 };
   switch (item.kind) {
     case "note":
+      if (item.handoff) return <HandoffNote handoff={item.handoff} />;
       return (
         <View
           style={{
@@ -312,7 +409,7 @@ export default function Chat() {
       </View>,
     );
   const doing = activity(s, streaming.length > 0);
-  if (doing && !streaming.length) out.push(<Typing key="typing" name={botName(s.bot)} />);
+  if (doing && s.turn && !streaming.length) out.push(<Typing key="typing" name={botName(s.bot)} />);
   const headerSolid = insets.top + barSpace + 86 + (doing ? 18 : 0);
   const headerHeight = headerSolid + FADE;
   const footerSolid = composerHeight + keyboard.height;
