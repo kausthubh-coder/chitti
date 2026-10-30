@@ -26,9 +26,20 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
+import { GlassBackdrop } from "../../modules/chitti-glass";
 import { feel } from "../lib/haptics";
 import { useGlass, useTheme } from "../lib/theme";
-import { BUBBLE_RIM, BUBBLE_RIM_DARK, fitOptics, knobOptics, type Optics, type Rim } from "./bubble.logic";
+import {
+  argb,
+  BUBBLE_RIM,
+  BUBBLE_RIM_DARK,
+  CLEAR,
+  fitOptics,
+  knobOptics,
+  type Optics,
+  REGULAR,
+  type Rim,
+} from "./bubble.logic";
 
 export const SETTLE = { stiffness: 560, damping: 26, mass: 1 };
 export const GLIDE = { stiffness: 420, damping: 30, mass: 1 };
@@ -205,8 +216,8 @@ function useMilk(dense: boolean, solid: boolean) {
     return dense
       ? ["rgba(255,255,255,0.1)", "rgba(255,255,255,0.05)"]
       : ["rgba(255,255,255,0.08)", "rgba(255,255,255,0.02)"];
-  if (solid) return ["rgba(255,255,255,0.92)", "rgba(255,255,255,0.8)", "rgba(248,248,250,0.74)"];
-  if (dense) return ["rgba(255,255,255,0.86)", "rgba(255,255,255,0.7)", "rgba(244,244,248,0.6)"];
+  if (solid) return ["rgba(255,255,255,0.86)", "rgba(255,255,255,0.68)", "rgba(248,248,250,0.55)"];
+  if (dense) return ["rgba(255,255,255,0.78)", "rgba(255,255,255,0.55)", "rgba(244,244,248,0.4)"];
   return ["rgba(255,255,255,0.7)", "rgba(255,255,255,0.32)", "rgba(240,240,245,0.18)"];
 }
 
@@ -273,26 +284,41 @@ export function LiquidFill({
   const { c, dark } = useTheme();
   const glass = useGlass();
   const milk = useMilk(dense, glass === "critly" && dense);
-  if (glass !== "off")
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  if (glass !== "off") {
+    const surface = dense ? REGULAR : CLEAR;
+    const fit = fitOptics(Math.max(box.w, 1), Math.max(box.h, 1), surface.optics);
     return (
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: "hidden" }]}>
+      <View
+        pointerEvents="none"
+        onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
+        style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: "hidden" }]}
+      >
         {target ? (
-          <BlurView
-            blurTarget={target}
-            blurMethod="dimezisBlurViewSdk31Plus"
-            intensity={dark ? 36 : glass === "critly" ? 40 : 30}
-            tint={dark ? "dark" : "light"}
+          <GlassBackdrop
+            target={target}
             style={StyleSheet.absoluteFill}
+            radius={radius}
+            bezel={fit.bezel}
+            thickness={surface.optics.thickness}
+            ior={surface.optics.ior}
+            curve={surface.optics.curve}
+            gain={fit.gain}
+            zoom={fit.zoom}
+            split={fit.split}
+            blur={surface.blur}
+            saturate={surface.saturate}
+            tint={dark ? argb(c.field, dense ? 0.7 : 0.4) : 0}
+            edge="none"
+            edgeSolid={0}
           />
         ) : (
           <View style={[StyleSheet.absoluteFill, { backgroundColor: c.field }]} />
         )}
-        {dark && target ? (
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: `${c.field}${dense ? "cc" : "80"}` }]} />
-        ) : null}
         <BubbleFilm radius={radius} milk={milk} rim={rim} />
       </View>
     );
+  }
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: "hidden" }]}>
       {target ? (
@@ -541,4 +567,11 @@ export function GlassSwitch({
       </Canvas>
     </Pressable>
   );
+}
+
+export function GlassFace({ radius, dense = false, ink = false }: { radius: number; dense?: boolean; ink?: boolean }) {
+  const glass = useGlass();
+  if (glass === "off") return null;
+  if (ink) return <BubbleFilm radius={radius} milk={null} rim inverted />;
+  return <LiquidFill radius={radius} dense={dense} />;
 }

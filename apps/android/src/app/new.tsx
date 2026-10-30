@@ -1,12 +1,13 @@
 import { BotId, BotTemplate } from "@chitti/core/protocol";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { Sheet } from "../features/sheet/Sheet";
 import { getClient, useChitti } from "../lib/store";
 import { TYPE, useTheme } from "../lib/theme";
 import { Brand } from "../ui/Brand";
-import { Button, T } from "../ui/kit";
+import { GlassFace } from "../ui/Glass";
+import { Button, GlassInput, T } from "../ui/kit";
 
 const PICKS = [
   ["gmail", "Gmail"],
@@ -68,7 +69,7 @@ export default function NewBot() {
         <T v="cap" color={c.ink3}>
           Name
         </T>
-        <TextInput
+        <GlassInput
           value={name}
           onChangeText={setName}
           placeholder="money"
@@ -83,7 +84,7 @@ export default function NewBot() {
         <T v="cap" color={c.ink3}>
           What it's for
         </T>
-        <TextInput
+        <GlassInput
           value={about}
           onChangeText={setAbout}
           placeholder="Track subscriptions and bills. Cancel anything I stop using, after asking."
@@ -119,6 +120,7 @@ export default function NewBot() {
                   borderColor: on ? c.ink : "transparent",
                 }}
               >
+                <GlassFace radius={20} />
                 <Brand name={k} size={28} />
                 <T v="label" color={on ? c.ink : c.ink2} style={{ fontSize: 15 }}>
                   {label}

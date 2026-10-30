@@ -97,3 +97,22 @@ export function squash(height: number): [number, number] {
   const flat = Math.min(0.1, 9 / Math.max(height, 1));
   return [1 + flat * 0.6, 1 - flat];
 }
+
+export type Surface = { optics: Optics; blur: number; saturate: number };
+
+export const CLEAR: Surface = {
+  optics: { bezel: 16, thickness: 18, ior: 1.5, curve: 3, zoom: 0, refraction: 1, maxShift: 0.16, dispersion: 0.22 },
+  blur: 0.3,
+  saturate: 1.5,
+};
+
+export const REGULAR: Surface = {
+  optics: { bezel: 22, thickness: 14, ior: 1.45, curve: 3, zoom: 0, refraction: 1, maxShift: 0.16, dispersion: 0.12 },
+  blur: 7,
+  saturate: 1.9,
+};
+
+export function argb(hex: string, alpha: number) {
+  const rgb = Number.parseInt(hex.replace("#", "").slice(0, 6), 16);
+  return Math.round(Math.min(Math.max(alpha, 0), 1) * 255) * 0x1000000 + rgb;
+}

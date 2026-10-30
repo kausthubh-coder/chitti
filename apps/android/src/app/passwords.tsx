@@ -13,13 +13,13 @@ import { loginRuleFor } from "@chitti/core/rules.logic";
 import { router } from "expo-router";
 import { KeyRound, Plus } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { getClient, postPrivate, refreshApi, useApi, useChitti, useNow } from "../lib/store";
 import { TYPE, useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
 import { Brand } from "../ui/Brand";
 import { GlassSwitch } from "../ui/Glass";
-import { Button, Divider, Panel, Section, T } from "../ui/kit";
+import { Button, Divider, GlassInput, Panel, Section, T } from "../ui/kit";
 import { Page } from "../ui/Page";
 import { RulePicker } from "../ui/RulePicker";
 
@@ -256,7 +256,7 @@ export default function Passwords() {
   );
   return (
     <Page title="Passwords" lead="Bots sign in with logins from your 1Password agent vault. They never see a password.">
-      <TextInput
+      <GlassInput
         value={query}
         onChangeText={setQuery}
         placeholder="Search sites, logins and accounts"

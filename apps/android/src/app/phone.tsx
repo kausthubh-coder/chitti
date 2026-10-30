@@ -33,7 +33,7 @@ import { feel } from "../lib/haptics";
 import { getClient, useChitti } from "../lib/store";
 import { useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
-import { GlassSwitch } from "../ui/Glass";
+import { GlassFace, GlassSwitch } from "../ui/Glass";
 import { Button, Divider, Panel, Section, T } from "../ui/kit";
 import { Page } from "../ui/Page";
 
@@ -297,6 +297,7 @@ function PluginRow({
             backgroundColor: on ? c.ink : c.bubble,
           }}
         >
+          <GlassFace radius={12} ink={on} />
           <Icon size={20} color={on ? c.onInk : c.ink2} strokeWidth={1.75} />
         </View>
         <View style={{ flex: 1, gap: 4 }}>

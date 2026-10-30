@@ -19,6 +19,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import { GlassBackdrop } from "../../../modules/chitti-glass";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { CallItem } from "../../features/call/CallViews";
 import { calls, onCall, useCall } from "../../features/call/callStore";
@@ -30,6 +31,7 @@ import { feel } from "../../lib/haptics";
 import { useChitti, useNow } from "../../lib/store";
 import { FONTS, MSG_FONTS, useGlass, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
+import { argb } from "../../ui/bubble.logic";
 import { BlurTarget, LiquidFill } from "../../ui/Glass";
 import { Fab, T, useFloat } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
@@ -392,12 +394,10 @@ export default function Chat() {
     );
   const doing = activity(s, streaming.length > 0);
   if (doing && s.turn && !streaming.length) out.push(<Typing key="typing" name={botName(s.bot)} />);
-  const headerBar = 86 + (doing ? 18 : 0);
-  const headerSolid = insets.top + barSpace + (seeThrough ? 0 : headerBar);
-  const headerFade = seeThrough ? headerBar + FADE : FADE;
-  const headerHeight = insets.top + barSpace + headerBar + FADE;
-  const footerSolid = seeThrough ? keyboard.height + insets.bottom : composerHeight + keyboard.height;
-  const footerFade = seeThrough ? composerHeight - insets.bottom + FADE : FADE;
+  const headerSolid = insets.top + barSpace + 86 + (doing ? 18 : 0);
+  const headerHeight = headerSolid + FADE;
+  const footerSolid = composerHeight + keyboard.height;
+  const edgeOptics = { radius: 0, bezel: 1, thickness: 0, ior: 1, curve: 3, gain: 0, zoom: 0, split: 0, saturate: 1.6 };
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -429,7 +429,7 @@ export default function Chat() {
               }}
               keyboardShouldPersistTaps="handled"
             >
-              {out}
+              <BlurTarget value={null}>{out}</BlurTarget>
             </ScrollView>
           </BlurTargetView>
           <View
@@ -446,27 +446,43 @@ export default function Chat() {
               gap: 10,
             }}
           >
-            <View
-              pointerEvents="none"
-              style={{ position: "absolute", top: 0, left: 0, right: 0, height: headerSolid, backgroundColor: c.bg }}
-            />
-            <Svg
-              pointerEvents="none"
-              style={{ position: "absolute", top: headerSolid, left: 0, right: 0, height: headerFade }}
-            >
-              <Defs>
-                <LinearGradient id="header-fade" x1="0" y1="0" x2="0" y2="1">
-                  <Stop offset="0" stopColor={c.bg} stopOpacity={1} />
-                  <Stop
-                    offset={seeThrough ? headerBar / headerFade : 0.45}
-                    stopColor={c.bg}
-                    stopOpacity={seeThrough ? 0.92 : 0.55}
-                  />
-                  <Stop offset="1" stopColor={c.bg} stopOpacity={0} />
-                </LinearGradient>
-              </Defs>
-              <Rect width="100%" height="100%" fill="url(#header-fade)" />
-            </Svg>
+            {seeThrough ? (
+              <GlassBackdrop
+                target={blurTarget}
+                {...edgeOptics}
+                blur={14}
+                tint={argb(c.bg, 0.74)}
+                edge="top"
+                edgeSolid={headerSolid / headerHeight}
+                style={{ position: "absolute", top: 0, left: 0, right: 0, height: headerHeight }}
+              />
+            ) : (
+              <>
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: headerSolid,
+                    backgroundColor: c.bg,
+                  }}
+                />
+                <Svg
+                  pointerEvents="none"
+                  style={{ position: "absolute", top: headerSolid, left: 0, right: 0, height: FADE }}
+                >
+                  <Defs>
+                    <LinearGradient id="header-fade" x1="0" y1="0" x2="0" y2="1">
+                      <Stop offset="0" stopColor={c.bg} stopOpacity={1} />
+                      <Stop offset="1" stopColor={c.bg} stopOpacity={0} />
+                    </LinearGradient>
+                  </Defs>
+                  <Rect width="100%" height="100%" fill="url(#header-fade)" />
+                </Svg>
+              </>
+            )}
             <Fab label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}>
               <ChevronLeft size={22} color={c.ink} strokeWidth={1.75} />
             </Fab>
@@ -525,27 +541,43 @@ export default function Chat() {
               <Monitor size={20} color={c.ink} strokeWidth={1.75} />
             </Fab>
           </View>
-          <Svg
-            pointerEvents="none"
-            style={{ position: "absolute", left: 0, right: 0, bottom: footerSolid, height: footerFade }}
-          >
-            <Defs>
-              <LinearGradient id="footer-fade" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor={c.bg} stopOpacity={0} />
-                <Stop
-                  offset={seeThrough ? FADE / footerFade : 0.55}
-                  stopColor={c.bg}
-                  stopOpacity={seeThrough ? 0.92 : 0.55}
-                />
-                <Stop offset="1" stopColor={c.bg} stopOpacity={1} />
-              </LinearGradient>
-            </Defs>
-            <Rect width="100%" height="100%" fill="url(#footer-fade)" />
-          </Svg>
-          <View
-            pointerEvents="none"
-            style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: footerSolid, backgroundColor: c.bg }}
-          />
+          {seeThrough ? (
+            <GlassBackdrop
+              target={blurTarget}
+              {...edgeOptics}
+              blur={14}
+              tint={argb(c.bg, 0.74)}
+              edge="bottom"
+              edgeSolid={footerSolid / (footerSolid + FADE)}
+              style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: footerSolid + FADE }}
+            />
+          ) : (
+            <>
+              <Svg
+                pointerEvents="none"
+                style={{ position: "absolute", left: 0, right: 0, bottom: footerSolid, height: FADE }}
+              >
+                <Defs>
+                  <LinearGradient id="footer-fade" x1="0" y1="0" x2="0" y2="1">
+                    <Stop offset="0" stopColor={c.bg} stopOpacity={0} />
+                    <Stop offset="1" stopColor={c.bg} stopOpacity={1} />
+                  </LinearGradient>
+                </Defs>
+                <Rect width="100%" height="100%" fill="url(#footer-fade)" />
+              </Svg>
+              <View
+                pointerEvents="none"
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: footerSolid,
+                  backgroundColor: c.bg,
+                }}
+              />
+            </>
+          )}
           {away ? (
             <View
               style={{

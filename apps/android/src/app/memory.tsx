@@ -3,10 +3,10 @@ import { untilLabel } from "@chitti/core/memory.logic";
 import { type Fact, TEAM } from "@chitti/core/protocol";
 import { Pencil, Pin, Trash2 } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { getClient, useChitti, useNow } from "../lib/store";
 import { TYPE, useTheme } from "../lib/theme";
-import { Button, Divider, Section, T } from "../ui/kit";
+import { Button, Divider, GlassInput, Section, T } from "../ui/kit";
 import { Page } from "../ui/Page";
 
 const WEEK = 7 * 86_400_000;
@@ -125,7 +125,7 @@ export default function Memory() {
               </View>
               {editing === f.id ? (
                 <View style={{ gap: 10, paddingBottom: 16 }}>
-                  <TextInput
+                  <GlassInput
                     value={text}
                     onChangeText={setText}
                     multiline
@@ -171,7 +171,7 @@ export default function Memory() {
             </View>
           ))}
         </View>
-        <TextInput
+        <GlassInput
           value={adding}
           onChangeText={setAdding}
           onSubmitEditing={async () => {

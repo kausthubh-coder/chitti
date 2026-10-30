@@ -11,6 +11,7 @@ import { Image, Linking, Pressable, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { getClient, getServer, useChitti } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
+import { GlassFace } from "../../ui/Glass";
 import { Button, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { BrowserPreview } from "../screen/BrowserPreview";
@@ -205,6 +206,7 @@ export function Card({ item, working, wide = false }: { item: CardItem; working:
                   justifyContent: "center",
                 }}
               >
+                <GlassFace radius={8} />
                 <T v="cap" color={c.ink3}>
                   {o.key}
                 </T>

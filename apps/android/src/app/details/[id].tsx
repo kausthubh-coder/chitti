@@ -6,14 +6,14 @@ import { summarize } from "@chitti/core/state.logic";
 import { router, useLocalSearchParams } from "expo-router";
 import { Brain, ChevronRight, Play, Trash2, Zap } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { Sheet } from "../../features/sheet/Sheet";
 import { feel } from "../../lib/haptics";
 import { getClient, useApi, useChitti } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
-import { Button, T } from "../../ui/kit";
+import { Button, GlassInput, T } from "../../ui/kit";
 
 export default function Details() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -53,7 +53,7 @@ export default function Details() {
         <T v="cap" color={c.ink3}>
           Name
         </T>
-        <TextInput
+        <GlassInput
           value={name}
           onChangeText={(v) => {
             setName(v);
@@ -87,7 +87,7 @@ export default function Details() {
           </T>
         </Pressable>
         {showAbout ? (
-          <TextInput
+          <GlassInput
             value={about}
             onChangeText={setAbout}
             onBlur={() =>
@@ -114,7 +114,7 @@ export default function Details() {
         <T v="cap" color={c.ink3}>
           Instructions
         </T>
-        <TextInput
+        <GlassInput
           value={instructions}
           onChangeText={setInstructions}
           multiline

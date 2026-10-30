@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bendAt, fitOptics, knobOptics, LENS, peakBend, segmentOptics, squash } from "./bubble.logic";
+import { argb, bendAt, fitOptics, knobOptics, LENS, peakBend, segmentOptics, squash } from "./bubble.logic";
 
 describe("bendAt", () => {
   test("the flat middle of the glass does not bend", () => {
@@ -55,4 +55,10 @@ test("squash flattens short glass by 10%, and tall glass by 9dp", () => {
   expect(wide).toBeCloseTo(1.06, 9);
   expect(short).toBeCloseTo(0.9, 9);
   expect(squash(200)).toEqual([1 + (9 / 200) * 0.6, 1 - 9 / 200]);
+});
+
+test("argb packs a hex colour and an alpha the way Android reads a colour int", () => {
+  expect(argb("#ffffff", 1)).toBe(0xffffffff);
+  expect(argb("#0a0b0c", 0.5)).toBe(0x800a0b0c);
+  expect(argb("#000000", 0)).toBe(0);
 });

@@ -1,9 +1,19 @@
-import type { ReactNode } from "react";
-import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View, type ViewStyle } from "react-native";
+import type { ReactNode, Ref } from "react";
+import {
+  Pressable,
+  type StyleProp,
+  StyleSheet,
+  Text,
+  TextInput,
+  type TextInputProps,
+  type TextStyle,
+  View,
+  type ViewStyle,
+} from "react-native";
 import Animated from "react-native-reanimated";
 import { feel } from "../lib/haptics";
-import { TYPE, useTheme } from "../lib/theme";
-import { GlassSheen, LiquidFill, useGlassPress } from "./Glass";
+import { TYPE, useGlass, useTheme } from "../lib/theme";
+import { GlassFace, GlassSheen, LiquidFill, useGlassPress } from "./Glass";
 
 const GlassPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -117,6 +127,7 @@ export function Button({
   accessibilityLabel?: string;
 }) {
   const { c } = useTheme();
+  const glass = useGlass();
   const squish = useGlassPress([1.05, 1.1], [1.02, 0.96]);
   return (
     <GlassPressable
@@ -140,13 +151,14 @@ export function Button({
           gap: 6,
           backgroundColor: primary ? c.ink : c.bubble2,
           borderWidth: primary ? 0 : 1,
-          borderColor: c.line2,
+          borderColor: glass === "off" ? c.line2 : "transparent",
           opacity: disabled ? 0.5 : 1,
         },
         style,
         squish.style,
       ]}
     >
+      {primary ? null : <GlassFace radius={22} />}
       {icon}
       <T v="label" color={primary ? c.onInk : c.ink} style={{ fontSize: 15 }}>
         {title}
@@ -169,6 +181,7 @@ export function Chip({ children, need = false }: { children: ReactNode; need?: b
         maxWidth: 170,
       }}
     >
+      {need ? null : <GlassFace radius={13} />}
       <T v="cap" color={need ? c.need : c.ink3} lines={1}>
         {children}
       </T>
@@ -205,6 +218,35 @@ export function Section({ title, aside, children }: { title: string; aside?: str
         ) : null}
       </View>
       {children}
+    </View>
+  );
+}
+
+const OUTER = ["flex", "flexGrow", "flexShrink", "flexBasis", "alignSelf", "width", "maxWidth", "minWidth"] as const;
+
+export function GlassInput({ style, ref, ...props }: TextInputProps & { ref?: Ref<TextInput> }) {
+  const glass = useGlass();
+  if (glass === "off") return <TextInput ref={ref} style={style} {...props} />;
+  const flat = StyleSheet.flatten(style) ?? {};
+  const outer: ViewStyle = {};
+  const inner: TextStyle = { ...flat, backgroundColor: "transparent" };
+  for (const key of OUTER) {
+    if (flat[key] !== undefined) {
+      Object.assign(outer, { [key]: flat[key] });
+      delete inner[key];
+    }
+  }
+  for (const key of Object.keys(flat) as (keyof TextStyle)[]) {
+    if (key.startsWith("margin")) {
+      Object.assign(outer, { [key]: flat[key] });
+      delete inner[key];
+    }
+  }
+  const radius = typeof flat.borderRadius === "number" ? flat.borderRadius : 14;
+  return (
+    <View style={[outer, { borderRadius: radius }]}>
+      <GlassFace radius={radius} />
+      <TextInput ref={ref} style={inner} {...props} />
     </View>
   );
 }

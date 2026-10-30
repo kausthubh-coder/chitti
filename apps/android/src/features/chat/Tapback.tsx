@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
 import { getClient } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
+import { GlassFace } from "../../ui/Glass";
 import { T, useFloat } from "../../ui/kit";
 import { Bubble, type BubbleRect } from "./Message";
 
@@ -114,6 +115,7 @@ export function Tapback({
             float,
           ]}
         >
+          <GlassFace radius={more ? 24 : 26} dense />
           <View style={{ flexDirection: "row", gap: 2 }}>
             {TAPBACKS.map(emoji)}
             <Pressable
@@ -130,6 +132,7 @@ export function Tapback({
                 backgroundColor: c.bubble,
               }}
             >
+              <GlassFace radius={20} />
               <Plus size={18} color={c.ink3} strokeWidth={2} />
             </Pressable>
           </View>
@@ -165,6 +168,7 @@ export function Tapback({
             float,
           ]}
         >
+          <GlassFace radius={20} dense />
           <Pressable
             onPress={() => {
               onReply();

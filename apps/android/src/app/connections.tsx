@@ -13,14 +13,14 @@ import type { ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
 import { ArrowLeftRight, ChevronDown, Code2, Plus } from "lucide-react-native";
 import { useState } from "react";
-import { Linking, Pressable, TextInput, View } from "react-native";
+import { Linking, Pressable, View } from "react-native";
 import { feel } from "../lib/haptics";
 import { getClient, getServer, useApi, useChitti } from "../lib/store";
 import { useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
 import { Brand } from "../ui/Brand";
-import { GlassSwitch } from "../ui/Glass";
-import { Button, Divider, Panel, Section, T } from "../ui/kit";
+import { GlassFace, GlassSwitch } from "../ui/Glass";
+import { Button, Divider, GlassInput, Panel, Section, T } from "../ui/kit";
 import { Page } from "../ui/Page";
 import { RulePicker } from "../ui/RulePicker";
 
@@ -86,6 +86,7 @@ function AccountRow({ bots, app, account }: { bots: Bot[]; app: AppStatus; accou
               backgroundColor: c.bubble,
             }}
           >
+            <GlassFace radius={22} />
             <T v="cap" color={c.ink2}>
               {withAccess.length ? `${withAccess.length} ${withAccess.length === 1 ? "bot" : "bots"}` : "No bots"}
             </T>
@@ -161,7 +162,7 @@ function Field(props: {
 }) {
   const { c } = useTheme();
   return (
-    <TextInput
+    <GlassInput
       value={props.value}
       onChangeText={props.onChangeText}
       placeholder={props.placeholder}
@@ -265,6 +266,7 @@ function ConnectMore({ more, consoleUrl }: { more: AppStatus[]; consoleUrl: stri
               backgroundColor: c.bubble,
             }}
           >
+            <GlassFace radius={20} />
             <Brand name={app.key} size={22} />
             <T v="meta">{app.name}</T>
           </Pressable>
@@ -632,6 +634,7 @@ export default function Connections() {
                 backgroundColor: c.bubble,
               }}
             >
+              <GlassFace radius={10} />
               <Plus size={18} color={c.ink2} />
             </View>
             <View style={{ flex: 1 }}>
