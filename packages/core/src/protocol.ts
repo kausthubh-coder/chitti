@@ -363,7 +363,14 @@ export const ChatItem = z.discriminatedUnion("kind", [
     attachments: z.array(Attachment).optional(),
     ...Talk,
   }),
-  z.object({ ...ItemBase, kind: z.literal("bot"), text: z.string(), harness: HarnessName.nullable(), ...Talk }),
+  z.object({
+    ...ItemBase,
+    kind: z.literal("bot"),
+    text: z.string(),
+    harness: HarnessName.nullable(),
+    routine: z.string().optional(),
+    ...Talk,
+  }),
   z.object({
     ...ItemBase,
     kind: z.literal("steps"),
@@ -479,6 +486,8 @@ export const EventBody = z.discriminatedUnion("type", [
     worker: z.string().optional(),
     harness: HarnessName.optional(),
   }),
+  z.object({ type: z.literal("bot.paused"), botId: z.string(), reason: z.string() }),
+  z.object({ type: z.literal("bot.resumed"), botId: z.string() }),
   z.object({
     type: z.literal("work.ended"),
     botId: z.string(),
@@ -640,6 +649,8 @@ export type BotState = {
   sessions: Partial<Record<HarnessName, SessionState>>;
   works?: WorkState[];
   heardAt?: number;
+  paused?: string;
+  routineRan?: { title: string; at: number };
   call?: { id: string; status: "ringing" | "live"; at: number } | null;
 };
 

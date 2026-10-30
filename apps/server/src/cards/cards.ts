@@ -38,25 +38,15 @@ export function answerItem(card: Card, answer: CardAnswer, botId: string, id: st
   if (answer.type === "option" && card.type === "question")
     return { kind: "user", id, botId, at, text: pickedText(card, answer.key) };
   const title =
-    answer.type === "secret"
-      ? answer.result === "saved"
-        ? `You signed in${"site" in card ? ` to ${card.site}` : ""} and saved it to 1Password`
-        : card.type === "login-code"
-          ? "You entered the code"
-          : "You signed in privately"
-      : answer.type === "login-permission" || answer.type === "access"
-        ? answer.decision === "no"
+    answer.type === "login-permission" || answer.type === "access"
+      ? answer.decision === "no"
+        ? "You said no"
+        : `You let ${botId} use it ${answer.decision === "once" ? "once" : "from now on"}`
+      : answer.type === "approve"
+        ? approvedLine(card)
+        : answer.type === "decline"
           ? "You said no"
-          : `You let ${botId} use it ${answer.decision === "once" ? "once" : "from now on"}`
-        : answer.type === "approve"
-          ? approvedLine(card)
-          : answer.type === "decline"
-            ? "You said no"
-            : answer.type === "handled"
-              ? answer.how === "took-over"
-                ? `You had the Mac for ${clock(answer.heldMs)}, then gave it back`
-                : "You handled it on your side"
-              : null;
+          : null;
   return title ? { kind: "steps", id, botId, at, steps: [{ kind: "you", title }], open: false } : null;
 }
 
@@ -66,11 +56,6 @@ function approvedLine(card: Card): string {
   if (card.about?.kind === "email") return `You approved sending "${card.about.email.subject}"`;
   if (card.action === "pay") return `You approved ${card.confirm.replace(/^Pay\b\s*/i, "")}`.trim();
   return "You approved";
-}
-
-function clock(ms: number) {
-  const s = Math.round(ms / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 export type Cards = ReturnType<typeof createCards>;

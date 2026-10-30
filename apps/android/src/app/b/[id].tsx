@@ -27,7 +27,7 @@ import { Composer } from "../../features/chat/Composer";
 import { type BubbleRect, Message } from "../../features/chat/Message";
 import { Tapback } from "../../features/chat/Tapback";
 import { feel } from "../../lib/haptics";
-import { getClient, useChitti, useNow } from "../../lib/store";
+import { useChitti, useNow } from "../../lib/store";
 import { FONTS, MSG_FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { BlurTarget, LiquidFill } from "../../ui/Glass";

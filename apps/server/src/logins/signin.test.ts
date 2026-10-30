@@ -157,10 +157,7 @@ test("a new login opens a private card, types and saves it, and only the word sa
   expect(f.log.state().bots.school!.items.find((i) => i.id === card.id)).toMatchObject({
     answer: { type: "secret", result: "saved" },
   });
-  expect(f.log.state().bots.school!.items.at(-1)).toMatchObject({
-    kind: "steps",
-    steps: [{ kind: "you", title: "You signed in to cengage.com and saved it to 1Password" }],
-  });
+  expect(f.log.state().bots.school!.items.filter((i) => i.kind === "steps")).toEqual([]);
   expect(loginRuleFor(f.log.state(), "school", savedId)).toBe("allow");
   expect(loginRuleFor(f.log.state(), "inbox", savedId)).toBe("ask");
   expect(JSON.stringify(f.log.since(0))).not.toContain("typed-secret-value");

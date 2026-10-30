@@ -1121,6 +1121,14 @@ html {
     transform: scale(0.6);
   }
 }
+.cx .routine {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 2px 0 4px 14px;
+  font: var(--t-meta);
+  color: var(--ink3);
+}
 .cx .quote {
   position: relative;
   max-width: min(72%, 400px);

@@ -5,7 +5,7 @@ import { summarize } from "@chitti/core/state.logic";
 import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Monitor, Phone } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
-import { client, useChitti, useNow } from "../../lib/store";
+import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { useLiquid } from "../../ui/Glass";
 import { Markdown } from "../../ui/Markdown";

@@ -193,6 +193,7 @@ export const andList = (list: readonly string[]) =>
   list.length <= 1 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
 
 export function activity(s: BotState, typing: boolean): string | null {
+  if (s.paused) return s.paused;
   if (!s.turn) {
     const asking = openHandoffs(s, "asked");
     return asking.length ? `talking to ${andList(asking)}…` : null;
