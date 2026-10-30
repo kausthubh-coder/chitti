@@ -1309,6 +1309,73 @@ html {
   text-decoration: underline;
   cursor: pointer;
 }
+.cx .handoff {
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: min(100%, 520px);
+}
+.cx .note.hand {
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  min-height: 44px;
+  margin: -4px 0;
+  cursor: pointer;
+}
+.cx .note.hand:hover {
+  background: var(--bubble);
+}
+.cx .note.hand b {
+  font-weight: 600;
+  color: var(--ink2);
+}
+.cx .note.hand .chev {
+  transition: transform 0.2s ease;
+}
+.cx .handoff.open .chev {
+  transform: rotate(180deg);
+}
+.cx .handbody {
+  align-self: stretch;
+  margin: 4px 0 6px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--bubble);
+  font: var(--t-meta);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+.cx .handbody p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.cx .handbody p span {
+  display: block;
+  color: var(--ink3);
+  margin-bottom: 2px;
+}
+.cx .handbody .wait {
+  color: var(--ink3);
+}
+.cx .handbody .go {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: 32px;
+  cursor: pointer;
+}
 .cx .newline {
   display: flex;
   align-items: center;

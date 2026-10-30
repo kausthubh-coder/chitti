@@ -1,8 +1,8 @@
 import { botName } from "@chitti/core/bots.logic";
 import { activity, firstUnread, isTalk, placeItems, receipt, stepsLine, type Talk } from "@chitti/core/chat.logic";
-import type { BotState, ChatItem, Live } from "@chitti/core/protocol";
+import type { BotState, ChatItem, Live, NoteHandoff } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
-import { ArrowDown, ChevronLeft, ChevronRight, Monitor, Phone } from "lucide-react";
+import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Monitor, Phone } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti, useNow } from "../../lib/store";
@@ -27,9 +27,57 @@ function Undo({ factId }: { factId: string }) {
   );
 }
 
+const HANDOFF_LABEL = {
+  asked: { open: "Talking to", done: "Talked to" },
+  helped: { open: "Helping", done: "Helped" },
+} as const;
+
+function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
+  const { state } = useChitti();
+  const [open, setOpen] = useState(false);
+  const other = state.bots[handoff.with]?.bot;
+  const name = other ? botName(other) : handoff.name;
+  const record = state.handoffs[handoff.id];
+  const label = HANDOFF_LABEL[handoff.role][handoff.answered ? "done" : "open"];
+  const asker = handoff.role === "asked" ? null : name;
+  return (
+    <div className={`handoff${open ? " open" : ""}`}>
+      <button type="button" className="note hand" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className={handoff.answered ? undefined : "shimmer"}>{label}</span>
+        {other ? <Avatar bot={other} status={handoff.answered ? "done" : "work"} size={18} dot={false} /> : null}
+        <b>{name}</b>
+        <ChevronDown className="i s chev" />
+      </button>
+      {open && record ? (
+        <div className="handbody">
+          <p>
+            <span>{asker ? `${asker} asked` : "Asked"}</span>
+            {record.task}
+          </p>
+          {record.answer ? (
+            <p>
+              <span>{asker ? "Answer" : `${name} answered`}</span>
+              {record.answer}
+            </p>
+          ) : (
+            <p className="wait">{asker ? "Still on it" : `Waiting for ${name}`}</p>
+          )}
+          {other ? (
+            <button type="button" className="go" onClick={() => navigate({ name: "bot", botId: handoff.with })}>
+              Open {name}
+              <ChevronRight className="i s" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
   switch (item.kind) {
     case "note":
+      if (item.handoff) return <HandoffNote handoff={item.handoff} />;
       return (
         <div className="note">
           {item.text}
@@ -116,7 +164,7 @@ function ChatItems({
         <Markdown text={l.text} botId={l.botId} />
       </div>,
     );
-  if (!streaming.length && activity(s, false))
+  if (!streaming.length && s.turn && activity(s, false))
     out.push(
       <div key="typing" className="typing" role="status" aria-label={`${botName(s.bot)} is typing`}>
         <i />

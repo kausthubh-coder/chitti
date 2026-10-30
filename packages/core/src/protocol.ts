@@ -207,6 +207,15 @@ export type RuleAction = z.infer<typeof RuleAction>;
 export const PluginId = z.enum(["handoff", "t3"]);
 export type PluginId = z.infer<typeof PluginId>;
 
+export const NoteHandoff = z.object({
+  id: z.string(),
+  with: z.string(),
+  name: z.string(),
+  role: z.enum(["asked", "helped"]),
+  answered: z.boolean(),
+});
+export type NoteHandoff = z.infer<typeof NoteHandoff>;
+
 export const Handoff = z.object({
   id: z.string(),
   from: z.string(),
@@ -364,7 +373,13 @@ export const ChatItem = z.discriminatedUnion("kind", [
   }),
   z.object({ ...ItemBase, kind: z.literal("card"), card: Card, answer: CardAnswer.nullable() }),
   z.object({ ...ItemBase, kind: z.literal("error"), text: z.string() }),
-  z.object({ ...ItemBase, kind: z.literal("note"), text: z.string(), factId: z.string().optional() }),
+  z.object({
+    ...ItemBase,
+    kind: z.literal("note"),
+    text: z.string(),
+    factId: z.string().optional(),
+    handoff: NoteHandoff.optional(),
+  }),
   z.object({
     ...ItemBase,
     kind: z.literal("call"),

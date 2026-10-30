@@ -1,6 +1,6 @@
 import { approvalBadge, approvalSummary } from "./approval.logic.ts";
 import { botName, nameOf, orderBots } from "./bots.logic.ts";
-import { activity, needsFingerprint } from "./chat.logic.ts";
+import { activity, andList, needsFingerprint } from "./chat.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
 import {
   type AppState,
@@ -55,9 +55,6 @@ export type ActivityPayload = {
 export type ReplyPayload = { botId: string; itemId: string; title: string; body: string; path: string };
 
 const clip = (text: string, max = 80) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
-
-const names = (list: readonly string[]) =>
-  list.length <= 1 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
 
 const APPS: { match: RegExp; app: string; label: string }[] = [
   { match: /duo/i, app: "com.duosecurity.duomobile", label: "Open Duo" },
@@ -225,14 +222,16 @@ export function activityFor(state: AppState): ActivityPayload {
   const needs = bots.filter((b) => b.status === "need");
   const working = bots.filter((b) => b.status === "work");
   const doing = (s: BotState) => activity(s, false) ?? "working…";
+  const saysOnlyDoing = (b: (typeof bots)[number]) =>
+    b.line === "Working…" || b.line.toLowerCase() === doing(b.s).toLowerCase();
   const workLine = (b: (typeof bots)[number]) =>
-    b.line === "Working…" ? doing(b.s) : `${doing(b.s)} ${b.line.replace(/…$/, "")}`;
+    saysOnlyDoing(b) ? doing(b.s) : `${doing(b.s)} ${b.line.replace(/…$/, "")}`;
   const front = needs[0] ?? working[0];
   const title = needs.length
     ? needs.length === 1
       ? `${needs[0]!.name} needs you`
       : needs.length === 2
-        ? `${names(needs.map((b) => b.name))} need you`
+        ? `${andList(needs.map((b) => b.name))} need you`
         : `${needs.length} bots need you`
     : working.length === 1
       ? `${working[0]!.name} is ${doing(working[0]!.s)}`
@@ -240,15 +239,15 @@ export function activityFor(state: AppState): ActivityPayload {
         ? `${working.length} bots are on it`
         : "All caught up";
   const stillOn = working.length
-    ? `${names(working.map((b) => b.name))} ${working.length === 1 ? "is" : "are"} still on it.`
+    ? `${andList(working.map((b) => b.name))} ${working.length === 1 ? "is" : "are"} still on it.`
     : "";
   const text = needs.length
     ? needs[0]!.line
     : working.length === 1
-      ? working[0]!.line === "Working…"
+      ? saysOnlyDoing(working[0]!)
         ? ""
         : working[0]!.line
-      : names(working.map((b) => b.name));
+      : andList(working.map((b) => b.name));
   const lines =
     bots.length > 1
       ? bots.slice(0, 5).map((b) => ({
