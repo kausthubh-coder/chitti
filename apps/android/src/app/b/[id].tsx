@@ -6,7 +6,7 @@ import { BlurTargetView } from "expo-blur";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Monitor, Phone } from "lucide-react-native";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import Animated, {
@@ -29,9 +29,9 @@ import { type BubbleRect, Message } from "../../features/chat/Message";
 import { Tapback } from "../../features/chat/Tapback";
 import { feel } from "../../lib/haptics";
 import { useChitti, useNow } from "../../lib/store";
-import { FONTS, MSG_FONTS, useGlass, useTheme } from "../../lib/theme";
+import { FloatingLayer, FONTS, GlassContext, MSG_FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
-import { argb } from "../../ui/bubble.logic";
+import { argb, OVERLAY } from "../../ui/bubble.logic";
 import { BlurTarget, LiquidFill } from "../../ui/Glass";
 import { Fab, T, useFloat } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
@@ -257,7 +257,7 @@ export default function Chat() {
   const call = useCall();
   const barSpace = onCall(call) ? 52 : 0;
   const float = useFloat();
-  const seeThrough = useGlass() !== "off";
+  const seeThrough = useContext(GlassContext).choice !== "off";
   const scroll = useRef<ScrollView>(null);
   const blurTarget = useRef<View>(null);
   const stuck = useRef(true);
@@ -397,7 +397,17 @@ export default function Chat() {
   const headerSolid = insets.top + barSpace + 86 + (doing ? 18 : 0);
   const headerHeight = headerSolid + FADE;
   const footerSolid = composerHeight + keyboard.height;
-  const edgeOptics = { radius: 0, bezel: 1, thickness: 0, ior: 1, curve: 3, gain: 0, zoom: 0, split: 0, saturate: 1.6 };
+  const edgeOptics = {
+    radius: 0,
+    bezel: 1,
+    thickness: 0,
+    ior: 1,
+    curve: 3,
+    gain: 0,
+    zoom: 0,
+    split: 0,
+    saturate: OVERLAY.saturate,
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -450,8 +460,8 @@ export default function Chat() {
               <GlassBackdrop
                 target={blurTarget}
                 {...edgeOptics}
-                blur={14}
-                tint={argb(c.bg, 0.74)}
+                blur={OVERLAY.blur}
+                tint={argb(c.bg, OVERLAY.tint)}
                 edge="top"
                 edgeSolid={headerSolid / headerHeight}
                 style={{ position: "absolute", top: 0, left: 0, right: 0, height: headerHeight }}
@@ -512,7 +522,9 @@ export default function Chat() {
                     float,
                   ]}
                 >
-                  <LiquidFill radius={17} dense />
+                  <FloatingLayer value>
+                    <LiquidFill radius={17} dense />
+                  </FloatingLayer>
                   <T v="label" style={{ fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 20 }}>
                     {botName(s.bot)}
                   </T>
@@ -545,8 +557,8 @@ export default function Chat() {
             <GlassBackdrop
               target={blurTarget}
               {...edgeOptics}
-              blur={14}
-              tint={argb(c.bg, 0.74)}
+              blur={OVERLAY.blur}
+              tint={argb(c.bg, OVERLAY.tint)}
               edge="bottom"
               edgeSolid={footerSolid / (footerSolid + FADE)}
               style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: footerSolid + FADE }}
@@ -597,14 +609,16 @@ export default function Chat() {
               </Fab>
             </View>
           ) : null}
-          <Composer
-            botId={id}
-            name={botName(s.bot)}
-            working={Boolean(s.turn)}
-            onHeight={setComposerHeight}
-            replying={replying}
-            onCancelReply={() => setReplyTo(null)}
-          />
+          <FloatingLayer value>
+            <Composer
+              botId={id}
+              name={botName(s.bot)}
+              working={Boolean(s.turn)}
+              onHeight={setComposerHeight}
+              replying={replying}
+              onCancelReply={() => setReplyTo(null)}
+            />
+          </FloatingLayer>
           {held && heldItem ? (
             <Tapback
               item={heldItem}

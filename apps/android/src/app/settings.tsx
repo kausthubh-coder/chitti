@@ -12,7 +12,7 @@ import {
   Smartphone,
 } from "lucide-react-native";
 import { useContext, useState } from "react";
-import { Linking, Pressable, ScrollView, View } from "react-native";
+import { Linking, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../modules/chitti-notifications";
 import { feel } from "../lib/haptics";
@@ -20,9 +20,8 @@ import { saveServer } from "../lib/server";
 import { getServer, serverChosen, switchServer, useChitti } from "../lib/store";
 import { type GlassChoice, GlassContext, type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../lib/theme";
 import { checkForUpdate, updateAction, useUpdate } from "../lib/update";
-import { GlassFace } from "../ui/Glass";
 import { GlassSegments } from "../ui/GlassSegments";
-import { Button, Divider, Fab, GlassInput, Panel, Section, T } from "../ui/kit";
+import { Button, Divider, Fab, Panel, Section, T } from "../ui/kit";
 
 function AppVersion() {
   const { c } = useTheme();
@@ -97,7 +96,6 @@ function Places() {
                 justifyContent: "center",
               }}
             >
-              <GlassFace radius={12} />
               <Icon size={19} color={c.ink} strokeWidth={1.75} />
             </View>
             <View style={{ flex: 1 }}>
@@ -139,7 +137,7 @@ export default function Settings() {
       </View>
       {serverChosen() ? <Places /> : null}
       <Section title="The Mac" aside={status === "online" ? "connected" : status}>
-        <GlassInput
+        <TextInput
           value={server}
           onChangeText={setServer}
           placeholder="Your Mac's address"

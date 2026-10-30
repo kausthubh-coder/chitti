@@ -8,7 +8,6 @@ import {
   Shader,
   Skia,
   RadialGradient as SkiaRadial,
-  Rect as SkiaRect,
   vec,
 } from "@shopify/react-native-skia";
 import { BlurView } from "expo-blur";
@@ -37,6 +36,7 @@ import {
   fitOptics,
   knobOptics,
   type Optics,
+  OVERLAY,
   REGULAR,
   type Rim,
 } from "./bubble.logic";
@@ -146,7 +146,7 @@ half4 main(float2 p) {
 }
 `)!;
 
-export function rimUniforms(x: number, y: number, w: number, h: number, r: number, bezel: number, rim: Rim) {
+function rimUniforms(x: number, y: number, w: number, h: number, r: number, bezel: number, rim: Rim) {
   "worklet";
   return {
     rect: [x, y, w, h],
@@ -177,7 +177,7 @@ export function lensUniforms(x: number, y: number, w: number, h: number, r: numb
   };
 }
 
-export function RimLight({
+function RimLight({
   x,
   y,
   width,
@@ -199,7 +199,7 @@ export function RimLight({
   );
 }
 
-export function useRim(inverted = false): Rim {
+function useRim(inverted = false): Rim {
   const { dark } = useTheme();
   return dark !== inverted ? BUBBLE_RIM_DARK : BUBBLE_RIM;
 }
@@ -308,7 +308,7 @@ export function LiquidFill({
             split={fit.split}
             blur={surface.blur}
             saturate={surface.saturate}
-            tint={dark ? argb(c.field, dense ? 0.7 : 0.4) : 0}
+            tint={argb(c.bg, OVERLAY.tint)}
             edge="none"
             edgeSolid={0}
           />
@@ -444,8 +444,6 @@ export function GlassSwitch({
   onChange: (on: boolean) => void;
 }) {
   const { c, dark } = useTheme();
-  const bubble = useGlass() !== "off";
-  const light = useRim();
   const still = useReducedMotion();
   const dpr = PixelRatio.get();
   const x = useSharedValue(on ? 20 : 0);
@@ -462,30 +460,20 @@ export function GlassSwitch({
     x.value = withSpring(on ? 20 : 0, GLIDE);
     stretch.value = withSequence(withTiming(1.25, { duration: 150 }), withSpring(1, SETTLE));
   }, [on, still, x, stretch]);
-  const off = bubble ? (dark ? "rgba(255,255,255,0.14)" : "rgba(120,120,128,0.16)") : c.line2;
   const lit = tint ?? c.ok;
-  const [gx, gy] = bubble ? [1.5, 1.6] : [1.5, 1.32];
-  const track = useDerivedValue(() => interpolateColor(x.value, [0, 20], [off, lit]));
-  const kw = useDerivedValue(() => 28 * (1 + (gx - 1) * press.value) * stretch.value);
-  const kh = useDerivedValue(() => 28 * (1 + (gy - 1) * press.value) * (1 - (stretch.value - 1) * 0.5));
+  const track = useDerivedValue(() => interpolateColor(x.value, [0, 20], [c.line2, lit]));
+  const kw = useDerivedValue(() => 28 * (1 + 0.5 * press.value) * stretch.value);
+  const kh = useDerivedValue(() => 28 * (1 + 0.32 * press.value) * (1 - (stretch.value - 1) * 0.5));
   const kx = useDerivedValue(() => PAD + 16 + x.value - kw.value / 2);
   const ky = useDerivedValue(() => PAD + 16 - kh.value / 2);
   const kr = useDerivedValue(() => kh.value / 2);
-  const litWidth = useDerivedValue(() => {
-    const rest = (x.value / 20) * 52;
-    return rest + (16 + x.value - rest) * Math.min(Math.max(press.value, 0), 1);
-  });
   const face = useDerivedValue(() => `rgba(255,255,255,${0.96 - 0.72 * press.value})`);
   const shineTop = useDerivedValue(() => vec(0, ky.value));
   const shineBottom = useDerivedValue(() => vec(0, ky.value + kh.value * 0.7));
-  const clearCenter = useDerivedValue(() => vec(kx.value + kw.value / 2, ky.value + kh.value * 0.4));
-  const clearRadius = useDerivedValue(() => Math.max(kw.value, kh.value) * 0.6);
   const lens = useDerivedValue(() => {
     const u = lensUniforms(kx.value, ky.value, kw.value, kh.value, kr.value, KNOB, dpr);
-    const k = bubble ? 1 : press.value;
-    return { ...u, gain: u.gain * k, zoom: u.zoom * k };
+    return { ...u, gain: u.gain * press.value, zoom: u.zoom * press.value };
   });
-  const rim = useDerivedValue(() => rimUniforms(kx.value, ky.value, kw.value, kh.value, kr.value, KNOB.bezel, light));
   return (
     <Pressable
       onPress={() => {
@@ -517,43 +505,17 @@ export function GlassSwitch({
               </Paint>
             }
           >
-            {bubble ? (
-              <Group clip={Skia.RRectXY(Skia.XYWHRect(PAD, PAD, 52, 32), 16, 16)}>
-                <RoundedRect x={PAD} y={PAD} width={52} height={32} r={16} color={off} />
-                <SkiaRect x={PAD} y={PAD} width={litWidth} height={32} color={lit} />
-              </Group>
-            ) : (
-              <RoundedRect x={PAD} y={PAD} width={52} height={32} r={16} color={track} />
-            )}
+            <RoundedRect x={PAD} y={PAD} width={52} height={32} r={16} color={track} />
           </Group>
         </Group>
-        {bubble ? (
-          <>
-            <RoundedRect x={kx} y={ky} width={kw} height={kh} r={kr}>
-              <SkiaRadial
-                c={clearCenter}
-                r={clearRadius}
-                colors={
-                  dark
-                    ? ["rgba(255,255,255,0.12)", "rgba(255,255,255,0.02)"]
-                    : ["rgba(255,255,255,0.22)", "rgba(255,255,255,0.04)"]
-                }
-              />
-            </RoundedRect>
-            <RimLight x={kx} y={ky} width={kw} height={kh} r={kr} uniforms={rim} />
-          </>
-        ) : (
-          <>
-            <RoundedRect x={kx} y={ky} width={kw} height={kh} r={kr} color={face} />
-            <RoundedRect x={kx} y={ky} width={kw} height={kh} r={kr}>
-              <LinearGradient
-                start={shineTop}
-                end={shineBottom}
-                colors={[dark ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.9)", "rgba(255,255,255,0)"]}
-              />
-            </RoundedRect>
-          </>
-        )}
+        <RoundedRect x={kx} y={ky} width={kw} height={kh} r={kr} color={face} />
+        <RoundedRect x={kx} y={ky} width={kw} height={kh} r={kr}>
+          <LinearGradient
+            start={shineTop}
+            end={shineBottom}
+            colors={[dark ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.9)", "rgba(255,255,255,0)"]}
+          />
+        </RoundedRect>
         <RoundedRect
           x={kx}
           y={ky}
@@ -561,17 +523,16 @@ export function GlassSwitch({
           height={kh}
           r={kr}
           style="stroke"
-          strokeWidth={bubble ? 0.5 : 1}
-          color={bubble ? (dark ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.08)") : "rgba(0,0,0,0.12)"}
+          strokeWidth={1}
+          color="rgba(0,0,0,0.12)"
         />
       </Canvas>
     </Pressable>
   );
 }
 
-export function GlassFace({ radius, dense = false, ink = false }: { radius: number; dense?: boolean; ink?: boolean }) {
+export function GlassFace({ radius, dense = false }: { radius: number; dense?: boolean }) {
   const glass = useGlass();
   if (glass === "off") return null;
-  if (ink) return <BubbleFilm radius={radius} milk={null} rim inverted />;
   return <LiquidFill radius={radius} dense={dense} />;
 }

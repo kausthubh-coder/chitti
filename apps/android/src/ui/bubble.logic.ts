@@ -100,16 +100,18 @@ export function squash(height: number): [number, number] {
 
 export type Surface = { optics: Optics; blur: number; saturate: number };
 
+export const OVERLAY = { blur: 14, saturate: 1.6, tint: 0.74 };
+
 export const CLEAR: Surface = {
   optics: { bezel: 16, thickness: 18, ior: 1.5, curve: 3, zoom: 0, refraction: 1, maxShift: 0.16, dispersion: 0.22 },
-  blur: 0.3,
-  saturate: 1.5,
+  blur: OVERLAY.blur,
+  saturate: OVERLAY.saturate,
 };
 
 export const REGULAR: Surface = {
   optics: { bezel: 22, thickness: 14, ior: 1.45, curve: 3, zoom: 0, refraction: 1, maxShift: 0.16, dispersion: 0.12 },
-  blur: 7,
-  saturate: 1.9,
+  blur: OVERLAY.blur,
+  saturate: OVERLAY.saturate,
 };
 
 export function argb(hex: string, alpha: number) {

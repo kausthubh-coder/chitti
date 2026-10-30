@@ -27,7 +27,7 @@ import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { getClient, useChitti, useNow } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
-import { GlassFace, GlassSheen, useGlassPress } from "../../ui/Glass";
+import { GlassSheen, useGlassPress } from "../../ui/Glass";
 import { T } from "../../ui/kit";
 import { Card } from "../chat/Cards";
 import { calls, onCall, useCall } from "./callStore";
@@ -152,7 +152,7 @@ function Control({
         ]}
       >
         {children}
-        <GlassSheen radius={28} press={squish.press} keepSheen inverted={danger || on} />
+        <GlassSheen radius={28} press={squish.press} keepSheen />
       </Animated.View>
       <T v="meta" color={c.ink3}>
         {label}
@@ -544,7 +544,6 @@ export function CallItem({ item }: { item: Call }) {
             accessibilityRole="button"
             style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 14, backgroundColor: c.field }}
           >
-            <GlassFace radius={14} />
             <T v="cap">{open ? "Hide transcript" : "Transcript"}</T>
           </Pressable>
         ) : null}
@@ -554,7 +553,6 @@ export function CallItem({ item }: { item: Call }) {
             accessibilityRole="button"
             style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 14, backgroundColor: c.field }}
           >
-            <GlassFace radius={14} />
             <T v="cap">Call back</T>
           </Pressable>
         ) : null}

@@ -1,11 +1,11 @@
 import { router } from "expo-router";
 import { Eye, EyeOff, X } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { AppState, Pressable, View } from "react-native";
+import { AppState, Pressable, TextInput, View } from "react-native";
 import { Sheet } from "../features/sheet/Sheet";
 import { postPrivate, refreshApi } from "../lib/store";
 import { TYPE, useTheme } from "../lib/theme";
-import { Button, GlassInput, T } from "../ui/kit";
+import { Button, T } from "../ui/kit";
 
 export default function AddLogin() {
   const { c } = useTheme();
@@ -87,7 +87,7 @@ export default function AddLogin() {
         <T v="cap" color={c.ink3}>
           Website
         </T>
-        <GlassInput
+        <TextInput
           style={field}
           value={host}
           onChangeText={setHost}
@@ -106,7 +106,7 @@ export default function AddLogin() {
         <T v="cap" color={c.ink3}>
           Email or username
         </T>
-        <GlassInput
+        <TextInput
           style={field}
           value={username}
           onChangeText={setUsername}
@@ -122,7 +122,7 @@ export default function AddLogin() {
           Password
         </T>
         <View style={{ flexDirection: "row", gap: 8 }}>
-          <GlassInput
+          <TextInput
             style={[...field, { flex: 1 }]}
             value={password}
             onChangeText={setPassword}
@@ -154,7 +154,7 @@ export default function AddLogin() {
         <T v="cap" color={c.ink3}>
           Authenticator setup key (optional)
         </T>
-        <GlassInput
+        <TextInput
           style={field}
           value={authenticator}
           onChangeText={setAuthenticator}
