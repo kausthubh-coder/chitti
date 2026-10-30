@@ -263,7 +263,7 @@ export function Composer({
                 ]}
               >
                 <ArrowUp size={17} color={c.onInk} strokeWidth={2.5} />
-                <GlassSheen radius={14} press={squish.press} />
+                <GlassSheen radius={14} press={squish.press} inverted />
               </Animated.View>
             </Pressable>
           ) : working ? (

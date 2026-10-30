@@ -3,10 +3,8 @@ import {
   Group,
   LinearGradient,
   Paint,
-  Path,
   RoundedRect,
   RuntimeShader,
-  SweepGradient,
   Text,
   useFont,
   vec,
@@ -23,7 +21,8 @@ import {
 } from "react-native-reanimated";
 import { feel } from "../lib/haptics";
 import { TYPE, useGlass, useTheme } from "../lib/theme";
-import { CritlyRim, GLIDE, glintPath, LENS, PLAIN_FILM_DARK, PLAIN_FILM_LIGHT, SETTLE } from "./Glass";
+import { segmentOptics } from "./bubble.logic";
+import { GLIDE, KNOB_PRESS, LENS_FX, lensUniforms, RimLight, rimUniforms, SETTLE, useRim } from "./Glass";
 import { T } from "./kit";
 
 const FIGTREE_MEDIUM = require("@expo-google-fonts/figtree/500Medium/Figtree_500Medium.ttf");
@@ -47,6 +46,7 @@ export function GlassSegments<V extends string>({
 }) {
   const { c, dark } = useTheme();
   const glass = useGlass();
+  const light = useRim();
   const still = useReducedMotion();
   const dpr = PixelRatio.get();
   const font = useFont(FIGTREE_MEDIUM, TYPE.cap.fontSize * PixelRatio.getFontScale());
@@ -82,15 +82,15 @@ export function GlassSegments<V extends string>({
   const ry = useDerivedValue(() => top - (tall * sy.value - tall) / 2);
   const rw = useDerivedValue(() => w.value * sx.value);
   const rh = useDerivedValue(() => tall * sy.value);
-  const uniforms = useDerivedValue(() => ({
-    rect: [rx.value * dpr, ry.value * dpr, rw.value * dpr, rh.value * dpr],
-    radius: radius * dpr,
-    bend: still ? 0 : Math.max(move.value, 0.6 * press.value) * dpr,
-  }));
+  const optics = segmentOptics(tall || height);
+  const uniforms = useDerivedValue(() => {
+    const u = lensUniforms(rx.value, ry.value, rw.value, rh.value, radius, optics, dpr);
+    const k = still ? 0 : Math.min(Math.max(move.value, press.value), 1);
+    return { ...u, gain: u.gain * k, zoom: u.zoom * k };
+  });
+  const rim = useDerivedValue(() => rimUniforms(rx.value, ry.value, rw.value, rh.value, radius, optics.bezel, light));
   const shineEnd = useDerivedValue(() => vec(0, ry.value + rh.value * 0.6));
   const shineStart = useDerivedValue(() => vec(0, ry.value));
-  const thumbCenter = useDerivedValue(() => vec(rx.value + rw.value / 2, ry.value + rh.value / 2));
-  const glints = useDerivedValue(() => glintPath(rx.value, ry.value, rw.value, rh.value, radius, 2.6));
 
   return (
     <View
@@ -131,7 +131,7 @@ export function GlassSegments<V extends string>({
               transform={[{ scale: dpr }]}
               layer={
                 <Paint>
-                  <RuntimeShader source={LENS} uniforms={uniforms} />
+                  <RuntimeShader source={LENS_FX} uniforms={uniforms} />
                 </Paint>
               }
             >
@@ -152,48 +152,28 @@ export function GlassSegments<V extends string>({
               })}
             </Group>
           </Group>
-          <RoundedRect x={rx} y={ry} width={rw} height={rh} r={radius}>
-            <LinearGradient
-              start={shineStart}
-              end={shineEnd}
-              colors={[dark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.5)", "rgba(255,255,255,0)"]}
-            />
-          </RoundedRect>
-          {glass === "critly" ? (
-            <CritlyRim x={rx} y={ry} width={rw} height={rh} r={radius} center={thumbCenter} dark={dark} />
-          ) : glass === "plain" ? (
+          {glass === "off" ? (
             <>
+              <RoundedRect x={rx} y={ry} width={rw} height={rh} r={radius}>
+                <LinearGradient
+                  start={shineStart}
+                  end={shineEnd}
+                  colors={[dark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.5)", "rgba(255,255,255,0)"]}
+                />
+              </RoundedRect>
               <RoundedRect
                 x={rx}
                 y={ry}
                 width={rw}
                 height={rh}
                 r={radius}
+                color={c.line2}
                 style="stroke"
-                strokeWidth={1.3}
-                opacity={0.6}
-              >
-                <SweepGradient c={thumbCenter} colors={dark ? PLAIN_FILM_DARK : PLAIN_FILM_LIGHT} />
-              </RoundedRect>
-              <Path
-                path={glints}
-                style="stroke"
-                strokeWidth={1.4}
-                strokeCap="round"
-                color={dark ? "rgba(255,255,255,0.6)" : "rgba(255,255,255,0.95)"}
+                strokeWidth={1}
               />
             </>
           ) : (
-            <RoundedRect
-              x={rx}
-              y={ry}
-              width={rw}
-              height={rh}
-              r={radius}
-              color={c.line2}
-              style="stroke"
-              strokeWidth={1}
-            />
+            <RimLight x={rx} y={ry} width={rw} height={rh} r={radius} uniforms={rim} />
           )}
         </Canvas>
       ) : null}
@@ -212,7 +192,7 @@ export function GlassSegments<V extends string>({
             if (!still) press.value = withTiming(1, { duration: 130 });
           }}
           onPressOut={() => {
-            press.value = withSpring(0, SETTLE);
+            press.value = withSpring(0, KNOB_PRESS);
           }}
           accessibilityRole={role}
           accessibilityLabel={s.a11y ?? s.label}

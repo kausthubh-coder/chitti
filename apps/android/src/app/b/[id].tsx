@@ -28,7 +28,7 @@ import { type BubbleRect, Message } from "../../features/chat/Message";
 import { Tapback } from "../../features/chat/Tapback";
 import { feel } from "../../lib/haptics";
 import { useChitti, useNow } from "../../lib/store";
-import { FONTS, MSG_FONTS, useTheme } from "../../lib/theme";
+import { FONTS, MSG_FONTS, useGlass, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { BlurTarget, LiquidFill } from "../../ui/Glass";
 import { Fab, T, useFloat } from "../../ui/kit";
@@ -255,6 +255,7 @@ export default function Chat() {
   const call = useCall();
   const barSpace = onCall(call) ? 52 : 0;
   const float = useFloat();
+  const seeThrough = useGlass() !== "off";
   const scroll = useRef<ScrollView>(null);
   const blurTarget = useRef<View>(null);
   const stuck = useRef(true);
@@ -391,9 +392,12 @@ export default function Chat() {
     );
   const doing = activity(s, streaming.length > 0);
   if (doing && s.turn && !streaming.length) out.push(<Typing key="typing" name={botName(s.bot)} />);
-  const headerSolid = insets.top + barSpace + 86 + (doing ? 18 : 0);
-  const headerHeight = headerSolid + FADE;
-  const footerSolid = composerHeight + keyboard.height;
+  const headerBar = 86 + (doing ? 18 : 0);
+  const headerSolid = insets.top + barSpace + (seeThrough ? 0 : headerBar);
+  const headerFade = seeThrough ? headerBar + FADE : FADE;
+  const headerHeight = insets.top + barSpace + headerBar + FADE;
+  const footerSolid = seeThrough ? keyboard.height + insets.bottom : composerHeight + keyboard.height;
+  const footerFade = seeThrough ? composerHeight - insets.bottom + FADE : FADE;
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -448,11 +452,16 @@ export default function Chat() {
             />
             <Svg
               pointerEvents="none"
-              style={{ position: "absolute", top: headerSolid, left: 0, right: 0, height: FADE }}
+              style={{ position: "absolute", top: headerSolid, left: 0, right: 0, height: headerFade }}
             >
               <Defs>
                 <LinearGradient id="header-fade" x1="0" y1="0" x2="0" y2="1">
                   <Stop offset="0" stopColor={c.bg} stopOpacity={1} />
+                  <Stop
+                    offset={seeThrough ? headerBar / headerFade : 0.45}
+                    stopColor={c.bg}
+                    stopOpacity={seeThrough ? 0.92 : 0.55}
+                  />
                   <Stop offset="1" stopColor={c.bg} stopOpacity={0} />
                 </LinearGradient>
               </Defs>
@@ -518,11 +527,16 @@ export default function Chat() {
           </View>
           <Svg
             pointerEvents="none"
-            style={{ position: "absolute", left: 0, right: 0, bottom: footerSolid, height: FADE }}
+            style={{ position: "absolute", left: 0, right: 0, bottom: footerSolid, height: footerFade }}
           >
             <Defs>
               <LinearGradient id="footer-fade" x1="0" y1="0" x2="0" y2="1">
                 <Stop offset="0" stopColor={c.bg} stopOpacity={0} />
+                <Stop
+                  offset={seeThrough ? FADE / footerFade : 0.55}
+                  stopColor={c.bg}
+                  stopOpacity={seeThrough ? 0.92 : 0.55}
+                />
                 <Stop offset="1" stopColor={c.bg} stopOpacity={1} />
               </LinearGradient>
             </Defs>

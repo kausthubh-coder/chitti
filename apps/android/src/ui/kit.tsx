@@ -151,7 +151,7 @@ export function Button({
       <T v="label" color={primary ? c.onInk : c.ink} style={{ fontSize: 15 }}>
         {title}
       </T>
-      <GlassSheen radius={22} press={squish.press} />
+      <GlassSheen radius={22} press={squish.press} inverted={primary} />
     </GlassPressable>
   );
 }
