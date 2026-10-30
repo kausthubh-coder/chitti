@@ -75,15 +75,15 @@ export const FILM_DARK = [
 
 export function glintPath(x: number, y: number, w: number, h: number, r: number, inset: number) {
   "worklet";
-  const path = Skia.Path.Make();
+  const path = Skia.PathBuilder.Make();
   const d = Math.max(0, 2 * (r - inset));
-  if (d <= 0) return path;
+  if (d <= 0) return path.detach();
   path.addArc(Skia.XYWHRect(x + inset, y + inset, d, d), 203, 44);
   path.addArc(Skia.XYWHRect(x + w - r - (r - inset), y + h - r - (r - inset), d, d), 25, 40);
-  return path;
+  return path.detach();
 }
 
-function BubbleRim({ radius }: { radius: number }) {
+function BubbleRim({ radius, edge = false }: { radius: number; edge?: boolean }) {
   const { dark } = useTheme();
   const [size, setSize] = useState({ w: 0, h: 0 });
   const { w, h } = size;
@@ -116,20 +116,22 @@ function BubbleRim({ radius }: { radius: number }) {
             r={Math.max(r - 2.4, 0)}
             style="stroke"
             strokeWidth={1.4}
-            opacity={dark ? 0.55 : 0.5}
+            opacity={dark ? 0.42 : 0.5}
           >
             <SweepGradient c={vec(w / 2, h / 2)} colors={dark ? FILM_DARK : FILM_LIGHT} />
           </RoundedRect>
-          <RoundedRect
-            x={0.5}
-            y={0.5}
-            width={w - 1}
-            height={h - 1}
-            r={Math.max(r - 0.5, 0)}
-            style="stroke"
-            strokeWidth={1}
-            color={dark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.07)"}
-          />
+          {edge ? (
+            <RoundedRect
+              x={0.5}
+              y={0.5}
+              width={w - 1}
+              height={h - 1}
+              r={Math.max(r - 0.5, 0)}
+              style="stroke"
+              strokeWidth={1}
+              color={dark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.07)"}
+            />
+          ) : null}
           <Path
             path={glintPath(0, 0, w, h, r, Math.min(Math.max(2.5, r * 0.22), 5))}
             style="stroke"
@@ -172,7 +174,7 @@ export function LiquidFill({ radius, fill, rim = true }: { radius: number; fill?
           </Defs>
           <Rect width="100%" height="100%" rx={radius} fill="url(#milk)" />
         </Svg>
-        {rim ? <BubbleRim radius={radius} /> : null}
+        {rim ? <BubbleRim radius={radius} edge /> : null}
       </View>
     );
   return (
