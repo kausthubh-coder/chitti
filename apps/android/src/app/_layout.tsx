@@ -22,7 +22,7 @@ import { CallOverlay } from "../features/call/CallViews";
 import { setupNotifications } from "../features/notifications/notifications";
 import { feel } from "../lib/haptics";
 import { getServer, serverChosen, useClient } from "../lib/store";
-import { type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
+import { GlassUiContext, type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -105,6 +105,17 @@ export default function Layout() {
     }),
     [choice],
   );
+  const [glassOn, setGlassOn] = useState(() => SecureStore.getItem("chitti-glass-ui") === "on");
+  const glass = useMemo(
+    () => ({
+      on: glassOn,
+      setOn: (next: boolean) => {
+        SecureStore.setItem("chitti-glass-ui", next ? "on" : "off");
+        setGlassOn(next);
+      },
+    }),
+    [glassOn],
+  );
   useEffect(() => {
     if (loaded) SplashScreen.hideAsync().catch(() => {});
   }, [loaded]);
@@ -114,7 +125,9 @@ export default function Layout() {
       <KeyboardProvider>
         <SafeAreaProvider>
           <ThemeChoiceContext.Provider value={theme}>
-            <Shell />
+            <GlassUiContext.Provider value={glass}>
+              <Shell />
+            </GlassUiContext.Provider>
           </ThemeChoiceContext.Provider>
         </SafeAreaProvider>
       </KeyboardProvider>

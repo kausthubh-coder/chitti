@@ -30,18 +30,24 @@ export const TYPE = {
   big: { fontFamily: FONTS.semibold, fontSize: 34, lineHeight: 38, letterSpacing: -1 },
 } satisfies Record<string, TextStyle>;
 
-export type Theme = { c: Tokens; dark: boolean };
+export type Theme = { c: Tokens; dark: boolean; bubble: boolean };
 
 export const ThemeChoiceContext = createContext<{ choice: ThemeChoice; setChoice: (c: ThemeChoice) => void }>({
   choice: "light",
   setChoice: () => {},
 });
 
+export const GlassUiContext = createContext<{ on: boolean; setOn: (on: boolean) => void }>({
+  on: false,
+  setOn: () => {},
+});
+
 export function useTheme(): Theme {
   const system = useColorScheme();
   const { choice } = useContext(ThemeChoiceContext);
+  const { on } = useContext(GlassUiContext);
   const dark = choice === "system" ? system === "dark" : choice === "dark";
-  return { c: dark ? TOKENS.dark : TOKENS.light, dark };
+  return { c: dark ? TOKENS.dark : TOKENS.light, dark, bubble: on };
 }
 
 export const BOT_COLORS = ["blue", "teal", "orange", "purple", "green", "pink"] as const;

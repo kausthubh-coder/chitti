@@ -18,8 +18,9 @@ import { ChittiNotifications } from "../../modules/chitti-notifications";
 import { feel } from "../lib/haptics";
 import { saveServer } from "../lib/server";
 import { getServer, serverChosen, switchServer, useChitti } from "../lib/store";
-import { type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../lib/theme";
+import { GlassUiContext, type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../lib/theme";
 import { checkForUpdate, updateAction, useUpdate } from "../lib/update";
+import { GlassSwitch } from "../ui/Glass";
 import { GlassSegments } from "../ui/GlassSegments";
 import { Button, Divider, Fab, Panel, Section, T } from "../ui/kit";
 
@@ -117,6 +118,7 @@ export default function Settings() {
   const { status } = useChitti();
   const insets = useSafeAreaInsets();
   const { choice, setChoice } = useContext(ThemeChoiceContext);
+  const glass = useContext(GlassUiContext);
   const [server, setServer] = useState(getServer());
   return (
     <ScrollView
@@ -175,6 +177,15 @@ export default function Settings() {
             label: t[0]!.toUpperCase() + t.slice(1),
           }))}
         />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 16, paddingTop: 6 }}>
+          <View style={{ flex: 1 }}>
+            <T v="label">Glass UI (Beta)</T>
+            <T v="meta" color={c.ink3}>
+              Bubble glass on buttons, switches and the composer. This phone only.
+            </T>
+          </View>
+          <GlassSwitch on={glass.on} label="Glass UI (Beta)" onChange={glass.setOn} />
+        </View>
       </Section>
       <AppVersion />
       <Section title="Notifications">

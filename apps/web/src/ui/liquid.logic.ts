@@ -38,6 +38,7 @@ export function liquidMap(width: number, height: number, radius: number, bezel: 
 
 export type RimLook = {
   bezel: number;
+  hue: number;
   iridescence: number;
   rimGlow: number;
   outline: number;
@@ -48,6 +49,7 @@ export type RimLook = {
 
 export const RIM_LIGHT: RimLook = {
   bezel: 16,
+  hue: 200,
   iridescence: 0.45,
   rimGlow: 0.55,
   outline: 0.1,
@@ -58,6 +60,7 @@ export const RIM_LIGHT: RimLook = {
 
 export const RIM_DARK: RimLook = {
   bezel: 16,
+  hue: 90,
   iridescence: 0.42,
   rimGlow: 0.14,
   outline: 0.2,
@@ -166,7 +169,7 @@ export function bubbleRim(width: number, height: number, radius: number, scale: 
       if (look.outline > 0) over(tone, tone, tone, look.outline * Math.exp(-e / 0.7) * (0.5 + 0.5 * back));
       if (look.iridescence > 0) {
         const ring = Math.exp(-(((e - ringAt) / ringW) ** 2));
-        const [rr, rg, rb] = hsl(((Math.atan2(ny, nx) * 180) / Math.PI) * 1.5 + e * 30 + 200, 0.62);
+        const [rr, rg, rb] = hsl(((Math.atan2(ny, nx) * 180) / Math.PI) * 1.5 + e * 30 + look.hue, 0.62);
         over(rr, rg, rb, look.iridescence * 0.55 * ring * (0.25 + 0.75 * back ** 0.8 + 0.25 * (1 - Math.abs(facing))));
       }
       if (look.rimGlow > 0) {
