@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import { liquidMap } from "./liquid.logic";
+import { useGlassUi } from "../lib/glassUi";
+import { bubbleRim, liquidMap, RIM_DARK, RIM_LIGHT } from "./liquid.logic";
 
 const GLIDE =
   "linear(0, 0.025, 0.089, 0.177, 0.278, 0.383, 0.487, 0.585, 0.673, 0.751, 0.818, 0.874, 0.92, 0.956, 0.983, 1.003, 1.017, 1.027, 1.032, 1.034, 1.034, 1.032, 1.03, 1.026, 1.023, 1.019, 1.016, 1.013, 1.01, 1.007, 1.005, 1.003, 1)";
@@ -71,6 +72,41 @@ function takeLens(width: number, height: number, radius: number) {
   return key;
 }
 
+const rims = new Map<string, { light: string; dark: string }>();
+
+function rimImage(map: ReturnType<typeof bubbleRim>) {
+  const canvas = document.createElement("canvas");
+  canvas.width = map.width;
+  canvas.height = map.height;
+  canvas.getContext("2d")?.putImageData(new ImageData(map.pixels, map.width, map.height), 0, 0);
+  return `url(${canvas.toDataURL()})`;
+}
+
+function rimFor(width: number, height: number, radius: number) {
+  const key = `${Math.round(width)}x${Math.round(height)}r${Math.round(radius)}`;
+  const known = rims.get(key);
+  if (known) return known;
+  const scale = Math.min(devicePixelRatio || 1, 2);
+  const made = {
+    light: rimImage(bubbleRim(width, height, radius, scale, RIM_LIGHT)),
+    dark: rimImage(bubbleRim(width, height, radius, scale, RIM_DARK)),
+  };
+  rims.set(key, made);
+  if (rims.size > 64) rims.delete(rims.keys().next().value ?? key);
+  return made;
+}
+
+function wearRim(el: HTMLElement, prefix: string, width: number, height: number, radius: number) {
+  const rim = rimFor(width, height, radius);
+  el.style.setProperty(`${prefix}-light`, rim.light);
+  el.style.setProperty(`${prefix}-dark`, rim.dark);
+}
+
+function shedRim(el: HTMLElement, prefix: string) {
+  el.style.removeProperty(`${prefix}-light`);
+  el.style.removeProperty(`${prefix}-dark`);
+}
+
 function dropLens(key: string) {
   const lens = lenses.get(key);
   if (!lens || --lens.users > 0) return;
@@ -79,25 +115,37 @@ function dropLens(key: string) {
 }
 
 export function useLiquid() {
-  return useCallback((el: HTMLElement | null) => {
-    if (!el || !lensable) return;
-    let held: string | null = null;
-    const place = () => {
-      const width = el.offsetWidth;
-      const height = el.offsetHeight;
-      if (!width || !height) return;
-      const key = takeLens(width, height, Number.parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0);
-      if (held) dropLens(held);
-      held = key;
-      el.style.setProperty("--liquid-lens", `url(#${lenses.get(key)?.id})`);
-    };
-    const resized = new ResizeObserver(place);
-    resized.observe(el);
-    return () => {
-      resized.disconnect();
-      if (held) dropLens(held);
-    };
-  }, []);
+  const bubble = useGlassUi();
+  return useCallback(
+    (el: HTMLElement | null) => {
+      if (!el || !(lensable || bubble)) return;
+      let held: string | null = null;
+      const place = () => {
+        const width = el.offsetWidth;
+        const height = el.offsetHeight;
+        if (!width || !height) return;
+        const radius = Math.min(
+          Number.parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0,
+          width / 2,
+          height / 2,
+        );
+        if (bubble) wearRim(el, "--bubble-rim", width, height, radius);
+        if (!lensable) return;
+        const key = takeLens(width, height, radius);
+        if (held) dropLens(held);
+        held = key;
+        el.style.setProperty("--liquid-lens", `url(#${lenses.get(key)?.id})`);
+      };
+      const resized = new ResizeObserver(place);
+      resized.observe(el);
+      return () => {
+        resized.disconnect();
+        if (held) dropLens(held);
+        if (bubble) shedRim(el, "--bubble-rim");
+      };
+    },
+    [bubble],
+  );
 }
 
 export function GlassSwitch({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
@@ -124,9 +172,16 @@ export function GlassSwitch({ on, label, onChange }: { on: boolean; label: strin
 }
 
 export function GlassLens() {
+  const bubble = useGlassUi();
   useEffect(() => {
     if (lensable) document.documentElement.dataset.lens = "";
   }, []);
+  useEffect(() => {
+    if (!bubble) return;
+    const root = document.documentElement;
+    wearRim(root, "--bubble-knob", 28, 28, 14);
+    return () => shedRim(root, "--bubble-knob");
+  }, [bubble]);
   return (
     <svg id="cx-liquid" width="0" height="0" aria-hidden="true" style={{ position: "absolute" }}>
       <filter
@@ -146,6 +201,7 @@ export function GlassLens() {
 }
 
 export function GlassSeg({ selected, children }: { selected: string; children: ReactNode }) {
+  const bubble = useGlassUi();
   const ref = useRef<HTMLSpanElement>(null);
   const last = useRef<{ selected: string; x: number; w: number } | null>(null);
   useLayoutEffect(() => {
@@ -160,6 +216,8 @@ export function GlassSeg({ selected, children }: { selected: string; children: R
       const to = { selected, x: on.offsetLeft, w: on.offsetWidth };
       seg.style.setProperty("--x", `${to.x}px`);
       seg.style.setProperty("--w", `${to.w}px`);
+      if (bubble) wearRim(seg, "--bubble-rim", to.w, seg.offsetHeight - 4, 8);
+      else shedRim(seg, "--bubble-rim");
       return to;
     };
     const from = last.current;
@@ -186,7 +244,7 @@ export function GlassSeg({ selected, children }: { selected: string; children: R
     });
     resized.observe(seg);
     return () => resized.disconnect();
-  }, [selected]);
+  }, [selected, bubble]);
   return (
     <span ref={ref} className="seg3 glassseg">
       {children}
