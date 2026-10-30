@@ -1,3 +1,8 @@
+@property --bubble-rim {
+  syntax: "*";
+  inherits: false;
+}
+
 [data-glass="bubble"] .cx {
   --bubble-tint:
     radial-gradient(
@@ -87,20 +92,32 @@
 [data-glass="bubble"] .cx button.liquid:hover:not(:disabled) {
   background:
     var(--bubble-rim, none) center / 100% 100% no-repeat,
-    linear-gradient(var(--bubble-hover), var(--bubble-hover)),
+    linear-gradient(var(--bubble-hover-now, transparent), var(--bubble-hover-now, transparent)),
     var(--bubble-tint);
 }
-[data-glass="bubble"] .cx button.namepill.liquid:hover {
+[data-glass="bubble"] .cx button.namepill.liquid:hover:not(:disabled) {
   background:
     var(--bubble-rim, none) center / 100% 100% no-repeat,
-    linear-gradient(var(--bubble-hover), var(--bubble-hover)),
+    linear-gradient(var(--bubble-hover-now, transparent), var(--bubble-hover-now, transparent)),
     var(--bubble-text-tint);
+}
+@media (hover: hover) {
+  [data-glass="bubble"] .cx button.liquid:hover:not(:disabled) {
+    --bubble-hover-now: var(--bubble-hover);
+  }
+}
+[data-glass="bubble"] .cx .fab:not(.liquid) {
+  background-image: var(--bubble-rim, none);
+  background-position: center;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
 }
 [data-glass="bubble"] .cx .comp .liquid:focus-within {
   box-shadow:
     0 0 0 1px var(--line2),
     var(--bubble-drop);
 }
+[data-glass="bubble"] .cx:has(.scrim) .go,
 [data-glass="bubble"] .cx:has(.scrim) .liquid:not(.sheet, .pal, .sheet *, .pal *) {
   backdrop-filter: none;
 }
@@ -119,10 +136,14 @@
   opacity: 0;
 }
 [data-glass="bubble"] .cx :is(.fab, .namepill, .mic, .callctl .k) {
-  --swell: 1.06 0.9;
+  --swell: 1.04 0.94;
 }
 [data-glass="bubble"] .cx :is(.btn, .callctl.compact .k) {
-  --swell: 1.04 0.92;
+  --swell: 1.02 0.96;
+}
+[data-glass="bubble"] .cx :is(.fab, .namepill, .mic, .btn:not(.ico, .ghost)):active:not(:disabled),
+[data-glass="bubble"] .cx .callctl button:active > .k {
+  transition: scale 100ms var(--out);
 }
 [data-glass="bubble"] .cx :is(.fab, .namepill):active:not(:disabled)::before {
   opacity: 0.85;
@@ -151,8 +172,13 @@
 [data-lens][data-glass="bubble"] .cx .seg3.glassseg:has(> button:active)::before {
   backdrop-filter: url(#cx-bubble-lens) saturate(1.25);
 }
+[data-lens][data-glass="bubble"] .cx .liquid .seg3.glassseg[data-moving]::before,
+[data-lens][data-glass="bubble"] .cx .liquid .seg3.glassseg:has(> button:active)::before {
+  backdrop-filter: none;
+}
 [data-glass="bubble"] .cx .seg3.glassseg:has(> button:active)::before {
-  scale: 1.06 0.9;
+  scale: 1.04 0.94;
+  transition: scale 100ms var(--out);
 }
 
 [data-glass="bubble"] .cx .gswitch {
@@ -226,15 +252,21 @@
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  [data-glass="bubble"] .cx .liquid,
-  [data-glass="bubble"] .cx .comp .liquid,
-  [data-lens][data-glass="bubble"] .cx .liquid,
-  [data-lens][data-glass="bubble"] .cx .comp .liquid,
-  [data-lens][data-glass="bubble"] .cx :is(.sheet, .pal, .menu, .callpip, .calltoast).liquid {
-    background: var(--field);
-    backdrop-filter: none;
+  [data-glass="bubble"] .cx .liquid {
+    background: var(--field) !important;
+    backdrop-filter: none !important;
     box-shadow:
       0 0 0 1px var(--line2),
-      var(--bubble-drop);
+      var(--bubble-drop) !important;
+  }
+  [data-glass="bubble"] .cx .seg3.glassseg::before {
+    background: var(--field) !important;
+    backdrop-filter: none !important;
+    box-shadow: 0 0 0 1px var(--line2) !important;
+  }
+  [data-glass="bubble"] .cx .gswitch .knob {
+    background: var(--field) !important;
+    backdrop-filter: none !important;
+    box-shadow: 0 0 0 1px var(--line2) !important;
   }
 }

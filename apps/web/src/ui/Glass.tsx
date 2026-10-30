@@ -257,7 +257,15 @@ export function GlassSwitch({
       onClick={() => {
         if (!matchMedia(STILL).matches)
           knob.current?.animate(
-            { scale: ["1.5 1.32", "1.42 0.94", "0.96 1.04", "1 1"], offset: [0, 0.35, 0.7, 1] },
+            {
+              scale: [
+                document.documentElement.dataset.glass === "bubble" ? "1.5 1.6" : "1.5 1.32",
+                "1.42 0.94",
+                "0.96 1.04",
+                "1 1",
+              ],
+              offset: [0, 0.35, 0.7, 1],
+            },
             { duration: 560, easing: "cubic-bezier(0.3, 0, 0.2, 1)" },
           );
         onChange(!on);

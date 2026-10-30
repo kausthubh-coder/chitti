@@ -178,7 +178,16 @@ export default function Settings() {
           }))}
         />
         <Panel>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 64, paddingHorizontal: 16 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 14,
+              minHeight: 64,
+              paddingHorizontal: 16,
+              paddingVertical: 12,
+            }}
+          >
             <View style={{ flex: 1 }}>
               <T v="label">Glass UI (Beta)</T>
               <T v="meta" color={c.ink3}>

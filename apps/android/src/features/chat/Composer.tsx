@@ -220,7 +220,7 @@ export function Composer({
             float,
           ]}
         >
-          <LiquidFill radius={23} fill="e0" />
+          <LiquidFill radius={23} fill="e0" dense />
           <TextInput
             ref={input}
             value={text}

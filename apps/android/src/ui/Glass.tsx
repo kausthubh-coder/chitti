@@ -12,7 +12,7 @@ import {
   vec,
 } from "@shopify/react-native-skia";
 import { BlurView } from "expo-blur";
-import { createContext, type RefObject, useContext, useEffect, useRef, useState } from "react";
+import { createContext, memo, type RefObject, useContext, useEffect, useRef, useState } from "react";
 import { PixelRatio, Pressable, StyleSheet, View } from "react-native";
 import Animated, {
   interpolateColor,
@@ -107,7 +107,7 @@ export function BubbleRim({
   );
 }
 
-function BubbleFilm({ radius, dense }: { radius: number; dense: boolean }) {
+const BubbleFilm = memo(function BubbleFilm({ radius, dense }: { radius: number; dense: boolean }) {
   const { dark } = useTheme();
   const [size, setSize] = useState({ w: 0, h: 0 });
   const { w, h } = size;
@@ -150,9 +150,9 @@ function BubbleFilm({ radius, dense }: { radius: number; dense: boolean }) {
       ) : null}
     </View>
   );
-}
+});
 
-export function LiquidFill({ radius, fill }: { radius: number; fill?: string }) {
+export function LiquidFill({ radius, fill, dense = false }: { radius: number; fill?: string; dense?: boolean }) {
   const target = useContext(BlurTarget);
   const { c, dark } = useTheme();
   const bubble = useBubble();
@@ -172,13 +172,13 @@ export function LiquidFill({ radius, fill }: { radius: number; fill?: string }) 
           <View
             style={[
               StyleSheet.absoluteFill,
-              { backgroundColor: target ? `${c.field}${fill === "e0" ? "cc" : "80"}` : c.field },
+              { backgroundColor: target ? `${c.field}${dense ? "cc" : "80"}` : c.field },
             ]}
           />
         ) : target ? null : (
           <View style={[StyleSheet.absoluteFill, { backgroundColor: c.field }]} />
         )}
-        <BubbleFilm radius={radius} dense={fill === "e0"} />
+        <BubbleFilm radius={radius} dense={dense} />
       </View>
     );
   return (
@@ -207,10 +207,10 @@ export function LiquidFill({ radius, fill }: { radius: number; fill?: string }) 
   );
 }
 
-export function useGlassPress(grow: [number, number] = [1.12, 1.05]) {
+export function useGlassPress(grow: [number, number] = [1.12, 1.05], squash: [number, number] = [1.04, 0.94]) {
   const still = useReducedMotion();
   const bubble = useBubble();
-  const swell: [number, number] = bubble ? [1.06, 0.9] : grow;
+  const swell = bubble ? squash : grow;
   const press = useSharedValue(0);
   const style = useAnimatedStyle(() => ({
     transform: [{ scaleX: 1 + (swell[0] - 1) * press.value }, { scaleY: 1 + (swell[1] - 1) * press.value }],
@@ -219,7 +219,7 @@ export function useGlassPress(grow: [number, number] = [1.12, 1.05]) {
     press,
     style: still ? null : style,
     onPressIn: () => {
-      press.value = withTiming(1, { duration: 130 });
+      press.value = withTiming(1, { duration: bubble ? 100 : 130 });
     },
     onPressOut: () => {
       press.value = withSpring(0, SETTLE);

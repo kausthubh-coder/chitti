@@ -117,7 +117,7 @@ export function Button({
   accessibilityLabel?: string;
 }) {
   const { c } = useTheme();
-  const squish = useGlassPress([1.05, 1.1]);
+  const squish = useGlassPress([1.05, 1.1], [1.02, 0.96]);
   return (
     <GlassPressable
       onPress={() => {

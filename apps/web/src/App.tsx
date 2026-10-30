@@ -17,7 +17,7 @@ import { useOrderedBots } from "./lib/bots";
 import { navigate, useRoute } from "./lib/router";
 import { useChitti, useMedia } from "./lib/store";
 import { followPointer } from "./ui/Avatar";
-import { GlassLens } from "./ui/Glass";
+import { GlassLens, useLiquid } from "./ui/Glass";
 
 function useUser() {
   const [user, setUser] = useState("local");
@@ -46,6 +46,7 @@ function Main() {
   const [sheet, setSheet] = useState<"new" | "search" | null>(null);
   const [info, setInfo] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const rim = useLiquid(false);
 
   useEffect(() => (root.current ? followPointer(root.current) : undefined), []);
   useEffect(() => {
@@ -92,7 +93,7 @@ function Main() {
           <div className="pscreen">
             <div className="sbar-space" />
             <div className="ptop">
-              <button type="button" className="fab" onClick={() => navigate(page.back)} aria-label="Back">
+              <button type="button" className="fab" ref={rim} onClick={() => navigate(page.back)} aria-label="Back">
                 <ChevronLeft className="i" />
               </button>
               <h2>{page.label}</h2>

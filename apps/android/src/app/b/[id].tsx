@@ -487,7 +487,7 @@ export default function Chat() {
                     float,
                   ]}
                 >
-                  <LiquidFill radius={17} />
+                  <LiquidFill radius={17} dense />
                   <T v="label" style={{ fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 20 }}>
                     {botName(s.bot)}
                   </T>

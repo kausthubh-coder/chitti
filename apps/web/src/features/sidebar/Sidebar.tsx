@@ -6,6 +6,7 @@ import { useOrderedBots } from "../../lib/bots";
 import { navigate, type Route } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
+import { useLiquid } from "../../ui/Glass";
 import { Logo } from "../../ui/Logo";
 import { PAGES } from "../pages";
 import { YouMenu } from "./YouMenu";
@@ -21,6 +22,7 @@ export function Sidebar({
   onSearch: () => void;
   onNewBot: () => void;
 }) {
+  const rim = useLiquid(false);
   const { state } = useChitti();
   const bots = useOrderedBots(state);
   const now = useNow();
@@ -48,7 +50,7 @@ export function Sidebar({
           <Search className="i s" />
           Search<span className="kbd">Ctrl K</span>
         </button>
-        <button type="button" className="fab" onClick={onNewBot} aria-label="New bot" title="New bot">
+        <button type="button" className="fab" ref={rim} onClick={onNewBot} aria-label="New bot" title="New bot">
           <Plus className="i" />
         </button>
       </div>
