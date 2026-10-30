@@ -2,7 +2,7 @@
   "expo": {
     "name": "Chitti",
     "slug": "chitti",
-    "version": "0.11.0",
+    "version": "0.12.0",
     "orientation": "portrait",
     "icon": "./assets/icons/icon.png",
     "scheme": "chitti",
@@ -10,7 +10,7 @@
     "backgroundColor": "#ffffff",
     "android": {
       "package": "dev.kausthubh.chitti",
-      "versionCode": 15,
+      "versionCode": 16,
       "adaptiveIcon": {
         "backgroundColor": "#1d1b18",
         "foregroundImage": "./assets/icons/adaptive-foreground.png",
