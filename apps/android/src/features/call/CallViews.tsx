@@ -386,6 +386,11 @@ export function CallOverlay() {
   const ringing = Object.values(state.bots)
     .map((s) => ({ s, item: s.call?.status === "ringing" ? callOf(s, s.call.id) : null }))
     .find((r) => r.item?.from === "bot" && r.item.id !== call.callId);
+  useEffect(() => {
+    if (call.phase !== "error") return;
+    const timer = setTimeout(calls.dismiss, 6000);
+    return () => clearTimeout(timer);
+  }, [call.phase]);
   return (
     <>
       {live && path !== "/call" ? (

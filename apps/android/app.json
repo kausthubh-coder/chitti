@@ -67,8 +67,7 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": false,
-          "microphonePermission": false
+          "cameraPermission": false
         }
       ],
       [
