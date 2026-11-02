@@ -162,6 +162,9 @@ html[data-surfaces="bubble"][data-theme="dark"] .cx {
 .cx .bubli-toggle {
   --bubli-track: color-mix(in oklch, var(--ink3) 45%, transparent);
 }
+.cx .bubli-toggle[aria-checked="false"]:not([data-bubli-state="bubble"]) {
+  background: var(--bubli-track);
+}
 .cx .fact .acts .bubli-menu-trigger .bubli-canvas {
   display: none;
 }

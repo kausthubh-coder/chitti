@@ -37,6 +37,10 @@ for (const glass of ["bubble", "solid"]) {
     (await toggle.getAttribute("aria-checked")) === String(glass === "bubble"),
     `${glass}: the switch reads its state`,
   );
+  if (glass === "solid") {
+    const track = await toggle.evaluate((el) => getComputedStyle(el).backgroundColor);
+    check(track !== "rgba(0, 0, 0, 0)", `solid: an off switch shows its track (${track})`);
+  }
   await toggle.focus();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Shift+Tab");
