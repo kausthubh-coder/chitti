@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View, type ViewStyle } from "react-native";
 import Animated from "react-native-reanimated";
 import { feel } from "../lib/haptics";
-import { FloatingLayer, TYPE, useTheme } from "../lib/theme";
+import { TYPE, useBubbles, useTheme } from "../lib/theme";
 import { GlassSheen, LiquidFill, useGlassPress } from "./Glass";
 
 const GlassPressable = Animated.createAnimatedComponent(Pressable);
@@ -32,6 +32,8 @@ export function T({
 
 export function useFloat(): ViewStyle {
   const { dark } = useTheme();
+  const bubble = useBubbles();
+  if (bubble) return { boxShadow: dark ? "0 8px 24px rgba(0,0,0,0.55)" : "0 8px 24px rgba(0,0,0,0.12)" };
   return dark
     ? {
         borderWidth: StyleSheet.hairlineWidth,
@@ -47,15 +49,7 @@ export function useFloat(): ViewStyle {
 
 type FabProps = { onPress?: () => void; label: string; children: ReactNode; size?: number; flat?: boolean };
 
-export function Fab(props: FabProps) {
-  return (
-    <FloatingLayer value>
-      <FloatingFab {...props} />
-    </FloatingLayer>
-  );
-}
-
-function FloatingFab({ onPress, label, children, size = 44, flat = false }: FabProps) {
+export function Fab({ onPress, label, children, size = 44, flat = false }: FabProps) {
   const { c } = useTheme();
   const float = useFloat();
   const squish = useGlassPress();
@@ -115,7 +109,8 @@ export function Button({
   accessibilityLabel?: string;
 }) {
   const { c } = useTheme();
-  const squish = useGlassPress([1.05, 1.1], [1.02, 0.96]);
+  const squish = useGlassPress([1.03, 1.05]);
+  const bubble = useBubbles();
   return (
     <GlassPressable
       onPress={() => {
@@ -137,9 +132,9 @@ export function Button({
           justifyContent: "center",
           gap: 6,
           backgroundColor: primary ? c.ink : c.bubble2,
-          borderWidth: primary ? 0 : 1,
+          borderWidth: primary || bubble ? 0 : 1,
           borderColor: c.line2,
-          opacity: disabled ? 0.5 : 1,
+          opacity: disabled ? 0.4 : 1,
         },
         style,
         squish.style,
@@ -149,7 +144,7 @@ export function Button({
       <T v="label" color={primary ? c.onInk : c.ink} style={{ fontSize: 15 }}>
         {title}
       </T>
-      <GlassSheen radius={22} press={squish.press} />
+      <GlassSheen radius={22} press={squish.press} solid={primary} />
     </GlassPressable>
   );
 }

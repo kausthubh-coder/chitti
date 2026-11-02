@@ -1,10 +1,11 @@
 import { nameOf } from "@chitti/core/bots.logic";
 import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
+import { Toggle } from "bubli";
 import { Eye, EyeOff, KeyRound, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useChitti } from "../../lib/store";
-import { useLiquid } from "../../ui/Glass";
+import { Bubble, Pane } from "../../ui/bubbles";
 import { takeOver } from "../screen/screenStore";
 
 type SignInItem = ChatItemOf<"card">;
@@ -25,8 +26,7 @@ async function sendSecret(body: Record<string, unknown>): Promise<string | null>
 }
 
 function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }) {
-  const lens = useLiquid();
-  const knobRim = useLiquid(false);
+  const [save, setSave] = useState(true);
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,9 +64,9 @@ function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }
   return createPortal(
     <>
       <div className="scrim" onClick={busy ? undefined : onClose} aria-hidden="true" />
-      <form
-        className="sheet signin-sheet liquid"
-        ref={lens}
+      <Pane
+        as="form"
+        className="sheet signin-sheet"
         aria-label={`Sign in to ${c.site}`}
         onSubmit={submit}
         onKeyDown={(e) => e.key === "Escape" && !busy && onClose()}
@@ -124,13 +124,16 @@ function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }
             placeholder="From the site's 2FA page"
           />
         </label>
-        <label className="signin-save">
-          <input type="checkbox" name="save" defaultChecked />
-          <span className="gswitch" aria-hidden="true">
-            <span className="knob" ref={knobRim} />
-          </span>
+        <div className="signin-save">
+          {save ? <input type="hidden" name="save" value="on" /> : null}
+          <Toggle
+            color="oklch(62% 0.15 150)"
+            checked={save}
+            aria-label="Save to 1Password (agent vault)"
+            onCheckedChange={setSave}
+          />
           Save to 1Password (agent vault)
-        </label>
+        </div>
         {error ? (
           <p className="err" role="alert">
             {error}
@@ -138,11 +141,11 @@ function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }
         ) : null}
         <div className="signin-foot">
           <p>Never shown to the bot. Only typed on {c.host}.</p>
-          <button type="submit" className="btn pri press" disabled={busy}>
+          <Bubble type="submit" className="btn pri press" disabled={busy}>
             {busy ? "Signing in…" : "Sign in"}
-          </button>
+          </Bubble>
         </div>
-      </form>
+      </Pane>
     </>,
     document.querySelector(".cx") ?? document.body,
   );
@@ -186,9 +189,9 @@ function CodeCard({ item }: { item: SignInItem }) {
       ) : null}
       <div className="signin-foot">
         <p>Typed on {c.host}. The bot never sees it.</p>
-        <button type="submit" className="btn pri press" disabled={busy}>
+        <Bubble type="submit" className="btn pri press" disabled={busy}>
           {busy ? "Entering…" : "Enter"}
-        </button>
+        </Bubble>
       </div>
     </form>
   );
@@ -225,9 +228,9 @@ export function SignInCard({
             <p className="t">Sign in to {c.site}</p>
             <p className="d">{c.host} · opens a secure form</p>
           </div>
-          <button type="button" className="btn pri press" onClick={() => setOpen(true)}>
+          <Bubble type="button" className="btn pri press" onClick={() => setOpen(true)}>
             Open
-          </button>
+          </Bubble>
           {open ? <LoginSheet item={item} onClose={() => setOpen(false)} /> : null}
         </div>
       </>
@@ -245,9 +248,9 @@ export function SignInCard({
         ) : null}
         <div className="signin-foot">
           <p>Clears by itself once you approve.</p>
-          <button type="button" className="btn press" onClick={() => takeOver(item.botId, item.id)}>
+          <Bubble type="button" className="btn press" onClick={() => takeOver(item.botId, item.id)}>
             Take over
-          </button>
+          </Bubble>
         </div>
       </div>
     );
@@ -261,7 +264,7 @@ export function SignInCard({
         {c.reason ? <p className="d">"{c.reason}"</p> : null}
         <div className="acts">
           {(["no", "once", "always"] as const).map((decision) => (
-            <button
+            <Bubble
               key={decision}
               type="button"
               className={`btn press${decision === "always" ? " pri" : ""}`}
@@ -269,7 +272,7 @@ export function SignInCard({
               onClick={() => answer(decision, { type: "login-permission", decision })}
             >
               {decision === "no" ? "No" : decision === "once" ? "Once" : "Always"}
-            </button>
+            </Bubble>
           ))}
         </div>
         {err}

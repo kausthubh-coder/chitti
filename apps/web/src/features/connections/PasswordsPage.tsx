@@ -8,15 +8,16 @@ import {
   siteApp,
   siteOff,
 } from "@chitti/core/logins.logic";
-import type { RuleAction } from "@chitti/core/protocol";
 import { loginRuleFor } from "@chitti/core/rules.logic";
+import { SegmentedControl } from "bubli";
 import { Eye, EyeOff, KeyRound, Plus, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
-import { GlassSeg, useLiquid } from "../../ui/Glass";
+import { Bubble, Pane } from "../../ui/bubbles";
+import { RuleSeg } from "./RuleSeg";
 import {
   addLogin,
   forgetPasskey,
@@ -29,12 +30,6 @@ import {
   type VaultLogin,
 } from "./useConnections";
 
-const ACTIONS: { value: RuleAction; label: string }[] = [
-  { value: "allow", label: "Allow" },
-  { value: "ask", label: "Ask" },
-  { value: "never", label: "Never" },
-];
-
 const brandOf = (host: string) => host.split(".").at(-2) ?? host;
 
 function SiteSwitch({ site }: { site: string }) {
@@ -43,30 +38,22 @@ function SiteSwitch({ site }: { site: string }) {
   return (
     <div className="pol">
       <span>Bots can sign in to {site}</span>
-      <GlassSeg selected={off ? "Off" : "On"}>
-        {(["On", "Off"] as const).map((label) => {
-          const pressed = label === "Off" ? off : !off;
-          return (
-            <button
-              key={label}
-              type="button"
-              aria-pressed={pressed}
-              aria-label={`${label}: bots sign in to ${site}`}
-              className={pressed ? `on${label === "Off" ? " ask" : ""}` : ""}
-              onClick={() =>
-                client.send({
-                  type: "rule.set",
-                  app: siteApp(site),
-                  group: "read",
-                  action: label === "Off" ? "never" : "allow",
-                })
-              }
-            >
-              {label}
-            </button>
-          );
-        })}
-      </GlassSeg>
+      <SegmentedControl
+        aria-label={`Bots sign in to ${site}`}
+        value={off ? "Off" : "On"}
+        items={[
+          { key: "On", label: "On" },
+          { key: "Off", label: <span className={off ? "ask" : ""}>Off</span> },
+        ]}
+        onValueChange={(label) =>
+          client.send({
+            type: "rule.set",
+            app: siteApp(site),
+            group: "read",
+            action: label === "Off" ? "never" : "allow",
+          })
+        }
+      />
     </div>
   );
 }
@@ -85,28 +72,13 @@ function LoginDetail({ login }: { login: VaultLogin }) {
               <Avatar bot={b} status="done" size={18} dot={false} />
               {botName(b)}
             </span>
-            <GlassSeg selected={current}>
-              {ACTIONS.map((a) => (
-                <button
-                  key={a.value}
-                  type="button"
-                  aria-pressed={current === a.value}
-                  aria-label={`${a.label}: ${botName(b)} signs in to ${login.host}`}
-                  className={current === a.value ? `on${a.value === "ask" ? " ask" : ""}` : ""}
-                  onClick={() =>
-                    client.send({
-                      type: "rule.set",
-                      app: `login:${login.id}`,
-                      group: "read",
-                      botId: b.id,
-                      action: a.value,
-                    })
-                  }
-                >
-                  {a.label}
-                </button>
-              ))}
-            </GlassSeg>
+            <RuleSeg
+              label={`${botName(b)} signs in to ${login.host}`}
+              current={current}
+              onPick={(value) =>
+                client.send({ type: "rule.set", app: `login:${login.id}`, group: "read", botId: b.id, action: value })
+              }
+            />
           </div>
         );
       })}
@@ -145,7 +117,7 @@ function SessionDetail({ session, onDone }: { session: SignInsView["sessions"][n
               {bot ? botName(bot) : botId}
               <span className="meta">{expiryLine(expiresAt, now)}</span>
             </span>
-            <button
+            <Bubble
               type="button"
               className="btn"
               disabled={busy !== null}
@@ -153,7 +125,7 @@ function SessionDetail({ session, onDone }: { session: SignInsView["sessions"][n
               onClick={() => signOut(botId)}
             >
               {busy === botId ? "Signing out…" : "Sign out"}
-            </button>
+            </Bubble>
           </div>
         );
       })}
@@ -196,7 +168,7 @@ function PasskeyDetail({
             <KeyRound className="i s" />
             {p.rpId} · {p.credentialId.slice(0, 8)}
           </span>
-          <button
+          <Bubble
             type="button"
             className="btn"
             disabled={busy !== null}
@@ -204,7 +176,7 @@ function PasskeyDetail({
             onClick={() => remove(p.rpId, p.credentialId)}
           >
             {busy === p.credentialId ? "Removing…" : "Remove"}
-          </button>
+          </Bubble>
         </div>
       ))}
       {error ? (
@@ -221,7 +193,6 @@ function PasskeyDetail({
 }
 
 function AddLoginSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const lens = useLiquid();
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -263,7 +234,7 @@ function AddLoginSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   return createPortal(
     <>
       <div className="scrim" onClick={busy ? undefined : onClose} aria-hidden="true" />
-      <form className="sheet signin-sheet liquid" ref={lens} aria-label="Add a login" onSubmit={submit}>
+      <Pane as="form" className="sheet signin-sheet" aria-label="Add a login" onSubmit={submit}>
         <div className="signin-head">
           <h3>Add a login</h3>
           <button type="button" className="btn ico" aria-label="Close" onClick={onClose} disabled={busy}>
@@ -337,11 +308,11 @@ function AddLoginSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () 
         ) : null}
         <div className="signin-foot">
           <p>Saved to the agent vault. Bots never see it, and each one asks you before using it.</p>
-          <button type="submit" className="btn pri press" disabled={busy}>
+          <Bubble type="submit" className="btn pri press" disabled={busy}>
             {busy ? "Saving…" : "Save"}
-          </button>
+          </Bubble>
         </div>
-      </form>
+      </Pane>
     </>,
     document.querySelector(".cx") ?? document.body,
   );
@@ -485,7 +456,7 @@ export function PasswordsPage({ phone }: { phone: boolean }) {
                       <span>Chitti refuses to sign any bot in here</span>
                     </span>
                   </div>
-                  <button
+                  <Bubble
                     type="button"
                     className="btn connect"
                     aria-label={`Turn sign-in back on for ${site}`}
@@ -494,7 +465,7 @@ export function PasswordsPage({ phone }: { phone: boolean }) {
                     }
                   >
                     Turn on
-                  </button>
+                  </Bubble>
                 </div>
               </div>
             ))}

@@ -11,6 +11,7 @@ import { type Attachment, HUMAN, type Quote } from "@chitti/core/protocol";
 import { Copy, FileText, Plus, Repeat, Reply, SmilePlus } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
+import { Pane } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
 
 const LONG_PRESS_MS = 420;
@@ -108,8 +109,10 @@ function Tapback({
   );
   return (
     <>
-      <div
+      <Pane
         ref={bar}
+        family="menu"
+        radius={26}
         className={`tapback${below ? " below" : ""}${more ? " more" : ""}`}
         role="toolbar"
         aria-label="React"
@@ -127,9 +130,9 @@ function Tapback({
           </button>
         </div>
         {more ? <div className="tbgrid">{MORE_EMOJI.map(emojiButton)}</div> : null}
-      </div>
+      </Pane>
       {menu ? (
-        <div className={`menu tbmenu${below ? " below" : ""}`}>
+        <Pane family="menu" radius={20} className={`menu tbmenu${below ? " below" : ""}`}>
           <button
             type="button"
             className="mi"
@@ -152,7 +155,7 @@ function Tapback({
             <Copy className="i s" />
             <span className="grow">Copy</span>
           </button>
-        </div>
+        </Pane>
       ) : null}
     </>
   );

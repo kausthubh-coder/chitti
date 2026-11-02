@@ -6,6 +6,7 @@ import { ClipboardPaste, Hand, Keyboard, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
+import { Bubble } from "../../ui/bubbles";
 import { BrowserScreen } from "./BrowserScreen";
 import { MacScreen } from "./MacScreen";
 import { closeWatch, giveBack, takeOver, useScreenView } from "./screenStore";
@@ -57,13 +58,13 @@ export function ScreenOverlay({ phone }: { phone: boolean }) {
             {phone ? "it keeps working" : "the Mac's screen · it keeps working while you watch"}
           </span>
           <span className="grow" />
-          <button type="button" className="btn press" onClick={closeWatch}>
+          <Bubble type="button" className="btn press" onClick={closeWatch}>
             Close
-          </button>
-          <button type="button" className="btn give press" onClick={() => takeOver(bot.id, null, "desktop")}>
+          </Bubble>
+          <Bubble type="button" className="btn give press" onClick={() => takeOver(bot.id, null, "desktop")}>
             <Hand className="i s" />
             Take over
-          </button>
+          </Bubble>
         </div>
         <div className="stagein">
           <MacScreen control={false} handle={rfb} />
@@ -74,10 +75,10 @@ export function ScreenOverlay({ phone }: { phone: boolean }) {
 
   const others = Object.values(state.bots).filter((b) => b.bot.id !== bot.id && b.turn);
   const give = (
-    <button type="button" className="btn give press" onClick={() => giveBack()}>
+    <Bubble type="button" className="btn give press" onClick={() => giveBack()}>
       <Undo2 className="i s" />
       Give back to {botName(bot)}
-    </button>
+    </Bubble>
   );
   if (phone)
     return (
@@ -104,14 +105,14 @@ export function ScreenOverlay({ phone }: { phone: boolean }) {
         </div>
         <div className="tfoot">
           <div className="keys">
-            <button type="button" className="btn" onClick={() => keys.current?.focus()}>
+            <Bubble type="button" className="btn" onClick={() => keys.current?.focus()}>
               <Keyboard className="i s" />
               Keys
-            </button>
-            <button type="button" className="btn" onClick={() => rfb.current?.sendKey(ESCAPE, "Escape")}>
+            </Bubble>
+            <Bubble type="button" className="btn" onClick={() => rfb.current?.sendKey(ESCAPE, "Escape")}>
               Esc
-            </button>
-            <button
+            </Bubble>
+            <Bubble
               type="button"
               className="btn"
               onClick={async () => {
@@ -121,7 +122,7 @@ export function ScreenOverlay({ phone }: { phone: boolean }) {
             >
               <ClipboardPaste className="i s" />
               Paste
-            </button>
+            </Bubble>
           </div>
           <textarea
             ref={keys}
@@ -156,9 +157,9 @@ export function ScreenOverlay({ phone }: { phone: boolean }) {
           {botName(bot)} is paused · {held}
         </span>
         <span className="grow" />
-        <button type="button" className="btn press" onClick={() => giveBack(true)}>
+        <Bubble type="button" className="btn press" onClick={() => giveBack(true)}>
           Cancel
-        </button>
+        </Bubble>
         {give}
       </div>
       <div className="stagein">

@@ -20,8 +20,9 @@ import {
   pluginRuleGroups,
   togglePluginApp,
 } from "@chitti/core/plugins.logic";
-import type { RuleAction, ToolGroup } from "@chitti/core/protocol";
+import type { ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
+import { Toggle } from "bubli";
 import {
   AlarmClock,
   ArrowLeftRight,
@@ -42,7 +43,8 @@ import { useState } from "react";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
-import { GlassSeg, GlassSwitch } from "../../ui/Glass";
+import { Bubble } from "../../ui/bubbles";
+import { RuleSeg } from "./RuleSeg";
 import {
   type AppStatus,
   addAccount,
@@ -55,11 +57,6 @@ import {
 } from "./useConnections";
 
 const GROUPS: ToolGroup[] = ["read", "write", "send", "delete"];
-const ACTIONS: { value: RuleAction; label: string }[] = [
-  { value: "allow", label: "Allow" },
-  { value: "ask", label: "Ask" },
-  { value: "never", label: "Never" },
-];
 const DAY = 86_400_000;
 
 function timeShort(at: number, now: number) {
@@ -191,9 +188,9 @@ function AddAccount({ app }: { app: AppStatus }) {
           aria-label={`${app.name} token`}
         />
       ) : null}
-      <button type="submit" className="btn pri" disabled={busy || !name.trim() || (token && !secret.trim())}>
+      <Bubble type="submit" className="btn pri" disabled={busy || !name.trim() || (token && !secret.trim())}>
         {token ? "Connect" : "Sign in"}
-      </button>
+      </Bubble>
       <button type="button" className="btn ghost" onClick={() => setOpen(false)}>
         Cancel
       </button>
@@ -233,20 +230,11 @@ function AccountDetail({ app }: { app: AppStatus }) {
               {GROUP_LABELS[group]}
               {app.examples[group]?.length ? <code>{app.examples[group]!.join(", ")}</code> : null}
             </span>
-            <GlassSeg selected={current}>
-              {ACTIONS.map((a) => (
-                <button
-                  key={a.value}
-                  type="button"
-                  aria-pressed={current === a.value}
-                  aria-label={`${a.label}: ${GROUP_LABELS[group]} on ${app.name}`}
-                  className={current === a.value ? `on${a.value === "ask" ? " ask" : ""}` : ""}
-                  onClick={() => client.send({ type: "rule.set", app: app.key, group, action: a.value })}
-                >
-                  {a.label}
-                </button>
-              ))}
-            </GlassSeg>
+            <RuleSeg
+              label={`${GROUP_LABELS[group]} on ${app.name}`}
+              current={current}
+              onPick={(value) => client.send({ type: "rule.set", app: app.key, group, action: value })}
+            />
           </div>
         );
       })}
@@ -299,20 +287,11 @@ function PhoneDetail({ plugin, on }: { plugin: PhonePlugin; on: boolean }) {
         return (
           <div key={group} className="pol">
             <span>{PHONE_GROUP_LABELS[group]}</span>
-            <GlassSeg selected={current}>
-              {ACTIONS.map((a) => (
-                <button
-                  key={a.value}
-                  type="button"
-                  aria-pressed={current === a.value}
-                  aria-label={`${a.label}: ${PHONE_GROUP_LABELS[group]} on ${plugin.name}`}
-                  className={current === a.value ? `on${a.value === "ask" ? " ask" : ""}` : ""}
-                  onClick={() => client.send({ type: "rule.set", app: phoneApp(plugin.id), group, action: a.value })}
-                >
-                  {a.label}
-                </button>
-              ))}
-            </GlassSeg>
+            <RuleSeg
+              label={`${PHONE_GROUP_LABELS[group]} on ${plugin.name}`}
+              current={current}
+              onPick={(value) => client.send({ type: "rule.set", app: phoneApp(plugin.id), group, action: value })}
+            />
           </div>
         );
       })}
@@ -416,20 +395,11 @@ function PluginDetail({ plugin }: { plugin: ChittiPlugin }) {
         return (
           <div key={group} className="pol">
             <span>{label}</span>
-            <GlassSeg selected={current}>
-              {ACTIONS.map((a) => (
-                <button
-                  key={a.value}
-                  type="button"
-                  aria-pressed={current === a.value}
-                  aria-label={`${a.label}: ${label} with ${plugin.name}`}
-                  className={current === a.value ? `on${a.value === "ask" ? " ask" : ""}` : ""}
-                  onClick={() => client.send({ type: "rule.set", app: pluginApp(plugin.id), group, action: a.value })}
-                >
-                  {a.label}
-                </button>
-              ))}
-            </GlassSeg>
+            <RuleSeg
+              label={`${label} with ${plugin.name}`}
+              current={current}
+              onPick={(value) => client.send({ type: "rule.set", app: pluginApp(plugin.id), group, action: value })}
+            />
           </div>
         );
       })}
@@ -511,10 +481,11 @@ function PluginsSection() {
                     </span>
                   ) : null}
                 </button>
-                <GlassSwitch
-                  on={on}
-                  label={`${plugin.name} on`}
-                  onChange={(next) => client.send({ type: "plugin.set", plugin: plugin.id, on: next })}
+                <Toggle
+                  color="oklch(62% 0.15 150)"
+                  checked={on}
+                  aria-label={`${plugin.name} on`}
+                  onCheckedChange={(next) => client.send({ type: "plugin.set", plugin: plugin.id, on: next })}
                 />
               </div>
               {expanded ? <PluginDetail plugin={plugin} /> : null}
@@ -573,9 +544,9 @@ function ConnectMore({
           placeholder="Paste an MCP server URL"
           aria-label="MCP server address"
         />
-        <button type="submit" className="btn pri" disabled={!url.trim()}>
+        <Bubble type="submit" className="btn pri" disabled={!url.trim()}>
           Sign in
-        </button>
+        </Bubble>
         {note ? (
           <p className="meta" role="status">
             {note}
@@ -686,9 +657,9 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
                     ) : null}
                   </button>
                   {app.state === "connected" || (expanded && app.signIn === "token") ? null : (
-                    <button type="button" className="btn connect" onClick={() => connect(app)}>
+                    <Bubble type="button" className="btn connect" onClick={() => connect(app)}>
                       {app.state === "expired" ? "Reconnect" : "Connect"}
-                    </button>
+                    </Bubble>
                   )}
                 </div>
                 {expanded ? <AccountDetail app={app} /> : null}
@@ -717,13 +688,13 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
                   ) : null}
                 </div>
                 {view.kriyan.connected ? null : (
-                  <button
+                  <Bubble
                     type="button"
                     className="btn connect"
                     onClick={() => signIn("kriyan", "Kriyan", connectKriyan)}
                   >
                     Connect
-                  </button>
+                  </Bubble>
                 )}
               </div>
             </div>

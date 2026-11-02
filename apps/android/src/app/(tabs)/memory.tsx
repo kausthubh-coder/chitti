@@ -1,13 +1,13 @@
 import { botName } from "@chitti/core/bots.logic";
 import { untilLabel } from "@chitti/core/memory.logic";
 import { type Fact, TEAM } from "@chitti/core/protocol";
-import { Pencil, Pin, Trash2 } from "lucide-react-native";
+import { MoreHorizontal } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
-import { getClient, useChitti, useNow } from "../lib/store";
-import { TYPE, useTheme } from "../lib/theme";
-import { Button, Divider, Section, T } from "../ui/kit";
-import { Page } from "../ui/Page";
+import { getClient, useChitti, useNow } from "../../lib/store";
+import { TYPE, useTheme } from "../../lib/theme";
+import { Button, Divider, Section, T } from "../../ui/kit";
+import { Page } from "../../ui/Page";
 
 const WEEK = 7 * 86_400_000;
 
@@ -17,6 +17,7 @@ export default function Memory() {
   const now = useNow();
   const [scope, setScope] = useState(TEAM);
   const [adding, setAdding] = useState("");
+  const [actions, setActions] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [destination, setDestination] = useState(TEAM);
@@ -29,7 +30,7 @@ export default function Memory() {
   const date = (f: Fact) =>
     now - f.at < 86_400_000 ? "today" : new Date(f.at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
   return (
-    <Page title="Memory">
+    <Page title="Memory" tab>
       <View style={{ flexDirection: "row", gap: 20, flexWrap: "wrap" }}>
         <T color={c.ink3} style={{ fontSize: 15 }}>
           <T style={{ fontSize: 15 }}>{facts.length}</T> facts
@@ -95,34 +96,43 @@ export default function Memory() {
                   </T>
                 </View>
                 <Pressable
-                  accessibilityLabel="Edit or move fact"
-                  onPress={() => {
-                    setEditing(f.id);
-                    setText(f.text);
-                    setDestination(f.scope);
-                    setError(null);
-                  }}
+                  accessibilityLabel={`Actions for: ${f.text.slice(0, 40)}`}
+                  accessibilityState={{ expanded: actions === f.id }}
+                  hitSlop={8}
+                  onPress={() => setActions(actions === f.id ? null : f.id)}
                   style={{ padding: 8 }}
                 >
-                  <Pencil size={16} color={c.ink3} strokeWidth={1.75} />
-                </Pressable>
-                <Pressable
-                  accessibilityLabel={f.pinned ? "Unpin" : "Pin"}
-                  hitSlop={6}
-                  onPress={() => getClient().send({ type: "fact.update", factId: f.id, patch: { pinned: !f.pinned } })}
-                  style={{ padding: 8 }}
-                >
-                  <Pin size={16} color={f.pinned ? c.ink : c.ink3} strokeWidth={1.75} />
-                </Pressable>
-                <Pressable
-                  accessibilityLabel="Forget"
-                  hitSlop={6}
-                  onPress={() => getClient().send({ type: "fact.remove", factId: f.id })}
-                  style={{ padding: 8 }}
-                >
-                  <Trash2 size={16} color={c.ink3} strokeWidth={1.75} />
+                  <MoreHorizontal size={18} color={c.ink3} strokeWidth={1.75} />
                 </Pressable>
               </View>
+              {actions === f.id ? (
+                <View style={{ flexDirection: "row", gap: 8, paddingBottom: 12, paddingLeft: 18 }}>
+                  <Button
+                    title={f.pinned ? "Unpin" : "Pin"}
+                    onPress={() => {
+                      setActions(null);
+                      getClient().send({ type: "fact.update", factId: f.id, patch: { pinned: !f.pinned } });
+                    }}
+                  />
+                  <Button
+                    title="Edit"
+                    onPress={() => {
+                      setActions(null);
+                      setEditing(f.id);
+                      setText(f.text);
+                      setDestination(f.scope);
+                      setError(null);
+                    }}
+                  />
+                  <Button
+                    title="Forget"
+                    onPress={() => {
+                      setActions(null);
+                      getClient().send({ type: "fact.remove", factId: f.id });
+                    }}
+                  />
+                </View>
+              ) : null}
               {editing === f.id ? (
                 <View style={{ gap: 10, paddingBottom: 16 }}>
                   <TextInput

@@ -54,14 +54,15 @@ ok("search with no match says so");
 await search.fill("discord");
 const row = page.locator(".panel .acct").filter({ hasText: "discord.com" }).first();
 await row.getByRole("button").first().click();
-await page.getByRole("button", { name: "Allow: school signs in to discord.com" }).click();
+const rule = page.getByRole("radiogroup", { name: "school signs in to discord.com" });
+await rule.getByRole("radio", { name: "Allow" }).click();
 await row.getByText("school can use it").waitFor();
 const rules = (await api("/api/state")).rules;
 const key = Object.keys(rules).find((k) => k.startsWith("school:login:"));
 if (rules[key] !== "allow") fail(`rule ${key}=${rules[key]}`);
 ok(`Allow for school is saved (${key}) and shows on the row`);
 await page.screenshot({ path: `${out}/1440-dark-access.png` });
-await page.getByRole("button", { name: "Never: school signs in to discord.com" }).click();
+await rule.getByRole("radio", { name: "Never" }).click();
 await row.getByText("Bots ask you first").waitFor();
 ok("Never for school takes it off the row");
 
@@ -106,7 +107,10 @@ ok("Remove passkey forgets it");
 
 const kriyan = signedIn.locator(".acct").filter({ hasText: "kriyan.app" });
 await kriyan.getByRole("button").first().click();
-await page.getByRole("button", { name: "Off: bots sign in to kriyan.app" }).click();
+await page
+  .getByRole("radiogroup", { name: /bots sign in to kriyan.app/i })
+  .getByRole("radio", { name: "Off" })
+  .click();
 const offSection = page.locator(".sec").filter({ has: page.getByRole("heading", { name: /Turned off/ }) });
 await offSection.getByText("kriyan.app").waitFor();
 await kriyan.getByText("Off · school").waitFor();

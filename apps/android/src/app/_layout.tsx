@@ -22,7 +22,7 @@ import { CallOverlay } from "../features/call/CallViews";
 import { setupNotifications } from "../features/notifications/notifications";
 import { feel } from "../lib/haptics";
 import { getServer, serverChosen, useClient } from "../lib/store";
-import { type GlassChoice, GlassContext, type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
+import { GlassContext, type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -66,7 +66,7 @@ function Shell() {
       <Stack
         screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: "ios_from_right" }}
       >
-        <Stack.Screen name="index" options={{ animation: "none" }} />
+        <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
         <Stack.Screen name="sign-in/[bot]/[item]" options={{ presentation: "transparentModal", animation: "fade" }} />
         <Stack.Screen name="add-login" options={{ presentation: "transparentModal", animation: "fade" }} />
         <Stack.Screen name="card/[bot]/[item]" options={{ presentation: "transparentModal", animation: "fade" }} />
@@ -105,19 +105,16 @@ export default function Layout() {
     }),
     [choice],
   );
-  const [glassChoice, setGlassChoice] = useState<GlassChoice>(() => {
-    const saved = SecureStore.getItem("chitti-glass");
-    return saved === "critly" || saved === "plain" ? saved : "off";
-  });
+  const [bubbles, setBubblesState] = useState(() => SecureStore.getItem("chitti-glass") === "bubble");
   const glass = useMemo(
     () => ({
-      choice: glassChoice,
-      setChoice: (next: GlassChoice) => {
-        SecureStore.setItem("chitti-glass", next);
-        setGlassChoice(next);
+      bubbles,
+      setBubbles: (on: boolean) => {
+        SecureStore.setItem("chitti-glass", on ? "bubble" : "off");
+        setBubblesState(on);
       },
     }),
-    [glassChoice],
+    [bubbles],
   );
   useEffect(() => {
     if (loaded) SplashScreen.hideAsync().catch(() => {});

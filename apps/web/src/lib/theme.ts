@@ -5,6 +5,8 @@ const KEY = "chitti-theme";
 const listeners = new Set<() => void>();
 const dark = matchMedia("(prefers-color-scheme: dark)");
 
+export const resolvedDark = () => document.documentElement.dataset.theme === "dark";
+
 export const themeChoice = (): ThemeChoice => (localStorage.getItem(KEY) as ThemeChoice | null) ?? "light";
 
 export function applyTheme() {

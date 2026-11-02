@@ -15,10 +15,11 @@ import {
 import type { CardAnswer, CardBlock, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react-native";
 import { useState } from "react";
-import { Image, Linking, Pressable, ScrollView, Switch, TextInput, View } from "react-native";
+import { Image, Linking, Pressable, ScrollView, TextInput, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { getServer } from "../../lib/store";
 import { FONTS, TYPE, useTheme } from "../../lib/theme";
+import { GlassSwitch } from "../../ui/Glass";
 import { Button, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 
@@ -282,14 +283,7 @@ function Field({
       <View style={{ gap: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 }}>
           <T style={{ flex: 1 }}>{field.label}</T>
-          <Switch
-            value={value === true}
-            onValueChange={(on) => {
-              feel.toggle();
-              onChange(on);
-            }}
-            accessibilityLabel={field.label}
-          />
+          <GlassSwitch on={value === true} label={field.label} onChange={onChange} />
         </View>
         {help}
       </View>

@@ -1,7 +1,8 @@
 import { botName, nameOf } from "@chitti/core/bots.logic";
 import { untilLabel } from "@chitti/core/memory.logic";
 import { type Fact, TEAM } from "@chitti/core/protocol";
-import { Check, Pencil, Pin, Plus, Trash2, X } from "lucide-react";
+import { Menu } from "bubli";
+import { Check, MoreHorizontal, Pencil, Pin, Plus, Trash2, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { client, useChitti, useNow } from "../../lib/store";
 
@@ -72,36 +73,36 @@ function FactRow({ fact, color, now, scopes }: { fact: Fact; color: string; now:
       </div>
       {editing ? null : (
         <div className="acts">
-          <button
-            type="button"
-            className={`btn ico${fact.pinned ? " on" : ""}`}
-            aria-label={fact.pinned ? "Unpin" : "Pin"}
-            aria-pressed={fact.pinned}
-            onClick={() => client.send({ type: "fact.update", factId: fact.id, patch: { pinned: !fact.pinned } })}
-          >
-            <Pin className="i s" />
-          </button>
-          <button
-            type="button"
-            className="btn ico"
-            aria-label="Edit or move fact"
-            onClick={() => {
-              setText(fact.text);
-              setScope(fact.scope);
-              setError(null);
-              setEditing(true);
-            }}
-          >
-            <Pencil className="i s" />
-          </button>
-          <button
-            type="button"
-            className="btn ico"
-            aria-label="Forget"
-            onClick={() => client.send({ type: "fact.remove", factId: fact.id })}
-          >
-            <Trash2 className="i s" />
-          </button>
+          <Menu
+            round
+            align="end"
+            label={<MoreHorizontal className="i s" />}
+            triggerLabel={`Actions for: ${fact.text.slice(0, 40)}`}
+            items={[
+              {
+                label: fact.pinned ? "Unpin" : "Pin",
+                icon: <Pin className="i s" />,
+                onSelect: () => client.send({ type: "fact.update", factId: fact.id, patch: { pinned: !fact.pinned } }),
+              },
+              {
+                label: "Edit or move",
+                icon: <Pencil className="i s" />,
+                onSelect: () => {
+                  setText(fact.text);
+                  setScope(fact.scope);
+                  setError(null);
+                  setEditing(true);
+                },
+              },
+              { type: "separator" },
+              {
+                label: "Forget",
+                danger: true,
+                icon: <Trash2 className="i s" />,
+                onSelect: () => client.send({ type: "fact.remove", factId: fact.id }),
+              },
+            ]}
+          />
         </div>
       )}
     </div>
@@ -203,7 +204,7 @@ export function MemoryPage({ phone }: { phone: boolean }) {
       {conversations.length ? (
         <div className="sec">
           <h3>
-            Conversations<span>a fresh session starts after a long pause or at 85%</span>
+            Conversations<span>fresh at a long pause or 85%</span>
           </h3>
           {conversations.map((c) => (
             <div key={c.bot.id} className="goal">

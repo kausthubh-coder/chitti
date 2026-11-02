@@ -5,6 +5,7 @@ import { ArrowLeft, Hand, Keyboard, Undo2, X, ZoomIn, ZoomOut } from "lucide-rea
 import { useRef, useState } from "react";
 import { useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
+import { Bubble } from "../../ui/bubbles";
 import { closeWatch, giveBack, type ScreenView, takeOver } from "./screenStore";
 import { useBrowserStream } from "./useBrowserStream";
 import "./browser.css";
@@ -42,17 +43,17 @@ export function BrowserScreen({
   };
   const wheel = (delta: number) => Math.max(-3000, Math.min(3000, delta));
   const give = (
-    <button type="button" className="btn give press" onClick={() => giveBack()}>
+    <Bubble type="button" className="btn give press" onClick={() => giveBack()}>
       <Undo2 className="i s" />
       Give back to {botName(bot)}
-    </button>
+    </Bubble>
   );
 
   const take = (
-    <button type="button" className="btn give press" onClick={() => takeOver(bot.id, view.itemId, "tab")}>
+    <Bubble type="button" className="btn give press" onClick={() => takeOver(bot.id, view.itemId, "tab")}>
       <Hand className="i s" />
       Take over
-    </button>
+    </Bubble>
   );
 
   return (
@@ -83,9 +84,9 @@ export function BrowserScreen({
           </button>
         ) : (
           <>
-            <button type="button" className="btn press" onClick={() => (control ? giveBack(true) : closeWatch())}>
+            <Bubble type="button" className="btn press" onClick={() => (control ? giveBack(true) : closeWatch())}>
               {control ? "Cancel" : "Close"}
-            </button>
+            </Bubble>
             {control ? give : take}
           </>
         )}
@@ -183,16 +184,16 @@ export function BrowserScreen({
         {control && phone ? (
           <>
             <div className="keys">
-              <button type="button" className="btn press" onClick={() => keys.current?.focus()}>
+              <Bubble type="button" className="btn press" onClick={() => keys.current?.focus()}>
                 <Keyboard className="i s" />
                 Keys
-              </button>
-              <button type="button" className="btn press" onClick={() => stream.input({ type: "key", key: "Escape" })}>
+              </Bubble>
+              <Bubble type="button" className="btn press" onClick={() => stream.input({ type: "key", key: "Escape" })}>
                 Esc
-              </button>
-              <button type="button" className="btn press" onClick={() => stream.input({ type: "key", key: "Enter" })}>
+              </Bubble>
+              <Bubble type="button" className="btn press" onClick={() => stream.input({ type: "key", key: "Enter" })}>
                 Enter
-              </button>
+              </Bubble>
             </div>
             {give}
           </>

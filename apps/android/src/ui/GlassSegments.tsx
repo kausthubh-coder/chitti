@@ -1,17 +1,8 @@
-import {
-  Canvas,
-  Group,
-  LinearGradient,
-  Paint,
-  RoundedRect,
-  RuntimeShader,
-  Text,
-  useFont,
-  vec,
-} from "@shopify/react-native-skia";
+import { Canvas, Group, Paint, RoundedRect, RuntimeShader, Text, useFont } from "@shopify/react-native-skia";
 import { useEffect, useRef, useState } from "react";
 import { type AccessibilityRole, PixelRatio, Pressable, View } from "react-native";
 import {
+  useAnimatedReaction,
   useDerivedValue,
   useReducedMotion,
   useSharedValue,
@@ -20,10 +11,13 @@ import {
   withTiming,
 } from "react-native-reanimated";
 import { feel } from "../lib/haptics";
-import { TYPE, useTheme } from "../lib/theme";
+import { TYPE, useBubbles, useTheme } from "../lib/theme";
+import { ThumbShadow } from "./BubbleControls";
 import { segmentOptics } from "./bubble.logic";
-import { GLIDE, KNOB_PRESS, LENS_FX, lensUniforms, SETTLE } from "./Glass";
 import { T } from "./kit";
+import { GLIDE, KNOB_PRESS, LENS_FX, lensUniforms, SETTLE } from "./lens";
+import { SoapPaint, soapAssets, useSoapMotion, useSoapUniforms } from "./soap/SoapFilm";
+import { wobbleFor } from "./soap/soap.logic";
 
 const FIGTREE_MEDIUM = require("@expo-google-fonts/figtree/500Medium/Figtree_500Medium.ttf");
 
@@ -34,17 +28,17 @@ export function GlassSegments<V extends string>({
   value,
   onPick,
   height = 34,
-  radius = 8,
   role,
 }: {
   segments: Segment<V>[];
   value: V;
   onPick: (v: V) => void;
   height?: number;
-  radius?: number;
   role?: AccessibilityRole;
 }) {
   const { c, dark } = useTheme();
+  const bubble = useBubbles() && !!soapAssets();
+  const radius = 999;
   const still = useReducedMotion();
   const dpr = PixelRatio.get();
   const font = useFont(FIGTREE_MEDIUM, TYPE.cap.fontSize * PixelRatio.getFontScale());
@@ -86,8 +80,24 @@ export function GlassSegments<V extends string>({
     const k = still ? 0 : Math.min(Math.max(move.value, press.value), 1);
     return { ...u, gain: u.gain * k, zoom: u.zoom * k };
   });
-  const shineEnd = useDerivedValue(() => vec(0, ry.value + rh.value * 0.6));
-  const shineStart = useDerivedValue(() => vec(0, ry.value));
+  const wobble = useSharedValue(wobbleFor("thumb", 16, 1));
+  const motion = useSoapMotion(wobble);
+  const filmBox = useDerivedValue(() => ({ x: rx.value, y: ry.value, w: rw.value, h: rh.value }));
+  useAnimatedReaction(
+    () => press.value > 0.02,
+    (down, was) => {
+      if (was !== null && down !== was) motion.press(down);
+    },
+  );
+  const film = useSoapUniforms({
+    look: "thumb",
+    box: filmBox,
+    corner: 999,
+    motion,
+    tint: dark ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.97)",
+    seed: 23,
+    held: press,
+  });
 
   return (
     <View
@@ -96,7 +106,7 @@ export function GlassSegments<V extends string>({
         flexDirection: "row",
         gap: 2,
         padding: 2,
-        borderRadius: radius + 2,
+        borderRadius: 999,
         backgroundColor: c.sunken,
         borderWidth: 1,
         borderColor: c.line,
@@ -105,7 +115,14 @@ export function GlassSegments<V extends string>({
     >
       {font && box ? (
         <Canvas pointerEvents="none" style={{ position: "absolute", left: -1, top: -1, width: size.w, height: size.h }}>
-          <RoundedRect x={rx} y={ry} width={rw} height={rh} r={radius} color={c.bg} />
+          {bubble ? (
+            <>
+              <ThumbShadow box={filmBox} />
+              <SoapPaint x={0} y={0} width={size.w} height={size.h} uniforms={film} />
+            </>
+          ) : (
+            <RoundedRect x={rx} y={ry} width={rw} height={rh} r={radius} color={c.bg} />
+          )}
           <Group transform={[{ scale: 1 / dpr }]}>
             <Group
               transform={[{ scale: dpr }]}
@@ -132,14 +149,6 @@ export function GlassSegments<V extends string>({
               })}
             </Group>
           </Group>
-          <RoundedRect x={rx} y={ry} width={rw} height={rh} r={radius}>
-            <LinearGradient
-              start={shineStart}
-              end={shineEnd}
-              colors={[dark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.5)", "rgba(255,255,255,0)"]}
-            />
-          </RoundedRect>
-          <RoundedRect x={rx} y={ry} width={rw} height={rh} r={radius} color={c.line2} style="stroke" strokeWidth={1} />
         </Canvas>
       ) : null}
       {segments.map((s) => (

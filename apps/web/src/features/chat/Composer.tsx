@@ -3,7 +3,7 @@ import type { Attachment } from "@chitti/core/protocol";
 import { ArrowUp, FileText, Mic, Paperclip, Plus, Square, X } from "lucide-react";
 import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
-import { useLiquid } from "../../ui/Glass";
+import { Bubble, Film, Grow } from "../../ui/bubbles";
 
 type Recognition = {
   start(): void;
@@ -49,13 +49,30 @@ export function Composer({
   replying: Talk | null;
   onCancelReply: () => void;
 }) {
-  const lens = useLiquid();
   const [text, setText] = useState(() => drafts.get(botId) ?? "");
   const [listening, setListening] = useState(false);
   const [menu, setMenu] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending[]>(() => pendingDrafts.get(botId) ?? []);
   const area = useRef<HTMLTextAreaElement>(null);
+  const plusRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setMenu(false);
+      plusRef.current?.focus();
+    };
+    const onPointer = (e: PointerEvent) => {
+      if (!(e.target as Element).closest(".mpanel, .plus")) setMenu(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [menu]);
   const file = useRef<HTMLInputElement>(null);
   const recognition = useRef<Recognition | null>(null);
 
@@ -191,26 +208,24 @@ export function Composer({
       ) : null}
       <div className="row">
         <div className="plus">
-          <button
+          <Bubble
+            ref={plusRef}
             type="button"
-            className="fab liquid"
-            ref={lens}
+            className="fab"
             aria-label="Add"
             aria-expanded={menu}
             onClick={() => setMenu((m) => !m)}
           >
             <Plus className="i" />
-          </button>
-          {menu ? (
-            <div className="menu plusmenu liquid" ref={lens}>
-              <button type="button" className="mi" onClick={() => file.current?.click()}>
-                <Paperclip className="i s" />
-                <span className="grow">
-                  Attach screenshots or files<span>{name} sees the images</span>
-                </span>
-              </button>
-            </div>
-          ) : null}
+          </Bubble>
+          <Grow open={menu} from={plusRef} placement="top-start" gap={10} radius={22} className="mpanel">
+            <button type="button" className="mi" onClick={() => file.current?.click()}>
+              <Paperclip className="i s" />
+              <span className="grow">
+                Attach screenshots or files<span>{name} sees the images</span>
+              </span>
+            </button>
+          </Grow>
           <input
             ref={file}
             type="file"
@@ -222,7 +237,8 @@ export function Composer({
             }}
           />
         </div>
-        <div className="field liquid" ref={lens}>
+        <div className="field">
+          <Film tone="field" />
           <textarea
             ref={area}
             rows={1}
@@ -234,11 +250,11 @@ export function Composer({
             onPaste={onPaste}
           />
           {showSend ? (
-            <button type="button" className="mic send" onClick={send} aria-label="Send">
+            <Bubble type="button" className="mic send" onClick={send} aria-label="Send">
               <ArrowUp className="i s" strokeWidth={2.5} />
-            </button>
+            </Bubble>
           ) : working ? (
-            <button
+            <Bubble
               type="button"
               className="mic halt"
               onClick={() => client.send({ type: "turn.stop", botId })}
@@ -246,16 +262,16 @@ export function Composer({
               title="Stop"
             >
               <Square className="i s" fill="currentColor" />
-            </button>
+            </Bubble>
           ) : Speech ? (
-            <button
+            <Bubble
               type="button"
               className={`mic${listening ? " on" : ""}`}
               onClick={dictate}
               aria-label={listening ? "Stop dictation" : "Dictate"}
             >
               <Mic className="i s" />
-            </button>
+            </Bubble>
           ) : null}
         </div>
       </div>

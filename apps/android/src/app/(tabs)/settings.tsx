@@ -1,27 +1,20 @@
 import { releasePage, updateView } from "@chitti/core/update.logic";
 import Constants from "expo-constants";
 import { router } from "expo-router";
-import {
-  Brain,
-  ChevronLeft,
-  ChevronRight,
-  Gauge,
-  KeyRound,
-  type LucideIcon,
-  Plug,
-  Smartphone,
-} from "lucide-react-native";
+import { ChevronRight, Gauge, KeyRound, type LucideIcon, Smartphone } from "lucide-react-native";
 import { useContext, useState } from "react";
 import { Linking, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ChittiNotifications } from "../../modules/chitti-notifications";
-import { feel } from "../lib/haptics";
-import { saveServer } from "../lib/server";
-import { getServer, serverChosen, switchServer, useChitti } from "../lib/store";
-import { type GlassChoice, GlassContext, type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../lib/theme";
-import { checkForUpdate, updateAction, useUpdate } from "../lib/update";
-import { GlassSegments } from "../ui/GlassSegments";
-import { Button, Divider, Fab, Panel, Section, T } from "../ui/kit";
+import { ChittiNotifications } from "../../../modules/chitti-notifications";
+import { feel } from "../../lib/haptics";
+import { saveServer } from "../../lib/server";
+import { getServer, serverChosen, switchServer, useChitti } from "../../lib/store";
+import { GlassContext, type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../../lib/theme";
+import { checkForUpdate, updateAction, useUpdate } from "../../lib/update";
+import { DOCK_SPACE } from "../../ui/Dock";
+import { GlassSwitch } from "../../ui/Glass";
+import { GlassSegments } from "../../ui/GlassSegments";
+import { Button, Divider, Panel, Section, T } from "../../ui/kit";
 
 function AppVersion() {
   const { c } = useTheme();
@@ -57,15 +50,13 @@ function AppVersion() {
 }
 
 const PLACES: {
-  path: "/connections" | "/phone" | "/passwords" | "/memory" | "/usage";
+  path: "/phone" | "/passwords" | "/usage";
   label: string;
   line: string;
   Icon: LucideIcon;
 }[] = [
-  { path: "/connections", label: "Connections", line: "Accounts bots can use, and your rules", Icon: Plug },
   { path: "/phone", label: "Phone", line: "Alarms, calendar, texts and more on this phone", Icon: Smartphone },
   { path: "/passwords", label: "Passwords", line: "Logins from the 1Password agent vault", Icon: KeyRound },
-  { path: "/memory", label: "Memory", line: "What your bots remember, with sources", Icon: Brain },
   { path: "/usage", label: "Usage limits", line: "Codex and Claude plan usage", Icon: Gauge },
 ];
 
@@ -125,17 +116,50 @@ export default function Settings() {
       contentContainerStyle={{
         paddingTop: insets.top + 8,
         paddingHorizontal: 16,
-        paddingBottom: insets.bottom + 40,
+        paddingBottom: insets.bottom + DOCK_SPACE,
         gap: 28,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <Fab label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}>
-          <ChevronLeft size={22} color={c.ink} strokeWidth={1.75} />
-        </Fab>
-        <T v="head">Settings</T>
-      </View>
+      <T v="head">Settings</T>
       {serverChosen() ? <Places /> : null}
+      <Section title="Appearance">
+        <Panel>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              paddingHorizontal: 16,
+              paddingVertical: 12,
+            }}
+          >
+            <T v="label">Theme</T>
+            <GlassSegments
+              value={choice}
+              onPick={setChoice}
+              role="radio"
+              height={36}
+              segments={(["light", "dark", "system"] as ThemeChoice[]).map((t) => ({
+                value: t,
+                label: t[0]!.toUpperCase() + t.slice(1),
+              }))}
+            />
+          </View>
+          <Divider />
+          <View
+            style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 14 }}
+          >
+            <View style={{ flex: 1 }}>
+              <T v="label">Bubble glass (Beta)</T>
+              <T v="meta" color={c.ink3}>
+                Controls and menus become soap bubbles, on this phone
+              </T>
+            </View>
+            <GlassSwitch on={glass.bubbles} label="Bubble glass" onChange={glass.setBubbles} />
+          </View>
+        </Panel>
+      </Section>
       <Section title="The Mac" aside={status === "online" ? "connected" : status}>
         <TextInput
           value={server}
@@ -163,39 +187,6 @@ export default function Settings() {
           On the tailnet this is https://chitti.taile36082.ts.net. The emulator reaches the Mac at
           http://10.0.2.2:&lt;port&gt;.
         </T>
-      </Section>
-      <Section title="Appearance">
-        <GlassSegments
-          value={choice}
-          onPick={setChoice}
-          role="radio"
-          height={36}
-          radius={10}
-          segments={(["light", "dark", "system"] as ThemeChoice[]).map((t) => ({
-            value: t,
-            label: t[0]!.toUpperCase() + t.slice(1),
-          }))}
-        />
-        <Panel>
-          <View style={{ gap: 12, paddingHorizontal: 16, paddingVertical: 12 }}>
-            <View>
-              <T v="label">Glass UI (Beta)</T>
-              <T v="meta" color={c.ink3}>
-                Bubble glass, on this phone
-              </T>
-            </View>
-            <GlassSegments<GlassChoice>
-              role="radio"
-              value={glass.choice}
-              onPick={glass.setChoice}
-              segments={[
-                { value: "off", label: "Off" },
-                { value: "critly", label: "Critly" },
-                { value: "plain", label: "Plain" },
-              ]}
-            />
-          </View>
-        </Panel>
       </Section>
       <AppVersion />
       <Section title="Notifications">

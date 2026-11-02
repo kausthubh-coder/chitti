@@ -1,24 +1,29 @@
-import { ChevronRight, Sparkles } from "lucide-react";
-import { type GlassChoice, setGlass, useGlass } from "../../lib/glass";
+import { SegmentedControl, Toggle } from "bubli";
+import { ChevronRight, Moon, Sparkles } from "lucide-react";
+import { setBubbles, useBubbles } from "../../lib/glass";
 import { navigate } from "../../lib/router";
-import { GlassSeg } from "../../ui/Glass";
+import { setTheme, type ThemeChoice, useTheme } from "../../lib/theme";
 import { PAGES } from "../pages";
+import { isTab } from "../phone/Dock";
 
-const GLASS_CHOICES: { value: GlassChoice; label: string }[] = [
-  { value: "off", label: "Off" },
-  { value: "critly", label: "Critly" },
-  { value: "plain", label: "Plain" },
+const ON = "oklch(62% 0.15 150)";
+
+const THEMES: { key: ThemeChoice; label: string }[] = [
+  { key: "light", label: "Light" },
+  { key: "dark", label: "Dark" },
+  { key: "system", label: "System" },
 ];
 
 export function SettingsPage({ phone }: { phone: boolean }) {
-  const glass = useGlass();
+  const bubbles = useBubbles();
+  const theme = useTheme();
   return (
     <div className="page">
       <div className="ph1">
         <h2 hidden={phone}>Settings</h2>
       </div>
       <div className="panel">
-        {PAGES.map((p) => (
+        {PAGES.filter((p) => !phone || !isTab(p.name)).map((p) => (
           <button key={p.name} type="button" className="pr place" onClick={() => navigate({ name: p.name })}>
             <span className="ic">
               <p.icon className="i" />
@@ -34,29 +39,33 @@ export function SettingsPage({ phone }: { phone: boolean }) {
       <div className="sec">
         <h3>Appearance</h3>
         <div className="panel">
+          <div className="prrow themeRow">
+            <div className="pr place">
+              <span className="ic">
+                <Moon className="i" />
+              </span>
+              <span className="grow">
+                <b>Theme</b>
+              </span>
+            </div>
+            <SegmentedControl
+              aria-label="Theme"
+              value={theme}
+              items={THEMES}
+              onValueChange={(choice) => setTheme(choice as ThemeChoice)}
+            />
+          </div>
           <div className="prrow">
             <div className="pr place">
               <span className="ic">
                 <Sparkles className="i" />
               </span>
               <span className="grow">
-                <b>Glass UI (Beta)</b>
-                <span>Bubble glass, on this device</span>
+                <b>Bubble glass (Beta)</b>
+                <span>Controls and menus become soap bubbles, on this device</span>
               </span>
             </div>
-            <GlassSeg selected={glass}>
-              {GLASS_CHOICES.map((choice) => (
-                <button
-                  key={choice.value}
-                  type="button"
-                  className={glass === choice.value ? "on" : ""}
-                  onClick={() => setGlass(choice.value)}
-                  aria-pressed={glass === choice.value}
-                >
-                  {choice.label}
-                </button>
-              ))}
-            </GlassSeg>
+            <Toggle checked={bubbles} color={ON} aria-label="Bubble glass" onCheckedChange={setBubbles} />
           </div>
         </div>
       </div>

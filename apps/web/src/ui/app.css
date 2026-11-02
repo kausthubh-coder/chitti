@@ -2260,24 +2260,6 @@ html {
 .cx .receipt {
   font-family: var(--font-msg);
 }
-.cx .comp::before {
-  content: "";
-  position: absolute;
-  inset: -8px 0 0;
-  z-index: -1;
-  pointer-events: none;
-  background: linear-gradient(transparent, color-mix(in oklch, var(--bg) 55%, transparent));
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-  -webkit-mask-image: linear-gradient(transparent, black 55%);
-  mask-image: linear-gradient(transparent, black 55%);
-}
-.cx .comp .field,
-.cx .comp .fab {
-  background: color-mix(in oklch, var(--field) 72%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(1.8);
-  backdrop-filter: blur(20px) saturate(1.8);
-}
 .cx.phone .namepill.stack {
   position: absolute;
   left: 50%;
@@ -2297,9 +2279,7 @@ html {
   margin-top: -6px;
   padding: 3px 8px 3px 12px;
   border-radius: 999px;
-  background: color-mix(in oklch, var(--field) 80%, transparent);
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
+  background: var(--field);
   box-shadow: var(--float);
   font: 600 14px / 20px var(--font);
 }

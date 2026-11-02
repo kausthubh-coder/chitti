@@ -1,6 +1,6 @@
 import { BotId, BotTemplate } from "@chitti/core/protocol";
 import { router } from "expo-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { Sheet } from "../features/sheet/Sheet";
 import { getClient, useChitti } from "../lib/store";
@@ -16,6 +16,44 @@ const PICKS = [
   ["github", "GitHub"],
   ["notion", "Notion"],
 ] as const;
+
+function ToggleChip({
+  on,
+  label,
+  onPress,
+  children,
+}: {
+  on: boolean;
+  label: string;
+  onPress: () => void;
+  children?: ReactNode;
+}) {
+  const { c } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: on }}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        height: 44,
+        paddingLeft: children ? 8 : 14,
+        paddingRight: 14,
+        borderRadius: 22,
+        backgroundColor: c.bubble,
+        borderWidth: 2,
+        borderColor: on ? c.ink : "transparent",
+      }}
+    >
+      {children}
+      <T v="label" color={on ? c.ink : c.ink2} style={{ fontSize: 15 }}>
+        {label}
+      </T>
+    </Pressable>
+  );
+}
 
 export default function NewBot() {
   const { c } = useTheme();
@@ -101,29 +139,14 @@ export default function NewBot() {
           {PICKS.map(([k, label]) => {
             const on = apps.includes(k);
             return (
-              <Pressable
+              <ToggleChip
                 key={k}
+                on={on}
+                label={label}
                 onPress={() => setApps((a) => (on ? a.filter((x) => x !== k) : [...a, k]))}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: on }}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 8,
-                  height: 44,
-                  paddingLeft: 8,
-                  paddingRight: 14,
-                  borderRadius: 22,
-                  backgroundColor: c.bubble,
-                  borderWidth: 2,
-                  borderColor: on ? c.ink : "transparent",
-                }}
               >
                 <Brand name={k} size={28} />
-                <T v="label" color={on ? c.ink : c.ink2} style={{ fontSize: 15 }}>
-                  {label}
-                </T>
-              </Pressable>
+              </ToggleChip>
             );
           })}
         </View>
@@ -137,10 +160,10 @@ export default function NewBot() {
         </T>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {Object.keys(state.bots).map((botId) => (
-            <Button
+            <ToggleChip
               key={botId}
-              title={botId}
-              primary={memoryFrom.includes(botId)}
+              on={memoryFrom.includes(botId)}
+              label={botId}
               onPress={() =>
                 setMemoryFrom((before) =>
                   before.includes(botId) ? before.filter((b) => b !== botId) : [...before, botId],

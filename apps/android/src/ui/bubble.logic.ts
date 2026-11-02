@@ -9,15 +9,6 @@ export type Optics = {
   dispersion: number;
 };
 
-export type Rim = {
-  outline: number;
-  iridescence: number;
-  rimGlow: number;
-  glints: number;
-  spec: number;
-  light: number;
-};
-
 export const LENS: Optics = {
   bezel: 12,
   thickness: 16,
@@ -27,17 +18,6 @@ export const LENS: Optics = {
   refraction: 1,
   maxShift: 0.16,
   dispersion: 0.7,
-};
-
-export const BUBBLE_RIM: Rim = { outline: 0.1, iridescence: 0.45, rimGlow: 0.55, glints: 1, spec: 0.3, light: -135 };
-
-export const BUBBLE_RIM_DARK: Rim = {
-  outline: 0,
-  iridescence: 0.4,
-  rimGlow: 0.16,
-  glints: 0.6,
-  spec: 0.22,
-  light: -135,
 };
 
 export function bendAt(t: number, o: Pick<Optics, "bezel" | "thickness" | "ior" | "curve">) {
@@ -113,6 +93,17 @@ export const REGULAR: Surface = {
   blur: OVERLAY.blur,
   saturate: OVERLAY.saturate,
 };
+
+export function mixHex(from: string, to: string, amount: number) {
+  const channels = (hex: string) => {
+    const rgb = Number.parseInt(hex.replace("#", "").slice(0, 6), 16);
+    return [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255] as const;
+  };
+  const a = channels(from);
+  const b = channels(to);
+  const mixed = a.map((value, i) => Math.round(value + ((b[i] ?? value) - value) * amount));
+  return `#${mixed.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
+}
 
 export function argb(hex: string, alpha: number) {
   const rgb = Number.parseInt(hex.replace("#", "").slice(0, 6), 16);

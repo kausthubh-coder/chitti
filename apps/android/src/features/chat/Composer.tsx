@@ -9,9 +9,10 @@ import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
 import { getClient, getServer } from "../../lib/store";
-import { MSG_FONTS, TYPE, useTheme } from "../../lib/theme";
+import { MSG_FONTS, TYPE, useBubbles, useTheme } from "../../lib/theme";
 import { GlassSheen, LiquidFill, useGlassPress } from "../../ui/Glass";
 import { Fab, T, useFloat } from "../../ui/kit";
+import { SoapFace } from "../../ui/soap/SoapFilm";
 
 const drafts = new Map<string, string>();
 
@@ -40,6 +41,7 @@ export function Composer({
   const { c } = useTheme();
   const float = useFloat();
   const squish = useGlassPress();
+  const bubbles = useBubbles();
   const insets = useSafeAreaInsets();
   const [text, setText] = useState(() => drafts.get(botId) ?? "");
   const [pending, setPending] = useState<Pending[]>(() => pendingDrafts.get(botId) ?? []);
@@ -220,7 +222,7 @@ export function Composer({
             float,
           ]}
         >
-          <LiquidFill radius={23} fill="e0" dense />
+          <LiquidFill radius={23} dense />
           <TextInput
             ref={input}
             value={text}
@@ -263,7 +265,7 @@ export function Composer({
                 ]}
               >
                 <ArrowUp size={17} color={c.onInk} strokeWidth={2.5} />
-                <GlassSheen radius={14} press={squish.press} inverted />
+                <GlassSheen radius={14} press={squish.press} solid />
               </Animated.View>
             </Pressable>
           ) : working ? (
@@ -284,6 +286,7 @@ export function Composer({
                 backgroundColor: c.bubble,
               }}
             >
+              {bubbles ? <SoapFace radius={16} look="quiet" /> : null}
               <Square size={12} color={c.ink2} fill={c.ink2} />
             </Pressable>
           ) : null}
