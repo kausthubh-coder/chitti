@@ -391,6 +391,7 @@ test("a dynamic card with answer blocks collects his answers and tells the bot; 
     { type: "table", columns: ["Sender", "Unopened"], rows: [["Medium", "61"]] },
     { type: "choice", id: "which", label: "Unsubscribe from", options: [{ label: "Medium" }, { label: "Keep it" }] },
     { type: "text_input", id: "why", label: "Anything else?", required: false },
+    { type: "number_input", id: "ref", label: "Reference", required: false },
   ];
   c.send({ type: "chat.send", botId: "inbox", text: `card: ${JSON.stringify({ title: "Cleanup", blocks })}` });
   await c.until(idle("inbox"));
@@ -411,6 +412,10 @@ test("a dynamic card with answer blocks collects his answers and tells the bot; 
     error: '"Unsubscribe from" needs one of its options.',
   });
   expect(await send({ which: "Medium", why: "my password is hunter2" })).toMatchObject({ ok: false });
+  expect(await send({ which: "Medium", ref: 123456 })).toMatchObject({
+    ok: false,
+    error: "This goes to the bot, so it can't hold codes, passwords or card numbers.",
+  });
   expect(
     await dispatchOverHttp(port, { type: "card.answer", botId: "inbox", itemId: card.id, answer: { type: "approve" } }),
   ).toMatchObject({
@@ -420,7 +425,7 @@ test("a dynamic card with answer blocks collects his answers and tells the bot; 
   expect(await send({ which: "Medium" })).toMatchObject({ ok: true });
 
   const answer =
-    'On your card "Cleanup", Kausthubh answered:\n- Unsubscribe from: Medium\n- Anything else?: (left blank)';
+    'On your card "Cleanup", Kausthubh answered:\n- Unsubscribe from: Medium\n- Anything else?: (left blank)\n- Reference: (left blank)';
   await c.until((s) => idle("inbox")(s) && s.bots.inbox!.items.filter((i) => i.kind === "bot").length === 2);
   expect(heard()[1]).toBe(answer);
   const answered = c.state().bots.inbox!.items.find((i) => i.id === card.id);

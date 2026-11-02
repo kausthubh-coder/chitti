@@ -24,7 +24,7 @@ export const fieldsOf = (card: DynamicCard): CardField[] => card.blocks.filter(i
 export const hasFields = (card: DynamicCard): boolean => card.blocks.some(isField);
 
 const SECRET_LABEL =
-  /pass(word|code|phrase)|one[- ]time|\botp\b|\b2fa\b|verification code|security code|cvv|cvc|card number|\bssn\b|social security/i;
+  /pass(word|code|phrase)|one[- ]time|\botp\b|\b2fa\b|\bpin\b|(verification|security|auth\w*|login|sign[- ]?in|sms) code|cvv|cvc|card number|\bssn\b|social security/i;
 
 export function cardProblem(card: DynamicCard): string | null {
   const fields = fieldsOf(card);
@@ -109,18 +109,20 @@ export function valuesFromDraft(card: DynamicCard, draft: CardDraft): CardValues
   for (const field of fieldsOf(card)) {
     const raw = draft[field.id];
     if (field.type === "toggle") values[field.id] = raw === true;
-    else if (typeof raw === "string" && !raw.trim()) continue;
     else if (raw === undefined) continue;
+    else if (field.type === "choice") values[field.id] = raw;
+    else if (typeof raw === "string" && !raw.trim()) continue;
     else if (field.type === "number_input" && typeof raw === "string") values[field.id] = Number(raw.trim());
     else values[field.id] = typeof raw === "string" ? raw.trim() : raw;
   }
   return values;
 }
 
-export function typedTexts(card: DynamicCard, values: CardValues): string[] {
+export function typedAnswers(card: DynamicCard, values: CardValues): string[] {
   return fieldsOf(card).flatMap((f) => {
     const value = values[f.id];
-    return f.type === "text_input" && typeof value === "string" ? [value] : [];
+    if (f.type !== "text_input" && f.type !== "number_input") return [];
+    return value === undefined ? [] : [String(value)];
   });
 }
 

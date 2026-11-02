@@ -9,6 +9,7 @@ import {
   hasFields,
   monthGrid,
   numericColumns,
+  typedAnswers,
   valuesFromDraft,
 } from "./dynamicCard.logic.ts";
 import { alertFor } from "./notify.logic.ts";
@@ -96,6 +97,31 @@ test("valuesFromDraft trims text, converts numbers, and answers an untouched tog
   expect(answerProblem(form, notANumber)).toBe('"Budget" needs a number.');
 });
 
+test("a picked option keeps its exact label, even with stray spaces", () => {
+  const spaced = DynamicCard.parse({
+    type: "dynamic",
+    title: "T",
+    blocks: [
+      {
+        type: "choice",
+        id: "c",
+        label: "Pick",
+        options: [{ label: " One " }, { label: "Two" }],
+      },
+    ],
+  });
+  const values = valuesFromDraft(spaced, { c: " One " });
+  expect(values).toEqual({ c: " One " });
+  expect(answerProblem(spaced, values)).toBeNull();
+});
+
+test("typedAnswers returns what he typed, numbers included, and leaves the rest out", () => {
+  expect(typedAnswers(form, { stand: "Nulaxy C1", budget: 123456, gift: true, note: "Silver" })).toEqual([
+    "123456",
+    "Silver",
+  ]);
+});
+
 test("answerLines reads back every field in order", () => {
   expect(
     answerLines(form, {
@@ -125,6 +151,9 @@ test("cardProblem refuses cards the clients couldn't show or that ask for secret
   expect(cardProblem(card([input("p", "Your Moodle password")]))).toContain("looks like a secret");
   expect(cardProblem(card([input("c", "Verification code")]))).toContain("looks like a secret");
   expect(cardProblem(card([input("c", "Promo code")]))).toBeNull();
+  expect(cardProblem(card([{ type: "number_input", id: "p", label: "Login PIN" }]))).toContain("looks like a secret");
+  expect(cardProblem(card([input("c", "SMS code")]))).toContain("looks like a secret");
+  expect(cardProblem(card([input("s", "Which spin class?")]))).toBeNull();
   expect(cardProblem(card([{ type: "table", columns: ["A", "B"], rows: [["only one"]] }]))).toBe(
     "Each table row needs one cell per column.",
   );

@@ -1,6 +1,6 @@
 import { botName } from "@chitti/core/bots.logic";
 import { isTalk, myReaction, quoteOf } from "@chitti/core/chat.logic";
-import { answerProblem, hasFields, typedTexts } from "@chitti/core/dynamicCard.logic";
+import { answerProblem, hasFields, typedAnswers } from "@chitti/core/dynamicCard.logic";
 import {
   type AppState,
   BotColor,
@@ -116,7 +116,7 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       if (c.type === "dynamic" && a.type === "values") {
         const problem = answerProblem(c, a.values);
         if (problem) throw new Rejected(problem);
-        if (typedTexts(c, a.values).some(sensitiveFact))
+        if (typedAnswers(c, a.values).some(sensitiveFact))
           throw new Rejected("This goes to the bot, so it can't hold codes, passwords or card numbers.");
       }
       const echo = answerItem(item.card, command.answer, command.botId, newId(), now);
