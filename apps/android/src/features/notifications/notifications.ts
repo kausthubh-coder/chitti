@@ -1,3 +1,4 @@
+import { needsHim } from "@chitti/core/chat.logic";
 import type { ChittiClient } from "@chitti/core/client";
 import { activityData, activityFor, alertData, alertFor, replyAlertFor } from "@chitti/core/notify.logic";
 import type { ChatItem } from "@chitti/core/protocol";
@@ -117,7 +118,7 @@ function onEvents(
       if (
         last?.kind === "card" &&
         !last.answer &&
-        last.card.type !== "watch" &&
+        needsHim(last.card) &&
         last.at > Date.now() - 60_000 &&
         state.seq > before
       )

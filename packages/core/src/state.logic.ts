@@ -1,5 +1,6 @@
 import { type BotStatus, botName, nameOf } from "./bots.logic.ts";
-import { andList, isTalk, openHandoffs, pickedText, talkText } from "./chat.logic.ts";
+import { andList, isTalk, needsHim, openHandoffs, pickedText, talkText } from "./chat.logic.ts";
+import { hasFields } from "./dynamicCard.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
 import type { AppState, BotState, Card, ChatItem, ChatItemOf, ChittiEvent, NoteHandoff } from "./protocol.ts";
@@ -391,7 +392,7 @@ export type BotSummary = {
 export function openCard(s: BotState) {
   for (let i = s.items.length - 1; i >= 0; i--) {
     const item = s.items[i]!;
-    if (item.kind === "card" && item.answer === null && item.card.type !== "watch") return item;
+    if (item.kind === "card" && item.answer === null && needsHim(item.card)) return item;
   }
   return null;
 }
@@ -411,7 +412,8 @@ export function endedCards(s: BotState): string[] {
     if (item.kind === "user" && !picks.has(item.text)) heAnswered = true;
     if (item.kind !== "card" || item.answer) continue;
     const thisTurn = Boolean(s.turn && item.at >= s.turn.startedAt);
-    if ((item.card.type === "watch" && !thisTurn) || (item.card.type === "question" && heAnswered)) ended.push(item.id);
+    const closesWhenHeWrites = item.card.type === "question" || (item.card.type === "dynamic" && hasFields(item.card));
+    if ((item.card.type === "watch" && !thisTurn) || (closesWhenHeWrites && heAnswered)) ended.push(item.id);
   }
   return ended;
 }
@@ -473,6 +475,7 @@ export function summarize(s: BotState): BotSummary {
 function cardLine(card: Card): string {
   if (card.type === "question") return card.prompt;
   if (card.type === "approval") return card.title;
+  if (card.type === "dynamic") return card.title;
   if (card.type === "blocked") return `${card.reason} Tap to take over.`;
   if (card.type === "login") return `Sign in to ${card.site}`;
   if (card.type === "login-code") return `Enter the code for ${card.site}`;

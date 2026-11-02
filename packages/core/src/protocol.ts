@@ -172,6 +172,123 @@ export const ForgetPasskeyRequest = z
   .object({ rpId: z.string().min(1).max(253), credentialId: z.string().min(1).max(1024) })
   .strict();
 
+const CardFieldBase = {
+  id: z
+    .string()
+    .max(40)
+    .regex(/^[a-z][a-z0-9_-]*$/)
+    .describe("Short id for this field, e.g. 'budget'"),
+  label: z.string().min(1).max(200),
+  help: z.string().max(400).optional(),
+  required: z.boolean().default(true),
+};
+
+const CardUrl = z
+  .string()
+  .max(2000)
+  .regex(/^(https?:\/\/|page:)/i, "starts with https:// or page:")
+  .describe("An https:// address, or page:path/inside/your/folder for a file in your folder");
+
+export const CardBlock = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text"), text: z.string().min(1).max(4000).describe("Markdown") }),
+  z.object({
+    type: z.literal("facts"),
+    rows: z
+      .array(z.object({ label: z.string().max(60), value: z.string().max(400) }))
+      .min(1)
+      .max(12),
+  }),
+  z.object({
+    type: z.literal("table"),
+    columns: z.array(z.string().max(60)).min(2).max(6),
+    rows: z
+      .array(z.array(z.string().max(200)))
+      .min(1)
+      .max(20)
+      .describe("Each row has one cell per column"),
+  }),
+  z.object({
+    type: z.literal("stats"),
+    items: z
+      .array(z.object({ label: z.string().max(40), value: z.string().max(24), note: z.string().max(60).optional() }))
+      .min(1)
+      .max(4),
+  }),
+  z.object({
+    type: z.literal("bars"),
+    items: z
+      .array(
+        z.object({
+          label: z.string().max(60),
+          value: z.number().min(0),
+          text: z.string().max(24).optional().describe("How to show the value, e.g. '$38'"),
+        }),
+      )
+      .min(1)
+      .max(12),
+  }),
+  z.object({
+    type: z.literal("image"),
+    url: CardUrl,
+    alt: z.string().max(200),
+    caption: z.string().max(200).optional(),
+  }),
+  z.object({
+    type: z.literal("links"),
+    links: z
+      .array(z.object({ label: z.string().max(40), url: CardUrl }))
+      .min(1)
+      .max(4),
+  }),
+  z.object({
+    type: z.literal("choice"),
+    ...CardFieldBase,
+    multiple: z.boolean().default(false).describe("true lets him pick several"),
+    options: z
+      .array(z.object({ label: z.string().min(1).max(120), note: z.string().max(200).optional() }))
+      .min(2)
+      .max(12),
+  }),
+  z.object({
+    type: z.literal("text_input"),
+    ...CardFieldBase,
+    multiline: z.boolean().default(false),
+    placeholder: z.string().max(120).optional(),
+  }),
+  z.object({
+    type: z.literal("number_input"),
+    ...CardFieldBase,
+    min: z.number().optional(),
+    max: z.number().optional(),
+    unit: z.string().max(12).optional().describe("e.g. 'USD' or 'nights'"),
+  }),
+  z.object({ type: z.literal("date_input"), ...CardFieldBase }),
+  z.object({
+    type: z.literal("rating"),
+    ...CardFieldBase,
+    max: z.number().int().min(3).max(10).default(5),
+    low: z.string().max(30).optional().describe("What 1 means, e.g. 'Too easy'"),
+    high: z.string().max(30).optional().describe("What the top number means, e.g. 'Too hard'"),
+  }),
+  z.object({ type: z.literal("toggle"), ...CardFieldBase }),
+]);
+export type CardBlock = z.infer<typeof CardBlock>;
+
+export const DynamicCard = z.object({
+  type: z.literal("dynamic"),
+  title: z.string().min(1).max(200),
+  blocks: z.array(CardBlock).min(1).max(12),
+  submit: z.string().max(40).default("Send").describe("Button text that sends his answers"),
+  dismiss: z.string().max(40).default("Not now").describe("Button text that closes the card without answering"),
+});
+export type DynamicCard = z.infer<typeof DynamicCard>;
+
+export const CardValues = z.record(
+  z.string().max(40),
+  z.union([z.string().max(4000), z.number(), z.boolean(), z.array(z.string().max(120)).max(12)]),
+);
+export type CardValues = z.infer<typeof CardValues>;
+
 export const Card = z.discriminatedUnion("type", [
   QuestionCard,
   ApprovalCard,
@@ -182,6 +299,7 @@ export const Card = z.discriminatedUnion("type", [
   PhoneCard,
   LoginPermissionCard,
   PhoneAccessCard,
+  DynamicCard,
 ]);
 export type Card = z.infer<typeof Card>;
 
@@ -190,6 +308,7 @@ export const CardAnswer = z.discriminatedUnion("type", [
   z.object({ type: z.literal("login-permission"), decision: z.enum(["no", "once", "always"]) }).strict(),
   z.object({ type: z.literal("access"), decision: z.enum(["no", "once", "always"]) }).strict(),
   z.object({ type: z.literal("option"), key: z.string() }),
+  z.object({ type: z.literal("values"), values: CardValues }),
   z.object({ type: z.literal("approve") }),
   z.object({ type: z.literal("decline") }),
   z.object({ type: z.literal("handled"), how: z.enum(["approved-elsewhere", "took-over"]), heldMs: z.number() }),

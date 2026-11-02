@@ -1,7 +1,9 @@
+import { answerLines, hasFields } from "./dynamicCard.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import {
   type BotState,
   type Card,
+  type CardAnswer,
   type ChatItem,
   HUMAN,
   type NoteHandoff,
@@ -20,6 +22,30 @@ export function stepsLine(steps: readonly Step[]): string {
 
 export function pickedText(card: Extract<Card, { type: "question" }>, key: string): string {
   return `${key}. ${card.options.find((o) => o.key === key)?.label ?? ""}`;
+}
+
+export function needsHim(card: Card): boolean {
+  if (card.type === "watch") return false;
+  return card.type !== "dynamic" || hasFields(card);
+}
+
+export function cardAsked(card: Card): string {
+  if (card.type === "question") return card.prompt;
+  if (card.type === "approval") return card.title;
+  if (card.type === "dynamic") return card.title;
+  if (card.type === "blocked") return card.reason;
+  if (card.type === "watch") return card.note;
+  if (card.type === "phone-access") return `Phone: ${card.action}`;
+  return `Sign-in on ${card.host}`;
+}
+
+export function cardOutcome(card: Card, answer: CardAnswer | null): string {
+  if (!answer) return needsHim(card) ? "still open" : "shown";
+  if (answer.type === "values" && card.type === "dynamic")
+    return `answered: ${answerLines(card, answer.values)
+      .map((l) => `${l.label}: ${l.text}`)
+      .join("; ")}`;
+  return `answered: ${answer.type}`;
 }
 
 export function needsFingerprint(card: Extract<Card, { type: "approval" }>): boolean {
@@ -47,7 +73,7 @@ export type Placement = { stamp: Stamp | null; first: boolean; last: boolean };
 
 function shows(item: ChatItem): boolean {
   if (item.kind === "steps") return item.steps.some((step) => step.kind === "you");
-  if (item.kind === "card") return item.answer === null;
+  if (item.kind === "card") return item.answer === null || item.answer.type === "values";
   return true;
 }
 
@@ -199,7 +225,7 @@ export function activity(s: BotState, typing: boolean): string | null {
     return asking.length ? `talking to ${andList(asking)}…` : null;
   }
   const last = s.items.at(-1);
-  if (last?.kind === "card" && last.answer === null && last.card.type !== "watch") return null;
+  if (last?.kind === "card" && last.answer === null && needsHim(last.card)) return null;
   if (typing) return "typing…";
   if (last?.kind === "card" && last.card.type === "watch" && !last.answer) return "browsing…";
   if (last?.kind === "steps" && last.open && last.at >= s.turn.startedAt) {

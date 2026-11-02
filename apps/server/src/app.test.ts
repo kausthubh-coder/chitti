@@ -3,10 +3,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crewLine } from "@chitti/core/crew.logic";
-import type { AppState, Card, ChatItemOf, ServerMessage } from "@chitti/core/protocol";
+import type { AppState, Card, CardValues, ChatItemOf, ServerMessage } from "@chitti/core/protocol";
 import { applyEvent, emptyState, summarize } from "@chitti/core/state.logic";
 import { createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
-import { APPROVAL_ASKED, ASKED } from "./cards/cards.ts";
+import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN } from "./cards/cards.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import { startHttp } from "./http/server.ts";
@@ -41,6 +41,15 @@ const atLimit = (harness: "codex" | "claude") => ({
   blocked: true,
   at: Date.now(),
 });
+
+async function dispatchOverHttp(port: number, command: unknown) {
+  const res = await fetch(`http://127.0.0.1:${port}/api/commands`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ commandId: crypto.randomUUID(), command }),
+  });
+  return res.json();
+}
 
 async function client(port: number) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
@@ -370,6 +379,97 @@ test("a question card doesn't hold the turn, and his pick reaches the bot later 
   expect(heard()[1]).toBe(answer);
   const texts = c.state().bots.inbox!.items.flatMap((i) => (i.kind === "user" || i.kind === "bot" ? [i.text] : []));
   expect(texts.slice(-2)).toEqual(["B. LinkedIn", `(claude) Got it: ${answer}`]);
+  c.close();
+});
+
+test("a dynamic card with answer blocks collects his answers and tells the bot; bad answers are refused", async () => {
+  const { port, heard } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.inbox));
+  const blocks = [
+    { type: "table", columns: ["Sender", "Unopened"], rows: [["Medium", "61"]] },
+    { type: "choice", id: "which", label: "Unsubscribe from", options: [{ label: "Medium" }, { label: "Keep it" }] },
+    { type: "text_input", id: "why", label: "Anything else?", required: false },
+  ];
+  c.send({ type: "chat.send", botId: "inbox", text: `card: ${JSON.stringify({ title: "Cleanup", blocks })}` });
+  await c.until(idle("inbox"));
+  const card = c.state().bots.inbox!.items.find((i) => i.kind === "card")!;
+  expect(card).toMatchObject({ answer: null, card: { type: "dynamic", title: "Cleanup", submit: "Send" } });
+  expect(c.state().bots.inbox!.items.at(-1)).toMatchObject({ kind: "bot", text: CARD_ASKED });
+  expect(summarize(c.state().bots.inbox!)).toMatchObject({ status: "need", line: "Cleanup" });
+
+  const send = (values: CardValues) =>
+    dispatchOverHttp(port, {
+      type: "card.answer",
+      botId: "inbox",
+      itemId: card.id,
+      answer: { type: "values", values },
+    });
+  expect(await send({ which: "Made up" })).toMatchObject({
+    ok: false,
+    error: '"Unsubscribe from" needs one of its options.',
+  });
+  expect(await send({ which: "Medium", why: "my password is hunter2" })).toMatchObject({ ok: false });
+  expect(
+    await dispatchOverHttp(port, { type: "card.answer", botId: "inbox", itemId: card.id, answer: { type: "approve" } }),
+  ).toMatchObject({
+    ok: false,
+    error: "That answer does not belong to this card.",
+  });
+  expect(await send({ which: "Medium" })).toMatchObject({ ok: true });
+
+  const answer =
+    'On your card "Cleanup", Kausthubh answered:\n- Unsubscribe from: Medium\n- Anything else?: (left blank)';
+  await c.until((s) => idle("inbox")(s) && s.bots.inbox!.items.filter((i) => i.kind === "bot").length === 2);
+  expect(heard()[1]).toBe(answer);
+  const answered = c.state().bots.inbox!.items.find((i) => i.id === card.id);
+  expect(answered).toMatchObject({ answer: { type: "values", values: { which: "Medium" } } });
+  expect(c.state().bots.inbox!.items.filter((i) => i.kind === "user")).toHaveLength(1);
+  c.close();
+});
+
+test("writing in chat closes an open dynamic card, and the bot hears it closed", async () => {
+  const { port, heard } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.inbox));
+  const blocks = [{ type: "rating", id: "level", label: "Difficulty" }];
+  c.send({ type: "chat.send", botId: "inbox", text: `card: ${JSON.stringify({ title: "Quiz", blocks })}` });
+  await c.until(idle("inbox"));
+  c.send({ type: "chat.send", botId: "inbox", text: "skip it, what's next?" });
+  await c.until((s) => idle("inbox")(s) && s.bots.inbox!.items.filter((i) => i.kind === "bot").length === 2);
+  expect(c.state().bots.inbox!.items.find((i) => i.kind === "card")).toMatchObject({ answer: { type: "dismissed" } });
+  expect(heard()[1]).toContain(
+    'Your card "Quiz" is closed: he wrote this instead of answering. Ask again only if you still need his answers.',
+  );
+  c.close();
+});
+
+test("a display-only dynamic card doesn't ask for him and can't be answered; an unsafe card is refused", async () => {
+  const { port } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "money", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.money));
+  const shown = { title: "October", blocks: [{ type: "stats", items: [{ label: "Spent", value: "$412" }] }] };
+  c.send({ type: "chat.send", botId: "money", text: `card: ${JSON.stringify(shown)}` });
+  await c.until(idle("money"));
+  const card = c.state().bots.money!.items.find((i) => i.kind === "card")!;
+  expect(c.state().bots.money!.items.at(-1)).toMatchObject({ kind: "bot", text: CARD_SHOWN });
+  expect(summarize(c.state().bots.money!).status).toBe("done");
+  expect(
+    await dispatchOverHttp(port, {
+      type: "card.answer",
+      botId: "money",
+      itemId: card.id,
+      answer: { type: "dismissed" },
+    }),
+  ).toMatchObject({ ok: false });
+
+  const secret = { title: "Sign in", blocks: [{ type: "text_input", id: "p", label: "Your password" }] };
+  c.send({ type: "chat.send", botId: "money", text: `card: ${JSON.stringify(secret)}` });
+  await c.until((s) => idle("money")(s) && s.bots.money!.items.filter((i) => i.kind === "user").length === 2);
+  expect(c.state().bots.money!.items.filter((i) => i.kind === "card")).toHaveLength(1);
   c.close();
 });
 

@@ -15,6 +15,7 @@ import { Button, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { BrowserPreview } from "../screen/BrowserPreview";
 
+import { DynamicCardView } from "./DynamicCard";
 import { SignInCard } from "./SignInCard";
 
 type CardItem = ChatItemOf<"card">;
@@ -156,6 +157,8 @@ export function Card({ item, working, wide = false }: { item: CardItem; working:
       </View>
     );
   }
+  if (card.type === "dynamic")
+    return <DynamicCardView item={item} card={card} busy={busy} error={error} answer={answer} wide={wide} />;
   if (item.answer) return null;
   if (
     card.type === "login" ||

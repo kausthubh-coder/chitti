@@ -1,5 +1,6 @@
 import { botName } from "@chitti/core/bots.logic";
 import { isTalk, myReaction, quoteOf } from "@chitti/core/chat.logic";
+import { answerProblem, hasFields, typedTexts } from "@chitti/core/dynamicCard.logic";
 import {
   type AppState,
   BotColor,
@@ -108,8 +109,16 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
             ? a.type === "login-permission" || a.type === "dismissed"
             : c.type === "phone-access"
               ? a.type === "access" || a.type === "dismissed"
-              : a.type !== "secret" && a.type !== "login-permission" && a.type !== "access";
+              : c.type === "dynamic"
+                ? hasFields(c) && (a.type === "values" || a.type === "dismissed")
+                : a.type !== "secret" && a.type !== "login-permission" && a.type !== "access" && a.type !== "values";
       if (!valid) throw new Rejected("That answer does not belong to this card.");
+      if (c.type === "dynamic" && a.type === "values") {
+        const problem = answerProblem(c, a.values);
+        if (problem) throw new Rejected(problem);
+        if (typedTexts(c, a.values).some(sensitiveFact))
+          throw new Rejected("This goes to the bot, so it can't hold codes, passwords or card numbers.");
+      }
       const echo = answerItem(item.card, command.answer, command.botId, newId(), now);
       return [
         { type: "card.answered", botId: command.botId, itemId: item.id, answer: command.answer },

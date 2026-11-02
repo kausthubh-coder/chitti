@@ -1,0 +1,350 @@
+import {
+  answerLines,
+  answerProblem,
+  assetPath,
+  barWidths,
+  type CardDraft,
+  type CardField,
+  hasFields,
+  isField,
+  numericColumns,
+  optionLetter,
+  valuesFromDraft,
+} from "@chitti/core/dynamicCard.logic";
+import type { CardAnswer, CardBlock, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
+import { Check } from "lucide-react";
+import { useState } from "react";
+import { useLiquid } from "../../ui/Glass";
+import { Markdown } from "../../ui/Markdown";
+
+const drafts = new Map<string, CardDraft>();
+
+function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId: string }) {
+  switch (block.type) {
+    case "text":
+      return <Markdown text={block.text} botId={botId} />;
+    case "facts":
+      return (
+        <div className="rows">
+          <dl className="kv">
+            {block.rows.map((row, i) => (
+              <div key={`${row.label}-${i}`} className="kvr">
+                <dt>{row.label}</dt>
+                <dd>{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      );
+    case "table": {
+      const numeric = numericColumns(block.rows, block.columns.length);
+      return (
+        <div className="dyn-table">
+          <table>
+            <thead>
+              <tr>
+                {block.columns.map((column, i) => (
+                  <th key={`${column}-${i}`} scope="col" className={numeric[i] ? "num" : undefined}>
+                    {column}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {block.rows.map((row, r) => (
+                <tr key={`row-${r}`}>
+                  {row.map((cell, i) => (
+                    <td key={`cell-${i}`} className={numeric[i] ? "num" : undefined}>
+                      {cell}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+    case "stats":
+      return (
+        <div className="dyn-stats">
+          {block.items.map((stat, i) => (
+            <div key={`${stat.label}-${i}`} className="dyn-stat">
+              <span className="cap">{stat.label}</span>
+              <span className="num">{stat.value}</span>
+              {stat.note ? <span className="sub">{stat.note}</span> : null}
+            </div>
+          ))}
+        </div>
+      );
+    case "bars": {
+      const widths = barWidths(block.items);
+      return (
+        <div className="dyn-bars">
+          {block.items.map((bar, i) => (
+            <div key={`${bar.label}-${i}`} className="dyn-bar">
+              <span className="lab">{bar.label}</span>
+              <span className="track">
+                <i style={{ width: `${Math.max(widths[i]! * 100, 1)}%` }} />
+              </span>
+              <span className="val">{bar.text ?? bar.value}</span>
+            </div>
+          ))}
+        </div>
+      );
+    }
+    case "image": {
+      const src = assetPath(botId, block.url);
+      if (!src) return null;
+      return (
+        <figure className="dyn-image">
+          <img src={src} alt={block.alt} loading="lazy" referrerPolicy="no-referrer" />
+          {block.caption ? <figcaption>{block.caption}</figcaption> : null}
+        </figure>
+      );
+    }
+    case "links":
+      return (
+        <div className="acts">
+          {block.links.map((link) => {
+            const href = assetPath(botId, link.url);
+            return href ? (
+              <a key={link.url} className="btn press" href={href} target="_blank" rel="noreferrer">
+                {link.label}
+              </a>
+            ) : null;
+          })}
+        </div>
+      );
+  }
+}
+
+function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
+  const knobRim = useLiquid(false);
+  return (
+    <label className="signin-save">
+      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
+      <span className="gswitch" aria-hidden="true">
+        <span className="knob" ref={knobRim} />
+      </span>
+      {label}
+    </label>
+  );
+}
+
+function Field({
+  field,
+  value,
+  groupId,
+  onChange,
+}: {
+  field: CardField;
+  value: CardDraft[string] | undefined;
+  groupId: string;
+  onChange: (value: CardDraft[string]) => void;
+}) {
+  const help = field.help ? <p className="dyn-help">{field.help}</p> : null;
+  const name = (
+    <>
+      {field.label}
+      {field.required ? null : <em> (optional)</em>}
+    </>
+  );
+  if (field.type === "toggle")
+    return (
+      <div className="dyn-field">
+        <Toggle on={value === true} label={field.label} onChange={onChange} />
+        {help}
+      </div>
+    );
+  if (field.type === "text_input" || field.type === "number_input" || field.type === "date_input") {
+    const text = value === undefined ? "" : String(value);
+    return (
+      <div className="fl dyn-field">
+        <label className="dyn-label" htmlFor={groupId}>
+          {name}
+        </label>
+        {field.type === "text_input" && field.multiline ? (
+          <textarea
+            id={groupId}
+            className="in ta"
+            rows={3}
+            maxLength={4000}
+            placeholder={field.placeholder}
+            value={text}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        ) : field.type === "number_input" ? (
+          <span className="dyn-unit">
+            <input
+              id={groupId}
+              className="in"
+              inputMode="decimal"
+              value={text}
+              onChange={(e) => onChange(e.target.value)}
+            />
+            {field.unit ? <span>{field.unit}</span> : null}
+          </span>
+        ) : (
+          <input
+            id={groupId}
+            className="in"
+            type={field.type === "date_input" ? "date" : "text"}
+            maxLength={4000}
+            placeholder={field.type === "text_input" ? field.placeholder : undefined}
+            value={text}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        )}
+        {help}
+      </div>
+    );
+  }
+  if (field.type === "rating") {
+    const numbers = Array.from({ length: field.max }, (_, i) => i + 1);
+    return (
+      <fieldset className="dyn-field">
+        <legend className="dyn-label">{name}</legend>
+        <div className="dyn-scale">
+          {numbers.map((n) => (
+            <label key={n} className={`dyn-num press${value === n ? " on" : ""}`}>
+              <input
+                className="dyn-native"
+                type="radio"
+                name={groupId}
+                checked={value === n}
+                onChange={() => onChange(n)}
+              />
+              {n}
+            </label>
+          ))}
+        </div>
+        {field.low || field.high ? (
+          <p className="dyn-ends">
+            <span>{field.low}</span>
+            <span>{field.high}</span>
+          </p>
+        ) : null}
+        {help}
+      </fieldset>
+    );
+  }
+  const picks = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
+  return (
+    <fieldset className="dyn-field">
+      <legend className="dyn-label">{name}</legend>
+      <div className="rows">
+        {field.options.map((option, i) => {
+          const on = picks.includes(option.label);
+          return (
+            <label key={option.label} className={`opt${on ? " on" : ""}`}>
+              <input
+                className="dyn-native"
+                type={field.multiple ? "checkbox" : "radio"}
+                name={groupId}
+                checked={on}
+                onChange={() =>
+                  onChange(
+                    field.multiple
+                      ? on
+                        ? picks.filter((p) => p !== option.label)
+                        : [...picks, option.label]
+                      : option.label,
+                  )
+                }
+              />
+              <span className="k">{on ? <Check className="i s" /> : optionLetter(i)}</span>
+              <span className="optx">
+                {option.label}
+                {option.note ? <small>{option.note}</small> : null}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      {help}
+    </fieldset>
+  );
+}
+
+export function DynamicCardView({
+  item,
+  card,
+  busy,
+  error,
+  answer,
+}: {
+  item: ChatItemOf<"card">;
+  card: DynamicCard;
+  busy: string | null;
+  error: string | null;
+  answer: (key: string, value: CardAnswer) => void;
+}) {
+  const [draft, setDraft] = useState<CardDraft>(() => drafts.get(item.id) ?? {});
+  const [problem, setProblem] = useState<string | null>(null);
+  if (item.answer && item.answer.type !== "values") return null;
+  const answered = item.answer ? answerLines(card, item.answer.values).filter((l) => !l.blank) : null;
+  const set = (id: string, value: CardDraft[string]) => {
+    const next = { ...draft, [id]: value };
+    drafts.set(item.id, next);
+    setDraft(next);
+    setProblem(null);
+  };
+  const send = () => {
+    const values = valuesFromDraft(card, draft);
+    const wrong = answerProblem(card, values);
+    if (wrong) setProblem(wrong);
+    else answer("send", { type: "values", values });
+  };
+  const shownError = problem ?? error;
+  return (
+    <div className="msg card dyn">
+      <p className="t">{card.title}</p>
+      {card.blocks.map((block, i) =>
+        isField(block) ? (
+          answered ? null : (
+            <Field
+              key={block.id}
+              field={block}
+              value={draft[block.id]}
+              groupId={`${item.id}-${block.id}`}
+              onChange={(value) => set(block.id, value)}
+            />
+          )
+        ) : (
+          <Display key={`block-${i}`} block={block} botId={item.botId} />
+        ),
+      )}
+      {answered ? (
+        <dl className="dyn-answers">
+          {answered.map((line) => (
+            <div key={line.id}>
+              <dt>{line.label}</dt>
+              <dd>{line.text}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {shownError ? (
+        <p className="err" role="alert">
+          {shownError}
+        </p>
+      ) : null}
+      {hasFields(card) && !answered ? (
+        <div className="acts">
+          <button type="button" className="btn pri press" disabled={Boolean(busy)} onClick={send}>
+            {busy === "send" ? "Sending…" : card.submit}
+          </button>
+          <button
+            type="button"
+            className="btn press"
+            disabled={Boolean(busy)}
+            onClick={() => answer("dismiss", { type: "dismissed" })}
+          >
+            {card.dismiss}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}

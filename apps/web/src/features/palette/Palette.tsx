@@ -32,7 +32,9 @@ export function Palette({ onClose, onNewBot }: { onClose: () => void; onNewBot: 
             ? `Approve: ${card.card.title}`
             : card.card.type === "question"
               ? `Answer: ${card.card.prompt}`
-              : `Help: ${b.line}`;
+              : card.card.type === "dynamic"
+                ? `Answer: ${card.card.title}`
+                : `Help: ${b.line}`;
         list.push({
           key: `${b.id}-card`,
           label: what,

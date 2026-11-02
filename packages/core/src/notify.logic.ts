@@ -1,6 +1,7 @@
 import { approvalBadge, approvalSummary } from "./approval.logic.ts";
 import { botName, nameOf, orderBots } from "./bots.logic.ts";
 import { activity, andList, needsFingerprint } from "./chat.logic.ts";
+import { fieldsOf } from "./dynamicCard.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
 import {
   type AppState,
@@ -175,6 +176,15 @@ function cardAlert(s: BotState, item: ChatItemOf<"card">): CardView {
         title: `${name} wants to ${c.action}`,
         body: c.reason ?? `It uses ${phonePlugin(c.plugin)?.name ?? c.plugin} on your phone.`,
         actions: decide("access"),
+      };
+    case "dynamic":
+      return {
+        badge: "📝",
+        title: c.title,
+        body: fieldsOf(c)
+          .map((f) => f.label)
+          .join(" · "),
+        actions: [open("Answer", sheet), notNow],
       };
     case "watch":
       return { badge: "👀", title: `${name} is on the Mac`, body: c.note, actions: [open("Watch")] };

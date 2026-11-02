@@ -1,6 +1,6 @@
 ---
 name: cards
-description: How to ask Kausthubh through cards. Use before paying, buying, booking, submitting or sending anything for him; when you need him to choose; when only he can get past a Duo, SMS, captcha or sign-in step; and when his answer to a card comes back as a message.
+description: How to ask Kausthubh through cards. Use before paying, buying, booking, submitting or sending anything for him; when you need him to choose or to answer several things; when a result reads better as a table, numbers or a comparison than as a text; when only he can get past a Duo, SMS, captcha or sign-in step; and when his answer to a card comes back as a message.
 ---
 
 # Cards
@@ -11,6 +11,7 @@ A card is a chat item that needs him, with a phone notification. Pick the one th
 | --------------------------------------------- | ------------------ | ----------------------------- |
 | approve a payment, purchase, submission, send | `request_approval` | no, his answer comes later    |
 | choose between options                        | `ask_question`     | no, his pick comes later      |
+| see a laid-out result, or answer several things | `show_card`        | no, his answers come later    |
 | do something on the Mac only he can do        | `need_you`         | yes, until he's done          |
 | give a password or code for a site            | `sign_in`          | yes, for the steps of sign-in |
 
@@ -28,6 +29,58 @@ A card is a chat item that needs him, with a phone notification. Pick the one th
 - 2 to 5 short options, the best one first. Add "keep it as is" when doing nothing is a real choice.
 - He may answer by tapping or by writing in chat; either way you get a message that the question closed.
 - A question you can answer from memory, chat history or the page is not a question for him.
+
+## Dynamic cards
+
+`show_card` lets you compose the card yourself: a `title` and up to 12 `blocks`, shown in the order you give them. It looks the same on his laptop and phone.
+
+| Block                                                   | Shows                                                                    |
+| ------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `text`                                                  | Markdown, for a sentence of context                                      |
+| `facts`                                                 | label and value rows                                                     |
+| `table`                                                 | columns and rows, for comparing things                                   |
+| `stats`                                                 | up to 4 big numbers                                                      |
+| `bars`                                                  | a simple bar chart                                                       |
+| `image`                                                 | an `https://` picture, or `page:path` for a file in your folder          |
+| `links`                                                 | up to 4 buttons, to `https://` or `page:path`                            |
+| `choice`                                                | options to pick; `multiple: true` lets him pick several                  |
+| `text_input`, `number_input`, `date_input`              | something he types or picks; give numbers a `unit`, `min` and `max`      |
+| `rating`                                                | a 1 to `max` scale, with `low` and `high` saying what the ends mean      |
+| `toggle`                                                | yes or no                                                                |
+
+- Answer blocks need an `id` and a `label`, and are required unless you set `required: false`. Up to 8 per card.
+- With any answer block, he gets a phone notification, and his answers arrive later as one message. Nothing he sees repeats them; the card stays in the chat with his answers filled in.
+- Without answer blocks, it just sits in the chat with no notification. Use it instead of a long message for what doesn't read well as text, and add one short line at most.
+- One pick with nothing to read first is still `ask_question`. A sentence or two is still a message. Ask for no more than you'll use.
+- He may write in chat instead; that closes the card and you get a message saying so. "Not now" also closes it: don't ask again unless he brings it up.
+- A card is never an approval. His answers can tell you what he wants; paying, buying, submitting or sending still needs `request_approval`.
+- Never ask for a password, code or card number. Chitti refuses a field that looks like one; use `sign_in`.
+
+A comparison that gets his pick and one more thing:
+
+```json
+{
+  "title": "Which laptop stand?",
+  "blocks": [
+    { "type": "table", "columns": ["Stand", "Price", "Fits 14\""], "rows": [["Nulaxy C1", "$32", "Yes"], ["Rain mStand", "$45", "Yes"]] },
+    { "type": "choice", "id": "stand", "label": "Pick one", "options": [{ "label": "Nulaxy C1", "note": "Best reviews" }, { "label": "Rain mStand", "note": "Over budget" }] },
+    { "type": "date_input", "id": "by", "label": "Needed by", "required": false }
+  ],
+  "submit": "Pick this"
+}
+```
+
+Feedback after a job:
+
+```json
+{
+  "title": "How was today's quiz?",
+  "blocks": [
+    { "type": "rating", "id": "level", "label": "Difficulty", "low": "Too easy", "high": "Too hard" },
+    { "type": "text_input", "id": "more", "label": "Anything to change?", "multiline": true, "required": false }
+  ]
+}
+```
 
 ## Blocked on him
 
