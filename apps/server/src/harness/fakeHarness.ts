@@ -78,6 +78,7 @@ export class FakeHarness implements Harness {
     const text = heardText(request.text);
     let reply: string | null = `(${this.name}) Got it: ${text}${sawImages(request.images)}`;
     const ask = /^ask:\s*(.+?)\s*\|\s*(.+)$/im.exec(text);
+    const showCard = /^card:\s*(\{[\s\S]*\})\s*$/im.exec(text);
     const approve = /^approve:\s*(.+)$/im.exec(text);
     const remember = /^remember:\s*(.+)$/im.exec(text);
     const blocked = /^blocked:\s*(.+)$/im.exec(text);
@@ -113,6 +114,8 @@ export class FakeHarness implements Harness {
       reply = `(${this.name}) Sent ${handedTo[1]} the answer.`;
     } else if (ask) {
       reply = await callTool(request, "ask_question", { question: ask[1], options: ask[2]!.split(/\s*,\s*/) });
+    } else if (showCard) {
+      reply = await callTool(request, "show_card", JSON.parse(showCard[1]!));
     } else if (blocked) {
       emit({ type: "step", itemId: `mac-${turn}`, step: { kind: "browse", title: "Used the Mac" } });
       const [reason, url] = blocked[1]!.split(/\s+\|\s+/);

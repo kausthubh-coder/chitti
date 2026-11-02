@@ -1,3 +1,4 @@
+import { hasFields } from "@chitti/core/dynamicCard.logic";
 import { type AppState, type Bot, type Card, type ChatItemOf, TEAM } from "@chitti/core/protocol";
 import { factsFor } from "../memory/memory.logic.ts";
 
@@ -107,6 +108,10 @@ export function onCallNote(card: Card): string {
   if (card.type === "question")
     return `A question card is on his screen: "${card.prompt}" with options ${card.options.map((o) => `${o.key}. ${o.label}`).join("; ")}. He can answer by tapping it.`;
   if (card.type === "watch") return "";
+  if (card.type === "dynamic")
+    return hasFields(card)
+      ? `A card is on his screen: "${card.title}". He fills it in there, and his answers come to you. Don't read it out.`
+      : `A card is on his screen: "${card.title}". Don't read it out.`;
   return "Something needs him on his screen (a sign-in or a check on the Mac). Tell him to look at it; never ask for passwords or codes out loud.";
 }
 

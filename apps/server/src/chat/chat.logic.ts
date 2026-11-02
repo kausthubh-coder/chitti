@@ -48,9 +48,18 @@ export function attachedImages(attachments: readonly Attachment[] | undefined): 
 
 export function closedQuestions(before: BotState | undefined, after: BotState): string[] {
   const answered = new Set(after.items.flatMap((i) => (i.kind === "card" && i.answer ? [i.id] : [])));
-  return (before?.items ?? []).flatMap((i) =>
-    i.kind === "card" && i.card.type === "question" && !i.answer && answered.has(i.id) ? [i.card.prompt] : [],
-  );
+  return (before?.items ?? []).flatMap((i) => {
+    if (i.kind !== "card" || i.answer || !answered.has(i.id)) return [];
+    if (i.card.type === "question")
+      return [
+        `Your question "${i.card.prompt}" is closed: he wrote this instead of picking. Ask again only if you still need his pick.`,
+      ];
+    if (i.card.type === "dynamic")
+      return [
+        `Your card "${i.card.title}" is closed: he wrote this instead of answering. Ask again only if you still need his answers.`,
+      ];
+    return [];
+  });
 }
 
 export function forModel(s: BotState, text: string, itemId: string | null, closed: readonly string[] = []): string {
@@ -67,9 +76,5 @@ export function forModel(s: BotState, text: string, itemId: string | null, close
     : item.replyTo
       ? `${tagOf(item.id)} Kausthubh replied to ${quoted(item.replyTo)}: ${said}`
       : `${tagOf(item.id)} ${said}`;
-  const notes = closed.map(
-    (prompt) =>
-      `Your question "${prompt}" is closed: he wrote this instead of picking. Ask again only if you still need his pick.`,
-  );
-  return [...unseenReactions(s), ...notes, message].filter(Boolean).join("\n");
+  return [...unseenReactions(s), ...closed, message].filter(Boolean).join("\n");
 }

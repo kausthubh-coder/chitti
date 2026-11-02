@@ -1,3 +1,4 @@
+import { cardAsked, cardOutcome } from "@chitti/core/chat.logic";
 import type { CardAnswer, ChatItem, EventBody } from "@chitti/core/protocol";
 import { callNote } from "../calls/calls.logic.ts";
 import { attachedPaths } from "../chat/chat.logic.ts";
@@ -28,20 +29,7 @@ function line({ item, answer }: HistoryEntry): string | null {
     case "error":
       return `${head} Error: ${clip(item.text)}`;
     case "card": {
-      const c = item.card;
-      const asked =
-        c.type === "question"
-          ? c.prompt
-          : c.type === "approval"
-            ? c.title
-            : c.type === "blocked"
-              ? c.reason
-              : c.type === "watch"
-                ? c.note
-                : c.type === "phone-access"
-                  ? `Phone: ${c.action}`
-                  : `Sign-in on ${c.host}`;
-      return `${head} Card: ${clip(asked)} (${answer ? `answered: ${answer.type}` : "still open"})`;
+      return `${head} Card: ${clip(cardAsked(item.card))} (${clip(cardOutcome(item.card, answer))})`;
     }
     case "note":
       return `${head} ${clip(item.text)}`;
@@ -54,9 +42,9 @@ function line({ item, answer }: HistoryEntry): string | null {
   }
 }
 
-function searchable({ item }: HistoryEntry): string {
+function searchable({ item, answer }: HistoryEntry): string {
   if (item.kind === "user" || item.kind === "bot" || item.kind === "error") return item.text;
-  if (item.kind === "card") return JSON.stringify(item.card);
+  if (item.kind === "card") return `${JSON.stringify(item.card)} ${cardOutcome(item.card, answer)}`;
   if (item.kind === "call") return item.lines.map((l) => l.text).join(" ");
   return "";
 }

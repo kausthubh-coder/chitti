@@ -1,5 +1,6 @@
 import { pickedText } from "@chitti/core/chat.logic";
-import type { ApprovalCard, Card, CardAnswer, ChatItem } from "@chitti/core/protocol";
+import { answerLines, cardProblem, hasFields } from "@chitti/core/dynamicCard.logic";
+import { type ApprovalCard, type Card, type CardAnswer, type ChatItem, DynamicCard } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
@@ -11,6 +12,12 @@ export function answerForModel(card: Card, answer: CardAnswer): string {
     const label = card.options.find((o) => o.key === answer.key)?.label ?? answer.key;
     return `On your question "${card.prompt}", Kausthubh picked ${answer.key}: ${label}.`;
   }
+  if (card.type === "dynamic" && answer.type === "values") {
+    const lines = answerLines(card, answer.values).map((l) => `- ${l.label}: ${l.text}`);
+    return `On your card "${card.title}", Kausthubh answered:\n${lines.join("\n")}`;
+  }
+  if (card.type === "dynamic" && answer.type === "dismissed")
+    return `Kausthubh closed your card "${card.title}" without answering. Don't ask again unless he brings it up.`;
   if (answer.type === "secret")
     return answer.result === "saved"
       ? "Kausthubh entered the login privately; Chitti typed it and saved it to 1Password. Look at the page."
@@ -65,6 +72,11 @@ export const ASKED =
 
 export const APPROVAL_ASKED =
   "The approval card is up for him. Don't do this until a message says he approved it. Keep going with anything that doesn't depend on it; when nothing is left, end your turn without repeating the request in chat.";
+
+export const CARD_ASKED =
+  "The card is up for him. His answers arrive later as a new message. Keep going with anything that doesn't depend on them; when nothing is left, end your turn without repeating the card in chat. This card is not an approval: paying, buying, submitting or sending still needs request_approval.";
+
+export const CARD_SHOWN = "The card is in the chat. Don't repeat what it says; add one short line at most.";
 
 export const UNANSWERED =
   "He didn't get to the card in time, so Chitti closed it. Stop here and tell him in one short line what you needed; he can ask you to try again.";
@@ -177,6 +189,20 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
     },
   });
 
+  const showCard = defineTool({
+    name: "show_card",
+    description:
+      "Show Kausthubh a card you compose from blocks, to lay out results clearly or to collect several answers at once. Display blocks: text, facts, table, stats, bars, image, links. Answer blocks: choice, text_input, number_input, date_input, rating, toggle. With answer blocks he gets a phone notification and his answers arrive later as a new message; without them it just sits in the chat. For one simple pick use ask_question. Never for passwords or codes (sign_in), and never instead of request_approval.",
+    input: DynamicCard.omit({ type: true }),
+    async run(input, ctx) {
+      const card: DynamicCard = { type: "dynamic", ...input };
+      const problem = cardProblem(card);
+      if (problem) throw new Error(problem);
+      show(ctx.botId, card);
+      return hasFields(card) ? CARD_ASKED : CARD_SHOWN;
+    },
+  });
+
   const requestApproval = defineTool({
     name: "request_approval",
     description:
@@ -259,7 +285,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
 
   return {
     ask,
-    tools: [askQuestion, requestApproval, needYou],
+    tools: [askQuestion, showCard, requestApproval, needYou],
     release(botId: string, stopped = false) {
       for (const [id, owner] of owners) if (owner === botId) releases.get(id)?.(stopped);
     },

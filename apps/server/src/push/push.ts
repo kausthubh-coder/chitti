@@ -1,3 +1,4 @@
+import { needsHim } from "@chitti/core/chat.logic";
 import {
   activityData,
   activityFor,
@@ -99,12 +100,7 @@ export function startPush(log: EventLog, fcm: FcmSender | null, report: (line: s
         bot_id: event.botId,
         item_id: event.itemId,
       });
-    if (
-      event.type === "item.added" &&
-      event.item.kind === "card" &&
-      event.item.card.type !== "watch" &&
-      !event.item.answer
-    ) {
+    if (event.type === "item.added" && event.item.kind === "card" && needsHim(event.item.card) && !event.item.answer) {
       const alert = alertFor(log.state(), event.item.botId);
       if (alert) send({ ...alertData(alert), updated_at: String(Date.now()) });
     }

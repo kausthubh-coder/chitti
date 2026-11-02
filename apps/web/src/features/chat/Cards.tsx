@@ -10,6 +10,7 @@ import { takeOver, useScreenView, watch } from "../screen/screenStore";
 import { useBrowserStream } from "../screen/useBrowserStream";
 import { useSnapshot } from "../screen/useSnapshot";
 
+import { DynamicCardView } from "./DynamicCard";
 import { SignInCard } from "./SignInCard";
 
 type CardItem = ChatItemOf<"card">;
@@ -98,6 +99,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
       </div>
     );
   }
+  if (c.type === "dynamic") return <DynamicCardView item={item} card={c} busy={busy} error={error} answer={answer} />;
   if (item.answer) return null;
   if (c.type === "login" || c.type === "login-code" || c.type === "login-phone" || c.type === "login-permission")
     return <SignInCard item={item} busy={busy} error={error} answer={answer} />;
