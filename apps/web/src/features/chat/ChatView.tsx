@@ -199,7 +199,18 @@ function useStickToBottom(lastId: string | undefined, lastMine: boolean) {
     const el = ref.current;
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
-  return { ref, onScroll, away, stuck, jump };
+  const composer = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    const observer = new ResizeObserver(() => {
+      const el = ref.current;
+      if (!el) return;
+      el.style.setProperty("--composer", `${node.offsetHeight}px`);
+      if (stuck.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, onScroll, away, stuck, jump, composer };
 }
 
 const readKey = (botId: string) => `chitti-read:${botId}`;
@@ -334,6 +345,7 @@ export function ChatView({
         <button type="button" className="replyscrim" onClick={() => setReplyTo(null)} aria-label="Cancel reply" />
       ) : null}
       <Composer
+        ref={scroller.composer}
         botId={botId}
         name={name}
         working={Boolean(s.turn)}

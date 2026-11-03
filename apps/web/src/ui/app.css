@@ -290,10 +290,6 @@
   position: absolute;
   inset: -10px;
 }
-.cx .col:has(.comp .tray) .chat,
-.cx .pscreen:has(.comp .tray) .chat {
-  padding-bottom: 200px;
-}
 .cx .atts {
   display: flex;
   flex-direction: column;
@@ -498,6 +494,12 @@
 }
 .cx.phone .chat {
   padding-top: calc(env(safe-area-inset-top, 0px) + 104px);
+}
+.cx .chat {
+  padding-bottom: calc(var(--composer, 86px) + 34px);
+}
+.cx.phone .chat {
+  padding-bottom: calc(var(--composer, 80px) + 20px);
 }
 .cx.phone .comp {
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);

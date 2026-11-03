@@ -1,7 +1,7 @@
 import { type Talk, talkText } from "@chitti/core/chat.logic";
 import type { Attachment } from "@chitti/core/protocol";
 import { ArrowUp, FileText, Mic, Paperclip, Plus, Square, X } from "lucide-react";
-import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type ClipboardEvent, type KeyboardEvent, type Ref, useEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
 import { Bubble, Film, Grow } from "../../ui/bubbles";
 
@@ -37,12 +37,14 @@ const pastedName = (file: File, index: number) => {
 };
 
 export function Composer({
+  ref,
   botId,
   name,
   working,
   replying,
   onCancelReply,
 }: {
+  ref: Ref<HTMLDivElement>;
   botId: string;
   name: string;
   working: boolean;
@@ -179,7 +181,7 @@ export function Composer({
 
   const showSend = text.trim().length > 0 || pending.length > 0;
   return (
-    <div className="comp">
+    <div className="comp" ref={ref}>
       {note ? <p className="compnote">{note}</p> : null}
       {pending.length ? (
         <ul className="tray" aria-label="Attachments">
