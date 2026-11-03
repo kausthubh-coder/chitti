@@ -51,10 +51,25 @@ for (const [browserName, type] of [
           if (diff > worst.diff) worst = { diff, x, y };
         }
       }
-      const ok = worst.diff <= MAX_DIFF && col.underComposer;
+      await page.locator(".comp textarea").fill(Array.from({ length: 6 }, (_, i) => `Line ${i + 1}`).join("\n"));
+      await page.waitForTimeout(300);
+      const tall = await page.evaluate(() => {
+        const list = document.querySelector(".cx .scroll");
+        list.scrollTop = list.scrollHeight;
+        const last = [...document.querySelectorAll(".cx .chat > *")].at(-1).getBoundingClientRect();
+        const field = document.querySelector(".cx .comp .field").getBoundingClientRect();
+        return {
+          lastBottom: Math.round(last.bottom),
+          fieldTop: Math.round(field.top),
+          field: Math.round(field.height),
+        };
+      });
+      await page.locator(".comp textarea").fill("");
+      const clear = tall.lastBottom <= tall.fieldTop;
+      const ok = worst.diff <= MAX_DIFF && col.underComposer && clear;
       failed ||= !ok;
       console.log(
-        `${ok ? "ok  " : "FAIL"} ${browserName} ${theme} ${size.name}: fades differ from the chat's glow by ${worst.diff}/255${worst.diff > MAX_DIFF ? ` at ${worst.x},${worst.y}` : ""}${col.underComposer ? "" : ", and the list stops above the composer"}`,
+        `${ok ? "ok  " : "FAIL"} ${browserName} ${theme} ${size.name}: fades differ from the chat's glow by ${worst.diff}/255${worst.diff > MAX_DIFF ? ` at ${worst.x},${worst.y}` : ""}${col.underComposer ? "" : ", and the list stops above the composer"}${clear ? "" : `, and a ${tall.field}px draft covers the latest message (bottom ${tall.lastBottom}, field top ${tall.fieldTop})`}`,
       );
       await browser.close();
     }
