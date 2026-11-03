@@ -133,11 +133,10 @@ export function togglePhoneApp(botApps: readonly string[], pluginId: string): st
 }
 
 export function phoneDevice(state: Pick<AppState, "devices">): Device | null {
-  return (
-    Object.values(state.devices)
-      .filter((d) => d.platform === "android")
-      .sort((a, b) => b.at - a.at)[0] ?? null
-  );
+  const phones = Object.values(state.devices)
+    .filter((d) => d.platform === "android")
+    .sort((a, b) => b.at - a.at);
+  return phones.find((d) => d.plugins?.length) ?? phones[0] ?? null;
 }
 
 export function phoneFor(state: Pick<AppState, "devices">, pluginId: string): Device | null {
