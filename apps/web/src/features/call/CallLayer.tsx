@@ -6,7 +6,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
-import { useLiquid } from "../../ui/Glass";
+import { Bubble, Film, Pane } from "../../ui/bubbles";
 import { Card } from "../chat/Cards";
 import { calls } from "./callSession";
 
@@ -96,6 +96,7 @@ function Controls({ botId, compact }: { botId: string; compact: boolean }) {
     <div className={`callctl${compact ? " compact" : ""}`}>
       <button type="button" onClick={calls.toggleMute} aria-pressed={session.muted} aria-label="Mute">
         <span className={`k${session.muted ? " on" : ""}`}>
+          <Film tone={session.muted ? "ink" : "quiet"} />
           {session.muted ? <MicOff className="i" /> : <Mic className="i" />}
         </span>
         {compact ? null : "Mute"}
@@ -109,12 +110,14 @@ function Controls({ botId, compact }: { botId: string; compact: boolean }) {
         aria-label="Open the chat"
       >
         <span className="k">
+          <Film />
           <MessageCircle className="i" />
         </span>
         {compact ? null : "Chat"}
       </button>
       <button type="button" onClick={calls.end} aria-label="End call">
         <span className="k end">
+          <Film tone="decline" />
           <PhoneOff className="i" />
         </span>
         {compact ? null : "End"}
@@ -124,8 +127,6 @@ function Controls({ botId, compact }: { botId: string; compact: boolean }) {
 }
 
 function InCall({ s, phone }: { s: BotState; phone: boolean }) {
-  const lens = useLiquid();
-  const rim = useLiquid(false);
   const session = useCallSession();
   const { captions } = useChitti();
   const now = useNow(1000);
@@ -136,7 +137,7 @@ function InCall({ s, phone }: { s: BotState; phone: boolean }) {
   const pending = card && call && card.at >= call.at ? card : null;
   if (!phone)
     return (
-      <div className="callpip liquid" ref={lens} role="dialog" aria-label={`Call with ${botName(s.bot)}`}>
+      <Pane family="toast" className="callpip" role="dialog" aria-label={`Call with ${botName(s.bot)}`}>
         <div className="piphead">
           <Talking s={s} size={40} />
           <div>
@@ -147,7 +148,7 @@ function InCall({ s, phone }: { s: BotState; phone: boolean }) {
         {call ? <Captions call={call} captions={captions[call.id] ?? {}} /> : null}
         {call ? <DoingNow s={s} call={call} /> : null}
         <Controls botId={s.bot.id} compact />
-      </div>
+      </Pane>
     );
   if (session.minimized)
     return (
@@ -167,9 +168,9 @@ function InCall({ s, phone }: { s: BotState; phone: boolean }) {
     <div className={`callscreen bot-${s.bot.color}`} role="dialog" aria-label={`Call with ${botName(s.bot)}`}>
       <div className="sbar-space" />
       <div className="calltop">
-        <button type="button" className="fab" ref={rim} onClick={() => calls.minimize(true)} aria-label="Minimize call">
+        <Bubble type="button" className="fab" onClick={() => calls.minimize(true)} aria-label="Minimize call">
           <ChevronDown className="i" />
-        </button>
+        </Bubble>
         <div className="ttl">
           <b>{botName(s.bot)}</b>
           <span>{status}</span>
@@ -192,7 +193,6 @@ function InCall({ s, phone }: { s: BotState; phone: boolean }) {
 }
 
 function Incoming({ s, call, phone }: { s: BotState; call: Call; phone: boolean }) {
-  const lens = useLiquid();
   const decline = () => client.send({ type: "call.decline", botId: s.bot.id, callId: call.id });
   const textInstead = () => {
     decline();
@@ -201,7 +201,7 @@ function Incoming({ s, call, phone }: { s: BotState; call: Call; phone: boolean 
   const answer = () => calls.answer(s.bot.id, call.id);
   if (!phone)
     return (
-      <div className="calltoast liquid" ref={lens} role="alertdialog" aria-label={`${botName(s.bot)} is calling`}>
+      <div className="calltoast" role="alertdialog" aria-label={`${botName(s.bot)} is calling`}>
         <Avatar bot={s.bot} status="need" size={40} dot={false} />
         <div className="grow">
           <b>{botName(s.bot)} is calling</b>

@@ -6,14 +6,13 @@ import { useOrderedBots } from "../../lib/bots";
 import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
-import { useLiquid } from "../../ui/Glass";
+import { Pane } from "../../ui/bubbles";
 import { PAGES } from "../pages";
 import { type PaletteEntry, rank } from "./palette.logic";
 
 type Entry = PaletteEntry & { run: () => void; icon: React.ReactNode };
 
 export function Palette({ onClose, onNewBot }: { onClose: () => void; onNewBot: () => void }) {
-  const lens = useLiquid();
   const { state } = useChitti();
   const bots = useOrderedBots(state);
   const [query, setQuery] = useState("");
@@ -111,7 +110,7 @@ export function Palette({ onClose, onNewBot }: { onClose: () => void; onNewBot: 
   return (
     <>
       <div className="scrim" onClick={onClose} aria-hidden="true" />
-      <div className="pal liquid" ref={lens} role="dialog" aria-label="Search" onKeyDown={onKey}>
+      <Pane className="pal" role="dialog" aria-label="Search" onKeyDown={onKey}>
         <div className="pin">
           <Search className="i" />
           <input
@@ -143,7 +142,7 @@ export function Palette({ onClose, onNewBot }: { onClose: () => void; onNewBot: 
           ))}
         </div>
         {!shown.length ? <p className="pempty">Nothing matches “{query}”.</p> : null}
-      </div>
+      </Pane>
     </>
   );
 }

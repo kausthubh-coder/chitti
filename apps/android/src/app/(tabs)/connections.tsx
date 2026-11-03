@@ -14,15 +14,15 @@ import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
 import { ArrowLeftRight, ChevronDown, Code2, Plus } from "lucide-react-native";
 import { useState } from "react";
 import { Linking, Pressable, TextInput, View } from "react-native";
-import { feel } from "../lib/haptics";
-import { getClient, getServer, useApi, useChitti } from "../lib/store";
-import { useTheme } from "../lib/theme";
-import { Avatar } from "../ui/Avatar";
-import { Brand } from "../ui/Brand";
-import { GlassSwitch } from "../ui/Glass";
-import { Button, Divider, Panel, Section, T } from "../ui/kit";
-import { Page } from "../ui/Page";
-import { RulePicker } from "../ui/RulePicker";
+import { feel } from "../../lib/haptics";
+import { getClient, getServer, useApi, useChitti } from "../../lib/store";
+import { useTheme } from "../../lib/theme";
+import { Avatar } from "../../ui/Avatar";
+import { Brand } from "../../ui/Brand";
+import { GlassSwitch } from "../../ui/Glass";
+import { Button, Divider, Panel, Section, T } from "../../ui/kit";
+import { Page } from "../../ui/Page";
+import { RulePicker } from "../../ui/RulePicker";
 
 type AccountStatus = { name: string; identity: string | null; state: "connected" | "expired" };
 type AppStatus = {
@@ -456,6 +456,7 @@ export default function Connections() {
   ];
   return (
     <Page
+      tab
       title="Connections"
       lead="Your accounts live in Executor on the Mac. Bots reach them through Chitti, under your rules."
     >

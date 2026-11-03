@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
+import { Bubble } from "../../ui/bubbles";
 
 export function PageView({ botId, page }: { botId: string; page: string }) {
   const { state } = useChitti();
@@ -31,9 +32,9 @@ export function PageView({ botId, page }: { botId: string; page: string }) {
         <a className="btn press" href={src} target="_blank" rel="noreferrer" aria-label="Open in a new tab">
           <ExternalLink className="i s" />
         </a>
-        <button type="button" className="btn press" onClick={close} aria-label="Close">
+        <Bubble type="button" className="btn press" onClick={close} aria-label="Close">
           <X className="i s" />
-        </button>
+        </Bubble>
       </div>
       <iframe
         className="pvframe"

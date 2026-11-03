@@ -3,12 +3,11 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
 import { APP_NAMES, Brand } from "../../ui/Brand";
-import { useLiquid } from "../../ui/Glass";
+import { Bubble, Pane } from "../../ui/bubbles";
 
 const PICKS = ["gmail", "drive", "chrome", "cal", "github", "notion"];
 
 export function NewBotSheet({ onClose }: { onClose: () => void }) {
-  const lens = useLiquid();
   const { state } = useChitti();
   const [template, setTemplate] = useState<BotTemplate | "">("");
   const [memoryFrom, setMemoryFrom] = useState<string[]>([]);
@@ -50,9 +49,9 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
   return (
     <>
       <div className="scrim" onClick={onClose} aria-hidden="true" />
-      <form
-        className="sheet liquid"
-        ref={lens}
+      <Pane
+        as="form"
+        className="sheet"
         onSubmit={submit}
         onKeyDown={(e) => e.key === "Escape" && onClose()}
         aria-label="New bot"
@@ -139,11 +138,11 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
           <button type="button" className="btn ghost" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn pri press" disabled={!id || busy}>
+          <Bubble type="submit" className="btn pri press" disabled={!id || busy}>
             {id ? `Create ${id}` : "Create"}
-          </button>
+          </Bubble>
         </div>
-      </form>
+      </Pane>
     </>
   );
 }

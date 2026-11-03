@@ -1,0 +1,249 @@
+html,
+html .bubli-root {
+  --bubli-fg: var(--ink);
+  --bubli-fg-soft: var(--ink3);
+  --bubli-plain: var(--bubble-2);
+  --bubli-plain-edge: var(--line2);
+  --bubli-plain-shadow: none;
+  --bubli-panel: var(--field);
+  --bubli-panel-edge: var(--line);
+  --bubli-panel-shadow: var(--pop);
+  --bubli-shade: var(--hover);
+  --bubli-shade-strong: var(--select);
+  --bubli-track: var(--sunken);
+  --bubli-ring: var(--ink2);
+  --bubli-accent: var(--ink);
+  --bubli-danger: var(--decline);
+  --bubli-card-radius: 24px;
+  --bubli-row-radius: 14px;
+  --bubli-button-weight: 600;
+  --bubli-scrim: var(--scrim);
+}
+
+.cx :is(.fab, .namepill, .mic, .btn, .search, .callctl .k, .names, .field) {
+  position: relative;
+}
+.cx :is(.fab, .namepill, .mic, .btn, .search, .callctl .k, .names, .field)[data-bubli-state="bubble"],
+.cx :is(.fab, .namepill, .mic, .btn, .search, .names):hover:not(:disabled)[data-bubli-state="bubble"] {
+  background: none;
+  box-shadow: var(--bubble-drop);
+}
+.cx .btn:not(.pri)[data-bubli-state="bubble"],
+.cx .mic[data-bubli-state="bubble"],
+.cx .comp .field[data-bubli-state="bubble"],
+.cx .search[data-bubli-state="bubble"] {
+  box-shadow: none;
+}
+.cx .comp .field[data-bubli-state="bubble"]:focus-within {
+  box-shadow: 0 0 0 1px var(--line2);
+}
+html[data-surfaces="bubble"] .cx {
+  --bubble-drop: 0 8px 26px -6px rgb(0 0 0 / 0.16), 0 1px 3px rgb(0 0 0 / 0.04);
+}
+html[data-surfaces="bubble"][data-theme="dark"] .cx {
+  --bubble-drop: 0 8px 26px -6px rgb(0 0 0 / 0.6);
+}
+.cx :is(.sheet, .pal, .callpip, .calltoast, .menu, .tapback, .tbmenu, .mpanel)[data-bubli-state="bubble"] {
+  background: none;
+  box-shadow: var(--pop);
+}
+
+.cx .mpanel {
+  border-radius: 22px;
+  padding: 6px;
+  display: grid;
+  gap: 2px;
+  min-width: 260px;
+}
+.cx .mpanel .mi {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 14px;
+  font-size: 14px;
+  width: 100%;
+  text-align: left;
+}
+.cx .mpanel .mi:hover {
+  background: var(--select);
+}
+.cx .mpanel .mi .grow > span {
+  display: block;
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+
+#root > .bubli-root {
+  height: 100%;
+}
+
+.cx .sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.cx.phone .pscreen.tabbed .scroll {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
+}
+.cx .pdock {
+  position: absolute;
+  z-index: 5;
+  left: 12px;
+  right: 12px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.cx .pdock-tabs {
+  flex: 1;
+  min-width: 0;
+  position: static;
+  width: auto;
+}
+.cx .pdock-search.fab {
+  width: 60px;
+  height: 60px;
+  align-self: center;
+}
+.cx .prrow > :is(.bubli-toggle, .bubli-segmented, [role="switch"], [role="radiogroup"]) {
+  flex: none;
+  margin-right: 16px;
+}
+.cx.phone .themeRow {
+  flex-wrap: wrap;
+}
+.cx .sec .panel {
+  overflow: visible;
+}
+.cx .ask {
+  color: var(--need);
+}
+
+.cx {
+  --edge-top: var(--bg);
+  --edge-bottom: var(--bg);
+}
+.cx .pdock::before,
+.cx.phone .ptop.float::before,
+.cx.phone .comp::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+.cx .pdock::before {
+  inset: -32px -12px calc(-12px - env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(transparent, var(--edge-bottom) 45%);
+}
+.cx.phone .ptop.float::before {
+  inset: 0 0 -24px;
+  background: linear-gradient(to bottom, var(--edge-top) 62%, transparent);
+}
+.cx.phone .comp::before {
+  inset: -24px 0 0;
+  background: linear-gradient(transparent, var(--edge-bottom) 40%);
+}
+.cx.phone .bubli-toggle,
+.cx.phone .bubli-segmented .bubli-lens-item {
+  position: relative;
+}
+.cx.phone .bubli-toggle::after,
+.cx.phone .bubli-segmented .bubli-lens-item::after {
+  content: "";
+  position: absolute;
+  inset: -8px 0;
+}
+.cx .bubli-toggle {
+  --bubli-track: color-mix(in oklch, var(--ink3) 45%, transparent);
+}
+.cx .bubli-toggle[aria-checked="false"]:not([data-bubli-state="bubble"]) {
+  background: var(--bubli-track);
+}
+.cx .fact .acts .bubli-menu-trigger .bubli-canvas {
+  display: none;
+}
+.cx .fact .acts .bubli-button {
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+.cx .fact .acts .bubli-button:hover {
+  background: var(--bubble);
+}
+.cx .sec h3 span {
+  margin-left: auto;
+  padding-left: 12px;
+  text-align: right;
+}
+.cx .fact {
+  position: relative;
+}
+.cx .fact .acts {
+  position: absolute;
+  top: 8px;
+  right: 0;
+  margin: 0;
+}
+.cx .fact > div:first-of-type {
+  padding-right: 48px;
+}
+.cx.phone .ptop.float,
+.cx .chathead,
+.cx .comp,
+.cx .fab.jump {
+  z-index: 5;
+}
+.cx .comp {
+  position: relative;
+}
+
+.cx .bot-blue {
+  --bot: var(--blue);
+}
+.cx .bot-teal {
+  --bot: var(--teal);
+}
+.cx .bot-orange {
+  --bot: var(--orange);
+}
+.cx .bot-purple {
+  --bot: var(--purple);
+}
+.cx .bot-green {
+  --bot: var(--green);
+}
+.cx .bot-pink {
+  --bot: var(--pink);
+}
+html[data-surfaces="bubble"] .cx :is(.col, .pscreen)[class*="bot-"] {
+  --edge-top: color-mix(in oklch, var(--bot) 14%, var(--bg));
+  --edge-bottom: color-mix(in oklch, var(--bot) 10%, var(--bg));
+  background:
+    radial-gradient(120% 46% at 50% -6%, color-mix(in oklch, var(--bot) 30%, var(--bg)), transparent 70%),
+    radial-gradient(120% 38% at 50% 106%, color-mix(in oklch, var(--bot) 22%, var(--bg)), transparent 70%), var(--bg);
+}
+html[data-surfaces="bubble"] .cx.desk .col[class*="bot-"] {
+  background:
+    radial-gradient(70% 40% at 50% -8%, color-mix(in oklch, var(--bot) 22%, var(--bg)), transparent 70%),
+    radial-gradient(70% 30% at 50% 108%, color-mix(in oklch, var(--bot) 16%, var(--bg)), transparent 70%), var(--bg);
+}
+
+.cx .mpanel[popover] {
+  border: 0;
+  outline: 0;
+  color: inherit;
+}
+.cx .youmenu .mi.themes {
+  flex-wrap: wrap;
+  height: auto;
+  padding-block: 10px;
+}
+.cx .youmenu .mi.themes [role="radiogroup"] {
+  flex-basis: 100%;
+}

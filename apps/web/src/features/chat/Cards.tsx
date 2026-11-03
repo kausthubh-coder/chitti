@@ -5,6 +5,7 @@ import type { ApprovalCard, CardAnswer, ChatItemOf, PullRequestFacts } from "@ch
 import { ExternalLink, GitMerge, Hand, Mail, Monitor, Shield, Smartphone } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { client, useChitti } from "../../lib/store";
+import { Bubble } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
 import { takeOver, useScreenView, watch } from "../screen/screenStore";
 import { useBrowserStream } from "../screen/useBrowserStream";
@@ -140,7 +141,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
         {c.reason ? <p className="d">"{c.reason}"</p> : null}
         <div className="acts">
           {(["no", "once", "always"] as const).map((decision) => (
-            <button
+            <Bubble
               key={decision}
               type="button"
               className={`btn press${decision === "always" ? " pri" : ""}`}
@@ -148,7 +149,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
               onClick={() => answer(decision, { type: "access", decision })}
             >
               {decision === "no" ? "No" : decision === "once" ? "10 min" : "Always"}
-            </button>
+            </Bubble>
           ))}
         </div>
         {err}
@@ -163,22 +164,22 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
       <LiveScreen botId={item.botId} screen={c.screen} target={c.target} label="Take over" onOpen={onTakeOver} />
       <p className="d">{c.reason}</p>
       <div className="acts">
-        <button type="button" className="btn pri press" onClick={onTakeOver}>
+        <Bubble type="button" className="btn pri press" onClick={onTakeOver}>
           Take over
-        </button>
+        </Bubble>
         {c.link ? (
           <a className="btn press" href={c.link.url} target="_blank" rel="noreferrer">
             {c.link.label}
           </a>
         ) : null}
-        <button
+        <Bubble
           type="button"
           className="btn press"
           disabled={Boolean(busy)}
           onClick={() => answer("ok", { type: "handled", how: "approved-elsewhere", heldMs: 0 })}
         >
           I approved it
-        </button>
+        </Bubble>
       </div>
       {err}
     </div>
@@ -252,22 +253,22 @@ function Approval({
         </div>
       ) : null}
       <div className="acts">
-        <button
+        <Bubble
           type="button"
           className="btn pri press"
           disabled={Boolean(busy)}
           onClick={() => answer("yes", { type: "approve" })}
         >
           {busy === "yes" ? "Approving…" : card.confirm}
-        </button>
-        <button
+        </Bubble>
+        <Bubble
           type="button"
           className="btn press"
           disabled={Boolean(busy)}
           onClick={() => answer("no", { type: "decline" })}
         >
           {card.decline}
-        </button>
+        </Bubble>
         {about?.kind === "pr" ? (
           <a className="btn ghost press" href={about.pr.url} target="_blank" rel="noreferrer">
             <ExternalLink className="i s" />

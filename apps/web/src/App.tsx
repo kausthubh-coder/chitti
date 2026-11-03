@@ -7,6 +7,7 @@ import { ChatView } from "./features/chat/ChatView";
 import { PAGES } from "./features/pages";
 import { PageView } from "./features/pageview/PageView";
 import { Palette } from "./features/palette/Palette";
+import { Dock, isTab } from "./features/phone/Dock";
 import { PhoneHome } from "./features/phone/PhoneHome";
 import { ScreenBoundary } from "./features/screen/ScreenBoundary";
 import { ScreenOnly } from "./features/screen/ScreenOnly";
@@ -17,7 +18,7 @@ import { useOrderedBots } from "./lib/bots";
 import { navigate, useRoute } from "./lib/router";
 import { useChitti, useMedia } from "./lib/store";
 import { followPointer } from "./ui/Avatar";
-import { GlassLens, useLiquid } from "./ui/Glass";
+import { Bubble } from "./ui/bubbles";
 
 function useUser() {
   const [user, setUser] = useState("local");
@@ -46,7 +47,6 @@ function Main() {
   const [sheet, setSheet] = useState<"new" | "search" | null>(null);
   const [info, setInfo] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const rim = useLiquid(false);
 
   useEffect(() => (root.current ? followPointer(root.current) : undefined), []);
   useEffect(() => {
@@ -90,12 +90,14 @@ function Main() {
         {botId ? (
           <ChatView key={botId} botId={botId} phone infoOpen={info} onInfo={() => setInfo((v) => !v)} />
         ) : page ? (
-          <div className="pscreen">
+          <div className={`pscreen${isTab(route.name) ? " tabbed" : ""}`}>
             <div className="sbar-space" />
             <div className="ptop">
-              <button type="button" className="fab" ref={rim} onClick={() => navigate(page.back)} aria-label="Back">
-                <ChevronLeft className="i" />
-              </button>
+              {isTab(route.name) ? null : (
+                <Bubble type="button" className="fab" onClick={() => navigate(page.back)} aria-label="Back">
+                  <ChevronLeft className="i" />
+                </Bubble>
+              )}
               <h2>{page.label}</h2>
             </div>
             <div className="scroll">
@@ -103,8 +105,9 @@ function Main() {
             </div>
           </div>
         ) : (
-          <PhoneHome onSearch={() => setSheet("search")} onNewBot={openNew} />
+          <PhoneHome onNewBot={openNew} />
         )}
+        {isTab(route.name) ? <Dock active={route.name} onSearch={() => setSheet("search")} /> : null}
         {botId && info ? (
           <div className="psheet">
             <BotDetails key={`details-${botId}`} botId={botId} onClose={() => setInfo(false)} />
@@ -116,7 +119,6 @@ function Main() {
           <ScreenOverlay phone />
         </ScreenBoundary>
         <CallLayer phone />
-        <GlassLens />
         {offline}
       </div>
     );
@@ -137,9 +139,9 @@ function Main() {
           <div className="hello">
             <b>Make your first bot</b>
             <span>Each bot has its own chat, folder and memory, and gets chores done on your Mac.</span>
-            <button type="button" className="btn pri" onClick={openNew}>
+            <Bubble type="button" className="btn pri" onClick={openNew}>
               New bot
-            </button>
+            </Bubble>
           </div>
         </div>
       )}
@@ -150,7 +152,6 @@ function Main() {
         <ScreenOverlay phone={false} />
       </ScreenBoundary>
       <CallLayer phone={false} />
-      <GlassLens />
       {offline}
     </div>
   );

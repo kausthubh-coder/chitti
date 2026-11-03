@@ -37,18 +37,13 @@ export const ThemeChoiceContext = createContext<{ choice: ThemeChoice; setChoice
   setChoice: () => {},
 });
 
-export type GlassChoice = "off" | "critly" | "plain";
-
-export const GlassContext = createContext<{ choice: GlassChoice; setChoice: (c: GlassChoice) => void }>({
-  choice: "off",
-  setChoice: () => {},
+export const GlassContext = createContext<{ bubbles: boolean; setBubbles: (on: boolean) => void }>({
+  bubbles: false,
+  setBubbles: () => {},
 });
 
-export const FloatingLayer = createContext(false);
-
-export function useGlass(): GlassChoice {
-  const { choice } = useContext(GlassContext);
-  return useContext(FloatingLayer) ? choice : "off";
+export function useBubbles() {
+  return useContext(GlassContext).bubbles;
 }
 
 export function useTheme(): Theme {

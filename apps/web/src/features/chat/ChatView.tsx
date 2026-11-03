@@ -7,7 +7,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { navigate } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
-import { useLiquid } from "../../ui/Glass";
+import { Bubble, Film } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
 import { CallItem } from "../call/CallItem";
 import { useCallSession } from "../call/CallLayer";
@@ -231,7 +231,6 @@ export function ChatView({
   infoOpen: boolean;
   onInfo: () => void;
 }) {
-  const lens = useLiquid();
   const { state, live } = useChitti();
   const s = state.bots[botId];
   const scroller = useStickToBottom(s?.items.at(-1)?.id, s?.items.at(-1)?.kind === "user");
@@ -244,9 +243,9 @@ export function ChatView({
       <div className="col">
         <div className="hello">
           <b>No bot named {botId}</b>
-          <button type="button" className="btn" onClick={() => navigate({ name: "home" })}>
+          <Bubble type="button" className="btn" onClick={() => navigate({ name: "home" })}>
             Back to your bots
-          </button>
+          </Bubble>
         </div>
       </div>
     );
@@ -259,15 +258,9 @@ export function ChatView({
   const head = (
     <div className={phone ? "ptop float" : "chathead"}>
       {phone ? (
-        <button
-          type="button"
-          className="fab liquid"
-          ref={lens}
-          onClick={() => navigate({ name: "home" })}
-          aria-label="Back"
-        >
+        <Bubble type="button" className="fab" onClick={() => navigate({ name: "home" })} aria-label="Back">
           <ChevronLeft className="i" />
-        </button>
+        </Bubble>
       ) : null}
       {phone ? (
         <button
@@ -279,16 +272,16 @@ export function ChatView({
         >
           <Avatar bot={s.bot} status={status} size={52} dot={false} />
           <span className="names">
+            <Film />
             {name}
             <ChevronRight className="i s" />
           </span>
           {doing ? <small>{doing}</small> : null}
         </button>
       ) : (
-        <button
+        <Bubble
           type="button"
-          className="namepill liquid"
-          ref={lens}
+          className="namepill"
           onClick={onInfo}
           aria-expanded={infoOpen}
           aria-label={`${name}: details`}
@@ -299,34 +292,32 @@ export function ChatView({
             {doing ? <small>{doing}</small> : null}
           </span>
           {s.bot.task ? <span className="chip">{s.bot.task}</span> : null}
-        </button>
+        </Bubble>
       )}
       <span className="grow" />
-      <button
+      <Bubble
         type="button"
-        className="fab liquid"
-        ref={lens}
+        className="fab"
         aria-label={`Call ${name}`}
         title={onCall ? "You're on a call" : `Call ${name}`}
         disabled={onCall}
         onClick={() => calls.start(botId)}
       >
         <Phone className="i" />
-      </button>
-      <button
+      </Bubble>
+      <Bubble
         type="button"
-        className="fab liquid"
-        ref={lens}
+        className="fab"
         aria-label={`See ${name}'s screen`}
         title={`See ${name}'s screen`}
         onClick={() => watch(botId)}
       >
         <Monitor className="i" />
-      </button>
+      </Bubble>
     </div>
   );
   return (
-    <div className={`${phone ? "pscreen" : "col"}${replyTo ? " replying" : ""}`}>
+    <div className={`${phone ? "pscreen" : "col"} bot-${s.bot.color}${replyTo ? " replying" : ""}`}>
       {phone ? <div className="sbar-space" /> : null}
       {head}
       <div className="scroll" ref={scroller.ref} onScroll={scroller.onScroll}>
@@ -335,15 +326,9 @@ export function ChatView({
         </div>
       </div>
       {scroller.away ? (
-        <button
-          type="button"
-          className="fab jump liquid"
-          ref={lens}
-          onClick={scroller.jump}
-          aria-label="Jump to latest"
-        >
+        <Bubble type="button" className="fab jump" onClick={scroller.jump} aria-label="Jump to latest">
           <ArrowDown className="i" />
-        </button>
+        </Bubble>
       ) : null}
       {replyTo ? (
         <button type="button" className="replyscrim" onClick={() => setReplyTo(null)} aria-label="Cancel reply" />

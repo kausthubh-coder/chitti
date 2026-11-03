@@ -1,40 +1,27 @@
 import { botName } from "@chitti/core/bots.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
-import { Plus, Search, Settings } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useOrderedBots } from "../../lib/bots";
 import { navigate } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
-import { useLiquid } from "../../ui/Glass";
+import { Bubble } from "../../ui/bubbles";
 import { Logo } from "../../ui/Logo";
 
-export function PhoneHome({ onSearch, onNewBot }: { onSearch: () => void; onNewBot: () => void }) {
-  const rim = useLiquid(false);
+export function PhoneHome({ onNewBot }: { onNewBot: () => void }) {
   const { state } = useChitti();
   const bots = useOrderedBots(state);
   const now = useNow();
   return (
-    <div className="pscreen">
+    <div className="pscreen tabbed">
       <div className="sbar-space" />
       <div className="ptop">
         <Logo />
         <h2>Chitti</h2>
         <span className="grow" />
-        <button
-          type="button"
-          className="fab"
-          ref={rim}
-          onClick={() => navigate({ name: "settings" })}
-          aria-label="Settings"
-        >
-          <Settings className="i" />
-        </button>
-        <button type="button" className="fab" ref={rim} onClick={onSearch} aria-label="Search">
-          <Search className="i" />
-        </button>
-        <button type="button" className="fab" ref={rim} onClick={onNewBot} aria-label="New bot">
+        <Bubble type="button" className="fab" onClick={onNewBot} aria-label="New bot">
           <Plus className="i" />
-        </button>
+        </Bubble>
       </div>
       <div className="scroll">
         {bots.map((b) => (

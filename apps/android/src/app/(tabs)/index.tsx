@@ -1,20 +1,21 @@
 import { timeLabel } from "@chitti/core/chat.logic";
 import { Redirect, router } from "expo-router";
-import { Plus, Search, Settings } from "lucide-react-native";
+import { Plus } from "lucide-react-native";
 import { useRef } from "react";
 import { FlatList, Pressable, View } from "react-native";
 import { Pressable as SwipePressable } from "react-native-gesture-handler";
 import ReanimatedSwipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useOrderedBots } from "../lib/bots";
-import { feel } from "../lib/haptics";
-import { getClient, serverChosen, useChitti, useNow } from "../lib/store";
-import { FONTS, useTheme } from "../lib/theme";
-import { Avatar } from "../ui/Avatar";
-import { Chip, Fab, T } from "../ui/kit";
-import { Logo } from "../ui/Logo";
-import { Offline } from "../ui/Offline";
-import { UpdateBanner } from "../ui/UpdateBanner";
+import { useOrderedBots } from "../../lib/bots";
+import { feel } from "../../lib/haptics";
+import { getClient, serverChosen, useChitti, useNow } from "../../lib/store";
+import { FONTS, useTheme } from "../../lib/theme";
+import { Avatar } from "../../ui/Avatar";
+import { DOCK_SPACE } from "../../ui/Dock";
+import { Chip, Fab, T } from "../../ui/kit";
+import { Logo } from "../../ui/Logo";
+import { Offline } from "../../ui/Offline";
+import { UpdateBanner } from "../../ui/UpdateBanner";
 
 export default function Home() {
   const { c } = useTheme();
@@ -28,6 +29,7 @@ export default function Home() {
     <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: insets.top }}>
       <View
         style={{
+          zIndex: 1,
           flexDirection: "row",
           alignItems: "center",
           gap: 10,
@@ -36,17 +38,9 @@ export default function Home() {
           paddingBottom: 8,
         }}
       >
-        <Pressable onLongPress={() => router.push("/settings")} accessibilityLabel="Chitti">
-          <Logo />
-        </Pressable>
+        <Logo />
         <T v="head">Chitti</T>
         <View style={{ flex: 1 }} />
-        <Fab label="Settings" onPress={() => router.push("/settings")} flat>
-          <Settings size={19} color={c.ink2} strokeWidth={1.75} />
-        </Fab>
-        <Fab label="Search" onPress={() => router.push("/search")}>
-          <Search size={20} color={c.ink} strokeWidth={1.75} />
-        </Fab>
         <Fab label="New bot" onPress={() => router.push("/new")}>
           <Plus size={21} color={c.ink} strokeWidth={1.75} />
         </Fab>
@@ -54,7 +48,7 @@ export default function Home() {
       <FlatList
         data={bots}
         keyExtractor={(b) => b.id}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + DOCK_SPACE }}
         ListHeaderComponent={UpdateBanner}
         ListEmptyComponent={
           status === "online" ? (

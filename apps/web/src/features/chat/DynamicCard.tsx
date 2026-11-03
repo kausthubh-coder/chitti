@@ -12,9 +12,10 @@ import {
   valuesFromDraft,
 } from "@chitti/core/dynamicCard.logic";
 import type { CardAnswer, CardBlock, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
+import { Toggle } from "bubli";
 import { Check } from "lucide-react";
 import { useState } from "react";
-import { useLiquid } from "../../ui/Glass";
+import { Bubble, Film } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
 
 const drafts = new Map<string, CardDraft>();
@@ -110,6 +111,7 @@ function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId
             const href = assetPath(botId, link.url);
             return href ? (
               <a key={link.url} className="btn press" href={href} target="_blank" rel="noreferrer">
+                <Film />
                 {link.label}
               </a>
             ) : null;
@@ -119,16 +121,12 @@ function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId
   }
 }
 
-function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
-  const knobRim = useLiquid(false);
+function ToggleField({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
   return (
-    <label className="signin-save">
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
-      <span className="gswitch" aria-hidden="true">
-        <span className="knob" ref={knobRim} />
-      </span>
+    <div className="signin-save">
+      <Toggle color="oklch(62% 0.15 150)" checked={on} aria-label={label} onCheckedChange={onChange} />
       {label}
-    </label>
+    </div>
   );
 }
 
@@ -153,7 +151,7 @@ function Field({
   if (field.type === "toggle")
     return (
       <div className="dyn-field">
-        <Toggle on={value === true} label={field.label} onChange={onChange} />
+        <ToggleField on={value === true} label={field.label} onChange={onChange} />
         {help}
       </div>
     );
@@ -332,17 +330,17 @@ export function DynamicCardView({
       ) : null}
       {hasFields(card) && !answered ? (
         <div className="acts">
-          <button type="button" className="btn pri press" disabled={Boolean(busy)} onClick={send}>
+          <Bubble type="button" className="btn pri press" disabled={Boolean(busy)} onClick={send}>
             {busy === "send" ? "Sending…" : card.submit}
-          </button>
-          <button
+          </Bubble>
+          <Bubble
             type="button"
             className="btn press"
             disabled={Boolean(busy)}
             onClick={() => answer("dismiss", { type: "dismissed" })}
           >
             {card.dismiss}
-          </button>
+          </Bubble>
         </div>
       ) : null}
     </div>

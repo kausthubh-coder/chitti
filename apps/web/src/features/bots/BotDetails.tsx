@@ -7,6 +7,7 @@ import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
+import { Bubble } from "../../ui/bubbles";
 import { Routines } from "../routines/Routines";
 
 type SharedSkill = { name: string; description: string };
@@ -217,7 +218,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
         />
         {instructions !== savedInstructions ? (
           <div className="acts">
-            <button
+            <Bubble
               type="button"
               className="btn pri"
               onClick={async () => {
@@ -227,7 +228,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
               }}
             >
               Save instructions
-            </button>
+            </Bubble>
             <button
               type="button"
               className="btn ghost"
@@ -281,9 +282,9 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
       <div className="danger">
         {confirming ? (
           <div className="acts">
-            <button type="button" className="btn pri" onClick={remove}>
+            <Bubble type="button" className="btn pri" onClick={remove}>
               Delete {name} and its chat
-            </button>
+            </Bubble>
             <button type="button" className="btn ghost" onClick={() => setConfirming(false)}>
               Keep it
             </button>

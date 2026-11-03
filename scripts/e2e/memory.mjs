@@ -28,7 +28,11 @@ try {
       await page.getByLabel("Add a fact", { exact: true }).fill(text);
       await page.getByLabel("Add a fact", { exact: true }).press("Enter");
       let row = page.locator(".fact").filter({ hasText: text });
-      await row.getByRole("button", { name: "Edit or move fact" }).click();
+      const act = async (name) => {
+        await row.getByRole("button", { name: /^Actions for/ }).click();
+        await page.getByRole("menuitem", { name, exact: true }).click();
+      };
+      await act("Edit or move");
       await page.getByLabel("Move fact to").selectOption("team");
       await page.screenshot({ path: join(out, `${prefix}-memory-move.png`) });
       await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -36,10 +40,12 @@ try {
       await page.getByRole("tab", { name: "Everyone", exact: true }).click();
       row = page.locator(".fact").filter({ hasText: text });
       await row.waitFor();
-      await row.getByRole("button", { name: "Pin", exact: true }).click();
-      await row.getByRole("button", { name: "Unpin", exact: true }).waitFor();
+      await act("Pin");
+      await row.getByRole("button", { name: /^Actions for/ }).click();
+      await page.getByRole("menuitem", { name: "Unpin", exact: true }).waitFor();
+      await page.keyboard.press("Escape");
       await page.screenshot({ path: join(out, `${prefix}-memory-moved.png`) });
-      await row.getByRole("button", { name: "Forget", exact: true }).click();
+      await act("Forget");
       await row.waitFor({ state: "hidden" });
       console.log(`ok ${prefix}: added, moved school to Everyone, pinned, deleted`);
 

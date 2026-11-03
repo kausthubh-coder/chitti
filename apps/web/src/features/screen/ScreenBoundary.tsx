@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from "react";
+import { Bubble } from "../../ui/bubbles";
 import { giveBack } from "./screenStore";
 
 export class ScreenBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -16,7 +17,7 @@ export class ScreenBoundary extends Component<{ children: ReactNode }, { error: 
           <b>Couldn't show the screen</b>
           <span className="meta">{this.state.error}</span>
           <span className="grow" />
-          <button
+          <Bubble
             type="button"
             className="btn press"
             onClick={async () => {
@@ -25,7 +26,7 @@ export class ScreenBoundary extends Component<{ children: ReactNode }, { error: 
             }}
           >
             Close
-          </button>
+          </Bubble>
         </div>
       </div>
     );

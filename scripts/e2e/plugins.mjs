@@ -40,12 +40,13 @@ try {
   assert.equal(await chip.getAttribute("aria-pressed"), "true");
   console.log("ok  school can use T3 Code");
 
-  await page.getByRole("button", { name: "Never: Merge a pull request with T3 Code" }).click();
+  const mergeRule = page.getByRole("radiogroup", { name: "Merge a pull request with T3 Code" });
+  await mergeRule.getByRole("radio", { name: "Never" }).click();
   await page.waitForFunction(
     async (url) => (await (await fetch(url)).json()).rules["plugin.t3:send"] === "never",
     `${base}/api/state`,
   );
-  await page.getByRole("button", { name: "Ask: Merge a pull request with T3 Code" }).click();
+  await mergeRule.getByRole("radio", { name: "Ask" }).click();
   console.log("ok  merge rule set to Never, then back to Ask");
 
   for (const theme of ["light", "dark"])

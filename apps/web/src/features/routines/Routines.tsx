@@ -3,6 +3,7 @@ import { describeSchedule } from "@chitti/core/schedule.logic";
 import { Play, Plus, Trash2, Zap } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { client, useChitti } from "../../lib/store";
+import { Bubble } from "../../ui/bubbles";
 
 const PRESETS: { label: string; days: number[] }[] = [
   { label: "Every day", days: [0, 1, 2, 3, 4, 5, 6] },
@@ -75,9 +76,9 @@ function AddRoutine({ botId, onDone }: { botId: string; onDone: () => void }) {
       </div>
       {error ? <p className="err">{error}</p> : null}
       <div className="acts">
-        <button type="submit" className="btn pri" disabled={!title.trim()}>
+        <Bubble type="submit" className="btn pri" disabled={!title.trim()}>
           Add routine
-        </button>
+        </Bubble>
         <button type="button" className="btn ghost" onClick={onDone}>
           Cancel
         </button>
