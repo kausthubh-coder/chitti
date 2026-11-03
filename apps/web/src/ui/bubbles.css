@@ -126,12 +126,13 @@ html[data-surfaces="bubble"][data-theme="dark"] .cx {
 }
 
 .cx {
-  --edge-top: var(--bg);
-  --edge-bottom: var(--bg);
+  --ground-top: var(--bg);
+  --ground-bottom: var(--bg);
 }
 .cx .pdock::before,
+.cx .chathead::before,
 .cx.phone .ptop.float::before,
-.cx.phone .comp::before {
+.cx .comp::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -139,15 +140,30 @@ html[data-surfaces="bubble"][data-theme="dark"] .cx {
 }
 .cx .pdock::before {
   inset: -32px -12px calc(-12px - env(safe-area-inset-bottom, 0px));
-  background: linear-gradient(transparent, var(--edge-bottom) 45%);
+  background: var(--ground-bottom);
+  -webkit-mask-image: linear-gradient(transparent, black 45%);
+  mask-image: linear-gradient(transparent, black 45%);
+}
+.cx .chathead {
+  background: none;
+}
+.cx .chathead::before {
+  inset: 0;
+  background: var(--ground-top);
+  -webkit-mask-image: linear-gradient(black 50%, transparent);
+  mask-image: linear-gradient(black 50%, transparent);
 }
 .cx.phone .ptop.float::before {
   inset: 0 0 -24px;
-  background: linear-gradient(to bottom, var(--edge-top) 62%, transparent);
+  background: var(--ground-top);
+  -webkit-mask-image: linear-gradient(black 62%, transparent);
+  mask-image: linear-gradient(black 62%, transparent);
 }
-.cx.phone .comp::before {
+.cx .comp::before {
   inset: -24px 0 0;
-  background: linear-gradient(transparent, var(--edge-bottom) 40%);
+  background: var(--ground-bottom);
+  -webkit-mask-image: linear-gradient(transparent, black 40%);
+  mask-image: linear-gradient(transparent, black 40%);
 }
 .cx.phone .bubli-toggle,
 .cx.phone .bubli-segmented .bubli-lens-item {
@@ -199,9 +215,6 @@ html[data-surfaces="bubble"][data-theme="dark"] .cx {
 .cx .fab.jump {
   z-index: 5;
 }
-.cx .comp {
-  position: relative;
-}
 
 .cx .bot-blue {
   --bot: var(--blue);
@@ -222,13 +235,32 @@ html[data-surfaces="bubble"][data-theme="dark"] .cx {
   --bot: var(--pink);
 }
 html[data-surfaces="bubble"] .cx :is(.col, .pscreen)[class*="bot-"] {
-  --edge-top: color-mix(in oklch, var(--bot) 14%, var(--bg));
-  --edge-bottom: color-mix(in oklch, var(--bot) 10%, var(--bg));
+  container-type: size;
+  --ground-top:
+    radial-gradient(120cqw 46cqh at 50% -6cqh, color-mix(in oklch, var(--bot) 30%, var(--bg)), transparent 70%),
+    var(--bg);
+  --ground-bottom:
+    radial-gradient(
+      120cqw 38cqh at left 50% bottom -6cqh,
+      color-mix(in oklch, var(--bot) 22%, var(--bg)),
+      transparent 70%
+    ),
+    var(--bg);
   background:
     radial-gradient(120% 46% at 50% -6%, color-mix(in oklch, var(--bot) 30%, var(--bg)), transparent 70%),
     radial-gradient(120% 38% at 50% 106%, color-mix(in oklch, var(--bot) 22%, var(--bg)), transparent 70%), var(--bg);
 }
 html[data-surfaces="bubble"] .cx.desk .col[class*="bot-"] {
+  --ground-top:
+    radial-gradient(70cqw 40cqh at 50% -8cqh, color-mix(in oklch, var(--bot) 22%, var(--bg)), transparent 70%),
+    var(--bg);
+  --ground-bottom:
+    radial-gradient(
+      70cqw 30cqh at left 50% bottom -8cqh,
+      color-mix(in oklch, var(--bot) 16%, var(--bg)),
+      transparent 70%
+    ),
+    var(--bg);
   background:
     radial-gradient(70% 40% at 50% -8%, color-mix(in oklch, var(--bot) 22%, var(--bg)), transparent 70%),
     radial-gradient(70% 30% at 50% 108%, color-mix(in oklch, var(--bot) 16%, var(--bg)), transparent 70%), var(--bg);
