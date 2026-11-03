@@ -62,6 +62,7 @@ test("a newer device with no phone plugins doesn't take over from the phone that
     id,
     name: id,
     platform: "android",
+    pushToken: null,
     at,
     plugins,
   });
