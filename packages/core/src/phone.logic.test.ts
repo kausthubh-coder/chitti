@@ -56,3 +56,15 @@ test("giving a bot a phone plugin is a toggle on its apps", () => {
   expect(togglePhoneApp(["gmail"], "calendar")).toEqual(["gmail", "phone.calendar"]);
   expect(togglePhoneApp(["gmail", "phone.calendar"], "calendar")).toEqual(["gmail"]);
 });
+
+test("a newer device with no phone plugins doesn't take over from the phone that has them", () => {
+  const device = (id: string, at: number, plugins: string[]): Device => ({
+    id,
+    name: id,
+    platform: "android",
+    at,
+    plugins,
+  });
+  const devices = { pixel: device("pixel", 1, ["alarms"]), emulator: device("emulator", 2, []) };
+  expect(phoneFor({ devices }, "alarms")?.id).toBe("pixel");
+});
