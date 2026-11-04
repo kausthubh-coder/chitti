@@ -243,6 +243,7 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
 }
 
 const JUMP_AFTER = 400;
+const CHAT_WINDOW = 60;
 const FADE = 28;
 
 const readKey = (botId: string) => `chitti-read-${botId}`;
@@ -288,6 +289,8 @@ export default function Chat() {
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [held, setHeld] = useState<{ id: string; rect: BubbleRect } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const [shown, setShown] = useState(CHAT_WINDOW);
+  const prepending = useRef(false);
   const keyboard = useKeyboardState();
   useEffect(() => {
     if (keyboard.isVisible) scroll.current?.scrollToEnd({ animated: true });
@@ -319,7 +322,13 @@ export default function Chat() {
   }, [lastId, lastMine]);
   const showOriginal = (itemId: string) => {
     const y = positions.current.get(itemId);
-    if (y === undefined) return;
+    if (y === undefined) {
+      const index = s?.items.findIndex((i) => i.id === itemId) ?? -1;
+      if (index < 0 || !s || index >= s.items.length - shown) return;
+      setShown(s.items.length - index + 5);
+      setTimeout(() => showOriginal(itemId), 250);
+      return;
+    }
     stuck.current = false;
     scroll.current?.scrollTo({ y: Math.max(0, y - insets.top - 140), animated: true });
     setFlash(null);
@@ -348,7 +357,9 @@ export default function Chat() {
   const out: ReactNode[] = [];
   const placed = placeItems(s.items, now);
   const sent = receipt(s);
+  const from = Math.max(0, s.items.length - shown);
   for (const [index, item] of s.items.entries()) {
+    if (index < from) continue;
     const place = placed[index]!;
     if (place.stamp)
       out.push(
@@ -438,7 +449,8 @@ export default function Chat() {
             <ScrollView
               ref={scroll}
               onContentSizeChange={() => {
-                if (stuck.current) scroll.current?.scrollToEnd({ animated: false });
+                if (prepending.current) prepending.current = false;
+                else if (stuck.current) scroll.current?.scrollToEnd({ animated: false });
                 else {
                   grew.current = true;
                   setAway(true);
@@ -447,11 +459,16 @@ export default function Chat() {
               onScroll={(e) => {
                 const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
                 const fromBottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
+                if (from > 0 && !prepending.current && contentOffset.y < layoutMeasurement.height) {
+                  prepending.current = true;
+                  setShown((n) => n + CHAT_WINDOW);
+                }
                 stuck.current = fromBottom < 80;
                 if (stuck.current) grew.current = false;
                 setAway(!stuck.current && (fromBottom > JUMP_AFTER || grew.current));
               }}
               scrollEventThrottle={64}
+              maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               contentContainerStyle={{
                 paddingTop: insets.top + barSpace + 114,
                 paddingBottom: composerHeight + keyboard.height + FADE,
