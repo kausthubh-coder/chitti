@@ -1,0 +1,83 @@
+import { afterEach, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CodexHarness } from "./codexHarness.ts";
+
+const FAKE_APP_SERVER = `#!/usr/bin/env bun
+import { existsSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
+const host = join(dirname(realpathSync(process.argv[1])), "codex-code-mode-host");
+const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+let buffer = "";
+for await (const chunk of process.stdin) {
+  buffer += new TextDecoder().decode(chunk);
+  let nl;
+  while ((nl = buffer.indexOf("\\n")) >= 0) {
+    const line = buffer.slice(0, nl);
+    buffer = buffer.slice(nl + 1);
+    const m = JSON.parse(line);
+    if (m.id === undefined) continue;
+    if (m.method === "turn/start") {
+      send({ id: m.id, result: { turn: { id: "turn-1" } } });
+      const error = existsSync(host) ? null : { message: "failed to spawn code-mode host " + host };
+      send({ method: "turn/completed", params: { threadId: m.params.threadId, turn: { status: error ? "failed" : "completed", error } } });
+    } else if (m.method === "thread/start") send({ id: m.id, result: { thread: { id: "thread-1" } } });
+    else send({ id: m.id, result: {} });
+  }
+}
+`;
+
+const dirs: string[] = [];
+const harnesses: CodexHarness[] = [];
+
+afterEach(async () => {
+  for (const harness of harnesses.splice(0)) await harness.close();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function install(root: string, version: string) {
+  const bin = join(root, "Caskroom", "codex", version, "bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "codex"), FAKE_APP_SERVER);
+  chmodSync(join(bin, "codex"), 0o755);
+  writeFileSync(join(bin, "codex-code-mode-host"), "");
+  mkdirSync(join(root, "bin"), { recursive: true });
+  const link = join(root, "bin", "codex");
+  try {
+    unlinkSync(link);
+  } catch {}
+  symlinkSync(join(bin, "codex"), link);
+}
+
+const turn = (harness: CodexHarness, session: string | null) =>
+  harness.run(
+    {
+      session,
+      cwd: tmpdir(),
+      instructions: "",
+      text: "sign in to WebAssign",
+      images: [],
+      tools: { url: "http://127.0.0.1:1/mcp", token: "t" },
+      browser: null,
+      signal: new AbortController().signal,
+    },
+    () => {},
+  );
+
+test("a turn after a Homebrew upgrade of Codex runs on the new version", async () => {
+  const root = mkdtempSync(join(tmpdir(), "chitti-codex-upgrade-"));
+  dirs.push(root);
+  install(root, "0.164.0");
+  const harness = new CodexHarness(() => {}, [join(root, "bin", "codex"), "app-server"]);
+  harnesses.push(harness);
+
+  const before = await turn(harness, null);
+  expect(before).toEqual({ session: "thread-1", status: "completed", error: null });
+
+  install(root, "0.166.0");
+  rmSync(join(root, "Caskroom", "codex", "0.164.0"), { recursive: true });
+
+  const after = await turn(harness, before.session);
+  expect(after).toEqual({ session: "thread-1", status: "completed", error: null });
+});

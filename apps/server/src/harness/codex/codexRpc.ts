@@ -1,4 +1,5 @@
-import { type Subprocess, spawn } from "bun";
+import { realpathSync } from "node:fs";
+import { type Subprocess, spawn, which } from "bun";
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void };
 export type Notification = { method: string; params: Record<string, unknown> };
@@ -7,6 +8,7 @@ export type ServerRequest = { id: number | string; method: string; params: Recor
 export class CodexRpc {
   private proc: Subprocess<"pipe", "pipe", "pipe"> | null = null;
   private ready: Promise<void> | null = null;
+  private bootedBinary: string | null = null;
   private nextId = 1;
   private pending = new Map<number, Pending>();
   private notificationListeners = new Set<(n: Notification) => void>();
@@ -36,6 +38,24 @@ export class CodexRpc {
     return this.ready;
   }
 
+  async restartIfUpgraded() {
+    if (!this.proc || this.pending.size > 0 || !this.bootedBinary) return false;
+    const installed = this.installedBinary();
+    if (!installed || installed === this.bootedBinary) return false;
+    this.log(`codex changed from ${this.bootedBinary} to ${installed}; restarting its app-server`);
+    await this.close();
+    return true;
+  }
+
+  private installedBinary() {
+    const found = which(this.command[0] ?? "", { PATH: this.env.PATH ?? "" });
+    try {
+      return found ? realpathSync(found) : null;
+    } catch {
+      return null;
+    }
+  }
+
   async close() {
     this.proc?.kill();
     this.proc = null;
@@ -55,6 +75,7 @@ export class CodexRpc {
   }
 
   private async boot() {
+    this.bootedBinary = this.installedBinary();
     const proc = spawn(this.command, { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: this.env });
     this.proc = proc;
     this.pump(proc);
