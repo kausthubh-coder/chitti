@@ -20,7 +20,7 @@ import { feel } from "../../lib/haptics";
 import { getServer } from "../../lib/store";
 import { FONTS, TYPE, useTheme } from "../../lib/theme";
 import { GlassSwitch } from "../../ui/Glass";
-import { Button, T } from "../../ui/kit";
+import { Button, T, useMessageBody } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 
 const drafts = new Map<string, CardDraft>();
@@ -478,6 +478,7 @@ export function DynamicCardView({
   wide: boolean;
 }) {
   const { c } = useTheme();
+  const body = useMessageBody(false);
   const [draft, setDraft] = useState<CardDraft>(() => drafts.get(item.id) ?? {});
   const [problem, setProblem] = useState<string | null>(null);
   if (item.answer && item.answer.type !== "values") return null;
@@ -503,7 +504,7 @@ export function DynamicCardView({
         padding: 14,
         gap: 12,
         borderRadius: 22,
-        backgroundColor: c.bubble,
+        ...body,
       }}
     >
       <T v="sub">{card.title}</T>

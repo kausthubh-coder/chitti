@@ -18,7 +18,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { feel } from "../../lib/haptics";
 import { getServer } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
-import { T } from "../../ui/kit";
+import { T, useMessageBody } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 
 const REPLY_AT = 56;
@@ -32,7 +32,7 @@ const TAIL_LEFT = "M24 18V0H6C6 8 4 14 0 17.6C4 18.4 8.5 17.6 11 15.8C14 17.4 18
 export function Bubble({ item, tail = false }: { item: Talk; tail?: boolean }) {
   const { c } = useTheme();
   const mine = item.kind === "user";
-  const color = mine ? c.me : c.bubble;
+  const body = useMessageBody(mine);
   const attachments = item.kind === "user" ? (item.attachments ?? []) : [];
   const hasText = item.text.trim().length > 0;
   const media = attachments.length ? (
@@ -63,7 +63,7 @@ export function Bubble({ item, tail = false }: { item: Talk; tail?: boolean }) {
   return (
     <View style={{ alignItems: mine ? "flex-end" : "flex-start" }}>
       {media}
-      <View style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 18, backgroundColor: color }}>
+      <View style={[{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 18 }, body]}>
         {tail ? (
           <Svg
             width={24}
@@ -72,7 +72,7 @@ export function Bubble({ item, tail = false }: { item: Talk; tail?: boolean }) {
             pointerEvents="none"
             style={{ position: "absolute", bottom: 0, ...(mine ? { right: -6 } : { left: -6 }) }}
           >
-            <Path d={mine ? TAIL_RIGHT : TAIL_LEFT} fill={color} />
+            <Path d={mine ? TAIL_RIGHT : TAIL_LEFT} fill={body.backgroundColor as string} />
           </Svg>
         ) : null}
         {mine ? (

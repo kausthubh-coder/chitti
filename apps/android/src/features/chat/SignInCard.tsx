@@ -6,7 +6,7 @@ import { useState } from "react";
 import { TextInput, View } from "react-native";
 import { getServer, useChitti } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
-import { Button, T } from "../../ui/kit";
+import { Button, T, useMessageBody } from "../../ui/kit";
 
 type CardItem = ChatItemOf<"card">;
 
@@ -89,6 +89,7 @@ export function SignInCard({
   wide: boolean;
 }) {
   const { c } = useTheme();
+  const body = useMessageBody(false);
   const { state } = useChitti();
   const card = item.card;
   const box = {
@@ -97,7 +98,7 @@ export function SignInCard({
     padding: 14,
     gap: 12,
     borderRadius: 22,
-    backgroundColor: c.bubble,
+    ...body,
   };
   const take = () => router.push({ pathname: "/screen/[id]", params: { id: item.botId, mode: "take", item: item.id } });
   const err = error ? (

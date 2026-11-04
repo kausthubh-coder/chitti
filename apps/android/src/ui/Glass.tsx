@@ -133,7 +133,13 @@ export function GlassSheen({
 
 export const GlassSwitch = BubbleSwitch;
 
-export function GlassFace({ radius }: { radius: number }) {
+export function GlassFace({ radius, live = false }: { radius: number; live?: boolean }) {
   const bubbles = useBubbles() && !!soapAssets();
-  return bubbles ? <SoapFace radius={radius} look="rim" rebound /> : null;
+  if (!bubbles) return null;
+  return (
+    <>
+      {live ? <LiquidFill radius={radius} dense rim={false} /> : null}
+      <SoapFace radius={radius} look="rim" rebound />
+    </>
+  );
 }

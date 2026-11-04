@@ -279,3 +279,35 @@ html[data-surfaces="bubble"] .cx.desk .col[class*="bot-"] {
 .cx .youmenu .mi.themes [role="radiogroup"] {
   flex-basis: 100%;
 }
+
+html[data-surfaces="bubble"] .cx {
+  --msg-body: var(--bubble-2);
+  --msg-sunk: var(--bubble);
+  --msg-rim:
+    inset 0 0 0 0.5px rgb(0 0 0 / 0.07), inset 0 1.5px 1px -0.5px rgb(255 255 255 / 0.95),
+    inset 0 -3px 8px -4px rgb(0 0 0 / 0.08);
+  --msg-me-rim:
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.06), inset 0 1.5px 1px -0.5px rgb(255 255 255 / 0.22),
+    inset 0 -3px 8px -4px rgb(0 0 0 / 0.5);
+  --msg-drop: 0 6px 18px -8px rgb(0 0 0 / 0.18), 0 1px 2px rgb(0 0 0 / 0.05);
+}
+html[data-surfaces="bubble"][data-theme="dark"] .cx {
+  --msg-rim:
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.1), inset 0 1.5px 1px -0.5px rgb(255 255 255 / 0.14),
+    inset 0 -3px 8px -4px rgb(0 0 0 / 0.35);
+  --msg-me-rim:
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.12), inset 0 1.5px 1px -0.5px rgb(255 255 255 / 0.2),
+    inset 0 -3px 8px -4px rgb(0 0 0 / 0.4);
+  --msg-drop: 0 6px 18px -8px rgb(0 0 0 / 0.7);
+}
+html[data-surfaces="bubble"] .cx .msg:not(.me, .media, .err) {
+  background: var(--msg-body);
+  box-shadow: var(--msg-rim), var(--msg-drop);
+}
+html[data-surfaces="bubble"] .cx .msg.me:not(.media) {
+  box-shadow: var(--msg-me-rim), var(--msg-drop);
+}
+html[data-surfaces="bubble"] .cx .msg.card {
+  --bubble: var(--msg-body);
+  --bubble-2: var(--msg-sunk);
+}
