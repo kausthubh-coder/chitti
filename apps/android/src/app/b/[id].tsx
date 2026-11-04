@@ -6,7 +6,7 @@ import { BlurTargetView } from "expo-blur";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Monitor, Phone } from "lucide-react-native";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import Animated, {
@@ -192,7 +192,7 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
   );
 }
 
-function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
+const Item = memo(function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
   const { c } = useTheme();
   const bubble = { maxWidth: "88%" as const, paddingHorizontal: 13, paddingVertical: 7, borderRadius: 18 };
   switch (item.kind) {
@@ -240,7 +240,7 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
     case "call":
       return <CallItem item={item} />;
   }
-}
+});
 
 const JUMP_AFTER = 400;
 const CHAT_WINDOW = 60;
@@ -334,6 +334,10 @@ export default function Chat() {
     setFlash(null);
     setTimeout(() => setFlash(itemId), 30);
   };
+  const latestShowOriginal = useRef(showOriginal);
+  latestShowOriginal.current = showOriginal;
+  const quote = useCallback((itemId: string) => latestShowOriginal.current(itemId), []);
+  const hold = useCallback((itemId: string, rect: BubbleRect) => setHeld({ id: itemId, rect }), []);
   useFocusEffect(
     useCallback(() => {
       ChittiNotifications?.setBotOnScreen(id);
@@ -351,7 +355,6 @@ export default function Chat() {
     );
   const status = summarize(s).status;
   const ids = new Set(s.items.map((i) => i.id));
-  const present = (itemId: string) => ids.has(itemId);
   const heldItem = held ? s.items.find((i): i is Talk => i.id === held.id && isTalk(i)) : undefined;
   const replying = s.items.find((i): i is Talk => i.id === replyTo && isTalk(i)) ?? null;
   const out: ReactNode[] = [];
@@ -390,15 +393,15 @@ export default function Chat() {
         <View key={item.id} onLayout={(e) => positions.current.set(item.id, e.nativeEvent.layout.y)}>
           <Message
             item={item}
-            present={present}
+            quotePresent={item.replyTo ? ids.has(item.replyTo.id) : true}
             flash={flash === item.id}
             hidden={held?.id === item.id}
             first={place.first}
             last={place.last}
             receipt={sent?.id === item.id ? sent.label : null}
-            onReply={() => setReplyTo(item.id)}
-            onHold={(rect) => setHeld({ id: item.id, rect })}
-            onQuote={showOriginal}
+            onReply={setReplyTo}
+            onHold={hold}
+            onQuote={quote}
           />
         </View>
       ) : (

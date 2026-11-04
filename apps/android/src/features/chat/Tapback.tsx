@@ -13,6 +13,7 @@ import { Bubble, type BubbleRect } from "./Message";
 
 const GAP = 10;
 const MENU_HEIGHT = 56;
+const BAR_HEIGHT = 50;
 
 export function Tapback({
   item,
@@ -31,12 +32,13 @@ export function Tapback({
   const entering = useBubbles() ? ZoomIn.springify().stiffness(420).damping(22).mass(1) : ZoomIn.duration(180);
   const screen = useWindowDimensions();
   const [more, setMore] = useState(false);
-  const [barHeight, setBarHeight] = useState(0);
+  const [barHeight, setBarHeight] = useState(BAR_HEIGHT);
   const mine = item.kind === "user";
   const current = myReaction(item);
   const roomAbove = rect.y - insets.top - 12;
-  const below = barHeight > 0 && roomAbove < barHeight + GAP;
+  const below = roomAbove < barHeight + GAP;
   const bubbleBottom = Math.min(rect.y + rect.height, screen.height - insets.bottom - MENU_HEIGHT - GAP * 2);
+  const bubbleTop = below ? Math.max(insets.top + 12, rect.y) : rect.y;
   const side = mine ? { right: Math.max(12, screen.width - rect.x - rect.width) } : { left: Math.max(12, rect.x) };
   const pick = (emoji: string) => {
     feel.toggle();
@@ -87,10 +89,10 @@ export function Tapback({
           pointerEvents="none"
           style={{
             position: "absolute",
-            top: below ? Math.max(insets.top + 12, rect.y) : rect.y,
+            top: bubbleTop,
             left: rect.x,
             width: rect.width,
-            maxHeight: bubbleBottom - rect.y,
+            maxHeight: bubbleBottom - bubbleTop,
             overflow: "hidden",
             borderRadius: 18,
           }}
@@ -107,7 +109,6 @@ export function Tapback({
               position: "absolute",
               top: below ? bubbleBottom + GAP : rect.y - barHeight - GAP,
               ...side,
-              opacity: barHeight ? 1 : 0,
               padding: 5,
               borderRadius: more ? 24 : 26,
               backgroundColor: c.field,
