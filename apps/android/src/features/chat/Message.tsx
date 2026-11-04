@@ -1,7 +1,7 @@
 import { type Receipt, reactionGroups, replyLabel, type Talk } from "@chitti/core/chat.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
 import { Repeat, Reply } from "lucide-react-native";
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { Image, Pressable, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -133,9 +133,9 @@ function QuoteLine({
   );
 }
 
-export function Message({
+export const Message = memo(function Message({
   item,
-  present,
+  quotePresent,
   flash,
   hidden,
   first,
@@ -146,14 +146,14 @@ export function Message({
   onQuote,
 }: {
   item: Talk;
-  present: (id: string) => boolean;
+  quotePresent: boolean;
   flash: boolean;
   hidden: boolean;
   first: boolean;
   last: boolean;
   receipt: Receipt["label"] | null;
-  onReply: () => void;
-  onHold: (rect: BubbleRect) => void;
+  onReply: (id: string) => void;
+  onHold: (id: string, rect: BubbleRect) => void;
   onQuote: (id: string) => void;
 }) {
   const { c } = useTheme();
@@ -170,10 +170,11 @@ export function Message({
       ring.value = withSequence(withTiming(1, { duration: 160 }), withDelay(700, withTiming(0, { duration: 500 })));
   }, [flash, ring]);
 
+  const reply = () => onReply(item.id);
   const hold = () =>
     bubble.current?.measureInWindow((bx, by, width, height) => {
       feel.commit();
-      onHold({ x: bx, y: by, width, height });
+      onHold(item.id, { x: bx, y: by, width, height });
     });
 
   const swipe = Gesture.Pan()
@@ -189,7 +190,7 @@ export function Message({
       if (x.value < REPLY_AT) armed.value = 0;
     })
     .onEnd(() => {
-      if (x.value >= REPLY_AT) scheduleOnRN(onReply);
+      if (x.value >= REPLY_AT) scheduleOnRN(reply);
       armed.value = 0;
       x.value = withSpring(0, { damping: 24, stiffness: 300 });
     });
@@ -238,7 +239,7 @@ export function Message({
             <QuoteLine
               quote={item.replyTo}
               by={mine ? HUMAN : item.botId}
-              present={present(item.replyTo.id)}
+              present={quotePresent}
               onPress={() => item.replyTo && onQuote(item.replyTo.id)}
             />
           ) : null}
@@ -252,7 +253,7 @@ export function Message({
               { name: "longpress", label: "React" },
               { name: "activate", label: "Reply" },
             ]}
-            onAccessibilityAction={(e) => (e.nativeEvent.actionName === "longpress" ? hold() : onReply())}
+            onAccessibilityAction={(e) => (e.nativeEvent.actionName === "longpress" ? hold() : reply())}
             style={{ maxWidth: Math.min(screen.width * 0.72, 280), opacity: hidden ? 0 : 1 }}
           >
             <Bubble item={item} tail={last} />
@@ -274,7 +275,7 @@ export function Message({
       </GestureDetector>
     </View>
   );
-}
+});
 
 function Badge({ groups, mine }: { groups: ReturnType<typeof reactionGroups>; mine: boolean }) {
   const { c, dark } = useTheme();
