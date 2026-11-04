@@ -116,7 +116,7 @@ export function Tapback({
             float,
           ]}
         >
-          <GlassFace radius={more ? 24 : 26} />
+          <GlassFace radius={more ? 24 : 26} live />
           <View style={{ flexDirection: "row", gap: 2 }}>
             {TAPBACKS.map(emoji)}
             <Pressable

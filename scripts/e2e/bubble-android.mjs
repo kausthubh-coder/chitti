@@ -29,7 +29,7 @@ const median = (xs) => {
   return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
 };
 const summary = (xs) => `${median(xs).toFixed(1)} [${Math.min(...xs).toFixed(1)}-${Math.max(...xs).toFixed(1)}]`;
-const install = (apk) => adb("install", "-r", apk);
+const install = (apk) => adb("install", "-r", "-d", apk);
 const route = (path) => {
   ui("open", PACKAGE, `chitti://${path}`);
   sleep(1600);

@@ -1,3 +1,4 @@
+import { savedBubbles } from "@chitti/core/glass.logic";
 import {
   Figtree_400Regular,
   Figtree_500Medium,
@@ -105,7 +106,7 @@ export default function Layout() {
     }),
     [choice],
   );
-  const [bubbles, setBubblesState] = useState(() => SecureStore.getItem("chitti-glass") === "bubble");
+  const [bubbles, setBubblesState] = useState(() => savedBubbles(SecureStore.getItem("chitti-glass")));
   const glass = useMemo(
     () => ({
       bubbles,

@@ -10,8 +10,8 @@ import { useEffect, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { getClient, getServer, useChitti } from "../../lib/store";
-import { FONTS, useTheme } from "../../lib/theme";
-import { Button, T } from "../../ui/kit";
+import { CardSurface, FONTS, useBubbles, useTheme } from "../../lib/theme";
+import { Button, T, useMessageBody } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { BrowserPreview } from "../screen/BrowserPreview";
 
@@ -123,8 +123,19 @@ export function LiveScreen({
   );
 }
 
-export function Card({ item, working, wide = false }: { item: CardItem; working: boolean; wide?: boolean }) {
+type CardProps = { item: CardItem; working: boolean; wide?: boolean };
+
+export function Card(props: CardProps) {
+  return (
+    <CardSurface value={useBubbles()}>
+      <CardBody {...props} />
+    </CardSurface>
+  );
+}
+
+function CardBody({ item, working, wide = false }: CardProps) {
   const { c } = useTheme();
+  const body = useMessageBody(false);
   const { busy, error, answer } = useAnswer(item);
   const { state } = useChitti();
   const card = item.card;
@@ -134,7 +145,7 @@ export function Card({ item, working, wide = false }: { item: CardItem; working:
     padding: 14,
     gap: 12,
     borderRadius: 22,
-    backgroundColor: c.bubble,
+    ...body,
   };
   const err = error ? (
     <T v="meta" color={c.need}>

@@ -165,13 +165,21 @@ function FilmCanvas({ tone }: { tone: BubbleTone }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const host = useRef<HTMLElement | null>(null);
   const dark = useDark();
+  const [radius, setRadius] = useState<number>();
   useLayoutEffect(() => {
     const parent = canvas.current?.parentElement ?? null;
     host.current = parent;
     parent?.classList.add("bubli-glass");
+    if (parent) {
+      const style = getComputedStyle(parent);
+      const corner = style.borderTopLeftRadius;
+      const em = (Number.parseFloat(style.fontSize) || 16) / 16;
+      if (corner.endsWith("px") && Number.parseFloat(corner) > 0) setRadius(Number.parseFloat(corner) / em);
+    }
     return () => parent?.classList.remove("bubli-glass");
   }, []);
-  useBubble({ host, canvas, preset: "control", material: toneMaterial(tone, dark) });
+  const material = toneMaterial(tone, dark);
+  useBubble({ host, canvas, preset: "control", material: radius ? { ...material, radius } : material });
   return <canvas ref={canvas} className="bubli-canvas" />;
 }
 

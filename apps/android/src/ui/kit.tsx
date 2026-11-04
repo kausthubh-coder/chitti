@@ -1,3 +1,4 @@
+import { TOKENS } from "@chitti/core/tokens.gen";
 import type { ReactNode } from "react";
 import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View, type ViewStyle } from "react-native";
 import Animated from "react-native-reanimated";
@@ -28,6 +29,24 @@ export function T({
       {children}
     </Text>
   );
+}
+
+export function useMessageBody(mine: boolean): ViewStyle {
+  const { c, dark } = useTheme();
+  const bubble = useBubbles();
+  if (!bubble) return { backgroundColor: mine ? c.me : c.bubble };
+  const drop = dark ? "0 6px 18px -8px rgba(0,0,0,0.7)" : "0 6px 18px -8px rgba(0,0,0,0.18)";
+  if (mine)
+    return {
+      backgroundColor: c.me,
+      boxShadow: `inset 0 0 0 0.5px rgba(255,255,255,${dark ? 0.12 : 0.06}), inset 0 1.5px 1px -0.5px rgba(255,255,255,${dark ? 0.2 : 0.22}), ${drop}`,
+    };
+  return {
+    backgroundColor: (dark ? TOKENS.dark : TOKENS.light).bubble2,
+    boxShadow: dark
+      ? `inset 0 0 0 0.5px rgba(255,255,255,0.1), inset 0 1.5px 1px -0.5px rgba(255,255,255,0.14), ${drop}`
+      : `inset 0 0 0 0.5px rgba(0,0,0,0.07), inset 0 1.5px 1px -0.5px rgba(255,255,255,0.95), ${drop}`,
+  };
 }
 
 export function useFloat(): ViewStyle {

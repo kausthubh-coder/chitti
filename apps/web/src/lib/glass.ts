@@ -1,9 +1,10 @@
+import { savedBubbles } from "@chitti/core/glass.logic";
 import { useSyncExternalStore } from "react";
 
 const KEY = "chitti-glass";
 const listeners = new Set<() => void>();
 
-export const bubblesOn = () => localStorage.getItem(KEY) === "bubble";
+export const bubblesOn = () => savedBubbles(localStorage.getItem(KEY));
 
 export function applyGlass() {
   document.documentElement.dataset.surfaces = bubblesOn() ? "bubble" : "solid";

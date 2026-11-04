@@ -8,6 +8,9 @@
 - Android can't run bubli. It keeps the Skia soap film: `apps/android/src/ui/soap/` (`soap.sksl.ts`, `tables.gen.ts`), `ui/BubbleControls.tsx` (the switch), `ui/GlassSegments.tsx`, `ui/Dock.tsx`, and `ui/Glass.tsx` (`LiquidFill`, `GlassSheen`, `GlassFace`, `useGlassPress`). All of them read `useBubbles()` from `lib/theme.ts`. In Bubble the chat's messages scroll under the header and composer, which blur them with `modules/chitti-glass` (`GlassBackdrop`).
 - Phone shell on both clients: tabs for Bots, Connections, Memory and Settings in a floating dock of icons, with a round search button beside it. Passwords, Usage, and Phone on Android stay under Settings. Web: `features/phone/Dock.tsx`. Android: `app/(tabs)/_layout.tsx`.
 - In Bubble a chat takes its bot's colour as a soft glow at the top and bottom. Home stays neutral. The glow is `--ground-top` and `--ground-bottom` in `ui/bubbles.css`, sized in container units of the chat column, so the header and composer fades paint exactly what is behind them.
+- The saved values `critly` and `plain` from before the redo also mean Bubble (`savedBubbles` in `packages/core/src/glass.logic.ts`), so a device that had glass on keeps it.
+- In Bubble, message bubbles and cards take the resting bubble look in CSS or `boxShadow`, not a film: `--msg-*` in `ui/bubbles.css`, `useMessageBody` in Android's `ui/kit.tsx`. Inside a card the two surface colours swap (`CardSurface` on Android). A film follows its host's CSS corner radius, so the composer stays a rounded box when a draft grows.
+- The tapback's emoji bar is live glass over the chat (`GlassFace live`); its Reply menu and sheets stay solid so text never shows through.
 - At rest in light mode a bubble is a pale body, a thin rim and a soft shadow, with no rainbow, judged against iMessage. The colour comes from touch and fades as the wobble settles. Cards and big panels never get a rainbow, and text under a panel must not show through.
 
 ## Prove it
