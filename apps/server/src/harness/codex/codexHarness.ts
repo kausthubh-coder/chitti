@@ -100,6 +100,10 @@ export class CodexHarness implements Harness {
   }
 
   private async openThread(request: VoiceThread, started: (session: string) => void): Promise<string> {
+    if (this.active.size === 0 && this.calls.size === 0 && (await this.rpc.restartIfUpgraded())) {
+      this.loaded.clear();
+      this.skillsTrimmed = null;
+    }
     await this.trimBundledSkills();
     const cuaRepl = this.home?.cuaRepl;
     const pinned = request.browser && cuaRepl ? browserServer(cuaRepl, request.browser.socket) : null;
