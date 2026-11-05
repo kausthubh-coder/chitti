@@ -11,7 +11,7 @@ import { type Attachment, HUMAN, type Quote } from "@chitti/core/protocol";
 import { Copy, FileText, Plus, Repeat, Reply, SmilePlus } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
-import { Pane } from "../../ui/bubbles";
+import { Film, Pane } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
 
 const LONG_PRESS_MS = 420;
@@ -255,6 +255,7 @@ export function Message({
             openHere(true);
           }}
         >
+          {mediaOnly ? null : <Film tone={mine ? "me" : "them"} />}
           {mediaOnly ? media : null}
           {mediaOnly ? null : mine ? item.text : <Markdown text={item.text} botId={item.botId} />}
           {groups.length ? (

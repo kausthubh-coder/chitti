@@ -127,7 +127,7 @@ const TUNE: BubbleTune = {
 
 const STILL_AT_REST = { paused: true };
 
-export type BubbleTone = "quiet" | "field" | "ink" | "need" | "decline";
+export type BubbleTone = "quiet" | "field" | "ink" | "me" | "them" | "need" | "decline";
 
 const INK_LIGHT = "oklch(20% 0.006 70)";
 const INK_DARK = "oklch(94% 0.008 85)";
@@ -137,6 +137,12 @@ export function toneMaterial(tone: BubbleTone, dark: boolean): Partial<Material>
   switch (tone) {
     case "ink":
       return { tint: dark ? INK_DARK : INK_LIGHT, ...SOLID_RIM };
+    case "me":
+      return { tint: dark ? INK_DARK : INK_LIGHT, ...SOLID_RIM };
+    case "them":
+      return dark
+        ? { tint: "oklch(0.2 0.005 70)", opacity: 0.9, iridescence: 0.5, reflectivity: 0.8, clearCenter: 1 }
+        : { tint: "oklch(1 0 0)", opacity: 0.72, iridescence: 0.35, reflectivity: 0.6, clearCenter: 1 };
     case "need":
       return { tint: "oklch(52% 0.19 35)", ...SOLID_RIM };
     case "decline":
