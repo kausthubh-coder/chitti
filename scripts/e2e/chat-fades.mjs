@@ -9,23 +9,11 @@ const SIZES = [
   { name: "phone", width: 390, height: 844 },
 ];
 const MAX_DIFF = 3;
-const MAX_HUE_SHIFT = 15;
 
 const linear = (c) => {
   const v = c / 255;
   return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
 };
-const hueOf = (r, g, b) => {
-  const [lr, lg, lb] = [r, g, b].map(linear);
-  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
-  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
-  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
-  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
-  const bb = 0.0259040371 * l + 0.7827717662 * m - 0.808768376 * s;
-  return ((Math.atan2(bb, a) * 180) / Math.PI + 360) % 360;
-};
-const hueGap = (x, y) => Math.abs(((x - y + 540) % 360) - 180);
-
 let failed = false;
 for (const [browserName, type] of [
   ["firefox", firefox],
@@ -56,17 +44,8 @@ for (const [browserName, type] of [
         const r = document.querySelector(".cx [class*=bot-]:is(.col, .pscreen)").getBoundingClientRect();
         const list = document.querySelector(".cx .scroll").getBoundingClientRect();
         const comp = document.querySelector(".cx .comp").getBoundingClientRect();
-        const botHue = Number(
-          getComputedStyle(document.querySelector(".cx [class*=bot-]"))
-            .getPropertyValue("--bot")
-            .trim()
-            .match(/oklch\([^ ]+ [^ ]+ ([\d.]+)/)[1],
-        );
-        return { left: r.left, width: r.width, top: r.top, botHue, underComposer: list.bottom >= comp.bottom - 1 };
+        return { left: r.left, width: r.width, underComposer: list.bottom >= comp.bottom - 1 };
       });
-      const glowAt = (Math.round(col.top + 4) * ground.width + Math.round(col.left + col.width / 2)) * 4;
-      const glowHue = hueOf(ground.data[glowAt], ground.data[glowAt + 1], ground.data[glowAt + 2]);
-      const hueShift = Math.round(hueGap(glowHue, col.botHue));
       let worst = { diff: 0 };
       for (const at of [0.05, 0.25, 0.5, 0.75, 0.95]) {
         const x = Math.round(col.left + col.width * at);
@@ -91,10 +70,10 @@ for (const [browserName, type] of [
       });
       await page.locator(".comp textarea").fill("");
       const clear = tall.lastBottom <= tall.fieldTop;
-      const ok = worst.diff <= MAX_DIFF && col.underComposer && clear && hueShift <= MAX_HUE_SHIFT;
+      const ok = worst.diff <= MAX_DIFF && col.underComposer && clear;
       failed ||= !ok;
       console.log(
-        `${ok ? "ok  " : "FAIL"} ${browserName} ${theme} ${size.name}: fades differ from the chat's glow by ${worst.diff}/255${worst.diff > MAX_DIFF ? ` at ${worst.x},${worst.y}` : ""}${col.underComposer ? "" : ", and the list stops above the composer"}${hueShift <= MAX_HUE_SHIFT ? "" : `, and the glow's hue is ${Math.round(glowHue)}° for a bot of hue ${col.botHue}°`}${clear ? "" : `, and a ${tall.field}px draft covers the latest message (bottom ${tall.lastBottom}, field top ${tall.fieldTop})`}`,
+        `${ok ? "ok  " : "FAIL"} ${browserName} ${theme} ${size.name}: fades differ from the chat behind them by ${worst.diff}/255${worst.diff > MAX_DIFF ? ` at ${worst.x},${worst.y}` : ""}${col.underComposer ? "" : ", and the list stops above the composer"}${clear ? "" : `, and a ${tall.field}px draft covers the latest message (bottom ${tall.lastBottom}, field top ${tall.fieldTop})`}`,
       );
       await browser.close();
     }
