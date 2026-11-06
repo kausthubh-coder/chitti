@@ -114,7 +114,7 @@ export function createChitti(options: AppOptions) {
       if (item.kind === "card" && !item.answer && (item.waits || WAITING_CARDS.has(item.card.type)))
         log.append({ type: "card.answered", botId: s.bot.id, itemId: item.id, answer: { type: "dismissed" } });
     if (s.turn) {
-      cutOff.push(s.bot.id);
+      if (!s.turn.stopped) cutOff.push(s.bot.id);
       log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
     }
     for (const w of s.works ?? [])
@@ -430,6 +430,7 @@ export function createChitti(options: AppOptions) {
     });
     void runner.send(botId, RESUME_AFTER_RESTART);
   }
+  for (const s of Object.values(log.state().bots)) if (s.queue?.length || s.reports?.length) runner.pickUp(s.bot.id);
   handoffs.restarted(cutOff);
 
   return {

@@ -294,6 +294,18 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       const { paused: _paused, ...rest } = s;
       return rest;
     }
+    case "queue.changed": {
+      const { queue: _queue, ...rest } = s;
+      return event.queue.length ? { ...rest, queue: event.queue } : rest;
+    }
+    case "cutoff.changed": {
+      const { cutOff: _cutOff, ...rest } = s;
+      return event.tasks.length ? { ...rest, cutOff: event.tasks } : rest;
+    }
+    case "reports.changed": {
+      const { reports: _reports, ...rest } = s;
+      return event.reports.length ? { ...rest, reports: event.reports } : rest;
+    }
     case "steps.updated":
       return mapItem(s, event.itemId, (i) => (i.kind === "steps" ? { ...i, steps: event.steps, open: event.open } : i));
     case "card.answered":
@@ -329,6 +341,8 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         sessions: session ? { ...s.sessions, [s.turn.harness]: { ...session, lastTurnAt: event.at } } : s.sessions,
       };
     }
+    case "turn.stopped":
+      return s.turn?.id === event.turnId ? { ...s, turn: { ...s.turn, stopped: true } } : s;
     case "session.started":
       return {
         ...s,

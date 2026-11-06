@@ -535,6 +535,9 @@ export const ChatItem = z.discriminatedUnion("kind", [
 export type ChatItem = z.infer<typeof ChatItem>;
 export type ChatItemOf<K extends ChatItem["kind"]> = Extract<ChatItem, { kind: K }>;
 
+export const QueuedMessage = z.object({ text: z.string(), itemId: z.string().nullable(), images: z.array(z.string()) });
+export type QueuedMessage = z.infer<typeof QueuedMessage>;
+
 export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("bot.created"), bot: Bot }),
   z.object({
@@ -560,6 +563,7 @@ export const EventBody = z.discriminatedUnion("type", [
     status: z.enum(["completed", "interrupted", "failed"]),
     tokens: z.number().optional(),
   }),
+  z.object({ type: z.literal("turn.stopped"), botId: z.string(), turnId: z.string() }),
   z.object({
     type: z.literal("session.started"),
     botId: z.string(),
@@ -626,6 +630,9 @@ export const EventBody = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("bot.paused"), botId: z.string(), reason: z.string() }),
   z.object({ type: z.literal("bot.resumed"), botId: z.string() }),
+  z.object({ type: z.literal("queue.changed"), botId: z.string(), queue: z.array(QueuedMessage) }),
+  z.object({ type: z.literal("cutoff.changed"), botId: z.string(), tasks: z.array(z.string()) }),
+  z.object({ type: z.literal("reports.changed"), botId: z.string(), reports: z.array(z.string()) }),
   z.object({
     type: z.literal("work.ended"),
     botId: z.string(),
@@ -782,12 +789,15 @@ export type ServerMessage =
 export type BotState = {
   bot: Bot;
   items: ChatItem[];
-  turn: { id: string; harness: HarnessName; startedAt: number } | null;
+  turn: { id: string; harness: HarnessName; startedAt: number; stopped?: true } | null;
   harness: HarnessName | null;
   sessions: Partial<Record<HarnessName, SessionState>>;
   works?: WorkState[];
   heardAt?: number;
   paused?: string;
+  queue?: QueuedMessage[];
+  cutOff?: string[];
+  reports?: string[];
   routineRan?: { title: string; at: number };
   call?: { id: string; status: "ringing" | "live"; at: number } | null;
 };

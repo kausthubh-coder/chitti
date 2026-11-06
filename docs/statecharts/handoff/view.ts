@@ -29,7 +29,7 @@ const labels: Record<string, (from: any, to: any) => string> = {
   YouWriteToAskedBot: () => "you write to school",
   AskerPauses: () => "errands pauses",
   AskerResumes: () => "errands resumes",
-  ChittiRestarts: () => "Chitti restarts",
+  ChittiRestarts: (from) => (state(from) === Q ? "Chitti restarts and hands errands the news" : "Chitti restarts"),
 };
 const selfSteps: Record<string, string> = {
   BotAsks: "errands asks",
