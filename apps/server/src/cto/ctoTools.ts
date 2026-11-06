@@ -73,7 +73,7 @@ export function ctoTools(deps: {
   const ctoAnswer = defineTool({
     name: "cto_answer",
     forThreads: true,
-    available: (caller) => caller === THREAD_CALLER,
+    available: (caller) => caller === THREAD_CALLER && ctoBot(log.state()) !== null,
     description:
       "Wait for the CTO bot's answer to a request you made with ask_cto. Returns the answer, or says it's still working when the wait runs out; call it again to keep waiting.",
     input: z.object({

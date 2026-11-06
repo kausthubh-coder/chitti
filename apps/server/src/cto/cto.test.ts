@@ -130,6 +130,7 @@ test("a thread without Chitti's thread token is turned away", async () => {
 test("threads see ask_cto only once CTO is on, and bots never see thread tools", async () => {
   const { log, threadTools, botTools } = team();
   expect(await threadTools("th-1")).toEqual([]);
+  expect(await threadTools(null)).toEqual([]);
   log.append({ type: "plugin.set", plugin: "cto", on: true });
   expect(await threadTools("th-1")).toEqual(["ask_cto"]);
   expect(await threadTools(null)).toEqual(["ask_cto", "cto_answer"]);
