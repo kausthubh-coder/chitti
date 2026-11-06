@@ -161,6 +161,8 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return { ...next, t3Threads: { ...state.t3Threads, [event.thread.id]: event.thread } };
     case "device.registered":
       return { ...next, devices: { ...state.devices, [event.device.id]: event.device } };
+    case "device.removed":
+      return { ...next, devices: without(state.devices, event.deviceId) };
     case "tool.used":
       return { ...next, activity: [...state.activity, event.use].slice(-ACTIVITY_KEPT) };
     case "lease.changed":
