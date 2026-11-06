@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { activity } from "./chat.logic.ts";
+import { activity, handoffLine } from "./chat.logic.ts";
 import type { Bot, Card, ChittiEvent, EventBody } from "./protocol.ts";
 import { applyEvent, emptyState, endedCards, summarize } from "./state.logic.ts";
 
@@ -421,6 +421,50 @@ test("a handoff puts one line in each chat that turns from talking to talked whe
   ]);
   expect(summarize(done.bots.errands!).status).toBe("done");
   expect(activity(done.bots.errands!, false)).toBeNull();
+});
+
+test("a handoff closed without an answer reads didn't answer in both chats and stops counting as open", () => {
+  const errands: Bot = { ...bot, id: "errands", name: "Errands" };
+  const asking: EventBody[] = [
+    { type: "bot.created", bot: errands },
+    { type: "bot.created", bot: { ...bot, id: "school" } },
+    { type: "handoff.asked", handoff: { id: "h1", from: "errands", to: "school", task: "Class times this week?" } },
+    { type: "handoff.nudged", handoffId: "h1" },
+  ];
+  const nudged = replay(asking);
+  expect(nudged.handoffs.h1).toMatchObject({ nudgedAt: 4000, closed: null });
+  expect(summarize(nudged.bots.errands!).line).toBe("Talking to school…");
+
+  const closed = replay([...asking, { type: "handoff.closed", handoffId: "h1", reason: "unanswered" }]);
+  expect(closed.handoffs.h1).toMatchObject({ answer: null, closed: "unanswered", closedAt: 5000 });
+  const [asked] = closed.bots.errands!.items;
+  expect(asked).toEqual({
+    kind: "note",
+    id: "note-3",
+    botId: "errands",
+    at: 3000,
+    text: "school didn't answer: Class times this week?",
+    handoff: { id: "h1", with: "school", name: "school", role: "asked", answered: false, closed: "unanswered" },
+  });
+  expect(closed.bots.school!.items.map((i) => i.kind === "note" && [i.text, i.handoff?.closed])).toEqual([
+    ["Didn't answer Errands", "unanswered"],
+  ]);
+  expect(summarize(closed.bots.errands!).status).toBe("done");
+  expect(activity(closed.bots.errands!, false)).toBeNull();
+  if (asked?.kind !== "note" || !asked.handoff) throw new Error("no handoff note");
+  expect(handoffLine(asked.handoff, "school")).toEqual({
+    lead: "",
+    tail: "didn't answer",
+    live: false,
+    wait: "school didn't answer, even after a reminder",
+  });
+
+  const twice = replay([
+    ...asking,
+    { type: "handoff.closed", handoffId: "h1", reason: "stopped" },
+    { type: "handoff.closed", handoffId: "h1", reason: "unanswered" },
+  ]);
+  expect(twice.handoffs.h1).toMatchObject({ closed: "stopped", closedAt: 5000 });
 });
 
 test("a bot working on another bot's question says who it's helping", () => {

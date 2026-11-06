@@ -86,7 +86,9 @@ export function startPush(log: EventLog, fcm: FcmSender | null, report: (line: s
       event.type === "card.answered" ||
       event.type === "steps.updated" ||
       event.type === "item.added" ||
-      event.type === "bot.updated"
+      event.type === "bot.updated" ||
+      event.type === "handoff.answered" ||
+      event.type === "handoff.closed"
     )
       activity();
     const closed =

@@ -210,9 +210,32 @@ const DOING: Record<Step["kind"], string> = {
 
 export function openHandoffs(s: BotState, role: NoteHandoff["role"]): string[] {
   const names = s.items.flatMap((i) =>
-    i.kind === "note" && i.handoff?.role === role && !i.handoff.answered ? [i.handoff.name] : [],
+    i.kind === "note" && i.handoff?.role === role && handoffOpen(i.handoff) ? [i.handoff.name] : [],
   );
   return [...new Set(names)];
+}
+
+export const handoffOpen = (h: NoteHandoff) => !h.answered && !h.closed;
+
+export function handoffLine(h: NoteHandoff, name: string): { lead: string; tail: string; live: boolean; wait: string } {
+  const asked = h.role === "asked";
+  if (h.closed)
+    return {
+      lead: asked ? "" : "Didn't answer",
+      tail: asked ? "didn't answer" : "",
+      live: false,
+      wait:
+        h.closed === "stopped"
+          ? `You stopped ${asked ? name : "this"} before it answered`
+          : `${asked ? `${name} didn't answer` : "Didn't answer"}, even after a reminder`,
+    };
+  if (h.answered) return { lead: asked ? "Talked to" : "Helped", tail: "", live: false, wait: "" };
+  return {
+    lead: asked ? "Talking to" : "Helping",
+    tail: "",
+    live: true,
+    wait: asked ? `Waiting for ${name}` : "Still on it",
+  };
 }
 
 export const andList = (list: readonly string[]) =>

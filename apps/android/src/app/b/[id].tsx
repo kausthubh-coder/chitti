@@ -1,5 +1,14 @@
 import { botName } from "@chitti/core/bots.logic";
-import { activity, firstUnread, isTalk, placeItems, receipt, stepsLine, type Talk } from "@chitti/core/chat.logic";
+import {
+  activity,
+  firstUnread,
+  handoffLine,
+  isTalk,
+  placeItems,
+  receipt,
+  stepsLine,
+  type Talk,
+} from "@chitti/core/chat.logic";
 import type { ChatItem, NoteHandoff } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { BlurTargetView } from "expo-blur";
@@ -96,11 +105,6 @@ function Typing({ name }: { name: string }) {
   );
 }
 
-const HANDOFF_LABEL = {
-  asked: { open: "Talking to", done: "Talked to" },
-  helped: { open: "Helping", done: "Helped" },
-} as const;
-
 function Pulse({ on, children }: { on: boolean; children: ReactNode }) {
   const o = useSharedValue(1);
   useEffect(() => {
@@ -119,33 +123,40 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
   const other = state.bots[handoff.with]?.bot;
   const name = other ? botName(other) : handoff.name;
   const record = state.handoffs[handoff.id];
-  const label = HANDOFF_LABEL[handoff.role][handoff.answered ? "done" : "open"];
+  const line = handoffLine(handoff, name);
   const asker = handoff.role === "asked" ? null : name;
   return (
     <View style={{ alignSelf: "center", alignItems: "center", maxWidth: "100%", paddingHorizontal: 16 }}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${label} ${name}`}
+        accessibilityLabel={[line.lead, name, line.tail].filter(Boolean).join(" ")}
         onPress={() => {
           feel.toggle();
           setOpen(!open);
         }}
         style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 8 }}
       >
-        <Pulse on={!handoff.answered}>
-          <T v="meta" color={c.ink3}>
-            {label}
-          </T>
-        </Pulse>
+        {line.lead ? (
+          <Pulse on={line.live}>
+            <T v="meta" color={c.ink3}>
+              {line.lead}
+            </T>
+          </Pulse>
+        ) : null}
         {other ? (
-          <Avatar bot={other} status={handoff.answered ? "done" : "work"} size={18} dot={false} />
+          <Avatar bot={other} status={line.live ? "work" : "done"} size={18} dot={false} />
         ) : record?.thread ? (
           <Code2 size={16} color={c.ink2} />
         ) : null}
         <T v="meta" color={c.ink2} style={{ fontWeight: "600" }}>
           {name}
         </T>
+        {line.tail ? (
+          <T v="meta" color={c.ink3}>
+            {line.tail}
+          </T>
+        ) : null}
         <ChevronDown size={14} color={c.ink3} style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }} />
       </Pressable>
       {open && record ? (
@@ -175,7 +186,7 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
             </View>
           ) : (
             <T v="meta" color={c.ink3}>
-              {asker ? "Still on it" : `Waiting for ${name}`}
+              {line.wait}
             </T>
           )}
           {other ? (

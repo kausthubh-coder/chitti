@@ -5,6 +5,7 @@
 - Plugins section on Connections (web and Android): each plugin has Turn on / Turn off for all of Chitti, the bots that may use it (`plugin.<id>` in a bot's `apps`), and Allow/Ask/Never per rule group.
 - A bot only gets a plugin's tools while the plugin is on and it has the key. Check with `tools/list` over the bot's MCP endpoint, as `handoff.test.ts` and `t3.test.ts` do.
 - Handoffs: `ask_bot` and `reply_bot`; notes in both chats; the answer reaches the asking bot as a `[bot]` message.
+- Handoffs that stall: when the asked bot's turn ends without `reply_bot`, Chitti reminds it once (`handoff.nudged`); a second silent turn, or Stop on that bot, closes the handoff (`handoff.closed`), the line reads "school didn't answer" and the asking bot is told. Closed ones don't count toward the three. Covered by `apps/server/src/handoff/followUp.test.ts`.
 - T3 Code: `t3_threads`, `t3_thread`, `t3_start`, `t3_send`, `t3_merge` (asks first). The watcher (`chitti.t3.poll()`, every 60 s from `main.ts`) tells the bot when a thread finishes, waits on him, opens a PR, or the PR is merged or closed. Threads bots started are listed in the T3 Code plugin's details.
 
 ## How to get to it (user POV)

@@ -1,53 +1,70 @@
 ---- MODULE Handoff ----
 EXTENDS Naturals
-\* One asking bot, one asked bot. Mirrors apps/server/src/handoff/handoffTools.ts, the note flip in
-\* packages/core/src/state.logic.ts and openHandoffs() in chat.logic.ts. The limit is OPEN_HANDOFFS_PER_BOT = 3.
+\* One asking bot, one asked bot. Mirrors apps/server/src/handoff/handoffTools.ts (ask_bot, reply_bot and
+\* followUpHandoffs), the handoff.* cases in packages/core/src/state.logic.ts and openHandoffs() in chat.logic.ts.
+\* The limit is OPEN_HANDOFFS_PER_BOT = 3. An open handoff is fresh until the asked bot's turn ends without
+\* reply_bot; then it is nudged once. When a turn ends with a nudged one still open, it closes as unanswered.
+\* Stop on the asked bot closes every open one at once. "working" means a turn runs or a message waits for one.
 CONSTANT Limit
-VARIABLES open, asked, askerPaused, answerQueued, answerLost
+VARIABLES fresh, nudged, asked, askerPaused, answerQueued, answerLost
 
-vars == <<open, asked, askerPaused, answerQueued, answerLost>>
+vars == <<fresh, nudged, asked, askerPaused, answerQueued, answerLost>>
 
-Init == open = 0 /\ asked = "idle" /\ askerPaused = FALSE /\ answerQueued = FALSE /\ answerLost = FALSE
+open == fresh + nudged
+
+Init ==
+  /\ fresh = 0 /\ nudged = 0 /\ asked = "idle"
+  /\ askerPaused = FALSE /\ answerQueued = FALSE /\ answerLost = FALSE
 
 BotAsks ==
   /\ open < Limit
-  /\ open' = open + 1 /\ asked' = "working" /\ answerLost' = FALSE
-  /\ UNCHANGED <<askerPaused, answerQueued>>
+  /\ fresh' = fresh + 1 /\ asked' = "working" /\ answerLost' = FALSE
+  /\ UNCHANGED <<nudged, askerPaused, answerQueued>>
 
 AskedBotReplies ==
-  /\ open > 0 /\ asked = "working"
-  /\ open' = open - 1
-  /\ asked' = IF open = 1 THEN "idle" ELSE "working"
+  /\ asked = "working"
+  /\ \/ fresh > 0 /\ fresh' = fresh - 1 /\ UNCHANGED nudged
+     \/ nudged > 0 /\ nudged' = nudged - 1 /\ UNCHANGED fresh
   /\ answerQueued' = (answerQueued \/ askerPaused)
+  /\ answerLost' = FALSE
+  /\ UNCHANGED <<asked, askerPaused>>
+
+AskedBotTurnEnds ==
+  /\ asked = "working"
+  /\ fresh' = 0 /\ nudged' = fresh
+  /\ asked' = IF fresh > 0 THEN "working" ELSE "idle"
+  /\ answerQueued' = (answerQueued \/ (askerPaused /\ nudged > 0))
   /\ answerLost' = FALSE
   /\ UNCHANGED askerPaused
 
-AskedBotFinishesWithoutReply ==
-  /\ asked = "working"
-  /\ asked' = "idle" /\ answerLost' = FALSE
-  /\ UNCHANGED <<open, askerPaused, answerQueued>>
+YouStopAskedBot ==
+  /\ fresh' = 0 /\ nudged' = 0 /\ asked' = "idle"
+  /\ answerQueued' = (answerQueued \/ (askerPaused /\ open > 0))
+  /\ answerLost' = FALSE
+  /\ UNCHANGED askerPaused
 
 YouWriteToAskedBot ==
-  /\ asked = "idle" /\ open > 0
+  /\ asked = "idle"
   /\ asked' = "working" /\ answerLost' = FALSE
-  /\ UNCHANGED <<open, askerPaused, answerQueued>>
+  /\ UNCHANGED <<fresh, nudged, askerPaused, answerQueued>>
 
 AskerPauses ==
   /\ ~askerPaused
   /\ askerPaused' = TRUE /\ answerLost' = FALSE
-  /\ UNCHANGED <<open, asked, answerQueued>>
+  /\ UNCHANGED <<fresh, nudged, asked, answerQueued>>
 
 AskerResumes ==
   /\ askerPaused
   /\ askerPaused' = FALSE /\ answerQueued' = FALSE /\ answerLost' = FALSE
-  /\ UNCHANGED <<open, asked>>
+  /\ UNCHANGED <<fresh, nudged, asked>>
 
+\* A bot cut off mid-turn is resumed; an asked bot with open handoffs and no turn is treated as if its turn ended.
 ChittiRestarts ==
   /\ askerPaused' = FALSE /\ answerQueued' = FALSE /\ answerLost' = answerQueued
-  /\ UNCHANGED <<open, asked>>
+  /\ UNCHANGED <<fresh, nudged, asked>>
 
 Next ==
-  \/ BotAsks \/ AskedBotReplies \/ AskedBotFinishesWithoutReply \/ YouWriteToAskedBot
+  \/ BotAsks \/ AskedBotReplies \/ AskedBotTurnEnds \/ YouStopAskedBot \/ YouWriteToAskedBot
   \/ AskerPauses \/ AskerResumes \/ ChittiRestarts
 
 \* A question another bot holds is being worked on, so "Talking to school…" is true.

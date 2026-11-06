@@ -95,6 +95,7 @@ export class FakeHarness implements Harness {
     const replyTo = /^reply:\s*([\s\S]+)$/i.exec(text);
     const handoff = /^handoff:\s*(\S+)\s*\|\s*(.+)$/im.exec(text);
     const handedTo = /^\[from (\S+), handoff (\S+)\] (.+)$/m.exec(text);
+    const nudged = /^You haven't answered handoff (\S+) from (\S+) yet \("(.*?)"\)/m.exec(text);
     const wondering = /^Kausthubh reacted (❓|👎)/u.exec(request.text);
     if (react && tagged) {
       await callTool(request, "react", { message: tagged[1], emoji: react[1] });
@@ -109,6 +110,13 @@ export class FakeHarness implements Harness {
           : `(${this.name}) Sorry about that. Tell me what to change.`;
     } else if (handoff) {
       reply = await callTool(request, "ask_bot", { bot: handoff[1], task: handoff[2] });
+    } else if (handedTo && /^(silent|late):/.test(handedTo[3]!)) {
+      reply = `(${this.name}) Looking into it.`;
+    } else if (nudged && /^silent:/.test(nudged[3]!)) {
+      reply = `(${this.name}) Still looking.`;
+    } else if (nudged) {
+      await callTool(request, "reply_bot", { handoff: nudged[1], answer: `(${this.name}) Done late: ${nudged[3]}` });
+      reply = `(${this.name}) Sent ${nudged[2]} the answer.`;
     } else if (handedTo) {
       await callTool(request, "reply_bot", { handoff: handedTo[2], answer: `(${this.name}) Done: ${handedTo[3]}` });
       reply = `(${this.name}) Sent ${handedTo[1]} the answer.`;

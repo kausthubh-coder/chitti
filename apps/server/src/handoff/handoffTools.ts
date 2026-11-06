@@ -1,4 +1,5 @@
 import { botName } from "@chitti/core/bots.logic";
+import type { AppState, Handoff, HandoffClosed } from "@chitti/core/protocol";
 import { z } from "zod";
 import { answerForThread, looksLikeKey, threadIdOf } from "../cto/cto.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -6,6 +7,71 @@ import type { PluginGate } from "../plugins/plugins.ts";
 import { defineTool } from "../tools/gateway.ts";
 
 export const OPEN_HANDOFFS_PER_BOT = 3;
+
+const isOpen = (h: Handoff) => !h.answer && !h.closed;
+const openTo = (state: AppState, botId: string) =>
+  Object.values(state.handoffs).filter((h) => h.to === botId && isOpen(h));
+const quote = (task: string) => `"${task.slice(0, 120)}"`;
+
+const askerOf = (h: Pick<Handoff, "from" | "thread">) => (h.thread ? `the ${h.thread.project} thread` : h.from);
+
+export const nudgeText = (h: Handoff) =>
+  `You haven't answered handoff ${h.id} from ${askerOf(h)} yet (${quote(h.task)}). Answer it now with reply_bot and handoff ${h.id}, even if the answer is that you can't do it. If this turn ends without that, ${askerOf(h)} is told you didn't answer.`;
+
+export const closedText = (h: Handoff, reason: HandoffClosed) =>
+  reason === "stopped"
+    ? `Handoff ${h.id} to ${h.to} is closed: Kausthubh stopped ${h.to} before it answered (${quote(h.task)}). Don't ask ${h.to} again unless he says so.`
+    : `Handoff ${h.id} to ${h.to} is closed: ${h.to} didn't answer (${quote(h.task)}), even after a reminder. If Kausthubh was waiting on it, tell him in one short line.`;
+
+export const closedForThread = (botName: string, h: Handoff, reason: HandoffClosed) =>
+  `[Chitti] Re: "${h.task.length > 120 ? `${h.task.slice(0, 119)}…` : h.task}"\n\n${
+    reason === "stopped"
+      ? `Kausthubh stopped ${botName} before it answered, so this request is closed. Don't ask again unless he says so.`
+      : `${botName} didn't answer, even after a reminder, so this request is closed. Ask again if you still need it, or ask Kausthubh.`
+  }`;
+
+export function followUpHandoffs(deps: {
+  log: EventLog;
+  tell: (botId: string, text: string) => void;
+  toThread: (threadId: string, text: string) => Promise<void>;
+  report?: (line: string) => void;
+}) {
+  const { log, tell } = deps;
+  const close = (h: Handoff, reason: HandoffClosed) => {
+    log.append({ type: "handoff.closed", handoffId: h.id, reason });
+    const threadId = h.thread ? threadIdOf(h.from) : "";
+    if (!h.thread) tell(h.from, closedText(h, reason));
+    else if (threadId) {
+      const bot = log.state().bots[h.to]?.bot;
+      deps
+        .toThread(threadId, closedForThread(bot ? botName(bot) : h.to, h, reason))
+        .catch((error) => deps.report?.(`couldn't tell thread ${threadId} handoff ${h.id} closed: ${error}`));
+    }
+  };
+  const turnEnded = (botId: string) => {
+    const open = openTo(log.state(), botId);
+    for (const h of open.filter((o) => o.nudgedAt !== null)) close(h, "unanswered");
+    const nudge = open.filter((o) => o.nudgedAt === null);
+    for (const h of nudge) log.append({ type: "handoff.nudged", handoffId: h.id });
+    if (nudge.length) tell(botId, nudge.map(nudgeText).join("\n\n"));
+  };
+  log.subscribe((event) => {
+    if (event.type === "turn.ended") turnEnded(event.botId);
+  });
+  return {
+    stopped(botId: string) {
+      for (const h of openTo(log.state(), botId)) close(h, "stopped");
+    },
+    restarted(resuming: readonly string[]) {
+      const idle = new Set(
+        Object.values(log.state().handoffs)
+          .filter(isOpen)
+          .map((h) => h.to),
+      );
+      for (const botId of idle) if (!resuming.includes(botId)) turnEnded(botId);
+    },
+  };
+}
 
 export function handoffTools(deps: {
   log: EventLog;
@@ -15,8 +81,7 @@ export function handoffTools(deps: {
   newId: () => string;
 }) {
   const { log, gate, tell, newId } = deps;
-  const openFrom = (botId: string) => Object.values(log.state().handoffs).filter((h) => h.from === botId && !h.answer);
-  const openTo = (botId: string) => Object.values(log.state().handoffs).filter((h) => h.to === botId && !h.answer);
+  const openFrom = (botId: string) => Object.values(log.state().handoffs).filter((h) => h.from === botId && isOpen(h));
 
   const askBot = defineTool({
     name: "ask_bot",
@@ -59,7 +124,7 @@ export function handoffTools(deps: {
 
   const replyBot = defineTool({
     name: "reply_bot",
-    available: (botId) => openTo(botId).length > 0,
+    available: (botId) => openTo(log.state(), botId).length > 0,
     description:
       "Send your answer back to a bot that handed you a task with ask_bot. Give the handoff id from its message. Include exact facts (dates, links, names) and anything still waiting on Kausthubh.",
     input: z.object({
@@ -70,11 +135,12 @@ export function handoffTools(deps: {
       const h = log.state().handoffs[handoff];
       if (!h || h.to !== botId)
         return `No open handoff ${handoff} for you. Open ones: ${
-          openTo(botId)
-            .map((o) => `${o.id} from ${o.thread ? `the ${o.thread.project} thread` : o.from}`)
+          openTo(log.state(), botId)
+            .map((o) => `${o.id} from ${askerOf(o)}`)
             .join(", ") || "none"
         }.`;
-      if (h.answer) return `You already answered ${h.from} on that one.`;
+      if (h.answer) return `You already answered ${askerOf(h)} on that one.`;
+      if (h.closed) return `That handoff is closed, and ${askerOf(h)} was told you didn't answer.`;
       if (h.thread) {
         if (looksLikeKey(answer))
           return "That answer looks like it holds a key, token or password. Put the secret where it belongs (the service's environment settings) and tell the thread it's set, without the value.";
