@@ -1,7 +1,11 @@
 import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
 
-export type ToolRole = "manager" | "worker";
+export type ToolRole = "manager" | "worker" | "thread";
+
+export const THREAD_CALLER = "t3:";
 
 export type ToolContext = { botId: string; signal: AbortSignal };
 
@@ -10,6 +14,7 @@ export type Tool<S extends z.ZodType = z.ZodType> = {
   description: string;
   input: S;
   managerOnly?: boolean;
+  forThreads?: boolean;
   available?: (botId: string) => boolean;
   run(args: z.infer<S>, ctx: ToolContext): Promise<string>;
 };
@@ -20,12 +25,13 @@ type RpcMessage = { jsonrpc?: string; id?: number | string | null; method?: stri
 
 export type ToolGateway = ReturnType<typeof createToolGateway>;
 
-export function createToolGateway(baseUrl: string, tools: Tool[]) {
+export function createToolGateway(baseUrl: string, tools: Tool[], threadToken: string | null = null) {
   const byName = new Map(tools.map((t) => [t.name, t]));
   const tokens = new Map<string, { botId: string; role: ToolRole }>();
   const tokenOf = new Map<string, string>();
   const offers = (t: Tool, botId: string, role: ToolRole) =>
-    (role === "manager" || !t.managerOnly) && (t.available?.(botId) ?? true);
+    (role === "thread" ? t.forThreads === true : !t.forThreads && (role === "manager" || !t.managerOnly)) &&
+    (t.available?.(botId) ?? true);
 
   function endpoint(botId: string, role: ToolRole = "manager") {
     let token = tokenOf.get(`${role}:${botId}`);
@@ -44,7 +50,10 @@ export function createToolGateway(baseUrl: string, tools: Tool[]) {
           protocolVersion: String(message.params?.protocolVersion ?? "2025-06-18"),
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "chitti", version: "0.1.0" },
-          instructions: "Chitti's tools: ask Kausthubh questions and approvals, remember facts, sign in to sites.",
+          instructions:
+            role === "thread"
+              ? "Chitti runs Kausthubh's bots. Ask his CTO bot to do things in the services his projects use (databases, hosting, DNS, analytics, auth, payments, dashboards) instead of asking him."
+              : "Chitti's tools: ask Kausthubh questions and approvals, remember facts, sign in to sites.",
         };
       case "ping":
         return {};
@@ -85,10 +94,21 @@ export function createToolGateway(baseUrl: string, tools: Tool[]) {
   }
 
   async function handle(req: Request): Promise<Response> {
-    if (req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
     const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
     const caller = tokens.get(token);
     if (!caller) return new Response("unknown bot token", { status: 401 });
+    return serve(req, caller);
+  }
+
+  async function handleThread(req: Request): Promise<Response> {
+    const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+    if (!threadToken || token !== threadToken) return new Response("unknown thread token", { status: 401 });
+    const threadId = req.headers.get("x-t3-thread")?.trim() ?? "";
+    return serve(req, { botId: `${THREAD_CALLER}${threadId}`, role: "thread" });
+  }
+
+  async function serve(req: Request, caller: { botId: string; role: ToolRole }): Promise<Response> {
+    if (req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
     const body = (await req.json()) as RpcMessage | RpcMessage[];
     const batch = Array.isArray(body) ? body : [body];
     const replies = [];
@@ -109,5 +129,14 @@ export function createToolGateway(baseUrl: string, tools: Tool[]) {
     return Response.json(Array.isArray(body) ? replies : replies[0]);
   }
 
-  return { endpoint, handle, tools: () => tools.map((t) => t.name) };
+  return { endpoint, handle, handleThread, tools: () => tools.map((t) => t.name) };
+}
+
+export function threadToken(home: string) {
+  const file = join(home, "t3-mcp-token");
+  if (!existsSync(file)) {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(file, `${randomBytes(24).toString("hex")}\n`, { mode: 0o600 });
+  }
+  return readFileSync(file, "utf8").trim();
 }

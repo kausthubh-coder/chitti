@@ -16,6 +16,7 @@ import { chatTools } from "./chat/chatTools.ts";
 import { decide } from "./commands/commands.logic.ts";
 import type { Executor } from "./connections/executor.ts";
 import { gatewayTools } from "./connections/gatewayTools.ts";
+import { ctoTools } from "./cto/ctoTools.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import { handoffTools } from "./handoff/handoffTools.ts";
 import type { Harness } from "./harness/harness.ts";
@@ -52,7 +53,7 @@ import { chatgptExtension } from "./screen/chatgptExtension.ts";
 import { snapshot } from "./screen/screen.ts";
 import { createT3, type T3Options } from "./t3/t3.ts";
 import { t3Tools } from "./t3/t3Tools.ts";
-import { createToolGateway } from "./tools/gateway.ts";
+import { createToolGateway, threadToken } from "./tools/gateway.ts";
 import { openLedger } from "./usage/ledger.ts";
 import { usageView } from "./usage/usageView.ts";
 
@@ -225,33 +226,49 @@ export function createChitti(options: AppOptions) {
     runner.send(botId, text);
   };
   const t3 = options.t3 ? createT3(options.t3, { log, tell: tellBot, report: options.report }) : null;
-  const gateway = createToolGateway(options.toolsBaseUrl, [
-    ...handoffTools({ log, gate, tell: tellBot, newId }),
-    ...t3Tools({ log, gate, t3: () => t3 }),
-    ...cards.tools,
-    ...botTools(log, runner),
-    ...chatTools(log, newId),
-    ...memoryTools(log, newId),
-    ...routineTools(log, newId),
-    ...callTools(() => calls),
-    ...gatewayTools(log, cards, options.executor ?? null, newId),
-    ...phoneTools(() => phone),
-    ...(options.kriyan
-      ? plannerTools({
-          kriyan: options.kriyan.client,
-          auth: options.kriyan.auth,
-          openSignIn: async (url, botId) => {
-            const chrome = await browsers.chromeFor(botId);
-            await chrome.open(url);
-          },
-          callbackBase: options.publicUrl ?? options.toolsBaseUrl,
-          log,
-          linksFile: join(options.home, "kriyan-links.json"),
-          newId,
-        })
-      : []),
-    ...(signIns?.tools ?? []),
-  ]);
+  const deliverToThread = async (threadId: string, text: string) => {
+    if (!t3) throw new Error("T3 Code isn't set up on this Mac");
+    await t3.deliver(threadId, text);
+  };
+  const gateway = createToolGateway(
+    options.toolsBaseUrl,
+    [
+      ...handoffTools({ log, gate, tell: tellBot, toThread: deliverToThread, newId }),
+      ...t3Tools({ log, gate, t3: () => t3 }),
+      ...ctoTools({
+        log,
+        gate,
+        threadTitle: (threadId) => (t3 ? t3.title(threadId) : Promise.reject(new Error("no T3 Code"))),
+        tell: tellBot,
+        dispatch: (command) => dispatch(newId(), command),
+        newId,
+      }),
+      ...cards.tools,
+      ...botTools(log, runner),
+      ...chatTools(log, newId),
+      ...memoryTools(log, newId),
+      ...routineTools(log, newId),
+      ...callTools(() => calls),
+      ...gatewayTools(log, cards, options.executor ?? null, newId),
+      ...phoneTools(() => phone),
+      ...(options.kriyan
+        ? plannerTools({
+            kriyan: options.kriyan.client,
+            auth: options.kriyan.auth,
+            openSignIn: async (url, botId) => {
+              const chrome = await browsers.chromeFor(botId);
+              await chrome.open(url);
+            },
+            callbackBase: options.publicUrl ?? options.toolsBaseUrl,
+            log,
+            linksFile: join(options.home, "kriyan-links.json"),
+            newId,
+          })
+        : []),
+      ...(signIns?.tools ?? []),
+    ],
+    threadToken(options.home),
+  );
 
   const browserStreams = createBrowserStreams({
     browsers,

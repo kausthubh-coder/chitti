@@ -5,7 +5,7 @@ import { summarize } from "@chitti/core/state.logic";
 import { BlurTargetView } from "expo-blur";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Monitor, Phone } from "lucide-react-native";
+import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor, Phone } from "lucide-react-native";
 import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
@@ -138,7 +138,11 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
             {label}
           </T>
         </Pulse>
-        {other ? <Avatar bot={other} status={handoff.answered ? "done" : "work"} size={18} dot={false} /> : null}
+        {other ? (
+          <Avatar bot={other} status={handoff.answered ? "done" : "work"} size={18} dot={false} />
+        ) : record?.thread ? (
+          <Code2 size={16} color={c.ink2} />
+        ) : null}
         <T v="meta" color={c.ink2} style={{ fontWeight: "600" }}>
           {name}
         </T>

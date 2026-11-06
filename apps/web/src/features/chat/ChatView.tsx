@@ -2,7 +2,7 @@ import { botName } from "@chitti/core/bots.logic";
 import { activity, firstUnread, isTalk, placeItems, receipt, stepsLine, type Talk } from "@chitti/core/chat.logic";
 import type { BotState, ChatItem, Live, NoteHandoff } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
-import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Monitor, Phone } from "lucide-react";
+import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor, Phone } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
@@ -34,7 +34,11 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
     <div className={`handoff${open ? " open" : ""}`}>
       <button type="button" className="note hand" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className={handoff.answered ? undefined : "shimmer"}>{label}</span>
-        {other ? <Avatar bot={other} status={handoff.answered ? "done" : "work"} size={18} dot={false} /> : null}
+        {other ? (
+          <Avatar bot={other} status={handoff.answered ? "done" : "work"} size={18} dot={false} />
+        ) : record?.thread ? (
+          <Code2 className="i s" aria-hidden />
+        ) : null}
         <b>{name}</b>
         <ChevronDown className="i s chev" />
       </button>

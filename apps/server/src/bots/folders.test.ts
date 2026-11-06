@@ -12,7 +12,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BotTemplate } from "@chitti/core/protocol";
-import { BUILT_IN_SKILLS, builtInSkillNames, ensureBotFolder, OWN_NOTES_HEADING, TEMPLATES } from "./folders.ts";
+import {
+  BUILT_IN_SKILLS,
+  builtInSkillNames,
+  ensureBotFolder,
+  OWN_NOTES_HEADING,
+  PLUGIN_SKILLS,
+  TEMPLATES,
+} from "./folders.ts";
 
 const bot = {
   id: "school",
@@ -158,4 +165,17 @@ test("a bot made from a template gets the template's skills, restored when the c
 
   const plain = ensureBotFolder(home, { ...bot, id: "inbox" });
   expect(existsSync(join(plain, ".agents", "skills", "coursework"))).toBe(false);
+});
+
+test("the CTO bot gets the CTO skills, and they leave when CTO is taken off", () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-folder-"));
+  const cto = { ...bot, id: "potibo", apps: ["github", "plugin.cto"] };
+  const skills = join(ensureBotFolder(home, cto), ".agents", "skills");
+  for (const name of ["bot-access", "services", "thread-requests"])
+    expect(readFileSync(join(skills, name, "SKILL.md"), "utf8")).toBe(
+      readFileSync(join(PLUGIN_SKILLS, "cto", name, "SKILL.md"), "utf8"),
+    );
+  ensureBotFolder(home, { ...cto, apps: ["github"] });
+  expect(readdirSync(skills).sort()).toEqual(builtInSkillNames());
+  expect(existsSync(join(ensureBotFolder(home, bot), ".agents", "skills", "services"))).toBe(false);
 });

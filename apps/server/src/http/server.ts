@@ -99,6 +99,10 @@ export function startHttp(opts: {
         server.timeout(req, 0);
         return chitti.gateway.handle(req);
       }
+      if (url.pathname === "/mcp/t3") {
+        server.timeout(req, 0);
+        return chitti.gateway.handleThread(req);
+      }
       if (url.pathname === "/api/health") {
         const state = chitti.log.state();
         const busy = Object.values(state.bots)

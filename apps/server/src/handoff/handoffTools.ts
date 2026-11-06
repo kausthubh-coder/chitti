@@ -1,4 +1,6 @@
+import { botName } from "@chitti/core/bots.logic";
 import { z } from "zod";
+import { answerForThread, looksLikeKey, threadIdOf } from "../cto/cto.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { PluginGate } from "../plugins/plugins.ts";
 import { defineTool } from "../tools/gateway.ts";
@@ -9,6 +11,7 @@ export function handoffTools(deps: {
   log: EventLog;
   gate: PluginGate;
   tell: (botId: string, text: string) => void;
+  toThread: (threadId: string, text: string) => Promise<void>;
   newId: () => string;
 }) {
   const { log, gate, tell, newId } = deps;
@@ -68,10 +71,24 @@ export function handoffTools(deps: {
       if (!h || h.to !== botId)
         return `No open handoff ${handoff} for you. Open ones: ${
           openTo(botId)
-            .map((o) => `${o.id} from ${o.from}`)
+            .map((o) => `${o.id} from ${o.thread ? `the ${o.thread.project} thread` : o.from}`)
             .join(", ") || "none"
         }.`;
       if (h.answer) return `You already answered ${h.from} on that one.`;
+      if (h.thread) {
+        if (looksLikeKey(answer))
+          return "That answer looks like it holds a key, token or password. Put the secret where it belongs (the service's environment settings) and tell the thread it's set, without the value.";
+        const threadId = threadIdOf(h.from);
+        const me = log.state().bots[botId]?.bot;
+        if (threadId)
+          try {
+            await deps.toThread(threadId, answerForThread(me ? botName(me) : botId, h, answer));
+          } catch (error) {
+            return `Couldn't reach the ${h.thread.project} thread: ${error instanceof Error ? error.message : error}. Try again in a minute.`;
+          }
+        log.append({ type: "handoff.answered", handoffId: h.id, text: answer });
+        return `Sent to the ${h.thread.project} thread.`;
+      }
       log.append({ type: "handoff.answered", handoffId: h.id, text: answer });
       tell(h.from, `[${botId}] Answer to your handoff ${h.id} ("${h.task.slice(0, 120)}"):\n${answer}`);
       return `Sent to ${h.from}.`;

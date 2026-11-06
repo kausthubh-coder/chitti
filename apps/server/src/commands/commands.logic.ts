@@ -1,6 +1,7 @@
 import { botName } from "@chitti/core/bots.logic";
 import { isTalk, myReaction, quoteOf } from "@chitti/core/chat.logic";
 import { answerProblem, hasFields, typedAnswers } from "@chitti/core/dynamicCard.logic";
+import { botMayUsePlugin } from "@chitti/core/plugins.logic";
 import {
   type AppState,
   BotColor,
@@ -18,6 +19,12 @@ import { pagePath } from "../pages/pages.logic.ts";
 
 export class Rejected extends Error {}
 
+function oneCto(state: AppState, botId: string, apps: readonly string[]) {
+  if (!botMayUsePlugin(apps, "cto")) return;
+  const other = Object.values(state.bots).find((s) => s.bot.id !== botId && botMayUsePlugin(s.bot.apps, "cto"));
+  if (other) throw new Rejected(`${botName(other.bot)} is already the CTO. Take CTO off it first.`);
+}
+
 export function decide(state: AppState, command: Command, now: number, newId: () => string): EventBody[] {
   const bot = (id: string) => {
     const s = state.bots[id];
@@ -27,6 +34,7 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
   switch (command.type) {
     case "bot.create": {
       if (command.id === TEAM) throw new Rejected("That name is reserved for Everyone memory.");
+      oneCto(state, command.id, command.apps);
       if (state.bots[command.id]) throw new Rejected(`There's already a bot named ${command.id}.`);
       for (const source of command.memoryFrom ?? []) bot(source);
       const count = Object.keys(state.bots).length;
@@ -53,6 +61,7 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
     }
     case "bot.update": {
       bot(command.botId);
+      if (command.patch.apps) oneCto(state, command.botId, command.patch.apps);
       const name = command.patch.name?.trim();
       if (name === undefined) return [{ type: "bot.updated", botId: command.botId, patch: command.patch }];
       const others = Object.values(state.bots)
