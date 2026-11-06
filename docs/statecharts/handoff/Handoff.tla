@@ -59,14 +59,21 @@ AskerResumes ==
   /\ UNCHANGED <<fresh, nudged, asked>>
 
 \* A bot cut off mid-turn is resumed; an asked bot with open handoffs and no turn is treated as if its turn ended.
-\* The runner's queue is in the event log, so at startup pickUp() hands what waited to the asker.
+\* The runner's queue is in the event log, so a waiting answer survives the restart (answerQueued' = answerQueued);
+\* pickUp() then hands it to the asker. An answer is lost when a restart drops it from the queue.
 ChittiRestarts ==
-  /\ askerPaused' = FALSE /\ answerQueued' = FALSE /\ answerLost' = FALSE
+  /\ askerPaused' = FALSE /\ answerQueued' = answerQueued
+  /\ answerLost' = (answerQueued /\ ~answerQueued')
   /\ UNCHANGED <<fresh, nudged, asked>>
+
+AskerPicksUp ==
+  /\ answerQueued /\ ~askerPaused
+  /\ answerQueued' = FALSE /\ answerLost' = FALSE
+  /\ UNCHANGED <<fresh, nudged, asked, askerPaused>>
 
 Next ==
   \/ BotAsks \/ AskedBotReplies \/ AskedBotTurnEnds \/ YouStopAskedBot \/ YouWriteToAskedBot
-  \/ AskerPauses \/ AskerResumes \/ ChittiRestarts
+  \/ AskerPauses \/ AskerResumes \/ ChittiRestarts \/ AskerPicksUp
 
 \* A question another bot holds is being worked on, so "Talking to school…" is true.
 NoStuckQuestion == open > 0 => asked = "working"

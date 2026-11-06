@@ -20,7 +20,7 @@ stateDiagram-v2
   s1 --> s3: you press Stop on school [errands is paused] or school replies [errands is paused]
   s2 --> s1: school replies
   s2 --> s3: school's turn ends again with no reply: "school didn't answer" [errands is paused] or you press Stop on school [errands is paused] or school replies [errands is paused]
-  s3 --> s0: errands resumes or Chitti restarts and hands errands the news
+  s3 --> s0: errands resumes or Chitti hands errands the news
   s3 --> s1: errands asks
   class s0 tan
   class s1 orange

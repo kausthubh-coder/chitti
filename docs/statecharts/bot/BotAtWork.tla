@@ -21,10 +21,14 @@ Init ==
 Starts == manager' = "run" /\ manager # "run"
 Told(c) == IF Starts THEN FALSE ELSE c
 StopKept == stopLogged /\ ~Starts /\ (manager' # "none" \/ worker' # "none")
+\* A queued message or a held report is lost when it leaves the queue without the manager taking it.
+Delivered == manager' = "run" \/ queued'
+MessageGone == queued /\ ~queued' /\ ~Delivered
+ReportGone == held /\ ~held' /\ ~Delivered
 Bookkeeping(c) ==
   /\ cutOffUntold' = Told(c)
   /\ stopLogged' = StopKept
-  /\ reportLost' = FALSE /\ messageLost' = FALSE
+  /\ messageLost' = MessageGone
 
 \* drain() once the manager slot is free and the bot isn't paused
 Drained(m, q, p) ==
@@ -38,19 +42,19 @@ YouSend ==
   /\ stopped' = FALSE
   /\ LET s == Sent(manager, pausedFor) IN manager' = s.m /\ queued' = s.q
   /\ UNCHANGED <<worker, held, pausedFor, wake, youHold, otherHolds>>
-  /\ Bookkeeping(cutOffUntold)
+  /\ Bookkeeping(cutOffUntold) /\ reportLost' = ReportGone
 
 ManagerStartsWorker ==
   /\ manager = "run" /\ worker = "none" /\ pausedFor = {}
   /\ worker' = "run"
   /\ UNCHANGED <<manager, queued, held, pausedFor, wake, youHold, otherHolds, stopped>>
-  /\ Bookkeeping(cutOffUntold)
+  /\ Bookkeeping(cutOffUntold) /\ reportLost' = ReportGone
 
 ManagerEndsTurn ==
   /\ manager \in {"run", "abort"}
   /\ LET d == Drained("none", queued, pausedFor) IN manager' = d.m /\ queued' = d.q
   /\ UNCHANGED <<worker, held, pausedFor, wake, youHold, otherHolds, stopped>>
-  /\ Bookkeeping(cutOffUntold)
+  /\ Bookkeeping(cutOffUntold) /\ reportLost' = ReportGone
 
 \* A report while the bot isn't paused is held, then delivered with send()
 ReportSent ==
@@ -62,14 +66,14 @@ WorkerReports ==
   /\ worker' = "none"
   /\ ReportSent
   /\ UNCHANGED <<held, pausedFor, wake, youHold, otherHolds, stopped>>
-  /\ Bookkeeping(cutOffUntold)
+  /\ Bookkeeping(cutOffUntold) /\ reportLost' = ReportGone
 
 \* An interrupted report during a pause is dropped: the cut-off note says the job was stopped.
 WorkerStopsWhilePaused ==
   /\ worker = "abort" /\ pausedFor # {}
   /\ worker' = "none"
   /\ UNCHANGED <<manager, queued, held, pausedFor, wake, youHold, otherHolds, stopped>>
-  /\ Bookkeeping(cutOffUntold)
+  /\ Bookkeeping(cutOffUntold) /\ reportLost' = ReportGone
 
 \* A completed report during a pause is held for resume(), and its job leaves the cut-off list.
 WorkerFinishedAnyway ==
@@ -77,20 +81,21 @@ WorkerFinishedAnyway ==
   /\ worker' = "none" /\ held' = TRUE
   /\ UNCHANGED <<manager, queued, pausedFor, wake, youHold, otherHolds, stopped>>
   /\ Bookkeeping(FALSE)
+  /\ reportLost' = ~held' 
 
 WorkerStopReportArrives ==
   /\ worker = "abort" /\ pausedFor = {}
   /\ worker' = "none"
   /\ ReportSent
   /\ UNCHANGED <<held, pausedFor, wake, youHold, otherHolds, stopped>>
-  /\ Bookkeeping(cutOffUntold)
+  /\ Bookkeeping(cutOffUntold) /\ reportLost' = ReportGone
 
 QuietWorkerEnds ==
   /\ worker = "quiet"
   /\ worker' = "none"
   /\ LET d == Drained(manager, queued, pausedFor) IN manager' = d.m /\ queued' = d.q
   /\ UNCHANGED <<held, pausedFor, wake, youHold, otherHolds, stopped>>
-  /\ Bookkeeping(cutOffUntold)
+  /\ Bookkeeping(cutOffUntold) /\ reportLost' = ReportGone
 
 \* abortAll(): running manager and workers get the abort; the running workers' tasks join the cut-off list
 Aborted(x) == IF x = "run" THEN "abort" ELSE x
@@ -106,7 +111,7 @@ YouTakeOver ==
   /\ manager' = Aborted(manager) /\ worker' = Aborted(worker)
   /\ Paused("you", Busy /\ ~stopLogged)
   /\ UNCHANGED <<queued, held, otherHolds, stopped>>
-  /\ Bookkeeping(cutOffUntold \/ worker = "run")
+  /\ Bookkeeping(cutOffUntold \/ worker = "run") /\ reportLost' = ReportGone
 
 \* resume() once the last blocker is free: held reports, plus the back line when it was working
 Resumed ==
@@ -130,29 +135,29 @@ YouGiveBack ==
   /\ youHold' = FALSE
   /\ Freed("you")
   /\ UNCHANGED <<worker, otherHolds, stopped>>
-  /\ Bookkeeping(cutOffUntold)
+  /\ Bookkeeping(cutOffUntold) /\ reportLost' = ReportGone
 
 OtherTakesApps ==
   /\ ~otherHolds
   /\ otherHolds' = TRUE
   /\ UNCHANGED <<manager, worker, queued, held, pausedFor, wake, youHold, stopped>>
-  /\ Bookkeeping(cutOffUntold)
+  /\ Bookkeeping(cutOffUntold) /\ reportLost' = ReportGone
 
 OtherFreesApps ==
   /\ otherHolds
   /\ otherHolds' = FALSE
   /\ Freed("other")
   /\ UNCHANGED <<worker, youHold, stopped>>
-  /\ Bookkeeping(cutOffUntold)
+  /\ Bookkeeping(cutOffUntold) /\ reportLost' = ReportGone
 
 BotNeedsApps ==
   /\ (manager = "run" \/ worker = "run") /\ otherHolds /\ "other" \notin pausedFor
   /\ manager' = Aborted(manager) /\ worker' = Aborted(worker)
   /\ Paused("other", TRUE)
   /\ UNCHANGED <<queued, held, youHold, otherHolds, stopped>>
-  /\ Bookkeeping(cutOffUntold \/ worker = "run")
+  /\ Bookkeeping(cutOffUntold \/ worker = "run") /\ reportLost' = ReportGone
 
-\* The composer shows Stop only during a turn. stop() clears the queue and held reports, quiets the workers,
+\* The composer shows Stop only during a turn. On purpose, stop() drops the queue and held reports, quiets the workers,
 \* cancels the pause's wake-up and records the Stop on the turn.
 YouPressStop ==
   /\ Busy
@@ -174,7 +179,8 @@ ChittiRestarts ==
      /\ youHold' = FALSE /\ otherHolds' = FALSE
      /\ cutOffUntold' = (cutOffUntold /\ waiting = 0)
      /\ stopLogged' = FALSE /\ stopped' = stopped
-     /\ reportLost' = FALSE /\ messageLost' = FALSE
+     /\ messageLost' = (queued /\ ~(queued' \/ (manager' = "run" /\ ~resumes)))
+     /\ reportLost' = (held /\ ~(queued' \/ (manager' = "run" /\ ~resumes /\ ~queued)))
 
 Next ==
   \/ YouSend \/ ManagerStartsWorker \/ ManagerEndsTurn \/ WorkerReports
