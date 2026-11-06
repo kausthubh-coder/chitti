@@ -12,6 +12,8 @@ export const withoutTags = (text: string) =>
     )
     .trim();
 
+export const liveWithoutTags = (text: string) => withoutTags(text.replace(/\[(m(s(g( [0-9a-z-]{0,40})?)?)?)?$/i, ""));
+
 export function findTalk(s: BotState, tag: string): Talk | null {
   const short = tag
     .trim()

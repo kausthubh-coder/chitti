@@ -230,3 +230,55 @@ test("the live card follows what a bot is doing as its steps come in, and an unc
   push.stop();
   log.close();
 }, 10_000);
+
+test("a token FCM calls unregistered removes its device, and it stays removed after a restart", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite");
+  const log = openEventLog(path);
+  log.append({
+    type: "device.registered",
+    device: { id: "android-real-phone", name: "Pixel 9", platform: "android", pushToken: "live-tok", at: 1 },
+  });
+  log.append({
+    type: "device.registered",
+    device: { id: "android-emulator-1", name: "sdk_gphone64", platform: "android", pushToken: "dead-tok", at: 2 },
+  });
+  const tried: string[] = [];
+  const fcm = {
+    project: "test",
+    send: async (token: string) => {
+      tried.push(token);
+      return token === "dead-tok" ? ("unregistered" as const) : ("sent" as const);
+    },
+  };
+  const push = startPush(log, fcm);
+  await push.wakePhone();
+  expect(tried).toEqual(["live-tok", "dead-tok"]);
+  expect(Object.keys(log.state().devices)).toEqual(["android-real-phone"]);
+  push.stop();
+  log.close();
+
+  const reopened = openEventLog(path);
+  const again = startPush(reopened, fcm);
+  tried.length = 0;
+  await again.wakePhone();
+  expect(tried).toEqual(["live-tok"]);
+  again.stop();
+  reopened.close();
+});
+
+test("a phone that registered a fresh token while the old one was failing keeps its device", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
+  const device = { id: "android-real-phone", name: "Pixel 9", platform: "android" as const, at: 1 };
+  log.append({ type: "device.registered", device: { ...device, pushToken: "old-tok" } });
+  const push = startPush(log, {
+    project: "test",
+    send: async () => {
+      log.append({ type: "device.registered", device: { ...device, pushToken: "new-tok", at: 2 } });
+      return "unregistered";
+    },
+  });
+  await push.wakePhone();
+  expect(log.state().devices["android-real-phone"]?.pushToken).toBe("new-tok");
+  push.stop();
+  log.close();
+});

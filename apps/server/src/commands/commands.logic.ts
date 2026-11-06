@@ -226,6 +226,9 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       return [{ type: "routine.removed", routineId: command.routineId }];
     case "device.register":
       return [{ type: "device.registered", device: { ...command.device, at: now } }];
+    case "device.remove":
+      if (!state.devices[command.deviceId]) throw new Rejected("That device is gone.");
+      return [{ type: "device.removed", deviceId: command.deviceId, reason: "removed" }];
     case "plugin.set":
       return [{ type: "plugin.set", plugin: command.plugin, on: command.on }];
     case "rule.set":

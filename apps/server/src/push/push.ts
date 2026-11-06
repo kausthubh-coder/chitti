@@ -13,15 +13,13 @@ import type { FcmSender } from "./fcm.ts";
 export const ACTIVITY_DEBOUNCE_MS = 2500;
 
 export function startPush(log: EventLog, fcm: FcmSender | null, report: (line: string) => void = () => {}) {
-  const tokens = () =>
-    Object.values(log.state().devices).flatMap((d) => (d.platform === "android" && d.pushToken ? [d.pushToken] : []));
-  const dead = new Set<string>();
+  const phones = () => Object.values(log.state().devices).filter((d) => d.platform === "android" && d.pushToken);
   async function send(data: Record<string, string>, collapse?: string) {
     if (!fcm) return;
-    for (const token of tokens()) {
-      if (dead.has(token)) continue;
-      const result = await fcm.send(token, data, collapse).catch(() => "failed" as const);
-      if (result === "unregistered") dead.add(token);
+    for (const phone of phones()) {
+      const result = await fcm.send(phone.pushToken!, data, collapse).catch(() => "failed" as const);
+      if (result === "unregistered" && log.state().devices[phone.id]?.pushToken === phone.pushToken)
+        log.append({ type: "device.removed", deviceId: phone.id, reason: "unregistered" });
       if (result === "failed") report("FCM send failed");
     }
   }

@@ -620,6 +620,7 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("t3.thread"), thread: T3Thread }),
   z.object({ type: z.literal("tool.used"), use: ToolUse }),
   z.object({ type: z.literal("device.registered"), device: Device }),
+  z.object({ type: z.literal("device.removed"), deviceId: z.string(), reason: z.enum(["removed", "unregistered"]) }),
   z.object({
     type: z.literal("work.started"),
     botId: z.string(),
@@ -750,6 +751,7 @@ export const Command = z.discriminatedUnion("type", [
     botId: z.string().nullable().optional(),
   }),
   z.object({ type: z.literal("device.register"), device: Device.omit({ at: true }) }),
+  z.object({ type: z.literal("device.remove"), deviceId: z.string() }),
   z.object({ type: z.literal("chat.react"), botId: z.string(), itemId: z.string(), emoji: Emoji.nullable() }),
   z.object({ type: z.literal("call.end"), botId: z.string(), callId: z.string() }),
   z.object({ type: z.literal("call.decline"), botId: z.string(), callId: z.string() }),

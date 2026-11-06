@@ -1,5 +1,6 @@
 import { APPS, DESKTOP, type HarnessName, type Live, type QueuedMessage, type Step } from "@chitti/core/protocol";
 import type { VoiceThread } from "../calls/voice.ts";
+import { liveWithoutTags, withoutTags } from "../chat/chat.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Harness, Limits, ToolServer, TurnResult } from "../harness/harness.ts";
 import type { Leases } from "../leases/leases.ts";
@@ -336,13 +337,13 @@ export function createRunner(deps: RunnerDeps) {
           case "text": {
             const id = itemFor(event.itemId);
             if (!event.done) {
-              deps.live({ botId, itemId: id, text: event.text });
+              deps.live({ botId, itemId: id, text: liveWithoutTags(event.text) });
               return;
             }
             trail.split();
             log.append({
               type: "item.added",
-              item: { kind: "bot", id, botId, at: Date.now(), text: event.text.trim(), harness },
+              item: { kind: "bot", id, botId, at: Date.now(), text: withoutTags(event.text), harness },
             });
             deps.live({ botId, itemId: id, text: null });
             return;

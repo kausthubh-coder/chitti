@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { BotState, ChatItem } from "@chitti/core/protocol";
-import { findTalk, forModel, withoutTags } from "./chat.logic.ts";
+import { findTalk, forModel, liveWithoutTags, withoutTags } from "./chat.logic.ts";
 
 const bot = {
   id: "inbox",
@@ -89,6 +89,14 @@ test("tags come out of text without touching anything else", () => {
   expect(withoutTags("Booked it [msg 1a2b3c4d].")).toBe("Booked it.");
   expect(withoutTags("Re [msg 1a2b3c4d] the dentist:\n\n    code  stays")).toBe("Re the dentist:\n\n    code  stays");
   expect(withoutTags("[msg 1a2b3c4d]")).toBe("");
+});
+
+test("live text hides a tag the bot is still writing", () => {
+  expect(liveWithoutTags("Booked [")).toBe("Booked");
+  expect(liveWithoutTags("Booked [msg")).toBe("Booked");
+  expect(liveWithoutTags("Booked [msg 1a2b")).toBe("Booked");
+  expect(liveWithoutTags("Booked [msg 1a2b3c4d] it")).toBe("Booked it");
+  expect(liveWithoutTags("Pick [A] or [B]")).toBe("Pick [A] or [B]");
 });
 
 test("a message is found by its short tag or by the full id the history tool shows", () => {

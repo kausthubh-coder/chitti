@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { emptyState } from "@chitti/core/state.logic";
+import { phoneFor } from "@chitti/core/phone.logic";
+import type { ChittiEvent } from "@chitti/core/protocol";
+import { applyEvent, emptyState } from "@chitti/core/state.logic";
 import { decide } from "./commands.logic.ts";
 
 let n = 0;
@@ -172,4 +174,27 @@ test("browser take-over holds just that bot's browser and leaves the desktop fre
     { type: "lease.changed", resource: "browser:school", holder: null, epoch: 1 },
   ]);
   expect(() => decide(state, { type: "screen.take", botId: "school", itemId: null, screen: "tab" }, 3, id)).toThrow();
+});
+
+test("removing a stray phone takes it out of the devices, so phone requests go to the real one again", () => {
+  const phone = (id: string, name: string, at: number): ChittiEvent => ({
+    type: "device.registered",
+    device: { id, name, platform: "android", pushToken: null, plugins: ["sms"], at },
+    seq: at,
+    at,
+  });
+  let state = [phone("android-real-phone", "Pixel 9", 1), phone("android-emulator-1", "sdk_gphone64", 2)].reduce(
+    applyEvent,
+    emptyState(),
+  );
+  expect(phoneFor(state, "sms")?.name).toBe("sdk_gphone64");
+
+  const events = decide(state, { type: "device.remove", deviceId: "android-emulator-1" }, 3, id);
+  expect(events).toEqual([{ type: "device.removed", deviceId: "android-emulator-1", reason: "removed" }]);
+  state = applyEvent(state, { ...events[0]!, seq: 3, at: 3 } as ChittiEvent);
+  expect(Object.keys(state.devices)).toEqual(["android-real-phone"]);
+  expect(phoneFor(state, "sms")?.name).toBe("Pixel 9");
+  expect(() => decide(state, { type: "device.remove", deviceId: "android-emulator-1" }, 4, id)).toThrow(
+    "That device is gone.",
+  );
 });

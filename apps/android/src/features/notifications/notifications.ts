@@ -19,7 +19,7 @@ export function registerThisPhone(client: ChittiClient) {
   const name = String(Device.default.deviceName ?? "Android phone");
   const device = { id: deviceId(), name, platform: "android" as const, pushToken, plugins };
   const key = JSON.stringify(device);
-  if (key === registered) return;
+  if (key === registered && client.getSnapshot().state.devices[device.id]) return;
   registered = key;
   client.send({ type: "device.register", device });
 }

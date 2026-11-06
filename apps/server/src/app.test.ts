@@ -880,6 +880,23 @@ test("the bot sees each message's short tag, his reactions since its last turn, 
   c.close();
 });
 
+test("a message tag the bot writes in its reply never reaches the chat, live or saved", async () => {
+  const { port, chitti } = boot();
+  const live: (string | null)[] = [];
+  chitti.onLive((l) => live.push(l.text));
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.inbox));
+  c.send({ type: "chat.send", botId: "inbox", text: "Booked [msg 1a2b3c4d] it" });
+  await c.until(idle("inbox"));
+  expect(c.state().bots.inbox!.items.findLast((i) => i.kind === "bot")).toMatchObject({
+    text: "(claude) Got it: Booked it",
+  });
+  expect(live.filter((t) => t?.includes("[msg"))).toEqual([]);
+  expect(live).toContain("(claude) Got it: Booked it");
+  c.close();
+});
+
 test("a ❓ on the bot's message asks it to explain; a 👍 doesn't start a turn", async () => {
   const { port, heard } = boot();
   const c = await client(port);
