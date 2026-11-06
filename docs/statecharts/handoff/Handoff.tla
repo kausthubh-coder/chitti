@@ -59,8 +59,9 @@ AskerResumes ==
   /\ UNCHANGED <<fresh, nudged, asked>>
 
 \* A bot cut off mid-turn is resumed; an asked bot with open handoffs and no turn is treated as if its turn ended.
+\* The runner's queue is in the event log, so at startup pickUp() hands what waited to the asker.
 ChittiRestarts ==
-  /\ askerPaused' = FALSE /\ answerQueued' = FALSE /\ answerLost' = answerQueued
+  /\ askerPaused' = FALSE /\ answerQueued' = FALSE /\ answerLost' = FALSE
   /\ UNCHANGED <<fresh, nudged, asked>>
 
 Next ==

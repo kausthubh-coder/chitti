@@ -6,79 +6,39 @@ stateDiagram-v2
     lg0: paused
     lg1: working
     lg2: idle
-    lg3: Breaks FinishedWorkReports or ManagerHearsAboutCutOffWork or MessagesArrive or StaysStillWhileYouDrive or StopMeansStop
-    lg4: Path to the FinishedWorkReports or ManagerHearsAboutCutOffWork or MessagesArrive or StaysStillWhileYouDrive or StopMeansStop bug
   }
   class lg0 orange
   class lg1 teal
   class lg2 tan
-  class lg3 breaks
-  class lg4 bugPath
   s0: Idle
   s1: Manager answering
   s2: Paused: you have its browser
-  s3: Stopping
-  s4: Worker on a job
-  s5: Working after Stop
-  s6: Paused: another bot has the apps
-  s7: Message gone
-  s8: Report dropped
-  s9: Working while you drive
-  s10: Cut-off job forgotten
+  s3: Worker on a job
+  s4: Stopping
+  s5: Paused: another bot has the apps
   [*] --> s0
   s0 --> s1: you write
-  s0 --> s0: another bot takes the apps
   s0 --> s2: take over
   s1 --> s0: done
-  s1 --> s3: Stop
-  s1 --> s4: hands off a job
+  s1 --> s3: hands off a job
+  s1 --> s4: Stop
   s1 --> s2: take over
   s2 --> s0: give back
-  s2 --> s2: you write
-  s3 --> s0: work stops
-  s3 --> s5: restart
-  s4 --> s1: worker reports
-  s4 --> s3: Stop
-  s4 --> s4: done
+  s3 --> s1: worker reports
+  s3 --> s4: Stop
+  s3 --> s2: take over
+  s1 --> s5: needs the apps
+  s4 --> s0: restart [after Stop] or work stops
   s4 --> s2: take over
-  s1 --> s6: needs the apps
-  s2 --> s1: give back
-  s2 --> s7: restart [a message waits]
-  s5 --> s0: done
-  s4 --> s6: needs the apps
-  s6 --> s1: apps free
-  s6 --> s6: done or take over
-  s2 --> s5: give back [you pressed Stop]
-  s2 --> s8: worker finishes anyway
-  s7 --> s1: you write
-  s8 --> s1: give back
-  s6 --> s9: apps free [you took over]
-  s2 --> s10: give back [a message waits]
-  s9 --> s1: give back
-  s10 --> s0: done
-  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  s2 --> s1: restart [a message waits] or give back
+  s5 --> s2: take over
+  s3 --> s5: needs the apps
+  s5 --> s1: apps free
+  s4 --> s1: you write
+  s2 --> s5: give back [another bot still has the apps]
   class s0 tan
-  class s0 bugPath
   class s1 teal
-  class s1 bugPath
   class s2 orange
-  class s2 bugPath
-  class s3 bugPath
-  class s4 teal
-  class s4 bugPath
-  class s5 teal
-  class s5 breaks
-  class s5 bugPath
-  class s6 orange
-  class s6 bugPath
-  class s7 breaks
-  class s7 bugPath
-  class s8 orange
-  class s8 breaks
-  class s8 bugPath
-  class s9 teal
-  class s9 breaks
-  class s9 bugPath
-  class s10 teal
-  class s10 breaks
-  class s10 bugPath
+  class s3 teal
+  class s4 tan
+  class s5 orange

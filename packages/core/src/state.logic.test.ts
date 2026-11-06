@@ -257,6 +257,32 @@ test("a paused bot says why under its name until it resumes", () => {
   expect(activity(resumed.bots.inbox!, false)).toBeNull();
 });
 
+test("what a bot hasn't heard yet, and a Stop, stay in its state until the runner clears them", () => {
+  const before: EventBody[] = [
+    { type: "bot.created", bot },
+    { type: "turn.started", botId: "inbox", turnId: "t1", harness: "claude" },
+    { type: "turn.stopped", botId: "inbox", turnId: "t1" },
+    { type: "queue.changed", botId: "inbox", queue: [{ text: "pay the fee", itemId: "m1", images: [] }] },
+    { type: "cutoff.changed", botId: "inbox", tasks: ["list what's due"] },
+    { type: "reports.changed", botId: "inbox", reports: ["[Sol] Done."] },
+  ];
+  expect(replay(before).bots.inbox).toMatchObject({
+    turn: { id: "t1", stopped: true },
+    queue: [{ text: "pay the fee", itemId: "m1", images: [] }],
+    cutOff: ["list what's due"],
+    reports: ["[Sol] Done."],
+  });
+  const s = replay([
+    ...before,
+    { type: "turn.started", botId: "inbox", turnId: "t1", harness: "claude" },
+    { type: "queue.changed", botId: "inbox", queue: [] },
+    { type: "cutoff.changed", botId: "inbox", tasks: [] },
+    { type: "reports.changed", botId: "inbox", reports: [] },
+  ]).bots.inbox!;
+  expect(s.turn?.stopped).toBeUndefined();
+  expect([s.queue, s.cutOff, s.reports]).toEqual([undefined, undefined, undefined]);
+});
+
 const webAssign: Card = {
   type: "question",
   prompt: "WebAssign: what next?",
