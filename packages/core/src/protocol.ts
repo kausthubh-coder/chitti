@@ -326,12 +326,16 @@ export type RuleAction = z.infer<typeof RuleAction>;
 export const PluginId = z.enum(["handoff", "t3", "cto"]);
 export type PluginId = z.infer<typeof PluginId>;
 
+export const HandoffClosed = z.enum(["unanswered", "stopped"]);
+export type HandoffClosed = z.infer<typeof HandoffClosed>;
+
 export const NoteHandoff = z.object({
   id: z.string(),
   with: z.string(),
   name: z.string(),
   role: z.enum(["asked", "helped"]),
   answered: z.boolean(),
+  closed: HandoffClosed.optional(),
 });
 export type NoteHandoff = z.infer<typeof NoteHandoff>;
 
@@ -344,6 +348,9 @@ export const Handoff = z.object({
   askedAt: z.number(),
   answer: z.string().nullable(),
   answeredAt: z.number().nullable(),
+  nudgedAt: z.number().nullable(),
+  closed: HandoffClosed.nullable(),
+  closedAt: z.number().nullable(),
 });
 export type Handoff = z.infer<typeof Handoff>;
 
@@ -604,6 +611,8 @@ export const EventBody = z.discriminatedUnion("type", [
     handoff: Handoff.pick({ id: true, from: true, to: true, task: true, thread: true }),
   }),
   z.object({ type: z.literal("handoff.answered"), handoffId: z.string(), text: z.string() }),
+  z.object({ type: z.literal("handoff.nudged"), handoffId: z.string() }),
+  z.object({ type: z.literal("handoff.closed"), handoffId: z.string(), reason: HandoffClosed }),
   z.object({ type: z.literal("t3.thread"), thread: T3Thread }),
   z.object({ type: z.literal("tool.used"), use: ToolUse }),
   z.object({ type: z.literal("device.registered"), device: Device }),

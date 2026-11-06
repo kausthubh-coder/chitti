@@ -5,8 +5,8 @@ stateDiagram-v2
   state "Legend" as legend {
     lg0: open
     lg1: none
-    lg2: Breaks AnswerReachesAsker or BotCanStillAsk or NoStuckQuestion
-    lg3: Path to the AnswerReachesAsker or BotCanStillAsk or NoStuckQuestion bug
+    lg2: Breaks AnswerReachesAsker
+    lg3: Path to the AnswerReachesAsker bug
   }
   class lg0 orange
   class lg1 tan
@@ -14,35 +14,33 @@ stateDiagram-v2
   class lg3 bugPath
   s0: No question out
   s1: Talking to school, school working
-  s2: Talking to school, school has stopped
-  s3: Talked to school, answer waiting for errands
-  s4: Three stuck: errands can't ask anyone
-  s5: Answered, but errands never heard it
+  s2: Talking to school, school reminded to answer
+  s3: Talked to school, news waiting for errands
+  s4: Told, but errands never heard it
   [*] --> s0
   s0 --> s1: errands asks
   s0 --> s0: errands pauses
-  s1 --> s0: school replies
-  s1 --> s2: school's turn ends with no reply
-  s1 --> s1: errands asks
-  s2 --> s1: you write to school, or errands asks again
-  s1 --> s3: school replies [errands is paused]
-  s1 --> s4: school's turn ends with no reply [three are out]
+  s1 --> s0: you press Stop on school: "school didn't answer" or school replies
+  s1 --> s2: school's turn ends with no reply: Chitti reminds it once
+  s2 --> s0: school's turn ends again with no reply: "school didn't answer" or you press Stop on school: "school didn't answer" or school replies
+  s1 --> s3: you press Stop on school [errands is paused] or school replies [errands is paused]
+  s2 --> s1: school replies
+  s2 --> s3: school's turn ends again with no reply: "school didn't answer" [errands is paused] or you press Stop on school [errands is paused] or school replies [errands is paused]
   s3 --> s0: errands resumes
-  s3 --> s5: Chitti restarts
-  s4 --> s1: you write to school
-  s5 --> s0: the chat goes on
+  s3 --> s4: Chitti restarts
+  s3 --> s1: errands asks
+  s4 --> s0: the chat goes on
+  s4 --> s1: the chat goes on
+  s1 --> s4: Chitti restarts
+  s4 --> s2: the chat goes on
+  s2 --> s4: Chitti restarts
   classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
   class s0 tan
   class s0 bugPath
   class s1 orange
   class s1 bugPath
   class s2 orange
-  class s2 breaks
-  class s2 bugPath
   class s3 tan
   class s3 bugPath
-  class s4 orange
   class s4 breaks
   class s4 bugPath
-  class s5 breaks
-  class s5 bugPath

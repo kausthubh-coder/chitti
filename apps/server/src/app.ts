@@ -26,7 +26,7 @@ import type { Executor } from "./connections/executor.ts";
 import { gatewayTools } from "./connections/gatewayTools.ts";
 import { ctoTools } from "./cto/ctoTools.ts";
 import { openEventLog } from "./events/eventLog.ts";
-import { handoffTools } from "./handoff/handoffTools.ts";
+import { followUpHandoffs, handoffTools } from "./handoff/handoffTools.ts";
 import type { Harness } from "./harness/harness.ts";
 import { pausedByTakeOver } from "./leases/leases.logic.ts";
 import { createLeases } from "./leases/leases.ts";
@@ -248,6 +248,7 @@ export function createChitti(options: AppOptions) {
     if (!t3) throw new Error("T3 Code isn't set up on this Mac");
     await t3.deliver(threadId, text);
   };
+  const handoffs = followUpHandoffs({ log, tell: tellBot, toThread: deliverToThread, report: options.report });
   const gateway = createToolGateway(
     options.toolsBaseUrl,
     [
@@ -385,6 +386,7 @@ export function createChitti(options: AppOptions) {
             takeOver.cards.filter((held) => held.botId === command.botId),
             dismiss,
           );
+        handoffs.stopped(command.botId);
         runner.stop(command.botId);
         break;
       case "screen.take": {
@@ -428,6 +430,7 @@ export function createChitti(options: AppOptions) {
     });
     void runner.send(botId, RESUME_AFTER_RESTART);
   }
+  handoffs.restarted(cutOff);
 
   return {
     log,

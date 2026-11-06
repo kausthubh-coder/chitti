@@ -1,5 +1,14 @@
 import { botName } from "@chitti/core/bots.logic";
-import { activity, firstUnread, isTalk, placeItems, receipt, stepsLine, type Talk } from "@chitti/core/chat.logic";
+import {
+  activity,
+  firstUnread,
+  handoffLine,
+  isTalk,
+  placeItems,
+  receipt,
+  stepsLine,
+  type Talk,
+} from "@chitti/core/chat.logic";
 import type { BotState, ChatItem, Live, NoteHandoff } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor, Phone } from "lucide-react";
@@ -17,29 +26,25 @@ import { Card } from "./Cards";
 import { Composer } from "./Composer";
 import { Message, type Opened } from "./Message";
 
-const HANDOFF_LABEL = {
-  asked: { open: "Talking to", done: "Talked to" },
-  helped: { open: "Helping", done: "Helped" },
-} as const;
-
 function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
   const { state } = useChitti();
   const [open, setOpen] = useState(false);
   const other = state.bots[handoff.with]?.bot;
   const name = other ? botName(other) : handoff.name;
   const record = state.handoffs[handoff.id];
-  const label = HANDOFF_LABEL[handoff.role][handoff.answered ? "done" : "open"];
+  const line = handoffLine(handoff, name);
   const asker = handoff.role === "asked" ? null : name;
   return (
     <div className={`handoff${open ? " open" : ""}`}>
       <button type="button" className="note hand" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className={handoff.answered ? undefined : "shimmer"}>{label}</span>
+        {line.lead ? <span className={line.live ? "shimmer" : undefined}>{line.lead}</span> : null}
         {other ? (
-          <Avatar bot={other} status={handoff.answered ? "done" : "work"} size={18} dot={false} />
+          <Avatar bot={other} status={line.live ? "work" : "done"} size={18} dot={false} />
         ) : record?.thread ? (
           <Code2 className="i s" aria-hidden />
         ) : null}
         <b>{name}</b>
+        {line.tail ? <span>{line.tail}</span> : null}
         <ChevronDown className="i s chev" />
       </button>
       {open && record ? (
@@ -54,7 +59,7 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
               {record.answer}
             </p>
           ) : (
-            <p className="wait">{asker ? "Still on it" : `Waiting for ${name}`}</p>
+            <p className="wait">{line.wait}</p>
           )}
           {other ? (
             <button type="button" className="go" onClick={() => navigate({ name: "bot", botId: handoff.with })}>

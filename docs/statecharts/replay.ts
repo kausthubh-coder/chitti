@@ -210,32 +210,6 @@ test("MessagesArrive: a message queued during a take-over, then a restart", asyn
   expect(all).toContain("pay the fee today");
 }, 20000);
 
-const stuck = async (c: any, n: number) => {
-  c.send({ type: "chat.send", botId: "errands", text: `handoff: school | question ${n}` });
-  await c.until((s: AppState) => Object.values(s.handoffs).filter((h) => !h.answer).length >= n, `asked ${n}`);
-  await c.until((s: AppState) => Boolean(s.bots.school!.turn), "school working");
-  c.send({ type: "turn.stop", botId: "school" });
-  await c.until((s: AppState) => !s.bots.school!.turn, "school stopped");
-  await c.until((s: AppState) => !s.bots.errands!.turn, "errands done");
-};
-
-test("BotCanStillAsk: three stopped questions use up the limit for good", async () => {
-  const b = boot(fakes(5, 0, 150));
-  const c = await client(b.port);
-  await bots(c, "errands", "school");
-  b.chitti.log.append({ type: "plugin.set", plugin: "handoff", on: true } as any);
-  await stuck(c, 1);
-  console.log("STATUS:", c.state().bots.errands!.items.filter((i: any) => i.handoff).map((i: any) => i.handoff.answered));
-  await stuck(c, 2);
-  await stuck(c, 3);
-  c.send({ type: "chat.send", botId: "errands", text: "handoff: school | question 4" });
-  await Bun.sleep(1200);
-  await c.until((s) => !s.bots.errands!.turn, "errands done");
-  const last = c.state().bots.errands!.items.filter((i) => i.kind === "bot").at(-1) as any;
-  console.log("FOURTH ASK:", last?.text);
-  expect(last?.text).not.toContain("already have 3");
-  c.close();
-}, 30000);
 
 test("AnswerReachesAsker: the answer arrives during a take-over, then a restart", async () => {
   const b = boot(fakes(5, 0, 150));

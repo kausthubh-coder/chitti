@@ -7,7 +7,7 @@ import { summarize } from "@chitti/core/state.logic";
 import { createCards } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
-import { handoffTools } from "../handoff/handoffTools.ts";
+import { followUpHandoffs, handoffTools, nudgeText } from "../handoff/handoffTools.ts";
 import { pluginGate } from "../plugins/plugins.ts";
 import { createToolGateway } from "../tools/gateway.ts";
 import { ctoTools } from "./ctoTools.ts";
@@ -36,6 +36,13 @@ function team() {
   const useId = () => `u${++used}`;
   const cards = createCards(log, useId);
   const gate = pluginGate(log, cards, useId);
+  const handoffs = followUpHandoffs({
+    log,
+    tell: (botId, text) => told.push({ botId, text }),
+    toThread: async (threadId, text) => {
+      delivered.push({ threadId, text });
+    },
+  });
   const gateway = createToolGateway(
     "http://127.0.0.1:1",
     [
@@ -96,6 +103,7 @@ function team() {
     log,
     gateway,
     cards,
+    handoffs,
     told,
     delivered,
     threadTools: async (threadId: string | null) => names(await fromThread(threadId, "tools/list")),
@@ -220,6 +228,52 @@ test("a thread can have three asks open at once", async () => {
   for (const i of [1, 2, 3]) await threadCall("th-1", "ask_cto", { project: "krida", task: `Request number ${i}` });
   expect(await threadCall("th-1", "ask_cto", { project: "krida", task: "Request number 4" })).toBe(
     "You already have 3 requests open with Potibo. Wait for those answers first.",
+  );
+  log.close();
+});
+
+test("asks the CTO never answers close after one reminder, the thread hears it, and a fourth ask goes through", async () => {
+  const { log, told, delivered, threadCall } = team();
+  log.append({ type: "plugin.set", plugin: "cto", on: true });
+  for (const i of [1, 2, 3]) await threadCall("th-1", "ask_cto", { project: "krida", task: `Request number ${i}` });
+  const turn = (id: string) => {
+    log.append({ type: "turn.started", botId: "potibo---cto", turnId: id, harness: "claude" });
+    log.append({ type: "turn.ended", botId: "potibo---cto", turnId: id, status: "completed" });
+  };
+  turn("t1");
+  const handoffs = ["h1", "h2", "h3"].map((id) => log.state().handoffs[id]!);
+  expect(told.at(-1)).toEqual({ botId: "potibo---cto", text: handoffs.map(nudgeText).join("\n\n") });
+  expect(told.at(-1)!.text).toStartWith(
+    'You haven\'t answered handoff h1 from the krida thread yet ("Request number 1").',
+  );
+  expect(delivered).toEqual([]);
+
+  turn("t2");
+  expect(Object.values(log.state().handoffs).map((h) => h.closed)).toEqual(["unanswered", "unanswered", "unanswered"]);
+  expect(delivered).toHaveLength(3);
+  expect(delivered[0]).toEqual({
+    threadId: "th-1",
+    text: '[Chitti] Re: "Request number 1"\n\nPotibo didn\'t answer, even after a reminder, so this request is closed. Ask again if you still need it, or ask Kausthubh.',
+  });
+  expect(log.state().bots["potibo---cto"]!.items.at(-1)).toMatchObject({
+    kind: "note",
+    text: "Didn't answer krida thread",
+    handoff: { closed: "unanswered" },
+  });
+  expect(await threadCall("th-1", "ask_cto", { project: "krida", task: "Request number 4" })).toBe(
+    "Sent to Potibo (handoff h4). The answer arrives in this thread as a new message starting with [Potibo].",
+  );
+  log.close();
+});
+
+test("cto_answer says so when he stopped the CTO before it answered", async () => {
+  const { log, handoffs, threadCall } = team();
+  log.append({ type: "plugin.set", plugin: "cto", on: true });
+  await threadCall(null, "ask_cto", { project: "krida", task: "Is the Supabase project paused?" });
+  const waiting = threadCall(null, "cto_answer", { handoff: "h1", wait_seconds: 30 });
+  handoffs.stopped("potibo---cto");
+  expect(await waiting).toBe(
+    '[Chitti] Re: "Is the Supabase project paused?"\n\nKausthubh stopped Potibo before it answered, so this request is closed. Don\'t ask again unless he says so.',
   );
   log.close();
 });

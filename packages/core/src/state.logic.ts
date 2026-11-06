@@ -1,5 +1,5 @@
 import { type BotStatus, botName, nameOf } from "./bots.logic.ts";
-import { andList, isTalk, needsHim, openHandoffs, pickedText, talkText } from "./chat.logic.ts";
+import { andList, handoffOpen, isTalk, needsHim, openHandoffs, pickedText, talkText } from "./chat.logic.ts";
 import { hasFields } from "./dynamicCard.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
@@ -92,7 +92,15 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     case "plugin.set":
       return { ...next, plugins: { ...state.plugins, [event.plugin]: event.on } };
     case "handoff.asked": {
-      const h = { ...event.handoff, askedAt: event.at, answer: null, answeredAt: null };
+      const h = {
+        ...event.handoff,
+        askedAt: event.at,
+        answer: null,
+        answeredAt: null,
+        nudgedAt: null,
+        closed: null,
+        closedAt: null,
+      };
       const asked = { ...next, handoffs: { ...state.handoffs, [h.id]: h } };
       const from = askerName(state, h);
       const to = nameOf(state, h.to);
@@ -117,11 +125,36 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         ...next,
         handoffs: { ...state.handoffs, [h.id]: { ...h, answer: event.text, answeredAt: event.at } },
       };
-      return answerHandoffNote(
-        answerHandoffNote(answered, h.from, h.id, `${nameOf(state, h.to)} answered: ${gist(event.text)}`),
+      return finishHandoffNote(
+        finishHandoffNote(answered, h.from, h.id, `${nameOf(state, h.to)} answered: ${gist(event.text)}`, {
+          answered: true,
+        }),
         h.to,
         h.id,
         `Answered ${askerName(state, h)}`,
+        { answered: true },
+      );
+    }
+    case "handoff.nudged": {
+      const h = state.handoffs[event.handoffId];
+      if (!h) return next;
+      return { ...next, handoffs: { ...state.handoffs, [h.id]: { ...h, nudgedAt: event.at } } };
+    }
+    case "handoff.closed": {
+      const h = state.handoffs[event.handoffId];
+      if (!h || h.answer || h.closed) return next;
+      const closed = {
+        ...next,
+        handoffs: { ...state.handoffs, [h.id]: { ...h, closed: event.reason, closedAt: event.at } },
+      };
+      return finishHandoffNote(
+        finishHandoffNote(closed, h.from, h.id, `${nameOf(state, h.to)} didn't answer: ${gist(h.task)}`, {
+          closed: event.reason,
+        }),
+        h.to,
+        h.id,
+        `Didn't answer ${askerName(state, h)}`,
+        { closed: event.reason },
       );
     }
     case "t3.thread":
@@ -192,12 +225,18 @@ function withNote(state: AppState, event: ChittiEvent, botId: string, text: stri
   return { ...state, bots: { ...state.bots, [botId]: { ...s, items: [...s.items, note].slice(-ITEMS_KEPT) } } };
 }
 
-function answerHandoffNote(state: AppState, botId: string, handoffId: string, text: string): AppState {
+function finishHandoffNote(
+  state: AppState,
+  botId: string,
+  handoffId: string,
+  text: string,
+  patch: Pick<NoteHandoff, "answered"> | Pick<NoteHandoff, "closed">,
+): AppState {
   const s = state.bots[botId];
   if (!s) return state;
   const items = s.items.map((item) =>
     item.kind === "note" && item.handoff?.id === handoffId
-      ? { ...item, text, handoff: { ...item.handoff, answered: true } }
+      ? { ...item, text, handoff: { ...item.handoff, ...patch } }
       : item,
   );
   return { ...state, bots: { ...state.bots, [botId]: { ...s, items } } };
@@ -455,7 +494,7 @@ export function summarize(s: BotState): BotSummary {
   }
   const asking = openHandoffs(s, "asked");
   if (asking.length) {
-    const asked = s.items.findLast((i) => i.kind === "note" && i.handoff?.role === "asked" && !i.handoff.answered);
+    const asked = s.items.findLast((i) => i.kind === "note" && i.handoff?.role === "asked" && handoffOpen(i.handoff));
     return {
       id: s.bot.id,
       name: botName(s.bot),

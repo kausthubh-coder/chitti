@@ -4,6 +4,7 @@ import { ctoBot } from "@chitti/core/plugins.logic";
 import type { Command, Receipt } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
+import { closedForThread } from "../handoff/handoffTools.ts";
 import type { PluginGate } from "../plugins/plugins.ts";
 import { defineTool, THREAD_CALLER } from "../tools/gateway.ts";
 import { threadIdOf } from "./cto.logic.ts";
@@ -21,7 +22,7 @@ export function ctoTools(deps: {
 }) {
   const { log, gate, tell, newId } = deps;
   const openFrom = (caller: string) =>
-    Object.values(log.state().handoffs).filter((h) => h.from === caller && !h.answer);
+    Object.values(log.state().handoffs).filter((h) => h.from === caller && !h.answer && !h.closed);
 
   const askCto = defineTool({
     name: "ask_cto",
@@ -87,24 +88,30 @@ export function ctoTools(deps: {
       };
       const asked = answerOf();
       if (!asked) return `No request ${handoff} from this session.`;
-      const answered = asked.answer
-        ? asked
-        : await new Promise<typeof asked | null>((resolve) => {
-            const done = (value: typeof asked | null) => {
-              clearTimeout(timer);
-              unsubscribe();
-              signal.removeEventListener("abort", stop);
-              resolve(value);
-            };
-            const stop = () => done(null);
-            const timer = setTimeout(stop, (wait_seconds ?? 120) * 1000);
-            const unsubscribe = log.subscribe((event) => {
-              if (event.type === "handoff.answered" && event.handoffId === handoff) done(answerOf());
+      const answered =
+        asked.answer || asked.closed
+          ? asked
+          : await new Promise<typeof asked | null>((resolve) => {
+              const done = (value: typeof asked | null) => {
+                clearTimeout(timer);
+                unsubscribe();
+                signal.removeEventListener("abort", stop);
+                resolve(value);
+              };
+              const stop = () => done(null);
+              const timer = setTimeout(stop, (wait_seconds ?? 120) * 1000);
+              const unsubscribe = log.subscribe((event) => {
+                if (
+                  (event.type === "handoff.answered" || event.type === "handoff.closed") &&
+                  event.handoffId === handoff
+                )
+                  done(answerOf());
+              });
+              signal.addEventListener("abort", stop);
             });
-            signal.addEventListener("abort", stop);
-          });
       const cto = log.state().bots[asked.to]?.bot;
       const name = cto ? botName(cto) : asked.to;
+      if (answered?.closed) return closedForThread(name, answered, answered.closed);
       return answered?.answer ? `[${name}] ${answered.answer}` : `${name} is still working on it.`;
     },
   });
