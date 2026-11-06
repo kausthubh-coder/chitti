@@ -118,7 +118,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
     if (signal.aborted) return null;
     const at = Date.now();
     const watching = until && watch ? watch : null;
-    log.append({ type: "item.added", item: { kind: "card", id, botId, at, card, answer: null } });
+    log.append({ type: "item.added", item: { kind: "card", id, botId, at, card, answer: null, waits: true } });
     const answer = await new Promise<CardAnswer | null>((resolve) => {
       const close = () => {
         const item = log.state().bots[botId]?.items.find((i) => i.id === id);
@@ -286,8 +286,10 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
   return {
     ask,
     tools: [askQuestion, showCard, requestApproval, needYou],
-    release(botId: string, stopped = false) {
-      for (const [id, owner] of owners) if (owner === botId) releases.get(id)?.(stopped);
+    release(botId: string, stopped = false): string[] {
+      const released = [...owners].filter(([, owner]) => owner === botId).map(([id]) => id);
+      for (const id of released) releases.get(id)?.(stopped);
+      return released;
     },
     deliver(itemId: string, answer: CardAnswer) {
       return waiters.get(itemId)?.(answer) ?? false;

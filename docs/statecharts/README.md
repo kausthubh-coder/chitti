@@ -20,7 +20,7 @@ Load the `statechart` skill first. Then, from the flow's folder, with a new `--o
 
 ## Replay the bugs
 
-`replay.ts` drives the real server with fake models. Each bug test asserts the correct behavior, so it fails until the bug is fixed, and the two `CONTROL` tests pass. The file isn't named `.test.ts`, so `bun run check` skips it. When you fix a bug, move its test into the server's tests.
+`replay.ts` drives the real server with fake models. Each bug test asserts the correct behavior, so it fails until the bug is fixed, and the `CONTROL` test passes. The card bugs are fixed; their tests live in `apps/server/src/app.test.ts`. The file isn't named `.test.ts`, so `bun run check` skips it. When you fix a bug, move its test into the server's tests.
 
 Run tests one at a time, because a leftover turn from one test breaks the next:
 

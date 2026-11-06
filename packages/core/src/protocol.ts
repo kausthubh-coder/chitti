@@ -497,7 +497,13 @@ export const ChatItem = z.discriminatedUnion("kind", [
     open: z.boolean(),
     by: z.enum(["manager", "worker"]).optional(),
   }),
-  z.object({ ...ItemBase, kind: z.literal("card"), card: Card, answer: CardAnswer.nullable() }),
+  z.object({
+    ...ItemBase,
+    kind: z.literal("card"),
+    card: Card,
+    answer: CardAnswer.nullable(),
+    waits: z.boolean().optional(),
+  }),
   z.object({ ...ItemBase, kind: z.literal("error"), text: z.string() }),
   z.object({
     ...ItemBase,
