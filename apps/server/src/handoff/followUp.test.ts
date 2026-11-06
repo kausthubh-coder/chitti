@@ -9,6 +9,7 @@ import { createChitti } from "../app.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
+import { trustLocal } from "../http/whoIs.ts";
 import { closedText, nudgeText } from "./handoffTools.ts";
 
 const running: { stop: () => void; close: () => Promise<void> }[] = [];
@@ -23,7 +24,14 @@ function boot(opusMs = 5, home = mkdtempSync(join(tmpdir(), "chitti-handoff-app-
   const port = 20000 + Math.floor(Math.random() * 20000);
   const harnesses = { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", opusMs) };
   const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses });
-  const server = startHttp({ port, host: "127.0.0.1", webDist: join(home, "no-web"), version: "test", chitti });
+  const server = startHttp({
+    port,
+    host: "127.0.0.1",
+    webDist: join(home, "no-web"),
+    version: "test",
+    chitti,
+    whoIs: trustLocal,
+  });
   running.push({ stop: () => server.stop(true), close: () => chitti.close() });
   return { port, chitti, heard: () => [...harnesses.codex.heard, ...harnesses.claude.heard] };
 }
