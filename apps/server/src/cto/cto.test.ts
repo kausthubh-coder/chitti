@@ -34,7 +34,8 @@ function team() {
   const delivered: { threadId: string; text: string }[] = [];
   let used = 0;
   const useId = () => `u${++used}`;
-  const gate = pluginGate(log, createCards(log, useId), useId);
+  const cards = createCards(log, useId);
+  const gate = pluginGate(log, cards, useId);
   const gateway = createToolGateway(
     "http://127.0.0.1:1",
     [
@@ -94,6 +95,7 @@ function team() {
   return {
     log,
     gateway,
+    cards,
     told,
     delivered,
     threadTools: async (threadId: string | null) => names(await fromThread(threadId, "tools/list")),
@@ -261,5 +263,22 @@ test("giving access is refused when his rule says never", async () => {
     `Kausthubh's rules don't allow "Give a bot more access". Tell him what you wanted to do instead.`,
   );
   expect(log.state().bots.school!.bot.apps).toEqual(["gmail"]);
+  log.close();
+});
+
+test("giving access after his approval keeps changes he made while the card was open", async () => {
+  const { log, cards, botCall } = team();
+  log.append({ type: "plugin.set", plugin: "cto", on: true });
+  const giving = botCall("potibo---cto", "bot_access", { bot: "school", give: "supabase" });
+  let card = log.state().bots["potibo---cto"]!.items.findLast((i) => i.kind === "card");
+  for (let i = 0; !card && i < 50; i++) {
+    await Bun.sleep(5);
+    card = log.state().bots["potibo---cto"]!.items.findLast((i) => i.kind === "card");
+  }
+  expect(card).toMatchObject({ card: { type: "approval", title: "Give school access to supabase?" } });
+  log.append({ type: "bot.updated", botId: "school", patch: { apps: ["gmail", "phone.calendar"] } });
+  cards.deliver(card!.id, { type: "approve" });
+  expect(await giving).toBe("Gave school supabase.");
+  expect(log.state().bots.school!.bot.apps).toEqual(["gmail", "phone.calendar", "supabase"]);
   log.close();
 });

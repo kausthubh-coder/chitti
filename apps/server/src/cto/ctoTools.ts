@@ -156,10 +156,13 @@ export function ctoTools(deps: {
           signal,
         );
         if (refused) return refused;
+        const now = log.state().bots[target.id]?.bot;
+        if (!now) return `${botName(target)} was deleted while you waited.`;
+        if (canUse(now.apps, app!, account ?? "")) return `${botName(now)} already has ${give}.`;
         const receipt = deps.dispatch({
           type: "bot.update",
-          botId: target.id,
-          patch: { apps: [...target.apps, give] },
+          botId: now.id,
+          patch: { apps: [...now.apps, give] },
         });
         return receipt.ok ? `Gave ${botName(target)} ${give}.` : receipt.error;
       }
