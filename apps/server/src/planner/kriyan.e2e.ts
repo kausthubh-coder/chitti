@@ -5,6 +5,7 @@ import { chromium } from "playwright-core";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
+import { trustLocal } from "../http/whoIs.ts";
 import { fakeOp } from "../logins/fakeOp.ts";
 import { passkeyStore } from "../logins/passkeys.ts";
 import { onePassword } from "../logins/vault.ts";
@@ -27,7 +28,14 @@ const chitti = createChitti({
   },
   kriyan: { client: kriyanMcp(auth.token), auth },
 });
-const server = startHttp({ port, host: "127.0.0.1", webDist: join(home, "no-web"), version: "e2e", chitti });
+const server = startHttp({
+  port,
+  host: "127.0.0.1",
+  webDist: join(home, "no-web"),
+  version: "e2e",
+  chitti,
+  whoIs: trustLocal,
+});
 chitti.dispatch("create-school", { type: "bot.create", id: "school", about: "", apps: [] });
 const { token } = chitti.gateway.endpoint("school");
 async function tool(name: string, args: unknown = {}) {

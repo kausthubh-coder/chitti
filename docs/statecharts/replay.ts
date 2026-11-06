@@ -7,6 +7,7 @@ import { applyEvent, emptyState, openCard } from "../../packages/core/src/state.
 import { createChitti, RESUME_AFTER_RESTART } from "../../apps/server/src/app.ts";
 import { FakeHarness } from "../../apps/server/src/harness/fakeHarness.ts";
 import { startHttp } from "../../apps/server/src/http/server.ts";
+import { trustLocal } from "../../apps/server/src/http/whoIs.ts";
 
 const running: { stop: () => void; close: () => Promise<void> }[] = [];
 afterEach(async () => {
@@ -20,7 +21,7 @@ function boot(harnesses: any) {
   const home = mkdtempSync(join(tmpdir(), "chitti-replay-"));
   const port = 20000 + Math.floor(Math.random() * 20000);
   const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses });
-  const server = startHttp({ port, host: "127.0.0.1", webDist: join(home, "no-web"), version: "test", chitti });
+  const server = startHttp({ port, host: "127.0.0.1", webDist: join(home, "no-web"), version: "test", chitti, whoIs: trustLocal });
   running.push({ stop: () => server.stop(true), close: () => chitti.close() });
   return { home, port, chitti, harnesses };
 }

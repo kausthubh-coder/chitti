@@ -8,6 +8,7 @@ import type { ServerMessage } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "./server.ts";
+import { trustLocal } from "./whoIs.ts";
 
 const running: { stop: () => void; close: () => Promise<void> }[] = [];
 afterEach(async () => {
@@ -25,7 +26,7 @@ function boot() {
   const port = 20000 + Math.floor(Math.random() * 20000);
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses });
-  const server = startHttp({ port, host: "127.0.0.1", webDist, version: "test", chitti });
+  const server = startHttp({ port, host: "127.0.0.1", webDist, version: "test", chitti, whoIs: trustLocal });
   running.push({ stop: () => server.stop(true), close: () => chitti.close() });
   return { port, webDist, chitti };
 }

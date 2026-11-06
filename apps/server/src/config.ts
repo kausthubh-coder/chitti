@@ -15,15 +15,25 @@ export type Config = {
   publicUrl: string | null;
   t3Db: string;
   t3: T3Options | null;
+  trustLocal: boolean;
 };
+
+const PRODUCTION_PORT = 4870;
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
   const port = Number(env.PORT);
   if (!Number.isInteger(port) || port <= 0) throw new Error("PORT is not set; run `bun run setup` or set PORT");
+  const home = resolve(env.CHITTI_HOME ?? join(homedir(), ".chitti"));
+  const trustLocal = env.CHITTI_TRUST_LOCAL === "1";
+  if (trustLocal && (home === join(homedir(), ".chitti") || port === PRODUCTION_PORT))
+    throw new Error(
+      "CHITTI_TRUST_LOCAL=1 lets every program on this Mac act as Kausthubh; production (~/.chitti, port 4870) never trusts it",
+    );
   return {
     port,
     host: env.HOST ?? "127.0.0.1",
-    home: resolve(env.CHITTI_HOME ?? join(homedir(), ".chitti")),
+    home,
+    trustLocal,
     webDist: resolve(import.meta.dir, "../../web/dist"),
     version: env.CHITTI_VERSION ?? "dev",
     harness: env.CHITTI_HARNESS === "fake" || env.CHITTI_SEED === "lab" ? "fake" : "real",

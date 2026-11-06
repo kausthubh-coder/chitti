@@ -10,6 +10,7 @@ import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN } from "./cards/cards.ts"
 import { openEventLog } from "./events/eventLog.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import { startHttp } from "./http/server.ts";
+import { trustLocal } from "./http/whoIs.ts";
 
 const running: { stop: () => void; close: () => Promise<void> }[] = [];
 afterEach(async () => {
@@ -30,7 +31,14 @@ function boot(stopMs = 0, solMs = 5, compactAfterMs?: number, holdReportsMs?: nu
     compactAfterMs,
     holdReportsMs,
   });
-  const server = startHttp({ port, host: "127.0.0.1", webDist: join(home, "no-web"), version: "test", chitti });
+  const server = startHttp({
+    port,
+    host: "127.0.0.1",
+    webDist: join(home, "no-web"),
+    version: "test",
+    chitti,
+    whoIs: trustLocal,
+  });
   running.push({ stop: () => server.stop(true), close: () => chitti.close() });
   return { home, port, chitti, harnesses, heard: () => [...harnesses.codex.heard, ...harnesses.claude.heard] };
 }

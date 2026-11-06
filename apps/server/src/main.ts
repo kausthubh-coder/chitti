@@ -7,6 +7,7 @@ import { CodexHarness } from "./harness/codex/codexHarness.ts";
 import { prepareCodexHome } from "./harness/codex/codexHome.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import { startHttp } from "./http/server.ts";
+import { tailscaleWhoIs, trustLocal } from "./http/whoIs.ts";
 import { keychainKey, passkeyStore } from "./logins/passkeys.ts";
 import { onePassword } from "./logins/vault.ts";
 import { kriyanAuth, kriyanMcp } from "./planner/kriyan.ts";
@@ -54,7 +55,11 @@ if (config.seed === "lab") {
   (harnesses.codex as FakeHarness).limitsValue = limits.codex;
   (harnesses.claude as FakeHarness).limitsValue = limits.claude;
 }
-const server = startHttp({ ...config, chitti });
+const server = startHttp({
+  ...config,
+  chitti,
+  whoIs: config.trustLocal ? trustLocal : tailscaleWhoIs(config.port),
+});
 const push = startPush(chitti.log, fcmFromFile(join(config.secretsDir, "firebase-service-account.json")), report);
 chitti.phone.onWake(push.wakePhone);
 const sampleLimits = () => chitti.runner.refreshLimits().catch(() => {});
@@ -69,7 +74,7 @@ const scheduler = createScheduler({
   report,
 });
 console.log(
-  `chitti listening on http://${server.hostname}:${server.port} (home ${config.home}, harnesses ${config.harness}, push ${push.enabled ? "fcm" : "off: no firebase-service-account.json"})`,
+  `chitti listening on http://${server.hostname}:${server.port} (home ${config.home}, harnesses ${config.harness}, ${config.trustLocal ? "trusts every program on this Mac as you" : "answers to you only through Tailscale"}, push ${push.enabled ? "fcm" : "off: no firebase-service-account.json"})`,
 );
 
 const shutdown = async () => {

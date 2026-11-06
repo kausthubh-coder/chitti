@@ -5,6 +5,7 @@ import { chromium } from "playwright-core";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
+import { trustLocal } from "../http/whoIs.ts";
 import { fakeOp, totpNow } from "./fakeOp.ts";
 import { passkeyStore } from "./passkeys.ts";
 import { onePassword, runCommand, typeCredentials } from "./vault.ts";
@@ -101,6 +102,7 @@ const server = startHttp({
   webDist: resolve("apps/web/dist"),
   version: "signin-proof",
   chitti: app,
+  whoIs: trustLocal,
 });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();

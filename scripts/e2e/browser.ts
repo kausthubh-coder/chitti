@@ -5,6 +5,7 @@ import type { BrowserMessage, Command } from "@chitti/core/protocol";
 import { createChitti } from "../../apps/server/src/app.ts";
 import { FakeHarness } from "../../apps/server/src/harness/fakeHarness.ts";
 import { startHttp } from "../../apps/server/src/http/server.ts";
+import { trustLocal } from "../../apps/server/src/http/whoIs.ts";
 import { chittiChrome } from "../../apps/server/src/logins/chittiChrome.ts";
 import { createBrowsers } from "../../apps/server/src/screen/browsers.ts";
 
@@ -36,6 +37,7 @@ const server = startHttp({
   webDist: join(home, "none"),
   version: "browser-test",
   chitti: app,
+  whoIs: trustLocal,
 });
 const api = `http://127.0.0.1:${server.port}`;
 const sockets: WebSocket[] = [];
