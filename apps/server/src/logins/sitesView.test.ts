@@ -7,6 +7,7 @@ import type { Bot } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
+import { trustLocal } from "../http/whoIs.ts";
 import { fakeOp } from "./fakeOp.ts";
 import { passkeyStore } from "./passkeys.ts";
 import { onePassword } from "./vault.ts";
@@ -57,7 +58,14 @@ async function boot() {
     logins: { source: onePassword("agent", fakeOp().command), passkeys },
   });
   chitti.log.append({ type: "bot.created", bot: school });
-  const server = startHttp({ port, host: "127.0.0.1", webDist: join(home, "no-web"), version: "test", chitti });
+  const server = startHttp({
+    port,
+    host: "127.0.0.1",
+    webDist: join(home, "no-web"),
+    version: "test",
+    chitti,
+    whoIs: trustLocal,
+  });
   running.push(async () => {
     server.stop(true);
     await chitti.close();

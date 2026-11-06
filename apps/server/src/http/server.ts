@@ -28,6 +28,7 @@ import {
 } from "../connections/view.ts";
 import { forgetPasskey, signInsView, signOut } from "../logins/sitesView.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
+import type { WhoIs } from "./whoIs.ts";
 
 export const REPLAY_LIMIT = 500;
 
@@ -41,14 +42,14 @@ type BrowserData = {
 };
 type Socket = ServerWebSocket<ChittiData | VncData | BrowserData>;
 
-export function identity(req: Request, remote: string | null) {
-  const login = req.headers.get("tailscale-user-login");
-  if (login) return login;
-  if (remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1") return "local";
-  return null;
-}
-
-export function startHttp(opts: { port: number; host: string; webDist: string; version: string; chitti: Chitti }) {
+export function startHttp(opts: {
+  port: number;
+  host: string;
+  webDist: string;
+  version: string;
+  chitti: Chitti;
+  whoIs: WhoIs;
+}) {
   const { chitti } = opts;
   const send = (ws: ServerWebSocket<ChittiData>, message: ServerMessage) => ws.send(JSON.stringify(message), true);
   const dispatchFromClient = (commandId: string, command: Command): Receipt =>
@@ -98,15 +99,34 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         server.timeout(req, 0);
         return chitti.gateway.handle(req);
       }
-      if (url.pathname === "/api/health")
-        return Response.json({ ok: true, version: opts.version, seq: chitti.log.state().seq });
-      const user = identity(req, server.requestIP(req)?.address ?? null);
+      if (url.pathname === "/api/health") {
+        const state = chitti.log.state();
+        const busy = Object.values(state.bots)
+          .filter((b) => b.turn)
+          .map((b) => b.bot.id);
+        return Response.json({ ok: true, version: opts.version, seq: state.seq, busy });
+      }
+      if (url.pathname === "/api/kriyan/callback") {
+        const p = url.searchParams;
+        const failed = chitti.kriyanAuth
+          ? await chitti.kriyanAuth.complete(p.get("state"), p.get("code"), p.get("error"))
+          : "kriyan isn't set up here";
+        if (!failed) chitti.signedInElsewhere("/oauth/authorize");
+        return new Response(
+          resultPage(
+            failed ? "Not connected" : "Kriyan is connected",
+            failed ?? "Chitti can keep your planner in sync now. You can close this tab.",
+          ),
+          { headers: { "content-type": "text/html; charset=utf-8" } },
+        );
+      }
       const isApi =
         url.pathname.startsWith("/api/") ||
         url.pathname === "/ws" ||
         url.pathname === "/vnc" ||
         url.pathname.startsWith("/browser/");
-      if (isApi && !user) return new Response("Chitti only answers on the tailnet.", { status: 403 });
+      const user = isApi ? await opts.whoIs(req, server.requestIP(req)) : null;
+      if (isApi && !user) return new Response("Chitti only answers to you on the tailnet.", { status: 403 });
       const browserSocket = /^\/browser\/([a-z][a-z0-9-]*)$/.exec(url.pathname);
       if (browserSocket) {
         if (!sameOrigin(req)) return new Response("Forbidden", { status: 403 });
@@ -293,20 +313,6 @@ export function startHttp(opts: { port: number; host: string; webDist: string; v
         } catch (error) {
           return Response.json({ error: error instanceof Error ? error.message : String(error) });
         }
-      }
-      if (url.pathname === "/api/kriyan/callback") {
-        const p = url.searchParams;
-        const failed = chitti.kriyanAuth
-          ? await chitti.kriyanAuth.complete(p.get("state"), p.get("code"), p.get("error"))
-          : "kriyan isn't set up here";
-        if (!failed) chitti.signedInElsewhere("/oauth/authorize");
-        return new Response(
-          resultPage(
-            failed ? "Not connected" : "Kriyan is connected",
-            failed ?? "Chitti can keep your planner in sync now. You can close this tab.",
-          ),
-          { headers: { "content-type": "text/html; charset=utf-8" } },
-        );
       }
       if (url.pathname === "/api/tidy" && req.method === "POST") return Response.json({ applied: await chitti.tidy() });
       if (url.pathname === "/api/limits") return Response.json(await chitti.runner.refreshLimits());

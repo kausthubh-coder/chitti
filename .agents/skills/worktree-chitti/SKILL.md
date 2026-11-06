@@ -8,7 +8,7 @@ description: "Make a checkout of Chitti ready and isolated: deps, ports, its own
 
 ## Make this checkout work
 
-1. `bun run setup`. Safe to rerun; seconds when nothing is missing. It links `.claude/skills`, installs when `bun.lock` is newer than the last install, claims a server and web port pair from a hash of the path (skipping ports other worktrees wrote down and the production port 4870), writes `CHITTI_HOME=<checkout>/.chitti-dev` and `CHITTI_HARNESS=real` to `.env.local`, then runs the doctor.
+1. `bun run setup`. Safe to rerun; seconds when nothing is missing. It links `.claude/skills`, installs when `bun.lock` is newer than the last install, claims a server and web port pair from a hash of the path (skipping ports other worktrees wrote down and the production port 4870), writes `CHITTI_HOME=<checkout>/.chitti-dev`, `CHITTI_HARNESS=real` and `CHITTI_TRUST_LOCAL=1` to `.env.local`, then runs the doctor. `CHITTI_TRUST_LOCAL=1` lets anything on this Mac (curl, e2e scripts, the emulator) act as Kausthubh in this checkout; without it every `/api` call from localhost gets 403, as in production. The server refuses it on `~/.chitti` or port 4870.
 2. Healthy ends with `chitti: ready. server :<PORT>, web :<PORT_WEB>, <n> behind origin/main.` Every `FAIL` line prints its fix.
 3. `bun run dev` starts the server (`bun --watch`) and Vite. Open the `http://127.0.0.1:<PORT_WEB>` it prints; Vite proxies `/api` and `/ws` to the server. Note the PID it prints; stop it with `kill <pid>` (it stops both process groups).
 

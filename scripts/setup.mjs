@@ -73,7 +73,7 @@ if (!kept) {
 }
 
 const current = readEnv();
-const defaults = { CHITTI_HOME: join(root, ".chitti-dev"), CHITTI_HARNESS: "real" };
+const defaults = { CHITTI_HOME: join(root, ".chitti-dev"), CHITTI_HARNESS: "real", CHITTI_TRUST_LOCAL: "1" };
 const missing = Object.fromEntries(Object.entries(defaults).filter(([k]) => !current[k]));
 if (Object.keys(missing).length) {
   writeEnv(missing);

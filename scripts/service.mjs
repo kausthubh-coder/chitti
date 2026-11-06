@@ -57,18 +57,7 @@ ${Object.entries(env)
 `;
 }
 
-async function busyBots() {
-  try {
-    const state = await (
-      await fetch(`http://127.0.0.1:${PRODUCTION_PORT}/api/state`, { signal: AbortSignal.timeout(3000) })
-    ).json();
-    return Object.values(state.bots)
-      .filter((b) => b.turn)
-      .map((b) => b.bot.id);
-  } catch {
-    return [];
-  }
-}
+const busyBots = async () => (await health())?.busy ?? [];
 
 async function waitForIdle() {
   for (let waited = 0; ; waited += 10) {

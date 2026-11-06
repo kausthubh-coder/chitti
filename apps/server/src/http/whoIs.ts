@@ -1,0 +1,35 @@
+import { isTailscaleDaemon, peerPidFromNetstat, peerPidFromSs, TAILSCALE_LOGIN } from "./whoIs.logic.ts";
+
+export type Peer = { address: string; port: number } | null;
+export type WhoIs = (req: Request, peer: Peer) => Promise<string | null>;
+
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
+export const trustLocal: WhoIs = async (req, peer) =>
+  peer && LOOPBACK.has(peer.address) ? (req.headers.get(TAILSCALE_LOGIN) ?? "local") : null;
+
+export function tailscaleWhoIs(serverPort: number, isProxy: (pid: number) => Promise<boolean> = runsTailscale): WhoIs {
+  return async (req, peer) => {
+    const login = req.headers.get(TAILSCALE_LOGIN);
+    if (!login || peer?.address !== "127.0.0.1") return null;
+    const pid = await peerPid(peer.port, serverPort);
+    return pid !== null && (await isProxy(pid)) ? login : null;
+  };
+}
+
+async function output(cmd: string[]) {
+  const child = Bun.spawn(cmd, { stdout: "pipe", stderr: "ignore" });
+  const text = await new Response(child.stdout).text();
+  await child.exited;
+  return text;
+}
+
+async function peerPid(clientPort: number, serverPort: number) {
+  return process.platform === "darwin"
+    ? peerPidFromNetstat(await output(["netstat", "-anv", "-p", "tcp"]), clientPort, serverPort)
+    : peerPidFromSs(await output(["ss", "-Htnp"]), clientPort, serverPort);
+}
+
+async function runsTailscale(pid: number) {
+  return isTailscaleDaemon(await output(["ps", "-o", "uid=,comm=", "-p", String(pid)]));
+}

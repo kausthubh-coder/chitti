@@ -50,6 +50,9 @@ else {
   if (!home) fail("CHITTI_HOME missing from .env.local", SETUP);
   else if (samePath(home, PRODUCTION_HOME)) fail("CHITTI_HOME is the production data folder ~/.chitti", SETUP);
   else ok(`data: ${home}`);
+  if (env.CHITTI_TRUST_LOCAL !== "1")
+    fail("CHITTI_TRUST_LOCAL=1 missing from .env.local, so dev answers no one on this Mac", SETUP);
+  else ok("dev trusts every program on this Mac as Kausthubh (production answers only through Tailscale)");
   ok(`harnesses: ${env.CHITTI_HARNESS ?? "real"} (set CHITTI_HARNESS=fake in .env.local to spend no model usage)`);
 }
 

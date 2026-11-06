@@ -7,6 +7,7 @@ import { applyEvent, emptyState, summarize } from "@chitti/core/state.logic";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
+import { trustLocal } from "../http/whoIs.ts";
 import { FAKE_ANSWER, FakeVoice } from "./fakeVoice.ts";
 
 const OFFER = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=browser offer\r\n";
@@ -33,7 +34,14 @@ function boot(voice: FakeVoice | null = new FakeVoice(), ringMs = 5_000) {
     callRingMs: ringMs,
     callWrapUpMs: 40,
   });
-  const server = startHttp({ port, host: "127.0.0.1", webDist: join(home, "no-web"), version: "test", chitti });
+  const server = startHttp({
+    port,
+    host: "127.0.0.1",
+    webDist: join(home, "no-web"),
+    version: "test",
+    chitti,
+    whoIs: trustLocal,
+  });
   running.push({
     stop: () => server.stop(true),
     close: () => chitti.close(),
