@@ -32,7 +32,7 @@ function team() {
   const gate = pluginGate(log, createCards(log, useId), useId);
   const gateway = createToolGateway(
     "http://127.0.0.1:1",
-    handoffTools({ log, gate, tell: (botId, text) => told.push({ botId, text }), newId }),
+    handoffTools({ log, gate, tell: (botId, text) => told.push({ botId, text }), toThread: async () => {}, newId }),
   );
   async function rpc(
     botId: string,

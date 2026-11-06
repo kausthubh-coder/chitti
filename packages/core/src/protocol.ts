@@ -323,7 +323,7 @@ export type ToolGroup = z.infer<typeof ToolGroup>;
 export const RuleAction = z.enum(["allow", "ask", "never"]);
 export type RuleAction = z.infer<typeof RuleAction>;
 
-export const PluginId = z.enum(["handoff", "t3"]);
+export const PluginId = z.enum(["handoff", "t3", "cto"]);
 export type PluginId = z.infer<typeof PluginId>;
 
 export const NoteHandoff = z.object({
@@ -340,6 +340,7 @@ export const Handoff = z.object({
   from: z.string(),
   to: z.string(),
   task: z.string(),
+  thread: z.object({ title: z.string(), project: z.string() }).optional(),
   askedAt: z.number(),
   answer: z.string().nullable(),
   answeredAt: z.number().nullable(),
@@ -598,7 +599,10 @@ export const EventBody = z.discriminatedUnion("type", [
     botId: BotId.optional(),
   }),
   z.object({ type: z.literal("plugin.set"), plugin: PluginId, on: z.boolean() }),
-  z.object({ type: z.literal("handoff.asked"), handoff: Handoff.pick({ id: true, from: true, to: true, task: true }) }),
+  z.object({
+    type: z.literal("handoff.asked"),
+    handoff: Handoff.pick({ id: true, from: true, to: true, task: true, thread: true }),
+  }),
   z.object({ type: z.literal("handoff.answered"), handoffId: z.string(), text: z.string() }),
   z.object({ type: z.literal("t3.thread"), thread: T3Thread }),
   z.object({ type: z.literal("tool.used"), use: ToolUse }),

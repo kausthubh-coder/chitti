@@ -3,7 +3,7 @@ import { andList, isTalk, needsHim, openHandoffs, pickedText, talkText } from ".
 import { hasFields } from "./dynamicCard.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
-import type { AppState, BotState, Card, ChatItem, ChatItemOf, ChittiEvent, NoteHandoff } from "./protocol.ts";
+import type { AppState, BotState, Card, ChatItem, ChatItemOf, ChittiEvent, Handoff, NoteHandoff } from "./protocol.ts";
 
 export const emptyState = (): AppState => ({
   seq: 0,
@@ -94,7 +94,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     case "handoff.asked": {
       const h = { ...event.handoff, askedAt: event.at, answer: null, answeredAt: null };
       const asked = { ...next, handoffs: { ...state.handoffs, [h.id]: h } };
-      const from = nameOf(state, h.from);
+      const from = askerName(state, h);
       const to = nameOf(state, h.to);
       return withNote(
         withNote(asked, event, h.from, `Asked ${to}: ${gist(h.task)}`, {
@@ -121,7 +121,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         answerHandoffNote(answered, h.from, h.id, `${nameOf(state, h.to)} answered: ${gist(event.text)}`),
         h.to,
         h.id,
-        `Answered ${nameOf(state, h.from)}`,
+        `Answered ${askerName(state, h)}`,
       );
     }
     case "t3.thread":
@@ -174,6 +174,9 @@ const gist = (text: string) => {
   const line = plainLine(text);
   return line.length > 140 ? `${line.slice(0, 139)}…` : line;
 };
+
+const askerName = (state: AppState, h: Pick<Handoff, "from" | "thread">) =>
+  h.thread ? `${h.thread.project} thread` : nameOf(state, h.from);
 
 function withNote(state: AppState, event: ChittiEvent, botId: string, text: string, handoff?: NoteHandoff): AppState {
   const s = state.bots[botId];

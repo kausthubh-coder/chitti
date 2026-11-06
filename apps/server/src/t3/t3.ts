@@ -168,6 +168,12 @@ export function createT3(
       });
       return started.threadId;
     },
+    async title(threadId: string) {
+      return (await show(threadId, 0)).thread.title;
+    },
+    async deliver(threadId: string, message: string) {
+      await run(["thread", "send", threadId, "-"], message);
+    },
     async send(botId: string, threadId: string, message: string) {
       await run(["thread", "send", threadId, "-"], message);
       const known = log.state().t3Threads[threadId];

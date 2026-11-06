@@ -13,11 +13,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { botMayUsePlugin, PLUGINS } from "@chitti/core/plugins.logic";
 import type { Bot } from "@chitti/core/protocol";
 
 export const botsRoot = (home: string) => join(home, "bots");
 export const TEMPLATES = join(import.meta.dir, "templates");
 export const BUILT_IN_SKILLS = join(import.meta.dir, "skills");
+export const PLUGIN_SKILLS = join(import.meta.dir, "plugin-skills");
 const BUILT_IN_MARK = ".chitti-built-in";
 export const botFolder = (home: string, id: string) => join(botsRoot(home), id);
 export const OWN_NOTES_HEADING = "## Your own notes";
@@ -55,10 +57,11 @@ export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | n
   if (!existsSync(claude)) writeFileSync(claude, "@AGENTS.md\n");
   const claudeSkills = join(dir, ".claude", "skills");
   if (!existsSync(claudeSkills)) symlinkSync("../.agents/skills", claudeSkills);
-  copyChittiSkills(
-    skills,
-    bot.template ? [BUILT_IN_SKILLS, join(TEMPLATES, bot.template, "skills")] : [BUILT_IN_SKILLS],
-  );
+  copyChittiSkills(skills, [
+    BUILT_IN_SKILLS,
+    ...(bot.template ? [join(TEMPLATES, bot.template, "skills")] : []),
+    ...PLUGINS.filter((p) => botMayUsePlugin(bot.apps, p.id)).map((p) => join(PLUGIN_SKILLS, p.id)),
+  ]);
   if (sharedSkills) linkSharedSkills(skills, sharedSkills, bot.skills);
   return dir;
 }

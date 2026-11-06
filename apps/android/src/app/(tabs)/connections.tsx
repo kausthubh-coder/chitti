@@ -11,7 +11,7 @@ import {
 } from "@chitti/core/plugins.logic";
 import type { ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
-import { ArrowLeftRight, ChevronDown, Code2, Plus } from "lucide-react-native";
+import { ArrowLeftRight, ChevronDown, Code2, Plus, ServerCog } from "lucide-react-native";
 import { useState } from "react";
 import { Linking, Pressable, TextInput, View } from "react-native";
 import { feel } from "../../lib/haptics";
@@ -295,7 +295,7 @@ function ConnectMore({ more, consoleUrl }: { more: AppStatus[]; consoleUrl: stri
   );
 }
 
-const PLUGIN_ICONS = { handoff: ArrowLeftRight, t3: Code2 };
+const PLUGIN_ICONS = { handoff: ArrowLeftRight, t3: Code2, cto: ServerCog };
 
 function PluginsSection({ bots }: { bots: Bot[] }) {
   const { c } = useTheme();

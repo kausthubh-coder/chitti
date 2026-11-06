@@ -101,11 +101,36 @@ async function deploy(ref, now) {
     if (h?.version === sha) {
       writeFileSync(join(PRODUCTION_HOME, "release"), `${sha}\n`);
       console.log(`deployed ${sha} (was ${previous ?? "nothing"}); healthy on :${PRODUCTION_PORT}`);
+      connectCodingAgents();
       return;
     }
     await sleep(500);
   }
   throw new Error(`the service didn't report ${sha}; read ${LOG}`);
+}
+
+function connectCodingAgents() {
+  const url = `http://127.0.0.1:${PRODUCTION_PORT}/mcp/t3`;
+  const token = readFileSync(join(PRODUCTION_HOME, "t3-mcp-token"), "utf8").trim();
+  spawnSync("claude", ["mcp", "remove", "--scope", "user", "chitti"], { stdio: "ignore" });
+  run("claude", [
+    "mcp",
+    "add-json",
+    "--scope",
+    "user",
+    "chitti",
+    JSON.stringify({
+      type: "http",
+      url,
+      headers: { Authorization: `Bearer ${token}`, "X-T3-Thread": `\${T3CODE_THREAD_ID:-}` },
+    }),
+  ]);
+  const codexConfig = join(homedir(), ".codex", "config.toml");
+  const before = existsSync(codexConfig) ? readFileSync(codexConfig, "utf8") : "";
+  const rest = before.replace(/^\[mcp_servers\.chitti\]\n(?:(?!\[).*\n?)*/m, "").trimEnd();
+  const after = `${rest}${rest ? "\n\n" : ""}[mcp_servers.chitti]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer ${token}" }\nenv_http_headers = { "X-T3-Thread" = "T3CODE_THREAD_ID" }\n`;
+  if (after !== before) writeFileSync(codexConfig, after);
+  console.log(`Claude Code and Codex reach Chitti's CTO at ${url}`);
 }
 
 function serve() {
@@ -125,6 +150,7 @@ function serve() {
 const [command, arg] = process.argv.slice(2);
 if (command === "deploy") await deploy(arg && arg !== "--now" ? arg : "origin/main", process.argv.includes("--now"));
 else if (command === "serve") serve();
+else if (command === "connect") connectCodingAgents();
 else if (command === "status")
   console.log(
     JSON.stringify(
@@ -140,6 +166,6 @@ else if (command === "status")
     ),
   );
 else {
-  console.error("usage: node scripts/service.mjs deploy [ref] | serve | status");
+  console.error("usage: node scripts/service.mjs deploy [ref] | serve | connect | status");
   process.exit(2);
 }

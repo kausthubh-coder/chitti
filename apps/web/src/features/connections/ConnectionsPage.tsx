@@ -37,6 +37,7 @@ import {
   MessageSquare,
   MoonStar,
   Plus,
+  ServerCog,
   UserRound,
 } from "lucide-react";
 import { useState } from "react";
@@ -359,7 +360,7 @@ function PhoneSection() {
   );
 }
 
-const PLUGIN_ICONS: Record<string, LucideIcon> = { handoff: ArrowLeftRight, t3: Code2 };
+const PLUGIN_ICONS: Record<string, LucideIcon> = { handoff: ArrowLeftRight, t3: Code2, cto: ServerCog };
 
 function PluginDetail({ plugin }: { plugin: ChittiPlugin }) {
   const { state } = useChitti();
