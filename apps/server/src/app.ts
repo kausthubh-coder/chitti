@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type Caption, type Command, DESKTOP, type HarnessName, type Live, type Receipt } from "@chitti/core/protocol";
+import {
+  type Caption,
+  type ChatItemOf,
+  type Command,
+  DESKTOP,
+  type HarnessName,
+  type Live,
+  type Receipt,
+} from "@chitti/core/protocol";
 import { endedCards } from "@chitti/core/state.logic";
 import { botTools } from "./bots/botTools.ts";
 import { botFolder, ensureBotFolder, listSharedSkills } from "./bots/folders.ts";
@@ -82,6 +90,8 @@ export type Chitti = ReturnType<typeof createChitti>;
 
 const WAITING_CARDS = new Set(["blocked", "login", "login-code", "login-phone", "login-permission"]);
 
+const TAKE_OVER_CARDS = new Set(["blocked", "login", "login-code", "login-phone"]);
+
 export const RESTARTED_NOTE = "Chitti restarted for an update; picking up where it left off.";
 
 export const RESUME_AFTER_RESTART =
@@ -100,7 +110,7 @@ export function createChitti(options: AppOptions) {
   const cutOff: string[] = [];
   for (const s of Object.values(log.state().bots)) {
     for (const item of s.items)
-      if (item.kind === "card" && !item.answer && WAITING_CARDS.has(item.card.type))
+      if (item.kind === "card" && !item.answer && (item.waits || WAITING_CARDS.has(item.card.type)))
         log.append({ type: "card.answered", botId: s.bot.id, itemId: item.id, answer: { type: "dismissed" } });
     if (s.turn) {
       cutOff.push(s.bot.id);
@@ -143,7 +153,15 @@ export function createChitti(options: AppOptions) {
   });
   const leases = createLeases(log);
   for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
-  const takeOvers = new Map<string, { botId: string | null; itemId: string | null; at: number }>();
+  const takeOvers = new Map<string, { cards: { botId: string; itemId: string }[]; at: number }>();
+  const closeHeldCards = (held: { botId: string; itemId: string }[], answer: (item: ChatItemOf<"card">) => void) => {
+    for (const { botId, itemId } of held) {
+      const item = log.state().bots[botId]?.items.find((i) => i.id === itemId);
+      if (item?.kind === "card" && !item.answer) answer(item);
+    }
+  };
+  const dismiss = (item: ChatItemOf<"card">) =>
+    log.append({ type: "card.answered", botId: item.botId, itemId: item.id, answer: { type: "dismissed" } });
   applyLeftoverSuggestions(log, newId);
   const tidy = createTidy(log, options.ask ?? (async () => '{"changes":[]}'), newId);
   const takeNotes = createNoteTaker(log, options.ask ?? (async () => '{"facts":[]}'), newId);
@@ -345,18 +363,24 @@ export function createChitti(options: AppOptions) {
       }
       case "turn.stop":
         cards.release(command.botId, true);
+        for (const takeOver of takeOvers.values())
+          closeHeldCards(
+            takeOver.cards.filter((held) => held.botId === command.botId),
+            dismiss,
+          );
         runner.stop(command.botId);
         break;
       case "screen.take": {
         const lease = result.events.find((e) => e.type === "lease.changed");
         if (lease?.type !== "lease.changed") break;
-        takeOvers.set(lease.resource, { botId: command.botId, itemId: command.itemId, at: Date.now() });
         const paused =
           lease.resource === DESKTOP ? pausedByTakeOver(before.leases) : command.botId ? [command.botId] : [];
+        const held = command.botId && command.itemId ? [{ botId: command.botId, itemId: command.itemId }] : [];
         for (const botId of paused) {
-          cards.release(botId);
+          for (const itemId of cards.release(botId)) held.push({ botId, itemId });
           runner.pauseForHuman(botId, lease.resource);
         }
+        takeOvers.set(lease.resource, { cards: held, at: Date.now() });
         break;
       }
       case "screen.give": {
@@ -364,19 +388,16 @@ export function createChitti(options: AppOptions) {
         if (lease?.type !== "lease.changed") break;
         const from = takeOvers.get(lease.resource);
         takeOvers.delete(lease.resource);
-        const item =
-          from?.botId && from.itemId ? log.state().bots[from.botId]?.items.find((i) => i.id === from.itemId) : null;
-        if (from?.botId && item?.kind === "card" && !item.answer) {
-          if (command.cancel)
-            log.append({ type: "card.answered", botId: from.botId, itemId: item.id, answer: { type: "dismissed" } });
+        closeHeldCards(from?.cards ?? [], (item) => {
+          if (command.cancel || !TAKE_OVER_CARDS.has(item.card.type)) dismiss(item);
           else
-            dispatch(`${commandId}:card`, {
+            dispatch(`${commandId}:${item.id}`, {
               type: "card.answer",
-              botId: from.botId,
+              botId: item.botId,
               itemId: item.id,
               answer: { type: "handled", how: "took-over", heldMs: command.heldMs },
             });
-        }
+        });
         break;
       }
     }

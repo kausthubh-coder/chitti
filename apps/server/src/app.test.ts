@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crewLine } from "@chitti/core/crew.logic";
 import type { AppState, Card, CardValues, ChatItemOf, ServerMessage } from "@chitti/core/protocol";
-import { applyEvent, emptyState, summarize } from "@chitti/core/state.logic";
+import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.logic";
 import { createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN } from "./cards/cards.ts";
 import { openEventLog } from "./events/eventLog.ts";
@@ -1147,6 +1147,112 @@ test("closing a take-over without Give back closes the card he took over from", 
   expect(c.state().bots.school!.items.find((i) => i.id === card.id)).toMatchObject({ answer: { type: "dismissed" } });
   expect(summarize(c.state().bots.school!).status).not.toBe("need");
   c.close();
+}, 20_000);
+
+test("taking over from a card and giving back answers that card, so the bot no longer needs him", async () => {
+  const { port } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "blocked: Duo check" });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
+  const card = c.state().bots.school!.items.find((i) => i.kind === "card")!;
+  c.send({ type: "screen.take", botId: "school", itemId: card.id, screen: "tab" });
+  await c.until((s) => s.leases["browser:school"]?.holder === "you" && !s.bots.school!.turn);
+  const replies = c.state().bots.school!.items.filter((i) => i.kind === "bot").length;
+  c.send({ type: "screen.give", botId: "school", heldMs: 500 });
+  await c.until((s) => !s.bots.school!.turn && s.bots.school!.items.filter((i) => i.kind === "bot").length > replies);
+  expect(c.state().bots.school!.items.find((i) => i.id === card.id)).toMatchObject({
+    answer: { type: "handled", how: "took-over", heldMs: 500 },
+  });
+  expect(openCard(c.state().bots.school!)).toBeNull();
+  c.close();
+}, 20_000);
+
+test("taking over from Watch while a Duo card waits answers that card on give-back, so the bot no longer needs him", async () => {
+  const { port, heard } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "blocked: Duo check" });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
+  const card = c.state().bots.school!.items.find((i) => i.kind === "card")!;
+  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
+  await c.until((s) => s.leases["browser:school"]?.holder === "you" && !s.bots.school!.turn);
+  const replies = c.state().bots.school!.items.filter((i) => i.kind === "bot").length;
+  c.send({ type: "screen.give", botId: "school", heldMs: 7_000 });
+  await c.until((s) => !s.bots.school!.turn && s.bots.school!.items.filter((i) => i.kind === "bot").length > replies);
+  expect(c.state().bots.school!.items.find((i) => i.id === card.id)).toMatchObject({
+    answer: { type: "handled", how: "took-over", heldMs: 7_000 },
+  });
+  expect(openCard(c.state().bots.school!)).toBeNull();
+  expect(summarize(c.state().bots.school!).status).not.toBe("need");
+  expect(heard().at(-1)).toContain("Kausthubh took over the screen for 7 seconds and gave it back.");
+  c.close();
+}, 20_000);
+
+test("Stop during a take-over from Watch closes the Duo card it cut off, and give-back leaves it closed", async () => {
+  const { port } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "blocked: Duo check" });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
+  const card = c.state().bots.school!.items.find((i) => i.kind === "card")!;
+  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
+  await c.until((s) => s.leases["browser:school"]?.holder === "you" && !s.bots.school!.turn);
+  c.send({ type: "turn.stop", botId: "school" });
+  await c.until((s) => s.bots.school!.items.some((i) => i.id === card.id && i.kind === "card" && i.answer !== null));
+  expect(openCard(c.state().bots.school!)).toBeNull();
+  c.send({ type: "screen.give", botId: "school", heldMs: 500 });
+  await c.until((s) => !s.leases["browser:school"] && !s.bots.school!.paused);
+  await Bun.sleep(300);
+  await c.until((s) => !s.bots.school!.turn);
+  expect(c.state().bots.school!.items.find((i) => i.id === card.id)).toMatchObject({ answer: { type: "dismissed" } });
+  c.close();
+}, 20_000);
+
+test("an approval whose tool call waits is closed on restart; request_approval, question and show_card cards stay up", async () => {
+  const first = boot();
+  const c = await client(first.port);
+  const ids = ["errands", "school", "infra", "inbox", "home"];
+  for (const id of ids) c.send({ type: "bot.create", id, about: "", apps: id === "errands" ? ["plugin.handoff"] : [] });
+  await c.until((s) => ids.every((id) => s.bots[id]));
+  first.chitti.log.append({ type: "plugin.set", plugin: "handoff", on: true });
+  first.chitti.log.append({ type: "rule.set", app: "plugin.handoff", group: "write", action: "ask" });
+  c.send({ type: "chat.send", botId: "errands", text: "handoff: school | check the due dates" });
+  await c.until((s) => s.bots.errands!.items.some((i) => i.kind === "card"));
+  const gate = c.state().bots.errands!.items.find((i) => i.kind === "card")!;
+  expect(gate).toMatchObject({ card: { type: "approval" }, answer: null, waits: true });
+  c.send({ type: "chat.send", botId: "infra", text: "approve: Pay $12.20 to Cloudflare?" });
+  await c.until(idle("infra"));
+  c.send({ type: "chat.send", botId: "inbox", text: "ask: Renew which? | Domain, Both" });
+  await c.until(idle("inbox"));
+  const blocks = [{ type: "choice", id: "which", label: "Keep", options: [{ label: "Yes" }, { label: "No" }] }];
+  c.send({ type: "chat.send", botId: "home", text: `card: ${JSON.stringify({ title: "Plan", blocks })}` });
+  await c.until(idle("home"));
+
+  const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
+  const again = createChitti({ home: first.home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
+  running.push({ stop: () => {}, close: () => again.close() });
+  const errands = again.log.state().bots.errands!;
+  expect(errands.items.find((i) => i.id === gate.id)).toMatchObject({ answer: { type: "dismissed" } });
+  expect(openCard(errands)).toBeNull();
+  for (const [botId, type] of [
+    ["infra", "approval"],
+    ["inbox", "question"],
+    ["home", "dynamic"],
+  ] as const) {
+    const s = again.log.state().bots[botId]!;
+    expect(openCard(s)).toMatchObject({ card: { type }, answer: null });
+    expect(openCard(s)!.waits).toBeUndefined();
+    expect(summarize(s).status).toBe("need");
+  }
+
+  c.send({ type: "turn.stop", botId: "errands" });
+  await c.until((s) => !s.bots.errands!.turn);
+  c.close();
+  while (Object.values(again.log.state().bots).some((s) => s.turn)) await Bun.sleep(20);
 }, 20_000);
 
 test("starting on an old log closes what already ended: a question he wrote past, a finished turn's tile, a cut-off call", () => {

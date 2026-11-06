@@ -16,18 +16,19 @@ export const step = (action: string, from: any) =>
     ({
       BotPostsWaitingCard: "bot is blocked, or asks to send",
       BotAsksToSend: "bot is blocked, or asks to send",
-      BotPostsLaterCard: "question, or request_approval",
+      BotPostsLaterCard: "question, show_card, or request_approval",
       DraftChanges: null,
       YouApprove: from.waiter ? (from.draftChanged ? "approve [draft changed]" : "approve [draft same]") : "you answer",
       YouAnswer: "you answer",
       YouDecline: "you answer",
       YouTypeInstead: "you type instead",
       TimesOut: "25 minutes, or Stop",
-      YouPressStop: "25 minutes, or Stop",
+      YouPressStop: from.hold !== "no" ? "you press Stop" : "25 minutes, or Stop",
       TakeOverFromCard: "take over",
       TakeOverFromScreenButton: "take over",
       GiveBack: from.hold === "card" ? "give back [from the card]" : "give back [from Watch]",
-      ChittiRestarts: from.kind === "gate" ? "restart [approval]" : "restart [blocked, sign-in]",
+      YouCloseTakeOver: "close the screen without Give back",
+      ChittiRestarts: from.hold !== "no" ? "restart" : from.kind === "gate" ? "restart [approval]" : "restart [blocked, sign-in]",
       Done: null,
     }) as Record<string, string | null>
   )[action] ?? null;

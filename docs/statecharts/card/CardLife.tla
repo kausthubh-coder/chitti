@@ -1,10 +1,11 @@
 ---- MODULE CardLife ----
 \* One card. Mirrors apps/server/src/cards/cards.ts (ask, release, deliver), the card.answer,
-\* turn.stop, screen.take and screen.give cases and the startup loop in apps/server/src/app.ts,
+\* turn.stop, screen.take and screen.give cases (closeHeldCards) and the startup loop in apps/server/src/app.ts,
 \* endedCards() in packages/core/src/state.logic.ts, and the draft re-read in connections/gatewayTools.ts.
 \* kind: "wait" is a blocked or sign-in card, its tool call waits.
 \*       "gate" is an approval through cards.ask (send mail, plugin rule on Ask), its tool call waits too.
-\*       "later" is ask_question or request_approval, the tool returns at once.
+\*       "later" is ask_question, show_card with answer blocks, or request_approval; the tool returns at once.
+\* cards.ask marks the card item waits: true, so "wait" and "gate" cards carry it and "later" cards don't.
 VARIABLES kind, status, waiter, hold, draftChanged, outcome
 
 vars == <<kind, status, waiter, hold, draftChanged, outcome>>
@@ -59,13 +60,14 @@ TimesOut ==
   /\ status' = "closed" /\ waiter' = FALSE
   /\ UNCHANGED <<kind, hold, draftChanged, outcome>>
 
+\* Stop closes the cards still waiting and the cards a take-over is holding for that bot.
 YouPressStop ==
-  /\ status = "open" /\ waiter
+  /\ status = "open" /\ (waiter \/ hold # "no")
   /\ status' = "closed" /\ waiter' = FALSE
   /\ UNCHANGED <<kind, hold, draftChanged, outcome>>
 
-\* cards.release(botId) ends the wait without closing the card; only give-back closes it,
-\* and only the card you took over from.
+\* cards.release(botId) ends the wait without closing the card, and the take-over holds every card it released,
+\* plus the card it started from.
 TakeOverFromCard ==
   /\ status = "open" /\ kind = "wait" /\ hold = "no"
   /\ hold' = "card" /\ waiter' = FALSE
@@ -76,19 +78,30 @@ TakeOverFromScreenButton ==
   /\ hold' = "button" /\ waiter' = FALSE
   /\ UNCHANGED <<kind, status, draftChanged, outcome>>
 
+\* Give back answers a held blocked or sign-in card "took over" and closes a held approval,
+\* whichever button the take-over started from.
 GiveBack ==
   /\ hold # "no"
   /\ hold' = "no"
-  /\ IF hold = "card"
+  /\ IF status = "open" /\ kind = "wait"
        THEN status' = "answered" /\ outcome' = "told"
-       ELSE UNCHANGED <<status, outcome>>
+       ELSE IF status = "open"
+         THEN status' = "closed" /\ UNCHANGED outcome
+         ELSE UNCHANGED <<status, outcome>>
   /\ UNCHANGED <<kind, waiter, draftChanged>>
 
-\* Startup closes WAITING_CARDS only: blocked and sign-in cards. Approvals stay up.
+\* Closing the take-over without Give back closes every held card.
+YouCloseTakeOver ==
+  /\ hold # "no"
+  /\ hold' = "no"
+  /\ status' = IF status = "open" THEN "closed" ELSE status
+  /\ UNCHANGED <<kind, waiter, draftChanged, outcome>>
+
+\* Startup closes every open card with waits: true, so blocked, sign-in and cards.ask approvals.
 ChittiRestarts ==
   /\ status = "open" /\ kind # "later"
   /\ hold' = "no" /\ waiter' = FALSE
-  /\ status' = IF kind = "wait" THEN "closed" ELSE status
+  /\ status' = "closed"
   /\ UNCHANGED <<kind, draftChanged, outcome>>
 
 Done ==
@@ -98,10 +111,10 @@ Done ==
 Next ==
   \/ BotPostsWaitingCard \/ BotAsksToSend \/ BotPostsLaterCard \/ DraftChanges
   \/ YouApprove \/ YouAnswer \/ YouDecline \/ YouTypeInstead \/ TimesOut \/ YouPressStop
-  \/ TakeOverFromCard \/ TakeOverFromScreenButton \/ GiveBack \/ ChittiRestarts \/ Done
+  \/ TakeOverFromCard \/ TakeOverFromScreenButton \/ GiveBack \/ YouCloseTakeOver \/ ChittiRestarts \/ Done
 
 \* A card on screen always has something behind it: a tool call waiting, your take-over,
-\* or, for a question or request_approval, a bot that will hear your answer as a message.
+\* or, for a question, show_card or request_approval, a bot that will hear your answer as a message.
 NoDeadCards == (status = "open" /\ kind # "later") => (waiter \/ hold # "no")
 \* A send goes out only if the draft is what you saw.
 SendsOnlyWhatYouSaw == outcome = "sent" => ~draftChanged

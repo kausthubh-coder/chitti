@@ -6,51 +6,35 @@ stateDiagram-v2
     lg0: open
     lg1: closed
     lg2: start
-    lg3: Breaks NoDeadCards
-    lg4: Path to the NoDeadCards bug
   }
   class lg0 orange
   class lg1 teal
   class lg2 tan
-  class lg3 breaks
-  class lg4 bugPath
   s0: No card
   s1: Up, bot moved on
   s2: Up, bot waiting on it
   s3: Closed by Chitti
   s4: You have the screen
-  s5: Up, nobody waiting
-  s6: Sent
-  s7: Answered, bot told
-  s8: Refused: draft changed
+  s5: Sent
+  s6: Answered, bot told
+  s7: Refused: draft changed
   [*] --> s0
-  s0 --> s1: question, or request_approval
+  s0 --> s1: question, show_card, or request_approval
   s0 --> s2: bot is blocked, or asks to send
-  s1 --> s7: you answer
+  s1 --> s6: you answer
   s1 --> s3: you type instead
-  s2 --> s3: 25 minutes, or Stop or restart [blocked, sign-in]
+  s2 --> s3: restart [approval] or 25 minutes, or Stop or restart [blocked, sign-in]
   s2 --> s4: take over
-  s2 --> s5: restart [approval]
-  s2 --> s6: approve [draft same]
-  s2 --> s7: you answer
-  s4 --> s5: restart [approval] or give back [from Watch]
-  s4 --> s3: restart [blocked, sign-in]
-  s4 --> s7: give back [from the card]
-  s5 --> s4: take over
-  s5 --> s7: you answer
-  s2 --> s8: approve [draft changed]
-  s5 --> s3: restart [blocked, sign-in]
-  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  s2 --> s5: approve [draft same]
+  s2 --> s6: you answer
+  s4 --> s3: restart or give back [from Watch] or close the screen without Give back or you press Stop
+  s4 --> s6: give back [from Watch] or give back [from the card]
+  s2 --> s7: approve [draft changed]
   class s0 tan
-  class s0 bugPath
   class s1 orange
   class s2 orange
-  class s2 bugPath
   class s3 teal
   class s4 orange
-  class s5 orange
-  class s5 breaks
-  class s5 bugPath
+  class s5 teal
   class s6 teal
   class s7 teal
-  class s8 teal

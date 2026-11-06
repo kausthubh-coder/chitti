@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppState, ServerMessage } from "../../packages/core/src/protocol.ts";
-import { applyEvent, emptyState, openCard } from "../../packages/core/src/state.logic.ts";
+import { applyEvent, emptyState } from "../../packages/core/src/state.logic.ts";
 import { createChitti, RESUME_AFTER_RESTART } from "../../apps/server/src/app.ts";
 import { FakeHarness } from "../../apps/server/src/harness/fakeHarness.ts";
 import { startHttp } from "../../apps/server/src/http/server.ts";
@@ -207,63 +207,6 @@ test("MessagesArrive: a message queued during a take-over, then a restart", asyn
   const all = heard(harnesses).join("\n---\n");
   console.log("NEXT TURN HEARD:", all);
   expect(all).toContain("pay the fee today");
-}, 20000);
-
-test("CONTROL: take over from the card, give back: the card closes", async () => {
-  const b = boot(fakes());
-  const c = await client(b.port);
-  await bots(c, "school");
-  c.send({ type: "chat.send", botId: "school", text: "blocked: Duo check" });
-  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"), "card");
-  const card = c.state().bots.school!.items.find((i) => i.kind === "card")!;
-  c.send({ type: "screen.take", botId: "school", itemId: card.id, screen: "tab" });
-  await c.until((s) => s.leases["browser:school"]?.holder === "you", "lease");
-  c.send({ type: "screen.give", botId: "school", heldMs: 500 });
-  await c.until((s) => !s.leases["browser:school"], "gave back");
-  await c.until((s) => !s.bots.school!.turn && !s.bots.school!.paused, "settled");
-  expect(openCard(c.state().bots.school!)).toBeNull();
-  c.close();
-}, 20000);
-
-test("NoDeadCards: take over from Watch's button while a blocked card is up", async () => {
-  const b = boot(fakes());
-  const c = await client(b.port);
-  await bots(c, "school");
-  c.send({ type: "chat.send", botId: "school", text: "blocked: Duo check" });
-  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"), "card");
-  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await c.until((s) => s.leases["browser:school"]?.holder === "you", "lease");
-  c.send({ type: "screen.give", botId: "school", heldMs: 500 });
-  await c.until((s) => !s.leases["browser:school"], "gave back");
-  await c.until((s) => !s.bots.school!.paused, "unpaused");
-  await Bun.sleep(300);
-  await c.until((s) => !s.bots.school!.turn, "settled");
-  const open = openCard(c.state().bots.school!);
-  console.log("OPEN CARD AFTER EVERYTHING:", open?.card, "turn:", c.state().bots.school!.turn);
-  expect(open).toBeNull();
-  c.close();
-}, 20000);
-
-test("NoDeadCards: an approval through cards.ask survives a restart with nothing behind it", async () => {
-  const b = boot(fakes(5));
-  const c = await client(b.port);
-  await bots(c, "errands", "school");
-  b.chitti.log.append({ type: "plugin.set", plugin: "handoff", on: true } as any);
-  b.chitti.log.append({ type: "rule.set", app: "plugin.handoff", group: "write", action: "ask" } as any);
-  c.send({ type: "chat.send", botId: "errands", text: "handoff: school | check the due dates" });
-  await c.until((s) => s.bots.errands!.items.some((i) => i.kind === "card"), "approval card");
-  const card = c.state().bots.errands!.items.find((i) => i.kind === "card")!;
-  console.log("CARD:", (card as any).card.type, (card as any).card.title);
-  c.close();
-  const { again, harnesses } = reboot(b.home);
-  await Bun.sleep(400);
-  const open = openCard(again.log.state().bots.errands!);
-  console.log("AFTER RESTART open card:", (open as any)?.card?.title, "| turn", again.log.state().bots.errands!.turn);
-  again.dispatch("late", { type: "card.answer", botId: "errands", itemId: card.id, answer: { type: "approve" } } as any);
-  await Bun.sleep(400);
-  console.log("AFTER APPROVE handoffs:", Object.keys(again.log.state().handoffs), "heard:", heard(harnesses).map((t) => t.slice(0, 100)));
-  console.log("OPEN NOW:", (openCard(again.log.state().bots.errands!) as any)?.card?.title);
-  expect(open).toBeNull();
 }, 20000);
 
 const stuck = async (c: any, n: number) => {
