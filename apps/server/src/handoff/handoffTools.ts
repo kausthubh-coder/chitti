@@ -62,13 +62,13 @@ export function followUpHandoffs(deps: {
     stopped(botId: string) {
       for (const h of openTo(log.state(), botId)) close(h, "stopped");
     },
-    restarted(resuming: readonly string[]) {
+    restarted(running: readonly string[]) {
       const idle = new Set(
         Object.values(log.state().handoffs)
           .filter(isOpen)
           .map((h) => h.to),
       );
-      for (const botId of idle) if (!resuming.includes(botId)) turnEnded(botId);
+      for (const botId of idle) if (!running.includes(botId)) turnEnded(botId);
     },
   };
 }

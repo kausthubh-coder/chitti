@@ -1,8 +1,6 @@
 # Handoff
 
-TLC reached 44 states and 263 steps. The chart draws 4 states and 9 arrows.
-The chart does not draw 118 steps that stay in one chart state.
-The view hides 57 steps, so the chart does not draw them.
+TLC reached 2,412 states, more than the chart budget of 500, so the command wrote no chart.mmd.
 
 ## Rules that hold
-NoStuckQuestion, BotCanStillAsk, AnswerReachesAsker, NoDeadlock
+NoStuckQuestion, BotCanStillAsk, AnswerReachesAsker, ReminderGetsATurn, NoDeadlock
