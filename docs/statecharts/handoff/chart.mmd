@@ -13,7 +13,6 @@ stateDiagram-v2
   s2: Talking to school, school paused with messages waiting
   s3: Talking to school, school reminded to answer
   s4: Talked to school, news waiting for errands
-  s5: Talking to school, school paused mid-turn with the question waiting
   [*] --> s0
   s0 --> s1: errands asks
   s0 --> s2: errands asks
@@ -22,28 +21,18 @@ stateDiagram-v2
   s2 --> s0: you press Stop on school: "school didn't answer"
   s2 --> s1: school resumes or Chitti restarts
   s3 --> s0: you press Stop on school: "school didn't answer" or school's turn ends again with no reply: "school didn't answer" or school replies
-  s0 --> s5: errands asks
   s1 --> s4: you press Stop on school [errands is paused] or school replies [errands is paused]
-  s1 --> s2: school's turn ends with no reply while paused: the reminder waits
-  s1 --> s5: errands asks or school pauses
+  s1 --> s2: school's turn ends with no reply while paused: the reminder waits or errands asks or school pauses
   s4 --> s0: errands resumes or Chitti hands errands the news
   s4 --> s1: errands asks
   s2 --> s3: school resumes or Chitti restarts
   s2 --> s4: you press Stop on school [errands is paused]
   s3 --> s4: you press Stop on school [errands is paused] or school's turn ends again with no reply: "school didn't answer" [errands is paused] or school replies [errands is paused]
-  s3 --> s5: errands asks or school pauses
-  s5 --> s0: you press Stop on school: "school didn't answer"
-  s5 --> s2: school's turn ends while paused: the question waits or school's turn ends with no reply while paused: the reminder waits
-  s5 --> s1: school resumes or Chitti restarts
+  s3 --> s2: errands asks or school pauses or school's turn ends with no reply while paused: the reminder waits
   s4 --> s2: errands asks
-  s5 --> s3: school resumes or Chitti restarts
-  s5 --> s4: you press Stop on school [errands is paused]
-  s4 --> s5: errands asks
   s3 --> s1: school replies
-  s3 --> s2: school's turn ends with no reply while paused: the reminder waits
   class s0 tan
   class s1 orange
   class s2 orange
   class s3 orange
   class s4 tan
-  class s5 orange
