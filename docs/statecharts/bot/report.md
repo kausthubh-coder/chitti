@@ -1,8 +1,15 @@
 # BotAtWork
 
-TLC reached 220 states and 1321 steps. The chart draws 6 states and 19 arrows.
-The chart does not draw 724 steps that stay in one chart state.
-The view hides 210 steps, so the chart does not draw them.
+TLC reached 3,456 states, more than the chart budget of 500, so the command wrote no chart.mmd.
 
 ## Rules that hold
-StaysStillWhileYouDrive, ManagerHearsAboutCutOffWork, StopMeansStop, FinishedWorkReports, MessagesArrive, NoDeadlock
+StaysStillWhileYouDrive, ManagerHearsAboutCutOffWork, StopMeansStop, FinishedWorkReports, MessagesArrive, NoDeadlock, OnlyStopDrops
+
+## The chart (BotAtWork-chart.cfg)
+
+TLC reached 216 states and 1195 steps. The chart draws 6 states and 19 arrows.
+The chart does not draw 632 steps that stay in one chart state.
+The view hides 185 steps, so the chart does not draw them.
+With VIEW, TLC keeps one representative for each group of states that it counts as the same. An arrow can lead to the representative rather than to the state that the step reaches.
+
+This run is for drawing only. It explores fewer states than the full run, so it checks no rules.

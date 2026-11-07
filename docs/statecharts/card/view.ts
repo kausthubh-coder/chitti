@@ -17,7 +17,7 @@ export const step = (action: string, from: any) =>
       BotPostsWaitingCard: "bot is blocked, or asks to send",
       BotAsksToSend: "bot is blocked, or asks to send",
       BotPostsLaterCard: "question, show_card, or request_approval",
-      DraftChanges: null,
+      DraftChanges: "the draft changes",
       YouApprove: from.waiter ? (from.draftChanged ? "approve [draft changed]" : "approve [draft same]") : "you answer",
       YouAnswer: "you answer",
       YouDecline: "you answer",

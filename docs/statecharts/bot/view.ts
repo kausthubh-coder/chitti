@@ -1,7 +1,9 @@
 export const title = "A bot at work: messages, workers, take-overs, Stop, restarts";
+const waiting = (v: any, k: "m" | "r") =>
+  Object.values<any>(v.queue).reduce((n: number, item: any) => n + item[k], 0);
 export const state = (v: any) => {
-  if (v.messageLost) return "Message gone";
-  if (v.reportLost) return "Report dropped";
+  if (v.made.m > v.heard.m + waiting(v, "m") + v.dropped.m) return "Message gone";
+  if (v.made.r > v.heard.r + waiting(v, "r") + v.held + v.dropped.r) return "Report dropped";
   const running = v.manager === "run" || v.worker === "run";
   if (running && v.youHold) return "Working while you drive";
   if (v.manager === "run" && v.stopped) return "Working after Stop";
@@ -70,11 +72,17 @@ const selfSteps: Record<string, string> = {
   BotNeedsApps: "needs the apps",
   YouPressStop: "Stop",
   YouGiveBack: "give back",
+  WorkerReports: "worker reports",
+  WorkerStopReportArrives: "stopped worker reports",
+  ChittiRestarts: "Chitti restarts",
 };
+const BUGS = new Set([BUSY, AGAIN, FORGOT, DROP, GONE]);
 export const step = (action: string, from: any, to: any) => {
   const a = state(from);
   const b = state(to);
   if (a === b) return selfSteps[action] ?? null;
+  if (BUGS.has(b)) return selfSteps[action] ?? null;
+  if (action !== "YouPressStop" && JSON.stringify(from.dropped) !== JSON.stringify(to.dropped)) return selfSteps[action] ?? action;
   const pair = `${a}|${b}`;
   if (action === "ChittiRestarts") return RESTARTS[pair] ?? null;
   const only = shown[pair];
