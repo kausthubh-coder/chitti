@@ -696,7 +696,13 @@ export function createRunner(deps: RunnerDeps) {
   function resume(botId: string, blocker: string) {
     setTimeout(() => {
       const pause = paused.get(botId);
-      if (!pause?.waitingFor.delete(blocker)) return;
+      if (!pause?.waitingFor.has(blocker)) return;
+      const holder = log.state().leases[blocker]?.holder;
+      if (holder && holder !== botId) {
+        deps.leases.whenFree(blocker, () => resume(botId, blocker));
+        return;
+      }
+      pause.waitingFor.delete(blocker);
       const still = [...pause.waitingFor.values()].at(-1);
       if (still) {
         log.append({ type: "bot.paused", botId, reason: still });

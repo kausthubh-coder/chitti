@@ -54,10 +54,11 @@ const arrows: Record<string, string> = {
 const shown: Record<string, string[]> = {
   [`${I}|${M}`]: ["YouSend"],
   [`${S}|${I}`]: ["ManagerEndsTurn", "QuietWorkerEnds"],
-  [`${PY}|${M}`]: ["YouGiveBack"],
-  [`${PY}|${I}`]: ["YouGiveBack"],
+  [`${PY}|${M}`]: ["ResumeFires"],
+  [`${PY}|${I}`]: ["ResumeFires"],
+  [`${PY}|${PO}`]: ["ResumeFires"],
   [`${W}|${M}`]: ["WorkerReports"],
-  [`${PO}|${M}`]: ["OtherFreesApps"],
+  [`${PO}|${M}`]: ["ResumeFires"],
 };
 const selfSteps: Record<string, string> = {
   YouSend: "you write",
@@ -72,6 +73,7 @@ const selfSteps: Record<string, string> = {
   BotNeedsApps: "needs the apps",
   YouPressStop: "Stop",
   YouGiveBack: "give back",
+  ResumeFires: "the bot picks back up",
   WorkerReports: "worker reports",
   WorkerStopReportArrives: "stopped worker reports",
   ChittiRestarts: "Chitti restarts",

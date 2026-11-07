@@ -1415,6 +1415,31 @@ test("StaysStillWhileYouDrive: a bot waiting for the Mac's apps stays still whil
   c.close();
 }, 20_000);
 
+test("StaysStillWhileYouDrive: giving back and taking over again right away keeps the bot paused with his message queued", async () => {
+  const { port, chitti } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
+  await c.until((s) => s.leases["browser:school"]?.holder === "you");
+  c.send({ type: "chat.send", botId: "school", text: "Check the page I left open." });
+  await c.until((s) => s.bots.school!.queue?.length === 1);
+  chitti.dispatch("give", { type: "screen.give", botId: "school", heldMs: 500, cancel: false });
+  chitti.dispatch("take", { type: "screen.take", botId: "school", itemId: null, screen: "tab" });
+  await Bun.sleep(200);
+  expect(c.state().leases["browser:school"]?.holder).toBe("you");
+  expect(chitti.runner.isPaused("school")).toBe(true);
+  expect(c.state().bots.school!.turn).toBeNull();
+  expect(c.state().bots.school!.queue?.map((m) => m.text.replace(/^\[msg \w+\] /, ""))).toEqual([
+    "Check the page I left open.",
+  ]);
+  c.send({ type: "screen.give", botId: "school", heldMs: 500 });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot"));
+  const texts = c.state().bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
+  expect(texts).toEqual(["(claude) Got it: Check the page I left open."]);
+  c.close();
+}, 20_000);
+
 test("StopMeansStop: Stop while a take-over's abort is still landing keeps the bot still when he gives it back", async () => {
   const { port, heard } = boot(300, 2000);
   const c = await client(port);
