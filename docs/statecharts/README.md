@@ -10,7 +10,7 @@ TLA+ models of three flows, checked with TLC through the `statechart` skill. The
 
 Each folder has the TLA+ model and config, `view.ts` (the chart's labels), and the last `chart.mmd` and `report.md`. Paths are under `apps/server/src/`.
 
-The bot model counts every message and report: when it is made, when the manager hears it, while it waits, and when Stop drops it. Its 3,456 states are too many to draw, so `BotAtWork-chart.cfg` draws the chart with a TLC `VIEW` that merges states differing only in those counts. That run explores fewer states than the full one, so it is for drawing only and checks no rules. `BotAtWork.cfg` checks all of them.
+The bot model counts every message and report: when it is made, when the manager hears it, while it waits, and when Stop drops it. Its 11,944 states are too many to draw, so `BotAtWork-chart.cfg` draws the chart with a TLC `VIEW` that merges states differing only in those counts. That run explores fewer states than the full one, so it is for drawing only and checks no rules. `BotAtWork.cfg` checks all of them.
 
 Not covered: Stop pressed with no turn running (Android shows Stop while a bot is talking to another or on a call; the server still clears the queue and held reports, and the model allows Stop only during a turn), several workers at once and the 2-minute report hold, usage-limit switches, idle compaction, calls, timing, a coding thread as the asker of a handoff (`ask_cto`, #112), and the gap of a few milliseconds between the draft re-read and the Gmail send.
 
@@ -38,6 +38,7 @@ A rule that always holds proves nothing if the model can no longer break it. Aft
 | ManagerHearsAboutCutOffWork | `Told(c) == c` | ManagerHearsAboutCutOffWork |
 | StopMeansStop | `resumes == Busy` in `ChittiRestarts` | StopMeansStop |
 | StaysStillWhileYouDrive | `pausedFor' = IF pausedFor = {} THEN {blocker} ELSE pausedFor` in `Paused` | StaysStillWhileYouDrive |
+| StaysStillWhileYouDrive | `ResumeFires` resumes even when you took over again before its timer ran: `IF FALSE` in place of `IF HeldAgain(blocker)` | StaysStillWhileYouDrive |
 | AnswerReachesAsker | `ChittiRestarts`, `YouStopAskedBot` or `AskerPauses` empties errands' queue: `waiting' = 0` (one at a time) | AnswerReachesAsker |
 | NoStuckQuestion, BotCanStillAsk | `AskedBotTurnEnds` leaves `fresh`, `nudged` and `reminderSeen` alone and sets `asked' = "idle"` | NoStuckQuestion, BotCanStillAsk |
 | ReminderGetsATurn | `ChittiRestarts` follows up every asked bot it didn't cut off, including one pickUp just started, as `restarted(cutOff)` did: `IF asked /= "turn" /\ open > 0`, and a bot that was `"queued"` ends up in `"turn"` | ReminderGetsATurn |

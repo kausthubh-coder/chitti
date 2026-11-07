@@ -33,8 +33,8 @@ stateDiagram-v2
   s2 --> s1: restart [a message waits] or give back
   s5 --> s2: take over
   s3 --> s5: needs the apps
-  s5 --> s1: apps free
   s4 --> s1: you write
+  s5 --> s1: apps free
   s2 --> s5: give back [another bot still has the apps]
   class s0 tan
   class s1 teal
