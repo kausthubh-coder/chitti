@@ -9,122 +9,120 @@ EXTENDS Naturals
 \* asked: "idle" (no turn), "turn" (a turn runs), "queued" (no turn, a message waits because school is paused).
 \* All nudged handoffs share one reminder message, since a turn end closes the older ones as it sends the next.
 \* reminderSeen: school's turn has taken in that reminder. A turn takes in its queue before it can end.
+\* Every answer or closed note to errands is counted when it is told, then heard or waiting in errands' queue.
+\* Every reminder is counted when it is sent, then seen by school's turn, waiting unseen, or dropped by Stop.
 CONSTANT Limit
-VARIABLES fresh, nudged, reminderSeen, asked, askedPaused, askerPaused, answerQueued, answerLost, closedEarly
+VARIABLES fresh, nudged, reminderSeen, asked, askedPaused, askerPaused,
+          told, heard, waiting, reminded, seen, dropped
 
-vars == <<fresh, nudged, reminderSeen, asked, askedPaused, askerPaused, answerQueued, answerLost, closedEarly>>
+vars == <<fresh, nudged, reminderSeen, asked, askedPaused, askerPaused, told, heard, waiting, reminded, seen, dropped>>
 
 open == fresh + nudged
-unseen == nudged > 0 /\ ~reminderSeen
+unseen == IF reminderSeen THEN 0 ELSE nudged
 
-\* errands' queued news may leave only when Chitti hands it over. School's unseen reminder may leave only when
-\* school takes it in or he presses Stop; it stays put when the same reminder is still out and no newer one replaced it.
-Track(handsOver, seesOrStops) ==
-  /\ answerLost' = (answerQueued /\ ~answerQueued' /\ ~handsOver)
-  /\ closedEarly' = (unseen /\ ~seesOrStops /\ ~(nudged' = nudged /\ ~reminderSeen' /\ fresh' >= fresh))
+Tell(n) ==
+  /\ told' = told + n
+  /\ IF askerPaused THEN waiting' = waiting + n /\ UNCHANGED heard ELSE heard' = heard + n /\ UNCHANGED waiting
 
 \* followUpHandoffs' turnEnded(): close the nudged ones as unanswered, nudge the fresh ones and tell school.
 FollowUp(paused) ==
-  /\ fresh' = 0 /\ nudged' = fresh /\ reminderSeen' = FALSE
+  /\ fresh' = 0 /\ nudged' = fresh /\ reminderSeen' = FALSE /\ reminded' = reminded + fresh
   /\ asked' = IF fresh = 0 THEN "idle" ELSE IF paused THEN "queued" ELSE "turn"
 
 Init ==
-  /\ fresh = 0 /\ nudged = 0 /\ reminderSeen = FALSE /\ asked = "idle" /\ askedPaused = FALSE
-  /\ askerPaused = FALSE /\ answerQueued = FALSE /\ answerLost = FALSE /\ closedEarly = FALSE
+  /\ fresh = 0 /\ nudged = 0 /\ reminderSeen = FALSE /\ asked = "idle" /\ askedPaused = FALSE /\ askerPaused = FALSE
+  /\ told = 0 /\ heard = 0 /\ waiting = 0 /\ reminded = 0 /\ seen = 0 /\ dropped = 0
 
 BotAsks ==
   /\ open < Limit
   /\ fresh' = fresh + 1
   /\ asked' = IF asked = "idle" THEN (IF askedPaused THEN "queued" ELSE "turn") ELSE asked
-  /\ UNCHANGED <<nudged, reminderSeen, askedPaused, askerPaused, answerQueued>>
-  /\ Track(FALSE, FALSE)
+  /\ UNCHANGED <<nudged, reminderSeen, askedPaused, askerPaused, told, heard, waiting, reminded, seen, dropped>>
 
 AskedBotSeesReminder ==
-  /\ asked = "turn" /\ unseen
-  /\ reminderSeen' = TRUE
-  /\ UNCHANGED <<fresh, nudged, asked, askedPaused, askerPaused, answerQueued>>
-  /\ Track(FALSE, TRUE)
+  /\ asked = "turn" /\ unseen > 0
+  /\ reminderSeen' = TRUE /\ seen' = seen + nudged
+  /\ UNCHANGED <<fresh, nudged, asked, askedPaused, askerPaused, told, heard, waiting, reminded, dropped>>
 
 AskedBotReplies ==
-  /\ asked = "turn" /\ ~unseen
+  /\ asked = "turn" /\ unseen = 0
   /\ \/ fresh > 0 /\ fresh' = fresh - 1 /\ UNCHANGED <<nudged, reminderSeen>>
      \/ nudged > 0 /\ nudged' = nudged - 1 /\ reminderSeen' = (nudged' > 0) /\ UNCHANGED fresh
-  /\ answerQueued' = (answerQueued \/ askerPaused)
-  /\ UNCHANGED <<asked, askedPaused, askerPaused>>
-  /\ Track(FALSE, FALSE)
+  /\ Tell(1)
+  /\ UNCHANGED <<asked, askedPaused, askerPaused, reminded, seen, dropped>>
 
 AskedBotTurnEnds ==
-  /\ asked = "turn" /\ ~unseen
+  /\ asked = "turn" /\ unseen = 0
   /\ FollowUp(askedPaused)
-  /\ answerQueued' = (answerQueued \/ (askerPaused /\ nudged > 0))
-  /\ UNCHANGED <<askedPaused, askerPaused>>
-  /\ Track(FALSE, FALSE)
+  /\ Tell(nudged)
+  /\ UNCHANGED <<askedPaused, askerPaused, seen, dropped>>
 
 YouStopAskedBot ==
   /\ fresh' = 0 /\ nudged' = 0 /\ reminderSeen' = FALSE /\ asked' = "idle"
-  /\ answerQueued' = (answerQueued \/ (askerPaused /\ open > 0))
-  /\ UNCHANGED <<askedPaused, askerPaused>>
-  /\ Track(FALSE, TRUE)
+  /\ dropped' = dropped + unseen
+  /\ Tell(open)
+  /\ UNCHANGED <<askedPaused, askerPaused, reminded, seen>>
 
 YouWriteToAskedBot ==
   /\ asked = "idle"
   /\ asked' = IF askedPaused THEN "queued" ELSE "turn"
-  /\ UNCHANGED <<fresh, nudged, reminderSeen, askedPaused, askerPaused, answerQueued>>
-  /\ Track(FALSE, FALSE)
+  /\ UNCHANGED <<fresh, nudged, reminderSeen, askedPaused, askerPaused, told, heard, waiting, reminded, seen, dropped>>
 
 AskedPauses ==
   /\ ~askedPaused
   /\ askedPaused' = TRUE
-  /\ UNCHANGED <<fresh, nudged, reminderSeen, asked, askerPaused, answerQueued>>
-  /\ Track(FALSE, FALSE)
+  /\ UNCHANGED <<fresh, nudged, reminderSeen, asked, askerPaused, told, heard, waiting, reminded, seen, dropped>>
 
 AskedResumes ==
   /\ askedPaused
   /\ askedPaused' = FALSE
   /\ asked' = IF asked = "queued" THEN "turn" ELSE asked
-  /\ UNCHANGED <<fresh, nudged, reminderSeen, askerPaused, answerQueued>>
-  /\ Track(FALSE, FALSE)
+  /\ UNCHANGED <<fresh, nudged, reminderSeen, askerPaused, told, heard, waiting, reminded, seen, dropped>>
 
 AskerPauses ==
   /\ ~askerPaused
   /\ askerPaused' = TRUE
-  /\ UNCHANGED <<fresh, nudged, reminderSeen, asked, askedPaused, answerQueued>>
-  /\ Track(FALSE, FALSE)
+  /\ UNCHANGED <<fresh, nudged, reminderSeen, asked, askedPaused, told, heard, waiting, reminded, seen, dropped>>
 
 AskerResumes ==
   /\ askerPaused
-  /\ askerPaused' = FALSE /\ answerQueued' = FALSE
-  /\ UNCHANGED <<fresh, nudged, reminderSeen, asked, askedPaused>>
-  /\ Track(TRUE, FALSE)
+  /\ askerPaused' = FALSE /\ heard' = heard + waiting /\ waiting' = 0
+  /\ UNCHANGED <<fresh, nudged, reminderSeen, asked, askedPaused, told, reminded, seen, dropped>>
 
 \* Pauses are in memory, so a restart clears them. The runner's queue is in the event log, so errands' news survives.
 \* A bot cut off mid-turn is resumed and pickUp() starts one with a waiting message: both are mid-turn.
 \* Then restarted() follows up only an asked bot that is still idle, as if its turn had ended.
 ChittiRestarts ==
-  /\ askedPaused' = FALSE /\ askerPaused' = FALSE /\ answerQueued' = answerQueued
+  /\ askedPaused' = FALSE /\ askerPaused' = FALSE
   /\ IF asked = "idle" /\ open > 0
-       THEN FollowUp(FALSE)
+       THEN FollowUp(FALSE) /\ told' = told + nudged /\ heard' = heard + nudged
        ELSE /\ asked' = IF asked = "queued" THEN "turn" ELSE asked
-            /\ UNCHANGED <<fresh, nudged, reminderSeen>>
-  /\ Track(FALSE, FALSE)
+            /\ UNCHANGED <<fresh, nudged, reminderSeen, reminded, told, heard>>
+  /\ UNCHANGED <<waiting, seen, dropped>>
 
 AskerPicksUp ==
-  /\ answerQueued /\ ~askerPaused
-  /\ answerQueued' = FALSE
-  /\ UNCHANGED <<fresh, nudged, reminderSeen, asked, askedPaused, askerPaused>>
-  /\ Track(TRUE, FALSE)
+  /\ waiting > 0 /\ ~askerPaused
+  /\ heard' = heard + waiting /\ waiting' = 0
+  /\ UNCHANGED <<fresh, nudged, reminderSeen, asked, askedPaused, askerPaused, told, reminded, seen, dropped>>
 
 Next ==
   \/ BotAsks \/ AskedBotSeesReminder \/ AskedBotReplies \/ AskedBotTurnEnds \/ YouStopAskedBot
   \/ YouWriteToAskedBot \/ AskedPauses \/ AskedResumes \/ AskerPauses \/ AskerResumes \/ ChittiRestarts
   \/ AskerPicksUp
 
+\* TLC explores up to three notes to errands and two reminders.
+Small == told <= 3 /\ reminded <= 2
+\* The chart merges states that differ only in counts. It explores fewer states, so use it to draw, never to check.
+ChartView == <<fresh, nudged, reminderSeen, asked, askedPaused, askerPaused, waiting > 0,
+               told = heard + waiting, reminded = seen + unseen + dropped>>
+
 \* A question another bot holds is being worked on, so "Talking to school…" is true.
 NoStuckQuestion == open > 0 => asked /= "idle"
 \* Stuck questions don't use up the three a bot may have out.
 BotCanStillAsk == ~(open = Limit /\ asked = "idle")
-\* An answer that was sent reaches the bot that asked.
-AnswerReachesAsker == ~answerLost
-\* errands hears "school didn't answer" only after a turn of school's that had the reminder has ended.
-ReminderGetsATurn == ~closedEarly
+\* An answer that was sent reaches the bot that asked: it is heard or waiting in errands' queue.
+AnswerReachesAsker == told = heard + waiting
+\* errands hears "school didn't answer" only after a turn of school's that had the reminder has ended:
+\* every reminder is seen by school's turn, still waiting, or dropped by Stop.
+ReminderGetsATurn == reminded = seen + unseen + dropped
 ====

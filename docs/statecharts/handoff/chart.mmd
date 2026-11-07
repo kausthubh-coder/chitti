@@ -23,10 +23,10 @@ stateDiagram-v2
   s3 --> s1: school resumes or Chitti restarts
   s1 --> s4: you press Stop on school [errands is paused] or school replies [errands is paused]
   s1 --> s3: school's turn ends with no reply while paused: the reminder waits
-  s3 --> s2: school resumes or Chitti restarts
-  s2 --> s4: you press Stop on school [errands is paused] or school's turn ends again with no reply: "school didn't answer" [errands is paused] or school replies [errands is paused]
   s4 --> s0: errands resumes or Chitti hands errands the news
   s4 --> s1: errands asks
+  s3 --> s2: school resumes or Chitti restarts
+  s2 --> s4: you press Stop on school [errands is paused] or school's turn ends again with no reply: "school didn't answer" [errands is paused] or school replies [errands is paused]
   s3 --> s4: you press Stop on school [errands is paused]
   s4 --> s3: errands asks
   s2 --> s1: school replies

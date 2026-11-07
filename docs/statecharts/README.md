@@ -6,7 +6,7 @@ TLA+ models of three flows, checked with TLC through the `statechart` skill. The
 | --- | --- | --- | --- |
 | `bot/` | a bot at work, take-overs, Stop, restarts | `bots/runner.ts` (send, drain, startManager, abortAll, waitForMac, resume, stop, pickUp); `screen.take`, `screen.give`, `turn.stop` and startup in `app.ts` | StaysStillWhileYouDrive, ManagerHearsAboutCutOffWork, StopMeansStop, FinishedWorkReports, MessagesArrive, OnlyStopDrops |
 | `card/` | one card from posted to closed | `cards/cards.ts` (ask, release, deliver), `card.answer`, `turn.stop`, `screen.*` and startup in `app.ts`, `endedCards()`, the draft re-read in `connections/gatewayTools.ts` | NoDeadCards, SendsOnlyWhatYouSaw, SendsOnlyOnApproval |
-| `handoff/` | one bot asking another | `handoff/handoffTools.ts` (ask_bot, reply_bot, followUpHandoffs, restarted), `handoff.*` in `state.logic.ts`, `openHandoffs()`, the runner's durable queue and pauses, startup in `app.ts` (resume, pickUp, then `restarted()` for bots not running) | NoStuckQuestion, BotCanStillAsk, AnswerReachesAsker, ReminderGetsATurn |
+| `handoff/` | one bot asking another | `handoff/handoffTools.ts` (ask_bot, reply_bot, followUpHandoffs, restarted), `handoff.*` in `state.logic.ts`, `openHandoffs()`, the runner's durable queue and pauses, startup in `app.ts` (resume, pickUp, then `restarted()` for bots not running). It counts every note to errands and every reminder to school; `Handoff-chart.cfg` draws the chart with a `VIEW` and checks no rules | NoStuckQuestion, BotCanStillAsk, AnswerReachesAsker, ReminderGetsATurn |
 
 Each folder has the TLA+ model and config, `view.ts` (the chart's labels), and the last `chart.mmd` and `report.md`. Paths are under `apps/server/src/`.
 
@@ -38,9 +38,9 @@ A rule that always holds proves nothing if the model can no longer break it. Aft
 | ManagerHearsAboutCutOffWork | `Told(c) == c` | ManagerHearsAboutCutOffWork |
 | StopMeansStop | `resumes == Busy` in `ChittiRestarts` | StopMeansStop |
 | StaysStillWhileYouDrive | `pausedFor' = IF pausedFor = {} THEN {blocker} ELSE pausedFor` in `Paused` | StaysStillWhileYouDrive |
-| AnswerReachesAsker | `answerQueued' = FALSE` in `ChittiRestarts`, in `YouStopAskedBot` or in `AskerPauses` (one at a time) | AnswerReachesAsker |
+| AnswerReachesAsker | `ChittiRestarts`, `YouStopAskedBot` or `AskerPauses` empties errands' queue: `waiting' = 0` (one at a time) | AnswerReachesAsker |
 | NoStuckQuestion, BotCanStillAsk | `AskedBotTurnEnds` leaves `fresh`, `nudged` and `reminderSeen` alone and sets `asked' = "idle"` | NoStuckQuestion, BotCanStillAsk |
-| ReminderGetsATurn | `ChittiRestarts` follows up every asked bot it didn't cut off (`asked /= "turn"`), including one pickUp just started, as `restarted(cutOff)` did | ReminderGetsATurn |
+| ReminderGetsATurn | `ChittiRestarts` follows up every asked bot it didn't cut off, including one pickUp just started, as `restarted(cutOff)` did: `IF asked /= "turn" /\ open > 0`, and a bot that was `"queued"` ends up in `"turn"` | ReminderGetsATurn |
 | NoDeadCards | `GiveBack` leaves a card from Watch open: `ELSE IF FALSE` in place of `ELSE IF status = "open"` | NoDeadCards |
 | NoDeadCards | `ChittiRestarts` leaves approvals open: `status' = IF kind = "wait" THEN "closed" ELSE status` | NoDeadCards |
 | SendsOnlyWhatYouSaw | `YouApprove` sends without checking `draftChanged` | SendsOnlyWhatYouSaw |
