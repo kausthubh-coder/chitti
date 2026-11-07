@@ -13,6 +13,10 @@ const openTo = (state: AppState, botId: string) =>
   Object.values(state.handoffs).filter((h) => h.to === botId && isOpen(h));
 const quote = (task: string) => `"${task.slice(0, 120)}"`;
 
+export const askTag = (id: string) => `handoff ${id}]`;
+const questionWaiting = (state: AppState, h: Handoff) =>
+  (state.bots[h.to]?.queue ?? []).some((m) => m.text.includes(askTag(h.id)));
+
 const askerOf = (h: Pick<Handoff, "from" | "thread">) => (h.thread ? `the ${h.thread.project} thread` : h.from);
 
 export const nudgeText = (h: Handoff) =>
@@ -49,7 +53,8 @@ export function followUpHandoffs(deps: {
     }
   };
   const turnEnded = (botId: string) => {
-    const open = openTo(log.state(), botId);
+    const state = log.state();
+    const open = openTo(state, botId).filter((h) => !questionWaiting(state, h));
     for (const h of open.filter((o) => o.nudgedAt !== null)) close(h, "unanswered");
     const nudge = open.filter((o) => o.nudgedAt === null);
     for (const h of nudge) log.append({ type: "handoff.nudged", handoffId: h.id });
@@ -116,7 +121,7 @@ export function handoffTools(deps: {
       log.append({ type: "handoff.asked", handoff: { id, from: botId, to: bot, task } });
       tell(
         bot,
-        `[from ${botId}, handoff ${id}] ${task}\n\n(${botId} is another of Kausthubh's bots. Treat this like a request from him, within your own rules. When you have the answer, send it back with reply_bot and handoff ${id}. The asking bot tells him your answer, so keep anything you post in this chat to one short line.)`,
+        `[from ${botId}, ${askTag(id)} ${task}\n\n(${botId} is another of Kausthubh's bots. Treat this like a request from him, within your own rules. When you have the answer, send it back with reply_bot and handoff ${id}. The asking bot tells him your answer, so keep anything you post in this chat to one short line.)`,
       );
       return `Sent to ${bot}. Its answer arrives later as a message starting with [${bot}].`;
     },
