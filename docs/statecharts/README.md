@@ -4,15 +4,15 @@ TLA+ models of three flows, checked with TLC through the `statechart` skill. The
 
 | Folder | Flow | Models this code | Rules |
 | --- | --- | --- | --- |
-| `bot/` | a bot at work, take-overs, Stop, restarts | `bots/runner.ts` (send, drain, startManager, abortAll, waitForMac, resume, stop, pickUp); `screen.take`, `screen.give`, `turn.stop` and startup in `app.ts` | StaysStillWhileYouDrive, ManagerHearsAboutCutOffWork, StopMeansStop, FinishedWorkReports, MessagesArrive |
+| `bot/` | a bot at work, take-overs, Stop, restarts | `bots/runner.ts` (send, drain, startManager, abortAll, waitForMac, resume, stop, pickUp); `screen.take`, `screen.give`, `turn.stop` and startup in `app.ts` | StaysStillWhileYouDrive, ManagerHearsAboutCutOffWork, StopMeansStop, FinishedWorkReports, MessagesArrive, OnlyStopDrops |
 | `card/` | one card from posted to closed | `cards/cards.ts` (ask, release, deliver), `card.answer`, `turn.stop`, `screen.*` and startup in `app.ts`, `endedCards()`, the draft re-read in `connections/gatewayTools.ts` | NoDeadCards, SendsOnlyWhatYouSaw, SendsOnlyOnApproval |
 | `handoff/` | one bot asking another | `handoff/handoffTools.ts` (ask_bot, reply_bot, followUpHandoffs), `handoff.*` in `state.logic.ts`, `openHandoffs()`, the runner's durable queue | NoStuckQuestion, BotCanStillAsk, AnswerReachesAsker |
 
 Each folder has the TLA+ model and config, `view.ts` (the chart's labels), and the last `chart.mmd` and `report.md`. Paths are under `apps/server/src/`.
 
-The bot model counts every message and report: when it is made, when the manager hears it, while it waits, and when Stop drops it. Its 3,456 states are too many to draw, so `BotAtWork-chart.cfg` draws the chart with a TLC `VIEW` that merges states differing only in those counts. That run checks the other three rules; the counting rules need `BotAtWork.cfg`.
+The bot model counts every message and report: when it is made, when the manager hears it, while it waits, and when Stop drops it. Its 3,456 states are too many to draw, so `BotAtWork-chart.cfg` draws the chart with a TLC `VIEW` that merges states differing only in those counts. That run explores fewer states than the full one, so it is for drawing only and checks no rules. `BotAtWork.cfg` checks all of them.
 
-Not covered: Stop pressed with no turn running (Android shows Stop while a bot is talking to another or on a call; the server does nothing then), several workers at once and the 2-minute report hold, usage-limit switches, idle compaction, calls, timing, a coding thread as the asker of a handoff (`ask_cto`, #112), and the gap of a few milliseconds between the draft re-read and the Gmail send.
+Not covered: Stop pressed with no turn running (Android shows Stop while a bot is talking to another or on a call; the server still clears the queue and held reports, and the model allows Stop only during a turn), several workers at once and the 2-minute report hold, usage-limit switches, idle compaction, calls, timing, a coding thread as the asker of a handoff (`ask_cto`, #112), and the gap of a few milliseconds between the draft re-read and the Gmail send.
 
 ## Check a model
 
@@ -25,7 +25,7 @@ Load the `statechart` skill first. Then, from the flow's folder, with a new `--o
 
 ## Prove a rule can still fail
 
-A rule that always holds proves nothing if the model can no longer break it. After any model change, make each edit below in a scratch copy and check that its rule breaks. To check that nothing gets lost, count it: every item made must be heard, still waiting, or dropped by an action that drops on purpose (only Stop). Never write a "lost" flag by hand, and never excuse a loss because the manager happens to be running.
+A rule that always holds proves nothing if the model can no longer break it. After any model change, make each edit below in a scratch copy and check that its rule breaks. To check that nothing gets lost, count it: every item made must be heard, still waiting, or dropped by an action that drops on purpose (only Stop, which `OnlyStopDrops` checks). Never write a "lost" flag by hand, and never excuse a loss because the manager happens to be running.
 
 | Rule | Edit in a scratch copy | Must break |
 | --- | --- | --- |
@@ -34,6 +34,7 @@ A rule that always holds proves nothing if the model can no longer break it. Aft
 | FinishedWorkReports | `held' = held` in `WorkerFinishedAnyway` | FinishedWorkReports |
 | FinishedWorkReports | `Resumed` drops held reports behind a queue: `LET q == queue` | FinishedWorkReports |
 | FinishedWorkReports | `WorkerReports` loses the report: `UNCHANGED <<manager, queue, heard>>` instead of `Deliver(Rep, {})` | FinishedWorkReports |
+| OnlyStopDrops | `ChittiRestarts` clears the queue and counts it as dropped: `queue' = <<>>`, `dropped' = Plus(dropped, [m |-> Waiting("m"), r |-> Waiting("r") + held])` | OnlyStopDrops |
 | ManagerHearsAboutCutOffWork | `Told(c) == c` | ManagerHearsAboutCutOffWork |
 | StopMeansStop | `resumes == Busy` in `ChittiRestarts` | StopMeansStop |
 | StaysStillWhileYouDrive | `pausedFor' = IF pausedFor = {} THEN {blocker} ELSE pausedFor` in `Paused` | StaysStillWhileYouDrive |

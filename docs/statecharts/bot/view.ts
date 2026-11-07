@@ -82,6 +82,7 @@ export const step = (action: string, from: any, to: any) => {
   const b = state(to);
   if (a === b) return selfSteps[action] ?? null;
   if (BUGS.has(b)) return selfSteps[action] ?? null;
+  if (action !== "YouPressStop" && JSON.stringify(from.dropped) !== JSON.stringify(to.dropped)) return selfSteps[action] ?? action;
   const pair = `${a}|${b}`;
   if (action === "ChittiRestarts") return RESTARTS[pair] ?? null;
   const only = shown[pair];

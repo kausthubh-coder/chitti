@@ -203,7 +203,7 @@ Next ==
 
 \* TLC explores up to two messages and two reports, with at most three items waiting.
 Small == made.m <= 2 /\ made.r <= 2 /\ Len(queue) <= 3
-\* The chart merges states that differ only in counts. Use it to draw, never to check the two counting rules.
+\* The chart merges states that differ only in counts. It explores fewer states, so use it to draw, never to check.
 ChartView == <<manager, worker, queue # <<>>, held > 0, pausedFor, wake, youHold, otherHolds, cutOffUntold, stopped,
                stopLogged>>
 
@@ -217,4 +217,6 @@ StopMeansStop == stopped => manager # "run"
 FinishedWorkReports == made.r = heard.r + Waiting("r") + held + dropped.r
 \* Every message you send reaches the bot: it is heard, waiting, or dropped by Stop.
 MessagesArrive == made.m = heard.m + Waiting("m") + dropped.m
+\* Only Stop drops messages and reports.
+OnlyStopDrops == [][dropped' # dropped => stopLogged']_vars
 ====
