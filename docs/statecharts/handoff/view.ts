@@ -9,8 +9,8 @@ export const state = (v: any) => {
   if (answerLost(v)) return "Told, but errands never heard it";
   if (open(v) === 3 && v.asked === "idle") return "Three stuck: errands can't ask anyone";
   if (open(v) > 0 && v.asked === "idle") return "Talking to school, school has stopped";
-  if (open(v) > 0 && v.asked === "queued") return "Talking to school, school paused with messages waiting";
-  if (v.unread > 0 && v.askedPaused) return "Talking to school, school paused mid-turn with the question waiting";
+  if (open(v) > 0 && (v.asked === "queued" || (v.unread > 0 && v.askedPaused)))
+    return "Talking to school, school paused with messages waiting";
   if (v.nudged > 0) return "Talking to school, school reminded to answer";
   if (open(v) > 0) return "Talking to school, school working";
   if (v.waiting > 0) return "Talked to school, news waiting for errands";
