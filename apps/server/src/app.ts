@@ -431,7 +431,7 @@ export function createChitti(options: AppOptions) {
     void runner.send(botId, RESUME_AFTER_RESTART);
   }
   for (const s of Object.values(log.state().bots)) if (s.queue?.length || s.reports?.length) runner.pickUp(s.bot.id);
-  handoffs.restarted(cutOff);
+  handoffs.restarted(Object.keys(log.state().bots).filter((botId) => runner.isRunning(botId)));
 
   return {
     log,
