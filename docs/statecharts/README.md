@@ -1,6 +1,6 @@
 # State charts
 
-TLA+ models of three flows, checked with TLC through the `statechart` skill. Their charts are in `docs/architecture.html` (sections 7.2, 8.4 and 14.1). Last synced with the code at `1a4d60c` on 7 Nov 2026 (#111 and #118 after #116 left these flows alone): every rule holds, and every rule fails when the behavior it guards is broken in a scratch copy (the break table below). When runner, card or handoff behavior changes, change the model in the same PR, and move this sync commit.
+TLA+ models of three flows, checked with TLC through the `statechart` skill. Their charts are in `docs/architecture.html` (sections 7.2, 8.4 and 14.1). Last synced with the code in #120 (handoff restart) and #121 (bot resume race) on 7 Nov 2026; #111 and #118 after #116 left these flows alone: every rule holds, and every rule fails when the behavior it guards is broken in a scratch copy (the break table below). When runner, card or handoff behavior changes, change the model in the same PR, and move this sync commit.
 
 | Folder | Flow | Models this code | Rules |
 | --- | --- | --- | --- |
