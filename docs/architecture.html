@@ -176,6 +176,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td><span class="st done">DONE</span></td><td>A program on the Mac can no longer act as you. Only Tailscale's proxy can (#115). Checked live on 7 Nov: the Mac itself gets 403, and your messages and card answers still got through after it went live.</td></tr>
 <tr><td><span class="st done">DONE</span></td><td>Message tags no longer leak into the chat, and Settings can remove a stray device (#111).</td></tr>
 <tr><td><span class="st done">LIVE</span></td><td>All of the above is in production: the server and web app run <code>1a4d60c</code>, and Android 0.13.3 is out.</td></tr>
+<tr><td><span class="st fix">FIXING</span></td><td>A restart can close a handoff as "didn't answer" right after it reminds the asked bot. A fix thread is on it, proven with the handoff model (section 14.1).</td></tr>
 <tr><td><span class="st need">NEEDS YOU</span></td><td>Pick the chat font: Inter (now), Roboto, or a tighter Figtree.</td></tr>
 <tr><td><span class="st note">NEXT</span></td><td>Move Chitti to its own Mac user, so bots can't read the 1Password token or the password field (section 10).</td></tr>
 <tr><td><span class="st note">KNOWN</span></td><td>Not yet run with real models: <code>update_memory</code>, <code>forget</code>, <code>react</code>, <code>reply</code>, limit fallbacks, a real Duo through <code>sign_in</code>, a Gmail send, calls while workers run.</td></tr>
@@ -477,7 +478,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tbody>
 <tr><td><span class="st done">HOLDS</span></td><td>A card on screen always has something behind it: a waiting tool call, your take-over, or a bot that will hear your answer.</td></tr>
 <tr><td><span class="st done">HOLDS</span></td><td>A send goes out only if the draft is what you saw.</td></tr>
-<tr><td><span class="st done">HOLDS</span></td><td>Only an approved send goes out.</td></tr>
+<tr><td><span class="st done">HOLDS</span></td><td>Only your Approve sends. Decline, a timeout or a closed card never do.</td></tr>
 </tbody></table></div>
 <p class="meta">23 states. The model treats "read the draft again" and "send" as one step. In the code they are two calls a few milliseconds apart.</p>
 
@@ -552,7 +553,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td><span class="st done">HOLDS</span></td><td>A job that finished still reports back.</td></tr>
 <tr><td><span class="st done">HOLDS</span></td><td>Every message you send reaches the bot, across a restart too.</td></tr>
 </tbody></table></div>
-<p class="meta">220 states. Each rule fails as expected when its fix is put back the old way (section 19).</p>
+<p class="meta">3,456 states. The model counts up to two messages and two reports, from when each is made until the manager hears it or Stop drops it. Each rule fails when the behavior it guards is broken (section 19).</p>
 
 <p class="change"><b>Change it:</b> <code>bots/runner.ts</code> (pause, resume, stop), <code>app.ts</code> (<code>screen.take</code>, <code>screen.give</code>, startup), <code>leases/</code>, <code>scripts/service.mjs</code>.</p>
 
@@ -831,10 +832,11 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h2 id="s19"><span class="n">19</span>How this page was checked</h2>
 <ol class="steps">
 <li>I read <code>main</code> at <code>1a4d60c</code> and the PR descriptions for #99 to #118. I checked the numbers and names against the code.</li>
-<li>I ran the three state-chart models with TLC. All 11 rules hold: bot at work 220 states, card 23, handoff 44.</li>
-<li>For each rule, I put its fix back the old way in a scratch copy of the model. All 10 breaks failed as they should.</li>
-<li>Three rules on <code>main</code> could no longer fail, because their "lost" flag was always false. I changed the models to work the flag out from the state. Before that change, the same breaks passed on <code>main</code>.</li>
-<li>I ran <code>bun run check</code>: 463 tests pass, 0 fail.</li>
+<li>I ran the three state-chart models with TLC. All 11 rules hold: bot at work 3,456 states, card 23, handoff 44.</li>
+<li>For each rule, I broke the behavior it guards in a scratch copy of the model. All 15 breaks failed as they should.</li>
+<li>On <code>main</code>, three rules could no longer fail, because their "lost" flag was always false. A review of my first fix found three more losses the flags still missed. The bot model now counts every message and report instead, and those losses break their rules.</li>
+<li>The card rule "only your Approve sends" checked only the card's kind. It now records the Approve, so a Decline or a timeout that sends breaks it.</li>
+<li>I ran <code>bun run check</code>: 468 tests pass, 0 fail.</li>
 <li>The home and Bubble screenshots are from the lab data with fake models on 6 Nov. The others are from 25 Oct to 2 Nov; what they show still works the same way.</li>
 </ol>
 <p><b>Not checked</b></p>
@@ -842,7 +844,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>No real model turns, and no look at production's data.</li>
 <li>The models leave out several workers at once, the 2-minute report hold, limit switches, compaction, calls and timing.</li>
 <li>A coding thread asking the CTO bot (<code>ask_cto</code>) isn't in the handoff model. Its tests cover it.</li>
-<li>The Android app against #115, and a real deploy of these fixes.</li>
+<li>The Android app against #115 beyond the event log: your messages and card answers got through after it went live, but I did not drive the phone.</li>
 </ul>
 
 </main>

@@ -1,6 +1,6 @@
 # State charts
 
-TLA+ models of three flows, checked with TLC through the `statechart` skill. Their charts are in `docs/architecture.html` (sections 7.2, 8.4 and 14.1). Last synced with the code at `1a4d60c` on 7 Nov 2026 (#111 and #118 after #116 left these flows alone): every rule holds, and every rule fails when its fix is put back the old way (the break table below). When runner, card or handoff behavior changes, change the model in the same PR, and move this sync commit.
+TLA+ models of three flows, checked with TLC through the `statechart` skill. Their charts are in `docs/architecture.html` (sections 7.2, 8.4 and 14.1). Last synced with the code at `1a4d60c` on 7 Nov 2026 (#111 and #118 after #116 left these flows alone): every rule holds, and every rule fails when the behavior it guards is broken in a scratch copy (the break table below). When runner, card or handoff behavior changes, change the model in the same PR, and move this sync commit.
 
 | Folder | Flow | Models this code | Rules |
 | --- | --- | --- | --- |
@@ -10,31 +10,40 @@ TLA+ models of three flows, checked with TLC through the `statechart` skill. The
 
 Each folder has the TLA+ model and config, `view.ts` (the chart's labels), and the last `chart.mmd` and `report.md`. Paths are under `apps/server/src/`.
 
-Not covered: several workers at once and the 2-minute report hold, usage-limit switches, idle compaction, calls, timing, a coding thread as the asker of a handoff (`ask_cto`, #112), and the gap of a few milliseconds between the draft re-read and the Gmail send.
+The bot model counts every message and report: when it is made, when the manager hears it, while it waits, and when Stop drops it. Its 3,456 states are too many to draw, so `BotAtWork-chart.cfg` draws the chart with a TLC `VIEW` that merges states differing only in those counts. That run checks the other three rules; the counting rules need `BotAtWork.cfg`.
+
+Not covered: Stop pressed with no turn running (Android shows Stop while a bot is talking to another or on a call; the server does nothing then), several workers at once and the 2-minute report hold, usage-limit switches, idle compaction, calls, timing, a coding thread as the asker of a handoff (`ask_cto`, #112), and the gap of a few milliseconds between the draft re-read and the Gmail send.
 
 ## Check a model
 
 Load the `statechart` skill first. Then, from the flow's folder, with a new `--out` folder:
 
 ```sh
-~/.claude/skills/statechart/scripts/statechart BotAtWork.tla --config BotAtWork.cfg --view view.ts --out /tmp/bot-out
+~/.claude/skills/statechart/scripts/statechart BotAtWork.tla --config BotAtWork.cfg --view view.ts --out /tmp/bot-check
+~/.claude/skills/statechart/scripts/statechart BotAtWork.tla --config BotAtWork-chart.cfg --view view.ts --out /tmp/bot-chart
 ```
 
 ## Prove a rule can still fail
 
-A rule that always holds proves nothing if the model can no longer break it. After any model change, put each fix back the old way in a scratch copy and check that its rule breaks. A "lost" flag must be worked out from the state change, never set to `FALSE` by hand.
+A rule that always holds proves nothing if the model can no longer break it. After any model change, make each edit below in a scratch copy and check that its rule breaks. To check that nothing gets lost, count it: every item made must be heard, still waiting, or dropped by an action that drops on purpose (only Stop). Never write a "lost" flag by hand, and never excuse a loss because the manager happens to be running.
 
-| Rule | Put back the old way (in a scratch copy) | Must break |
+| Rule | Edit in a scratch copy | Must break |
 | --- | --- | --- |
-| MessagesArrive | drop `(IF queued THEN 1 ELSE 0)` from `waiting` in `ChittiRestarts` | MessagesArrive |
+| MessagesArrive | `ChittiRestarts` forgets the queue: `q == IF held > 0 THEN <<Reports(held)>> ELSE <<>>` | MessagesArrive |
+| MessagesArrive | `Deliver` empties the queue when it steers: `queue' = <<>>` in its ELSE branch | MessagesArrive |
 | FinishedWorkReports | `held' = held` in `WorkerFinishedAnyway` | FinishedWorkReports |
+| FinishedWorkReports | `Resumed` drops held reports behind a queue: `LET q == queue` | FinishedWorkReports |
+| FinishedWorkReports | `WorkerReports` loses the report: `UNCHANGED <<manager, queue, heard>>` instead of `Deliver(Rep, {})` | FinishedWorkReports |
 | ManagerHearsAboutCutOffWork | `Told(c) == c` | ManagerHearsAboutCutOffWork |
 | StopMeansStop | `resumes == Busy` in `ChittiRestarts` | StopMeansStop |
 | StaysStillWhileYouDrive | `pausedFor' = IF pausedFor = {} THEN {blocker} ELSE pausedFor` in `Paused` | StaysStillWhileYouDrive |
 | AnswerReachesAsker | `answerQueued' = FALSE` in `ChittiRestarts` | AnswerReachesAsker |
 | NoStuckQuestion, BotCanStillAsk | `AskedBotTurnEnds` leaves `fresh` and `nudged` alone and sets `asked' = "idle"` | NoStuckQuestion |
-| NoDeadCards | `GiveBack` leaves a card from Watch open, or `ChittiRestarts` closes only `kind = "wait"` | NoDeadCards |
+| NoDeadCards | `GiveBack` leaves a card from Watch open: `ELSE IF FALSE` in place of `ELSE IF status = "open"` | NoDeadCards |
+| NoDeadCards | `ChittiRestarts` leaves approvals open: `status' = IF kind = "wait" THEN "closed" ELSE status` | NoDeadCards |
 | SendsOnlyWhatYouSaw | `YouApprove` sends without checking `draftChanged` | SendsOnlyWhatYouSaw |
+| SendsOnlyOnApproval | `YouDecline` sends: `outcome' = IF waiter THEN "sent" ELSE "told"` | SendsOnlyOnApproval |
+| SendsOnlyOnApproval | `TimesOut` sends an approval: `outcome' = IF kind = "gate" THEN "sent" ELSE outcome` | SendsOnlyOnApproval |
 
 ## Replay the bugs
 
