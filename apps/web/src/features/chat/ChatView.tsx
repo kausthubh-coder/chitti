@@ -225,7 +225,7 @@ function useStickToBottom(lastId: string | undefined, lastMine: boolean) {
 const readKey = (botId: string) => `chitti-read:${botId}`;
 
 function useUnread(s: BotState | undefined, stuck: { current: boolean }, via: "catchup" | "live") {
-  const decided = useRef(false);
+  const decidedFor = useRef<BotState | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const latest = s?.items.at(-1)?.at ?? 0;
   const botId = s?.bot.id;
@@ -235,8 +235,8 @@ function useUnread(s: BotState | undefined, stuck: { current: boolean }, via: "c
   }, [botId, latest, stuck]);
   useEffect(() => {
     if (!s?.items.length) return;
-    if (!decided.current || (via === "catchup" && !unread)) {
-      decided.current = true;
+    if (!decidedFor.current || (via === "catchup" && !unread && decidedFor.current !== s)) {
+      decidedFor.current = s;
       setUnread(firstUnread(s.items, Number(localStorage.getItem(readKey(s.bot.id)) ?? 0)));
     }
     markRead();
