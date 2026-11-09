@@ -241,6 +241,16 @@ function useUnread(s: BotState | undefined, stuck: { current: boolean }, via: "c
     }
     markRead();
   }, [s, via, unread, markRead]);
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || !s?.items.length) return;
+      const fresh = firstUnread(s.items, Number(localStorage.getItem(readKey(s.bot.id)) ?? 0));
+      setUnread((current) => current ?? fresh);
+      markRead();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [s, markRead]);
   return { unread, markRead };
 }
 
