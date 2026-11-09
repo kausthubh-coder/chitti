@@ -538,6 +538,15 @@ test("a catch-up buzzes for a fresh card still waiting, even with notes after it
   expect(newAlerts(old, new Set(), NOW)).toEqual({ cards: [], replies: [] });
 });
 
+test("a catch-up buzzes for each fresh card one bot posted while he was away, oldest first, each with its own alert", () => {
+  const first = ask("c1", NOW - 8_000);
+  const second = ask("c2", NOW - 3_000);
+  const state = replay([{ type: "bot.created", bot: bot("inbox", "blue") }, added(first), added(second)]);
+  expect(newAlerts(state, new Set(), NOW).cards).toEqual([first, second]);
+  expect(alertFor(state, "inbox", first)?.itemId).toBe("c1");
+  expect(alertFor(state, "inbox")?.itemId).toBe("c2");
+});
+
 test("a catch-up buzzes for every fresh reply it brings, oldest first, and none it already told him about", () => {
   const replies = [1, 2, 3, 4, 5].map((n) => reply(`r${n}`, NOW - 10_000 + n));
   const state = replay([

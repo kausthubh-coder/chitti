@@ -1,6 +1,6 @@
 import type { ChittiClient } from "@chitti/core/client";
 import { activityData, activityFor, alertData, alertFor, newAlerts, replyAlertFor } from "@chitti/core/notify.logic";
-import type { ChatItem } from "@chitti/core/protocol";
+import type { ChatItem, ChatItemOf } from "@chitti/core/protocol";
 import * as Device from "expo-constants";
 import { randomUUID } from "expo-crypto";
 import * as Notifications from "expo-notifications";
@@ -65,8 +65,8 @@ export async function setupNotifications(client: ChittiClient, server: string) {
   });
   const offEvents = onEvents(
     client,
-    (botId) => {
-      const alert = alertFor(client.getSnapshot().state, botId);
+    (card) => {
+      const alert = alertFor(client.getSnapshot().state, card.botId, card);
       if (alert) ChittiNotifications?.showAlert(alertData(alert));
     },
     showActivity,
@@ -94,7 +94,7 @@ export async function setupNotifications(client: ChittiClient, server: string) {
 
 function onEvents(
   client: ChittiClient,
-  onCard: (botId: string) => void,
+  onCard: (card: ChatItemOf<"card">) => void,
   onChange: () => void,
   onReply: (item: ChatItem) => void,
 ) {
@@ -113,7 +113,7 @@ function onEvents(
     const fresh = newAlerts(state, told, Date.now());
     for (const card of fresh.cards) {
       told.add(card.id);
-      onCard(card.botId);
+      onCard(card);
     }
     for (const item of fresh.replies) {
       told.add(item.id);

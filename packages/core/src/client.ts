@@ -87,7 +87,7 @@ export function createClient(options: ClientOptions) {
     };
     ws.onmessage = (e) => {
       const message = JSON.parse(String(e.data)) as ServerMessage;
-      if (message.type === "snapshot") set({ state: message.state, live: {}, via: "catchup" });
+      if (message.type === "snapshot") set({ state: message.state, live: {}, captions: {}, via: "catchup" });
       else if (message.type === "catchup") set({ ...withEvents(snapshot, message.events), via: "catchup" });
       else if (message.type === "event") set({ ...withEvents(snapshot, [message.event]), via: "live" });
       else if (message.type === "live") {
