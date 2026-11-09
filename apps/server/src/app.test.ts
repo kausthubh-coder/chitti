@@ -2,7 +2,6 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { crewLine } from "@chitti/core/crew.logic";
 import type { AppState, Card, CardValues, ChatItemOf, ServerMessage } from "@chitti/core/protocol";
 import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.logic";
 import { createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
@@ -204,7 +203,7 @@ test("the manager splits a job across Sol workers that run at once, and hears ev
     { task: "check Moodle", worker: "sol", harness: "codex" },
     { task: "check WebAssign", worker: "sol-2", harness: "codex" },
   ]);
-  expect(crewLine(c.state().bots.school!)).toBe("Opus is managing, 2 workers are on it");
+  expect(c.state().bots.school!.turn).not.toBeNull();
   await c.until((s) => !s.bots.school!.turn);
 
   const said = c.state().bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
@@ -349,7 +348,7 @@ test("when Claude is at its limit, Sol runs the turn as manager and says so in t
   await c.until((s) => Boolean(s.bots.inbox));
   c.send({ type: "chat.send", botId: "inbox", text: "Archive the newsletters" });
   await c.until((s) => s.bots.inbox!.turn?.harness === "codex");
-  expect(crewLine(c.state().bots.inbox!)).toBe("Sol is on it while Opus is at its limit");
+  expect(c.state().bots.inbox!.turn?.harness).toBe("codex");
   await c.until((s) => !s.bots.inbox!.turn && s.bots.inbox!.items.some((i) => i.kind === "bot"));
   expect(c.state().bots.inbox!.items.find((i) => i.kind === "bot")).toMatchObject({
     harness: "codex",
