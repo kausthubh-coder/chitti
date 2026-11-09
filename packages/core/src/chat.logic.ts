@@ -195,7 +195,10 @@ export const myReaction = (item: Talk) => item.reactions?.find((r) => r.by === H
 function showsAsNew(item: ChatItem) {
   if (item.kind === "user") return false;
   if (item.kind === "steps") return item.steps.some((step) => step.kind === "you");
-  if (item.kind === "card") return item.card.type !== "watch";
+  if (item.kind === "card") {
+    if (item.card.type === "watch") return false;
+    if (item.answer) return item.card.type === "dynamic" && item.answer.type === "values";
+  }
   return true;
 }
 
