@@ -773,7 +773,7 @@ export type CallAnswer = z.infer<typeof CallAnswer>;
 export type CallReply = { ok: true; callId: string; sdp: string } | { ok: false; error: string };
 
 export const ClientMessage = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("hello"), after: z.number().int() }),
+  z.object({ type: z.literal("hello"), after: z.number().int(), catchup: z.literal(true).optional() }),
   z.object({ type: z.literal("command"), commandId: z.string().min(8), command: Command }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
@@ -782,6 +782,7 @@ export type Receipt = { commandId: string; ok: true } | { commandId: string; ok:
 
 export type ServerMessage =
   | { type: "snapshot"; state: AppState }
+  | { type: "catchup"; events: ChittiEvent[] }
   | { type: "event"; event: ChittiEvent }
   | { type: "live"; live: Live | { botId: string; itemId: string; text: null } }
   | { type: "receipt"; receipt: Receipt }

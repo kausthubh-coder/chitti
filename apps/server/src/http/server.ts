@@ -70,9 +70,11 @@ export function startHttp(opts: {
       ws.data.ready = true;
       const state = chitti.log.state();
       const missed =
-        parsed.after > 0 && state.seq - parsed.after <= REPLAY_LIMIT ? chitti.log.since(parsed.after) : null;
-      if (missed) for (const event of missed) send(ws, { type: "event", event });
-      else send(ws, { type: "snapshot", state });
+        parsed.catchup && parsed.after > 0 && state.seq - parsed.after <= REPLAY_LIMIT
+          ? chitti.log.since(parsed.after)
+          : null;
+      if (!missed) send(ws, { type: "snapshot", state });
+      else if (missed.length) send(ws, { type: "catchup", events: missed });
       let last = state.seq;
       ws.data.unsubscribe.push(
         chitti.log.subscribe((event) => {

@@ -1,6 +1,6 @@
 import { approvalBadge, approvalSummary } from "./approval.logic.ts";
 import { botName, nameOf, orderBots } from "./bots.logic.ts";
-import { activity, andList, needsFingerprint } from "./chat.logic.ts";
+import { activity, andList, needsFingerprint, needsHim } from "./chat.logic.ts";
 import { fieldsOf } from "./dynamicCard.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
 import {
@@ -191,10 +191,10 @@ function cardAlert(s: BotState, item: ChatItemOf<"card">): CardView {
   }
 }
 
-export function alertFor(state: AppState, botId: string): AlertPayload | null {
+export function alertFor(state: AppState, botId: string, card?: ChatItemOf<"card">): AlertPayload | null {
   const s = state.bots[botId];
   if (!s) return null;
-  const item = openCard(s);
+  const item = card ?? openCard(s);
   if (!item) return null;
   const view = cardAlert(s, item);
   return {
@@ -335,4 +335,22 @@ export function replyAlertFor(state: AppState, item: ChatItem): ReplyPayload | n
     body: `Re: “${clip(item.replyTo.text, 60)}”`,
     path: `/b/${item.botId}`,
   };
+}
+
+export const ALERT_WINDOW_MS = 60_000;
+
+export type NewAlerts = { cards: ChatItemOf<"card">[]; replies: ChatItemOf<"bot">[] };
+
+export function newAlerts(state: AppState, told: ReadonlySet<string>, now: number): NewAlerts {
+  const since = now - ALERT_WINDOW_MS;
+  const cards: ChatItemOf<"card">[] = [];
+  const replies: ChatItemOf<"bot">[] = [];
+  for (const s of Object.values(state.bots)) {
+    for (const item of s.items) {
+      if (item.at <= since || told.has(item.id)) continue;
+      if (item.kind === "card" && item.answer === null && needsHim(item.card)) cards.push(item);
+      if (item.kind === "bot" && item.replyTo) replies.push(item);
+    }
+  }
+  return { cards, replies };
 }

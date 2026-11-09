@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { activityData, activityFor, alertData, alertFor, replyAlertFor } from "./notify.logic.ts";
-import type { Bot, Card, ChittiEvent, EventBody } from "./protocol.ts";
+import { activityData, activityFor, alertData, alertFor, newAlerts, replyAlertFor } from "./notify.logic.ts";
+import type { Bot, Card, ChatItem, ChatItemOf, ChittiEvent, EventBody } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 
 const bot = (id: string, color: Bot["color"], blob = 0): Bot => ({
@@ -493,4 +493,67 @@ test("a bot waiting on another bot's answer stays on the phone as talking to it"
     text: "",
     chip: "errands",
   });
+});
+
+const NOW = 1_000_000;
+const added = (item: ChatItem): EventBody => ({ type: "item.added", item });
+const reply = (id: string, at: number): ChatItemOf<"bot"> => ({
+  kind: "bot",
+  id,
+  botId: "inbox",
+  at,
+  text: `Answer ${id}`,
+  harness: "claude",
+  replyTo: { id: "u1", from: "you", text: "What's my balance?" },
+});
+const ask = (id: string, at: number): ChatItemOf<"card"> => ({
+  kind: "card",
+  id,
+  botId: "inbox",
+  at,
+  answer: null,
+  card: pay,
+});
+
+test("a catch-up never buzzes for a card that was answered while he was away", () => {
+  const state = replay([
+    { type: "bot.created", bot: bot("inbox", "blue") },
+    added(ask("c1", NOW - 5_000)),
+    { type: "card.answered", botId: "inbox", itemId: "c1", answer: { type: "approve" } },
+  ]);
+  expect(newAlerts(state, new Set(), NOW)).toEqual({ cards: [], replies: [] });
+});
+
+test("a catch-up buzzes for a fresh card still waiting, even with notes after it, and skips one past its minute", () => {
+  const card = ask("c1", NOW - 5_000);
+  const fresh = replay([
+    { type: "bot.created", bot: bot("inbox", "blue") },
+    added(card),
+    added({ kind: "note", id: "n1", botId: "inbox", at: NOW - 4_000, text: "Waiting for you." }),
+  ]);
+  expect(newAlerts(fresh, new Set(), NOW)).toEqual({ cards: [card], replies: [] });
+  expect(newAlerts(fresh, new Set(["c1"]), NOW)).toEqual({ cards: [], replies: [] });
+
+  const old = replay([{ type: "bot.created", bot: bot("inbox", "blue") }, added(ask("c2", NOW - 61_000))]);
+  expect(newAlerts(old, new Set(), NOW)).toEqual({ cards: [], replies: [] });
+});
+
+test("a catch-up buzzes for each fresh card one bot posted while he was away, oldest first, each with its own alert", () => {
+  const first = ask("c1", NOW - 8_000);
+  const second = ask("c2", NOW - 3_000);
+  const state = replay([{ type: "bot.created", bot: bot("inbox", "blue") }, added(first), added(second)]);
+  expect(newAlerts(state, new Set(), NOW).cards).toEqual([first, second]);
+  expect(alertFor(state, "inbox", first)?.itemId).toBe("c1");
+  expect(alertFor(state, "inbox")?.itemId).toBe("c2");
+});
+
+test("a catch-up buzzes for every fresh reply it brings, oldest first, and none it already told him about", () => {
+  const replies = [1, 2, 3, 4, 5].map((n) => reply(`r${n}`, NOW - 10_000 + n));
+  const state = replay([
+    { type: "bot.created", bot: bot("inbox", "blue") },
+    added(reply("r0", NOW - 70_000)),
+    ...replies.map(added),
+  ]);
+  expect(newAlerts(state, new Set(), NOW).replies).toEqual(replies);
+  expect(newAlerts(state, new Set(["r1", "r2"]), NOW).replies).toEqual(replies.slice(2));
 });

@@ -18,6 +18,25 @@ const LONG_PRESS_MS = 420;
 
 export type Opened = { id: string; menu: boolean } | null;
 
+function Reactions({ groups, onOpen }: { groups: ReturnType<typeof reactionGroups>; onOpen: () => void }) {
+  const [caughtUp] = useState(() => client.getSnapshot().via === "catchup");
+  return (
+    <button
+      type="button"
+      className={caughtUp ? "rx still" : "rx"}
+      onClick={onOpen}
+      aria-label={`Reactions: ${groups.map((g) => `${g.emoji}${g.count > 1 ? ` ${g.count}` : ""}`).join(", ")}`}
+    >
+      {groups.map((g) => (
+        <span key={g.emoji} className={g.mine ? "mine" : undefined}>
+          {g.emoji}
+          {g.count > 1 ? <small>{g.count}</small> : null}
+        </span>
+      ))}
+    </button>
+  );
+}
+
 export function showOriginal(id: string) {
   const row = document.getElementById(`m-${id}`);
   if (!row) return;
@@ -258,21 +277,7 @@ export function Message({
           {mediaOnly ? null : <Film tone={mine ? "me" : "them"} />}
           {mediaOnly ? media : null}
           {mediaOnly ? null : mine ? item.text : <Markdown text={item.text} botId={item.botId} />}
-          {groups.length ? (
-            <button
-              type="button"
-              className="rx"
-              onClick={() => openHere(false)}
-              aria-label={`Reactions: ${groups.map((g) => `${g.emoji}${g.count > 1 ? ` ${g.count}` : ""}`).join(", ")}`}
-            >
-              {groups.map((g) => (
-                <span key={g.emoji} className={g.mine ? "mine" : undefined}>
-                  {g.emoji}
-                  {g.count > 1 ? <small>{g.count}</small> : null}
-                </span>
-              ))}
-            </button>
-          ) : null}
+          {groups.length ? <Reactions groups={groups} onOpen={() => openHere(false)} /> : null}
         </article>
         <div className="macts">
           <button type="button" onClick={() => openHere(false)} aria-label="React" title="React">

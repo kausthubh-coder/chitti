@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
 import { createClient } from "./client.ts";
+import { newAlerts } from "./notify.logic.ts";
+import type { AppState, Bot, ChittiEvent, EventBody } from "./protocol.ts";
+import { applyEvent, emptyState } from "./state.logic.ts";
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -39,7 +42,7 @@ test("after a dropped connection the client resumes from the last event it saw a
   });
   const first = FakeSocket.all[0]!;
   first.open();
-  expect(JSON.parse(first.sent[0]!)).toEqual({ type: "hello", after: 0 });
+  expect(JSON.parse(first.sent[0]!)).toEqual({ type: "hello", after: 0, catchup: true });
   first.receive({ type: "snapshot", state: { seq: 7, bots: {} } });
   first.close();
   const sent = client.send({ type: "turn.stop", botId: "school" });
@@ -48,7 +51,7 @@ test("after a dropped connection the client resumes from the last event it saw a
   const second = FakeSocket.all[1]!;
   second.open();
   expect(second.sent.map((s) => JSON.parse(s))).toEqual([
-    { type: "hello", after: 7 },
+    { type: "hello", after: 7, catchup: true },
     { type: "command", commandId: "cmd-1", command: { type: "turn.stop", botId: "school" } },
   ]);
   second.receive({ type: "receipt", receipt: { commandId: "cmd-1", ok: true } });
@@ -64,4 +67,135 @@ test("a client with no server address stays offline and never opens a socket", (
   client.send({ type: "turn.stop", botId: "inbox" });
   expect(FakeSocket.all).toHaveLength(0);
   expect(client.getSnapshot().status).toBe("connecting");
+});
+
+const eventsFrom = (first: number, bodies: EventBody[]): ChittiEvent[] =>
+  bodies.map((body, i) => ({ ...body, seq: first + i, at: 1000 + first + i }) as ChittiEvent);
+
+const writer: Bot = { id: "writer", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 };
+const say = (id: string, kind: "user" | "bot", text: string): EventBody => ({
+  type: "item.added",
+  item:
+    kind === "user"
+      ? { kind, id, botId: "writer", at: 2000, text }
+      : { kind, id, botId: "writer", at: 2000, text, harness: "claude" },
+});
+
+test("coming back after missed events shows the server's state in one render, never a replay of what happened", async () => {
+  FakeSocket.all = [];
+  const client = createClient({ url: "ws://x/ws", socket: () => new FakeSocket(), retryMs: () => 0 });
+  const first = FakeSocket.all[0]!;
+  first.open();
+  const before = eventsFrom(1, [{ type: "bot.created", bot: writer }, say("u1", "user", "draft the note")]);
+  first.receive({ type: "catchup", events: before });
+  first.close();
+  await new Promise((r) => setTimeout(r, 5));
+
+  const missed = eventsFrom(3, [
+    { type: "turn.started", botId: "writer", turnId: "t1", harness: "claude" },
+    say("b1", "bot", "On it."),
+    {
+      type: "item.added",
+      item: {
+        kind: "card",
+        id: "c1",
+        botId: "writer",
+        at: 2100,
+        answer: null,
+        card: { type: "question", prompt: "Which tone?", options: [{ key: "a", label: "Warm" }] },
+      },
+    },
+    { type: "card.answered", botId: "writer", itemId: "c1", answer: { type: "option", key: "a" } },
+    say("b2", "bot", "Done, warm it is."),
+    { type: "turn.ended", botId: "writer", turnId: "t1", status: "completed" },
+  ]);
+  const server = [...before, ...missed].reduce(applyEvent, emptyState());
+  const shown = client.getSnapshot().state;
+  const renders: AppState[] = [];
+  client.subscribe(() => renders.push(client.getSnapshot().state));
+
+  const second = FakeSocket.all[1]!;
+  second.open();
+  expect(JSON.parse(second.sent[0]!)).toEqual({ type: "hello", after: 2, catchup: true });
+  second.receive({ type: "catchup", events: missed });
+
+  expect(renders).toEqual([shown, server]);
+  expect(client.getSnapshot().state).toEqual(server);
+  expect(client.getSnapshot().via).toBe("catchup");
+
+  second.receive({ type: "event", event: eventsFrom(9, [say("u2", "user", "thanks")])[0] });
+  second.receive({ type: "event", event: eventsFrom(10, [say("b3", "bot", "Any time.")])[0] });
+  expect(renders.slice(2).map((s) => s.bots.writer?.items.at(-1)?.id)).toEqual(["u2", "b3"]);
+  expect(client.getSnapshot().via).toBe("live");
+  client.close();
+});
+
+test("a catch-up drops the streaming text of replies that finished while he was away", () => {
+  FakeSocket.all = [];
+  const client = createClient({ url: "ws://x/ws", socket: () => new FakeSocket(), retryMs: () => 0 });
+  const socket = FakeSocket.all[0]!;
+  socket.open();
+  socket.receive({ type: "catchup", events: eventsFrom(1, [{ type: "bot.created", bot: writer }]) });
+  socket.receive({ type: "live", live: { botId: "writer", itemId: "b1", text: "On i" } });
+  socket.receive({ type: "live", live: { botId: "writer", itemId: "b2", text: "Still typ" } });
+  socket.receive({ type: "catchup", events: eventsFrom(2, [say("b1", "bot", "On it.")]) });
+  expect(client.getSnapshot().live).toEqual({ b2: { botId: "writer", itemId: "b2", text: "Still typ" } });
+  client.close();
+});
+
+function phoneWatching(now: number) {
+  FakeSocket.all = [];
+  const client = createClient({ url: "ws://x/ws", socket: () => new FakeSocket(), retryMs: () => 0 });
+  const buzzed: string[] = [];
+  const told = new Set<string>();
+  client.subscribe(() => {
+    for (const card of newAlerts(client.getSnapshot().state, told, now).cards) {
+      told.add(card.id);
+      buzzed.push(card.id);
+    }
+  });
+  const first = FakeSocket.all[0]!;
+  first.open();
+  first.receive({ type: "catchup", events: eventsFrom(1, [{ type: "bot.created", bot: writer }]) });
+  first.close();
+  const comeBack = async (missed: EventBody[]) => {
+    await new Promise((r) => setTimeout(r, 5));
+    const again = FakeSocket.all.at(-1)!;
+    again.open();
+    again.receive({ type: "catchup", events: eventsFrom(2, missed) });
+    client.close();
+    return buzzed;
+  };
+  return comeBack;
+}
+
+const tone = (at: number): EventBody => ({
+  type: "item.added",
+  item: {
+    kind: "card",
+    id: "c1",
+    botId: "writer",
+    at,
+    answer: null,
+    card: { type: "question", prompt: "Which tone?", options: [{ key: "a", label: "Warm" }] },
+  },
+});
+
+test("NoStaleAlert: a card posted and answered while he was away never buzzes the phone when the app catches up", async () => {
+  const comeBack = phoneWatching(100_000);
+  const missed = [
+    tone(90_000),
+    { type: "card.answered", botId: "writer", itemId: "c1", answer: { type: "option", key: "a" } },
+  ];
+  expect(await comeBack(missed as EventBody[])).toEqual([]);
+});
+
+test("NoStaleAlert: a card past its one-minute window never buzzes the phone when the app catches up", async () => {
+  const comeBack = phoneWatching(100_000);
+  expect(await comeBack([tone(100_000 - 61_000)])).toEqual([]);
+});
+
+test("FreshCardAlerts: a fresh card with a reply after it still buzzes the phone once when the app catches up", async () => {
+  const comeBack = phoneWatching(100_000);
+  expect(await comeBack([tone(95_000), say("b1", "bot", "Waiting on your pick.")])).toEqual(["c1"]);
 });

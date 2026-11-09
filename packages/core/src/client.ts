@@ -10,6 +10,7 @@ export type ClientSnapshot = {
   live: Record<string, Live>;
   captions: Captions;
   status: ConnectionStatus;
+  via: "catchup" | "live";
 };
 
 type Socket = {
@@ -27,11 +28,26 @@ export type ClientOptions = {
   socket?: (url: string) => Socket;
   newId?: () => string;
   retryMs?: (attempt: number) => number;
-  onEvent?: (event: ChittiEvent) => void;
   onPhone?: () => void;
 };
 
 export type ChittiClient = ReturnType<typeof createClient>;
+
+function withEvents(from: ClientSnapshot, events: ChittiEvent[]): Partial<ClientSnapshot> {
+  let { state, live, captions } = from;
+  for (const event of events) {
+    if (event.type === "item.added" && live[event.item.id]) {
+      live = { ...live };
+      delete live[event.item.id];
+    }
+    if (event.type === "call.said")
+      captions = { ...captions, [event.callId]: { ...captions[event.callId], [event.role]: "" } };
+    if (event.type === "call.ended")
+      captions = Object.fromEntries(Object.entries(captions).filter(([id]) => id !== event.callId));
+    state = applyEvent(state, event);
+  }
+  return { state, live, captions };
+}
 
 export function randomId() {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
@@ -46,7 +62,7 @@ export function createClient(options: ClientOptions) {
   const open = options.socket ?? ((url: string) => new WebSocket(url) as unknown as Socket);
   const newId = options.newId ?? randomId;
   const retryMs = options.retryMs ?? ((n: number) => Math.min(10_000, 400 * 2 ** n));
-  let snapshot: ClientSnapshot = { state: emptyState(), live: {}, captions: {}, status: "connecting" };
+  let snapshot: ClientSnapshot = { state: emptyState(), live: {}, captions: {}, status: "connecting", via: "catchup" };
   const listeners = new Set<() => void>();
   const pending = new Map<string, { command: Command; resolve: (r: Receipt) => void }>();
   let socket: Socket | null = null;
@@ -65,26 +81,16 @@ export function createClient(options: ClientOptions) {
     socket = ws;
     ws.onopen = () => {
       attempt = 0;
-      ws.send(JSON.stringify({ type: "hello", after: snapshot.state.seq }));
+      ws.send(JSON.stringify({ type: "hello", after: snapshot.state.seq, catchup: true }));
       set({ status: "online" });
       for (const [commandId, { command }] of pending) ws.send(JSON.stringify({ type: "command", commandId, command }));
     };
     ws.onmessage = (e) => {
       const message = JSON.parse(String(e.data)) as ServerMessage;
-      if (message.type === "snapshot") set({ state: message.state, live: {} });
-      else if (message.type === "event") {
-        const live = { ...snapshot.live };
-        if (message.event.type === "item.added") delete live[message.event.item.id];
-        const event = message.event;
-        const captions =
-          event.type === "call.said"
-            ? { ...snapshot.captions, [event.callId]: { ...snapshot.captions[event.callId], [event.role]: "" } }
-            : event.type === "call.ended"
-              ? Object.fromEntries(Object.entries(snapshot.captions).filter(([id]) => id !== event.callId))
-              : snapshot.captions;
-        set({ state: applyEvent(snapshot.state, event), live, captions });
-        options.onEvent?.(event);
-      } else if (message.type === "live") {
+      if (message.type === "snapshot") set({ state: message.state, live: {}, captions: {}, via: "catchup" });
+      else if (message.type === "catchup") set({ ...withEvents(snapshot, message.events), via: "catchup" });
+      else if (message.type === "event") set({ ...withEvents(snapshot, [message.event]), via: "live" });
+      else if (message.type === "live") {
         const live = { ...snapshot.live };
         if (message.live.text === null) delete live[message.live.itemId];
         else live[message.live.itemId] = message.live as Live;

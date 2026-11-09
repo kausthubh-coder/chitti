@@ -224,20 +224,34 @@ function useStickToBottom(lastId: string | undefined, lastMine: boolean) {
 
 const readKey = (botId: string) => `chitti-read:${botId}`;
 
-function useUnread(s: BotState | undefined, stuck: { current: boolean }) {
-  const decided = useRef(false);
+function useUnread(s: BotState | undefined, stuck: { current: boolean }, via: "catchup" | "live") {
+  const decidedFor = useRef<BotState | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const latest = s?.items.at(-1)?.at ?? 0;
+  const botId = s?.bot.id;
+  const markRead = useCallback(() => {
+    if (botId && latest && stuck.current && document.visibilityState === "visible")
+      localStorage.setItem(readKey(botId), String(latest));
+  }, [botId, latest, stuck]);
   useEffect(() => {
     if (!s?.items.length) return;
-    if (!decided.current) {
-      decided.current = true;
+    if (!decidedFor.current || (via === "catchup" && !unread && decidedFor.current !== s)) {
+      decidedFor.current = s;
       setUnread(firstUnread(s.items, Number(localStorage.getItem(readKey(s.bot.id)) ?? 0)));
     }
-    if (stuck.current && document.visibilityState === "visible")
-      localStorage.setItem(readKey(s.bot.id), String(latest));
-  }, [s, latest, stuck]);
-  return unread;
+    markRead();
+  }, [s, via, unread, markRead]);
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || !s?.items.length) return;
+      const fresh = firstUnread(s.items, Number(localStorage.getItem(readKey(s.bot.id)) ?? 0));
+      setUnread((current) => current ?? fresh);
+      markRead();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [s, markRead]);
+  return { unread, markRead };
 }
 
 export function ChatView({
@@ -251,10 +265,10 @@ export function ChatView({
   infoOpen: boolean;
   onInfo: () => void;
 }) {
-  const { state, live } = useChitti();
+  const { state, live, via } = useChitti();
   const s = state.bots[botId];
   const scroller = useStickToBottom(s?.items.at(-1)?.id, s?.items.at(-1)?.kind === "user");
-  const unread = useUnread(s, scroller.stuck);
+  const { unread, markRead } = useUnread(s, scroller.stuck, via);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const call = useCallSession();
   const onCall = call.phase === "connecting" || call.phase === "live";
@@ -340,7 +354,14 @@ export function ChatView({
     <div className={`${phone ? "pscreen" : "col"} bot-${s.bot.color}${replyTo ? " replying" : ""}`}>
       {phone ? <div className="sbar-space" /> : null}
       {head}
-      <div className="scroll" ref={scroller.ref} onScroll={scroller.onScroll}>
+      <div
+        className="scroll"
+        ref={scroller.ref}
+        onScroll={() => {
+          scroller.onScroll();
+          markRead();
+        }}
+      >
         <div className="chat">
           <ChatItems s={s} live={live} unread={unread} onReply={setReplyTo} />
         </div>

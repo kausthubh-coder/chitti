@@ -10,7 +10,7 @@ import {
   stampLabel,
   stepsLine,
 } from "./chat.logic.ts";
-import type { BotState, ChatItem } from "./protocol.ts";
+import type { BotState, ChatItem, ChatItemOf } from "./protocol.ts";
 
 test("one or two steps read as one sentence; more are counted", () => {
   expect(
@@ -72,6 +72,44 @@ test("the New divider goes before the first thing he hasn't read that he didn't 
   expect(firstUnread(items, 15)).toBe("c");
   expect(firstUnread(items, 30)).toBeNull();
   expect(firstUnread(items, 0)).toBeNull();
+});
+
+test("New never sits above something the chat doesn't show, like a stopped turn's hidden steps", () => {
+  const items: ChatItem[] = [
+    { kind: "user", id: "a", botId: "x", at: 20, text: "from my phone" },
+    { kind: "steps", id: "b", botId: "x", at: 21, steps: [{ kind: "think", title: "thinking" }], open: false },
+  ];
+  expect(firstUnread(items, 15)).toBeNull();
+  const reply = { kind: "bot" as const, id: "c", botId: "x", at: 30, text: "done", harness: null };
+  expect(firstUnread([...items, reply], 15)).toBe("c");
+});
+
+test("New skips a card he already answered on another device, but not a filled-in form that stays in the chat", () => {
+  const answered: ChatItem = {
+    kind: "card",
+    id: "q",
+    botId: "x",
+    at: 20,
+    answer: { type: "option", key: "A" },
+    card: { type: "question", prompt: "Window or aisle?", options: [{ key: "A", label: "Window" }] },
+  };
+  expect(firstUnread([answered], 15)).toBeNull();
+  const form: ChatItemOf<"card"> = {
+    kind: "card",
+    id: "f",
+    botId: "x",
+    at: 21,
+    answer: { type: "values", values: { seat: "aisle" } },
+    card: {
+      type: "dynamic",
+      title: "Seat",
+      blocks: [{ type: "text", text: "Which seat?" }],
+      submit: "Send",
+      dismiss: "Not now",
+    },
+  };
+  expect(firstUnread([answered, form], 15)).toBe("f");
+  expect(firstUnread([answered, { ...form, answer: { type: "decline" } }], 15)).toBeNull();
 });
 
 test("the line above a reply says who answered whom", () => {
