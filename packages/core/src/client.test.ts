@@ -42,7 +42,7 @@ test("after a dropped connection the client resumes from the last event it saw a
   });
   const first = FakeSocket.all[0]!;
   first.open();
-  expect(JSON.parse(first.sent[0]!)).toEqual({ type: "hello", after: 0 });
+  expect(JSON.parse(first.sent[0]!)).toEqual({ type: "hello", after: 0, catchup: true });
   first.receive({ type: "snapshot", state: { seq: 7, bots: {} } });
   first.close();
   const sent = client.send({ type: "turn.stop", botId: "school" });
@@ -51,7 +51,7 @@ test("after a dropped connection the client resumes from the last event it saw a
   const second = FakeSocket.all[1]!;
   second.open();
   expect(second.sent.map((s) => JSON.parse(s))).toEqual([
-    { type: "hello", after: 7 },
+    { type: "hello", after: 7, catchup: true },
     { type: "command", commandId: "cmd-1", command: { type: "turn.stop", botId: "school" } },
   ]);
   second.receive({ type: "receipt", receipt: { commandId: "cmd-1", ok: true } });
@@ -116,7 +116,7 @@ test("coming back after missed events shows the server's state in one render, ne
 
   const second = FakeSocket.all[1]!;
   second.open();
-  expect(JSON.parse(second.sent[0]!)).toEqual({ type: "hello", after: 2 });
+  expect(JSON.parse(second.sent[0]!)).toEqual({ type: "hello", after: 2, catchup: true });
   second.receive({ type: "catchup", events: missed });
 
   expect(renders).toEqual([shown, server]);

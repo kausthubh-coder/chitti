@@ -81,7 +81,7 @@ export function createClient(options: ClientOptions) {
     socket = ws;
     ws.onopen = () => {
       attempt = 0;
-      ws.send(JSON.stringify({ type: "hello", after: snapshot.state.seq }));
+      ws.send(JSON.stringify({ type: "hello", after: snapshot.state.seq, catchup: true }));
       set({ status: "online" });
       for (const [commandId, { command }] of pending) ws.send(JSON.stringify({ type: "command", commandId, command }));
     };

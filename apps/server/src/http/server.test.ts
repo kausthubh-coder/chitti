@@ -127,7 +127,7 @@ test("the web app's scripts reach a browser gzipped and cached for good, and unc
   expect(weighted.headers.get("content-encoding")).toBe("gzip");
 });
 
-function listen(port: number, after: number) {
+function listen(port: number, after: number, hello: Record<string, unknown> = { catchup: true }) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
   const heard: ServerMessage[] = [];
   let answered: () => void = () => {};
@@ -139,7 +139,7 @@ function listen(port: number, after: number) {
   const ready = new Promise<void>((resolve) => {
     answered = resolve;
     ws.onopen = () => {
-      ws.send(JSON.stringify({ type: "hello", after }));
+      ws.send(JSON.stringify({ type: "hello", after, ...hello }));
       ws.send(
         JSON.stringify({ type: "command", commandId: "ready-check", command: { type: "turn.stop", botId: "x" } }),
       );
@@ -184,6 +184,17 @@ test("an app that missed more than the replay limit gets the whole state in one 
   chitti.log.append(note("n0"));
   chitti.log.append(...Array.from({ length: REPLAY_LIMIT + 1 }, (_, i) => note(`m${i}`)));
   const app = listen(port, 1);
+  await app.ready;
+  expect(await app.until(1)).toEqual([{ type: "snapshot", state: chitti.log.state() }]);
+  app.close();
+});
+
+test("an app from before catch-ups gets the whole state in one snapshot, so it never misses what it can't read", async () => {
+  const { port, chitti } = boot();
+  chitti.log.append(note("n1"));
+  const seen = chitti.log.state().seq;
+  chitti.log.append(note("n2"), note("n3"));
+  const app = listen(port, seen, {});
   await app.ready;
   expect(await app.until(1)).toEqual([{ type: "snapshot", state: chitti.log.state() }]);
   app.close();
