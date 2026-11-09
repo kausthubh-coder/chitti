@@ -1,5 +1,4 @@
 import { botName } from "@chitti/core/bots.logic";
-import { crewLine } from "@chitti/core/crew.logic";
 import { TEAM } from "@chitti/core/protocol";
 import { describeSchedule } from "@chitti/core/schedule.logic";
 import { summarize } from "@chitti/core/state.logic";
@@ -44,9 +43,11 @@ export default function Details() {
         <Avatar bot={s.bot} status={summarize(s).status} size={56} ring={c.field} />
         <View style={{ flex: 1 }}>
           <T v="title">{botName(s.bot)}</T>
-          <T v="meta" color={c.ink3}>
-            {s.bot.name ? `${id} · ${crewLine(s)}` : crewLine(s)}
-          </T>
+          {s.bot.name ? (
+            <T v="meta" color={c.ink3}>
+              {id}
+            </T>
+          ) : null}
         </View>
       </View>
       <View style={{ gap: 8 }}>
