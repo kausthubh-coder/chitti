@@ -149,7 +149,7 @@ function phoneWatching(now: number) {
   const buzzed: string[] = [];
   const told = new Set<string>();
   client.subscribe(() => {
-    for (const card of newAlerts(client.getSnapshot().state, told, now).cards) {
+    for (const card of newAlerts(client.getSnapshot().state, told, now)) {
       told.add(card.id);
       buzzed.push(card.id);
     }
@@ -198,4 +198,39 @@ test("NoStaleAlert: a card past its one-minute window never buzzes the phone whe
 test("FreshCardAlerts: a fresh card with a reply after it still buzzes the phone once when the app catches up", async () => {
   const comeBack = phoneWatching(100_000);
   expect(await comeBack([tone(95_000), say("b1", "bot", "Waiting on your pick.")])).toEqual(["c1"]);
+});
+
+test("the chat he has open is told to the Mac once, again after a reconnect, and cleared when he leaves it", async () => {
+  FakeSocket.all = [];
+  const notices: Record<string, string>[] = [];
+  const client = createClient({
+    url: "ws://x/ws",
+    socket: () => new FakeSocket(),
+    retryMs: () => 0,
+    onNotify: (data) => notices.push(data),
+  });
+  client.onChat("school");
+  const first = FakeSocket.all[0]!;
+  first.open();
+  client.onChat("school");
+  first.receive({
+    type: "notify",
+    data: { chitti_kind: "message", bot_id: "inbox", item_id: "m1", bot_name: "inbox" },
+  });
+  first.close();
+  await new Promise((r) => setTimeout(r, 5));
+  const second = FakeSocket.all[1]!;
+  second.open();
+  client.onChat(null);
+  expect(first.sent.map((s) => JSON.parse(s))).toEqual([
+    { type: "hello", after: 0, catchup: true },
+    { type: "presence", botId: "school" },
+  ]);
+  expect(second.sent.map((s) => JSON.parse(s))).toEqual([
+    { type: "hello", after: 0, catchup: true },
+    { type: "presence", botId: "school" },
+    { type: "presence", botId: null },
+  ]);
+  expect(notices).toEqual([{ chitti_kind: "message", bot_id: "inbox", item_id: "m1", bot_name: "inbox" }]);
+  client.close();
 });

@@ -1,6 +1,6 @@
 # State charts
 
-TLA+ models of four flows, checked with TLC through the `statechart` skill. Their charts are in `docs/architecture.html` (sections 7.2, 8.4, 14.1 and 16.1). Last synced with the code in #120 (handoff restart), #121 (bot resume race) and #122 (handoff reminder before the question was read) on 7 Nov 2026; #111 and #118 after #116 left these flows alone: every rule holds, and every rule fails when the behavior it guards is broken in a scratch copy (the break table below). `reconnect/` was added on 9 Nov 2026 with the one-message catch-up. When runner, card, handoff or reconnect behavior changes, change the model in the same PR, and move this sync commit.
+TLA+ models of five flows, checked with TLC through the `statechart` skill. Their charts are in `docs/architecture.html` (sections 7.2, 7.4, 8.4, 14.1 and 16.1). Last synced with the code in #120 (handoff restart), #121 (bot resume race) and #122 (handoff reminder before the question was read) on 7 Nov 2026; #111 and #118 after #116 left these flows alone: every rule holds, and every rule fails when the behavior it guards is broken in a scratch copy (the break table below). `reconnect/` was added on 9 Nov 2026 with the one-message catch-up, and `away-push/` the same day with the away notifications. When runner, card, handoff, reconnect or away-push behavior changes, change the model in the same PR, and move this sync commit.
 
 | Folder | Flow | Models this code | Rules |
 | --- | --- | --- | --- |
@@ -8,6 +8,7 @@ TLA+ models of four flows, checked with TLC through the `statechart` skill. Thei
 | `card/` | one card from posted to closed | `cards/cards.ts` (ask, release, deliver), `card.answer`, `turn.stop`, `screen.*` and startup in `app.ts`, `endedCards()`, the draft re-read in `connections/gatewayTools.ts` | NoDeadCards, SendsOnlyWhatYouSaw, SendsOnlyOnApproval |
 | `handoff/` | one bot asking another | `handoff/handoffTools.ts` (ask_bot, reply_bot, followUpHandoffs, restarted), `handoff.*` in `state.logic.ts`, `openHandoffs()`, the runner's durable queue and pauses, startup in `app.ts` (resume, pickUp, then `restarted()` for bots not running). It counts every note to errands and every reminder to school, and tracks questions still waiting in school's queue; `Handoff-chart.cfg` draws the chart with a `VIEW` and checks no rules | NoStuckQuestion, BotCanStillAsk, AnswerReachesAsker, ReminderGetsATurn, ReminderAfterQuestion |
 | `reconnect/` | an app away, back, caught up, live | the `hello` case in `http/server.ts` (catchup, snapshot, then live `event`s), the `catchup`, `snapshot` and `event` cases in `packages/core/src/client.ts`, `onEvents` in `apps/android/src/features/notifications/notifications.ts` and `newAlerts` in `packages/core/src/notify.logic.ts`. One card, one phone; a snapshot acts like a catch-up. `Reconnect-chart.cfg` draws the chart with up to 2 events and checks every rule | ShowsLiveStateOnOpen, NothingLost, NoStaleAlert, FreshCardAlerts |
+| `away-push/` | a bot finishing while he's away, and his phone | `watchTurns()` and `watchFrom()` in `packages/core/src/notify.logic.ts`, `startPush()` in `push/push.ts`, `push/presence.ts` and the `/ws` `presence` message and `notice` route in `http/server.ts`, startup in `app.ts`, the runner's Stop and its re-announced turn after Stop, and `showMessage()` / `onScreen()` in the Android module's `ChittiNotifications.kt`. One bot, up to two items and two turns, one restart; every send reaches the phone twice (FCM and WebSocket). `AwayPush-chart.cfg` draws the chart with a `VIEW` and checks no rules | AwayHearsDone, NoBuzzWhileWatching, OneNotificationPerItem, NoRepeatAfterRestart, NoPushOnStop, OnlyMessagesNotify, TrayShowsNewest |
 
 Each folder has the TLA+ model and config, `view.ts` (the chart's labels), and the last `chart.mmd` and `report.md`. Paths are under `apps/server/src/`.
 
@@ -15,7 +16,7 @@ The bot model counts every message and report: when it is made, when the manager
 
 The reconnect model leaves out: several cards or bots, streaming text and captions, the Android app's first snapshot after a cold start (it marks everything there as already told), reconnect timers, and a socket that stays open while the app is hidden (events then arrive live while nothing is drawn).
 
-Not covered: Stop pressed with no turn running (Android shows Stop while a bot is talking to another or on a call; the server still clears the queue and held reports, and the model allows Stop only during a turn), several workers at once and the 2-minute report hold, usage-limit switches, idle compaction, calls, timing, a coding thread as the asker of a handoff (`ask_cto`, #112), and the gap of a few milliseconds between the draft re-read and the Gmail send.
+Not covered: Stop pressed with no turn running (Android shows Stop while a bot is talking to another or on a call; the server still clears the queue and held reports, and the model allows Stop only during a turn), several workers at once and the 2-minute report hold, usage-limit switches, idle compaction, calls, timing, a coding thread as the asker of a handoff (`ask_cto`, #112), and the gap of a few milliseconds between the draft re-read and the Gmail send. The away-push model leaves out a failed turn (it posts an error, not a message, and push skips it by status), the moment after a restart before the apps reconnect and say which chat is open again, a failed fetch of the words while the web has that chat open (the phone then shows the fallback without knowing), the phone app being killed and forgetting what it already showed, more than one bot, and card alerts and the live notification.
 
 ## Check a model
 
@@ -57,10 +58,22 @@ A rule that always holds proves nothing if the model can no longer break it. Aft
 | NoStaleAlert | the phone buzzes without the one-minute window: `buzz == CardOpen(shown) /\ ~alerted` | NoStaleAlert |
 | FreshCardAlerts | the phone buzzes only when the card is the newest item, as `onEvents` did before 9 Nov: `buzz == Len(shown) > 0 /\ shown[Len(shown)] = "card" /\ fresh /\ ~alerted` | FreshCardAlerts |
 | NothingLost | `hello` reads the log and subscribes in two steps: `ServerHello` sets `conn' = "reading"`, and a new `ServerSubscribes` sets `"reading"` to `"up"` | NothingLost, FreshCardAlerts |
+| AwayHearsDone | `TurnEnds` never sends, as before this change: `IF FALSE /\ status = "completed" ...` | AwayHearsDone |
+| AwayHearsDone | `YouWriteAfterStop` forgets the turn's message: `watch' = Fresh` | AwayHearsDone |
+| AwayHearsDone | `ChittiRestarts` starts push with an empty memory, without `watchFrom`: `watch' = NoWatch` | AwayHearsDone |
+| NoBuzzWhileWatching | `TurnEnds` sends without asking who's watching: drop `/\ Away` | NoBuzzWhileWatching |
+| NoBuzzWhileWatching | `PhoneGets` ignores the Mac's `watching` answer: `IF phone = "chat"` | NoBuzzWhileWatching |
+| OneNotificationPerItem | `PhoneGets` shows every copy: `IF d.msg < newest` | OneNotificationPerItem |
+| OneNotificationPerItem | `BotSays` also sends a reply the moment it lands, as the old reply push did: `\E reply \in BOOLEAN : IF reply THEN Send(Len(items) + 1) ...` | OneNotificationPerItem |
+| NoRepeatAfterRestart | `ChittiRestarts` replays the log: `sends' = sends \o [k \in 1..Len(sends) \|-> [sends[k] EXCEPT !.epoch = epoch + 1]]` | NoRepeatAfterRestart |
+| NoPushOnStop | `TurnEnds` ignores Stop: drop `~watch.stopped` | NoPushOnStop |
+| OnlyMessagesNotify | `BotPostsCard` counts the card as the turn's message: `watch' = [watch EXCEPT !.message = Len(items) + 1]` | OnlyMessagesNotify |
+| TrayShowsNewest | `PhoneGets` shows an older message that arrives late: `IF d.msg \in seen` | TrayShowsNewest |
+| TrayShowsNewest | `PhoneOpensChat` leaves the notification up: drop `tray' = 0` | TrayShowsNewest |
 
 ## Replay the bugs
 
-`replay.ts` drives the real server with fake models. Each bug test asserts the correct behavior, so it fails until the bug is fixed, and the `CONTROL` test passes. Every bug it found is fixed. Their tests live in `apps/server/src/app.test.ts` and `handoff/followUp.test.ts`, named after their rule. The reconnect model's paths replay through the real client in `packages/core/src/client.test.ts` (tests named NoStaleAlert and FreshCardAlerts) and `apps/server/src/http/server.test.ts`. Only the `CONTROL` test is left here. The file isn't named `.test.ts`, so `bun run check` skips it. When you fix a bug, move its test into the server's tests.
+`replay.ts` drives the real server with fake models. Each bug test asserts the correct behavior, so it fails until the bug is fixed, and the `CONTROL` test passes. Every bug it found is fixed. Their tests live in `apps/server/src/app.test.ts`, `handoff/followUp.test.ts` and `push/push.test.ts`, named after their rule. The reconnect model's paths replay through the real client in `packages/core/src/client.test.ts` (tests named NoStaleAlert and FreshCardAlerts) and `apps/server/src/http/server.test.ts`. Only the `CONTROL` test is left here. The file isn't named `.test.ts`, so `bun run check` skips it. When you fix a bug, move its test into the server's tests.
 
 Run tests one at a time, because a leftover turn from one test breaks the next:
 
@@ -72,4 +85,4 @@ The names are in the file: `grep '^test(' docs/statecharts/replay.ts`.
 
 ## Update the page
 
-Copy `render.mjs` to a scratch folder outside the repo, run `bun add pele@1.9.0` there, and pass it each `chart.mmd`. It removes self-loops and shortens the legend. Put the SVG in the matching `.chart` div in `docs/architecture.html`, add `data-c="<flow>"` to the `svg` tag, and prefix its ids with `<flow>-`, because three SVGs share the page.
+Copy `render.mjs` to a scratch folder outside the repo, run `bun add pele@1.9.0` there, and pass it each `chart.mmd`. It removes self-loops and shortens the legend. Put the SVG in the matching `.chart` div in `docs/architecture.html`, add `data-c="<flow>"` to the `svg` tag, and prefix its ids with `<flow>-`, because four SVGs share the page.

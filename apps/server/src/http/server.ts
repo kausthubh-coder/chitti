@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { connect, type Socket as TcpSocket } from "node:net";
 import { join, normalize } from "node:path";
+import { messageNotice } from "@chitti/core/notify.logic";
 import {
   BrowserInput,
   CallAnswer,
@@ -85,7 +86,12 @@ export function startHttp(opts: {
         chitti.onLive((live) => send(ws, { type: "live", live })),
         chitti.onCaption((caption) => send(ws, { type: "caption", caption })),
         chitti.phone.onWake(() => send(ws, { type: "phone" })),
+        chitti.presence.onNotify((data) => send(ws, { type: "notify", data })),
       );
+      return;
+    }
+    if (parsed.type === "presence") {
+      chitti.presence.set(ws.data, parsed.botId);
       return;
     }
     send(ws, { type: "receipt", receipt: dispatchFromClient(parsed.commandId, parsed.command) });
@@ -185,6 +191,13 @@ export function startHttp(opts: {
               headers: { "content-type": "image/jpeg", "cache-control": "no-store" },
             })
           : new Response("no open card with a screen", { status: 404 });
+      }
+      const notice = /^\/api\/bots\/([a-z][a-z0-9-]*)\/messages\/([^/]+)\/notice$/.exec(url.pathname);
+      if (notice && req.method === "GET") {
+        const found = messageNotice(chitti.log.state(), notice[1]!, notice[2]!);
+        return found
+          ? Response.json({ ...found, watching: chitti.presence.watching(notice[1]!) }, { headers: NO_STORE })
+          : Response.json({ error: "no such message" }, { status: 404, headers: NO_STORE });
       }
       const page = /^\/api\/bots\/([a-z][a-z0-9-]*)\/page\/(.+)$/.exec(url.pathname);
       if (page && req.method === "GET") return chitti.page(page[1]!, page[2]!);
@@ -374,7 +387,10 @@ export function startHttp(opts: {
       close(ws: Socket) {
         if (ws.data.kind === "browser") ws.data.stream?.close();
         else if (ws.data.kind === "vnc") ws.data.tcp?.destroy();
-        else for (const off of ws.data.unsubscribe) off();
+        else {
+          chitti.presence.set(ws.data, null);
+          for (const off of ws.data.unsubscribe) off();
+        }
       },
     },
   });

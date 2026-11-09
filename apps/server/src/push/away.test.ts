@@ -1,0 +1,140 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createClient } from "@chitti/core/client";
+import { PRIVATE_MESSAGE } from "@chitti/core/notify.logic";
+import type { AppState } from "@chitti/core/protocol";
+import { createChitti } from "../app.ts";
+import { FakeHarness } from "../harness/fakeHarness.ts";
+import { startHttp } from "../http/server.ts";
+import { trustLocal } from "../http/whoIs.ts";
+import { startPush } from "./push.ts";
+
+const running: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const stop of running.splice(0)) await stop();
+});
+
+function boot() {
+  const home = mkdtempSync(join(tmpdir(), "chitti-away-"));
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
+  const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses });
+  const server = startHttp({
+    port,
+    host: "127.0.0.1",
+    webDist: join(home, "no-web"),
+    version: "test",
+    chitti,
+    whoIs: trustLocal,
+  });
+  const pushed: Record<string, string>[] = [];
+  const push = startPush(
+    chitti.log,
+    {
+      project: "test",
+      send: async (_token, data) => {
+        pushed.push(data);
+        return "sent";
+      },
+    },
+    () => {},
+    chitti.presence,
+  );
+  running.push(async () => {
+    push.stop();
+    server.stop(true);
+    await chitti.close();
+  });
+  return { port, chitti, pushed };
+}
+
+function app(port: number) {
+  const told: Record<string, string>[] = [];
+  const client = createClient({ url: `ws://127.0.0.1:${port}/ws`, onNotify: (data) => told.push(data) });
+  running.push(async () => client.close());
+  const until = async (ok: (s: AppState) => boolean) => {
+    const deadline = Date.now() + 5_000;
+    while (!ok(client.getSnapshot().state) && Date.now() < deadline) await Bun.sleep(10);
+    expect(ok(client.getSnapshot().state)).toBe(true);
+  };
+  return { client, told, until };
+}
+
+const lastBot = (s: AppState, botId: string) => s.bots[botId]?.items.findLast((i) => i.kind === "bot");
+
+test("with his web chat open nothing buzzes; once he leaves it, the phone hears the bot finished and reads its words from the Mac", async () => {
+  const { port, pushed } = boot();
+  const web = app(port);
+  const phone = app(port);
+  await web.client.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await phone.client.send({
+    type: "device.register",
+    device: { id: "android-1", name: "Pixel", platform: "android", pushToken: "tok" },
+  });
+  web.client.onChat("inbox");
+  await Bun.sleep(50);
+
+  await web.client.send({ type: "chat.send", botId: "inbox", text: "Clear the promos" });
+  await web.until((s) => Boolean(lastBot(s, "inbox")) && !s.bots.inbox!.turn);
+  await Bun.sleep(50);
+  expect(pushed.filter((d) => d.chitti_kind === "message")).toEqual([]);
+  expect(phone.told).toEqual([]);
+
+  web.client.onChat(null);
+  await Bun.sleep(50);
+  await phone.client.send({ type: "chat.send", botId: "inbox", text: "Now the newsletters" });
+  await web.until((s) => lastBot(s, "inbox")?.text.includes("newsletters") === true && !s.bots.inbox!.turn);
+  await Bun.sleep(50);
+  const finished = lastBot(web.client.getSnapshot().state, "inbox")!;
+  const expected = {
+    chitti_kind: "message",
+    updated_at: expect.any(String),
+    bot_id: "inbox",
+    item_id: finished.id,
+    bot_name: "inbox",
+  };
+  expect(pushed.filter((d) => d.chitti_kind === "message")).toEqual([expected]);
+  expect(phone.told).toEqual([expected]);
+  expect(web.told).toEqual([expected]);
+
+  const notice = await fetch(`http://127.0.0.1:${port}/api/bots/inbox/messages/${finished.id}/notice`);
+  expect(await notice.json()).toEqual({
+    title: "inbox",
+    body: "(claude) Got it: Now the newsletters",
+    face: expect.stringMatching(/\tdone$/),
+    watching: false,
+  });
+  web.client.onChat("inbox");
+  await Bun.sleep(50);
+  const watched = await fetch(`http://127.0.0.1:${port}/api/bots/inbox/messages/${finished.id}/notice`);
+  expect(((await watched.json()) as { watching: boolean }).watching).toBe(true);
+  const missing = await fetch(`http://127.0.0.1:${port}/api/bots/inbox/messages/nope/notice`);
+  expect(missing.status).toBe(404);
+});
+
+test("a message that looks like a code or password reaches the phone only as a nudge to open the chat", async () => {
+  const { port } = boot();
+  const web = app(port);
+  await web.client.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await web.client.send({ type: "chat.send", botId: "school", text: "Your Moodle verification code is 482913" });
+  await web.until((s) => Boolean(lastBot(s, "school")) && !s.bots.school!.turn);
+  const item = lastBot(web.client.getSnapshot().state, "school")!;
+  const notice = await fetch(`http://127.0.0.1:${port}/api/bots/school/messages/${item.id}/notice`);
+  const body = (await notice.json()) as { body: string };
+  expect(body.body).toBe(PRIVATE_MESSAGE);
+  expect(JSON.stringify(body)).not.toContain("482913");
+});
+
+test("closing the chat's socket counts as leaving it", async () => {
+  const { port, chitti } = boot();
+  const web = app(port);
+  await web.client.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  web.client.onChat("inbox");
+  await Bun.sleep(50);
+  expect(chitti.presence.watching("inbox")).toBe(true);
+  web.client.close();
+  await Bun.sleep(50);
+  expect(chitti.presence.watching("inbox")).toBe(false);
+});

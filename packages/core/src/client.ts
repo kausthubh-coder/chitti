@@ -29,6 +29,7 @@ export type ClientOptions = {
   newId?: () => string;
   retryMs?: (attempt: number) => number;
   onPhone?: () => void;
+  onNotify?: (data: Record<string, string>) => void;
 };
 
 export type ChittiClient = ReturnType<typeof createClient>;
@@ -69,6 +70,7 @@ export function createClient(options: ClientOptions) {
   let attempt = 0;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let chat: string | null = null;
 
   const set = (next: Partial<ClientSnapshot>) => {
     snapshot = { ...snapshot, ...next };
@@ -82,6 +84,7 @@ export function createClient(options: ClientOptions) {
     ws.onopen = () => {
       attempt = 0;
       ws.send(JSON.stringify({ type: "hello", after: snapshot.state.seq, catchup: true }));
+      if (chat) ws.send(JSON.stringify({ type: "presence", botId: chat }));
       set({ status: "online" });
       for (const [commandId, { command }] of pending) ws.send(JSON.stringify({ type: "command", commandId, command }));
     };
@@ -100,6 +103,8 @@ export function createClient(options: ClientOptions) {
         set({ captions: { ...snapshot.captions, [callId]: { ...snapshot.captions[callId], [role]: text } } });
       } else if (message.type === "phone") {
         options.onPhone?.();
+      } else if (message.type === "notify") {
+        options.onNotify?.(message.data);
       } else if (message.type === "receipt") {
         pending.get(message.receipt.commandId)?.resolve(message.receipt);
         pending.delete(message.receipt.commandId);
@@ -130,6 +135,11 @@ export function createClient(options: ClientOptions) {
         pending.set(commandId, { command, resolve });
         if (socket?.readyState === 1) socket.send(JSON.stringify({ type: "command", commandId, command }));
       });
+    },
+    onChat(botId: string | null) {
+      if (botId === chat) return;
+      chat = botId;
+      if (socket?.readyState === 1) socket.send(JSON.stringify({ type: "presence", botId }));
     },
     reconnectNow() {
       if (socket || stopped) return;

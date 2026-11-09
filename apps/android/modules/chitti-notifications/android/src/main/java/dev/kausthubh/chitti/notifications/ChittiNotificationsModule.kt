@@ -85,7 +85,7 @@ class ChittiNotificationsModule : Module() {
     }
 
     Function("setBotOnScreen") { botId: String? ->
-      ChittiNotifications.botOnScreen = botId
+      ChittiNotifications.onScreen(appContext.reactContext, botId)
     }
 
     Function("takeSharedText") {

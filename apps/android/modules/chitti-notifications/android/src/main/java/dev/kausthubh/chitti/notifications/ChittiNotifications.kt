@@ -27,13 +27,16 @@ object ChittiNotifications {
   private const val PREFS = "chitti-notifications"
   const val CHANNEL_ALERTS = "chitti-alerts"
   const val CHANNEL_ACTIVITY = "chitti-activity"
-  const val CHANNEL_REPLIES = "chitti-replies"
+  const val CHANNEL_MESSAGES = "chitti-replies"
   const val ACTIVITY_ID = 7301
   private const val ACTIVITY_TAG = "chitti-activity"
   private const val ALERT_TAG = "chitti-alert"
-  private const val REPLY_TAG = "chitti-reply"
+  private const val MESSAGE_TAG = "chitti-message"
+  private const val MESSAGE_FALLBACK = "Finished something. Tap to see what it said."
 
   @Volatile var botOnScreen: String? = null
+  private val handledMessages = LinkedHashSet<String>()
+  private val newestMessage = java.util.concurrent.ConcurrentHashMap<String, Long>()
   @Volatile var latestActivity: android.app.Notification? = null
 
   fun configure(context: Context, server: String, scheme: String) {
@@ -54,8 +57,8 @@ object ChittiNotifications {
       }
     )
     manager.createNotificationChannel(
-      NotificationChannel(CHANNEL_REPLIES, "Replies", NotificationManager.IMPORTANCE_DEFAULT).apply {
-        description = "A bot replied to one of your messages"
+      NotificationChannel(CHANNEL_MESSAGES, "Messages", NotificationManager.IMPORTANCE_DEFAULT).apply {
+        description = "A bot finished something or replied to you while you were away"
       }
     )
     manager.createNotificationChannel(
@@ -240,17 +243,56 @@ object ChittiNotifications {
     channels(context)
     val botId = data["bot_id"] ?: return
     val itemId = data["item_id"] ?: return
+    val at = data["updated_at"]?.toLongOrNull() ?: 0L
+    synchronized(handledMessages) {
+      if (at < (newestMessage[botId] ?: 0L) || !handledMessages.add(itemId)) return
+      if (handledMessages.size > 200) handledMessages.remove(handledMessages.first())
+      newestMessage[botId] = at
+    }
     if (appInForeground() && botOnScreen == botId) return
-    val code = itemId.hashCode()
-    val builder = NotificationCompat.Builder(context, CHANNEL_REPLIES)
-      .setSmallIcon(R.drawable.chitti_mark)
-      .setContentTitle(data["title"] ?: "$botId replied")
-      .setContentText(data["body"] ?: "")
-      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-      .setAutoCancel(true)
-      .setGroup("chitti-replies")
-      .setContentIntent(openIntent(context, data["path"] ?: "/b/$botId", code))
-    notify(context, REPLY_TAG, code, builder)
+    val name = data["bot_name"]?.takeIf { it.isNotBlank() } ?: botId
+    val app = context.applicationContext
+    Thread {
+      val notice = fetchNotice(app, botId, itemId)
+      if (notice?.optBoolean("watching") == true) return@Thread
+      if (appInForeground() && botOnScreen == botId) return@Thread
+      if (newestMessage[botId] != at) return@Thread
+      val title = notice?.optString("title")?.takeIf { it.isNotBlank() } ?: name
+      val body = notice?.optString("body")?.takeIf { it.isNotBlank() } ?: MESSAGE_FALLBACK
+      val face = Face.parse(notice?.optString("face")) ?: Face("blue", 0, "done")
+      val code = botId.hashCode()
+      val builder = NotificationCompat.Builder(app, CHANNEL_MESSAGES)
+        .setSmallIcon(R.drawable.chitti_mark)
+        .setLargeIcon(ChittiFaces.face(face, 192, null))
+        .setContentTitle(title)
+        .setContentText(body)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+        .setAutoCancel(true)
+        .setGroup("chitti-messages")
+        .setContentIntent(openIntent(app, "/b/$botId", code))
+      notify(app, MESSAGE_TAG, code, builder)
+    }.start()
+  }
+
+  fun onScreen(context: Context?, botId: String?) {
+    botOnScreen = botId
+    if (context != null && botId != null) NotificationManagerCompat.from(context).cancel(MESSAGE_TAG, botId.hashCode())
+  }
+
+  private fun fetchNotice(context: Context, botId: String, itemId: String): JSONObject? {
+    val server = server(context) ?: return null
+    return try {
+      val connection = (URL("${server.trimEnd('/')}/api/bots/${Uri.encode(botId)}/messages/${Uri.encode(itemId)}/notice").openConnection() as HttpURLConnection).apply {
+        connectTimeout = 6_000
+        readTimeout = 6_000
+      }
+      val notice = if (connection.responseCode == 200) JSONObject(connection.inputStream.bufferedReader().readText()) else null
+      connection.disconnect()
+      notice
+    } catch (_: Exception) {
+      null
+    }
   }
 
   fun cancelAlert(context: Context, itemId: String) {
