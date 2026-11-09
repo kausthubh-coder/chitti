@@ -276,3 +276,25 @@ test("a renewal re-reads whether the app is visible, so a missed hidden event st
   expect(socket.sent.map((s) => JSON.parse(s)).at(-1)).toEqual({ type: "presence", botId: "school" });
   client.close();
 });
+
+test("a command the server closed the socket over fails once and isn't sent again on reconnect", async () => {
+  FakeSocket.all = [];
+  let n = 0;
+  const client = createClient({
+    url: "ws://x/ws",
+    socket: () => new FakeSocket(),
+    retryMs: () => 0,
+    newId: () => `cmd-${++n}`,
+  });
+  const first = FakeSocket.all[0]!;
+  first.open();
+  const sent = client.send({ type: "turn.stop", botId: "school" });
+  first.readyState = 3;
+  first.onclose?.({ code: 1003 });
+  expect(await sent).toEqual({ commandId: "cmd-1", ok: false, error: "Chitti couldn't read that change." });
+  await new Promise((r) => setTimeout(r, 5));
+  const second = FakeSocket.all[1]!;
+  second.open();
+  expect(second.sent.map((s) => JSON.parse(s))).toEqual([{ type: "hello", after: 0, catchup: true }]);
+  client.close();
+});

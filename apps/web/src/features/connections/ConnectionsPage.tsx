@@ -20,8 +20,9 @@ import {
   pluginRuleGroups,
   togglePluginApp,
 } from "@chitti/core/plugins.logic";
-import type { ToolGroup } from "@chitti/core/protocol";
+import type { RuleAction, ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
+import { watchesStoppedBy } from "@chitti/core/signals.logic";
 import { Toggle } from "bubli";
 import {
   AlarmClock,
@@ -212,6 +213,17 @@ function AddAccount({ app }: { app: AppStatus }) {
   );
 }
 
+function StoppedWatches({ app, rule }: { app: string; rule: RuleAction }) {
+  const { state } = useChitti();
+  const count = rule === "allow" ? 0 : watchesStoppedBy(state, app);
+  if (!count) return null;
+  return (
+    <p className="meta stops">
+      {rule === "ask" ? "Ask" : "Never"} stops {count} {count === 1 ? "watch" : "watches"}: they only run on Allow.
+    </p>
+  );
+}
+
 function AccountDetail({ app }: { app: AppStatus }) {
   const { state } = useChitti();
   return (
@@ -236,6 +248,7 @@ function AccountDetail({ app }: { app: AppStatus }) {
               current={current}
               onPick={(value) => client.send({ type: "rule.set", app: app.key, group, action: value })}
             />
+            {group === "read" ? <StoppedWatches app={app.key} rule={current} /> : null}
           </div>
         );
       })}
@@ -293,6 +306,7 @@ function PhoneDetail({ plugin, on }: { plugin: PhonePlugin; on: boolean }) {
               current={current}
               onPick={(value) => client.send({ type: "rule.set", app: phoneApp(plugin.id), group, action: value })}
             />
+            {group === "read" ? <StoppedWatches app={phoneApp(plugin.id)} rule={current} /> : null}
           </div>
         );
       })}

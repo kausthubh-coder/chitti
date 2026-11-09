@@ -23,6 +23,7 @@ import { GlassSwitch } from "../../ui/Glass";
 import { Button, Divider, Panel, Section, T } from "../../ui/kit";
 import { Page } from "../../ui/Page";
 import { RulePicker } from "../../ui/RulePicker";
+import { StoppedWatches } from "../../ui/StoppedWatches";
 
 type AccountStatus = { name: string; identity: string | null; state: "connected" | "expired" };
 type AppStatus = {
@@ -562,13 +563,15 @@ export default function Connections() {
                       Rules for {app.accounts.length > 1 ? `every ${app.name} account` : app.name}
                     </T>
                     {GROUPS.map((g) => (
-                      <RulePicker
-                        key={g}
-                        label={GROUP_LABELS[g]}
-                        where={app.name}
-                        current={ruleFor(state, app.key, g)}
-                        pick={(a) => getClient().send({ type: "rule.set", app: app.key, group: g, action: a })}
-                      />
+                      <View key={g}>
+                        <RulePicker
+                          label={GROUP_LABELS[g]}
+                          where={app.name}
+                          current={ruleFor(state, app.key, g)}
+                          pick={(a) => getClient().send({ type: "rule.set", app: app.key, group: g, action: a })}
+                        />
+                        {g === "read" ? <StoppedWatches app={app.key} rule={ruleFor(state, app.key, g)} /> : null}
+                      </View>
                     ))}
                   </View>
                 ) : null}

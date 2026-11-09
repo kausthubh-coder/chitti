@@ -36,6 +36,7 @@ import { Avatar } from "../ui/Avatar";
 import { GlassSwitch } from "../ui/Glass";
 import { Button, Divider, Panel, Section, T } from "../ui/kit";
 import { Page } from "../ui/Page";
+import { StoppedWatches } from "../ui/StoppedWatches";
 
 const ICONS: Record<string, LucideIcon> = {
   alarms: AlarmClock,
@@ -103,44 +104,47 @@ function Rules({ plugin }: { plugin: PhonePlugin }) {
       {pluginGroups(plugin).map((g) => {
         const current = phoneRuleFor(state, plugin.id, g);
         return (
-          <View key={g} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 6 }}>
-            <T style={{ flex: 1, fontSize: 15 }}>{PHONE_GROUP_LABELS[g]}</T>
-            <View
-              style={{
-                flexDirection: "row",
-                gap: 2,
-                padding: 2,
-                borderRadius: 10,
-                backgroundColor: c.sunken,
-                borderWidth: 1,
-                borderColor: c.line,
-              }}
-            >
-              {ACTIONS.map(([a, label]) => (
-                <Pressable
-                  key={a}
-                  onPress={() => {
-                    feel.toggle();
-                    getClient().send({ type: "rule.set", app: phoneApp(plugin.id), group: g, action: a });
-                  }}
-                  accessibilityLabel={`${label}: ${PHONE_GROUP_LABELS[g]} on ${plugin.name}`}
-                  accessibilityState={{ selected: current === a }}
-                  style={{
-                    height: 34,
-                    paddingHorizontal: 12,
-                    borderRadius: 8,
-                    justifyContent: "center",
-                    backgroundColor: current === a ? c.bg : "transparent",
-                    borderWidth: current === a ? 1 : 0,
-                    borderColor: c.line2,
-                  }}
-                >
-                  <T v="cap" color={current === a ? (a === "ask" ? c.need : c.ink) : c.ink3}>
-                    {label}
-                  </T>
-                </Pressable>
-              ))}
+          <View key={g}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 6 }}>
+              <T style={{ flex: 1, fontSize: 15 }}>{PHONE_GROUP_LABELS[g]}</T>
+              <View
+                style={{
+                  flexDirection: "row",
+                  gap: 2,
+                  padding: 2,
+                  borderRadius: 10,
+                  backgroundColor: c.sunken,
+                  borderWidth: 1,
+                  borderColor: c.line,
+                }}
+              >
+                {ACTIONS.map(([a, label]) => (
+                  <Pressable
+                    key={a}
+                    onPress={() => {
+                      feel.toggle();
+                      getClient().send({ type: "rule.set", app: phoneApp(plugin.id), group: g, action: a });
+                    }}
+                    accessibilityLabel={`${label}: ${PHONE_GROUP_LABELS[g]} on ${plugin.name}`}
+                    accessibilityState={{ selected: current === a }}
+                    style={{
+                      height: 34,
+                      paddingHorizontal: 12,
+                      borderRadius: 8,
+                      justifyContent: "center",
+                      backgroundColor: current === a ? c.bg : "transparent",
+                      borderWidth: current === a ? 1 : 0,
+                      borderColor: c.line2,
+                    }}
+                  >
+                    <T v="cap" color={current === a ? (a === "ask" ? c.need : c.ink) : c.ink3}>
+                      {label}
+                    </T>
+                  </Pressable>
+                ))}
+              </View>
             </View>
+            {g === "read" ? <StoppedWatches app={phoneApp(plugin.id)} rule={current} /> : null}
           </View>
         );
       })}

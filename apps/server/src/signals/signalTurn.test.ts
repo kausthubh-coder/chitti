@@ -1,0 +1,323 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { EventBody, PhoneNotification, Trigger } from "@chitti/core/protocol";
+import { phoneSignal, SIGNAL_TURNS_PER_HOUR } from "@chitti/core/signals.logic";
+import { createRunner } from "../bots/runner.ts";
+import { openEventLog } from "../events/eventLog.ts";
+import { FakeHarness } from "../harness/fakeHarness.ts";
+import type { HarnessEvent, TurnRequest, TurnResult } from "../harness/harness.ts";
+import { createLeases } from "../leases/leases.ts";
+import { createSignals } from "./signals.ts";
+
+const closing: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const close of closing.splice(0)) await close();
+});
+
+const uber: Trigger = { kind: "phone.notification", app: "Uber", words: [] };
+
+const ride = (title = "Your driver is arriving", text = "Camry"): PhoneNotification => ({
+  key: "0|com.ubercab|1",
+  package: "com.ubercab",
+  app: "Uber",
+  title,
+  text,
+  at: 1,
+});
+
+class Harness extends FakeHarness {
+  failNext = false;
+  failAlways = false;
+  silentOnce = false;
+  running = 0;
+  mostAtOnce = 0;
+  readonly texts: string[] = [];
+  override async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+    this.running++;
+    this.mostAtOnce = Math.max(this.mostAtOnce, this.running);
+    try {
+      return await this.answer(request, emit);
+    } finally {
+      this.running--;
+    }
+  }
+  private async answer(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+    this.texts.push(request.text);
+    if (this.silentOnce) {
+      this.silentOnce = false;
+      await new Promise((resolve) => request.signal.addEventListener("abort", resolve));
+      return { session: request.session ?? "", status: "interrupted", error: null };
+    }
+    if (this.failAlways) return { session: request.session ?? "", status: "failed", error: "boom" };
+    if (this.failNext && request.session) {
+      this.failNext = false;
+      return { session: request.session, status: "failed", error: "No conversation found with session ID" };
+    }
+    return super.run(request, emit);
+  }
+}
+
+async function until(check: () => boolean, what: string) {
+  for (let i = 0; i < 400; i++) {
+    if (check()) return;
+    await Bun.sleep(5);
+  }
+  throw new Error(`timed out waiting: ${what}`);
+}
+
+function setup({ failFirst = false, failAlways = false, silentOnce = false, delayMs = 5 } = {}) {
+  const home = mkdtempSync(join(tmpdir(), "chitti-signal-turn-"));
+  const log = openEventLog(join(home, "events.sqlite"));
+  const bodies: EventBody[] = [
+    {
+      type: "bot.created",
+      bot: {
+        id: "errands",
+        color: "green",
+        blob: 0,
+        about: "",
+        task: "",
+        apps: ["phone.notifications"],
+        skills: [],
+        createdAt: 0,
+      },
+    },
+    {
+      type: "routine.added",
+      routine: {
+        id: "rides",
+        botId: "errands",
+        title: "Rides",
+        prompt: "Tell him.",
+        schedule: uber,
+        enabled: true,
+        createdAt: 0,
+        lastRunAt: null,
+      },
+    },
+    { type: "session.started", botId: "errands", harness: "claude", session: "old-session", reason: "first" },
+  ];
+  log.append(...bodies);
+  const harness = new Harness("claude", delayMs);
+  harness.failNext = failFirst;
+  harness.failAlways = failAlways;
+  harness.silentOnce = silentOnce;
+  const lives: unknown[] = [];
+  const waiting: (() => void)[] = [];
+  const leases = createLeases(log);
+  const runner = createRunner({
+    log,
+    leases,
+    harnesses: { claude: harness },
+    tools: () => ({ url: "http://127.0.0.1:1/mcp", token: "t" }),
+    browser: () => new Promise((resolve) => waiting.push(() => resolve(null))),
+    home,
+    sharedSkills: null,
+    newId: () => crypto.randomUUID(),
+    live: (l) => lives.push(l),
+  });
+  const signals = createSignals({ log, batchMs: 0, wake: (botId, turn) => runner.send(botId, turn) });
+  closing.push(
+    () => until(() => !runner.isRunning("errands"), "the last turn to end"),
+    () => signals.close(),
+    () => runner.close(),
+    () => log.close(),
+  );
+  const bot = () => log.state().bots.errands!;
+  const signalTexts = () => harness.texts.filter((t) => t.includes("[Signal]"));
+  const ran = () => log.since(0).filter((e) => e.type === "signals.ran").length;
+  return {
+    lives,
+    log,
+    runner,
+    harness,
+    signals,
+    bot,
+    signalTexts,
+    ran,
+    browserAsked: () => until(() => waiting.length > 0, "the runner to ask for the browser"),
+    openBrowser: async () => {
+      await until(() => waiting.length > 0, "the runner to ask for the browser");
+      waiting.shift()!();
+    },
+    takeOver: () => {
+      leases.acquire("browser:errands", "you");
+      runner.pauseForHuman("errands", "browser:errands");
+    },
+    giveBack: () => leases.release("browser:errands", "you"),
+    openBrowserUntil: async (check: () => boolean, what: string) => {
+      for (let i = 0; i < 400 && !check(); i++) {
+        waiting.shift()?.();
+        await Bun.sleep(5);
+      }
+      if (!check()) throw new Error(`timed out waiting: ${what}`);
+    },
+    idle: () => until(() => !bot().turn && !runner.isRunning("errands"), "the turn to end"),
+  };
+}
+
+test("RevokedNeverDelivers across retries: access taken during a retry's wait never reaches the fresh session", async () => {
+  const t = setup({ failFirst: true });
+  t.signals.receive(phoneSignal("pixel-123456", ride()));
+  await t.openBrowser();
+  await until(() => t.signalTexts().length === 1, "the first try");
+  await t.browserAsked();
+  t.log.append({ type: "bot.updated", botId: "errands", patch: { apps: [] } });
+  await t.openBrowser();
+  await t.idle();
+  expect(t.signalTexts().length).toBe(1);
+  expect(t.ran()).toBe(1);
+  expect(t.bot().signals!.pending).toEqual([]);
+});
+
+test("a failed try puts its signals back and the retry takes them again, counted as one run", async () => {
+  const t = setup({ failFirst: true });
+  t.signals.receive(phoneSignal("pixel-123456", ride()));
+  await t.openBrowser();
+  await t.openBrowser();
+  await until(() => t.signalTexts().length === 2, "the retry");
+  await t.idle();
+  expect(t.signalTexts()[1]).toBe(t.signalTexts()[0]!);
+  const returned = t.log.since(0).filter((e) => e.type === "signals.returned");
+  expect(returned.map((e) => e.type === "signals.returned" && e.retrying)).toEqual([true]);
+  expect(t.bot().signals!.runs.length).toBe(1);
+  expect(t.bot().signals!.pending).toEqual([]);
+});
+
+test("PausedNeverConsumes: a take-over while the browser opens leaves the signals waiting, and they arrive after Give back", async () => {
+  const t = setup();
+  t.signals.receive(phoneSignal("pixel-123456", ride()));
+  await t.browserAsked();
+  t.takeOver();
+  await t.openBrowser();
+  await Bun.sleep(20);
+  expect(t.ran()).toBe(0);
+  expect(t.bot().signals!.pending.length).toBe(1);
+  expect(t.bot().turn).toBeNull();
+  expect(t.harness.texts).toEqual([]);
+  t.giveBack();
+  await t.openBrowserUntil(() => t.signalTexts().length === 1, "the signal turn after Give back");
+  expect(t.ran()).toBe(1);
+});
+
+test("signals a failed first try took go back to waiting when he takes over before the retry", async () => {
+  const t = setup({ failFirst: true });
+  t.signals.receive(phoneSignal("pixel-123456", ride()));
+  await t.openBrowser();
+  await until(() => t.signalTexts().length === 1, "the first try");
+  await t.browserAsked();
+  t.takeOver();
+  await t.openBrowser();
+  await t.idle();
+  expect(t.signalTexts().length).toBe(1);
+  expect(t.bot().signals!.pending.length).toBe(1);
+  t.giveBack();
+  await t.openBrowserUntil(() => t.signalTexts().length === 2, "the signal turn after Give back");
+  expect(t.ran()).toBe(2);
+});
+
+test("a signal turn whose signals are gone by the time the browser opens never starts, so nothing shows as working", async () => {
+  const t = setup();
+  t.signals.receive(phoneSignal("pixel-123456", ride()));
+  await t.browserAsked();
+  t.log.append({ type: "bot.updated", botId: "errands", patch: { apps: [] } });
+  await t.openBrowser();
+  await Bun.sleep(20);
+  expect(t.log.since(0).some((e) => e.type === "turn.started")).toBe(false);
+  expect(t.harness.texts).toEqual([]);
+});
+
+test("QuietLeavesNoLabel: after a [quiet] signal turn, his next ordinary reply carries no routine label", async () => {
+  const t = setup();
+  t.signals.receive(phoneSignal("pixel-123456", ride("50% off your next ride", "promo ends Sunday")));
+  await t.openBrowser();
+  await until(() => t.signalTexts().length === 1, "the signal turn");
+  await t.idle();
+  expect(t.bot().items.filter((i) => i.kind === "bot")).toEqual([]);
+  expect(t.bot().routineRan).toBeUndefined();
+  t.runner.send("errands", "what's up?");
+  await t.openBrowser();
+  await until(() => t.bot().items.some((i) => i.kind === "bot"), "his reply");
+  const reply = t.bot().items.find((i) => i.kind === "bot");
+  expect(reply).toMatchObject({ text: "(claude) Got it: what's up?" });
+  expect(reply && "routine" in reply ? reply.routine : undefined).toBeUndefined();
+});
+
+test("when every try fails the signals keep waiting, and the hourly cap stops the retries", async () => {
+  const t = setup({ failAlways: true });
+  t.signals.receive(phoneSignal("pixel-123456", ride()));
+  await t.openBrowserUntil(() => t.signalTexts().length === SIGNAL_TURNS_PER_HOUR, "a full hour of failed tries");
+  await t.idle();
+  await Bun.sleep(30);
+  expect(t.signalTexts().length).toBe(SIGNAL_TURNS_PER_HOUR);
+  expect(t.bot().signals!.pending.length).toBe(1);
+  expect(t.bot().signals!.runs.length).toBe(SIGNAL_TURNS_PER_HOUR);
+  expect(t.bot().items.filter((i) => i.kind === "error").length).toBe(SIGNAL_TURNS_PER_HOUR);
+});
+
+test("U3: a signal turn that stays quiet never shows as working: no turn start, no typing", async () => {
+  const t = setup();
+  t.signals.receive(phoneSignal("pixel-123456", ride("50% off your next ride", "promo ends Sunday")));
+  await t.openBrowser();
+  await until(() => t.signalTexts().length === 1, "the signal turn");
+  await t.idle();
+  expect(t.log.since(0).some((e) => e.type === "turn.started")).toBe(false);
+  expect(t.lives.filter((l) => (l as { text: string | null }).text !== null)).toEqual([]);
+  expect(t.log.since(0).some((e) => e.type === "turn.ended")).toBe(true);
+});
+
+test("a signal turn that has something to say shows as working once it starts writing, with its routine label", async () => {
+  const t = setup();
+  t.signals.receive(phoneSignal("pixel-123456", ride()));
+  await t.openBrowser();
+  await until(() => t.bot().items.some((i) => i.kind === "bot"), "the reply");
+  const started = t.log.since(0).find((e) => e.type === "turn.started");
+  const ran = t.log.since(0).find((e) => e.type === "signals.ran");
+  expect(started && ran && started.seq > ran.seq).toBe(true);
+  expect(t.bot().items.find((i) => i.kind === "bot")).toMatchObject({ routine: "Rides" });
+});
+
+test("QuietLeavesNoLabel with his message: a reply to what he wrote during a [quiet] signal call carries no label", async () => {
+  const t = setup({ delayMs: 150 });
+  t.signals.receive(phoneSignal("pixel-123456", ride("50% off your next ride", "promo ends Sunday")));
+  await t.openBrowser();
+  await until(() => t.signalTexts().length === 1, "the signal call");
+  t.runner.send("errands", "Hello");
+  await until(() => t.bot().items.some((i) => i.kind === "bot"), "his reply");
+  await t.idle();
+  const replies = t.bot().items.filter((i) => i.kind === "bot");
+  expect(replies.map((r) => (r.kind === "bot" ? r.text : ""))).toEqual(["(claude) Also noted: Hello"]);
+  expect(replies[0] && "routine" in replies[0] ? replies[0].routine : undefined).toBeUndefined();
+});
+
+test("InterruptedReturns: a call cut off before the model took it puts the signals back, and they arrive after Give back", async () => {
+  const t = setup({ silentOnce: true });
+  t.signals.receive(phoneSignal("pixel-123456", ride()));
+  await t.openBrowser();
+  await until(() => t.signalTexts().length === 1, "the first call");
+  t.takeOver();
+  await t.idle();
+  expect(t.bot().signals!.pending.length).toBe(1);
+  expect(t.bot().signals!.runs.length).toBe(0);
+  t.giveBack();
+  await t.openBrowserUntil(() => t.signalTexts().length === 2, "the signal turn after Give back");
+  await t.idle();
+  expect(t.bot().signals!.pending).toEqual([]);
+});
+
+test("OneModelCallPerBot: his message while a retry waits for the browser waits its turn instead of running alongside", async () => {
+  const t = setup({ failFirst: true });
+  t.signals.receive(phoneSignal("pixel-123456", ride()));
+  await t.openBrowser();
+  await until(() => t.signalTexts().length === 1, "the first try");
+  await t.browserAsked();
+  t.runner.send("errands", "Hello");
+  await Bun.sleep(30);
+  expect(t.harness.texts.some((x) => x.includes("Hello"))).toBe(false);
+  await t.openBrowserUntil(() => t.harness.texts.some((x) => x.includes("Hello")), "his message after the retry");
+  await t.idle();
+  expect(t.signalTexts().length).toBe(2);
+  expect(t.harness.mostAtOnce).toBe(1);
+});

@@ -417,26 +417,92 @@ export const Fact = z.object({
 });
 export type Fact = z.infer<typeof Fact>;
 
-export const Schedule = z.discriminatedUnion("kind", [
+const Weekly = z.object({
+  kind: z.literal("weekly"),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  days: z.array(z.number().int().min(0).max(6)).min(1),
+});
+const Monthly = z.object({
+  kind: z.literal("monthly"),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  day: z.number().int().min(1).max(28),
+});
+export const Schedule = z.discriminatedUnion("kind", [Weekly, Monthly]);
+export type Schedule = z.infer<typeof Schedule>;
+
+const WatchWords = z
+  .array(z.string().trim().min(1).max(60))
+  .max(8)
+  .default([])
+  .describe("Fires only when the subject or text mentions one of these; leave empty for every one");
+const GmailWatch = z.object({
+  kind: z.literal("gmail"),
+  account: z.string().min(1).max(40).describe("The Gmail account name from account_tools, e.g. 'school'"),
+  from: z
+    .string()
+    .trim()
+    .max(200)
+    .optional()
+    .describe("Sender address, '*@ncsu.edu' for a whole domain, or part of the sender's name"),
+  words: WatchWords,
+});
+const NotificationWatch = z.object({
+  kind: z.literal("phone.notification"),
+  app: z.string().trim().min(1).max(80).describe("The app's name as his phone shows it, e.g. 'Uber'"),
+  words: WatchWords,
+});
+export const Watch = z.discriminatedUnion("kind", [GmailWatch, NotificationWatch]);
+export type Watch = z.infer<typeof Watch>;
+
+export const Trigger = z.discriminatedUnion("kind", [Weekly, Monthly, GmailWatch, NotificationWatch]);
+export type Trigger = z.infer<typeof Trigger>;
+
+export const Signal = z.discriminatedUnion("source", [
   z.object({
-    kind: z.literal("weekly"),
-    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-    days: z.array(z.number().int().min(0).max(6)).min(1),
+    source: z.literal("gmail"),
+    id: z.string().max(200),
+    account: z.string().max(40),
+    from: z.string().max(320),
+    title: z.string().max(200),
+    snippet: z.string().max(300),
+    at: z.number(),
   }),
   z.object({
-    kind: z.literal("monthly"),
-    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-    day: z.number().int().min(1).max(28),
+    source: z.literal("phone.notification"),
+    id: z.string().max(200),
+    app: z.string().max(80),
+    package: z.string().max(200),
+    title: z.string().max(200),
+    snippet: z.string().max(300),
+    at: z.number(),
   }),
 ]);
-export type Schedule = z.infer<typeof Schedule>;
+export type Signal = z.infer<typeof Signal>;
+
+export const PhoneNotification = z.object({
+  key: z.string().min(1).max(400),
+  package: z.string().min(1).max(200),
+  app: z.string().max(200),
+  title: z.string().max(2000),
+  text: z.string().max(8000),
+  at: z.number().int(),
+});
+export type PhoneNotification = z.infer<typeof PhoneNotification>;
+
+export const PhoneSignals = z.object({
+  device: z.string().min(8).max(80),
+  notifications: z.array(PhoneNotification).min(1).max(20),
+});
+
+export const PendingSignal = z.object({ signal: Signal, routineIds: z.array(z.string()), matchedAt: z.number() });
+export type PendingSignal = z.infer<typeof PendingSignal>;
 
 export const Routine = z.object({
   id: z.string(),
   botId: z.string(),
   title: z.string().min(1).max(80),
   prompt: z.string().min(1).max(2000),
-  schedule: Schedule,
+  schedule: Trigger,
   enabled: z.boolean(),
   createdAt: z.number(),
   lastRunAt: z.number().nullable(),
@@ -496,6 +562,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     text: z.string(),
     harness: HarnessName.nullable(),
     routine: z.string().optional(),
+    routines: z.array(z.string()).optional(),
     ...Talk,
   }),
   z.object({
@@ -596,6 +663,25 @@ export const EventBody = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("routine.removed"), routineId: z.string() }),
   z.object({ type: z.literal("routine.ran"), routineId: z.string() }),
+  z.object({
+    type: z.literal("signal.matched"),
+    signal: Signal,
+    hits: z.array(z.object({ botId: z.string(), routineIds: z.array(z.string()) })),
+  }),
+  z.object({
+    type: z.literal("signals.returned"),
+    botId: z.string(),
+    pending: z.array(PendingSignal),
+    capped: z.number().int(),
+    retrying: z.boolean(),
+  }),
+  z.object({
+    type: z.literal("signals.ran"),
+    botId: z.string(),
+    signalIds: z.array(z.string()),
+    routineIds: z.array(z.string()),
+    capped: z.number().int(),
+  }),
   z.object({
     type: z.literal("lease.changed"),
     resource: z.string(),
@@ -722,7 +808,7 @@ export const Command = z.discriminatedUnion("type", [
     botId: z.string(),
     title: z.string().min(1).max(80),
     prompt: z.string().min(1).max(2000),
-    schedule: Schedule,
+    schedule: Trigger,
   }),
   z.object({
     type: z.literal("routine.update"),
@@ -804,6 +890,7 @@ export type BotState = {
   cutOff?: string[];
   reports?: string[];
   routineRan?: { title: string; at: number };
+  signals?: { pending: PendingSignal[]; capped: number; runs: number[] };
   call?: { id: string; status: "ringing" | "live"; at: number } | null;
 };
 
@@ -832,6 +919,8 @@ export type AppState = {
   plugins: Partial<Record<PluginId, boolean>>;
   handoffs: Record<string, Handoff>;
   t3Threads: Record<string, T3Thread>;
+  signalsSeen: { id: string; at: number }[];
+  signalHorizons: Record<string, number>;
 };
 
 export type Lease = { holder: string; since: number; epoch: number };

@@ -11,7 +11,9 @@ import {
   type EventBody,
   HUMAN,
   TEAM,
+  type Trigger,
 } from "@chitti/core/protocol";
+import { isWatch, watchNeeds } from "@chitti/core/signals.logic";
 import { answerItem } from "../cards/cards.ts";
 import { nextEpoch } from "../leases/leases.logic.ts";
 import { isDuplicate, sensitiveFact } from "../memory/memory.logic.ts";
@@ -23,6 +25,11 @@ function oneCto(state: AppState, botId: string, apps: readonly string[]) {
   if (!botMayUsePlugin(apps, "cto")) return;
   const other = Object.values(state.bots).find((s) => s.bot.id !== botId && botMayUsePlugin(s.bot.apps, "cto"));
   if (other) throw new Rejected(`${botName(other.bot)} is already the CTO. Take CTO off it first.`);
+}
+
+export function watchRefusal(apps: readonly string[], trigger: Trigger): string | null {
+  const needs = watchNeeds(apps, trigger);
+  return needs ? `This bot can't use ${needs} yet, so it can't watch it. Give it access first.` : null;
 }
 
 export function decide(state: AppState, command: Command, now: number, newId: () => string): EventBody[] {
@@ -201,8 +208,9 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
     case "fact.remove":
       if (!state.facts[command.factId]) throw new Rejected("That fact is gone.");
       return [{ type: "fact.removed", factId: command.factId }];
-    case "routine.add":
-      bot(command.botId);
+    case "routine.add": {
+      const refused = watchRefusal(bot(command.botId).bot.apps, command.schedule);
+      if (refused) throw new Rejected(refused);
       return [
         {
           type: "routine.added",
@@ -218,9 +226,16 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
           },
         },
       ];
-    case "routine.update":
-      if (!state.routines[command.routineId]) throw new Rejected("That routine is gone.");
+    }
+    case "routine.update": {
+      const routine = state.routines[command.routineId];
+      if (!routine) throw new Rejected("That routine is gone.");
+      const refused = command.patch.schedule
+        ? watchRefusal(state.bots[routine.botId]?.bot.apps ?? [], command.patch.schedule)
+        : null;
+      if (refused) throw new Rejected(refused);
       return [{ type: "routine.updated", routineId: command.routineId, patch: command.patch }];
+    }
     case "routine.remove":
       if (!state.routines[command.routineId]) throw new Rejected("That routine is gone.");
       return [{ type: "routine.removed", routineId: command.routineId }];
@@ -255,9 +270,12 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       if (held?.holder !== HUMAN) throw new Rejected("You don't have this screen.");
       return [{ type: "lease.changed", resource, holder: null, epoch: held.epoch }];
     }
-    case "routine.run":
-      if (!state.routines[command.routineId]) throw new Rejected("That routine is gone.");
+    case "routine.run": {
+      const routine = state.routines[command.routineId];
+      if (!routine) throw new Rejected("That routine is gone.");
+      if (isWatch(routine.schedule)) throw new Rejected("This routine runs when what it watches for arrives.");
       return [{ type: "routine.ran", routineId: command.routineId }];
+    }
     case "call.end":
     case "call.decline": {
       const s = bot(command.botId);

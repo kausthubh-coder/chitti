@@ -97,7 +97,10 @@ export class FakeHarness implements Harness {
     const handedTo = /^\[from (\S+), handoff (\S+)\] (.+)$/m.exec(text);
     const nudged = /^You haven't answered handoff (\S+) from (\S+) yet \("(.*?)"\)/m.exec(text);
     const wondering = /^Kausthubh reacted (❓|👎)/u.exec(request.text);
-    if (react && tagged) {
+    const signal = text.startsWith("[Signal]") ? /^- (.+)$/m.exec(text) : null;
+    if (signal) {
+      reply = /^- .*\bpromo/im.test(text) ? "[quiet]" : `(${this.name}) Heads up: ${signal[1]}`;
+    } else if (react && tagged) {
       await callTool(request, "react", { message: tagged[1], emoji: react[1] });
       reply = react[2] ? `(${this.name}) On it: ${react[2]}` : null;
     } else if (replyTo && tagged) {

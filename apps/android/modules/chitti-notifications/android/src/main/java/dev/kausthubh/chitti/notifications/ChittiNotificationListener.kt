@@ -71,5 +71,14 @@ class ChittiNotificationListener : NotificationListenerService() {
       recentlyPosted.addLast(e)
       while (recentlyPosted.size > KEPT) recentlyPosted.removeFirst()
     }
+    ChittiSignals.forward(applicationContext, e, rankingOf(sbn))
   }
+
+  private fun rankingOf(sbn: StatusBarNotification): Ranking? =
+    try {
+      val ranking = Ranking()
+      if (currentRanking?.getRanking(sbn.key, ranking) == true) ranking else null
+    } catch (_: Exception) {
+      null
+    }
 }

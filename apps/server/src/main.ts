@@ -44,6 +44,7 @@ const chitti = createChitti({
   browse: config.harness === "real",
   kriyan: config.seed === "lab" ? null : { client: kriyanMcp(kriyanSignIn.token), auth: kriyanSignIn },
   ask: config.harness === "fake" ? undefined : (prompt) => askClaude(prompt, config.home),
+  watchGmail: config.seed !== "lab",
   report,
 });
 if (config.seed === "lab") {

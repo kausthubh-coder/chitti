@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { describeSchedule, isDue, nextRun } from "./schedule.logic.ts";
+import { describeTrigger, isDue, nextRun } from "./schedule.logic.ts";
 
 const local = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
 
@@ -18,7 +18,7 @@ test("a monthly routine fires on its day, and a routine is due once its next run
 });
 
 test("schedules read the way the lab writes them", () => {
-  expect(describeSchedule({ kind: "weekly", time: "07:00", days: [0, 1, 2, 3, 4, 5, 6] })).toBe("Every day at 7:00 AM");
-  expect(describeSchedule({ kind: "weekly", time: "16:00", days: [5, 1, 3, 2, 4] })).toBe("Weekdays at 4:00 PM");
-  expect(describeSchedule({ kind: "monthly", time: "09:30", day: 1 })).toBe("1st of each month at 9:30 AM");
+  expect(describeTrigger({ kind: "weekly", time: "07:00", days: [0, 1, 2, 3, 4, 5, 6] })).toBe("Every day at 7:00 AM");
+  expect(describeTrigger({ kind: "weekly", time: "16:00", days: [5, 1, 3, 2, 4] })).toBe("Weekdays at 4:00 PM");
+  expect(describeTrigger({ kind: "monthly", time: "09:30", day: 1 })).toBe("1st of each month at 9:30 AM");
 });

@@ -602,7 +602,7 @@ html {
 .cx .lrow.routine .btn.ico {
   width: 32px;
   height: 32px;
-  opacity: 0;
+  opacity: 0.45;
 }
 .cx .lrow.routine:hover .btn.ico,
 .cx .lrow.routine .btn.ico:focus-visible {
@@ -637,6 +637,56 @@ html {
 .cx .routineform .acts {
   display: flex;
   gap: 8px;
+}
+.cx .pol .stops {
+  grid-column: 1 / -1;
+  margin: -6px 0 6px;
+  color: var(--need);
+}
+.cx .routineform .watch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.cx .routineform .watch label {
+  display: grid;
+  gap: 4px;
+}
+.cx .routineform .watch span {
+  padding: 0 14px;
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx.phone .routineform .watch {
+  grid-template-columns: 1fr;
+}
+.cx .lrow.routine > .grow {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+}
+.cx .lrow.routine .what {
+  min-height: 40px;
+  text-align: left;
+  color: var(--ink);
+  font: inherit;
+}
+.cx .lrow.routine .what > span {
+  display: block;
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .lrow.routine .why {
+  margin: -4px 0 6px;
+  font: var(--t-meta);
+  color: var(--need);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.cx .lrow.routine.off .what,
+.cx .lrow.routine.off > .i {
+  color: var(--ink3);
 }
 .cx.phone .scroll > .page {
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 32px);
