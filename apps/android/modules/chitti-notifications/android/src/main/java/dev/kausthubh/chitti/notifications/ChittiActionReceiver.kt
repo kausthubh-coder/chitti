@@ -37,8 +37,8 @@ class ChittiActionReceiver : BroadcastReceiver() {
       return
     }
     if (intent.action == ACTION_DISMISSED) {
-      val botId = intent.getStringExtra("bot_id") ?: return
-      ChittiNotifications.inbox(context.applicationContext).dismissed(botId, intent.getLongExtra("seq", 0L))
+      val (botId, seq) = ChittiInbox.dismissedFrom(intent.dataString) ?: return
+      ChittiNotifications.inbox(context.applicationContext).dismissed(botId, seq)
       return
     }
     if (intent.action == ACTION_REPLY) {

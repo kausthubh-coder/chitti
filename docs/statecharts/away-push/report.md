@@ -42,4 +42,5 @@ Each edit is made in a scratch copy of `AwayPush.tla` and checked with `AwayPush
 - 22 BREAKS NewestAlwaysShows        | S7: the pending item is consumed before the post lands, as 2d326ce did: pending' = 0 when the marker is written
 - 23 BREAKS EveryNotificationBuzzed  | S8: a post alerts only when nothing is showing, as setOnlyAlertOnce(retry) did: IF tray # 0 THEN buzzes
 - 24 BREAKS OneNotificationPerItem   | S8: a landed post isn't recorded, so after a kill and a reboot it posts again: posted' = posted in WorkerShows
+- 25 BREAKS NewestAlwaysShows        | S9: a dismissal records the seq being built, as a shared delete PendingIntent did: posted' = Max(posted, IF holding # 0 THEN holding ELSE tray)
 - all break

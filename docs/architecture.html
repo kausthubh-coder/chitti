@@ -530,6 +530,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>One worker per bot posts only the newest waiting message. It checks again, under the same lock that opening the chat uses, right before it posts, so a message you read while it was fetching never appears.</li>
 <li>The phone forgets a waiting message only after its notification is up and recorded. IF Android kills the app mid-post, THEN the next start posts it, with sound if it never showed.</li>
 <li>Each notification carries its message number. A message already recorded, already showing, or swiped away is never posted again.</li>
+<li>Each notification's swipe-away record is its own: swiping an older one while a newer one is being built never marks the newer one as seen.</li>
 <li>One case can buzz twice: the app dies in the instant between posting and recording, and a reboot then clears the tray. The phone can't tell it was shown, so it posts once more.</li>
 <li>Every app start, phone boot and repeat copy queues the worker again for any bot with a message still waiting.</li>
 <li>A restart never sends again for an old message. A bot it resumes notifies once when it finishes.</li>
@@ -919,7 +920,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>I read <code>main</code> at <code>afe04bb</code> and the PR descriptions for #99 to #122. I checked the numbers and names against the code.</li>
 <li>I ran the three state-chart models with TLC. All 14 rules hold: bot at work 11,944 states, card 23, handoff 4,340.</li>
 <li>For each rule, I broke the behavior it guards in a scratch copy of the model. All 21 breaks failed as they should.</li>
-<li>On 9 Nov I also added a fifth model, away notifications (section 7.4). After five reviews it has 12 rules over 3,443,740 states, and all 24 of its breaks fail as they should. One break found a real gap before it shipped: push started after a restart had already resumed a bot, so that bot's finished work never notified. Push now reads the running turns when it starts.</li>
+<li>On 9 Nov I also added a fifth model, away notifications (section 7.4). After five reviews it has 12 rules over 3,443,740 states, and all 25 of its breaks fail as they should. One break found a real gap before it shipped: push started after a restart had already resumed a bot, so that bot's finished work never notified. Push now reads the running turns when it starts.</li>
 <li>On <code>main</code>, three rules could no longer fail, because their "lost" flag was always false. A review of my first fix found three more losses the flags still missed. The bot and handoff models now count every message, report, answer and reminder instead, and those losses break their rules.</li>
 <li>The reviews also found three real bugs, each fixed in its own thread with a test that failed before the fix and a model rule that breaks without it: #120, #121, #122.</li>
 <li>The card rule "only your Approve sends" checked only the card's kind. It now records the Approve, so a Decline or a timeout that sends breaks it.</li>

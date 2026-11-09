@@ -187,4 +187,43 @@ class ChittiInboxTest {
     inbox.claim(ChittiInbox.Item("errands", "e1", "errands", 42), onChat = true)
     assertEquals(setOf("inbox", "school"), ChittiInbox(store).pendingBots().toSet())
   }
+
+  @Test
+  fun swipingTheOlderNotificationWhileANewerOneIsBuiltRecordsOnlyTheOlderAndTheNewerStillBuzzes() {
+    val store = MapStore()
+    val tray = HashMap<String, Long>()
+    val buzzed = mutableListOf<Long>()
+    val inbox = ChittiInbox(store)
+    inbox.claim(item("old", 50), onChat = false)
+    inbox.publish(inbox.pending("inbox")!!, hidden = { false }, showing = { tray["inbox"] }) { tray["inbox"] = 50; buzzed.add(50) }
+    val oldDismissal = ChittiInbox.dismissUri("inbox", 50)
+    inbox.claim(item("new", 70), onChat = false)
+    val building = inbox.pending("inbox")!!
+    val newDismissal = ChittiInbox.dismissUri("inbox", building.seq)
+    assertFalse(oldDismissal == newDismissal)
+    tray.remove("inbox")
+    val (bot, seq) = ChittiInbox.dismissedFrom(oldDismissal)!!
+    inbox.dismissed(bot, seq)
+    assertTrue(inbox.publish(building, hidden = { false }, showing = { tray["inbox"] }) { tray["inbox"] = 70; buzzed.add(70) })
+    assertEquals(listOf(50L, 70L), buzzed)
+  }
+
+  @Test
+  fun clearAllWithSeveralBotsRecordsEachNotificationsOwnSeq() {
+    val store = MapStore()
+    val inbox = ChittiInbox(store)
+    val shown = mapOf("inbox" to 50L, "school" to 51L, "build-bot" to 52L)
+    for ((bot, seq) in shown) {
+      val (dismissedBot, dismissedSeq) = ChittiInbox.dismissedFrom(ChittiInbox.dismissUri(bot, seq))!!
+      inbox.dismissed(dismissedBot, dismissedSeq)
+    }
+    for ((bot, seq) in shown) {
+      inbox.claim(ChittiInbox.Item(bot, "next-$bot", bot, seq + 10), onChat = false)
+      val posted = mutableListOf<Long>()
+      assertTrue(inbox.publish(inbox.pending(bot)!!, hidden = { false }, showing = { null }) { posted.add(seq + 10) })
+      assertEquals(listOf(seq + 10), posted)
+    }
+    assertNull(ChittiInbox.dismissedFrom("chitti-dismiss://inbox/not-a-seq"))
+    assertNull(ChittiInbox.dismissedFrom("https://inbox/50"))
+  }
 }

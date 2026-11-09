@@ -352,9 +352,14 @@ object ChittiNotifications {
       .setGroup("chitti-messages")
       .setContentIntent(openIntent(context, "/b/$botId", code))
       .setDeleteIntent(
-        actionIntent(context, ChittiActionReceiver.ACTION_DISMISSED, botId, item.itemId, code + 2, mutable = false) {
-          putExtra("seq", item.seq)
-        }
+        PendingIntent.getBroadcast(
+          context,
+          code + 2,
+          Intent(context, ChittiActionReceiver::class.java)
+            .setAction(ChittiActionReceiver.ACTION_DISMISSED)
+            .setData(Uri.parse(ChittiInbox.dismissUri(botId, item.seq))),
+          PendingIntent.FLAG_IMMUTABLE,
+        )
       )
       .addExtras(android.os.Bundle().apply { putLong(SEQ_EXTRA, item.seq) })
       .addAction(reply)

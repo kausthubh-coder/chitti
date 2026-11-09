@@ -12,6 +12,17 @@ interface InboxStore {
 class ChittiInbox(private val store: InboxStore) {
   data class Item(val botId: String, val itemId: String, val name: String, val seq: Long)
 
+  companion object {
+    fun dismissUri(botId: String, seq: Long) = "chitti-dismiss://${java.net.URLEncoder.encode(botId, "UTF-8")}/$seq"
+
+    fun dismissedFrom(uri: String?): Pair<String, Long>? {
+      val rest = uri?.removePrefix("chitti-dismiss://")?.takeIf { it != uri } ?: return null
+      val bot = rest.substringBeforeLast('/', "").takeIf { it.isNotEmpty() } ?: return null
+      val seq = rest.substringAfterLast('/').toLongOrNull() ?: return null
+      return java.net.URLDecoder.decode(bot, "UTF-8") to seq
+    }
+  }
+
   private val locks = ConcurrentHashMap<String, Any>()
 
   private fun <T> locked(botId: String, block: () -> T): T = synchronized(locks.getOrPut(botId) { Any() }) { block() }

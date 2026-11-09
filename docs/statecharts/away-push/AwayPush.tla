@@ -20,17 +20,18 @@
 \* owed: a claim is saved but its job isn't queued yet (memory only). A post under the lock decides (stage "marked"),
 \* notifies and records the seq in posted (stage "shown"), then consumes the pending item; the app can die between
 \* any two. posted is durable: an item at or below it, or one already showing in the tray, is never posted again.
-\* Dismissing a notification records it in posted (its delete intent); a reboot clears the tray without a record.
+\* Dismissing a notification records its own seq in posted (its delete intent is per seq); a reboot clears the tray
+\* without a record. shown records every item that really reached the tray.
 \* card is the running turn's card that needs him: "none", "open" (its alert is up) or "answered".
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS MaxItems, MaxTurns, MaxRestarts
 
 VARIABLES turn, last, turnNo, items, card, watch, phone, web, webSeen, missed, epoch, ended, sends, inflight,
-  claimed, read, pending, job, holding, cleared, dropped, tray, buzzes, owed, stage, posted
+  claimed, read, pending, job, holding, cleared, dropped, tray, buzzes, owed, stage, posted, shown
 
 vars == <<turn, last, turnNo, items, card, watch, phone, web, webSeen, missed, epoch, ended, sends, inflight,
-  claimed, read, pending, job, holding, cleared, dropped, tray, buzzes, owed, stage, posted>>
+  claimed, read, pending, job, holding, cleared, dropped, tray, buzzes, owed, stage, posted, shown>>
 
 NoWatch == [on |-> FALSE, stopped |-> FALSE, message |-> 0, card |-> FALSE]
 Fresh == [on |-> TRUE, stopped |-> FALSE, message |-> 0, card |-> FALSE]
@@ -45,14 +46,14 @@ Init ==
   /\ phone = "away" /\ web = "away" /\ webSeen = FALSE /\ missed = 0 /\ epoch = 0
   /\ ended = {} /\ sends = <<>> /\ inflight = {}
   /\ claimed = 0 /\ read = 0 /\ pending = 0 /\ job = "idle" /\ holding = 0 /\ cleared = 0 /\ dropped = {}
-  /\ tray = 0 /\ buzzes = <<>> /\ owed = FALSE /\ stage = "none" /\ posted = 0
+  /\ tray = 0 /\ buzzes = <<>> /\ owed = FALSE /\ stage = "none" /\ posted = 0 /\ shown = {}
 
 Send(m) ==
   /\ sends' = Append(sends, [msg |-> m, epoch |-> epoch, watched |-> Watching])
   /\ inflight' = inflight \cup {[msg |-> m, via |-> "fcm"], [msg |-> m, via |-> "ws"]}
 
-Phone == UNCHANGED <<claimed, read, pending, job, holding, cleared, dropped, tray, buzzes, owed, stage, posted>>
-Post == UNCHANGED <<stage, posted>>
+Phone == UNCHANGED <<claimed, read, pending, job, holding, cleared, dropped, tray, buzzes, owed, stage, posted, shown>>
+Post == UNCHANGED <<stage, posted, shown>>
 Quiet == UNCHANGED <<ended, sends, inflight>> /\ Phone
 Screens == UNCHANGED <<phone, web, webSeen, missed>>
 
@@ -169,12 +170,12 @@ WorkerPosts ==
              THEN pending' = 0 /\ Done(0) /\ posted' = holding /\ UNCHANGED <<dropped, stage>>
              ELSE /\ stage' = "marked"
                   /\ UNCHANGED <<pending, holding, job, dropped, posted>>
-  /\ UNCHANGED <<claimed, read, cleared, tray, buzzes, owed>> /\ Still /\ Mac /\ Screens
+  /\ UNCHANGED <<claimed, read, cleared, tray, buzzes, owed, shown>> /\ Still /\ Mac /\ Screens
 
 \* Still under the lock: the notification is posted with sound and its seq recorded.
 WorkerShows ==
   /\ stage = "marked"
-  /\ stage' = "shown" /\ tray' = holding /\ posted' = holding
+  /\ stage' = "shown" /\ tray' = holding /\ posted' = holding /\ shown' = shown \cup {holding}
   /\ buzzes' = Append(buzzes, [msg |-> holding, watched |-> Watching])
   /\ UNCHANGED <<claimed, read, pending, job, holding, cleared, dropped, owed>> /\ Still /\ Mac /\ Screens
 
@@ -183,13 +184,13 @@ WorkerConsumes ==
   /\ stage = "shown"
   /\ pending' = IF pending = holding THEN 0 ELSE pending
   /\ stage' = "none" /\ Done(pending')
-  /\ UNCHANGED <<claimed, read, cleared, dropped, tray, buzzes, owed, posted>> /\ Still /\ Mac /\ Screens
+  /\ UNCHANGED <<claimed, read, cleared, dropped, tray, buzzes, owed, posted, shown>> /\ Still /\ Mac /\ Screens
 
 \* He swipes the notification away; its delete intent records the seq as posted.
 YouDismiss ==
   /\ tray # 0 /\ stage = "none"
   /\ tray' = 0 /\ posted' = Max(posted, tray)
-  /\ UNCHANGED <<claimed, read, pending, job, holding, cleared, dropped, buzzes, owed, stage>> /\ Still /\ Mac /\ Screens
+  /\ UNCHANGED <<claimed, read, pending, job, holding, cleared, dropped, buzzes, owed, stage, shown>> /\ Still /\ Mac /\ Screens
 
 \* Opening the chat marks read up to the client's newest seq, under the lock, and clears the tray.
 PhoneOpensChat ==
@@ -210,7 +211,7 @@ PhoneAppDies ==
   /\ phone = "away" /\ (holding # 0 \/ claimed # 0 \/ owed)
   /\ holding' = 0 /\ owed' = FALSE /\ stage' = "none"
   /\ job' = IF pending # 0 THEN "queued" ELSE job
-  /\ UNCHANGED <<claimed, read, pending, cleared, dropped, tray, buzzes, posted>>
+  /\ UNCHANGED <<claimed, read, pending, cleared, dropped, tray, buzzes, posted, shown>>
   /\ UNCHANGED <<phone, web, webSeen, missed>> /\ Still /\ Mac
 
 \* The phone reboots: like the app dying, and the tray is cleared with no record; the boot receiver re-queues.
@@ -218,7 +219,7 @@ PhoneReboots ==
   /\ phone = "away" /\ tray # 0
   /\ holding' = 0 /\ owed' = FALSE /\ stage' = "none" /\ tray' = 0
   /\ job' = IF pending # 0 THEN "queued" ELSE job
-  /\ UNCHANGED <<claimed, read, pending, cleared, dropped, buzzes, posted>>
+  /\ UNCHANGED <<claimed, read, pending, cleared, dropped, buzzes, posted, shown>>
   /\ UNCHANGED <<phone, web, webSeen, missed>> /\ Still /\ Mac
 
 \* A post in progress takes microseconds under the phone's lock; the model lets no presence change land inside it.
@@ -292,7 +293,7 @@ EveryNotificationBuzzed ==
 NewestAlwaysShows ==
   (inflight = {} /\ holding = 0 /\ job = "idle" /\ ~owed /\ Len(sends) > 0) =>
     LET m == CHOOSE x \in {sends[k].msg : k \in 1..Len(sends)} : \A k \in 1..Len(sends) : sends[k].msg <= x
-    IN m <= cleared \/ m \in dropped \/ tray = m \/ m <= posted
+    IN m <= cleared \/ m \in dropped \/ tray = m \/ m \in shown
 
 ChartView == <<turn, last # 0, card = "open", phone, web, webSeen, missed, tray # 0, inflight # {} \/ pending # 0 \/ holding # 0>>
 ====
