@@ -149,7 +149,7 @@ function phoneWatching(now: number) {
   const buzzed: string[] = [];
   const told = new Set<string>();
   client.subscribe(() => {
-    for (const card of newAlerts(client.getSnapshot().state, told, now).cards) {
+    for (const card of newAlerts(client.getSnapshot().state, told, now)) {
       told.add(card.id);
       buzzed.push(card.id);
     }
@@ -198,4 +198,81 @@ test("NoStaleAlert: a card past its one-minute window never buzzes the phone whe
 test("FreshCardAlerts: a fresh card with a reply after it still buzzes the phone once when the app catches up", async () => {
   const comeBack = phoneWatching(100_000);
   expect(await comeBack([tone(95_000), say("b1", "bot", "Waiting on your pick.")])).toEqual(["c1"]);
+});
+
+test("the chat he has open is told to the Mac once, again after a reconnect, and cleared when he leaves it", async () => {
+  FakeSocket.all = [];
+  const notices: Record<string, string>[] = [];
+  const client = createClient({
+    url: "ws://x/ws",
+    socket: () => new FakeSocket(),
+    retryMs: () => 0,
+    onNotify: (data) => notices.push(data),
+  });
+  client.onChat("school");
+  const first = FakeSocket.all[0]!;
+  first.open();
+  client.onChat("school");
+  first.receive({
+    type: "notify",
+    data: { chitti_kind: "message", bot_id: "inbox", item_id: "m1", bot_name: "inbox" },
+  });
+  first.close();
+  await new Promise((r) => setTimeout(r, 5));
+  const second = FakeSocket.all[1]!;
+  second.open();
+  client.onChat(null);
+  expect(first.sent.map((s) => JSON.parse(s))).toEqual([
+    { type: "hello", after: 0, catchup: true },
+    { type: "presence", botId: "school" },
+  ]);
+  expect(second.sent.map((s) => JSON.parse(s))).toEqual([
+    { type: "hello", after: 0, catchup: true },
+    { type: "presence", botId: "school" },
+    { type: "presence", botId: null },
+  ]);
+  expect(notices).toEqual([{ chitti_kind: "message", bot_id: "inbox", item_id: "m1", bot_name: "inbox" }]);
+  client.close();
+});
+
+test("while a chat stays open the client keeps telling the Mac, so a laptop that sleeps without closing goes stale", async () => {
+  FakeSocket.all = [];
+  const client = createClient({ url: "ws://x/ws", socket: () => new FakeSocket(), retryMs: () => 0, renewMs: 5 });
+  const socket = FakeSocket.all[0]!;
+  socket.open();
+  client.onChat("school");
+  await new Promise((r) => setTimeout(r, 30));
+  const told = socket.sent.map((s) => JSON.parse(s)).filter((m) => m.type === "presence");
+  expect(told.length).toBeGreaterThanOrEqual(3);
+  expect(new Set(told.map((m) => m.botId))).toEqual(new Set(["school"]));
+  client.onChat(null);
+  const after = socket.sent.length;
+  await new Promise((r) => setTimeout(r, 30));
+  expect(socket.sent.slice(after).map((s) => JSON.parse(s))).toEqual([]);
+  client.close();
+});
+
+test("a renewal re-reads whether the app is visible, so a missed hidden event stops counting as watching", async () => {
+  FakeSocket.all = [];
+  let visible = true;
+  const client = createClient({
+    url: "ws://x/ws",
+    socket: () => new FakeSocket(),
+    retryMs: () => 0,
+    renewMs: 5,
+    visible: () => visible,
+  });
+  const socket = FakeSocket.all[0]!;
+  socket.open();
+  client.onChat("school");
+  visible = false;
+  await new Promise((r) => setTimeout(r, 30));
+  const told = socket.sent.map((s) => JSON.parse(s)).filter((m) => m.type === "presence");
+  expect(told[0]).toEqual({ type: "presence", botId: "school" });
+  expect(told.at(-1)).toEqual({ type: "presence", botId: null });
+  expect(told.filter((m) => m.botId === null)).toHaveLength(1);
+  visible = true;
+  await new Promise((r) => setTimeout(r, 15));
+  expect(socket.sent.map((s) => JSON.parse(s)).at(-1)).toEqual({ type: "presence", botId: "school" });
+  client.close();
 });

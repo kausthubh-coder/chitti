@@ -3,22 +3,25 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Card } from "@chitti/core/protocol";
-import { openEventLog } from "../events/eventLog.ts";
+import { createChitti } from "../app.ts";
+import { type EventLog, openEventLog } from "../events/eventLog.ts";
+import { FakeHarness } from "../harness/fakeHarness.ts";
+import { createPresence, PRESENCE_TTL_MS } from "./presence.ts";
 import { ACTIVITY_DEBOUNCE_MS, startPush } from "./push.ts";
 
-test("a bot reacting to his message stays silent; a bot replying to it buzzes his phone", async () => {
+function pushRig(now: () => number = Date.now) {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
   log.append({
     type: "bot.created",
     bot: {
       id: "inbox",
+      name: "Postie",
       color: "orange",
       blob: 2,
       about: "",
       task: "",
       apps: [],
       skills: [],
-
       createdAt: 0,
     },
   });
@@ -26,46 +29,244 @@ test("a bot reacting to his message stays silent; a bot replying to it buzzes hi
     type: "device.registered",
     device: { id: "android-1234", name: "Pixel", platform: "android", pushToken: "tok", at: 0 },
   });
-  log.append({ type: "item.added", item: { kind: "user", id: "u1", botId: "inbox", at: 1, text: "Clear promos" } });
   const sent: Record<string, string>[] = [];
-  const push = startPush(log, {
-    project: "test",
-    send: async (_token, data) => {
-      sent.push(data);
-      return "sent";
+  const overSocket: Record<string, string>[] = [];
+  const presence = createPresence(now);
+  presence.onNotify((data) => overSocket.push(data));
+  const push = startPush(
+    log,
+    {
+      project: "test",
+      send: async (_token, data) => {
+        sent.push(data);
+        return "sent";
+      },
     },
-  });
+    () => {},
+    presence,
+  );
+  const messages = () => sent.filter((d) => d.chitti_kind === "message");
+  const alerts = () => sent.filter((d) => d.chitti_kind === "alert").map((d) => d.item_id);
+  const said = (id: string, text: string, replyTo?: { id: string; from: string; text: string }) =>
+    log.append({
+      type: "item.added",
+      item: {
+        kind: "bot",
+        id,
+        botId: "inbox",
+        at: Date.now(),
+        text,
+        harness: "claude",
+        ...(replyTo ? { replyTo } : {}),
+      },
+    });
+  const turn = (turnId: string) => log.append({ type: "turn.started", botId: "inbox", turnId, harness: "claude" });
+  const ended = (turnId: string, status: "completed" | "interrupted" = "completed") =>
+    log.append({ type: "turn.ended", botId: "inbox", turnId, status });
+  const done = () => {
+    push.stop();
+    log.close();
+  };
+  return { log, presence, messages, alerts, overSocket, said, turn, ended, done };
+}
 
-  log.append({ type: "reaction.set", botId: "inbox", itemId: "u1", by: "inbox", emoji: "👍" });
+const addedSeq = (log: EventLog, itemId: string) =>
+  log.since(0).find((e) => e.type === "item.added" && e.item.id === itemId)!.seq;
+
+const message = (log: EventLog, itemId: string) => ({
+  chitti_kind: "message",
+  updated_at: expect.any(String),
+  bot_id: "inbox",
+  item_id: itemId,
+  bot_name: "Postie",
+  seq: String(addedSeq(log, itemId)),
+});
+
+test("AwayHearsDone: a bot finishing its work while he's away buzzes his phone once, saying only who and which message", async () => {
+  const rig = pushRig();
+  rig.log.append({ type: "item.added", item: { kind: "user", id: "u1", botId: "inbox", at: 1, text: "Clear promos" } });
+  rig.turn("t1");
+  rig.log.append({ type: "reaction.set", botId: "inbox", itemId: "u1", by: "inbox", emoji: "👍" });
+  rig.said("m1", "On it.");
+  rig.said("m2", "Cleared 40 promos from Amazon and Target.");
   await Bun.sleep(10);
-  expect(sent).toEqual([]);
+  expect(rig.messages()).toEqual([]);
+  rig.ended("t1");
+  await Bun.sleep(10);
+  expect(rig.messages()).toEqual([message(rig.log, "m2")]);
+  expect(rig.overSocket).toEqual([message(rig.log, "m2")]);
+  expect(JSON.stringify(rig.messages())).not.toContain("Cleared");
+  rig.done();
+});
 
-  log.append({
+test("OneNotificationPerItem: a reply to his message buzzes once, when the turn ends, not also when it lands", async () => {
+  const rig = pushRig();
+  rig.turn("t1");
+  rig.said("m1", "Cleared 40.", { id: "u1", from: "you", text: "Clear promos" });
+  await Bun.sleep(10);
+  expect(rig.messages()).toEqual([]);
+  rig.ended("t1");
+  await Bun.sleep(10);
+  expect(rig.messages()).toEqual([message(rig.log, "m1")]);
+  rig.done();
+});
+
+test("OneBuzzPerTurn: a turn that leaves a card waiting on him buzzes once, for the card, not again for its message", async () => {
+  const rig = pushRig();
+  rig.turn("t1");
+  rig.log.append({
     type: "item.added",
     item: {
-      kind: "bot",
-      id: "m1",
+      kind: "card",
+      id: "c1",
       botId: "inbox",
-      at: 2,
-      text: "Cleared 40.",
-      harness: "codex",
-      replyTo: { id: "u1", from: "you", text: "Clear promos" },
+      at: Date.now(),
+      answer: null,
+      card: { type: "question", prompt: "Unsubscribe from which?", options: [{ key: "a", label: "Gap" }] },
     },
   });
+  rig.said("m1", "The question is up for him.");
+  rig.ended("t1");
   await Bun.sleep(10);
-  expect(sent).toEqual([
-    {
-      chitti_kind: "message",
-      updated_at: expect.any(String),
-      bot_id: "inbox",
-      item_id: "m1",
-      title: "inbox replied to you",
-      body: "Re: “Clear promos”",
-      path: "/b/inbox",
+  expect(rig.messages()).toEqual([]);
+  expect(rig.alerts()).toEqual(["c1"]);
+  rig.done();
+});
+
+test("OnlyMessagesNotify: a turn that only posted a card, or only answered another bot, adds no message buzz", async () => {
+  const rig = pushRig();
+  rig.turn("t1");
+  rig.log.append({
+    type: "item.added",
+    item: {
+      kind: "card",
+      id: "c1",
+      botId: "inbox",
+      at: Date.now(),
+      answer: null,
+      card: { type: "question", prompt: "Which folder?", options: [{ key: "a", label: "Promos" }] },
     },
-  ]);
+  });
+  rig.ended("t1");
+  rig.turn("t2");
+  rig.log.append({ type: "handoff.answered", handoffId: "h1", text: "Booked it." });
+  rig.ended("t2");
+  await Bun.sleep(10);
+  expect(rig.messages()).toEqual([]);
+  rig.done();
+});
+
+test("NoBuzzWhileWatching: no buzz while any app has that bot's chat on screen; leaving the chat turns buzzes back on", async () => {
+  const rig = pushRig();
+  const web = {};
+  const phone = {};
+  rig.presence.set(web, "inbox");
+  rig.presence.set(phone, "school");
+  rig.turn("t1");
+  rig.said("m1", "Done.");
+  rig.ended("t1");
+  rig.presence.set(web, null);
+  rig.turn("t2");
+  rig.said("m2", "Done again.");
+  rig.ended("t2");
+  await Bun.sleep(10);
+  expect(rig.messages()).toEqual([message(rig.log, "m2")]);
+  rig.done();
+});
+
+test("StaleWatchExpires: a laptop that sleeps with the chat open stops hiding finished work once it misses its renewals", async () => {
+  let clock = 1_000_000;
+  const rig = pushRig(() => clock);
+  const laptop = {};
+  const phone = {};
+  rig.presence.set(laptop, "inbox");
+  rig.presence.set(phone, "inbox");
+  clock += PRESENCE_TTL_MS - 1_000;
+  rig.presence.set(phone, "inbox");
+  rig.turn("t1");
+  rig.said("m1", "Done.");
+  rig.ended("t1");
+  rig.presence.set(phone, null);
+  clock += 2_000;
+  rig.turn("t2");
+  rig.said("m2", "Done again.");
+  rig.ended("t2");
+  await Bun.sleep(10);
+  expect(rig.messages()).toEqual([message(rig.log, "m2")]);
+  rig.done();
+});
+
+test("NoPushOnStop: a turn he stopped never buzzes, even if the bot got a word out first", async () => {
+  const rig = pushRig();
+  rig.turn("t1");
+  rig.said("m1", "Starting on the promos.");
+  rig.log.append({ type: "turn.stopped", botId: "inbox", turnId: "t1" });
+  rig.said("m2", "Stopped.");
+  rig.ended("t1", "interrupted");
+  await Bun.sleep(10);
+  expect(rig.messages()).toEqual([]);
+  rig.done();
+});
+
+test("AwayHearsDone: a turn he stopped and then wrote to again buzzes for what it said, even before the Stop", async () => {
+  const rig = pushRig();
+  rig.turn("t1");
+  rig.said("m1", "Found the flight: $212 on Delta.");
+  rig.log.append({ type: "turn.stopped", botId: "inbox", turnId: "t1" });
+  rig.turn("t1");
+  rig.ended("t1");
+  await Bun.sleep(10);
+  expect(rig.messages()).toEqual([message(rig.log, "m1")]);
+  rig.done();
+});
+
+test("NoRepeatAfterRestart: a restart never buzzes again for an old message; the bot it resumes buzzes once for its new one", async () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-push-restart-"));
+  const before = openEventLog(join(home, "events.sqlite"));
+  before.append({
+    type: "bot.created",
+    bot: { id: "inbox", color: "orange", blob: 2, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+  });
+  before.append({
+    type: "device.registered",
+    device: { id: "android-1234", name: "Pixel", platform: "android", pushToken: "tok", at: 0 },
+  });
+  before.append({ type: "turn.started", botId: "inbox", turnId: "t1", harness: "claude" });
+  before.append({
+    type: "item.added",
+    item: { kind: "bot", id: "old-1", botId: "inbox", at: 1, text: "Done.", harness: "claude" },
+  });
+  before.append({ type: "turn.ended", botId: "inbox", turnId: "t1", status: "completed" });
+  before.append({ type: "turn.started", botId: "inbox", turnId: "t2", harness: "claude" });
+  before.append({
+    type: "item.added",
+    item: { kind: "bot", id: "old-2", botId: "inbox", at: 2, text: "Halfway.", harness: "claude" },
+  });
+  before.close();
+
+  const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
+  const chitti = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
+  const sent: Record<string, string>[] = [];
+  const push = startPush(
+    chitti.log,
+    {
+      project: "test",
+      send: async (_token, data) => {
+        sent.push(data);
+        return "sent";
+      },
+    },
+    () => {},
+    chitti.presence,
+  );
+  const deadline = Date.now() + 5_000;
+  while (chitti.log.state().bots.inbox!.turn && Date.now() < deadline) await Bun.sleep(20);
+  await Bun.sleep(20);
+  const resumed = chitti.log.state().bots.inbox!.items.findLast((i) => i.kind === "bot")!;
+  expect(resumed.id).not.toStartWith("old-");
+  expect(sent.filter((d) => d.chitti_kind === "message").map((d) => d.item_id)).toEqual([resumed.id]);
   push.stop();
-  log.close();
+  await chitti.close();
 });
 
 test("a bot calling rings his phone with its reason and look; answering or hanging up stops the ring", async () => {

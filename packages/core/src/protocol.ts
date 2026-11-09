@@ -775,6 +775,7 @@ export type CallReply = { ok: true; callId: string; sdp: string } | { ok: false;
 export const ClientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("hello"), after: z.number().int(), catchup: z.literal(true).optional() }),
   z.object({ type: z.literal("command"), commandId: z.string().min(8), command: Command }),
+  z.object({ type: z.literal("presence"), botId: BotId.nullable() }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
@@ -787,7 +788,8 @@ export type ServerMessage =
   | { type: "live"; live: Live | { botId: string; itemId: string; text: null } }
   | { type: "receipt"; receipt: Receipt }
   | { type: "caption"; caption: Caption }
-  | { type: "phone" };
+  | { type: "phone" }
+  | { type: "notify"; data: Record<string, string> };
 
 export type BotState = {
   bot: Bot;

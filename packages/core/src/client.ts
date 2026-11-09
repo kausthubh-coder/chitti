@@ -29,6 +29,9 @@ export type ClientOptions = {
   newId?: () => string;
   retryMs?: (attempt: number) => number;
   onPhone?: () => void;
+  onNotify?: (data: Record<string, string>) => void;
+  renewMs?: number;
+  visible?: () => boolean;
 };
 
 export type ChittiClient = ReturnType<typeof createClient>;
@@ -48,6 +51,8 @@ function withEvents(from: ClientSnapshot, events: ChittiEvent[]): Partial<Client
   }
   return { state, live, captions };
 }
+
+export const PRESENCE_RENEW_MS = 30_000;
 
 export function randomId() {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
@@ -69,6 +74,15 @@ export function createClient(options: ClientOptions) {
   let attempt = 0;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let chat: string | null = null;
+  let told: string | null = null;
+  const tellChat = (renewing: boolean) => {
+    const now = chat && (options.visible?.() ?? true) ? chat : null;
+    if (socket?.readyState !== 1 || (now === told && !(renewing && now))) return;
+    told = now;
+    socket.send(JSON.stringify({ type: "presence", botId: now }));
+  };
+  const renewer = setInterval(() => tellChat(true), options.renewMs ?? PRESENCE_RENEW_MS);
 
   const set = (next: Partial<ClientSnapshot>) => {
     snapshot = { ...snapshot, ...next };
@@ -82,6 +96,8 @@ export function createClient(options: ClientOptions) {
     ws.onopen = () => {
       attempt = 0;
       ws.send(JSON.stringify({ type: "hello", after: snapshot.state.seq, catchup: true }));
+      told = null;
+      tellChat(false);
       set({ status: "online" });
       for (const [commandId, { command }] of pending) ws.send(JSON.stringify({ type: "command", commandId, command }));
     };
@@ -100,6 +116,8 @@ export function createClient(options: ClientOptions) {
         set({ captions: { ...snapshot.captions, [callId]: { ...snapshot.captions[callId], [role]: text } } });
       } else if (message.type === "phone") {
         options.onPhone?.();
+      } else if (message.type === "notify") {
+        options.onNotify?.(message.data);
       } else if (message.type === "receipt") {
         pending.get(message.receipt.commandId)?.resolve(message.receipt);
         pending.delete(message.receipt.commandId);
@@ -131,6 +149,10 @@ export function createClient(options: ClientOptions) {
         if (socket?.readyState === 1) socket.send(JSON.stringify({ type: "command", commandId, command }));
       });
     },
+    onChat(botId: string | null) {
+      chat = botId;
+      tellChat(false);
+    },
     reconnectNow() {
       if (socket || stopped) return;
       if (timer) clearTimeout(timer);
@@ -139,6 +161,7 @@ export function createClient(options: ClientOptions) {
     },
     close() {
       stopped = true;
+      clearInterval(renewer);
       if (timer) clearTimeout(timer);
       socket?.close();
     },

@@ -1,6 +1,6 @@
 import type { ChittiClient } from "@chitti/core/client";
-import { activityData, activityFor, alertData, alertFor, newAlerts, replyAlertFor } from "@chitti/core/notify.logic";
-import type { ChatItem, ChatItemOf } from "@chitti/core/protocol";
+import { activityData, activityFor, alertData, alertFor, newAlerts } from "@chitti/core/notify.logic";
+import type { ChatItemOf } from "@chitti/core/protocol";
 import * as Device from "expo-constants";
 import { randomUUID } from "expo-crypto";
 import * as Notifications from "expo-notifications";
@@ -31,8 +31,6 @@ function deviceId() {
   }
   return id;
 }
-
-const strings = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v)]));
 
 export async function setupNotifications(client: ChittiClient, server: string) {
   ChittiNotifications?.configure(server, "chitti");
@@ -70,20 +68,6 @@ export async function setupNotifications(client: ChittiClient, server: string) {
       if (alert) ChittiNotifications?.showAlert(alertData(alert));
     },
     showActivity,
-    (item) => {
-      const reply = replyAlertFor(client.getSnapshot().state, item);
-      if (reply)
-        ChittiNotifications?.showMessage(
-          strings({
-            chitti_kind: "message",
-            bot_id: reply.botId,
-            item_id: reply.itemId,
-            title: reply.title,
-            body: reply.body,
-            path: reply.path,
-          }),
-        );
-    },
   );
   return () => {
     off();
@@ -92,12 +76,7 @@ export async function setupNotifications(client: ChittiClient, server: string) {
   };
 }
 
-function onEvents(
-  client: ChittiClient,
-  onCard: (card: ChatItemOf<"card">) => void,
-  onChange: () => void,
-  onReply: (item: ChatItem) => void,
-) {
+function onEvents(client: ChittiClient, onCard: (card: ChatItemOf<"card">) => void, onChange: () => void) {
   let seq = client.getSnapshot().state.seq;
   const told = new Set<string>();
   let firstSnapshot = true;
@@ -110,14 +89,9 @@ function onEvents(
       for (const s of Object.values(state.bots)) for (const item of s.items) told.add(item.id);
       return;
     }
-    const fresh = newAlerts(state, told, Date.now());
-    for (const card of fresh.cards) {
+    for (const card of newAlerts(state, told, Date.now())) {
       told.add(card.id);
       onCard(card);
-    }
-    for (const item of fresh.replies) {
-      told.add(item.id);
-      onReply(item);
     }
     onChange();
   });

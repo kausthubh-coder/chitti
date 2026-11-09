@@ -14,7 +14,7 @@ import { summarize } from "@chitti/core/state.logic";
 import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor, Phone } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
-import { useChitti, useNow } from "../../lib/store";
+import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Bubble, Film } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
@@ -224,6 +224,18 @@ function useStickToBottom(lastId: string | undefined, lastMine: boolean) {
 
 const readKey = (botId: string) => `chitti-read:${botId}`;
 
+function useOnChat(botId: string) {
+  useEffect(() => {
+    const tell = () => client.onChat(botId);
+    tell();
+    document.addEventListener("visibilitychange", tell);
+    return () => {
+      document.removeEventListener("visibilitychange", tell);
+      client.onChat(null);
+    };
+  }, [botId]);
+}
+
 function useUnread(s: BotState | undefined, stuck: { current: boolean }, via: "catchup" | "live") {
   const decidedFor = useRef<BotState | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
@@ -269,6 +281,7 @@ export function ChatView({
   const s = state.bots[botId];
   const scroller = useStickToBottom(s?.items.at(-1)?.id, s?.items.at(-1)?.kind === "user");
   const { unread, markRead } = useUnread(s, scroller.stuck, via);
+  useOnChat(botId);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const call = useCallSession();
   const onCall = call.phase === "connecting" || call.phase === "live";

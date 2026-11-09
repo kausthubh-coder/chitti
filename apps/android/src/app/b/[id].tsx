@@ -29,7 +29,6 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { GlassBackdrop } from "../../../modules/chitti-glass";
-import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { CallItem } from "../../features/call/CallViews";
 import { calls, onCall, useCall } from "../../features/call/callStore";
 import { Card } from "../../features/chat/Cards";
@@ -37,7 +36,7 @@ import { Composer } from "../../features/chat/Composer";
 import { type BubbleRect, Message } from "../../features/chat/Message";
 import { Tapback } from "../../features/chat/Tapback";
 import { feel } from "../../lib/haptics";
-import { useChitti, useNow } from "../../lib/store";
+import { setChatOnScreen, useChitti, useNow } from "../../lib/store";
 import { FONTS, MSG_FONTS, useBubbles, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { argb, OVERLAY } from "../../ui/bubble.logic";
@@ -355,8 +354,8 @@ export default function Chat() {
   const hold = useCallback((itemId: string, rect: BubbleRect) => setHeld({ id: itemId, rect }), []);
   useFocusEffect(
     useCallback(() => {
-      ChittiNotifications?.setBotOnScreen(id);
-      return () => ChittiNotifications?.setBotOnScreen(null);
+      setChatOnScreen(id);
+      return () => setChatOnScreen(null);
     }, [id]),
   );
   if (!s)

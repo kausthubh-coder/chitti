@@ -38,6 +38,7 @@ type Native = {
   clear(): void;
   takeSharedText(): string | null;
   setBotOnScreen(botId: string | null): void;
+  markRead(botId: string, seq: number): void;
   openLiveUpdateSettings(): boolean;
   phoneConfigure(deviceId: string): void;
   phonePlugins(): NativePhonePlugin[];

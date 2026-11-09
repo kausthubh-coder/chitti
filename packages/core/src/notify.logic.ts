@@ -2,17 +2,9 @@ import { approvalBadge, approvalSummary } from "./approval.logic.ts";
 import { botName, nameOf, orderBots } from "./bots.logic.ts";
 import { activity, andList, needsFingerprint, needsHim } from "./chat.logic.ts";
 import { fieldsOf } from "./dynamicCard.logic.ts";
-import { phonePlugin } from "./phone.logic.ts";
-import {
-  type AppState,
-  type BotColor,
-  type BotState,
-  type Card,
-  type CardAnswer,
-  type ChatItem,
-  type ChatItemOf,
-  HUMAN,
-} from "./protocol.ts";
+import { plainLine } from "./markdown.logic.ts";
+import { looksSecret, phonePlugin } from "./phone.logic.ts";
+import type { AppState, BotColor, BotState, Card, CardAnswer, ChatItemOf, EventBody } from "./protocol.ts";
 import { openCard, summarize } from "./state.logic.ts";
 
 export type Mood = "work" | "need" | "done";
@@ -52,8 +44,6 @@ export type ActivityPayload = {
   path: string;
   card: AlertPayload | null;
 };
-
-export type ReplyPayload = { botId: string; itemId: string; title: string; body: string; path: string };
 
 const clip = (text: string, max = 80) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -326,31 +316,117 @@ function faceText(f: Face) {
   return `${f.color}\t${f.blob}\t${f.mood}`;
 }
 
-export function replyAlertFor(state: AppState, item: ChatItem): ReplyPayload | null {
-  if (item.kind !== "bot" || !item.replyTo) return null;
+export type TurnWatch = Record<string, { turnId: string; stopped: boolean; message: string | null; cards: string[] }>;
+
+export type FinishedTurn = { botId: string; itemId: string };
+
+export function watchFrom(state: AppState): TurnWatch {
+  const watch: TurnWatch = {};
+  for (const s of Object.values(state.bots)) {
+    const turn = s.turn;
+    if (!turn) continue;
+    const message = s.items.findLast((i) => i.kind === "bot" && i.at >= turn.startedAt);
+    const cards = s.items.filter((i) => i.kind === "card" && i.at >= turn.startedAt && !i.answer && needsHim(i.card));
+    watch[s.bot.id] = {
+      turnId: turn.id,
+      stopped: Boolean(turn.stopped),
+      message: message?.id ?? null,
+      cards: cards.map((i) => i.id),
+    };
+  }
+  return watch;
+}
+
+export function watchTurns(watch: TurnWatch, event: EventBody): { watch: TurnWatch; finished: FinishedTurn | null } {
+  const quiet = (next: TurnWatch) => ({ watch: next, finished: null });
+  switch (event.type) {
+    case "turn.started": {
+      const same = watch[event.botId]?.turnId === event.turnId ? watch[event.botId] : undefined;
+      return quiet({
+        ...watch,
+        [event.botId]: {
+          turnId: event.turnId,
+          stopped: false,
+          message: same?.message ?? null,
+          cards: same?.cards ?? [],
+        },
+      });
+    }
+    case "item.added": {
+      const turn = watch[event.item.botId];
+      if (!turn) return quiet(watch);
+      if (event.item.kind === "bot")
+        return quiet({ ...watch, [event.item.botId]: { ...turn, message: event.item.id } });
+      if (event.item.kind === "card" && !event.item.answer && needsHim(event.item.card))
+        return quiet({ ...watch, [event.item.botId]: { ...turn, cards: [...turn.cards, event.item.id] } });
+      return quiet(watch);
+    }
+    case "card.answered": {
+      const turn = watch[event.botId];
+      if (!turn?.cards.includes(event.itemId)) return quiet(watch);
+      return quiet({ ...watch, [event.botId]: { ...turn, cards: turn.cards.filter((id) => id !== event.itemId) } });
+    }
+    case "turn.stopped": {
+      const turn = watch[event.botId];
+      if (turn?.turnId !== event.turnId) return quiet(watch);
+      return quiet({ ...watch, [event.botId]: { ...turn, stopped: true } });
+    }
+    case "turn.ended": {
+      const turn = watch[event.botId];
+      if (turn?.turnId !== event.turnId) return quiet(watch);
+      const { [event.botId]: _ended, ...rest } = watch;
+      const done = event.status === "completed" && !turn.stopped && turn.message && !turn.cards.length;
+      return { watch: rest, finished: done ? { botId: event.botId, itemId: turn.message! } : null };
+    }
+    case "bot.deleted": {
+      const { [event.botId]: _deleted, ...rest } = watch;
+      return quiet(rest);
+    }
+    default:
+      return quiet(watch);
+  }
+}
+
+export function messageData(state: AppState, finished: FinishedTurn, seq: number): Record<string, string> {
   return {
-    botId: item.botId,
-    itemId: item.id,
-    title: `${nameOf(state, item.botId)} replied to ${item.replyTo.from === HUMAN ? "you" : "its message"}`,
-    body: `Re: “${clip(item.replyTo.text, 60)}”`,
-    path: `/b/${item.botId}`,
+    chitti_kind: "message",
+    bot_id: finished.botId,
+    item_id: finished.itemId,
+    bot_name: nameOf(state, finished.botId),
+    seq: String(seq),
+  };
+}
+
+export type MessageNotice = { title: string; body: string; face: string };
+
+export const PRIVATE_MESSAGE = "Has something for you that looks private. Open the chat to read it.";
+
+export function messageNotice(state: AppState, botId: string, itemId: string): MessageNotice | null {
+  const s = state.bots[botId];
+  const item = s?.items.find((i) => i.id === itemId);
+  if (!s || item?.kind !== "bot") return null;
+  const text = item.text
+    .split("\n")
+    .map((line) => plainLine(line))
+    .filter(Boolean)
+    .join("\n");
+  return {
+    title: botName(s.bot),
+    body: looksSecret(item.text) ? PRIVATE_MESSAGE : clip(text, 240),
+    face: faceText(faceOf(s, "done")),
   };
 }
 
 export const ALERT_WINDOW_MS = 60_000;
 
-export type NewAlerts = { cards: ChatItemOf<"card">[]; replies: ChatItemOf<"bot">[] };
-
-export function newAlerts(state: AppState, told: ReadonlySet<string>, now: number): NewAlerts {
+export function newAlerts(state: AppState, told: ReadonlySet<string>, now: number): ChatItemOf<"card">[] {
   const since = now - ALERT_WINDOW_MS;
   const cards: ChatItemOf<"card">[] = [];
-  const replies: ChatItemOf<"bot">[] = [];
   for (const s of Object.values(state.bots)) {
     for (const item of s.items) {
       if (item.at <= since || told.has(item.id)) continue;
       if (item.kind === "card" && item.answer === null && needsHim(item.card)) cards.push(item);
-      if (item.kind === "bot" && item.replyTo) replies.push(item);
     }
   }
-  return { cards, replies };
+  return cards;
 }

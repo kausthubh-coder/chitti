@@ -51,6 +51,7 @@ import { phoneTools } from "./phone/phoneTools.ts";
 import type { Kriyan, KriyanAuth } from "./planner/kriyan.ts";
 import { plannerTools } from "./planner/plannerTools.ts";
 import { pluginGate } from "./plugins/plugins.ts";
+import { createPresence } from "./push/presence.ts";
 import { latestAndroidRelease } from "./releases/releases.ts";
 import { routineTools } from "./routines/routineTools.ts";
 import { createBrowserStreams } from "./screen/browserStream.ts";
@@ -439,6 +440,7 @@ export function createChitti(options: AppOptions) {
     watchBrowser: browserStreams.watch,
     gateway,
     phone,
+    presence: createPresence(),
     t3,
     signIns,
     skills: () => listSharedSkills(options.sharedSkills ?? null),

@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { activityData, activityFor, alertData, alertFor, newAlerts, replyAlertFor } from "./notify.logic.ts";
+import {
+  activityData,
+  activityFor,
+  alertData,
+  alertFor,
+  messageData,
+  messageNotice,
+  newAlerts,
+  PRIVATE_MESSAGE,
+  watchTurns,
+} from "./notify.logic.ts";
 import type { Bot, Card, ChatItem, ChatItemOf, ChittiEvent, EventBody } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 
@@ -313,26 +323,157 @@ test("every card's alert says what the bot needs by name and offers the buttons 
   });
 });
 
-test("a bot's reply buzzes with whose message it answers, quoting his words, never the reply itself", () => {
-  const reply = replyAlertFor(emptyState(), {
-    kind: "bot",
-    id: "m2",
-    botId: "inbox",
-    at: 1,
-    text: "Your bank statement says $4,210.",
-    harness: "claude",
-    replyTo: { id: "u1", from: "you", text: "What's my balance?" },
-  });
-  expect(reply).toEqual({
-    botId: "inbox",
-    itemId: "m2",
-    title: "inbox replied to you",
-    body: "Re: “What's my balance?”",
-    path: "/b/inbox",
-  });
+const turnOf = (botId: string, turnId: string, middle: EventBody[], ended: EventBody | null): EventBody[] => [
+  { type: "turn.started", botId, turnId, harness: "claude" },
+  ...middle,
+  ...(ended ? [ended] : []),
+];
+const said = (botId: string, id: string, text: string, extra: object = {}): EventBody => ({
+  type: "item.added",
+  item: { kind: "bot", id, botId, at: 1, text, harness: "claude", ...extra },
+});
+const finishedOf = (events: EventBody[]) => {
+  let watch = {};
+  const finished = [];
+  for (const event of events) {
+    const next = watchTurns(watch, event);
+    watch = next.watch;
+    if (next.finished) finished.push(next.finished);
+  }
+  return finished;
+};
+const ended = (
+  botId: string,
+  turnId: string,
+  status: "completed" | "interrupted" | "failed" = "completed",
+): EventBody => ({
+  type: "turn.ended",
+  botId,
+  turnId,
+  status,
+});
+
+test("a turn that ends with a new message finishes on its last message; one with only a card, a handoff answer, or nothing stays quiet", () => {
   expect(
-    replyAlertFor(emptyState(), { kind: "bot", id: "m3", botId: "inbox", at: 1, text: "Done.", harness: null }),
-  ).toBeNull();
+    finishedOf([
+      ...turnOf(
+        "inbox",
+        "t1",
+        [said("inbox", "m1", "Looking."), said("inbox", "m2", "Cleared 40 promos.")],
+        ended("inbox", "t1"),
+      ),
+      ...turnOf(
+        "school",
+        "t2",
+        [card("school", "c1", { type: "blocked", reason: "Duo", screen: "tab", target: null })],
+        ended("school", "t2"),
+      ),
+      ...turnOf(
+        "errands",
+        "t3",
+        [{ type: "handoff.answered", handoffId: "h1", text: "Booked." }],
+        ended("errands", "t3"),
+      ),
+      ...turnOf("infra", "t4", [], ended("infra", "t4")),
+    ]),
+  ).toEqual([{ botId: "inbox", itemId: "m2" }]);
+});
+
+test("a stopped, failed or cut-off turn never finishes, but a stopped turn picked up again with a new message does", () => {
+  expect(
+    finishedOf([
+      ...turnOf(
+        "inbox",
+        "t1",
+        [said("inbox", "m1", "Half done."), { type: "turn.stopped", botId: "inbox", turnId: "t1" }],
+        ended("inbox", "t1", "interrupted"),
+      ),
+      ...turnOf("inbox", "t2", [said("inbox", "m2", "Oops.")], ended("inbox", "t2", "failed")),
+      ...turnOf("inbox", "t3", [said("inbox", "m3", "Working.")], ended("inbox", "t3", "interrupted")),
+      ...turnOf(
+        "inbox",
+        "t4",
+        [said("inbox", "m4", "On it."), { type: "turn.stopped", botId: "inbox", turnId: "t4" }],
+        null,
+      ),
+      ...turnOf("inbox", "t4", [said("inbox", "m5", "Done after all.")], ended("inbox", "t4")),
+    ]),
+  ).toEqual([{ botId: "inbox", itemId: "m5" }]);
+});
+
+test("a turn that leaves a card waiting on him buzzes only for the card; once he answers it, the turn's message buzzes", () => {
+  const ask: Card = { type: "question", prompt: "Which flight?", options: [{ key: "a", label: "7am" }] };
+  expect(
+    finishedOf([
+      ...turnOf(
+        "inbox",
+        "t1",
+        [card("inbox", "c1", ask), said("inbox", "m1", "The question is up for him.")],
+        ended("inbox", "t1"),
+      ),
+      ...turnOf(
+        "inbox",
+        "t2",
+        [
+          card("inbox", "c2", ask),
+          { type: "card.answered", botId: "inbox", itemId: "c2", answer: { type: "option", key: "a" } },
+          said("inbox", "m2", "Booked the 7am."),
+        ],
+        ended("inbox", "t2"),
+      ),
+      ...turnOf(
+        "inbox",
+        "t3",
+        [
+          card("inbox", "c3", { type: "watch", screen: "tab", target: null, note: "Browsing" }),
+          said("inbox", "m3", "Looked."),
+        ],
+        ended("inbox", "t3"),
+      ),
+    ]),
+  ).toEqual([
+    { botId: "inbox", itemId: "m2" },
+    { botId: "inbox", itemId: "m3" },
+  ]);
+});
+
+test("a harness switch inside one turn keeps the message it already posted", () => {
+  expect(
+    finishedOf([
+      ...turnOf("research", "t1", [said("research", "m1", "Here are three papers.")], null),
+      { type: "turn.started", botId: "research", turnId: "t1", harness: "codex" },
+      ended("research", "t1"),
+    ]),
+  ).toEqual([{ botId: "research", itemId: "m1" }]);
+});
+
+test("a turn that started before Chitti was watching finishes nothing, so a restart never buzzes for an old turn", () => {
+  expect(finishedOf([said("inbox", "m1", "Cleared 40."), ended("inbox", "t1")])).toEqual([]);
+});
+
+test("the push says only which bot and which message; the phone reads the words from the Mac, hidden when they look private", () => {
+  const s = replay([
+    { type: "bot.created", bot: { ...bot("inbox", "orange", 2), name: "Postie" } },
+    said("inbox", "m1", "**Cleared** 40 promos.\n\n- Kept the Amazon receipt"),
+    said("inbox", "m2", "Your Moodle verification code is 482913."),
+    said("inbox", "m3", "x".repeat(300)),
+  ]);
+  expect(messageData(s, { botId: "inbox", itemId: "m1" }, 42)).toEqual({
+    chitti_kind: "message",
+    bot_id: "inbox",
+    item_id: "m1",
+    bot_name: "Postie",
+    seq: "42",
+  });
+  expect(messageNotice(s, "inbox", "m1")).toEqual({
+    title: "Postie",
+    body: "Cleared 40 promos.\nKept the Amazon receipt",
+    face: "orange\t2\tdone",
+  });
+  expect(messageNotice(s, "inbox", "m2")?.body).toBe(PRIVATE_MESSAGE);
+  expect(messageNotice(s, "inbox", "m3")?.body).toBe(`${"x".repeat(239)}…`);
+  expect(messageNotice(s, "inbox", "missing")).toBeNull();
+  expect(messageNotice(s, "nobody", "m1")).toBeNull();
 });
 
 test("when several bots need him the card counts them and shows the first one's ask, with the rest listed below", () => {
@@ -497,15 +638,6 @@ test("a bot waiting on another bot's answer stays on the phone as talking to it"
 
 const NOW = 1_000_000;
 const added = (item: ChatItem): EventBody => ({ type: "item.added", item });
-const reply = (id: string, at: number): ChatItemOf<"bot"> => ({
-  kind: "bot",
-  id,
-  botId: "inbox",
-  at,
-  text: `Answer ${id}`,
-  harness: "claude",
-  replyTo: { id: "u1", from: "you", text: "What's my balance?" },
-});
 const ask = (id: string, at: number): ChatItemOf<"card"> => ({
   kind: "card",
   id,
@@ -521,7 +653,7 @@ test("a catch-up never buzzes for a card that was answered while he was away", (
     added(ask("c1", NOW - 5_000)),
     { type: "card.answered", botId: "inbox", itemId: "c1", answer: { type: "approve" } },
   ]);
-  expect(newAlerts(state, new Set(), NOW)).toEqual({ cards: [], replies: [] });
+  expect(newAlerts(state, new Set(), NOW)).toEqual([]);
 });
 
 test("a catch-up buzzes for a fresh card still waiting, even with notes after it, and skips one past its minute", () => {
@@ -531,29 +663,18 @@ test("a catch-up buzzes for a fresh card still waiting, even with notes after it
     added(card),
     added({ kind: "note", id: "n1", botId: "inbox", at: NOW - 4_000, text: "Waiting for you." }),
   ]);
-  expect(newAlerts(fresh, new Set(), NOW)).toEqual({ cards: [card], replies: [] });
-  expect(newAlerts(fresh, new Set(["c1"]), NOW)).toEqual({ cards: [], replies: [] });
+  expect(newAlerts(fresh, new Set(), NOW)).toEqual([card]);
+  expect(newAlerts(fresh, new Set(["c1"]), NOW)).toEqual([]);
 
   const old = replay([{ type: "bot.created", bot: bot("inbox", "blue") }, added(ask("c2", NOW - 61_000))]);
-  expect(newAlerts(old, new Set(), NOW)).toEqual({ cards: [], replies: [] });
+  expect(newAlerts(old, new Set(), NOW)).toEqual([]);
 });
 
 test("a catch-up buzzes for each fresh card one bot posted while he was away, oldest first, each with its own alert", () => {
   const first = ask("c1", NOW - 8_000);
   const second = ask("c2", NOW - 3_000);
   const state = replay([{ type: "bot.created", bot: bot("inbox", "blue") }, added(first), added(second)]);
-  expect(newAlerts(state, new Set(), NOW).cards).toEqual([first, second]);
+  expect(newAlerts(state, new Set(), NOW)).toEqual([first, second]);
   expect(alertFor(state, "inbox", first)?.itemId).toBe("c1");
   expect(alertFor(state, "inbox")?.itemId).toBe("c2");
-});
-
-test("a catch-up buzzes for every fresh reply it brings, oldest first, and none it already told him about", () => {
-  const replies = [1, 2, 3, 4, 5].map((n) => reply(`r${n}`, NOW - 10_000 + n));
-  const state = replay([
-    { type: "bot.created", bot: bot("inbox", "blue") },
-    added(reply("r0", NOW - 70_000)),
-    ...replies.map(added),
-  ]);
-  expect(newAlerts(state, new Set(), NOW).replies).toEqual(replies);
-  expect(newAlerts(state, new Set(["r1", "r2"]), NOW).replies).toEqual(replies.slice(2));
 });

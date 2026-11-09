@@ -15,6 +15,12 @@ import android.text.Spanned
 import android.text.style.StyleSpan
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
+import androidx.core.app.RemoteInput
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import org.json.JSONArray
@@ -27,18 +33,37 @@ object ChittiNotifications {
   private const val PREFS = "chitti-notifications"
   const val CHANNEL_ALERTS = "chitti-alerts"
   const val CHANNEL_ACTIVITY = "chitti-activity"
-  const val CHANNEL_REPLIES = "chitti-replies"
+  const val CHANNEL_MESSAGES = "chitti-messages"
+  private const val OLD_CHANNEL_MESSAGES = "chitti-replies"
   const val ACTIVITY_ID = 7301
   private const val ACTIVITY_TAG = "chitti-activity"
   private const val ALERT_TAG = "chitti-alert"
-  private const val REPLY_TAG = "chitti-reply"
+  private const val MESSAGE_TAG = "chitti-message"
+  private const val MESSAGE_FALLBACK = "Finished something. Tap to see what it said."
+  private const val SEQ_EXTRA = "chitti_seq"
 
   @Volatile var botOnScreen: String? = null
+  private const val MESSAGE_PREFS = "chitti-inbox"
+  @Volatile private var inboxInstance: ChittiInbox? = null
   @Volatile var latestActivity: android.app.Notification? = null
 
   fun configure(context: Context, server: String, scheme: String) {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("server", server).putString("scheme", scheme).apply()
     channels(context)
+    watchStarts(context.applicationContext)
+    resumeMessages(context.applicationContext)
+  }
+
+  @Volatile private var watchingStarts = false
+
+  private fun watchStarts(app: Context) {
+    if (watchingStarts) return
+    watchingStarts = true
+    handler.post {
+      ProcessLifecycleOwner.get().lifecycle.addObserver(
+        LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_START) botOnScreen?.let { onScreen(app, it) } }
+      )
+    }
   }
 
   private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -53,9 +78,10 @@ object ChittiNotifications {
         description = "A bot needs you: an approval, a question, or help on the Mac"
       }
     )
+    manager.deleteNotificationChannel(OLD_CHANNEL_MESSAGES)
     manager.createNotificationChannel(
-      NotificationChannel(CHANNEL_REPLIES, "Replies", NotificationManager.IMPORTANCE_DEFAULT).apply {
-        description = "A bot replied to one of your messages"
+      NotificationChannel(CHANNEL_MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH).apply {
+        description = "A bot finished something or replied to you while you were away"
       }
     )
     manager.createNotificationChannel(
@@ -236,21 +262,163 @@ object ChittiNotifications {
     notify(context, ALERT_TAG, itemId.hashCode(), alertBuilder(context, next, null).setOnlyAlertOnce(true))
   }
 
+  fun inbox(context: Context): ChittiInbox {
+    inboxInstance?.let { return it }
+    synchronized(this) {
+      inboxInstance?.let { return it }
+      val prefs = context.applicationContext.getSharedPreferences(MESSAGE_PREFS, Context.MODE_PRIVATE)
+      val made = ChittiInbox(object : InboxStore {
+        override fun long(key: String) = prefs.getLong(key, 0L)
+        override fun string(key: String) = prefs.getString(key, null)
+        override fun keys(): Set<String> = prefs.all.keys
+        override fun write(values: Map<String, Any?>) {
+          val edit = prefs.edit()
+          for ((key, value) in values) when (value) {
+            null -> edit.remove(key)
+            is Long -> edit.putLong(key, value)
+            else -> edit.putString(key, value.toString())
+          }
+          edit.commit()
+        }
+      })
+      inboxInstance = made
+      return made
+    }
+  }
+
+  private fun onChat(botId: String) =
+    botOnScreen == botId && ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
   fun showMessage(context: Context, data: Map<String, String>) {
     channels(context)
     val botId = data["bot_id"] ?: return
     val itemId = data["item_id"] ?: return
-    if (appInForeground() && botOnScreen == botId) return
-    val code = itemId.hashCode()
-    val builder = NotificationCompat.Builder(context, CHANNEL_REPLIES)
+    val seq = data["seq"]?.toLongOrNull() ?: return
+    val item = ChittiInbox.Item(botId, itemId, data["bot_name"]?.takeIf { it.isNotBlank() } ?: botId, seq)
+    if (inbox(context).claim(item, onChat(botId))) ChittiMessageWorker.enqueue(context, botId)
+  }
+
+  private fun showingSeq(context: Context, botId: String): Long? {
+    if (Build.VERSION.SDK_INT < 23) return null
+    val shown = context.getSystemService(NotificationManager::class.java).activeNotifications
+      .firstOrNull { it.tag == MESSAGE_TAG && it.id == botId.hashCode() } ?: return null
+    return shown.notification.extras.getLong(SEQ_EXTRA, -1L).takeIf { it >= 0 }
+  }
+
+  fun resumeMessages(context: Context) {
+    for (botId in inbox(context).pendingBots()) ChittiMessageWorker.enqueue(context, botId)
+  }
+
+  fun postNewest(context: Context, botId: String) {
+    channels(context)
+    val inbox = inbox(context)
+    val item = inbox.pending(botId) ?: return
+    val notice = fetchNotice(context, botId, item.itemId)
+    val title = notice?.optString("title")?.takeIf { it.isNotBlank() } ?: item.name
+    val body = notice?.optString("body")?.takeIf { it.isNotBlank() } ?: MESSAGE_FALLBACK
+    val face = ChittiFaces.face(Face.parse(notice?.optString("face")) ?: Face("blue", 0, "done"), 192, null)
+    val code = botId.hashCode()
+    val bot = Person.Builder().setKey("bot-$botId").setName(title).setIcon(IconCompat.createWithBitmap(face)).setImportant(true).build()
+    val shortcut = "bot-$botId"
+    ShortcutManagerCompat.pushDynamicShortcut(
+      context,
+      ShortcutInfoCompat.Builder(context, shortcut)
+        .setShortLabel(title)
+        .setLongLived(true)
+        .setPerson(bot)
+        .setIcon(IconCompat.createWithBitmap(face))
+        .setIntent(Intent(Intent.ACTION_VIEW, Uri.parse("${scheme(context)}://b/$botId")).setPackage(context.packageName))
+        .build(),
+    )
+    val reply = NotificationCompat.Action.Builder(
+      0,
+      "Reply",
+      actionIntent(context, ChittiActionReceiver.ACTION_REPLY, botId, "", code + 1, mutable = true) {},
+    )
+      .addRemoteInput(RemoteInput.Builder(ChittiActionReceiver.REPLY_KEY).setLabel("Reply to $title").build())
+      .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+      .setShowsUserInterface(false)
+      .build()
+    val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
       .setSmallIcon(R.drawable.chitti_mark)
-      .setContentTitle(data["title"] ?: "$botId replied")
-      .setContentText(data["body"] ?: "")
+      .setStyle(
+        NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
+          .addMessage(NotificationCompat.MessagingStyle.Message(body, System.currentTimeMillis(), bot))
+      )
+      .setShortcutId(shortcut)
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setAutoCancel(true)
-      .setGroup("chitti-replies")
-      .setContentIntent(openIntent(context, data["path"] ?: "/b/$botId", code))
-    notify(context, REPLY_TAG, code, builder)
+      .setGroup("chitti-messages")
+      .setContentIntent(openIntent(context, "/b/$botId", code))
+      .setDeleteIntent(
+        PendingIntent.getBroadcast(
+          context,
+          code + 2,
+          Intent(context, ChittiActionReceiver::class.java)
+            .setAction(ChittiActionReceiver.ACTION_DISMISSED)
+            .setData(Uri.parse(ChittiInbox.dismissUri(botId, item.seq))),
+          PendingIntent.FLAG_IMMUTABLE,
+        )
+      )
+      .addExtras(android.os.Bundle().apply { putLong(SEQ_EXTRA, item.seq) })
+      .addAction(reply)
+    inbox.publish(
+      item,
+      hidden = { notice?.optBoolean("watching") == true || onChat(botId) },
+      showing = { showingSeq(context, botId) },
+    ) {
+      notify(context, MESSAGE_TAG, code, builder)
+    }
+  }
+
+  fun reply(context: Context, botId: String, text: String): String? {
+    val server = server(context) ?: return "Chitti doesn't know the Mac's address yet."
+    val body = JSONObject()
+      .put("commandId", "notif-${UUID.randomUUID()}")
+      .put("command", JSONObject().put("type", "chat.send").put("botId", botId).put("text", text))
+    return post("${server.trimEnd('/')}/api/commands", body, emptyMap())
+  }
+
+  fun replied(context: Context, botId: String, failed: String?) {
+    if (failed == null) {
+      NotificationManagerCompat.from(context).cancel(MESSAGE_TAG, botId.hashCode())
+      return
+    }
+    val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+      .setSmallIcon(R.drawable.chitti_mark)
+      .setContentTitle("Your reply didn't send")
+      .setContentText(failed)
+      .setOnlyAlertOnce(true)
+      .setAutoCancel(true)
+      .setContentIntent(openIntent(context, "/b/$botId", botId.hashCode()))
+    notify(context, MESSAGE_TAG, botId.hashCode(), builder)
+  }
+
+  fun onScreen(context: Context?, botId: String?) {
+    botOnScreen = botId
+    if (context == null || botId == null) return
+    inbox(context).cancel(botId) { NotificationManagerCompat.from(context).cancel(MESSAGE_TAG, botId.hashCode()) }
+  }
+
+  fun markRead(context: Context, botId: String, seq: Long) {
+    inbox(context).read(botId, seq) { NotificationManagerCompat.from(context).cancel(MESSAGE_TAG, botId.hashCode()) }
+  }
+
+
+  private fun fetchNotice(context: Context, botId: String, itemId: String): JSONObject? {
+    val server = server(context) ?: return null
+    return try {
+      val connection = (URL("${server.trimEnd('/')}/api/bots/${Uri.encode(botId)}/messages/${Uri.encode(itemId)}/notice").openConnection() as HttpURLConnection).apply {
+        connectTimeout = 6_000
+        readTimeout = 6_000
+      }
+      val notice = if (connection.responseCode == 200) JSONObject(connection.inputStream.bufferedReader().readText()) else null
+      connection.disconnect()
+      notice
+    } catch (_: Exception) {
+      null
+    }
   }
 
   fun cancelAlert(context: Context, itemId: String) {

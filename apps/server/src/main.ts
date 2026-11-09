@@ -60,7 +60,12 @@ const server = startHttp({
   chitti,
   whoIs: config.trustLocal ? trustLocal : tailscaleWhoIs(config.port),
 });
-const push = startPush(chitti.log, fcmFromFile(join(config.secretsDir, "firebase-service-account.json")), report);
+const push = startPush(
+  chitti.log,
+  fcmFromFile(join(config.secretsDir, "firebase-service-account.json")),
+  report,
+  chitti.presence,
+);
 chitti.phone.onWake(push.wakePhone);
 const sampleLimits = () => chitti.runner.refreshLimits().catch(() => {});
 sampleLimits();

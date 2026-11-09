@@ -85,7 +85,11 @@ class ChittiNotificationsModule : Module() {
     }
 
     Function("setBotOnScreen") { botId: String? ->
-      ChittiNotifications.botOnScreen = botId
+      ChittiNotifications.onScreen(appContext.reactContext, botId)
+    }
+
+    Function("markRead") { botId: String, seq: Double ->
+      appContext.reactContext?.let { ChittiNotifications.markRead(it, botId, seq.toLong()) }
     }
 
     Function("takeSharedText") {

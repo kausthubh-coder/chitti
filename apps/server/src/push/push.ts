@@ -4,15 +4,24 @@ import {
   activityFor,
   alertData,
   alertFor,
+  messageData,
   missedCallFor,
-  replyAlertFor,
+  type TurnWatch,
+  watchFrom,
+  watchTurns,
 } from "@chitti/core/notify.logic";
 import type { EventLog } from "../events/eventLog.ts";
 import type { FcmSender } from "./fcm.ts";
+import { createPresence, type Presence } from "./presence.ts";
 
 export const ACTIVITY_DEBOUNCE_MS = 2500;
 
-export function startPush(log: EventLog, fcm: FcmSender | null, report: (line: string) => void = () => {}) {
+export function startPush(
+  log: EventLog,
+  fcm: FcmSender | null,
+  report: (line: string) => void = () => {},
+  presence: Presence = createPresence(),
+) {
   const phones = () => Object.values(log.state().devices).filter((d) => d.platform === "android" && d.pushToken);
   async function send(data: Record<string, string>, collapse?: string) {
     if (!fcm) return;
@@ -36,18 +45,16 @@ export function startPush(log: EventLog, fcm: FcmSender | null, report: (line: s
       send({ ...data, updated_at: String(Date.now()) }, "chitti-activity");
     }, ACTIVITY_DEBOUNCE_MS);
   };
+  let turns: TurnWatch = watchFrom(log.state());
   const off = log.subscribe((event) => {
-    const reply = event.type === "item.added" ? replyAlertFor(log.state(), event.item) : null;
-    if (reply)
-      send({
-        chitti_kind: "message",
-        updated_at: String(Date.now()),
-        bot_id: reply.botId,
-        item_id: reply.itemId,
-        title: reply.title,
-        body: reply.body,
-        path: reply.path,
-      });
+    const seen = watchTurns(turns, event);
+    turns = seen.watch;
+    const seq = seen.finished ? log.itemSeq(seen.finished.botId, seen.finished.itemId) : null;
+    if (seen.finished && seq !== null && !presence.watching(seen.finished.botId)) {
+      const data = { ...messageData(log.state(), seen.finished, seq), updated_at: String(Date.now()) };
+      presence.notify(data);
+      send(data);
+    }
     if (event.type === "call.started" && event.from === "bot") {
       const bot = log.state().bots[event.botId]?.bot;
       send({
