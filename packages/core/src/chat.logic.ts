@@ -5,6 +5,7 @@ import {
   type Card,
   type CardAnswer,
   type ChatItem,
+  type ChatItemOf,
   HUMAN,
   type NoteHandoff,
   type Quote,
@@ -266,4 +267,9 @@ export function activity(s: BotState, typing: boolean): string | null {
     if (step) return `${DOING[step.kind]}…`;
   }
   return s.works?.length ? "working…" : "thinking…";
+}
+
+export function routineLabel(item: Pick<ChatItemOf<"bot">, "routine" | "routines">): string {
+  const more = (item.routines?.length ?? 0) - 1;
+  return more > 0 ? `${item.routine} +${more}` : (item.routine ?? "");
 }

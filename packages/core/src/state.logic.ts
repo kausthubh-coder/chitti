@@ -4,6 +4,16 @@ import { hasFields } from "./dynamicCard.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
 import type { AppState, BotState, Card, ChatItem, ChatItemOf, ChittiEvent, Handoff, NoteHandoff } from "./protocol.ts";
+import {
+  alreadySeen,
+  isWatch,
+  keepRoutines,
+  readsAutomatically,
+  withSeen,
+  withSignalMatched,
+  withSignalsRan,
+  withSignalsReturned,
+} from "./signals.logic.ts";
 
 export const emptyState = (): AppState => ({
   seq: 0,
@@ -20,6 +30,8 @@ export const emptyState = (): AppState => ({
   plugins: {},
   handoffs: {},
   t3Threads: {},
+  signalsSeen: [],
+  signalHorizons: {},
 });
 
 export const ACTIVITY_KEPT = 500;
@@ -72,10 +84,56 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return { ...next, routines: { ...state.routines, [event.routine.id]: event.routine } };
     case "routine.updated": {
       const r = state.routines[event.routineId];
-      return r ? { ...next, routines: { ...state.routines, [r.id]: { ...r, ...event.patch } } } : next;
+      if (!r) return next;
+      const updated = { ...next, routines: { ...state.routines, [r.id]: { ...r, ...event.patch } } };
+      const s = state.bots[r.botId];
+      const edited =
+        event.patch.schedule && s?.signals
+          ? {
+              ...updated,
+              bots: { ...updated.bots, [s.bot.id]: { ...s, signals: keepRoutines(s.signals, (id) => id !== r.id) } },
+            }
+          : updated;
+      return withWatchablePending(edited);
     }
-    case "routine.removed":
-      return { ...next, routines: without(state.routines, event.routineId) };
+    case "routine.removed": {
+      const r = state.routines[event.routineId];
+      const removed = { ...next, routines: without(state.routines, event.routineId) };
+      return r ? withWatchablePending(removed) : removed;
+    }
+    case "signal.matched": {
+      if (alreadySeen(state, event.signal)) return next;
+      let bots = state.bots;
+      for (const hit of event.hits) {
+        const s = bots[hit.botId];
+        if (!s) continue;
+        const pending = { signal: event.signal, routineIds: hit.routineIds, matchedAt: event.at };
+        bots = { ...bots, [hit.botId]: { ...s, signals: withSignalMatched(s.signals, pending) } };
+      }
+      return { ...next, bots, ...withSeen(state, event.signal) };
+    }
+    case "signals.returned": {
+      const s = state.bots[event.botId];
+      if (!s) return next;
+      return withWatchablePending({
+        ...next,
+        bots: {
+          ...state.bots,
+          [event.botId]: { ...s, signals: withSignalsReturned(s.signals, event) },
+        },
+      });
+    }
+    case "signals.ran": {
+      const s = state.bots[event.botId];
+      if (!s?.signals) return next;
+      const ran = withSignalsRan(s.signals, event);
+      const routines = { ...state.routines };
+      for (const id of event.routineIds) {
+        const r = routines[id];
+        if (r) routines[id] = { ...r, lastRunAt: event.at };
+      }
+      return { ...next, routines, bots: { ...state.bots, [event.botId]: { ...s, signals: ran } } };
+    }
     case "routine.ran": {
       const r = state.routines[event.routineId];
       if (!r) return next;
@@ -85,10 +143,10 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return { ...ran, bots: { ...ran.bots, [r.botId]: { ...s, routineRan: { title: r.title, at: event.at } } } };
     }
     case "rule.set":
-      return {
+      return withWatchablePending({
         ...next,
         rules: { ...state.rules, [`${event.botId ? `${event.botId}:` : ""}${event.app}:${event.group}`]: event.action },
-      };
+      });
     case "plugin.set":
       return { ...next, plugins: { ...state.plugins, [event.plugin]: event.on } };
     case "handoff.asked": {
@@ -196,6 +254,12 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         facts: Object.fromEntries(Object.entries(state.facts).filter(([, f]) => f.scope !== event.botId)),
         routines: Object.fromEntries(Object.entries(state.routines).filter(([, r]) => r.botId !== event.botId)),
       };
+    case "bot.updated": {
+      const s = state.bots[event.botId];
+      if (!s) return next;
+      const updated = { ...next, bots: { ...state.bots, [event.botId]: reduceBot(s, event) } };
+      return event.patch.apps ? withWatchablePending(updated) : updated;
+    }
     default: {
       const botId = event.type === "item.added" ? event.item.botId : event.botId;
       const current = state.bots[botId];
@@ -268,6 +332,19 @@ function isRetired(item: ChatItem) {
 
 function memoryChanged(changes: AppState["memoryChanges"], seq: number, factId: string, ...scopes: string[]) {
   return { ...changes, [factId]: { seq, scopes: [...new Set([...(changes[factId]?.scopes ?? []), ...scopes])] } };
+}
+
+function withWatchablePending(state: AppState): AppState {
+  let bots = state.bots;
+  for (const s of Object.values(state.bots)) {
+    if (!s.signals?.pending.length) continue;
+    const signals = keepRoutines(s.signals, (id) => {
+      const r = state.routines[id];
+      return Boolean(r?.enabled && isWatch(r.schedule) && readsAutomatically(state, s.bot.apps, r.schedule));
+    });
+    bots = { ...bots, [s.bot.id]: { ...s, signals } };
+  }
+  return bots === state.bots ? state : { ...state, bots };
 }
 
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {

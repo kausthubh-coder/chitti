@@ -4,6 +4,7 @@ import {
   type Receipt,
   reactionGroups,
   replyLabel,
+  routineLabel,
   TAPBACKS,
   type Talk,
 } from "@chitti/core/chat.logic";
@@ -246,9 +247,9 @@ export function Message({
       className={`mrow${mine ? " me" : ""}${first ? " first" : ""}${last ? " last" : ""}${groups.length ? " reacted" : ""}${open ? " lifted" : ""}`}
     >
       {item.kind === "bot" && item.routine ? (
-        <p className="routine">
+        <p className="routine" title={item.routines?.join(", ")}>
           <Repeat className="i s" aria-hidden="true" />
-          {item.routine}
+          {routineLabel(item)}
         </p>
       ) : null}
       {item.replyTo && !follows ? (

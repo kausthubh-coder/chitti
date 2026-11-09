@@ -1,4 +1,4 @@
-import { type Receipt, reactionGroups, replyLabel, type Talk } from "@chitti/core/chat.logic";
+import { type Receipt, reactionGroups, replyLabel, routineLabel, type Talk } from "@chitti/core/chat.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
 import { Repeat, Reply } from "lucide-react-native";
 import { memo, useEffect, useRef } from "react";
@@ -228,10 +228,14 @@ export const Message = memo(function Message({
       <GestureDetector gesture={gesture}>
         <Animated.View style={[{ alignItems: mine ? "flex-end" : "flex-start", width: "100%" }, slide]}>
           {item.kind === "bot" && item.routine ? (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginLeft: 14, marginBottom: 4 }}>
+            <View
+              accessible
+              accessibilityLabel={`Routine: ${item.routines?.join(", ") ?? item.routine}`}
+              style={{ flexDirection: "row", alignItems: "center", gap: 5, marginLeft: 14, marginBottom: 4 }}
+            >
               <Repeat size={13} color={c.ink3} strokeWidth={2} />
               <T v="meta" color={c.ink3}>
-                {item.routine}
+                {routineLabel(item)}
               </T>
             </View>
           ) : null}

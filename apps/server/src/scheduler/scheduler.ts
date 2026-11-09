@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDue } from "@chitti/core/schedule.logic";
+import { isWatch } from "@chitti/core/signals.logic";
 import type { EventLog } from "../events/eventLog.ts";
 
 export const TIDY_HOUR = 3;
@@ -23,7 +24,7 @@ export function createScheduler(opts: {
 
   function tick(now = Date.now()) {
     for (const r of Object.values(opts.log.state().routines)) {
-      if (r.enabled && isDue(r.schedule, r.lastRunAt, r.createdAt, now))
+      if (r.enabled && !isWatch(r.schedule) && isDue(r.schedule, r.lastRunAt, r.createdAt, now))
         opts.log.append({ type: "routine.ran", routineId: r.id });
     }
     const last = existsSync(stamp) ? readFileSync(stamp, "utf8").trim() : null;

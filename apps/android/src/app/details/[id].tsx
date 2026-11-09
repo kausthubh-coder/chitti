@@ -1,9 +1,10 @@
 import { botName } from "@chitti/core/bots.logic";
 import { TEAM } from "@chitti/core/protocol";
-import { describeSchedule } from "@chitti/core/schedule.logic";
+import { describeTrigger } from "@chitti/core/schedule.logic";
+import { isWatch, watchStopReason } from "@chitti/core/signals.logic";
 import { summarize } from "@chitti/core/state.logic";
 import { router, useLocalSearchParams } from "expo-router";
-import { Brain, ChevronRight, Play, Trash2, Zap } from "lucide-react-native";
+import { Bell, Brain, ChevronRight, CirclePlay, Mail, Pause, Play, Trash2, Zap } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { Sheet } from "../../features/sheet/Sheet";
@@ -154,25 +155,72 @@ export default function Details() {
           Routines
         </T>
         {routines.length ? (
-          routines.map((r) => (
-            <View key={r.id} style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48 }}>
-              <Zap size={16} color={c.ink2} strokeWidth={1.75} />
-              <View style={{ flex: 1 }}>
-                <T style={{ fontSize: 15 }}>{r.title}</T>
-                <T v="meta" color={c.ink3}>
-                  {describeSchedule(r.schedule)}
-                </T>
+          routines.map((r) => {
+            const why = r.enabled ? watchStopReason(state, s.bot.apps, r.schedule) : null;
+            return (
+              <View key={r.id} style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48 }}>
+                {r.schedule.kind === "gmail" ? (
+                  <Mail size={16} color={c.ink2} strokeWidth={1.75} />
+                ) : r.schedule.kind === "phone.notification" ? (
+                  <Bell size={16} color={c.ink2} strokeWidth={1.75} />
+                ) : (
+                  <Zap size={16} color={c.ink2} strokeWidth={1.75} />
+                )}
+                <View style={{ flex: 1 }}>
+                  <T style={{ fontSize: 15 }} color={r.enabled ? c.ink : c.ink3}>
+                    {r.title}
+                  </T>
+                  <T v="meta" color={c.ink3}>
+                    {r.enabled ? "" : "Paused · "}
+                    {describeTrigger(r.schedule)}
+                  </T>
+                  {why ? (
+                    <Pressable
+                      accessibilityRole="link"
+                      onPress={() => router.replace(why.app === "gmail" ? "/connections" : "/phone")}
+                      hitSlop={6}
+                    >
+                      <T v="meta" color={c.need} style={{ textDecorationLine: "underline" }}>
+                        {why.text}
+                      </T>
+                    </Pressable>
+                  ) : null}
+                </View>
+                {isWatch(r.schedule) ? null : (
+                  <Pressable
+                    accessibilityLabel={`Run ${r.title} now`}
+                    hitSlop={8}
+                    onPress={() => getClient().send({ type: "routine.run", routineId: r.id })}
+                    style={{ padding: 10 }}
+                  >
+                    <Play size={17} color={c.ink3} strokeWidth={1.75} />
+                  </Pressable>
+                )}
+                <Pressable
+                  accessibilityLabel={r.enabled ? `Pause ${r.title}` : `Resume ${r.title}`}
+                  hitSlop={8}
+                  onPress={() =>
+                    getClient().send({ type: "routine.update", routineId: r.id, patch: { enabled: !r.enabled } })
+                  }
+                  style={{ padding: 10 }}
+                >
+                  {r.enabled ? (
+                    <Pause size={17} color={c.ink3} strokeWidth={1.75} />
+                  ) : (
+                    <CirclePlay size={17} color={c.ink3} strokeWidth={1.75} />
+                  )}
+                </Pressable>
+                <Pressable
+                  accessibilityLabel={`Delete ${r.title}`}
+                  hitSlop={8}
+                  onPress={() => getClient().send({ type: "routine.remove", routineId: r.id })}
+                  style={{ padding: 10 }}
+                >
+                  <Trash2 size={17} color={c.ink3} strokeWidth={1.75} />
+                </Pressable>
               </View>
-              <Pressable
-                accessibilityLabel={`Run ${r.title} now`}
-                hitSlop={8}
-                onPress={() => getClient().send({ type: "routine.run", routineId: r.id })}
-                style={{ padding: 10 }}
-              >
-                <Play size={17} color={c.ink3} strokeWidth={1.75} />
-              </Pressable>
-            </View>
-          ))
+            );
+          })
         ) : (
           <T v="meta" color={c.ink3}>
             None yet. Ask in chat: "every morning at 7…"

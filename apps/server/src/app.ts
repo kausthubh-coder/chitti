@@ -60,6 +60,8 @@ import { createBrowsers } from "./screen/browsers.ts";
 import { createBrowserUse } from "./screen/browserUse.ts";
 import { chatgptExtension } from "./screen/chatgptExtension.ts";
 import { snapshot } from "./screen/screen.ts";
+import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
+import { createSignals } from "./signals/signals.ts";
 import { createT3, type T3Options } from "./t3/t3.ts";
 import { t3Tools } from "./t3/t3Tools.ts";
 import { createToolGateway, threadToken } from "./tools/gateway.ts";
@@ -85,6 +87,8 @@ export type AppOptions = {
   holdReportsMs?: number;
   t3Db?: string;
   t3?: T3Options | null;
+  watchGmail?: boolean;
+  signalBatchMs?: number;
   report?: (line: string) => void;
 };
 
@@ -193,6 +197,21 @@ export function createChitti(options: AppOptions) {
     compactAfterMs: options.compactAfterMs,
     holdReportsMs: options.holdReportsMs,
   });
+  const signals = createSignals({
+    log,
+    batchMs: options.signalBatchMs,
+    wake: (botId, build) => {
+      runner.send(botId, build);
+    },
+  });
+  const gmail = createGmailWatch({
+    log,
+    executor: options.executor ?? null,
+    home: options.home,
+    receive: signals.receive,
+    report: options.report,
+  });
+  const gmailTimer = options.watchGmail ? setInterval(() => gmail.check(), GMAIL_EVERY_MS) : null;
   const calls = createCalls({
     log,
     voice: options.voice ?? null,
@@ -318,6 +337,12 @@ export function createChitti(options: AppOptions) {
           },
         });
     }
+    if (
+      gmailTimer &&
+      ((event.type === "routine.added" && event.routine.schedule.kind === "gmail") ||
+        (event.type === "routine.updated" && event.patch.schedule?.kind === "gmail"))
+    )
+      void gmail.check();
     if (event.type !== "routine.ran") return;
     const routine = log.state().routines[event.routineId];
     if (!routine) return;
@@ -441,6 +466,8 @@ export function createChitti(options: AppOptions) {
     gateway,
     phone,
     presence: createPresence(),
+    signals,
+    checkGmail: () => gmail.check(),
     t3,
     signIns,
     skills: () => listSharedSkills(options.sharedSkills ?? null),
@@ -534,6 +561,8 @@ export function createChitti(options: AppOptions) {
       return () => liveListeners.delete(listener);
     },
     async close() {
+      if (gmailTimer) clearInterval(gmailTimer);
+      signals.close();
       calls.close();
       await runner.close();
       await browserUse?.close();

@@ -51,7 +51,7 @@ export function labEvents(now = Date.now()): EventBody[] {
       blob: 0,
       about: "Books appointments and small chores.",
       task: "Dentist",
-      apps: ["cal", "chrome"],
+      apps: ["cal", "chrome", "phone.notifications"],
       skills: [],
       createdAt: ago(430) - 6 * 86_400_000,
     },
@@ -267,6 +267,17 @@ export function labEvents(now = Date.now()): EventBody[] {
       kind: "monthly",
       time: "09:00",
       day: 1,
+    }),
+    routine("school", "WebAssign mail", "Check what changed on WebAssign and tell him if a due date moved.", {
+      kind: "gmail",
+      account: "school",
+      from: "*@ncsu.edu",
+      words: ["WebAssign"],
+    }),
+    routine("errands", "Rides", "If a ride is arriving, tell him the car and how long; skip receipts and promos.", {
+      kind: "phone.notification",
+      app: "Uber",
+      words: [],
     }),
   ];
 

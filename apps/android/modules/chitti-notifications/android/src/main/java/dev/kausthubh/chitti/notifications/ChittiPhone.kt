@@ -45,7 +45,7 @@ object ChittiPhone {
     prefs(context).edit().putString("device", deviceId).apply()
   }
 
-  private fun deviceId(context: Context) = prefs(context).getString("device", null)
+  fun deviceId(context: Context): String? = prefs(context).getString("device", null)
 
   fun enabled(context: Context, id: String) = prefs(context).getBoolean("on:$id", false)
 

@@ -123,9 +123,14 @@ export function createClient(options: ClientOptions) {
         pending.delete(message.receipt.commandId);
       }
     };
-    ws.onclose = () => {
+    ws.onclose = (e) => {
       if (socket !== ws) return;
       socket = null;
+      if ((e as { code?: number } | null)?.code === 1003)
+        for (const [commandId, { resolve }] of pending) {
+          pending.delete(commandId);
+          resolve({ commandId, ok: false, error: "Chitti couldn't read that change." });
+        }
       set({ status: "offline", live: {} });
       if (!stopped) timer = setTimeout(connect, retryMs(attempt++));
     };

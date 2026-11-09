@@ -1,4 +1,5 @@
 import { APPS, DESKTOP, type HarnessName, type Live, type QueuedMessage, type Step } from "@chitti/core/protocol";
+import { isQuiet, mayBecomeQuiet } from "@chitti/core/signals.logic";
 import type { VoiceThread } from "../calls/voice.ts";
 import { liveWithoutTags, withoutTags } from "../chat/chat.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -54,7 +55,7 @@ export const HOLD_REPORTS_MS = 2 * 60_000;
 
 type Trail = { add: (step: Step) => void; split: () => void; close: () => void };
 
-type Manager = { harness: HarnessName; session: string | null; controller: AbortController };
+type Manager = { harness: HarnessName; session: string | null; controller: AbortController; heardHim?: true };
 
 type Worker = {
   id: string;
@@ -74,7 +75,17 @@ type Busy = {
   tokens: number;
   manager: Manager | null;
   workers: Map<string, Worker>;
+  shown: boolean;
 };
+
+export type SignalTurn = {
+  text: (retrying: boolean) => string | null;
+  label: () => { routine: string; routines?: string[] } | null;
+  putBack: (retrying: boolean) => void;
+  done: () => void;
+};
+
+export type Message = string | SignalTurn;
 
 export type WorkRequest = { task: string; worker?: string; model?: WorkerKind };
 
@@ -136,29 +147,32 @@ export function createRunner(deps: RunnerDeps) {
     if (at >= 0) setCutOff(botId, tasks.toSpliced(at, 1));
   }
 
-  async function send(botId: string, text: string, itemId: string | null = null, images: string[] = []) {
+  async function send(botId: string, message: Message, itemId: string | null = null, images: string[] = []) {
     const compaction = compacting.get(botId);
     if (compaction) {
       compaction.controller.abort();
       await compaction.done;
     }
     if (paused.has(botId)) {
-      queue(botId, text, itemId, images);
+      if (typeof message === "string") queue(botId, message, itemId, images);
       return;
     }
     const manager = busy.get(botId)?.manager;
     if (manager) {
+      if (typeof message !== "string") return;
+      const text = message;
       const steered =
         !manager.controller.signal.aborted && manager.session
           ? await harnesses[manager.harness]!.steer(manager.session, text, images)
           : false;
+      if (steered) manager.heardHim = true;
       if (!steered) {
         queue(botId, text, itemId, images);
         drain(botId);
       }
       return;
     }
-    startManager(botId, text, itemId, images);
+    startManager(botId, message, itemId, images);
   }
 
   function drain(botId: string) {
@@ -179,25 +193,34 @@ export function createRunner(deps: RunnerDeps) {
     return true;
   }
 
-  function startManager(botId: string, text: string, itemId: string | null, images: string[]) {
+  function startManager(botId: string, message: Message, itemId: string | null, images: string[]) {
+    const crashed = (error: unknown) =>
+      deps.report?.(`turn for ${botId} crashed: ${error instanceof Error ? error.stack : error}`);
+    if (typeof message !== "string") {
+      runManager(botId, message, null, [], null, false)
+        .catch(crashed)
+        .finally(() => drain(botId));
+      return;
+    }
     unpause(botId);
     const tasks = cutOff(botId);
     setCutOff(botId, []);
     const told = tasks.length
       ? ` ${tasks.length === 1 ? "Your worker was" : "Your workers were"} stopped in the middle of ${tasks.map((t) => `"${clip(t, 200)}"`).join(" and ")}; hand ${tasks.length === 1 ? "it" : "them"} back with work if ${tasks.length === 1 ? "it still needs" : "they still need"} doing.`
       : "";
-    runManager(botId, text + told, itemId, images, null, false)
-      .catch((error) => deps.report?.(`turn for ${botId} crashed: ${error instanceof Error ? error.stack : error}`))
+    runManager(botId, message + told, itemId, images, null, false)
+      .catch(crashed)
       .finally(() => drain(botId));
   }
 
-  function enter(botId: string, harness: HarnessName): Busy {
+  function enter(botId: string, harness: HarnessName, quiet = false): Busy {
     const current = busy.get(botId);
     if (current) {
       if (current.harness !== harness) {
         current.harness = harness;
-        log.append({ type: "turn.started", botId, turnId: current.turnId, harness });
+        if (current.shown) log.append({ type: "turn.started", botId, turnId: current.turnId, harness });
       }
+      if (!quiet) show(botId, current);
       return current;
     }
     const fresh: Busy = {
@@ -207,10 +230,17 @@ export function createRunner(deps: RunnerDeps) {
       tokens: 0,
       manager: null,
       workers: new Map(),
+      shown: false,
     };
     busy.set(botId, fresh);
-    log.append({ type: "turn.started", botId, turnId: fresh.turnId, harness });
+    if (!quiet) show(botId, fresh);
     return fresh;
+  }
+
+  function show(botId: string, b: Busy) {
+    if (b.shown) return;
+    b.shown = true;
+    log.append({ type: "turn.started", botId, turnId: b.turnId, harness: b.harness });
   }
 
   function settle(botId: string) {
@@ -275,17 +305,27 @@ export function createRunner(deps: RunnerDeps) {
 
   async function runManager(
     botId: string,
-    text: string,
+    message: Message,
     itemId: string | null,
     images: string[],
     forced: HarnessName | null,
     fresh: boolean,
+    reserved: Manager | null = null,
   ): Promise<void> {
     const s = log.state().bots[botId];
     if (!s) return;
     const harness = forced ?? pickManager(limits, available, Date.now());
+    const owns = () =>
+      reserved
+        ? busy.get(botId)?.manager === reserved && !reserved.controller.signal.aborted
+        : !busy.get(botId)?.manager;
+    const giveUp = () => {
+      const b = busy.get(botId);
+      if (reserved && b?.manager === reserved) b.manager = null;
+    };
     if (harness === "codex" && busy.get(botId)?.workers.has(MAIN_WORKER)) {
-      queue(botId, text, itemId, images);
+      giveUp();
+      if (typeof message === "string") queue(botId, message, itemId, images);
       return;
     }
     const previous = s.sessions[harness];
@@ -297,10 +337,32 @@ export function createRunner(deps: RunnerDeps) {
     const now = seenNow(log.state(), botId);
     const note = session ? catchUp(log.state(), botId, seen.get(session)) : "";
 
-    const b = enter(botId, harness);
-    if (log.state().bots[botId]?.turn?.stopped) log.append({ type: "turn.started", botId, turnId: b.turnId, harness });
-    const manager: Manager = { harness, session, controller: new AbortController() };
+    const doesWork = harness === "codex" || !workerReady(limits, available, Date.now());
+    const signalTurn = typeof message === "string" ? null : message;
+    const opened = signalTurn && deps.browser && doesWork ? await deps.browser(botId).catch(() => null) : null;
+    if (!owns()) {
+      giveUp();
+      if (typeof message === "string") queue(botId, message, itemId, images);
+      return;
+    }
+    const built = typeof message === "string" ? message : message.text(forced !== null || fresh);
+    if (built === null) {
+      giveUp();
+      return;
+    }
+    const text = built;
+    const label = signalTurn?.label() ?? null;
+    const b = enter(botId, harness, signalTurn !== null);
+    if (b.shown && log.state().bots[botId]?.turn?.stopped)
+      log.append({ type: "turn.started", botId, turnId: b.turnId, harness });
+    const manager: Manager = {
+      harness,
+      session,
+      controller: reserved?.controller ?? new AbortController(),
+    };
     b.manager = manager;
+    let accepted = false;
+    let labelNext = true;
     const trail = stepTrail(botId, "manager");
     const liveIds = new Map<string, string>();
     const itemFor = (raw: string) => {
@@ -313,8 +375,7 @@ export function createRunner(deps: RunnerDeps) {
     };
     let context: Context | null = null;
 
-    const doesWork = harness === "codex" || !workerReady(limits, available, Date.now());
-    const browser = deps.browser && doesWork ? await deps.browser(botId).catch(() => null) : null;
+    const browser = signalTurn ? opened : deps.browser && doesWork ? await deps.browser(botId).catch(() => null) : null;
     const result: TurnResult = await harnesses[harness]!.run(
       {
         session,
@@ -327,6 +388,7 @@ export function createRunner(deps: RunnerDeps) {
         signal: manager.controller.signal,
       },
       (event) => {
+        accepted = true;
         switch (event.type) {
           case "session": {
             manager.session = event.session;
@@ -337,13 +399,23 @@ export function createRunner(deps: RunnerDeps) {
           case "text": {
             const id = itemFor(event.itemId);
             if (!event.done) {
-              deps.live({ botId, itemId: id, text: liveWithoutTags(event.text) });
+              const text = liveWithoutTags(event.text);
+              if (mayBecomeQuiet(text)) return;
+              show(botId, b);
+              deps.live({ botId, itemId: id, text });
               return;
             }
             trail.split();
+            if (isQuiet(withoutTags(event.text))) {
+              deps.live({ botId, itemId: id, text: null });
+              return;
+            }
+            show(botId, b);
+            const labelled = labelNext && !manager.heardHim ? (label ?? {}) : {};
+            labelNext = false;
             log.append({
               type: "item.added",
-              item: { kind: "bot", id, botId, at: Date.now(), text: withoutTags(event.text), harness },
+              item: { kind: "bot", id, botId, at: Date.now(), text: withoutTags(event.text), harness, ...labelled },
             });
             deps.live({ botId, itemId: id, text: null });
             return;
@@ -377,16 +449,28 @@ export function createRunner(deps: RunnerDeps) {
     if (usage && log.state().bots[botId]?.sessions[harness])
       log.append({ type: "session.usage", botId, harness, ...usage });
 
-    if (result.status !== "failed") return;
+    if (result.status === "interrupted" && !accepted) signalTurn?.putBack(true);
+    if (result.status !== "failed") {
+      signalTurn?.done();
+      return;
+    }
+    const retry = (nextForced: HarnessName, nextFresh: boolean) => {
+      signalTurn?.putBack(true);
+      const reservation: Manager = { harness: nextForced, session: null, controller: new AbortController() };
+      b.manager = reservation;
+      return runManager(botId, message, itemId, images, nextForced, nextFresh, reservation);
+    };
     if (result.error && LIMIT_ERROR.test(result.error)) {
       markLimited(harness);
-      if (!forced && harness === "claude" && workerReady(limits, available, Date.now()))
-        return runManager(botId, text, itemId, images, "codex", false);
+      if (!forced && harness === "claude" && workerReady(limits, available, Date.now())) return retry("codex", false);
     }
     if (!fresh && session && lostSession(result.error)) {
       deps.report?.(`${botId}: ${NAMES[harness]} session ${session} is gone (${result.error}); starting a new one`);
-      return runManager(botId, text, itemId, images, harness, true);
+      return retry(harness, true);
     }
+    signalTurn?.putBack(false);
+    signalTurn?.done();
+    show(botId, b);
     log.append({
       type: "item.added",
       item: {

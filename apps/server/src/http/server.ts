@@ -11,6 +11,7 @@ import {
   ForgetPasskeyRequest,
   NewLogin,
   PhoneResult,
+  PhoneSignals,
   type Receipt,
   SecretSubmission,
   type ServerMessage,
@@ -59,13 +60,22 @@ export function startHttp(opts: {
       : chitti.dispatch(commandId, command);
 
   function onChittiMessage(ws: ServerWebSocket<ChittiData>, raw: string | Buffer) {
-    let parsed: ClientMessage;
+    let json: unknown;
     try {
-      parsed = ClientMessage.parse(JSON.parse(String(raw)));
+      json = JSON.parse(String(raw));
     } catch {
       ws.close(1003, "bad message");
       return;
     }
+    const read = ClientMessage.safeParse(json);
+    if (!read.success) {
+      const { type, commandId } = (json ?? {}) as { type?: unknown; commandId?: unknown };
+      if (type === "command" && typeof commandId === "string" && commandId.length >= 8)
+        send(ws, { type: "receipt", receipt: { commandId, ok: false, error: "Chitti couldn't use that change." } });
+      else ws.close(1003, "bad message");
+      return;
+    }
+    const parsed = read.data;
     if (parsed.type === "hello") {
       if (ws.data.ready) return;
       ws.data.ready = true;
@@ -114,7 +124,7 @@ export function startHttp(opts: {
       if (url.pathname === "/api/health") {
         const state = chitti.log.state();
         const busy = Object.values(state.bots)
-          .filter((b) => b.turn)
+          .filter((b) => b.turn || chitti.runner.isRunning(b.bot.id))
           .map((b) => b.bot.id);
         return Response.json({ ok: true, version: opts.version, seq: state.seq, busy });
       }
@@ -282,6 +292,14 @@ export function startHttp(opts: {
         const device = url.searchParams.get("device");
         if (!device) return Response.json({ error: "which device?" }, { status: 400 });
         return Response.json(chitti.phone.pull(device));
+      }
+      if (url.pathname === "/api/phone/signals" && req.method === "POST") {
+        const posted = PhoneSignals.safeParse(await req.json().catch(() => null));
+        if (!posted.success) return Response.json({ ok: false, error: "bad phone signals" }, { status: 400 });
+        const received = chitti.signals.fromPhone(posted.data.device, posted.data.notifications);
+        if (!received)
+          return Response.json({ ok: false, error: "notifications are off on this phone" }, { status: 409 });
+        return Response.json({ ok: true, received });
       }
       if (url.pathname === "/api/phone/results" && req.method === "POST") {
         const result = PhoneResult.safeParse(await req.json().catch(() => null));

@@ -199,3 +199,18 @@ test("an app from before catch-ups gets the whole state in one snapshot, so it n
   expect(await app.until(1)).toEqual([{ type: "snapshot", state: chitti.log.state() }]);
   app.close();
 });
+
+test("health lists a bot the runner is working on even before its turn shows, so a deploy waits for a quiet signal call", async () => {
+  const { port, chitti } = boot();
+  chitti.log.append({
+    type: "bot.created",
+    bot: { id: "errands", color: "green", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+  });
+  const health = async () => (await (await fetch(`http://127.0.0.1:${port}/api/health`)).json()) as { busy: string[] };
+  expect((await health()).busy).toEqual([]);
+  const isRunning = chitti.runner.isRunning;
+  chitti.runner.isRunning = (botId: string) => botId === "errands";
+  expect(chitti.log.state().bots.errands!.turn).toBeNull();
+  expect((await health()).busy).toEqual(["errands"]);
+  chitti.runner.isRunning = isRunning;
+});

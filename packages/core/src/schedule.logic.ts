@@ -1,4 +1,5 @@
-import type { Schedule } from "./protocol.ts";
+import type { Schedule, Trigger } from "./protocol.ts";
+import { describeWatch, isWatch } from "./signals.logic.ts";
 
 const DAY = 86_400_000;
 
@@ -36,7 +37,11 @@ export function clockLabel(time: string) {
 const ordinal = (n: number) =>
   `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
 
-export function describeSchedule(schedule: Schedule): string {
+export function describeTrigger(trigger: Trigger): string {
+  return isWatch(trigger) ? describeWatch(trigger) : describeSchedule(trigger);
+}
+
+function describeSchedule(schedule: Schedule): string {
   const time = clockLabel(schedule.time);
   if (schedule.kind === "monthly") return `${ordinal(schedule.day)} of each month at ${time}`;
   const days = [...schedule.days].sort();
