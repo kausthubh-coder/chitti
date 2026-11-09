@@ -69,11 +69,7 @@ stateDiagram-v2
     state "Phone" as r2 {
       s13: Nothing new
       s14: On its way
-      s15: Notification showing
       [*] --> s13
       s13 --> s14: the bot finishes [when Bot is Working, said something and You is one of Away, Away, laptop asleep, expired]
-      s14 --> s15: the phone buzzes [when You is one of Away, Away, laptop asleep, expired]
-      s15 --> s14: you open the chat on the phone
-      s15 --> s13: you open the chat on the phone
     }
   }

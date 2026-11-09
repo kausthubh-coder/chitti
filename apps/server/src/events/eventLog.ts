@@ -19,6 +19,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     payload TEXT NOT NULL
   )`);
   db.run("CREATE INDEX IF NOT EXISTS events_command ON events(command_id)");
+  db.run("CREATE INDEX IF NOT EXISTS events_bot_type ON events(bot_id, type)");
   db.run(`CREATE TABLE IF NOT EXISTS receipts (
     command_id TEXT PRIMARY KEY,
     ok INTEGER NOT NULL,
@@ -37,6 +38,10 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   const since = db.prepare<Row, [number]>("SELECT seq, at, payload FROM events WHERE seq > ? ORDER BY seq");
   const byTypeSince = db.prepare<Row, [string, number]>(
     "SELECT seq, at, payload FROM events WHERE type IN (SELECT value FROM json_each(?)) AND at >= ? ORDER BY seq",
+  );
+
+  const itemSeq = db.prepare<{ seq: number }, [string, string]>(
+    "SELECT seq FROM events WHERE bot_id = ? AND type = 'item.added' AND json_extract(payload, '$.item.id') = ? ORDER BY seq DESC LIMIT 1",
   );
 
   const decode = (row: Row): ChittiEvent => ({ ...(JSON.parse(row.payload) as EventBody), seq: row.seq, at: row.at });
@@ -88,6 +93,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
         ),
       ),
     since: (seq: number) => since.all(seq).map(decode),
+    itemSeq: (botId: string, itemId: string) => itemSeq.get(botId, itemId)?.seq ?? null,
     ofTypes: (types: EventBody["type"][], fromAt: number) => byTypeSince.all(JSON.stringify(types), fromAt).map(decode),
     subscribe(listener: (event: ChittiEvent) => void) {
       listeners.add(listener);

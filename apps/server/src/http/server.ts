@@ -196,7 +196,14 @@ export function startHttp(opts: {
       if (notice && req.method === "GET") {
         const found = messageNotice(chitti.log.state(), notice[1]!, notice[2]!);
         return found
-          ? Response.json({ ...found, watching: chitti.presence.watching(notice[1]!) }, { headers: NO_STORE })
+          ? Response.json(
+              {
+                ...found,
+                seq: chitti.log.itemSeq(notice[1]!, notice[2]!),
+                watching: chitti.presence.watching(notice[1]!),
+              },
+              { headers: NO_STORE },
+            )
           : Response.json({ error: "no such message" }, { status: 404, headers: NO_STORE });
       }
       const page = /^\/api\/bots\/([a-z][a-z0-9-]*)\/page\/(.+)$/.exec(url.pathname);

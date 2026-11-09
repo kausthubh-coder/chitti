@@ -251,3 +251,28 @@ test("while a chat stays open the client keeps telling the Mac, so a laptop that
   expect(socket.sent.slice(after).map((s) => JSON.parse(s))).toEqual([]);
   client.close();
 });
+
+test("a renewal re-reads whether the app is visible, so a missed hidden event stops counting as watching", async () => {
+  FakeSocket.all = [];
+  let visible = true;
+  const client = createClient({
+    url: "ws://x/ws",
+    socket: () => new FakeSocket(),
+    retryMs: () => 0,
+    renewMs: 5,
+    visible: () => visible,
+  });
+  const socket = FakeSocket.all[0]!;
+  socket.open();
+  client.onChat("school");
+  visible = false;
+  await new Promise((r) => setTimeout(r, 30));
+  const told = socket.sent.map((s) => JSON.parse(s)).filter((m) => m.type === "presence");
+  expect(told[0]).toEqual({ type: "presence", botId: "school" });
+  expect(told.at(-1)).toEqual({ type: "presence", botId: null });
+  expect(told.filter((m) => m.botId === null)).toHaveLength(1);
+  visible = true;
+  await new Promise((r) => setTimeout(r, 15));
+  expect(socket.sent.map((s) => JSON.parse(s)).at(-1)).toEqual({ type: "presence", botId: "school" });
+  client.close();
+});

@@ -1,16 +1,15 @@
 # AwayPush
 
-TLC reached 1,669,440 states, more than the chart budget of 500, so the command wrote no chart.mmd.
+TLC reached 2,202,276 states, more than the chart budget of 500, so the command wrote no chart.mmd.
 
 ## Rules that hold
-AwayHearsDone, OneBuzzPerTurn, StaleWatchExpires, NoBuzzWhileWatching, OneNotificationPerItem, NoRepeatAfterRestart, NoPushOnStop, OnlyMessagesNotify, TrayShowsNewest, ClearedStaysCleared, NoDeadlock
+AwayHearsDone, OneBuzzPerTurn, StaleWatchExpires, NoBuzzWhileWatching, OneNotificationPerItem, NoRepeatAfterRestart, NoPushOnStop, OnlyMessagesNotify, TrayShowsNewest, ClearedStaysCleared, NewestAlwaysShows, NoDeadlock
 
 ## Chart (AwayPush-chart.cfg, VIEW, checks no rules)
-TLC reached 468 states and 3214 steps. The chart draws 16 states and 45 arrows.
-The chart does not draw 506 steps that stay in one chart state.
-The view hides 404 steps, so the chart does not draw them.
+TLC reached 324 states and 2160 steps. The chart draws 15 states and 42 arrows.
+The chart does not draw 396 steps that stay in one chart state.
+The view hides 180 steps, so the chart does not draw them.
 The step Chitti restarts changes Bot and You at the same time.
-The step you open the chat on the phone changes You and Phone at the same time.
 The step the bot finishes changes Bot and Phone at the same time.
 The step Chitti restarts and resumes the bot changes Bot and You at the same time.
 With VIEW, TLC keeps one representative for each group of states that it counts as the same. An arrow can lead to the representative rather than to the state that the step reaches.
@@ -24,15 +23,19 @@ Each edit is made in a scratch copy of `AwayPush.tla` and checked with `AwayPush
 - 3 BREAKS AwayHearsDone            | ChittiRestarts starts push with an empty memory (no watchFrom): watch' = NoWatch
 - 4 BREAKS StaleWatchExpires        | RenewalMissed never expires the entry: webSeen' = webSeen
 - 5 BREAKS NoBuzzWhileWatching      | TurnEnds sends without asking who's watching: drop /\ ~MacSeesChat
-- 6 BREAKS NoBuzzWhileWatching      | PhoneGets ignores the Mac's watching answer: IF phone = "chat"
-- 7 BREAKS OneNotificationPerItem   | PhoneGets shows every copy: IF d.msg < newest
+- 6 BREAKS NoBuzzWhileWatching      | WorkerPosts ignores the Mac's watching answer: IF phone = "chat"
+- 7 BREAKS OneNotificationPerItem   | PhoneGets claims every copy: IF FALSE in place of IF d.msg <= Max(claimed, read)
 - 8 BREAKS OneNotificationPerItem   | BotSays also sends a reply the moment it lands, as the old reply push did
-- 9 BREAKS OneNotificationPerItem   | PhoneAppDies loses what the phone handled, as when it lived only in memory: seen' = {} /\ newest' = 0
+- 9 BREAKS OneNotificationPerItem   | PhoneAppDies loses the inbox, as when it lived only in memory: claimed' = 0, read' = 0, pending' = 0
 - 10 BREAKS NoRepeatAfterRestart     | ChittiRestarts replays the log and sends every old notification again
 - 11 BREAKS NoPushOnStop             | TurnEnds ignores Stop: drop ~watch.stopped
 - 12 BREAKS OnlyMessagesNotify       | BotPostsCard counts the card as the turn's message
 - 13 BREAKS OneBuzzPerTurn           | TurnEnds sends while the turn's card still waits on him: drop ~watch.card
-- 14 BREAKS TrayShowsNewest          | PhoneGets shows an older item that arrives late: IF d.msg \in seen
+- 14 BREAKS TrayShowsNewest          | PhoneGets takes an older copy that arrives late: IF d.msg = claimed \/ d.msg <= read
 - 15 BREAKS TrayShowsNewest          | PhoneOpensChat leaves the notification up: tray' = tray
-- 16 BREAKS ClearedStaysCleared      | PhoneOpensChat doesn't mark what he read as handled: seen' = seen, newest' = newest
+- 16 BREAKS ClearedStaysCleared      | PhoneOpensChat doesn't mark what he read: read' = read, pending' = pending
+- 17 BREAKS ClearedStaysCleared      | S4: WorkerPosts posts what it fetched without rechecking under the lock: IF FALSE for both checks
+- 18 BREAKS NewestAlwaysShows        | S5: an older caller cancels the newer run, as REPLACE did: WorkerPosts ends with job' = "idle"
+- 19 BREAKS NewestAlwaysShows        | S6: opening the chat on a phone clock ahead of the Mac's: read' = Max(read, Len(items) + 1)
+- 20 BREAKS ClearedStaysCleared      | S6: opening the chat on a phone clock behind the Mac's: read' = Max(read, Len(items) - 1)
 - all break

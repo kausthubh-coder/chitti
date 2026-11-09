@@ -226,7 +226,7 @@ const readKey = (botId: string) => `chitti-read:${botId}`;
 
 function useOnChat(botId: string) {
   useEffect(() => {
-    const tell = () => client.onChat(document.visibilityState === "visible" ? botId : null);
+    const tell = () => client.onChat(botId);
     tell();
     document.addEventListener("visibilitychange", tell);
     return () => {

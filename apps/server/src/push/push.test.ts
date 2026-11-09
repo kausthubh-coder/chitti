@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Card } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
-import { openEventLog } from "../events/eventLog.ts";
+import { type EventLog, openEventLog } from "../events/eventLog.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { createPresence, PRESENCE_TTL_MS } from "./presence.ts";
 import { ACTIVITY_DEBOUNCE_MS, startPush } from "./push.ts";
@@ -70,12 +70,16 @@ function pushRig(now: () => number = Date.now) {
   return { log, presence, messages, alerts, overSocket, said, turn, ended, done };
 }
 
-const message = (itemId: string) => ({
+const addedSeq = (log: EventLog, itemId: string) =>
+  log.since(0).find((e) => e.type === "item.added" && e.item.id === itemId)!.seq;
+
+const message = (log: EventLog, itemId: string) => ({
   chitti_kind: "message",
   updated_at: expect.any(String),
   bot_id: "inbox",
   item_id: itemId,
   bot_name: "Postie",
+  seq: String(addedSeq(log, itemId)),
 });
 
 test("AwayHearsDone: a bot finishing its work while he's away buzzes his phone once, saying only who and which message", async () => {
@@ -89,8 +93,8 @@ test("AwayHearsDone: a bot finishing its work while he's away buzzes his phone o
   expect(rig.messages()).toEqual([]);
   rig.ended("t1");
   await Bun.sleep(10);
-  expect(rig.messages()).toEqual([message("m2")]);
-  expect(rig.overSocket).toEqual([message("m2")]);
+  expect(rig.messages()).toEqual([message(rig.log, "m2")]);
+  expect(rig.overSocket).toEqual([message(rig.log, "m2")]);
   expect(JSON.stringify(rig.messages())).not.toContain("Cleared");
   rig.done();
 });
@@ -103,7 +107,7 @@ test("OneNotificationPerItem: a reply to his message buzzes once, when the turn 
   expect(rig.messages()).toEqual([]);
   rig.ended("t1");
   await Bun.sleep(10);
-  expect(rig.messages()).toEqual([message("m1")]);
+  expect(rig.messages()).toEqual([message(rig.log, "m1")]);
   rig.done();
 });
 
@@ -166,7 +170,7 @@ test("NoBuzzWhileWatching: no buzz while any app has that bot's chat on screen; 
   rig.said("m2", "Done again.");
   rig.ended("t2");
   await Bun.sleep(10);
-  expect(rig.messages()).toEqual([message("m2")]);
+  expect(rig.messages()).toEqual([message(rig.log, "m2")]);
   rig.done();
 });
 
@@ -188,7 +192,7 @@ test("StaleWatchExpires: a laptop that sleeps with the chat open stops hiding fi
   rig.said("m2", "Done again.");
   rig.ended("t2");
   await Bun.sleep(10);
-  expect(rig.messages()).toEqual([message("m2")]);
+  expect(rig.messages()).toEqual([message(rig.log, "m2")]);
   rig.done();
 });
 
@@ -212,7 +216,7 @@ test("AwayHearsDone: a turn he stopped and then wrote to again buzzes for what i
   rig.turn("t1");
   rig.ended("t1");
   await Bun.sleep(10);
-  expect(rig.messages()).toEqual([message("m1")]);
+  expect(rig.messages()).toEqual([message(rig.log, "m1")]);
   rig.done();
 });
 

@@ -387,12 +387,13 @@ export function watchTurns(watch: TurnWatch, event: EventBody): { watch: TurnWat
   }
 }
 
-export function messageData(state: AppState, finished: FinishedTurn): Record<string, string> {
+export function messageData(state: AppState, finished: FinishedTurn, seq: number): Record<string, string> {
   return {
     chitti_kind: "message",
     bot_id: finished.botId,
     item_id: finished.itemId,
     bot_name: nameOf(state, finished.botId),
+    seq: String(seq),
   };
 }
 

@@ -16,7 +16,8 @@ const you = (v: any) => {
   if (!where.length) return "Away";
   return v.web === "asleep" && v.phone !== "chat" ? `Away, ${laptop(v)}` : `Chat open: ${where.join(" + ")}`;
 };
-const tray = (v: any) => (v.tray ? "Notification showing" : v.inflight.length ? "On its way" : "Nothing new");
+const tray = (v: any) =>
+  v.tray ? "Notification showing" : v.inflight.length || v.pending || v.holding ? "On its way" : "Nothing new";
 export const state = (v: any) => ({ Bot: bot(v), You: you(v), Phone: tray(v) });
 export const step = (action: string, from: any, to: any) =>
   (
@@ -29,7 +30,9 @@ export const step = (action: string, from: any, to: any) =>
       YouWriteAfterStop: "you write again after Stop",
       TurnEnds: from.turn === "stopped" ? "the stopped turn ends" : "the bot finishes",
       ChittiRestarts: from.turn === "running" ? "Chitti restarts and resumes the bot" : "Chitti restarts",
-      PhoneGets: to.tray !== from.tray ? "the phone buzzes" : "the phone gets it and stays quiet",
+      PhoneGets: "a copy reaches the phone",
+      WorkerFetches: null,
+      WorkerPosts: to.tray !== from.tray ? "the phone buzzes" : "the phone stays quiet",
       PhoneOpensChat: "you open the chat on the phone",
       PhoneLeavesChat: "you leave the chat on the phone",
       WebOpensChat: "you open the chat on the web",

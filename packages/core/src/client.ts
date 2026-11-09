@@ -31,6 +31,7 @@ export type ClientOptions = {
   onPhone?: () => void;
   onNotify?: (data: Record<string, string>) => void;
   renewMs?: number;
+  visible?: () => boolean;
 };
 
 export type ChittiClient = ReturnType<typeof createClient>;
@@ -74,10 +75,14 @@ export function createClient(options: ClientOptions) {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let chat: string | null = null;
-  const tellChat = () => {
-    if (chat && socket?.readyState === 1) socket.send(JSON.stringify({ type: "presence", botId: chat }));
+  let told: string | null = null;
+  const tellChat = (renewing: boolean) => {
+    const now = chat && (options.visible?.() ?? true) ? chat : null;
+    if (socket?.readyState !== 1 || (now === told && !(renewing && now))) return;
+    told = now;
+    socket.send(JSON.stringify({ type: "presence", botId: now }));
   };
-  const renewer = setInterval(tellChat, options.renewMs ?? PRESENCE_RENEW_MS);
+  const renewer = setInterval(() => tellChat(true), options.renewMs ?? PRESENCE_RENEW_MS);
 
   const set = (next: Partial<ClientSnapshot>) => {
     snapshot = { ...snapshot, ...next };
@@ -91,7 +96,8 @@ export function createClient(options: ClientOptions) {
     ws.onopen = () => {
       attempt = 0;
       ws.send(JSON.stringify({ type: "hello", after: snapshot.state.seq, catchup: true }));
-      tellChat();
+      told = null;
+      tellChat(false);
       set({ status: "online" });
       for (const [commandId, { command }] of pending) ws.send(JSON.stringify({ type: "command", commandId, command }));
     };
@@ -144,9 +150,8 @@ export function createClient(options: ClientOptions) {
       });
     },
     onChat(botId: string | null) {
-      if (botId === chat) return;
       chat = botId;
-      if (socket?.readyState === 1) socket.send(JSON.stringify({ type: "presence", botId }));
+      tellChat(false);
     },
     reconnectNow() {
       if (socket || stopped) return;

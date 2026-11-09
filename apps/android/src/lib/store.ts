@@ -8,14 +8,27 @@ import { savedServer, wsUrl } from "./server";
 let server = savedServer();
 const onPhone = () => ChittiNotifications?.phonePull();
 const onNotify = (data: Record<string, string>) => ChittiNotifications?.showMessage(data);
-let client: ChittiClient = createClient({ url: server ? wsUrl(server) : null, newId: randomUUID, onPhone, onNotify });
+const visible = () => AppState.currentState === "active";
+let client: ChittiClient = createClient({
+  url: server ? wsUrl(server) : null,
+  newId: randomUUID,
+  onPhone,
+  onNotify,
+  visible,
+});
 const listeners = new Set<() => void>();
 let chatOnScreen: string | null = null;
-const tellChat = () => client.onChat(AppState.currentState === "active" ? chatOnScreen : null);
+const tellChat = () => client.onChat(chatOnScreen);
+const readOnScreen = () => {
+  const seq = client.getSnapshot().state.seq;
+  if (chatOnScreen && seq > 0 && visible()) ChittiNotifications?.markRead(chatOnScreen, seq);
+};
+let stopReading = client.subscribe(readOnScreen);
 
 AppState.addEventListener("change", (s) => {
   tellChat();
   if (s !== "active") return;
+  readOnScreen();
   client.reconnectNow();
   ChittiNotifications?.phonePull();
 });
@@ -24,6 +37,7 @@ export function setChatOnScreen(botId: string | null) {
   chatOnScreen = botId;
   ChittiNotifications?.setBotOnScreen(botId);
   tellChat();
+  readOnScreen();
 }
 
 export const getClient = () => client;
@@ -33,7 +47,9 @@ export const serverChosen = () => server !== null;
 export function switchServer(next: string) {
   client.close();
   server = next.replace(/\/$/, "");
-  client = createClient({ url: wsUrl(server), newId: randomUUID, onPhone, onNotify });
+  stopReading();
+  client = createClient({ url: wsUrl(server), newId: randomUUID, onPhone, onNotify, visible });
+  stopReading = client.subscribe(readOnScreen);
   tellChat();
   for (const l of listeners) l();
 }

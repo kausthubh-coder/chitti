@@ -88,6 +88,10 @@ class ChittiNotificationsModule : Module() {
       ChittiNotifications.onScreen(appContext.reactContext, botId)
     }
 
+    Function("markRead") { botId: String, seq: Double ->
+      appContext.reactContext?.let { ChittiNotifications.markRead(it, botId, seq.toLong()) }
+    }
+
     Function("takeSharedText") {
       val activity = appContext.currentActivity
       val intent = activity?.intent

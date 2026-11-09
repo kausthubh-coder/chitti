@@ -65,7 +65,7 @@ function app(port: number) {
 const lastBot = (s: AppState, botId: string) => s.bots[botId]?.items.findLast((i) => i.kind === "bot");
 
 test("with his web chat open nothing buzzes; once he leaves it, the phone hears the bot finished and reads its words from the Mac", async () => {
-  const { port, pushed } = boot();
+  const { port, pushed, chitti } = boot();
   const web = app(port);
   const phone = app(port);
   await web.client.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
@@ -88,12 +88,15 @@ test("with his web chat open nothing buzzes; once he leaves it, the phone hears 
   await web.until((s) => lastBot(s, "inbox")?.text.includes("newsletters") === true && !s.bots.inbox!.turn);
   await Bun.sleep(50);
   const finished = lastBot(web.client.getSnapshot().state, "inbox")!;
+  const itemAdded = (itemId: string) =>
+    chitti.log.since(0).find((e) => e.type === "item.added" && e.item.id === itemId)!.seq;
   const expected = {
     chitti_kind: "message",
     updated_at: expect.any(String),
     bot_id: "inbox",
     item_id: finished.id,
     bot_name: "inbox",
+    seq: String(itemAdded(finished.id)),
   };
   expect(pushed.filter((d) => d.chitti_kind === "message")).toEqual([expected]);
   expect(phone.told).toEqual([expected]);
@@ -104,6 +107,7 @@ test("with his web chat open nothing buzzes; once he leaves it, the phone hears 
     title: "inbox",
     body: "(claude) Got it: Now the newsletters",
     face: expect.stringMatching(/\tdone$/),
+    seq: itemAdded(finished.id),
     watching: false,
   });
   web.client.onChat("inbox");

@@ -12,18 +12,17 @@ import androidx.work.workDataOf
 
 class ChittiMessageWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
   companion object {
-    fun enqueue(context: Context, botId: String, itemId: String, name: String, at: Long) {
-      val builder = OneTimeWorkRequestBuilder<ChittiMessageWorker>()
-        .setInputData(workDataOf("bot_id" to botId, "item_id" to itemId, "bot_name" to name, "at" to at))
+    fun enqueue(context: Context, botId: String) {
+      val builder = OneTimeWorkRequestBuilder<ChittiMessageWorker>().setInputData(workDataOf("bot_id" to botId))
       if (Build.VERSION.SDK_INT >= 31) builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-      WorkManager.getInstance(context).enqueueUniqueWork("chitti-message-$botId", ExistingWorkPolicy.REPLACE, builder.build())
+      WorkManager.getInstance(context)
+        .enqueueUniqueWork("chitti-message-$botId", ExistingWorkPolicy.APPEND_OR_REPLACE, builder.build())
     }
   }
 
   override fun doWork(): Result {
     val botId = inputData.getString("bot_id") ?: return Result.success()
-    val itemId = inputData.getString("item_id") ?: return Result.success()
-    ChittiNotifications.postMessage(applicationContext, botId, itemId, inputData.getString("bot_name") ?: botId, inputData.getLong("at", 0L))
+    ChittiNotifications.postNewest(applicationContext, botId)
     return Result.success()
   }
 }

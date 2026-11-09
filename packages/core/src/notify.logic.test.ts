@@ -458,11 +458,12 @@ test("the push says only which bot and which message; the phone reads the words 
     said("inbox", "m2", "Your Moodle verification code is 482913."),
     said("inbox", "m3", "x".repeat(300)),
   ]);
-  expect(messageData(s, { botId: "inbox", itemId: "m1" })).toEqual({
+  expect(messageData(s, { botId: "inbox", itemId: "m1" }, 42)).toEqual({
     chitti_kind: "message",
     bot_id: "inbox",
     item_id: "m1",
     bot_name: "Postie",
+    seq: "42",
   });
   expect(messageNotice(s, "inbox", "m1")).toEqual({
     title: "Postie",

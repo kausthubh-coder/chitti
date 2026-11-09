@@ -42,8 +42,8 @@ object ChittiNotifications {
   private const val MESSAGE_FALLBACK = "Finished something. Tap to see what it said."
 
   @Volatile var botOnScreen: String? = null
-  private const val MESSAGE_PREFS = "chitti-messages"
-  private val messageLock = Any()
+  private const val MESSAGE_PREFS = "chitti-inbox"
+  @Volatile private var inboxInstance: ChittiInbox? = null
   @Volatile var latestActivity: android.app.Notification? = null
 
   fun configure(context: Context, server: String, scheme: String) {
@@ -260,32 +260,47 @@ object ChittiNotifications {
     notify(context, ALERT_TAG, itemId.hashCode(), alertBuilder(context, next, null).setOnlyAlertOnce(true))
   }
 
+  fun inbox(context: Context): ChittiInbox {
+    inboxInstance?.let { return it }
+    synchronized(this) {
+      inboxInstance?.let { return it }
+      val prefs = context.applicationContext.getSharedPreferences(MESSAGE_PREFS, Context.MODE_PRIVATE)
+      val made = ChittiInbox(object : InboxStore {
+        override fun long(key: String) = prefs.getLong(key, 0L)
+        override fun string(key: String) = prefs.getString(key, null)
+        override fun write(values: Map<String, Any?>) {
+          val edit = prefs.edit()
+          for ((key, value) in values) when (value) {
+            null -> edit.remove(key)
+            is Long -> edit.putLong(key, value)
+            else -> edit.putString(key, value.toString())
+          }
+          edit.commit()
+        }
+      })
+      inboxInstance = made
+      return made
+    }
+  }
+
+  private fun onChat(botId: String) =
+    botOnScreen == botId && ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
   fun showMessage(context: Context, data: Map<String, String>) {
     channels(context)
     val botId = data["bot_id"] ?: return
     val itemId = data["item_id"] ?: return
-    val at = data["updated_at"]?.toLongOrNull() ?: 0L
-    if (!claimMessage(context, botId, itemId, at)) return
-    if (appInForeground() && botOnScreen == botId) return
-    ChittiMessageWorker.enqueue(context, botId, itemId, data["bot_name"]?.takeIf { it.isNotBlank() } ?: botId, at)
+    val seq = data["seq"]?.toLongOrNull() ?: return
+    val item = ChittiInbox.Item(botId, itemId, data["bot_name"]?.takeIf { it.isNotBlank() } ?: botId, seq)
+    if (inbox(context).claim(item, onChat(botId))) ChittiMessageWorker.enqueue(context, botId)
   }
 
-  private fun messagePrefs(context: Context) = context.getSharedPreferences(MESSAGE_PREFS, Context.MODE_PRIVATE)
-
-  private fun claimMessage(context: Context, botId: String, itemId: String, at: Long): Boolean = synchronized(messageLock) {
-    val prefs = messagePrefs(context)
-    if (at < prefs.getLong("at:$botId", 0L) || prefs.getString("item:$botId", null) == itemId) return false
-    prefs.edit().putLong("at:$botId", at).putString("item:$botId", itemId).commit()
-    true
-  }
-
-  fun postMessage(context: Context, botId: String, itemId: String, name: String, at: Long) {
+  fun postNewest(context: Context, botId: String) {
     channels(context)
-    val notice = fetchNotice(context, botId, itemId)
-    if (notice?.optBoolean("watching") == true) return
-    if (appInForeground() && botOnScreen == botId) return
-    if (messagePrefs(context).getLong("at:$botId", 0L) != at) return
-    val title = notice?.optString("title")?.takeIf { it.isNotBlank() } ?: name
+    val inbox = inbox(context)
+    val item = inbox.pending(botId) ?: return
+    val notice = fetchNotice(context, botId, item.itemId)
+    val title = notice?.optString("title")?.takeIf { it.isNotBlank() } ?: item.name
     val body = notice?.optString("body")?.takeIf { it.isNotBlank() } ?: MESSAGE_FALLBACK
     val face = ChittiFaces.face(Face.parse(notice?.optString("face")) ?: Face("blue", 0, "done"), 192, null)
     val code = botId.hashCode()
@@ -323,7 +338,9 @@ object ChittiNotifications {
       .setGroup("chitti-messages")
       .setContentIntent(openIntent(context, "/b/$botId", code))
       .addAction(reply)
-    notify(context, MESSAGE_TAG, code, builder)
+    inbox.publish(item, hidden = { notice?.optBoolean("watching") == true || onChat(botId) }) {
+      notify(context, MESSAGE_TAG, code, builder)
+    }
   }
 
   fun reply(context: Context, botId: String, text: String): String? {
@@ -352,12 +369,13 @@ object ChittiNotifications {
   fun onScreen(context: Context?, botId: String?) {
     botOnScreen = botId
     if (context == null || botId == null) return
-    synchronized(messageLock) {
-      val prefs = messagePrefs(context)
-      prefs.edit().putLong("at:$botId", maxOf(prefs.getLong("at:$botId", 0L), System.currentTimeMillis())).commit()
-    }
-    NotificationManagerCompat.from(context).cancel(MESSAGE_TAG, botId.hashCode())
+    inbox(context).cancel(botId) { NotificationManagerCompat.from(context).cancel(MESSAGE_TAG, botId.hashCode()) }
   }
+
+  fun markRead(context: Context, botId: String, seq: Long) {
+    inbox(context).read(botId, seq) { NotificationManagerCompat.from(context).cancel(MESSAGE_TAG, botId.hashCode()) }
+  }
+
 
   private fun fetchNotice(context: Context, botId: String, itemId: String): JSONObject? {
     val server = server(context) ?: return null

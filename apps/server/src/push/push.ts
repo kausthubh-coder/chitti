@@ -49,8 +49,9 @@ export function startPush(
   const off = log.subscribe((event) => {
     const seen = watchTurns(turns, event);
     turns = seen.watch;
-    if (seen.finished && !presence.watching(seen.finished.botId)) {
-      const data = { ...messageData(log.state(), seen.finished), updated_at: String(Date.now()) };
+    const seq = seen.finished ? log.itemSeq(seen.finished.botId, seen.finished.itemId) : null;
+    if (seen.finished && seq !== null && !presence.watching(seen.finished.botId)) {
+      const data = { ...messageData(log.state(), seen.finished, seq), updated_at: String(Date.now()) };
       presence.notify(data);
       send(data);
     }
