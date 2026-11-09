@@ -14,6 +14,7 @@ class ChittiActionReceiver : BroadcastReceiver() {
     const val ACTION_HANG_UP = "dev.kausthubh.chitti.HANG_UP"
     const val ACTION_REPLY = "dev.kausthubh.chitti.REPLY"
     const val REPLY_KEY = "reply"
+    const val ACTION_DISMISSED = "dev.kausthubh.chitti.MESSAGE_DISMISSED"
   }
 
   override fun onReceive(context: Context, intent: Intent) {
@@ -33,6 +34,11 @@ class ChittiActionReceiver : BroadcastReceiver() {
           pending.finish()
         }
       }.start()
+      return
+    }
+    if (intent.action == ACTION_DISMISSED) {
+      val botId = intent.getStringExtra("bot_id") ?: return
+      ChittiNotifications.inbox(context.applicationContext).dismissed(botId, intent.getLongExtra("seq", 0L))
       return
     }
     if (intent.action == ACTION_REPLY) {

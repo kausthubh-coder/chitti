@@ -528,7 +528,9 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>The phone orders messages by the Mac's event number, never by a clock, so a phone clock that runs fast or slow changes nothing.</li>
 <li>The phone remembers, per bot, the newest message it took and the newest one you've seen. While a chat is open it keeps that mark at the newest event the app has. A late copy, or a message you already read, stays quiet, even after the app dies.</li>
 <li>One worker per bot posts only the newest waiting message. It checks again, under the same lock that opening the chat uses, right before it posts, so a message you read while it was fetching never appears.</li>
-<li>The phone forgets a waiting message only after its notification is up. IF Android kills the app mid-post, THEN the next start posts it again, without a second buzz.</li>
+<li>The phone forgets a waiting message only after its notification is up and recorded. IF Android kills the app mid-post, THEN the next start posts it, with sound if it never showed.</li>
+<li>Each notification carries its message number. A message already recorded, already showing, or swiped away is never posted again.</li>
+<li>One case can buzz twice: the app dies in the instant between posting and recording, and a reboot then clears the tray. The phone can't tell it was shown, so it posts once more.</li>
 <li>Every app start, phone boot and repeat copy queues the worker again for any bot with a message still waiting.</li>
 <li>A restart never sends again for an old message. A bot it resumes notifies once when it finishes.</li>
 </ul>
@@ -549,10 +551,11 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td><span class="st done">HOLDS</span></td><td>A turn you stopped never notifies.</td></tr>
 <tr><td><span class="st done">HOLDS</span></td><td>Only messages notify. A card has its own alert.</td></tr>
 <tr><td><span class="st done">HOLDS</span></td><td>The phone shows the newest message, and opening the chat clears it.</td></tr>
+<tr><td><span class="st done">HOLDS</span></td><td>Every notification in the tray buzzed when it arrived, even when it replaced an older one.</td></tr>
 <tr><td><span class="st done">HOLDS</span></td><td>What you read by opening the chat never comes back as a notification, even after the app dies, and even if you open the chat while the phone is fetching the words.</td></tr>
 <tr><td><span class="st done">HOLDS</span></td><td>When everything has arrived, the newest message is showing, you read it, or it was hidden because you were watching. Two copies racing never leave it missing.</td></tr>
 </tbody></table></div>
-<p class="meta">6,374,138 states: one bot, two items, two turns, one restart, a laptop that can sleep, a card that can wait, a phone worker whose fetch and post are separate steps, and a phone app that can die between any two of them. The chart merges states that look the same. Left out: a failed turn, the second after a restart before the apps reconnect, a failed fetch while the web shows the chat, and the milliseconds between the phone fetching the words and posting. Each rule fails when the behavior it guards is broken (section 19).</p>
+<p class="meta">3,443,740 states: one bot, two items, two turns, one restart, a laptop that can sleep, a card that can wait, a phone worker whose fetch and post are separate steps, a phone app that can die between any two of them, and a tray he can swipe clear or a reboot can wipe. The chart merges states that look the same. Left out: a failed turn, the second after a restart before the apps reconnect, a failed fetch while the web shows the chat, and the milliseconds between the phone fetching the words and posting. Each rule fails when the behavior it guards is broken (section 19).</p>
 <p class="change"><b>Change it:</b> <code>watchTurns()</code>, <code>messageNotice()</code> in <code>packages/core/src/notify.logic.ts</code>, <code>push/push.ts</code>, <code>push/presence.ts</code>, the <code>notice</code> route in <code>http/server.ts</code>, <code>showMessage()</code>, <code>postMessage()</code>, <code>reply()</code> in <code>ChittiNotifications.kt</code>, <code>ChittiInbox.kt</code>, <code>ChittiMessageWorker.kt</code>, <code>ACTION_REPLY</code> in <code>ChittiActionReceiver.kt</code>, <code>PRESENCE_TTL_MS</code> and <code>PRESENCE_RENEW_MS</code>.</p>
 
 <!-- 8 -->
@@ -916,7 +919,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>I read <code>main</code> at <code>afe04bb</code> and the PR descriptions for #99 to #122. I checked the numbers and names against the code.</li>
 <li>I ran the three state-chart models with TLC. All 14 rules hold: bot at work 11,944 states, card 23, handoff 4,340.</li>
 <li>For each rule, I broke the behavior it guards in a scratch copy of the model. All 21 breaks failed as they should.</li>
-<li>On 9 Nov I also added a fifth model, away notifications (section 7.4). After four reviews it has 11 rules over 6,374,138 states, and all 23 of its breaks fail as they should. One break found a real gap before it shipped: push started after a restart had already resumed a bot, so that bot's finished work never notified. Push now reads the running turns when it starts.</li>
+<li>On 9 Nov I also added a fifth model, away notifications (section 7.4). After five reviews it has 12 rules over 3,443,740 states, and all 24 of its breaks fail as they should. One break found a real gap before it shipped: push started after a restart had already resumed a bot, so that bot's finished work never notified. Push now reads the running turns when it starts.</li>
 <li>On <code>main</code>, three rules could no longer fail, because their "lost" flag was always false. A review of my first fix found three more losses the flags still missed. The bot and handoff models now count every message, report, answer and reminder instead, and those losses break their rules.</li>
 <li>The reviews also found three real bugs, each fixed in its own thread with a test that failed before the fix and a model rule that breaks without it: #120, #121, #122.</li>
 <li>The card rule "only your Approve sends" checked only the card's kind. It now records the Approve, so a Decline or a timeout that sends breaks it.</li>

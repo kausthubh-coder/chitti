@@ -47,18 +47,22 @@ class ChittiInbox(private val store: InboxStore) {
     Item(botId, itemId, store.string("pending:$botId:name") ?: botId, store.long("pending:$botId:seq"))
   }
 
-  fun publish(item: Item, hidden: () -> Boolean, post: (retry: Boolean) -> Unit): Boolean = locked(item.botId) {
+  fun publish(item: Item, hidden: () -> Boolean, showing: () -> Long?, post: () -> Unit): Boolean = locked(item.botId) {
     val bot = item.botId
     if (store.string("pending:$bot:item") != item.itemId) return@locked false
-    if (item.seq <= store.long("read:$bot") || hidden()) {
+    if (item.seq <= store.long("read:$bot") || hidden() || item.seq <= store.long("posted:$bot")) {
       clearPending(bot)
       return@locked false
     }
-    val retry = store.long("posting:$bot") == item.seq
-    if (!retry) store.write(mapOf("posting:$bot" to item.seq))
-    post(retry)
+    val landed = showing() == item.seq
+    if (!landed) post()
+    store.write(mapOf("posted:$bot" to item.seq))
     clearPending(bot)
-    true
+    !landed
+  }
+
+  fun dismissed(botId: String, seq: Long) = locked(botId) {
+    if (seq > store.long("posted:$botId")) store.write(mapOf("posted:$botId" to seq))
   }
 
   fun read(botId: String, seq: Long, cancel: () -> Unit) = locked(botId) {

@@ -36,6 +36,8 @@ export const step = (action: string, from: any, to: any) =>
       WorkerPosts: to.stage === "marked" ? "the worker starts posting" : "the worker stands down",
       WorkerShows: "the phone buzzes",
       WorkerConsumes: "the worker finishes",
+      YouDismiss: "you swipe it away",
+      PhoneReboots: "the phone reboots",
       PhoneOpensChat: "you open the chat on the phone",
       PhoneLeavesChat: "you leave the chat on the phone",
       WebOpensChat: "you open the chat on the web",

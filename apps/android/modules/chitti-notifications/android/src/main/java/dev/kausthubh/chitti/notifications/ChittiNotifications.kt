@@ -40,6 +40,7 @@ object ChittiNotifications {
   private const val ALERT_TAG = "chitti-alert"
   private const val MESSAGE_TAG = "chitti-message"
   private const val MESSAGE_FALLBACK = "Finished something. Tap to see what it said."
+  private const val SEQ_EXTRA = "chitti_seq"
 
   @Volatile var botOnScreen: String? = null
   private const val MESSAGE_PREFS = "chitti-inbox"
@@ -297,6 +298,13 @@ object ChittiNotifications {
     if (inbox(context).claim(item, onChat(botId))) ChittiMessageWorker.enqueue(context, botId)
   }
 
+  private fun showingSeq(context: Context, botId: String): Long? {
+    if (Build.VERSION.SDK_INT < 23) return null
+    val shown = context.getSystemService(NotificationManager::class.java).activeNotifications
+      .firstOrNull { it.tag == MESSAGE_TAG && it.id == botId.hashCode() } ?: return null
+    return shown.notification.extras.getLong(SEQ_EXTRA, -1L).takeIf { it >= 0 }
+  }
+
   fun resumeMessages(context: Context) {
     for (botId in inbox(context).pendingBots()) ChittiMessageWorker.enqueue(context, botId)
   }
@@ -343,9 +351,19 @@ object ChittiNotifications {
       .setAutoCancel(true)
       .setGroup("chitti-messages")
       .setContentIntent(openIntent(context, "/b/$botId", code))
+      .setDeleteIntent(
+        actionIntent(context, ChittiActionReceiver.ACTION_DISMISSED, botId, item.itemId, code + 2, mutable = false) {
+          putExtra("seq", item.seq)
+        }
+      )
+      .addExtras(android.os.Bundle().apply { putLong(SEQ_EXTRA, item.seq) })
       .addAction(reply)
-    inbox.publish(item, hidden = { notice?.optBoolean("watching") == true || onChat(botId) }) { retry ->
-      notify(context, MESSAGE_TAG, code, builder.setOnlyAlertOnce(retry))
+    inbox.publish(
+      item,
+      hidden = { notice?.optBoolean("watching") == true || onChat(botId) },
+      showing = { showingSeq(context, botId) },
+    ) {
+      notify(context, MESSAGE_TAG, code, builder)
     }
   }
 

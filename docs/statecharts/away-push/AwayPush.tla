@@ -17,19 +17,20 @@
 \* seq while the chat is on screen), pending the newest item still to post. One WorkManager job per bot drains it:
 \* job is "queued" while a run is owed, holding is the item a run fetched; the final check and the post happen under
 \* the same lock as read. cleared is what he really saw by opening the chat; dropped are items hidden at post time.
-\* owed: a claim is saved but its job isn't queued yet (memory only). A post under the lock goes stage "marked"
-\* (the durable posting marker posted is written), "shown" (notify), then the pending item is consumed; the app can
-\* die between any two. A post whose marker already names the item is a retry and doesn't alert again.
+\* owed: a claim is saved but its job isn't queued yet (memory only). A post under the lock decides (stage "marked"),
+\* notifies and records the seq in posted (stage "shown"), then consumes the pending item; the app can die between
+\* any two. posted is durable: an item at or below it, or one already showing in the tray, is never posted again.
+\* Dismissing a notification records it in posted (its delete intent); a reboot clears the tray without a record.
 \* card is the running turn's card that needs him: "none", "open" (its alert is up) or "answered".
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS MaxItems, MaxTurns, MaxRestarts
 
 VARIABLES turn, last, turnNo, items, card, watch, phone, web, webSeen, missed, epoch, ended, sends, inflight,
-  claimed, read, pending, job, holding, cleared, dropped, tray, buzzes, owed, stage, posted, retry
+  claimed, read, pending, job, holding, cleared, dropped, tray, buzzes, owed, stage, posted
 
 vars == <<turn, last, turnNo, items, card, watch, phone, web, webSeen, missed, epoch, ended, sends, inflight,
-  claimed, read, pending, job, holding, cleared, dropped, tray, buzzes, owed, stage, posted, retry>>
+  claimed, read, pending, job, holding, cleared, dropped, tray, buzzes, owed, stage, posted>>
 
 NoWatch == [on |-> FALSE, stopped |-> FALSE, message |-> 0, card |-> FALSE]
 Fresh == [on |-> TRUE, stopped |-> FALSE, message |-> 0, card |-> FALSE]
@@ -44,14 +45,14 @@ Init ==
   /\ phone = "away" /\ web = "away" /\ webSeen = FALSE /\ missed = 0 /\ epoch = 0
   /\ ended = {} /\ sends = <<>> /\ inflight = {}
   /\ claimed = 0 /\ read = 0 /\ pending = 0 /\ job = "idle" /\ holding = 0 /\ cleared = 0 /\ dropped = {}
-  /\ tray = 0 /\ buzzes = <<>> /\ owed = FALSE /\ stage = "none" /\ posted = 0 /\ retry = FALSE
+  /\ tray = 0 /\ buzzes = <<>> /\ owed = FALSE /\ stage = "none" /\ posted = 0
 
 Send(m) ==
   /\ sends' = Append(sends, [msg |-> m, epoch |-> epoch, watched |-> Watching])
   /\ inflight' = inflight \cup {[msg |-> m, via |-> "fcm"], [msg |-> m, via |-> "ws"]}
 
-Phone == UNCHANGED <<claimed, read, pending, job, holding, cleared, dropped, tray, buzzes, owed, stage, posted, retry>>
-Post == UNCHANGED <<stage, posted, retry>>
+Phone == UNCHANGED <<claimed, read, pending, job, holding, cleared, dropped, tray, buzzes, owed, stage, posted>>
+Post == UNCHANGED <<stage, posted>>
 Quiet == UNCHANGED <<ended, sends, inflight>> /\ Phone
 Screens == UNCHANGED <<phone, web, webSeen, missed>>
 
@@ -154,33 +155,41 @@ WorkerFetches ==
 
 Done(p) == /\ holding' = 0 /\ job' = IF p # 0 THEN "queued" ELSE "idle"
 
-\* Under the lock: a superseded run stands down, a read item is consumed, a hidden one is dropped, else the
-\* posting marker is written.
+\* Under the lock: a superseded run stands down; a read, hidden, already posted or already showing item is
+\* consumed without a new post; else the post starts.
 WorkerPosts ==
   /\ holding # 0 /\ stage = "none"
   /\ IF pending # holding
-       THEN Done(pending) /\ UNCHANGED <<pending, dropped, stage, posted, retry>>
-       ELSE IF holding <= read
-         THEN pending' = 0 /\ Done(0) /\ UNCHANGED <<dropped, stage, posted, retry>>
+       THEN Done(pending) /\ UNCHANGED <<pending, dropped, stage, posted>>
+       ELSE IF holding <= read \/ holding <= posted
+         THEN pending' = 0 /\ Done(0) /\ UNCHANGED <<dropped, stage, posted>>
          ELSE IF MacSeesChat
-           THEN pending' = 0 /\ Done(0) /\ dropped' = dropped \cup {holding} /\ UNCHANGED <<stage, posted, retry>>
-           ELSE /\ stage' = "marked" /\ retry' = (posted = holding) /\ posted' = holding
-                /\ UNCHANGED <<pending, holding, job, dropped>>
+           THEN pending' = 0 /\ Done(0) /\ dropped' = dropped \cup {holding} /\ UNCHANGED <<stage, posted>>
+           ELSE IF tray = holding
+             THEN pending' = 0 /\ Done(0) /\ posted' = holding /\ UNCHANGED <<dropped, stage>>
+             ELSE /\ stage' = "marked"
+                  /\ UNCHANGED <<pending, holding, job, dropped, posted>>
   /\ UNCHANGED <<claimed, read, cleared, tray, buzzes, owed>> /\ Still /\ Mac /\ Screens
 
-\* Still under the lock: the notification is posted; a retry of one already showing doesn't alert again.
+\* Still under the lock: the notification is posted with sound and its seq recorded.
 WorkerShows ==
   /\ stage = "marked"
-  /\ stage' = "shown" /\ tray' = holding
-  /\ buzzes' = IF retry /\ tray = holding THEN buzzes ELSE Append(buzzes, [msg |-> holding, watched |-> Watching])
-  /\ UNCHANGED <<claimed, read, pending, job, holding, cleared, dropped, owed, posted, retry>> /\ Still /\ Mac /\ Screens
+  /\ stage' = "shown" /\ tray' = holding /\ posted' = holding
+  /\ buzzes' = Append(buzzes, [msg |-> holding, watched |-> Watching])
+  /\ UNCHANGED <<claimed, read, pending, job, holding, cleared, dropped, owed>> /\ Still /\ Mac /\ Screens
 
 \* Still under the lock: only now is the pending item consumed.
 WorkerConsumes ==
   /\ stage = "shown"
   /\ pending' = IF pending = holding THEN 0 ELSE pending
   /\ stage' = "none" /\ Done(pending')
-  /\ UNCHANGED <<claimed, read, cleared, dropped, tray, buzzes, owed, posted, retry>> /\ Still /\ Mac /\ Screens
+  /\ UNCHANGED <<claimed, read, cleared, dropped, tray, buzzes, owed, posted>> /\ Still /\ Mac /\ Screens
+
+\* He swipes the notification away; its delete intent records the seq as posted.
+YouDismiss ==
+  /\ tray # 0 /\ stage = "none"
+  /\ tray' = 0 /\ posted' = Max(posted, tray)
+  /\ UNCHANGED <<claimed, read, pending, job, holding, cleared, dropped, buzzes, owed, stage>> /\ Still /\ Mac /\ Screens
 
 \* Opening the chat marks read up to the client's newest seq, under the lock, and clears the tray.
 PhoneOpensChat ==
@@ -201,7 +210,15 @@ PhoneAppDies ==
   /\ phone = "away" /\ (holding # 0 \/ claimed # 0 \/ owed)
   /\ holding' = 0 /\ owed' = FALSE /\ stage' = "none"
   /\ job' = IF pending # 0 THEN "queued" ELSE job
-  /\ UNCHANGED <<claimed, read, pending, cleared, dropped, tray, buzzes, posted, retry>>
+  /\ UNCHANGED <<claimed, read, pending, cleared, dropped, tray, buzzes, posted>>
+  /\ UNCHANGED <<phone, web, webSeen, missed>> /\ Still /\ Mac
+
+\* The phone reboots: like the app dying, and the tray is cleared with no record; the boot receiver re-queues.
+PhoneReboots ==
+  /\ phone = "away" /\ tray # 0
+  /\ holding' = 0 /\ owed' = FALSE /\ stage' = "none" /\ tray' = 0
+  /\ job' = IF pending # 0 THEN "queued" ELSE job
+  /\ UNCHANGED <<claimed, read, pending, cleared, dropped, buzzes, posted>>
   /\ UNCHANGED <<phone, web, webSeen, missed>> /\ Still /\ Mac
 
 \* A post in progress takes microseconds under the phone's lock; the model lets no presence change land inside it.
@@ -230,7 +247,8 @@ RenewalMissed ==
 
 Next ==
   \/ YouAskBot \/ BotSays \/ BotPostsCard \/ YouAnswerCard \/ YouPressStop \/ YouWriteAfterStop \/ TurnEnds \/ ChittiRestarts
-  \/ PhoneGets \/ JobQueued \/ WorkerFetches \/ WorkerPosts \/ WorkerShows \/ WorkerConsumes \/ PhoneOpensChat \/ PhoneLeavesChat \/ PhoneAppDies
+  \/ PhoneGets \/ JobQueued \/ WorkerFetches \/ WorkerPosts \/ WorkerShows \/ WorkerConsumes \/ YouDismiss
+  \/ PhoneOpensChat \/ PhoneLeavesChat \/ PhoneAppDies \/ PhoneReboots
   \/ WebOpensChat \/ WebLeavesChat \/ LaptopSleeps \/ LaptopWakes \/ RenewalMissed
 
 \* A turn that ended normally with a new message while he had the chat open nowhere sends exactly one notification,
@@ -266,12 +284,15 @@ TrayShowsNewest ==
 \* What he read by opening the chat on the phone never comes back as a notification.
 ClearedStaysCleared ==
   tray = 0 \/ tray > cleared
+\* Every notification in the tray was announced with sound at least once.
+EveryNotificationBuzzed ==
+  tray # 0 => Count(buzzes, tray) >= 1
 \* Once every copy has arrived and no worker run is owed, the newest message the Mac sent is showing, he has read it,
 \* or it was hidden because he had that chat open.
 NewestAlwaysShows ==
   (inflight = {} /\ holding = 0 /\ job = "idle" /\ ~owed /\ Len(sends) > 0) =>
     LET m == CHOOSE x \in {sends[k].msg : k \in 1..Len(sends)} : \A k \in 1..Len(sends) : sends[k].msg <= x
-    IN m <= cleared \/ m \in dropped \/ tray = m
+    IN m <= cleared \/ m \in dropped \/ tray = m \/ m <= posted
 
 ChartView == <<turn, last # 0, card = "open", phone, web, webSeen, missed, tray # 0, inflight # {} \/ pending # 0 \/ holding # 0>>
 ====
