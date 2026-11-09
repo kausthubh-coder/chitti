@@ -1,16 +1,19 @@
 # State charts
 
-TLA+ models of three flows, checked with TLC through the `statechart` skill. Their charts are in `docs/architecture.html` (sections 7.2, 8.4 and 14.1). Last synced with the code in #120 (handoff restart), #121 (bot resume race) and #122 (handoff reminder before the question was read) on 7 Nov 2026; #111 and #118 after #116 left these flows alone: every rule holds, and every rule fails when the behavior it guards is broken in a scratch copy (the break table below). When runner, card or handoff behavior changes, change the model in the same PR, and move this sync commit.
+TLA+ models of four flows, checked with TLC through the `statechart` skill. Their charts are in `docs/architecture.html` (sections 7.2, 8.4, 14.1 and 16.1). Last synced with the code in #120 (handoff restart), #121 (bot resume race) and #122 (handoff reminder before the question was read) on 7 Nov 2026; #111 and #118 after #116 left these flows alone: every rule holds, and every rule fails when the behavior it guards is broken in a scratch copy (the break table below). `reconnect/` was added on 9 Nov 2026 with the one-message catch-up. When runner, card, handoff or reconnect behavior changes, change the model in the same PR, and move this sync commit.
 
 | Folder | Flow | Models this code | Rules |
 | --- | --- | --- | --- |
 | `bot/` | a bot at work, take-overs, Stop, restarts | `bots/runner.ts` (send, drain, startManager, abortAll, waitForMac, resume, stop, pickUp); `screen.take`, `screen.give`, `turn.stop` and startup in `app.ts` | StaysStillWhileYouDrive, ManagerHearsAboutCutOffWork, StopMeansStop, FinishedWorkReports, MessagesArrive, OnlyStopDrops |
 | `card/` | one card from posted to closed | `cards/cards.ts` (ask, release, deliver), `card.answer`, `turn.stop`, `screen.*` and startup in `app.ts`, `endedCards()`, the draft re-read in `connections/gatewayTools.ts` | NoDeadCards, SendsOnlyWhatYouSaw, SendsOnlyOnApproval |
 | `handoff/` | one bot asking another | `handoff/handoffTools.ts` (ask_bot, reply_bot, followUpHandoffs, restarted), `handoff.*` in `state.logic.ts`, `openHandoffs()`, the runner's durable queue and pauses, startup in `app.ts` (resume, pickUp, then `restarted()` for bots not running). It counts every note to errands and every reminder to school, and tracks questions still waiting in school's queue; `Handoff-chart.cfg` draws the chart with a `VIEW` and checks no rules | NoStuckQuestion, BotCanStillAsk, AnswerReachesAsker, ReminderGetsATurn, ReminderAfterQuestion |
+| `reconnect/` | an app away, back, caught up, live | the `hello` case in `http/server.ts` (catchup, snapshot, then live `event`s), the `catchup`, `snapshot` and `event` cases in `packages/core/src/client.ts`, `onEvents` in `apps/android/src/features/notifications/notifications.ts` and `newAlerts` in `packages/core/src/notify.logic.ts`. One card, one phone; a snapshot acts like a catch-up. `Reconnect-chart.cfg` draws the chart with up to 2 events and checks every rule | ShowsLiveStateOnOpen, NothingLost, NoStaleAlert, FreshCardAlerts |
 
 Each folder has the TLA+ model and config, `view.ts` (the chart's labels), and the last `chart.mmd` and `report.md`. Paths are under `apps/server/src/`.
 
 The bot model counts every message and report: when it is made, when the manager hears it, while it waits, and when Stop drops it. Its 11,944 states are too many to draw, so `BotAtWork-chart.cfg` draws the chart with a TLC `VIEW` that merges states differing only in those counts. That run explores fewer states than the full one, so it is for drawing only and checks no rules. `BotAtWork.cfg` checks all of them.
+
+The reconnect model leaves out: several cards or bots, streaming text and captions, the Android app's first snapshot after a cold start (it marks everything there as already told), reconnect timers, and a socket that stays open while the app is hidden (events then arrive live while nothing is drawn).
 
 Not covered: Stop pressed with no turn running (Android shows Stop while a bot is talking to another or on a call; the server still clears the queue and held reports, and the model allows Stop only during a turn), several workers at once and the 2-minute report hold, usage-limit switches, idle compaction, calls, timing, a coding thread as the asker of a handoff (`ask_cto`, #112), and the gap of a few milliseconds between the draft re-read and the Gmail send.
 
@@ -21,6 +24,8 @@ Load the `statechart` skill first. Then, from the flow's folder, with a new `--o
 ```sh
 ~/.claude/skills/statechart/scripts/statechart BotAtWork.tla --config BotAtWork.cfg --view view.ts --out /tmp/bot-check
 ~/.claude/skills/statechart/scripts/statechart BotAtWork.tla --config BotAtWork-chart.cfg --view view.ts --out /tmp/bot-chart
+~/.claude/skills/statechart/scripts/statechart Reconnect.tla --config Reconnect.cfg --view view.ts --out /tmp/reconnect-check
+~/.claude/skills/statechart/scripts/statechart Reconnect.tla --config Reconnect-chart.cfg --view view.ts --out /tmp/reconnect-chart
 ```
 
 ## Prove a rule can still fail
@@ -48,10 +53,14 @@ A rule that always holds proves nothing if the model can no longer break it. Aft
 | SendsOnlyWhatYouSaw | `YouApprove` sends without checking `draftChanged` | SendsOnlyWhatYouSaw |
 | SendsOnlyOnApproval | `YouDecline` sends: `outcome' = IF waiter THEN "sent" ELSE "told"` | SendsOnlyOnApproval |
 | SendsOnlyOnApproval | `TimesOut` sends an approval: `outcome' = IF kind = "gate" THEN "sent" ELSE outcome` | SendsOnlyOnApproval |
+| ShowsLiveStateOnOpen, NoStaleAlert | `hello` replays missed events one at a time, as before 9 Nov: `Missed == [i \in 1..(Len(log) - seen) |-> <<"event", seen + i, seen + i>>]` | ShowsLiveStateOnOpen, NoStaleAlert |
+| NoStaleAlert | the phone buzzes without the one-minute window: `buzz == CardOpen(shown) /\ ~alerted` | NoStaleAlert |
+| FreshCardAlerts | the phone buzzes only when the card is the newest item, as `onEvents` did before 9 Nov: `buzz == Len(shown) > 0 /\ shown[Len(shown)] = "card" /\ fresh /\ ~alerted` | FreshCardAlerts |
+| NothingLost | `hello` reads the log and subscribes in two steps: `ServerHello` sets `conn' = "reading"`, and a new `ServerSubscribes` sets `"reading"` to `"up"` | NothingLost, FreshCardAlerts |
 
 ## Replay the bugs
 
-`replay.ts` drives the real server with fake models. Each bug test asserts the correct behavior, so it fails until the bug is fixed, and the `CONTROL` test passes. Every bug it found is fixed. Their tests live in `apps/server/src/app.test.ts` and `handoff/followUp.test.ts`, named after their rule. Only the `CONTROL` test is left here. The file isn't named `.test.ts`, so `bun run check` skips it. When you fix a bug, move its test into the server's tests.
+`replay.ts` drives the real server with fake models. Each bug test asserts the correct behavior, so it fails until the bug is fixed, and the `CONTROL` test passes. Every bug it found is fixed. Their tests live in `apps/server/src/app.test.ts` and `handoff/followUp.test.ts`, named after their rule. The reconnect model's paths replay through the real client in `packages/core/src/client.test.ts` (tests named NoStaleAlert and FreshCardAlerts) and `apps/server/src/http/server.test.ts`. Only the `CONTROL` test is left here. The file isn't named `.test.ts`, so `bun run check` skips it. When you fix a bug, move its test into the server's tests.
 
 Run tests one at a time, because a leftover turn from one test breaks the next:
 

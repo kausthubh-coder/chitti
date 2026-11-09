@@ -7,7 +7,7 @@ import { constants, gunzipSync, inflateRawSync } from "node:zlib";
 import type { ServerMessage } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
-import { startHttp } from "./server.ts";
+import { REPLAY_LIMIT, startHttp } from "./server.ts";
 import { trustLocal } from "./whoIs.ts";
 
 const running: { stop: () => void; close: () => Promise<void> }[] = [];
@@ -125,4 +125,66 @@ test("the web app's scripts reach a browser gzipped and cached for good, and unc
 
   const weighted = await fetch(url, { headers: { "accept-encoding": "br;q=1, gzip;q=0.5" }, decompress: false });
   expect(weighted.headers.get("content-encoding")).toBe("gzip");
+});
+
+function listen(port: number, after: number) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  const heard: ServerMessage[] = [];
+  let answered: () => void = () => {};
+  ws.onmessage = (e) => {
+    const message = JSON.parse(String(e.data)) as ServerMessage;
+    if (message.type === "receipt") answered();
+    else heard.push(message);
+  };
+  const ready = new Promise<void>((resolve) => {
+    answered = resolve;
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: "hello", after }));
+      ws.send(
+        JSON.stringify({ type: "command", commandId: "ready-check", command: { type: "turn.stop", botId: "x" } }),
+      );
+    };
+  });
+  const until = async (count: number) => {
+    const deadline = Date.now() + 5_000;
+    while (heard.length < count && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    return heard;
+  };
+  return { ready, until, close: () => ws.close() };
+}
+
+const note = (id: string) => ({
+  type: "item.added" as const,
+  item: { kind: "note" as const, id, botId: "writer", at: 1, text: `note ${id}` },
+});
+
+test("an app that comes back after missed events gets them as one catch-up, then each new event live", async () => {
+  const { port, chitti } = boot();
+  chitti.log.append(note("n1"), note("n2"));
+  const seen = chitti.log.state().seq;
+  chitti.log.append(note("n3"), note("n4"), note("n5"));
+  const app = listen(port, seen);
+  await app.ready;
+  expect(await app.until(1)).toEqual([{ type: "catchup", events: chitti.log.since(seen) }]);
+
+  chitti.log.append(note("n6"));
+  const [, live] = await app.until(2);
+  expect(live).toEqual({ type: "event", event: chitti.log.since(chitti.log.state().seq - 1)[0]! });
+  app.close();
+
+  const current = listen(port, chitti.log.state().seq);
+  await current.ready;
+  chitti.log.append(note("n7"));
+  expect(await current.until(1)).toEqual([{ type: "event", event: chitti.log.since(chitti.log.state().seq - 1)[0]! }]);
+  current.close();
+});
+
+test("an app that missed more than the replay limit gets the whole state in one snapshot", async () => {
+  const { port, chitti } = boot();
+  chitti.log.append(note("n0"));
+  chitti.log.append(...Array.from({ length: REPLAY_LIMIT + 1 }, (_, i) => note(`m${i}`)));
+  const app = listen(port, 1);
+  await app.ready;
+  expect(await app.until(1)).toEqual([{ type: "snapshot", state: chitti.log.state() }]);
+  app.close();
 });

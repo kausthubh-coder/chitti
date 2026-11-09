@@ -336,3 +336,22 @@ export function replyAlertFor(state: AppState, item: ChatItem): ReplyPayload | n
     path: `/b/${item.botId}`,
   };
 }
+
+export const ALERT_WINDOW_MS = 60_000;
+
+export type NewAlerts = { cards: ChatItemOf<"card">[]; replies: ChatItemOf<"bot">[] };
+
+export function newAlerts(state: AppState, told: ReadonlySet<string>, now: number): NewAlerts {
+  const since = now - ALERT_WINDOW_MS;
+  const cards: ChatItemOf<"card">[] = [];
+  const replies: ChatItemOf<"bot">[] = [];
+  for (const s of Object.values(state.bots)) {
+    const card = openCard(s);
+    if (card && card.at > since && !told.has(card.id)) cards.push(card);
+    for (let i = s.items.length - 1; i >= 0 && s.items[i]!.at > since; i--) {
+      const item = s.items[i]!;
+      if (item.kind === "bot" && item.replyTo && !told.has(item.id)) replies.unshift(item);
+    }
+  }
+  return { cards, replies };
+}

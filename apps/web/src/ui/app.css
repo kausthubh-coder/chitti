@@ -1103,6 +1103,16 @@ html {
   line-height: 1;
   animation: cx-pop 260ms var(--out);
 }
+.cx .rx.still {
+  animation: none;
+}
+@media (max-width: 640px) {
+  .cx .rx::after {
+    content: "";
+    position: absolute;
+    inset: -9px -8px;
+  }
+}
 .cx .mrow.me .rx {
   right: auto;
   left: -10px;

@@ -1,0 +1,34 @@
+---
+title: "Coming back to the app: away, caught up, live"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: away
+    lg1: back
+    lg2: live
+  }
+  class lg0 tan
+  class lg1 orange
+  class lg2 teal
+  s0: Live: screen shows Chitti now
+  s1: Live: new events on their way
+  s2: Away: screen frozen at what you last saw
+  s3: Back: hello on its way
+  s4: Catch-up on its way
+  [*] --> s0
+  s0 --> s1: the bot replies or the bot posts a card or the card is answered or closes
+  s0 --> s2: the app closes or loses the network
+  s1 --> s2: the app closes or loses the network
+  s1 --> s0: the screen shows a live event
+  s2 --> s3: you open or refocus the app
+  s3 --> s0: Chitti sends nothing [nothing missed]
+  s3 --> s2: the app closes or loses the network
+  s3 --> s4: Chitti sends what you missed
+  s4 --> s2: the app closes or loses the network
+  s4 --> s0: the screen jumps to now
+  s4 --> s1: the screen jumps to now
+  class s0 teal
+  class s1 teal
+  class s2 tan
+  class s3 orange
+  class s4 orange

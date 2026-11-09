@@ -782,6 +782,7 @@ export type Receipt = { commandId: string; ok: true } | { commandId: string; ok:
 
 export type ServerMessage =
   | { type: "snapshot"; state: AppState }
+  | { type: "catchup"; events: ChittiEvent[] }
   | { type: "event"; event: ChittiEvent }
   | { type: "live"; live: Live | { botId: string; itemId: string; text: null } }
   | { type: "receipt"; receipt: Receipt }

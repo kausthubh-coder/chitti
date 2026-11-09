@@ -1,6 +1,5 @@
-import { needsHim } from "@chitti/core/chat.logic";
 import type { ChittiClient } from "@chitti/core/client";
-import { activityData, activityFor, alertData, alertFor, replyAlertFor } from "@chitti/core/notify.logic";
+import { activityData, activityFor, alertData, alertFor, newAlerts, replyAlertFor } from "@chitti/core/notify.logic";
 import type { ChatItem } from "@chitti/core/protocol";
 import * as Device from "expo-constants";
 import { randomUUID } from "expo-crypto";
@@ -100,34 +99,25 @@ function onEvents(
   onReply: (item: ChatItem) => void,
 ) {
   let seq = client.getSnapshot().state.seq;
-  const replied = new Set<string>();
+  const told = new Set<string>();
   let firstSnapshot = true;
   return client.subscribe(() => {
     const { state } = client.getSnapshot();
     if (state.seq === seq) return;
+    seq = state.seq;
     if (firstSnapshot) {
       firstSnapshot = false;
-      seq = state.seq;
-      for (const s of Object.values(state.bots)) for (const item of s.items) replied.add(item.id);
+      for (const s of Object.values(state.bots)) for (const item of s.items) told.add(item.id);
       return;
     }
-    const before = seq;
-    seq = state.seq;
-    for (const s of Object.values(state.bots)) {
-      const last = s.items.at(-1);
-      if (
-        last?.kind === "card" &&
-        !last.answer &&
-        needsHim(last.card) &&
-        last.at > Date.now() - 60_000 &&
-        state.seq > before
-      )
-        onCard(s.bot.id);
-      for (const item of s.items.slice(-3))
-        if (item.kind === "bot" && item.replyTo && item.at > Date.now() - 60_000 && !replied.has(item.id)) {
-          replied.add(item.id);
-          onReply(item);
-        }
+    const fresh = newAlerts(state, told, Date.now());
+    for (const card of fresh.cards) {
+      told.add(card.id);
+      onCard(card.botId);
+    }
+    for (const item of fresh.replies) {
+      told.add(item.id);
+      onReply(item);
     }
     onChange();
   });
