@@ -6,6 +6,7 @@ interface InboxStore {
   fun long(key: String): Long
   fun string(key: String): String?
   fun write(values: Map<String, Any?>)
+  fun keys(): Set<String>
 }
 
 class ChittiInbox(private val store: InboxStore) {
@@ -17,42 +18,52 @@ class ChittiInbox(private val store: InboxStore) {
 
   private fun handled(botId: String) = maxOf(store.long("claimed:$botId"), store.long("read:$botId"))
 
+  private fun clearPending(bot: String) =
+    store.write(mapOf("pending:$bot:item" to null, "pending:$bot:name" to null, "pending:$bot:seq" to null))
+
   fun claim(item: Item, onChat: Boolean): Boolean = locked(item.botId) {
     val bot = item.botId
-    if (item.seq <= handled(bot)) return@locked false
-    if (onChat) {
+    if (item.seq > handled(bot) && onChat) {
       store.write(mapOf("claimed:$bot" to item.seq, "read:$bot" to item.seq))
-      return@locked false
-    }
-    store.write(
-      mapOf(
-        "claimed:$bot" to item.seq,
-        "pending:$bot:item" to item.itemId,
-        "pending:$bot:name" to item.name,
-        "pending:$bot:seq" to item.seq,
+      if (store.long("pending:$bot:seq") <= item.seq) clearPending(bot)
+    } else if (item.seq > handled(bot)) {
+      store.write(
+        mapOf(
+          "claimed:$bot" to item.seq,
+          "pending:$bot:item" to item.itemId,
+          "pending:$bot:name" to item.name,
+          "pending:$bot:seq" to item.seq,
+        )
       )
-    )
-    true
+    }
+    store.string("pending:$bot:item") != null
   }
+
+  fun pendingBots(): List<String> =
+    store.keys().filter { it.startsWith("pending:") && it.endsWith(":item") }.map { it.removePrefix("pending:").removeSuffix(":item") }
 
   fun pending(botId: String): Item? = locked(botId) {
     val itemId = store.string("pending:$botId:item") ?: return@locked null
     Item(botId, itemId, store.string("pending:$botId:name") ?: botId, store.long("pending:$botId:seq"))
   }
 
-  fun publish(item: Item, hidden: () -> Boolean, post: () -> Unit): Boolean = locked(item.botId) {
+  fun publish(item: Item, hidden: () -> Boolean, post: (retry: Boolean) -> Unit): Boolean = locked(item.botId) {
     val bot = item.botId
     if (store.string("pending:$bot:item") != item.itemId) return@locked false
-    store.write(mapOf("pending:$bot:item" to null, "pending:$bot:name" to null, "pending:$bot:seq" to null))
-    if (item.seq <= store.long("read:$bot") || hidden()) return@locked false
-    post()
+    if (item.seq <= store.long("read:$bot") || hidden()) {
+      clearPending(bot)
+      return@locked false
+    }
+    val retry = store.long("posting:$bot") == item.seq
+    if (!retry) store.write(mapOf("posting:$bot" to item.seq))
+    post(retry)
+    clearPending(bot)
     true
   }
 
   fun read(botId: String, seq: Long, cancel: () -> Unit) = locked(botId) {
     if (seq > store.long("read:$botId")) store.write(mapOf("read:$botId" to seq))
-    if (store.long("pending:$botId:seq") <= seq)
-      store.write(mapOf("pending:$botId:item" to null, "pending:$botId:name" to null, "pending:$botId:seq" to null))
+    if (store.long("pending:$botId:seq") <= seq) clearPending(botId)
     cancel()
   }
 

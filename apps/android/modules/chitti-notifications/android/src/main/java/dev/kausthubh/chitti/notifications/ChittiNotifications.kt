@@ -50,6 +50,7 @@ object ChittiNotifications {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("server", server).putString("scheme", scheme).apply()
     channels(context)
     watchStarts(context.applicationContext)
+    resumeMessages(context.applicationContext)
   }
 
   @Volatile private var watchingStarts = false
@@ -268,6 +269,7 @@ object ChittiNotifications {
       val made = ChittiInbox(object : InboxStore {
         override fun long(key: String) = prefs.getLong(key, 0L)
         override fun string(key: String) = prefs.getString(key, null)
+        override fun keys(): Set<String> = prefs.all.keys
         override fun write(values: Map<String, Any?>) {
           val edit = prefs.edit()
           for ((key, value) in values) when (value) {
@@ -293,6 +295,10 @@ object ChittiNotifications {
     val seq = data["seq"]?.toLongOrNull() ?: return
     val item = ChittiInbox.Item(botId, itemId, data["bot_name"]?.takeIf { it.isNotBlank() } ?: botId, seq)
     if (inbox(context).claim(item, onChat(botId))) ChittiMessageWorker.enqueue(context, botId)
+  }
+
+  fun resumeMessages(context: Context) {
+    for (botId in inbox(context).pendingBots()) ChittiMessageWorker.enqueue(context, botId)
   }
 
   fun postNewest(context: Context, botId: String) {
@@ -338,8 +344,8 @@ object ChittiNotifications {
       .setGroup("chitti-messages")
       .setContentIntent(openIntent(context, "/b/$botId", code))
       .addAction(reply)
-    inbox.publish(item, hidden = { notice?.optBoolean("watching") == true || onChat(botId) }) {
-      notify(context, MESSAGE_TAG, code, builder)
+    inbox.publish(item, hidden = { notice?.optBoolean("watching") == true || onChat(botId) }) { retry ->
+      notify(context, MESSAGE_TAG, code, builder.setOnlyAlertOnce(retry))
     }
   }
 

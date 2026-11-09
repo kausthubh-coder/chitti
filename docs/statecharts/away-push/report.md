@@ -1,6 +1,6 @@
 # AwayPush
 
-TLC reached 2,202,276 states, more than the chart budget of 500, so the command wrote no chart.mmd.
+TLC reached 6,374,138 states, more than the chart budget of 500, so the command wrote no chart.mmd.
 
 ## Rules that hold
 AwayHearsDone, OneBuzzPerTurn, StaleWatchExpires, NoBuzzWhileWatching, OneNotificationPerItem, NoRepeatAfterRestart, NoPushOnStop, OnlyMessagesNotify, TrayShowsNewest, ClearedStaysCleared, NewestAlwaysShows, NoDeadlock
@@ -38,4 +38,7 @@ Each edit is made in a scratch copy of `AwayPush.tla` and checked with `AwayPush
 - 18 BREAKS NewestAlwaysShows        | S5: an older caller cancels the newer run, as REPLACE did: WorkerPosts ends with job' = "idle"
 - 19 BREAKS NewestAlwaysShows        | S6: opening the chat on a phone clock ahead of the Mac's: read' = Max(read, Len(items) + 1)
 - 20 BREAKS ClearedStaysCleared      | S6: opening the chat on a phone clock behind the Mac's: read' = Max(read, Len(items) - 1)
+- 21 BREAKS NewestAlwaysShows        | S7: a claim saved before its job was queued is lost when the app dies: no resume on start and a duplicate copy doesn't queue a run
+- 22 BREAKS NewestAlwaysShows        | S7: the pending item is consumed before the post lands, as 2d326ce did: pending' = 0 when the marker is written
+- 23 BREAKS OneNotificationPerItem   | S7: a retry after the app died alerts again: IF FALSE in place of IF retry /\ tray = holding
 - all break
