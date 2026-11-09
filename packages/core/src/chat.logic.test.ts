@@ -74,6 +74,16 @@ test("the New divider goes before the first thing he hasn't read that he didn't 
   expect(firstUnread(items, 0)).toBeNull();
 });
 
+test("New never sits above something the chat doesn't show, like a stopped turn's hidden steps", () => {
+  const items: ChatItem[] = [
+    { kind: "user", id: "a", botId: "x", at: 20, text: "from my phone" },
+    { kind: "steps", id: "b", botId: "x", at: 21, steps: [{ kind: "think", title: "thinking" }], open: false },
+  ];
+  expect(firstUnread(items, 15)).toBeNull();
+  const reply = { kind: "bot" as const, id: "c", botId: "x", at: 30, text: "done", harness: null };
+  expect(firstUnread([...items, reply], 15)).toBe("c");
+});
+
 test("the line above a reply says who answered whom", () => {
   expect(replyLabel("you", "inbox")).toBe("You replied to inbox");
   expect(replyLabel("you", "you")).toBe("You replied to yourself");

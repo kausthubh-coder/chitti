@@ -192,9 +192,16 @@ export function reactionGroups(reactions: readonly Reaction[] | undefined): Reac
 
 export const myReaction = (item: Talk) => item.reactions?.find((r) => r.by === HUMAN)?.emoji ?? null;
 
+function showsAsNew(item: ChatItem) {
+  if (item.kind === "user") return false;
+  if (item.kind === "steps") return item.steps.some((step) => step.kind === "you");
+  if (item.kind === "card") return item.card.type !== "watch";
+  return true;
+}
+
 export function firstUnread(items: readonly ChatItem[], readAt: number): string | null {
   if (!readAt) return null;
-  const first = items.find((i) => i.at > readAt && i.kind !== "user");
+  const first = items.find((i) => i.at > readAt && showsAsNew(i));
   return first ? first.id : null;
 }
 
