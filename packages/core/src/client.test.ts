@@ -234,3 +234,20 @@ test("the chat he has open is told to the Mac once, again after a reconnect, and
   expect(notices).toEqual([{ chitti_kind: "message", bot_id: "inbox", item_id: "m1", bot_name: "inbox" }]);
   client.close();
 });
+
+test("while a chat stays open the client keeps telling the Mac, so a laptop that sleeps without closing goes stale", async () => {
+  FakeSocket.all = [];
+  const client = createClient({ url: "ws://x/ws", socket: () => new FakeSocket(), retryMs: () => 0, renewMs: 5 });
+  const socket = FakeSocket.all[0]!;
+  socket.open();
+  client.onChat("school");
+  await new Promise((r) => setTimeout(r, 30));
+  const told = socket.sent.map((s) => JSON.parse(s)).filter((m) => m.type === "presence");
+  expect(told.length).toBeGreaterThanOrEqual(3);
+  expect(new Set(told.map((m) => m.botId))).toEqual(new Set(["school"]));
+  client.onChat(null);
+  const after = socket.sent.length;
+  await new Promise((r) => setTimeout(r, 30));
+  expect(socket.sent.slice(after).map((s) => JSON.parse(s))).toEqual([]);
+  client.close();
+});

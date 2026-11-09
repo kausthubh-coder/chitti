@@ -3,6 +3,7 @@ package dev.kausthubh.chitti.notifications
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import androidx.core.app.RemoteInput
 import org.json.JSONObject
 
 class ChittiActionReceiver : BroadcastReceiver() {
@@ -11,6 +12,8 @@ class ChittiActionReceiver : BroadcastReceiver() {
     const val ACTION_USE_CODE = "dev.kausthubh.chitti.USE_CODE"
     const val ACTION_DECLINE_CALL = "dev.kausthubh.chitti.DECLINE_CALL"
     const val ACTION_HANG_UP = "dev.kausthubh.chitti.HANG_UP"
+    const val ACTION_REPLY = "dev.kausthubh.chitti.REPLY"
+    const val REPLY_KEY = "reply"
   }
 
   override fun onReceive(context: Context, intent: Intent) {
@@ -26,6 +29,21 @@ class ChittiActionReceiver : BroadcastReceiver() {
       Thread {
         try {
           ChittiCalls.command(context.applicationContext, "call.decline", botId, callId)
+        } finally {
+          pending.finish()
+        }
+      }.start()
+      return
+    }
+    if (intent.action == ACTION_REPLY) {
+      val botId = intent.getStringExtra("bot_id") ?: return
+      val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY_KEY)?.toString()?.trim().orEmpty()
+      if (text.isEmpty()) return
+      val app = context.applicationContext
+      val pending = goAsync()
+      Thread {
+        try {
+          ChittiNotifications.replied(app, botId, ChittiNotifications.reply(app, botId, text))
         } finally {
           pending.finish()
         }

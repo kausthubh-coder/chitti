@@ -6,10 +6,10 @@ import type { Card } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
-import { createPresence } from "./presence.ts";
+import { createPresence, PRESENCE_TTL_MS } from "./presence.ts";
 import { ACTIVITY_DEBOUNCE_MS, startPush } from "./push.ts";
 
-function pushRig() {
+function pushRig(now: () => number = Date.now) {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
   log.append({
     type: "bot.created",
@@ -31,7 +31,7 @@ function pushRig() {
   });
   const sent: Record<string, string>[] = [];
   const overSocket: Record<string, string>[] = [];
-  const presence = createPresence();
+  const presence = createPresence(now);
   presence.onNotify((data) => overSocket.push(data));
   const push = startPush(
     log,
@@ -46,6 +46,7 @@ function pushRig() {
     presence,
   );
   const messages = () => sent.filter((d) => d.chitti_kind === "message");
+  const alerts = () => sent.filter((d) => d.chitti_kind === "alert").map((d) => d.item_id);
   const said = (id: string, text: string, replyTo?: { id: string; from: string; text: string }) =>
     log.append({
       type: "item.added",
@@ -66,7 +67,7 @@ function pushRig() {
     push.stop();
     log.close();
   };
-  return { log, presence, messages, overSocket, said, turn, ended, done };
+  return { log, presence, messages, alerts, overSocket, said, turn, ended, done };
 }
 
 const message = (itemId: string) => ({
@@ -106,6 +107,28 @@ test("OneNotificationPerItem: a reply to his message buzzes once, when the turn 
   rig.done();
 });
 
+test("OneBuzzPerTurn: a turn that leaves a card waiting on him buzzes once, for the card, not again for its message", async () => {
+  const rig = pushRig();
+  rig.turn("t1");
+  rig.log.append({
+    type: "item.added",
+    item: {
+      kind: "card",
+      id: "c1",
+      botId: "inbox",
+      at: Date.now(),
+      answer: null,
+      card: { type: "question", prompt: "Unsubscribe from which?", options: [{ key: "a", label: "Gap" }] },
+    },
+  });
+  rig.said("m1", "The question is up for him.");
+  rig.ended("t1");
+  await Bun.sleep(10);
+  expect(rig.messages()).toEqual([]);
+  expect(rig.alerts()).toEqual(["c1"]);
+  rig.done();
+});
+
 test("OnlyMessagesNotify: a turn that only posted a card, or only answered another bot, adds no message buzz", async () => {
   const rig = pushRig();
   rig.turn("t1");
@@ -139,6 +162,28 @@ test("NoBuzzWhileWatching: no buzz while any app has that bot's chat on screen; 
   rig.said("m1", "Done.");
   rig.ended("t1");
   rig.presence.set(web, null);
+  rig.turn("t2");
+  rig.said("m2", "Done again.");
+  rig.ended("t2");
+  await Bun.sleep(10);
+  expect(rig.messages()).toEqual([message("m2")]);
+  rig.done();
+});
+
+test("StaleWatchExpires: a laptop that sleeps with the chat open stops hiding finished work once it misses its renewals", async () => {
+  let clock = 1_000_000;
+  const rig = pushRig(() => clock);
+  const laptop = {};
+  const phone = {};
+  rig.presence.set(laptop, "inbox");
+  rig.presence.set(phone, "inbox");
+  clock += PRESENCE_TTL_MS - 1_000;
+  rig.presence.set(phone, "inbox");
+  rig.turn("t1");
+  rig.said("m1", "Done.");
+  rig.ended("t1");
+  rig.presence.set(phone, null);
+  clock += 2_000;
   rig.turn("t2");
   rig.said("m2", "Done again.");
   rig.ended("t2");

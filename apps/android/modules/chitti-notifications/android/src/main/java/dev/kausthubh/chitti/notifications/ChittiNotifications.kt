@@ -15,6 +15,12 @@ import android.text.Spanned
 import android.text.style.StyleSpan
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
+import androidx.core.app.RemoteInput
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import org.json.JSONArray
@@ -27,7 +33,8 @@ object ChittiNotifications {
   private const val PREFS = "chitti-notifications"
   const val CHANNEL_ALERTS = "chitti-alerts"
   const val CHANNEL_ACTIVITY = "chitti-activity"
-  const val CHANNEL_MESSAGES = "chitti-replies"
+  const val CHANNEL_MESSAGES = "chitti-messages"
+  private const val OLD_CHANNEL_MESSAGES = "chitti-replies"
   const val ACTIVITY_ID = 7301
   private const val ACTIVITY_TAG = "chitti-activity"
   private const val ALERT_TAG = "chitti-alert"
@@ -35,13 +42,26 @@ object ChittiNotifications {
   private const val MESSAGE_FALLBACK = "Finished something. Tap to see what it said."
 
   @Volatile var botOnScreen: String? = null
-  private val handledMessages = LinkedHashSet<String>()
-  private val newestMessage = java.util.concurrent.ConcurrentHashMap<String, Long>()
+  private const val MESSAGE_PREFS = "chitti-messages"
+  private val messageLock = Any()
   @Volatile var latestActivity: android.app.Notification? = null
 
   fun configure(context: Context, server: String, scheme: String) {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("server", server).putString("scheme", scheme).apply()
     channels(context)
+    watchStarts(context.applicationContext)
+  }
+
+  @Volatile private var watchingStarts = false
+
+  private fun watchStarts(app: Context) {
+    if (watchingStarts) return
+    watchingStarts = true
+    handler.post {
+      ProcessLifecycleOwner.get().lifecycle.addObserver(
+        LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_START) botOnScreen?.let { onScreen(app, it) } }
+      )
+    }
   }
 
   private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -56,8 +76,9 @@ object ChittiNotifications {
         description = "A bot needs you: an approval, a question, or help on the Mac"
       }
     )
+    manager.deleteNotificationChannel(OLD_CHANNEL_MESSAGES)
     manager.createNotificationChannel(
-      NotificationChannel(CHANNEL_MESSAGES, "Messages", NotificationManager.IMPORTANCE_DEFAULT).apply {
+      NotificationChannel(CHANNEL_MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH).apply {
         description = "A bot finished something or replied to you while you were away"
       }
     )
@@ -244,40 +265,98 @@ object ChittiNotifications {
     val botId = data["bot_id"] ?: return
     val itemId = data["item_id"] ?: return
     val at = data["updated_at"]?.toLongOrNull() ?: 0L
-    synchronized(handledMessages) {
-      if (at < (newestMessage[botId] ?: 0L) || !handledMessages.add(itemId)) return
-      if (handledMessages.size > 200) handledMessages.remove(handledMessages.first())
-      newestMessage[botId] = at
-    }
+    if (!claimMessage(context, botId, itemId, at)) return
     if (appInForeground() && botOnScreen == botId) return
-    val name = data["bot_name"]?.takeIf { it.isNotBlank() } ?: botId
-    val app = context.applicationContext
-    Thread {
-      val notice = fetchNotice(app, botId, itemId)
-      if (notice?.optBoolean("watching") == true) return@Thread
-      if (appInForeground() && botOnScreen == botId) return@Thread
-      if (newestMessage[botId] != at) return@Thread
-      val title = notice?.optString("title")?.takeIf { it.isNotBlank() } ?: name
-      val body = notice?.optString("body")?.takeIf { it.isNotBlank() } ?: MESSAGE_FALLBACK
-      val face = Face.parse(notice?.optString("face")) ?: Face("blue", 0, "done")
-      val code = botId.hashCode()
-      val builder = NotificationCompat.Builder(app, CHANNEL_MESSAGES)
-        .setSmallIcon(R.drawable.chitti_mark)
-        .setLargeIcon(ChittiFaces.face(face, 192, null))
-        .setContentTitle(title)
-        .setContentText(body)
-        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-        .setAutoCancel(true)
-        .setGroup("chitti-messages")
-        .setContentIntent(openIntent(app, "/b/$botId", code))
-      notify(app, MESSAGE_TAG, code, builder)
-    }.start()
+    ChittiMessageWorker.enqueue(context, botId, itemId, data["bot_name"]?.takeIf { it.isNotBlank() } ?: botId, at)
+  }
+
+  private fun messagePrefs(context: Context) = context.getSharedPreferences(MESSAGE_PREFS, Context.MODE_PRIVATE)
+
+  private fun claimMessage(context: Context, botId: String, itemId: String, at: Long): Boolean = synchronized(messageLock) {
+    val prefs = messagePrefs(context)
+    if (at < prefs.getLong("at:$botId", 0L) || prefs.getString("item:$botId", null) == itemId) return false
+    prefs.edit().putLong("at:$botId", at).putString("item:$botId", itemId).commit()
+    true
+  }
+
+  fun postMessage(context: Context, botId: String, itemId: String, name: String, at: Long) {
+    channels(context)
+    val notice = fetchNotice(context, botId, itemId)
+    if (notice?.optBoolean("watching") == true) return
+    if (appInForeground() && botOnScreen == botId) return
+    if (messagePrefs(context).getLong("at:$botId", 0L) != at) return
+    val title = notice?.optString("title")?.takeIf { it.isNotBlank() } ?: name
+    val body = notice?.optString("body")?.takeIf { it.isNotBlank() } ?: MESSAGE_FALLBACK
+    val face = ChittiFaces.face(Face.parse(notice?.optString("face")) ?: Face("blue", 0, "done"), 192, null)
+    val code = botId.hashCode()
+    val bot = Person.Builder().setKey("bot-$botId").setName(title).setIcon(IconCompat.createWithBitmap(face)).setImportant(true).build()
+    val shortcut = "bot-$botId"
+    ShortcutManagerCompat.pushDynamicShortcut(
+      context,
+      ShortcutInfoCompat.Builder(context, shortcut)
+        .setShortLabel(title)
+        .setLongLived(true)
+        .setPerson(bot)
+        .setIcon(IconCompat.createWithBitmap(face))
+        .setIntent(Intent(Intent.ACTION_VIEW, Uri.parse("${scheme(context)}://b/$botId")).setPackage(context.packageName))
+        .build(),
+    )
+    val reply = NotificationCompat.Action.Builder(
+      0,
+      "Reply",
+      actionIntent(context, ChittiActionReceiver.ACTION_REPLY, botId, "", code + 1, mutable = true) {},
+    )
+      .addRemoteInput(RemoteInput.Builder(ChittiActionReceiver.REPLY_KEY).setLabel("Reply to $title").build())
+      .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+      .setShowsUserInterface(false)
+      .build()
+    val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+      .setSmallIcon(R.drawable.chitti_mark)
+      .setStyle(
+        NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
+          .addMessage(NotificationCompat.MessagingStyle.Message(body, System.currentTimeMillis(), bot))
+      )
+      .setShortcutId(shortcut)
+      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setAutoCancel(true)
+      .setGroup("chitti-messages")
+      .setContentIntent(openIntent(context, "/b/$botId", code))
+      .addAction(reply)
+    notify(context, MESSAGE_TAG, code, builder)
+  }
+
+  fun reply(context: Context, botId: String, text: String): String? {
+    val server = server(context) ?: return "Chitti doesn't know the Mac's address yet."
+    val body = JSONObject()
+      .put("commandId", "notif-${UUID.randomUUID()}")
+      .put("command", JSONObject().put("type", "chat.send").put("botId", botId).put("text", text))
+    return post("${server.trimEnd('/')}/api/commands", body, emptyMap())
+  }
+
+  fun replied(context: Context, botId: String, failed: String?) {
+    if (failed == null) {
+      NotificationManagerCompat.from(context).cancel(MESSAGE_TAG, botId.hashCode())
+      return
+    }
+    val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+      .setSmallIcon(R.drawable.chitti_mark)
+      .setContentTitle("Your reply didn't send")
+      .setContentText(failed)
+      .setOnlyAlertOnce(true)
+      .setAutoCancel(true)
+      .setContentIntent(openIntent(context, "/b/$botId", botId.hashCode()))
+    notify(context, MESSAGE_TAG, botId.hashCode(), builder)
   }
 
   fun onScreen(context: Context?, botId: String?) {
     botOnScreen = botId
-    if (context != null && botId != null) NotificationManagerCompat.from(context).cancel(MESSAGE_TAG, botId.hashCode())
+    if (context == null || botId == null) return
+    synchronized(messageLock) {
+      val prefs = messagePrefs(context)
+      prefs.edit().putLong("at:$botId", maxOf(prefs.getLong("at:$botId", 0L), System.currentTimeMillis())).commit()
+    }
+    NotificationManagerCompat.from(context).cancel(MESSAGE_TAG, botId.hashCode())
   }
 
   private fun fetchNotice(context: Context, botId: String, itemId: String): JSONObject? {

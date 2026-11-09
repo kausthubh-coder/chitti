@@ -401,6 +401,42 @@ test("a stopped, failed or cut-off turn never finishes, but a stopped turn picke
   ).toEqual([{ botId: "inbox", itemId: "m5" }]);
 });
 
+test("a turn that leaves a card waiting on him buzzes only for the card; once he answers it, the turn's message buzzes", () => {
+  const ask: Card = { type: "question", prompt: "Which flight?", options: [{ key: "a", label: "7am" }] };
+  expect(
+    finishedOf([
+      ...turnOf(
+        "inbox",
+        "t1",
+        [card("inbox", "c1", ask), said("inbox", "m1", "The question is up for him.")],
+        ended("inbox", "t1"),
+      ),
+      ...turnOf(
+        "inbox",
+        "t2",
+        [
+          card("inbox", "c2", ask),
+          { type: "card.answered", botId: "inbox", itemId: "c2", answer: { type: "option", key: "a" } },
+          said("inbox", "m2", "Booked the 7am."),
+        ],
+        ended("inbox", "t2"),
+      ),
+      ...turnOf(
+        "inbox",
+        "t3",
+        [
+          card("inbox", "c3", { type: "watch", screen: "tab", target: null, note: "Browsing" }),
+          said("inbox", "m3", "Looked."),
+        ],
+        ended("inbox", "t3"),
+      ),
+    ]),
+  ).toEqual([
+    { botId: "inbox", itemId: "m2" },
+    { botId: "inbox", itemId: "m3" },
+  ]);
+});
+
 test("a harness switch inside one turn keeps the message it already posted", () => {
   expect(
     finishedOf([

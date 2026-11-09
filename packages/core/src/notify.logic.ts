@@ -316,7 +316,7 @@ function faceText(f: Face) {
   return `${f.color}\t${f.blob}\t${f.mood}`;
 }
 
-export type TurnWatch = Record<string, { turnId: string; stopped: boolean; message: string | null }>;
+export type TurnWatch = Record<string, { turnId: string; stopped: boolean; message: string | null; cards: string[] }>;
 
 export type FinishedTurn = { botId: string; itemId: string };
 
@@ -326,7 +326,13 @@ export function watchFrom(state: AppState): TurnWatch {
     const turn = s.turn;
     if (!turn) continue;
     const message = s.items.findLast((i) => i.kind === "bot" && i.at >= turn.startedAt);
-    watch[s.bot.id] = { turnId: turn.id, stopped: Boolean(turn.stopped), message: message?.id ?? null };
+    const cards = s.items.filter((i) => i.kind === "card" && i.at >= turn.startedAt && !i.answer && needsHim(i.card));
+    watch[s.bot.id] = {
+      turnId: turn.id,
+      stopped: Boolean(turn.stopped),
+      message: message?.id ?? null,
+      cards: cards.map((i) => i.id),
+    };
   }
   return watch;
 }
@@ -335,16 +341,30 @@ export function watchTurns(watch: TurnWatch, event: EventBody): { watch: TurnWat
   const quiet = (next: TurnWatch) => ({ watch: next, finished: null });
   switch (event.type) {
     case "turn.started": {
-      const same = watch[event.botId]?.turnId === event.turnId;
+      const same = watch[event.botId]?.turnId === event.turnId ? watch[event.botId] : undefined;
       return quiet({
         ...watch,
-        [event.botId]: { turnId: event.turnId, stopped: false, message: same ? watch[event.botId]!.message : null },
+        [event.botId]: {
+          turnId: event.turnId,
+          stopped: false,
+          message: same?.message ?? null,
+          cards: same?.cards ?? [],
+        },
       });
     }
     case "item.added": {
       const turn = watch[event.item.botId];
-      if (event.item.kind !== "bot" || !turn) return quiet(watch);
-      return quiet({ ...watch, [event.item.botId]: { ...turn, message: event.item.id } });
+      if (!turn) return quiet(watch);
+      if (event.item.kind === "bot")
+        return quiet({ ...watch, [event.item.botId]: { ...turn, message: event.item.id } });
+      if (event.item.kind === "card" && !event.item.answer && needsHim(event.item.card))
+        return quiet({ ...watch, [event.item.botId]: { ...turn, cards: [...turn.cards, event.item.id] } });
+      return quiet(watch);
+    }
+    case "card.answered": {
+      const turn = watch[event.botId];
+      if (!turn?.cards.includes(event.itemId)) return quiet(watch);
+      return quiet({ ...watch, [event.botId]: { ...turn, cards: turn.cards.filter((id) => id !== event.itemId) } });
     }
     case "turn.stopped": {
       const turn = watch[event.botId];
@@ -355,7 +375,7 @@ export function watchTurns(watch: TurnWatch, event: EventBody): { watch: TurnWat
       const turn = watch[event.botId];
       if (turn?.turnId !== event.turnId) return quiet(watch);
       const { [event.botId]: _ended, ...rest } = watch;
-      const done = event.status === "completed" && !turn.stopped && turn.message;
+      const done = event.status === "completed" && !turn.stopped && turn.message && !turn.cards.length;
       return { watch: rest, finished: done ? { botId: event.botId, itemId: turn.message! } : null };
     }
     case "bot.deleted": {
