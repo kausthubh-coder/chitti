@@ -268,6 +268,17 @@ test("U3: a signal turn that stays quiet never shows as working: no turn start, 
   expect(t.log.since(0).some((e) => e.type === "turn.ended")).toBe(true);
 });
 
+test("a quiet signal turn still in its model call counts as running, so a deploy waits for it instead of losing its signals", async () => {
+  const t = setup({ silentOnce: true });
+  t.signals.receive(phoneSignal("pixel-123456", ride()));
+  await t.openBrowser();
+  await until(() => t.signalTexts().length === 1, "the signal call");
+  expect(t.bot().turn).toBeNull();
+  expect(t.runner.isRunning("errands")).toBe(true);
+  t.runner.stop("errands");
+  await t.idle();
+});
+
 test("a signal turn that has something to say shows as working once it starts writing, with its routine label", async () => {
   const t = setup();
   t.signals.receive(phoneSignal("pixel-123456", ride()));

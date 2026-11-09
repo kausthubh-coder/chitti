@@ -124,7 +124,7 @@ export function startHttp(opts: {
       if (url.pathname === "/api/health") {
         const state = chitti.log.state();
         const busy = Object.values(state.bots)
-          .filter((b) => b.turn)
+          .filter((b) => b.turn || chitti.runner.isRunning(b.bot.id))
           .map((b) => b.bot.id);
         return Response.json({ ok: true, version: opts.version, seq: state.seq, busy });
       }
