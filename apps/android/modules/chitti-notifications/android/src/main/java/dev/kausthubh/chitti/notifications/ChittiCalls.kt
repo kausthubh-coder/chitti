@@ -2,9 +2,12 @@ package dev.kausthubh.chitti.notifications
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
@@ -53,6 +56,8 @@ object ChittiCalls {
   private var source: org.webrtc.AudioSource? = null
   private var told = false
   private var generation = 0
+  private val audioLock = Any()
+  @Volatile private var following: AudioDeviceCallback? = null
 
   private const val TAG = "ChittiCalls"
 
@@ -96,10 +101,11 @@ object ChittiCalls {
   }
 
   fun setSpeaker(context: Context, speaker: Boolean) {
-    route(context.applicationContext, speaker)
     set(state.copy(speaker = speaker))
+    synchronized(audioLock) { if (following != null) route(context.applicationContext, speaker) }
   }
 
+  @Suppress("DEPRECATION")
   private fun route(context: Context, speaker: Boolean) {
     val audio = context.getSystemService(AudioManager::class.java) ?: return
     if (Build.VERSION.SDK_INT >= 31) {
@@ -107,10 +113,39 @@ object ChittiCalls {
       val wanted = ChittiCallRoute.pick(available.map { it.type }, speaker)
       val device = available.firstOrNull { it.type == wanted }
       if (device != null) audio.setCommunicationDevice(device) else audio.clearCommunicationDevice()
+      Log.i(TAG, "audio to ${device?.let { "${it.productName} (type ${it.type})" } ?: "Android's default"}, speaker $speaker, available ${available.map { it.type }}")
     } else {
-      @Suppress("DEPRECATION")
+      val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
+      val wanted = ChittiCallRoute.pick(outputs, speaker)
       audio.isSpeakerphoneOn = speaker
+      if (wanted == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+        audio.startBluetoothSco()
+        audio.isBluetoothScoOn = true
+      } else {
+        stopSco(audio)
+      }
+      Log.i(TAG, "audio to type ${wanted ?: "default"}, speaker $speaker, outputs $outputs")
     }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun stopSco(audio: AudioManager) {
+    if (!audio.isBluetoothScoOn) return
+    audio.isBluetoothScoOn = false
+    audio.stopBluetoothSco()
+  }
+
+  private fun follow(context: Context) {
+    val audio = context.getSystemService(AudioManager::class.java) ?: return
+    val callback = object : AudioDeviceCallback() {
+      override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) = changed()
+      override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) = changed()
+      private fun changed() {
+        synchronized(audioLock) { if (following === this) route(context, state.speaker) }
+      }
+    }
+    following = callback
+    audio.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
   }
 
   private fun ensureFactory(context: Context): PeerConnectionFactory {
@@ -138,9 +173,12 @@ object ChittiCalls {
     }
     worker.execute {
       try {
-        val audio = context.getSystemService(AudioManager::class.java)
-        audio?.mode = AudioManager.MODE_IN_COMMUNICATION
-        route(context, false)
+        synchronized(audioLock) {
+          if (mine != generation) return@execute
+          context.getSystemService(AudioManager::class.java)?.mode = AudioManager.MODE_IN_COMMUNICATION
+          route(context, state.speaker)
+          follow(context)
+        }
         val f = ensureFactory(context)
         val gathered = CountDownLatch(1)
         val config = PeerConnection.RTCConfiguration(emptyList()).apply {
@@ -237,9 +275,13 @@ object ChittiCalls {
       } catch (_: Exception) {
       }
     }
-    context.getSystemService(AudioManager::class.java)?.let {
-      if (Build.VERSION.SDK_INT >= 31) it.clearCommunicationDevice()
-      it.mode = AudioManager.MODE_NORMAL
+    synchronized(audioLock) {
+      context.getSystemService(AudioManager::class.java)?.let {
+        following?.let { callback -> it.unregisterAudioDeviceCallback(callback) }
+        following = null
+        if (Build.VERSION.SDK_INT >= 31) it.clearCommunicationDevice() else stopSco(it)
+        it.mode = AudioManager.MODE_NORMAL
+      }
     }
     context.stopService(Intent(context, ChittiCallService::class.java))
   }
