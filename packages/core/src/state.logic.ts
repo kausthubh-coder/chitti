@@ -1,5 +1,5 @@
 import { type BotStatus, botName, nameOf } from "./bots.logic.ts";
-import { andList, handoffOpen, isTalk, needsHim, openHandoffs, pickedText, talkText } from "./chat.logic.ts";
+import { andList, cardAsked, handoffOpen, isTalk, needsHim, openHandoffs, pickedText, talkText } from "./chat.logic.ts";
 import { hasFields } from "./dynamicCard.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
@@ -541,16 +541,29 @@ export function endedCards(s: BotState): string[] {
     ),
   );
   const ended: string[] = [];
+  const askedLater = new Set<string>();
   let heAnswered = false;
   for (let i = s.items.length - 1; i >= 0; i--) {
     const item = s.items[i]!;
     if (item.kind === "user" && !picks.has(item.text)) heAnswered = true;
-    if (item.kind !== "card" || item.answer) continue;
+    if (item.kind !== "card") continue;
+    const asks = askKey(item);
+    const askedAgain = asks !== null && askedLater.has(asks);
+    if (asks) askedLater.add(asks);
+    if (item.answer) continue;
     const thisTurn = Boolean(s.turn && item.at >= s.turn.startedAt);
     const closesWhenHeWrites = item.card.type === "question" || (item.card.type === "dynamic" && hasFields(item.card));
-    if ((item.card.type === "watch" && !thisTurn) || (closesWhenHeWrites && heAnswered)) ended.push(item.id);
+    if ((item.card.type === "watch" && !thisTurn) || (closesWhenHeWrites && heAnswered) || askedAgain)
+      ended.push(item.id);
   }
   return ended;
+}
+
+function askKey(item: ChatItemOf<"card">): string | null {
+  const { card } = item;
+  if (item.waits || !needsHim(card)) return null;
+  if (card.type !== "approval" && card.type !== "question" && card.type !== "dynamic") return null;
+  return `${card.type}:${cardAsked(card).trim().replace(/\s+/g, " ").toLowerCase()}`;
 }
 
 export function summarize(s: BotState): BotSummary {
