@@ -29,6 +29,7 @@ export const step = (action: string, from: any) =>
       GiveBack: from.hold === "card" ? "give back [from the card]" : "give back [from Watch]",
       YouCloseTakeOver: "close the screen without Give back",
       ChittiRestarts: from.hold !== "no" ? "restart" : from.kind === "gate" ? "restart [approval]" : "restart [blocked, sign-in]",
+      BotAsksAgain: "bot asks the same again",
       Done: null,
     }) as Record<string, string | null>
   )[action] ?? null;
