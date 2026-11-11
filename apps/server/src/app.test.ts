@@ -1334,6 +1334,85 @@ test("starting on an old log closes what already ended: a question he wrote past
   expect(summarize(school)).toMatchObject({ status: "done", line: "is ther no way to do the form agian ?" });
 });
 
+test("re-asking the same approval closes the older card, and approving the newest leaves nothing asking for him", async () => {
+  const { port, heard } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  const approvals = (s: AppState) =>
+    s.bots.school!.items.filter((i): i is ChatItemOf<"card"> => i.kind === "card" && i.card.type === "approval");
+  c.send({ type: "chat.send", botId: "school", text: "approve: Reply to Ms. Marini with your semester plan?" });
+  await c.until((s) => idle("school")(s) && approvals(s).length === 1);
+  c.send({ type: "chat.send", botId: "school", text: "approve: Reply to Ms. Marini with your semester plan?" });
+  await c.until((s) => idle("school")(s) && approvals(s).length === 2);
+
+  const [older, newer] = approvals(c.state());
+  expect(older).toMatchObject({ answer: { type: "dismissed" } });
+  expect(newer).toMatchObject({ answer: null });
+  expect(openCard(c.state().bots.school!)?.id).toBe(newer!.id);
+  expect(
+    await dispatchOverHttp(port, {
+      type: "card.answer",
+      botId: "school",
+      itemId: older!.id,
+      answer: { type: "approve" },
+    }),
+  ).toMatchObject({ ok: false });
+
+  const replies = (s: AppState) => s.bots.school!.items.filter((i) => i.kind === "bot").length;
+  const before = replies(c.state());
+  c.send({ type: "card.answer", botId: "school", itemId: newer!.id, answer: { type: "approve" } });
+  await c.until((s) => idle("school")(s) && replies(s) === before + 1);
+  expect(summarize(c.state().bots.school!).status).toBe("done");
+  expect(heard().filter((h) => h.includes("Ms. Marini") && h.startsWith("Kausthubh"))).toEqual([
+    'Kausthubh approved "Reply to Ms. Marini with your semester plan?". Go ahead.',
+  ]);
+  c.close();
+});
+
+test("starting on a log where he approved the newest of three identical asks closes the two older ones", () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-app-"));
+  const old = openEventLog(join(home, "events.sqlite"));
+  old.append({
+    type: "bot.created",
+    bot: { id: "school", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+  });
+  const marini: Card = {
+    type: "approval",
+    action: "send",
+    title: "Reply to Ms. Marini with your semester plan?",
+    rows: [],
+    confirm: "Send",
+    decline: "Not now",
+  };
+  for (const id of ["a1", "a2", "a3"])
+    old.append({
+      type: "item.added",
+      item: { kind: "card", id, botId: "school", at: Date.now(), card: marini, answer: null },
+    });
+  old.append({ type: "card.answered", botId: "school", itemId: "a3", answer: { type: "approve" } });
+  old.append({
+    type: "item.added",
+    item: { kind: "bot", id: "b1", botId: "school", at: Date.now(), text: "Sent it to Ms. Marini.", harness: "claude" },
+  });
+  old.close();
+  expect(summarize(openEventLog(join(home, "events.sqlite")).state().bots.school!)).toMatchObject({
+    status: "need",
+    line: "Reply to Ms. Marini with your semester plan?",
+  });
+
+  const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
+  const chitti = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
+  running.push({ stop: () => {}, close: () => chitti.close() });
+  const school = chitti.log.state().bots.school!;
+  expect(school.items.flatMap((i) => (i.kind === "card" ? [[i.id, i.answer?.type]] : []))).toEqual([
+    ["a1", "dismissed"],
+    ["a2", "dismissed"],
+    ["a3", "approve"],
+  ]);
+  expect(summarize(school)).toMatchObject({ status: "done", line: "Sent it to Ms. Marini." });
+});
+
 function restartWith(home: string) {
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const again = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });

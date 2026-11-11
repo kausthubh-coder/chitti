@@ -393,6 +393,64 @@ test("a live browser tile ends with its turn, and a closed tile no longer names 
   expect(summarize(closed.bots.inbox!)).toMatchObject({ status: "work", line: "Working…" });
 });
 
+const marini = (title = "Reply to Ms. Marini with your semester plan?"): Card => ({
+  type: "approval",
+  action: "send",
+  title,
+  rows: [],
+  confirm: "Send",
+  decline: "Not now",
+});
+
+test("a card that asks the same thing again replaces the older one, so only the newest still needs him", () => {
+  const reasked = replay([
+    { type: "bot.created", bot },
+    cardAt("a1", 2000, marini()),
+    saidAt("u1", 3000, "remove the line about the tab"),
+    cardAt("a2", 4000, marini()),
+    saidAt("u2", 5000, "incldue hte link"),
+    cardAt("a3", 6000, marini("Reply to Ms. Marini  with your semester plan? ")),
+  ]);
+  expect(endedCards(reasked.bots.inbox!)).toEqual(["a2", "a1"]);
+
+  const approved = applyEvent(reasked, {
+    type: "card.answered",
+    botId: "inbox",
+    itemId: "a3",
+    answer: { type: "approve" },
+    seq: 7,
+    at: 7000,
+  });
+  expect(endedCards(approved.bots.inbox!)).toEqual(["a2", "a1"]);
+});
+
+test("different asks, cards a tool waits on and display-only cards are never replaced by a newer copy", () => {
+  const duo: Card = { type: "blocked", reason: "Duo check", screen: "tab", target: null };
+  const shown: Card = {
+    type: "dynamic",
+    title: "Grades",
+    blocks: [{ type: "text", text: "A in CSC 230" }],
+    submit: "Send",
+    dismiss: "Close",
+  };
+  const waiting = (id: string, at: number, card: Card): EventBody => ({
+    type: "item.added",
+    item: { kind: "card", id, botId: "inbox", at, card, answer: null, waits: true },
+  });
+  const s = replay([
+    { type: "bot.created", bot },
+    cardAt("smith", 2000, marini("Email Smith that you're sick for Midterm 2?")),
+    cardAt("sturgill", 2100, marini("Email Sturgill that you're sick for CSC 230 today?")),
+    waiting("gate1", 2200, marini("Let school write to Gmail?")),
+    waiting("gate2", 2300, marini("Let school write to Gmail?")),
+    cardAt("g1", 2400, shown),
+    cardAt("g2", 2500, shown),
+    waiting("duo1", 2600, duo),
+    waiting("duo2", 2700, duo),
+  ]);
+  expect(endedCards(s.bots.inbox!)).toEqual([]);
+});
+
 test("a handoff puts one line in each chat that turns from talking to talked when the answer comes back", () => {
   const errands: Bot = { ...bot, id: "errands", name: "Errands" };
   const school: Bot = { ...bot, id: "school" };
