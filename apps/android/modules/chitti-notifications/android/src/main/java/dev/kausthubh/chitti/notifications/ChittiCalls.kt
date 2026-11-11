@@ -103,8 +103,9 @@ object ChittiCalls {
   private fun route(context: Context, speaker: Boolean) {
     val audio = context.getSystemService(AudioManager::class.java) ?: return
     if (Build.VERSION.SDK_INT >= 31) {
-      val wanted = if (speaker) AudioDeviceInfo.TYPE_BUILTIN_SPEAKER else AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
-      val device = audio.availableCommunicationDevices.firstOrNull { it.type == wanted }
+      val available = audio.availableCommunicationDevices
+      val wanted = ChittiCallRoute.pick(available.map { it.type }, speaker)
+      val device = available.firstOrNull { it.type == wanted }
       if (device != null) audio.setCommunicationDevice(device) else audio.clearCommunicationDevice()
     } else {
       @Suppress("DEPRECATION")
