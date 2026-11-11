@@ -22,6 +22,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
@@ -193,7 +194,12 @@ class ChittiRingActivity : Activity() {
   override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
     super.onRequestPermissionsResult(requestCode, permissions, results)
     if (requestCode != MIC_REQUEST) return
-    if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) answer() else decline(openChat = true)
+    if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+      answer()
+      return
+    }
+    Toast.makeText(applicationContext, "Chitti needs your microphone. Allow it in Settings.", Toast.LENGTH_LONG).show()
+    decline(openChat = true)
   }
 
   private fun open(path: String) {

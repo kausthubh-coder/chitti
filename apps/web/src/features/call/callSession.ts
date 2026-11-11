@@ -76,9 +76,12 @@ function cleanup() {
 }
 
 function friendly(error: unknown) {
+  if (!navigator.mediaDevices)
+    return "Calls only work on Chitti's https address. Open it from your tailnet and try again.";
   if (error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "SecurityError"))
     return "Chitti needs your microphone for calls. Allow it in the browser and try again.";
   if (error instanceof DOMException && error.name === "NotFoundError") return "No microphone found.";
+  if (error instanceof TypeError) return "Can't reach the Mac.";
   return error instanceof Error ? error.message : String(error);
 }
 
