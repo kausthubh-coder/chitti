@@ -58,6 +58,7 @@ object ChittiCalls {
   private var generation = 0
   private val audioLock = Any()
   @Volatile private var following: AudioDeviceCallback? = null
+  private var scoRequested = false
 
   private const val TAG = "ChittiCalls"
 
@@ -119,7 +120,8 @@ object ChittiCalls {
       val wanted = ChittiCallRoute.pick(outputs, speaker)
       audio.isSpeakerphoneOn = speaker
       if (wanted == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
-        audio.startBluetoothSco()
+        if (!scoRequested) audio.startBluetoothSco()
+        scoRequested = true
         audio.isBluetoothScoOn = true
       } else {
         stopSco(audio)
@@ -130,7 +132,8 @@ object ChittiCalls {
 
   @Suppress("DEPRECATION")
   private fun stopSco(audio: AudioManager) {
-    if (!audio.isBluetoothScoOn) return
+    if (!scoRequested) return
+    scoRequested = false
     audio.isBluetoothScoOn = false
     audio.stopBluetoothSco()
   }
