@@ -1,11 +1,20 @@
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CodexHarness } from "./codexHarness.ts";
 
 const FAKE_APP_SERVER = `#!/usr/bin/env bun
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync, appendFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 const host = join(dirname(realpathSync(process.argv[1])), "codex-code-mode-host");
 const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
@@ -17,6 +26,7 @@ for await (const chunk of process.stdin) {
     const line = buffer.slice(0, nl);
     buffer = buffer.slice(nl + 1);
     const m = JSON.parse(line);
+    appendFileSync(join(dirname(host), "requests.jsonl"), JSON.stringify(m) + "\\n");
     if (m.id === undefined) continue;
     if (m.method === "turn/start") {
       send({ id: m.id, result: { turn: { id: "turn-1" } } });
@@ -50,10 +60,11 @@ function install(root: string, version: string) {
   symlinkSync(join(bin, "codex"), link);
 }
 
-const turn = (harness: CodexHarness, session: string | null) =>
+const turn = (harness: CodexHarness, session: string | null, model?: string) =>
   harness.run(
     {
       session,
+      model,
       cwd: tmpdir(),
       instructions: "",
       text: "sign in to WebAssign",
@@ -80,4 +91,22 @@ test("a turn after a Homebrew upgrade of Codex runs on the new version", async (
 
   const after = await turn(harness, before.session);
   expect(after).toEqual({ session: "thread-1", status: "completed", error: null });
+});
+
+test("Codex starts Astra managers and keeps the default worker on Sol", async () => {
+  const root = mkdtempSync(join(tmpdir(), "chitti-codex-model-"));
+  dirs.push(root);
+  install(root, "test");
+  const harness = new CodexHarness(() => {}, [join(root, "bin", "codex"), "app-server"]);
+  harnesses.push(harness);
+  expect((await turn(harness, null, "gpt-6-astra")).status).toBe("completed");
+  expect((await turn(harness, null)).status).toBe("completed");
+  const calls = readFileSync(join(root, "Caskroom", "codex", "test", "bin", "requests.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  expect(calls.filter((call) => call.method === "thread/start").map((call) => call.params.model)).toEqual([
+    "gpt-6-astra",
+    "gpt-6.1-sol",
+  ]);
 });

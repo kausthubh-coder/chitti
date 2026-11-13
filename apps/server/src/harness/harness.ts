@@ -3,6 +3,7 @@ import type { HarnessName, Step } from "@chitti/core/protocol";
 export type ToolServer = { url: string; token: string };
 
 export type TurnRequest = {
+  model?: string;
   session: string | null;
   cwd: string;
   instructions: string;

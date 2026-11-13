@@ -213,7 +213,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h2 id="s1"><span class="n">1</span>Words</h2>
 <dl class="gl">
 <dt>Bot</dt><dd>A named helper (school, inbox, errands). It has its own chat, folder, memory, Chrome and rules.</dd>
-<dt>Manager</dt><dd>Claude Opus 5.5 at effort xhigh, through the Claude Agent SDK. It writes every message you see. One session per bot, kept forever.</dd>
+<dt>Manager</dt><dd>Claude Opus 5.5 at effort xhigh, through the Claude Agent SDK. It writes every message you see. One session per bot, kept forever. If Claude fails or reaches its usage limit, GPT-6 Astra manages through Codex and delegates to Sol. Claude failures start a 15-minute cooldown before a new turn tries Claude again. Astra has its own in-memory session per bot, separate from Sol; after restart it rebuilds context from chat history. If Astra also fails, the turn ends with an error.</dd>
 <dt>Worker</dt><dd>A model that does one job for the manager and reports back. Up to 3 per bot: <code>sol</code>, <code>sol-2</code>, <code>sol-3</code> (GPT-6.1 Sol through <code>codex app-server</code>) and <code>opus</code>, <code>opus-2</code>, <code>opus-3</code> (separate Claude sessions).</dd>
 <dt>Turn</dt><dd>The whole time a bot is busy: from your message until the manager and every worker are done.</dd>
 <dt>Event log</dt><dd>The <code>events</code> table in <code>~/.chitti/events.sqlite</code>. Chitti appends to it and never edits it.</dd>

@@ -8,9 +8,10 @@ import type { Leases } from "../leases/leases.ts";
 import { memoryBlock } from "../memory/memory.logic.ts";
 import type { ToolRole } from "../tools/gateway.ts";
 import { ensureBotFolder } from "./folders.ts";
-import { handoff, managerInstructions, soloTurn, workerInstructions } from "./instructions.logic.ts";
+import { handoff, managerInstructions, workerInstructions } from "./instructions.logic.ts";
 import {
   atLimit,
+  BLOCKED_RETRY_MS,
   catchUp,
   IDLE_COMPACT_MIN_TOKENS,
   IDLE_COMPACT_MS,
@@ -108,6 +109,8 @@ export function createRunner(deps: RunnerDeps) {
   const { log, harnesses } = deps;
   const busy = new Map<string, Busy>();
   const limits: LimitsByHarness = {};
+  const unavailableUntil: Partial<Record<HarnessName, number>> = {};
+  const astraSessions = new Map<string, string>();
   const available = Object.keys(harnesses) as HarnessName[];
   const paused = new Map<string, Pause>();
   const sideThreads = new Map<string, Map<string, string>>();
@@ -179,9 +182,7 @@ export function createRunner(deps: RunnerDeps) {
     const b = busy.get(botId);
     if (b?.manager) return;
     const waiting = queued(botId);
-    const waitForWorker =
-      Boolean(b?.workers.has(MAIN_WORKER)) && pickManager(limits, available, Date.now()) === "codex";
-    const next = waitForWorker || paused.has(botId) ? undefined : waiting[0];
+    const next = paused.has(botId) ? undefined : waiting[0];
     if (!next) return settle(botId);
     setQueue(botId, waiting.slice(1));
     startManager(botId, next.text, next.itemId, next.images);
@@ -314,7 +315,9 @@ export function createRunner(deps: RunnerDeps) {
   ): Promise<void> {
     const s = log.state().bots[botId];
     if (!s) return;
-    const harness = forced ?? pickManager(limits, available, Date.now());
+    const nowAtStart = Date.now();
+    const managerHarnesses = available.filter((name) => (unavailableUntil[name] ?? 0) <= nowAtStart);
+    const harness = forced ?? pickManager(limits, managerHarnesses, nowAtStart);
     const owns = () =>
       reserved
         ? busy.get(botId)?.manager === reserved && !reserved.controller.signal.aborted
@@ -323,21 +326,26 @@ export function createRunner(deps: RunnerDeps) {
       const b = busy.get(botId);
       if (reserved && b?.manager === reserved) b.manager = null;
     };
-    if (harness === "codex" && busy.get(botId)?.workers.has(MAIN_WORKER)) {
-      giveUp();
-      if (typeof message === "string") queue(botId, message, itemId, images);
-      return;
-    }
     const previous = s.sessions[harness];
-    const session = fresh ? null : (previous?.session ?? null);
+    const session = fresh
+      ? null
+      : harness === "codex"
+        ? (astraSessions.get(botId) ?? null)
+        : (previous?.session ?? null);
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const earlier = s.items.filter((i) => i.id !== itemId);
-    const role = harness === "claude" ? managerInstructions(s.bot, cwd) : workerInstructions(s.bot, cwd);
+    const role =
+      managerInstructions(s.bot, cwd) +
+      (harness === "codex"
+        ? "\nYou are Astra, managing while Claude is unavailable. Use Sol workers for real work. Do not start Opus workers while Claude is unavailable."
+        : "");
     const instructions = role + memoryBlock(log.state(), botId) + (session ? "" : handoff(earlier));
     const now = seenNow(log.state(), botId);
-    const note = session ? catchUp(log.state(), botId, seen.get(session)) : "";
+    const note = session
+      ? catchUp(log.state(), botId, seen.get(session)) + (s.harness && s.harness !== harness ? handoff(earlier) : "")
+      : "";
 
-    const doesWork = harness === "codex" || !workerReady(limits, available, Date.now());
+    const doesWork = !workerReady(limits, available, Date.now());
     const signalTurn = typeof message === "string" ? null : message;
     const opened = signalTurn && deps.browser && doesWork ? await deps.browser(botId).catch(() => null) : null;
     if (!owns()) {
@@ -381,9 +389,15 @@ export function createRunner(deps: RunnerDeps) {
         session,
         cwd,
         instructions,
-        text: (harness === "claude" ? text : soloTurn(text)) + note,
+        text:
+          text +
+          note +
+          (forced === "codex"
+            ? "\nClaude stopped during this request. Check chat_history and the current state before continuing; do not repeat actions that already succeeded."
+            : ""),
+        ...(harness === "codex" ? { model: "gpt-6-astra" } : {}),
         images,
-        tools: deps.tools(botId, harness === "claude" ? "manager" : "worker"),
+        tools: deps.tools(botId, "manager"),
         browser,
         signal: manager.controller.signal,
       },
@@ -392,6 +406,10 @@ export function createRunner(deps: RunnerDeps) {
         switch (event.type) {
           case "session": {
             manager.session = event.session;
+            if (harness === "codex") {
+              astraSessions.set(botId, event.session);
+              return;
+            }
             const reason = sessionReason(log.state().bots[botId]?.sessions[harness]);
             log.append({ type: "session.started", botId, harness, session: event.session, reason });
             return;
@@ -446,7 +464,7 @@ export function createRunner(deps: RunnerDeps) {
     for (const [, id] of liveIds) deps.live({ botId, itemId: id, text: null });
     trail.close();
     const usage = context as Context | null;
-    if (usage && log.state().bots[botId]?.sessions[harness])
+    if (usage && harness === "claude" && log.state().bots[botId]?.sessions[harness])
       log.append({ type: "session.usage", botId, harness, ...usage });
 
     if (result.status === "interrupted" && !accepted) signalTurn?.putBack(true);
@@ -462,11 +480,15 @@ export function createRunner(deps: RunnerDeps) {
     };
     if (result.error && LIMIT_ERROR.test(result.error)) {
       markLimited(harness);
-      if (!forced && harness === "claude" && workerReady(limits, available, Date.now())) return retry("codex", false);
     }
     if (!fresh && session && lostSession(result.error)) {
       deps.report?.(`${botId}: ${NAMES[harness]} session ${session} is gone (${result.error}); starting a new one`);
       return retry(harness, true);
+    }
+    if (harness === "claude" && !manager.controller.signal.aborted && workerReady(limits, available, Date.now())) {
+      unavailableUntil.claude = Date.now() + BLOCKED_RETRY_MS;
+      deps.report?.(`${botId}: Claude failed; continuing with Astra`);
+      return retry("codex", false);
     }
     signalTurn?.putBack(false);
     signalTurn?.done();
@@ -478,7 +500,7 @@ export function createRunner(deps: RunnerDeps) {
         id: deps.newId(),
         botId,
         at: Date.now(),
-        text: `${NAMES[harness]} stopped: ${result.error ?? "unknown error"}`,
+        text: `${harness === "codex" ? "Astra" : NAMES[harness]} stopped: ${result.error ?? "unknown error"}`,
       },
     });
   }
@@ -546,8 +568,8 @@ export function createRunner(deps: RunnerDeps) {
       return `Sol is at its usage limit${when}. Do this yourself with chitti_chrome and your other tools.`;
     }
     if (!harnesses.claude) return "There's no Opus worker on this Mac. Hand it to Sol instead.";
-    if (atLimit(limits.claude, now))
-      return "Opus is at its usage limit, so there's no Opus worker right now. Hand it to Sol instead.";
+    if (atLimit(limits.claude, now) || (unavailableUntil.claude ?? 0) > now)
+      return "Opus is unavailable, so there's no Opus worker right now. Hand it to Sol instead.";
     return null;
   }
 
