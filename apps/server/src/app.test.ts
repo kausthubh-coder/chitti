@@ -8,7 +8,7 @@ import { createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN } from "./cards/cards.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
-import type { Harness } from "./harness/harness.ts";
+import type { Harness, HarnessEvent, TurnRequest, TurnResult } from "./harness/harness.ts";
 import { startHttp } from "./http/server.ts";
 import { trustLocal } from "./http/whoIs.ts";
 
@@ -339,7 +339,7 @@ test("only the manager is offered work; both can read chat history", async () =>
   expect(worker).not.toContain("stop_work");
 });
 
-test("when Claude is at its limit, Sol runs the turn as manager and says so in the details line", async () => {
+test("when Claude is at its limit, the Codex manager answers", async () => {
   const { port, chitti, harnesses } = boot(0, 300);
   harnesses.claude.limitsValue = atLimit("claude");
   await chitti.runner.refreshLimits();
@@ -352,7 +352,7 @@ test("when Claude is at its limit, Sol runs the turn as manager and says so in t
   await c.until((s) => !s.bots.inbox!.turn && s.bots.inbox!.items.some((i) => i.kind === "bot"));
   expect(c.state().bots.inbox!.items.find((i) => i.kind === "bot")).toMatchObject({
     harness: "codex",
-    text: "(codex) Got it: (Opus is at its usage limit, so this turn you're the manager: do the work yourself, and your messages go straight to Kausthubh.)\n\nArchive the newsletters",
+    text: "(codex) Got it: Archive the newsletters",
   });
   c.close();
 });
@@ -1626,3 +1626,74 @@ test("AnswerReachesAsker: another bot's answer that arrives during a take-over r
   expect(heard().filter((t) => t.includes("[school] Answer to your handoff"))).toHaveLength(1);
   while (again.log.state().bots.errands!.turn) await Bun.sleep(20);
 }, 20_000);
+
+class OutageHarness extends FakeHarness {
+  attempts = 0;
+  override async run(_request: TurnRequest, _emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+    this.attempts++;
+    throw new Error("Claude service unavailable: 503");
+  }
+}
+
+class RecordingCodex extends FakeHarness {
+  requests: TurnRequest[] = [];
+  override async run(request: TurnRequest, emit: (event: HarnessEvent) => void) {
+    this.requests.push(request);
+    return super.run(request, emit);
+  }
+}
+
+test("a Claude outage continues through Astra and Sol, including follow-up messages", async () => {
+  const claude = new OutageHarness("claude");
+  const codex = new RecordingCodex("codex");
+  const { port, chitti } = bootWith({ claude, codex });
+  await dispatchOverHttp(port, { type: "bot.create", id: "research", about: "", apps: [] });
+  await dispatchOverHttp(port, { type: "chat.send", botId: "research", text: "work: compare two local files" });
+  await fallbackWaitFor(() => !chitti.log.state().bots.research!.turn && codex.requests.length >= 2);
+  expect(claude.attempts).toBe(1);
+  expect(codex.requests[0]!.model).toBe("gpt-6-astra");
+  expect(codex.requests[1]!.model).toBeUndefined();
+  expect(codex.requests[1]!.session).toBeNull();
+  const items = chitti.log.state().bots.research!.items;
+  expect(items.some((i) => i.kind === "error")).toBe(false);
+  expect(items.some((i) => i.kind === "bot" && i.harness === "codex")).toBe(true);
+  await dispatchOverHttp(port, { type: "chat.send", botId: "research", text: "Thank you" });
+  await fallbackWaitFor(() => !chitti.log.state().bots.research!.turn && codex.requests.length === 3);
+  expect(claude.attempts).toBe(1);
+  expect(codex.requests[2]!.model).toBe("gpt-6-astra");
+  expect(chitti.log.state().bots.research!.sessions.codex!.session).not.toBe(codex.requests[2]!.session);
+});
+
+async function fallbackWaitFor(ready: () => boolean) {
+  const deadline = Date.now() + 3000;
+  while (!ready()) {
+    if (Date.now() > deadline) throw new Error("fallback did not finish");
+    await Bun.sleep(10);
+  }
+}
+
+test("if Claude and Codex both fail, the turn stops once with an error", async () => {
+  const claude = new OutageHarness("claude");
+  const codex = new OutageHarness("codex");
+  const { port, chitti } = bootWith({ claude, codex });
+  await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
+  await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "Check the server" });
+  await fallbackWaitFor(
+    () => chitti.log.state().bots.infra!.items.some((i) => i.kind === "error") && !chitti.log.state().bots.infra!.turn,
+  );
+  expect(claude.attempts).toBe(1);
+  expect(codex.attempts).toBe(1);
+  expect(chitti.log.state().bots.infra!.items.filter((i) => i.kind === "error")).toHaveLength(1);
+});
+
+test("an interrupted Claude turn does not start the fallback manager", async () => {
+  const claude = new FakeHarness("claude", 0);
+  claude.run = async () => ({ session: "", status: "interrupted", error: null });
+  const codex = new RecordingCodex("codex");
+  const { port, chitti } = bootWith({ claude, codex });
+  await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
+  await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "Check the server" });
+  await fallbackWaitFor(() => !chitti.log.state().bots.infra!.turn);
+  expect(codex.requests).toEqual([]);
+  expect(chitti.log.state().bots.infra!.items.filter((i) => i.kind === "error")).toEqual([]);
+});

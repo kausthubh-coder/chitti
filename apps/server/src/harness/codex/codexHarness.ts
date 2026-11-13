@@ -99,7 +99,10 @@ export class CodexHarness implements Harness {
     return this.skillsTrimmed;
   }
 
-  private async openThread(request: VoiceThread, started: (session: string) => void): Promise<string> {
+  private async openThread(
+    request: VoiceThread & { model?: string },
+    started: (session: string) => void,
+  ): Promise<string> {
     if (this.active.size === 0 && this.calls.size === 0 && (await this.rpc.restartIfUpgraded())) {
       this.loaded.clear();
       this.skillsTrimmed = null;
@@ -125,7 +128,7 @@ export class CodexHarness implements Harness {
           threadId,
           excludeTurns: true,
           cwd: request.cwd,
-          model: CODEX_MODEL,
+          model: request.model ?? CODEX_MODEL,
           developerInstructions: request.instructions,
           config,
         });
@@ -136,7 +139,7 @@ export class CodexHarness implements Harness {
     }
     if (!threadId) {
       const opened = await this.rpc.request<{ thread: { id: string } }>("thread/start", {
-        model: CODEX_MODEL,
+        model: request.model ?? CODEX_MODEL,
         cwd: request.cwd,
         approvalPolicy: "never",
         sandbox: "danger-full-access",

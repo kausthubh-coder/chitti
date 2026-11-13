@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Bot, ChatItem } from "@chitti/core/protocol";
-import { handoff, managerInstructions, soloTurn, workerInstructions } from "./instructions.logic.ts";
+import { handoff, managerInstructions, workerInstructions } from "./instructions.logic.ts";
 
 const bot = (id: string, template?: string): Bot => ({
   id,
@@ -26,14 +26,11 @@ test("the manager writes every message and hands real work to Sol", () => {
   expect(prompt).toContain("Every bot has Chitti's own skills for doing these well: messages");
 });
 
-test("Sol reports to the manager, and talks to him directly only when told to", () => {
+test("Sol reports to the manager", () => {
   const prompt = workerInstructions(bot("infra"), "/bots/infra");
   expect(prompt).toContain("You are Sol, this bot's worker.");
   expect(prompt).toContain("End with a short report for the manager");
   expect(prompt).not.toContain("with the work tool");
-  expect(soloTurn("Renew it")).toBe(
-    "(Opus is at its usage limit, so this turn you're the manager: do the work yourself, and your messages go straight to Kausthubh.)\n\nRenew it",
-  );
 });
 
 test("only the research bot gets the shopping research rules", () => {

@@ -62,17 +62,11 @@ export function workerInstructions(bot: Bot, cwd: string, worker = MAIN_WORKER):
     ...shared(bot, cwd),
     "",
     worker === MAIN_WORKER
-      ? "You are Sol, this bot's worker. The manager (Opus) hands you tasks and turns your report into the message he sees; he doesn't see your messages."
-      : `You are ${label}, one of this bot's workers. The manager (Opus) hands you tasks and turns your report into the message he sees; he doesn't see your messages.`,
+      ? "You are Sol, this bot's worker. The manager hands you tasks and turns your report into the message he sees; he doesn't see your messages."
+      : `You are ${label}, one of this bot's workers. The manager hands you tasks and turns your report into the message he sees; he doesn't see your messages.`,
     "Other workers may be on other parts of the same job at the same time, in this bot's Chrome. Open your own tabs and leave tabs you didn't open alone. Stick to your task; if it turns out to overlap another part, say so in your report instead of doing that part too.",
     "Do the whole task. Cards reach him directly. need_you waits until he's done. request_approval, ask_question and show_card return right away and his answer goes to the manager, who sends it to you as a new task; finish what doesn't depend on it, then report what's waiting on him.",
     "End with a short report for the manager: what you did, the result with exact facts (prices, links, dates, names), what you couldn't verify, and anything that needs his decision.",
-    ...(worker === MAIN_WORKER
-      ? [
-          "When a message says you're talking to him directly because the manager is out, your messages go straight to him instead:",
-          ...VOICE,
-        ]
-      : []),
   ].join("\n");
 }
 
@@ -80,10 +74,6 @@ export function instructionsNote(instructions: string): string {
   return instructions.trim()
     ? `\n\nYour instructions changed. They now read:\n${instructions.trim()}`
     : "\n\nYour instructions changed: Kausthubh removed his custom instructions for this bot.";
-}
-
-export function soloTurn(text: string): string {
-  return `(Opus is at its usage limit, so this turn you're the manager: do the work yourself, and your messages go straight to Kausthubh.)\n\n${text}`;
 }
 
 export function handoff(items: readonly ChatItem[]): string {
