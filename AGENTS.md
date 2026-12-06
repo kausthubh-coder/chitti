@@ -54,6 +54,13 @@ Each feature lives in one folder with its UI, logic and tests. Pure logic goes i
 - A test calls the code the way its users do and asserts the exact result. Never edit or delete a test to make it pass.
 - A skipped check is not a pass. Report what you ran, what you saw, and what you did not check.
 
+## Review guidelines
+
+A review guards the PR's own goal, stated in its `## Why`.
+- A finding is a defect this diff causes against that goal: wrong behavior, a security hole, a lost check, a test that can no longer fail, a regression. Each finding names file:line and a concrete failure scenario.
+- The fix is the smallest change that removes that failure. A new test only proves the finding.
+- Ideas outside the goal (features, extra checks, refactors, style, docs) go in one closing line headed "Not asked for". Builders leave that line alone.
+
 ## Working with me
 
 - A question gets an answer, not an action. When I ask for a plan, plan.

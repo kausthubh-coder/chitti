@@ -241,7 +241,7 @@ test("QuietLeavesNoLabel: after a [quiet] signal turn, his next ordinary reply c
   await t.openBrowser();
   await until(() => t.bot().items.some((i) => i.kind === "bot"), "his reply");
   const reply = t.bot().items.find((i) => i.kind === "bot");
-  expect(reply).toMatchObject({ text: "(claude) Got it: what's up?" });
+  expect(reply).toMatchObject({ text: "Got it: what's up?" });
   expect(reply && "routine" in reply ? reply.routine : undefined).toBeUndefined();
 });
 
@@ -299,7 +299,7 @@ test("QuietLeavesNoLabel with his message: a reply to what he wrote during a [qu
   await until(() => t.bot().items.some((i) => i.kind === "bot"), "his reply");
   await t.idle();
   const replies = t.bot().items.filter((i) => i.kind === "bot");
-  expect(replies.map((r) => (r.kind === "bot" ? r.text : ""))).toEqual(["(claude) Also noted: Hello"]);
+  expect(replies.map((r) => (r.kind === "bot" ? r.text : ""))).toEqual(["Also noted: Hello"]);
   expect(replies[0] && "routine" in replies[0] ? replies[0].routine : undefined).toBeUndefined();
 });
 

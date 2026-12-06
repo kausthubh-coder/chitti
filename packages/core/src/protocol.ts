@@ -25,6 +25,7 @@ export const Bot = z.object({
   about: z.string(),
   instructions: z.string().max(12000).optional(),
   task: z.string(),
+  paused: z.boolean().optional(),
   apps: z.array(z.string()),
   skills: z.array(z.string()),
   createdAt: z.number(),
@@ -32,6 +33,14 @@ export const Bot = z.object({
   memoryFrom: z.array(z.string()).optional(),
 });
 export type Bot = z.infer<typeof Bot>;
+
+export const SharedSkill = z.object({
+  name: z.string(),
+  description: z.string(),
+  typedOnly: z.boolean(),
+  bundledSkills: z.array(z.string()),
+});
+export type SharedSkill = z.infer<typeof SharedSkill>;
 
 export const Step = z.object({
   kind: z.enum(["command", "tool", "search", "edit", "browse", "think", "you"]),
@@ -71,6 +80,64 @@ export const PullRequestFacts = z.object({
 });
 export type PullRequestFacts = z.infer<typeof PullRequestFacts>;
 
+export const GitHubWebhookEvent = z.enum(["push", "pull_request"]);
+export const GitHubRepo = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/);
+export const GitHubLogin = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}(?:\[bot\])?$/);
+export const PullRequestAction = z.enum([
+  "assigned",
+  "auto_merge_disabled",
+  "auto_merge_enabled",
+  "closed",
+  "converted_to_draft",
+  "demilestoned",
+  "dequeued",
+  "edited",
+  "enqueued",
+  "labeled",
+  "locked",
+  "milestoned",
+  "opened",
+  "ready_for_review",
+  "reopened",
+  "review_request_removed",
+  "review_requested",
+  "synchronize",
+  "unassigned",
+  "unlabeled",
+  "unlocked",
+]);
+export const GitHubWebhookRequest = z.object({
+  provider: z.literal("github"),
+  repo: GitHubRepo,
+  account: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9_-]{0,39}$/)
+    .optional(),
+  events: z.array(GitHubWebhookEvent).min(1).max(2),
+});
+export type GitHubWebhookRequest = z.infer<typeof GitHubWebhookRequest>;
+const RoutineWebhookRequest = z.discriminatedUnion("provider", [
+  GitHubWebhookRequest,
+  z.object({ provider: z.literal("generic") }),
+]);
+export const GitHubHook = z.object({
+  repo: GitHubRepo,
+  account: z.string(),
+  hookId: z.number().int().positive(),
+  events: z.array(GitHubWebhookEvent),
+});
+export type GitHubHook = z.infer<typeof GitHubHook>;
+const RoutineWebhookApproval = z.object({
+  routineId: z.uuid(),
+  webhookId: z.uuid(),
+  title: z.string(),
+  prompt: z.string(),
+  repo: GitHubRepo,
+  account: z.string(),
+  events: z.array(GitHubWebhookEvent),
+  url: z.url(),
+});
+
 export const ApprovalAbout = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("email"), email: EmailDraft }),
   z.object({ kind: z.literal("pr"), pr: PullRequestFacts, thread: z.string() }),
@@ -83,7 +150,9 @@ export const ApprovalCard = z.object({
   title: z.string(),
   rows: z.array(z.tuple([z.string(), z.string()])),
   preview: z.string().max(12000).optional(),
+  answerOnCard: z.literal(true).optional(),
   about: ApprovalAbout.optional(),
+  reviewInChat: z.literal(true).optional(),
   confirm: z.string(),
   decline: z.string(),
 });
@@ -189,6 +258,8 @@ const CardUrl = z
   .regex(/^(https?:\/\/|page:)/i, "starts with https:// or page:")
   .describe("An https:// address, or page:path/inside/your/folder for a file in your folder");
 
+export const ApprovedConnectionPath = /^\/api\/connections\/approved\/[0-9a-f-]{36}$/;
+
 export const CardBlock = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), text: z.string().min(1).max(4000).describe("Markdown") }),
   z.object({
@@ -236,7 +307,7 @@ export const CardBlock = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("links"),
     links: z
-      .array(z.object({ label: z.string().max(40), url: CardUrl }))
+      .array(z.object({ label: z.string().max(40), url: z.union([CardUrl, z.string().regex(ApprovedConnectionPath)]) }))
       .min(1)
       .max(4),
   }),
@@ -289,6 +360,13 @@ export const CardValues = z.record(
 );
 export type CardValues = z.infer<typeof CardValues>;
 
+const WebhookSecretCard = z.object({
+  type: z.literal("webhook-secret"),
+  routineId: z.string(),
+  webhookId: z.uuid(),
+  url: z.url(),
+});
+
 export const Card = z.discriminatedUnion("type", [
   QuestionCard,
   ApprovalCard,
@@ -300,6 +378,7 @@ export const Card = z.discriminatedUnion("type", [
   LoginPermissionCard,
   PhoneAccessCard,
   DynamicCard,
+  WebhookSecretCard,
 ]);
 export type Card = z.infer<typeof Card>;
 
@@ -315,6 +394,66 @@ export const CardAnswer = z.discriminatedUnion("type", [
   z.object({ type: z.literal("dismissed") }),
 ]);
 export type CardAnswer = z.infer<typeof CardAnswer>;
+
+export const CardStatus = z.enum(["open", "answered", "expired", "superseded", "withdrawn"]);
+export type CardStatus = z.infer<typeof CardStatus>;
+
+export const CardWaiter = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("tool"),
+    tool: z.enum(["need_you", "sign_in", "approval"]),
+    turnId: z.string().nullable(),
+  }),
+  z.object({ kind: z.literal("message") }),
+  z.object({ kind: z.literal("routine-webhook"), request: RoutineWebhookApproval }),
+  z.object({ kind: z.literal("phone"), requestId: z.string(), actionKey: z.string().optional() }),
+  z.object({ kind: z.literal("none") }),
+]);
+export type CardWaiter = z.infer<typeof CardWaiter>;
+
+export const CloseReason = z.enum([
+  "answer",
+  "typed",
+  "took-over",
+  "elsewhere",
+  "timeout",
+  "stopped",
+  "cut-off",
+  "turn-ended",
+  "take-over-closed",
+  "restart",
+  "newer-copy",
+  "legacy",
+  "permission-revoked",
+]);
+export type CloseReason = z.infer<typeof CloseReason>;
+
+export const CloseSurface = z.enum(["web", "android", "notification", "call", "chitti"]);
+export const CardClose = z.object({
+  status: CardStatus.exclude(["open"]),
+  why: CloseReason,
+  by: z.enum(["you", "chitti"]),
+  via: CloseSurface,
+  answer: CardAnswer.optional(),
+  supersededBy: z.string().optional(),
+  commandId: z.string().nullable(),
+});
+export type CardClose = z.infer<typeof CardClose>;
+
+export type CardState = {
+  id: string;
+  botId: string;
+  type: Card["type"];
+  card: Card;
+  postedSeq: number;
+  turnId: string | null;
+  waiter: CardWaiter;
+  heldBy: string | null;
+  status: CardStatus;
+  closedSeq: number | null;
+  closedAt: number | null;
+  close: CardClose | null;
+};
 
 export const TEAM = "team";
 
@@ -454,8 +593,29 @@ const NotificationWatch = z.object({
 export const Watch = z.discriminatedUnion("kind", [GmailWatch, NotificationWatch]);
 export type Watch = z.infer<typeof Watch>;
 
-export const Trigger = z.discriminatedUnion("kind", [Weekly, Monthly, GmailWatch, NotificationWatch]);
+const WebhookOnly = z.object({ kind: z.literal("webhook") });
+export const Trigger = z.discriminatedUnion("kind", [Weekly, Monthly, GmailWatch, NotificationWatch, WebhookOnly]);
 export type Trigger = z.infer<typeof Trigger>;
+
+export const GitHubSignal = z.object({
+  repo: GitHubRepo,
+  event: GitHubWebhookEvent,
+  sender: GitHubLogin,
+  action: PullRequestAction.optional(),
+  number: z.number().int().positive().optional(),
+});
+export const WebhookProvider = z.enum(["github", "generic"]);
+export type WebhookProvider = z.infer<typeof WebhookProvider>;
+export const WebhookTrigger = z.object({
+  id: z.uuid(),
+  provider: WebhookProvider,
+  github: GitHubHook.optional(),
+  provisioning: z.literal(true).optional(),
+});
+export const WebhookSetup = z.object({ provider: WebhookProvider });
+export const WebhookDetails = z.object({ url: z.url(), secret: z.string() });
+export const WebhookSecret = WebhookDetails.pick({ secret: true });
+export type WebhookDetails = z.infer<typeof WebhookDetails>;
 
 export const Signal = z.discriminatedUnion("source", [
   z.object({
@@ -472,6 +632,16 @@ export const Signal = z.discriminatedUnion("source", [
     id: z.string().max(200),
     app: z.string().max(80),
     package: z.string().max(200),
+    title: z.string().max(200),
+    snippet: z.string().max(300),
+    at: z.number(),
+  }),
+  z.object({
+    source: z.literal("webhook"),
+    id: z.string().max(200),
+    routineId: z.string(),
+    webhookId: z.uuid(),
+    github: GitHubSignal.optional(),
     title: z.string().max(200),
     snippet: z.string().max(300),
     at: z.number(),
@@ -503,11 +673,37 @@ export const Routine = z.object({
   title: z.string().min(1).max(80),
   prompt: z.string().min(1).max(2000),
   schedule: Trigger,
+  webhook: WebhookTrigger.optional(),
   enabled: z.boolean(),
   createdAt: z.number(),
   lastRunAt: z.number().nullable(),
 });
 export type Routine = z.infer<typeof Routine>;
+
+export const RoutineRunCause = z.object({
+  type: z.enum(["schedule", "email", "phone", "webhook"]),
+  sourceId: z.string(),
+});
+export const RoutineRunStatus = z.enum(["done", "failed", "skipped"]);
+export type RoutineRunStatus = z.infer<typeof RoutineRunStatus>;
+
+const RoutineRunStep = z.object({ at: z.number(), summary: z.string().max(200) });
+export const RoutineRun = z.object({
+  id: z.string(),
+  routineId: z.string(),
+  botId: z.string(),
+  title: z.string(),
+  causes: z.array(RoutineRunCause),
+  startedAt: z.number(),
+  steps: z.array(RoutineRunStep),
+  outcome: z.object({ status: RoutineRunStatus, reason: z.string(), at: z.number() }).nullable(),
+});
+export type RoutineRun = z.infer<typeof RoutineRun>;
+export const RoutineRuns = z.object({
+  runs: z.array(RoutineRun),
+  before: z.string().nullable(),
+});
+export type RoutineRuns = z.infer<typeof RoutineRuns>;
 
 export const TidyProposal = z.object({
   id: z.string(),
@@ -578,6 +774,8 @@ export const ChatItem = z.discriminatedUnion("kind", [
     card: Card,
     answer: CardAnswer.nullable(),
     waits: z.boolean().optional(),
+    waiter: CardWaiter.optional(),
+    supersedes: z.array(z.string()).optional(),
   }),
   z.object({ ...ItemBase, kind: z.literal("error"), text: z.string() }),
   z.object({
@@ -602,7 +800,23 @@ export const ChatItem = z.discriminatedUnion("kind", [
 export type ChatItem = z.infer<typeof ChatItem>;
 export type ChatItemOf<K extends ChatItem["kind"]> = Extract<ChatItem, { kind: K }>;
 
-export const QueuedMessage = z.object({ text: z.string(), itemId: z.string().nullable(), images: z.array(z.string()) });
+const WorkerReport = z.union([z.string(), z.object({ text: z.string(), routineRunIds: z.array(z.string()).min(1) })]);
+export type WorkerReport = z.infer<typeof WorkerReport>;
+
+export const QueuedMessage = z.object({
+  text: z.string(),
+  itemId: z.string().nullable(),
+  images: z.array(z.string()),
+  resume: z.literal(true).optional(),
+  workerReport: z.literal(true).optional(),
+  answerId: z.string().optional(),
+  answerRetry: z.object({ count: z.number().int().positive(), at: z.number() }).optional(),
+  answerHarness: z.literal("codex").optional(),
+  answerAcceptedBy: z.array(z.object({ harness: HarnessName, session: z.string().nullable() })).optional(),
+  call: z.object({ id: z.string(), itemId: z.string(), typed: z.string().optional() }).optional(),
+  routine: RoutineRun.pick({ routineId: true, title: true, causes: true }).optional(),
+  routineRunIds: z.array(z.string()).min(1).optional(),
+});
 export type QueuedMessage = z.infer<typeof QueuedMessage>;
 
 export const EventBody = z.discriminatedUnion("type", [
@@ -622,6 +836,7 @@ export const EventBody = z.discriminatedUnion("type", [
     open: z.boolean(),
   }),
   z.object({ type: z.literal("card.answered"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
+  z.object({ type: z.literal("card.closed"), botId: z.string(), itemId: z.string(), close: CardClose }),
   z.object({ type: z.literal("turn.started"), botId: z.string(), turnId: z.string(), harness: HarnessName }),
   z.object({
     type: z.literal("turn.ended"),
@@ -661,12 +876,48 @@ export const EventBody = z.discriminatedUnion("type", [
     routineId: z.string(),
     patch: Routine.pick({ title: true, prompt: true, schedule: true, enabled: true }).partial(),
   }),
-  z.object({ type: z.literal("routine.removed"), routineId: z.string() }),
-  z.object({ type: z.literal("routine.ran"), routineId: z.string() }),
+  z.object({ type: z.literal("routine.removed"), routineId: z.string(), github: GitHubHook.optional() }),
+  z.object({
+    type: z.literal("routine.ran"),
+    routineId: z.string(),
+    source: z.enum(["schedule", "manual"]).optional(),
+  }),
+  z.object({
+    type: z.literal("routine.webhook.provisioning"),
+    approvalId: z.string(),
+    botId: z.string(),
+    request: RoutineWebhookApproval,
+  }),
+  z.object({ type: z.literal("routine.webhook.set"), routineId: z.string(), webhook: WebhookTrigger }),
+  z.object({
+    type: z.literal("webhook.received"),
+    routineId: z.string(),
+    webhookId: z.uuid(),
+    deliveryHash: z.string(),
+    bodyHash: z.string(),
+  }),
+  z.object({
+    type: z.literal("routine.run.started"),
+    ...RoutineRun.pick({ id: true, routineId: true, botId: true, title: true, causes: true }).shape,
+  }),
+  z.object({ type: z.literal("routine.run.causes"), id: z.string(), causes: z.array(RoutineRunCause) }),
+  z.object({ type: z.literal("routine.run.step"), id: z.string(), summary: RoutineRunStep.shape.summary }),
+  z.object({
+    type: z.literal("routine.run.ended"),
+    id: z.string(),
+    botId: z.string(),
+    status: RoutineRunStatus,
+    reason: z.string(),
+  }),
   z.object({
     type: z.literal("signal.matched"),
     signal: Signal,
     hits: z.array(z.object({ botId: z.string(), routineIds: z.array(z.string()) })),
+  }),
+  z.object({
+    type: z.literal("signals.discarded"),
+    botId: z.string(),
+    signalIds: z.array(z.string()),
   }),
   z.object({
     type: z.literal("signals.returned"),
@@ -681,6 +932,19 @@ export const EventBody = z.discriminatedUnion("type", [
     signalIds: z.array(z.string()),
     routineIds: z.array(z.string()),
     capped: z.number().int(),
+  }),
+  z.object({
+    type: z.literal("takeover.started"),
+    resource: z.string(),
+    epoch: z.number().int(),
+    botIds: z.array(z.string()),
+    cards: z.array(z.string()),
+  }),
+  z.object({
+    type: z.literal("takeover.ended"),
+    resource: z.string(),
+    how: z.enum(["gave-back", "closed", "stopped", "restart"]),
+    heldMs: z.number(),
   }),
   z.object({
     type: z.literal("lease.changed"),
@@ -718,8 +982,15 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("bot.paused"), botId: z.string(), reason: z.string() }),
   z.object({ type: z.literal("bot.resumed"), botId: z.string() }),
   z.object({ type: z.literal("queue.changed"), botId: z.string(), queue: z.array(QueuedMessage) }),
+  z.object({
+    type: z.literal("manager.notice"),
+    botId: z.string(),
+    shown: z.boolean(),
+    itemId: z.string().optional(),
+    text: z.string().optional(),
+  }),
   z.object({ type: z.literal("cutoff.changed"), botId: z.string(), tasks: z.array(z.string()) }),
-  z.object({ type: z.literal("reports.changed"), botId: z.string(), reports: z.array(z.string()) }),
+  z.object({ type: z.literal("reports.changed"), botId: z.string(), reports: z.array(WorkerReport) }),
   z.object({
     type: z.literal("work.ended"),
     botId: z.string(),
@@ -777,7 +1048,15 @@ export const Command = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("bot.update"),
     botId: z.string(),
-    patch: Bot.pick({ name: true, about: true, instructions: true, apps: true, skills: true, color: true }).partial(),
+    patch: Bot.pick({
+      name: true,
+      about: true,
+      instructions: true,
+      apps: true,
+      skills: true,
+      color: true,
+      paused: true,
+    }).partial(),
   }),
   z.object({ type: z.literal("bot.delete"), botId: z.string() }),
   z.object({
@@ -787,9 +1066,17 @@ export const Command = z.discriminatedUnion("type", [
     attachments: z.array(Attachment).max(10).optional(),
     replyTo: z.string().optional(),
   }),
-  z.object({ type: z.literal("card.answer"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
+  z.object({
+    type: z.literal("card.answer"),
+    botId: z.string(),
+    itemId: z.string(),
+    answer: CardAnswer,
+    via: CloseSurface.optional(),
+  }),
   z.object({ type: z.literal("turn.stop"), botId: z.string() }),
-  z.object({ type: z.literal("fact.add"), scope: z.string(), text: z.string().min(1).max(500) }),
+  Fact.pick({ scope: true, text: true, source: true, until: true })
+    .partial({ source: true })
+    .extend({ type: z.literal("fact.add") }),
   z.object({
     type: z.literal("fact.import"),
     facts: z
@@ -809,6 +1096,7 @@ export const Command = z.discriminatedUnion("type", [
     title: z.string().min(1).max(80),
     prompt: z.string().min(1).max(2000),
     schedule: Trigger,
+    webhook: RoutineWebhookRequest.optional(),
   }),
   z.object({
     type: z.literal("routine.update"),
@@ -869,7 +1157,66 @@ export type CallReply = { ok: true; callId: string; sdp: string } | { ok: false;
 export const TimingClient = z.enum(["web", "android"]);
 export type TimingClient = z.infer<typeof TimingClient>;
 
-export const TimingRoute = z.enum(["local", "tailscale", "access"]);
+export const DEVICE_SIGN_IN_PATH = "/device-sign-in";
+export const DEVICE_REMOVED_CODE = 4403;
+export const NATIVE_DEVICE_HEADER = "x-chitti-device";
+
+export const WebDevice = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  route: z.enum(["access", "public", "android"]),
+  addedAt: z.number(),
+  lastUsedAt: z.number(),
+  current: z.boolean(),
+});
+export type WebDevice = z.infer<typeof WebDevice>;
+export const WebDevices = z.object({ canEnroll: z.boolean(), devices: z.array(WebDevice) });
+export const DeviceEnrollmentCode = z.object({ code: z.string(), expiresAt: z.number(), url: z.url() });
+export const DeviceEnrollment = z.object({ code: z.string().max(64), name: z.string().trim().min(1).max(60) });
+
+export const NativeDeviceEnrol = DeviceEnrollment.extend({ publicKey: z.base64().max(256) });
+export const NativeDeviceEnrolled = z.object({ deviceId: z.uuid() });
+export const NativeDeviceChallengeRequest = NativeDeviceEnrolled;
+export const NativeDeviceChallenge = z.object({ challenge: z.base64().length(44), expiresAt: z.number() });
+export const NativeDeviceSessionRequest = NativeDeviceChallengeRequest.extend({
+  challenge: NativeDeviceChallenge.shape.challenge,
+  signature: z.base64().max(128),
+});
+export const NativeDeviceAuthError = z.object({
+  error: z.enum(["code_invalid", "challenge_invalid", "device_removed", "signature_invalid", "session_expired"]),
+});
+export type NativeDeviceAuthError = z.infer<typeof NativeDeviceAuthError>;
+export const NativeDeviceSession = z.object({ token: z.base64url().length(43), expiresAt: z.number() });
+
+const deviceCredential = z.object({
+  id: z.base64url(),
+  rawId: z.base64url(),
+  clientExtensionResults: z.object({}).loose(),
+  type: z.literal("public-key"),
+});
+export const DeviceRegistrationProof = z.object({
+  flow: z.uuid(),
+  credential: deviceCredential.extend({
+    response: z.object({
+      clientDataJSON: z.base64url(),
+      attestationObject: z.base64url(),
+      transports: z.array(z.string()).optional(),
+    }),
+  }),
+});
+export const DeviceAssertionProof = z.object({
+  flow: z.uuid(),
+  credential: deviceCredential.extend({
+    response: z.object({
+      clientDataJSON: z.base64url(),
+      authenticatorData: z.base64url(),
+      signature: z.base64url(),
+      userHandle: z.base64url().optional(),
+    }),
+  }),
+});
+
+export const TimingRoute = z.enum(["local", "tailscale", "access", "public"]);
 export type TimingRoute = z.infer<typeof TimingRoute>;
 
 export const TimingSpan = z.enum([
@@ -918,6 +1265,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
     type: z.literal("hello"),
     after: z.number().int(),
     catchup: z.literal(true).optional(),
+    cardLedger: z.literal(true).optional(),
     timings: z.literal(true).optional(),
   }),
   z.object({ type: z.literal("command"), commandId: z.string().min(8), command: Command }),
@@ -942,6 +1290,7 @@ export type ServerMessage =
 
 export type BotState = {
   bot: Bot;
+  createdSeq?: number;
   items: ChatItem[];
   turn: { id: string; harness: HarnessName; startedAt: number; stopped?: true } | null;
   harness: HarnessName | null;
@@ -950,8 +1299,9 @@ export type BotState = {
   heardAt?: number;
   paused?: string;
   queue?: QueuedMessage[];
+  managerNotice?: string;
   cutOff?: string[];
-  reports?: string[];
+  reports?: WorkerReport[];
   routineRan?: { title: string; at: number };
   signals?: { pending: PendingSignal[]; capped: number; runs: number[] };
   call?: { id: string; status: "ringing" | "live"; at: number } | null;
@@ -976,6 +1326,8 @@ export type AppState = {
   notedAt: Record<string, number>;
   routines: Record<string, Routine>;
   leases: Record<string, Lease>;
+  cards: Record<string, CardState>;
+  takeOvers: Record<string, { epoch: number; since: number; botIds: string[]; cards: string[] }>;
   rules: Record<string, RuleAction>;
   activity: ToolUse[];
   devices: Record<string, Device>;

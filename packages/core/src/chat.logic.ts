@@ -26,7 +26,7 @@ export function pickedText(card: Extract<Card, { type: "question" }>, key: strin
 }
 
 export function needsHim(card: Card): boolean {
-  if (card.type === "watch") return false;
+  if (card.type === "watch" || card.type === "webhook-secret") return false;
   return card.type !== "dynamic" || hasFields(card);
 }
 
@@ -36,6 +36,7 @@ export function cardAsked(card: Card): string {
   if (card.type === "dynamic") return card.title;
   if (card.type === "blocked") return card.reason;
   if (card.type === "watch") return card.note;
+  if (card.type === "webhook-secret") return "Webhook setup";
   if (card.type === "phone-access") return `Phone: ${card.action}`;
   return `Sign-in on ${card.host}`;
 }
@@ -253,6 +254,7 @@ export const andList = (list: readonly string[]) =>
   list.length <= 1 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
 
 export function activity(s: BotState, typing: boolean): string | null {
+  if (s.bot.paused) return "paused";
   if (s.paused) return s.paused;
   if (!s.turn) {
     const asking = openHandoffs(s, "asked");

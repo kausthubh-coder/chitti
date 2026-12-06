@@ -7,20 +7,30 @@ import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import { AppState as RNAppState } from "react-native";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
+import { enrollmentServer } from "../../lib/server";
 
 const DEVICE_KEY = "chitti-device-id";
 
 let pushToken: string | null = null;
 let registered = "";
 
-export function registerThisPhone(client: ChittiClient) {
+export function registerThisPhone(client: ChittiClient, server: string) {
   const plugins = ChittiNotifications?.phoneReady() ?? [];
   const name = String(Device.default.deviceName ?? "Android phone");
-  const device = { id: deviceId(), name, platform: "android" as const, pushToken, plugins };
+  const enrollment = enrollmentServer(server);
+  const id = enrollment ? ChittiNotifications?.enrolledDevice(enrollment) : deviceId();
+  if (!id) return;
+  const device = { id, name, platform: "android" as const, pushToken, plugins };
   const key = JSON.stringify(device);
   if (key === registered && client.getSnapshot().state.devices[device.id]) return;
   registered = key;
-  client.send({ type: "device.register", device });
+  client.send({ type: "device.register", device }).then((receipt) => {
+    if (!receipt.ok || !device.pushToken) return;
+    const previousId = enrollment ? SecureStore.getItem(DEVICE_KEY) : null;
+    const previous = previousId ? client.getSnapshot().state.devices[previousId] : null;
+    if (previous && previous.id !== device.id && previous.pushToken === device.pushToken)
+      void client.send({ type: "device.remove", deviceId: previous.id });
+  });
 }
 
 function deviceId() {
@@ -32,19 +42,19 @@ function deviceId() {
   return id;
 }
 
-export async function setupNotifications(client: ChittiClient, server: string) {
-  ChittiNotifications?.configure(server, "chitti");
-  ChittiNotifications?.phoneConfigure(deviceId());
+export async function setupNotifications(client: ChittiClient, server: string, signal: AbortSignal) {
+  if (!enrollmentServer(server)) ChittiNotifications?.phoneConfigure(deviceId());
   const perm = await Notifications.requestPermissionsAsync().catch(() => null);
   if (perm?.granted) {
     pushToken = await Notifications.getDevicePushTokenAsync()
       .then((t) => String(t.data))
       .catch(() => null);
   }
+  if (signal.aborted) return;
   registered = "";
-  registerThisPhone(client);
+  registerThisPhone(client, server);
   ChittiNotifications?.phonePull();
-  const appState = RNAppState.addEventListener("change", (s) => s === "active" && registerThisPhone(client));
+  const appState = RNAppState.addEventListener("change", (s) => s === "active" && registerThisPhone(client, server));
 
   let last = "";
   const showActivity = () => {
@@ -83,6 +93,10 @@ function onEvents(client: ChittiClient, onCard: (card: ChatItemOf<"card">) => vo
   return client.subscribe(() => {
     const { state } = client.getSnapshot();
     if (state.seq === seq) return;
+    for (const [id, card] of Object.entries(state.cards ?? {})) {
+      if (card.type !== "watch" && card.closedSeq !== null && (firstSnapshot || card.closedSeq > seq))
+        ChittiNotifications?.cancelAlert?.(id);
+    }
     seq = state.seq;
     if (firstSnapshot) {
       firstSnapshot = false;

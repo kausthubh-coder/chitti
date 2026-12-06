@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
+import { supersededBy } from "./cards.logic.ts";
 import { activity, handoffLine } from "./chat.logic.ts";
 import type { Bot, Card, ChittiEvent, EventBody } from "./protocol.ts";
-import { applyEvent, emptyState, endedCards, summarize } from "./state.logic.ts";
+import { applyEvent, emptyState, summarize } from "./state.logic.ts";
 
 const bot: Bot = {
   id: "inbox",
@@ -334,15 +335,22 @@ test("lines older versions wrote that Chitti no longer shows stay out of the cha
 
 test("a question he answers by writing in the chat has ended, so the bot stops needing him for it", () => {
   const asked = replay([{ type: "bot.created", bot }, cardAt("q1", 2000, webAssign)]);
-  expect(endedCards(asked.bots.inbox!)).toEqual([]);
+  expect(asked.cards.q1?.status).toBe("open");
   expect(summarize(asked.bots.inbox!)).toMatchObject({ status: "need", line: "WebAssign: what next?" });
 
   const wrote = replay([
     { type: "bot.created", bot },
     cardAt("q1", 2000, webAssign),
     saidAt("u1", 3000, "is ther no way for you to let me do the form agian ?"),
+    {
+      type: "card.closed",
+      botId: "inbox",
+      itemId: "q1",
+      close: { status: "answered", why: "typed", by: "you", via: "web", commandId: "chat-1" },
+    },
   ]);
-  expect(endedCards(wrote.bots.inbox!)).toEqual(["q1"]);
+  expect(wrote.cards.q1?.status).toBe("answered");
+  expect(summarize(wrote.bots.inbox!).status).toBe("done");
 });
 
 test("tapping an option on a newer question leaves an older open question alone", () => {
@@ -361,7 +369,11 @@ test("tapping an option on a newer question leaves an older open question alone"
     { type: "card.answered", botId: "inbox", itemId: "q2", answer: { type: "option", key: "B" } },
     saidAt("u1", 5000, "B. Monday"),
   ]);
-  expect(endedCards(s.bots.inbox!)).toEqual([]);
+  expect(
+    Object.values(s.cards)
+      .filter((card) => card.status === "open")
+      .map((card) => card.id),
+  ).toEqual(["q1"]);
   expect(summarize(s.bots.inbox!)).toMatchObject({ status: "need", line: "WebAssign: what next?" });
 });
 
@@ -371,7 +383,7 @@ test("a live browser tile ends with its turn, and a closed tile no longer names 
     { type: "turn.started", botId: "inbox", turnId: "t1", harness: "claude" },
     cardAt("w1", 2500, tile),
   ]);
-  expect(endedCards(browsing.bots.inbox!)).toEqual([]);
+  expect(browsing.cards.w1).toMatchObject({ status: "open", turnId: "t1" });
   expect(summarize(browsing.bots.inbox!).line).toBe("Browsing in its own Chrome");
 
   const nextTurn = replay([
@@ -381,12 +393,11 @@ test("a live browser tile ends with its turn, and a closed tile no longer names 
     { type: "turn.ended", botId: "inbox", turnId: "t1", status: "completed" },
     { type: "turn.started", botId: "inbox", turnId: "t2", harness: "claude" },
   ]);
-  expect(endedCards(nextTurn.bots.inbox!)).toEqual(["w1"]);
   const closed = applyEvent(nextTurn, {
-    type: "card.answered",
+    type: "card.closed",
     botId: "inbox",
     itemId: "w1",
-    answer: { type: "dismissed" },
+    close: { status: "withdrawn", why: "turn-ended", by: "chitti", via: "chitti", commandId: "turn-ended:w1" },
     seq: 6,
     at: 6000,
   });
@@ -409,11 +420,21 @@ test("a card that asks the same thing again replaces the older one, so only the 
     saidAt("u1", 3000, "remove the line about the tab"),
     cardAt("a2", 4000, marini()),
     saidAt("u2", 5000, "incldue hte link"),
-    cardAt("a3", 6000, marini("Reply to Ms. Marini  with your semester plan? ")),
   ]);
-  expect(endedCards(reasked.bots.inbox!)).toEqual(["a2", "a1"]);
+  const card = marini("Reply to Ms. Marini  with your semester plan? ");
+  const waiter = { kind: "message" } as const;
+  const supersedes = supersededBy(reasked, "inbox", card, waiter);
+  expect(supersedes).toEqual(["a1", "a2"]);
+  const posted = applyEvent(reasked, {
+    type: "item.added",
+    seq: 6,
+    at: 6000,
+    item: { kind: "card", id: "a3", botId: "inbox", at: 6000, card, answer: null, waiter, supersedes },
+  });
+  expect(posted.cards.a1).toMatchObject({ status: "superseded", closedSeq: 6, close: { supersededBy: "a3" } });
+  expect(posted.cards.a2).toMatchObject({ status: "superseded", closedSeq: 6, close: { supersededBy: "a3" } });
 
-  const approved = applyEvent(reasked, {
+  const approved = applyEvent(posted, {
     type: "card.answered",
     botId: "inbox",
     itemId: "a3",
@@ -421,7 +442,7 @@ test("a card that asks the same thing again replaces the older one, so only the 
     seq: 7,
     at: 7000,
   });
-  expect(endedCards(approved.bots.inbox!)).toEqual(["a2", "a1"]);
+  expect(Object.values(approved.cards).some((card) => card.status === "open")).toBe(false);
 });
 
 test("different asks, cards a tool waits on and display-only cards are never replaced by a newer copy", () => {
@@ -448,7 +469,11 @@ test("different asks, cards a tool waits on and display-only cards are never rep
     waiting("duo1", 2600, duo),
     waiting("duo2", 2700, duo),
   ]);
-  expect(endedCards(s.bots.inbox!)).toEqual([]);
+  expect(supersededBy(s, "inbox", marini("Let school write to Gmail?"), { kind: "message" })).toEqual([]);
+  expect(supersededBy(s, "inbox", marini(), { kind: "message" })).toEqual([]);
+  expect(supersededBy(s, "inbox", shown, { kind: "none" })).toEqual([]);
+  expect(supersededBy(s, "inbox", duo, { kind: "tool", tool: "need_you", turnId: null })).toEqual([]);
+  expect(Object.keys(s.cards)).toEqual(["smith", "sturgill", "gate1", "gate2", "duo1", "duo2"]);
 });
 
 test("a handoff puts one line in each chat that turns from talking to talked when the answer comes back", () => {

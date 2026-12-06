@@ -245,7 +245,7 @@ export function Routines({ botId }: { botId: string }) {
                 </button>
               ) : null}
             </div>
-            {isWatch(r.schedule) ? null : (
+            {r.schedule.kind === "webhook" || isWatch(r.schedule) ? null : (
               <button
                 type="button"
                 className="btn ico"

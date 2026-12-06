@@ -17,12 +17,14 @@ export function RulePicker({
   where,
   current,
   pick,
+  askOnly = false,
 }: {
   label: string;
   icon?: ReactNode;
   where: string;
   current: RuleAction;
   pick: (a: RuleAction) => void;
+  askOnly?: boolean;
 }) {
   const { c } = useTheme();
   return (
@@ -34,7 +36,7 @@ export function RulePicker({
       <GlassSegments
         value={current}
         onPick={pick}
-        segments={ACTIONS.map(([a, text]) => ({
+        segments={ACTIONS.filter(([a]) => !askOnly || a === "ask").map(([a, text]) => ({
           value: a,
           label: text,
           color: a === "ask" ? c.need : undefined,

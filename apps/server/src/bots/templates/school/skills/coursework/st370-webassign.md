@@ -27,4 +27,4 @@ Type the answers and the work, reload, and read every field back against `answer
 
 ## Record
 
-`remember` the lesson's topics (for example "ST 370 HW19: standard normal probabilities and percentiles, normal acceptance intervals, two-factor interaction plots").
+Save the lesson's topics (for example "ST 370 HW19: standard normal probabilities and percentiles, normal acceptance intervals, two-factor interaction plots").

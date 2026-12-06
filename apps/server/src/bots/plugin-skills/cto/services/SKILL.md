@@ -29,7 +29,7 @@ Never use a command-line tool signed in on this Mac (`vercel`, `supabase`, `wran
 
 ## Remember the map
 
-After you learn how a project is set up, `remember` it with scope bot, one fact per project:
+After you learn how a project is set up, save it in your own memory, one fact per project:
 
 ```
 krida: Supabase project abcd1234 (us-east-1), Vercel team kausthubh, app krida-web; prod at krida.app

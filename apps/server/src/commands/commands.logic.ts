@@ -1,4 +1,5 @@
 import { botName } from "@chitti/core/bots.logic";
+import { asksForTypedAnswer } from "@chitti/core/cards.logic";
 import { isTalk, myReaction, quoteOf } from "@chitti/core/chat.logic";
 import { answerProblem, hasFields, typedAnswers } from "@chitti/core/dynamicCard.logic";
 import { botMayUsePlugin } from "@chitti/core/plugins.logic";
@@ -14,8 +15,9 @@ import {
   type Trigger,
 } from "@chitti/core/protocol";
 import { isWatch, watchNeeds } from "@chitti/core/signals.logic";
-import { answerItem } from "../cards/cards.ts";
-import { nextEpoch } from "../leases/leases.logic.ts";
+import { answerItem } from "../cards/answers.logic.ts";
+import { decideClose, decideCloses } from "../cards/ledger.ts";
+import { nextEpoch, pausedByTakeOver } from "../leases/leases.logic.ts";
 import { isDuplicate, sensitiveFact } from "../memory/memory.logic.ts";
 import { pagePath } from "../pages/pages.logic.ts";
 
@@ -32,7 +34,13 @@ export function watchRefusal(apps: readonly string[], trigger: Trigger): string 
   return needs ? `This bot can't use ${needs} yet, so it can't watch it. Give it access first.` : null;
 }
 
-export function decide(state: AppState, command: Command, now: number, newId: () => string): EventBody[] {
+export function decide(
+  state: AppState,
+  command: Command,
+  now: number,
+  newId: () => string,
+  commandId = newId(),
+): EventBody[] {
   const bot = (id: string) => {
     const s = state.bots[id];
     if (!s) throw new Rejected(`There's no bot named ${id}.`);
@@ -82,7 +90,14 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
     }
     case "bot.delete":
       bot(command.botId);
-      return [{ type: "bot.deleted", botId: command.botId }];
+      return [
+        ...Object.values(state.routines).flatMap((routine): EventBody[] =>
+          routine.botId === command.botId && routine.webhook?.github
+            ? [{ type: "routine.removed", routineId: routine.id, github: routine.webhook.github }]
+            : [],
+        ),
+        { type: "bot.deleted", botId: command.botId },
+      ];
     case "chat.send": {
       const s = bot(command.botId);
       const original = command.replyTo ? s.items.find((i) => i.id === command.replyTo) : undefined;
@@ -91,6 +106,13 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       if (!command.text.trim() && !attachments.length) throw new Rejected("Write something or attach a file.");
       if (attachments.some((a) => pagePath(a.path) !== a.path))
         throw new Rejected(`That attachment isn't in ${command.botId}'s folder.`);
+      const questions = Object.values(state.cards).filter(
+        (card) =>
+          card.botId === command.botId &&
+          card.status === "open" &&
+          card.waiter.kind === "message" &&
+          asksForTypedAnswer(card.card),
+      );
       return [
         {
           type: "item.added",
@@ -104,6 +126,13 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
             ...(isTalk(original) ? { replyTo: quoteOf(original) } : {}),
           },
         },
+        ...decideCloses(
+          state,
+          questions,
+          () => ({ status: "answered", why: "typed", by: "you", via: "web" }),
+          commandId,
+          now,
+        ),
       ];
     }
     case "chat.react": {
@@ -113,11 +142,28 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       return [{ type: "reaction.set", botId: command.botId, itemId: item.id, by: HUMAN, emoji: command.emoji }];
     }
     case "card.answer": {
-      const item = bot(command.botId).items.find((i) => i.id === command.itemId);
-      if (item?.kind !== "card") throw new Rejected("That card is gone.");
-      if (item.answer) throw new Rejected("That card was already answered.");
-      const c = item.card;
+      const s = bot(command.botId);
+      const card = state.cards[command.itemId];
+      if (!card || card.botId !== command.botId) {
+        if (s.items.some((item) => item.id === command.itemId && item.kind === "card"))
+          throw new Rejected("That answer does not belong to this card.");
+        throw new Rejected("That card is gone.");
+      }
+      if (card.status !== "open") throw new Rejected("That card was already answered.");
+      const c = card.card;
+      if (
+        (command.via === "call" || command.via === "notification") &&
+        (card.waiter.kind === "routine-webhook" || (c.type === "approval" && c.answerOnCard))
+      )
+        throw new Rejected("Answer this approval on the card.");
       const a = command.answer;
+      if (
+        c.type === "approval" &&
+        c.reviewInChat &&
+        a.type === "approve" &&
+        (command.via === "notification" || command.via === "call")
+      )
+        throw new Rejected("Open the chat to review and approve this change.");
       const valid =
         c.type === "login" || c.type === "login-code"
           ? a.type === "secret" || a.type === "dismissed" || a.type === "handled"
@@ -135,15 +181,49 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
         if (typedAnswers(c, a.values).some(sensitiveFact))
           throw new Rejected("This goes to the bot, so it can't hold codes, passwords or card numbers.");
       }
-      const echo = answerItem(item.card, command.answer, command.botId, newId(), now);
+      const echo = answerItem(c, a, command.botId, newId(), now);
       return [
-        { type: "card.answered", botId: command.botId, itemId: item.id, answer: command.answer },
+        ...decideClose(
+          state,
+          card.id,
+          {
+            status: "answered",
+            why: "answer",
+            by: "you",
+            via: command.via ?? "web",
+            answer: a,
+          },
+          commandId,
+        ),
         ...(echo ? [{ type: "item.added" as const, item: echo }] : []),
       ];
     }
-    case "turn.stop":
+    case "turn.stop": {
       bot(command.botId);
-      return [];
+      const cards = Object.values(state.cards).filter(
+        (card) =>
+          card.botId === command.botId &&
+          card.status === "open" &&
+          (card.waiter.kind === "tool" || card.heldBy !== null),
+      );
+      const takeOvers: EventBody[] = [];
+      for (const [resource, takeOver] of Object.entries(state.takeOvers)) {
+        if (!takeOver.botIds.includes(command.botId) && !cards.some((card) => card.heldBy === resource)) continue;
+        if (takeOver.cards.some((id) => state.cards[id]?.status === "open" && state.cards[id]?.botId !== command.botId))
+          continue;
+        takeOvers.push({ type: "takeover.ended", resource, how: "stopped", heldMs: Math.max(0, now - takeOver.since) });
+      }
+      return [
+        ...takeOvers,
+        ...decideCloses(
+          state,
+          cards,
+          () => ({ status: "withdrawn", why: "stopped", by: "you", via: "web" }),
+          commandId,
+          now,
+        ),
+      ];
+    }
     case "fact.add":
       if (command.scope !== TEAM) bot(command.scope);
       if (sensitiveFact(command.text)) throw new Rejected("Facts cannot hold codes, passwords or card numbers.");
@@ -157,7 +237,8 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
             id: newId(),
             scope: command.scope,
             text: command.text.trim(),
-            source: "you said it",
+            source: command.source ?? "you said it",
+            ...(command.until === undefined ? {} : { until: command.until }),
             at: now,
             pinned: false,
           },
@@ -209,6 +290,7 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       if (!state.facts[command.factId]) throw new Rejected("That fact is gone.");
       return [{ type: "fact.removed", factId: command.factId }];
     case "routine.add": {
+      if (command.webhook) throw new Rejected("Set up a webhook using Routines or manage_chitti.");
       const refused = watchRefusal(bot(command.botId).bot.apps, command.schedule);
       if (refused) throw new Rejected(refused);
       return [
@@ -236,9 +318,12 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       if (refused) throw new Rejected(refused);
       return [{ type: "routine.updated", routineId: command.routineId, patch: command.patch }];
     }
-    case "routine.remove":
-      if (!state.routines[command.routineId]) throw new Rejected("That routine is gone.");
-      return [{ type: "routine.removed", routineId: command.routineId }];
+    case "routine.remove": {
+      const routine = state.routines[command.routineId];
+      if (!routine) throw new Rejected("That routine is gone.");
+      const github = routine.webhook?.github;
+      return [{ type: "routine.removed", routineId: routine.id, ...(github ? { github } : {}) }];
+    }
     case "device.register":
       return [{ type: "device.registered", device: { ...command.device, at: now } }];
     case "device.remove":
@@ -262,19 +347,73 @@ export function decide(state: AppState, command: Command, now: number, newId: ()
       const resource = screen === "tab" && command.botId ? browserResource(command.botId) : DESKTOP;
       const held = state.leases[resource];
       if (held?.holder === HUMAN) throw new Rejected("You already have this screen open.");
-      return [{ type: "lease.changed", resource, holder: HUMAN, epoch: nextEpoch(state.leases, resource) }];
+      const epoch = nextEpoch(state.leases, resource);
+      const botIds = resource === DESKTOP ? pausedByTakeOver(state.leases) : command.botId ? [command.botId] : [];
+      const selected = command.itemId ? state.cards[command.itemId] : undefined;
+      if (
+        selected &&
+        selected.botId === command.botId &&
+        selected.status === "open" &&
+        selected.waiter.kind === "tool" &&
+        !selected.heldBy &&
+        !botIds.includes(selected.botId)
+      )
+        botIds.push(selected.botId);
+      const cards = Object.values(state.cards).filter(
+        (card) =>
+          card.status === "open" &&
+          !card.heldBy &&
+          ((card.id === command.itemId && card.botId === command.botId) ||
+            (card.waiter.kind === "tool" && botIds.includes(card.botId))),
+      );
+      return [
+        { type: "lease.changed", resource, holder: HUMAN, epoch },
+        { type: "takeover.started", resource, epoch, botIds, cards: cards.map((card) => card.id) },
+      ];
     }
     case "screen.give": {
       const resource = command.botId ? browserResource(command.botId) : DESKTOP;
       const held = state.leases[resource];
       if (held?.holder !== HUMAN) throw new Rejected("You don't have this screen.");
-      return [{ type: "lease.changed", resource, holder: null, epoch: held.epoch }];
+      const give: EventBody[] = [{ type: "lease.changed", resource, holder: null, epoch: held.epoch }];
+      const takeOver = state.takeOvers[resource];
+      if (!takeOver) return give;
+      const cards = takeOver.cards.flatMap((id) => {
+        const card = state.cards[id];
+        return card?.heldBy === resource && card.status === "open" ? [card] : [];
+      });
+      return [
+        ...give,
+        { type: "takeover.ended", resource, how: command.cancel ? "closed" : "gave-back", heldMs: command.heldMs },
+        ...decideCloses(
+          state,
+          cards,
+          (card) =>
+            !command.cancel &&
+            (card.type === "blocked" ||
+              card.type === "login" ||
+              card.type === "login-code" ||
+              card.type === "login-phone")
+              ? {
+                  status: "answered",
+                  why: "took-over",
+                  by: "you",
+                  via: "web",
+                  answer: { type: "handled", how: "took-over", heldMs: command.heldMs },
+                }
+              : { status: "withdrawn", why: "take-over-closed", by: "you", via: "web" },
+          commandId,
+          now,
+        ),
+      ];
     }
     case "routine.run": {
       const routine = state.routines[command.routineId];
       if (!routine) throw new Rejected("That routine is gone.");
-      if (isWatch(routine.schedule)) throw new Rejected("This routine runs when what it watches for arrives.");
-      return [{ type: "routine.ran", routineId: command.routineId }];
+      if (bot(routine.botId).bot.paused) throw new Rejected("Resume this bot before running its routine.");
+      if (routine.schedule.kind === "webhook" || isWatch(routine.schedule))
+        throw new Rejected("This routine runs when what it watches for arrives.");
+      return [{ type: "routine.ran", routineId: command.routineId, source: "manual" }];
     }
     case "call.end":
     case "call.decline": {

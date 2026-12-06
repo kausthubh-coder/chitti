@@ -97,10 +97,17 @@ export function heard(text: string): "yes" | "no" | null {
 }
 
 export function sayYesCard(card: Card): boolean {
-  return card.type === "approval" && (card.action === "send" || card.action === "other");
+  return (
+    card.type === "approval" &&
+    !card.reviewInChat &&
+    !card.answerOnCard &&
+    (card.action === "send" || card.action === "other")
+  );
 }
 
-export function onCallNote(card: Card): string {
+export function onCallNote(card: Card, answerOnCard = false): string {
+  if (card.type === "approval" && (card.reviewInChat || card.answerOnCard || answerOnCard))
+    return `"${card.title}" needs review in the chat. Tell him to open the card there.`;
   if (card.type === "approval" && sayYesCard(card))
     return `An approval is waiting on his screen: "${card.title}". Ask him for a plain yes or no; his answer settles it.`;
   if (card.type === "approval")

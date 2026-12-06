@@ -83,6 +83,13 @@ function cardAlert(s: BotState, item: ChatItemOf<"card">): CardView {
     case "approval": {
       const rows = approvalSummary(c) ?? c.rows.map(([k, v]) => `${k}: ${v}`).join("\n");
       const decline: NotifyAction = { type: "answer", label: c.decline, answer: { type: "decline" } };
+      if (c.reviewInChat || c.answerOnCard)
+        return {
+          badge: approvalBadge(c),
+          title: c.title,
+          body: "Open the chat to review this change.",
+          actions: c.answerOnCard ? [open("Review in chat")] : [open("Review in chat"), decline],
+        };
       if (needsFingerprint(c))
         return {
           badge: approvalBadge(c),
@@ -175,6 +182,13 @@ function cardAlert(s: BotState, item: ChatItemOf<"card">): CardView {
           .map((f) => f.label)
           .join(" · "),
         actions: [open("Answer", sheet), notNow],
+      };
+    case "webhook-secret":
+      return {
+        badge: "🔐",
+        title: "Webhook setup",
+        body: "Open Chitti to copy the signing secret.",
+        actions: [open("Open")],
       };
     case "watch":
       return { badge: "👀", title: `${name} is on the Mac`, body: c.note, actions: [open("Watch")] };
@@ -358,9 +372,19 @@ export function watchTurns(watch: TurnWatch, event: EventBody): { watch: TurnWat
       if (event.item.kind === "bot")
         return quiet({ ...watch, [event.item.botId]: { ...turn, message: event.item.id } });
       if (event.item.kind === "card" && !event.item.answer && needsHim(event.item.card))
-        return quiet({ ...watch, [event.item.botId]: { ...turn, cards: [...turn.cards, event.item.id] } });
+        return quiet({
+          ...watch,
+          [event.item.botId]: {
+            ...turn,
+            cards: [
+              ...turn.cards.filter((id) => !(event.item.kind === "card" && event.item.supersedes?.includes(id))),
+              event.item.id,
+            ],
+          },
+        });
       return quiet(watch);
     }
+    case "card.closed":
     case "card.answered": {
       const turn = watch[event.botId];
       if (!turn?.cards.includes(event.itemId)) return quiet(watch);
@@ -419,13 +443,17 @@ export function messageNotice(state: AppState, botId: string, itemId: string): M
 
 export const ALERT_WINDOW_MS = 60_000;
 
+export function cardHasAlert(card: Card) {
+  return needsHim(card) || card.type === "webhook-secret";
+}
+
 export function newAlerts(state: AppState, told: ReadonlySet<string>, now: number): ChatItemOf<"card">[] {
   const since = now - ALERT_WINDOW_MS;
   const cards: ChatItemOf<"card">[] = [];
   for (const s of Object.values(state.bots)) {
     for (const item of s.items) {
       if (item.at <= since || told.has(item.id)) continue;
-      if (item.kind === "card" && item.answer === null && needsHim(item.card)) cards.push(item);
+      if (item.kind === "card" && item.answer === null && cardHasAlert(item.card)) cards.push(item);
     }
   }
   return cards;

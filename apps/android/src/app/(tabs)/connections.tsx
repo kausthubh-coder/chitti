@@ -15,7 +15,7 @@ import { ArrowLeftRight, ChevronDown, Code2, Plus, ServerCog } from "lucide-reac
 import { useState } from "react";
 import { Linking, Pressable, TextInput, View } from "react-native";
 import { feel } from "../../lib/haptics";
-import { getClient, getServer, useApi, useChitti } from "../../lib/store";
+import { fetchChitti, getClient, useApi, useChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
@@ -138,7 +138,7 @@ function AccountRow({ bots, app, account }: { bots: Bot[]; app: AppStatus; accou
 type ConnectResult = { url?: string; connected?: true; error?: string };
 
 async function connectVia(path: string, body: unknown, name: string): Promise<string> {
-  const res: ConnectResult = await fetch(`${getServer()}${path}`, {
+  const res: ConnectResult = await fetchChitti(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -568,6 +568,7 @@ export default function Connections() {
                           label={GROUP_LABELS[g]}
                           where={app.name}
                           current={ruleFor(state, app.key, g)}
+                          askOnly={g === "send"}
                           pick={(a) => getClient().send({ type: "rule.set", app: app.key, group: g, action: a })}
                         />
                         {g === "read" ? <StoppedWatches app={app.key} rule={ruleFor(state, app.key, g)} /> : null}

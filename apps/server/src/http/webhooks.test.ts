@@ -1,0 +1,822 @@
+import { afterEach, expect, test } from "bun:test";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { alertFor } from "@chitti/core/notify.logic";
+import { RoutineRuns, WebhookDetails, type WebhookProvider } from "@chitti/core/protocol";
+import { createChitti } from "../app.ts";
+import { FakeVoice } from "../calls/fakeVoice.ts";
+import { openDeviceStore } from "../devices/deviceStore.ts";
+import { FakeHarness } from "../harness/fakeHarness.ts";
+import type { HarnessEvent, TurnRequest, TurnResult } from "../harness/harness.ts";
+import { startPush } from "../push/push.ts";
+import { WEBHOOK_BODY_MAX } from "../signals/webhooks.ts";
+import { startHttp } from "./server.ts";
+import { trustLocal } from "./whoIs.ts";
+
+const origin = "https://chitti.example.com";
+const publicHeaders = { "x-chitti-public-origin": origin };
+const closing: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const close of closing.splice(0).reverse()) await close();
+});
+
+function setup(harness = new FakeHarness("claude", 5), durable = false, githubFetch?: typeof fetch, voice?: FakeVoice) {
+  const home = mkdtempSync(join(tmpdir(), "chitti-webhooks-"));
+  closing.push(() => rmSync(home, { recursive: true, force: true }));
+  const key = randomBytes(32);
+
+  function start() {
+    const chitti = createChitti({
+      home,
+      toolsBaseUrl: "http://127.0.0.1:1",
+      harnesses: { claude: harness },
+      webhookOrigin: origin,
+      githubFetch,
+      voice,
+      signalBatchMs: 0,
+      webhookKey: durable ? undefined : async () => key,
+    });
+    const devices = openDeviceStore(join(home, "devices.sqlite"), new URL(origin).hostname);
+    const server = startHttp({
+      port: 0,
+      host: "127.0.0.1",
+      webDist: join(home, "web"),
+      version: "test",
+      chitti,
+      whoIs: trustLocal,
+      publicIngress: { devices, access: null },
+    });
+    let closed = false;
+    async function close() {
+      if (closed) return;
+      closed = true;
+      await server.stop(true);
+      devices.close();
+      await chitti.close();
+    }
+    closing.push(close);
+    const request = (path: string, init?: RequestInit) => fetch(new URL(path, server.url), init);
+    const post = (path: string, data: object, headers?: HeadersInit) =>
+      request(path, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-chitti": "1", ...headers },
+        body: JSON.stringify(data),
+      });
+    const command = (command: object) => post("/api/commands", { commandId: randomUUID(), command });
+    const configure = async (id: string, provider: WebhookProvider) => {
+      const response = await post(`/api/routines/${id}/webhook`, { provider });
+      expect(response.status).toBe(201);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      return WebhookDetails.parse(await response.json());
+    };
+    const history = async (id: string) => {
+      const response = await request(`/api/routines/${id}/runs`);
+      expect(response.status).toBe(200);
+      return RoutineRuns.parse(await response.json()).runs;
+    };
+    return { chitti, close, request, post, command, configure, history };
+  }
+
+  async function addRoutine(app: ReturnType<typeof start>, title = "Review repo activity") {
+    const response = await app.command({
+      type: "routine.add",
+      botId: "infra",
+      title,
+      prompt: "Check the repo activity.",
+      schedule: { kind: "weekly", time: "09:00", days: [1] },
+    });
+    expect(await response.json()).toMatchObject({ ok: true });
+    return Object.values(app.chitti.log.state().routines).find((r) => r.title === title)!.id;
+  }
+
+  async function boot() {
+    const app = start();
+    const response = await app.command({ type: "bot.create", id: "infra", about: "", apps: [] });
+    expect(await response.json()).toMatchObject({ ok: true });
+    return { ...app, id: await addRoutine(app) };
+  }
+  return { start, boot, addRoutine };
+}
+
+const body = JSON.stringify({
+  repository: { id: 123, full_name: "example/infra", private_value: "never pass this along" },
+  ref: "refs/heads/branch-marker",
+  before: "a".repeat(40),
+  after: "b".repeat(40),
+  created: false,
+  deleted: false,
+  forced: false,
+  pusher: { name: "contributor" },
+  commits: [],
+  sender: { login: "jules", other: "ignore this" },
+  head_commit: { message: "Update the README" },
+  compare: "https://github.com/example/infra/compare/old...new?private=omit-this",
+});
+
+const signature = (secret: string, input: string) =>
+  `sha256=${createHmac("sha256", secret).update(input).digest("hex")}`;
+const signed = (secret: string, delivery: string, text = body, event = "push") => ({
+  ...publicHeaders,
+  "x-hub-signature-256": signature(secret, text),
+  "x-github-delivery": delivery,
+  "x-github-event": event,
+  "content-type": "application/json",
+});
+
+async function untilRunEnds(history: () => Promise<RoutineRuns["runs"]>) {
+  for (let i = 0; i < 100; i++) {
+    const run = (await history())[0];
+    if (run?.outcome) return run;
+    await Bun.sleep(10);
+  }
+  throw new Error("The routine never ended");
+}
+
+test("a signed GitHub delivery wakes the routine once and records its run across restart", async () => {
+  const harness = new FakeHarness("claude", 5);
+  const fixture = setup(harness);
+  const app = await fixture.boot();
+  const hook = await app.configure(app.id, "github");
+  const path = new URL(hook.url).pathname;
+  const delivery = randomUUID();
+  expect(new URL(hook.url).origin).toBe(origin);
+  const request = { method: "POST", body, headers: signed(hook.secret, delivery) };
+  const first = await Promise.all([app.request(path, request), app.request(path, request)]);
+  expect(first.map((r) => r.status).sort()).toEqual([202, 403]);
+  const run = await untilRunEnds(() => app.history(app.id));
+  expect(run).toMatchObject({
+    routineId: app.id,
+    causes: [{ type: "webhook", sourceId: `webhook:${path.split("/").at(-1)}:${delivery}` }],
+    outcome: { status: "done" },
+  });
+  expect(run.steps.length).toBeGreaterThan(0);
+  expect(harness.heard).toHaveLength(1);
+  expect(harness.heard[0]).not.toContain("Update the README");
+  expect(harness.heard[0]).toContain("example/infra");
+  expect(harness.heard[0]).not.toContain("branch-marker");
+  expect(harness.heard[0]).toContain("jules");
+  expect(harness.heard[0]).toContain("https://github.com/example/infra");
+  for (const hidden of ["omit-this", "never pass this along", "ignore this", hook.secret, delivery])
+    expect(harness.heard[0]).not.toContain(hidden);
+  expect(JSON.stringify(app.chitti.log.since(0))).not.toContain(hook.secret);
+  await app.close();
+  const restored = fixture.start();
+  expect((await restored.request(path, request)).status).toBe(403);
+  expect(await restored.history(app.id)).toEqual([run]);
+  expect(harness.heard).toHaveLength(1);
+});
+
+test("bad signatures, replayed deliveries, unknown routes and oversized bodies are refused alike", async () => {
+  const harness = new FakeHarness("claude", 5);
+  const { request, post, configure, id, history } = await setup(harness).boot();
+  const hook = await configure(id, "github");
+  const path = new URL(hook.url).pathname;
+  const delivery = randomUUID();
+  const oversized = JSON.stringify({ title: "x".repeat(WEBHOOK_BODY_MAX) });
+  const send = (path: string, headers: HeadersInit, text = body) =>
+    request(path, { method: "POST", body: text, headers });
+  expect((await send(path, signed(hook.secret, delivery))).status).toBe(202);
+  await untilRunEnds(() => history(id));
+
+  const changed = body.replace("README", "dependencies");
+  for (const response of await Promise.all([
+    send(path, signed("incorrect", randomUUID())),
+    send(path, signed(hook.secret, delivery, changed), changed),
+    send(path, signed(hook.secret, randomUUID())),
+    send(`/webhooks/${randomUUID()}`, signed(hook.secret, randomUUID())),
+    send("/webhooks/unknown", signed(hook.secret, randomUUID())),
+    send(path, signed(hook.secret, randomUUID(), oversized), oversized),
+    request(path, {
+      method: "POST",
+      headers: signed(hook.secret, randomUUID(), oversized),
+      body: new Blob([oversized]).stream(),
+    }),
+  ])) {
+    expect(response.status).toBe(403);
+    expect(await response.text()).toBe("Webhook refused");
+  }
+  expect((await request(`/api/routines/${id}/runs`, { headers: publicHeaders })).status).toBe(401);
+  expect((await post(`/api/routines/${id}/webhook`, { provider: "github" }, { ...publicHeaders, origin })).status).toBe(
+    401,
+  );
+  expect(await history(id)).toHaveLength(1);
+  expect(harness.heard).toHaveLength(1);
+});
+
+test("generic webhooks bind timestamps to the body and cannot wake a paused routine", async () => {
+  const app = await setup().boot();
+  const hook = await app.configure(app.id, "generic");
+  const path = new URL(hook.url).pathname;
+  const now = Math.floor(Date.now() / 1000);
+  const text = JSON.stringify({ event: "build", title: "Preview ready" });
+  const send = (timestamp: number, signedAt = timestamp, body = text) =>
+    app.request(path, {
+      method: "POST",
+      body,
+      headers: {
+        ...publicHeaders,
+        "x-chitti-timestamp": String(timestamp),
+        "x-chitti-signature-256": signature(hook.secret, `${signedAt}.${body}`),
+      },
+    });
+  expect((await send(now - 301)).status).toBe(403);
+  expect((await send(now, now - 1)).status).toBe(403);
+  expect(await app.history(app.id)).toEqual([]);
+  await app.command({ type: "routine.update", routineId: app.id, patch: { enabled: false } });
+  expect((await send(now)).status).toBe(202);
+  await app.command({ type: "routine.update", routineId: app.id, patch: { enabled: true } });
+  expect((await send(now)).status).toBe(403);
+  expect(await app.history(app.id)).toEqual([]);
+  expect((await send(now, now, JSON.stringify({ title: "A new preview is ready" }))).status).toBe(202);
+  expect((await untilRunEnds(() => app.history(app.id))).outcome?.status).toBe("done");
+});
+
+test("GitHub pings stay quiet and signed pull requests use their own routine's rate limit", async () => {
+  const harness = new FakeHarness("claude", 5);
+  const fixture = setup(harness);
+  const app = await fixture.boot();
+  const hook = await app.configure(app.id, "github");
+  const path = new URL(hook.url).pathname;
+  const other = await fixture.addRoutine(app, "Review pull requests");
+  const otherHook = await app.configure(other, "github");
+  const send = (index: number) => {
+    const ping = JSON.stringify({ zen: `ping ${index}`, hook_id: 1, hook: { id: 1 } });
+    return app.request(path, { method: "POST", body: ping, headers: signed(hook.secret, randomUUID(), ping, "ping") });
+  };
+  for (let i = 0; i < 30; i++) expect((await send(i)).status).toBe(202);
+  expect((await send(30)).status).toBe(429);
+  expect(await app.history(app.id)).toEqual([]);
+  const pull = JSON.stringify({
+    repository: { id: 123, full_name: "example/infra" },
+    action: "opened",
+    number: 4,
+    sender: { login: "jules" },
+    pull_request: {
+      id: 456,
+      number: 4,
+      title: "contributor title marker",
+      body: "contributor body marker",
+      html_url: "https://github.com/example/infra/pull/4",
+    },
+  });
+  const response = await app.request(new URL(otherHook.url).pathname, {
+    method: "POST",
+    body: pull,
+    headers: signed(otherHook.secret, randomUUID(), pull, "pull_request"),
+  });
+  expect(response.status).toBe(202);
+  expect((await untilRunEnds(() => app.history(other))).outcome?.status).toBe("done");
+  expect(harness.heard.join(" ")).not.toContain("contributor title marker");
+  expect(harness.heard.join(" ")).not.toContain("contributor body marker");
+  expect(await app.history(app.id)).toEqual([]);
+});
+
+class FailingHarness extends FakeHarness {
+  stopping = false;
+  override async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+    emit({ type: "step", itemId: "check-repo", step: { kind: "think", title: "Checked the repository" } });
+    if (this.stopping && !request.signal.aborted)
+      await new Promise((resolve) => request.signal.addEventListener("abort", resolve, { once: true }));
+    return { session: "fail", status: "failed", error: "fixture failure" };
+  }
+}
+
+test("the phone gets one push for a failed run and none for a stopped run", async () => {
+  const harness = new FailingHarness("claude");
+  const app = await setup(harness).boot();
+  app.chitti.log.append({
+    type: "device.registered",
+    device: { id: "test-phone", name: "Test phone", platform: "android", pushToken: "fixture", at: Date.now() },
+  });
+  const sent: Record<string, string>[] = [];
+  const push = startPush(app.chitti.log, {
+    project: "fixture",
+    async send(_, data) {
+      sent.push(data);
+      return "sent";
+    },
+  });
+  closing.push(push.stop);
+
+  const hook = await app.configure(app.id, "github");
+  const path = new URL(hook.url).pathname;
+  const delivery = randomUUID();
+  const request = { method: "POST", body, headers: signed(hook.secret, delivery) };
+  expect((await app.request(path, request)).status).toBe(202);
+  const failed = await untilRunEnds(() => app.history(app.id));
+  expect(failed.outcome).toMatchObject({ status: "failed", reason: "The model call failed." });
+  expect(failed.steps.map((step) => step.summary)).toEqual(["Checked the repository"]);
+  expect((await app.request(path, request)).status).toBe(403);
+  const failures = () => sent.filter((r) => r.chitti_kind === "routine-failed");
+  expect(failures()).toMatchObject([{ chitti_kind: "routine-failed", item_id: failed.id, bot_id: "infra" }]);
+
+  harness.stopping = true;
+  const changed = body.replace("README", "dependencies");
+  expect(
+    (await app.request(path, { method: "POST", body: changed, headers: signed(hook.secret, randomUUID(), changed) }))
+      .status,
+  ).toBe(202);
+  for (let i = 0; i < 100 && !(await app.history(app.id)).some((run) => !run.outcome); i++) await Bun.sleep(5);
+  expect((await app.history(app.id))[0]?.outcome).toBeNull();
+  await app.command({ type: "turn.stop", botId: "infra" });
+  const stopped = await untilRunEnds(() => app.history(app.id));
+  expect(stopped.outcome).toMatchObject({ status: "skipped", reason: "You stopped the run." });
+  expect(await app.history(app.id)).toHaveLength(2);
+  expect(failures()).toHaveLength(1);
+});
+
+test("a signed create-event payload cannot be accepted as a push", async () => {
+  const app = await setup().boot();
+  const hook = await app.configure(app.id, "github");
+  const text = JSON.stringify({
+    ref: "main",
+    ref_type: "branch",
+    repository: { id: 123, full_name: "example/infra" },
+    sender: { login: "jules" },
+  });
+  const response = await app.request(new URL(hook.url).pathname, {
+    method: "POST",
+    body: text,
+    headers: signed(hook.secret, randomUUID(), text),
+  });
+  expect(response.status).toBe(403);
+  expect(await app.history(app.id)).toEqual([]);
+});
+
+test("a webhook attached to a watch follows its automatic read rule", async () => {
+  const app = await setup().boot();
+  await app.command({ type: "bot.update", botId: "infra", patch: { apps: ["gmail/main"] } });
+  const updated = await app.command({
+    type: "routine.update",
+    routineId: app.id,
+    patch: {
+      schedule: { kind: "gmail", account: "main", words: [] },
+    },
+  });
+  expect(await updated.json()).toMatchObject({ ok: true });
+  const hook = await app.configure(app.id, "github");
+  for (const action of ["ask", "never"]) {
+    const rule = await app.command({ type: "rule.set", app: "gmail", group: "read", action });
+    expect(await rule.json()).toMatchObject({ ok: true });
+    const text = body.replace("README", action);
+    const response = await app.request(new URL(hook.url).pathname, {
+      method: "POST",
+      body: text,
+      headers: signed(hook.secret, randomUUID(), text),
+    });
+    expect(response.status).toBe(202);
+  }
+  expect(app.chitti.log.since(0).filter((event) => event.type === "signal.matched")).toEqual([]);
+});
+
+test("a saved webhook secret works after restart without a configured vault key", async () => {
+  const fixture = setup(new FakeHarness("claude"), true);
+  const app = await fixture.boot();
+  const hook = await app.configure(app.id, "github");
+  await app.close();
+  const restored = fixture.start();
+  const result = await restored.request(new URL(hook.url).pathname, {
+    method: "POST",
+    body,
+    headers: signed(hook.secret, randomUUID()),
+  });
+  expect(result.status).toBe(202);
+  expect((await untilRunEnds(() => restored.history(app.id))).outcome?.status).toBe("done");
+});
+
+test("a failed routine alert retries after a restart", async () => {
+  const fixture = setup(new FailingHarness("claude"));
+  const app = await fixture.boot();
+  app.chitti.log.append({
+    type: "device.registered",
+    device: { id: "test-phone", name: "Test phone", platform: "android", pushToken: "fixture", at: Date.now() },
+  });
+  const attempts: string[] = [];
+  const sender = (status: "sent" | "failed") => ({
+    project: "fixture",
+    async send(_: string, data: Record<string, string>) {
+      if (data.chitti_kind === "routine-failed") attempts.push(data.item_id!);
+      return status;
+    },
+  });
+  const first = startPush(app.chitti.log, sender("failed"));
+  closing.push(first.stop);
+  const hook = await app.configure(app.id, "github");
+  expect(
+    (
+      await app.request(new URL(hook.url).pathname, {
+        method: "POST",
+        body,
+        headers: signed(hook.secret, randomUUID()),
+      })
+    ).status,
+  ).toBe(202);
+  const run = await untilRunEnds(() => app.history(app.id));
+  expect(attempts).toEqual([run.id]);
+  first.stop();
+  await app.close();
+  const restored = fixture.start();
+  const retry = startPush(restored.chitti.log, sender("sent"));
+  closing.push(retry.stop);
+  for (let i = 0; i < 25 && attempts.length < 2; i++) await Bun.sleep(5);
+  expect(attempts).toEqual([run.id, run.id]);
+  retry.stop();
+  const after = startPush(restored.chitti.log, sender("sent"));
+  closing.push(after.stop);
+  await Bun.sleep(10);
+  expect(attempts).toEqual([run.id, run.id]);
+});
+
+test("a routine closed as skipped during restart does not resume its work", async () => {
+  const harness = new FakeHarness("claude");
+  const fixture = setup(harness);
+  const app = await fixture.boot();
+  app.chitti.log.append(
+    { type: "turn.started", botId: "infra", turnId: "unfinished", harness: "claude" },
+    { type: "routine.run.started", id: "old-run", botId: "infra", routineId: app.id, title: "Watch", causes: [] },
+  );
+  await app.close();
+  const restored = fixture.start();
+  expect((await restored.history(app.id))[0]).toMatchObject({ id: "old-run", outcome: { status: "skipped" } });
+  await Bun.sleep(30);
+  expect(harness.heard).toEqual([]);
+});
+
+test("a restart during a routine run keeps an unrelated worker report", async () => {
+  const harness = new FakeHarness("claude");
+  const fixture = setup(harness);
+  const app = await fixture.boot();
+  app.chitti.log.append(
+    { type: "routine.run.started", id: "old-run", botId: "infra", routineId: app.id, title: "Watch", causes: [] },
+    {
+      type: "reports.changed",
+      botId: "infra",
+      reports: ["Side task finished.", { text: "Routine worker finished.", routineRunIds: ["old-run"] }],
+    },
+  );
+  await app.close();
+  fixture.start();
+  await waitFor(() => harness.heard.length > 0, "the manager hears the kept report");
+  expect(harness.heard.join("\n")).toContain("Side task finished.");
+  expect(harness.heard.join("\n")).not.toContain("Routine worker finished.");
+});
+
+test("a failed side conversation cannot change a routine run or add its steps", async () => {
+  const workerGate = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  let work: (() => Promise<string>) | undefined;
+  class ParallelHarness extends FakeHarness {
+    override async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+      if (request.text.startsWith("[Signal]")) {
+        await work?.();
+        return { session: "routine", status: "completed", error: null };
+      }
+      if (request.text.startsWith("routine worker task")) {
+        started.resolve();
+        await workerGate.promise;
+        emit({ type: "step", itemId: "worker", step: { kind: "think", title: "Routine worker step" } });
+        return { session: "worker", status: "completed", error: null };
+      }
+      if (request.text.includes("unrelated chat")) {
+        emit({ type: "step", itemId: "chat", step: { kind: "think", title: "Unrelated chat step" } });
+        return { session: "chat", status: "failed", error: "fixture failure" };
+      }
+      return { session: "report", status: "completed", error: null };
+    }
+  }
+  const app = await setup(new ParallelHarness("claude")).boot();
+  work = () => app.chitti.runner.work("infra", { task: "routine worker task", model: "opus" });
+  const hook = await app.configure(app.id, "github");
+  expect(
+    (
+      await app.request(new URL(hook.url).pathname, {
+        method: "POST",
+        body,
+        headers: signed(hook.secret, randomUUID()),
+      })
+    ).status,
+  ).toBe(202);
+  await started.promise;
+  await app.command({ type: "chat.send", botId: "infra", text: "unrelated chat" });
+  for (let i = 0; i < 50 && !app.chitti.log.state().bots.infra?.items.some((item) => item.kind === "error"); i++)
+    await Bun.sleep(5);
+  expect(app.chitti.log.state().bots.infra?.items.some((item) => item.kind === "error")).toBe(true);
+  workerGate.resolve();
+  const run = await untilRunEnds(() => app.history(app.id));
+  expect(run.outcome?.status).toBe("done");
+  expect(run.steps.map((step) => step.summary)).toContain("Routine worker step");
+  expect(run.steps.map((step) => step.summary)).not.toContain("Unrelated chat step");
+});
+
+async function botTool(app: Awaited<ReturnType<ReturnType<typeof setup>["boot"]>>, name: string, args: object) {
+  const { token } = app.chitti.gateway.endpoint("infra");
+  const res = await app.request("/mcp", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  return JSON.stringify(await res.json());
+}
+
+const botWebhook = {
+  title: "Watch GitHub PRs",
+  prompt: "Check new PRs.",
+  schedule: { kind: "webhook" },
+  webhook: { provider: "github", repo: "example/infra", events: ["pull_request"] },
+};
+
+async function proposeWebhook(
+  app: Awaited<ReturnType<ReturnType<typeof setup>["boot"]>>,
+  webhook: { provider: string } = botWebhook.webhook,
+) {
+  const result = botTool(app, "manage_chitti", {
+    command: { type: "routine.add", botId: "infra", ...botWebhook, webhook },
+  });
+  const approval = () =>
+    Object.values(app.chitti.log.state().cards).find((card) => card.status === "open" && card.type === "approval");
+  await waitFor(() => Boolean(approval()), "manage_chitti did not open a webhook approval card");
+  return { card: approval()!, result };
+}
+
+test("a bot-proposed GitHub hook is created only on approval and removed with its routine", async () => {
+  const token = randomBytes(32).toString("hex");
+  const githubCalls: { method: string; path: string; usedToken: boolean }[] = [];
+  let config: { url: string; secret: string; content_type: string; insecure_ssl: string } | undefined;
+  let subscribed: string[] | undefined;
+  const fetcher = (async (url: string, init: RequestInit) => {
+    githubCalls.push({
+      method: init.method ?? "GET",
+      path: new URL(url).pathname,
+      usedToken: new Headers(init.headers).get("authorization") === `Bearer ${token}`,
+    });
+    if (init.method === "DELETE") return new Response(null, { status: 204 });
+    if (init.method === "POST") {
+      const payload = JSON.parse(String(init.body));
+      config = payload.config;
+      subscribed = payload.events;
+      return Response.json({ id: 19 }, { status: 201 });
+    }
+    return Response.json([]);
+  }) as typeof fetch;
+  const harness = new FakeHarness("claude", 5);
+  const app = await setup(harness, false, fetcher).boot();
+  await app.command({ type: "bot.update", botId: "infra", patch: { apps: ["github/main"] } });
+  await app.chitti.githubTokens?.save("main", token);
+  const denied = await proposeWebhook(app);
+  expect(denied.card.card).toMatchObject({ title: "Let infra add a webhook to example/infra for pull_request?" });
+  expect(githubCalls).toEqual([]);
+  expect(Object.values(app.chitti.log.state().routines).some((routine) => routine.title === botWebhook.title)).toBe(
+    false,
+  );
+  await app.command({ type: "card.answer", botId: "infra", itemId: denied.card.id, answer: { type: "decline" } });
+  expect(await denied.result).toContain("Kausthubh declined the change.");
+  expect(githubCalls).toEqual([]);
+  expect(Object.values(app.chitti.log.state().routines).some((routine) => routine.title === botWebhook.title)).toBe(
+    false,
+  );
+  const { card, result } = await proposeWebhook(app);
+  const approved = await app.command({
+    type: "card.answer",
+    botId: "infra",
+    itemId: card.id,
+    answer: { type: "approve" },
+  });
+  expect(await approved.json()).toMatchObject({ ok: true });
+  const added = await result;
+  expect(added).toContain("GitHub webhook added.");
+  const active = () =>
+    Object.values(app.chitti.log.state().routines).find((routine) => routine.webhook?.github?.hookId === 19);
+  for (let i = 0; i < 50 && !active(); i++) await Bun.sleep(5);
+  const routine = active();
+  expect(routine).toMatchObject({ enabled: true, schedule: { kind: "webhook" } });
+  expect(githubCalls).toEqual([{ method: "POST", path: "/repos/example/infra/hooks", usedToken: true }]);
+  expect(subscribed).toEqual(["pull_request"]);
+  expect(config?.url).toBe(`${origin}/webhooks/${routine?.webhook?.id}`);
+  expect(config?.content_type).toBe("json");
+  expect(config?.insecure_ssl).toBe("0");
+  expect(!!config?.secret && /^[a-f0-9]{64}$/.test(config.secret)).toBe(true);
+  const payload = JSON.stringify({
+    repository: { id: 123, full_name: "example/infra" },
+    sender: { login: "jules" },
+    action: "opened",
+    number: 4,
+    pull_request: { id: 456, number: 4 },
+  });
+  const signedDelivery = await app.request(new URL(config!.url).pathname, {
+    method: "POST",
+    body: payload,
+    headers: signed(config!.secret, randomUUID(), payload, "pull_request"),
+  });
+  expect(signedDelivery.status).toBe(202);
+  expect((await untilRunEnds(() => app.history(routine!.id))).outcome?.status).toBe("done");
+
+  const removed = await botTool(app, "manage_chitti", { command: { type: "routine.remove", routineId: routine!.id } });
+  expect(removed).toContain("Applied routine.remove.");
+  for (let i = 0; i < 30 && githubCalls.length < 2; i++) await Bun.sleep(5);
+  expect(githubCalls.at(-1)).toEqual({ method: "DELETE", path: "/repos/example/infra/hooks/19", usedToken: true });
+  const visible = JSON.stringify({ events: app.chitti.log.since(0), model: harness.heard, tool: added });
+  expect(visible.includes(config!.secret) || visible.includes(token)).toBe(false);
+});
+
+test("a manual webhook gives the bot its URL and lets the owner claim its secret once", async () => {
+  const app = await setup().boot();
+  const proposal = await proposeWebhook(app, { provider: "generic" });
+  expect(Object.values(app.chitti.log.state().routines).some((routine) => routine.title === botWebhook.title)).toBe(
+    false,
+  );
+  await app.command({ type: "card.answer", botId: "infra", itemId: proposal.card.id, answer: { type: "approve" } });
+  const result = await proposal.result;
+  expect(result).toContain("Webhook URL:");
+  const card = Object.values(app.chitti.log.state().cards).find((item) => item.type === ("webhook-secret" as string));
+  expect(card?.card.type).toBe("webhook-secret");
+  if (card?.card.type !== "webhook-secret") throw new Error("Missing setup card");
+  expect(result).toContain(card.card.url);
+  const path = `/api/routines/webhook-secret/${card.id}`;
+  expect((await app.post(path, {}, { ...publicHeaders, origin })).status).toBe(401);
+  const responses = await Promise.all([app.post(path, {}), app.post(path, {})]);
+  expect(responses.map((response) => response.status).sort()).toEqual([200, 404]);
+  const response = responses.find((reply) => reply.ok)!;
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const secret = (await response.json()).secret as string;
+  expect(/^[a-f0-9]{64}$/.test(secret)).toBe(true);
+  const visible = JSON.stringify({ events: app.chitti.log.since(0), state: app.chitti.log.state(), tool: result });
+  expect(visible.includes(secret)).toBe(false);
+  expect((await app.post(path, {})).status).toBe(404);
+});
+
+async function waitFor(check: () => boolean, description: string) {
+  for (let i = 0; i < 80; i++) {
+    if (check()) return;
+    await Bun.sleep(5);
+  }
+  throw new Error(description);
+}
+
+async function approveGitHub(app: Awaited<ReturnType<ReturnType<typeof setup>["boot"]>>) {
+  await app.command({ type: "bot.update", botId: "infra", patch: { apps: ["github/main"] } });
+  await app.chitti.githubTokens.save("main", randomBytes(32).toString("hex"));
+  const { card, result } = await proposeWebhook(app);
+  const response = await app.command({
+    type: "card.answer",
+    botId: "infra",
+    itemId: card.id,
+    answer: { type: "approve" },
+  });
+  expect(await response.json()).toMatchObject({ ok: true });
+  return result;
+}
+
+test.each([
+  ["transport error", "routine"],
+  ["transport error", "bot"],
+  ["gateway 502", "routine"],
+] as const)("cleans an unconfirmed create (%s) when the %s is deleted across restart", async (failure, deletion) => {
+  const operations: string[] = [];
+  let remoteHook: { id: number; config: { url: string } } | null = null;
+  const returned = Promise.withResolvers<void>();
+  const githubFetch = (async (_url: string, init: RequestInit) => {
+    operations.push(init.method ?? "GET");
+    if (init.method === "DELETE") {
+      remoteHook = null;
+      return new Response(null, { status: 204 });
+    }
+    if (init.method === "POST") {
+      const { config } = JSON.parse(String(init.body));
+      remoteHook = { id: 19, config: { url: config.url } };
+      returned.resolve();
+      if (failure === "transport error") throw new Error("Fixture connection closed before response");
+      return new Response(null, { status: 502 });
+    }
+    return Response.json(remoteHook ? [remoteHook] : []);
+  }) as typeof fetch;
+  const harness = new FakeHarness("claude", 5);
+  const fixture = setup(harness, false, githubFetch);
+  const app = await fixture.boot();
+  expect(await approveGitHub(app)).toContain("GitHub webhook failed: GitHub did not confirm the request.");
+  const id = Object.values(app.chitti.log.state().routines).find((routine) => routine.title === botWebhook.title)!.id;
+  await returned.promise;
+  if (deletion === "bot") {
+    const response = await app.command({ type: "bot.delete", botId: "infra" });
+    expect(await response.json()).toMatchObject({ ok: true });
+  } else if (app.chitti.log.state().routines[id]) {
+    const response = await app.command({ type: "routine.remove", routineId: id });
+    expect(await response.json()).toMatchObject({ ok: true });
+  }
+  await app.close();
+  fixture.start();
+  for (let i = 0; i < 40 && remoteHook; i++) await Bun.sleep(5);
+  expect(operations).toEqual(["POST", "GET", "DELETE"]);
+  expect(remoteHook).toBeNull();
+});
+
+test("a GitHub webhook created manually follows the GitHub automatic read rule", async () => {
+  const harness = new FakeHarness("claude", 5);
+  const app = await setup(harness).boot();
+  await app.command({ type: "bot.update", botId: "infra", patch: { apps: ["github/main"] } });
+  const hook = await app.configure(app.id, "github");
+  const path = new URL(hook.url).pathname;
+  const control = await app.request(path, { method: "POST", body, headers: signed(hook.secret, randomUUID()) });
+  expect(control.status).toBe(202);
+  await untilRunEnds(() => app.history(app.id));
+  for (const action of ["ask", "never"]) {
+    const response = await app.command({ type: "rule.set", app: "github", group: "read", action });
+    expect(await response.json()).toMatchObject({ ok: true });
+    const changed = body.replace("README", action);
+    expect(
+      (await app.request(path, { method: "POST", body: changed, headers: signed(hook.secret, randomUUID(), changed) }))
+        .status,
+    ).toBe(202);
+  }
+  await Bun.sleep(35);
+  expect(await app.history(app.id)).toHaveLength(1);
+  expect(harness.heard).toHaveLength(1);
+});
+
+test("a manager failure processing its own routine worker's report fails the run", async () => {
+  const report = Promise.withResolvers<void>();
+  let startWorker: (() => Promise<string>) | undefined;
+  class ReportHarness extends FakeHarness {
+    override async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+      if (request.text.startsWith("[Signal]")) {
+        await startWorker?.();
+        return { session: "routine", status: "completed", error: null };
+      }
+      if (request.text.startsWith("routine worker task")) {
+        return { session: "worker", status: "completed", error: null };
+      }
+      if (request.text.includes('On "routine worker task"')) {
+        emit({
+          type: "step",
+          itemId: "follow-up",
+          step: { kind: "think", title: "Processing the routine's worker report" },
+        });
+        report.resolve();
+        return { session: "routine", status: "failed", error: "fixture failure during follow-up" };
+      }
+      return { session: "other", status: "completed", error: null };
+    }
+  }
+  const app = await setup(new ReportHarness("claude")).boot();
+  app.chitti.log.append({
+    type: "device.registered",
+    device: { id: "test-phone", name: "Test phone", platform: "android", pushToken: "fixture", at: Date.now() },
+  });
+  const alerts: string[] = [];
+  const push = startPush(app.chitti.log, {
+    project: "fixture",
+    async send(_, data) {
+      if (data.chitti_kind === "routine-failed") alerts.push(data.item_id!);
+      return "sent";
+    },
+  });
+  closing.push(push.stop);
+  startWorker = () => app.chitti.runner.work("infra", { task: "routine worker task", model: "opus" });
+  const hook = await app.configure(app.id, "github");
+  const response = await app.request(new URL(hook.url).pathname, {
+    method: "POST",
+    body,
+    headers: signed(hook.secret, randomUUID()),
+  });
+  expect(response.status).toBe(202);
+  await report.promise;
+  const run = await untilRunEnds(() => app.history(app.id));
+  expect(run.outcome?.status).toBe("failed");
+  expect(run.steps.map((step) => step.summary)).toContain("Processing the routine's worker report");
+  await waitFor(() => alerts.length > 0, "Missing routine failure alert");
+  expect(alerts).toEqual([run.id]);
+});
+
+test("webhook approval requires an explicit card answer during a live call", async () => {
+  const voice = new FakeVoice();
+  const calls: string[] = [];
+  const githubFetch = (async (_url: string, init: RequestInit) => {
+    calls.push(init.method ?? "GET");
+    return Response.json({ id: 19 }, { status: 201 });
+  }) as typeof fetch;
+  const app = await setup(new FakeHarness("claude", 5), false, githubFetch, voice).boot();
+  await app.command({ type: "bot.update", botId: "infra", patch: { apps: ["github/main"] } });
+  await app.chitti.githubTokens.save("main", randomBytes(32).toString("hex"));
+  const offer = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=browser offer\r\n";
+  expect(await (await app.post("/api/calls", { botId: "infra", sdp: offer })).json()).toMatchObject({ ok: true });
+  const { card, result } = await proposeWebhook(app);
+  const state = app.chitti.log.state();
+  const item = state.bots.infra!.items.find((entry) => entry.kind === "card" && entry.id === card.id);
+  if (item?.kind !== "card") throw new Error("Missing webhook approval card in chat");
+  expect(alertFor(state, "infra", item)?.actions).toEqual([
+    { type: "open", label: "Review in chat", path: "/b/infra" },
+  ]);
+  voice.emit("fake-thread-1", { type: "said", role: "you", text: "Yes, go ahead." });
+  expect(app.chitti.log.state().cards[card.id]?.status).toBe("open");
+  const answer = { type: "card.answer", botId: "infra", itemId: card.id, answer: { type: "approve" } };
+  expect(await (await app.command({ ...answer, via: "call" })).json()).toMatchObject({ ok: false });
+  const shortcut = await app.post("/api/commands", { commandId: `notif-${randomUUID()}`, command: answer });
+  expect(await shortcut.json()).toMatchObject({ ok: false });
+  expect(voice.notes).toContainEqual(expect.stringContaining("open the card there"));
+  expect(app.chitti.log.state().cards[card.id]?.status).toBe("open");
+  expect(calls).toEqual([]);
+  expect(await (await app.command(answer)).json()).toMatchObject({ ok: true });
+  expect(await result).toContain("GitHub webhook added.");
+  expect(calls).toEqual(["POST"]);
+});

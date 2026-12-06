@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { createChitti } from "./app.ts";
 import { loadConfig } from "./config.ts";
 import { executorFromSecrets } from "./connections/executor.ts";
+import { openDeviceStore } from "./devices/deviceStore.ts";
 import { askClaude, ClaudeHarness } from "./harness/claude/claudeHarness.ts";
 import { CodexHarness } from "./harness/codex/codexHarness.ts";
 import { prepareCodexHome } from "./harness/codex/codexHome.ts";
@@ -27,6 +28,9 @@ const harnesses =
     ? { codex, claude: new ClaudeHarness(report, codexHome.cuaRepl) }
     : { codex: new FakeHarness("codex", 400), claude: new FakeHarness("claude", 400) };
 const kriyanSignIn = kriyanAuth({ file: join(config.home, "kriyan-oauth.json") });
+const devices = config.publicOrigin
+  ? openDeviceStore(join(config.home, "device-auth.sqlite"), new URL(config.publicOrigin).hostname)
+  : null;
 const chitti = createChitti({
   home: config.home,
   toolsBaseUrl: `http://127.0.0.1:${config.port}`,
@@ -35,6 +39,7 @@ const chitti = createChitti({
   voice: codex?.voice() ?? null,
   sharedSkills: config.sharedSkills,
   executor: executorFromSecrets(config.secretsDir),
+  enrolledDevices: () => devices?.list() ?? [],
   t3Db: config.t3Db,
   t3: config.t3,
   logins: {
@@ -45,6 +50,8 @@ const chitti = createChitti({
   kriyan: config.seed === "lab" ? null : { client: kriyanMcp(kriyanSignIn.token), auth: kriyanSignIn },
   ask: config.harness === "fake" ? undefined : (prompt) => askClaude(prompt, config.home),
   watchGmail: config.seed !== "lab",
+  webhookOrigin: config.publicOrigin ?? undefined,
+  webhookKey: config.publicOrigin ? keychainKey("chitti-routine-webhooks") : undefined,
   report,
 });
 if (config.seed === "lab") {
@@ -60,7 +67,7 @@ const server = startHttp({
   ...config,
   chitti,
   whoIs: config.trustLocal ? trustLocal : tailscaleWhoIs(config.port),
-  access: config.access && { publicHost: config.access.publicHost, whoIs: cloudflareAccessWhoIs(config.access) },
+  publicIngress: devices ? { devices, access: config.access ? cloudflareAccessWhoIs(config.access) : null } : null,
 });
 const push = startPush(
   chitti.log,
@@ -80,11 +87,12 @@ const scheduler = createScheduler({
   takeNotes: chitti.takeNotes,
   report,
 });
-const login = config.trustLocal
-  ? "trusts every program on this Mac as you"
-  : config.access
-    ? `answers through Tailscale and Cloudflare Access at https://${config.access.publicHost}`
-    : "answers to you only through Tailscale";
+const login = [
+  config.trustLocal ? "trusts every program on this Mac as you" : "trusts Tailscale",
+  config.publicOrigin ? `requires a device passkey at ${config.publicOrigin}` : null,
+]
+  .filter(Boolean)
+  .join(", ");
 console.log(
   `chitti listening on http://${server.hostname}:${server.port} (home ${config.home}, harnesses ${config.harness}, ${login}, push ${push.enabled ? "fcm" : "off: no firebase-service-account.json"})`,
 );
@@ -93,7 +101,8 @@ const shutdown = async () => {
   scheduler.stop();
   clearInterval(sampler);
   clearInterval(t3Poller);
-  server.stop();
+  await server.stop(true);
+  devices?.close();
   await chitti.close();
   process.exit(0);
 };

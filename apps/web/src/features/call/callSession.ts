@@ -103,7 +103,10 @@ async function connect(botId: string, callId: string | null, post: (sdp: string)
         set({ phase: "live" });
         if (!told && session.callId) {
           told = true;
-          fetch(`/api/calls/${session.callId}/connected`, { method: "POST" }).catch(() => {});
+          fetch(`/api/calls/${session.callId}/connected`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+          }).catch(() => {});
         }
       }
       if (peer.connectionState === "failed") {

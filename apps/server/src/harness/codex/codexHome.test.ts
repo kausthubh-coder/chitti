@@ -25,7 +25,8 @@ function installComputerUse(realHome: string, version: string, command: string) 
 test("the bots' Codex home links his sign-in, turns plugins off and keeps only computer use", () => {
   const { realHome, dir } = fakeHome();
   installComputerUse(realHome, "26.901.1", "old-node");
-  installComputerUse(realHome, "26.1021.2", "new-node");
+  installComputerUse(realHome, "26.1021.9", "older-patch-node");
+  installComputerUse(realHome, "26.1021.20", "new-node");
   mkdirSync(join(dir, "plugins", "cache", "openai-curated-remote", "github"), { recursive: true });
 
   expect(prepareCodexHome(dir, realHome)).toEqual({
@@ -35,18 +36,21 @@ test("the bots' Codex home links his sign-in, turns plugins off and keeps only c
     cuaRepl: { command: "new-node", args: [], env: { CUA_REPL_ENABLED_SURFACES: "computer", HOME: realHome } },
   });
   expect(readlinkSync(join(dir, "auth.json"))).toBe(join(realHome, ".codex", "auth.json"));
-  const config = readFileSync(join(dir, "config.toml"), "utf8");
-  expect(config).toContain("plugins = false");
-  expect(config).toContain('[mcp_servers.cua_repl]\n"command" = "new-node"\n"args" = []\n');
+  const config = Bun.TOML.parse(readFileSync(join(dir, "config.toml"), "utf8"));
+  expect(config).toMatchObject({
+    features: { plugins: false },
+    mcp_servers: { cua_repl: { command: "new-node", args: [] } },
+  });
   expect(JSON.parse(readFileSync(join(dir, "hooks.json"), "utf8"))).toEqual({ hooks: { Stop: [] } });
   expect(existsSync(join(dir, "plugins"))).toBe(false);
 });
 
 test("without the computer use plugin the bots' Codex gets no MCP servers and no hooks", () => {
   const { realHome, dir } = fakeHome();
+  mkdirSync(computerUsePlugin(realHome), { recursive: true });
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "hooks.json"), "{}");
   expect(prepareCodexHome(dir, realHome)).toMatchObject({ computerUse: false, cuaRepl: null });
-  expect(readFileSync(join(dir, "config.toml"), "utf8")).not.toContain("mcp_servers");
+  expect(Bun.TOML.parse(readFileSync(join(dir, "config.toml"), "utf8"))).not.toHaveProperty("mcp_servers");
   expect(existsSync(join(dir, "hooks.json"))).toBe(false);
 });

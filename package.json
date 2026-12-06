@@ -15,8 +15,9 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "bun run --filter '*' typecheck",
-    "test": "bun test",
-    "check": "node scripts/tokens.mjs --check && bun run lint && bun run typecheck && bun run test",
+    "test": "bun test --parallel=4 --max-concurrency=6",
+    "check:tokens": "node scripts/tokens.mjs --check",
+    "check": "bun run --sequential --no-exit-on-error check:tokens lint typecheck test",
     "e2e": "node scripts/e2e/chat.mjs",
     "e2e:messages": "node scripts/e2e/messages.mjs",
     "e2e:attachments": "node scripts/e2e/attachments.mjs",
@@ -30,7 +31,8 @@
     "tokens": "node scripts/tokens.mjs",
     "android:release": "node scripts/android-release.mjs",
     "e2e:sessions": "bun apps/server/src/logins/sessions.e2e.ts",
-    "e2e:signin": "bun apps/server/src/logins/signin.e2e.ts"
+    "e2e:signin": "bun apps/server/src/logins/signin.e2e.ts",
+    "e2e:devices": "bun scripts/e2e/devices.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",

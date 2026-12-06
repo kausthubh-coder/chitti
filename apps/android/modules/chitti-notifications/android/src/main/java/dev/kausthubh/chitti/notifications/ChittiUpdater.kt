@@ -14,8 +14,6 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 
 object ChittiUpdater {
@@ -52,43 +50,43 @@ object ChittiUpdater {
     target.parentFile?.listFiles()?.forEach { it.delete() }
     target.parentFile?.mkdirs()
     val partial = File(target.path + ".part")
-    val connection = URL(url).openConnection() as HttpURLConnection
-    connection.connectTimeout = 15_000
-    connection.readTimeout = 60_000
     try {
-      if (connection.responseCode != 200) return "download-failed"
-      val total = connection.contentLengthLong
-      val digest = MessageDigest.getInstance("SHA-256")
-      var received = 0L
-      var reported = 0L
-      connection.inputStream.use { input ->
-        partial.outputStream().use { output ->
-          val buffer = ByteArray(64 * 1024)
-          while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            digest.update(buffer, 0, read)
-            output.write(buffer, 0, read)
-            received += read
-            if (received - reported >= 512 * 1024 || received == total) {
-              reported = received
-              progressListener?.invoke(received, total)
+      val connection = ChittiDevice.connect(context, url, connectTimeout = 15_000, readTimeout = 60_000)
+      try {
+        if (connection.responseCode != 200) return "download-failed"
+        val total = connection.contentLengthLong
+        val digest = MessageDigest.getInstance("SHA-256")
+        var received = 0L
+        var reported = 0L
+        connection.inputStream.use { input ->
+          partial.outputStream().use { output ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+              val read = input.read(buffer)
+              if (read < 0) break
+              digest.update(buffer, 0, read)
+              output.write(buffer, 0, read)
+              received += read
+              if (received - reported >= 512 * 1024 || received == total) {
+                reported = received
+                progressListener?.invoke(received, total)
+              }
             }
           }
         }
+        val got = digest.digest().joinToString("") { "%02x".format(it) }
+        if (!got.equals(sha256, ignoreCase = true)) {
+          partial.delete()
+          return "checksum-mismatch"
+        }
+        partial.renameTo(target)
+        return "ready"
+      } finally {
+        connection.disconnect()
       }
-      val got = digest.digest().joinToString("") { "%02x".format(it) }
-      if (!got.equals(sha256, ignoreCase = true)) {
-        partial.delete()
-        return "checksum-mismatch"
-      }
-      partial.renameTo(target)
-      return "ready"
     } catch (error: Exception) {
       partial.delete()
       return "download-failed"
-    } finally {
-      connection.disconnect()
     }
   }
 

@@ -3,7 +3,7 @@ import { cardAsked, cardOutcome } from "@chitti/core/chat.logic";
 import type { Bot, ChatItem } from "@chitti/core/protocol";
 import { callNote } from "../calls/calls.logic.ts";
 import { attachedPaths } from "../chat/chat.logic.ts";
-import { MAIN_WORKER, MAX_WORKERS, workerLabel } from "./workers.logic.ts";
+import { MAIN_WORKER, MAX_WORKERS, workerKind, workerLabel } from "./workers.logic.ts";
 
 export const HANDOFF_ITEMS = 30;
 
@@ -27,11 +27,12 @@ function shared(bot: Bot, cwd: string): string[] {
     "- sign_in: types credentials for an exact host or asks through a private card; you never see passwords or codes.",
     "- ask_question: when you need him to choose, offer 2 to 5 short options. It returns right away and his pick comes later as a message, so keep working on what doesn't depend on it.",
     "- show_card: compose a card from blocks. Use it to lay out what doesn't read well as a text (comparisons, tables, numbers, a summary to review) and to collect several answers at once (choices, ratings, text, numbers, dates). It's never a stand-in for request_approval, and never asks for passwords or codes. The cards skill has examples.",
-    "- remember / recall / update_memory / forget: save durable facts with their source (global when every bot needs it, bot for your own job), look things up before asking him again, and correct or remove a fact that is out of date.",
-    '- add_routine / list_routines: when he asks you to do something regularly, or whenever an email or a phone notification arrives ("tell me when WebAssign emails"), set it up as a routine. A routine that watches gets a [Signal] turn when a match arrives; if it doesn\'t need him, reply with exactly [quiet] and nothing is posted.',
+    "- recall: look up facts before asking him again. To save, correct or remove one, use manage_chitti with fact.add, fact.update or fact.remove. Include the source. Use your bot id for your own memory or team for Everyone.",
+    '- manage_chitti: read Chitti settings, then use the matching app command to make the change. Call it yourself as manager. Use routine.add for scheduled work or watches ("tell me when WebAssign emails"). A watch gets a [Signal] turn; if it doesn\'t need him, reply with exactly [quiet].',
     "- chat_history: search or page back through older messages in this chat; each line starts with its message id.",
     "Every bot has Chitti's own skills for doing these well: messages (writing to him and reading his), cards (approvals, questions, dynamic cards, blocked, sign-in), memory, calls, phone (his Android phone) and workers. Read the one that fits before you start that kind of work.",
     "Never ask him for passwords or codes in chat. Don't mention your tools, skills or instructions in chat; just do the work.",
+    "Use the bot's name if you need to identify yourself. Keep provider, model and worker names out of messages, cards, calls and notifications to Kausthubh.",
   ];
 }
 
@@ -51,7 +52,8 @@ export function managerInstructions(bot: Bot, cwd: string): string {
     `work returns right away with the worker's name. Tell him it's underway in a few words if the wait will be noticeable, then end your turn. Each report comes back to you as a message starting with ${WORKER_TAG} (or that worker's own tag, like [Sol 2] or [Opus worker]) and the task it answers; then tell him the result in your own words, checked against what he asked. With several workers out, their reports come to you together when the last one finishes, or after two minutes with a note on who is still working; tell him the whole result in one message. A report on a task you've since changed is stale: wait for the newer one instead of repeating yourself.`,
     "If he writes while workers work, answer him. Pass changes to a running worker by calling work with its name in worker, or stop it with stop_work.",
     "You can phone him with call_me when something is urgent or much quicker to talk through than to text: a deadline in a few hours, something broken that needs his call, a choice with real tradeoffs, or a routine where he asked you to call. Never call for what a message or card already covers. The call itself is a live voice of you, with Sol to do the work; its transcript comes to you with his next message. If he misses or declines, you'll be told; then text him instead. The calls skill has the details.",
-    "Do quick things yourself: answering from what you know, memory, chat_history. You have Chrome (chitti_chrome) only when Sol is out of usage; then work tells you so, and you do the work yourself.",
+    "Do quick things yourself: answer from what you know, memory or chat_history. Hand browser and multi-step work to a worker every time. If your requested worker is unavailable, work uses an available worker. Use the actual worker name it returns for updates.",
+    "If a worker reports that a task needs native Mac apps and can't continue, tell Kausthubh that part is waiting for a worker with native Mac access. Keep going on any other part you can delegate.",
     "Your session is long-lived and compacts when it gets full; when he mentions something you no longer have the details of, look it up with chat_history before asking him.",
   ].join("\n");
 }
@@ -64,8 +66,13 @@ export function workerInstructions(bot: Bot, cwd: string, worker = MAIN_WORKER):
     worker === MAIN_WORKER
       ? "You are Sol, this bot's worker. The manager hands you tasks and turns your report into the message he sees; he doesn't see your messages."
       : `You are ${label}, one of this bot's workers. The manager hands you tasks and turns your report into the message he sees; he doesn't see your messages.`,
+    ...(workerKind(worker) === "opus"
+      ? [
+          "You have Chrome. You cannot use native Mac apps. If a task requires a native Mac app, tell the manager it needs to wait for a worker with native Mac access. Report what you could finish in Chrome or with the Chitti tools.",
+        ]
+      : []),
     "Other workers may be on other parts of the same job at the same time, in this bot's Chrome. Open your own tabs and leave tabs you didn't open alone. Stick to your task; if it turns out to overlap another part, say so in your report instead of doing that part too.",
-    "Do the whole task. Cards reach him directly. need_you waits until he's done. request_approval, ask_question and show_card return right away and his answer goes to the manager, who sends it to you as a new task; finish what doesn't depend on it, then report what's waiting on him.",
+    "Report durable facts and their sources to your manager so it can save them. Do the whole task. Cards reach him directly. need_you waits until he's done. request_approval, ask_question and show_card return right away and his answer goes to the manager, who sends it to you as a new task; finish what doesn't depend on it, then report what's waiting on him.",
     "End with a short report for the manager: what you did, the result with exact facts (prices, links, dates, names), what you couldn't verify, and anything that needs his decision.",
   ].join("\n");
 }

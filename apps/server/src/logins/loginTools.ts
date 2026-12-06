@@ -4,6 +4,7 @@ import { loginRuleFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import { leftHost } from "../cards/leaving.logic.ts";
+import { closeCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import type { Cdp } from "./cdp.ts";
@@ -291,7 +292,12 @@ export function loginTools(deps: {
         return { ok: false, error: "This sign-in card expired. Ask the bot to sign in again." };
       if (task.busy) return { ok: false, error: "This form is already being submitted." };
       if (task.loginId && loginRuleFor(deps.log.state(), task.botId, task.loginId) === "never") {
-        deps.answer(task.botId, input.itemId, { type: "dismissed" });
+        closeCard(deps.log, input.itemId, {
+          status: "withdrawn",
+          why: "permission-revoked",
+          by: "chitti",
+          via: "chitti",
+        });
         return { ok: false, error: "This bot is no longer allowed to use this login." };
       }
       task.busy = true;

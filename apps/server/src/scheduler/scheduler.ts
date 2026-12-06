@@ -24,8 +24,14 @@ export function createScheduler(opts: {
 
   function tick(now = Date.now()) {
     for (const r of Object.values(opts.log.state().routines)) {
-      if (r.enabled && !isWatch(r.schedule) && isDue(r.schedule, r.lastRunAt, r.createdAt, now))
-        opts.log.append({ type: "routine.ran", routineId: r.id });
+      if (
+        !opts.log.state().bots[r.botId]?.bot.paused &&
+        r.enabled &&
+        r.schedule.kind !== "webhook" &&
+        !isWatch(r.schedule) &&
+        isDue(r.schedule, r.lastRunAt, r.createdAt, now)
+      )
+        opts.log.append({ type: "routine.ran", routineId: r.id, source: "schedule" });
     }
     const last = existsSync(stamp) ? readFileSync(stamp, "utf8").trim() : null;
     if (!tidying && tidyDue(last, new Date(now))) {

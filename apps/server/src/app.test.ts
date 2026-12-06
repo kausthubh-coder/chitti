@@ -1,26 +1,37 @@
-import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { test as bunTest, expect, setSystemTime } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AppState, Card, CardValues, ChatItemOf, ServerMessage } from "@chitti/core/protocol";
+import type { AppState, Card, CardAnswer, CardValues, ChatItemOf, Command, ServerMessage } from "@chitti/core/protocol";
 import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.logic";
-import { createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
+import { attachmentUpload } from "../../android/src/features/chat/upload.logic.ts";
+import { type AppOptions, createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN } from "./cards/cards.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import type { Harness, HarnessEvent, TurnRequest, TurnResult } from "./harness/harness.ts";
 import { startHttp } from "./http/server.ts";
 import { trustLocal } from "./http/whoIs.ts";
-
-const running: { stop: () => void; close: () => Promise<void> }[] = [];
-afterEach(async () => {
-  for (const r of running.splice(0)) {
-    r.stop();
-    await r.close();
-  }
-});
+import { afterConcurrentTest, reserveTestPort, concurrentTest as test } from "./testFixtures.ts";
 
 type Heard = Harness & { heard: string[] };
+
+const fakeManagerReplies = (report: string) => [`Got it: ${report}`, `Also noted: ${report}`];
+
+function clockTest(name: string, run: () => Promise<void>) {
+  test(
+    name,
+    async () => {
+      try {
+        await run();
+      } finally {
+        setSystemTime();
+      }
+    },
+    20_000,
+    bunTest.serial,
+  );
+}
 
 function boot(stopMs = 0, solMs = 5, compactAfterMs?: number, holdReportsMs?: number) {
   return bootWith(
@@ -34,16 +45,21 @@ function bootWith<H extends { codex: Heard; claude: Heard }>(
   harnesses: H,
   compactAfterMs?: number,
   holdReportsMs?: number,
+  home = mkdtempSync(join(tmpdir(), "chitti-app-")),
+  options: Pick<AppOptions, "executor"> = {},
 ) {
-  const home = mkdtempSync(join(tmpdir(), "chitti-app-"));
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const reservation = reserveTestPort();
+  const port = reservation.port;
   const chitti = createChitti({
     home,
     toolsBaseUrl: `http://127.0.0.1:${port}`,
+    sharedSkills: join(home, "shared-skills"),
     harnesses,
     compactAfterMs,
     holdReportsMs,
+    ...options,
   });
+  reservation.stop();
   const server = startHttp({
     port,
     host: "127.0.0.1",
@@ -52,8 +68,16 @@ function bootWith<H extends { codex: Heard; claude: Heard }>(
     chitti,
     whoIs: trustLocal,
   });
-  running.push({ stop: () => server.stop(true), close: () => chitti.close() });
-  return { home, port, chitti, harnesses, heard: () => [...harnesses.codex.heard, ...harnesses.claude.heard] };
+  let closing: Promise<void> | undefined;
+  const close = () => {
+    if (!closing) {
+      server.stop(true);
+      closing = chitti.close();
+    }
+    return closing;
+  };
+  afterConcurrentTest(close);
+  return { home, port, chitti, harnesses, close, heard: () => [...harnesses.codex.heard, ...harnesses.claude.heard] };
 }
 
 const atLimit = (harness: "codex" | "claude") => ({
@@ -112,7 +136,7 @@ test("the Opus manager answers a message, and a second client sees the same chat
   await a.until((s) => s.bots.writer!.items.some((i) => i.kind === "bot") && !s.bots.writer!.turn);
 
   const reply = a.state().bots.writer!.items.find((i) => i.kind === "bot");
-  expect(reply).toMatchObject({ text: "(claude) Got it: Draft a reply to Professor Lee's email", harness: "claude" });
+  expect(reply).toMatchObject({ text: "Got it: Draft a reply to Professor Lee's email", harness: "claude" });
 
   const b = await client(port);
   await b.until((s) => s.seq === a.state().seq);
@@ -135,16 +159,16 @@ test("the manager hands work to Sol, Sol's steps show as worker steps, and the m
   expect(worker).toMatchObject({
     open: false,
     steps: [
-      { kind: "tool", title: "Asked Sol: open example.com and read the title" },
-      { kind: "think", title: "Thought it over on codex" },
+      { kind: "tool", title: "Delegated: open example.com and read the title" },
+      { kind: "think", title: "Thought it over" },
     ],
   });
   const said = items.flatMap((i) => (i.kind === "bot" ? [{ text: i.text, harness: i.harness }] : []));
-  expect(said[0]!.text).toStartWith("Sol is on it.");
-  expect(said[1]).toEqual({
-    text: '(claude) Got it: [Sol] On "open example.com and read the title":\n(codex) Got it: open example.com and read the title',
-    harness: "claude",
-  });
+  expect(said[0]!.text).toBe("I'm on it.");
+  expect(said[1]!.harness).toBe("claude");
+  expect(
+    fakeManagerReplies('On "open example.com and read the title":\nGot it: open example.com and read the title'),
+  ).toContain(said[1]!.text);
   expect(c.state().bots.infra!.works).toEqual([]);
   expect(Object.keys(c.state().bots.infra!.sessions).sort()).toEqual(["claude", "codex"]);
 
@@ -169,9 +193,7 @@ test("while Sol works, a new message gets the manager's answer right away", asyn
 
   await c.until((s) => !s.bots.errands!.turn);
   const said = c.state().bots.errands!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
-  expect(said.at(-1)).toBe(
-    '(claude) Got it: [Sol] On "compare three standing desks":\n(codex) Got it: compare three standing desks',
-  );
+  expect(said.at(-1)).toBe('Got it: On "compare three standing desks":\nGot it: compare three standing desks');
   c.close();
 });
 
@@ -207,15 +229,11 @@ test("the manager splits a job across Sol workers that run at once, and hears ev
   await c.until((s) => !s.bots.school!.turn);
 
   const said = c.state().bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
-  expect(said[0]).toBe(
-    [
-      'Sol is on it. Its report comes back to you as a message starting with [Sol]; to pass it an update, call work with worker "sol". If the wait will be noticeable, tell Kausthubh it\'s underway in a few words; then end your turn without waiting.',
-      'Sol 2 is on it. Its report comes back to you as a message starting with [Sol 2]; to pass it an update, call work with worker "sol-2". Sol is still working too. If the wait will be noticeable, tell Kausthubh it\'s underway in a few words; then end your turn without waiting.',
-    ].join("\n"),
-  );
-  expect(said.slice(1)).toEqual([
-    '(claude) Got it: [Sol] On "check Moodle":\n(codex) Got it: check Moodle\n\n[Sol 2] On "check WebAssign":\n(codex) Got it: check WebAssign',
-  ]);
+  expect(said[0]).toBe("I'm on it.\nI'm on it.");
+  expect(said).toHaveLength(2);
+  expect(
+    fakeManagerReplies('On "check Moodle":\nGot it: check Moodle\n\nOn "check WebAssign":\nGot it: check WebAssign'),
+  ).toContain(said[1]!);
   const types = chitti.log.ofTypes(["turn.started", "turn.ended"], 0).map((e) => e.type);
   expect(types).toEqual(["turn.started", "turn.ended"]);
   expect(Object.keys(c.state().bots.school!.sessions).sort()).toEqual(["claude", "codex"]);
@@ -223,27 +241,39 @@ test("the manager splits a job across Sol workers that run at once, and hears ev
 });
 
 test("a quick report waits for a slow worker only so long, then goes through with who is still working", async () => {
-  const { port } = boot(0, 50, undefined, 300);
+  const slowWorker = Promise.withResolvers<void>();
+  class DelayedWorker extends FakeHarness {
+    override async run(request: TurnRequest, emit: (event: HarnessEvent) => void) {
+      if (request.text === "check WebAssign") await slowWorker.promise;
+      return super.run(request, emit);
+    }
+  }
+  const { port } = bootWith(
+    { codex: new DelayedWorker("codex", 5), claude: new FakeHarness("claude", 5) },
+    undefined,
+    300,
+  );
   const c = await client(port);
+  const latestReply = () =>
+    c
+      .state()
+      .bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []))
+      .at(-1);
   c.send({ type: "bot.create", id: "school", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.school));
-  c.send({ type: "chat.send", botId: "school", text: "split: check Moodle | browse: 3s" });
-  await c.until((s) => s.bots.school!.items.filter((i) => i.kind === "bot").length === 2);
-  const early = c
-    .state()
-    .bots.school!.items.filter((i) => i.kind === "bot")
-    .at(-1);
-  expect(early?.kind === "bot" && early.text).toBe(
-    '(claude) Got it: [Sol] On "check Moodle":\n(codex) Got it: check Moodle\n\n(Still working: Sol 2 on "browse: 3s". Their reports come to you when they finish.)',
-  );
-  expect(c.state().bots.school!.works).toMatchObject([{ worker: "sol-2" }]);
-  await c.until((s) => !s.bots.school!.turn);
-  const late = c
-    .state()
-    .bots.school!.items.filter((i) => i.kind === "bot")
-    .at(-1);
-  expect(late?.kind === "bot" && late.text).toBe('(claude) Got it: [Sol 2] On "browse: 3s":\nDone browsing.');
-  c.close();
+  c.send({ type: "chat.send", botId: "school", text: "split: check Moodle | check WebAssign" });
+  try {
+    await c.until((s) => s.bots.school!.items.filter((i) => i.kind === "bot").length === 2);
+    expect(latestReply()).toEndWith(
+      'On "check Moodle":\nGot it: check Moodle\n\n(Still working: a worker on "check WebAssign". Their reports come to you when they finish.)',
+    );
+    expect(c.state().bots.school!.works).toMatchObject([{ worker: "sol-2" }]);
+  } finally {
+    slowWorker.resolve();
+    await c.until((s) => !s.bots.school!.turn);
+    c.close();
+  }
+  expect(latestReply()).toEndWith('On "check WebAssign":\nGot it: check WebAssign');
 });
 
 test("a report held for a slow worker survives his take-over and reaches the manager when he gives it back", async () => {
@@ -262,7 +292,7 @@ test("a report held for a slow worker survives his take-over and reaches the man
     .bots.school!.items.filter((i) => i.kind === "bot")
     .at(-1);
   expect(last?.kind === "bot" && last.text).toBe(
-    '(claude) Got it: [Sol] On "check Moodle":\n(codex) Got it: check Moodle\n\nKausthubh had your browser for a while and has given it back. Look at the page again before you act, then continue where you left off. Your worker was stopped in the middle of "browse: 30s"; hand it back with work if it still needs doing.',
+    'Got it: On "check Moodle":\nGot it: check Moodle\n\nKausthubh had your browser for a while and has given it back. Look at the page again before you act, then continue where you left off. Your worker was stopped in the middle of "browse: 30s"; hand it back with work if it still needs doing.',
   );
   c.close();
 }, 20_000);
@@ -276,11 +306,9 @@ test("writing work goes to an Opus worker in its own session, apart from the man
   await c.until((s) => s.bots.writer!.items.filter((i) => i.kind === "bot").length === 2 && !s.bots.writer!.turn);
 
   const said = c.state().bots.writer!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
-  expect(said[0]).toStartWith(
-    "Opus worker is on it. Its report comes back to you as a message starting with [Opus worker];",
-  );
+  expect(said[0]).toBe("I'm on it.");
   expect(said[1]).toEndWith(
-    ': [Opus worker] On "the email to Professor Lee about the extension":\n(claude) Got it: the email to Professor Lee about the extension',
+    ': On "the email to Professor Lee about the extension":\nGot it: the email to Professor Lee about the extension',
   );
   expect(harnesses.codex.heard).toEqual([]);
   const sessions = c.state().bots.writer!.sessions;
@@ -301,9 +329,7 @@ test("a bot runs at most three workers at once, and stop_work can stop one by na
   c.send({ type: "chat.send", botId: "research", text: "split: desk A | desk B | desk C | desk D" });
   await c.until((s) => s.bots.research!.items.some((i) => i.kind === "bot"));
   const first = c.state().bots.research!.items.find((i) => i.kind === "bot");
-  expect(first?.kind === "bot" && first.text.split("\n").at(-1)).toBe(
-    "You already have 3 workers running: sol (desk A), sol-2 (desk B), sol-3 (desk C). Wait for a report, pass an update to one with worker, or stop one with stop_work.",
-  );
+  expect(first?.kind === "bot" && first.text.split("\n").at(-1)).toBe("All three workers are busy.");
   expect(chitti.runner.stopWork("research", "sol-2")).toBe("Stopped Sol 2.");
   expect(chitti.runner.stopWork("research", "opus")).toBe(
     "Opus worker isn't working on anything. Running: sol, sol-3.",
@@ -339,42 +365,426 @@ test("only the manager is offered work; both can read chat history", async () =>
   expect(worker).not.toContain("stop_work");
 });
 
-test("when Claude is at its limit, the Codex manager answers", async () => {
-  const { port, chitti, harnesses } = boot(0, 300);
-  harnesses.claude.limitsValue = atLimit("claude");
-  await chitti.runner.refreshLimits();
-  const c = await client(port);
-  c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
-  await c.until((s) => Boolean(s.bots.inbox));
-  c.send({ type: "chat.send", botId: "inbox", text: "Archive the newsletters" });
-  await c.until((s) => s.bots.inbox!.turn?.harness === "codex");
-  expect(c.state().bots.inbox!.turn?.harness).toBe("codex");
-  await c.until((s) => !s.bots.inbox!.turn && s.bots.inbox!.items.some((i) => i.kind === "bot"));
-  expect(c.state().bots.inbox!.items.find((i) => i.kind === "bot")).toMatchObject({
-    harness: "codex",
-    text: "(codex) Got it: Archive the newsletters",
+function expectNoModelNames(items: AppState["bots"][string]["items"]) {
+  const visible = items.flatMap((item) =>
+    item.kind === "steps" ? item.steps.map((step) => step.title) : "text" in item ? [item.text] : [],
+  );
+  expect(visible.join("\n")).not.toMatch(/\b(?:Claude|Opus|Astra|Sol|Codex)\b/i);
+}
+
+for (const { limited, manager, worker, name } of [
+  { limited: null, manager: "claude", worker: "codex", name: "both subscriptions available" },
+  { limited: "claude", manager: "codex", worker: "codex", name: "Claude at its limit" },
+  { limited: "codex", manager: "claude", worker: "claude", name: "Codex at its limit" },
+] as const) {
+  test(`${name} picks a manager and a worker`, async () => {
+    const claude = new RecordingHarness("claude", 5);
+    const codex = new RecordingHarness("codex", 5);
+    const { port, chitti, harnesses } = bootWith({ claude, codex });
+    const releaseWorker = Promise.withResolvers<void>();
+    if (limited === "codex") {
+      const run = claude.run.bind(claude);
+      claude.run = async (request, emit) => {
+        if (request.text === "check the server") await releaseWorker.promise;
+        return run(request, emit);
+      };
+    }
+    if (limited) harnesses[limited].limitsValue = atLimit(limited);
+    await chitti.runner.refreshLimits();
+    await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
+    await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "work: check the server" });
+    const bot = () => chitti.log.state().bots.infra!;
+    if (limited === "codex") {
+      try {
+        await fallbackWaitFor(() => bot().items.some((item) => item.kind === "bot"));
+        await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "check the backup too" });
+        await fallbackWaitFor(() =>
+          bot().items.some((item) => item.kind === "bot" && item.text.endsWith("check the backup too")),
+        );
+        expect(bot().works).toMatchObject([{ harness: "claude", task: "check the server" }]);
+      } finally {
+        releaseWorker.resolve();
+      }
+    }
+    await fallbackWaitFor(() => !chitti.log.state().bots.infra!.turn);
+    const managerRequest = harnesses[manager].requests.find((request) =>
+      request.text.includes("work: check the server"),
+    );
+    expect(managerRequest).toBeDefined();
+    expect(managerRequest?.model).toBe(manager === "codex" ? "gpt-6-astra" : undefined);
+    const job = harnesses[worker].requests.find((request) => request.text === "check the server");
+    expect(job?.tools.url).toBe(chitti.gateway.endpoint("infra", "worker").url);
+    expect(job?.tools.token === chitti.gateway.endpoint("infra", "worker").token).toBe(true);
+    expect(job?.session).toBeNull();
+    expect(chitti.log.ofTypes(["work.started"], 0)).toMatchObject([{ harness: worker, task: "check the server" }]);
+    expect(
+      bot()
+        .items.filter((item) => item.kind === "bot")
+        .map((item) => item.harness),
+    ).toEqual(limited === "codex" ? [manager, manager, manager] : [manager, manager]);
+    expect(bot().items.some((item) => item.kind === "error")).toBe(false);
+    expectNoModelNames(bot().items);
   });
-  c.close();
+}
+
+clockTest(
+  "both subscriptions at their limits post one notice and drain queued messages once at the first reset",
+  async () => {
+    const now = Date.now();
+    setSystemTime(now);
+    const { port, chitti, harnesses } = boot();
+    const codexReset = now + 500;
+    harnesses.claude.limitsValue = atLimit("claude");
+    harnesses.codex.limitsValue = {
+      ...atLimit("codex"),
+      windows: [{ id: "five_hour", label: "5-hour", usedPercent: 100, resetsAt: codexReset }],
+    };
+    await chitti.runner.refreshLimits();
+    await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
+    for (const text of ["work: check the server", "check the backup too"])
+      await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text });
+    const bot = () => chitti.log.state().bots.infra!;
+    expect(bot().queue?.map((entry) => entry.text.replace(/^\[msg \w+\] /, ""))).toEqual([
+      "work: check the server",
+      "check the backup too",
+    ]);
+    expect(bot().items.filter((item) => item.kind !== "user")).toEqual([
+      expect.objectContaining({
+        kind: "bot",
+        botId: "infra",
+        harness: null,
+        text: expect.stringMatching(/back.*automatically/i),
+      }),
+    ]);
+    expect(chitti.log.ofTypes(["turn.started", "work.started"], 0)).toEqual([]);
+
+    setSystemTime(codexReset);
+    await fallbackWaitFor(() => !bot().queue?.length && !bot().turn);
+    expect(harnesses.claude.heard).toEqual([]);
+    expect(harnesses.codex.heard.filter((text) => text.includes("work: check the server"))).toHaveLength(1);
+    expect(harnesses.codex.heard.filter((text) => text.includes("check the backup too"))).toHaveLength(1);
+    expect(chitti.log.ofTypes(["work.started"], 0)).toMatchObject([{ harness: "codex", task: "check the server" }]);
+    expect(bot().items.filter((item) => item.kind === "bot" && item.harness === null)).toHaveLength(1);
+    expectNoModelNames(bot().items);
+  },
+);
+
+clockTest("a limit reported before a failed turn keeps its known reset", async () => {
+  const now = Date.now();
+  setSystemTime(now);
+  const claude = new RecordingHarness("claude", 5);
+  const codex = new RecordingHarness("codex", 5);
+  const { port, chitti } = bootWith({ claude, codex });
+  const run = claude.run.bind(claude);
+  const limit = atLimit("claude");
+  claude.run = (request, emit) => {
+    if (Date.now() >= limit.windows[0]!.resetsAt) return run(request, emit);
+    claude.requests.push(request);
+    emit({ type: "limits", limits: limit });
+    return Promise.resolve({ session: "", status: "failed", error: "Claude usage limit" });
+  };
+  await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
+  const send = async (text: string) => {
+    await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text });
+    await fallbackWaitFor(() => !chitti.log.state().bots.infra!.turn);
+  };
+  await send("Check the server");
+  setSystemTime(now + 16 * 60_000);
+  await send("Check it again");
+  expect(claude.requests).toHaveLength(1);
+  expect(codex.requests.map((request) => request.model)).toEqual(["gpt-6-astra", "gpt-6-astra"]);
+  setSystemTime(limit.windows[0]!.resetsAt);
+  await send("Is it fixed?");
+  expect(claude.requests).toHaveLength(2);
+  expectNoModelNames(chitti.log.state().bots.infra!.items);
 });
 
-test("when Codex is at its limit, work tells Opus to do it itself and no Sol run starts", async () => {
-  const { port, chitti, harnesses } = boot();
-  harnesses.codex.limitsValue = atLimit("codex");
+clockTest("review: a report steered into a failed manager reaches its replacement", async () => {
+  const now = Date.now();
+  setSystemTime(now);
+  const claude = new RecordingHarness("claude", 5);
+  const codex = new RecordingHarness("codex", 5);
+  const { port, chitti } = bootWith({ claude, codex });
+  const releaseWorker = Promise.withResolvers<void>();
+  const reportSteered = Promise.withResolvers<void>();
+  const firstReset = now + 60_000;
+  codex.limitsValue = null;
+  claude.limitsValue = { ...atLimit("claude"), resetsAt: firstReset, windows: [] };
+  const run = codex.run.bind(codex);
+  codex.run = async (request, emit) => {
+    if (request.text === "read the backup") await releaseWorker.promise;
+    if (request.text.endsWith("Has it finished?")) {
+      emit({ type: "session", session: "astra-review" });
+      releaseWorker.resolve();
+      await reportSteered.promise;
+      setSystemTime(firstReset);
+      return { session: "astra-review", status: "failed", error: "Usage limit" };
+    }
+    return run(request, emit);
+  };
+  codex.steer = async (_session, text) => {
+    if (text.includes('[Sol] On "read the backup"')) {
+      reportSteered.resolve();
+      return true;
+    }
+    return false;
+  };
   await chitti.runner.refreshLimits();
-  const c = await client(port);
-  c.send({ type: "bot.create", id: "infra", about: "", apps: [] });
-  await c.until((s) => Boolean(s.bots.infra));
-  c.send({ type: "chat.send", botId: "infra", text: "work: renew kausthubh.dev" });
-  await c.until((s) => !s.bots.infra!.turn && s.bots.infra!.items.some((i) => i.kind === "bot"));
-  const reply = c.state().bots.infra!.items.find((i) => i.kind === "bot");
-  expect(reply).toMatchObject({
-    harness: "claude",
-    text: expect.stringMatching(
-      /^Sol is at its usage limit until .+\. Do this yourself with chitti_chrome and your other tools\.$/,
-    ),
+  await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
+  await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "work: read the backup" });
+  await fallbackWaitFor(() => chitti.log.state().bots.infra!.items.some((item) => item.kind === "bot"));
+  await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "Has it finished?" });
+  await fallbackWaitFor(() => !chitti.log.state().bots.infra!.turn);
+  expect(claude.heard.filter((text) => text.includes('[Sol] On "read the backup"'))).toHaveLength(1);
+});
+
+clockTest("review: a card answer waits for a manager session that has not accepted it", async () => {
+  const now = Date.now();
+  setSystemTime(now);
+  const claude = new RecordingHarness("claude", 5);
+  const codex = new RecordingHarness("codex", 5);
+  const { port, chitti } = bootWith({ claude, codex });
+  const claudeReset = now + 60_000;
+  const codexReset = now + 120_000;
+  const attempts: { harness: string; id: string; session: string | null }[] = [];
+  for (const harness of [claude, codex]) {
+    const run = harness.run.bind(harness);
+    harness.run = async (request, emit) => {
+      if (!request.answerId) return run(request, emit);
+      attempts.push({ harness: harness.name, id: request.answerId, session: request.session });
+      const resetsAt = harness.name === "claude" ? claudeReset : codexReset;
+      if (Date.now() >= resetsAt) return run(request, emit);
+      if (harness.name === "claude") emit({ type: "accepted" });
+      harness.limitsValue = { ...atLimit(harness.name), windows: [], resetsAt };
+      emit({ type: "limits", limits: harness.limitsValue });
+      return { session: request.session ?? "", status: "failed", error: "Usage limit" };
+    };
+  }
+  await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
+  await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "ask: Which backup? | A, B" });
+  const bot = () => chitti.log.state().bots.infra!;
+  await fallbackWaitFor(() => !bot().turn && bot().items.some((item) => item.kind === "card"));
+  const card = bot().items.find((item) => item.kind === "card")!;
+  const originalSession = bot().sessions.claude!.session;
+  await dispatchOverHttp(port, {
+    type: "card.answer",
+    botId: "infra",
+    itemId: card.id,
+    answer: { type: "option", key: "B" },
   });
-  expect(chitti.log.ofTypes(["work.started"], 0)).toEqual([]);
-  c.close();
+  await fallbackWaitFor(() => attempts.length === 2 && !bot().turn);
+  setSystemTime(claudeReset);
+  await chitti.runner.refreshLimits();
+  await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "Is the server up?" });
+  await fallbackWaitFor(() => !bot().turn && claude.heard.some((text) => text.includes("Is the server up?")));
+  expect(attempts).toEqual([
+    { harness: "claude", id: `card:${card.id}`, session: originalSession },
+    { harness: "codex", id: `card:${card.id}`, session: null },
+  ]);
+  expect(bot().queue?.map((item) => item.answerId)).toEqual([`card:${card.id}`]);
+  setSystemTime(codexReset);
+  await chitti.runner.refreshLimits();
+  await fallbackWaitFor(() => !bot().turn && !bot().queue?.length);
+  expect(attempts.map(({ harness }) => harness)).toEqual(["claude", "codex", "codex"]);
+});
+
+clockTest("review: a late reset sample replaces the 15-minute fallback", async () => {
+  const now = Date.now();
+  setSystemTime(now);
+  const claude = new RecordingHarness("claude", 5);
+  const codex = new RecordingHarness("codex", 5);
+  const { port, chitti } = bootWith({ claude, codex });
+  const resetsAt = now + 60_000;
+  const run = claude.run.bind(claude);
+  claude.run = (request, emit) =>
+    Date.now() < resetsAt
+      ? Promise.resolve({ session: "", status: "failed", error: "Usage limit" })
+      : run(request, emit);
+  await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
+  await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "Check the server" });
+  await fallbackWaitFor(() => !chitti.log.state().bots.infra!.turn);
+  claude.limitsValue = { ...atLimit("claude"), windows: [], resetsAt };
+  await chitti.runner.refreshLimits();
+  setSystemTime(resetsAt);
+  await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "Is it fixed?" });
+  await fallbackWaitFor(() => !chitti.log.state().bots.infra!.turn);
+  expect(claude.heard.filter((text) => text.endsWith("Is it fixed?"))).toHaveLength(1);
+});
+
+clockTest("review: restarting during a subscription wait preserves the queue and single notice", async () => {
+  const now = Date.now();
+  setSystemTime(now);
+  const first = boot();
+  const resetsAt = now + 500;
+  first.harnesses.claude.limitsValue = atLimit("claude");
+  first.harnesses.codex.limitsValue = { ...atLimit("codex"), windows: [], resetsAt };
+  await first.chitti.runner.refreshLimits();
+  await dispatchOverHttp(first.port, { type: "bot.create", id: "infra", about: "", apps: [] });
+  await dispatchOverHttp(first.port, { type: "chat.send", botId: "infra", text: "Check the server after the wait" });
+  await fallbackWaitFor(() => Boolean(first.chitti.log.state().bots.infra!.queue?.length));
+  await first.close();
+
+  const claude = new RecordingHarness("claude", 5);
+  const codex = new RecordingHarness("codex", 5);
+  const second = bootWith({ claude, codex }, undefined, undefined, first.home);
+  const bot = () => second.chitti.log.state().bots.infra!;
+  expect(claude.requests.map((request) => request.text)).toEqual([]);
+  expect(codex.requests.map((request) => request.text)).toEqual([]);
+  expect(bot().queue).toHaveLength(1);
+  expect(bot().items.filter((item) => item.kind === "bot" && item.harness === null)).toHaveLength(1);
+  setSystemTime(resetsAt);
+  await fallbackWaitFor(() => !bot().queue?.length && !bot().turn);
+  expect(codex.heard.filter((text) => text.endsWith("Check the server after the wait"))).toHaveLength(1);
+  expect(claude.requests.map((request) => request.text)).toEqual([]);
+});
+
+test("review: an Opus fallback worker and its manager are told native Mac work needs to wait", async () => {
+  const claude = new RecordingHarness("claude", 5);
+  const codex = new RecordingHarness("codex", 5);
+  const { port, chitti } = bootWith({ claude, codex });
+  codex.limitsValue = atLimit("codex");
+  await chitti.runner.refreshLimits();
+  await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
+  await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "work: check the Finder window" });
+  await fallbackWaitFor(() => !chitti.log.state().bots.infra!.turn);
+  const job = claude.requests.find((request) => request.text === "check the Finder window");
+  expect(job?.instructions).toContain("You have Chrome. You cannot use native Mac apps.");
+  expect(job?.instructions).toContain("tell the manager it needs to wait for a worker with native Mac access");
+  const manager = claude.requests.find((request) => request.text.includes("work: check the Finder window"));
+  expect(manager?.instructions).toContain("tell Kausthubh that part is waiting for a worker with native Mac access");
+});
+
+const reviewNow = Date.UTC(2026, 11, 6, 17);
+const reviewHour = 60 * 60_000;
+
+function bootSubscriptionReview() {
+  setSystemTime(reviewNow);
+  const { port, chitti, harnesses } = boot();
+  return {
+    ...harnesses,
+    chitti,
+    bot: () => chitti.log.state().bots.infra!,
+    send: async (command: Command) => {
+      expect(await dispatchOverHttp(port, command)).toMatchObject({ ok: true });
+    },
+  };
+}
+
+function reviewLimit(harness: FakeHarness, resetsAt: number) {
+  return { harness: harness.name, at: Date.now(), blocked: true, windows: [], resetsAt };
+}
+
+async function openReviewCard(app: ReturnType<typeof bootSubscriptionReview>, text: string) {
+  await app.send({ type: "bot.create", id: "infra", about: "", apps: [] });
+  await app.send({ type: "chat.send", botId: "infra", text });
+  await fallbackWaitFor(() => !app.bot().turn && app.bot().items.some((item) => item.kind === "card"));
+  return app.bot().items.find((item) => item.kind === "card")!.id;
+}
+
+const outageNotices = (app: ReturnType<typeof bootSubscriptionReview>) =>
+  app.bot().items.filter((item) => item.kind === "bot" && item.harness === null);
+
+const noticeCardCases = [
+  ["question", "ask: Which backup? | A, B", { type: "option", key: "B" }],
+  ["approval", "approve: Replace the backup", { type: "approve" }],
+] satisfies [string, string, CardAnswer][];
+
+for (const [kind, text, answer] of noticeCardCases) {
+  clockTest(`review recheck: shows one return notice when an outage queues the ${kind} answer`, async () => {
+    const app = bootSubscriptionReview();
+    const itemId = await openReviewCard(app, text);
+    const turnCount = app.chitti.log.ofTypes(["turn.started"], 0).length;
+    app.claude.limitsValue = reviewLimit(app.claude, reviewNow + reviewHour);
+    app.codex.limitsValue = reviewLimit(app.codex, reviewNow + 2 * reviewHour);
+    await app.chitti.runner.refreshLimits();
+    await app.send({ type: "card.answer", botId: "infra", itemId, answer });
+    expect(app.chitti.log.state().cards[itemId]?.status).toBe("answered");
+    expect(app.bot().queue).toMatchObject([{ answerId: `card:${itemId}` }]);
+    expect(app.chitti.log.ofTypes(["turn.started"], 0)).toHaveLength(turnCount);
+    expect(outageNotices(app)).toEqual([
+      expect.objectContaining({ text: expect.stringMatching(/back.*automatically/i) }),
+    ]);
+  });
+}
+
+clockTest("review recheck: resumes a card answer after both managers accepted it and hit their limits", async () => {
+  const app = bootSubscriptionReview();
+  const itemId = await openReviewCard(app, "ask: Which backup? | A, B");
+  const attempts: { harness: string; session: string | null; text: string }[] = [];
+  for (const harness of [app.claude, app.codex]) {
+    const run = harness.run.bind(harness);
+    harness.run = (request, emit) => {
+      if (!request.answerId) return run(request, emit);
+      attempts.push({ harness: harness.name, session: request.session, text: request.text });
+      const resetsAt = reviewNow + (harness.name === "codex" ? reviewHour : 2 * reviewHour);
+      if (Date.now() >= resetsAt) return run(request, emit);
+      const session = request.session ?? `${harness.name}-first-answer`;
+      if (!request.session) emit({ type: "session", session });
+      emit({ type: "accepted" });
+      harness.limitsValue = reviewLimit(harness, resetsAt);
+      emit({ type: "limits", limits: harness.limitsValue });
+      return Promise.resolve({ session, status: "failed", error: "Usage limit" });
+    };
+  }
+  await app.send({ type: "card.answer", botId: "infra", itemId, answer: { type: "option", key: "B" } });
+  await fallbackWaitFor(() => attempts.length === 2 && !app.bot().turn);
+  expect(app.bot().queue).toMatchObject([{ answerId: `card:${itemId}` }]);
+  setSystemTime(reviewNow + reviewHour);
+  await app.chitti.runner.refreshLimits();
+  await fallbackWaitFor(() => !app.bot().turn);
+  expect(attempts.slice(2)).toEqual([
+    { harness: "codex", session: null, text: expect.stringContaining("Do not repeat actions that already succeeded.") },
+  ]);
+  expect(app.bot().queue).toBeUndefined();
+});
+
+clockTest("review recheck: updates the same notice when a newly reported reset is later", async () => {
+  const app = bootSubscriptionReview();
+  app.claude.run = () => Promise.resolve({ session: "", status: "failed", error: "Usage limit" });
+  app.codex.limitsValue = reviewLimit(app.codex, reviewNow + 4 * reviewHour);
+  await app.chitti.runner.refreshLimits();
+  await app.send({ type: "bot.create", id: "infra", about: "", apps: [] });
+  await app.send({ type: "chat.send", botId: "infra", text: "Check the backup" });
+  await fallbackWaitFor(() => outageNotices(app).length === 1);
+  const original = outageNotices(app)[0]!;
+  const resetsAt = reviewNow + 2 * reviewHour;
+  const reportedTime = new Date(resetsAt).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
+  app.claude.limitsValue = reviewLimit(app.claude, resetsAt);
+  await app.chitti.runner.refreshLimits();
+  expect(outageNotices(app)).toEqual([
+    expect.objectContaining({ id: original.id, at: original.at, text: expect.stringContaining(reportedTime) }),
+  ]);
+});
+
+clockTest("review recheck: a bot with a delegated task explains why its result must wait", async () => {
+  const app = bootSubscriptionReview();
+  const releaseWorker = Promise.withResolvers<void>();
+  const run = app.codex.run.bind(app.codex);
+  app.codex.run = async (request, emit) => {
+    if (request.text !== "check the backup") return run(request, emit);
+    await releaseWorker.promise;
+    return { session: "", status: "failed", error: "Usage limit" };
+  };
+  try {
+    await app.send({ type: "bot.create", id: "infra", about: "", apps: [] });
+    await app.send({ type: "chat.send", botId: "infra", text: "work: check the backup" });
+    await fallbackWaitFor(() => app.bot().items.some((item) => item.kind === "bot" && item.text === "I'm on it."));
+    app.claude.limitsValue = reviewLimit(app.claude, reviewNow + 2 * reviewHour);
+    app.codex.limitsValue = reviewLimit(app.codex, reviewNow + reviewHour);
+    await app.chitti.runner.refreshLimits();
+  } finally {
+    releaseWorker.resolve();
+  }
+  await fallbackWaitFor(() => !app.bot().turn && Boolean(app.bot().queue?.length));
+  expect(outageNotices(app)).toEqual([
+    expect.objectContaining({ text: expect.stringMatching(/back.*automatically/i) }),
+  ]);
 });
 
 test("a question card doesn't hold the turn, and his pick reaches the bot later as a new message", async () => {
@@ -399,7 +809,7 @@ test("a question card doesn't hold the turn, and his pick reaches the bot later 
   const answer = 'On your question "Unsubscribe from which?", Kausthubh picked B: LinkedIn.';
   expect(heard()[1]).toBe(answer);
   const texts = c.state().bots.inbox!.items.flatMap((i) => (i.kind === "user" || i.kind === "bot" ? [i.text] : []));
-  expect(texts.slice(-2)).toEqual(["B. LinkedIn", `(claude) Got it: ${answer}`]);
+  expect(texts.slice(-2)).toEqual(["B. LinkedIn", `Got it: ${answer}`]);
   c.close();
 });
 
@@ -540,7 +950,7 @@ test("a bot saves a fact through its tools, and the next fresh session starts wi
 });
 
 test("resumed sessions hear about new facts and changed instructions instead of starting over", async () => {
-  const { port, chitti } = boot(0, 300);
+  const { port, chitti } = boot();
   const c = await client(port);
   const replies = () => c.state().bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
   const say = async (text: string, count: number) => {
@@ -558,17 +968,17 @@ test("resumed sessions hear about new facts and changed instructions instead of 
   const date = new Date().toISOString().slice(0, 10);
   await say("what changed?", 2);
   expect(replies()[1]).toBe(
-    `(claude) Got it: what changed?\n\nNew in memory since last turn (these replace earlier versions of the same ids):\n- [${factId}] Quizzes close Friday at noon. (scope: school; source: you said it; date: ${date})\n\nYour instructions changed. They now read:\nKeep reports to two lines.`,
+    `Got it: what changed?\n\nNew in memory since last turn (these replace earlier versions of the same ids):\n- [${factId}] Quizzes close Friday at noon. (scope: school; source: you said it; date: ${date})\n\nYour instructions changed. They now read:\nKeep reports to two lines.`,
   );
   await say("and now?", 3);
-  expect(replies()[2]).toBe("(claude) Got it: and now?");
+  expect(replies()[2]).toBe("Got it: and now?");
 
   await say("work: check Moodle", 5);
   c.send({ type: "bot.update", botId: "school", patch: { instructions: "Use bullet points." } });
   await c.until((s) => s.bots.school!.bot.instructions === "Use bullet points.");
   await say("work: check again", 7);
-  expect(replies()[6]).toBe(
-    '(claude) Got it: [Sol] On "check again":\n(codex) Got it: check again\n\nYour instructions changed. They now read:\nUse bullet points.',
+  expect(replies()[6]).toEndWith(
+    'On "check again":\nGot it: check again\n\nYour instructions changed. They now read:\nUse bullet points.',
   );
 
   const sessions = chitti.log
@@ -601,6 +1011,15 @@ test("running a routine now starts the bot's turn and labels its reply with the 
     routine: "Morning cleanup",
   });
   expect(c.state().routines[routine.id]!.lastRunAt).toBeNumber();
+  const history = await fetch(`http://127.0.0.1:${port}/api/routines/${routine.id}/runs`);
+  expect(await history.json()).toMatchObject({
+    runs: [
+      {
+        causes: [{ type: "schedule", sourceId: expect.stringMatching(/^manual:\d+$/) }],
+        outcome: { status: "done" },
+      },
+    ],
+  });
   c.close();
 });
 
@@ -638,7 +1057,11 @@ test("files uploaded into a bot's folder open as sandboxed pages, and a reserved
   await a.until((s) => Boolean(s.bots.study));
   const base = `http://127.0.0.1:${port}/api/bots/study`;
   const upload = (name: string, body: string) =>
-    fetch(`${base}/files?name=${encodeURIComponent(name)}`, { method: "POST", body }).then((r) => r.json());
+    fetch(`${base}/files?name=${encodeURIComponent(name)}`, {
+      method: "POST",
+      headers: { "x-chitti": "1" },
+      body,
+    }).then((r) => r.json());
   expect(await upload("lessons/csc316/splay.html", "<h1>Splay</h1>")).toEqual({ path: "lessons/csc316/splay.html" });
   expect(await upload("courses/csc316/exam2/reserved/form-h.html", "<h1>Form H</h1>")).toEqual({
     path: "courses/csc316/exam2/reserved/form-h.html",
@@ -659,6 +1082,20 @@ test("files uploaded into a bot's folder open as sandboxed pages, and a reserved
   a.close();
 });
 
+test("a photo the Android app attaches is saved in the bot's folder", async () => {
+  const { port } = boot();
+  const a = await client(port);
+  a.send({ type: "bot.create", id: "helper", about: "Helps.", apps: [] });
+  await a.until((s) => Boolean(s.bots.helper));
+  const upload = attachmentUpload("helper", "photo 1.jpg", new Blob(["jpeg"], { type: "image/jpeg" }));
+  const sent = await fetch(`http://127.0.0.1:${port}${upload.path}`, { ...upload.init, redirect: "error" });
+  expect(sent.status).toBe(200);
+  expect(await sent.json()).toEqual({ path: "files/photo 1.jpg" });
+  const bare = await fetch(`http://127.0.0.1:${port}${upload.path}`, { method: "POST", body: new Blob(["jpeg"]) });
+  expect(bare.status).toBe(403);
+  a.close();
+});
+
 test("screenshots he attaches reach the bot's turn as images, and other files as paths in its folder", async () => {
   const { port, home, harnesses } = boot();
   const a = await client(port);
@@ -667,6 +1104,7 @@ test("screenshots he attaches reach the bot's turn as images, and other files as
   const upload = (name: string, body: string) =>
     fetch(`http://127.0.0.1:${port}/api/bots/helper/files?name=${encodeURIComponent(name)}`, {
       method: "POST",
+      headers: { "x-chitti": "1" },
       body,
     }).then((r) => r.json());
   expect(await upload("image.png", "first")).toEqual({ path: "files/image.png" });
@@ -691,7 +1129,7 @@ test("screenshots he attaches reach the bot's turn as images, and other files as
     "Kausthubh attached files/image.png, files/image-2.png, files/notes.pdf (in your folder).",
   );
   expect(a.state().bots.helper!.items.find((i) => i.kind === "bot")).toMatchObject({
-    text: "(claude) Got it: Kausthubh attached files/image.png, files/image-2.png, files/notes.pdf (in your folder). (saw 2 images)",
+    text: "Got it: Kausthubh attached files/image.png, files/image-2.png, files/notes.pdf (in your folder). (saw 2 images)",
   });
   a.close();
 });
@@ -763,7 +1201,7 @@ test("renaming a bot changes the name it shows and answers to, and keeps its id,
   a.close();
 
   const again = createChitti({ home: first.home, toolsBaseUrl: "http://127.0.0.1:1", harnesses: first.harnesses });
-  running.push({ stop: () => {}, close: () => again.close() });
+  afterConcurrentTest(() => again.close());
   expect(again.log.state().bots.cto!.bot).toMatchObject({ id: "cto", name: "Potibo CTO" });
   expect(again.log.state().bots.cto!.items).toEqual(state.bots.cto!.items);
 
@@ -816,6 +1254,7 @@ test("every tool a bot gets has a schema Codex accepts, so none is silently drop
     harnesses: { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) },
     kriyan: { client: { call: async () => ({}) as never }, auth: null },
   });
+  chitti.dispatch(crypto.randomUUID(), { type: "bot.create", id: "school", about: "", apps: [] });
   const { url, token } = chitti.gateway.endpoint("school");
   const res = await chitti.gateway.handle(
     new Request(url, {
@@ -834,6 +1273,7 @@ test("every tool a bot gets has a schema Codex accepts, so none is silently drop
   };
   for (const t of tools) walk(t.name, t.inputSchema, "");
   expect(tools.map((t) => t.name)).toContain("request_approval");
+  expect(tools.find((t) => t.name === "manage_chitti")?.inputSchema).toMatchObject({ type: "object" });
   expect(tuples).toEqual([]);
   await chitti.close();
 });
@@ -861,17 +1301,17 @@ test("the bot sees each message's short tag, his reactions since its last turn, 
   const reply = c.state().bots.inbox!.items.findLast((i) => i.kind === "user")!;
   expect(reply).toMatchObject({
     text: "And the newsletters",
-    replyTo: { id: answer!.id, from: "inbox", text: "(claude) Got it: Archive the promos" },
+    replyTo: { id: answer!.id, from: "inbox", text: "Got it: Archive the promos" },
   });
   const a = answer!.id.slice(0, 8);
   expect(heard()[1]).toBe(
     [
-      `Kausthubh reacted 👍 to your message [msg ${a}] "(claude) Got it: Archive the promos".`,
-      `[msg ${reply.id.slice(0, 8)}] Kausthubh replied to your message [msg ${a}] "(claude) Got it: Archive the promos": And the newsletters`,
+      `Kausthubh reacted 👍 to your message [msg ${a}] "Got it: Archive the promos".`,
+      `[msg ${reply.id.slice(0, 8)}] Kausthubh replied to your message [msg ${a}] "Got it: Archive the promos": And the newsletters`,
     ].join("\n"),
   );
   expect(c.state().bots.inbox!.items.findLast((i) => i.kind === "bot")).toMatchObject({
-    text: "(claude) Got it: And the newsletters",
+    text: "Got it: And the newsletters",
   });
   c.send({ type: "chat.send", botId: "inbox", text: "Thanks" });
   await c.until((s) => idle("inbox")(s) && s.bots.inbox!.items.filter((i) => i.kind === "bot").length === 3);
@@ -889,10 +1329,10 @@ test("a message tag the bot writes in its reply never reaches the chat, live or 
   c.send({ type: "chat.send", botId: "inbox", text: "Booked [msg 1a2b3c4d] it" });
   await c.until(idle("inbox"));
   expect(c.state().bots.inbox!.items.findLast((i) => i.kind === "bot")).toMatchObject({
-    text: "(claude) Got it: Booked it",
+    text: "Got it: Booked it",
   });
   expect(live.filter((t) => t?.includes("[msg"))).toEqual([]);
-  expect(live).toContain("(claude) Got it: Booked it");
+  expect(live).toContain("Got it: Booked it");
   c.close();
 });
 
@@ -908,11 +1348,11 @@ test("a ❓ on the bot's message asks it to explain; a 👍 doesn't start a turn
   c.send({ type: "chat.react", botId: "inbox", itemId: answer.id, emoji: "❓" });
   await c.until((s) => idle("inbox")(s) && s.bots.inbox!.items.filter((i) => i.kind === "bot").length === 2);
   expect(heard()[1]).toBe(
-    `Kausthubh reacted ❓ to your message [msg ${answer.id.slice(0, 8)}] "(claude) Got it: Unsubscribe me from Medium".`,
+    `Kausthubh reacted ❓ to your message [msg ${answer.id.slice(0, 8)}] "Got it: Unsubscribe me from Medium".`,
   );
   expect(c.state().bots.inbox!.items.at(-1)).toMatchObject({
     kind: "bot",
-    text: "(claude) Sorry, that was unclear. In short: it's done.",
+    text: "Sorry, that was unclear. In short: it's done.",
   });
   expect(c.state().bots.inbox!.items.find((i) => i.id === answer.id)).toMatchObject({
     reactions: [{ by: "you", emoji: "❓" }],
@@ -963,7 +1403,7 @@ test("his message during an idle compaction stops it and gets answered right awa
   c.send({ type: "chat.send", botId: "inbox", text: "And the newsletters" });
   await c.until((s) => idle("inbox")(s) && s.bots.inbox!.items.filter((i) => i.kind === "bot").length === 2);
   expect(Date.now() - sent).toBeLessThan(2_000);
-  expect(c.state().bots.inbox!.items.at(-1)).toMatchObject({ text: "(claude) Got it: And the newsletters" });
+  expect(c.state().bots.inbox!.items.at(-1)).toMatchObject({ text: "Got it: And the newsletters" });
   c.close();
 });
 
@@ -976,14 +1416,14 @@ test("a bot reacts to his message and replies to it through Chitti's tools", asy
   await c.until(idle("errands"));
   const task = c.state().bots.errands!.items.find((i) => i.kind === "user")!;
   expect(task).toMatchObject({ reactions: [{ by: "errands", emoji: "👍" }] });
-  expect(c.state().bots.errands!.items.at(-1)).toMatchObject({ text: "(claude) On it: renew the parking permit" });
+  expect(c.state().bots.errands!.items.at(-1)).toMatchObject({ text: "On it: renew the parking permit" });
 
   c.send({ type: "chat.send", botId: "errands", text: "reply: Monday at 9 works" });
   await c.until((s) => !s.bots.errands!.turn && s.bots.errands!.items.filter((i) => i.kind === "bot").length === 2);
   const asked = c.state().bots.errands!.items.findLast((i) => i.kind === "user")!;
   expect(c.state().bots.errands!.items.at(-1)).toMatchObject({
     kind: "bot",
-    text: "(claude) Monday at 9 works",
+    text: "Monday at 9 works",
     replyTo: { id: asked.id, from: "you", text: "reply: Monday at 9 works" },
   });
   c.close();
@@ -1059,12 +1499,12 @@ test("taking over an idle bot's browser queues his messages and wakes the bot on
   c.send({ type: "screen.give", botId: "school", heldMs: 500 });
   await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot"));
   const texts = c.state().bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
-  expect(texts).toEqual(["(claude) Got it: Check the page I left open."]);
+  expect(texts).toEqual(["Got it: Check the page I left open."]);
   c.close();
 }, 20_000);
 
 test("a bot cut off by a restart is told so and picks its work back up", async () => {
-  const first = boot(0, 1_000);
+  const first = boot(0, 300);
   const c = await client(first.port);
   c.send({ type: "bot.create", id: "school", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.school));
@@ -1076,7 +1516,7 @@ test("a bot cut off by a restart is told so and picks its work back up", async (
 
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const again = createChitti({ home: first.home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
-  running.push({ stop: () => {}, close: () => again.close() });
+  afterConcurrentTest(() => again.close());
   const deadline = Date.now() + 5_000;
   while (!harnesses.claude.heard.some((text) => text.includes(RESUME_AFTER_RESTART)) && Date.now() < deadline)
     await Bun.sleep(20);
@@ -1114,7 +1554,7 @@ test("a Duo card left waiting when Chitti restarts is closed on startup instead 
 
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const again = createChitti({ home: first.home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
-  running.push({ stop: () => {}, close: () => again.close() });
+  afterConcurrentTest(() => again.close());
   const school = again.log.state().bots.school!;
   expect(school.items.find((i) => i.kind === "card")).toMatchObject({ answer: { type: "dismissed" } });
   expect(summarize(school).status).not.toBe("need");
@@ -1272,7 +1712,7 @@ test("an approval whose tool call waits is closed on restart; request_approval, 
 
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const again = createChitti({ home: first.home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
-  running.push({ stop: () => {}, close: () => again.close() });
+  afterConcurrentTest(() => again.close());
   const errands = again.log.state().bots.errands!;
   expect(errands.items.find((i) => i.id === gate.id)).toMatchObject({ answer: { type: "dismissed" } });
   expect(openCard(errands)).toBeNull();
@@ -1324,7 +1764,7 @@ test("starting on an old log closes what already ended: a question he wrote past
 
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const chitti = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
-  running.push({ stop: () => {}, close: () => chitti.close() });
+  afterConcurrentTest(() => chitti.close());
   const school = chitti.log.state().bots.school!;
   expect(school.items.filter((i) => i.kind === "card").map((i) => [i.id, i.kind === "card" && i.answer])).toEqual([
     ["w1", { type: "dismissed" }],
@@ -1403,7 +1843,7 @@ test("starting on a log where he approved the newest of three identical asks clo
 
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const chitti = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
-  running.push({ stop: () => {}, close: () => chitti.close() });
+  afterConcurrentTest(() => chitti.close());
   const school = chitti.log.state().bots.school!;
   expect(school.items.flatMap((i) => (i.kind === "card" ? [[i.id, i.answer?.type]] : []))).toEqual([
     ["a1", "dismissed"],
@@ -1416,7 +1856,7 @@ test("starting on a log where he approved the newest of three identical asks clo
 function restartWith(home: string) {
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const again = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
-  running.push({ stop: () => {}, close: () => again.close() });
+  afterConcurrentTest(() => again.close());
   return { again, heard: () => [...harnesses.codex.heard, ...harnesses.claude.heard] };
 }
 
@@ -1514,7 +1954,7 @@ test("StaysStillWhileYouDrive: giving back and taking over again right away keep
   c.send({ type: "screen.give", botId: "school", heldMs: 500 });
   await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot"));
   const texts = c.state().bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
-  expect(texts).toEqual(["(claude) Got it: Check the page I left open."]);
+  expect(texts).toEqual(["Got it: Check the page I left open."]);
   c.close();
 }, 20_000);
 
@@ -1635,7 +2075,7 @@ class OutageHarness extends FakeHarness {
   }
 }
 
-class RecordingCodex extends FakeHarness {
+class RecordingHarness extends FakeHarness {
   requests: TurnRequest[] = [];
   override async run(request: TurnRequest, emit: (event: HarnessEvent) => void) {
     this.requests.push(request);
@@ -1645,7 +2085,7 @@ class RecordingCodex extends FakeHarness {
 
 test("a Claude outage continues through Astra and Sol, including follow-up messages", async () => {
   const claude = new OutageHarness("claude");
-  const codex = new RecordingCodex("codex");
+  const codex = new RecordingHarness("codex");
   const { port, chitti } = bootWith({ claude, codex });
   await dispatchOverHttp(port, { type: "bot.create", id: "research", about: "", apps: [] });
   await dispatchOverHttp(port, { type: "chat.send", botId: "research", text: "work: compare two local files" });
@@ -1658,42 +2098,475 @@ test("a Claude outage continues through Astra and Sol, including follow-up messa
   expect(items.some((i) => i.kind === "error")).toBe(false);
   expect(items.some((i) => i.kind === "bot" && i.harness === "codex")).toBe(true);
   await dispatchOverHttp(port, { type: "chat.send", botId: "research", text: "Thank you" });
-  await fallbackWaitFor(() => !chitti.log.state().bots.research!.turn && codex.requests.length === 3);
+  await fallbackWaitFor(() => !chitti.log.state().bots.research!.turn);
   expect(claude.attempts).toBe(1);
-  expect(codex.requests[2]!.model).toBe("gpt-6-astra");
-  expect(chitti.log.state().bots.research!.sessions.codex!.session).not.toBe(codex.requests[2]!.session);
+  const followUp = codex.requests.find((request) => request.text.endsWith("Thank you"));
+  expect(followUp?.model).toBe("gpt-6-astra");
+  expect(chitti.log.state().bots.research!.sessions.codex!.session).not.toBe(followUp?.session);
 });
 
+test("startup installs a selected skill and skips an archived file linked from its library", async () => {
+  const { port, home } = boot();
+  await dispatchOverHttp(port, { type: "bot.create", id: "cto", about: "", skills: ["poteto-mode"] });
+  const sharedSkills = join(home, "shared-skills");
+  mkdirSync(join(sharedSkills, "poteto-mode"), { recursive: true });
+  writeFileSync(join(sharedSkills, "poteto-mode", "SKILL.md"), "# Poteto mode");
+  const archived = join(home, "archive.md");
+  writeFileSync(archived, "# Archived skill");
+  symlinkSync(archived, join(sharedSkills, "old-skill"));
+
+  const again = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses: {}, sharedSkills });
+  afterConcurrentTest(() => again.close());
+  expect(again.botSkills("cto")).toContain("poteto-mode");
+  expect(again.skills().map((skill) => skill.name)).toEqual(["poteto-mode"]);
+});
+
+for (const name of ["claude", "codex"] as const) {
+  test(`a typed skill reaches the ${name} manager and stays typed in chat`, async () => {
+    const manager = new FakeHarness(name, 5);
+    const { port, home, chitti } = bootWith({
+      claude: name === "claude" ? manager : new OutageHarness("claude"),
+      codex: name === "codex" ? manager : new FakeHarness("codex", 5),
+    });
+    const library = join(home, "shared-skills", "poteto-mode");
+    mkdirSync(library, { recursive: true });
+    writeFileSync(
+      join(library, "SKILL.md"),
+      "---\ndescription: Engineering guidance.\ndisable-model-invocation: true\n---\n",
+    );
+    await dispatchOverHttp(port, { type: "bot.create", id: "cto", about: "", skills: ["poteto-mode"] });
+    const text = `${name === "claude" ? "/" : "$"}poteto-mode fix the login bug`;
+    await dispatchOverHttp(port, { type: "chat.send", botId: "cto", text });
+    await fallbackWaitFor(() => manager.heard.length === 1 && !chitti.log.state().bots.cto!.turn);
+    expect(manager.heard[0]).toStartWith("Read and follow `.agents/skills/poteto-mode/SKILL.md`");
+    expect(manager.heard[0]).toContain(text);
+    expect(chitti.log.state().bots.cto!.items.find((item) => item.kind === "user")?.text).toBe(text);
+    const skills = await fetch(`http://127.0.0.1:${port}/api/bots/cto/skills`).then((response) => response.json());
+    expect(skills).toEqual(["calls", "cards", "memory", "messages", "phone", "poteto-mode", "workers"]);
+
+    await dispatchOverHttp(port, { type: "bot.update", botId: "cto", patch: { skills: [] } });
+    await dispatchOverHttp(port, { type: "chat.send", botId: "cto", text });
+    await fallbackWaitFor(() => manager.heard.length === 2 && !chitti.log.state().bots.cto!.turn);
+    expect(manager.heard[1]).toContain(text);
+    expect(manager.heard[1]).not.toContain("Read and follow");
+  });
+}
+
 async function fallbackWaitFor(ready: () => boolean) {
-  const deadline = Date.now() + 3000;
+  const deadline = performance.now() + 3000;
   while (!ready()) {
-    if (Date.now() > deadline) throw new Error("fallback did not finish");
+    if (performance.now() > deadline) throw new Error("fallback did not finish");
     await Bun.sleep(10);
   }
 }
 
-test("if Claude and Codex both fail, the turn stops once with an error", async () => {
+test("if Claude and Codex both fail with a temporary outage, the turn waits to retry", async () => {
   const claude = new OutageHarness("claude");
   const codex = new OutageHarness("codex");
   const { port, chitti } = bootWith({ claude, codex });
   await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
   await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "Check the server" });
-  await fallbackWaitFor(
-    () => chitti.log.state().bots.infra!.items.some((i) => i.kind === "error") && !chitti.log.state().bots.infra!.turn,
-  );
+  const bot = () => chitti.log.state().bots.infra!;
+  await fallbackWaitFor(() => !bot().turn && bot().items.some((item) => item.kind === "bot"));
   expect(claude.attempts).toBe(1);
   expect(codex.attempts).toBe(1);
-  expect(chitti.log.state().bots.infra!.items.filter((i) => i.kind === "error")).toHaveLength(1);
+  expect(bot().queue?.map((entry) => entry.text)).toEqual([expect.stringMatching(/Check the server$/)]);
+  expect(bot().items.map((item) => item.kind)).toEqual(["user", "bot"]);
+  expectNoModelNames(bot().items);
 });
 
 test("an interrupted Claude turn does not start the fallback manager", async () => {
   const claude = new FakeHarness("claude", 0);
   claude.run = async () => ({ session: "", status: "interrupted", error: null });
-  const codex = new RecordingCodex("codex");
+  const codex = new RecordingHarness("codex");
   const { port, chitti } = bootWith({ claude, codex });
   await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
   await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "Check the server" });
   await fallbackWaitFor(() => !chitti.log.state().bots.infra!.turn);
   expect(codex.requests).toEqual([]);
   expect(chitti.log.state().bots.infra!.items.filter((i) => i.kind === "error")).toEqual([]);
+});
+
+function managerMessage(botId: string, args: unknown) {
+  return { type: "chat.send", botId, text: `manage_chitti: ${JSON.stringify(args)}` };
+}
+
+async function managerRpc(
+  chitti: ReturnType<typeof createChitti>,
+  botId: string,
+  args: unknown,
+  role: "manager" | "worker" = "manager",
+) {
+  const { url, token } = chitti.gateway.endpoint(botId, role);
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "manage_chitti", arguments: args },
+    }),
+  });
+  const { result } = (await res.json()) as { result: { content: { text: string }[]; isError: boolean } };
+  return { text: result.content[0]!.text, error: result.isError };
+}
+
+test("a manager saves its routine and memory through chat and can read them back", async () => {
+  const { port, chitti } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "helper", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.helper));
+  const run = async (command: unknown, reply: string) => {
+    const count = c.state().bots.helper!.items.filter((item) => item.kind === "bot").length;
+    c.send(managerMessage("helper", { command }));
+    await c.until(
+      (s) => idle("helper")(s) && s.bots.helper!.items.filter((item) => item.kind === "bot").length > count,
+    );
+    expect(c.state().bots.helper!.items.findLast((item) => item.kind === "bot")).toMatchObject({ text: reply });
+  };
+  const schedule = { kind: "weekly", time: "07:00", days: [1] };
+  await run(
+    { type: "routine.add", botId: "helper", title: "Sweep", prompt: "Tidy notes", schedule },
+    "Applied routine.add.",
+  );
+  const routine = Object.values(c.state().routines)[0]!;
+  expect(routine).toMatchObject({
+    botId: "helper",
+    title: "Sweep",
+    prompt: "Tidy notes",
+    schedule,
+    enabled: true,
+    lastRunAt: null,
+  });
+  await run({ type: "routine.update", routineId: routine.id, patch: { title: "Tidy" } }, "Applied routine.update.");
+  expect(c.state().routines[routine.id]!.title).toBe("Tidy");
+  await run({ type: "routine.remove", routineId: routine.id }, "Applied routine.remove.");
+  expect(JSON.parse((await managerRpc(chitti, "helper", { read: "routines" })).text)).toEqual([]);
+
+  await run({ type: "fact.add", scope: "helper", text: "Kausthubh prefers tea.", source: "Chat" }, "Applied fact.add.");
+  const fact = Object.values(c.state().facts)[0]!;
+  const duplicate = await managerRpc(chitti, "helper", {
+    command: { type: "fact.add", scope: "helper", text: "Kausthubh prefers tea." },
+  });
+  expect(duplicate.text).toBe("Already remembered in this memory or Everyone.");
+  const after = { text: "Kausthubh prefers coffee.", source: "Correction" };
+  await run({ type: "fact.update", factId: fact.id, patch: after }, "Applied fact.update.");
+  expect(JSON.parse((await managerRpc(chitti, "helper", { read: "memory" })).text)).toEqual([
+    { ...fact, ...after, at: c.state().facts[fact.id]!.at },
+  ]);
+  await run({ type: "fact.remove", factId: fact.id }, "Applied fact.remove.");
+  expect(c.state().facts).toEqual({});
+  expect(Object.values(c.state().cards)).toEqual([]);
+  c.close();
+});
+
+test("a settings card waits, denies without a change, and applies what it showed when approved", async () => {
+  const { port } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "helper", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.helper));
+  const change = { type: "bot.update", botId: "helper", patch: { instructions: "File receipts.", apps: ["github"] } };
+  const ask = async () => {
+    c.send(managerMessage("helper", { command: change }));
+    await c.until((s) => Boolean(openCard(s.bots.helper!)));
+    const card = openCard(c.state().bots.helper!)!;
+    expect(card.card).toMatchObject({
+      title: "Change helper’s instructions, apps?",
+      rows: [
+        ["botId", "helper"],
+        ["instructions", "File receipts."],
+        ["apps", '["github"]'],
+        ["Current", '{"apps":[]}'],
+      ],
+    });
+    expect(c.state().bots.helper!.bot).toMatchObject({ apps: [] });
+    expect(c.state().bots.helper!.bot.instructions).toBeUndefined();
+    return card.id;
+  };
+  const rejected = await ask();
+  expect(
+    (
+      await dispatchOverHttp(port, {
+        type: "card.answer",
+        botId: "helper",
+        itemId: rejected,
+        answer: { type: "decline" },
+      })
+    ).ok,
+  ).toBe(true);
+  await c.until(idle("helper"));
+  expect(c.state().bots.helper!.items.at(-1)).toMatchObject({ text: "Kausthubh declined the change." });
+  expect(c.state().bots.helper!.bot).toMatchObject({ apps: [] });
+  const approved = await ask();
+  expect(
+    (
+      await dispatchOverHttp(port, {
+        type: "card.answer",
+        botId: "helper",
+        itemId: approved,
+        answer: { type: "approve" },
+      })
+    ).ok,
+  ).toBe(true);
+  await c.until(idle("helper"));
+  expect(c.state().bots.helper!.items.at(-1)).toMatchObject({ text: "Applied bot.update." });
+  expect(c.state().bots.helper!.bot).toMatchObject(change.patch);
+  c.close();
+});
+
+test("manager approval cannot overwrite apps changed by the user while the card was open", async () => {
+  const { port, chitti } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "helper", about: "", apps: ["gmail"] });
+  await c.until((s) => Boolean(s.bots.helper));
+  const change = managerRpc(chitti, "helper", {
+    command: { type: "bot.update", botId: "helper", patch: { apps: ["gmail", "github"] } },
+  });
+  await c.until((s) => Boolean(openCard(s.bots.helper!)));
+  const card = openCard(c.state().bots.helper!)!;
+  expect(
+    (
+      await dispatchOverHttp(port, {
+        type: "bot.update",
+        botId: "helper",
+        patch: { apps: ["gmail", "phone.calendar"] },
+      })
+    ).ok,
+  ).toBe(true);
+  expect(
+    (
+      await dispatchOverHttp(port, {
+        type: "card.answer",
+        botId: "helper",
+        itemId: card.id,
+        answer: { type: "approve" },
+      })
+    ).ok,
+  ).toBe(true);
+  expect((await change).text).toBe("The setting changed while you waited. Read it again and ask about the new change.");
+  expect(chitti.log.state().bots.helper!.bot.apps).toEqual(["gmail", "phone.calendar"]);
+  c.close();
+});
+
+test("a manager cannot answer its own or another bot's cards, change devices, take screens, or handle secrets", async () => {
+  const { port, chitti } = boot();
+  const c = await client(port);
+  for (const botId of ["helper", "other"]) c.send({ type: "bot.create", id: botId, about: "", apps: [] });
+  c.send({
+    type: "device.register",
+    device: { id: "test-phone", name: "Phone", platform: "android", pushToken: "private-fixture" },
+  });
+  await c.until((s) => Boolean(s.bots.helper && s.bots.other && s.devices["test-phone"]));
+  const pending = ["helper", "other"].map((id) =>
+    managerRpc(chitti, id, { command: { type: "rule.set", app: "github", group: "read", action: "allow", botId: id } }),
+  );
+  await c.until((s) => ["helper", "other"].every((id) => Boolean(openCard(s.bots[id]!))));
+  const args = [
+    [
+      {
+        command: {
+          type: "device.register",
+          device: { id: "new-device", name: "New device", platform: "web", pushToken: null },
+        },
+      },
+      "Only Kausthubh can change which devices are registered.",
+    ],
+    [
+      { command: { type: "device.remove", deviceId: "test-phone" } },
+      "Only Kausthubh can change which devices are registered.",
+    ],
+    [
+      { command: { type: "screen.take", botId: "helper", itemId: null } },
+      "Only Kausthubh can take or give back his screen.",
+    ],
+    [{ command: { type: "screen.give", heldMs: 0 } }, "Only Kausthubh can take or give back his screen."],
+    [
+      { connect: { kind: "account", app: "github", name: "main", token: "private-fixture" } },
+      "Enter secrets in Chitti's own sign-in forms.",
+    ],
+    [
+      { command: { type: "bot.update", botId: "helper", patch: { instructions: "OTP: 123456" } } },
+      "Enter secrets in Chitti's own sign-in forms.",
+    ],
+    [
+      { command: { type: "fact.add", scope: "helper", text: "My six digit code is 123456" } },
+      "Memory can't hold passwords, codes or card numbers.",
+    ],
+    [
+      { command: { type: "fact.add", scope: "helper", text: "ChatGPT is prohibited in class" } },
+      "Memory doesn't keep rules or policies about using AI.",
+    ],
+  ] as const;
+  const before = chitti.log.state().seq;
+  for (const [input, expected] of args) expect((await managerRpc(chitti, "helper", input)).text).toBe(expected);
+  for (const botId of ["helper", "other"]) {
+    const itemId = openCard(c.state().bots[botId]!)!.id;
+    const input = { command: { type: "card.answer", botId, itemId, answer: { type: "approve" } } };
+    expect((await managerRpc(chitti, "helper", input)).text).toBe("Only Kausthubh can answer his cards.");
+    expect(chitti.log.state().cards[itemId]!.status).toBe("open");
+  }
+  expect(chitti.log.state().seq).toBe(before);
+  expect(chitti.log.state().rules).toEqual({});
+  expect(JSON.parse((await managerRpc(chitti, "helper", { read: "devices" })).text)).toEqual({
+    enrolled: [],
+    push: [{ id: "test-phone", name: "Phone", platform: "android", at: c.state().devices["test-phone"]!.at }],
+  });
+  expect(await managerRpc(chitti, "helper", { read: "bots" }, "worker")).toEqual({
+    text: "No tool named manage_chitti.",
+    error: true,
+  });
+  for (const botId of ["helper", "other"]) {
+    c.send({ type: "card.answer", botId, itemId: openCard(c.state().bots[botId]!)!.id, answer: { type: "decline" } });
+  }
+  expect((await Promise.all(pending)).map((result) => result.text)).toEqual([
+    "Kausthubh declined the change.",
+    "Kausthubh declined the change.",
+  ]);
+  c.close();
+});
+
+test("approving the CTO plugin and a bot assignment makes ask_cto visible to coding threads", async () => {
+  const { port, home, chitti } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "helper", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.helper));
+  const base = `http://127.0.0.1:${port}`;
+  const threadToken = readFileSync(join(home, "t3-mcp-token"), "utf8").trim();
+  const status = async () => {
+    const mcp = await fetch(`${base}/mcp/t3`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${threadToken}`,
+        "content-type": "application/json",
+        "x-t3-thread": "test",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    }).then((r) => r.json());
+    return {
+      reason: mcp.result._meta?.askCtoUnavailable ?? null,
+      tools: mcp.result.tools.map((tool: { name: string }) => tool.name),
+    };
+  };
+  const approve = async (command: unknown) => {
+    const pending = managerRpc(chitti, "helper", { command });
+    await c.until((s) => Boolean(openCard(s.bots.helper!)));
+    c.send({
+      type: "card.answer",
+      botId: "helper",
+      itemId: openCard(c.state().bots.helper!)!.id,
+      answer: { type: "approve" },
+    });
+    await c.until((s) => !openCard(s.bots.helper!));
+    return pending;
+  };
+  expect(await status()).toEqual({ reason: "CTO plugin is off.", tools: [] });
+  expect((await approve({ type: "plugin.set", plugin: "cto", on: true })).text).toBe("Applied plugin.set.");
+  expect(await status()).toEqual({ reason: "No bot has the CTO app.", tools: [] });
+  expect((await approve({ type: "bot.update", botId: "helper", patch: { apps: ["plugin.cto"] } })).text).toBe(
+    "Applied bot.update.",
+  );
+  expect(await status()).toEqual({ reason: null, tools: ["ask_cto"] });
+  c.close();
+});
+
+test("a bot stays paused after approval and processes queued chat after another manager resumes it", async () => {
+  const { port, chitti } = boot();
+  const c = await client(port);
+  for (const id of ["helper", "target"]) c.send({ type: "bot.create", id, about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.helper && s.bots.target));
+  for (const paused of [true, false]) {
+    const command = { type: "bot.update", botId: "target", patch: { paused } };
+    const pending = managerRpc(chitti, "helper", { command });
+    await c.until((s) => Boolean(openCard(s.bots.helper!)));
+    expect(c.state().bots.target!.bot.paused ?? false).toBe(!paused);
+    c.send({
+      type: "card.answer",
+      botId: "helper",
+      itemId: openCard(c.state().bots.helper!)!.id,
+      answer: { type: "approve" },
+    });
+    expect((await pending).text).toBe("Applied bot.update.");
+    await c.until((s) => !openCard(s.bots.helper!));
+    await c.until((s) => s.bots.target!.bot.paused === paused);
+    if (paused) {
+      c.send({ type: "chat.send", botId: "target", text: "Wait for resume" });
+      await c.until((s) => Boolean(s.bots.target!.queue?.length));
+      expect(c.state().bots.target!.turn).toBeNull();
+    }
+  }
+  await c.until(idle("target"));
+  expect(c.state().bots.target!.items.at(-1)).toMatchObject({ text: "Got it: Wait for resume", harness: "claude" });
+  c.close();
+});
+
+test("a connection waits for approval and sends OAuth only to the user's browser", async () => {
+  const started: unknown[][] = [];
+  const oauth = "https://authorize.example/oauth?state=private-fixture";
+  const { port, chitti } = bootWith(
+    { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) },
+    undefined,
+    undefined,
+    undefined,
+    {
+      executor: {
+        consoleUrl: null,
+        integrations: async () => [{ slug: "notion", name: "Notion", kind: "mcp", description: "" }],
+        connections: async () => [],
+        tools: async () => [],
+        probe: async () => null,
+        addServer: async () => {
+          throw new Error("Unexpected server registration");
+        },
+        addToken: async () => {
+          throw new Error("Unexpected token");
+        },
+        addAccount: async (...args) => {
+          started.push(args);
+          return { url: oauth };
+        },
+        completeAccount: async () => ({ error: "Unexpected OAuth callback" }),
+        call: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
+        resume: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
+      },
+    },
+  );
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "helper", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.helper));
+  const connect = { kind: "account", app: "notion", name: "main" };
+  for (const type of ["decline", "approve"]) {
+    const pending = managerRpc(chitti, "helper", { connect });
+    await c.until((s) => Boolean(openCard(s.bots.helper!)));
+    const card = openCard(c.state().bots.helper!)!;
+    expect(card.card).toMatchObject({
+      title: 'Connect notion account "main"?',
+      rows: [
+        ["app", "notion"],
+        ["name", "main"],
+        ["kind", "account"],
+      ],
+    });
+    expect(started).toEqual([]);
+    c.send({ type: "card.answer", botId: "helper", itemId: card.id, answer: { type } });
+    expect((await pending).text).toBe(
+      type === "decline"
+        ? "Kausthubh declined the change."
+        : "The connection was approved. Kausthubh can finish it using Open sign-in in this chat.",
+    );
+    await c.until((s) => !openCard(s.bots.helper!));
+  }
+  expect(started).toEqual([]);
+  await c.until((s) => s.bots.helper!.items.some((item) => item.kind === "card" && item.card.type === "dynamic"));
+  const item = c.state().bots.helper!.items.findLast((item) => item.kind === "card")!;
+  const block = item.card.type === "dynamic" ? item.card.blocks[0] : undefined;
+  if (block?.type !== "links") throw new Error("No approved sign-in link");
+  const link = new URL(block.links[0]!.url, `http://127.0.0.1:${port}`);
+  expect(JSON.stringify(c.state().bots.helper!.items)).not.toContain(oauth);
+  const result = await fetch(link, { redirect: "manual" });
+  expect(result.status).toBe(303);
+  expect(result.headers.get("location")).toBe(oauth);
+  expect(started).toEqual([["notion", "main", `http://127.0.0.1:${port}/api/connections/callback`]]);
+  expect((await fetch(link, { redirect: "manual" })).status).toBe(404);
+  c.close();
 });

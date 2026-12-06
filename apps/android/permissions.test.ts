@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 const app = import.meta.dir;
@@ -13,7 +13,9 @@ function declaredByOurModules() {
 }
 
 function removedByPrebuild() {
-  const clean = mkdtempSync(join(app, ".permissions-"));
+  const scratch = join(app, "../../.verify");
+  mkdirSync(scratch, { recursive: true });
+  const clean = mkdtempSync(join(scratch, "permissions-"));
   try {
     for (const file of ["app.json", "app.config.ts", "package.json", "plugins"])
       cpSync(join(app, file), join(clean, file), { recursive: true });

@@ -1,5 +1,6 @@
 import { type Talk, talkText } from "@chitti/core/chat.logic";
 import type { Attachment } from "@chitti/core/protocol";
+import { isSkillName } from "@chitti/core/skillInvocation.logic";
 import { ArrowUp, FileText, Mic, Paperclip, Plus, Square, X } from "lucide-react";
 import { type ClipboardEvent, type KeyboardEvent, type Ref, useEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
@@ -56,8 +57,26 @@ export function Composer({
   const [menu, setMenu] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending[]>(() => pendingDrafts.get(botId) ?? []);
+  const [skills, setSkills] = useState<string[]>([]);
   const area = useRef<HTMLTextAreaElement>(null);
   const plusRef = useRef<HTMLButtonElement>(null);
+  const skillPrefix = text.slice(1);
+  const showSkills = text.startsWith("/") && (skillPrefix === "" || isSkillName(skillPrefix));
+  const suggestions = showSkills ? skills.filter((skill) => isSkillName(skill) && skill.startsWith(skillPrefix)) : [];
+  useEffect(() => {
+    if (!showSkills) {
+      setSkills([]);
+      return;
+    }
+    const controller = new AbortController();
+    fetch(`/api/bots/${botId}/skills`, { signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : []))
+      .then((names: string[]) => {
+        if (!controller.signal.aborted) setSkills(names);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [botId, showSkills]);
   useEffect(() => {
     if (!menu) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -152,6 +171,7 @@ export function Composer({
     for (const { file, name } of files) {
       const res = await fetch(`/api/bots/${botId}/files?name=${encodeURIComponent(name)}`, {
         method: "POST",
+        headers: { "x-chitti": "1" },
         body: file,
       }).catch(() => null);
       if (!res?.ok) {
@@ -182,6 +202,23 @@ export function Composer({
   const showSend = text.trim().length > 0 || pending.length > 0;
   return (
     <div className="comp" ref={ref}>
+      {suggestions.length ? (
+        <ul aria-label="Skills">
+          {suggestions.map((skill) => (
+            <li key={skill}>
+              <button
+                type="button"
+                onClick={() => {
+                  update(`/${skill} `);
+                  area.current?.focus();
+                }}
+              >
+                /{skill}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {note ? <p className="compnote">{note}</p> : null}
       {pending.length ? (
         <ul className="tray" aria-label="Attachments">

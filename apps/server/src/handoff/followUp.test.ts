@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,20 +10,15 @@ import { openEventLog } from "../events/eventLog.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
+import { afterConcurrentTest, reserveTestPort, concurrentTest as test } from "../testFixtures.ts";
 import { closedText, nudgeText } from "./handoffTools.ts";
 
-const running: { stop: () => void; close: () => Promise<void> }[] = [];
-afterEach(async () => {
-  for (const r of running.splice(0)) {
-    r.stop();
-    await r.close();
-  }
-});
-
 function boot(opusMs = 5, home = mkdtempSync(join(tmpdir(), "chitti-handoff-app-")), opusStopMs = 0) {
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const reservation = reserveTestPort();
+  const port = reservation.port;
   const harnesses = { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", opusMs, opusStopMs) };
   const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses });
+  reservation.stop();
   const server = startHttp({
     port,
     host: "127.0.0.1",
@@ -32,7 +27,10 @@ function boot(opusMs = 5, home = mkdtempSync(join(tmpdir(), "chitti-handoff-app-
     chitti,
     whoIs: trustLocal,
   });
-  running.push({ stop: () => server.stop(true), close: () => chitti.close() });
+  afterConcurrentTest(async () => {
+    server.stop(true);
+    await chitti.close();
+  });
   return { port, chitti, heard: () => [...harnesses.codex.heard, ...harnesses.claude.heard] };
 }
 
@@ -85,7 +83,7 @@ test("school's turn ends without reply_bot: it's reminded once, answers, and err
   await c.until(idle, "both done");
 
   const h = Object.values(c.state().handoffs)[0]!;
-  expect(h).toMatchObject({ answer: "(claude) Done late: late: when is the quiz?", closed: null });
+  expect(h).toMatchObject({ answer: "Done late: late: when is the quiz?", closed: null });
   expect(h.nudgedAt).toBeNumber();
   expect(heard().filter((t) => t.includes(nudgeText(h)))).toHaveLength(1);
   expect(saidBy(c.state(), "errands")).toContain(`[school] Answer to your handoff ${h.id}`);
@@ -93,7 +91,7 @@ test("school's turn ends without reply_bot: it's reminded once, answers, and err
     expect.objectContaining({
       role: "asked",
       answered: true,
-      text: "school answered: (claude) Done late: late: when is the quiz?",
+      text: "school answered: Done late: late: when is the quiz?",
     }),
   ]);
   expect(chitti.log.ofTypes(["handoff.closed"], 0)).toEqual([]);
@@ -228,7 +226,7 @@ test("ReminderGetsATurn: school paused with its reminder waiting, Chitti restart
   await c.until(idle, "both done");
 
   expect(c.state().handoffs["h-paused"]).toMatchObject({
-    answer: "(claude) Done late: late: when is the quiz?",
+    answer: "Done late: late: when is the quiz?",
     closed: null,
   });
   expect(saidBy(c.state(), "errands")).toContain("[school] Answer to your handoff h-paused");
@@ -246,7 +244,7 @@ test("school paused with errands' question waiting, Chitti restarts: school star
   await c.until((s) => s.handoffs["h-asked"]?.answer != null, "school answered");
   await c.until(idle, "both done");
 
-  expect(c.state().handoffs["h-asked"]).toMatchObject({ answer: "(claude) Done: when is the quiz?", nudgedAt: null });
+  expect(c.state().handoffs["h-asked"]).toMatchObject({ answer: "Done: when is the quiz?", nudgedAt: null });
   expect(heard().some((t) => t.includes("You haven't answered handoff h-asked"))).toBe(false);
   c.close();
 });
@@ -255,7 +253,10 @@ test("ReminderAfterQuestion: errands asks while school is paused mid-turn, and t
   const { port, heard } = boot(5, undefined, 1_000);
   const c = await team(port);
   c.send({ type: "chat.send", botId: "school", text: "browse: 30s" });
-  await c.until((s) => Boolean(s.bots.school!.turn), "school working");
+  await c.until(
+    (s) => s.bots.school!.items.some((i) => i.kind === "card" && i.card.type === "watch" && i.answer === null),
+    "school browsing",
+  );
   c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
   await c.until((s) => Boolean(s.bots.school!.paused), "school paused");
   c.send({ type: "chat.send", botId: "errands", text: "handoff: school | when is the quiz?" });
@@ -268,7 +269,7 @@ test("ReminderAfterQuestion: errands asks while school is paused mid-turn, and t
   c.send({ type: "screen.give", botId: "school", heldMs: 1000 });
   await c.until((s) => s.handoffs[h.id]?.answer != null, "school answered");
   await c.until(idle, "both done");
-  expect(c.state().handoffs[h.id]).toMatchObject({ answer: "(claude) Done: when is the quiz?", nudgedAt: null });
+  expect(c.state().handoffs[h.id]).toMatchObject({ answer: "Done: when is the quiz?", nudgedAt: null });
   expect(heard().some((t) => t.includes(`You haven't answered handoff ${h.id}`))).toBe(false);
   c.close();
 }, 20_000);

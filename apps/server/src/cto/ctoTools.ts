@@ -1,7 +1,5 @@
-import { canUse } from "@chitti/core/access.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { ctoBot } from "@chitti/core/plugins.logic";
-import type { Command, Receipt } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { askTag, closedForThread } from "../handoff/handoffTools.ts";
@@ -17,7 +15,6 @@ export function ctoTools(deps: {
   gate: PluginGate;
   threadTitle: (threadId: string) => Promise<string>;
   tell: (botId: string, text: string) => void;
-  dispatch: (command: Command) => Receipt;
   newId: () => string;
 }) {
   const { log, gate, tell, newId } = deps;
@@ -116,66 +113,5 @@ export function ctoTools(deps: {
     },
   });
 
-  const botAccess = defineTool({
-    name: "bot_access",
-    managerOnly: true,
-    available: gate.available("cto"),
-    description:
-      "See and change which accounts, plugins and phone features each of Kausthubh's bots can use. With no arguments it lists every bot's access. Taking access away happens at once. Giving access asks him first unless he allowed it.",
-    input: z.object({
-      bot: z.string().max(40).optional().describe("The bot's id"),
-      give: z
-        .string()
-        .max(120)
-        .optional()
-        .describe("An app key to add: an account like supabase or gmail/me@x.com, plugin.handoff, phone.calendar"),
-      take: z.string().max(120).optional().describe("An app key to remove"),
-    }),
-    async run({ bot, give, take }, { botId, signal }) {
-      const bots = Object.values(log.state().bots).map((s) => s.bot);
-      const line = (b: (typeof bots)[number]) => `- ${b.id} (${botName(b)}): ${b.apps.join(", ") || "nothing"}`;
-      if (!bot) return bots.map(line).join("\n");
-      const target = bots.find((b) => b.id === bot);
-      if (!target) return `There's no bot named ${bot}. Call bot_access with no arguments to see them all.`;
-      if (give && take) return "Give or take one thing per call.";
-      if (take) {
-        const apps = target.apps.filter((a) => a !== take && !a.startsWith(`${take}/`));
-        if (apps.length === target.apps.length) return `${botName(target)} doesn't have ${take}.`;
-        const receipt = deps.dispatch({ type: "bot.update", botId: target.id, patch: { apps } });
-        return receipt.ok ? `Took ${take} from ${botName(target)}.` : receipt.error;
-      }
-      if (give) {
-        const [app, account] = give.split("/");
-        if (canUse(target.apps, app!, account ?? "")) return `${botName(target)} already has ${give}.`;
-        const refused = await gate.allowed(
-          "cto",
-          "send",
-          botId,
-          "bot_access",
-          {
-            title: `Give ${botName(target)} access to ${give}?`,
-            rows: [
-              ["Bot", botName(target)],
-              ["Access", give],
-            ],
-            confirm: "Give access",
-          },
-          signal,
-        );
-        if (refused) return refused;
-        const now = log.state().bots[target.id]?.bot;
-        if (!now) return `${botName(target)} was deleted while you waited.`;
-        if (canUse(now.apps, app!, account ?? "")) return `${botName(now)} already has ${give}.`;
-        const receipt = deps.dispatch({
-          type: "bot.update",
-          botId: now.id,
-          patch: { apps: [...now.apps, give] },
-        });
-        return receipt.ok ? `Gave ${botName(target)} ${give}.` : receipt.error;
-      }
-      return line(target);
-    },
-  });
-
-  return [askCto, ctoAnswer, botAccess];
+  return [askCto, ctoAnswer];
 }

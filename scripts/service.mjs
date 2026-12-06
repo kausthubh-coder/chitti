@@ -2,7 +2,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { git, PRODUCTION_HOME, PRODUCTION_PORT } from "./checkout.mjs";
+import { withChittiMcp } from "./codexConfig.mjs";
+import { t3McpStatus } from "./t3McpStatus.mjs";
 
 const LABEL = "box.chitti";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -34,6 +37,7 @@ function plist(sha) {
     CHITTI_VERSION: sha,
     CHITTI_HARNESS: "real",
     CHITTI_PUBLIC_URL: "https://chitti.taile36082.ts.net",
+    CHITTI_PUBLIC_ORIGIN: "https://chitti.kausthubh2007.workers.dev",
   };
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -127,8 +131,7 @@ function connectCodingAgents() {
   ]);
   const codexConfig = join(homedir(), ".codex", "config.toml");
   const before = existsSync(codexConfig) ? readFileSync(codexConfig, "utf8") : "";
-  const rest = before.replace(/^\[mcp_servers\.chitti\]\n(?:(?!\[).*\n?)*/m, "").trimEnd();
-  const after = `${rest}${rest ? "\n\n" : ""}[mcp_servers.chitti]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer ${token}" }\nenv_http_headers = { "X-T3-Thread" = "T3CODE_THREAD_ID" }\n`;
+  const after = withChittiMcp(before, url, token);
   if (after !== before) writeFileSync(codexConfig, after);
   console.log(`Claude Code and Codex reach Chitti's CTO at ${url}`);
 }
@@ -160,7 +163,7 @@ function tunnel(host) {
     process.exit(2);
   }
   console.error(
-    "Use one identity provider on the Access app. Turn off email one-time PIN and set a short session duration (one hour or less).\nKeep production locked until Chitti device login ships. Bots can read email PINs from Gmail.",
+    "Use one identity provider on the Access app. Turn off email one-time PIN and set a short session duration (one hour or less).\nSet CHITTI_PUBLIC_ORIGIN on Chitti to require a device passkey on this host.",
   );
   console.log(`ingress:
   - hostname: ${JSON.stringify(hostname)}
@@ -175,16 +178,51 @@ function tunnel(host) {
   - service: http_status:404`);
 }
 
+async function deployWorker() {
+  const token = process.env.CLOUDFLARE_API_TOKEN?.trim();
+  const account = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  if (!token || !account || !/^[a-f0-9]{32}$/i.test(account)) {
+    console.error("Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID before uploading the Worker.");
+    process.exitCode = 2;
+    return;
+  }
+  const worker = (name) => readFileSync(fileURLToPath(new URL(`../deploy/cloudflare/worker/${name}`, import.meta.url)));
+  const form = new FormData();
+  form.set("metadata", new Blob([worker("metadata.json")], { type: "application/json" }), "metadata.json");
+  form.set("index.js", new Blob([worker("index.js")], { type: "application/javascript+module" }), "index.js");
+  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/workers/scripts/chitti`, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${token}` },
+    body: form,
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000),
+  }).catch(() => null);
+  if (!response?.ok || !(await response.json().catch(() => null))?.success) {
+    console.error(
+      response
+        ? `Cloudflare did not upload Worker chitti (HTTP ${response.status}).`
+        : "Couldn't reach the Cloudflare upload API.",
+    );
+    process.exitCode = 1;
+    return;
+  }
+  console.log("Uploaded Cloudflare Worker chitti.");
+}
+
 const [command, arg] = process.argv.slice(2);
 if (command === "deploy") await deploy(arg && arg !== "--now" ? arg : "origin/main", process.argv.includes("--now"));
 else if (command === "serve") serve();
 else if (command === "tunnel") tunnel(arg ?? process.env.CHITTI_PUBLIC_HOST);
+else if (command === "worker-deploy") await deployWorker();
 else if (command === "connect") connectCodingAgents();
-else if (command === "status")
+else if (command === "status") {
+  const tokenPath = join(PRODUCTION_HOME, "t3-mcp-token");
+  const token = existsSync(tokenPath) ? readFileSync(tokenPath, "utf8").trim() : null;
   console.log(
     JSON.stringify(
       {
         health: await health(),
+        t3Mcp: await t3McpStatus(`http://127.0.0.1:${PRODUCTION_PORT}`, token),
         release: existsSync(join(PRODUCTION_HOME, "release"))
           ? readFileSync(join(PRODUCTION_HOME, "release"), "utf8").trim()
           : null,
@@ -194,7 +232,9 @@ else if (command === "status")
       2,
     ),
   );
-else {
-  console.error("usage: node scripts/service.mjs deploy [ref] | serve | tunnel [public-host] | connect | status");
+} else {
+  console.error(
+    "usage: node scripts/service.mjs deploy [ref] | serve | tunnel [public-host] | worker-deploy | connect | status",
+  );
   process.exit(2);
 }
