@@ -25,7 +25,7 @@ export function postCard(log: EventLog, botId: string, id: string, card: Card, w
   });
 }
 
-export function routeClose(state: AppState, card: CardState, close: CardClose) {
+export function routeClose(card: CardState, close: CardClose) {
   const answer = close.status === "answered" ? close.answer : undefined;
   if (!answer) return { kind: "none" } as const;
   switch (card.waiter.kind) {
@@ -41,10 +41,7 @@ export function routeClose(state: AppState, card: CardState, close: CardClose) {
         return close.via === "chitti"
           ? ({ kind: "none" } as const)
           : ({ kind: "phone", requestId: card.id, answer } as const);
-      const text = answerForModel(card.card, answer);
-      return state.bots[card.botId]?.call?.status === "live"
-        ? ({ kind: "call", text } as const)
-        : ({ kind: "queue", text } as const);
+      return { kind: "queue", text: answerForModel(card.card, answer) } as const;
     }
   }
 }
@@ -53,13 +50,23 @@ export function decideClose(state: AppState, itemId: string, details: Close, com
   const card = state.cards[itemId];
   if (card?.status !== "open") return [];
   const close = { ...details, commandId };
-  const route = routeClose(state, card, close);
+  const route = routeClose(card, close);
   const events: EventBody[] = [{ type: "card.closed", botId: card.botId, itemId, close }];
   if (route.kind === "queue") {
+    const bot = state.bots[card.botId];
     events.push({
       type: "queue.changed",
       botId: card.botId,
-      queue: [...(state.bots[card.botId]?.queue ?? []), { text: route.text, itemId: null, images: [] }],
+      queue: [
+        ...(bot?.queue ?? []),
+        {
+          text: route.text,
+          itemId: null,
+          images: [],
+          answerId: `card:${card.id}`,
+          ...(bot?.call?.status === "live" ? { call: { id: bot.call.id, itemId: card.id } } : {}),
+        },
+      ],
     });
   }
   return events;

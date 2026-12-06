@@ -296,7 +296,7 @@ test("Never refuses an SMS step before any card is posted", async () => {
   expect(f.card("inbox")).toBeUndefined();
 });
 
-test("revoking a login while its SMS form waits stops the code from being typed", async () => {
+test("PermissionRevokedCloses (review): revoking a login while its SMS form waits withdraws it", async () => {
   const f = setup([{ ...SAVED }]);
   f.allow("inbox", "allow");
   f.setPage(SMS_PAGE);
@@ -309,6 +309,12 @@ test("revoking a login while its SMS form waits stops the code from being typed"
   });
   expect(await waiting).toBe("Login permission declined.");
   expect(f.typed).toHaveLength(0);
+  expect(f.log.state().cards[card.id]?.close).toMatchObject({
+    status: "withdrawn",
+    why: "permission-revoked",
+    by: "chitti",
+    via: "chitti",
+  });
 });
 
 test("a login saved for a sibling host is not used, and an unrelated item ID is refused", async () => {

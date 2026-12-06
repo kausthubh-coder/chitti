@@ -44,6 +44,12 @@ export function createPhone(deps: PhoneDeps) {
   const revoked = new Set<string>();
   const wakeListeners = new Set<() => void>();
   log.subscribe((event) => {
+    if (event.type === "item.added" && event.item.kind === "card") {
+      for (const id of event.item.supersedes ?? []) {
+        const waiter = log.state().cards[id]?.waiter;
+        if (waiter?.kind === "phone") held.delete(waiter.requestId);
+      }
+    }
     if (event.type !== "bot.updated" || !event.patch.apps) return;
     for (const key of [...once.keys()]) {
       const [botId, pluginId] = key.split(":");

@@ -12,7 +12,8 @@ export function toolFor(card: Card): Extract<CardWaiter, { kind: "tool" }>["tool
 }
 
 export function askKey(card: Card, waiter: CardWaiter): string | null {
-  if (waiter.kind !== "message" || !needsHim(card)) return null;
+  if ((waiter.kind !== "message" && !(waiter.kind === "phone" && card.type === "approval")) || !needsHim(card))
+    return null;
   if (card.type !== "approval" && card.type !== "question" && card.type !== "dynamic") return null;
   return `${card.type}:${cardAsked(card).trim().replace(/\s+/g, " ").toLowerCase()}`;
 }

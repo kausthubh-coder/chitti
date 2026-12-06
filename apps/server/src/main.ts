@@ -67,7 +67,6 @@ const push = startPush(
   fcmFromFile(join(config.secretsDir, "firebase-service-account.json")),
   report,
   chitti.presence,
-  chitti.startupSeq,
 );
 chitti.phone.onWake(push.wakePhone);
 const sampleLimits = () => chitti.runner.refreshLimits().catch(() => {});

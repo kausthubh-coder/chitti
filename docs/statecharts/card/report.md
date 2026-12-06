@@ -1,8 +1,6 @@
 # CardLife
 
-TLC reached 136 states and 453 steps. The chart draws 10 states and 13 arrows.
-The chart does not draw 211 steps that stay in one chart state.
-The view hides 133 steps, so the chart does not draw them.
+TLC reached 2,773 states, more than the chart budget of 500, so the command wrote no chart.mmd.
 
 ## Rules that hold
-NoDeadCards, SendsOnlyWhatYouSaw, SendsOnlyOnApproval, OnlyNewestCopyAsks, OneCloseEvent, WaiterIsReal, AnswerReachesWaiter, TellsOnce, TypedAnswerCloses, NoFalseFailure, NoDeadlock
+NoDeadCards, SendsOnlyWhatYouSaw, SendsOnlyOnApproval, OnlyNewestCopyAsks, OneCloseEvent, WaiterIsReal, AnswerReachesWaiter, TellsOnce, TypedAnswerCloses, NoFalseFailure, InFlightAnswerIsDurable, TakeOverPausesWaiter, LegacyClientClearsCard, ClosedAlertIsRetried, PermissionRevokedCloses, NoDeadlock

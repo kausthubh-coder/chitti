@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Caption, Command, HarnessName, Live, Receipt } from "@chitti/core/protocol";
+import type { Caption, Command, EventBody, HarnessName, Live, Receipt } from "@chitti/core/protocol";
+import { applyEvent } from "@chitti/core/state.logic";
 import { botTools } from "./bots/botTools.ts";
 import { botFolder, ensureBotFolder, listSharedSkills } from "./bots/folders.ts";
 import { createRunner } from "./bots/runner.ts";
@@ -95,7 +96,6 @@ export function createChitti(options: AppOptions) {
   const log = openEventLog(join(options.home, "events.sqlite"));
   const ledger = openLedger(join(options.home, "usage.sqlite"));
   const newId = () => randomUUID();
-  const startupSeq = log.state().seq;
   restartCards(log);
   const cutOff: string[] = [];
   for (const s of Object.values(log.state().bots)) {
@@ -166,6 +166,7 @@ export function createChitti(options: AppOptions) {
     onLimits: (limits) => ledger.record(limits),
     compactAfterMs: options.compactAfterMs,
     holdReportsMs: options.holdReportsMs,
+    deliverOnCall: (botId, call, text) => calls.answerOnCall(botId, call, text),
   });
   const signals = createSignals({
     log,
@@ -298,13 +299,10 @@ export function createChitti(options: AppOptions) {
       const state = log.state();
       const card = state.cards[event.itemId];
       if (card) {
-        const route = routeClose(state, card, event.close);
+        const route = routeClose(card, event.close);
         switch (route.kind) {
           case "phone":
             phone.answered(card.botId, card, route.answer, route.requestId);
-            break;
-          case "call":
-            calls.answerOnCall(card.botId, card.id, route.text);
             break;
           case "queue":
             runner.pickUp(card.botId);
@@ -340,8 +338,39 @@ export function createChitti(options: AppOptions) {
   });
 
   function dispatch(commandId: string, command: Command, timings = false): Receipt {
-    const before = log.state();
-    const result = log.commit(commandId, (state) => decide(state, command, Date.now(), newId, commandId));
+    const result = log.commit(commandId, (state) => {
+      const now = Date.now();
+      const events = decide(state, command, now, newId, commandId);
+      if (command.type !== "chat.send" || !events.some((event) => event.type === "card.closed")) return events;
+      const added = events[0];
+      if (added?.type !== "item.added") return events;
+      const next = events.reduce((view, event) => applyEvent(view, { ...event, at: now, seq: view.seq + 1 }), state);
+      const bot = next.bots[command.botId]!;
+      const itemId = added.item.id;
+      const typed = command.text.trim();
+      const closed = events.flatMap((event) => {
+        if (event.type !== "card.closed") return [];
+        const card = state.cards[event.itemId];
+        return card ? [card.card] : [];
+      });
+      const queued: EventBody = {
+        type: "queue.changed",
+        botId: command.botId,
+        queue: [
+          ...(bot.queue ?? []),
+          {
+            text: forModel(bot, typed, itemId, closedQuestions(closed)),
+            itemId,
+            images: attachedImages(command.attachments).map((path) =>
+              join(botFolder(options.home, command.botId), path),
+            ),
+            answerId: `typed:${itemId}`,
+            ...(bot.call?.status === "live" ? { call: { id: bot.call.id, itemId, typed } } : {}),
+          },
+        ],
+      };
+      return [...events, queued];
+    });
     if (!result.ok) return { commandId, ok: false, error: result.error };
     if (!result.events.length && command.type !== "turn.stop") return { commandId, ok: true };
     switch (command.type) {
@@ -359,11 +388,12 @@ export function createChitti(options: AppOptions) {
         const added = result.events.find((e) => e.type === "item.added");
         const itemId = added?.type === "item.added" ? added.item.id : null;
         const s = log.state().bots[command.botId];
-        if (s && calls.liveWith(command.botId)) calls.typed(command.botId, command.text.trim());
+        if (result.events.some((event) => event.type === "queue.changed")) runner.pickUp(command.botId);
+        else if (s && calls.liveWith(command.botId)) calls.typed(command.botId, command.text.trim());
         else if (s)
           runner.send(
             command.botId,
-            forModel(s, command.text.trim(), itemId, closedQuestions(before.bots[command.botId], s)),
+            forModel(s, command.text.trim(), itemId),
             itemId,
             attachedImages(command.attachments).map((path) => join(botFolder(options.home, command.botId), path)),
           );
@@ -404,7 +434,6 @@ export function createChitti(options: AppOptions) {
 
   return {
     log,
-    startupSeq,
     browsers,
     watchBrowser: browserStreams.watch,
     gateway,

@@ -325,6 +325,16 @@ export function decide(
       if (held?.holder === HUMAN) throw new Rejected("You already have this screen open.");
       const epoch = nextEpoch(state.leases, resource);
       const botIds = resource === DESKTOP ? pausedByTakeOver(state.leases) : command.botId ? [command.botId] : [];
+      const selected = command.itemId ? state.cards[command.itemId] : undefined;
+      if (
+        selected &&
+        selected.botId === command.botId &&
+        selected.status === "open" &&
+        selected.waiter.kind === "tool" &&
+        !selected.heldBy &&
+        !botIds.includes(selected.botId)
+      )
+        botIds.push(selected.botId);
       const cards = Object.values(state.cards).filter(
         (card) =>
           card.status === "open" &&

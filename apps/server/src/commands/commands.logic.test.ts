@@ -107,7 +107,14 @@ test("answering a question echoes the choice as his message; a second answer is 
     {
       type: "queue.changed",
       botId: "inbox",
-      queue: [{ text: 'On your question "Which?", Kausthubh picked B: LinkedIn.', itemId: null, images: [] }],
+      queue: [
+        {
+          text: 'On your question "Which?", Kausthubh picked B: LinkedIn.',
+          itemId: null,
+          images: [],
+          answerId: "card:c1",
+        },
+      ],
     },
     { type: "item.added", item: { kind: "user", id: "echo", botId: "inbox", at: 5, text: "B. LinkedIn" } },
   ]);

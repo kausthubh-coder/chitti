@@ -1,5 +1,5 @@
 import { isTalk, quoteOf, type Talk } from "@chitti/core/chat.logic";
-import { type Attachment, type BotState, HUMAN, type Quote } from "@chitti/core/protocol";
+import { type Attachment, type BotState, type Card, HUMAN, type Quote } from "@chitti/core/protocol";
 
 export const WAKING_REACTIONS = ["❓", "👎"];
 
@@ -48,17 +48,15 @@ export function attachedImages(attachments: readonly Attachment[] | undefined): 
   return (attachments ?? []).map((a) => a.path).filter((path) => MODEL_IMAGE.test(path));
 }
 
-export function closedQuestions(before: BotState | undefined, after: BotState): string[] {
-  const answered = new Set(after.items.flatMap((i) => (i.kind === "card" && i.answer ? [i.id] : [])));
-  return (before?.items ?? []).flatMap((i) => {
-    if (i.kind !== "card" || i.answer || !answered.has(i.id)) return [];
-    if (i.card.type === "question")
+export function closedQuestions(cards: readonly Card[]): string[] {
+  return cards.flatMap((card) => {
+    if (card.type === "question")
       return [
-        `Your question "${i.card.prompt}" is closed: he wrote this instead of picking. Ask again only if you still need his pick.`,
+        `Your question "${card.prompt}" is closed: he wrote this instead of picking. Ask again only if you still need his pick.`,
       ];
-    if (i.card.type === "dynamic")
+    if (card.type === "dynamic")
       return [
-        `Your card "${i.card.title}" is closed: he wrote this instead of answering. Ask again only if you still need his answers.`,
+        `Your card "${card.title}" is closed: he wrote this instead of answering. Ask again only if you still need his answers.`,
       ];
     return [];
   });

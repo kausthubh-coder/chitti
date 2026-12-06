@@ -113,6 +113,12 @@ test("TypedAnswerCloses (#67): the typed message and question close commit toget
   expect(committed(home, "type")).toMatchObject([
     { type: "item.added", item: { kind: "user", text: "Let's use the second one." } },
     { type: "card.closed", itemId: "question", close: { status: "answered", why: "typed" } },
+    {
+      type: "queue.changed",
+      queue: [
+        { answerId: expect.stringMatching(/^typed:/), text: expect.stringContaining("Let's use the second one.") },
+      ],
+    },
   ]);
 });
 
@@ -147,6 +153,10 @@ test("OnlyNewestCopyAsks (#129): a re-ask still names the old copy after chat hi
     .state()
     .bots.school!.items.findLast((item): item is ChatItemOf<"card"> => item.kind === "card");
   expect(latest).toMatchObject({ answer: null, supersedes: ["old"] });
+  expect(app.log.state().cards.old?.status).toBe("superseded");
+  expect(
+    app.dispatch("answer-old", { type: "card.answer", botId: "school", itemId: "old", answer: { type: "approve" } }).ok,
+  ).toBe(false);
 });
 
 test("AnswerReachesWaiter: the committed answer survives a restart before the bot can hear it", async () => {
@@ -167,7 +177,9 @@ test("AnswerReachesWaiter: the committed answer survives a restart before the bo
     { type: "queue.changed", queue: [{ text: answerText }] },
     { type: "item.added", item: { text: "B. Second" } },
   ]);
-  expect(app.log.state().bots.school!.queue).toEqual([{ text: answerText, itemId: null, images: [] }]);
+  expect(app.log.state().bots.school!.queue).toEqual([
+    { text: answerText, itemId: null, images: [], answerId: "card:question" },
+  ]);
   await app.close();
   apps.splice(apps.indexOf(app), 1);
   const restarted = boot(home);
@@ -231,6 +243,8 @@ test("a web answer and a replacement clear the old alert and the phone's live vi
     await ask();
     const [older, latest] = Object.values(app.log.state().cards);
     expect(older?.close?.supersededBy).toBe(latest?.id);
+    for (let i = 0; i < 20 && !notices.some((data) => data.chitti_kind === "alert" && data.item_id === latest?.id); i++)
+      await Bun.sleep(5);
     expect(
       app.dispatch("web-answer", {
         type: "card.answer",
@@ -252,4 +266,109 @@ test("a web answer and a replacement clear the old alert and the phone's live vi
   } finally {
     push.stop();
   }
+});
+
+for (const [kind, heard] of [
+  ["picked", /picked B: Second\./],
+  ["typed", /Use the second one\./],
+] as const) {
+  test(`AnswerReachesWaiter (review): ${kind} answer survives SIGKILL at the delivery boundary`, async () => {
+    const home = mkdtempSync(join(tmpdir(), "chitti-card-replay-"));
+    homes.push(home);
+    const crashed = Bun.spawn([process.execPath, join(import.meta.dir, "fixtures/crash-answer.ts"), home, kind], {
+      stdout: "ignore",
+      stderr: "inherit",
+    });
+    await crashed.exited;
+    expect(crashed.signalCode).toBe("SIGKILL");
+    const { app, harnesses } = boot(home);
+    await idle(app);
+    expect(app.log.state().cards.question?.status).toBe("answered");
+    expect(harnesses.claude.heard.filter((message) => heard.test(message))).toHaveLength(1);
+    expect(app.log.state().bots.school?.queue).toBeUndefined();
+  });
+}
+
+test("OnlyNewestCopyAsks (review): approving an old phone approval cannot dispatch a second request", async () => {
+  const { app } = boot();
+  app.log.append(
+    { type: "bot.updated", botId: "school", patch: { apps: ["phone.messages"] } },
+    {
+      type: "device.registered",
+      device: { id: "pixel", name: "Test Pixel", platform: "android", pushToken: null, plugins: ["messages"], at: 1 },
+    },
+  );
+  for (let i = 0; i < 2; i++)
+    expect(
+      await tool(app, "phone_messages", { action: "send", to: "+19195550142", text: "See you Friday." }),
+    ).toMatchObject({ result: { isError: false } });
+  const [older, latest] = Object.values(app.log.state().cards);
+  const approve = (itemId: string) =>
+    app.dispatch(`approve:${itemId}`, {
+      type: "card.answer",
+      botId: "school",
+      itemId,
+      answer: { type: "approve" },
+    });
+  const oldReceipt = approve(older!.id);
+  expect(approve(latest!.id).ok).toBe(true);
+  const requests = app.phone.pull("pixel");
+  for (const request of requests) app.phone.complete({ id: request.id, ok: true, data: { sent: true } });
+  await Bun.sleep(5);
+  await idle(app);
+  expect([oldReceipt.ok, requests.length]).toEqual([false, 1]);
+  expect(app.log.state().cards[older!.id]?.status).toBe("superseded");
+});
+
+test("TakeOverPausesWaiter (review): a desktop card pauses its bot without an apps lease", async () => {
+  const { app } = boot();
+  const { itemId, waiting } = await openBlocked(app);
+  expect(app.log.state().leases.apps).toBeUndefined();
+  expect(app.dispatch("take-desktop", { type: "screen.take", botId: "school", itemId, screen: "desktop" }).ok).toBe(
+    true,
+  );
+  await waiting;
+  const paused = app.runner.isPaused("school");
+  const holders = app.log.state().takeOvers.desktop?.botIds;
+  expect(app.dispatch("give-desktop", { type: "screen.give", heldMs: 2000, cancel: false }).ok).toBe(true);
+  await idle(app);
+  expect([paused, holders]).toEqual([true, ["school"]]);
+  expect(app.log.state().cards[itemId]?.close?.why).toBe("took-over");
+});
+
+test("ClosedAlertIsRetried (review): a close committed before push died is resent once confirmed", async () => {
+  const first = boot();
+  first.app.log.append({
+    type: "device.registered",
+    device: { id: "pixel", name: "Test Pixel", platform: "android", pushToken: "fake", at: 1 },
+  });
+  post(first.app, "question", question);
+  expect(
+    first.app.dispatch("answer", {
+      type: "card.answer",
+      botId: "school",
+      itemId: "question",
+      answer: { type: "option", key: "B" },
+    }).ok,
+  ).toBe(true);
+  await idle(first.app);
+  await first.app.close();
+  apps.splice(apps.indexOf(first.app), 1);
+  const closes: string[] = [];
+  const sender = {
+    project: "fake",
+    send: async (_: string, data: Record<string, string>) => {
+      if (data.chitti_kind === "alert-closed") closes.push(data.item_id!);
+      return "sent" as const;
+    },
+  };
+  for (let restart = 0; restart < 2; restart++) {
+    const { app } = boot(first.home);
+    const push = startPush(app.log, sender);
+    await Bun.sleep(10);
+    push.stop();
+    await app.close();
+    apps.splice(apps.indexOf(app), 1);
+  }
+  expect(closes).toEqual(["question"]);
 });

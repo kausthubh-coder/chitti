@@ -4,6 +4,7 @@ export type ToolServer = { url: string; token: string };
 
 export type TurnRequest = {
   model?: string;
+  answerId?: string;
   session: string | null;
   cwd: string;
   instructions: string;
@@ -18,7 +19,14 @@ export type LimitWindow = { id: string; label: string; usedPercent: number; rese
 
 export type Limits = { harness: HarnessName; windows: LimitWindow[]; blocked: boolean; at: number };
 
+export function answerInput(request: TurnRequest) {
+  if (!request.answerId) return request.text;
+  return `[Card answer delivery ${request.answerId}. If you have already handled this delivery, do not repeat the action.]
+${request.text}`;
+}
+
 export type HarnessEvent =
+  | { type: "accepted" }
   | { type: "session"; session: string }
   | { type: "text"; itemId: string; text: string; done: boolean }
   | { type: "step"; itemId: string; step: Step }

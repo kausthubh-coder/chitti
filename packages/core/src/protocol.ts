@@ -344,6 +344,7 @@ export const CloseReason = z.enum([
   "restart",
   "newer-copy",
   "legacy",
+  "permission-revoked",
 ]);
 export type CloseReason = z.infer<typeof CloseReason>;
 
@@ -662,7 +663,13 @@ export const ChatItem = z.discriminatedUnion("kind", [
 export type ChatItem = z.infer<typeof ChatItem>;
 export type ChatItemOf<K extends ChatItem["kind"]> = Extract<ChatItem, { kind: K }>;
 
-export const QueuedMessage = z.object({ text: z.string(), itemId: z.string().nullable(), images: z.array(z.string()) });
+export const QueuedMessage = z.object({
+  text: z.string(),
+  itemId: z.string().nullable(),
+  images: z.array(z.string()),
+  answerId: z.string().optional(),
+  call: z.object({ id: z.string(), itemId: z.string(), typed: z.string().optional() }).optional(),
+});
 export type QueuedMessage = z.infer<typeof QueuedMessage>;
 
 export const EventBody = z.discriminatedUnion("type", [
@@ -998,6 +1005,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
     type: z.literal("hello"),
     after: z.number().int(),
     catchup: z.literal(true).optional(),
+    cardLedger: z.literal(true).optional(),
     timings: z.literal(true).optional(),
   }),
   z.object({ type: z.literal("command"), commandId: z.string().min(8), command: Command }),
