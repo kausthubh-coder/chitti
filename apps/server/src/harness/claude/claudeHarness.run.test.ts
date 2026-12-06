@@ -2,7 +2,7 @@ import { expect, mock, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { TurnRequest } from "../harness.ts";
+import type { Limits, TurnRequest } from "../harness.ts";
 
 type Prompt = AsyncIterable<{ message: { content: unknown } }>;
 type Call = { resume: string | undefined; prompts: unknown[] };
@@ -10,6 +10,7 @@ type Call = { resume: string | undefined; prompts: unknown[] };
 const calls: Call[] = [];
 let started = () => {};
 let release = Promise.resolve();
+let rejectedUntil: number | null = null;
 
 mock.module("@anthropic-ai/claude-agent-sdk", () => ({
   query: ({ prompt, options }: { prompt: Prompt; options: { resume?: string } }) =>
@@ -20,6 +21,11 @@ mock.module("@anthropic-ai/claude-agent-sdk", () => ({
       for await (const m of prompt) {
         call.prompts.push(m.message.content);
         yield { type: "system", subtype: "init", session_id: session };
+        if (rejectedUntil !== null) {
+          yield { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: rejectedUntil } };
+          yield { type: "result", subtype: "error_during_execution", session_id: session, errors: ["Usage limit"] };
+          return;
+        }
         if (call.prompts.length === 1) {
           started();
           await release;
@@ -64,4 +70,28 @@ test("a turn stopped before it starts never reaches Claude", async () => {
   const result = await new ClaudeHarness().run(request("opus-worker-session", controller.signal), () => {});
   expect(result).toEqual({ session: "opus-worker-session", status: "interrupted", error: null });
   expect(calls).toEqual([]);
+});
+
+test("Claude reports the reset from a rejection even when the SDK omits the usage window", async () => {
+  const harness = new ClaudeHarness();
+  const reset = Math.floor(Date.now() / 1000) + 60;
+  rejectedUntil = reset;
+  const reports: Limits[] = [];
+  try {
+    const result = await harness.run(request(null, new AbortController().signal), (event) => {
+      if (event.type === "limits") reports.push(event.limits);
+    });
+    const limits: Limits = {
+      harness: "claude",
+      windows: [],
+      blocked: true,
+      at: expect.any(Number),
+      resetsAt: reset * 1000,
+    };
+    expect(result).toMatchObject({ status: "failed" });
+    expect(reports).toEqual([limits]);
+    expect(await harness.limits()).toEqual(limits);
+  } finally {
+    rejectedUntil = null;
+  }
 });

@@ -667,6 +667,7 @@ export const QueuedMessage = z.object({
   text: z.string(),
   itemId: z.string().nullable(),
   images: z.array(z.string()),
+  resume: z.literal(true).optional(),
   answerId: z.string().optional(),
   answerRetry: z.object({ count: z.number().int().positive(), at: z.number() }).optional(),
   answerHarness: z.literal("codex").optional(),

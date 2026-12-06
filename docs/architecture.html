@@ -213,7 +213,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h2 id="s1"><span class="n">1</span>Words</h2>
 <dl class="gl">
 <dt>Bot</dt><dd>A named helper (school, inbox, errands). It has its own chat, folder, memory, Chrome and rules.</dd>
-<dt>Manager</dt><dd>Claude Opus 5.5 at effort xhigh, through the Claude Agent SDK. It writes every message you see. One session per bot, kept forever. If Claude fails or reaches its usage limit, GPT-6 Astra manages through Codex and delegates to Sol. Claude failures start a 15-minute cooldown before a new turn tries Claude again. Astra has its own in-memory session per bot, separate from Sol; after restart it rebuilds context from chat history. If Astra also fails, the turn ends with an error.</dd>
+<dt>Manager</dt><dd>Claude Opus 5.5 at effort xhigh, through the Claude Agent SDK. It writes every message you see. One session per bot, kept forever. When Claude is unavailable, GPT-6 Astra manages through Codex. Astra has its own in-memory session per bot, separate from Sol, and rebuilds context from chat history after a restart.</dd>
 <dt>Worker</dt><dd>A model that does one job for the manager and reports back. Up to 3 per bot: <code>sol</code>, <code>sol-2</code>, <code>sol-3</code> (GPT-6.1 Sol through <code>codex app-server</code>) and <code>opus</code>, <code>opus-2</code>, <code>opus-3</code> (separate Claude sessions).</dd>
 <dt>Turn</dt><dd>The whole time a bot is busy: from your message until the manager and every worker are done.</dd>
 <dt>Event log</dt><dd>The <code>events</code> table in <code>~/.chitti/events.sqlite</code>. Chitti appends to it and never edits it.</dd>
@@ -325,7 +325,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h3 id="s4-1"><span class="n">4.1</span>Workers</h3>
 <ul class="rules">
 <li>A bot runs up to 3 workers at once (<code>MAX_WORKERS</code>).</li>
-<li>Sol workers browse and use the Mac's apps. Opus workers draft, check and read long things; they get Chrome but not the Mac's apps.</li>
+<li>Sol workers normally browse and use the Mac's apps. Opus workers normally draft, check and read long things. Both get the bot's Chrome and Chitti tools. When Codex is unavailable, Opus workers also take tasks aimed at Sol.</li>
 <li>Parallel workers share the bot's Chrome, each in its own tabs.</li>
 <li><span class="if">IF</span> one worker finishes while others still run, <span class="if">THEN</span> its report waits. All reports reach the manager together when the last worker ends, or after 2 minutes with a "Still working" note (<code>HOLD_REPORTS_MS</code>).</li>
 <li>Only <code>sol</code> keeps its thread in the event log. Other workers keep theirs in memory, so a restart starts them fresh.</li>
@@ -342,14 +342,16 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <h3 id="s4-3"><span class="n">4.3</span>Usage limits</h3>
 <div class="wrap"><table>
-<thead><tr><th scope="col">IF this is out</th><th scope="col">THEN</th></tr></thead>
+<thead><tr><th scope="col">Claude</th><th scope="col">Codex</th><th scope="col">Manager</th><th scope="col">Workers</th></tr></thead>
 <tbody>
-<tr><td>Opus</td><td>Sol runs the turn as manager and writes to you directly. No Opus worker starts.</td></tr>
-<tr><td>Sol</td><td><code>work</code> says "Sol is at its usage limit", and Opus gets Chrome for that turn.</td></tr>
-<tr><td>Both</td><td>The chat shows "Opus stopped: …" with the provider's error.</td></tr>
+<tr><td>Available</td><td>Available</td><td>Opus</td><td>Sol by default, Opus on request.</td></tr>
+<tr><td>Unavailable</td><td>Available</td><td>Astra</td><td>Sol.</td></tr>
+<tr><td>Available</td><td>Unavailable</td><td>Opus</td><td>Opus handles all requests, including requests aimed at Sol.</td></tr>
+<tr><td>Unavailable</td><td>Unavailable</td><td>None</td><td>None. The bot posts one message with its expected return time. Messages wait in the queue until either subscription returns, then run automatically.</td></tr>
 </tbody></table></div>
 <ul class="rules">
-<li>Chitti switches only at a real limit. A full window counts until it resets. A limit seen only as an error counts for 15 minutes (<code>bots/session.logic.ts</code>).</li>
+<li>One decision in <code>bots/crew.logic.ts</code> picks the manager and workers. A reported limit lasts until its reset. When the reset time is unknown, Chitti retries after 15 minutes.</li>
+<li>Messages and notifications use the bot's name. Provider errors go to the server log.</li>
 </ul>
 
 <h4>Wait times</h4>
@@ -384,7 +386,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <thead><tr><th scope="col"></th><th scope="col">Manager (Opus)</th><th scope="col">Sol workers</th><th scope="col">Opus workers</th></tr></thead>
 <tbody>
 <tr><td>Chitti tools</td><td>All</td><td>All but the manager-only ones</td><td>Same as Sol</td></tr>
-<tr><td>Chrome</td><td>Only when Sol is out</td><td>Every task</td><td>Every task</td></tr>
+<tr><td>Chrome</td><td>Only in a Claude-only checkout</td><td>Every task</td><td>Every task</td></tr>
 <tr><td>Mac apps</td><td>No</td><td>Yes (computer use)</td><td>No</td></tr>
 <tr><td>Voice calls</td><td>Reads the transcript after</td><td><code>sol</code> only</td><td>No</td></tr>
 <tr><td>Manager-only tools</td><td><code>work</code>, <code>stop_work</code>, <code>react</code>, <code>reply</code>, <code>call_me</code>, <code>ask_bot</code>, T3 tools</td><td>No</td><td>No</td></tr>
@@ -990,7 +992,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>How the school bot does an assignment</td><td><code>bots/templates/school/skills/coursework/</code></td></tr>
 <tr><td>Models and effort</td><td><code>CLAUDE_MODEL</code>, <code>CLAUDE_EFFORT</code> in <code>claudeHarness.ts</code>; <code>CODEX_MODEL</code>, <code>CODEX_EFFORT</code> in <code>codexHarness.ts</code></td></tr>
 <tr><td>How many workers, their names</td><td><code>bots/workers.logic.ts</code></td></tr>
-<tr><td>Limit fallbacks</td><td><code>bots/session.logic.ts</code></td></tr>
+<tr><td>Limit fallbacks</td><td><code>bots/crew.logic.ts</code>, <code>bots/runner.ts</code></td></tr>
 <tr><td>The status under a bot's name</td><td><code>activity()</code> in <code>packages/core/src/chat.logic.ts</code></td></tr>
 <tr><td>Which reactions wake a bot</td><td><code>WAKING_REACTIONS</code> in <code>chat/chat.logic.ts</code></td></tr>
 <tr><td>How long a waiting card waits</td><td><code>CARD_WAIT_MS</code> in <code>cards/cards.ts</code></td></tr>

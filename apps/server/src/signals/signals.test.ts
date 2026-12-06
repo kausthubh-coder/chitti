@@ -216,7 +216,7 @@ test("a phone notification a routine watches for wakes that bot, and its reply p
   expect(await res.json()).toEqual({ ok: true, received: ["matched"] });
   const s = await idle();
   expect(said(s.items)).toEqual([
-    "(claude) Heads up: Notification from Uber at " +
+    "Heads up: Notification from Uber at " +
       new Date(1_000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ") +
       ', "Your driver is arriving": "Toyota Camry, 3 min away"',
   ]);
@@ -403,9 +403,7 @@ test("an email that matches reaches the bot through Chitti with only sender, sub
   });
   expect(matched?.type === "signal.matched" && matched.signal.snippet.length).toBe(200);
   expect(harnesses.claude.heard[0]).toContain('Your routine "WebAssign mail"');
-  expect(said(chitti.log.state().bots.school!.items)[0]).toStartWith(
-    "(claude) Heads up: Email to school from Prof Lee",
-  );
+  expect(said(chitti.log.state().bots.school!.items)[0]).toStartWith("Heads up: Email to school from Prof Lee");
 });
 
 test("a Gmail check reads every page before it moves its start point, so a busy inbox loses nothing", async () => {

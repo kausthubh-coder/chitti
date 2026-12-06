@@ -1,3 +1,4 @@
+import { nameOf } from "@chitti/core/bots.logic";
 import {
   APPS,
   DESKTOP,
@@ -16,23 +17,25 @@ import type { Leases } from "../leases/leases.ts";
 import { memoryBlock } from "../memory/memory.logic.ts";
 import type { ToolRole } from "../tools/gateway.ts";
 import { startReply } from "../usage/timings.logic.ts";
-import { ensureBotFolder } from "./folders.ts";
-import { handoff, managerInstructions, workerInstructions } from "./instructions.logic.ts";
 import {
-  atLimit,
   BLOCKED_RETRY_MS,
-  catchUp,
-  IDLE_COMPACT_MIN_TOKENS,
-  IDLE_COMPACT_MS,
   LIMIT_ERROR,
   type LimitsByHarness,
   limitEndsAt,
+  OUTAGE_ERROR,
+  selectCrew,
+  type UnavailableUntil,
+} from "./crew.logic.ts";
+import { ensureBotFolder } from "./folders.ts";
+import { handoff, managerInstructions, workerInstructions } from "./instructions.logic.ts";
+import {
+  catchUp,
+  IDLE_COMPACT_MIN_TOKENS,
+  IDLE_COMPACT_MS,
   lostSession,
-  pickManager,
   type Seen,
   seenNow,
   sessionReason,
-  workerReady,
 } from "./session.logic.ts";
 import {
   freeWorker,
@@ -108,7 +111,7 @@ type Pause = { waitingFor: Map<string, string>; human: "mac" | "browser" | null;
 
 type WorkerDone = { report: string; status: TurnResult["status"] };
 
-const NAMES: Record<HarnessName, string> = { claude: "Opus", codex: "Sol" };
+type ManagerWait = { at: number | null; timer: ReturnType<typeof setTimeout> | null; notified: boolean };
 
 const clip = (text: string, max = 70) => {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -121,9 +124,10 @@ export function createRunner(deps: RunnerDeps) {
   const { log, harnesses } = deps;
   const busy = new Map<string, Busy>();
   const limits: LimitsByHarness = {};
-  const unavailableUntil: Partial<Record<HarnessName, number>> = {};
+  const unavailableUntil: UnavailableUntil = {};
   const astraSessions = new Map<string, string>();
   const available = Object.keys(harnesses) as HarnessName[];
+  const crew = (now = Date.now()) => selectCrew(limits, unavailableUntil, available, now);
   const paused = new Map<string, Pause>();
   const sideThreads = new Map<string, Map<string, string>>();
   const holdTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -131,6 +135,8 @@ export function createRunner(deps: RunnerDeps) {
   const idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const deliveringOnCall = new Set<string>();
   const answerRetries = new Map<string, ReturnType<typeof setTimeout>>();
+  const managerWaits = new Map<string, ManagerWait>();
+  const deferredSignals = new Map<string, SignalTurn>();
   let closed = false;
   const compacting = new Map<string, { controller: AbortController; done: Promise<void> }>();
 
@@ -180,7 +186,9 @@ export function createRunner(deps: RunnerDeps) {
       if (typeof message !== "string") return;
       const text = message;
       const steered =
-        !manager.controller.signal.aborted && manager.session
+        !manager.controller.signal.aborted &&
+        manager.session &&
+        crew().workers.includes(manager.harness === "codex" ? "sol" : "opus")
           ? await harnesses[manager.harness]!.steer(manager.session, text, images)
           : false;
       if (steered) manager.heardHim = true;
@@ -188,6 +196,12 @@ export function createRunner(deps: RunnerDeps) {
         queue(botId, text, itemId, images);
         drain(botId);
       }
+      return;
+    }
+    if (managerWaits.has(botId) || !crew().manager) {
+      if (typeof message === "string") queue(botId, message, itemId, images);
+      else deferredSignals.set(botId, message);
+      drain(botId);
       return;
     }
     startManager(botId, message, itemId, images);
@@ -209,6 +223,11 @@ export function createRunner(deps: RunnerDeps) {
     if (closed || deliveringOnCall.has(botId)) return;
     clearTimeout(answerRetries.get(botId));
     answerRetries.delete(botId);
+    if (!log.state().bots[botId]) {
+      clearManagerWait(botId);
+      deferredSignals.delete(botId);
+      return;
+    }
     const waiting = queued(botId);
     const now = Date.now();
     const ready = waiting.findIndex((message) => (message.answerRetry?.at ?? 0) <= now);
@@ -241,7 +260,9 @@ export function createRunner(deps: RunnerDeps) {
       return;
     }
     if (busy.get(botId)?.manager) return;
-    if (!next) {
+    const signal = paused.has(botId) ? undefined : deferredSignals.get(botId);
+    if (!next && !signal) {
+      if (!paused.has(botId)) clearManagerWait(botId);
       settle(botId);
       if (!paused.has(botId)) {
         const retryAt = waiting.reduce(
@@ -256,14 +277,65 @@ export function createRunner(deps: RunnerDeps) {
       }
       return;
     }
+    const selected = crew(now);
+    if (!selected.manager) {
+      settle(botId);
+      waitForManager(
+        botId,
+        selected.retryAt,
+        waiting.some((message) => message.itemId !== null),
+      );
+      return;
+    }
+    const wait = managerWaits.get(botId);
+    if (wait?.timer) {
+      clearTimeout(wait.timer);
+      wait.timer = null;
+    }
     const compaction = compacting.get(botId);
     if (compaction) {
       compaction.controller.abort();
       void compaction.done.then(() => drain(botId));
       return;
     }
-    if (!answerId) setQueue(botId, waiting.toSpliced(ready, 1));
-    startManager(botId, next.text, next.itemId, next.images, answerId);
+    if (next) {
+      if (!answerId) setQueue(botId, waiting.toSpliced(ready, 1));
+      startManager(botId, next.text, next.itemId, next.images, answerId, next.resume);
+    } else if (signal) {
+      deferredSignals.delete(botId);
+      startManager(botId, signal, null, [], undefined, true);
+    }
+  }
+
+  function clearManagerWait(botId: string) {
+    const wait = managerWaits.get(botId);
+    if (wait?.timer) clearTimeout(wait.timer);
+    managerWaits.delete(botId);
+  }
+
+  function waitForManager(botId: string, retryAt: number | null, notify: boolean) {
+    const wait = managerWaits.get(botId) ?? { at: null, timer: null, notified: false };
+    managerWaits.set(botId, wait);
+    if (notify && !wait.notified) {
+      wait.notified = true;
+      log.append({
+        type: "item.added",
+        item: { kind: "bot", id: deps.newId(), botId, at: Date.now(), text: unavailable(retryAt), harness: null },
+      });
+    }
+    if (wait.timer && wait.at === retryAt) return;
+    if (wait.timer) clearTimeout(wait.timer);
+    wait.at = retryAt;
+    wait.timer =
+      retryAt === null
+        ? null
+        : setTimeout(
+            () => {
+              wait.timer = null;
+              drain(botId);
+            },
+            Math.min(2_147_483_647, Math.max(0, retryAt - Date.now())),
+          );
   }
 
   function unpause(botId: string) {
@@ -272,11 +344,18 @@ export function createRunner(deps: RunnerDeps) {
     return true;
   }
 
-  function startManager(botId: string, message: Message, itemId: string | null, images: string[], answerId?: string) {
+  function startManager(
+    botId: string,
+    message: Message,
+    itemId: string | null,
+    images: string[],
+    answerId?: string,
+    resume = false,
+  ) {
     const crashed = (error: unknown) =>
       deps.report?.(`turn for ${botId} crashed: ${error instanceof Error ? error.stack : error}`);
     if (typeof message !== "string") {
-      runManager(botId, message, null, [], null, false)
+      runManager(botId, message, null, [], false, resume)
         .catch(crashed)
         .finally(() => drain(botId));
       return;
@@ -287,10 +366,10 @@ export function createRunner(deps: RunnerDeps) {
     const told = tasks.length
       ? ` ${tasks.length === 1 ? "Your worker was" : "Your workers were"} stopped in the middle of ${tasks.map((t) => `"${clip(t, 200)}"`).join(" and ")}; hand ${tasks.length === 1 ? "it" : "them"} back with work if ${tasks.length === 1 ? "it still needs" : "they still need"} doing.`
       : "";
-    runManager(botId, message + told, itemId, images, null, false, null, null, answerId)
+    runManager(botId, message + told, itemId, images, false, resume, null, answerId)
       .catch(crashed)
-      .finally(() => {
-        if (closed) return;
+      .then((result) => {
+        if (closed || result === "deferred") return;
         if (answerId && !paused.has(botId)) {
           const waiting = queued(botId);
           const index = waiting.findIndex((entry) => entry.answerId === answerId);
@@ -310,9 +389,7 @@ export function createRunner(deps: RunnerDeps) {
                     id: deps.newId(),
                     botId,
                     at: Date.now(),
-                    text: pending.answerHarness
-                      ? "Chitti couldn't pass your card answer to Astra after retrying. Check the chat before sending it again."
-                      : "Chitti couldn't confirm your card answer reached the bot after retrying. Check the chat before sending it again.",
+                    text: `${nameOf(log.state(), botId)} couldn't confirm receipt of your card answer. Check the chat before sending it again.`,
                   },
                 },
               );
@@ -320,8 +397,8 @@ export function createRunner(deps: RunnerDeps) {
             if (busy.get(botId)?.status === "failed") settle(botId);
           }
         }
-        drain(botId);
-      });
+      })
+      .finally(() => drain(botId));
   }
 
   function enter(botId: string, harness: HarnessName, quiet = false): Busy {
@@ -408,10 +485,15 @@ export function createRunner(deps: RunnerDeps) {
   function recordLimits(fresh: Limits) {
     limits[fresh.harness] = fresh;
     deps.onLimits?.(fresh);
+    for (const botId of managerWaits.keys()) drain(botId);
   }
 
   function markLimited(harness: HarnessName) {
-    limits[harness] = { harness, windows: [], blocked: true, at: Date.now() };
+    const now = Date.now();
+    const previous = limits[harness];
+    const blocked = { ...previous, harness, windows: previous?.windows ?? [], blocked: true, at: now };
+    unavailableUntil[harness] = limitEndsAt(blocked, now) ?? now + BLOCKED_RETRY_MS;
+    limits[harness] = blocked;
   }
 
   async function runManager(
@@ -419,28 +501,33 @@ export function createRunner(deps: RunnerDeps) {
     message: Message,
     itemId: string | null,
     images: string[],
-    forced: HarnessName | null,
     fresh: boolean,
-    reserved: Manager | null = null,
+    retrying: boolean,
     timing: ReturnType<typeof startReply> | null = null,
     answerId?: string,
-  ): Promise<void> {
+    reserved?: Manager,
+  ): Promise<undefined | "deferred"> {
     const s = log.state().bots[botId];
     if (!s) return;
     const nowAtStart = Date.now();
     const startedAt = performance.now();
     const pendingAnswer = answerId ? queued(botId).find((entry) => entry.answerId === answerId) : undefined;
-    const managerHarnesses = available.filter((name) => (unavailableUntil[name] ?? 0) <= nowAtStart);
-    const harness =
-      forced ?? (harnesses.codex && pendingAnswer?.answerHarness) ?? pickManager(limits, managerHarnesses, nowAtStart);
-    const owns = () =>
-      reserved
-        ? busy.get(botId)?.manager === reserved && !reserved.controller.signal.aborted
-        : !busy.get(botId)?.manager;
-    const giveUp = () => {
+    const selected = crew(nowAtStart);
+    const releaseReservation = () => {
       const b = busy.get(botId);
       if (reserved && b?.manager === reserved) b.manager = null;
     };
+    if (!selected.manager) {
+      releaseReservation();
+      if (typeof message !== "string") deferredSignals.set(botId, message);
+      else if (!pendingAnswer)
+        setQueue(botId, [
+          { text: message, itemId, images, ...(retrying ? { resume: true as const } : {}) },
+          ...queued(botId),
+        ]);
+      return "deferred";
+    }
+    const harness = selected.manager === "astra" ? "codex" : "claude";
     const previous = s.sessions[harness];
     const session = fresh
       ? null
@@ -451,28 +538,24 @@ export function createRunner(deps: RunnerDeps) {
     const earlier = s.items.filter((i) => i.id !== itemId);
     const source = itemId ? s.items.findLast((item) => item.id === itemId && item.kind === "user") : null;
     const reply = timing ?? (source ? startReply(source.id, source.at, nowAtStart, startedAt) : null);
-    const role =
-      managerInstructions(s.bot, cwd) +
-      (harness === "codex"
-        ? "\nYou are Astra, managing while Claude is unavailable. Use Sol workers for real work. Do not start Opus workers while Claude is unavailable."
-        : "");
-    const instructions = role + memoryBlock(log.state(), botId) + (session ? "" : handoff(earlier));
+    const instructions =
+      managerInstructions(s.bot, cwd) + memoryBlock(log.state(), botId) + (session ? "" : handoff(earlier));
     const now = seenNow(log.state(), botId);
     const note = session
       ? catchUp(log.state(), botId, seen.get(session)) + (s.harness && s.harness !== harness ? handoff(earlier) : "")
       : "";
 
-    const doesWork = !workerReady(limits, available, Date.now());
     const signalTurn = typeof message === "string" ? null : message;
-    const opened = signalTurn && deps.browser && doesWork ? await deps.browser(botId).catch(() => null) : null;
-    if (!owns()) {
-      giveUp();
-      if (typeof message === "string" && !answerId) queue(botId, message, itemId, images);
+    const singleHarnessBrowser = !harnesses.codex ? deps.browser : undefined;
+    const browser = signalTurn && singleHarnessBrowser ? await singleHarnessBrowser(botId).catch(() => null) : null;
+    const owner = busy.get(botId)?.manager;
+    if (closed || (reserved ? owner !== reserved || reserved.controller.signal.aborted : owner)) {
+      releaseReservation();
       return;
     }
-    const built = typeof message === "string" ? message : message.text(forced !== null || fresh);
+    const built = typeof message === "string" ? message : message.text(retrying || fresh);
     if (built === null) {
-      giveUp();
+      releaseReservation();
       return;
     }
     const text = built;
@@ -508,7 +591,8 @@ export function createRunner(deps: RunnerDeps) {
     let firstTextAt: number | null = null;
     let firstStream: { id: string; timing: ReplyTiming } | null = null;
 
-    const browser = signalTurn ? opened : deps.browser && doesWork ? await deps.browser(botId).catch(() => null) : null;
+    const turnBrowser =
+      !signalTurn && singleHarnessBrowser ? await singleHarnessBrowser(botId).catch(() => null) : browser;
     const harnessAt = performance.now();
     const result: TurnResult = await harnesses[harness]!.run(
       {
@@ -518,14 +602,14 @@ export function createRunner(deps: RunnerDeps) {
         text:
           text +
           note +
-          (forced === "codex"
-            ? "\nClaude stopped during this request. Check chat_history and the current state before continuing; do not repeat actions that already succeeded."
+          (retrying
+            ? `\n${pendingAnswer?.answerHarness && harness === "codex" ? "Claude stopped during this request." : "The previous attempt may have started this request."} Check chat_history and the current state before continuing. Do not repeat actions that already succeeded.`
             : ""),
         ...(harness === "codex" ? { model: "gpt-6-astra" } : {}),
         images,
         ...(answerId ? { answerId } : {}),
         tools: deps.tools(botId, "manager"),
-        browser,
+        browser: turnBrowser,
         signal: manager.controller.signal,
       },
       (event) => {
@@ -608,29 +692,43 @@ export function createRunner(deps: RunnerDeps) {
       signalTurn?.done();
       return;
     }
-    const retry = (nextForced: HarnessName, nextFresh: boolean) => {
+    if (manager.controller.signal.aborted || closed) return;
+    const retry = (newSession: boolean, continueRequest: boolean) => {
       signalTurn?.putBack(true);
-      const reservation: Manager = { harness: nextForced, session: null, controller: new AbortController() };
+      const reservation: Manager = { harness, session: null, controller: new AbortController() };
       b.manager = reservation;
-      return runManager(botId, message, itemId, images, nextForced, nextFresh, reservation, reply, answerId);
+      return runManager(botId, message, itemId, images, newSession, continueRequest, reply, answerId, reservation);
     };
-    if (result.error && LIMIT_ERROR.test(result.error)) {
-      markLimited(harness);
+    const limited =
+      Boolean(result.error && LIMIT_ERROR.test(result.error)) || limitEndsAt(limits[harness], Date.now()) !== null;
+    if (!limited && !answerAccepted && !fresh && session && lostSession(result.error)) {
+      deps.report?.(`${botId}: ${harness} session ${session} is gone (${result.error}); starting a new one`);
+      return retry(true, retrying);
     }
-    if (!answerAccepted && !fresh && session && lostSession(result.error)) {
-      deps.report?.(`${botId}: ${NAMES[harness]} session ${session} is gone (${result.error}); starting a new one`);
-      return retry(harness, true);
-    }
-    if (harness === "claude" && !manager.controller.signal.aborted && workerReady(limits, available, Date.now())) {
-      unavailableUntil.claude = Date.now() + BLOCKED_RETRY_MS;
-      deps.report?.(`${botId}: Claude failed; continuing with Astra`);
-      if (answerAccepted && pendingAnswer)
-        setQueue(botId, [{ ...pendingAnswer, answerHarness: "codex" }, ...queued(botId)]);
-      return retry("codex", false);
+    const temporary = Boolean(result.error && OUTAGE_ERROR.test(result.error));
+    const canSwitchFromClaude = harness === "claude" && selected.workers.includes("sol");
+    if (limited || temporary || canSwitchFromClaude) {
+      if (limited) markLimited(harness);
+      else unavailableUntil[harness] = Date.now() + BLOCKED_RETRY_MS;
+      deps.report?.(`${botId}: ${harness} manager unavailable (${result.error ?? "unknown error"})`);
+      if (pendingAnswer) {
+        const waiting = queued(botId).filter((entry) => entry.answerId !== answerId);
+        const { answerHarness: _answerHarness, ...answer } = pendingAnswer;
+        setQueue(botId, [
+          {
+            ...answer,
+            resume: true,
+            ...(harness === "claude" && answerAccepted ? { answerHarness: "codex" as const } : {}),
+          },
+          ...waiting,
+        ]);
+      }
+      return retry(false, true);
     }
     signalTurn?.putBack(false);
     signalTurn?.done();
     if (pendingAnswer && !answerAccepted) return;
+    deps.report?.(`${botId}: ${harness} manager stopped (${result.error ?? "unknown error"})`);
     show(botId, b);
     log.append({
       type: "item.added",
@@ -639,7 +737,7 @@ export function createRunner(deps: RunnerDeps) {
         id: deps.newId(),
         botId,
         at: Date.now(),
-        text: `${harness === "codex" ? "Astra" : NAMES[harness]} stopped: ${result.error ?? "unknown error"}`,
+        text: `${nameOf(log.state(), botId)} couldn't finish this turn. Send your message again to retry.`,
       },
     });
   }
@@ -660,30 +758,24 @@ export function createRunner(deps: RunnerDeps) {
     const claude = harnesses.claude;
     const session = s?.sessions.claude;
     if (!s || !claude || !session || busy.has(botId) || paused.has(botId) || compacting.has(botId)) return;
-    if (session.usedTokens < IDLE_COMPACT_MIN_TOKENS || atLimit(limits.claude, Date.now())) return;
+    if (session.usedTokens < IDLE_COMPACT_MIN_TOKENS || crew().manager !== "opus") return;
     const controller = new AbortController();
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
-    const browser =
-      deps.browser && !workerReady(limits, available, Date.now())
-        ? deps.browser(botId).catch(() => null)
-        : Promise.resolve(null);
-    const done = browser
-      .then((browser) =>
-        claude.run(
-          {
-            session: session.session,
-            cwd,
-            instructions: managerInstructions(s.bot, cwd) + memoryBlock(log.state(), botId),
-            text: "/compact",
-            images: [],
-            tools: deps.tools(botId, "manager"),
-            browser,
-            signal: controller.signal,
-          },
-          (event) => {
-            if (event.type === "limits") recordLimits(event.limits);
-          },
-        ),
+    const done = claude
+      .run(
+        {
+          session: session.session,
+          cwd,
+          instructions: managerInstructions(s.bot, cwd) + memoryBlock(log.state(), botId),
+          text: "/compact",
+          images: [],
+          tools: deps.tools(botId, "manager"),
+          browser: null,
+          signal: controller.signal,
+        },
+        (event) => {
+          if (event.type === "limits") recordLimits(event.limits);
+        },
       )
       .then((result) =>
         deps.report?.(
@@ -695,21 +787,16 @@ export function createRunner(deps: RunnerDeps) {
     compacting.set(botId, { controller, done });
   }
 
-  function unavailable(kind: WorkerKind, now: number): string | null {
-    if (kind === "sol") {
-      if (!harnesses.codex)
-        return "Sol isn't set up on this Mac. Do this yourself with chitti_chrome and your other tools.";
-      if (workerReady(limits, available, now)) return null;
-      const until = limitEndsAt(limits.codex, now);
-      const when = until
-        ? ` until ${new Date(until).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}`
-        : "";
-      return `Sol is at its usage limit${when}. Do this yourself with chitti_chrome and your other tools.`;
-    }
-    if (!harnesses.claude) return "There's no Opus worker on this Mac. Hand it to Sol instead.";
-    if (atLimit(limits.claude, now) || (unavailableUntil.claude ?? 0) > now)
-      return "Opus is unavailable, so there's no Opus worker right now. Hand it to Sol instead.";
-    return null;
+  function unavailable(retryAt: number | null): string {
+    if (retryAt === null) return "I'm unavailable right now. I'll pick this up automatically when I'm back.";
+    const when = new Date(retryAt).toLocaleString("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short",
+    });
+    return `I'll be back around ${when} and pick this up automatically.`;
   }
 
   function threadOf(botId: string, name: string): string | null {
@@ -731,19 +818,21 @@ export function createRunner(deps: RunnerDeps) {
       running.trail.add({ kind: "think", title: `Passed on: ${clip(task)}` });
       return `Passed to ${workerLabel(named)} while it works. Its report still comes to you when it's done.`;
     }
-    const kind = named ? workerKind(named) : (request.model ?? "sol");
-    if (!kind) return `There's no worker named "${named}". Workers are sol, sol-2, sol-3, opus, opus-2 and opus-3.`;
-    if (request.model && request.model !== kind)
-      return `${named} is a ${kind} worker; leave out model, or leave out worker to start a new ${request.model} one.`;
-    const blocked = unavailable(kind, Date.now());
-    if (blocked) return blocked;
+    const requested = named ? workerKind(named) : (request.model ?? "sol");
+    if (!requested)
+      return `There's no worker named "${named}". Workers are sol, sol-2, sol-3, opus, opus-2 and opus-3.`;
+    if (request.model && request.model !== requested)
+      return `${named} is a ${requested} worker; leave out model, or leave out worker to start a new ${request.model} one.`;
+    const selected = crew();
+    const kind = selected.workers.includes(requested) ? requested : selected.workers[0];
+    if (!kind) return unavailable(selected.retryAt);
     const busyNames = [...(b0?.workers.keys() ?? [])];
-    const name = named ?? freeWorker(kind, busyNames);
-    if (!name || (named && busyNames.length >= MAX_WORKERS)) {
+    const name = (kind === requested && named) || freeWorker(kind, busyNames);
+    if (!name || busyNames.length >= MAX_WORKERS) {
       const list = busyNames.map((n) => `${n} (${clip(b0!.workers.get(n)!.task, 60)})`).join(", ");
       return `You already have ${MAX_WORKERS} workers running: ${list}. Wait for a report, pass an update to one with worker, or stop one with stop_work.`;
     }
-    const b = b0 ?? enter(botId, "claude");
+    const b = b0 ?? enter(botId, selected.manager === "astra" ? "codex" : "claude");
     startWorker(botId, b, name, kind, task);
     const others = busyNames.length
       ? ` ${busyNames.length === 1 ? `${workerLabel(busyNames[0]!)} is` : `${busyNames.map(workerLabel).join(" and ")} are`} still working too.`
@@ -763,7 +852,7 @@ export function createRunner(deps: RunnerDeps) {
       quiet: false,
     };
     b.workers.set(name, worker);
-    worker.trail.add({ kind: "tool", title: `Asked ${workerLabel(name)}: ${clip(task, 44)}` });
+    worker.trail.add({ kind: "tool", title: `Delegated: ${clip(task, 44)}` });
     log.append({ type: "work.started", botId, workId: worker.id, task, worker: name, harness: WORKER_HARNESS[kind] });
     runWorker(botId, b, worker)
       .catch((error) => {
@@ -889,14 +978,10 @@ export function createRunner(deps: RunnerDeps) {
     const { status } = result;
     if (status === "completed") return { report: `${head}\n${final || "Finished without writing a report."}`, status };
     if (status === "interrupted") return { report: `${head}\nStopped before finishing.`, status };
-    if (result.error && LIMIT_ERROR.test(result.error)) {
+    if ((result.error && LIMIT_ERROR.test(result.error)) || limitEndsAt(limits[harness], Date.now()) !== null) {
       markLimited(harness);
       return {
-        report: `${head}\nHit its usage limit before finishing (${result.error}). ${
-          worker.kind === "sol"
-            ? "Do the rest yourself with chitti_chrome and your other tools."
-            : "Hand the rest to Sol."
-        }`,
+        report: `${head}\nHit its usage limit before finishing. Use work to hand off the remaining task if it can safely continue. Verify what already happened before repeating any action.`,
         status,
       };
     }
@@ -969,6 +1054,7 @@ export function createRunner(deps: RunnerDeps) {
             : "Kausthubh had your browser for a while and has given it back. Look at the page again before you act, then continue where you left off.";
       const message = [reports, back].filter(Boolean).join("\n\n");
       if (message) send(botId, message);
+      else drain(botId);
     }, 0);
   }
 
@@ -1001,6 +1087,8 @@ export function createRunner(deps: RunnerDeps) {
     stop(botId: string) {
       clearTimeout(answerRetries.get(botId));
       answerRetries.delete(botId);
+      clearManagerWait(botId);
+      deferredSignals.delete(botId);
       setQueue(botId, []);
       setHeld(botId, []);
       clearTimeout(holdTimers.get(botId));
@@ -1025,6 +1113,8 @@ export function createRunner(deps: RunnerDeps) {
       closed = true;
       for (const timer of answerRetries.values()) clearTimeout(timer);
       answerRetries.clear();
+      for (const botId of managerWaits.keys()) clearManagerWait(botId);
+      deferredSignals.clear();
       for (const timer of idleTimers.values()) clearTimeout(timer);
       idleTimers.clear();
       for (const timer of holdTimers.values()) clearTimeout(timer);

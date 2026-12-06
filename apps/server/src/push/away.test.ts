@@ -105,7 +105,7 @@ test("with his web chat open nothing buzzes; once he leaves it, the phone hears 
   const notice = await fetch(`http://127.0.0.1:${port}/api/bots/inbox/messages/${finished.id}/notice`);
   expect(await notice.json()).toEqual({
     title: "inbox",
-    body: "(claude) Got it: Now the newsletters",
+    body: "Got it: Now the newsletters",
     face: expect.stringMatching(/\tdone$/),
     seq: itemAdded(finished.id),
     watching: false,
