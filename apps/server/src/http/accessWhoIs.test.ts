@@ -1,13 +1,17 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { generateKeyPairSync, randomBytes, sign as signChallenge } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { customFetch, exportJWK, generateKeyPair, type JWK, type JWTPayload, SignJWT } from "jose";
 import { createChitti } from "../app.ts";
+import { openDeviceStore } from "../devices/deviceStore.ts";
+import { testPasskey } from "../devices/webauthn.fixture.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "./server.ts";
-import { ACCESS_ASSERTION, cloudflareAccessWhoIs } from "./whoIs.ts";
+import { ACCESS_ASSERTION, cloudflareAccessWhoIs, tailscaleWhoIs, trustLocal, type WhoIs } from "./whoIs.ts";
 
 const publicHost = "chitti.example.test";
 const origin = `https://${publicHost}`;
@@ -192,37 +196,110 @@ test("the default JWKS cooldown bounds fetches during a flood of 50 unknown key 
   expect(requests).toHaveLength(1);
 });
 
-async function boot() {
+const trustTailnet: WhoIs = async () => ({ route: "tailscale", user: email });
+
+async function boot({
+  useAccess = true,
+  privateWhoIs = trustLocal,
+}: {
+  useAccess?: boolean;
+  privateWhoIs?: WhoIs;
+} = {}) {
   const key = await first;
   const { whoIs } = keysServer(key.jwk);
   const home = mkdtempSync(join(tmpdir(), "chitti-access-"));
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const chitti = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
+  const path = join(home, "web-devices.sqlite");
+  const devices = openDeviceStore(path, publicHost);
   const server = startHttp({
     port: 0,
     host: "127.0.0.1",
     webDist: join(home, "web"),
     version: "test",
     chitti,
-    whoIs: async () => null,
-    access: { publicHost, whoIs },
+    whoIs: privateWhoIs,
+    publicIngress: { devices, access: useAccess ? whoIs : null },
   });
   running.push(async () => {
-    server.stop(true);
+    await server.stop(true);
+    devices.close();
     await chitti.close();
     rmSync(home, { recursive: true, force: true });
   });
   expect(chitti.dispatch(crypto.randomUUID(), { type: "bot.create", id: "infra", about: "", apps: [] }).ok).toBe(true);
+  const headers: Record<string, string> = useAccess
+    ? { host: publicHost, [ACCESS_ASSERTION]: await sign(key), origin }
+    : { "x-chitti-public-origin": origin, origin };
+  const request = (path: string, init?: RequestInit) => fetch(new URL(path, server.url), init);
+  const settings = () => request("/api/devices");
+  const write = (path: string, data: object = {}, headers: Record<string, string> = {}, method = "POST") =>
+    request(path, {
+      method,
+      headers: { "x-chitti": "1", "content-type": "application/json", ...headers },
+      body: JSON.stringify(data),
+    });
+  const issue = async () => {
+    const response = await write("/api/devices");
+    expect(response.status).toBe(201);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    return (await response.json()) as { code: string; expiresAt: number; url: string };
+  };
+  const registration = (code: string, name = "My phone") =>
+    write("/api/device-auth/enroll/options", { code, name }, headers);
+  const beginSignIn = () => write("/api/device-auth/sign-in/options", {}, headers);
+  const enroll = async () => {
+    const { code } = await issue();
+    const options = await registration(code);
+    const passkey = testPasskey(origin);
+    const {
+      flow,
+      options: { challenge },
+    } = await readOptions(options);
+    const completed = await write(
+      "/api/device-auth/enroll/verify",
+      { flow, credential: passkey.register(challenge) },
+      headers,
+    );
+    return { passkey, code, cookie: await readCookie(completed) };
+  };
   return {
     chitti,
     server,
-    publicHeaders: { host: publicHost, [ACCESS_ASSERTION]: await sign(key), origin },
+    path,
+    headers,
+    request,
+    settings,
+    write,
+    issue,
+    registration,
+    beginSignIn,
+    enroll,
     accessHeaders: async (exp: number) => ({ host: publicHost, [ACCESS_ASSERTION]: await sign(key, { exp }), origin }),
+    publicHeaders: async (): Promise<Record<string, string>> => ({ ...headers, cookie: (await enroll()).cookie }),
   };
 }
 
+async function readOptions(response: Response) {
+  expect(response.status).toBe(200);
+  return (await response.json()) as { flow: string; options: { challenge: string } };
+}
+
+async function readCookie(response: Response) {
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ ok: true });
+  const header = response.headers.get("set-cookie") ?? "";
+  expect(
+    /^__Host-chitti_device=[A-Za-z0-9_-]{43}; Max-Age=2592000; Path=\/; HttpOnly; Secure; SameSite=Strict$/.test(
+      header,
+    ),
+  ).toBe(true);
+  return header.split(";")[0]!;
+}
+
 test("the public host authenticates the chat API, checks the HTTPS origin and prevents shared caching", async () => {
-  const { chitti, server, publicHeaders } = await boot();
+  const { chitti, server, publicHeaders: signIn } = await boot();
+  const publicHeaders = await signIn();
   const me = await fetch(new URL("/api/me", server.url), { headers: publicHeaders });
   expect(me.status).toBe(200);
   expect(await me.json()).toEqual({ user: email });
@@ -241,7 +318,7 @@ test("the public host authenticates the chat API, checks the HTTPS origin and pr
       403,
     );
   }
-  expect((await chat({ host: publicHost, [ACCESS_ASSERTION]: publicHeaders[ACCESS_ASSERTION] })).status).toBe(403);
+  expect((await chat({ host: publicHost, [ACCESS_ASSERTION]: publicHeaders[ACCESS_ASSERTION]! })).status).toBe(403);
   const turn = Promise.withResolvers<void>();
   const unsubscribe = chitti.log.subscribe((event) => {
     if (event.type === "turn.ended" && event.botId === "infra") turn.resolve();
@@ -262,7 +339,8 @@ test("the public host authenticates the chat API, checks the HTTPS origin and pr
 });
 
 test("Access blocks MCP, internal health, Kriyan setup and CDP while local bot MCP still works", async () => {
-  const { chitti, server, publicHeaders } = await boot();
+  const { chitti, server, publicHeaders: signIn } = await boot();
+  const publicHeaders = await signIn();
   const { token } = chitti.gateway.endpoint("infra");
   const mcp = (headers: Record<string, string> = {}) =>
     fetch(new URL("/mcp", server.url), {
@@ -272,7 +350,7 @@ test("Access blocks MCP, internal health, Kriyan setup and CDP while local bot M
     });
   expect((await mcp(publicHeaders)).status).toBe(403);
   expect((await mcp({ host: publicHost })).status).toBe(403);
-  expect((await mcp({ [ACCESS_ASSERTION]: publicHeaders[ACCESS_ASSERTION] })).status).toBe(403);
+  expect((await mcp({ [ACCESS_ASSERTION]: publicHeaders[ACCESS_ASSERTION]! })).status).toBe(403);
   const local = await mcp();
   expect(local.status).toBe(200);
   expect(((await local.json()) as { result: { tools: unknown[] } }).result.tools.length).toBeGreaterThan(0);
@@ -317,8 +395,16 @@ function upgrade(port: number, path: string, headers: Record<string, string>) {
   });
 }
 
+test("an Access assertion alone cannot read the API or upgrade the chat socket", async () => {
+  const { server, headers: publicHeaders } = await boot();
+  const me = await fetch(new URL("/api/me", server.url), { headers: publicHeaders });
+  expect(me.status).toBe(401);
+  expect(await upgrade(Number(server.url.port), "/ws", publicHeaders)).toBe("HTTP/1.1 401 Unauthorized");
+});
+
 test("public chat and screen WebSockets require a verified Access assertion and the HTTPS origin", async () => {
-  const { server, publicHeaders } = await boot();
+  const { server, publicHeaders: signIn } = await boot();
+  const publicHeaders = await signIn();
   const port = Number(server.url.port);
   for (const path of ["/ws", "/browser/infra", "/vnc"]) {
     expect(await upgrade(port, path, { host: publicHost, origin })).toBe("HTTP/1.1 403 Forbidden");
@@ -348,7 +434,8 @@ function connectSocket(port: number, path: string, headers: Record<string, strin
 }
 
 test("Usage records timing reports from an authenticated WebSocket under the Access route", async () => {
-  const { server, publicHeaders } = await boot();
+  const { server, publicHeaders: signIn } = await boot();
+  const publicHeaders = await signIn();
   const { socket, opened } = connectSocket(Number(server.url.port), "/ws", publicHeaders);
   await opened;
   const commandId = crypto.randomUUID();
@@ -372,9 +459,10 @@ test("Usage records timing reports from an authenticated WebSocket under the Acc
 });
 
 test("Access closes an open chat and browser WebSocket at token expiry with code 4401", async () => {
-  const { server, accessHeaders } = await boot();
+  const { server, accessHeaders, enroll } = await boot();
+  const { cookie } = await enroll();
   const expiresAt = Date.now() + 1_200;
-  const headers = await accessHeaders(expiresAt / 1000);
+  const headers = { ...(await accessHeaders(expiresAt / 1000)), cookie };
   const port = Number(server.url.port);
   const sockets = [connectSocket(port, "/ws", headers), connectSocket(port, "/browser/infra", headers)];
   await Promise.all(sockets.map(({ opened }) => opened));
@@ -383,10 +471,11 @@ test("Access closes an open chat and browser WebSocket at token expiry with code
 });
 
 test("Access limits WebSocket authorization to one hour even when the token is valid for longer", async () => {
-  const { server, accessHeaders } = await boot();
+  const { server, accessHeaders, enroll } = await boot();
+  const { cookie } = await enroll();
   const now = Date.now();
   setSystemTime(new Date(now));
-  const headers = await accessHeaders(Math.floor(now / 1000) + 7200);
+  const headers = { ...(await accessHeaders(Math.floor(now / 1000) + 7200)), cookie };
   const { socket, opened, closed } = connectSocket(Number(server.url.port), "/ws", headers);
   await opened;
   setSystemTime(new Date(now + 60 * 60 * 1000 + 1));
@@ -395,9 +484,366 @@ test("Access limits WebSocket authorization to one hour even when the token is v
 });
 
 test("Access clock tolerance does not let an expired assertion open a WebSocket", async () => {
-  const { server, accessHeaders } = await boot();
-  const headers = await accessHeaders(Math.floor(Date.now() / 1000) - 10);
+  const { server, accessHeaders, enroll } = await boot();
+  const { cookie } = await enroll();
+  const headers = { ...(await accessHeaders(Math.floor(Date.now() / 1000) - 10)), cookie };
   const me = await fetch(new URL("/api/me", server.url), { headers });
   expect(me.status).toBe(200);
   expect(await upgrade(Number(server.url.port), "/ws", headers)).toBe("HTTP/1.1 403 Forbidden");
+});
+
+test("only trusted sessions can issue an enrollment code", async () => {
+  const untrusted = await boot({ useAccess: false, privateWhoIs: tailscaleWhoIs(0) });
+  const { token } = untrusted.chitti.gateway.endpoint("infra");
+  expect((await untrusted.write("/api/devices", {}, { origin, authorization: `Bearer ${token}` })).status).toBe(401);
+  expect((await untrusted.write("/api/devices", {}, { origin, "tailscale-user-login": email })).status).toBe(401);
+  const access = await boot();
+  expect((await access.write("/api/devices", {}, access.headers)).status).toBe(401);
+  expect((await access.write("/api/devices", {}, await access.publicHeaders())).status).toBe(403);
+  const trusted = await boot({ privateWhoIs: trustTailnet });
+  const start = Date.now();
+  const code = await trusted.issue();
+  expect(code.expiresAt).toBeGreaterThanOrEqual(start + 600_000);
+  expect(code.url.startsWith(`${origin}/device-sign-in#code=`)).toBe(true);
+});
+
+test("a code expires at ten minutes even when a browser already started enrollment", async () => {
+  const start = Date.now();
+  setSystemTime(new Date(start));
+  const { issue, registration, write, headers } = await boot({ useAccess: false });
+  const { code, expiresAt } = await issue();
+  expect(expiresAt).toBe(start + 600_000);
+  setSystemTime(new Date(expiresAt - 1));
+  const { flow, options } = await readOptions(await registration(code));
+  setSystemTime(new Date(expiresAt));
+  const credential = testPasskey(origin).register(options.challenge);
+  expect((await write("/api/device-auth/enroll/verify", { flow, credential }, headers)).status).toBe(401);
+  expect((await registration(code)).status).toBe(401);
+});
+
+test("only one enrollment can redeem a code, including concurrent verifications", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  const { issue, registration, write, headers, settings } = await boot({ useAccess: false });
+  const { code } = await issue();
+  const starts = await Promise.all(
+    ["My phone", "Second phone"].map(async (name) => readOptions(await registration(code, name))),
+  );
+  const results = await Promise.all(
+    starts.map(({ flow, options }) =>
+      write(
+        "/api/device-auth/enroll/verify",
+        { flow, credential: testPasskey(origin).register(options.challenge) },
+        headers,
+      ),
+    ),
+  );
+  expect(results.map((r) => r.status).sort()).toEqual([200, 401]);
+  expect((await registration(code)).status).toBe(401);
+  const { devices, canEnroll } = await (await settings()).json();
+  const name = results[0]!.ok ? "My phone" : "Second phone";
+  expect(canEnroll).toBe(true);
+  expect(devices).toEqual([{ id: devices[0].id, name, route: "public", addedAt: now, lastUsedAt: now }]);
+});
+
+test("a returning device needs a fresh verified assertion and cannot regress its counter", async () => {
+  const { enroll, beginSignIn, write, headers, request } = await boot({ useAccess: false });
+  const { passkey } = await enroll();
+  const verify = (flow: string, credential: ReturnType<typeof passkey.assert>) =>
+    write("/api/device-auth/sign-in/verify", { flow, credential }, headers);
+  const first = await readOptions(await beginSignIn());
+  const good = passkey.assert(first.options.challenge, 3);
+  const cookie = await readCookie(await verify(first.flow, good));
+  expect((await request("/api/me", { headers: { ...headers, cookie } })).status).toBe(200);
+  expect((await verify(first.flow, good)).status).toBe(401);
+  const second = await readOptions(await beginSignIn());
+  const rejected = await verify(second.flow, passkey.assert(second.options.challenge, 2));
+  expect(rejected.status).toBe(401);
+  expect(rejected.headers.get("set-cookie")).toBeNull();
+  const unverified = await readOptions(await beginSignIn());
+  expect((await verify(unverified.flow, passkey.assert(unverified.options.challenge, 4, false))).status).toBe(401);
+});
+
+test("the public Worker path requires a device for API, shell, chat and screen and blocks private routes", async () => {
+  const { server, request, headers, write } = await boot({ useAccess: false, privateWhoIs: async () => null });
+  const unauthorized = await request("/api/state", { headers });
+  expect(unauthorized.status).toBe(401);
+  expect(unauthorized.headers.get("cache-control")).toBe("no-store");
+  expect((await request("/api/me")).status).toBe(401);
+  expect((await request("/", { headers })).status).toBe(401);
+  const page = await request("/b/infra", { headers: { ...headers, "sec-fetch-mode": "navigate" }, redirect: "manual" });
+  expect(page.status).toBe(303);
+  expect(page.headers.get("location")).toBe("/device-sign-in?next=%2Fb%2Finfra");
+  for (const path of ["/ws", "/browser/infra", "/vnc"])
+    expect(await upgrade(Number(server.url.port), path, { ...headers, host: publicHost })).toBe(
+      "HTTP/1.1 401 Unauthorized",
+    );
+  for (const path of ["/mcp", "/mcp/t3", "/api/health", "/api/kriyan/callback", "/api/browsers/infra/cdp/json/version"])
+    expect((await request(path, { headers })).status).toBe(403);
+  expect((await request("/api/health")).status).toBe(200);
+  expect(
+    (await write("/api/device-auth/sign-in/options", {}, { ...headers, origin: "https://wrong.example.test" })).status,
+  ).toBe(403);
+});
+
+test("a mismatched Worker origin header is ignored on a trusted request", async () => {
+  const { request, headers } = await boot({ useAccess: false, privateWhoIs: trustTailnet });
+  const me = await request("/api/me", { headers: { "x-chitti-public-origin": "https://wrong.example.test" } });
+  expect(me.status).toBe(200);
+  expect(await me.json()).toEqual({ user: email });
+  expect((await request("/api/me", { headers })).status).toBe(401);
+});
+
+test("a removed Access device loses HTTP and all open sockets, with its removal in the audit log", async () => {
+  const { server, headers, enroll, settings, write, request, path } = await boot();
+  const { cookie, passkey } = await enroll();
+  const authenticated = { ...headers, cookie };
+  const { flow, options } = await readOptions(await write("/api/device-auth/sign-in/options", {}, headers));
+  const freshCookie = await readCookie(
+    await write("/api/device-auth/sign-in/verify", { flow, credential: passkey.assert(options.challenge, 1) }, headers),
+  );
+  const sockets = [
+    connectSocket(Number(server.url.port), "/ws", authenticated),
+    connectSocket(Number(server.url.port), "/browser/infra", { ...headers, cookie: freshCookie }),
+  ];
+  await Promise.all(sockets.map(({ opened }) => opened));
+  const {
+    devices: [device],
+  } = await (await settings()).json();
+  expect((await request("/api/me", { headers: { host: publicHost, origin, cookie } })).status).toBe(403);
+  expect((await write(`/api/devices/${device.id}`, {}, {}, "DELETE")).status).toBe(204);
+  expect(await Promise.all(sockets.map(({ closed }) => closed))).toEqual([4403, 4403]);
+  for (const cookie of [authenticated.cookie, freshCookie]) {
+    expect((await request("/api/me", { headers: { ...headers, cookie } })).status).toBe(401);
+    expect(await upgrade(Number(server.url.port), "/ws", { ...headers, cookie })).toBe("HTTP/1.1 401 Unauthorized");
+  }
+  expect(await (await settings()).json()).toEqual({ canEnroll: true, devices: [] });
+  using audit = new Database(path, { readonly: true });
+  expect(audit.query("SELECT type, deviceId FROM device_events ORDER BY seq").all()).toEqual(
+    ["device.enrolled", "device.signed-in", "device.signed-in", "device.removed"].map((type) => ({
+      type,
+      deviceId: device.id,
+    })),
+  );
+});
+
+test("a device session slides on use and expires after 30 idle days", async () => {
+  const { headers, enroll, request } = await boot({ useAccess: false });
+  const now = Date.now();
+  const days = (n: number) => 86_400_000 * n;
+  setSystemTime(new Date(now));
+  const { cookie } = await enroll();
+  const me = () => request("/api/me", { headers: { ...headers, cookie } });
+  setSystemTime(new Date(now + days(29)));
+  expect((await me()).status).toBe(200);
+  setSystemTime(new Date(now + days(59)));
+  expect((await me()).status).toBe(401);
+});
+
+test("public authentication is limited by the Worker IP and by a global cap", async () => {
+  const { headers, write } = await boot({ useAccess: false });
+  const attempt = (ip: string) =>
+    write(
+      "/api/device-auth/enroll/options",
+      { code: "WRONG", name: "My phone" },
+      {
+        ...headers,
+        "x-chitti-client-ip": ip,
+        "cf-connecting-ip": "203.0.113.99",
+      },
+    );
+  const start = Date.now();
+  setSystemTime(new Date(start));
+  for (let ip = 1; ip <= 15; ip++) {
+    for (let count = 0; count < 20; count++) expect((await attempt(`192.0.2.${ip}`)).status).toBe(401);
+    const limited = await attempt(`192.0.2.${ip}`);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("60");
+  }
+  expect((await attempt("192.0.2.16")).status).toBe(429);
+  setSystemTime(new Date(start + 60_000));
+  expect((await attempt("192.0.2.16")).status).toBe(401);
+});
+
+async function nativeFixture() {
+  const app = await boot({ useAccess: false });
+  const headers = { "x-chitti-public-origin": origin, "content-type": "application/json" };
+  const post = (path: string, body: unknown) =>
+    app.request(`/api/devices/native/${path}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+  const key = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const publicKey = key.publicKey.export({ format: "der", type: "spki" }).toString("base64");
+  const prove = (challenge: string) =>
+    signChallenge("sha256", Buffer.from(challenge, "base64"), key.privateKey).toString("base64");
+  const enroll = async (code: string) => {
+    const response = await post("enrol", { code, name: "My Pixel", publicKey });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("set-cookie")).toBeNull();
+    return (await response.json()) as { deviceId: string };
+  };
+  const challenge = async (deviceId: string) => {
+    const response = await post("challenge", { deviceId });
+    expect(response.status).toBe(200);
+    return (await response.json()) as { challenge: string; expiresAt: number };
+  };
+  return { ...app, headers, post, publicKey, prove, enroll, challenge };
+}
+
+async function nativeError(response: Response, error: string) {
+  expect(response.status).toBe(401);
+  expect(await response.json()).toEqual({ error });
+}
+
+test("native enrollment validates the P-256 SPKI and consumes the shared enrollment code once", async () => {
+  const native = await nativeFixture();
+  const { code } = await native.issue();
+  const other = generateKeyPairSync("ec", { namedCurve: "secp384r1" }).publicKey;
+  const publicKey = other.export({ format: "der", type: "spki" }).toString("base64");
+  expect((await native.post("enrol", { code, name: "My Pixel", publicKey })).status).toBe(400);
+  const { deviceId } = await native.enroll(code);
+  expect(deviceId).toMatch(/^[0-9a-f-]{36}$/);
+  await nativeError(
+    await native.post("enrol", { code, name: "My Pixel", publicKey: native.publicKey }),
+    "code_invalid",
+  );
+  expect((await native.registration(code)).status).toBe(401);
+  const { devices } = await (await native.settings()).json();
+  expect(devices).toEqual([
+    {
+      id: deviceId,
+      name: "My Pixel",
+      route: "android",
+      addedAt: devices[0].addedAt,
+      lastUsedAt: devices[0].addedAt,
+    },
+  ]);
+
+  const { code: expired, expiresAt } = await native.issue();
+  setSystemTime(new Date(expiresAt));
+  await nativeError(
+    await native.post("enrol", { code: expired, name: "My Pixel", publicKey: native.publicKey }),
+    "code_invalid",
+  );
+});
+
+test("native sign-in rejects wrong, expired and spent challenges and bad signatures", async () => {
+  const native = await nativeFixture();
+  const { deviceId } = await native.enroll((await native.issue()).code);
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  const current = await native.challenge(deviceId);
+  expect(current.expiresAt).toBe(now + 60_000);
+  expect(Buffer.from(current.challenge, "base64").length).toBe(32);
+  const badChallenge = randomBytes(32).toString("base64");
+  await nativeError(
+    await native.post("session", { deviceId, challenge: badChallenge, signature: native.prove(badChallenge) }),
+    "challenge_invalid",
+  );
+  const anotherKey = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey;
+  const badSignature = signChallenge("sha256", Buffer.from(current.challenge, "base64"), anotherKey).toString("base64");
+  await nativeError(
+    await native.post("session", { deviceId, challenge: current.challenge, signature: badSignature }),
+    "signature_invalid",
+  );
+  await nativeError(
+    await native.post("session", {
+      deviceId,
+      challenge: current.challenge,
+      signature: native.prove(current.challenge),
+    }),
+    "challenge_invalid",
+  );
+
+  const expired = await native.challenge(deviceId);
+  setSystemTime(new Date(expired.expiresAt));
+  await nativeError(
+    await native.post("session", {
+      deviceId,
+      challenge: expired.challenge,
+      signature: native.prove(expired.challenge),
+    }),
+    "challenge_invalid",
+  );
+  const currentAgain = await native.challenge(deviceId);
+  const proof = { deviceId, challenge: currentAgain.challenge, signature: native.prove(currentAgain.challenge) };
+  const session = await native.post("session", proof);
+  expect(session.status).toBe(200);
+  expect(session.headers.get("set-cookie")).toBeNull();
+  const { token, expiresAt } = await session.json();
+  expect(typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token)).toBe(true);
+  expect(expiresAt).toBe(Date.now() + 30 * 86_400_000);
+  await nativeError(await native.post("session", proof), "challenge_invalid");
+  const headers = { ...native.headers, "x-chitti-device": token };
+  expect((await native.request("/api/me", { headers })).status).toBe(200);
+  expect(
+    (await native.request("/api/me", { headers: { ...native.headers, cookie: `__Host-chitti_device=${token}` } }))
+      .status,
+  ).toBe(401);
+  setSystemTime(new Date(expiresAt));
+  await nativeError(await native.request("/api/me", { headers }), "session_expired");
+});
+
+test("native device removal revokes its token, open socket, pending challenge and push registration", async () => {
+  const native = await nativeFixture();
+  const { deviceId } = await native.enroll((await native.issue()).code);
+  const current = await native.challenge(deviceId);
+  const session = await native.post("session", {
+    deviceId,
+    challenge: current.challenge,
+    signature: native.prove(current.challenge),
+  });
+  expect(session.status).toBe(200);
+  const { token } = await session.json();
+  const headers = { ...native.headers, "x-chitti-device": token };
+  await nativeError(
+    await native.request("/api/me", { headers: { ...headers, "x-chitti-device": "invalid" } }),
+    "session_expired",
+  );
+  const { socket, opened, closed } = connectSocket(Number(native.server.url.port), "/ws", headers);
+  await opened;
+  const device = { id: deviceId, name: "My Pixel", platform: "android", pushToken: "synthetic-registration" };
+  async function register(id: string) {
+    const commandId = crypto.randomUUID();
+    const receipt = new Promise(
+      (resolve) =>
+        (socket.onmessage = (event) => {
+          const message = JSON.parse(String(event.data));
+          if (message.type === "receipt" && message.receipt.commandId === commandId) resolve(message.receipt);
+        }),
+    );
+    socket.send(
+      JSON.stringify({ type: "command", commandId, command: { type: "device.register", device: { ...device, id } } }),
+    );
+    return { commandId, receipt: await receipt };
+  }
+  const wrong = await register(crypto.randomUUID());
+  expect(wrong.receipt).toEqual({
+    commandId: wrong.commandId,
+    ok: false,
+    error: "Register push using the enrolled Android device ID.",
+  });
+  const registered = await register(deviceId);
+  expect(registered.receipt).toEqual({ commandId: registered.commandId, ok: true });
+  expect(native.chitti.log.state().devices[deviceId]).toMatchObject(device);
+
+  const pending = await native.challenge(deviceId);
+  expect((await native.write(`/api/devices/${deviceId}`, {}, {}, "DELETE")).status).toBe(204);
+  expect(await closed).toBe(4403);
+  expect(native.chitti.log.state().devices[deviceId]).toBeUndefined();
+  await nativeError(await native.request("/api/me", { headers }), "device_removed");
+  await nativeError(await native.post("challenge", { deviceId }), "device_removed");
+  await nativeError(
+    await native.post("session", {
+      deviceId,
+      challenge: pending.challenge,
+      signature: native.prove(pending.challenge),
+    }),
+    "device_removed",
+  );
+  expect(await upgrade(Number(native.server.url.port), "/ws", { ...headers, host: publicHost })).toBe(
+    "HTTP/1.1 401 Unauthorized",
+  );
 });

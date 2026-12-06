@@ -207,7 +207,7 @@ export function timingGroups(summaries: TimingSummary[]) {
     if (group) group.summaries.push(row);
     else {
       const client = row.client === "android" ? "Android" : "Web";
-      const route = { local: "Local", tailscale: "Tailscale", access: "Access" }[row.route];
+      const route = { local: "Local", tailscale: "Tailscale", access: "Access", public: "Public link" }[row.route];
       groups.set(key, { label: `${client} · ${route}`, summaries: [row] });
     }
   }

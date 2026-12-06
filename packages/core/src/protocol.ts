@@ -869,7 +869,63 @@ export type CallReply = { ok: true; callId: string; sdp: string } | { ok: false;
 export const TimingClient = z.enum(["web", "android"]);
 export type TimingClient = z.infer<typeof TimingClient>;
 
-export const TimingRoute = z.enum(["local", "tailscale", "access"]);
+export const DEVICE_SIGN_IN_PATH = "/device-sign-in";
+export const DEVICE_REMOVED_CODE = 4403;
+export const NATIVE_DEVICE_HEADER = "x-chitti-device";
+
+export const WebDevice = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  route: z.enum(["access", "public", "android"]),
+  addedAt: z.number(),
+  lastUsedAt: z.number(),
+});
+export const WebDevices = z.object({ canEnroll: z.boolean(), devices: z.array(WebDevice) });
+export const DeviceEnrollmentCode = z.object({ code: z.string(), expiresAt: z.number(), url: z.url() });
+export const DeviceEnrollment = z.object({ code: z.string().max(64), name: z.string().trim().min(1).max(60) });
+
+export const NativeDeviceEnrol = DeviceEnrollment.extend({ publicKey: z.base64().max(256) });
+export const NativeDeviceEnrolled = z.object({ deviceId: z.uuid() });
+export const NativeDeviceChallengeRequest = NativeDeviceEnrolled;
+export const NativeDeviceChallenge = z.object({ challenge: z.base64().length(44), expiresAt: z.number() });
+export const NativeDeviceSessionRequest = NativeDeviceChallengeRequest.extend({
+  challenge: NativeDeviceChallenge.shape.challenge,
+  signature: z.base64().max(128),
+});
+export const NativeDeviceAuthError = z.object({
+  error: z.enum(["code_invalid", "challenge_invalid", "device_removed", "signature_invalid", "session_expired"]),
+});
+export const NativeDeviceSession = z.object({ token: z.base64url().length(43), expiresAt: z.number() });
+
+const deviceCredential = z.object({
+  id: z.base64url(),
+  rawId: z.base64url(),
+  clientExtensionResults: z.object({}).loose(),
+  type: z.literal("public-key"),
+});
+export const DeviceRegistrationProof = z.object({
+  flow: z.uuid(),
+  credential: deviceCredential.extend({
+    response: z.object({
+      clientDataJSON: z.base64url(),
+      attestationObject: z.base64url(),
+      transports: z.array(z.string()).optional(),
+    }),
+  }),
+});
+export const DeviceAssertionProof = z.object({
+  flow: z.uuid(),
+  credential: deviceCredential.extend({
+    response: z.object({
+      clientDataJSON: z.base64url(),
+      authenticatorData: z.base64url(),
+      signature: z.base64url(),
+      userHandle: z.base64url().optional(),
+    }),
+  }),
+});
+
+export const TimingRoute = z.enum(["local", "tailscale", "access", "public"]);
 export type TimingRoute = z.infer<typeof TimingRoute>;
 
 export const TimingSpan = z.enum([

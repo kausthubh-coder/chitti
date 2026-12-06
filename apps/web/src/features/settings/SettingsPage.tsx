@@ -6,6 +6,7 @@ import { setBubbles, useBubbles } from "../../lib/glass";
 import { navigate } from "../../lib/router";
 import { client, useChitti, useNow } from "../../lib/store";
 import { setTheme, type ThemeChoice, useTheme } from "../../lib/theme";
+import { WebDevices } from "../devices/WebDevices";
 import { PAGES } from "../pages";
 import { isTab } from "../phone/Dock";
 
@@ -27,6 +28,7 @@ function Devices() {
   return (
     <div className="sec">
       <h3>Devices</h3>
+      <WebDevices />
       <div className="panel">
         {devices.map((d) => {
           const seen = stampLabel(d.at, now);
@@ -61,7 +63,7 @@ function Devices() {
             </div>
           );
         })}
-        {devices.length ? null : <p className="meta pad">None yet. Open Chitti on your Android phone to add it.</p>}
+        {devices.length ? null : <p className="meta pad">No Android app devices yet.</p>}
       </div>
     </div>
   );
