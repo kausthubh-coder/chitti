@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppState, Card, CardValues, ChatItemOf, ServerMessage } from "@chitti/core/protocol";
@@ -40,6 +40,7 @@ function bootWith<H extends { codex: Heard; claude: Heard }>(
   const chitti = createChitti({
     home,
     toolsBaseUrl: `http://127.0.0.1:${port}`,
+    sharedSkills: join(home, "shared-skills"),
     harnesses,
     compactAfterMs,
     holdReportsMs,
@@ -1668,6 +1669,38 @@ test("a Claude outage continues through Astra and Sol, including follow-up messa
   expect(codex.requests[2]!.model).toBe("gpt-6-astra");
   expect(chitti.log.state().bots.research!.sessions.codex!.session).not.toBe(codex.requests[2]!.session);
 });
+
+test.each(["claude", "codex"] as const)(
+  "a typed skill reaches the %s manager and stays typed in chat",
+  async (name) => {
+    const manager = new FakeHarness(name, 5);
+    const { port, home, chitti } = bootWith({
+      claude: name === "claude" ? manager : new OutageHarness("claude"),
+      codex: name === "codex" ? manager : new FakeHarness("codex", 5),
+    });
+    const library = join(home, "shared-skills", "poteto-mode");
+    mkdirSync(library, { recursive: true });
+    writeFileSync(
+      join(library, "SKILL.md"),
+      "---\ndescription: Engineering guidance.\ndisable-model-invocation: true\n---\n",
+    );
+    await dispatchOverHttp(port, { type: "bot.create", id: "cto", about: "", skills: ["poteto-mode"] });
+    const text = "/poteto-mode fix the login bug";
+    await dispatchOverHttp(port, { type: "chat.send", botId: "cto", text });
+    await fallbackWaitFor(() => manager.heard.length === 1 && !chitti.log.state().bots.cto!.turn);
+    expect(manager.heard[0]).toStartWith("Read and follow `.agents/skills/poteto-mode/SKILL.md`");
+    expect(manager.heard[0]).toContain(text);
+    expect(chitti.log.state().bots.cto!.items.find((item) => item.kind === "user")?.text).toBe(text);
+    const skills = await fetch(`http://127.0.0.1:${port}/api/bots/cto/skills`).then((response) => response.json());
+    expect(skills).toEqual(["calls", "cards", "memory", "messages", "phone", "poteto-mode", "workers"]);
+
+    await dispatchOverHttp(port, { type: "bot.update", botId: "cto", patch: { skills: [] } });
+    await dispatchOverHttp(port, { type: "chat.send", botId: "cto", text });
+    await fallbackWaitFor(() => manager.heard.length === 2 && !chitti.log.state().bots.cto!.turn);
+    expect(manager.heard[1]).toContain(text);
+    expect(manager.heard[1]).not.toContain("Read and follow");
+  },
+);
 
 async function fallbackWaitFor(ready: () => boolean) {
   const deadline = Date.now() + 3000;

@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,6 +17,7 @@ import {
   BUILT_IN_SKILLS,
   builtInSkillNames,
   ensureBotFolder,
+  listSharedSkills,
   OWN_NOTES_HEADING,
   PLUGIN_SKILLS,
   TEMPLATES,
@@ -80,6 +82,66 @@ test("every bot gets Chitti's built-in skills, kept as written and tidied when o
   );
   expect(existsSync(join(skills, "old-built-in"))).toBe(false);
   expect(readFileSync(join(skills, "its-own", "SKILL.md"), "utf8")).toBe("# the bot's own");
+});
+
+test("a bot replaces stale skill links and keeps skills it wrote", () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-folder-"));
+  const shared = join(home, "shared");
+  const dir = ensureBotFolder(home, bot);
+  const skills = join(dir, ".agents", "skills");
+  const vendor = join(dir, "vendor", "poteto-mode");
+  for (const [folder, text] of [
+    [join(shared, "poteto-mode"), "# library"],
+    [vendor, "# old vendor copy"],
+    [join(skills, "mine"), "# bot's own"],
+  ] as const) {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "SKILL.md"), text);
+  }
+  symlinkSync("../../vendor/poteto-mode", join(skills, "poteto-mode"));
+  symlinkSync(vendor, join(skills, "unselected"));
+  symlinkSync(join(shared, "missing"), join(skills, "broken"));
+
+  ensureBotFolder(home, { ...bot, skills: ["poteto-mode"] }, shared);
+  expect(readdirSync(skills).sort()).toEqual([...builtInSkillNames(), "mine", "poteto-mode"].sort());
+  expect(readlinkSync(join(skills, "poteto-mode"))).toBe(join(shared, "poteto-mode"));
+  expect(readFileSync(join(skills, "poteto-mode", "SKILL.md"), "utf8")).toBe("# library");
+  expect(readFileSync(join(skills, "mine", "SKILL.md"), "utf8")).toBe("# bot's own");
+  expect(readFileSync(join(vendor, "SKILL.md"), "utf8")).toBe("# old vendor copy");
+
+  ensureBotFolder(home, bot);
+  expect(readdirSync(skills).sort()).toEqual([...builtInSkillNames(), "mine"].sort());
+});
+
+test("the shared library lists descriptions, typed-only skills and their bundled skill names", () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-folder-"));
+  const shared = join(home, "shared");
+  const poteto = join(home, "library", "poteto-mode");
+  mkdirSync(join(shared, "ordinary"), { recursive: true });
+  mkdirSync(join(shared, "empty"));
+  writeFileSync(join(shared, "ordinary", "SKILL.md"), "---\ndescription: A general skill. More details.\n---\n");
+  for (const name of ["architect", "poteto-mode", "swarm"]) {
+    const leaf = join(poteto, "references", "pstack", "skills", name);
+    mkdirSync(leaf, { recursive: true });
+    writeFileSync(join(leaf, "REFERENCE.md"), `# ${name}`);
+  }
+  writeFileSync(join(poteto, "references", "pstack", "README.md"), "# pstack");
+  writeFileSync(
+    join(poteto, "SKILL.md"),
+    "---\r\ndescription: >-\r\n  Engineering guidance\r\n  for your bots. An extra sentence.\r\ndisable-model-invocation: true\r\n---\r\n# poteto\r\n",
+  );
+  symlinkSync(poteto, join(shared, "poteto-mode"));
+
+  expect(listSharedSkills(shared)).toEqual([
+    { name: "ordinary", description: "A general skill.", typedOnly: false, bundledSkills: [] },
+    {
+      name: "poteto-mode",
+      description: "Engineering guidance for your bots.",
+      typedOnly: true,
+      bundledSkills: ["architect", "swarm"],
+    },
+  ]);
+  expect(listSharedSkills(join(home, "missing"))).toEqual([]);
 });
 
 test("a bot made from a template gets the template's instructions, refreshed when the template changes", () => {

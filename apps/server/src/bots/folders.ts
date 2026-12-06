@@ -12,9 +12,10 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { botMayUsePlugin, PLUGINS } from "@chitti/core/plugins.logic";
-import type { Bot } from "@chitti/core/protocol";
+import type { Bot, SharedSkill } from "@chitti/core/protocol";
+import { parseSkillInvocation } from "./skillInvocation.logic.ts";
 
 export const botsRoot = (home: string) => join(home, "bots");
 export const TEMPLATES = join(import.meta.dir, "templates");
@@ -62,7 +63,7 @@ export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | n
     ...(bot.template ? [join(TEMPLATES, bot.template, "skills")] : []),
     ...PLUGINS.filter((p) => botMayUsePlugin(bot.apps, p.id)).map((p) => join(PLUGIN_SKILLS, p.id)),
   ]);
-  if (sharedSkills) linkSharedSkills(skills, sharedSkills, bot.skills);
+  linkSharedSkills(skills, sharedSkills, bot.skills);
   return dir;
 }
 
@@ -70,24 +71,39 @@ export function builtInSkillNames(): string[] {
   return skillNames(BUILT_IN_SKILLS);
 }
 
-function skillNames(from: string): string[] {
-  if (!existsSync(from)) return [];
+export function botSkillNames(cwd: string): string[] {
+  return skillNames(join(cwd, ".agents", "skills"), true);
+}
+
+export function installedSkillInvocation(cwd: string, text: string) {
+  const invocation = parseSkillInvocation(text);
+  return invocation && botSkillNames(cwd).includes(invocation.name) ? invocation : null;
+}
+
+function hasSkill(dir: string) {
+  return statSync(join(dir, "SKILL.md"), { throwIfNoEntry: false })?.isFile() ?? false;
+}
+
+function skillNames(from: string | null, includeLinks = false): string[] {
+  if (!from || !existsSync(from)) return [];
   return readdirSync(from, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && existsSync(join(from, d.name, "SKILL.md")))
+    .filter((d) => (d.isDirectory() || (includeLinks && d.isSymbolicLink())) && hasSkill(join(from, d.name)))
     .map((d) => d.name)
     .sort();
 }
 
 function copyChittiSkills(into: string, sources: readonly string[]) {
-  const skills = sources.flatMap((from) => skillNames(from).map((name) => ({ name, from: join(from, name) })));
-  for (const name of readdirSync(into)) {
-    const path = join(into, name);
-    if (!skills.some((skill) => skill.name === name) && existsSync(join(path, BUILT_IN_MARK)))
+  const skills = new Map(sources.flatMap((from) => skillNames(from).map((name) => [name, join(from, name)] as const)));
+  for (const entry of readdirSync(into, { withFileTypes: true })) {
+    const path = join(into, entry.name);
+    if (entry.isDirectory() && !skills.has(entry.name) && existsSync(join(path, BUILT_IN_MARK)))
       rmSync(path, { recursive: true, force: true });
   }
-  for (const { name, from } of skills) {
+  for (const [name, from] of skills) {
     const to = join(into, name);
-    if (isLink(to)) unlinkSync(to);
+    const existing = lstatSync(to, { throwIfNoEntry: false });
+    if (existing?.isSymbolicLink()) unlinkSync(to);
+    if (existing?.isDirectory() && !existsSync(join(to, BUILT_IN_MARK))) continue;
     if (sameFiles(from, to)) continue;
     rmSync(to, { recursive: true, force: true });
     cpSync(from, to, { recursive: true });
@@ -105,42 +121,62 @@ function sameFiles(from: string, to: string) {
   });
 }
 
-function linkSharedSkills(into: string, from: string, chosen: readonly string[]) {
-  const shared = existsSync(from)
-    ? readdirSync(from, { withFileTypes: true }).filter(
-        (d) =>
-          chosen.includes(d.name) &&
-          (d.isDirectory() || d.isSymbolicLink()) &&
-          existsSync(join(from, d.name, "SKILL.md")),
-      )
-    : [];
-  const wanted = new Set(shared.map((d) => d.name));
-  for (const name of readdirSync(into)) {
+function linkSharedSkills(into: string, from: string | null, chosen: readonly string[]) {
+  const wanted = new Map<string, string>();
+  if (from && chosen.length) {
+    for (const name of skillNames(from, true)) if (chosen.includes(name)) wanted.set(name, resolve(from, name));
+  }
+  for (const entry of readdirSync(into, { withFileTypes: true })) {
+    if (!entry.isSymbolicLink()) continue;
+    const path = join(into, entry.name);
+    if (readlinkSync(path) !== wanted.get(entry.name)) unlinkSync(path);
+  }
+  for (const [name, target] of wanted) {
     const path = join(into, name);
-    if (lstatSync(path).isSymbolicLink() && readlinkSync(path).startsWith(from) && !wanted.has(name)) unlinkSync(path);
-  }
-  for (const d of shared) {
-    const link = join(into, d.name);
-    if (!existsSync(link) && !isLink(link)) symlinkSync(join(from, d.name), link);
+    if (!lstatSync(path, { throwIfNoEntry: false })) symlinkSync(target, path);
   }
 }
 
-function isLink(path: string) {
+function skillFrontmatter(dir: string): Record<string, unknown> {
+  const text = readFileSync(join(dir, "SKILL.md"), "utf8");
+  const frontmatter = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)^---[ \t]*\r?$/m.exec(text);
+  if (frontmatter?.index !== 0) return {};
   try {
-    return lstatSync(path).isSymbolicLink();
+    const data = Bun.YAML.parse(frontmatter[1]!);
+    return data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
   } catch {
-    return false;
+    return {};
   }
 }
 
-export function listSharedSkills(from: string | null): { name: string; description: string }[] {
-  if (!from || !existsSync(from)) return [];
-  return readdirSync(from, { withFileTypes: true })
-    .filter((d) => (d.isDirectory() || d.isSymbolicLink()) && existsSync(join(from, d.name, "SKILL.md")))
-    .map((d) => {
-      const text = readFileSync(join(from, d.name, "SKILL.md"), "utf8");
-      const description = /^description:\s*["']?(.*?)["']?\s*$/m.exec(text)?.[1] ?? "";
-      return { name: d.name, description: description.split(/(?<=\.)\s/)[0] ?? "" };
-    })
-    .sort((a, b) => a.name.localeCompare(b.name));
+function bundledSkillNames(dir: string, wrapper: string): string[] {
+  const references = join(dir, "references");
+  if (!statSync(references, { throwIfNoEntry: false })?.isDirectory()) return [];
+  const names = new Set<string>();
+  for (const file of readdirSync(references, { recursive: true }) as string[]) {
+    const [filename, name, parent] = file.split(sep).reverse();
+    if (parent === "skills" && name && name !== wrapper && (filename === "REFERENCE.md" || filename === "SKILL.md"))
+      names.add(name);
+  }
+  return [...names].sort();
+}
+
+export function listSharedSkills(from: string | null): SharedSkill[] {
+  if (!from) return [];
+  return skillNames(from, true).map((name) => {
+    const dir = join(from, name);
+    const { description, "disable-model-invocation": typedOnly } = skillFrontmatter(dir);
+    return {
+      name,
+      description:
+        typeof description === "string"
+          ? (description
+              .trim()
+              .replace(/\s+/g, " ")
+              .split(/(?<=\.) /)[0] ?? "")
+          : "",
+      typedOnly: typedOnly === true,
+      bundledSkills: bundledSkillNames(dir, name),
+    };
+  });
 }

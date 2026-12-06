@@ -16,7 +16,7 @@ import type { Leases } from "../leases/leases.ts";
 import { memoryBlock } from "../memory/memory.logic.ts";
 import type { ToolRole } from "../tools/gateway.ts";
 import { startReply } from "../usage/timings.logic.ts";
-import { ensureBotFolder } from "./folders.ts";
+import { botFolder, ensureBotFolder, installedSkillInvocation } from "./folders.ts";
 import { handoff, managerInstructions, workerInstructions } from "./instructions.logic.ts";
 import {
   atLimit,
@@ -179,8 +179,11 @@ export function createRunner(deps: RunnerDeps) {
     if (manager) {
       if (typeof message !== "string") return;
       const text = message;
+      const source = itemId ? log.state().bots[botId]?.items.findLast((i) => i.id === itemId) : null;
       const steered =
-        !manager.controller.signal.aborted && manager.session
+        !manager.controller.signal.aborted &&
+        manager.session &&
+        !(source?.kind === "user" && installedSkillInvocation(botFolder(deps.home, botId), source.text))
           ? await harnesses[manager.harness]!.steer(manager.session, text, images)
           : false;
       if (steered) manager.heardHim = true;
@@ -449,8 +452,8 @@ export function createRunner(deps: RunnerDeps) {
         : (previous?.session ?? null);
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const earlier = s.items.filter((i) => i.id !== itemId);
-    const source = itemId ? s.items.findLast((item) => item.id === itemId && item.kind === "user") : null;
-    const reply = timing ?? (source ? startReply(source.id, source.at, nowAtStart, startedAt) : null);
+    const source = itemId ? s.items.findLast((item) => item.id === itemId) : null;
+    const reply = timing ?? (source?.kind === "user" ? startReply(source.id, source.at, nowAtStart, startedAt) : null);
     const role =
       managerInstructions(s.bot, cwd) +
       (harness === "codex"
@@ -475,7 +478,10 @@ export function createRunner(deps: RunnerDeps) {
       giveUp();
       return;
     }
-    const text = built;
+    const skill = source?.kind === "user" ? installedSkillInvocation(cwd, source.text) : null;
+    const text = skill
+      ? `Read and follow \`.agents/skills/${skill.name}/SKILL.md\`. Use the text after \`${skill.command}\` in Kausthubh's message as the task.\n\n${built}`
+      : built;
     const label = signalTurn?.label() ?? null;
     const b = enter(botId, harness, signalTurn !== null);
     if (b.shown && log.state().bots[botId]?.turn?.stopped)

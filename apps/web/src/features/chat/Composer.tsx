@@ -56,8 +56,25 @@ export function Composer({
   const [menu, setMenu] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending[]>(() => pendingDrafts.get(botId) ?? []);
+  const [skills, setSkills] = useState<string[]>([]);
   const area = useRef<HTMLTextAreaElement>(null);
   const plusRef = useRef<HTMLButtonElement>(null);
+  const showSkills = /^\/[A-Za-z0-9_-]*$/.test(text);
+  const suggestions = showSkills ? skills.filter((skill) => skill.startsWith(text.slice(1))) : [];
+  useEffect(() => {
+    if (!showSkills) {
+      setSkills([]);
+      return;
+    }
+    const controller = new AbortController();
+    fetch(`/api/bots/${botId}/skills`, { signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : []))
+      .then((names: string[]) => {
+        if (!controller.signal.aborted) setSkills(names);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [botId, showSkills]);
   useEffect(() => {
     if (!menu) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -183,6 +200,23 @@ export function Composer({
   const showSend = text.trim().length > 0 || pending.length > 0;
   return (
     <div className="comp" ref={ref}>
+      {suggestions.length ? (
+        <ul aria-label="Skills">
+          {suggestions.map((skill) => (
+            <li key={skill}>
+              <button
+                type="button"
+                onClick={() => {
+                  update(`/${skill} `);
+                  area.current?.focus();
+                }}
+              >
+                /{skill}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {note ? <p className="compnote">{note}</p> : null}
       {pending.length ? (
         <ul className="tray" aria-label="Attachments">
