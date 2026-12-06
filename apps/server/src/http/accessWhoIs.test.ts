@@ -210,7 +210,7 @@ async function boot({
   const home = mkdtempSync(join(tmpdir(), "chitti-access-"));
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const chitti = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
-  const path = join(home, "web-devices.sqlite");
+  const path = join(home, "device-auth.sqlite");
   const devices = openDeviceStore(path, publicHost);
   const server = startHttp({
     port: 0,
@@ -846,4 +846,12 @@ test("native device removal revokes its token, open socket, pending challenge an
   expect(await upgrade(Number(native.server.url.port), "/ws", { ...headers, host: publicHost })).toBe(
     "HTTP/1.1 401 Unauthorized",
   );
+});
+
+test("native challenges and browser assertions share the public rate limit", async () => {
+  const native = await nativeFixture();
+  const { deviceId } = await native.enroll((await native.issue()).code);
+  for (let i = 0; i < 19; i++) expect((await native.post("challenge", { deviceId })).status).toBe(200);
+  expect((await native.post("challenge", { deviceId })).status).toBe(429);
+  expect((await native.write("/api/device-auth/sign-in/options", {}, { ...native.headers, origin })).status).toBe(429);
 });

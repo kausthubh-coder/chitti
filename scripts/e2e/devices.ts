@@ -147,7 +147,7 @@ async function drive(useAccess: boolean) {
     harnesses: { codex: new FakeHarness("codex"), claude: new FakeHarness("claude") },
   });
   seedLab(chitti.log);
-  const devices = openDeviceStore(join(home, "web-devices.sqlite"), host);
+  const devices = openDeviceStore(join(home, "device-auth.sqlite"), host);
   const server = startHttp({
     ...config,
     port: 0,

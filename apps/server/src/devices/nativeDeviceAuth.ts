@@ -31,7 +31,7 @@ export function nativeDeviceAuth(devices: DeviceStore) {
   const pending = new Map<string, Challenge>();
   const invalid = () =>
     Response.json({ error: "Check the device sign-in fields." }, { status: 400, headers: NO_STORE });
-  const refused = (error: (typeof NativeDeviceAuthError)["_output"]["error"]) =>
+  const refused = (error: NativeDeviceAuthError["error"]) =>
     Response.json({ error }, { status: 401, headers: NO_STORE });
 
   return {

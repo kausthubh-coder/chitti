@@ -895,6 +895,7 @@ export const NativeDeviceSessionRequest = NativeDeviceChallengeRequest.extend({
 export const NativeDeviceAuthError = z.object({
   error: z.enum(["code_invalid", "challenge_invalid", "device_removed", "signature_invalid", "session_expired"]),
 });
+export type NativeDeviceAuthError = z.infer<typeof NativeDeviceAuthError>;
 export const NativeDeviceSession = z.object({ token: z.base64url().length(43), expiresAt: z.number() });
 
 const deviceCredential = z.object({

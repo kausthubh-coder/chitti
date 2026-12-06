@@ -58,7 +58,7 @@ if (config.seed === "lab") {
   (harnesses.claude as FakeHarness).limitsValue = limits.claude;
 }
 const devices = config.publicOrigin
-  ? openDeviceStore(join(config.home, "web-devices.sqlite"), new URL(config.publicOrigin).hostname)
+  ? openDeviceStore(join(config.home, "device-auth.sqlite"), new URL(config.publicOrigin).hostname)
   : null;
 const server = startHttp({
   ...config,

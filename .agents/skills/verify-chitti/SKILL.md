@@ -35,7 +35,7 @@ description: "Launch Chitti (Bun server, web app) in this checkout, drive it lik
 
 ## Public device sign-in
 
-Run `bun run build` and `bun run e2e:devices`. The script starts two isolated lab servers behind local HTTPS proxies, one with a locally signed Access assertion. Chrome uses virtual passkeys. Each run enrolls from trusted Settings, clears its device cookie, signs in again, sends a chat message and removes the device. Check that the open chat returns to sign-in. Look at the screenshots in `.agents/reports/devices/` at 390 and 1440 wide in light and dark. The script masks the codes and QR images. Use `bun test apps/server/src/http/accessWhoIs.test.ts` for expiry, replay, counter and rate-limit checks.
+Run `bun run build` and `bun run e2e:devices`. The script starts two isolated lab servers behind local HTTPS proxies, one with a locally signed Access assertion. Chrome uses virtual passkeys. Each run enrolls from trusted Settings, clears its device cookie, signs in again, sends a chat message and removes the device. Check that the open chat returns to sign-in. Screenshots in `.agents/reports/devices/` show the flow and mask the codes and QR images. Run `bun test apps/server/src/http/accessWhoIs.test.ts` for expiry, replay, counters, rate limits and the Android server contract. The Android server tests use a local P-256 fixture.
 
 ## Private sign-in cards
 
