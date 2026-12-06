@@ -412,6 +412,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li><code>AGENTS.md</code> is generated: the template, then "Your instructions from Kausthubh", then "Your own notes". Only the bot's notes survive a rewrite. The old file goes to <code>notes/instruction-history/</code>.</li>
 <li>Every bot gets six built-in skills on every turn: <code>messages</code>, <code>cards</code>, <code>calls</code>, <code>phone</code>, <code>memory</code>, <code>workers</code>. An edited copy is rewritten.</li>
 <li>A template can bring its own skills. The school bot gets <code>coursework</code>, with one reference file per course.</li>
+<li>Chitti installs allowed plugin skills and links the library skills picked in the bot's settings. It keeps bot-written skill folders and links to local skills, moves them aside when a managed name conflicts, and removes stale links from the old vendor bundles.</li>
+<li>Start a chat message with <code>/skill-name</code> or <code>$skill-name</code> to ask the manager to read and follow an installed skill. The web composer lists these skills when you type <code>/</code>. Unknown names go through as ordinary chat.</li>
 <li>Each resumed turn ends with a catch-up: new memory, changed instructions, call transcripts.</li>
 <li>Bots never see your own setup. Codex runs in its own home with no plugins. Claude loads only the bot folder's own files and skills.</li>
 </ul>

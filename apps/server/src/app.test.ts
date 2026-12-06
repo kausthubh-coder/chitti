@@ -1,5 +1,5 @@
 import { test as bunTest, expect, setSystemTime } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppState, Card, CardAnswer, CardValues, ChatItemOf, Command, ServerMessage } from "@chitti/core/protocol";
@@ -51,6 +51,7 @@ function bootWith<H extends { codex: Heard; claude: Heard }>(
   const chitti = createChitti({
     home,
     toolsBaseUrl: `http://127.0.0.1:${port}`,
+    sharedSkills: join(home, "shared-skills"),
     harnesses,
     compactAfterMs,
     holdReportsMs,
@@ -2075,6 +2076,53 @@ test("a Claude outage continues through Astra and Sol, including follow-up messa
   expect(followUp?.model).toBe("gpt-6-astra");
   expect(chitti.log.state().bots.research!.sessions.codex!.session).not.toBe(followUp?.session);
 });
+
+test("startup installs a selected skill and skips an archived file linked from its library", async () => {
+  const { port, home } = boot();
+  await dispatchOverHttp(port, { type: "bot.create", id: "cto", about: "", skills: ["poteto-mode"] });
+  const sharedSkills = join(home, "shared-skills");
+  mkdirSync(join(sharedSkills, "poteto-mode"), { recursive: true });
+  writeFileSync(join(sharedSkills, "poteto-mode", "SKILL.md"), "# Poteto mode");
+  const archived = join(home, "archive.md");
+  writeFileSync(archived, "# Archived skill");
+  symlinkSync(archived, join(sharedSkills, "old-skill"));
+
+  const again = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses: {}, sharedSkills });
+  afterConcurrentTest(() => again.close());
+  expect(again.botSkills("cto")).toContain("poteto-mode");
+  expect(again.skills().map((skill) => skill.name)).toEqual(["poteto-mode"]);
+});
+
+for (const name of ["claude", "codex"] as const) {
+  test(`a typed skill reaches the ${name} manager and stays typed in chat`, async () => {
+    const manager = new FakeHarness(name, 5);
+    const { port, home, chitti } = bootWith({
+      claude: name === "claude" ? manager : new OutageHarness("claude"),
+      codex: name === "codex" ? manager : new FakeHarness("codex", 5),
+    });
+    const library = join(home, "shared-skills", "poteto-mode");
+    mkdirSync(library, { recursive: true });
+    writeFileSync(
+      join(library, "SKILL.md"),
+      "---\ndescription: Engineering guidance.\ndisable-model-invocation: true\n---\n",
+    );
+    await dispatchOverHttp(port, { type: "bot.create", id: "cto", about: "", skills: ["poteto-mode"] });
+    const text = `${name === "claude" ? "/" : "$"}poteto-mode fix the login bug`;
+    await dispatchOverHttp(port, { type: "chat.send", botId: "cto", text });
+    await fallbackWaitFor(() => manager.heard.length === 1 && !chitti.log.state().bots.cto!.turn);
+    expect(manager.heard[0]).toStartWith("Read and follow `.agents/skills/poteto-mode/SKILL.md`");
+    expect(manager.heard[0]).toContain(text);
+    expect(chitti.log.state().bots.cto!.items.find((item) => item.kind === "user")?.text).toBe(text);
+    const skills = await fetch(`http://127.0.0.1:${port}/api/bots/cto/skills`).then((response) => response.json());
+    expect(skills).toEqual(["calls", "cards", "memory", "messages", "phone", "poteto-mode", "workers"]);
+
+    await dispatchOverHttp(port, { type: "bot.update", botId: "cto", patch: { skills: [] } });
+    await dispatchOverHttp(port, { type: "chat.send", botId: "cto", text });
+    await fallbackWaitFor(() => manager.heard.length === 2 && !chitti.log.state().bots.cto!.turn);
+    expect(manager.heard[1]).toContain(text);
+    expect(manager.heard[1]).not.toContain("Read and follow");
+  });
+}
 
 async function fallbackWaitFor(ready: () => boolean) {
   const deadline = performance.now() + 3000;

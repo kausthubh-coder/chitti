@@ -28,7 +28,7 @@ import {
   selectCrew,
   type UnavailableUntil,
 } from "./crew.logic.ts";
-import { ensureBotFolder } from "./folders.ts";
+import { botFolder, ensureBotFolder, installedSkillInvocation } from "./folders.ts";
 import { handoff, managerInstructions, workerInstructions } from "./instructions.logic.ts";
 import {
   catchUp,
@@ -209,10 +209,12 @@ export function createRunner(deps: RunnerDeps) {
     if (manager) {
       if (typeof message !== "string") return;
       const text = message;
+      const source = itemId ? log.state().bots[botId]?.items.findLast((i) => i.id === itemId) : null;
       const canSteer =
         !manager.controller.signal.aborted &&
         manager.session &&
-        crew().workers.includes(manager.harness === "codex" ? "sol" : "opus");
+        crew().workers.includes(manager.harness === "codex" ? "sol" : "opus") &&
+        !(source?.kind === "user" && installedSkillInvocation(botFolder(deps.home, botId), source.text));
       const report = workerReport && canSteer ? { text } : null;
       if (report) manager.reports.add(report);
       const steered = canSteer
@@ -628,7 +630,10 @@ export function createRunner(deps: RunnerDeps) {
       releaseReservation();
       return;
     }
-    const text = built;
+    const skill = source?.kind === "user" ? installedSkillInvocation(cwd, source.text) : null;
+    const text = skill
+      ? `Read and follow \`.agents/skills/${skill.name}/SKILL.md\`. Use the text after \`${skill.command}\` in Kausthubh's message as the task.\n\n${built}`
+      : built;
     const label = signalTurn?.label() ?? null;
     const b = enter(botId, harness, signalTurn !== null);
     if (b.shown && log.state().bots[botId]?.turn?.stopped)

@@ -33,6 +33,14 @@ export const Bot = z.object({
 });
 export type Bot = z.infer<typeof Bot>;
 
+export const SharedSkill = z.object({
+  name: z.string(),
+  description: z.string(),
+  typedOnly: z.boolean(),
+  bundledSkills: z.array(z.string()),
+});
+export type SharedSkill = z.infer<typeof SharedSkill>;
+
 export const Step = z.object({
   kind: z.enum(["command", "tool", "search", "edit", "browse", "think", "you"]),
   title: z.string(),
