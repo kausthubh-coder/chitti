@@ -182,7 +182,7 @@ function SignIn() {
                 key={face.color}
                 blob={face.blob}
                 color={face.color}
-                status={view === "removed" && index === 4 ? "need" : faces}
+                status={faces}
                 size={phone ? 64 : 56}
                 delay={-index * 0.7}
               />
@@ -203,9 +203,10 @@ function SignIn() {
         </div>
         {view === "enroll" ? (
           <div className="si-fields">
-            <label className="fl">
-              <span>Code</span>
+            <div className="fl">
+              <label htmlFor="enroll-code">Code</label>
               <input
+                id="enroll-code"
                 ref={codeField}
                 className="field code"
                 value={code}
@@ -234,10 +235,11 @@ function SignIn() {
                     : "Open Settings → Devices → Add a device on a signed-in device."}
                 </em>
               )}
-            </label>
-            <label className="fl">
-              <span>Device name</span>
+            </div>
+            <div className="fl">
+              <label htmlFor="enroll-name">Device name</label>
               <input
+                id="enroll-name"
                 ref={nameField}
                 className="field"
                 value={name}
@@ -251,7 +253,7 @@ function SignIn() {
                 disabled={busy}
               />
               <em id="name-hint">You'll see this name in Settings → Devices.</em>
-            </label>
+            </div>
           </div>
         ) : null}
         {error ? (

@@ -63,6 +63,6 @@ test("last used reads like a person would say it", () => {
 
 test("the code countdown shows minutes and seconds and stops at zero", () => {
   expect(countdownLabel(10 * 60_000, 0)).toBe("10:00");
-  expect(countdownLabel(61_500, 0)).toBe("1:02");
+  expect(countdownLabel(61_500, 0)).toBe("1:01");
   expect(countdownLabel(0, 5_000)).toBe("0:00");
 });

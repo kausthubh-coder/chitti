@@ -8,9 +8,12 @@ import "./devices.css";
 import { countdownLabel, type DeviceRow, deviceRows, usedLabel } from "./devices.logic";
 import { deviceRequest } from "./request";
 
-const dates = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+const thisYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+const otherYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+const addedLabel = (at: number) =>
+  (new Date(at).getFullYear() === new Date().getFullYear() ? thisYear : otherYear).format(at);
 type Enrollment = z.infer<typeof DeviceEnrollmentCode> & { qr: string };
-type Loaded = z.infer<typeof WebDevicesResponse>;
+type Loaded = z.infer<typeof WebDevicesResponse> & { publicLink: boolean };
 
 function useEnrolledDevices() {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -22,9 +25,9 @@ function useEnrolledDevices() {
     setFailed(false);
     fetch("/api/devices", { signal: request.signal, cache: "no-store" })
       .then(async (response) => {
-        if (response.status === 404) return setLoaded({ canEnroll: false, devices: [] });
+        if (response.status === 404) return setLoaded({ canEnroll: false, devices: [], publicLink: false });
         if (!response.ok) throw new Error();
-        setLoaded(WebDevicesResponse.parse(await response.json()));
+        setLoaded({ ...WebDevicesResponse.parse(await response.json()), publicLink: true });
       })
       .catch(() => {
         if (!request.signal.aborted) setFailed(true);
@@ -108,7 +111,7 @@ export function Devices() {
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
-                {row.addedAt ? <span>Added {dates.format(row.addedAt)}</span> : null}
+                {row.addedAt ? <span>Added {addedLabel(row.addedAt)}</span> : null}
               </span>
               <button
                 type="button"
@@ -148,7 +151,11 @@ export function Devices() {
           <div className="pr place">
             <span className="grow">
               <b>No devices yet</b>
-              <span>Open Settings on a device signed in through Tailscale to add one.</span>
+              <span>
+                {loaded.publicLink
+                  ? "Open Settings on a device signed in through Tailscale to add one."
+                  : "Open Chitti on your Android phone to add it."}
+              </span>
             </span>
           </div>
         ) : null}
@@ -158,7 +165,7 @@ export function Devices() {
           {error}
         </p>
       ) : null}
-      {loaded && !loaded.canEnroll && rows.length > 0 ? (
+      {loaded?.publicLink && !loaded.canEnroll && rows.length > 0 ? (
         <p className="meta">To add a device, open Settings on one signed in through Tailscale.</p>
       ) : null}
     </section>
@@ -239,7 +246,7 @@ function AddDevice({ empty }: { empty: boolean }) {
 
   if (expired) {
     return (
-      <div className="pr place">
+      <div className="pr place dv-expired">
         <span className="ic">
           <Plus className="i" />
         </span>

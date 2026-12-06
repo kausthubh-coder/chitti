@@ -1,3 +1,6 @@
+html:has(.cx.signin) {
+  background: var(--bg);
+}
 .cx.signin {
   min-height: 100dvh;
   display: flex;
@@ -58,6 +61,10 @@
 .cx .si-fields {
   display: grid;
   gap: 20px;
+}
+.cx .fl > label {
+  font: var(--t-cap);
+  color: var(--ink3);
 }
 .cx .fl em {
   font: var(--t-meta);
@@ -290,10 +297,12 @@
 .cx.phone .dv-steps {
   justify-items: center;
 }
-.cx.phone .dv-confirm {
+.cx.phone .dv-confirm,
+.cx.phone .dv-expired {
   flex-wrap: wrap;
 }
-.cx.phone .dv-confirm .dv-acts {
+.cx.phone .dv-confirm .dv-acts,
+.cx.phone .dv-expired .dv-acts {
   width: 100%;
   justify-content: flex-end;
 }
