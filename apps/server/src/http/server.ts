@@ -33,10 +33,10 @@ import {
   completeAccount,
   connectionsView,
 } from "../connections/view.ts";
-import { deviceAuth, ENROLL_OPTIONS } from "../devices/deviceAuth.ts";
+import { deviceAuth } from "../devices/deviceAuth.ts";
 import type { DeviceStore } from "../devices/deviceStore.ts";
-import { NATIVE_ENROL, nativeDeviceAuth } from "../devices/nativeDeviceAuth.ts";
-import { deviceIp, deviceRateLimit } from "../devices/rateLimit.ts";
+import { nativeDeviceAuth } from "../devices/nativeDeviceAuth.ts";
+import { authenticationRateLimited, deviceIp, deviceRateLimit } from "../devices/rateLimit.ts";
 import { forgetPasskey, signInsView, signOut } from "../logins/sitesView.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 import { TAILSCALE_LOGIN } from "./whoIs.logic.ts";
@@ -46,6 +46,7 @@ export const REPLAY_LIMIT = 500;
 const MAX_PUBLIC_SOCKET_MS = 60 * 60 * 1000;
 const CONNECTIONS_CALLBACK = "/api/connections/callback";
 const KRIYAN_CALLBACK = "/api/kriyan/callback";
+const PHONE_REQUESTS = "/api/phone/requests";
 const UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/;
 const OAUTH_STATE_MS = 10 * 60_000;
 
@@ -101,6 +102,7 @@ export function startHttp(opts: {
     ? nativeDeviceAuth(devices, (id) => closeDeviceSockets(id, 4401, "Session replaced"))
     : null;
   const rateLimit = deviceRateLimit();
+  const invalidEnrollmentLimit = deviceRateLimit();
   const deviceSockets = new Map<string, Set<Socket>>();
 
   function closeDeviceSockets(id: string, code = DEVICE_REMOVED_CODE, reason = "Device removed") {
@@ -214,6 +216,8 @@ export function startHttp(opts: {
     verified?: Identity,
     publicSession?: PublicSession,
   ) {
+    if (url.pathname.startsWith("/api/") && !apiOriginAllowed(req, url.pathname, publicSession?.origin))
+      return forbiddenApi();
     if (url.pathname === "/mcp") {
       server.timeout(req, 0);
       return chitti.gateway.handle(req);
@@ -247,15 +251,25 @@ export function startHttp(opts: {
     const identity =
       publicSession?.identity ?? verified ?? (isApi ? await opts.whoIs(req, server.requestIP(req)) : null);
     if (isApi && !identity) return tailnetOnly();
-    if (
+    if (url.pathname === PHONE_REQUESTS || (req.method === "POST" && UPLOAD_PATH.test(url.pathname))) {
+      const site = req.headers.get("sec-fetch-site");
+      const legacyAndroid =
+        (identity?.route === "tailscale" || identity?.route === "local") &&
+        /^(?:okhttp|Dalvik)\//.test(req.headers.get("user-agent") ?? "");
+      const native =
+        site === null &&
+        !req.headers.has("origin") &&
+        !req.headers.has("cookie") &&
+        (publicSession?.native || legacyAndroid);
+      if (site !== "same-origin" && !native && req.headers.get("x-chitti") !== "1") return forbiddenApi();
+    } else if (
       isApi &&
       req.method !== "GET" &&
       req.method !== "HEAD" &&
       req.method !== "OPTIONS" &&
-      (!sameOrigin(req, publicSession?.origin) ||
-        (UPLOAD_PATH.test(url.pathname) ? req.headers.get("x-chitti") !== "1" : !hasJsonContentType(req)))
+      !hasJsonContentType(req)
     )
-      return Response.json({ ok: false, error: "Forbidden" }, { status: 403, headers: NO_STORE });
+      return forbiddenApi();
     if (devices && url.pathname === "/api/devices") {
       const canEnroll = identity?.route === "tailscale" || identity?.route === "local";
       if (req.method === "GET")
@@ -458,10 +472,10 @@ export function startHttp(opts: {
         ),
       );
     }
-    if (url.pathname === "/api/phone/requests") {
+    if (url.pathname === PHONE_REQUESTS && req.method === "GET") {
       const device = url.searchParams.get("device");
       if (!device) return Response.json({ error: "which device?" }, { status: 400 });
-      return Response.json(chitti.phone.pull(device));
+      return Response.json(chitti.phone.pull(device), { headers: NO_STORE });
     }
     if (url.pathname === "/api/phone/signals" && req.method === "POST") {
       const posted = PhoneSignals.safeParse(await req.json().catch(() => null));
@@ -601,6 +615,7 @@ export function startHttp(opts: {
       const nativeRequest = nativeAuth.paths.has(url.pathname);
       const nativeToken = req.headers.get(NATIVE_DEVICE_HEADER);
       if (browserOrigin !== null && browserOrigin !== origin) return forbidden();
+      if (url.pathname.startsWith("/api/") && !apiOriginAllowed(req, url.pathname, origin)) return forbiddenApi();
       if (browserOrigin === null && (!safeRead || socket) && !nativeRequest && nativeToken === null) return forbidden();
 
       if (safeRead && (url.pathname === DEVICE_SIGN_IN_PATH || url.pathname.startsWith("/device-assets/")))
@@ -630,21 +645,24 @@ export function startHttp(opts: {
         if (req.method !== "POST") return new Response(null, { status: 405, headers: NO_STORE });
         const fromWorker = marked && peer?.address === "127.0.0.1" && !req.headers.has(TAILSCALE_LOGIN);
         const ip = deviceIp(fromWorker ? req.headers.get("x-chitti-client-ip") : null, peer?.address ?? "");
-        const retryAfter = rateLimit(ip, url.pathname === ENROLL_OPTIONS || url.pathname === NATIVE_ENROL);
-        const limited = () =>
-          Response.json(
-            { error: "Too many attempts. Try again in a minute." },
-            { status: 429, headers: { ...NO_STORE, "retry-after": String(retryAfter ?? 60) } },
-          );
-        if (retryAfter !== null) return limited();
+        const enrolling = auth.enrollmentPaths.has(url.pathname) || url.pathname === nativeAuth.enrollmentPath;
+        const retryAfter = enrolling ? null : rateLimit(ip);
+        if (retryAfter !== null) return authenticationRateLimited(retryAfter);
+        const limit = {
+          ip,
+          invalid(response: Response) {
+            const retry = enrolling ? invalidEnrollmentLimit(ip) : null;
+            return retry === null ? response : authenticationRateLimited(retry);
+          },
+        };
         if (nativeRequest) {
           if (req.headers.has("authorization") || !hasJsonContentType(req)) return forbidden();
           const form = await readForm(req);
-          return form instanceof Response ? form : nativeAuth.respond(url.pathname, email, form, ip, limited);
+          return form instanceof Response ? form : nativeAuth.respond(url.pathname, email, form, limit);
         }
         if (!hasJsonContentType(req)) return forbidden();
         const form = await privateForm(req, origin);
-        return form instanceof Response ? form : auth.respond(url.pathname, email, form, ip, limited);
+        return form instanceof Response ? form : auth.respond(url.pathname, email, form, limit);
       }
       const now = Date.now();
       const authorizationExpiresAt = Math.min(access ? access.exp * 1_000 : Infinity, now + MAX_PUBLIC_SOCKET_MS);
@@ -800,6 +818,17 @@ function privateIngressRoute(path: string) {
     path === KRIYAN_CALLBACK ||
     /^\/api\/browsers\/[^/]+\/cdp(?:\/|$)/.test(path)
   );
+}
+
+function forbiddenApi() {
+  return Response.json({ ok: false, error: "Forbidden" }, { status: 403, headers: NO_STORE });
+}
+
+function apiOriginAllowed(req: Request, path: string, origin?: string) {
+  if (!sameOrigin(req, origin)) return false;
+  if (req.method === "GET" && (path === CONNECTIONS_CALLBACK || path === KRIYAN_CALLBACK)) return true;
+  const site = req.headers.get("sec-fetch-site");
+  return site !== "cross-site" && site !== "same-site";
 }
 
 function hasJsonContentType(req: Request) {

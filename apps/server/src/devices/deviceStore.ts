@@ -4,6 +4,7 @@ import { chmodSync } from "node:fs";
 import type { WebAuthnCredential } from "@simplewebauthn/server";
 
 const CODE_MS = 10 * 60_000;
+const ATTEMPTS_PER_CODE = 8;
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const SESSION_MS = SESSION_SECONDS * 1_000;
 const COOKIE = "__Host-chitti_device";
@@ -14,6 +15,13 @@ const digestPublicKey = (value: Uint8Array) => `android:${createHash("sha256").u
 
 export function deviceCookie(token: string) {
   return `${COOKIE}=${token}; Max-Age=${SESSION_SECONDS}; Path=/; HttpOnly; Secure; SameSite=Strict`;
+}
+
+export function codeAttemptLimit() {
+  return Response.json(
+    { error: "Too many attempts for that code. Get a new one in Settings → Devices." },
+    { status: 429, headers: { "cache-control": "no-store" } },
+  );
 }
 
 type DeviceKind = "web" | "android";
@@ -70,6 +78,7 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
   const codeExpiry = db.query<{ expiresAt: number }, [string, string, number]>(
     "SELECT expiresAt FROM device_codes WHERE rp = ? AND hash = ? AND expiresAt > ?",
   );
+  const enrollmentAttempts = new Map<string, { count: number; expiresAt: number }>();
   const updateSession = db.query("UPDATE device_sessions SET expiresAt = ? WHERE hash = ?");
   const missing = { deviceId: null, expiresAt: 0, cookie: null, removed: false };
   const updateLastUsed = db.query("UPDATE devices SET lastUsedAt = ? WHERE id = ?");
@@ -101,6 +110,7 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
       .run(id, rpId, email, kind, credential.id, credential.publicKey, credential.counter, name, at, at);
     if (!changes) return null;
     db.query("DELETE FROM device_codes WHERE hash = ?").run(hash);
+    enrollmentAttempts.delete(hash);
     event.run(at, "device.enrolled", id, rpId);
     return id;
   }
@@ -110,15 +120,22 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
     issueCode: db.transaction(() => {
       const at = now();
       db.query("DELETE FROM device_codes WHERE expiresAt <= ?").run(at);
+      for (const [hash, attempt] of enrollmentAttempts) if (attempt.expiresAt <= at) enrollmentAttempts.delete(hash);
       const chars = Array.from(randomBytes(16), (byte) => ALPHABET[byte & 31]).join("");
       const expiresAt = at + CODE_MS;
       db.query("INSERT INTO device_codes VALUES (?, ?, ?)").run(digest(chars), rpId, expiresAt);
       return { code: chars.match(/.{4}/g)!.join("-"), expiresAt };
     }),
-    findCode(code: string) {
-      const hash = digest(code.toUpperCase().replace(/[\s-]/g, ""));
+    beginEnrollment(code: string) {
+      const normalized = code.toUpperCase().replace(/[\s-]/g, "");
+      if (normalized.length !== 16) return null;
+      const hash = digest(normalized);
       const record = codeExpiry.get(rpId, hash, now());
-      return record && { hash, expiresAt: record.expiresAt };
+      if (!record) return null;
+      const count = enrollmentAttempts.get(hash)?.count ?? 0;
+      if (count >= ATTEMPTS_PER_CODE) return { limited: true } as const;
+      enrollmentAttempts.set(hash, { count: count + 1, expiresAt: record.expiresAt });
+      return { limited: false, hash, expiresAt: record.expiresAt } as const;
     },
     list(email?: string, currentId?: string) {
       const devices = db

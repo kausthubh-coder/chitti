@@ -17,7 +17,7 @@ Phone: Settings → Phone. Web: Connections, the Phone section under Accounts. A
 Server only, no phone and no model usage (lab seed, fake harness):
 1. Pretend to be a phone: `POST /api/commands` with `{"type":"device.register","device":{"id":"fake-phone-1","name":"Fake phone","platform":"android","pushToken":null,"plugins":["device","calendar"]}}`.
 2. Make a bot call a tool: send it `phone: phone_device {"action":"status"}` (the fake harness calls that tool with that JSON).
-3. Answer the `phone-access` card with `{"type":"access","decision":"always"}`, then `GET /api/phone/requests?device=fake-phone-1` and `POST /api/phone/results` with `{"id":"<request id>","ok":true,"data":{"battery":64,"charging":false,"network":"Wi-Fi","ringer":"vibrate"}}`.
+3. Answer the `phone-access` card with `{"type":"access","decision":"always"}`, then `GET /api/phone/requests?device=fake-phone-1` with `x-chitti: 1` and `POST /api/phone/results` with `{"id":"<request id>","ok":true,"data":{"battery":64,"charging":false,"network":"Wi-Fi","ringer":"vibrate"}}`.
 4. `/api/state`: the bot's `apps` has `phone.device`, `activity` has `phone.device device.status approved`, and the bot got a `[Phone] …Battery 64%…` message.
 
 On the emulator (real Kotlin side):

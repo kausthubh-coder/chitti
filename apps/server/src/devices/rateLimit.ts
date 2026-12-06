@@ -2,7 +2,18 @@ import { isIP } from "node:net";
 
 const WINDOW_MS = 60_000;
 const PER_IP = 20;
-const GLOBAL_CODES = 300;
+
+export function authenticationRateLimited(retryAfter: number) {
+  return Response.json(
+    { error: "Too many attempts. Try again in a minute." },
+    { status: 429, headers: { "cache-control": "no-store", "retry-after": String(retryAfter) } },
+  );
+}
+
+export type DeviceRequestLimit = {
+  ip: string;
+  invalid: (response: Response) => Response;
+};
 
 export function deviceIp(forwardedIp: string | null, peer: string) {
   const ip = forwardedIp && isIP(forwardedIp) ? forwardedIp : peer;
@@ -25,20 +36,17 @@ export function deviceIp(forwardedIp: string | null, peer: string) {
 
 export function deviceRateLimit() {
   let resetsAt = 0;
-  let totalCodes = 0;
   const attempts = new Map<string, number>();
 
-  return (ip: string, redeemingCode: boolean) => {
+  return (ip: string) => {
     const now = Date.now();
     if (now >= resetsAt) {
       resetsAt = now + WINDOW_MS;
-      totalCodes = 0;
       attempts.clear();
     }
     const count = attempts.get(ip) ?? 0;
-    if (count >= PER_IP || (redeemingCode && totalCodes >= GLOBAL_CODES)) return Math.ceil((resetsAt - now) / 1_000);
+    if (count >= PER_IP) return Math.ceil((resetsAt - now) / 1_000);
     attempts.set(ip, count + 1);
-    if (redeemingCode) totalCodes++;
     return null;
   };
 }

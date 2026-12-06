@@ -5,11 +5,11 @@ import {
   NativeDeviceEnrol,
   NativeDeviceSessionRequest,
 } from "@chitti/core/protocol";
-import type { DeviceStore } from "./deviceStore.ts";
-
+import { codeAttemptLimit, type DeviceStore } from "./deviceStore.ts";
 import { pendingChallenges } from "./pendingChallenges.ts";
+import { authenticationRateLimited, type DeviceRequestLimit } from "./rateLimit.ts";
 
-export const NATIVE_ENROL = "/api/devices/native/enrol";
+const NATIVE_ENROL = "/api/devices/native/enrol";
 const CHALLENGE = "/api/devices/native/challenge";
 const SESSION = "/api/devices/native/session";
 const CHALLENGE_MS = 60_000;
@@ -37,14 +37,16 @@ export function nativeDeviceAuth(devices: DeviceStore, sessionReplaced: (id: str
 
   return {
     paths: new Set([NATIVE_ENROL, CHALLENGE, SESSION]),
-    respond(path: string, email: string, body: unknown, ip: string, limited: () => Response) {
+    enrollmentPath: NATIVE_ENROL,
+    respond(path: string, email: string, body: unknown, { ip, invalid: limitInvalid }: DeviceRequestLimit) {
       if (path === NATIVE_ENROL) {
         const parsed = NativeDeviceEnrol.safeParse(body);
-        if (!parsed.success) return invalid();
+        if (!parsed.success) return limitInvalid(invalid());
+        const code = devices.beginEnrollment(parsed.data.code);
+        if (!code) return limitInvalid(refused("code_invalid"));
+        if (code.limited) return codeAttemptLimit();
         const publicKey = Buffer.from(parsed.data.publicKey, "base64");
         if (!readPublicKey(publicKey)) return invalid();
-        const code = devices.findCode(parsed.data.code);
-        if (!code) return refused("code_invalid");
         const deviceId = devices.enrollNative(code.hash, email, parsed.data.name, publicKey);
         return deviceId ? Response.json({ deviceId }, { headers: NO_STORE }) : refused("code_invalid");
       }
@@ -56,7 +58,7 @@ export function nativeDeviceAuth(devices: DeviceStore, sessionReplaced: (id: str
         const now = Date.now();
         const challenge = randomBytes(32).toString("base64");
         const expiresAt = now + CHALLENGE_MS;
-        if (!pending.add(challenge, ip, { deviceId, email, expiresAt })) return limited();
+        if (!pending.add(challenge, ip, { deviceId, email, expiresAt })) return authenticationRateLimited(60);
         return Response.json({ challenge, expiresAt }, { headers: NO_STORE });
       }
       const parsed = NativeDeviceSessionRequest.safeParse(body);

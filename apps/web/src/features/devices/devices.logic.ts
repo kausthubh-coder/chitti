@@ -19,6 +19,7 @@ export type DeviceRow = {
   lastUsedAt: number;
   getsPhoneRequests: boolean;
   enrolled: boolean;
+  current: boolean;
 };
 
 export function deviceRows(
@@ -38,6 +39,7 @@ export function deviceRows(
         lastUsedAt: device.lastUsedAt,
         getsPhoneRequests: device.id === phoneId,
         enrolled: true,
+        current: device.current,
       }),
     ),
     ...registered
@@ -52,6 +54,7 @@ export function deviceRows(
           lastUsedAt: device.at,
           getsPhoneRequests: device.id === phoneId,
           enrolled: false,
+          current: false,
         }),
       ),
   ].sort((a, b) => b.lastUsedAt - a.lastUsedAt);

@@ -662,7 +662,7 @@ test("a device session slides on use and expires after 30 idle days", async () =
   expect((await me()).status).toBe(401);
 });
 
-test("public authentication is limited by the Worker IP and by a global cap", async () => {
+test("invalid enrollment attempts are limited by the Worker IP", async () => {
   const { headers, write } = await boot({ useAccess: false });
   const attempt = (ip: string) =>
     write(
@@ -682,9 +682,9 @@ test("public authentication is limited by the Worker IP and by a global cap", as
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBe("60");
   }
-  expect((await attempt("192.0.2.16")).status).toBe(429);
-  setSystemTime(new Date(start + 60_000));
   expect((await attempt("192.0.2.16")).status).toBe(401);
+  setSystemTime(new Date(start + 60_000));
+  expect((await attempt("192.0.2.15")).status).toBe(401);
 });
 
 async function nativeFixture() {
@@ -902,40 +902,21 @@ test("authentication counts IPv6 by /64 and trusts the Worker IP only on the exa
   expect(await mismatched.json()).toEqual({ user: email });
 });
 
-test("only code redemption consumes the shared global budget", async () => {
+test("the browser and Android share an attempt limit only for the same valid code", async () => {
   const app = await nativeFixture();
-  const web = (path: string, data: object, ip: string) =>
-    app.write(path, data, {
-      ...app.headers,
-      origin,
-      "x-chitti-client-ip": ip,
-    });
-  const { deviceId } = await app.enroll((await app.issue()).code);
-  const enrol = "/api/device-auth/enroll/options";
-  const signIn = "/api/device-auth/sign-in/options";
-  for (let i = 0; i < 20; i++) expect((await web(signIn, {}, `2001:db8:1:${i.toString(16)}::1`)).status).toBe(200);
-  for (let i = 1; i < 300; i++) {
-    const ip = `2001:db8:2:${i.toString(16)}::1`;
-    const code = "WRONG";
-    const reply =
-      i % 2
-        ? await web(enrol, { code, name: "Fixture" }, ip)
-        : await app.post("enrol", { code, name: "Fixture", publicKey: app.publicKey }, { "x-chitti-client-ip": ip });
-    expect(reply.status).toBe(401);
+  const limitedCode = (await app.issue()).code;
+  const wrongCurve = generateKeyPairSync("ec", { namedCurve: "secp384r1" })
+    .publicKey.export({ format: "der", type: "spki" })
+    .toString("base64");
+  for (let i = 0; i < 4; i++) {
+    expect((await app.registration(limitedCode)).status).toBe(200);
+    expect((await app.post("enrol", { code: limitedCode, name: "Pixel", publicKey: wrongCurve })).status).toBe(400);
   }
-  const fresh = "192.0.2.25";
-  expect((await web(enrol, { code: "WRONG", name: "Fixture" }, fresh)).status).toBe(429);
-  expect(
-    (
-      await app.post(
-        "enrol",
-        { code: "WRONG", name: "Fixture", publicKey: app.publicKey },
-        { "x-chitti-client-ip": fresh },
-      )
-    ).status,
-  ).toBe(429);
-  expect((await web(signIn, {}, fresh)).status).toBe(200);
-  expect((await app.post("challenge", { deviceId }, { "x-chitti-client-ip": fresh })).status).toBe(200);
+  expect((await app.registration(limitedCode)).status).toBe(429);
+  expect((await app.post("enrol", { code: limitedCode, name: "Pixel", publicKey: app.publicKey })).status).toBe(429);
+  const fresh = (await app.issue()).code;
+  expect((await app.registration(fresh)).status).toBe(200);
+  await app.enroll(fresh);
 });
 
 test("each IP has an outstanding challenge limit and keeps its active WebAuthn and Android proofs", async () => {
@@ -1172,6 +1153,7 @@ test("public OAuth callbacks consume authenticated state once and redirect witho
   });
   const headers = await app.publicHeaders();
   const { origin: _origin, ...ingress } = app.headers;
+  ingress["sec-fetch-site"] = "cross-site";
   const connect = async (start: string) => {
     const response = await app.write(start, { app: "vercel", name: "main" }, headers);
     expect(response.status).toBe(200);
@@ -1222,4 +1204,115 @@ test("public OAuth callbacks consume authenticated state once and redirect witho
   expect((await access.request(path, { headers: other, redirect: "manual" })).status).toBe(403);
   expect((await access.request(path, { headers: access.headers, redirect: "manual" })).status).toBe(303);
   expect(completed).toHaveLength(2);
+});
+
+test("the shipped Android Composer uploads its Blob with the native transport headers only", async () => {
+  const app = await boot({ useAccess: false, privateWhoIs: trustTailnet });
+  const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+  const file = new Blob([bytes], { type: "image/png" });
+  const path = "/api/bots/infra/files?name=android.png";
+  const browserRequests: Record<string, string>[] = [
+    { "sec-fetch-site": "cross-site", "x-chitti": "1" },
+    { "sec-fetch-site": "same-site", "x-chitti": "1" },
+    { origin: "https://foreign.example.test" },
+    { cookie: "legacy=1", "user-agent": "okhttp/4.9.2" },
+    { "user-agent": "Mozilla/5.0" },
+  ];
+  for (const headers of browserRequests) {
+    const rejected = await app.request(path, { method: "POST", headers, body: file });
+    expect(rejected.status).toBe(403);
+  }
+  const response = await app.request(path, { method: "POST", headers: { "user-agent": "okhttp/4.9.2" }, body: file });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ path: "files/android.png" });
+  const get = await app.request("/api/bots/infra/page/files/android.png");
+  expect(await get.bytes()).toEqual(bytes);
+});
+
+test("browser requests cannot drain the phone queue before the shipped Android poll", async () => {
+  const app = await boot({ useAccess: false, privateWhoIs: trustTailnet });
+  app.chitti.dispatch(crypto.randomUUID(), { type: "bot.update", botId: "infra", patch: { apps: ["phone.calendar"] } });
+  app.chitti.dispatch(crypto.randomUUID(), {
+    type: "device.register",
+    device: { id: "phone-fixture", name: "Pixel", platform: "android", pushToken: null, plugins: ["calendar"] },
+  });
+  const controller = new AbortController();
+  const awake = Promise.withResolvers<void>();
+  const off = app.chitti.phone.onWake(awake.resolve);
+  const task = app.chitti.phone.call("infra", "calendar", { action: "calendars" }, null, controller.signal);
+  try {
+    await awake.promise;
+    const path = "/api/phone/requests?device=phone-fixture";
+    const browserRequests: Record<string, string>[] = [
+      { "sec-fetch-site": "cross-site", "x-chitti": "1" },
+      { "sec-fetch-site": "same-site", "x-chitti": "1" },
+      { "sec-fetch-site": "none" },
+      { origin: "https://foreign.example.test" },
+      { "user-agent": "Mozilla/5.0" },
+    ];
+    for (const headers of browserRequests) expect((await app.request(path, { headers })).status).toBe(403);
+    expect((await app.request("/api/state", { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
+    const response = await app.request(path, { headers: { "user-agent": "Dalvik/2.1.0 (Linux; U; Android 16)" } });
+    expect(response.status).toBe(200);
+    const [pending] = await response.json();
+    expect(pending).toMatchObject({ botId: "infra", plugin: "calendar", action: "calendars" });
+    expect(app.chitti.phone.complete({ id: pending.id, ok: true, data: [] })).toBe(true);
+    expect(
+      await (await app.request(path, { headers: { "user-agent": "Dalvik/2.1.0 (Linux; U; Android 16)" } })).json(),
+    ).toEqual([]);
+  } finally {
+    off();
+    controller.abort();
+    await task;
+  }
+});
+
+test("unrelated public traffic cannot stop a trusted session from issuing and redeeming a code", async () => {
+  const app = await nativeFixture();
+  const wrong = "ZZZZ-ZZZZ-ZZZZ-ZZZZ";
+  for (let n = 1; n <= 310; n++) {
+    const ip = `2001:db8:12:${n.toString(16)}::1`;
+    const response = await app.write(
+      "/api/device-auth/enroll/options",
+      { code: wrong, name: "Fixture" },
+      {
+        ...app.headers,
+        origin,
+        "x-chitti-client-ip": ip,
+      },
+    );
+    expect([401, 429]).toContain(response.status);
+  }
+  const ip = "192.0.2.12";
+  const headers = { ...app.headers, origin, "x-chitti-client-ip": ip };
+  for (let n = 0; n < 21; n++) {
+    const rejected = await app.write("/api/device-auth/enroll/options", { code: wrong, name: "Fixture" }, headers);
+    expect(rejected.status).toBe(n < 20 ? 401 : 429);
+  }
+  const trusted = await app.issue();
+  const registration = await readOptions(
+    await app.write(
+      "/api/device-auth/enroll/options",
+      {
+        code: trusted.code,
+        name: "Browser",
+      },
+      headers,
+    ),
+  );
+  const key = testPasskey(origin);
+  const credential = key.register(registration.options.challenge);
+  expect(
+    (await app.write("/api/device-auth/enroll/verify", { flow: registration.flow, credential }, headers)).status,
+  ).toBe(200);
+
+  const native = await app.issue();
+  const response = await app.post(
+    "enrol",
+    { code: native.code, name: "Pixel", publicKey: app.publicKey },
+    { "x-chitti-client-ip": ip },
+  );
+  expect(response.status).toBe(200);
+  const listed = (await (await app.settings()).json()).devices as { name: string }[];
+  expect(listed.map((device) => device.name).sort()).toEqual(["Browser", "Pixel"]);
 });
