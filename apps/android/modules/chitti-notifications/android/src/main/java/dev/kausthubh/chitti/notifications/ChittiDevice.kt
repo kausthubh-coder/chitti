@@ -109,10 +109,14 @@ object ChittiDevice {
   fun deviceId(context: Context, server: String): String? = read(context, server)?.getString("deviceId")
 
   fun enrol(context: Context, server: String, code: String, name: String): String = synchronized(lock) {
+    if (deviceId(context, server) != null && keys().containsAlias(alias(server))) return@synchronized "connected"
+    keys().deleteEntry(alias(server))
     createKey(server)
     val body = JSONObject().put("code", code).put("name", name).put("publicKey", publicKeySpki(server))
     val (status, result) = authPost(server, "/enrol", body)
-    if (status !in 200..299) return@synchronized if (status == 429) "limited" else "invalid"
+    if (status == 429) return@synchronized "limited"
+    if (status == 400 || (status == 401 && result.optString("error") == "code_invalid")) return@synchronized "invalid"
+    if (status !in 200..299) throw IOException("Couldn't connect the device (HTTP $status)")
     write(context, server, JSONObject().put("deviceId", result.getString("deviceId")))
     "connected"
   }

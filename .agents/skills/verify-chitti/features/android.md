@@ -14,6 +14,12 @@
 
 - Feel: pushes and pops use the 200 ms `ios_from_right` transition; every Back (button or swipe) ticks a haptic; round buttons, bot rows, card answers and settings rows tick; a bot message landing in the open chat ticks; calls buzz on connect, end and error. Calls play native tones from `ChittiTones.kt`: ringback while connecting, a beep when live, a drop tone at the end.
 
+## Public device sign-in
+
+Run `bun run build` then `bun scripts/e2e/devices.ts --native`. Expect HTTPS enrollment and challenge signing, chat, the screen page and socket, call signaling, a notification action after token expiry, and revocation. The proof uses an isolated HTTPS proxy, a generated P-256 key and fake voice.
+
+For phone coverage, use a debug build pointed at a trusted local HTTPS proxy as described in `apps/android/README.md`. Open the emulator with T3's device tools. Enroll with a code from web Settings → Devices, send a chat, and open the live browser screen. Close the app before answering a notification, then confirm the card was answered on the web. Remove the device in web Settings and reopen the app. Confirm Connect to Chitti appears. Capture each state under `.agents/reports/` with the enrollment code hidden.
+
 ## How to get to it (user POV)
 
 Open Chitti. Deep links: `chitti://b/<bot>`, `chitti://memory`, `chitti://settings`, `chitti://approve/<bot>/<item>`.

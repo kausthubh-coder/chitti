@@ -94,7 +94,7 @@ export function switchServer(value: string) {
 export async function enrolPhone(code: string, name: string) {
   const base = server;
   if (!base || !ChittiNotifications || !usesDeviceLogin(base)) return "unavailable";
-  const result = await ChittiNotifications.enrolDevice(base, code.trim(), name.slice(0, 80));
+  const result = await ChittiNotifications.enrolDevice(base, code.trim(), name.trim().slice(0, 60) || "Android phone");
   if (result === "connected" && server === base) resetConnection();
   return result;
 }
@@ -150,7 +150,6 @@ export function useApi<T>(path: string, everyMs = 30_000) {
         .then((r) => (r.ok ? r.json() : null))
         .then((d: T) => alive && setData(d))
         .catch(() => {});
-    setData(null);
     if (!base) return;
     load();
     const t = setInterval(load, everyMs);

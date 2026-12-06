@@ -1,13 +1,24 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { createServer } from "node:https";
 import type { AddressInfo, Socket } from "node:net";
 import { join } from "node:path";
+import { type ClientSocket, createClient } from "@chitti/core/client";
+import {
+  DEVICE_REMOVED_CODE,
+  DeviceEnrollmentCode,
+  NativeDeviceChallenge,
+  NativeDeviceEnrolled,
+  NativeDeviceSession,
+} from "@chitti/core/protocol";
 import { customFetch, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { chromium, type Locator, type Page } from "playwright-core";
+import { withDeviceSession } from "../../apps/android/src/lib/deviceSession.logic.ts";
 import { createChitti } from "../../apps/server/src/app.ts";
+import { FAKE_ANSWER, FakeVoice } from "../../apps/server/src/calls/fakeVoice.ts";
 import { loadConfig } from "../../apps/server/src/config.ts";
 import { openDeviceStore } from "../../apps/server/src/devices/deviceStore.ts";
 import { FakeHarness } from "../../apps/server/src/harness/fakeHarness.ts";
@@ -38,6 +49,8 @@ async function localProxy(target: URL, home: string, assertion: string | null) {
       "1",
       "-subj",
       `/CN=${host}`,
+      "-addext",
+      "subjectAltName=IP:127.0.0.1",
       "-keyout",
       join(home, "proxy.key"),
       "-out",
@@ -53,21 +66,19 @@ async function localProxy(target: URL, home: string, assertion: string | null) {
     "x-chitti-client-ip": "192.0.2.10",
     ...(assertion ? { [ACCESS_ASSERTION]: assertion } : {}),
   });
-  const proxy = createServer(
-    { key: readFileSync(join(home, "proxy.key")), cert: readFileSync(join(home, "proxy.crt")) },
-    (req, res) => {
-      const upstream = httpRequest(
-        new URL(req.url!, target),
-        { method: req.method, headers: headers(req) },
-        (response) => {
-          res.writeHead(response.statusCode!, response.headers);
-          response.pipe(res);
-        },
-      );
-      upstream.on("error", () => res.destroy());
-      req.pipe(upstream);
-    },
-  );
+  const ca = readFileSync(join(home, "proxy.crt"), "utf8");
+  const proxy = createServer({ key: readFileSync(join(home, "proxy.key")), cert: ca }, (req, res) => {
+    const upstream = httpRequest(
+      new URL(req.url!, target),
+      { method: req.method, headers: headers(req) },
+      (response) => {
+        res.writeHead(response.statusCode!, response.headers);
+        response.pipe(res);
+      },
+    );
+    upstream.on("error", () => res.destroy());
+    req.pipe(upstream);
+  });
   const sockets = new Set<Socket>();
   proxy.on("connection", (socket) => {
     sockets.add(socket);
@@ -99,6 +110,7 @@ async function localProxy(target: URL, home: string, assertion: string | null) {
     proxy.listen(0, "127.0.0.1", ready);
   });
   return {
+    ca,
     port: (proxy.address() as AddressInfo).port,
     close() {
       for (const socket of sockets) socket.destroy();
@@ -271,5 +283,213 @@ async function drive(useAccess: boolean) {
   }
 }
 
-await drive(false);
-await drive(true);
+async function driveNative() {
+  const home = mkdtempSync(join(scratch, "android-device-login-"));
+  const config = loadConfig({
+    PORT: "1",
+    CHITTI_HOME: home,
+    CHITTI_SEED: "lab",
+    CHITTI_TRUST_LOCAL: "1",
+    CHITTI_PUBLIC_ORIGIN: origin,
+  });
+  const voice = new FakeVoice();
+  const chitti = createChitti({
+    home,
+    toolsBaseUrl: "http://127.0.0.1:1",
+    harnesses: { codex: new FakeHarness("codex"), claude: new FakeHarness("claude") },
+    voice,
+  });
+  seedLab(chitti.log);
+  let now = Date.now();
+  const devices = openDeviceStore(join(home, "devices.sqlite"), host, () => now);
+  const server = startHttp({
+    ...config,
+    port: 0,
+    chitti,
+    whoIs: trustLocal,
+    publicIngress: { devices, access: null },
+  });
+  const proxy = await localProxy(server.url, home, null);
+  const base = `https://127.0.0.1:${proxy.port}`;
+  const tls = { ca: proxy.ca };
+  const app = (path: string, init?: RequestInit) =>
+    fetch(`${base}${path}`, { ...init, tls, signal: AbortSignal.timeout(10_000) });
+  const write = (body: unknown, method = "POST") => ({
+    method,
+    headers: { "content-type": "application/json", "x-chitti": "1" },
+    body: JSON.stringify(body),
+  });
+  const auth = (route: string, body: unknown) => app(`/api/devices/native/${route}`, write(body));
+  const wait = async (predicate: () => boolean, message: string) => {
+    const deadline = Date.now() + 10_000;
+    while (!predicate()) {
+      assert(Date.now() < deadline, message);
+      await Bun.sleep(25);
+    }
+  };
+  const publicSocket = (path: string, token: string) =>
+    new WebSocket(`${base.replace(/^https/, "wss")}${path}`, {
+      tls,
+      headers: { "x-chitti-device": token, origin },
+    });
+  const openSocket = (socket: WebSocket) =>
+    new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("Public socket did not open")), 10_000);
+      socket.addEventListener(
+        "open",
+        () => {
+          clearTimeout(timeout);
+          resolve();
+        },
+        { once: true },
+      );
+      socket.addEventListener(
+        "error",
+        () => {
+          clearTimeout(timeout);
+          reject(new Error("Public socket was refused"));
+        },
+        { once: true },
+      );
+    });
+  try {
+    const issued = await fetch(new URL("/api/devices", server.url), write({}));
+    assert.equal(issued.status, 201);
+    const { code } = DeviceEnrollmentCode.parse(await issued.json());
+    const key = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    const publicKey = key.publicKey.export({ type: "spki", format: "der" }).toString("base64");
+    const enrolled = await auth("enrol", { code, name: "Android proof", publicKey });
+    assert.equal(enrolled.status, 200);
+    const { deviceId } = NativeDeviceEnrolled.parse(await enrolled.json());
+    const renew = async () => {
+      const issued = await auth("challenge", { deviceId });
+      assert.equal(issued.status, 200);
+      const { challenge } = NativeDeviceChallenge.parse(await issued.json());
+      const signature = sign("sha256", Buffer.from(challenge, "base64"), key.privateKey).toString("base64");
+      const response = await auth("session", { deviceId, challenge, signature });
+      assert.equal(response.status, 200);
+      return NativeDeviceSession.parse(await response.json());
+    };
+    let session = await renew();
+    const request = (path: string, init?: RequestInit) =>
+      withDeviceSession(
+        async (rejected) => {
+          if (rejected) session = await renew();
+          return session.token;
+        },
+        (headers) => app(path, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), ...headers } }),
+        (response) => response.status === 401,
+      );
+    const me = await request("/api/me");
+    assert.equal(me.status, 200);
+    assert.deepEqual(await me.json(), { user: "you" });
+    console.log("ok Android enrolment, signed challenge and authenticated HTTPS");
+
+    const ws = publicSocket("/ws", session.token);
+    const chat = createClient({
+      url: "/ws",
+      socket: () => ws as unknown as ClientSocket,
+      retryMs: () => 30_000,
+    });
+    try {
+      await wait(
+        () => Boolean(chat.getSnapshot().state.bots.errands),
+        "Native socket did not receive the chat snapshot",
+      );
+      const device = { id: deviceId, name: "Android proof", platform: "android" as const, pushToken: null };
+      assert.equal((await chat.send({ type: "device.register", device })).ok, true);
+      assert.equal(
+        (await chat.send({ type: "chat.send", botId: "errands", text: "Hello from Android proof." })).ok,
+        true,
+      );
+      await wait(
+        () =>
+          chat
+            .getSnapshot()
+            .state.bots.errands?.items.some(
+              (item) => item.kind === "bot" && item.text.endsWith("Got it: Hello from Android proof."),
+            ) ?? false,
+        "Native chat did not receive a reply",
+      );
+      console.log("ok Android socket registration and chat round trip");
+
+      const screenPage = await request("/screen/school?client=android&mode=watch");
+      assert.equal(screenPage.status, 200);
+      const script = /<script[^>]+src="(\/assets\/[^"]+)"/.exec(await screenPage.text())?.[1];
+      assert(script, "Build the web app before running the Android screen proof");
+      assert.equal((await request(script)).status, 200);
+
+      const screen = publicSocket("/browser/school?width=640", session.token);
+      await openSocket(screen);
+      screen.close();
+      console.log("ok authenticated screen page, script and browser WebSocket upgrade");
+
+      const sdp = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=Android offer\r\n";
+      const offered = await request("/api/calls", write({ botId: "errands", sdp }));
+      assert.equal(offered.status, 200);
+      const call = (await offered.json()) as { ok: boolean; callId: string; sdp: string };
+      assert.equal(call.ok, true);
+      assert.equal(call.sdp, FAKE_ANSWER);
+      const connected = await request(`/api/calls/${call.callId}/connected`, write({}));
+      assert.equal(connected.status, 200);
+      assert.deepEqual(await connected.json(), { ok: true });
+      assert.equal((await chat.send({ type: "call.end", botId: "errands", callId: call.callId })).ok, true);
+      console.log("ok authenticated call offer and connected signaling with fake voice");
+    } finally {
+      chat.close();
+    }
+
+    now = session.expiresAt + 1;
+    const expired = await app("/api/me", { headers: { "x-chitti-device": session.token } });
+    assert.equal(expired.status, 401);
+    const approval = chitti.log
+      .state()
+      .bots.infra?.items.find((item) => item.kind === "card" && item.card.type === "approval");
+    assert(approval?.kind === "card");
+    const action = await request(
+      "/api/commands",
+      write({
+        commandId: crypto.randomUUID(),
+        command: { type: "card.answer", botId: "infra", itemId: approval.id, answer: { type: "decline" } },
+      }),
+    );
+    assert.equal(action.status, 200);
+    assert.equal(((await action.json()) as { ok: boolean }).ok, true);
+    const answered = chitti.log.state().bots.infra?.items.find((item) => item.id === approval.id);
+    assert(answered?.kind === "card" && answered.answer?.type === "decline");
+    console.log("ok notification action renewed expired credentials after closing the chat socket");
+
+    const online = publicSocket("/ws", session.token);
+    await openSocket(online);
+    const disconnected = Promise.withResolvers<number>();
+    online.addEventListener("close", (event) => disconnected.resolve(event.code), { once: true });
+    const removed = await fetch(new URL(`/api/devices/${deviceId}`, server.url), write({}, "DELETE"));
+    assert.equal(removed.status, 204);
+    const removedCode = await Promise.race([disconnected.promise, Bun.sleep(3_000).then(() => 0)]);
+    assert.equal(removedCode, DEVICE_REMOVED_CODE);
+    const rejected = await app("/api/me", { headers: { "x-chitti-device": session.token } });
+    assert.equal(rejected.status, 401);
+    assert.deepEqual(await rejected.json(), { error: "device_removed" });
+    const challenge = await auth("challenge", { deviceId });
+    assert.equal(challenge.status, 401);
+    assert.deepEqual(await challenge.json(), { error: "device_removed" });
+    assert.equal(chitti.log.state().devices[deviceId], undefined);
+    console.log("ok removal closed the live socket and revoked the session, challenge and device registration");
+    await wait(
+      () => Object.keys(chitti.log.state().bots).every((botId) => !chitti.runner.isRunning(botId)),
+      "Fake turns were still running at teardown",
+    );
+  } finally {
+    proxy.close();
+    await server.stop(true);
+    await chitti.close();
+    devices.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+if (process.argv.includes("--native")) await driveNative();
+else {
+  await drive(false);
+  await drive(true);
+}

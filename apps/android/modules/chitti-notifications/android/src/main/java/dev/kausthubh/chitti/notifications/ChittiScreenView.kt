@@ -49,7 +49,7 @@ class ChittiScreenView(context: Context, appContext: AppContext) : ExpoView(cont
     webView.setBackgroundColor(Color.rgb(20, 18, 16))
     webView.settings.apply {
       javaScriptEnabled = true
-      domStorageEnabled = false
+      domStorageEnabled = true
       allowFileAccess = false
       allowContentAccess = false
     }
@@ -70,7 +70,6 @@ class ChittiScreenView(context: Context, appContext: AppContext) : ExpoView(cont
     }
     target = url
     val desktop = page.getQueryParameter("screen") == "desktop"
-    val take = page.getQueryParameter("mode") == "take"
     webView.webViewClient = object : WebViewClient() {
       override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
 
@@ -136,7 +135,7 @@ class ChittiScreenView(context: Context, appContext: AppContext) : ExpoView(cont
               .onSuccess { stream.socket?.send(it) }
           } else if (json.has("text")) {
             val text = json.getString("text")
-            if (canSend(stream.path, text, bot, page.getQueryParameter("item"), desktop, take)) stream.socket?.send(text)
+            if (canSend(stream.path, text, bot, page.getQueryParameter("item"), desktop)) stream.socket?.send(text)
           }
         }
       }
@@ -146,15 +145,14 @@ class ChittiScreenView(context: Context, appContext: AppContext) : ExpoView(cont
     webView.loadUrl(url)
   }
 
-  private fun canSend(path: String, text: String, bot: String, item: String?, desktop: Boolean, take: Boolean): Boolean {
+  private fun canSend(path: String, text: String, bot: String, item: String?, desktop: Boolean): Boolean {
     if (path == "/vnc") return false
-    if (path != "/ws") return take
+    if (path != "/ws") return true
     val packet = runCatching { JSONObject(text) }.getOrNull() ?: return false
     return when (packet.optString("type")) {
       "hello", "timings" -> true
       "command" -> {
         val command = packet.optJSONObject("command") ?: return false
-        if (!take) return false
         val screen = if (desktop) "desktop" else "tab"
         val itemMatches = if (item == null) command.isNull("itemId") else command.optString("itemId") == item
         when (command.optString("type")) {

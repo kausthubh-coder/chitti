@@ -2,10 +2,12 @@ import Constants from "expo-constants";
 import { useState } from "react";
 import { ScrollView, TextInput } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { tailscaleServer } from "../../../servers.json";
+import appConfig from "../../../app.json";
 import { enrolPhone, switchServer } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { Button, Section, T } from "../../ui/kit";
+
+const { tailscaleServer } = appConfig.expo.extra;
 
 export function ConnectToChitti() {
   const { c } = useTheme();
@@ -50,6 +52,7 @@ export function ConnectToChitti() {
           autoCorrect={false}
           autoComplete="off"
           secureTextEntry
+          maxLength={64}
           editable={!busy}
           value={code}
           onChangeText={setCode}

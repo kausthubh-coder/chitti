@@ -6,10 +6,12 @@ import { randomUUID } from "expo-crypto";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import { AppState as RNAppState } from "react-native";
+import appConfig from "../../../app.json";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { usesDeviceLogin } from "../../lib/server";
 
 const DEVICE_KEY = "chitti-device-id";
+const { publicServer, tailscaleServer } = appConfig.expo.extra;
 
 let pushToken: string | null = null;
 let registered = "";
@@ -23,7 +25,18 @@ export function registerThisPhone(client: ChittiClient, server: string) {
   const key = JSON.stringify(device);
   if (key === registered && client.getSnapshot().state.devices[device.id]) return;
   registered = key;
-  client.send({ type: "device.register", device });
+  client.send({ type: "device.register", device }).then((receipt) => {
+    if (!receipt.ok || !device.pushToken) return;
+    const previousId =
+      server === publicServer
+        ? SecureStore.getItem(DEVICE_KEY)
+        : server === tailscaleServer
+          ? ChittiNotifications?.enrolledDevice(publicServer)
+          : null;
+    const previous = previousId ? client.getSnapshot().state.devices[previousId] : null;
+    if (previous && previous.id !== device.id && previous.pushToken === device.pushToken)
+      void client.send({ type: "device.remove", deviceId: previous.id });
+  });
 }
 
 function deviceId() {

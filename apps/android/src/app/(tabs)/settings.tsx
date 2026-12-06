@@ -5,8 +5,8 @@ import { ChevronRight, Gauge, KeyRound, type LucideIcon, Smartphone } from "luci
 import { useContext, useState } from "react";
 import { Linking, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import appConfig from "../../../app.json";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
-import { publicServer, tailscaleServer } from "../../../servers.json";
 import { feel } from "../../lib/haptics";
 import { getServer, serverChosen, switchServer, useChitti } from "../../lib/store";
 import { GlassContext, type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../../lib/theme";
@@ -15,6 +15,8 @@ import { DOCK_SPACE } from "../../ui/Dock";
 import { GlassSwitch } from "../../ui/Glass";
 import { GlassSegments } from "../../ui/GlassSegments";
 import { Button, Divider, Panel, Section, T } from "../../ui/kit";
+
+const { publicServer, tailscaleServer } = appConfig.expo.extra;
 
 function AppVersion() {
   const { c } = useTheme();

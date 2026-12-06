@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
-import { publicServer, tailscaleServer } from "../../servers.json";
+import appConfig from "../../app.json";
 import { deviceOrigin, serverOrigin, withDeviceSession } from "./deviceSession.logic";
+
+const { publicServer, tailscaleServer } = appConfig.expo.extra;
 
 test("only the configured public HTTPS origins get device credentials", () => {
   expect(serverOrigin(` ${publicServer}/ `)).toBe(publicServer);

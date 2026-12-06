@@ -1,9 +1,11 @@
 export const DEVICE_HEADER = "x-chitti-device";
 
 export function serverOrigin(value: string): string | null {
+  const address = value.trim();
+  if (!/^https?:\/\/[^\s/?#@\\]+\/?$/.test(address)) return null;
   try {
-    const url = new URL(value.trim());
-    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
+    const url = new URL(address);
+    if (!url.hostname || url.username || url.password) return null;
     if (url.pathname !== "/" || url.search || url.hash) return null;
     return url.origin;
   } catch {

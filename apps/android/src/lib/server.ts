@@ -1,7 +1,9 @@
 import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
-import { publicServer } from "../../servers.json";
+import appConfig from "../../app.json";
 import { deviceOrigin, serverOrigin } from "./deviceSession.logic";
+
+const { publicServer } = appConfig.expo.extra;
 
 const KEY = "chitti-server";
 
