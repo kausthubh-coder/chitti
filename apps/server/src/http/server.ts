@@ -588,6 +588,7 @@ export function startHttp(opts: {
           !url.pathname.startsWith("/api/")
         ) {
           const next = new URLSearchParams({ next: url.pathname + url.search });
+          if (session.removed) next.set("removed", "1");
           return new Response(null, {
             status: 303,
             headers: { ...NO_STORE, location: `${DEVICE_SIGN_IN_PATH}?${next}` },

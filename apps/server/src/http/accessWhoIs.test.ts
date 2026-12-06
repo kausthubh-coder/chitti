@@ -617,6 +617,12 @@ test("a removed Access device loses HTTP and all open sockets, with its removal 
     expect((await request("/api/me", { headers: { ...headers, cookie } })).status).toBe(401);
     expect(await upgrade(Number(server.url.port), "/ws", { ...headers, cookie })).toBe("HTTP/1.1 401 Unauthorized");
   }
+  const reopened = await request("/b/infra", {
+    headers: { ...headers, cookie, "sec-fetch-mode": "navigate" },
+    redirect: "manual",
+  });
+  expect(reopened.status).toBe(303);
+  expect(reopened.headers.get("location")).toBe("/device-sign-in?next=%2Fb%2Finfra&removed=1");
   expect(await (await settings()).json()).toEqual({ canEnroll: true, devices: [] });
   using audit = new Database(path, { readonly: true });
   expect(audit.query("SELECT type, deviceId FROM device_events ORDER BY seq").all()).toEqual(
