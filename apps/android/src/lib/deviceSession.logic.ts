@@ -17,10 +17,10 @@ export function deviceOrigin(server: string, production: string, development: st
   return server.startsWith("https://") && (server === production || server === development);
 }
 
-type Session = (rejected: string | null) => Promise<string | null>;
+export type DeviceSessionProvider = (rejected: string | null) => Promise<string | null>;
 
 export async function withDeviceSession<T>(
-  session: Session | null,
+  session: DeviceSessionProvider | null,
   send: (headers: Record<string, string>) => Promise<T>,
   unauthorized: (response: T) => boolean,
 ): Promise<T> {

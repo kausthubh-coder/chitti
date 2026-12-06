@@ -36,7 +36,7 @@ object ChittiDevice {
   private fun alias(server: String) = "chitti-device-" +
     MessageDigest.getInstance("SHA-256").digest(server.toByteArray()).joinToString("") { "%02x".format(it) }
 
-  fun createKey(server: String) = synchronized(lock) {
+  private fun createKey(server: String) = synchronized(lock) {
     val name = alias(server)
     if (!keys().containsAlias(name)) {
       fun generate(strongBox: Boolean) {
@@ -58,9 +58,9 @@ object ChittiDevice {
     }
   }
 
-  fun publicKeySpki(server: String): String = encode(keys().getCertificate(alias(server)).publicKey.encoded)
+  private fun publicKeySpki(server: String): String = encode(keys().getCertificate(alias(server)).publicKey.encoded)
 
-  fun sign(server: String, challenge: String): String {
+  private fun sign(server: String, challenge: String): String {
     val bytes = decode(challenge)
     require(bytes.size == 32)
     val signature = Signature.getInstance("SHA256withECDSA")

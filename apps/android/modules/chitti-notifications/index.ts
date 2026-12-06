@@ -33,9 +33,6 @@ type Native = {
   addListener(event: "onUpdateStatus", listener: (update: { status: UpdateStatus }) => void): EventSubscription;
   addListener(event: "onDeviceRemoved", listener: (device: { server: string }) => void): EventSubscription;
   configure(server: string, scheme: string, deviceAuth: boolean): void;
-  createKey(server: string): Promise<void>;
-  publicKeySpki(server: string): Promise<string>;
-  sign(server: string, challenge: string): Promise<string>;
   enrolledDevice(server: string): string | null;
   enrolDevice(server: string, code: string, name: string): Promise<"connected" | "invalid" | "limited" | "unavailable">;
   deviceSession(server: string, rejected: string | null): Promise<string | null>;

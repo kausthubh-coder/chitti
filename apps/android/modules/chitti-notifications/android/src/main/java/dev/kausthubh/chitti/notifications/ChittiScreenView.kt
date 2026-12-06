@@ -26,6 +26,8 @@ import java.io.ByteArrayInputStream
 import java.io.FilterInputStream
 import java.util.concurrent.Executors
 
+private const val DEVICE_REMOVED_CLOSE_CODE = 4403
+
 class ChittiScreenView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   override val shouldUseAndroidLayout = true
   private val onClose by EventDispatcher<Unit>()
@@ -181,8 +183,9 @@ class ChittiScreenView(context: Context, appContext: AppContext) : ExpoView(cont
           webSocket.close(code, reason)
         }
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-          if (!stream.stopped && code in setOf(4401, 4403))
-            runCatching { ChittiDevice.session(context, origin, token) }
+          if (!stream.stopped) renewRejectedScreenSession(code, token) { rejected ->
+            ChittiDevice.session(context, origin, rejected)
+          }
           deliver(id, stream, proxy, "close", reason, code = code)
         }
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -228,4 +231,8 @@ class ChittiScreenView(context: Context, appContext: AppContext) : ExpoView(cont
     removeView(webView)
     webView.destroy()
   }
+}
+
+internal fun renewRejectedScreenSession(code: Int, token: String, renew: (String) -> Unit) {
+  if (code == DEVICE_REMOVED_CLOSE_CODE) runCatching { renew(token) }
 }

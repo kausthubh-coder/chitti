@@ -90,12 +90,6 @@ class ChittiNotificationsModule : Module() {
       appContext.reactContext?.let { ChittiNotifications.configure(it, server, scheme, deviceAuth) }
     }
 
-    AsyncFunction("createKey") { server: String -> ChittiDevice.createKey(server) }
-
-    AsyncFunction("publicKeySpki") { server: String -> ChittiDevice.publicKeySpki(server) }
-
-    AsyncFunction("sign") { server: String, challenge: String -> ChittiDevice.sign(server, challenge) }
-
     Function("enrolledDevice") { server: String ->
       appContext.reactContext?.let { ChittiDevice.deviceId(it, server) }
     }
