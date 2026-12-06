@@ -255,7 +255,7 @@ export function startHttp(opts: {
       (!sameOrigin(req, publicSession?.origin) ||
         (UPLOAD_PATH.test(url.pathname) ? req.headers.get("x-chitti") !== "1" : !hasJsonContentType(req)))
     )
-      return new Response("Forbidden", { status: 403, headers: NO_STORE });
+      return Response.json({ ok: false, error: "Forbidden" }, { status: 403, headers: NO_STORE });
     if (devices && url.pathname === "/api/devices") {
       const canEnroll = identity?.route === "tailscale" || identity?.route === "local";
       if (req.method === "GET")
