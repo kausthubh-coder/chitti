@@ -220,7 +220,7 @@ test("the manager splits a job across Sol workers that run at once, and hears ev
     fakeManagerReplies(
       '[Sol] On "check Moodle":\n(codex) Got it: check Moodle\n\n[Sol 2] On "check WebAssign":\n(codex) Got it: check WebAssign',
     ),
-  ).toContain(said[1]);
+  ).toContain(said[1]!);
   const types = chitti.log.ofTypes(["turn.started", "turn.ended"], 0).map((e) => e.type);
   expect(types).toEqual(["turn.started", "turn.ended"]);
   expect(Object.keys(c.state().bots.school!.sessions).sort()).toEqual(["claude", "codex"]);
