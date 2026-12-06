@@ -145,5 +145,5 @@ function plain(parts: Inline[]): string {
 
 export function plainLine(text: string): string {
   const line = text.split("\n").find((l) => l.trim()) ?? "";
-  return plain(inline(line.replace(/^\s*(#{1,6}|>|[-*•]|\d+[.)])\s+/, ""))).trim();
+  return plain(inline(line.replace(/^\s*(#{1,6}|>|[-*•]|\d+[.)])\s+/, ""))).trimStart().trimEnd();
 }
