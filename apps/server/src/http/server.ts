@@ -535,6 +535,11 @@ export function startHttp(opts: {
     }
     if (url.pathname === "/api/usage") return Response.json(chitti.usage(), { headers: NO_STORE });
     if (url.pathname === "/api/skills") return Response.json(chitti.skills());
+    const botSkills = /^\/api\/bots\/([a-z][a-z0-9-]{0,23})\/skills$/.exec(url.pathname);
+    if (botSkills && req.method === "GET") {
+      const skills = chitti.botSkills(botSkills[1]!);
+      return skills ? Response.json(skills, { headers: NO_STORE }) : new Response(null, { status: 404 });
+    }
     if (url.pathname === "/api/android/latest") {
       const release = chitti.androidRelease();
       if (!release) return Response.json(null);
