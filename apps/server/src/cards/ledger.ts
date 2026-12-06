@@ -30,6 +30,7 @@ export function routeClose(card: CardState, close: CardClose) {
   if (!answer) return { kind: "none" } as const;
   switch (card.waiter.kind) {
     case "tool":
+    case "routine-webhook":
     case "none":
       return { kind: "none" } as const;
     case "phone":

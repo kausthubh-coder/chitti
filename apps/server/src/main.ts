@@ -50,6 +50,8 @@ const chitti = createChitti({
   kriyan: config.seed === "lab" ? null : { client: kriyanMcp(kriyanSignIn.token), auth: kriyanSignIn },
   ask: config.harness === "fake" ? undefined : (prompt) => askClaude(prompt, config.home),
   watchGmail: config.seed !== "lab",
+  webhookOrigin: config.publicOrigin ?? undefined,
+  webhookKey: config.publicOrigin ? keychainKey("chitti-routine-webhooks") : undefined,
   report,
 });
 if (config.seed === "lab") {

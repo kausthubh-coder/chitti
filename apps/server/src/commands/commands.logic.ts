@@ -90,7 +90,14 @@ export function decide(
     }
     case "bot.delete":
       bot(command.botId);
-      return [{ type: "bot.deleted", botId: command.botId }];
+      return [
+        ...Object.values(state.routines).flatMap((routine): EventBody[] =>
+          routine.botId === command.botId && routine.webhook?.github
+            ? [{ type: "routine.removed", routineId: routine.id, github: routine.webhook.github }]
+            : [],
+        ),
+        { type: "bot.deleted", botId: command.botId },
+      ];
     case "chat.send": {
       const s = bot(command.botId);
       const original = command.replyTo ? s.items.find((i) => i.id === command.replyTo) : undefined;
@@ -144,6 +151,11 @@ export function decide(
       }
       if (card.status !== "open") throw new Rejected("That card was already answered.");
       const c = card.card;
+      if (
+        (command.via === "call" || command.via === "notification") &&
+        (card.waiter.kind === "routine-webhook" || (c.type === "approval" && c.answerOnCard))
+      )
+        throw new Rejected("Answer this approval on the card.");
       const a = command.answer;
       if (
         c.type === "approval" &&
@@ -278,6 +290,7 @@ export function decide(
       if (!state.facts[command.factId]) throw new Rejected("That fact is gone.");
       return [{ type: "fact.removed", factId: command.factId }];
     case "routine.add": {
+      if (command.webhook) throw new Rejected("Set up a webhook using Routines or manage_chitti.");
       const refused = watchRefusal(bot(command.botId).bot.apps, command.schedule);
       if (refused) throw new Rejected(refused);
       return [
@@ -305,9 +318,12 @@ export function decide(
       if (refused) throw new Rejected(refused);
       return [{ type: "routine.updated", routineId: command.routineId, patch: command.patch }];
     }
-    case "routine.remove":
-      if (!state.routines[command.routineId]) throw new Rejected("That routine is gone.");
-      return [{ type: "routine.removed", routineId: command.routineId }];
+    case "routine.remove": {
+      const routine = state.routines[command.routineId];
+      if (!routine) throw new Rejected("That routine is gone.");
+      const github = routine.webhook?.github;
+      return [{ type: "routine.removed", routineId: routine.id, ...(github ? { github } : {}) }];
+    }
     case "device.register":
       return [{ type: "device.registered", device: { ...command.device, at: now } }];
     case "device.remove":
@@ -395,8 +411,9 @@ export function decide(
       const routine = state.routines[command.routineId];
       if (!routine) throw new Rejected("That routine is gone.");
       if (bot(routine.botId).bot.paused) throw new Rejected("Resume this bot before running its routine.");
-      if (isWatch(routine.schedule)) throw new Rejected("This routine runs when what it watches for arrives.");
-      return [{ type: "routine.ran", routineId: command.routineId }];
+      if (routine.schedule.kind === "webhook" || isWatch(routine.schedule))
+        throw new Rejected("This routine runs when what it watches for arrives.");
+      return [{ type: "routine.ran", routineId: command.routineId, source: "manual" }];
     }
     case "call.end":
     case "call.decline": {

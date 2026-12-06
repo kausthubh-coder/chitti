@@ -1010,6 +1010,15 @@ test("running a routine now starts the bot's turn and labels its reply with the 
     routine: "Morning cleanup",
   });
   expect(c.state().routines[routine.id]!.lastRunAt).toBeNumber();
+  const history = await fetch(`http://127.0.0.1:${port}/api/routines/${routine.id}/runs`);
+  expect(await history.json()).toMatchObject({
+    runs: [
+      {
+        causes: [{ type: "schedule", sourceId: expect.stringMatching(/^manual:\d+$/) }],
+        outcome: { status: "done" },
+      },
+    ],
+  });
   c.close();
 });
 

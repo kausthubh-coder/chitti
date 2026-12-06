@@ -1,9 +1,10 @@
-import { Brain, Gauge, KeyRound, Plug } from "lucide-react";
+import { Brain, Gauge, KeyRound, Plug, Zap } from "lucide-react";
 import type { ComponentType } from "react";
 import type { Route } from "../lib/router";
 import { ConnectionsPage } from "./connections/ConnectionsPage";
 import { PasswordsPage } from "./connections/PasswordsPage";
 import { MemoryPage } from "./memory/MemoryPage";
+import { RoutinesPage } from "./routines/RoutinesPage";
 import { UsagePage } from "./usage/UsagePage";
 
 export type PageName = Exclude<Route["name"], "home" | "bot" | "screen" | "settings">;
@@ -29,6 +30,7 @@ export const PAGES: {
     icon: KeyRound,
     Page: PasswordsPage,
   },
+  { name: "routines", label: "Routines", line: "Webhook triggers and run history", icon: Zap, Page: RoutinesPage },
   { name: "memory", label: "Memory", line: "What your bots remember, with sources", icon: Brain, Page: MemoryPage },
   { name: "usage", label: "Usage limits", line: "Codex and Claude plan usage", icon: Gauge, Page: UsagePage },
 ];

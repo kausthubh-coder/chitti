@@ -14,6 +14,7 @@ import type { Cards } from "../cards/cards.ts";
 import { UNANSWERED } from "../cards/cards.ts";
 import { AddAccountRequest, AddServerRequest } from "../connections/view.ts";
 import { scopesFor } from "../memory/memory.logic.ts";
+import type { webhookRoutines } from "../routines/webhookRoutines.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { commandPolicy } from "./managerPolicy.logic.ts";
 
@@ -195,6 +196,7 @@ export function managerTools(deps: {
   log: { state(): AppState };
   cards: Cards;
   dispatch: (command: Command) => Receipt;
+  prepareWebhook: ReturnType<typeof webhookRoutines>["prepare"];
   usage: () => unknown;
   connections: () => Promise<unknown>;
   devices: () => unknown;
@@ -208,7 +210,7 @@ export function managerTools(deps: {
       managerOnly: true,
       available: (botId) => Boolean(log.state().bots[botId]),
       description:
-        "Read Chitti settings or change them with the same commands as the app. Give exactly one of read, command or connect. Read first to get bot, routine and fact IDs and to keep existing app and skill keys when editing. Your own routines and unpinned private memory can change immediately. To pause or resume another bot, set bot.update patch.paused. Other settings changes open a card and wait for Kausthubh's answer. Never include passwords, codes, tokens or webhook secrets. Connect starts an OAuth connection that Kausthubh finishes in his browser. For coding threads, use the T3 tools.",
+        "Read Chitti settings or change them with the same commands as the app. Give exactly one of read, command or connect. Read first to get bot, routine and fact IDs and to keep existing app and skill keys when editing. Your own routines and unpinned private memory can change immediately. Webhook setup uses routine.add with schedule.kind webhook and webhook.provider generic or github. For GitHub, give the owner/repo and events (pull_request or push). Webhook setup needs approval in chat. To pause or resume another bot, set bot.update patch.paused. Other settings changes open a card and wait for Kausthubh's answer. Never include passwords, codes, tokens or webhook secrets. Connect starts an OAuth connection that Kausthubh finishes in his browser. For coding threads, use the T3 tools.",
       input: z
         .object({ read: Read.optional(), command: Command.optional(), connect: ConnectionRequest.optional() })
         .strict()
@@ -250,6 +252,10 @@ export function managerTools(deps: {
         }
         if (secretValue(input) || (connection?.kind === "account" && connection.token !== undefined))
           return "Enter secrets in Chitti's own sign-in forms.";
+        const webhook =
+          command?.type === "routine.add" && command.schedule.kind === "webhook"
+            ? await deps.prepareWebhook(command)
+            : undefined;
         if (policy === "approval") {
           const before = command ? current(command, state) : undefined;
           const target = command ? targetBotId(command, state) : undefined;
@@ -269,18 +275,21 @@ export function managerTools(deps: {
               type: "approval",
               action: "other",
               title: command
-                ? approvalTitle(command, state)
+                ? (webhook?.title ?? approvalTitle(command, state))
                 : connection?.kind === "account"
                   ? `Connect ${connection.app} account "${connection.name}"?`
                   : connection?.kind === "server"
                     ? `Connect ${new URL(connection.url).hostname}?`
                     : "Connect Kriyan?",
               reviewInChat: true,
+              ...(webhook ? { answerOnCard: true as const } : {}),
               rows,
               confirm: "Approve",
               decline: "Don't",
             },
             signal,
+            null,
+            webhook?.approvalId,
           );
           if (!answer || signal.aborted) return UNANSWERED;
           if (answer.type !== "approve") return "Kausthubh declined the change.";
@@ -298,6 +307,7 @@ export function managerTools(deps: {
           }
         }
         if (signal.aborted) return UNANSWERED;
+        if (webhook) return webhook.apply(botId);
         if (connection) return deps.connect(botId, connection);
         if (!command) return "Choose a command.";
         const receipt = deps.dispatch(command);
