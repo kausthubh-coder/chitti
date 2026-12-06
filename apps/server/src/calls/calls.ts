@@ -1,4 +1,4 @@
-import type { CallReply, CallSpeaker, Caption, CardAnswer, ChatItem, ChatItemOf, Step } from "@chitti/core/protocol";
+import type { CallReply, CallSpeaker, Caption, CardAnswer, ChatItemOf, Step } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import {
   callPrompt,
@@ -259,10 +259,10 @@ export function createCalls(deps: CallsDeps) {
       deps.voice.note(a.session, note).catch(() => {});
     },
 
-    takesAnswer(botId: string, answered: ChatItem, text: string) {
+    answerOnCall(botId: string, itemId: string, text: string) {
       const a = byBot(botId);
       if (!a?.session || !deps.voice || item(botId, a.callId)?.status !== "live") return false;
-      if (a.pendingYes === answered.id) a.pendingYes = null;
+      if (a.pendingYes === itemId) a.pendingYes = null;
       deps.voice
         .note(a.session, `${text} If Sol needs to continue, hand it back to Sol now, then tell him in a few words.`)
         .catch(() => {});

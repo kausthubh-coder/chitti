@@ -21,6 +21,7 @@ export function startPush(
   fcm: FcmSender | null,
   report: (line: string) => void = () => {},
   presence: Presence = createPresence(),
+  startupSeq = log.state().seq,
 ) {
   const phones = () => Object.values(log.state().devices).filter((d) => d.platform === "android" && d.pushToken);
   async function send(data: Record<string, string>, collapse?: string) {
@@ -45,6 +46,16 @@ export function startPush(
       send({ ...data, updated_at: String(Date.now()) }, "chitti-activity");
     }, ACTIVITY_DEBOUNCE_MS);
   };
+  function clearCard(botId: string, itemId: string) {
+    const card = log.state().cards[itemId];
+    if (card && card.type !== "watch")
+      send({ chitti_kind: "alert-closed", updated_at: String(Date.now()), bot_id: botId, item_id: itemId });
+  }
+  for (const event of log.since(startupSeq)) {
+    if (event.type !== "card.closed") continue;
+    clearCard(event.botId, event.itemId);
+    activity();
+  }
   let turns: TurnWatch = watchFrom(log.state());
   const off = log.subscribe((event) => {
     const seen = watchTurns(turns, event);
@@ -89,6 +100,7 @@ export function startPush(
       event.type === "turn.started" ||
       event.type === "turn.ended" ||
       event.type === "card.answered" ||
+      event.type === "card.closed" ||
       event.type === "steps.updated" ||
       event.type === "item.added" ||
       event.type === "bot.updated" ||
@@ -96,18 +108,9 @@ export function startPush(
       event.type === "handoff.closed"
     )
       activity();
-    const closed =
-      event.type === "card.answered"
-        ? log.state().bots[event.botId]?.items.find((i) => i.id === event.itemId)
-        : undefined;
-    if (event.type === "card.answered" && closed?.kind === "card" && closed.card.type !== "watch")
-      send({
-        chitti_kind: "alert-closed",
-        updated_at: String(Date.now()),
-        bot_id: event.botId,
-        item_id: event.itemId,
-      });
+    if (event.type === "card.closed" || event.type === "card.answered") clearCard(event.botId, event.itemId);
     if (event.type === "item.added" && event.item.kind === "card" && needsHim(event.item.card) && !event.item.answer) {
+      for (const id of event.item.supersedes ?? []) clearCard(event.item.botId, id);
       const alert = alertFor(log.state(), event.item.botId);
       if (alert) send({ ...alertData(alert), updated_at: String(Date.now()) });
     }

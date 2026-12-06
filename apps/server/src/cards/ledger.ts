@@ -1,0 +1,170 @@
+import { askKey, asksForTypedAnswer, supersededBy } from "@chitti/core/cards.logic";
+import { pickedText } from "@chitti/core/chat.logic";
+import type { AppState, Card, CardClose, CardState, CardWaiter, EventBody } from "@chitti/core/protocol";
+import { applyEvent } from "@chitti/core/state.logic";
+import type { EventLog } from "../events/eventLog.ts";
+import { answerForModel } from "./answers.logic.ts";
+
+type Close = Omit<CardClose, "commandId">;
+
+export function postCard(log: EventLog, botId: string, id: string, card: Card, waiter: CardWaiter, at = Date.now()) {
+  const supersedes = supersededBy(log.state(), botId, card, waiter);
+  log.append({
+    type: "item.added",
+    item: {
+      kind: "card",
+      id,
+      botId,
+      at,
+      card,
+      answer: null,
+      waiter,
+      ...(waiter.kind === "tool" ? { waits: true } : {}),
+      ...(supersedes.length ? { supersedes } : {}),
+    },
+  });
+}
+
+export function routeClose(state: AppState, card: CardState, close: CardClose) {
+  const answer = close.status === "answered" ? close.answer : undefined;
+  if (!answer) return { kind: "none" } as const;
+  switch (card.waiter.kind) {
+    case "tool":
+    case "none":
+      return { kind: "none" } as const;
+    case "phone":
+      return close.via === "chitti"
+        ? ({ kind: "none" } as const)
+        : ({ kind: "phone", requestId: card.waiter.requestId, answer } as const);
+    case "message": {
+      if (card.type === "phone-access")
+        return close.via === "chitti"
+          ? ({ kind: "none" } as const)
+          : ({ kind: "phone", requestId: card.id, answer } as const);
+      const text = answerForModel(card.card, answer);
+      return state.bots[card.botId]?.call?.status === "live"
+        ? ({ kind: "call", text } as const)
+        : ({ kind: "queue", text } as const);
+    }
+  }
+}
+
+export function decideClose(state: AppState, itemId: string, details: Close, commandId: string): EventBody[] {
+  const card = state.cards[itemId];
+  if (card?.status !== "open") return [];
+  const close = { ...details, commandId };
+  const route = routeClose(state, card, close);
+  const events: EventBody[] = [{ type: "card.closed", botId: card.botId, itemId, close }];
+  if (route.kind === "queue") {
+    events.push({
+      type: "queue.changed",
+      botId: card.botId,
+      queue: [...(state.bots[card.botId]?.queue ?? []), { text: route.text, itemId: null, images: [] }],
+    });
+  }
+  return events;
+}
+
+export function decideCloses(
+  state: AppState,
+  cards: readonly CardState[],
+  close: (card: CardState) => Close,
+  commandId: string,
+  at: number,
+): EventBody[] {
+  const events: EventBody[] = [];
+  for (const card of cards) {
+    for (const event of decideClose(state, card.id, close(card), commandId)) {
+      events.push(event);
+      state = applyEvent(state, { ...event, seq: state.seq + 1, at });
+    }
+  }
+  return events;
+}
+
+export function closeCard(
+  log: EventLog,
+  itemId: string,
+  close: Close,
+  commandId = `${close.why}:${itemId}`,
+): { closed: boolean; card: CardState | null } {
+  const result = log.commit(commandId, (state) => decideClose(state, itemId, close, commandId));
+  return { closed: result.ok && result.events.length > 0, card: log.state().cards[itemId] ?? null };
+}
+
+export function closeWatchCards(log: EventLog, botId: string, turnId: string) {
+  for (const card of Object.values(log.state().cards)) {
+    if (card.status === "open" && card.type === "watch" && card.botId === botId && card.turnId === turnId)
+      closeCard(log, card.id, { status: "withdrawn", why: "turn-ended", by: "chitti", via: "chitti" });
+  }
+}
+
+export function restartCards(log: EventLog) {
+  const state = log.state();
+  const now = Date.now();
+  const takeOvers: EventBody[] = Object.entries(state.takeOvers).map(([resource, takeOver]) => ({
+    type: "takeover.ended",
+    resource,
+    how: "restart",
+    heldMs: Math.max(0, now - takeOver.since),
+  }));
+  const lost = Object.values(state.cards).filter(
+    (card) => card.status === "open" && (card.waiter.kind === "tool" || card.heldBy !== null),
+  );
+  if (takeOvers.length || lost.length) {
+    const id = `restart-cards:${state.seq}`;
+    log.commit(id, (current) => [
+      ...takeOvers,
+      ...decideCloses(
+        current,
+        lost,
+        () => ({ status: "withdrawn", why: "restart", by: "chitti", via: "chitti" }),
+        id,
+        now,
+      ),
+    ]);
+  }
+
+  for (const card of Object.values(log.state().cards)) {
+    if (card.status === "open" && card.type === "watch")
+      closeCard(log, card.id, { status: "withdrawn", why: "turn-ended", by: "chitti", via: "chitti" });
+  }
+
+  recoverLegacyCards(log);
+}
+
+function recoverLegacyCards(log: EventLog) {
+  const state = log.state();
+  for (const bot of Object.values(state.bots)) {
+    const picks = new Set(
+      bot.items.flatMap((item) =>
+        item.kind === "card" && item.card.type === "question" && item.answer?.type === "option"
+          ? [pickedText(item.card, item.answer.key)]
+          : [],
+      ),
+    );
+    const newer = new Map<string, string>();
+    let typed = false;
+    for (const item of [...bot.items].reverse()) {
+      if (item.kind === "user" && !picks.has(item.text)) typed = true;
+      if (item.kind !== "card" || item.waiter) continue;
+      const card = state.cards[item.id];
+      if (!card) continue;
+      const key = askKey(card.card, card.waiter);
+      const replacement = key ? newer.get(key) : undefined;
+      if (key && !replacement) newer.set(key, item.id);
+      if (card.status !== "open" || card.waiter.kind !== "message") continue;
+      if (replacement) {
+        closeCard(log, item.id, {
+          status: "superseded",
+          why: "newer-copy",
+          by: "chitti",
+          via: "chitti",
+          supersededBy: replacement,
+        });
+      } else if (typed && asksForTypedAnswer(card.card)) {
+        closeCard(log, item.id, { status: "answered", why: "typed", by: "you", via: "chitti" });
+      }
+    }
+  }
+}

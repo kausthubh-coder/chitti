@@ -75,27 +75,43 @@ test("answering a question echoes the choice as his message; a second answer is 
           skills: [],
           createdAt: 0,
         },
-        items: [card],
+        items: [],
         turn: null,
         harness: null,
         sessions: {},
       },
     },
   };
+  const posted = applyEvent(state, { type: "item.added", seq: 3, at: 3, item: card });
   const events = decide(
-    state,
+    posted,
     { type: "card.answer", botId: "inbox", itemId: "c1", answer: { type: "option", key: "B" } },
     5,
     () => "echo",
+    "answer-1",
   );
   expect(events).toEqual([
-    { type: "card.answered", botId: "inbox", itemId: "c1", answer: { type: "option", key: "B" } },
+    {
+      type: "card.closed",
+      botId: "inbox",
+      itemId: "c1",
+      close: {
+        status: "answered",
+        why: "answer",
+        by: "you",
+        via: "web",
+        answer: { type: "option", key: "B" },
+        commandId: "answer-1",
+      },
+    },
+    {
+      type: "queue.changed",
+      botId: "inbox",
+      queue: [{ text: 'On your question "Which?", Kausthubh picked B: LinkedIn.', itemId: null, images: [] }],
+    },
     { type: "item.added", item: { kind: "user", id: "echo", botId: "inbox", at: 5, text: "B. LinkedIn" } },
   ]);
-  const answered = {
-    ...state,
-    bots: { inbox: { ...state.bots.inbox, items: [{ ...card, answer: { type: "option" as const, key: "B" } }] } },
-  };
+  const answered = events.reduce((s, e) => applyEvent(s, { ...e, seq: s.seq + 1, at: 5 }), posted);
   expect(() =>
     decide(
       answered,
@@ -168,6 +184,7 @@ test("browser take-over holds just that bot's browser and leaves the desktop fre
   state.bots.school = { bot: created.bot, items: [], turn: null, harness: null, sessions: {} };
   expect(decide(state, { type: "screen.take", botId: "school", itemId: null, screen: "tab" }, 2, id)).toEqual([
     { type: "lease.changed", resource: "browser:school", holder: "you", epoch: 1 },
+    { type: "takeover.started", resource: "browser:school", epoch: 1, botIds: ["school"], cards: [] },
   ]);
   state.leases["browser:school"] = { holder: "you", since: 2, epoch: 1 };
   expect(decide(state, { type: "screen.give", botId: "school", heldMs: 1000, cancel: false }, 3, id)).toEqual([

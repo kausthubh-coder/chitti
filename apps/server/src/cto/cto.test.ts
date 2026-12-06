@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Bot } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { createCards } from "../cards/cards.ts";
+import { closeCard } from "../cards/ledger.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { followUpHandoffs, handoffTools, nudgeText } from "../handoff/handoffTools.ts";
@@ -322,7 +323,7 @@ test("giving access is refused when his rule says never", async () => {
 });
 
 test("giving access after his approval keeps changes he made while the card was open", async () => {
-  const { log, cards, botCall } = team();
+  const { log, botCall } = team();
   log.append({ type: "plugin.set", plugin: "cto", on: true });
   const giving = botCall("potibo---cto", "bot_access", { bot: "school", give: "supabase" });
   let card = log.state().bots["potibo---cto"]!.items.findLast((i) => i.kind === "card");
@@ -332,7 +333,7 @@ test("giving access after his approval keeps changes he made while the card was 
   }
   expect(card).toMatchObject({ card: { type: "approval", title: "Give school access to supabase?" } });
   log.append({ type: "bot.updated", botId: "school", patch: { apps: ["gmail", "phone.calendar"] } });
-  cards.deliver(card!.id, { type: "approve" });
+  closeCard(log, card!.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
   expect(await giving).toBe("Gave school supabase.");
   expect(log.state().bots.school!.bot.apps).toEqual(["gmail", "phone.calendar", "supabase"]);
   log.close();

@@ -1,3 +1,4 @@
+import { displayedAnswer } from "@chitti/core/cards.logic";
 import { cardAsked, cardOutcome } from "@chitti/core/chat.logic";
 import type { CardAnswer, ChatItem, EventBody } from "@chitti/core/protocol";
 import { callNote } from "../calls/calls.logic.ts";
@@ -74,6 +75,7 @@ export function historyPage(entries: readonly HistoryEntry[], q: HistoryQuery): 
 export const HISTORY_EVENTS = [
   "item.added",
   "card.answered",
+  "card.closed",
   "call.started",
   "call.answered",
   "call.said",
@@ -107,10 +109,16 @@ export function historyEntries(events: readonly (EventBody & { at?: number })[],
     if (e.type === "item.added" && e.item.botId === botId) {
       byId.delete(e.item.id);
       byId.set(e.item.id, { item: e.item, answer: e.item.kind === "card" ? e.item.answer : null });
+      if (e.item.kind === "card")
+        for (const id of e.item.supersedes ?? []) {
+          const older = byId.get(id);
+          if (older?.item.kind === "card" && !older.answer) older.answer = { type: "dismissed" };
+        }
     }
-    if (e.type === "card.answered") {
+    if (e.type === "card.answered" || e.type === "card.closed") {
       const found = byId.get(e.itemId);
-      if (found) found.answer = e.answer;
+      if (found?.item.kind === "card" && !found.answer)
+        found.answer = e.type === "card.closed" ? displayedAnswer(e.close) : e.answer;
     }
     if (e.type === "call.said" || e.type === "call.did" || e.type === "call.answered" || e.type === "call.ended") {
       const found = byId.get(e.callId);

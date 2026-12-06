@@ -57,7 +57,6 @@ function setup(logins: FakeLogin[] = [], perBot = false) {
     const result = log.commit(crypto.randomUUID(), (s) =>
       decide(s, { type: "card.answer", botId, itemId, answer: value }, 2, () => crypto.randomUUID()),
     );
-    if (result.ok) cards.deliver(itemId, value);
     return result;
   };
   const target = {

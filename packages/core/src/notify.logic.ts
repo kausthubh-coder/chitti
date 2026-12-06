@@ -358,9 +358,19 @@ export function watchTurns(watch: TurnWatch, event: EventBody): { watch: TurnWat
       if (event.item.kind === "bot")
         return quiet({ ...watch, [event.item.botId]: { ...turn, message: event.item.id } });
       if (event.item.kind === "card" && !event.item.answer && needsHim(event.item.card))
-        return quiet({ ...watch, [event.item.botId]: { ...turn, cards: [...turn.cards, event.item.id] } });
+        return quiet({
+          ...watch,
+          [event.item.botId]: {
+            ...turn,
+            cards: [
+              ...turn.cards.filter((id) => !(event.item.kind === "card" && event.item.supersedes?.includes(id))),
+              event.item.id,
+            ],
+          },
+        });
       return quiet(watch);
     }
+    case "card.closed":
     case "card.answered": {
       const turn = watch[event.botId];
       if (!turn?.cards.includes(event.itemId)) return quiet(watch);

@@ -68,7 +68,13 @@ export function startHttp(opts: {
   const dispatchFromClient = (commandId: string, command: Command, timings = false): Receipt =>
     command.type === "card.answer" && command.answer.type === "secret"
       ? { commandId, ok: false, error: "A sign-in card is answered through its private form." }
-      : chitti.dispatch(commandId, command, timings);
+      : chitti.dispatch(
+          commandId,
+          command.type === "card.answer" && commandId.startsWith("notif-")
+            ? { ...command, via: "notification" }
+            : command,
+          timings,
+        );
 
   function onChittiMessage(ws: ServerWebSocket<ChittiData>, raw: string | Buffer) {
     let json: unknown;

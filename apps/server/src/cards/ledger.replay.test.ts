@@ -1,0 +1,210 @@
+import { Database } from "bun:sqlite";
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Card, ChatItemOf } from "@chitti/core/protocol";
+import { createChitti } from "../app.ts";
+import { FakeHarness } from "../harness/fakeHarness.ts";
+import { createCards } from "./cards.ts";
+import { closeCard } from "./ledger.ts";
+
+const homes: string[] = [];
+const apps: ReturnType<typeof createChitti>[] = [];
+afterEach(async () => {
+  for (const app of apps.splice(0)) await app.close();
+  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
+});
+
+function boot(home?: string) {
+  if (!home) {
+    home = mkdtempSync(join(tmpdir(), "chitti-card-replay-"));
+    homes.push(home);
+  }
+  const harnesses = { claude: new FakeHarness("claude", 5, 0), codex: new FakeHarness("codex", 5, 0) };
+  const app = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
+  apps.push(app);
+  if (!app.log.state().bots.school)
+    expect(app.dispatch("create", { type: "bot.create", id: "school", about: "", apps: [] }).ok).toBe(true);
+  return { app, home, harnesses };
+}
+
+function committed(home: string, id: string) {
+  using db = new Database(join(home, "events.sqlite"), { readonly: true });
+  return db
+    .query<{ payload: string }, [string]>("SELECT payload FROM events WHERE command_id = ? ORDER BY seq")
+    .all(id)
+    .map((row) => JSON.parse(row.payload) as object);
+}
+
+const question: Card = {
+  type: "question",
+  prompt: "Which?",
+  options: [
+    { key: "A", label: "First" },
+    { key: "B", label: "Second" },
+  ],
+};
+const approval: Card = {
+  type: "approval",
+  action: "send",
+  title: "Send the draft?",
+  rows: [],
+  confirm: "Send",
+  decline: "Not now",
+};
+
+function post(app: ReturnType<typeof createChitti>, id: string, card: Card) {
+  app.log.append({
+    type: "item.added",
+    item: { id, botId: "school", kind: "card", at: Date.now(), answer: null, card },
+  });
+}
+
+function tool(app: ReturnType<typeof createChitti>, name: string, args: object) {
+  const { token } = app.gateway.endpoint("school");
+  return app.gateway
+    .handle(
+      new Request("http://localhost/mcp", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ id: 1, method: "tools/call", params: { name, arguments: args } }),
+      }),
+    )
+    .then((response) => response.json());
+}
+
+async function openBlocked(app: ReturnType<typeof createChitti>) {
+  const next = new Promise<string>((resolve) => {
+    const off = app.log.subscribe((event) => {
+      if (event.type !== "item.added" || event.item.kind !== "card" || event.item.card.type !== "blocked") return;
+      off();
+      resolve(event.item.id);
+    });
+  });
+  const waiting = tool(app, "need_you", { reason: "Duo" });
+  return { itemId: await next, waiting };
+}
+
+async function idle(app: ReturnType<typeof createChitti>) {
+  for (let i = 0; i < 100 && (app.runner.isRunning("school") || app.runner.isPaused("school")); i++)
+    await Bun.sleep(10);
+  expect(app.runner.isPaused("school")).toBe(false);
+  expect(app.runner.isRunning("school")).toBe(false);
+}
+
+test("NoDeadCards (#63): Stop closes the waiting card in the Stop command", async () => {
+  const { app, home } = boot();
+  const { itemId, waiting } = await openBlocked(app);
+  expect(app.dispatch("stop", { type: "turn.stop", botId: "school" }).ok).toBe(true);
+  expect(await waiting).toMatchObject({ result: { isError: false } });
+  expect(committed(home, "stop")).toMatchObject([
+    { type: "card.closed", itemId, close: { status: "withdrawn", why: "stopped" } },
+  ]);
+});
+
+test("TypedAnswerCloses (#67): the typed message and question close commit together", async () => {
+  const { app, home } = boot();
+  post(app, "question", question);
+  expect(app.dispatch("type", { type: "chat.send", botId: "school", text: "Let's use the second one." }).ok).toBe(true);
+  await idle(app);
+  expect(committed(home, "type")).toMatchObject([
+    { type: "item.added", item: { kind: "user", text: "Let's use the second one." } },
+    { type: "card.closed", itemId: "question", close: { status: "answered", why: "typed" } },
+  ]);
+});
+
+test("NoDeadCards (#113): Give back from Watch accounts for the blocked card in the same command", async () => {
+  const { app, home } = boot();
+  const { itemId, waiting } = await openBlocked(app);
+  expect(app.dispatch("watch", { type: "screen.take", botId: "school", itemId: null, screen: "tab" }).ok).toBe(true);
+  expect(app.dispatch("give", { type: "screen.give", botId: "school", heldMs: 7000, cancel: false }).ok).toBe(true);
+  expect(await waiting).toMatchObject({ result: { isError: false } });
+  await idle(app);
+  expect(committed(home, "give")).toMatchObject([
+    { type: "lease.changed", resource: "browser:school", holder: null },
+    { type: "takeover.ended", resource: "browser:school", how: "gave-back" },
+    { type: "card.closed", itemId, close: { status: "answered", why: "took-over" } },
+    { type: "queue.changed", botId: "school", queue: [{ text: expect.stringContaining("7 seconds") }] },
+  ]);
+});
+
+test("OnlyNewestCopyAsks (#129): a re-ask still names the old copy after chat history rolls over", async () => {
+  const { app } = boot();
+  post(app, "old", approval);
+  for (let i = 0; i < 301; i++)
+    app.log.append({
+      type: "item.added",
+      item: { kind: "note", id: `n${i}`, botId: "school", at: Date.now(), text: "A note" },
+    });
+  expect(app.log.state().bots.school!.items.some((item) => item.id === "old")).toBe(false);
+  expect(
+    await tool(app, "request_approval", { action: "send", title: approval.title, details: [], confirm: "Send" }),
+  ).toMatchObject({ result: { isError: false } });
+  const latest = app.log
+    .state()
+    .bots.school!.items.findLast((item): item is ChatItemOf<"card"> => item.kind === "card");
+  expect(latest).toMatchObject({ answer: null, supersedes: ["old"] });
+});
+
+test("AnswerReachesWaiter: the committed answer survives a restart before the bot can hear it", async () => {
+  const { app, home } = boot();
+  post(app, "question", question);
+  app.dispatch("watch", { type: "screen.take", botId: "school", itemId: null, screen: "tab" });
+  const answer = {
+    type: "card.answer",
+    botId: "school",
+    itemId: "question",
+    answer: { type: "option", key: "B" },
+  } as const;
+  const answerText = 'On your question "Which?", Kausthubh picked B: Second.';
+  expect(app.dispatch("answer", answer).ok).toBe(true);
+  expect(app.dispatch("answer", answer).ok).toBe(true);
+  expect(committed(home, "answer")).toMatchObject([
+    { type: "card.closed", itemId: "question", close: { status: "answered", why: "answer" } },
+    { type: "queue.changed", queue: [{ text: answerText }] },
+    { type: "item.added", item: { text: "B. Second" } },
+  ]);
+  expect(app.log.state().bots.school!.queue).toEqual([{ text: answerText, itemId: null, images: [] }]);
+  await app.close();
+  apps.splice(apps.indexOf(app), 1);
+  const restarted = boot(home);
+  await idle(restarted.app);
+  expect(restarted.harnesses.claude.heard).toEqual([answerText]);
+  expect(restarted.app.log.state().bots.school!.queue).toBeUndefined();
+});
+
+test("WaiterIsReal (#113): restart withdraws a held approval and leaves later approvals open", async () => {
+  const { app, home } = boot();
+  const { itemId, waiting } = await openBlocked(app);
+  const gate = createCards(app.log, () => "tool-approval", 1000);
+  const gateAnswer = gate.ask("school", approval, new AbortController().signal);
+  post(app, "later-approval", approval);
+  app.dispatch("watch", { type: "screen.take", botId: "school", itemId: null, screen: "tab" });
+  await waiting;
+  expect(await gateAnswer).toBeNull();
+  expect(app.log.state().cards["tool-approval"]?.waiter).toEqual({ kind: "message" });
+  await app.close();
+  apps.splice(apps.indexOf(app), 1);
+  const restarted = boot(home).app;
+  expect(restarted.log.state().takeOvers).toEqual({});
+  expect(restarted.log.state().cards[itemId]?.close).toMatchObject({ status: "withdrawn", why: "restart" });
+  expect(restarted.log.state().cards["tool-approval"]?.close).toMatchObject({ status: "withdrawn", why: "restart" });
+  expect(restarted.log.state().cards["later-approval"]?.status).toBe("open");
+});
+
+test("OneCloseEvent: Stop wins over Give back and over a second closer", async () => {
+  const { app } = boot();
+  const { itemId, waiting } = await openBlocked(app);
+  app.dispatch("watch", { type: "screen.take", botId: "school", itemId: null, screen: "tab" });
+  expect(app.dispatch("stop", { type: "turn.stop", botId: "school" }).ok).toBe(true);
+  expect(app.dispatch("give", { type: "screen.give", botId: "school", heldMs: 10, cancel: false }).ok).toBe(true);
+  expect(closeCard(app.log, itemId, { status: "expired", why: "timeout", by: "chitti", via: "chitti" }).closed).toBe(
+    false,
+  );
+  await waiting;
+  await idle(app);
+  expect(app.log.since(0).filter((event) => event.type === "card.closed" && event.itemId === itemId)).toMatchObject([
+    { close: { status: "withdrawn", why: "stopped" } },
+  ]);
+});

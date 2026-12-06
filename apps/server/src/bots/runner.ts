@@ -193,6 +193,12 @@ export function createRunner(deps: RunnerDeps) {
     const waiting = queued(botId);
     const next = paused.has(botId) ? undefined : waiting[0];
     if (!next) return settle(botId);
+    const compaction = compacting.get(botId);
+    if (compaction) {
+      compaction.controller.abort();
+      void compaction.done.then(() => drain(botId));
+      return;
+    }
     setQueue(botId, waiting.slice(1));
     startManager(botId, next.text, next.itemId, next.images);
   }
