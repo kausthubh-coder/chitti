@@ -7,7 +7,7 @@ import { CodexHarness } from "./harness/codex/codexHarness.ts";
 import { prepareCodexHome } from "./harness/codex/codexHome.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import { startHttp } from "./http/server.ts";
-import { tailscaleWhoIs, trustLocal } from "./http/whoIs.ts";
+import { cloudflareAccessWhoIs, tailscaleWhoIs, trustLocal } from "./http/whoIs.ts";
 import { keychainKey, passkeyStore } from "./logins/passkeys.ts";
 import { onePassword } from "./logins/vault.ts";
 import { kriyanAuth, kriyanMcp } from "./planner/kriyan.ts";
@@ -60,6 +60,7 @@ const server = startHttp({
   ...config,
   chitti,
   whoIs: config.trustLocal ? trustLocal : tailscaleWhoIs(config.port),
+  access: config.access && { publicHost: config.access.publicHost, whoIs: cloudflareAccessWhoIs(config.access) },
 });
 const push = startPush(
   chitti.log,
@@ -79,8 +80,13 @@ const scheduler = createScheduler({
   takeNotes: chitti.takeNotes,
   report,
 });
+const login = config.trustLocal
+  ? "trusts every program on this Mac as you"
+  : config.access
+    ? `answers through Tailscale and Cloudflare Access at https://${config.access.publicHost}`
+    : "answers to you only through Tailscale";
 console.log(
-  `chitti listening on http://${server.hostname}:${server.port} (home ${config.home}, harnesses ${config.harness}, ${config.trustLocal ? "trusts every program on this Mac as you" : "answers to you only through Tailscale"}, push ${push.enabled ? "fcm" : "off: no firebase-service-account.json"})`,
+  `chitti listening on http://${server.hostname}:${server.port} (home ${config.home}, harnesses ${config.harness}, ${login}, push ${push.enabled ? "fcm" : "off: no firebase-service-account.json"})`,
 );
 
 const shutdown = async () => {
