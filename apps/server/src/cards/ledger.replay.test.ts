@@ -3,9 +3,11 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { activityFor } from "@chitti/core/notify.logic";
 import type { Card, ChatItemOf } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
+import { startPush } from "../push/push.ts";
 import { createCards } from "./cards.ts";
 import { closeCard } from "./ledger.ts";
 
@@ -207,4 +209,47 @@ test("OneCloseEvent: Stop wins over Give back and over a second closer", async (
   expect(app.log.since(0).filter((event) => event.type === "card.closed" && event.itemId === itemId)).toMatchObject([
     { close: { status: "withdrawn", why: "stopped" } },
   ]);
+});
+
+test("a web answer and a replacement clear the old alert and the phone's live view", async () => {
+  const { app } = boot();
+  const notices: Record<string, string>[] = [];
+  app.log.append({
+    type: "device.registered",
+    device: { id: "test-pixel", name: "Test Pixel", platform: "android", pushToken: "fake", at: 0 },
+  });
+  const push = startPush(app.log, {
+    project: "test",
+    send: async (_, data) => {
+      notices.push(data);
+      return "sent";
+    },
+  });
+  try {
+    const ask = () => tool(app, "ask_question", { question: "Which?", options: ["First", "Second"] });
+    await ask();
+    await ask();
+    const [older, latest] = Object.values(app.log.state().cards);
+    expect(older?.close?.supersededBy).toBe(latest?.id);
+    expect(
+      app.dispatch("web-answer", {
+        type: "card.answer",
+        botId: "school",
+        itemId: latest!.id,
+        answer: { type: "option", key: "B" },
+      }).ok,
+    ).toBe(true);
+    await idle(app);
+    expect(
+      notices.filter((data) => data.chitti_kind?.startsWith("alert")).map((data) => [data.chitti_kind, data.item_id]),
+    ).toEqual([
+      ["alert", older!.id],
+      ["alert-closed", older!.id],
+      ["alert", latest!.id],
+      ["alert-closed", latest!.id],
+    ]);
+    expect(activityFor(app.log.state())).toMatchObject({ title: "All caught up", active: false });
+  } finally {
+    push.stop();
+  }
 });
