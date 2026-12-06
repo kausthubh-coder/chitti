@@ -121,8 +121,7 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
 export class ClaudeHarness implements Harness {
   readonly name = "claude" as const;
   private windows = new Map<string, LimitWindow>();
-  private blocked = false;
-  private limitsAt = 0;
+  private latestLimits: Limits | null = null;
   private inboxes = new Map<string, Inbox>();
   private contextWindow: number | null = null;
 
@@ -248,8 +247,7 @@ export class ClaudeHarness implements Harness {
   }
 
   async limits(): Promise<Limits | null> {
-    if (!this.limitsAt) return null;
-    return { harness: "claude", windows: [...this.windows.values()], blocked: this.blocked, at: this.limitsAt };
+    return this.latestLimits;
   }
 
   async close() {}
@@ -309,20 +307,24 @@ export class ClaudeHarness implements Harness {
     emit: (event: HarnessEvent) => void,
   ) {
     const info = m.rate_limit_info;
-    this.blocked = info.status === "rejected";
-    this.limitsAt = Date.now();
+    const blocked = info.status === "rejected";
+    const resetsAt = info.resetsAt ? info.resetsAt * 1000 : null;
     if (info.rateLimitType && WINDOW_LABELS[info.rateLimitType]) {
       this.windows.set(info.rateLimitType, {
         id: info.rateLimitType,
         label: WINDOW_LABELS[info.rateLimitType]!,
         usedPercent: Math.round((info.utilization ?? 0) * 100),
-        resetsAt: info.resetsAt ? info.resetsAt * 1000 : null,
+        resetsAt,
       });
     }
-    emit({
-      type: "limits",
-      limits: { harness: "claude", windows: [...this.windows.values()], blocked: this.blocked, at: this.limitsAt },
-    });
+    this.latestLimits = {
+      harness: "claude",
+      windows: [...this.windows.values()],
+      blocked,
+      at: Date.now(),
+      ...(blocked && resetsAt !== null ? { resetsAt } : {}),
+    };
+    emit({ type: "limits", limits: this.latestLimits });
   }
 }
 

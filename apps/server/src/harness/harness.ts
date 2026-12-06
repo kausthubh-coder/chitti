@@ -17,7 +17,7 @@ export type TurnRequest = {
 
 export type LimitWindow = { id: string; label: string; usedPercent: number; resetsAt: number | null };
 
-export type Limits = { harness: HarnessName; windows: LimitWindow[]; blocked: boolean; at: number };
+export type Limits = { harness: HarnessName; windows: LimitWindow[]; blocked: boolean; at: number; resetsAt?: number };
 
 export function answerInput(request: TurnRequest) {
   if (!request.answerId) return request.text;

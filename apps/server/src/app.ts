@@ -4,7 +4,13 @@ import { dirname, join } from "node:path";
 import type { Caption, Command, EventBody, HarnessName, Live, Receipt } from "@chitti/core/protocol";
 import { applyEvent } from "@chitti/core/state.logic";
 import { botTools } from "./bots/botTools.ts";
-import { botFolder, ensureBotFolder, listSharedSkills } from "./bots/folders.ts";
+import {
+  botFolder,
+  botSkillNames,
+  ensureBotFolder,
+  installedSkillInvocation,
+  listSharedSkills,
+} from "./bots/folders.ts";
 import { createRunner } from "./bots/runner.ts";
 import { createCalls } from "./calls/calls.ts";
 import { callTools } from "./calls/callTools.ts";
@@ -100,6 +106,7 @@ export function createChitti(options: AppOptions) {
   restartCards(log);
   const cutOff: string[] = [];
   for (const s of Object.values(log.state().bots)) {
+    ensureBotFolder(options.home, s.bot, options.sharedSkills);
     if (s.turn) {
       if (!s.turn.stopped) cutOff.push(s.bot.id);
       log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
@@ -165,6 +172,7 @@ export function createChitti(options: AppOptions) {
     },
     report: options.report,
     onLimits: (limits) => ledger.record(limits),
+    availability: ledger,
     compactAfterMs: options.compactAfterMs,
     holdReportsMs: options.holdReportsMs,
     answerRetryMs: options.answerRetryMs,
@@ -289,6 +297,10 @@ export function createChitti(options: AppOptions) {
   });
 
   log.subscribe((event) => {
+    if (event.type === "bot.created" || event.type === "bot.updated") {
+      const bot = log.state().bots[event.type === "bot.created" ? event.bot.id : event.botId]?.bot;
+      if (bot) ensureBotFolder(options.home, bot, options.sharedSkills);
+    }
     if (event.type === "item.added" && event.item.kind === "card" && !event.item.answer) calls.cardShown(event.item);
     if (event.type === "turn.started") browsers.setBusy(event.botId, true);
     if (event.type === "turn.ended") {
@@ -367,7 +379,9 @@ export function createChitti(options: AppOptions) {
               join(botFolder(options.home, command.botId), path),
             ),
             answerId: `typed:${itemId}`,
-            ...(bot.call?.status === "live" ? { call: { id: bot.call.id, itemId, typed } } : {}),
+            ...(bot.call?.status === "live" && !installedSkillInvocation(botFolder(options.home, bot.bot.id), typed)
+              ? { call: { id: bot.call.id, itemId, typed } }
+              : {}),
           },
         ],
       };
@@ -376,22 +390,17 @@ export function createChitti(options: AppOptions) {
     if (!result.ok) return { commandId, ok: false, error: result.error };
     if (!result.events.length && command.type !== "turn.stop") return { commandId, ok: true };
     switch (command.type) {
-      case "bot.update": {
-        const bot = log.state().bots[command.botId]?.bot;
-        if (bot) ensureBotFolder(options.home, bot);
-        break;
-      }
-      case "bot.create": {
-        const bot = log.state().bots[command.id]?.bot;
-        if (bot) ensureBotFolder(options.home, bot);
-        break;
-      }
       case "chat.send": {
         const added = result.events.find((e) => e.type === "item.added");
         const itemId = added?.type === "item.added" ? added.item.id : null;
         const s = log.state().bots[command.botId];
         if (result.events.some((event) => event.type === "queue.changed")) runner.pickUp(command.botId);
-        else if (s && calls.liveWith(command.botId)) calls.typed(command.botId, command.text.trim());
+        else if (
+          s &&
+          calls.liveWith(command.botId) &&
+          !installedSkillInvocation(botFolder(options.home, command.botId), command.text.trim())
+        )
+          calls.typed(command.botId, command.text.trim());
         else if (s)
           runner.send(
             command.botId,
@@ -446,11 +455,12 @@ export function createChitti(options: AppOptions) {
     t3,
     signIns,
     skills: () => listSharedSkills(options.sharedSkills ?? null),
+    botSkills: (botId: string) => (log.state().bots[botId] ? botSkillNames(botFolder(options.home, botId)) : null),
     androidRelease: () => latestAndroidRelease(options.home),
     async saveFile(botId: string, name: string, body: ArrayBuffer) {
       const bot = log.state().bots[botId]?.bot;
       if (!bot) return null;
-      const folder = ensureBotFolder(options.home, bot);
+      const folder = ensureBotFolder(options.home, bot, options.sharedSkills);
       const path = uploadPath(name, (candidate) => existsSync(join(folder, candidate)));
       const target = join(folder, path);
       mkdirSync(dirname(target), { recursive: true });
