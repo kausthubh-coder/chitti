@@ -205,14 +205,13 @@ test("a bot calls him: the phone rings with its reason, and the opener is its fi
 });
 
 test("a missed call turns into a text from the manager", async () => {
-  const { port, harnesses } = boot(new FakeVoice(), 60);
+  const { port } = boot(new FakeVoice(), 60);
+  const followUp =
+    "[Call] He didn't pick up your call about: The site is down. I can roll back.. Text him what you needed instead, the way a coworker follows up after a missed call: one or two short messages.";
   const c = await withBot(port);
   c.send({ type: "chat.send", botId: "school", text: "call me: The site is down. I can roll back." });
   await c.until((s) => callOf(s, "school")?.status === "missed");
-  await c.until(() => harnesses.claude.heard.some((h) => h.startsWith("[Call] He didn't pick up")));
-  expect(harnesses.claude.heard.at(-1)).toBe(
-    "[Call] He didn't pick up your call about: The site is down. I can roll back.. Text him what you needed instead, the way a coworker follows up after a missed call: one or two short messages.",
-  );
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot" && i.text.endsWith(followUp)));
 });
 
 test("declining a ringing call tells the manager to text instead", async () => {
