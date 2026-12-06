@@ -2,7 +2,7 @@ import { botName, nameOf } from "@chitti/core/bots.logic";
 import { callPlace, captionLines } from "@chitti/core/call.logic";
 import type { BotState, ChatItemOf } from "@chitti/core/protocol";
 import { openCard } from "@chitti/core/state.logic";
-import { router, usePathname } from "expo-router";
+import { router, useFocusEffect, usePathname } from "expo-router";
 import {
   AudioLines,
   Check,
@@ -254,13 +254,15 @@ export function CallFull({ s, stripTop }: { s: BotState; stripTop: number }) {
       if (done) scheduleOnRN(calls.show, false);
     });
   }, [open, still]);
-  useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      minimize();
-      return true;
-    });
-    return () => sub.remove();
-  }, [minimize]);
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        minimize();
+        return true;
+      });
+      return () => sub.remove();
+    }, [minimize]),
+  );
   const frame = useAnimatedStyle(() => ({
     top: interpolate(open.value, [0, 1], [stripTop, 0]),
     left: interpolate(open.value, [0, 1], [10, 0]),
