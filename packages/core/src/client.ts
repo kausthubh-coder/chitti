@@ -40,6 +40,7 @@ export type ClientOptions = {
   socket?: (url: string) => Socket;
   newId?: () => string;
   retryMs?: (attempt: number) => number;
+  onSocketClose?: (code: number | undefined) => void;
   onPhone?: () => void;
   onNotify?: (data: Record<string, string>) => void;
   renewMs?: number;
@@ -181,7 +182,9 @@ export function createClient(options: ClientOptions) {
       if (socket !== ws) return;
       socket = null;
       timingReady = false;
-      if ((e as { code?: number } | null)?.code === 1003)
+      const code = (e as { code?: number } | null)?.code;
+      options.onSocketClose?.(code);
+      if (code === 1003)
         for (const [commandId, { resolve }] of pending) {
           pending.delete(commandId);
           resolve({ commandId, ok: false, error: "Chitti couldn't read that change." });

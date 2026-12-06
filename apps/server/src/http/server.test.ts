@@ -243,3 +243,12 @@ test("health lists a bot the runner is working on even before its turn shows, so
   expect((await health()).busy).toEqual(["errands"]);
   chitti.runner.isRunning = isRunning;
 });
+
+test("an unauthenticated proxy cannot serve the app when public device sign-in is disabled", async () => {
+  const { port } = boot(async () => null);
+  const base = `http://127.0.0.1:${port}`;
+  const headers = { "x-chitti-public-origin": "https://chitti.example.test", "x-forwarded-proto": "https" };
+  for (const path of ["/", "/api/me", "/api/health", "/mcp", "/assets/index-abc.js"])
+    expect((await fetch(base + path, { headers })).status).toBe(403);
+  expect((await fetch(`${base}/api/health`)).status).toBe(200);
+});

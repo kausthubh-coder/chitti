@@ -1,0 +1,5 @@
+{
+  "main_module": "index.js",
+  "compatibility_date": "2026-12-01",
+  "bindings": [{ "type": "vpc_service", "name": "CHITTI", "service_id": "01a24a0a-7b35-7cf3-a5c8-a198c08169e0" }]
+}
