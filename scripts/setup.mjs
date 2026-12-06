@@ -1,9 +1,17 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { otherCheckouts, PRODUCTION_PORT, readEnv, root, writeEnv } from "./checkout.mjs";
+import {
+  dependenciesReady,
+  dependencyStamp,
+  installStamp,
+  skiaAndroidLibrariesReady,
+  skiaAndroidLibs,
+  skiaAndroidPackageLibs,
+} from "./dependencies.mjs";
 
 const log = (verb, msg) => console.log(`${verb.padEnd(9)} ${msg}`);
 const stop = (msg) => {
@@ -18,12 +26,22 @@ if (!existsSync(claudeSkills)) {
   log("linked", ".claude/skills -> .agents/skills");
 }
 
-const stamp = join(root, "node_modules", ".chitti-installed");
-if (!existsSync(stamp) || statSync(stamp).mtimeMs < statSync(join(root, "bun.lock")).mtimeMs) {
-  log("install", "bun install --frozen-lockfile");
-  const installed = spawnSync("bun", ["install", "--frozen-lockfile"], { cwd: root, stdio: "inherit" });
+const stamp = dependencyStamp();
+if (!dependenciesReady(stamp)) {
+  log("install", "bun install --frozen-lockfile --ignore-scripts");
+  const installed = spawnSync("bun", ["install", "--frozen-lockfile", "--ignore-scripts"], {
+    cwd: root,
+    stdio: "inherit",
+  });
   if (installed.status !== 0) stop("bun install failed");
-  writeFileSync(stamp, `${new Date().toISOString()}\n`);
+  if (!skiaAndroidLibrariesReady(skiaAndroidLibs)) {
+    if (!skiaAndroidLibrariesReady(skiaAndroidPackageLibs)) stop("Skia's Android package is missing required archives");
+    rmSync(skiaAndroidLibs, { recursive: true, force: true });
+    mkdirSync(dirname(skiaAndroidLibs), { recursive: true });
+    if (process.platform === "win32") symlinkSync(skiaAndroidPackageLibs, skiaAndroidLibs, "junction");
+    else symlinkSync(relative(dirname(skiaAndroidLibs), skiaAndroidPackageLibs), skiaAndroidLibs, "dir");
+  }
+  writeFileSync(installStamp, `${stamp}\n`);
 }
 
 const SLOTS = 200;

@@ -21,6 +21,15 @@ export function openLedger(path: string) {
     last_seen INTEGER
   )`);
   db.run("CREATE INDEX IF NOT EXISTS samples_window ON samples(harness, window, at)");
+  db.run(`CREATE TABLE IF NOT EXISTS harness_availability (
+    harness TEXT PRIMARY KEY,
+    limits TEXT,
+    unavailable_until INTEGER
+  )`);
+  const readAvailability = db.prepare<{ limits: string | null; unavailable_until: number | null }, [HarnessName]>(
+    "SELECT limits, unavailable_until FROM harness_availability WHERE harness = ?",
+  );
+  const writeAvailability = db.prepare("INSERT OR REPLACE INTO harness_availability VALUES (?, ?, ?)");
   const insert = db.prepare(
     "INSERT INTO samples (at, harness, window, label, used_percent, resets_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)",
   );
@@ -56,6 +65,18 @@ export function openLedger(path: string) {
   });
 
   return {
+    availability(harness: HarnessName): { limits: Limits | null; until: number | null } | null {
+      const row = readAvailability.get(harness);
+      return (
+        row && {
+          limits: row.limits ? (JSON.parse(row.limits) as Limits) : null,
+          until: row.unavailable_until,
+        }
+      );
+    },
+    saveAvailability(harness: HarnessName, limits: Limits | null, until: number | null) {
+      writeAvailability.run(harness, limits ? JSON.stringify(limits) : null, until);
+    },
     record(limits: Limits) {
       for (const w of limits.windows) {
         const prev = last.get(limits.harness, w.id);

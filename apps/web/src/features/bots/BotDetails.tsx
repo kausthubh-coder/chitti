@@ -1,5 +1,5 @@
 import { botName } from "@chitti/core/bots.logic";
-import { TEAM } from "@chitti/core/protocol";
+import { type SharedSkill, TEAM } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { Brain, Check, ChevronRight, Pencil, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -9,8 +9,6 @@ import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
 import { Bubble } from "../../ui/bubbles";
 import { Routines } from "../routines/Routines";
-
-type SharedSkill = { name: string; description: string };
 
 function Rename({ botId, current, onDone }: { botId: string; current: string; onDone: () => void }) {
   const [name, setName] = useState(current);

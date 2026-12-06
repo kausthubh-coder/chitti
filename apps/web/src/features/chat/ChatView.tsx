@@ -396,7 +396,7 @@ export function ChatView({
         ref={scroller.composer}
         botId={botId}
         name={name}
-        working={Boolean(s.turn)}
+        working={Boolean(s.turn || s.queue?.length)}
         replying={s.items.find((i): i is Talk => i.id === replyTo && isTalk(i)) ?? null}
         onCancelReply={() => setReplyTo(null)}
       />

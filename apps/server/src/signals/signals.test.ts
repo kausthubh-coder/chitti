@@ -10,6 +10,7 @@ import { openEventLog } from "../events/eventLog.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
+import { reserveTestPort } from "../testFixtures.ts";
 import { createGmailWatch } from "./gmail.ts";
 import { createSignals } from "./signals.ts";
 
@@ -159,9 +160,11 @@ test("UnmatchedNeverStored: a notification no routine wants leaves nothing in th
 
 function app(batchMs = 5) {
   const home = mkdtempSync(join(tmpdir(), "chitti-signals-app-"));
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const reservation = reserveTestPort();
+  const port = reservation.port;
   const harnesses = { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) };
   const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses, signalBatchMs: batchMs });
+  reservation.stop();
   const server = startHttp({
     port,
     host: "127.0.0.1",
@@ -216,7 +219,7 @@ test("a phone notification a routine watches for wakes that bot, and its reply p
   expect(await res.json()).toEqual({ ok: true, received: ["matched"] });
   const s = await idle();
   expect(said(s.items)).toEqual([
-    "(claude) Heads up: Notification from Uber at " +
+    "Heads up: Notification from Uber at " +
       new Date(1_000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ") +
       ', "Your driver is arriving": "Toyota Camry, 3 min away"',
   ]);
@@ -413,9 +416,7 @@ test("an email that matches reaches the bot through Chitti with only sender, sub
   });
   expect(matched?.type === "signal.matched" && matched.signal.snippet.length).toBe(200);
   expect(harnesses.claude.heard[0]).toContain('Your routine "WebAssign mail"');
-  expect(said(chitti.log.state().bots.school!.items)[0]).toStartWith(
-    "(claude) Heads up: Email to school from Prof Lee",
-  );
+  expect(said(chitti.log.state().bots.school!.items)[0]).toStartWith("Heads up: Email to school from Prof Lee");
   const routine = Object.values(chitti.log.state().routines)[0]!;
   expect(chitti.routineHistory.list(routine.id, null)).toMatchObject({
     runs: [{ causes: [{ type: "email", sourceId: "gmail:school:m1" }], outcome: { status: "done" } }],

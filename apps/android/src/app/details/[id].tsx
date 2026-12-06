@@ -1,5 +1,5 @@
 import { botName } from "@chitti/core/bots.logic";
-import { TEAM } from "@chitti/core/protocol";
+import { type SharedSkill, TEAM } from "@chitti/core/protocol";
 import { describeTrigger } from "@chitti/core/schedule.logic";
 import { isWatch, watchStopReason } from "@chitti/core/signals.logic";
 import { summarize } from "@chitti/core/state.logic";
@@ -288,7 +288,7 @@ export default function Details() {
 function BotSkills({ botId, chosen }: { botId: string; chosen: string[] }) {
   const { c } = useTheme();
   const [expanded, setExpanded] = useState(false);
-  const all = useApi<{ name: string; description: string }[]>("/api/skills", 300_000);
+  const all = useApi<SharedSkill[]>("/api/skills", 300_000);
   return (
     <View style={{ gap: 8 }}>
       <Pressable

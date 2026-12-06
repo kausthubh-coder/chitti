@@ -9,6 +9,7 @@ import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
+import { reserveTestPort } from "../testFixtures.ts";
 import { startPush } from "./push.ts";
 
 const running: (() => Promise<void>)[] = [];
@@ -18,9 +19,11 @@ afterEach(async () => {
 
 function boot() {
   const home = mkdtempSync(join(tmpdir(), "chitti-away-"));
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const reservation = reserveTestPort();
+  const port = reservation.port;
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses });
+  reservation.stop();
   const server = startHttp({
     port,
     host: "127.0.0.1",
@@ -105,7 +108,7 @@ test("with his web chat open nothing buzzes; once he leaves it, the phone hears 
   const notice = await fetch(`http://127.0.0.1:${port}/api/bots/inbox/messages/${finished.id}/notice`);
   expect(await notice.json()).toEqual({
     title: "inbox",
-    body: "(claude) Got it: Now the newsletters",
+    body: "Got it: Now the newsletters",
     face: expect.stringMatching(/\tdone$/),
     seq: itemAdded(finished.id),
     watching: false,
