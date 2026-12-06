@@ -351,6 +351,10 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Chitti switches only at a real limit. A full window counts until it resets. A limit seen only as an error counts for 15 minutes (<code>bots/session.logic.ts</code>).</li>
 </ul>
 
+<h4>Wait times</h4>
+<p>Web and Android report elapsed time for successful app opens and resumes, message receipts and streamed replies, browser frames, and approval card answers. The client times state application, receipts, and visible updates. The runner supplies queue, turn setup, and first text durations for the matching message. The browser stream acknowledges applied input so a frame already in transit cannot finish its wait.</p>
+<p>The existing app socket carries reports. Chitti takes the route from the authenticated connection and keeps only durations, client, route and arrival time with a random report ID in <code>usage.sqlite</code>. The Usage page shows the median, nearest-rank P90 and count for the last 24 hours and seven days. Warm resumes reuse the socket and request fresh state. They contribute to sync and apply counts, and the connection count tracks resumes that dialed a socket.</p>
+
 <h3 id="s4-4"><span class="n">4.4</span>One session per bot, kept forever</h3>
 <div class="fig"><svg class="dia" viewBox="0 0 760 300" role="img" aria-labelledby="f-life">
 <title id="f-life">Session states: first turn creates a session; every later turn resumes it; compaction shrinks it in place; only a failed resume starts a new one with a recap</title>

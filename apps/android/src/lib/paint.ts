@@ -32,7 +32,7 @@ export function useVisibleTiming(enabled: boolean, notify: () => void) {
       let inFlight = false;
       const check = () => {
         const node = ref.current;
-        if (!node || measured || inFlight || AppState.currentState !== "active") return;
+        if (!active || !node || measured || inFlight || AppState.currentState !== "active") return;
         inFlight = true;
         node.measureInWindow((x, y, width, height) => {
           inFlight = false;

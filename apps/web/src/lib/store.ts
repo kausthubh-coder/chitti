@@ -3,11 +3,13 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 
 const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 
-export const androidScreen = "ReactNativeWebView" in window;
+const androidScreen =
+  location.pathname.startsWith("/screen/") &&
+  (new URLSearchParams(location.search).get("client") === "android" || "ReactNativeWebView" in window);
 export const client = createClient({
   url: wsUrl,
   visible: () => document.visibilityState === "visible",
-  timing: { client: androidScreen ? "android" : "web", openedAt: 0 },
+  timing: androidScreen ? { client: "android", appLifecycle: false } : { client: "web", openedAt: 0 },
 });
 
 addEventListener("online", () => client.reconnectNow());

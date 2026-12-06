@@ -11,6 +11,7 @@ export default function Screen() {
     screen?: string;
   }>();
   const query = new URLSearchParams({
+    client: "android",
     screen: screen === "desktop" ? "desktop" : "tab",
     mode: mode === "take" ? "take" : "watch",
     ...(item ? { item } : {}),

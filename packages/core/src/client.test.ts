@@ -299,13 +299,13 @@ test("a command the server closed the socket over fails once and isn't sent agai
   client.close();
 });
 
-function timedClient() {
+function timedClient(appLifecycle?: false) {
   let at = 0;
   let socket: FakeSocket;
   const client = createClient({
     url: "ws://x/ws",
     socket: () => (socket = new FakeSocket()),
-    timing: { client: "web", now: () => at, openedAt: -4 },
+    timing: { client: appLifecycle === false ? "android" : "web", now: () => at, openedAt: -4, appLifecycle },
   });
   return {
     client,
@@ -326,6 +326,22 @@ function timedClient() {
     },
   };
 }
+
+test("the Android screen viewer reports frames without counting a second app open or resume", () => {
+  const { client, socket, reports } = timedClient(false);
+  try {
+    socket.open();
+    socket.receive({ type: "snapshot", state: emptyState(), timings: true });
+    client.reconnectNow(true);
+    client.reportTiming({ span: "screen", ms: 75 });
+    const messages = socket.sent.map((raw) => ClientMessage.parse(JSON.parse(raw)));
+    expect(messages.map(({ type }) => type)).toEqual(["hello", "timings"]);
+    expect(messages[1]).toMatchObject({ client: "android" });
+    expect(reports()).toEqual([{ span: "screen", ms: 75 }]);
+  } finally {
+    client.close();
+  }
+});
 
 test("open includes socket, hello and applying state; a warm resume measures fresh state without a new socket", () => {
   const { client, socket, at, reports } = timedClient();

@@ -44,7 +44,7 @@ export type ClientOptions = {
   onNotify?: (data: Record<string, string>) => void;
   renewMs?: number;
   visible?: () => boolean;
-  timing?: { client: TimingClient; now?: () => number; openedAt?: number };
+  timing?: { client: TimingClient; now?: () => number; openedAt?: number; appLifecycle?: false };
 };
 
 export type ChittiClient = ReturnType<typeof createClient>;
@@ -86,8 +86,8 @@ export function createClient(options: ClientOptions) {
   let socket: Socket | null = null;
   let timingReady = false;
   const now = options.timing?.now ?? (() => performance.now());
-  let sync: SyncWait | null =
-    options.timing && options.url ? { phase: "open", started: options.timing.openedAt ?? now() } : null;
+  const timeLifecycle = options.timing && options.timing.appLifecycle !== false && options.url;
+  let sync: SyncWait | null = timeLifecycle ? { phase: "open", started: options.timing?.openedAt ?? now() } : null;
   const reports: TimingReport[] = [];
   const flushTimings = () => {
     if (!timingReady || socket?.readyState !== 1) return;
@@ -231,7 +231,7 @@ export function createClient(options: ClientOptions) {
       if (options.visible?.() ?? true) interactions?.approvalClosed(itemId);
     },
     reconnectNow(resuming = false) {
-      if (resuming && options.timing && options.url && !sync && !stopped) {
+      if (resuming && timeLifecycle && !sync && !stopped) {
         if (timingReady || socket?.readyState !== 1) {
           const started = now();
           sync = { phase: "resume", started, ...(socket?.readyState === 0 ? { connecting: started } : {}) };

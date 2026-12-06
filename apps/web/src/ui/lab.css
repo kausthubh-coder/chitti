@@ -1544,6 +1544,60 @@
   background: var(--ink);
   color: var(--on-ink);
 }
+.cx .wait-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cx .wait-timings {
+  scroll-margin-top: 12px;
+}
+.cx .wait-filters fieldset,
+.cx .wait-filters select {
+  border: 0;
+}
+.cx .wait-filters fieldset {
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.cx .wait-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.cx .wait-table th,
+.cx .wait-table td {
+  padding: 5px 0 5px 6px;
+  text-align: right;
+  white-space: nowrap;
+}
+.cx .wait-table th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+.cx .wait-table thead {
+  color: var(--ink3);
+}
+.cx .wait-table thead th,
+.cx .wait-table .wait-part th {
+  font-weight: 400;
+}
+.cx .wait-table .wait-total {
+  border-top: 1px solid var(--line);
+}
+.cx .wait-table .wait-part th {
+  padding-left: 10px;
+  color: var(--ink2);
+}
+.cx.phone .wait-table th,
+.cx.phone .wait-table td {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
 .cx .fact {
   display: grid;
   grid-template-columns: 16px 1fr auto;
