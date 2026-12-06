@@ -137,6 +137,15 @@ export function startHttp(opts: {
     return true;
   }
 
+  async function kriyanConnection(origin: string) {
+    if (!chitti.kriyanAuth) return { error: "kriyan isn't set up here" };
+    try {
+      return { url: await chitti.kriyanAuth.connectUrl(`${origin}${KRIYAN_CALLBACK}`) };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
   const send = (ws: ServerWebSocket<ChittiData>, message: ServerMessage) => ws.send(JSON.stringify(message), true);
   function unregisterPhone(id: string) {
     if (chitti.log.state().devices[id]) chitti.dispatch(crypto.randomUUID(), { type: "device.remove", deviceId: id });
@@ -430,8 +439,8 @@ export function startHttp(opts: {
           )
         : Response.json({ error: "no such message" }, { status: 404, headers: NO_STORE });
     }
-    const page = /^\/api\/bots\/([a-z][a-z0-9-]*)\/page\/(.+)$/.exec(url.pathname);
-    if (page && req.method === "GET") return chitti.page(page[1]!, page[2]!);
+    const botPage = /^\/api\/bots\/([a-z][a-z0-9-]*)\/page\/(.+)$/.exec(url.pathname);
+    if (botPage && req.method === "GET") return chitti.page(botPage[1]!, botPage[2]!);
     const upload = UPLOAD_PATH.exec(url.pathname);
     if (upload && req.method === "POST") {
       const saved = await chitti.saveFile(upload[1]!, url.searchParams.get("name") ?? "file", await req.arrayBuffer());
@@ -471,7 +480,7 @@ export function startHttp(opts: {
       const input = NewLogin.safeParse(form);
       if (!input.success)
         return Response.json({ ok: false, error: "Check the login fields." }, { status: 400, headers: NO_STORE });
-      const result = await addLogin(chitti, input.data);
+      const result = await addLogin(chitti.connectionServices, input.data);
       return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
     }
     if (url.pathname === "/api/calls" && req.method === "POST") {
@@ -542,10 +551,37 @@ export function startHttp(opts: {
         },
       });
     }
-    if (url.pathname === "/api/connections") return Response.json(await connectionsView(chitti));
+    const approvedLink = /^\/api\/connections\/approved\/([0-9a-f-]{36})$/.exec(url.pathname);
+    if (approvedLink && req.method === "GET") {
+      const request = chitti.takeApprovedConnection(approvedLink[1]!);
+      if (!request)
+        return new Response("This sign-in link has expired. Ask your bot to start again.", {
+          status: 404,
+          headers: NO_STORE,
+        });
+      const origin = publicOrigin(req, url, publicSession?.origin);
+      const done =
+        request.kind === "account"
+          ? await addAccount(chitti.connectionServices, request, origin)
+          : request.kind === "server"
+            ? await addServer(chitti.connectionServices, request, origin)
+            : await kriyanConnection(origin);
+      if ("url" in done && done.url) {
+        const callback = request.kind === "kriyan" ? KRIYAN_CALLBACK : CONNECTIONS_CALLBACK;
+        if (publicSession && !startPublicOAuth(callback, done.url, publicSession))
+          return new Response("The provider didn't return a sign-in state.", { status: 409, headers: NO_STORE });
+        return new Response(null, {
+          status: 303,
+          headers: { ...NO_STORE, location: done.url, "referrer-policy": "no-referrer" },
+        });
+      }
+      const message = "error" in done && done.error ? html(done.error) : "The account is connected.";
+      return new Response(page(message), { headers: { ...NO_STORE, "content-type": "text/html; charset=utf-8" } });
+    }
+    if (url.pathname === "/api/connections") return Response.json(await connectionsView(chitti.connectionServices));
     if (url.pathname === CONNECTIONS_CALLBACK && req.method === "GET") {
       const p = url.searchParams;
-      const done = await completeAccount(chitti, p.get("state"), p.get("code"), p.get("error"));
+      const done = await completeAccount(chitti.connectionServices, p.get("state"), p.get("code"), p.get("error"));
       return new Response(accountPage(done), { headers: { "content-type": "text/html; charset=utf-8" } });
     }
     if (url.pathname === "/api/connections/accounts" && req.method === "POST") {
@@ -555,7 +591,11 @@ export function startHttp(opts: {
           { error: "Name it with lowercase letters, digits or dashes, like school or work-2." },
           { status: 400 },
         );
-      const done = await addAccount(chitti, request.data, publicOrigin(req, url, publicSession?.origin));
+      const done = await addAccount(
+        chitti.connectionServices,
+        request.data,
+        publicOrigin(req, url, publicSession?.origin),
+      );
       if (
         publicSession &&
         "url" in done &&
@@ -572,7 +612,11 @@ export function startHttp(opts: {
           { error: "Paste the server's https address, like https://mcp.example.com/mcp." },
           { status: 400 },
         );
-      const done = await addServer(chitti, request.data, publicOrigin(req, url, publicSession?.origin));
+      const done = await addServer(
+        chitti.connectionServices,
+        request.data,
+        publicOrigin(req, url, publicSession?.origin),
+      );
       if (
         publicSession &&
         "url" in done &&
@@ -583,17 +627,15 @@ export function startHttp(opts: {
       return Response.json(done);
     }
     if (url.pathname === "/api/kriyan/connect" && req.method === "POST") {
-      if (!chitti.kriyanAuth) return Response.json({ error: "kriyan isn't set up here" });
-      try {
-        const link = await chitti.kriyanAuth.connectUrl(
-          `${publicOrigin(req, url, publicSession?.origin)}${KRIYAN_CALLBACK}`,
-        );
-        if (publicSession && !startPublicOAuth(KRIYAN_CALLBACK, link, publicSession))
-          return Response.json({ error: "The provider didn't return a sign-in state." });
-        return Response.json({ url: link });
-      } catch (error) {
-        return Response.json({ error: error instanceof Error ? error.message : String(error) });
-      }
+      const result = await kriyanConnection(publicOrigin(req, url, publicSession?.origin));
+      if (
+        publicSession &&
+        "url" in result &&
+        result.url &&
+        !startPublicOAuth(KRIYAN_CALLBACK, result.url, publicSession)
+      )
+        return Response.json({ error: "The provider didn't return a sign-in state." });
+      return Response.json(result);
     }
     if (url.pathname === "/api/tidy" && req.method === "POST") return Response.json({ applied: await chitti.tidy() });
     if (url.pathname === "/api/limits") return Response.json(await chitti.runner.refreshLimits());
@@ -667,7 +709,7 @@ export function startHttp(opts: {
         const code = url.searchParams.get("code");
         const error = url.searchParams.get("error");
         if (url.pathname === CONNECTIONS_CALLBACK) {
-          await completeAccount(chitti, state, code, error);
+          await completeAccount(chitti.connectionServices, state, code, error);
         } else if (chitti.kriyanAuth && !(await chitti.kriyanAuth.complete(state, code, error))) {
           chitti.signedInElsewhere("/oauth/authorize");
         }

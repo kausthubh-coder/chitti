@@ -1,10 +1,10 @@
 import { expect } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppState, Card, CardValues, ChatItemOf, ServerMessage } from "@chitti/core/protocol";
 import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.logic";
-import { createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
+import { type AppOptions, createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN } from "./cards/cards.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
@@ -29,6 +29,7 @@ function bootWith<H extends { codex: Heard; claude: Heard }>(
   harnesses: H,
   compactAfterMs?: number,
   holdReportsMs?: number,
+  options: Pick<AppOptions, "executor"> = {},
 ) {
   const home = mkdtempSync(join(tmpdir(), "chitti-app-"));
   const reservation = reserveTestPort();
@@ -39,6 +40,7 @@ function bootWith<H extends { codex: Heard; claude: Heard }>(
     harnesses,
     compactAfterMs,
     holdReportsMs,
+    ...options,
   });
   reservation.stop();
   const server = startHttp({
@@ -838,6 +840,7 @@ test("every tool a bot gets has a schema Codex accepts, so none is silently drop
     harnesses: { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) },
     kriyan: { client: { call: async () => ({}) as never }, auth: null },
   });
+  chitti.dispatch(crypto.randomUUID(), { type: "bot.create", id: "school", about: "", apps: [] });
   const { url, token } = chitti.gateway.endpoint("school");
   const res = await chitti.gateway.handle(
     new Request(url, {
@@ -856,6 +859,7 @@ test("every tool a bot gets has a schema Codex accepts, so none is silently drop
   };
   for (const t of tools) walk(t.name, t.inputSchema, "");
   expect(tools.map((t) => t.name)).toContain("request_approval");
+  expect(tools.find((t) => t.name === "manage_chitti")?.inputSchema).toMatchObject({ type: "object" });
   expect(tuples).toEqual([]);
   await chitti.close();
 });
@@ -1718,4 +1722,387 @@ test("an interrupted Claude turn does not start the fallback manager", async () 
   await fallbackWaitFor(() => !chitti.log.state().bots.infra!.turn);
   expect(codex.requests).toEqual([]);
   expect(chitti.log.state().bots.infra!.items.filter((i) => i.kind === "error")).toEqual([]);
+});
+
+function managerMessage(botId: string, args: unknown) {
+  return { type: "chat.send", botId, text: `manage_chitti: ${JSON.stringify(args)}` };
+}
+
+async function managerRpc(
+  chitti: ReturnType<typeof createChitti>,
+  botId: string,
+  args: unknown,
+  role: "manager" | "worker" = "manager",
+) {
+  const { url, token } = chitti.gateway.endpoint(botId, role);
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "manage_chitti", arguments: args },
+    }),
+  });
+  const { result } = (await res.json()) as { result: { content: { text: string }[]; isError: boolean } };
+  return { text: result.content[0]!.text, error: result.isError };
+}
+
+test("a manager saves its routine and memory through chat and can read them back", async () => {
+  const { port, chitti } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "helper", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.helper));
+  const run = async (command: unknown, reply: string) => {
+    const count = c.state().bots.helper!.items.filter((item) => item.kind === "bot").length;
+    c.send(managerMessage("helper", { command }));
+    await c.until(
+      (s) => idle("helper")(s) && s.bots.helper!.items.filter((item) => item.kind === "bot").length > count,
+    );
+    expect(c.state().bots.helper!.items.findLast((item) => item.kind === "bot")).toMatchObject({ text: reply });
+  };
+  const schedule = { kind: "weekly", time: "07:00", days: [1] };
+  await run(
+    { type: "routine.add", botId: "helper", title: "Sweep", prompt: "Tidy notes", schedule },
+    "Applied routine.add.",
+  );
+  const routine = Object.values(c.state().routines)[0]!;
+  expect(routine).toMatchObject({
+    botId: "helper",
+    title: "Sweep",
+    prompt: "Tidy notes",
+    schedule,
+    enabled: true,
+    lastRunAt: null,
+  });
+  await run({ type: "routine.update", routineId: routine.id, patch: { title: "Tidy" } }, "Applied routine.update.");
+  expect(c.state().routines[routine.id]!.title).toBe("Tidy");
+  await run({ type: "routine.remove", routineId: routine.id }, "Applied routine.remove.");
+  expect(JSON.parse((await managerRpc(chitti, "helper", { read: "routines" })).text)).toEqual([]);
+
+  await run({ type: "fact.add", scope: "helper", text: "Kausthubh prefers tea.", source: "Chat" }, "Applied fact.add.");
+  const fact = Object.values(c.state().facts)[0]!;
+  const duplicate = await managerRpc(chitti, "helper", {
+    command: { type: "fact.add", scope: "helper", text: "Kausthubh prefers tea." },
+  });
+  expect(duplicate.text).toBe("Already remembered in this memory or Everyone.");
+  const after = { text: "Kausthubh prefers coffee.", source: "Correction" };
+  await run({ type: "fact.update", factId: fact.id, patch: after }, "Applied fact.update.");
+  expect(JSON.parse((await managerRpc(chitti, "helper", { read: "memory" })).text)).toEqual([
+    { ...fact, ...after, at: c.state().facts[fact.id]!.at },
+  ]);
+  await run({ type: "fact.remove", factId: fact.id }, "Applied fact.remove.");
+  expect(c.state().facts).toEqual({});
+  expect(Object.values(c.state().cards)).toEqual([]);
+  c.close();
+});
+
+test("a settings card waits, denies without a change, and applies what it showed when approved", async () => {
+  const { port } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "helper", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.helper));
+  const change = { type: "bot.update", botId: "helper", patch: { instructions: "File receipts.", apps: ["github"] } };
+  const ask = async () => {
+    c.send(managerMessage("helper", { command: change }));
+    await c.until((s) => Boolean(openCard(s.bots.helper!)));
+    const card = openCard(c.state().bots.helper!)!;
+    expect(card.card).toMatchObject({
+      title: "Approve bot.update?",
+      rows: [
+        ["botId", "helper"],
+        ["instructions", "File receipts."],
+        ["apps", '["github"]'],
+        ["Current", '{"apps":[]}'],
+      ],
+    });
+    expect(c.state().bots.helper!.bot).toMatchObject({ apps: [] });
+    expect(c.state().bots.helper!.bot.instructions).toBeUndefined();
+    return card.id;
+  };
+  const rejected = await ask();
+  expect(
+    (
+      await dispatchOverHttp(port, {
+        type: "card.answer",
+        botId: "helper",
+        itemId: rejected,
+        answer: { type: "decline" },
+      })
+    ).ok,
+  ).toBe(true);
+  await c.until(idle("helper"));
+  expect(c.state().bots.helper!.items.at(-1)).toMatchObject({ text: "Kausthubh declined the change." });
+  expect(c.state().bots.helper!.bot).toMatchObject({ apps: [] });
+  const approved = await ask();
+  expect(
+    (
+      await dispatchOverHttp(port, {
+        type: "card.answer",
+        botId: "helper",
+        itemId: approved,
+        answer: { type: "approve" },
+      })
+    ).ok,
+  ).toBe(true);
+  await c.until(idle("helper"));
+  expect(c.state().bots.helper!.items.at(-1)).toMatchObject({ text: "Applied bot.update." });
+  expect(c.state().bots.helper!.bot).toMatchObject(change.patch);
+  c.close();
+});
+
+test("manager approval cannot overwrite apps changed by the user while the card was open", async () => {
+  const { port, chitti } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "helper", about: "", apps: ["gmail"] });
+  await c.until((s) => Boolean(s.bots.helper));
+  const change = managerRpc(chitti, "helper", {
+    command: { type: "bot.update", botId: "helper", patch: { apps: ["gmail", "github"] } },
+  });
+  await c.until((s) => Boolean(openCard(s.bots.helper!)));
+  const card = openCard(c.state().bots.helper!)!;
+  expect(
+    (
+      await dispatchOverHttp(port, {
+        type: "bot.update",
+        botId: "helper",
+        patch: { apps: ["gmail", "phone.calendar"] },
+      })
+    ).ok,
+  ).toBe(true);
+  expect(
+    (
+      await dispatchOverHttp(port, {
+        type: "card.answer",
+        botId: "helper",
+        itemId: card.id,
+        answer: { type: "approve" },
+      })
+    ).ok,
+  ).toBe(true);
+  expect((await change).text).toBe("The setting changed while you waited. Read it again and ask about the new change.");
+  expect(chitti.log.state().bots.helper!.bot.apps).toEqual(["gmail", "phone.calendar"]);
+  c.close();
+});
+
+test("a manager cannot answer its own or another bot's cards, change devices, take screens, or handle secrets", async () => {
+  const { port, chitti } = boot();
+  const c = await client(port);
+  for (const botId of ["helper", "other"]) c.send({ type: "bot.create", id: botId, about: "", apps: [] });
+  c.send({
+    type: "device.register",
+    device: { id: "test-phone", name: "Phone", platform: "android", pushToken: "private-fixture" },
+  });
+  await c.until((s) => Boolean(s.bots.helper && s.bots.other && s.devices["test-phone"]));
+  const pending = ["helper", "other"].map((id) =>
+    managerRpc(chitti, id, { command: { type: "rule.set", app: "github", group: "read", action: "allow", botId: id } }),
+  );
+  await c.until((s) => ["helper", "other"].every((id) => Boolean(openCard(s.bots[id]!))));
+  const args = [
+    [
+      {
+        command: {
+          type: "device.register",
+          device: { id: "new-device", name: "New device", platform: "web", pushToken: null },
+        },
+      },
+      "Only Kausthubh can change which devices are registered.",
+    ],
+    [
+      { command: { type: "device.remove", deviceId: "test-phone" } },
+      "Only Kausthubh can change which devices are registered.",
+    ],
+    [
+      { command: { type: "screen.take", botId: "helper", itemId: null } },
+      "Only Kausthubh can take or give back his screen.",
+    ],
+    [{ command: { type: "screen.give", heldMs: 0 } }, "Only Kausthubh can take or give back his screen."],
+    [
+      { connect: { kind: "account", app: "github", name: "main", token: "private-fixture" } },
+      "Enter secrets in Chitti's own sign-in forms.",
+    ],
+    [
+      { command: { type: "bot.update", botId: "helper", patch: { instructions: "OTP: 123456" } } },
+      "Enter secrets in Chitti's own sign-in forms.",
+    ],
+    [
+      { command: { type: "fact.add", scope: "helper", text: "My six digit code is 123456" } },
+      "Memory can't hold passwords, codes or card numbers.",
+    ],
+    [
+      { command: { type: "fact.add", scope: "helper", text: "ChatGPT is prohibited in class" } },
+      "Memory doesn't keep rules or policies about using AI.",
+    ],
+  ] as const;
+  const before = chitti.log.state().seq;
+  for (const [input, expected] of args) expect((await managerRpc(chitti, "helper", input)).text).toBe(expected);
+  for (const botId of ["helper", "other"]) {
+    const itemId = openCard(c.state().bots[botId]!)!.id;
+    const input = { command: { type: "card.answer", botId, itemId, answer: { type: "approve" } } };
+    expect((await managerRpc(chitti, "helper", input)).text).toBe("Only Kausthubh can answer his cards.");
+    expect(chitti.log.state().cards[itemId]!.status).toBe("open");
+  }
+  expect(chitti.log.state().seq).toBe(before);
+  expect(chitti.log.state().rules).toEqual({});
+  expect(JSON.parse((await managerRpc(chitti, "helper", { read: "devices" })).text)).toEqual({
+    enrolled: [],
+    push: [{ id: "test-phone", name: "Phone", platform: "android", at: c.state().devices["test-phone"]!.at }],
+  });
+  expect(await managerRpc(chitti, "helper", { read: "bots" }, "worker")).toEqual({
+    text: "No tool named manage_chitti.",
+    error: true,
+  });
+  for (const botId of ["helper", "other"]) {
+    c.send({ type: "card.answer", botId, itemId: openCard(c.state().bots[botId]!)!.id, answer: { type: "decline" } });
+  }
+  expect((await Promise.all(pending)).map((result) => result.text)).toEqual([
+    "Kausthubh declined the change.",
+    "Kausthubh declined the change.",
+  ]);
+  c.close();
+});
+
+test("approving the CTO plugin and a bot assignment makes ask_cto visible to coding threads", async () => {
+  const { port, home, chitti } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "helper", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.helper));
+  const base = `http://127.0.0.1:${port}`;
+  const threadToken = readFileSync(join(home, "t3-mcp-token"), "utf8").trim();
+  const status = async () => {
+    const mcp = await fetch(`${base}/mcp/t3`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${threadToken}`,
+        "content-type": "application/json",
+        "x-t3-thread": "test",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    }).then((r) => r.json());
+    return {
+      reason: mcp.result._meta?.askCtoUnavailable ?? null,
+      tools: mcp.result.tools.map((tool: { name: string }) => tool.name),
+    };
+  };
+  const approve = async (command: unknown) => {
+    const pending = managerRpc(chitti, "helper", { command });
+    await c.until((s) => Boolean(openCard(s.bots.helper!)));
+    c.send({
+      type: "card.answer",
+      botId: "helper",
+      itemId: openCard(c.state().bots.helper!)!.id,
+      answer: { type: "approve" },
+    });
+    await c.until((s) => !openCard(s.bots.helper!));
+    return pending;
+  };
+  expect(await status()).toEqual({ reason: "CTO plugin is off.", tools: [] });
+  expect((await approve({ type: "plugin.set", plugin: "cto", on: true })).text).toBe("Applied plugin.set.");
+  expect(await status()).toEqual({ reason: "No bot has the CTO app.", tools: [] });
+  expect((await approve({ type: "bot.update", botId: "helper", patch: { apps: ["plugin.cto"] } })).text).toBe(
+    "Applied bot.update.",
+  );
+  expect(await status()).toEqual({ reason: null, tools: ["ask_cto"] });
+  c.close();
+});
+
+test("a bot stays paused after approval and processes queued chat after another manager resumes it", async () => {
+  const { port, chitti } = boot();
+  const c = await client(port);
+  for (const id of ["helper", "target"]) c.send({ type: "bot.create", id, about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.helper && s.bots.target));
+  for (const paused of [true, false]) {
+    const command = { type: "bot.update", botId: "target", patch: { paused } };
+    const pending = managerRpc(chitti, "helper", { command });
+    await c.until((s) => Boolean(openCard(s.bots.helper!)));
+    expect(c.state().bots.target!.bot.paused ?? false).toBe(!paused);
+    c.send({
+      type: "card.answer",
+      botId: "helper",
+      itemId: openCard(c.state().bots.helper!)!.id,
+      answer: { type: "approve" },
+    });
+    expect((await pending).text).toBe("Applied bot.update.");
+    await c.until((s) => !openCard(s.bots.helper!));
+    await c.until((s) => s.bots.target!.bot.paused === paused);
+    if (paused) {
+      c.send({ type: "chat.send", botId: "target", text: "Wait for resume" });
+      await c.until((s) => Boolean(s.bots.target!.queue?.length));
+      expect(c.state().bots.target!.turn).toBeNull();
+    }
+  }
+  await c.until(idle("target"));
+  expect(c.state().bots.target!.items.at(-1)).toMatchObject({ text: "(claude) Got it: Wait for resume" });
+  c.close();
+});
+
+test("a connection waits for approval and sends OAuth only to the user's browser", async () => {
+  const started: unknown[][] = [];
+  const oauth = "https://authorize.example/oauth?state=private-fixture";
+  const { port, chitti } = bootWith(
+    { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) },
+    undefined,
+    undefined,
+    {
+      executor: {
+        consoleUrl: null,
+        integrations: async () => [{ slug: "notion", name: "Notion", kind: "mcp", description: "" }],
+        connections: async () => [],
+        tools: async () => [],
+        probe: async () => null,
+        addServer: async () => {
+          throw new Error("Unexpected server registration");
+        },
+        addToken: async () => {
+          throw new Error("Unexpected token");
+        },
+        addAccount: async (...args) => {
+          started.push(args);
+          return { url: oauth };
+        },
+        completeAccount: async () => ({ error: "Unexpected OAuth callback" }),
+        call: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
+        resume: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
+      },
+    },
+  );
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "helper", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.helper));
+  const connect = { kind: "account", app: "notion", name: "main" };
+  for (const type of ["decline", "approve"]) {
+    const pending = managerRpc(chitti, "helper", { connect });
+    await c.until((s) => Boolean(openCard(s.bots.helper!)));
+    const card = openCard(c.state().bots.helper!)!;
+    expect(card.card).toMatchObject({
+      title: "Add this connection?",
+      rows: [
+        ["app", "notion"],
+        ["name", "main"],
+        ["kind", "account"],
+      ],
+    });
+    expect(started).toEqual([]);
+    c.send({ type: "card.answer", botId: "helper", itemId: card.id, answer: { type } });
+    expect((await pending).text).toBe(
+      type === "decline"
+        ? "Kausthubh declined the change."
+        : "The connection was approved. Kausthubh can finish it using Open sign-in in this chat.",
+    );
+    await c.until((s) => !openCard(s.bots.helper!));
+  }
+  expect(started).toEqual([]);
+  await c.until((s) => s.bots.helper!.items.some((item) => item.kind === "card" && item.card.type === "dynamic"));
+  const item = c.state().bots.helper!.items.findLast((item) => item.kind === "card")!;
+  const block = item.card.type === "dynamic" ? item.card.blocks[0] : undefined;
+  if (block?.type !== "links") throw new Error("No approved sign-in link");
+  const link = block.links[0]!.url;
+  expect(JSON.stringify(c.state().bots.helper!.items)).not.toContain(oauth);
+  const result = await fetch(link, { redirect: "manual" });
+  expect(result.status).toBe(303);
+  expect(result.headers.get("location")).toBe(oauth);
+  expect(started).toEqual([["notion", "main", `http://127.0.0.1:${port}/api/connections/callback`]]);
+  expect((await fetch(link, { redirect: "manual" })).status).toBe(404);
+  c.close();
 });

@@ -182,7 +182,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td><span class="st need">NEEDS YOU</span></td><td>Reconnect both Gmail accounts in Executor: on 9 Nov every Google connection answered "requires reauthorization", so email signals can't run until then.</td></tr>
 <tr><td><span class="st need">NEEDS YOU</span></td><td>Pick the chat font: Inter (now), Roboto, or a tighter Figtree.</td></tr>
 <tr><td><span class="st note">NEXT</span></td><td>Move Chitti to its own Mac user, so bots can't read the 1Password token or the password field (section 10).</td></tr>
-<tr><td><span class="st note">KNOWN</span></td><td>Not yet run with real models: <code>update_memory</code>, <code>forget</code>, <code>react</code>, <code>reply</code>, limit fallbacks, a real Duo through <code>sign_in</code>, a Gmail send, calls while workers run.</td></tr>
+<tr><td><span class="st note">KNOWN</span></td><td>Not yet run with real models: <code>manage_chitti</code>, <code>react</code>, <code>reply</code>, limit fallbacks, a real Duo through <code>sign_in</code>, a Gmail send, calls while workers run.</td></tr>
 
 </tbody></table></div>
 
@@ -252,7 +252,10 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Each app runs the events through the same reducer (<code>packages/core/src/state.logic.ts</code>).</li>
 </ol>
 <ul class="rules">
-<li>Model tools write the same way. A bot's <code>react</code> appends a <code>reaction.set</code> event.</li>
+<li><code>manage_chitti</code> passes the same Zod commands to <code>dispatch()</code> in <code>app.ts</code>. The gateway offers the tool to managers. <code>managerPolicy.logic.ts</code> assigns a policy to every command.</li>
+<li>Own routines and unpinned private memory apply immediately. The existing approval card shows settings changes. After approval the tool checks the current value and policy before dispatch. Device changes, card answers and screen control belong to Kausthubh.</li>
+<li>An approved OAuth connection posts a sign-in link in chat. The authenticated link uses the same handlers as Connections. The provider redirect goes to Kausthubh's browser.</li>
+<li><code>node scripts/service.mjs status</code> checks what coding threads see at <code>/mcp/t3</code>. The authenticated tool list explains a missing <code>ask_cto</code> when the CTO plugin is off or no bot has the app.</li>
 <li>A command id runs once, even if a dropped connection sends it twice (the receipts table).</li>
 <li>State keeps the last 300 items of each chat (<code>ITEMS_KEPT</code>). Older items stay in the log, and <code>chat_history</code> reads them.</li>
 <li>Wire messages are Zod schemas in <code>packages/core/src/protocol.ts</code>. Old logs must always replay.</li>
@@ -812,7 +815,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <rect x="700" y="172" width="74" height="56" rx="12" class="bx"/><text x="737" y="196" text-anchor="middle" font-weight="600" font-size="14">[quiet]</text><text x="737" y="214" text-anchor="middle" class="m" font-size="12">nothing</text>
 </svg></div>
 <ol class="steps">
-<li>A bot adds a routine with <code>add_routine</code> and a watch: Gmail (account, sender, words) or a phone app (app, words).</li>
+<li>A manager sends <code>routine.add</code> through <code>manage_chitti</code> with a Gmail or phone notification trigger.</li>
 <li>Details shows it as "When email arrives in school from *@ncsu.edu and mentions "WebAssign"". He can pause it from its row, and edit or delete it from the pencil.</li>
 <li>In the editor, words are separated by commas, and a line under the field shows how the routine will read.</li>
 <li>The phone forwards each new notification to <code>/api/phone/signals</code>, only while its Notifications plugin is on.</li>

@@ -218,7 +218,8 @@ export function decide(
             id: newId(),
             scope: command.scope,
             text: command.text.trim(),
-            source: "you said it",
+            source: command.source ?? "you said it",
+            ...(command.until === undefined ? {} : { until: command.until }),
             at: now,
             pinned: false,
           },
@@ -386,6 +387,7 @@ export function decide(
     case "routine.run": {
       const routine = state.routines[command.routineId];
       if (!routine) throw new Rejected("That routine is gone.");
+      if (bot(routine.botId).bot.paused) throw new Rejected("Resume this bot before running its routine.");
       if (isWatch(routine.schedule)) throw new Rejected("This routine runs when what it watches for arrives.");
       return [{ type: "routine.ran", routineId: command.routineId }];
     }

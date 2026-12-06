@@ -171,7 +171,7 @@ export function createRunner(deps: RunnerDeps) {
       compaction.controller.abort();
       await compaction.done;
     }
-    if (paused.has(botId)) {
+    if (paused.has(botId) || log.state().bots[botId]?.bot.paused) {
       if (typeof message === "string") queue(botId, message, itemId, images);
       return;
     }
@@ -212,7 +212,7 @@ export function createRunner(deps: RunnerDeps) {
     const waiting = queued(botId);
     const now = Date.now();
     const ready = waiting.findIndex((message) => (message.answerRetry?.at ?? 0) <= now);
-    const next = paused.has(botId) || ready < 0 ? undefined : waiting[ready];
+    const next = log.state().bots[botId]?.bot.paused || paused.has(botId) || ready < 0 ? undefined : waiting[ready];
     const answerId = next?.answerId;
     if (answerId && next.call && deps.deliverOnCall) {
       const { call, text } = next;
@@ -243,7 +243,7 @@ export function createRunner(deps: RunnerDeps) {
     if (busy.get(botId)?.manager) return;
     if (!next) {
       settle(botId);
-      if (!paused.has(botId)) {
+      if (!log.state().bots[botId]?.bot.paused && !paused.has(botId)) {
         const retryAt = waiting.reduce(
           (earliest, message) => Math.min(earliest, message.answerRetry?.at ?? Infinity),
           Infinity,
@@ -659,7 +659,8 @@ export function createRunner(deps: RunnerDeps) {
     const s = log.state().bots[botId];
     const claude = harnesses.claude;
     const session = s?.sessions.claude;
-    if (!s || !claude || !session || busy.has(botId) || paused.has(botId) || compacting.has(botId)) return;
+    if (!s || s.bot.paused || !claude || !session || busy.has(botId) || paused.has(botId) || compacting.has(botId))
+      return;
     if (session.usedTokens < IDLE_COMPACT_MIN_TOKENS || atLimit(limits.claude, Date.now())) return;
     const controller = new AbortController();
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
@@ -997,7 +998,11 @@ export function createRunner(deps: RunnerDeps) {
       deps.leases.releaseAll(botId);
       abortAll(botId);
     },
-    isPaused: (botId: string) => paused.has(botId),
+    pause(botId: string) {
+      abortAll(botId);
+      compacting.get(botId)?.controller.abort();
+    },
+    isPaused: (botId: string) => paused.has(botId) || log.state().bots[botId]?.bot.paused === true,
     stop(botId: string) {
       clearTimeout(answerRetries.get(botId));
       answerRetries.delete(botId);

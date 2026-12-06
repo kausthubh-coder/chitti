@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { git, PRODUCTION_HOME, PRODUCTION_PORT } from "./checkout.mjs";
 import { withChittiMcp } from "./codexConfig.mjs";
+import { t3McpStatus } from "./t3McpStatus.mjs";
 
 const LABEL = "box.chitti";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -214,11 +215,14 @@ else if (command === "serve") serve();
 else if (command === "tunnel") tunnel(arg ?? process.env.CHITTI_PUBLIC_HOST);
 else if (command === "worker-deploy") await deployWorker();
 else if (command === "connect") connectCodingAgents();
-else if (command === "status")
+else if (command === "status") {
+  const tokenPath = join(PRODUCTION_HOME, "t3-mcp-token");
+  const token = existsSync(tokenPath) ? readFileSync(tokenPath, "utf8").trim() : null;
   console.log(
     JSON.stringify(
       {
         health: await health(),
+        t3Mcp: await t3McpStatus(`http://127.0.0.1:${PRODUCTION_PORT}`, token),
         release: existsSync(join(PRODUCTION_HOME, "release"))
           ? readFileSync(join(PRODUCTION_HOME, "release"), "utf8").trim()
           : null,
@@ -228,7 +232,7 @@ else if (command === "status")
       2,
     ),
   );
-else {
+} else {
   console.error(
     "usage: node scripts/service.mjs deploy [ref] | serve | tunnel [public-host] | worker-deploy | connect | status",
   );

@@ -29,10 +29,10 @@ export const PLUGINS: ChittiPlugin[] = [
   {
     id: "cto",
     name: "CTO",
-    about: "One bot takes requests from coding threads in T3 Code and manages which bots can use which accounts.",
+    about: "One bot takes requests from coding threads in T3 Code.",
     example: "a krida thread asks potibo to turn on row-level security in Supabase",
-    groups: { write: "Take requests from coding threads", send: "Give a bot more access" },
-    defaults: { write: "allow", send: "ask" },
+    groups: { write: "Take requests from coding threads" },
+    defaults: { write: "allow" },
   },
 ];
 
@@ -58,7 +58,10 @@ export function pluginRuleFor(state: Pick<AppState, "rules">, id: PluginId, grou
 
 export const pluginRuleGroups = (p: ChittiPlugin) => Object.keys(p.groups) as ToolGroup[];
 
-export function ctoBot(state: Pick<AppState, "plugins" | "bots">) {
-  if (!pluginOn(state, "cto")) return null;
-  return Object.values(state.bots).find((s) => botMayUsePlugin(s.bot.apps, "cto"))?.bot ?? null;
+export function ctoAvailability(state: Pick<AppState, "plugins" | "bots">) {
+  if (!pluginOn(state, "cto")) return { bot: null, reason: "CTO plugin is off." } as const;
+  const bot = Object.values(state.bots).find((s) => botMayUsePlugin(s.bot.apps, "cto"))?.bot;
+  return bot ? { bot, reason: null } : ({ bot: null, reason: "No bot has the CTO app." } as const);
 }
+
+export const ctoBot = (state: Pick<AppState, "plugins" | "bots">) => ctoAvailability(state).bot;

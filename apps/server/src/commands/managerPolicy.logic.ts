@@ -1,0 +1,96 @@
+import { asksForTypedAnswer } from "@chitti/core/cards.logic";
+import type { AppState, Command } from "@chitti/core/protocol";
+import { TEAM } from "@chitti/core/protocol";
+import { aiUseRule, sensitiveFact } from "../memory/memory.logic.ts";
+
+type Policy = "free" | "approval" | { refuse: string };
+
+const approval = () => "approval" as const;
+const privateDevice = () => ({ refuse: "Only Kausthubh can change which devices are registered." });
+const privateScreen = () => ({ refuse: "Only Kausthubh can take or give back his screen." });
+
+function routinePolicy(owner: string | undefined, botId: string): Policy {
+  if (!owner) return { refuse: "That routine is gone." };
+  return owner === botId ? "free" : "approval";
+}
+
+function memoryPolicy(botId: string, scope: string, texts: (string | undefined)[], pinned = false): Policy {
+  if (scope !== botId && scope !== TEAM) return { refuse: "You can only change your own or Everyone memory." };
+  if (texts.some((text) => text && sensitiveFact(text))) {
+    return { refuse: "Memory can't hold passwords, codes or card numbers." };
+  }
+  if (texts.some((text) => text && aiUseRule(text))) {
+    return { refuse: "Memory doesn't keep rules or policies about using AI." };
+  }
+  return pinned || scope === TEAM ? "approval" : "free";
+}
+
+const policies: {
+  [T in Command["type"]]: (command: Extract<Command, { type: T }>, state: AppState, botId: string) => Policy;
+} = {
+  "plugin.set": approval,
+  "bot.create": approval,
+  "bot.update": approval,
+  "bot.delete": approval,
+  "chat.send": ({ botId }, state) =>
+    Object.values(state.cards).some(
+      (card) =>
+        card.botId === botId &&
+        card.status === "open" &&
+        card.waiter.kind === "message" &&
+        asksForTypedAnswer(card.card),
+    )
+      ? { refuse: "Only Kausthubh can answer his cards." }
+      : "approval",
+  "card.answer": () => ({ refuse: "Only Kausthubh can answer his cards." }),
+  "turn.stop": ({ botId }, state) =>
+    Object.values(state.takeOvers).some(
+      (takeOver) => takeOver.botIds.includes(botId) || takeOver.cards.some((id) => state.cards[id]?.botId === botId),
+    )
+      ? privateScreen()
+      : "approval",
+  "fact.add": (command, _, botId) => memoryPolicy(botId, command.scope, [command.text, command.source]),
+  "fact.import": ({ facts }, _, botId) => {
+    let result: Policy = "free";
+    for (const fact of facts) {
+      const policy = memoryPolicy(botId, fact.scope, [fact.text, fact.source], fact.pinned);
+      if (typeof policy === "object") return policy;
+      if (policy === "approval") result = policy;
+    }
+    return result;
+  },
+  "fact.update": ({ factId, patch }, state, botId) => {
+    const fact = state.facts[factId];
+    if (!fact) return { refuse: "That fact is gone." };
+    const before = memoryPolicy(botId, fact.scope, [], fact.pinned);
+    if (typeof before === "object") return before;
+    const after = memoryPolicy(botId, patch.scope ?? fact.scope, [patch.text, patch.source], patch.pinned);
+    if (typeof after === "object") return after;
+    return before === "approval" ? before : after;
+  },
+  "fact.remove": ({ factId }, state, botId) => {
+    const fact = state.facts[factId];
+    return fact ? memoryPolicy(botId, fact.scope, [], fact.pinned) : { refuse: "That fact is gone." };
+  },
+  "routine.add": ({ botId: owner }, state, botId) => routinePolicy(state.bots[owner]?.bot.id, botId),
+  "routine.update": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),
+  "routine.remove": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),
+  "routine.run": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),
+  "rule.set": approval,
+  "screen.take": privateScreen,
+  "screen.give": privateScreen,
+  "device.register": privateDevice,
+  "device.remove": privateDevice,
+  "chat.react": approval,
+  "call.end": approval,
+  "call.decline": approval,
+};
+
+export function commandPolicy<C extends Command>(command: C, state: AppState, botId: string): Policy {
+  const policy: (command: C, state: AppState, botId: string) => Policy = policies[command.type] as (
+    command: C,
+    state: AppState,
+    botId: string,
+  ) => Policy;
+  return policy(command, state, botId);
+}
