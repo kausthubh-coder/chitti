@@ -22,8 +22,6 @@ import org.webrtc.RtpReceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.audio.JavaAudioDeviceModule
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -320,14 +318,7 @@ object ChittiCalls {
   private fun post(context: Context, path: String, body: JSONObject): JSONObject? {
     val server = ChittiNotifications.server(context) ?: return null
     return try {
-      val connection = (URL("${server.trimEnd('/')}$path").openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"
-        connectTimeout = 10_000
-        readTimeout = 45_000
-        doOutput = true
-        setRequestProperty("content-type", "application/json")
-      }
-      connection.outputStream.use { it.write(body.toString().toByteArray()) }
+      val connection = ChittiDevice.connect(context, "${server.trimEnd('/')}$path", "POST", body, readTimeout = 45_000)
       val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
       val text = stream?.bufferedReader()?.readText() ?: ""
       connection.disconnect()

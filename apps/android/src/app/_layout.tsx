@@ -20,9 +20,10 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../modules/chitti-notifications";
 import { CallOverlay } from "../features/call/CallViews";
+import { ConnectToChitti } from "../features/devices/ConnectToChitti";
 import { setupNotifications } from "../features/notifications/notifications";
 import { feel } from "../lib/haptics";
-import { getServer, serverChosen, useClient } from "../lib/store";
+import { getServer, needsDeviceLogin, serverChosen, useClient } from "../lib/store";
 import { GlassContext, type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -30,17 +31,23 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 function Shell() {
   const { c, dark } = useTheme();
   const client = useClient();
+  const needsLogin = needsDeviceLogin();
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(c.bg).catch(() => {});
   }, [c.bg]);
   useEffect(() => {
-    if (!serverChosen()) return;
+    if (!serverChosen() || needsLogin) return;
+    const setup = new AbortController();
     let off: (() => void) | undefined;
-    setupNotifications(client, getServer()).then((f) => {
-      off = f;
+    setupNotifications(client, getServer(), setup.signal).then((cleanup) => {
+      if (setup.signal.aborted) cleanup?.();
+      else off = cleanup;
     });
-    return () => off?.();
-  }, [client]);
+    return () => {
+      setup.abort();
+      off?.();
+    };
+  }, [client, needsLogin]);
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       feel.toggle();
@@ -49,6 +56,7 @@ function Shell() {
     return () => sub.remove();
   }, []);
   useEffect(() => {
+    if (needsLogin) return;
     const check = () => {
       const text = ChittiNotifications?.takeSharedText();
       if (text) router.push({ pathname: "/share", params: { text } });
@@ -60,7 +68,14 @@ function Shell() {
       sub.remove();
       link.remove();
     };
-  }, []);
+  }, [needsLogin]);
+  if (needsLogin)
+    return (
+      <>
+        <StatusBar style={dark ? "light" : "dark"} />
+        <ConnectToChitti />
+      </>
+    );
   return (
     <>
       <StatusBar style={dark ? "light" : "dark"} />

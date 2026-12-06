@@ -30,7 +30,7 @@ import { AppState, Pressable, View } from "react-native";
 import { ChittiNotifications, type NativePhonePlugin } from "../../modules/chitti-notifications";
 import { registerThisPhone } from "../features/notifications/notifications";
 import { feel } from "../lib/haptics";
-import { getClient, useChitti } from "../lib/store";
+import { getClient, getServer, useChitti } from "../lib/store";
 import { useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
 import { GlassSwitch } from "../ui/Glass";
@@ -86,7 +86,7 @@ function usePhonePlugins() {
   const [plugins, setPlugins] = useState<NativePhonePlugin[]>(readPlugins);
   const refresh = useCallback(() => {
     setPlugins(readPlugins());
-    registerThisPhone(getClient());
+    registerThisPhone(getClient(), getServer());
   }, []);
   useFocusEffect(refresh);
   useEffect(() => {

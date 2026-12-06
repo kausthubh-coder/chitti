@@ -8,7 +8,7 @@ import { KeyboardStickyView } from "react-native-keyboard-controller";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
-import { getClient, getServer } from "../../lib/store";
+import { fetchChitti, getClient } from "../../lib/store";
 import { MSG_FONTS, TYPE, useBubbles, useTheme } from "../../lib/theme";
 import { GlassSheen, LiquidFill, useGlassPress } from "../../ui/Glass";
 import { Fab, T, useFloat } from "../../ui/kit";
@@ -68,7 +68,7 @@ export function Composer({
       const saved = await fetch(asset.uri)
         .then((r) => r.blob())
         .then((body) =>
-          fetch(`${getServer()}/api/bots/${botId}/files?name=${encodeURIComponent(name)}`, { method: "POST", body }),
+          fetchChitti(`/api/bots/${botId}/files?name=${encodeURIComponent(name)}`, { method: "POST", body }),
         )
         .then((r) => (r.ok ? (r.json() as Promise<{ path: string }>) : null))
         .catch(() => null);

@@ -15,7 +15,7 @@ import { ArrowLeftRight, ChevronDown, Code2, Plus, ServerCog } from "lucide-reac
 import { useState } from "react";
 import { Linking, Pressable, TextInput, View } from "react-native";
 import { feel } from "../../lib/haptics";
-import { getClient, getServer, useApi, useChitti } from "../../lib/store";
+import { fetchChitti, getClient, useApi, useChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
@@ -138,7 +138,7 @@ function AccountRow({ bots, app, account }: { bots: Bot[]; app: AppStatus; accou
 type ConnectResult = { url?: string; connected?: true; error?: string };
 
 async function connectVia(path: string, body: unknown, name: string): Promise<string> {
-  const res: ConnectResult = await fetch(`${getServer()}${path}`, {
+  const res: ConnectResult = await fetchChitti(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),

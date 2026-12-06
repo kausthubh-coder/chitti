@@ -2,7 +2,7 @@ import type { UpdatePhase } from "@chitti/core/update.logic";
 import { useEffect, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { ChittiNotifications } from "../../modules/chitti-notifications";
-import { getServer } from "./store";
+import { fetchChitti, getServer } from "./store";
 
 type Release = { version: string; versionCode: number; bytes: number; sha256: string; url: string };
 export type UpdateState = {
@@ -52,7 +52,9 @@ export async function checkForUpdate(force = false) {
   lastCheck = Date.now();
   set({ phase: "checking" });
   try {
-    const release = (await (await fetch(`${getServer()}/api/android/latest`)).json()) as Release | null;
+    const response = await fetchChitti("/api/android/latest");
+    if (!response.ok) throw new Error("Couldn't check for updates.");
+    const release = (await response.json()) as Release | null;
     const newer = release && release.versionCode > state.current ? release : null;
     set({ available: newer, phase: newer ? "idle" : "up-to-date" });
     if (newer) await downloadUpdate();

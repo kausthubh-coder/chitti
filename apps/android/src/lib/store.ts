@@ -1,23 +1,39 @@
-import { type ChittiClient, createClient } from "@chitti/core/client";
+import { type ChittiClient, type ClientSocket, createClient } from "@chitti/core/client";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { ChittiNotifications } from "../../modules/chitti-notifications";
-import { savedServer, wsUrl } from "./server";
+import { serverOrigin } from "./deviceSession.logic";
+import { fetchFrom, openDeviceSocket } from "./deviceTransport";
+import { savedServer, saveServer, usesDeviceLogin, wsUrl } from "./server";
 
 let server = savedServer();
 const onPhone = () => ChittiNotifications?.phonePull();
 const onNotify = (data: Record<string, string>) => ChittiNotifications?.showMessage(data);
 const visible = () => AppState.currentState === "active";
 const timing = { client: "android" as const };
-let client: ChittiClient = createClient({
-  url: server ? wsUrl(server) : null,
-  newId: randomUUID,
-  onPhone,
-  onNotify,
-  visible,
-  timing,
-});
+function needsEnrolment(base: string | null) {
+  return Boolean(base && usesDeviceLogin(base) && !ChittiNotifications?.enrolledDevice(base));
+}
+
+let connectRequired = needsEnrolment(server);
+
+function clientFor(base: string | null): ChittiClient {
+  return createClient({
+    url: base && !connectRequired ? wsUrl(base) : null,
+    ...(base && usesDeviceLogin(base)
+      ? { openSocket: (url, signal) => openDeviceSocket(base, url, signal) as unknown as Promise<ClientSocket> }
+      : {}),
+    newId: randomUUID,
+    onPhone,
+    onNotify,
+    visible,
+    timing,
+  });
+}
+
+let client = clientFor(server);
+if (server) ChittiNotifications?.configure(server, "chitti", usesDeviceLogin(server));
 const listeners = new Set<() => void>();
 let chatOnScreen: string | null = null;
 const tellChat = () => client.onChat(chatOnScreen);
@@ -30,6 +46,7 @@ let stopReading = client.subscribe(readOnScreen);
 AppState.addEventListener("change", (s) => {
   tellChat();
   if (s !== "active") return;
+  if (connectRequired !== needsEnrolment(server)) resetConnection();
   readOnScreen();
   client.reconnectNow(true);
   ChittiNotifications?.phonePull();
@@ -46,14 +63,40 @@ export const getClient = () => client;
 export const getServer = () => server ?? "";
 export const serverChosen = () => server !== null;
 
-export function switchServer(next: string) {
+export const needsDeviceLogin = () => connectRequired;
+export const fetchChitti = (path: string, init?: RequestInit) => fetchFrom(getServer(), path, init);
+
+function resetConnection() {
   client.close();
-  server = next.replace(/\/$/, "");
   stopReading();
-  client = createClient({ url: wsUrl(server), newId: randomUUID, onPhone, onNotify, visible, timing });
-  stopReading = client.subscribe(readOnScreen);
+  connectRequired = needsEnrolment(server);
+  client = clientFor(server);
   tellChat();
-  for (const l of listeners) l();
+  stopReading = client.subscribe(readOnScreen);
+  if (connectRequired) ChittiNotifications?.clear();
+  for (const listener of listeners) listener();
+}
+
+ChittiNotifications?.addListener("onDeviceRemoved", ({ server: removed }) => {
+  if (removed === server && !connectRequired) resetConnection();
+});
+
+export function switchServer(value: string) {
+  const next = serverOrigin(value);
+  if (!next) return false;
+  saveServer(next);
+  server = next;
+  ChittiNotifications?.configure(next, "chitti", usesDeviceLogin(next));
+  resetConnection();
+  return true;
+}
+
+export async function enrolPhone(code: string, name: string) {
+  const base = server;
+  if (!base || !ChittiNotifications || !usesDeviceLogin(base)) return "unavailable";
+  const result = await ChittiNotifications.enrolDevice(base, code.trim(), name.slice(0, 80));
+  if (result === "connected" && server === base) resetConnection();
+  return result;
 }
 
 export function useClient() {
@@ -103,10 +146,12 @@ export function useApi<T>(path: string, everyMs = 30_000) {
     void version;
     let alive = true;
     const load = () =>
-      fetch(`${base}${path}`)
-        .then((r) => r.json())
+      fetchFrom(base, path)
+        .then((r) => (r.ok ? r.json() : null))
         .then((d: T) => alive && setData(d))
         .catch(() => {});
+    setData(null);
+    if (!base) return;
     load();
     const t = setInterval(load, everyMs);
     return () => {
@@ -119,7 +164,7 @@ export function useApi<T>(path: string, everyMs = 30_000) {
 
 export async function postPrivate(path: string, body: unknown, failed: string): Promise<string | null> {
   try {
-    const response = await fetch(`${getServer()}${path}`, {
+    const response = await fetchChitti(path, {
       method: "POST",
       headers: { "content-type": "application/json", "x-chitti": "1" },
       body: JSON.stringify(body),

@@ -4,6 +4,9 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import com.facebook.react.modules.network.NetworkingModule
+import com.facebook.react.modules.websocket.WebSocketModule
+import java.io.IOException
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -11,9 +14,27 @@ class ChittiNotificationsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ChittiNotifications")
 
-    Events("onCallState", "onUpdateProgress", "onUpdateStatus")
+    Events("onCallState", "onUpdateProgress", "onUpdateStatus", "onDeviceRemoved")
+
+    View(ChittiScreenView::class) {
+      Events("onClose", "onUnavailable")
+      Prop("url") { view: ChittiScreenView, url: String -> view.load(url) }
+      OnViewDestroys { view -> view.dispose() }
+    }
 
     OnCreate {
+      NetworkingModule.setCustomClientBuilder { builder ->
+        builder.addNetworkInterceptor { chain ->
+          val original = chain.call().request()
+          val request = chain.request()
+          if (original.header(ChittiDevice.HEADER) != null &&
+            (original.url.scheme != request.url.scheme || original.url.host != request.url.host || original.url.port != request.url.port)
+          ) throw IOException("Chitti requests cannot change server")
+          chain.proceed(request)
+        }
+      }
+      WebSocketModule.setCustomClientBuilder { builder -> builder.followRedirects(false).followSslRedirects(false) }
+      ChittiDevice.onRemoved = { server -> sendEvent("onDeviceRemoved", mapOf("server" to server)) }
       ChittiCalls.listener = { state -> sendEvent("onCallState", state.toMap()) }
       ChittiUpdater.progressListener = { received, total ->
         sendEvent("onUpdateProgress", mapOf("received" to received.toDouble(), "total" to total.toDouble()))
@@ -23,6 +44,7 @@ class ChittiNotificationsModule : Module() {
     }
 
     OnDestroy {
+      ChittiDevice.onRemoved = null
       ChittiCalls.listener = null
       ChittiUpdater.progressListener = null
       ChittiUpdater.statusListener = null
@@ -64,8 +86,28 @@ class ChittiNotificationsModule : Module() {
       )
     }
 
-    Function("configure") { server: String, scheme: String ->
-      appContext.reactContext?.let { ChittiNotifications.configure(it, server, scheme) }
+    Function("configure") { server: String, scheme: String, deviceAuth: Boolean ->
+      appContext.reactContext?.let { ChittiNotifications.configure(it, server, scheme, deviceAuth) }
+    }
+
+    AsyncFunction("createKey") { server: String -> ChittiDevice.createKey(server) }
+
+    AsyncFunction("publicKeySpki") { server: String -> ChittiDevice.publicKeySpki(server) }
+
+    AsyncFunction("sign") { server: String, challenge: String -> ChittiDevice.sign(server, challenge) }
+
+    Function("enrolledDevice") { server: String ->
+      appContext.reactContext?.let { ChittiDevice.deviceId(it, server) }
+    }
+
+    AsyncFunction("enrolDevice") { server: String, code: String, name: String ->
+      val context = appContext.reactContext ?: return@AsyncFunction "unavailable"
+      ChittiDevice.enrol(context, server, code, name)
+    }
+
+    AsyncFunction("deviceSession") { server: String, rejected: String? ->
+      val context = appContext.reactContext ?: return@AsyncFunction null
+      ChittiDevice.session(context, server, rejected)
     }
 
     Function("showActivity") { data: Map<String, String> ->

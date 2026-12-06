@@ -14,8 +14,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -45,7 +43,10 @@ object ChittiPhone {
     prefs(context).edit().putString("device", deviceId).apply()
   }
 
-  fun deviceId(context: Context): String? = prefs(context).getString("device", null)
+  fun deviceId(context: Context): String? {
+    val server = ChittiNotifications.deviceServer(context)
+    return if (server != null) ChittiDevice.deviceId(context, server) else prefs(context).getString("device", null)
+  }
 
   fun enabled(context: Context, id: String) = prefs(context).getBoolean("on:$id", false)
 
@@ -118,11 +119,11 @@ object ChittiPhone {
     val server = ChittiNotifications.server(context)?.trimEnd('/') ?: return
     val device = deviceId(context) ?: return
     repeat(4) {
-      val requests = fetch("$server/api/phone/requests?device=${URLEncoder.encode(device, "UTF-8")}") ?: return
+      val requests = fetch(context, "$server/api/phone/requests?device=${URLEncoder.encode(device, "UTF-8")}") ?: return
       if (requests.length() == 0) return
       for (i in 0 until requests.length()) {
         val result = run(context, requests.getJSONObject(i))
-        send("$server/api/phone/results", result)
+        send(context, "$server/api/phone/results", result)
       }
     }
   }
@@ -151,11 +152,8 @@ object ChittiPhone {
     }
   }
 
-  private fun fetch(url: String): JSONArray? = try {
-    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-      connectTimeout = 10_000
-      readTimeout = 15_000
-    }
+  private fun fetch(context: Context, url: String): JSONArray? = try {
+    val connection = ChittiDevice.connect(context, url, readTimeout = 15_000)
     val text = if (connection.responseCode in 200..299) connection.inputStream.bufferedReader().readText() else null
     connection.disconnect()
     text?.let { JSONArray(it) }
@@ -163,17 +161,9 @@ object ChittiPhone {
     null
   }
 
-  private fun send(url: String, body: JSONObject) {
+  private fun send(context: Context, url: String, body: JSONObject) {
     try {
-      val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"
-        connectTimeout = 10_000
-        readTimeout = 15_000
-        doOutput = true
-        setRequestProperty("content-type", "application/json")
-      }
-      connection.outputStream.use { it.write(body.toString().toByteArray()) }
-      connection.responseCode
+      val connection = ChittiDevice.connect(context, url, "POST", body, readTimeout = 15_000)
       connection.disconnect()
     } catch (_: Exception) {
     }

@@ -6,8 +6,8 @@ import { useContext, useState } from "react";
 import { Linking, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
+import { publicServer, tailscaleServer } from "../../../servers.json";
 import { feel } from "../../lib/haptics";
-import { saveServer } from "../../lib/server";
 import { getServer, serverChosen, switchServer, useChitti } from "../../lib/store";
 import { GlassContext, type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../../lib/theme";
 import { checkForUpdate, updateAction, useUpdate } from "../../lib/update";
@@ -110,6 +110,13 @@ export default function Settings() {
   const { choice, setChoice } = useContext(ThemeChoiceContext);
   const glass = useContext(GlassContext);
   const [server, setServer] = useState(getServer());
+  const [serverError, setServerError] = useState(false);
+  const connect = (url: string) => {
+    if (switchServer(url)) {
+      setServer(getServer());
+      setServerError(false);
+    } else setServerError(true);
+  };
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: c.bg }}
@@ -175,18 +182,14 @@ export default function Settings() {
           ]}
           accessibilityLabel="Server address"
         />
-        <Button
-          title="Connect"
-          onPress={() => {
-            saveServer(server);
-            switchServer(server);
-            ChittiNotifications?.configure(server, "chitti");
-          }}
-        />
-        <T v="meta" color={c.ink3}>
-          On the tailnet this is https://chitti.taile36082.ts.net. The emulator reaches the Mac at
-          http://10.0.2.2:&lt;port&gt;.
-        </T>
+        <Button title="Connect" onPress={() => connect(server)} />
+        {serverError ? <T v="meta">Enter a valid server address.</T> : null}
+        {getServer() !== publicServer ? (
+          <Button title="Use Chitti’s public address" onPress={() => connect(publicServer)} />
+        ) : null}
+        {getServer() !== tailscaleServer ? (
+          <Button title="Use Tailscale" onPress={() => connect(tailscaleServer)} />
+        ) : null}
       </Section>
       <AppVersion />
       <Section title="Notifications">

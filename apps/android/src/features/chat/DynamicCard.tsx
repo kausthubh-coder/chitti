@@ -15,10 +15,11 @@ import {
 import type { CardAnswer, CardBlock, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react-native";
 import { useState } from "react";
-import { Image, Linking, Pressable, ScrollView, TextInput, View } from "react-native";
+import { Linking, Pressable, ScrollView, TextInput, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { getServer } from "../../lib/store";
 import { FONTS, TYPE, useTheme } from "../../lib/theme";
+import { ChittiImage } from "../../ui/ChittiImage";
 import { GlassSwitch } from "../../ui/Glass";
 import { Button, T, useMessageBody } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
@@ -144,8 +145,8 @@ function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId
       if (!path) return null;
       return (
         <View style={{ gap: 6 }}>
-          <Image
-            source={{ uri: absolute(path) }}
+          <ChittiImage
+            path={path}
             accessibilityLabel={block.alt}
             resizeMode="cover"
             style={{ width: "100%", aspectRatio: 16 / 10, borderRadius: 14, backgroundColor: c.bubble2 }}
