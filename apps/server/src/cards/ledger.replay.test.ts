@@ -1,12 +1,13 @@
 import { Database } from "bun:sqlite";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { activityFor } from "@chitti/core/notify.logic";
 import type { Card, ChatItemOf } from "@chitti/core/protocol";
-import { createChitti } from "../app.ts";
+import { type AppOptions, createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
+import type { HarnessEvent, TurnRequest, TurnResult } from "../harness/harness.ts";
 import { startPush } from "../push/push.ts";
 import { createCards } from "./cards.ts";
 import { closeCard } from "./ledger.ts";
@@ -18,13 +19,13 @@ afterEach(async () => {
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
 
-function boot(home?: string) {
+function boot(home?: string, options?: Pick<Partial<AppOptions>, "harnesses" | "answerRetryMs">) {
   if (!home) {
     home = mkdtempSync(join(tmpdir(), "chitti-card-replay-"));
     homes.push(home);
   }
   const harnesses = { claude: new FakeHarness("claude", 5, 0), codex: new FakeHarness("codex", 5, 0) };
-  const app = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
+  const app = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses, ...options });
   apps.push(app);
   if (!app.log.state().bots.school)
     expect(app.dispatch("create", { type: "bot.create", id: "school", about: "", apps: [] }).ok).toBe(true);
@@ -371,4 +372,265 @@ test("ClosedAlertIsRetried (review): a close committed before push died is resen
     apps.splice(apps.indexOf(app), 1);
   }
   expect(closes).toEqual(["question"]);
+});
+
+function pick(app: ReturnType<typeof createChitti>, itemId: string) {
+  expect(
+    app.dispatch(`pick:${itemId}`, {
+      type: "card.answer",
+      botId: "school",
+      itemId,
+      answer: { type: "option", key: "B" },
+    }).ok,
+  ).toBe(true);
+}
+
+async function until(ready: () => boolean) {
+  for (let i = 0; i < 200 && !ready(); i++) await Bun.sleep(5);
+  expect(ready()).toBe(true);
+}
+
+class RejectAnswer extends FakeHarness {
+  answers: TurnRequest[] = [];
+
+  constructor(
+    name: "claude" | "codex",
+    private acceptBeforeFailure = false,
+  ) {
+    super(name, 5, 0);
+  }
+
+  override async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+    if (!request.answerId) return super.run(request, emit);
+    this.answers.push(request);
+    emit({ type: "step", itemId: "apps", step: { kind: "browse", title: "Used the Mac" } });
+    if (this.acceptBeforeFailure) emit({ type: "accepted" });
+    await Bun.sleep(10);
+    return { session: request.session ?? "", status: "failed", error: "Injected manager outage" };
+  }
+}
+
+test("RetryReleasesTurn: a rejected answer releases leases, lets later chat through, and stops after retrying", async () => {
+  const claude = new RejectAnswer("claude");
+  const codex = new RejectAnswer("codex");
+  const answerRetryMs = 80;
+  const { app, home } = boot(undefined, { harnesses: { claude, codex }, answerRetryMs });
+  expect(app.leases.acquire("browser:school", "school").ok).toBe(true);
+  const settled = new Promise<{ queue: string | undefined; leases: string[] }>((resolve) => {
+    const off = app.log.subscribe((event) => {
+      if (event.type !== "turn.ended" || event.botId !== "school" || event.status !== "failed") return;
+      off();
+      resolve({
+        queue: app.log.state().bots.school!.queue?.[0]?.answerId,
+        leases: Object.keys(app.log.state().leases).filter((key) => app.log.state().leases[key]?.holder === "school"),
+      });
+    });
+  });
+  post(app, "retry", question);
+  pick(app, "retry");
+  await until(() => codex.answers.length === 1);
+  expect(
+    app.dispatch("later", { type: "chat.send", botId: "school", text: "Check tomorrow's calendar, too." }).ok,
+  ).toBe(true);
+  await until(() => codex.heard.some((text) => text.includes("tomorrow's calendar")));
+  expect(await Promise.race([settled, Bun.sleep(150).then(() => null)])).toEqual({
+    queue: "card:retry",
+    leases: [],
+  });
+  await until(() =>
+    app.log.state().bots.school!.items.some((item) => item.kind === "error" && item.text.includes("card answer")),
+  );
+  await idle(app);
+  await Bun.sleep(answerRetryMs * 2);
+  expect(claude.answers).toHaveLength(1);
+  expect(codex.answers).toHaveLength(3);
+  expect(app.log.state().bots.school!.queue).toBeUndefined();
+  expect(committed(home, "pick:retry").slice(0, 2)).toMatchObject([
+    { type: "card.closed", itemId: "retry" },
+    { type: "queue.changed", queue: [{ answerId: "card:retry" }] },
+  ]);
+});
+
+test("AnswerReachesWaiter: Astra continues an answer after Claude accepts it and stops", async () => {
+  const claude = new RejectAnswer("claude", true);
+  const codex = new FakeHarness("codex", 5, 0);
+  const astra = spyOn(codex, "run");
+  const { app } = boot(undefined, { harnesses: { claude, codex } });
+  post(app, "fallback", question);
+  pick(app, "fallback");
+  await idle(app);
+  expect(claude.answers).toHaveLength(1);
+  expect(codex.heard.filter((text) => text.includes("picked B: Second."))).toEqual([
+    expect.stringContaining("Claude stopped during this request."),
+  ]);
+  expect(astra.mock.calls.map(([request]) => [request.model, request.answerId])).toEqual([
+    ["gpt-6-astra", "card:fallback"],
+  ]);
+  expect(app.log.state().bots.school!.items).not.toContainEqual(expect.objectContaining({ kind: "error" }));
+  expect(app.log.state().bots.school!.queue).toBeUndefined();
+});
+
+test("DistinctActionsStayOpen: two texts to the same number keep separate approvals", async () => {
+  const { app } = boot();
+  app.log.append(
+    { type: "bot.updated", botId: "school", patch: { apps: ["phone.messages"] } },
+    {
+      type: "device.registered",
+      device: { id: "pixel", name: "Test Pixel", platform: "android", pushToken: null, plugins: ["messages"], at: 1 },
+    },
+  );
+  const texts = ["Running late", "Can you grab milk?"];
+  for (const text of texts) await tool(app, "phone_messages", { action: "send", to: "+19195550142", text });
+  const cards = Object.values(app.log.state().cards);
+  const receipts = cards.map(({ id }) =>
+    app.dispatch(`send:${id}`, {
+      type: "card.answer",
+      botId: "school",
+      itemId: id,
+      answer: { type: "approve" },
+    }),
+  );
+  const requests = app.phone.pull("pixel");
+  for (const request of requests) app.phone.complete({ id: request.id, ok: true, data: { sent: true } });
+  await Bun.sleep(10);
+  await idle(app);
+  expect(receipts.map(({ ok }) => ok)).toEqual([true, true]);
+  expect(requests.map(({ args }) => args.text)).toEqual(texts);
+});
+
+test("OnlyNewestCopyAsks: the phone dispatcher drops the held request when a true re-ask replaces it", async () => {
+  const { app } = boot();
+  app.log.append(
+    { type: "bot.updated", botId: "school", patch: { apps: ["phone.messages"] } },
+    {
+      type: "device.registered",
+      device: { id: "pixel", name: "Test Pixel", platform: "android", pushToken: null, plugins: ["messages"], at: 1 },
+    },
+  );
+  for (let i = 0; i < 2; i++)
+    await tool(app, "phone_messages", { action: "send", to: "+19195550142", text: "Running late" });
+  const [older, latest] = Object.values(app.log.state().cards);
+  expect(older?.status).toBe("superseded");
+  app.phone.answered("school", older!, { type: "approve" });
+  expect(
+    app.dispatch("latest", {
+      type: "card.answer",
+      botId: "school",
+      itemId: latest!.id,
+      answer: { type: "approve" },
+    }).ok,
+  ).toBe(true);
+  const requests = app.phone.pull("pixel");
+  for (const request of requests) app.phone.complete({ id: request.id, ok: true, data: { sent: true } });
+  await Bun.sleep(10);
+  await idle(app);
+  expect(requests.map(({ args }) => args.text)).toEqual(["Running late"]);
+});
+
+test("AlertMigrationStartsNow: upgrading an existing database skips historical closes and sends new ones", async () => {
+  const first = boot();
+  first.app.log.append({
+    type: "device.registered",
+    device: { id: "pixel", name: "Test Pixel", platform: "android", pushToken: "fake", at: 1 },
+  });
+  post(first.app, "old", question);
+  pick(first.app, "old");
+  await idle(first.app);
+  await first.app.close();
+  apps.splice(apps.indexOf(first.app), 1);
+  {
+    using db = new Database(join(first.home, "events.sqlite"));
+    db.run("DROP TABLE alert_delivery");
+  }
+  const { app } = boot(first.home);
+  const closes: string[] = [];
+  const push = startPush(app.log, {
+    project: "fake",
+    send: async (_, data) => {
+      if (data.chitti_kind === "alert-closed") closes.push(data.item_id!);
+      return "sent";
+    },
+  });
+  try {
+    post(app, "new", question);
+    pick(app, "new");
+    await until(() => closes.includes("new"));
+    await idle(app);
+    expect(closes).toEqual(["new"]);
+  } finally {
+    push.stop();
+  }
+});
+
+test("PhoneClosesAreIndependent: a failing phone cannot hold up later closes or replay them to a healthy phone", async () => {
+  const first = boot();
+  for (const id of ["bad", "good"])
+    first.app.log.append({
+      type: "device.registered",
+      device: { id, name: id, platform: "android", pushToken: id, at: 1 },
+    });
+  const closes: [string, string][] = [];
+  let badRecovers = false;
+  const sender = {
+    project: "fake",
+    send: async (token: string, data: Record<string, string>) => {
+      if (data.chitti_kind !== "alert-closed") return "sent" as const;
+      closes.push([token, data.item_id!]);
+      return token === "bad" && !badRecovers ? ("failed" as const) : ("sent" as const);
+    },
+  };
+  const push = startPush(first.app.log, sender);
+  try {
+    for (const id of ["first", "second"]) {
+      post(first.app, id, question);
+      pick(first.app, id);
+    }
+    await until(() => closes.some(([token, id]) => token === "good" && id === "second"));
+    await idle(first.app);
+  } finally {
+    push.stop();
+  }
+  await first.app.close();
+  apps.splice(apps.indexOf(first.app), 1);
+  badRecovers = true;
+  const { app } = boot(first.home);
+  const restarted = startPush(app.log, sender);
+  try {
+    await until(() => closes.some(([token, id]) => token === "bad" && id === "second"));
+    expect(closes.filter(([token]) => token === "good")).toEqual([
+      ["good", "first"],
+      ["good", "second"],
+    ]);
+  } finally {
+    restarted.stop();
+  }
+});
+
+test("DistinctActionsStayOpen: cancelling different alarms produces two approvals with the same title", async () => {
+  const { app } = boot();
+  app.log.append(
+    { type: "bot.updated", botId: "school", patch: { apps: ["phone.alarms"] } },
+    { type: "rule.set", app: "phone.alarms", group: "delete", action: "ask" },
+    {
+      type: "device.registered",
+      device: { id: "pixel", name: "Test Pixel", platform: "android", pushToken: null, plugins: ["alarms"], at: 1 },
+    },
+  );
+  const alarms = ["morning", "evening"];
+  for (const id of alarms) await tool(app, "phone_alarms", { action: "cancel", id });
+  const cards = Object.values(app.log.state().cards);
+  const receipts = cards.map(({ id }) =>
+    app.dispatch(`cancel:${id}`, {
+      type: "card.answer",
+      botId: "school",
+      itemId: id,
+      answer: { type: "approve" },
+    }),
+  );
+  const requests = app.phone.pull("pixel");
+  for (const request of requests) app.phone.complete({ id: request.id, ok: true, data: { cancelled: true } });
+  await Bun.sleep(10);
+  await idle(app);
+  expect(receipts.map(({ ok }) => ok)).toEqual([true, true]);
+  expect(requests.map(({ args }) => args.id)).toEqual(alarms);
 });

@@ -59,10 +59,12 @@ export type RunnerDeps = {
   onLimits?: (limits: Limits) => void;
   compactAfterMs?: number;
   holdReportsMs?: number;
+  answerRetryMs?: number;
   deliverOnCall?: (botId: string, call: NonNullable<QueuedMessage["call"]>, text: string) => Promise<boolean>;
 };
 
 export const HOLD_REPORTS_MS = 2 * 60_000;
+const MAX_ANSWER_RETRIES = 2;
 
 type Trail = { add: (step: Step) => void; split: () => void; close: () => void };
 
@@ -204,9 +206,13 @@ export function createRunner(deps: RunnerDeps) {
   }
 
   function drain(botId: string) {
-    if (closed || deliveringOnCall.has(botId) || answerRetries.has(botId)) return;
+    if (closed || deliveringOnCall.has(botId)) return;
+    clearTimeout(answerRetries.get(botId));
+    answerRetries.delete(botId);
     const waiting = queued(botId);
-    const next = paused.has(botId) ? undefined : waiting[0];
+    const now = Date.now();
+    const ready = waiting.findIndex((message) => (message.answerRetry?.at ?? 0) <= now);
+    const next = paused.has(botId) || ready < 0 ? undefined : waiting[ready];
     const answerId = next?.answerId;
     if (answerId && next.call && deps.deliverOnCall) {
       const { call, text } = next;
@@ -235,14 +241,28 @@ export function createRunner(deps: RunnerDeps) {
       return;
     }
     if (busy.get(botId)?.manager) return;
-    if (!next) return settle(botId);
+    if (!next) {
+      settle(botId);
+      if (!paused.has(botId)) {
+        const retryAt = waiting.reduce(
+          (earliest, message) => Math.min(earliest, message.answerRetry?.at ?? Infinity),
+          Infinity,
+        );
+        if (retryAt < Infinity)
+          answerRetries.set(
+            botId,
+            setTimeout(() => drain(botId), Math.max(0, retryAt - Date.now())),
+          );
+      }
+      return;
+    }
     const compaction = compacting.get(botId);
     if (compaction) {
       compaction.controller.abort();
       void compaction.done.then(() => drain(botId));
       return;
     }
-    if (!answerId) setQueue(botId, waiting.slice(1));
+    if (!answerId) setQueue(botId, waiting.toSpliced(ready, 1));
     startManager(botId, next.text, next.itemId, next.images, answerId);
   }
 
@@ -271,16 +291,36 @@ export function createRunner(deps: RunnerDeps) {
       .catch(crashed)
       .finally(() => {
         if (closed) return;
-        if (answerId && !paused.has(botId) && queued(botId)[0]?.answerId === answerId) {
-          if (!answerRetries.has(botId))
-            answerRetries.set(
-              botId,
-              setTimeout(() => {
-                answerRetries.delete(botId);
-                drain(botId);
-              }, BLOCKED_RETRY_MS),
-            );
-        } else drain(botId);
+        if (answerId && !paused.has(botId)) {
+          const waiting = queued(botId);
+          const index = waiting.findIndex((entry) => entry.answerId === answerId);
+          if (index >= 0) {
+            const pending = waiting[index]!;
+            const count = pending.answerRetry?.count ?? 0;
+            if (count < MAX_ANSWER_RETRIES) {
+              const at = Date.now() + (deps.answerRetryMs ?? BLOCKED_RETRY_MS);
+              setQueue(botId, waiting.toSpliced(index, 1, { ...pending, answerRetry: { count: count + 1, at } }));
+            } else {
+              log.append(
+                { type: "queue.changed", botId, queue: waiting.toSpliced(index, 1) },
+                {
+                  type: "item.added",
+                  item: {
+                    kind: "error",
+                    id: deps.newId(),
+                    botId,
+                    at: Date.now(),
+                    text: pending.answerHarness
+                      ? "Chitti couldn't pass your card answer to Astra after retrying. Check the chat before sending it again."
+                      : "Chitti couldn't confirm your card answer reached the bot after retrying. Check the chat before sending it again.",
+                  },
+                },
+              );
+            }
+            if (busy.get(botId)?.status === "failed") settle(botId);
+          }
+        }
+        drain(botId);
       });
   }
 
@@ -316,7 +356,7 @@ export function createRunner(deps: RunnerDeps) {
 
   function settle(botId: string) {
     const b = busy.get(botId);
-    if (!b || b.manager || b.workers.size || (queued(botId).length && !paused.has(botId))) return;
+    if (!b || b.manager || b.workers.size) return;
     busy.delete(botId);
     if (!paused.has(botId)) deps.leases.releaseAll(botId);
     log.append({ type: "turn.ended", botId, turnId: b.turnId, status: b.status, tokens: b.tokens });
@@ -389,8 +429,10 @@ export function createRunner(deps: RunnerDeps) {
     if (!s) return;
     const nowAtStart = Date.now();
     const startedAt = performance.now();
+    const pendingAnswer = answerId ? queued(botId).find((entry) => entry.answerId === answerId) : undefined;
     const managerHarnesses = available.filter((name) => (unavailableUntil[name] ?? 0) <= nowAtStart);
-    const harness = forced ?? pickManager(limits, managerHarnesses, nowAtStart);
+    const harness =
+      forced ?? (harnesses.codex && pendingAnswer?.answerHarness) ?? pickManager(limits, managerHarnesses, nowAtStart);
     const owns = () =>
       reserved
         ? busy.get(botId)?.manager === reserved && !reserved.controller.signal.aborted
@@ -579,18 +621,16 @@ export function createRunner(deps: RunnerDeps) {
       deps.report?.(`${botId}: ${NAMES[harness]} session ${session} is gone (${result.error}); starting a new one`);
       return retry(harness, true);
     }
-    if (
-      !answerAccepted &&
-      harness === "claude" &&
-      !manager.controller.signal.aborted &&
-      workerReady(limits, available, Date.now())
-    ) {
+    if (harness === "claude" && !manager.controller.signal.aborted && workerReady(limits, available, Date.now())) {
       unavailableUntil.claude = Date.now() + BLOCKED_RETRY_MS;
       deps.report?.(`${botId}: Claude failed; continuing with Astra`);
+      if (answerAccepted && pendingAnswer)
+        setQueue(botId, [{ ...pendingAnswer, answerHarness: "codex" }, ...queued(botId)]);
       return retry("codex", false);
     }
     signalTurn?.putBack(false);
     signalTurn?.done();
+    if (pendingAnswer && !answerAccepted) return;
     show(botId, b);
     log.append({
       type: "item.added",

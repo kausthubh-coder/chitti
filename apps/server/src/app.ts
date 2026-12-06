@@ -77,6 +77,7 @@ export type AppOptions = {
   ask?: Ask;
   compactAfterMs?: number;
   holdReportsMs?: number;
+  answerRetryMs?: number;
   t3Db?: string;
   t3?: T3Options | null;
   watchGmail?: boolean;
@@ -166,6 +167,7 @@ export function createChitti(options: AppOptions) {
     onLimits: (limits) => ledger.record(limits),
     compactAfterMs: options.compactAfterMs,
     holdReportsMs: options.holdReportsMs,
+    answerRetryMs: options.answerRetryMs,
     deliverOnCall: (botId, call, text) => calls.answerOnCall(botId, call, text),
   });
   const signals = createSignals({

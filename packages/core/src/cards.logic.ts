@@ -15,7 +15,18 @@ export function askKey(card: Card, waiter: CardWaiter): string | null {
   if ((waiter.kind !== "message" && !(waiter.kind === "phone" && card.type === "approval")) || !needsHim(card))
     return null;
   if (card.type !== "approval" && card.type !== "question" && card.type !== "dynamic") return null;
-  return `${card.type}:${cardAsked(card).trim().replace(/\s+/g, " ").toLowerCase()}`;
+  const title = cardAsked(card).trim().replace(/\s+/g, " ").toLowerCase();
+  if (card.type === "approval")
+    return JSON.stringify([
+      card.type,
+      card.action,
+      title,
+      card.rows,
+      card.preview,
+      card.about,
+      waiter.kind === "phone" ? (waiter.actionKey ?? waiter.requestId) : null,
+    ]);
+  return `${card.type}:${title}`;
 }
 
 export function supersededBy(state: AppState, botId: string, card: Card, waiter: CardWaiter): string[] {

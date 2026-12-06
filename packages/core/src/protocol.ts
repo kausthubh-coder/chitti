@@ -326,7 +326,7 @@ export const CardWaiter = z.discriminatedUnion("kind", [
     turnId: z.string().nullable(),
   }),
   z.object({ kind: z.literal("message") }),
-  z.object({ kind: z.literal("phone"), requestId: z.string() }),
+  z.object({ kind: z.literal("phone"), requestId: z.string(), actionKey: z.string().optional() }),
   z.object({ kind: z.literal("none") }),
 ]);
 export type CardWaiter = z.infer<typeof CardWaiter>;
@@ -668,6 +668,8 @@ export const QueuedMessage = z.object({
   itemId: z.string().nullable(),
   images: z.array(z.string()),
   answerId: z.string().optional(),
+  answerRetry: z.object({ count: z.number().int().positive(), at: z.number() }).optional(),
+  answerHarness: z.literal("codex").optional(),
   call: z.object({ id: z.string(), itemId: z.string(), typed: z.string().optional() }).optional(),
 });
 export type QueuedMessage = z.infer<typeof QueuedMessage>;

@@ -66,7 +66,10 @@ export function createPhone(deps: PhoneDeps) {
   function ask(h: Held, card: Card) {
     const id = newId();
     held.set(id, h);
-    postCard(log, h.botId, id, card, { kind: "phone", requestId: id }, now());
+    const actionKey = createHash("sha256")
+      .update(JSON.stringify([h.plugin.id, h.action, Object.entries(h.args).sort(([a], [b]) => a.localeCompare(b))]))
+      .digest("hex");
+    postCard(log, h.botId, id, card, { kind: "phone", requestId: id, actionKey }, now());
   }
 
   function approvalCard(h: Held): Card {
@@ -339,3 +342,5 @@ export function createPhone(deps: PhoneDeps) {
     },
   };
 }
+
+import { createHash } from "node:crypto";
