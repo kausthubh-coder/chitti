@@ -25,7 +25,7 @@ import { createLeases } from "./leases/leases.ts";
 import { hostOf, matchesHost } from "./logins/hosts.logic.ts";
 import { loginTools } from "./logins/loginTools.ts";
 import type { KeySource, PasskeyStore } from "./logins/passkeys.ts";
-import type { Vault } from "./logins/vault.ts";
+import { githubTokenVault, localWebhookKey, type Vault } from "./logins/vault.ts";
 import { memoryTools } from "./memory/memoryTools.ts";
 import { createNoteTaker } from "./memory/notes.ts";
 import { type Ask, applyLeftoverSuggestions, createTidy } from "./memory/tidy.ts";
@@ -45,8 +45,10 @@ import { plannerTools } from "./planner/plannerTools.ts";
 import { pluginGate } from "./plugins/plugins.ts";
 import { createPresence } from "./push/presence.ts";
 import { latestAndroidRelease } from "./releases/releases.ts";
+import { githubHooks } from "./routines/githubHooks.ts";
 import { openRoutineHistory } from "./routines/history.ts";
 import { routineTools } from "./routines/routineTools.ts";
+import { webhookRoutines } from "./routines/webhookRoutines.ts";
 import { createBrowserStreams } from "./screen/browserStream.ts";
 import { needsBrowserTile } from "./screen/browsers.logic.ts";
 import { createBrowsers } from "./screen/browsers.ts";
@@ -85,6 +87,8 @@ export type AppOptions = {
   watchGmail?: boolean;
   signalBatchMs?: number;
   webhookKey?: KeySource;
+  webhookOrigin?: string;
+  githubFetch?: typeof fetch;
   report?: (line: string) => void;
 };
 
@@ -105,9 +109,11 @@ export function createChitti(options: AppOptions) {
   const cutOff: string[] = [];
   for (const s of Object.values(log.state().bots)) {
     if (s.turn) {
-      if (!s.turn.stopped) cutOff.push(s.bot.id);
+      if (!s.turn.stopped && !routineHistory.interruptedBots.has(s.bot.id)) cutOff.push(s.bot.id);
       log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
     }
+    if (routineHistory.interruptedBots.has(s.bot.id) && s.reports?.length)
+      log.append({ type: "reports.changed", botId: s.bot.id, reports: [] });
     for (const w of s.works ?? [])
       log.append({ type: "work.ended", botId: s.bot.id, workId: w.id, status: "interrupted" });
     if (s.call) log.append({ type: "call.ended", botId: s.bot.id, callId: s.call.id, status: "ended" });
@@ -181,7 +187,28 @@ export function createChitti(options: AppOptions) {
       runner.send(botId, build);
     },
   });
-  const webhooks = createWebhooks(log, signals, options.webhookKey);
+  const source = options.webhookKey ?? localWebhookKey(join(options.home, "webhook-key"));
+  let loadedKey: Promise<Buffer> | undefined;
+  const webhookKey = () =>
+    (loadedKey ??= source().catch((error) => {
+      loadedKey = undefined;
+      throw error;
+    }));
+  const webhooks = createWebhooks(log, signals, webhookKey);
+  const githubTokens = githubTokenVault(options.home, webhookKey);
+  const github = githubHooks(githubTokens, options.githubFetch);
+  const routineWebhooks = webhookRoutines({
+    log,
+    webhooks,
+    origin: options.webhookOrigin ?? options.publicUrl ?? options.toolsBaseUrl,
+    publicIngress: !!options.webhookOrigin,
+    github,
+    tokens: githubTokens,
+    executor: options.executor ?? null,
+    report: options.report,
+    newId,
+    tell: (botId, text) => runner.send(botId, text),
+  });
   const gmail = createGmailWatch({
     log,
     executor: options.executor ?? null,
@@ -264,7 +291,7 @@ export function createChitti(options: AppOptions) {
       ...botTools(log, runner),
       ...chatTools(log, newId),
       ...memoryTools(log, newId),
-      ...routineTools(log, newId),
+      ...routineTools(log, newId, routineWebhooks.add),
       ...callTools(() => calls),
       ...gatewayTools(log, cards, options.executor ?? null, newId),
       ...phoneTools(() => phone),
@@ -443,6 +470,7 @@ export function createChitti(options: AppOptions) {
   }
   for (const s of Object.values(log.state().bots)) if (s.queue?.length || s.reports?.length) runner.pickUp(s.bot.id);
   handoffs.restarted(Object.keys(log.state().bots).filter((botId) => runner.isRunning(botId)));
+  routineWebhooks.start();
 
   return {
     log,
@@ -453,6 +481,9 @@ export function createChitti(options: AppOptions) {
     presence: createPresence(),
     signals,
     webhooks,
+    routineWebhooks,
+    githubTokens,
+    githubIdentity: github.identity,
     routineHistory,
     checkGmail: () => gmail.check(),
     t3,
@@ -551,6 +582,7 @@ export function createChitti(options: AppOptions) {
       if (gmailTimer) clearInterval(gmailTimer);
       signals.close();
       routineHistory.close();
+      await routineWebhooks.close();
       calls.close();
       await runner.close();
       await browserUse?.close();

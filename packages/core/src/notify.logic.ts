@@ -176,6 +176,13 @@ function cardAlert(s: BotState, item: ChatItemOf<"card">): CardView {
           .join(" · "),
         actions: [open("Answer", sheet), notNow],
       };
+    case "webhook-secret":
+      return {
+        badge: "🔐",
+        title: "Webhook setup",
+        body: "Open Chitti to copy the signing secret.",
+        actions: [open("Open")],
+      };
     case "watch":
       return { badge: "👀", title: `${name} is on the Mac`, body: c.note, actions: [open("Watch")] };
   }

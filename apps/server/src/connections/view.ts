@@ -80,8 +80,21 @@ export async function addAccount(chitti: Chitti, request: z.infer<typeof AddAcco
   const app = (await connectionsView(chitti)).apps.find((a) => a.key === request.app);
   const listed = CATALOG.find((c) => c.key === request.app);
   if (!app) return { error: `Chitti doesn't know ${request.app}.` };
-  if (app.accounts.some((a) => a.name === request.name && a.state === "connected"))
+  const existing = app.accounts.find((a) => a.name === request.name && a.state === "connected");
+  if (existing) {
+    if (request.app === "github" && request.token && chitti.githubTokens) {
+      try {
+        const identity = await chitti.githubIdentity(request.token);
+        if (!identity || (existing.identity && existing.identity.toLowerCase() !== identity.toLowerCase()))
+          return { error: "Use a token for this GitHub account." };
+        await chitti.githubTokens.save(request.name, request.token);
+        return { connected: true as const };
+      } catch {
+        return { error: "Chitti couldn't save the GitHub token." };
+      }
+    }
     return { error: `${app.name} already has an account named ${request.name}.` };
+  }
   if (app.signIn === "token" && !request.token) return { error: `Paste a ${app.name} token to connect it.` };
   cache = null;
   try {
@@ -91,7 +104,17 @@ export async function addAccount(chitti: Chitti, request: z.infer<typeof AddAcco
       await executor.addServer(listed.connect.slug, listed.name, listed.connect.url, app.signIn);
       integration = listed.connect.slug;
     }
-    if (request.token) return await executor.addToken(integration, request.name, request.token);
+    if (request.token) {
+      const result = await executor.addToken(integration, request.name, request.token);
+      if ("connected" in result && result.connected && request.app === "github" && chitti.githubTokens) {
+        try {
+          await chitti.githubTokens.save(request.name, request.token);
+        } catch {
+          return { error: "GitHub connected. Chitti couldn't save its token for webhook setup." };
+        }
+      }
+      return result;
+    }
     return await executor.addAccount(integration, request.name, `${origin}/api/connections/callback`);
   } catch (error) {
     return failed(error);

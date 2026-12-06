@@ -186,7 +186,7 @@ export default function Details() {
                     </Pressable>
                   ) : null}
                 </View>
-                {isWatch(r.schedule) ? null : (
+                {r.schedule.kind === "webhook" || isWatch(r.schedule) ? null : (
                   <Pressable
                     accessibilityLabel={`Run ${r.title} now`}
                     hitSlop={8}

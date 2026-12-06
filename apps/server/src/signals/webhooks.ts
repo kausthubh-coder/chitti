@@ -1,6 +1,6 @@
-import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { looksSecret, SECRET_HIDDEN } from "@chitti/core/phone.logic";
-import type { Signal, WebhookProvider } from "@chitti/core/protocol";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { GitHubLogin, GitHubRepo, PullRequestAction, type Signal, type WebhookProvider } from "@chitti/core/protocol";
+import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import type { KeySource } from "../logins/passkeys.ts";
 import type { Signals } from "./signals.ts";
@@ -39,66 +39,86 @@ async function readBody(req: Request) {
   }
 }
 
-function object(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-}
+const positiveId = z.number().int().positive();
+const gitObjectId = z.string().regex(/^[a-f0-9]{40}$/);
+const gitHubDelivery = z.object({
+  repository: z.object({ id: positiveId, full_name: GitHubRepo }),
+  sender: z.object({ login: GitHubLogin }),
+});
+const pushDelivery = gitHubDelivery.extend({
+  ref: z.string().regex(/^refs\/(?:heads|tags)\/.+$/),
+  before: gitObjectId,
+  after: gitObjectId,
+  created: z.boolean(),
+  deleted: z.boolean(),
+  forced: z.boolean(),
+  pusher: z.object({ name: z.string() }),
+  commits: z.array(z.unknown()),
+  pull_request: z.never().optional(),
+  action: z.never().optional(),
+  ref_type: z.never().optional(),
+});
+const pullDelivery = gitHubDelivery
+  .extend({
+    action: PullRequestAction,
+    number: positiveId,
+    pull_request: z.object({ id: positiveId, number: positiveId }),
+    ref: z.never().optional(),
+    before: z.never().optional(),
+  })
+  .refine((value) => value.number === value.pull_request.number);
+const pingDelivery = z
+  .object({ zen: z.string(), hook_id: positiveId, hook: z.object({ id: positiveId }) })
+  .refine((value) => value.hook_id === value.hook.id);
 
-function urlOf(value: unknown) {
-  if (typeof value !== "string") return "";
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" ? url.origin + url.pathname : "";
-  } catch {
-    return "";
+function githubMetadata(event: string, payload: unknown): Extract<Signal, { source: "webhook" }>["github"] {
+  if (event === "push") {
+    const result = pushDelivery.safeParse(payload);
+    if (result.success) return { repo: result.data.repository.full_name, event, sender: result.data.sender.login };
   }
+  if (event === "pull_request") {
+    const result = pullDelivery.safeParse(payload);
+    if (result.success)
+      return {
+        repo: result.data.repository.full_name,
+        event,
+        sender: result.data.sender.login,
+        action: result.data.action,
+        number: result.data.number,
+      };
+  }
+  return undefined;
 }
 
-function summary(payload: Record<string, unknown>, event: string, secret: string) {
-  const repo = object(payload.repository);
-  const pr = object(payload.pull_request);
-  const commit = object(payload.head_commit);
-  const github = event !== "";
-  const author = object(pr.user).login ?? object(payload.sender).login ?? object(commit.author).name;
-  const title = github ? (pr.title ?? commit.message) : payload.title;
-  const field = (value: unknown, max: number) => {
-    if (typeof value !== "string") return "";
-    if (value.includes(secret) || looksSecret(value)) return SECRET_HIDDEN;
-    return value.replace(/\s+/g, " ").trim().slice(0, max);
-  };
-  const fields = [
-    field(github ? repo.full_name : payload.repo, 52),
-    field(github ? (object(pr.head).ref ?? payload.ref) : payload.branch, 52),
-    field(github ? author : payload.author, 32),
-    field(urlOf(github ? (pr.html_url ?? payload.compare ?? repo.html_url) : payload.url), 125),
-  ];
-  return {
-    title: [event || field(payload.event, 40) || "Webhook", field(title, 140)].filter(Boolean).join(" · "),
-    snippet: fields
-      .map((value, i) => (value ? `${["Repo", "Branch", "Author", "URL"][i]}: ${value}` : ""))
-      .filter(Boolean)
-      .join(" · "),
-  };
-}
-
-export function createWebhooks(log: EventLog, signals: Signals, key?: KeySource) {
-  const localKey = randomBytes(32);
+export function createWebhooks(log: EventLog, signals: Signals, key: KeySource) {
   let vaultKey: Promise<Buffer> | undefined;
   const getKey = () =>
-    (vaultKey ??= key!().catch((error: unknown) => {
+    (vaultKey ??= key().catch((error: unknown) => {
       vaultKey = undefined;
       throw error;
     }));
-  const secretFor = async (id: string, known = true) =>
-    createHmac("sha256", key && known ? await getKey() : localKey)
+  const secretFor = async (id: string) =>
+    createHmac("sha256", await getKey())
       .update(`chitti-routine-webhook:${id}`)
       .digest("hex");
 
   return {
+    secretFor,
     async setup(routineId: string, provider: WebhookProvider, origin: string) {
-      if (!log.state().routines[routineId]) return null;
+      if (
+        !log.state().routines[routineId] ||
+        log.state().routines[routineId]?.webhook?.github ||
+        log.state().routines[routineId]?.webhook?.provisioning
+      )
+        return null;
       const id = randomUUID();
       const secret = await secretFor(id);
-      if (!log.state().routines[routineId]) return null;
+      if (
+        !log.state().routines[routineId] ||
+        log.state().routines[routineId]?.webhook?.github ||
+        log.state().routines[routineId]?.webhook?.provisioning
+      )
+        return null;
       log.append({ type: "routine.webhook.set", routineId, webhook: { id, provider } });
       return { url: origin + webhookPath(id), secret };
     },
@@ -115,7 +135,7 @@ export function createWebhooks(log: EventLog, signals: Signals, key?: KeySource)
       const delivery = github ? (req.headers.get("x-github-delivery") ?? "").toLowerCase() : "";
       if (github ? !uuid.test(delivery) : !/^\d{10}$/.test(timestamp)) return refused();
 
-      const secret = await secretFor(id, Boolean(routine)).catch(() => null);
+      const secret = await secretFor(id).catch(() => null);
       if (!secret) return refused();
       const hmac = createHmac("sha256", secret);
       if (!github) hmac.update(`${timestamp}.`);
@@ -140,9 +160,15 @@ export function createWebhooks(log: EventLog, signals: Signals, key?: KeySource)
         return refused();
       }
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) return refused();
-      const fields = object(payload);
-      if (event === "push" && typeof fields.ref !== "string") return refused();
-      if (event === "pull_request" && typeof object(fields.pull_request).title !== "string") return refused();
+      const metadata = githubMetadata(event, payload);
+      if (github && (event === "ping" ? !pingDelivery.safeParse(payload).success : !metadata)) return refused();
+      const managed = routine.webhook?.github;
+      if (
+        managed &&
+        metadata &&
+        (metadata.repo.toLowerCase() !== managed.repo.toLowerCase() || !managed.events.includes(metadata.event))
+      )
+        return refused();
       const receipt = {
         type: "webhook.received",
         routineId: routine.id,
@@ -157,7 +183,9 @@ export function createWebhooks(log: EventLog, signals: Signals, key?: KeySource)
           id: `webhook:${id}:${github ? delivery : bodyHash}`,
           routineId: routine.id,
           webhookId: id,
-          ...summary(fields, event, secret),
+          title: event || "Webhook",
+          snippet: "",
+          ...(metadata ? { github: metadata } : {}),
           at: now,
         };
         signals.receive(signal, receipt);

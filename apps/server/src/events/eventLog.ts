@@ -58,9 +58,10 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   ) AS through_seq`);
   const confirmAlerts = db.prepare(`INSERT INTO alert_device_delivery (device_id, through_seq) VALUES (?, ?)
     ON CONFLICT (device_id) DO UPDATE SET through_seq = MAX(alert_device_delivery.through_seq, excluded.through_seq)`);
-  const alertCloses = db.prepare<Row, [number, number]>(`SELECT seq, at, payload FROM events
+  const alertEvents = db.prepare<Row, [number, number]>(`SELECT seq, at, payload FROM events
     WHERE seq > ? AND seq <= ? AND (
       type IN ('card.closed', 'card.answered')
+      OR (type = 'routine.run.ended' AND json_extract(payload, '$.status') = 'failed')
       OR (type = 'item.added' AND json_array_length(payload, '$.item.supersedes') > 0)
     )
     ORDER BY seq`);
@@ -147,7 +148,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     confirmAlertCloses: (deviceId: string, seq: number) => {
       confirmAlerts.run(deviceId, seq);
     },
-    alertCloses: (after: number, through: number) => alertCloses.all(after, through).map(decode),
+    alertEvents: (after: number, through: number) => alertEvents.all(after, through).map(decode),
     itemSeq: (botId: string, itemId: string) => itemSeq.get(botId, itemId)?.seq ?? null,
     ofTypes: (types: EventBody["type"][], fromAt: number) => byTypeSince.all(JSON.stringify(types), fromAt).map(decode),
     webhookSeen: (id: string, delivery: string, body: string) =>

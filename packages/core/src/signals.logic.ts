@@ -160,9 +160,17 @@ export function wantsSignal(
   routine: Routine | undefined,
   signal: Signal,
 ): boolean {
-  if (!routine?.enabled) return false;
-  if (signal.source === "webhook") return routine.id === signal.routineId && routine.webhook?.id === signal.webhookId;
-  return isWatch(routine.schedule) && readsAutomatically(state, apps, routine.schedule);
+  if (!routine?.enabled || !readsAutomatically(state, apps, routine.schedule)) return false;
+  if (signal.source === "webhook") {
+    const github = routine.webhook?.github;
+    return (
+      routine.id === signal.routineId &&
+      routine.webhook?.id === signal.webhookId &&
+      !routine.webhook.provisioning &&
+      (!github || (canUse(apps, "github", github.account) && ruleFor(state, "github", "read") === "allow"))
+    );
+  }
+  return isWatch(routine.schedule);
 }
 
 export function routeSignal(state: SignalState, signal: Signal): SignalHit[] {
@@ -311,7 +319,13 @@ function signalLine(signal: Signal): string {
   const text = signal.snippet ? `: "${signal.snippet}"` : "";
   if (signal.source === "gmail")
     return `- Email to ${signal.account} from ${signal.from} at ${timeOf(signal.at)}, subject "${signal.title}"${text}`;
-  if (signal.source === "webhook") return `- Webhook at ${timeOf(signal.at)}, "${signal.title}"${text}`;
+  if (signal.source === "webhook") {
+    const at = timeOf(signal.at);
+    const github = signal.github;
+    if (!github) return `- Webhook at ${at}`;
+    const url = `https://github.com/${github.repo}${github.number ? `/pull/${github.number}` : ""}`;
+    return `- GitHub ${github.event}${github.action ? ` ${github.action}` : ""} on ${github.repo} by ${github.sender} at ${at}: ${url}`;
+  }
   return `- Notification from ${signal.app} at ${timeOf(signal.at)}, "${signal.title}"${text}`;
 }
 

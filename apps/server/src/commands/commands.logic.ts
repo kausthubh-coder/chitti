@@ -90,7 +90,14 @@ export function decide(
     }
     case "bot.delete":
       bot(command.botId);
-      return [{ type: "bot.deleted", botId: command.botId }];
+      return [
+        ...Object.values(state.routines).flatMap((routine): EventBody[] =>
+          routine.botId === command.botId && routine.webhook?.github
+            ? [{ type: "routine.removed", routineId: routine.id, github: routine.webhook.github }]
+            : [],
+        ),
+        { type: "bot.deleted", botId: command.botId },
+      ];
     case "chat.send": {
       const s = bot(command.botId);
       const original = command.replyTo ? s.items.find((i) => i.id === command.replyTo) : undefined;
@@ -297,9 +304,12 @@ export function decide(
       if (refused) throw new Rejected(refused);
       return [{ type: "routine.updated", routineId: command.routineId, patch: command.patch }];
     }
-    case "routine.remove":
-      if (!state.routines[command.routineId]) throw new Rejected("That routine is gone.");
-      return [{ type: "routine.removed", routineId: command.routineId }];
+    case "routine.remove": {
+      const routine = state.routines[command.routineId];
+      if (!routine) throw new Rejected("That routine is gone.");
+      const github = routine.webhook?.github;
+      return [{ type: "routine.removed", routineId: routine.id, ...(github ? { github } : {}) }];
+    }
     case "device.register":
       return [{ type: "device.registered", device: { ...command.device, at: now } }];
     case "device.remove":
@@ -386,7 +396,8 @@ export function decide(
     case "routine.run": {
       const routine = state.routines[command.routineId];
       if (!routine) throw new Rejected("That routine is gone.");
-      if (isWatch(routine.schedule)) throw new Rejected("This routine runs when what it watches for arrives.");
+      if (routine.schedule.kind === "webhook" || isWatch(routine.schedule))
+        throw new Rejected("This routine runs when what it watches for arrives.");
       return [{ type: "routine.ran", routineId: command.routineId, source: "manual" }];
     }
     case "call.end":

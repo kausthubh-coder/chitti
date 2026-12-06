@@ -1,7 +1,13 @@
 import { approvalFlag, checksSummary, previewCaption } from "@chitti/core/approval.logic";
 import { nameOf } from "@chitti/core/bots.logic";
 import { phonePlugin } from "@chitti/core/phone.logic";
-import type { ApprovalCard, CardAnswer, ChatItemOf, PullRequestFacts } from "@chitti/core/protocol";
+import {
+  type ApprovalCard,
+  type CardAnswer,
+  type ChatItemOf,
+  type PullRequestFacts,
+  WebhookSecret,
+} from "@chitti/core/protocol";
 import { ExternalLink, GitMerge, Hand, Mail, Monitor, Shield, Smartphone } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
@@ -101,6 +107,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
       if (closed?.kind === "card" && closed.answer) afterPaint(() => openedWith.approvalClosed(item.id));
     };
   }, [c.type, item.answer, item.botId, item.id]);
+  if (c.type === "webhook-secret") return <WebhookSetupCard id={item.id} url={c.url} claimed={!!item.answer} />;
   if (c.type === "watch") {
     if (!working) return null;
     return (
@@ -320,6 +327,74 @@ function PullRequest({ pr }: { pr: PullRequestFacts }) {
           {checks.text}
         </span>
       </div>
+    </div>
+  );
+}
+
+function WebhookSetupCard({ id, url, claimed }: { id: string; url: string; claimed: boolean }) {
+  const [status, setStatus] = useState("");
+  const [copying, setCopying] = useState(false);
+  const [manual, setManual] = useState("");
+  async function copy() {
+    setCopying(true);
+    setStatus("");
+    try {
+      const claim = async () => {
+        const response = await fetch(`/api/routines/webhook-secret/${encodeURIComponent(id)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-chitti": "1" },
+          body: "{}",
+        });
+        if (!response.ok) throw new Error();
+        return WebhookSecret.parse(await response.json()).secret;
+      };
+      let secret: string | undefined;
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        const pending = claim().then((value) => {
+          secret = value;
+          return new Blob([value], { type: "text/plain" });
+        });
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ "text/plain": pending })]);
+        } catch {
+          await pending;
+          if (secret) setManual(secret);
+          return;
+        }
+      } else {
+        secret = await claim();
+        try {
+          await navigator.clipboard.writeText(secret);
+        } catch {
+          setManual(secret);
+          return;
+        }
+      }
+      setStatus("Secret copied.");
+    } catch {
+      setStatus("The secret is unavailable.");
+    } finally {
+      setCopying(false);
+    }
+  }
+  return (
+    <div className="msg card">
+      <b>Webhook setup</b>
+      <p>{url}</p>
+      {manual ? (
+        <input aria-label="Webhook secret" readOnly value={manual} onFocus={(event) => event.currentTarget.select()} />
+      ) : null}
+      {manual ? (
+        <button type="button" onClick={() => setManual("")}>
+          Hide secret
+        </button>
+      ) : null}
+      {claimed ? null : (
+        <button type="button" disabled={copying} onClick={copy}>
+          Copy signing secret
+        </button>
+      )}
+      {status ? <p role="status">{status}</p> : null}
     </div>
   );
 }

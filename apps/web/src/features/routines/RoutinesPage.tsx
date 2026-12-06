@@ -49,20 +49,28 @@ function RoutineDetails({ routine }: { routine: Routine }) {
 
   return (
     <>
-      <form onSubmit={createWebhook}>
-        <label>
-          Webhook provider{" "}
-          <select value={provider} onChange={(event) => setProvider(WebhookProvider.parse(event.target.value))}>
-            <option value="github">GitHub</option>
-            <option value="generic">Generic webhook</option>
-          </select>
-        </label>{" "}
-        <button type="submit" disabled={creating}>
-          {routine.webhook ? "Replace webhook" : "Add webhook"}
-        </button>
-        {routine.webhook ? <p>Replacing the webhook disables its previous URL and secret.</p> : null}
-        {webhookError ? <p role="alert">{webhookError}</p> : null}
-      </form>
+      {routine.webhook?.github || routine.webhook?.provisioning ? (
+        <p>
+          {routine.webhook.github
+            ? `GitHub webhook for ${routine.webhook.github.repo}`
+            : "Setting up the GitHub webhook…"}
+        </p>
+      ) : (
+        <form onSubmit={createWebhook}>
+          <label>
+            Webhook provider{" "}
+            <select value={provider} onChange={(event) => setProvider(WebhookProvider.parse(event.target.value))}>
+              <option value="github">GitHub</option>
+              <option value="generic">Generic webhook</option>
+            </select>
+          </label>{" "}
+          <button type="submit" disabled={creating}>
+            {routine.webhook ? "Replace webhook" : "Add webhook"}
+          </button>
+          {routine.webhook ? <p>Replacing the webhook disables its previous URL and secret.</p> : null}
+          {webhookError ? <p role="alert">{webhookError}</p> : null}
+        </form>
+      )}
       {webhook ? (
         <div>
           <p>Copy the secret before closing this routine. It is shown once.</p>

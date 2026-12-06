@@ -266,7 +266,11 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       const bot = state.bots[item.botId];
       if (!bot) return next;
       let posted = { ...next, bots: { ...state.bots, [item.botId]: reduceBot(bot, event) } };
-      if (item.kind !== "card" || (!needsHim(item.card) && item.card.type !== "watch")) return posted;
+      if (
+        item.kind !== "card" ||
+        (!needsHim(item.card) && item.card.type !== "watch" && item.card.type !== "webhook-secret")
+      )
+        return posted;
       const cards = state.cards ?? {};
       const prior = cards[item.id];
       if (prior) return prior.close ? withCardDisplay(posted, prior, prior.close) : posted;
@@ -744,6 +748,7 @@ function cardLine(card: Card): string {
   if (card.type === "login-phone") return `Approve the sign-in for ${card.site} on your phone`;
   if (card.type === "login-permission") return `Allow your ${card.site} login?`;
   if (card.type === "phone-access") return `Allow ${phonePlugin(card.plugin)?.name ?? card.plugin} on your phone?`;
+  if (card.type === "webhook-secret") return "Webhook setup";
   return card.note;
 }
 

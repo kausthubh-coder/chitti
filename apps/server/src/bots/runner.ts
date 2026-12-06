@@ -69,7 +69,13 @@ const MAX_ANSWER_RETRIES = 2;
 
 type Trail = { add: (step: Step) => void; split: () => void; close: () => void };
 
-type Manager = { harness: HarnessName; session: string | null; controller: AbortController; heardHim?: true };
+type Manager = {
+  harness: HarnessName;
+  session: string | null;
+  controller: AbortController;
+  heardHim?: true;
+  routineRunIds?: readonly string[];
+};
 
 type Worker = {
   id: string;
@@ -388,11 +394,13 @@ export function createRunner(deps: RunnerDeps) {
     b.signalTurn = undefined;
   }
 
-  function recordRoutineStep(botId: string, text: string) {
-    const runs = busy.get(botId)?.routineRunIds;
-    if (!runs?.size) return;
+  function recordRoutineStep(botId: string, runs: readonly string[], text: string) {
+    if (!runs.length) return;
+    const active = busy.get(botId)?.routineRunIds;
+    const ids = runs.filter((id) => active?.has(id));
+    if (!ids.length) return;
     const summary = routineRunSummary(text);
-    if (summary) log.append(...[...runs].map((id) => ({ type: "routine.run.step" as const, id, summary })));
+    if (summary) log.append(...ids.map((id) => ({ type: "routine.run.step" as const, id, summary })));
   }
 
   function settle(botId: string) {
@@ -404,12 +412,12 @@ export function createRunner(deps: RunnerDeps) {
     log.append({ type: "turn.ended", botId, turnId: b.turnId, status: b.status, tokens: b.tokens });
   }
 
-  function stepTrail(botId: string, by: "manager" | "worker"): Trail {
+  function stepTrail(botId: string, by: "manager" | "worker", routineRunIds: readonly string[] = []): Trail {
     let current: { id: string; steps: Step[] } | null = null;
     const opened: { id: string; steps: Step[] }[] = [];
     return {
       add(step) {
-        recordRoutineStep(botId, step.title);
+        recordRoutineStep(botId, routineRunIds, step.title);
         if (current) {
           current.steps.push(step);
           log.append({ type: "steps.updated", botId, itemId: current.id, steps: [...current.steps], open: true });
@@ -535,12 +543,14 @@ export function createRunner(deps: RunnerDeps) {
     for (const id of previousRuns) b.routineRunIds.delete(id);
     for (const id of signalTurn?.runIds() ?? []) b.routineRunIds.add(id);
     if (signalTurn) b.signalTurn = signalTurn;
+    const routineRunIds = signalTurn?.runIds() ?? (routine ? [...b.routineRunIds] : []);
     if (b.shown && log.state().bots[botId]?.turn?.stopped)
       log.append({ type: "turn.started", botId, turnId: b.turnId, harness });
     const manager: Manager = {
       harness,
       session,
       controller: reserved?.controller ?? new AbortController(),
+      routineRunIds,
     };
     b.manager = manager;
     let accepted = false;
@@ -551,7 +561,7 @@ export function createRunner(deps: RunnerDeps) {
       acknowledgeAnswer(botId, answerId);
     };
     let labelNext = true;
-    const trail = stepTrail(botId, "manager");
+    const trail = stepTrail(botId, "manager", routineRunIds);
     const liveIds = new Map<string, string>();
     const itemFor = (raw: string) => {
       let id = liveIds.get(raw);
@@ -623,7 +633,7 @@ export function createRunner(deps: RunnerDeps) {
             show(botId, b);
             const labelled = labelNext && !manager.heardHim ? (label ?? {}) : {};
             labelNext = false;
-            recordRoutineStep(botId, withoutTags(event.text));
+            recordRoutineStep(botId, routineRunIds, withoutTags(event.text));
             log.append({
               type: "item.added",
               item: { kind: "bot", id, botId, at: Date.now(), text: withoutTags(event.text), harness, ...labelled },
@@ -664,18 +674,18 @@ export function createRunner(deps: RunnerDeps) {
     if (b.stopped || result.status === "interrupted") {
       if (!accepted) signalTurn?.putBack(true, !b.stopped);
       signalTurn?.done();
-      if (b.routineRunIds.size && b.routineOutcome?.status !== "failed")
+      if (routineRunIds.length && b.routineOutcome?.status !== "failed")
         b.routineOutcome = { status: "skipped", reason: "The bot was interrupted." };
       return;
     }
     if (result.status === "completed") {
       signalTurn?.done();
-      if (b.routineRunIds.size && b.routineOutcome?.status !== "failed")
+      if (routineRunIds.length && b.routineOutcome?.status !== "failed")
         b.routineOutcome = { status: "done", reason: "The bot finished the run." };
       return;
     }
     const retry = (nextForced: HarnessName, nextFresh: boolean) => {
-      recordRoutineStep(botId, "Retrying the model call.");
+      recordRoutineStep(botId, routineRunIds, "Retrying the model call.");
       signalTurn?.putBack(true, true);
       const reservation: Manager = { harness: nextForced, session: null, controller: new AbortController() };
       b.manager = reservation;
@@ -695,7 +705,7 @@ export function createRunner(deps: RunnerDeps) {
         setQueue(botId, [{ ...pendingAnswer, answerHarness: "codex" }, ...queued(botId)]);
       return retry("codex", false);
     }
-    if (b.routineRunIds.size)
+    if (routineRunIds.length)
       b.routineOutcome = {
         status: "failed",
         reason:
@@ -834,7 +844,7 @@ export function createRunner(deps: RunnerDeps) {
       task,
       session: threadOf(botId, name),
       controller: new AbortController(),
-      trail: stepTrail(botId, "worker"),
+      trail: stepTrail(botId, "worker", b.manager?.routineRunIds),
       quiet: false,
     };
     b.workers.set(name, worker);

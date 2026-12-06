@@ -495,6 +495,15 @@ export function startHttp(opts: {
       const reply = await chitti.answerCall(callId, answer.data.sdp);
       return Response.json(reply, { status: reply.ok ? 200 : 409 });
     }
+    const secretCard = /^\/api\/routines\/webhook-secret\/([a-f0-9-]+)$/.exec(url.pathname);
+    if (secretCard && req.method === "POST") {
+      const form = await privateForm(req, publicSession?.origin);
+      if (form instanceof Response) return form;
+      const secret = await chitti.routineWebhooks.claim(secretCard[1]!).catch(() => null);
+      return secret
+        ? Response.json({ secret }, { headers: NO_STORE })
+        : new Response(null, { status: 404, headers: NO_STORE });
+    }
     const routineRoute = /^\/api\/routines\/([a-zA-Z0-9_-]{1,100})\/(runs|webhook)$/.exec(url.pathname);
     if (routineRoute) {
       const [, routineId, action] = routineRoute;

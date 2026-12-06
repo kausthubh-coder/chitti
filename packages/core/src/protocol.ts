@@ -71,6 +71,60 @@ export const PullRequestFacts = z.object({
 });
 export type PullRequestFacts = z.infer<typeof PullRequestFacts>;
 
+export const GitHubWebhookEvent = z.enum(["push", "pull_request"]);
+export const GitHubRepo = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/);
+export const GitHubLogin = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}(?:\[bot\])?$/);
+export const PullRequestAction = z.enum([
+  "assigned",
+  "auto_merge_disabled",
+  "auto_merge_enabled",
+  "closed",
+  "converted_to_draft",
+  "demilestoned",
+  "dequeued",
+  "edited",
+  "enqueued",
+  "labeled",
+  "locked",
+  "milestoned",
+  "opened",
+  "ready_for_review",
+  "reopened",
+  "review_request_removed",
+  "review_requested",
+  "synchronize",
+  "unassigned",
+  "unlabeled",
+  "unlocked",
+]);
+export const GitHubWebhookRequest = z.object({
+  provider: z.literal("github"),
+  repo: GitHubRepo,
+  account: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9_-]{0,39}$/)
+    .optional(),
+  events: z.array(GitHubWebhookEvent).min(1).max(2),
+});
+export type GitHubWebhookRequest = z.infer<typeof GitHubWebhookRequest>;
+export const GitHubHook = z.object({
+  repo: GitHubRepo,
+  account: z.string(),
+  hookId: z.number().int().positive(),
+  events: z.array(GitHubWebhookEvent),
+});
+export type GitHubHook = z.infer<typeof GitHubHook>;
+const RoutineWebhookApproval = z.object({
+  routineId: z.uuid(),
+  webhookId: z.uuid(),
+  title: z.string(),
+  prompt: z.string(),
+  repo: GitHubRepo,
+  account: z.string(),
+  events: z.array(GitHubWebhookEvent),
+  url: z.url(),
+});
+
 export const ApprovalAbout = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("email"), email: EmailDraft }),
   z.object({ kind: z.literal("pr"), pr: PullRequestFacts, thread: z.string() }),
@@ -289,6 +343,13 @@ export const CardValues = z.record(
 );
 export type CardValues = z.infer<typeof CardValues>;
 
+const WebhookSecretCard = z.object({
+  type: z.literal("webhook-secret"),
+  routineId: z.string(),
+  webhookId: z.uuid(),
+  url: z.url(),
+});
+
 export const Card = z.discriminatedUnion("type", [
   QuestionCard,
   ApprovalCard,
@@ -300,6 +361,7 @@ export const Card = z.discriminatedUnion("type", [
   LoginPermissionCard,
   PhoneAccessCard,
   DynamicCard,
+  WebhookSecretCard,
 ]);
 export type Card = z.infer<typeof Card>;
 
@@ -326,6 +388,7 @@ export const CardWaiter = z.discriminatedUnion("kind", [
     turnId: z.string().nullable(),
   }),
   z.object({ kind: z.literal("message") }),
+  z.object({ kind: z.literal("routine-webhook"), request: RoutineWebhookApproval }),
   z.object({ kind: z.literal("phone"), requestId: z.string(), actionKey: z.string().optional() }),
   z.object({ kind: z.literal("none") }),
 ]);
@@ -513,14 +576,28 @@ const NotificationWatch = z.object({
 export const Watch = z.discriminatedUnion("kind", [GmailWatch, NotificationWatch]);
 export type Watch = z.infer<typeof Watch>;
 
-export const Trigger = z.discriminatedUnion("kind", [Weekly, Monthly, GmailWatch, NotificationWatch]);
+const WebhookOnly = z.object({ kind: z.literal("webhook") });
+export const Trigger = z.discriminatedUnion("kind", [Weekly, Monthly, GmailWatch, NotificationWatch, WebhookOnly]);
 export type Trigger = z.infer<typeof Trigger>;
 
+export const GitHubSignal = z.object({
+  repo: GitHubRepo,
+  event: GitHubWebhookEvent,
+  sender: GitHubLogin,
+  action: PullRequestAction.optional(),
+  number: z.number().int().positive().optional(),
+});
 export const WebhookProvider = z.enum(["github", "generic"]);
 export type WebhookProvider = z.infer<typeof WebhookProvider>;
-export const WebhookTrigger = z.object({ id: z.uuid(), provider: WebhookProvider });
+export const WebhookTrigger = z.object({
+  id: z.uuid(),
+  provider: WebhookProvider,
+  github: GitHubHook.optional(),
+  provisioning: z.literal(true).optional(),
+});
 export const WebhookSetup = z.object({ provider: WebhookProvider });
 export const WebhookDetails = z.object({ url: z.url(), secret: z.string() });
+export const WebhookSecret = WebhookDetails.pick({ secret: true });
 export type WebhookDetails = z.infer<typeof WebhookDetails>;
 
 export const Signal = z.discriminatedUnion("source", [
@@ -547,6 +624,7 @@ export const Signal = z.discriminatedUnion("source", [
     id: z.string().max(200),
     routineId: z.string(),
     webhookId: z.uuid(),
+    github: GitHubSignal.optional(),
     title: z.string().max(200),
     snippet: z.string().max(300),
     at: z.number(),
@@ -774,7 +852,7 @@ export const EventBody = z.discriminatedUnion("type", [
     routineId: z.string(),
     patch: Routine.pick({ title: true, prompt: true, schedule: true, enabled: true }).partial(),
   }),
-  z.object({ type: z.literal("routine.removed"), routineId: z.string() }),
+  z.object({ type: z.literal("routine.removed"), routineId: z.string(), github: GitHubHook.optional() }),
   z.object({
     type: z.literal("routine.ran"),
     routineId: z.string(),
