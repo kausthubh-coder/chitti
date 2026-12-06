@@ -383,7 +383,7 @@ async function driveNative() {
     whoIs: trustLocal,
     publicIngress: { devices, access: null },
   });
-  const proxy = await localProxy(server.url, home, null);
+  const proxy = await localProxy(server.url, home, null, () => "192.0.2.10");
   const base = `https://127.0.0.1:${proxy.port}`;
   const tls = { ca: proxy.ca };
   const app = (path: string, init?: RequestInit) =>
