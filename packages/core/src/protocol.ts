@@ -137,6 +137,7 @@ export const ApprovalCard = z.object({
   title: z.string(),
   rows: z.array(z.tuple([z.string(), z.string()])),
   preview: z.string().max(12000).optional(),
+  answerOnCard: z.literal(true).optional(),
   about: ApprovalAbout.optional(),
   confirm: z.string(),
   decline: z.string(),
@@ -783,6 +784,9 @@ export const ChatItem = z.discriminatedUnion("kind", [
 export type ChatItem = z.infer<typeof ChatItem>;
 export type ChatItemOf<K extends ChatItem["kind"]> = Extract<ChatItem, { kind: K }>;
 
+const WorkerReport = z.union([z.string(), z.object({ text: z.string(), routineRunIds: z.array(z.string()).min(1) })]);
+export type WorkerReport = z.infer<typeof WorkerReport>;
+
 export const QueuedMessage = z.object({
   text: z.string(),
   itemId: z.string().nullable(),
@@ -792,6 +796,7 @@ export const QueuedMessage = z.object({
   answerHarness: z.literal("codex").optional(),
   call: z.object({ id: z.string(), itemId: z.string(), typed: z.string().optional() }).optional(),
   routine: RoutineRun.pick({ routineId: true, title: true, causes: true }).optional(),
+  routineRunIds: z.array(z.string()).min(1).optional(),
 });
 export type QueuedMessage = z.infer<typeof QueuedMessage>;
 
@@ -857,6 +862,12 @@ export const EventBody = z.discriminatedUnion("type", [
     type: z.literal("routine.ran"),
     routineId: z.string(),
     source: z.enum(["schedule", "manual"]).optional(),
+  }),
+  z.object({
+    type: z.literal("routine.webhook.provisioning"),
+    approvalId: z.string(),
+    botId: z.string(),
+    request: RoutineWebhookApproval,
   }),
   z.object({ type: z.literal("routine.webhook.set"), routineId: z.string(), webhook: WebhookTrigger }),
   z.object({
@@ -953,7 +964,7 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("bot.resumed"), botId: z.string() }),
   z.object({ type: z.literal("queue.changed"), botId: z.string(), queue: z.array(QueuedMessage) }),
   z.object({ type: z.literal("cutoff.changed"), botId: z.string(), tasks: z.array(z.string()) }),
-  z.object({ type: z.literal("reports.changed"), botId: z.string(), reports: z.array(z.string()) }),
+  z.object({ type: z.literal("reports.changed"), botId: z.string(), reports: z.array(WorkerReport) }),
   z.object({
     type: z.literal("work.ended"),
     botId: z.string(),
@@ -1250,7 +1261,7 @@ export type BotState = {
   paused?: string;
   queue?: QueuedMessage[];
   cutOff?: string[];
-  reports?: string[];
+  reports?: WorkerReport[];
   routineRan?: { title: string; at: number };
   signals?: { pending: PendingSignal[]; capped: number; runs: number[] };
   call?: { id: string; status: "ringing" | "live"; at: number } | null;

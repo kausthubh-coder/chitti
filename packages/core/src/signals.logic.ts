@@ -162,12 +162,13 @@ export function wantsSignal(
 ): boolean {
   if (!routine?.enabled || !readsAutomatically(state, apps, routine.schedule)) return false;
   if (signal.source === "webhook") {
-    const github = routine.webhook?.github;
+    const webhook = routine.webhook;
     return (
       routine.id === signal.routineId &&
-      routine.webhook?.id === signal.webhookId &&
-      !routine.webhook.provisioning &&
-      (!github || (canUse(apps, "github", github.account) && ruleFor(state, "github", "read") === "allow"))
+      webhook?.id === signal.webhookId &&
+      !webhook.provisioning &&
+      (webhook.provider !== "github" || ruleFor(state, "github", "read") === "allow") &&
+      (!webhook.github || canUse(apps, "github", webhook.github.account))
     );
   }
   return isWatch(routine.schedule);

@@ -122,6 +122,8 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
           : updated;
       return withWatchablePending(edited);
     }
+    case "routine.webhook.provisioning":
+      return next;
     case "routine.webhook.set": {
       const r = state.routines[event.routineId];
       if (!r) return next;

@@ -151,6 +151,11 @@ export function decide(
       }
       if (card.status !== "open") throw new Rejected("That card was already answered.");
       const c = card.card;
+      if (
+        command.via === "call" &&
+        (card.waiter.kind === "routine-webhook" || (c.type === "approval" && c.answerOnCard))
+      )
+        throw new Rejected("Answer this approval on the card.");
       const a = command.answer;
       const valid =
         c.type === "login" || c.type === "login-code"

@@ -263,9 +263,10 @@ export function createCalls(deps: CallsDeps) {
       const a = byBot(card.botId);
       const current = log.state().bots[card.botId]?.call;
       if (!a?.session || !deps.voice || current?.id !== a.callId || current.status !== "live") return;
-      const note = onCallNote(card.card);
+      const requiresCard = card.waiter?.kind === "routine-webhook";
+      const note = onCallNote(card.card, requiresCard);
       if (!note) return;
-      if (sayYesCard(card.card)) a.pendingYes = card.id;
+      if (!requiresCard && sayYesCard(card.card)) a.pendingYes = card.id;
       deps.voice.note(a.session, note).catch(() => {});
     },
 

@@ -55,6 +55,7 @@ export function githubHooks(tokens: ReturnType<typeof githubTokenVault>, fetcher
           config: { url, content_type: "json", secret, insecure_ssl: "0" },
         }),
       });
+      if (response.status >= 500) throw new Error(`GitHub returned HTTP ${response.status}.`);
       if (!response.ok) return { error: `GitHub returned HTTP ${response.status}.` } as const;
       return { hookId: hookResponse.parse(await response.json()).id } as const;
     },

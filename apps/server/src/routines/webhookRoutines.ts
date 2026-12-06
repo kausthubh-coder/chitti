@@ -1,6 +1,6 @@
 import { canUse } from "@chitti/core/access.logic";
 import { botName } from "@chitti/core/bots.logic";
-import type { CardState, ChittiEvent, GitHubWebhookRequest, Routine } from "@chitti/core/protocol";
+import type { CardState, ChittiEvent, EventBody, GitHubWebhookRequest, Routine } from "@chitti/core/protocol";
 import { closeCard, postCard } from "../cards/ledger.ts";
 import type { Executor } from "../connections/executor.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -9,6 +9,7 @@ import { type createWebhooks, webhookPath } from "../signals/webhooks.ts";
 import type { githubHooks } from "./githubHooks.ts";
 
 type Webhooks = ReturnType<typeof createWebhooks>;
+type Provisioning = Extract<EventBody, { type: "routine.webhook.provisioning" }>;
 
 export function webhookRoutines(deps: {
   log: EventLog;
@@ -51,12 +52,22 @@ export function webhookRoutines(deps: {
     void attempt.finally(() => removals.delete(attempt));
   }
 
-  async function approved(card: CardState) {
-    if (card.waiter.kind !== "routine-webhook" || card.close?.answer?.type !== "approve") return;
-    const { botId } = card;
-    const { routineId, webhookId, title, prompt, repo, account, events, url } = card.waiter.request;
+  function approved(card: CardState) {
+    if (card.waiter.kind !== "routine-webhook" || card.close?.answer?.type !== "approve" || card.close.via === "call")
+      return;
+    void provision({
+      type: "routine.webhook.provisioning",
+      approvalId: card.id,
+      botId: card.botId,
+      request: card.waiter.request,
+    });
+  }
+
+  async function provision(job: Provisioning, recorded = false) {
+    const { approvalId, botId } = job;
+    const { routineId, webhookId, title, prompt, repo, account, events, url } = job.request;
     const bot = log.state().bots[botId]?.bot;
-    const key = `github-hook-approval:${card.id}`;
+    const key = `github-hook-approval:${approvalId}`;
     const begin = `${key}:begun`;
     const recovering = !!log.receipt(begin);
     if ((!bot && !recovering) || closed || pending.has(key) || log.receipt(key)) return;
@@ -67,6 +78,7 @@ export function webhookRoutines(deps: {
       if (!recovering && !allowed) throw new Error("The bot no longer has this GitHub account.");
       if (!recovering)
         log.commit(begin, () => [
+          job,
           {
             type: "routine.added",
             routine: {
@@ -82,6 +94,7 @@ export function webhookRoutines(deps: {
             },
           },
         ]);
+      else if (!recorded) log.append(job);
       const target = { repo, account, events };
       const secret = cancelled ? null : await webhooks.secretFor(webhookId);
       if (closed) return;
@@ -91,7 +104,7 @@ export function webhookRoutines(deps: {
         deps.report?.("GitHub webhook setup will retry.");
         const timer = setTimeout(() => {
           timers.delete(timer);
-          void approved(card);
+          void provision(job, true);
         }, 60_000);
         timers.add(timer);
         if (!recovering) deps.tell(botId, "GitHub webhook failed: GitHub did not confirm the request.");
@@ -129,14 +142,19 @@ export function webhookRoutines(deps: {
   const unsubscribe = log.subscribe((event) => {
     if (event.type === "card.closed") {
       const card = log.state().cards[event.itemId];
-      if (card) void approved(card);
+      if (card) approved(card);
     }
     if (event.type === "routine.removed") remove(event);
   });
 
   return {
     start() {
-      for (const card of Object.values(log.state().cards)) void approved(card);
+      for (const event of log.ofTypes(["routine.webhook.provisioning"], 0))
+        if (event.type === "routine.webhook.provisioning") {
+          const { seq: _seq, at: _at, ...job } = event;
+          void provision(job, true);
+        }
+      for (const card of Object.values(log.state().cards)) approved(card);
       for (const event of log.ofTypes(["routine.removed"], 0)) if (event.type === "routine.removed") remove(event);
     },
     async add(routine: Routine, github?: GitHubWebhookRequest) {
@@ -169,6 +187,7 @@ export function webhookRoutines(deps: {
           {
             type: "approval",
             action: "other",
+            answerOnCard: true,
             title: `Let ${botName(bot)} add a webhook to ${github.repo} for ${events.join(", ")}?`,
             rows: [],
             confirm: "Add webhook",
