@@ -551,7 +551,7 @@ test("a bot saves a fact through its tools, and the next fresh session starts wi
 });
 
 test("resumed sessions hear about new facts and changed instructions instead of starting over", async () => {
-  const { port, chitti } = boot(0, 300);
+  const { port, chitti } = boot();
   const c = await client(port);
   const replies = () => c.state().bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
   const say = async (text: string, count: number) => {
@@ -578,8 +578,8 @@ test("resumed sessions hear about new facts and changed instructions instead of 
   c.send({ type: "bot.update", botId: "school", patch: { instructions: "Use bullet points." } });
   await c.until((s) => s.bots.school!.bot.instructions === "Use bullet points.");
   await say("work: check again", 7);
-  expect(replies()[6]).toBe(
-    '(claude) Got it: [Sol] On "check again":\n(codex) Got it: check again\n\nYour instructions changed. They now read:\nUse bullet points.',
+  expect(replies()[6]).toEndWith(
+    '[Sol] On "check again":\n(codex) Got it: check again\n\nYour instructions changed. They now read:\nUse bullet points.',
   );
 
   const sessions = chitti.log

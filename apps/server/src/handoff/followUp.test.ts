@@ -253,7 +253,10 @@ test("ReminderAfterQuestion: errands asks while school is paused mid-turn, and t
   const { port, heard } = boot(5, undefined, 1_000);
   const c = await team(port);
   c.send({ type: "chat.send", botId: "school", text: "browse: 30s" });
-  await c.until((s) => Boolean(s.bots.school!.turn), "school working");
+  await c.until(
+    (s) => s.bots.school!.items.some((i) => i.kind === "card" && i.card.type === "watch" && i.answer === null),
+    "school browsing",
+  );
   c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
   await c.until((s) => Boolean(s.bots.school!.paused), "school paused");
   c.send({ type: "chat.send", botId: "errands", text: "handoff: school | when is the quiz?" });

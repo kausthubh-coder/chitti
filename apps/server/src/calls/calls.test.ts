@@ -8,6 +8,7 @@ import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
+import { reserveTestPort } from "../testFixtures.ts";
 import { FAKE_ANSWER, FakeVoice } from "./fakeVoice.ts";
 
 const OFFER = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=browser offer\r\n";
@@ -24,7 +25,8 @@ afterEach(async () => {
 
 function boot(voice: FakeVoice | null = new FakeVoice(), ringMs = 5_000) {
   const home = mkdtempSync(join(tmpdir(), "chitti-calls-"));
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const reservation = reserveTestPort();
+  const port = reservation.port;
   const harnesses = { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) };
   const chitti = createChitti({
     home,
@@ -34,6 +36,7 @@ function boot(voice: FakeVoice | null = new FakeVoice(), ringMs = 5_000) {
     callRingMs: ringMs,
     callWrapUpMs: 40,
   });
+  reservation.stop();
   const server = startHttp({
     port,
     host: "127.0.0.1",

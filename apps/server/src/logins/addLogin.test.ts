@@ -6,6 +6,7 @@ import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
+import { reserveTestPort } from "../testFixtures.ts";
 import { fakeOp } from "./fakeOp.ts";
 import type { PasskeyStore } from "./passkeys.ts";
 import { onePassword } from "./vault.ts";
@@ -17,7 +18,8 @@ afterEach(async () => {
 
 function boot() {
   const home = mkdtempSync(join(tmpdir(), "chitti-add-login-"));
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const reservation = reserveTestPort();
+  const port = reservation.port;
   const op = fakeOp([
     {
       id: "github-item",
@@ -36,6 +38,7 @@ function boot() {
       passkeys: { attach: async () => {}, sites: async () => [] } as unknown as PasskeyStore,
     },
   });
+  reservation.stop();
   const server = startHttp({
     port,
     host: "127.0.0.1",
