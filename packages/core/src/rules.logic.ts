@@ -44,6 +44,30 @@ const SHARING_RESOURCES = new Set(["acl", "permissions", "permission"]);
 const CODE_WORDS = new Set(["exec", "execute", "eval"]);
 const PAYMENT_VERBS = new Set(["pay", "purchase", "charge"]);
 const PAYMENT_INTENT_VERBS = new Set(["create", "confirm", "capture"]);
+const CALENDAR_EVENT_WRITES = new Set(["insert", "update", "patch", "delete", "move", "quickAdd"]);
+
+function calendarQuery(args: Record<string, unknown>, name: string): unknown {
+  if (args[name] !== undefined) return args[name];
+  for (const key of ["query", "queryParams", "params"]) {
+    const container = args[key];
+    if (container && typeof container === "object" && !Array.isArray(container)) {
+      const value = (container as Record<string, unknown>)[name];
+      if (value !== undefined) return value;
+    }
+  }
+  return undefined;
+}
+
+function calendarNotifies(method: string, args: Record<string, unknown>): boolean {
+  const sendUpdates = calendarQuery(args, "sendUpdates");
+  const sendNotifications = calendarQuery(args, "sendNotifications");
+  if (sendNotifications === true || sendNotifications === "true") return true;
+  if (sendUpdates === "none") return false;
+  if (sendUpdates === "all" || sendUpdates === "externalOnly") return true;
+  if (method !== "insert" && method !== "quickAdd") return true;
+  const body = (args.body ?? args.input) as { attendees?: unknown } | undefined;
+  return Array.isArray(body?.attendees) && body.attendees.length > 0;
+}
 
 function words(segment: string) {
   return segment
@@ -68,10 +92,19 @@ export function accountApprovalAction(tool: string): ApprovalCard["action"] {
   return "other";
 }
 
-export function toolGroup(tool: string): ToolGroup {
+export function toolGroup(tool: string, args?: Record<string, unknown>): ToolGroup {
   const segments = tool.split(".");
-  const verbs = words(segments.at(-1) ?? "");
+  const method = segments.at(-1) ?? "";
+  const verbs = words(method);
   const resource = (segments.at(-2) ?? "").toLowerCase();
+  if (
+    args &&
+    segments.at(-3) === "calendar" &&
+    resource === "events" &&
+    CALENDAR_EVENT_WRITES.has(method) &&
+    calendarNotifies(method, args)
+  )
+    return "send";
   if (accountApprovalAction(tool) !== "other") return "send";
   if (verbs.some((w) => DELETE_WORDS.has(w))) return "delete";
   if (verbs.some((w) => SEND_WORDS.has(w))) return "send";

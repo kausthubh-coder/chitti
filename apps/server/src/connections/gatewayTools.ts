@@ -6,11 +6,12 @@ import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { appKeyFor, CATALOG, parseToolAddress, type ToolAddress } from "./catalog.logic.ts";
-import { emailFromRaw, gmailSendOf, rawOfDraft } from "./email.logic.ts";
+import { emailFromRaw, type GmailSend, gmailSendOf, rawOfDraft } from "./email.logic.ts";
 import { ADMIN_INTEGRATION, type Executor } from "./executor.ts";
 
 const MAX_RESULT = 12_000;
 const DECLINED = "Kausthubh said no. Don't do it.";
+const CHANGED_DRAFT = "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.";
 
 export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | null, newId: () => string) {
   const record = (use: Omit<ToolUse, "id" | "at">) =>
@@ -80,7 +81,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         record({ botId, app, tool, outcome: "refused" });
         return `You can't use ${app}/${account}. Kausthubh can give you access on the Connections screen.`;
       }
-      const group = toolGroup(tool);
+      const group = toolGroup(tool, args);
       const rule = ruleFor(log.state(), app, group);
       if (rule === "never") {
         record({ botId, app, tool, outcome: "refused" });
@@ -93,8 +94,14 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         ["Account", `${app}/${account}`],
         ["Tool", address.method],
       ];
+      const gmailSend = group === "send" && app === "gmail" ? gmailSendOf(address.method, args) : null;
+      const savedDraft = gmailSend && "draftId" in gmailSend ? gmailSend : null;
+      const raw = gmailSend ? await rawOf(address, gmailSend) : null;
+      if (savedDraft && !raw) {
+        record({ botId, app, tool, outcome: "failed" });
+        throw new Error("Chitti couldn't read the Gmail draft, so it wasn't sent.");
+      }
       if (rule === "ask") {
-        const raw = group === "send" && app === "gmail" ? await rawOf(address, args) : null;
         const email = raw ? emailFromRaw(raw) : null;
         const card: Card = email
           ? {
@@ -119,9 +126,9 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
           record({ botId, app, tool, outcome: "declined" });
           return answer ? DECLINED : UNANSWERED;
         }
-        if (email && (await rawOf(address, args)) !== raw) {
+        if (savedDraft && (await rawOf(address, savedDraft)) !== raw) {
           record({ botId, app, tool, outcome: "refused" });
-          return "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.";
+          return CHANGED_DRAFT;
         }
         outcome = "approved";
       }
@@ -130,27 +137,32 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         while (result.status === "paused") {
           const { executionId, approval } = result;
           if (!executionId) throw new Error("Executor paused without an approval ID.");
-          if (!approval) {
-            await executor.resume(executionId, "decline");
-            throw new Error("Executor asked for input that this approval card can't collect.");
-          }
+          if (!approval) throw new Error("Executor asked for input that this approval card can't collect.");
           const answer = await cards.ask(
             botId,
             { type: "approval", action, title: approval, rows, confirm: "Approve", decline: "Don't" },
             signal,
           );
-          if (answer?.type !== "approve" || signal.aborted) {
-            await executor.resume(executionId, "decline");
+          if (answer?.type === "decline") {
             outcome = "declined";
-            throw new Error(answer?.type === "decline" ? DECLINED : UNANSWERED);
+            record({ botId, app, tool, outcome });
+            await executor.resume(executionId, "decline", address.integration).catch(() => {});
+            throw new Error(DECLINED);
           }
-          result = await executor.resume(executionId, "accept");
+          if (answer?.type !== "approve" || signal.aborted) throw new Error(UNANSWERED);
+          if (savedDraft && (await rawOf(address, savedDraft)) !== raw) {
+            outcome = "refused";
+            return CHANGED_DRAFT;
+          }
+          if (signal.aborted) throw new Error(UNANSWERED);
+          result = await executor.resume(executionId, "accept", address.integration);
           outcome = "approved";
         }
         if (result.providerError) {
           const label = `${account} ${CATALOG.find((entry) => entry.key === app)?.name ?? app}`;
           const { code, status } = result.providerError;
-          if (code === "oauth_reauth_required") throw new Error(`${label} needs signing in again.`);
+          if (code === "oauth_reauth_required" || code === "connection_rejected")
+            throw new Error(`${label} needs signing in again.`);
           if (code === "rate_limited" || status === 429) throw new Error(`${label} is receiving too many requests.`);
           throw new Error(`${label} couldn't complete the call.`);
         }
@@ -161,27 +173,19 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         if (outcome !== "declined") outcome = "failed";
         throw error;
       } finally {
-        record({ botId, app, tool, outcome });
+        if (outcome !== "declined") record({ botId, app, tool, outcome });
       }
     },
   });
 
-  async function rawOf(address: ToolAddress, args: Record<string, unknown>): Promise<string | null> {
-    const send = gmailSendOf(address.method, args);
-    if (!send || !executor) return null;
-    return "raw" in send
-      ? send.raw
-      : rawOfDraft(
-          (
-            await executor
-              .call(address.path.replace(/drafts\.send$/, "drafts.get"), {
-                userId: "me",
-                id: send.draftId,
-                format: "raw",
-              })
-              .catch(() => null)
-          )?.text ?? "",
-        ) || null;
+  async function rawOf(address: ToolAddress, send: GmailSend): Promise<string | null> {
+    if ("raw" in send) return send.raw;
+    const result = await executor
+      ?.call(address.path.replace(/drafts\.send$/, "drafts.get"), { userId: "me", id: send.draftId, format: "raw" })
+      .catch(() => null);
+    return result?.status === "completed" && !result.isError
+      ? rawOfDraft(result.structuredResult ?? result.text)
+      : null;
   }
 
   async function identityOf(address: ToolAddress): Promise<string> {

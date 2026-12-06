@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCards } from "../cards/cards.ts";
+import { createCards, UNANSWERED } from "../cards/cards.ts";
 import { closeCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { createToolGateway } from "../tools/gateway.ts";
@@ -14,7 +14,7 @@ const S = "tools.gmail.org.school.gmail.users";
 const mime = (lines: string[]) => Buffer.from(lines.join("\r\n")).toString("base64url");
 const DRAFT = mime(["To: ta@ncsu.edu", "Subject: Lab section swap", "", "Can I move to Thursday's lab?"]);
 
-function setup(apps = ["gmail"], upstream?: Executor) {
+function setup(apps = ["gmail"], upstream?: Executor, waitMs?: number) {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-gw-")), "e.sqlite"));
   log.append({
     type: "bot.created",
@@ -61,7 +61,7 @@ function setup(apps = ["gmail"], upstream?: Executor) {
     resume: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
   };
   let n = 0;
-  const cards = createCards(log, () => `card-${++n}`);
+  const cards = createCards(log, () => `card-${++n}`, waitMs);
   const tools = gatewayTools(log, cards, upstream ?? executor, () => `use-${++n}`);
   const [list, use] = tools;
   const listFor = (app?: string) => list!.run({ app }, { botId: "inbox", signal: new AbortController().signal });
@@ -106,6 +106,188 @@ function executorFixture(fetch: (request: Request) => Response | Promise<Respons
 function completed(result: unknown, isError = false, text = JSON.stringify(result)) {
   return Response.json({ status: "completed", text, isError, structured: { status: "completed", result, logs: [] } });
 }
+
+function paused(title: string, requestedSchema: Record<string, unknown> = {}) {
+  return Response.json({
+    status: "paused",
+    text: `Execution paused: ${title}`,
+    structured: {
+      status: "waiting_for_interaction",
+      executionId: "pending-1",
+      interaction: { kind: "form", message: title, requestedSchema },
+    },
+  });
+}
+
+test.each([
+  ["insert", { body: { attendees: [{ email: "guest@example.test" }] } }],
+  ["update", { input: { attendees: [{ email: "guest@example.test" }] }, sendUpdates: "all" }],
+  ["delete", { calendarId: "primary", eventId: "meeting", query: { sendUpdates: "all" } }],
+  ["patch", { calendarId: "primary", eventId: "meeting", body: { summary: "New title" } }],
+  ["move", { calendarId: "primary", eventId: "meeting", params: { sendUpdates: "externalOnly" } }],
+  ["quickAdd", { text: "Discuss the report on Friday", sendNotifications: true }],
+] as const)("Calendar %s waits for a send card before notifying guests", async (method, args) => {
+  const { log, calls, run } = setup(["cal"], undefined, 0);
+  log.append({ type: "rule.set", app: "cal", group: "write", action: "allow" });
+  log.append({ type: "rule.set", app: "cal", group: "delete", action: "allow" });
+  const tool = `tools.calendar.org.school.calendar.events.${method}`;
+  const unsubscribe = log.subscribe((event) => {
+    if (event.type !== "item.added" || event.item.kind !== "card") return;
+    const { id } = event.item;
+    queueMicrotask(() =>
+      closeCard(log, id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "decline" } }),
+    );
+  });
+  try {
+    expect(await run(tool, undefined, args)).toBe("Kausthubh said no. Don't do it.");
+    expect(calls).toEqual([]);
+    expect(log.state().bots.inbox!.items).toContainEqual(
+      expect.objectContaining({ card: expect.objectContaining({ type: "approval", action: "send" }) }),
+    );
+  } finally {
+    unsubscribe();
+  }
+});
+
+test("Calendar writes with an explicit sendUpdates none keep their usual rules", async () => {
+  const { calls, run } = setup(["cal"], undefined, 0);
+  expect(
+    await run("tools.calendar.org.school.calendar.events.update", undefined, {
+      body: { attendees: [{ email: "guest@example.test" }] },
+      queryParams: { sendUpdates: "none" },
+    }),
+  ).toBe("ran calendar.org.school.calendar.events.update");
+  expect(await run("tools.calendar.org.school.calendar.events.delete", undefined, { sendUpdates: "none" })).toContain(
+    'rules don\'t allow "Delete"',
+  );
+  expect(calls).toEqual(["calendar.org.school.calendar.events.update"]);
+});
+
+test.each([
+  { name: "timeout", schema: {}, text: UNANSWERED },
+  {
+    name: "unsupported form",
+    schema: { value: { type: "string" } },
+    text: "Executor asked for input that this approval card can't collect.",
+  },
+])("an Executor $name returns a local error without resuming", async ({ schema, text }) => {
+  const requests: string[] = [];
+  const executor = executorFixture((req) => {
+    const path = new URL(req.url).pathname;
+    requests.push(path);
+    return path === "/api/executions" ? paused("Allow loading the profile?", schema) : completed(null);
+  });
+  const { call, log } = setup(["gmail"], executor, 0);
+  expect(await call(`${S}.getProfile`)).toEqual({ isError: true, content: [{ type: "text", text }] });
+  expect(requests).toEqual(["/api/executions"]);
+  expect(log.state().activity.map((use) => use.outcome)).toEqual(["failed"]);
+});
+
+test("a Slack application error inside a successful HTTP response fails both MCP and activity", async () => {
+  const executor = executorFixture(() =>
+    completed({ ok: true, data: { ok: false, error: "missing_scope" }, http: { status: 200, headers: {} } }),
+  );
+  const { call, log } = setup(["slack"], executor);
+  expect(await call("tools.slack.org.work.conversations.list")).toEqual({
+    isError: true,
+    content: [{ type: "text", text: "work slack couldn't complete the call." }],
+  });
+  expect(log.state().activity.map((use) => use.outcome)).toEqual(["failed"]);
+});
+
+test("a credential rejection tells the bot to sign in again", async () => {
+  const executor = executorFixture(() =>
+    completed({
+      ok: false,
+      error: { code: "connection_rejected", status: 401, message: "Upstream rejected credentials" },
+    }),
+  );
+  const { call } = setup(["gmail"], executor);
+  expect(await call(`${S}.getProfile`)).toEqual({
+    isError: true,
+    content: [{ type: "text", text: "school Gmail needs signing in again." }],
+  });
+});
+
+test("an Executor denial stays recorded and returns the same error when its resume request fails", async () => {
+  let observedOutcomes: string[] = [];
+  const executor = executorFixture((req) => {
+    if (new URL(req.url).pathname === "/api/executions") return paused("Allow loading the profile?");
+    observedOutcomes = log.state().activity.map((use) => use.outcome);
+    return Response.json({ message: "Internal cleanup diagnostic" }, { status: 500 });
+  });
+  const { call, log } = setup(["gmail"], executor, 100);
+  const unsubscribe = log.subscribe((event) => {
+    if (event.type !== "item.added" || event.item.kind !== "card") return;
+    const { id } = event.item;
+    queueMicrotask(() =>
+      closeCard(log, id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "decline" } }),
+    );
+  });
+  try {
+    expect(await call(`${S}.getProfile`)).toEqual({
+      isError: true,
+      content: [{ type: "text", text: "Kausthubh said no. Don't do it." }],
+    });
+    expect(observedOutcomes).toEqual(["declined"]);
+    expect(log.state().activity.map((use) => use.outcome)).toEqual(["declined"]);
+  } finally {
+    unsubscribe();
+  }
+});
+
+test.each([true, false])("approving an Executor pause rechecks the draft (edited: %s)", async (edited) => {
+  const resumes: unknown[] = [];
+  const newDraft = mime(["To: other@example.test", "Subject: Different draft", "", "A different message."]);
+  let draft = DRAFT;
+  const executor = executorFixture(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path === "/api/connections") return Response.json([]);
+    if (path.endsWith("/resume")) {
+      resumes.push(await request.json());
+      return completed({ ok: true, data: { id: "sent" } }, false, "Draft sent.");
+    }
+    const { code } = (await request.json()) as { code: string };
+    if (code.includes('"drafts","get"')) {
+      return completed(
+        { ok: true, data: { message: { raw: draft } }, http: { status: 200, headers: {} } },
+        false,
+        '{"ok":true,"data":{"message":…',
+      );
+    }
+    return paused("Send the saved draft?");
+  });
+  const { call, log } = setup(["gmail"], executor, 100);
+  let cards = 0;
+  const unsubscribe = log.subscribe((event) => {
+    if (event.type !== "item.added" || event.item.kind !== "card") return;
+    const { id } = event.item;
+    queueMicrotask(() => {
+      if (++cards === 2 && edited) draft = newDraft;
+      closeCard(log, id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
+    });
+  });
+  try {
+    expect(await call(`${S}.drafts.send`, undefined, { body: { id: "fixture-draft" } })).toEqual({
+      isError: false,
+      content: [
+        {
+          type: "text",
+          text: edited
+            ? "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft."
+            : "Draft sent.",
+        },
+      ],
+    });
+    expect(resumes).toEqual(edited ? [] : [{ action: "accept" }]);
+    expect(log.state().bots.inbox!.items[0]).toMatchObject({
+      card: { about: { kind: "email", email: { to: ["ta@ncsu.edu"], subject: "Lab section swap" } } },
+    });
+    expect(log.state().activity.map((use) => use.outcome)).toEqual([edited ? "refused" : "approved"]);
+  } finally {
+    unsubscribe();
+  }
+});
 
 test("an Executor reauthorization failure reaches the bot as an error and the account is listed as expired", async () => {
   const executor = executorFixture((req) => {

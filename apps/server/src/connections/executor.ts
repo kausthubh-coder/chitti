@@ -30,13 +30,24 @@ export type Connection = {
 };
 export type ExecutorTool = { address: string; integration: string; name: string; description: string | null };
 export type CallResult =
-  | { status: "completed"; text: string; isError: boolean; executionId: null; providerError?: ProviderError }
+  | {
+      status: "completed";
+      text: string;
+      isError: boolean;
+      executionId: null;
+      providerError?: ProviderError;
+      structuredResult?: unknown;
+    }
   | { status: "paused"; text: string; isError: false; executionId: string | null; approval: string | null };
 
 const ProviderError = z.object({ code: z.string().optional(), status: z.number().optional() });
 const ProviderFailure = z.object({
   ok: z.literal(false),
   error: ProviderError.catch({}),
+});
+const SlackFailure = z.object({
+  ok: z.literal(true),
+  data: z.object({ ok: z.literal(false), error: z.string().optional() }),
 });
 type ProviderError = z.infer<typeof ProviderError>;
 
@@ -64,7 +75,7 @@ export interface Executor {
   addAccount(integration: string, name: string, redirectUri: string): Promise<AddAccountResult>;
   addToken(integration: string, name: string, token: string): Promise<AddAccountResult>;
   completeAccount(state: string, code: string): Promise<CompleteAccountResult>;
-  resume(executionId: string, action: "accept" | "decline"): Promise<CallResult>;
+  resume(executionId: string, action: "accept" | "decline", integration: string): Promise<CallResult>;
 }
 
 export function readEnvFile(path: string): Record<string, string> {
@@ -100,7 +111,7 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
     }
     return (await res.json()) as T;
   };
-  const toResult = (r: ExecutionResponse): CallResult => {
+  const toResult = (r: ExecutionResponse, integration: string): CallResult => {
     if (r.status === "paused") {
       const interaction = Confirmation.safeParse(r.structured?.interaction);
       return {
@@ -115,12 +126,19 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
       };
     }
     const failure = ProviderFailure.safeParse(r.structured?.result);
+    const slack = /\bslack\b/i.test(integration) ? SlackFailure.safeParse(r.structured?.result) : null;
+    const providerError = failure.success
+      ? failure.data.error
+      : slack?.success
+        ? { code: slack.data.data.error }
+        : null;
     return {
       status: "completed",
       text: r.text,
-      isError: Boolean(r.isError) || failure.success,
+      isError: Boolean(r.isError || providerError),
       executionId: null,
-      ...(failure.success ? { providerError: failure.data.error } : {}),
+      structuredResult: r.structured?.result,
+      ...(providerError ? { providerError } : {}),
     };
   };
   const probe = (url: string) =>
@@ -134,9 +152,9 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
         await api<ExecutorTool[]>(`/tools${integration ? `?integration=${encodeURIComponent(integration)}` : ""}`)
       ).filter((t) => t.integration !== ADMIN_INTEGRATION),
     async call(toolPath, args) {
-      const path = JSON.stringify(toolPath.split("."));
-      const code = `let call = tools; for (const p of ${path}) call = call[p]; return await call(${JSON.stringify(args ?? {})});`;
-      return toResult(await api("/executions", { method: "POST", body: JSON.stringify({ code }) }));
+      const path = toolPath.split(".");
+      const code = `let call = tools; for (const p of ${JSON.stringify(path)}) call = call[p]; return await call(${JSON.stringify(args ?? {})});`;
+      return toResult(await api("/executions", { method: "POST", body: JSON.stringify({ code }) }), path[0] ?? "");
     },
     probe,
     async addServer(slug, name, url, auth) {
@@ -228,13 +246,14 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
         return { error: error instanceof Error ? error.message : String(error) };
       }
     },
-    async resume(executionId, action) {
+    async resume(executionId, action, integration) {
       return toResult(
         await api(
           `/executions/${encodeURIComponent(executionId)}/resume`,
           { method: "POST", body: JSON.stringify({ action }) },
           "Executor's approval expired. Ask Kausthubh to try again.",
         ),
+        integration,
       );
     },
   };
