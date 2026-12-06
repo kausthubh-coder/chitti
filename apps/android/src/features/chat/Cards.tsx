@@ -2,15 +2,21 @@ import { approvalFlag, checksSummary, previewCaption } from "@chitti/core/approv
 import { nameOf } from "@chitti/core/bots.logic";
 import { needsFingerprint } from "@chitti/core/chat.logic";
 import { phonePlugin } from "@chitti/core/phone.logic";
-import type { ApprovalCard, CardAnswer, ChatItemOf, PullRequestFacts } from "@chitti/core/protocol";
+import {
+  type ApprovalCard,
+  type CardAnswer,
+  type ChatItemOf,
+  type PullRequestFacts,
+  WebhookSecret,
+} from "@chitti/core/protocol";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
 import { ExternalLink, GitMerge, Hand, Mail, Shield, Smartphone } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { Linking, Pressable, ScrollView, View } from "react-native";
+import { Clipboard, Linking, Pressable, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
-import { getClient, useChitti } from "../../lib/store";
+import { fetchChitti, getClient, useChitti } from "../../lib/store";
 import { CardSurface, FONTS, useBubbles, useTheme } from "../../lib/theme";
 import { ChittiImage } from "../../ui/ChittiImage";
 import { Button, T, useMessageBody } from "../../ui/kit";
@@ -163,6 +169,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
       {error}
     </T>
   ) : null;
+  if (card.type === "webhook-secret") return <WebhookSetupCard id={item.id} url={card.url} claimed={!!item.answer} />;
   if (card.type === "watch") {
     if (!working) return null;
     return (
@@ -441,6 +448,36 @@ function PullRequest({ pr }: { pr: PullRequestFacts }) {
           </T>
         </View>
       </View>
+    </View>
+  );
+}
+
+function WebhookSetupCard({ id, url, claimed }: { id: string; url: string; claimed: boolean }) {
+  const [status, setStatus] = useState("");
+  const [copying, setCopying] = useState(false);
+  async function copy() {
+    setCopying(true);
+    try {
+      const response = await fetchChitti(`/api/routines/webhook-secret/${encodeURIComponent(id)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-chitti": "1" },
+        body: "{}",
+      });
+      if (!response.ok) throw new Error();
+      Clipboard.setString(WebhookSecret.parse(await response.json()).secret);
+      setStatus("Secret copied.");
+    } catch {
+      setStatus("The secret is unavailable.");
+    } finally {
+      setCopying(false);
+    }
+  }
+  return (
+    <View>
+      <T>Webhook setup</T>
+      <T>{url}</T>
+      {claimed ? null : <Button disabled={copying} onPress={copy} title="Copy signing secret" />}
+      {status ? <T>{status}</T> : null}
     </View>
   );
 }

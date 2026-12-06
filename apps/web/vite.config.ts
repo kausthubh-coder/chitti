@@ -21,6 +21,7 @@ export default defineConfig(({ mode }) => ({
     host: "127.0.0.1",
     proxy: {
       "/api": { target: server, changeOrigin: false },
+      "/webhooks": { target: server, changeOrigin: false },
       "/browser": { target: server, ws: true },
       "/ws": { target: server, ws: true },
       "/vnc": { target: server, ws: true },

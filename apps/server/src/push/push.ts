@@ -80,7 +80,7 @@ export function startPush(
       let cursor = log.alertCloseThrough(phone.id);
       while (active() && cursor < through) {
         const next = through;
-        for (const event of log.alertCloses(cursor, next)) {
+        for (const event of log.alertEvents(cursor, next)) {
           const sent =
             event.type === "card.closed" || event.type === "card.answered"
               ? await clearCard(phone, event.botId, event.itemId)
@@ -88,7 +88,17 @@ export function startPush(
                 ? (
                     await Promise.all((event.item.supersedes ?? []).map((id) => clearCard(phone, event.item.botId, id)))
                   ).every(Boolean)
-                : true;
+                : event.type === "routine.run.ended"
+                  ? await sendTo(phone, {
+                      chitti_kind: "routine-failed",
+                      updated_at: String(event.at),
+                      bot_id: event.botId,
+                      item_id: event.id,
+                      title: "Routine failed",
+                      body: "Open Chitti to see what happened.",
+                      path: `/b/${event.botId}`,
+                    })
+                  : true;
           if (!active()) return;
           if (!sent) {
             delivery.retry = setTimeout(() => {
@@ -176,7 +186,7 @@ export function startPush(
       clearTimeout(deliveries.get(event.deviceId)?.retry);
       deliveries.delete(event.deviceId);
     }
-    if (closed || replaced) {
+    if (closed || replaced || (event.type === "routine.run.ended" && event.status === "failed")) {
       through = Math.max(through, event.seq);
       for (const phone of phones()) void flushCloses(phone);
     }

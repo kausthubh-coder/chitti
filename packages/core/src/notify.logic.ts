@@ -83,12 +83,12 @@ function cardAlert(s: BotState, item: ChatItemOf<"card">): CardView {
     case "approval": {
       const rows = approvalSummary(c) ?? c.rows.map(([k, v]) => `${k}: ${v}`).join("\n");
       const decline: NotifyAction = { type: "answer", label: c.decline, answer: { type: "decline" } };
-      if (c.reviewInChat)
+      if (c.reviewInChat || c.answerOnCard)
         return {
           badge: approvalBadge(c),
           title: c.title,
           body: "Open the chat to review this change.",
-          actions: [open("Review in chat"), decline],
+          actions: c.answerOnCard ? [open("Review in chat")] : [open("Review in chat"), decline],
         };
       if (needsFingerprint(c))
         return {
@@ -182,6 +182,13 @@ function cardAlert(s: BotState, item: ChatItemOf<"card">): CardView {
           .map((f) => f.label)
           .join(" · "),
         actions: [open("Answer", sheet), notNow],
+      };
+    case "webhook-secret":
+      return {
+        badge: "🔐",
+        title: "Webhook setup",
+        body: "Open Chitti to copy the signing secret.",
+        actions: [open("Open")],
       };
     case "watch":
       return { badge: "👀", title: `${name} is on the Mac`, body: c.note, actions: [open("Watch")] };

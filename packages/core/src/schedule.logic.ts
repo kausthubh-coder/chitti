@@ -38,6 +38,7 @@ const ordinal = (n: number) =>
   `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
 
 export function describeTrigger(trigger: Trigger): string {
+  if (trigger.kind === "webhook") return "When a webhook arrives";
   return isWatch(trigger) ? describeWatch(trigger) : describeSchedule(trigger);
 }
 

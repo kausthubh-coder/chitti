@@ -75,7 +75,11 @@ const policies: {
     const fact = state.facts[factId];
     return fact ? memoryPolicy(botId, fact.scope, [], fact.pinned) : { refuse: "That fact is gone." };
   },
-  "routine.add": ({ botId: owner }, state, botId) => routinePolicy(state.bots[owner]?.bot.id, botId),
+  "routine.add": ({ botId: owner, schedule, webhook }, state, botId) => {
+    if (webhook && schedule.kind !== "webhook") return { refuse: "Choose a webhook trigger for webhook setup." };
+    const policy = routinePolicy(state.bots[owner]?.bot.id, botId);
+    return schedule.kind === "webhook" && policy === "free" ? "approval" : policy;
+  },
   "routine.update": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),
   "routine.remove": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),
   "routine.run": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),

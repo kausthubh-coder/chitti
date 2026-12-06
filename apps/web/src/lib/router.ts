@@ -4,6 +4,7 @@ export type Route =
   | { name: "home" }
   | { name: "bot"; botId: string; page?: string }
   | { name: "settings" }
+  | { name: "routines" }
   | { name: "connections" }
   | { name: "passwords" }
   | { name: "memory" }
@@ -18,6 +19,7 @@ export function parse(pathname: string): Route {
   const screen = /^\/screen\/([a-z][a-z0-9-]*)\/?$/.exec(pathname);
   if (screen) return { name: "screen", botId: screen[1]! };
   if (pathname === "/settings") return { name: "settings" };
+  if (pathname === "/routines") return { name: "routines" };
   if (pathname === "/connections") return { name: "connections" };
   if (pathname === "/passwords") return { name: "passwords" };
   if (pathname === "/memory") return { name: "memory" };

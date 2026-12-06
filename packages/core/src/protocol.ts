@@ -80,6 +80,64 @@ export const PullRequestFacts = z.object({
 });
 export type PullRequestFacts = z.infer<typeof PullRequestFacts>;
 
+export const GitHubWebhookEvent = z.enum(["push", "pull_request"]);
+export const GitHubRepo = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/);
+export const GitHubLogin = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}(?:\[bot\])?$/);
+export const PullRequestAction = z.enum([
+  "assigned",
+  "auto_merge_disabled",
+  "auto_merge_enabled",
+  "closed",
+  "converted_to_draft",
+  "demilestoned",
+  "dequeued",
+  "edited",
+  "enqueued",
+  "labeled",
+  "locked",
+  "milestoned",
+  "opened",
+  "ready_for_review",
+  "reopened",
+  "review_request_removed",
+  "review_requested",
+  "synchronize",
+  "unassigned",
+  "unlabeled",
+  "unlocked",
+]);
+export const GitHubWebhookRequest = z.object({
+  provider: z.literal("github"),
+  repo: GitHubRepo,
+  account: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9_-]{0,39}$/)
+    .optional(),
+  events: z.array(GitHubWebhookEvent).min(1).max(2),
+});
+export type GitHubWebhookRequest = z.infer<typeof GitHubWebhookRequest>;
+const RoutineWebhookRequest = z.discriminatedUnion("provider", [
+  GitHubWebhookRequest,
+  z.object({ provider: z.literal("generic") }),
+]);
+export const GitHubHook = z.object({
+  repo: GitHubRepo,
+  account: z.string(),
+  hookId: z.number().int().positive(),
+  events: z.array(GitHubWebhookEvent),
+});
+export type GitHubHook = z.infer<typeof GitHubHook>;
+const RoutineWebhookApproval = z.object({
+  routineId: z.uuid(),
+  webhookId: z.uuid(),
+  title: z.string(),
+  prompt: z.string(),
+  repo: GitHubRepo,
+  account: z.string(),
+  events: z.array(GitHubWebhookEvent),
+  url: z.url(),
+});
+
 export const ApprovalAbout = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("email"), email: EmailDraft }),
   z.object({ kind: z.literal("pr"), pr: PullRequestFacts, thread: z.string() }),
@@ -92,6 +150,7 @@ export const ApprovalCard = z.object({
   title: z.string(),
   rows: z.array(z.tuple([z.string(), z.string()])),
   preview: z.string().max(12000).optional(),
+  answerOnCard: z.literal(true).optional(),
   about: ApprovalAbout.optional(),
   reviewInChat: z.literal(true).optional(),
   confirm: z.string(),
@@ -301,6 +360,13 @@ export const CardValues = z.record(
 );
 export type CardValues = z.infer<typeof CardValues>;
 
+const WebhookSecretCard = z.object({
+  type: z.literal("webhook-secret"),
+  routineId: z.string(),
+  webhookId: z.uuid(),
+  url: z.url(),
+});
+
 export const Card = z.discriminatedUnion("type", [
   QuestionCard,
   ApprovalCard,
@@ -312,6 +378,7 @@ export const Card = z.discriminatedUnion("type", [
   LoginPermissionCard,
   PhoneAccessCard,
   DynamicCard,
+  WebhookSecretCard,
 ]);
 export type Card = z.infer<typeof Card>;
 
@@ -338,6 +405,7 @@ export const CardWaiter = z.discriminatedUnion("kind", [
     turnId: z.string().nullable(),
   }),
   z.object({ kind: z.literal("message") }),
+  z.object({ kind: z.literal("routine-webhook"), request: RoutineWebhookApproval }),
   z.object({ kind: z.literal("phone"), requestId: z.string(), actionKey: z.string().optional() }),
   z.object({ kind: z.literal("none") }),
 ]);
@@ -525,8 +593,29 @@ const NotificationWatch = z.object({
 export const Watch = z.discriminatedUnion("kind", [GmailWatch, NotificationWatch]);
 export type Watch = z.infer<typeof Watch>;
 
-export const Trigger = z.discriminatedUnion("kind", [Weekly, Monthly, GmailWatch, NotificationWatch]);
+const WebhookOnly = z.object({ kind: z.literal("webhook") });
+export const Trigger = z.discriminatedUnion("kind", [Weekly, Monthly, GmailWatch, NotificationWatch, WebhookOnly]);
 export type Trigger = z.infer<typeof Trigger>;
+
+export const GitHubSignal = z.object({
+  repo: GitHubRepo,
+  event: GitHubWebhookEvent,
+  sender: GitHubLogin,
+  action: PullRequestAction.optional(),
+  number: z.number().int().positive().optional(),
+});
+export const WebhookProvider = z.enum(["github", "generic"]);
+export type WebhookProvider = z.infer<typeof WebhookProvider>;
+export const WebhookTrigger = z.object({
+  id: z.uuid(),
+  provider: WebhookProvider,
+  github: GitHubHook.optional(),
+  provisioning: z.literal(true).optional(),
+});
+export const WebhookSetup = z.object({ provider: WebhookProvider });
+export const WebhookDetails = z.object({ url: z.url(), secret: z.string() });
+export const WebhookSecret = WebhookDetails.pick({ secret: true });
+export type WebhookDetails = z.infer<typeof WebhookDetails>;
 
 export const Signal = z.discriminatedUnion("source", [
   z.object({
@@ -543,6 +632,16 @@ export const Signal = z.discriminatedUnion("source", [
     id: z.string().max(200),
     app: z.string().max(80),
     package: z.string().max(200),
+    title: z.string().max(200),
+    snippet: z.string().max(300),
+    at: z.number(),
+  }),
+  z.object({
+    source: z.literal("webhook"),
+    id: z.string().max(200),
+    routineId: z.string(),
+    webhookId: z.uuid(),
+    github: GitHubSignal.optional(),
     title: z.string().max(200),
     snippet: z.string().max(300),
     at: z.number(),
@@ -574,11 +673,37 @@ export const Routine = z.object({
   title: z.string().min(1).max(80),
   prompt: z.string().min(1).max(2000),
   schedule: Trigger,
+  webhook: WebhookTrigger.optional(),
   enabled: z.boolean(),
   createdAt: z.number(),
   lastRunAt: z.number().nullable(),
 });
 export type Routine = z.infer<typeof Routine>;
+
+export const RoutineRunCause = z.object({
+  type: z.enum(["schedule", "email", "phone", "webhook"]),
+  sourceId: z.string(),
+});
+export const RoutineRunStatus = z.enum(["done", "failed", "skipped"]);
+export type RoutineRunStatus = z.infer<typeof RoutineRunStatus>;
+
+const RoutineRunStep = z.object({ at: z.number(), summary: z.string().max(200) });
+export const RoutineRun = z.object({
+  id: z.string(),
+  routineId: z.string(),
+  botId: z.string(),
+  title: z.string(),
+  causes: z.array(RoutineRunCause),
+  startedAt: z.number(),
+  steps: z.array(RoutineRunStep),
+  outcome: z.object({ status: RoutineRunStatus, reason: z.string(), at: z.number() }).nullable(),
+});
+export type RoutineRun = z.infer<typeof RoutineRun>;
+export const RoutineRuns = z.object({
+  runs: z.array(RoutineRun),
+  before: z.string().nullable(),
+});
+export type RoutineRuns = z.infer<typeof RoutineRuns>;
 
 export const TidyProposal = z.object({
   id: z.string(),
@@ -675,6 +800,9 @@ export const ChatItem = z.discriminatedUnion("kind", [
 export type ChatItem = z.infer<typeof ChatItem>;
 export type ChatItemOf<K extends ChatItem["kind"]> = Extract<ChatItem, { kind: K }>;
 
+const WorkerReport = z.union([z.string(), z.object({ text: z.string(), routineRunIds: z.array(z.string()).min(1) })]);
+export type WorkerReport = z.infer<typeof WorkerReport>;
+
 export const QueuedMessage = z.object({
   text: z.string(),
   itemId: z.string().nullable(),
@@ -686,6 +814,8 @@ export const QueuedMessage = z.object({
   answerHarness: z.literal("codex").optional(),
   answerAcceptedBy: z.array(z.object({ harness: HarnessName, session: z.string().nullable() })).optional(),
   call: z.object({ id: z.string(), itemId: z.string(), typed: z.string().optional() }).optional(),
+  routine: RoutineRun.pick({ routineId: true, title: true, causes: true }).optional(),
+  routineRunIds: z.array(z.string()).min(1).optional(),
 });
 export type QueuedMessage = z.infer<typeof QueuedMessage>;
 
@@ -746,12 +876,48 @@ export const EventBody = z.discriminatedUnion("type", [
     routineId: z.string(),
     patch: Routine.pick({ title: true, prompt: true, schedule: true, enabled: true }).partial(),
   }),
-  z.object({ type: z.literal("routine.removed"), routineId: z.string() }),
-  z.object({ type: z.literal("routine.ran"), routineId: z.string() }),
+  z.object({ type: z.literal("routine.removed"), routineId: z.string(), github: GitHubHook.optional() }),
+  z.object({
+    type: z.literal("routine.ran"),
+    routineId: z.string(),
+    source: z.enum(["schedule", "manual"]).optional(),
+  }),
+  z.object({
+    type: z.literal("routine.webhook.provisioning"),
+    approvalId: z.string(),
+    botId: z.string(),
+    request: RoutineWebhookApproval,
+  }),
+  z.object({ type: z.literal("routine.webhook.set"), routineId: z.string(), webhook: WebhookTrigger }),
+  z.object({
+    type: z.literal("webhook.received"),
+    routineId: z.string(),
+    webhookId: z.uuid(),
+    deliveryHash: z.string(),
+    bodyHash: z.string(),
+  }),
+  z.object({
+    type: z.literal("routine.run.started"),
+    ...RoutineRun.pick({ id: true, routineId: true, botId: true, title: true, causes: true }).shape,
+  }),
+  z.object({ type: z.literal("routine.run.causes"), id: z.string(), causes: z.array(RoutineRunCause) }),
+  z.object({ type: z.literal("routine.run.step"), id: z.string(), summary: RoutineRunStep.shape.summary }),
+  z.object({
+    type: z.literal("routine.run.ended"),
+    id: z.string(),
+    botId: z.string(),
+    status: RoutineRunStatus,
+    reason: z.string(),
+  }),
   z.object({
     type: z.literal("signal.matched"),
     signal: Signal,
     hits: z.array(z.object({ botId: z.string(), routineIds: z.array(z.string()) })),
+  }),
+  z.object({
+    type: z.literal("signals.discarded"),
+    botId: z.string(),
+    signalIds: z.array(z.string()),
   }),
   z.object({
     type: z.literal("signals.returned"),
@@ -824,7 +990,7 @@ export const EventBody = z.discriminatedUnion("type", [
     text: z.string().optional(),
   }),
   z.object({ type: z.literal("cutoff.changed"), botId: z.string(), tasks: z.array(z.string()) }),
-  z.object({ type: z.literal("reports.changed"), botId: z.string(), reports: z.array(z.string()) }),
+  z.object({ type: z.literal("reports.changed"), botId: z.string(), reports: z.array(WorkerReport) }),
   z.object({
     type: z.literal("work.ended"),
     botId: z.string(),
@@ -930,6 +1096,7 @@ export const Command = z.discriminatedUnion("type", [
     title: z.string().min(1).max(80),
     prompt: z.string().min(1).max(2000),
     schedule: Trigger,
+    webhook: RoutineWebhookRequest.optional(),
   }),
   z.object({
     type: z.literal("routine.update"),
@@ -1134,7 +1301,7 @@ export type BotState = {
   queue?: QueuedMessage[];
   managerNotice?: string;
   cutOff?: string[];
-  reports?: string[];
+  reports?: WorkerReport[];
   routineRan?: { title: string; at: number };
   signals?: { pending: PendingSignal[]; capped: number; runs: number[] };
   call?: { id: string; status: "ringing" | "live"; at: number } | null;

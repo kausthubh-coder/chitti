@@ -98,6 +98,7 @@ object ChittiNotifications {
     channels(context)
     when (data["chitti_kind"]) {
       "alert" -> showAlert(context, data)
+      "routine-failed" -> data["item_id"]?.let { showRoutineFailure(context, it, data) }
       "alert-closed" -> data["item_id"]?.let { cancelAlert(context, it) }
       "message" -> showMessage(context, data)
       "activity" -> showActivity(context, data)
@@ -139,6 +140,15 @@ object ChittiNotifications {
       if (shownAlerts[itemId] !== data) return@Thread
       notify(app, ALERT_TAG, itemId.hashCode(), alertBuilder(app, data, bitmap).setOnlyAlertOnce(true))
     }.start()
+  }
+
+  @Synchronized
+  private fun showRoutineFailure(context: Context, id: String, data: Map<String, String>) {
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val seen = prefs.getString("routine_failures", "").orEmpty().split(",").filter { it.isNotEmpty() }
+    if (id in seen) return
+    notify(context, ALERT_TAG, id.hashCode(), alertBuilder(context, data, null).setOnlyAlertOnce(true))
+    prefs.edit().putString("routine_failures", (seen + id).takeLast(100).joinToString(",")).apply()
   }
 
   private fun alertBuilder(context: Context, data: Map<String, String>, picture: Bitmap?): NotificationCompat.Builder {

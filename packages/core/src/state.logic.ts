@@ -19,9 +19,8 @@ import type {
 } from "./protocol.ts";
 import {
   alreadySeen,
-  isWatch,
   keepRoutines,
-  readsAutomatically,
+  wantsSignal,
   withSeen,
   withSignalMatched,
   withSignalsRan,
@@ -95,6 +94,12 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return { ...next, notedAt: { ...state.notedAt, [event.botId]: event.through } };
     case "tidy.resolved":
       return { ...next, tidy: without(state.tidy, event.proposalId) };
+    case "webhook.received":
+    case "routine.run.started":
+    case "routine.run.causes":
+    case "routine.run.step":
+    case "routine.run.ended":
+      return next;
     case "routine.added":
       return { ...next, routines: { ...state.routines, [event.routine.id]: event.routine } };
     case "routine.updated": {
@@ -106,10 +111,24 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         event.patch.schedule && s?.signals
           ? {
               ...updated,
-              bots: { ...updated.bots, [s.bot.id]: { ...s, signals: keepRoutines(s.signals, (id) => id !== r.id) } },
+              bots: {
+                ...updated.bots,
+                [s.bot.id]: {
+                  ...s,
+                  signals: keepRoutines(s.signals, (id, signal) => id !== r.id || signal.source === "webhook"),
+                },
+              },
             }
           : updated;
       return withWatchablePending(edited);
+    }
+    case "routine.webhook.provisioning":
+      return next;
+    case "routine.webhook.set": {
+      const r = state.routines[event.routineId];
+      if (!r) return next;
+      const updated = { ...next, routines: { ...state.routines, [r.id]: { ...r, webhook: event.webhook } } };
+      return withWatchablePending(updated);
     }
     case "routine.removed": {
       const r = state.routines[event.routineId];
@@ -126,6 +145,12 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         bots = { ...bots, [hit.botId]: { ...s, signals: withSignalMatched(s.signals, pending) } };
       }
       return { ...next, bots, ...withSeen(state, event.signal) };
+    }
+    case "signals.discarded": {
+      const s = state.bots[event.botId];
+      if (!s?.signals) return next;
+      const signals = keepRoutines(s.signals, (_, signal) => !event.signalIds.includes(signal.id));
+      return { ...next, bots: { ...state.bots, [event.botId]: { ...s, signals } } };
     }
     case "signals.returned": {
       const s = state.bots[event.botId];
@@ -154,7 +179,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       if (!r) return next;
       const ran = { ...next, routines: { ...state.routines, [r.id]: { ...r, lastRunAt: event.at } } };
       const s = ran.bots[r.botId];
-      if (!s) return ran;
+      if (!s || event.source) return ran;
       return { ...ran, bots: { ...ran.bots, [r.botId]: { ...s, routineRan: { title: r.title, at: event.at } } } };
     }
     case "rule.set":
@@ -243,7 +268,11 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       const bot = state.bots[item.botId];
       if (!bot) return next;
       let posted = { ...next, bots: { ...state.bots, [item.botId]: reduceBot(bot, event) } };
-      if (item.kind !== "card" || (!needsHim(item.card) && item.card.type !== "watch")) return posted;
+      if (
+        item.kind !== "card" ||
+        (!needsHim(item.card) && item.card.type !== "watch" && item.card.type !== "webhook-secret")
+      )
+        return posted;
       const cards = state.cards ?? {};
       const prior = cards[item.id];
       if (prior) return prior.close ? withCardDisplay(posted, prior, prior.close) : posted;
@@ -426,10 +455,7 @@ function withWatchablePending(state: AppState): AppState {
   let bots = state.bots;
   for (const s of Object.values(state.bots)) {
     if (!s.signals?.pending.length) continue;
-    const signals = keepRoutines(s.signals, (id) => {
-      const r = state.routines[id];
-      return Boolean(r?.enabled && isWatch(r.schedule) && readsAutomatically(state, s.bot.apps, r.schedule));
-    });
+    const signals = keepRoutines(s.signals, (id, signal) => wantsSignal(state, s.bot.apps, state.routines[id], signal));
     bots = { ...bots, [s.bot.id]: { ...s, signals } };
   }
   return bots === state.bots ? state : { ...state, bots };
@@ -736,6 +762,7 @@ function cardLine(card: Card): string {
   if (card.type === "login-phone") return `Approve the sign-in for ${card.site} on your phone`;
   if (card.type === "login-permission") return `Allow your ${card.site} login?`;
   if (card.type === "phone-access") return `Allow ${phonePlugin(card.plugin)?.name ?? card.plugin} on your phone?`;
+  if (card.type === "webhook-secret") return "Webhook setup";
   return card.note;
 }
 
