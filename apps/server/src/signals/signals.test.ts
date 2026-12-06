@@ -10,6 +10,7 @@ import { openEventLog } from "../events/eventLog.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
+import { reserveTestPort } from "../testFixtures.ts";
 import { createGmailWatch } from "./gmail.ts";
 import { createSignals } from "./signals.ts";
 
@@ -159,9 +160,11 @@ test("UnmatchedNeverStored: a notification no routine wants leaves nothing in th
 
 function app(batchMs = 5) {
   const home = mkdtempSync(join(tmpdir(), "chitti-signals-app-"));
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const reservation = reserveTestPort();
+  const port = reservation.port;
   const harnesses = { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) };
   const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses, signalBatchMs: batchMs });
+  reservation.stop();
   const server = startHttp({
     port,
     host: "127.0.0.1",

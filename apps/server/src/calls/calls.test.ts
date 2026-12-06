@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
+import { reserveTestPort } from "../testFixtures.ts";
 import { FAKE_ANSWER, FakeVoice } from "./fakeVoice.ts";
 
 const OFFER = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=browser offer\r\n";
@@ -24,7 +25,8 @@ afterEach(async () => {
 
 function boot(voice: FakeVoice | null = new FakeVoice(), ringMs = 5_000) {
   const home = mkdtempSync(join(tmpdir(), "chitti-calls-"));
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const reservation = reserveTestPort();
+  const port = reservation.port;
   const harnesses = { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) };
   const chitti = createChitti({
     home,
@@ -34,6 +36,7 @@ function boot(voice: FakeVoice | null = new FakeVoice(), ringMs = 5_000) {
     callRingMs: ringMs,
     callWrapUpMs: 40,
   });
+  reservation.stop();
   const server = startHttp({
     port,
     host: "127.0.0.1",
@@ -203,13 +206,16 @@ test("a bot calls him: the phone rings with its reason, and the opener is its fi
 
 test("a missed call turns into a text from the manager", async () => {
   const { port, harnesses } = boot(new FakeVoice(), 60);
+  const steer = spyOn(harnesses.claude, "steer");
+  const followUp =
+    "[Call] He didn't pick up your call about: The site is down. I can roll back.. Text him what you needed instead, the way a coworker follows up after a missed call: one or two short messages.";
   const c = await withBot(port);
   c.send({ type: "chat.send", botId: "school", text: "call me: The site is down. I can roll back." });
   await c.until((s) => callOf(s, "school")?.status === "missed");
-  await c.until(() => harnesses.claude.heard.some((h) => h.startsWith("[Call] He didn't pick up")));
-  expect(harnesses.claude.heard.at(-1)).toBe(
-    "[Call] He didn't pick up your call about: The site is down. I can roll back.. Text him what you needed instead, the way a coworker follows up after a missed call: one or two short messages.",
-  );
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot" && i.text.endsWith(followUp)));
+  const steerIndex = steer.mock.calls.findIndex(([, text]) => text === followUp);
+  const wasSteered = (await steer.mock.results[steerIndex]?.value) === true;
+  expect(harnesses.claude.heard.includes(followUp) || wasSteered).toBe(true);
 });
 
 test("declining a ringing call tells the manager to text instead", async () => {

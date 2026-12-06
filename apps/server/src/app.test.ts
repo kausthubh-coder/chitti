@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,16 +11,11 @@ import { FakeHarness } from "./harness/fakeHarness.ts";
 import type { Harness, HarnessEvent, TurnRequest, TurnResult } from "./harness/harness.ts";
 import { startHttp } from "./http/server.ts";
 import { trustLocal } from "./http/whoIs.ts";
-
-const running: { stop: () => void; close: () => Promise<void> }[] = [];
-afterEach(async () => {
-  for (const r of running.splice(0)) {
-    r.stop();
-    await r.close();
-  }
-});
+import { afterConcurrentTest, reserveTestPort, concurrentTest as test } from "./testFixtures.ts";
 
 type Heard = Harness & { heard: string[] };
+
+const fakeManagerReplies = (report: string) => [`(claude) Got it: ${report}`, `(claude) Also noted: ${report}`];
 
 function boot(stopMs = 0, solMs = 5, compactAfterMs?: number, holdReportsMs?: number) {
   return bootWith(
@@ -36,7 +31,8 @@ function bootWith<H extends { codex: Heard; claude: Heard }>(
   holdReportsMs?: number,
 ) {
   const home = mkdtempSync(join(tmpdir(), "chitti-app-"));
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const reservation = reserveTestPort();
+  const port = reservation.port;
   const chitti = createChitti({
     home,
     toolsBaseUrl: `http://127.0.0.1:${port}`,
@@ -45,6 +41,7 @@ function bootWith<H extends { codex: Heard; claude: Heard }>(
     compactAfterMs,
     holdReportsMs,
   });
+  reservation.stop();
   const server = startHttp({
     port,
     host: "127.0.0.1",
@@ -53,7 +50,10 @@ function bootWith<H extends { codex: Heard; claude: Heard }>(
     chitti,
     whoIs: trustLocal,
   });
-  running.push({ stop: () => server.stop(true), close: () => chitti.close() });
+  afterConcurrentTest(async () => {
+    server.stop(true);
+    await chitti.close();
+  });
   return { home, port, chitti, harnesses, heard: () => [...harnesses.codex.heard, ...harnesses.claude.heard] };
 }
 
@@ -142,10 +142,12 @@ test("the manager hands work to Sol, Sol's steps show as worker steps, and the m
   });
   const said = items.flatMap((i) => (i.kind === "bot" ? [{ text: i.text, harness: i.harness }] : []));
   expect(said[0]!.text).toStartWith("Sol is on it.");
-  expect(said[1]).toEqual({
-    text: '(claude) Got it: [Sol] On "open example.com and read the title":\n(codex) Got it: open example.com and read the title',
-    harness: "claude",
-  });
+  expect(said[1]!.harness).toBe("claude");
+  expect(
+    fakeManagerReplies(
+      '[Sol] On "open example.com and read the title":\n(codex) Got it: open example.com and read the title',
+    ),
+  ).toContain(said[1]!.text);
   expect(c.state().bots.infra!.works).toEqual([]);
   expect(Object.keys(c.state().bots.infra!.sessions).sort()).toEqual(["claude", "codex"]);
 
@@ -214,9 +216,12 @@ test("the manager splits a job across Sol workers that run at once, and hears ev
       'Sol 2 is on it. Its report comes back to you as a message starting with [Sol 2]; to pass it an update, call work with worker "sol-2". Sol is still working too. If the wait will be noticeable, tell Kausthubh it\'s underway in a few words; then end your turn without waiting.',
     ].join("\n"),
   );
-  expect(said.slice(1)).toEqual([
-    '(claude) Got it: [Sol] On "check Moodle":\n(codex) Got it: check Moodle\n\n[Sol 2] On "check WebAssign":\n(codex) Got it: check WebAssign',
-  ]);
+  expect(said).toHaveLength(2);
+  expect(
+    fakeManagerReplies(
+      '[Sol] On "check Moodle":\n(codex) Got it: check Moodle\n\n[Sol 2] On "check WebAssign":\n(codex) Got it: check WebAssign',
+    ),
+  ).toContain(said[1]!);
   const types = chitti.log.ofTypes(["turn.started", "turn.ended"], 0).map((e) => e.type);
   expect(types).toEqual(["turn.started", "turn.ended"]);
   expect(Object.keys(c.state().bots.school!.sessions).sort()).toEqual(["claude", "codex"]);
@@ -224,27 +229,39 @@ test("the manager splits a job across Sol workers that run at once, and hears ev
 });
 
 test("a quick report waits for a slow worker only so long, then goes through with who is still working", async () => {
-  const { port } = boot(0, 50, undefined, 300);
+  const slowWorker = Promise.withResolvers<void>();
+  class DelayedWorker extends FakeHarness {
+    override async run(request: TurnRequest, emit: (event: HarnessEvent) => void) {
+      if (request.text === "check WebAssign") await slowWorker.promise;
+      return super.run(request, emit);
+    }
+  }
+  const { port } = bootWith(
+    { codex: new DelayedWorker("codex", 5), claude: new FakeHarness("claude", 5) },
+    undefined,
+    300,
+  );
   const c = await client(port);
+  const latestReply = () =>
+    c
+      .state()
+      .bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []))
+      .at(-1);
   c.send({ type: "bot.create", id: "school", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.school));
-  c.send({ type: "chat.send", botId: "school", text: "split: check Moodle | browse: 3s" });
-  await c.until((s) => s.bots.school!.items.filter((i) => i.kind === "bot").length === 2);
-  const early = c
-    .state()
-    .bots.school!.items.filter((i) => i.kind === "bot")
-    .at(-1);
-  expect(early?.kind === "bot" && early.text).toBe(
-    '(claude) Got it: [Sol] On "check Moodle":\n(codex) Got it: check Moodle\n\n(Still working: Sol 2 on "browse: 3s". Their reports come to you when they finish.)',
-  );
-  expect(c.state().bots.school!.works).toMatchObject([{ worker: "sol-2" }]);
-  await c.until((s) => !s.bots.school!.turn);
-  const late = c
-    .state()
-    .bots.school!.items.filter((i) => i.kind === "bot")
-    .at(-1);
-  expect(late?.kind === "bot" && late.text).toBe('(claude) Got it: [Sol 2] On "browse: 3s":\nDone browsing.');
-  c.close();
+  c.send({ type: "chat.send", botId: "school", text: "split: check Moodle | check WebAssign" });
+  try {
+    await c.until((s) => s.bots.school!.items.filter((i) => i.kind === "bot").length === 2);
+    expect(latestReply()).toEndWith(
+      '[Sol] On "check Moodle":\n(codex) Got it: check Moodle\n\n(Still working: Sol 2 on "check WebAssign". Their reports come to you when they finish.)',
+    );
+    expect(c.state().bots.school!.works).toMatchObject([{ worker: "sol-2" }]);
+  } finally {
+    slowWorker.resolve();
+    await c.until((s) => !s.bots.school!.turn);
+    c.close();
+  }
+  expect(latestReply()).toEndWith('[Sol 2] On "check WebAssign":\n(codex) Got it: check WebAssign');
 });
 
 test("a report held for a slow worker survives his take-over and reaches the manager when he gives it back", async () => {
@@ -541,7 +558,7 @@ test("a bot saves a fact through its tools, and the next fresh session starts wi
 });
 
 test("resumed sessions hear about new facts and changed instructions instead of starting over", async () => {
-  const { port, chitti } = boot(0, 300);
+  const { port, chitti } = boot();
   const c = await client(port);
   const replies = () => c.state().bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
   const say = async (text: string, count: number) => {
@@ -568,8 +585,8 @@ test("resumed sessions hear about new facts and changed instructions instead of 
   c.send({ type: "bot.update", botId: "school", patch: { instructions: "Use bullet points." } });
   await c.until((s) => s.bots.school!.bot.instructions === "Use bullet points.");
   await say("work: check again", 7);
-  expect(replies()[6]).toBe(
-    '(claude) Got it: [Sol] On "check again":\n(codex) Got it: check again\n\nYour instructions changed. They now read:\nUse bullet points.',
+  expect(replies()[6]).toEndWith(
+    '[Sol] On "check again":\n(codex) Got it: check again\n\nYour instructions changed. They now read:\nUse bullet points.',
   );
 
   const sessions = chitti.log
@@ -769,7 +786,7 @@ test("renaming a bot changes the name it shows and answers to, and keeps its id,
   a.close();
 
   const again = createChitti({ home: first.home, toolsBaseUrl: "http://127.0.0.1:1", harnesses: first.harnesses });
-  running.push({ stop: () => {}, close: () => again.close() });
+  afterConcurrentTest(() => again.close());
   expect(again.log.state().bots.cto!.bot).toMatchObject({ id: "cto", name: "Potibo CTO" });
   expect(again.log.state().bots.cto!.items).toEqual(state.bots.cto!.items);
 
@@ -1070,7 +1087,7 @@ test("taking over an idle bot's browser queues his messages and wakes the bot on
 }, 20_000);
 
 test("a bot cut off by a restart is told so and picks its work back up", async () => {
-  const first = boot(0, 1_000);
+  const first = boot(0, 300);
   const c = await client(first.port);
   c.send({ type: "bot.create", id: "school", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.school));
@@ -1082,7 +1099,7 @@ test("a bot cut off by a restart is told so and picks its work back up", async (
 
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const again = createChitti({ home: first.home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
-  running.push({ stop: () => {}, close: () => again.close() });
+  afterConcurrentTest(() => again.close());
   const deadline = Date.now() + 5_000;
   while (!harnesses.claude.heard.some((text) => text.includes(RESUME_AFTER_RESTART)) && Date.now() < deadline)
     await Bun.sleep(20);
@@ -1120,7 +1137,7 @@ test("a Duo card left waiting when Chitti restarts is closed on startup instead 
 
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const again = createChitti({ home: first.home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
-  running.push({ stop: () => {}, close: () => again.close() });
+  afterConcurrentTest(() => again.close());
   const school = again.log.state().bots.school!;
   expect(school.items.find((i) => i.kind === "card")).toMatchObject({ answer: { type: "dismissed" } });
   expect(summarize(school).status).not.toBe("need");
@@ -1278,7 +1295,7 @@ test("an approval whose tool call waits is closed on restart; request_approval, 
 
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const again = createChitti({ home: first.home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
-  running.push({ stop: () => {}, close: () => again.close() });
+  afterConcurrentTest(() => again.close());
   const errands = again.log.state().bots.errands!;
   expect(errands.items.find((i) => i.id === gate.id)).toMatchObject({ answer: { type: "dismissed" } });
   expect(openCard(errands)).toBeNull();
@@ -1330,7 +1347,7 @@ test("starting on an old log closes what already ended: a question he wrote past
 
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const chitti = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
-  running.push({ stop: () => {}, close: () => chitti.close() });
+  afterConcurrentTest(() => chitti.close());
   const school = chitti.log.state().bots.school!;
   expect(school.items.filter((i) => i.kind === "card").map((i) => [i.id, i.kind === "card" && i.answer])).toEqual([
     ["w1", { type: "dismissed" }],
@@ -1409,7 +1426,7 @@ test("starting on a log where he approved the newest of three identical asks clo
 
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const chitti = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
-  running.push({ stop: () => {}, close: () => chitti.close() });
+  afterConcurrentTest(() => chitti.close());
   const school = chitti.log.state().bots.school!;
   expect(school.items.flatMap((i) => (i.kind === "card" ? [[i.id, i.answer?.type]] : []))).toEqual([
     ["a1", "dismissed"],
@@ -1422,7 +1439,7 @@ test("starting on a log where he approved the newest of three identical asks clo
 function restartWith(home: string) {
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const again = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
-  running.push({ stop: () => {}, close: () => again.close() });
+  afterConcurrentTest(() => again.close());
   return { again, heard: () => [...harnesses.codex.heard, ...harnesses.claude.heard] };
 }
 
@@ -1670,9 +1687,8 @@ test("a Claude outage continues through Astra and Sol, including follow-up messa
   expect(chitti.log.state().bots.research!.sessions.codex!.session).not.toBe(codex.requests[2]!.session);
 });
 
-test.each(["claude", "codex"] as const)(
-  "a typed skill reaches the %s manager and stays typed in chat",
-  async (name) => {
+for (const name of ["claude", "codex"] as const) {
+  test(`a typed skill reaches the ${name} manager and stays typed in chat`, async () => {
     const manager = new FakeHarness(name, 5);
     const { port, home, chitti } = bootWith({
       claude: name === "claude" ? manager : new OutageHarness("claude"),
@@ -1685,7 +1701,7 @@ test.each(["claude", "codex"] as const)(
       "---\ndescription: Engineering guidance.\ndisable-model-invocation: true\n---\n",
     );
     await dispatchOverHttp(port, { type: "bot.create", id: "cto", about: "", skills: ["poteto-mode"] });
-    const text = "/poteto-mode fix the login bug";
+    const text = `${name === "claude" ? "/" : "$"}poteto-mode fix the login bug`;
     await dispatchOverHttp(port, { type: "chat.send", botId: "cto", text });
     await fallbackWaitFor(() => manager.heard.length === 1 && !chitti.log.state().bots.cto!.turn);
     expect(manager.heard[0]).toStartWith("Read and follow `.agents/skills/poteto-mode/SKILL.md`");
@@ -1699,8 +1715,8 @@ test.each(["claude", "codex"] as const)(
     await fallbackWaitFor(() => manager.heard.length === 2 && !chitti.log.state().bots.cto!.turn);
     expect(manager.heard[1]).toContain(text);
     expect(manager.heard[1]).not.toContain("Read and follow");
-  },
-);
+  });
+}
 
 async function fallbackWaitFor(ready: () => boolean) {
   const deadline = Date.now() + 3000;

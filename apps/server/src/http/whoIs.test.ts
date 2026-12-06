@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
+import { reserveTestPort } from "../testFixtures.ts";
 import { startHttp } from "./server.ts";
 import { tailscaleWhoIs } from "./whoIs.ts";
 
@@ -54,11 +55,13 @@ async function startProxy(target: string) {
 
 async function boot() {
   const home = mkdtempSync(join(tmpdir(), "chitti-whois-"));
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const reservation = reserveTestPort();
+  const port = reservation.port;
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses });
   const direct = `http://127.0.0.1:${port}`;
   const proxy = await startProxy(direct);
+  reservation.stop();
   const server = startHttp({
     port,
     host: "127.0.0.1",
