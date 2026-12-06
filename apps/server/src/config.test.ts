@@ -7,7 +7,7 @@ const access = {
   CHITTI_ACCESS_TEAM: "test-team",
   CHITTI_ACCESS_AUD: "test-audience",
   CHITTI_ACCESS_EMAILS: "Test@Example.com, other@example.com",
-  CHITTI_PUBLIC_HOST: "chitti.example.com",
+  CHITTI_PUBLIC_ORIGIN: "https://chitti.example.com",
 };
 
 test("the lab seed always runs on fake harnesses, because its chats are made up", () => {
@@ -37,29 +37,45 @@ test("Cloudflare Access requires the team, audience, email allow list and public
   for (const setting of Object.keys(access)) {
     expect(() => loadConfig({ ...env, ...access, [setting]: undefined })).toThrow("Set CHITTI_ACCESS_TEAM");
   }
-  expect(() => loadConfig({ ...env, ...access, CHITTI_PUBLIC_HOST: "https://chitti.example.com" })).toThrow(
-    "must be a DNS hostname",
+  expect(() => loadConfig({ ...env, ...access, CHITTI_PUBLIC_ORIGIN: "https://chitti.example.com/path" })).toThrow(
+    "must be an HTTPS origin",
   );
-  expect(() => loadConfig({ ...env, ...access, CHITTI_TRUST_LOCAL: "1" })).toThrow(
-    "cannot be used with Cloudflare Access",
-  );
-  expect(() => loadConfig({ ...env, ...access, HOST: "0.0.0.0" })).toThrow("requires HOST=127.0.0.1");
+  expect(() => loadConfig({ ...env, ...access, HOST: "0.0.0.0" })).toThrow("require HOST=127.0.0.1");
 });
 
-test("production port or data directory locks Access unless the override is exactly 1", () => {
+test("production can enable the public device gate with or without Access", () => {
   for (const production of [
     { PORT: "4870", CHITTI_HOME: "/tmp/chitti-dev" },
     { PORT: "5000", CHITTI_HOME: join(homedir(), ".chitti") },
   ]) {
-    expect(loadConfig(production).access).toBeNull();
-    expect(() => loadConfig({ ...production, ...access })).toThrow(
-      /bots can sign in.*email one-time PIN.*device login/,
-    );
-    expect(() => loadConfig({ ...production, ...access, CHITTI_ACCESS_ALLOW_PRODUCTION: "true" })).toThrow(
-      "Cloudflare Access is locked in production",
-    );
-    expect(loadConfig({ ...production, ...access, CHITTI_ACCESS_ALLOW_PRODUCTION: "1" }).access?.publicHost).toBe(
-      "chitti.example.com",
-    );
+    expect(loadConfig(production).publicOrigin).toBeNull();
+    const publicOrigin = { CHITTI_PUBLIC_ORIGIN: access.CHITTI_PUBLIC_ORIGIN };
+    expect(loadConfig({ ...production, ...publicOrigin })).toMatchObject({
+      publicOrigin: publicOrigin.CHITTI_PUBLIC_ORIGIN,
+      access: null,
+    });
+    expect(loadConfig({ ...production, ...access }).access?.publicHost).toBe("chitti.example.com");
+    expect(() => loadConfig({ ...production, ...access, CHITTI_TRUST_LOCAL: "1" })).toThrow("production");
   }
+});
+
+test("public device configuration rejects non-HTTPS and ambiguous origins", () => {
+  const env = { PORT: "5000", CHITTI_HOME: "/tmp/chitti-dev" };
+  for (const origin of [
+    "http://chitti.example.com",
+    "https://chitti.example.com:443",
+    "https://chitti.example.com/",
+    "https://x@chitti.example.com",
+  ]) {
+    expect(() => loadConfig({ ...env, CHITTI_PUBLIC_ORIGIN: origin })).toThrow("must be an HTTPS origin");
+  }
+  expect(() => loadConfig({ ...env, ...access, CHITTI_PUBLIC_HOST: "different.example.com" })).toThrow("must match");
+});
+
+test("a public origin can never be combined with local trust", () => {
+  const dev = { PORT: "5000", CHITTI_HOME: "/tmp/chitti-dev", CHITTI_TRUST_LOCAL: "1" };
+  for (const configs of [{ CHITTI_PUBLIC_ORIGIN: "https://chitti.example.com" }, access])
+    expect(() => loadConfig({ ...dev, ...configs })).toThrow(
+      "CHITTI_TRUST_LOCAL=1 cannot be used with CHITTI_PUBLIC_ORIGIN",
+    );
 });

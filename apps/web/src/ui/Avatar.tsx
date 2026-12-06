@@ -1,5 +1,6 @@
 import type { BotStatus } from "@chitti/core/bots.logic";
 import type { Bot } from "@chitti/core/protocol";
+import type { ReactNode } from "react";
 
 const BLOBS = [
   "M12 1.8c5.6 0 10.2 3.9 10.2 10.1 0 6.1-4.4 10.3-10.2 10.3S1.8 18 1.8 11.9C1.8 5.7 6.4 1.8 12 1.8z",
@@ -45,6 +46,38 @@ function Eyes({ status }: { status: BotStatus }) {
   );
 }
 
+export function BlobFace({
+  blob,
+  color,
+  status,
+  size,
+  delay,
+  children,
+}: {
+  blob: number;
+  color: string;
+  status: BotStatus;
+  size: number;
+  delay: number;
+  children?: ReactNode;
+}) {
+  return (
+    <span
+      className={`av blob ${status}`}
+      style={{ width: size, height: size, ["--d" as string]: `${delay}s` }}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 24 24">
+        <g className="body">
+          <path d={BLOBS[blob] ?? BLOBS[0]} style={{ fill: `var(--${color})` }} />
+          <Eyes status={status} />
+        </g>
+      </svg>
+      {children}
+    </span>
+  );
+}
+
 export function Avatar({
   bot,
   status,
@@ -56,21 +89,10 @@ export function Avatar({
   size?: number;
   dot?: boolean;
 }) {
-  const delay = -((bot.id.charCodeAt(0) % 7) * 0.7);
   return (
-    <span
-      className={`av blob ${status}`}
-      style={{ width: size, height: size, ["--d" as string]: `${delay}s` }}
-      aria-hidden="true"
-    >
-      <svg viewBox="0 0 24 24">
-        <g className="body">
-          <path d={BLOBS[bot.blob] ?? BLOBS[0]} style={{ fill: `var(--${bot.color})` }} />
-          <Eyes status={status} />
-        </g>
-      </svg>
+    <BlobFace blob={bot.blob} color={bot.color} status={status} size={size} delay={-((bot.id.charCodeAt(0) % 7) * 0.7)}>
       {dot && status !== "done" ? <i className={`st ${status}`} /> : null}
-    </span>
+    </BlobFace>
   );
 }
 

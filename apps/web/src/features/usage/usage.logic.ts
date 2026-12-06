@@ -22,3 +22,24 @@ export function heatLevels(days: readonly number[]) {
   const max = Math.max(1, ...days);
   return days.map((d) => (d <= 0 ? 0 : Math.round(15 + (70 * d) / max)));
 }
+
+type WaitRow = { span: string; label: string; detail: boolean; stats: { median: number } | null };
+
+export function waitSections<Row extends WaitRow>(rows: readonly Row[]) {
+  const sections: { total: Row; parts: (Row & { share: number })[] }[] = [];
+  for (const row of rows) {
+    if (!row.detail) sections.push({ total: row, parts: [] });
+    else sections.at(-1)?.parts.push({ ...row, share: 0 });
+  }
+  return sections.map(({ total, parts }) => {
+    if (!parts.some(({ stats }) => stats)) return { total, parts: [] };
+    const whole = total.stats?.median || Math.max(...parts.map(({ stats }) => stats?.median ?? 0)) || 1;
+    return {
+      total,
+      parts: parts.map((part) => ({
+        ...part,
+        share: Math.min(100, Math.round(((part.stats?.median ?? 0) / whole) * 100)),
+      })),
+    };
+  });
+}

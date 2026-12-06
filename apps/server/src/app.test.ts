@@ -655,7 +655,11 @@ test("files uploaded into a bot's folder open as sandboxed pages, and a reserved
   await a.until((s) => Boolean(s.bots.study));
   const base = `http://127.0.0.1:${port}/api/bots/study`;
   const upload = (name: string, body: string) =>
-    fetch(`${base}/files?name=${encodeURIComponent(name)}`, { method: "POST", body }).then((r) => r.json());
+    fetch(`${base}/files?name=${encodeURIComponent(name)}`, {
+      method: "POST",
+      headers: { "x-chitti": "1" },
+      body,
+    }).then((r) => r.json());
   expect(await upload("lessons/csc316/splay.html", "<h1>Splay</h1>")).toEqual({ path: "lessons/csc316/splay.html" });
   expect(await upload("courses/csc316/exam2/reserved/form-h.html", "<h1>Form H</h1>")).toEqual({
     path: "courses/csc316/exam2/reserved/form-h.html",
@@ -684,6 +688,7 @@ test("screenshots he attaches reach the bot's turn as images, and other files as
   const upload = (name: string, body: string) =>
     fetch(`http://127.0.0.1:${port}/api/bots/helper/files?name=${encodeURIComponent(name)}`, {
       method: "POST",
+      headers: { "x-chitti": "1" },
       body,
     }).then((r) => r.json());
   expect(await upload("image.png", "first")).toEqual({ path: "files/image.png" });
