@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { git, PRODUCTION_HOME, PRODUCTION_PORT } from "./checkout.mjs";
+import { withChittiMcp } from "./codexConfig.mjs";
 
 const LABEL = "box.chitti";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -129,8 +130,7 @@ function connectCodingAgents() {
   ]);
   const codexConfig = join(homedir(), ".codex", "config.toml");
   const before = existsSync(codexConfig) ? readFileSync(codexConfig, "utf8") : "";
-  const rest = before.replace(/^\[mcp_servers\.chitti\]\n(?:(?!\[).*\n?)*/m, "").trimEnd();
-  const after = `${rest}${rest ? "\n\n" : ""}[mcp_servers.chitti]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer ${token}" }\nenv_http_headers = { "X-T3-Thread" = "T3CODE_THREAD_ID" }\n`;
+  const after = withChittiMcp(before, url, token);
   if (after !== before) writeFileSync(codexConfig, after);
   console.log(`Claude Code and Codex reach Chitti's CTO at ${url}`);
 }
