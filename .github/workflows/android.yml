@@ -32,6 +32,7 @@ jobs:
           changed=$(git diff --name-only --no-renames "$BASE" HEAD -- \
             .github/workflows/android.yml bun.lock bunfig.toml package.json 'apps/*/package.json' 'packages/*/package.json' \
             'apps/android/app.config.*' apps/android/app.json apps/android/assets apps/android/plugins \
+            'apps/android/react-native.config.[jt]s' ':(glob)apps/android/modules/*/react-native.config.[jt]s' \
             ':(glob)apps/android/modules/*/android/**' 'apps/android/modules/*/expo-module.config.json' apps/android/android)
           if [[ -n "$changed" ]]; then
             printf '%s\n' "$changed"

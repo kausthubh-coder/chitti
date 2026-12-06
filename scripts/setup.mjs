@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { dirname, join, relative } from "node:path";
 import { otherCheckouts, PRODUCTION_PORT, readEnv, root, writeEnv } from "./checkout.mjs";
@@ -8,6 +8,7 @@ import {
   dependenciesReady,
   dependencyStamp,
   installStamp,
+  skiaAndroidLibrariesReady,
   skiaAndroidLibs,
   skiaAndroidPackageLibs,
 } from "./dependencies.mjs";
@@ -33,8 +34,9 @@ if (!dependenciesReady(stamp)) {
     stdio: "inherit",
   });
   if (installed.status !== 0) stop("bun install failed");
-  if (!existsSync(skiaAndroidLibs)) {
-    if (lstatSync(skiaAndroidLibs, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(skiaAndroidLibs);
+  if (!skiaAndroidLibrariesReady(skiaAndroidLibs)) {
+    if (!skiaAndroidLibrariesReady(skiaAndroidPackageLibs)) stop("Skia's Android package is missing required archives");
+    rmSync(skiaAndroidLibs, { recursive: true, force: true });
     mkdirSync(dirname(skiaAndroidLibs), { recursive: true });
     if (process.platform === "win32") symlinkSync(skiaAndroidPackageLibs, skiaAndroidLibs, "junction");
     else symlinkSync(relative(dirname(skiaAndroidLibs), skiaAndroidPackageLibs), skiaAndroidLibs, "dir");
