@@ -122,8 +122,12 @@ export function createChitti(options: AppOptions) {
       if (!s.turn.stopped && !routineHistory.interruptedBots.has(s.bot.id)) cutOff.push(s.bot.id);
       log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
     }
-    if (routineHistory.interruptedBots.has(s.bot.id) && s.reports?.length)
-      log.append({ type: "reports.changed", botId: s.bot.id, reports: [] });
+    const keptReports = (s.reports ?? []).filter(
+      (report) =>
+        typeof report === "string" || !report.routineRunIds.some((id) => routineHistory.interruptedRuns.has(id)),
+    );
+    if (keptReports.length !== (s.reports?.length ?? 0))
+      log.append({ type: "reports.changed", botId: s.bot.id, reports: keptReports });
     for (const w of s.works ?? [])
       log.append({ type: "work.ended", botId: s.bot.id, workId: w.id, status: "interrupted" });
     if (s.call) log.append({ type: "call.ended", botId: s.bot.id, callId: s.call.id, status: "ended" });

@@ -54,9 +54,11 @@ export function openRoutineHistory(log: EventLog) {
     apply(event);
   const close = log.subscribe(apply);
   const interruptedBots = new Set<string>();
+  const interruptedRuns = new Set<string>();
   for (const run of runs.values())
     if (!run.outcome) {
       interruptedBots.add(run.botId);
+      interruptedRuns.add(run.id);
       const causes = new Set(run.causes.filter((cause) => cause.type !== "schedule").map((cause) => cause.sourceId));
       const signalIds = (log.state().bots[run.botId]?.signals?.pending ?? [])
         .map(({ signal }) => signal.id)
@@ -73,6 +75,7 @@ export function openRoutineHistory(log: EventLog) {
   return {
     close,
     interruptedBots,
+    interruptedRuns,
     list(routineId: string, before: string | null) {
       const ids = byRoutine.get(routineId) ?? [];
       const end = before ? ids.indexOf(before) : ids.length;

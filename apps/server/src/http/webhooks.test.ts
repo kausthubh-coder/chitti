@@ -444,6 +444,25 @@ test("a routine closed as skipped during restart does not resume its work", asyn
   expect(harness.heard).toEqual([]);
 });
 
+test("a restart during a routine run keeps an unrelated worker report", async () => {
+  const harness = new FakeHarness("claude");
+  const fixture = setup(harness);
+  const app = await fixture.boot();
+  app.chitti.log.append(
+    { type: "routine.run.started", id: "old-run", botId: "infra", routineId: app.id, title: "Watch", causes: [] },
+    {
+      type: "reports.changed",
+      botId: "infra",
+      reports: ["Side task finished.", { text: "Routine worker finished.", routineRunIds: ["old-run"] }],
+    },
+  );
+  await app.close();
+  fixture.start();
+  await waitFor(() => harness.heard.length > 0, "the manager hears the kept report");
+  expect(harness.heard.join("\n")).toContain("Side task finished.");
+  expect(harness.heard.join("\n")).not.toContain("Routine worker finished.");
+});
+
 test("a failed side conversation cannot change a routine run or add its steps", async () => {
   const workerGate = Promise.withResolvers<void>();
   const started = Promise.withResolvers<void>();
