@@ -1544,59 +1544,96 @@
   background: var(--ink);
   color: var(--on-ink);
 }
+.cx .wait-timings {
+  scroll-margin-top: 12px;
+  gap: 14px;
+}
 .cx .wait-filters {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
 }
-.cx .wait-timings {
-  scroll-margin-top: 12px;
-}
-.cx .wait-filters fieldset,
-.cx .wait-filters select {
-  border: 0;
-}
 .cx .wait-filters fieldset {
-  padding: 0;
-  margin: 0;
+  border: 0;
   min-width: 0;
 }
-.cx .wait-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.cx .wait-table th,
-.cx .wait-table td {
-  padding: 5px 0 5px 6px;
-  text-align: right;
-  white-space: nowrap;
-}
-.cx .wait-table th:first-child {
-  padding-left: 0;
-  text-align: left;
-}
-.cx .wait-table thead {
-  color: var(--ink3);
-}
-.cx .wait-table thead th,
-.cx .wait-table .wait-part th {
-  font-weight: 400;
-}
-.cx .wait-table .wait-total {
-  border-top: 1px solid var(--line);
-}
-.cx .wait-table .wait-part th {
-  padding-left: 10px;
+.cx .wait-route {
+  font: var(--t-label);
+  font-size: 14px;
   color: var(--ink2);
 }
-.cx.phone .wait-table th,
-.cx.phone .wait-table td {
-  padding-top: 3px;
-  padding-bottom: 3px;
+.cx .wait-list {
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+.cx .wait-item {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+}
+.cx .wait-item + .wait-item {
+  box-shadow: 0 -1px 0 var(--line);
+}
+.cx .wait-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.cx .wait-head > b {
+  font: var(--t-label);
+}
+.cx .wait-value {
+  display: grid;
+  justify-items: end;
+  font-variant-numeric: tabular-nums;
+}
+.cx .wait-value b {
+  font: 600 17px / 22px var(--font);
+  letter-spacing: -0.01em;
+}
+.cx .wait-value span,
+.cx .wait-none {
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .wait-parts {
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+.cx .wait-parts li {
+  display: grid;
+  gap: 5px;
+}
+.cx .wait-part-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink2);
+}
+.cx .wait-part-top i {
+  font-style: normal;
+  color: var(--ink3);
+}
+.cx .wait-bar {
+  display: block;
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.cx .wait-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--p);
+  min-width: 0;
+  border-radius: 2px;
+  background: var(--ink3);
 }
 .cx .fact {
   display: grid;

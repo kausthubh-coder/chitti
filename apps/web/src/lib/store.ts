@@ -7,15 +7,16 @@ const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.hos
 const androidScreen =
   location.pathname.startsWith("/screen/") &&
   (new URLSearchParams(location.search).get("client") === "android" || "ReactNativeWebView" in window);
-function signInAgain() {
+function signInAgain(removed: boolean) {
   const query = new URLSearchParams({ next: location.pathname + location.search });
+  if (removed) query.set("removed", "1");
   location.replace(`${DEVICE_SIGN_IN_PATH}?${query}`);
 }
 
 function checkDeviceSession() {
   void fetch("/api/me", { cache: "no-store" })
     .then((response) => {
-      if (response.status === 401) signInAgain();
+      if (response.status === 401) signInAgain(false);
     })
     .catch(() => {});
 }
@@ -23,7 +24,7 @@ function checkDeviceSession() {
 export const client = createClient({
   url: wsUrl,
   onSocketClose(code) {
-    if (code === DEVICE_REMOVED_CODE) signInAgain();
+    if (code === DEVICE_REMOVED_CODE) signInAgain(true);
     else if (code === 1006 || code === 4401) checkDeviceSession();
   },
   visible: () => document.visibilityState === "visible",
