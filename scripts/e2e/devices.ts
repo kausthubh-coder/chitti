@@ -16,6 +16,7 @@ import {
 } from "@chitti/core/protocol";
 import { customFetch, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { chromium, firefox, type Locator, type Page } from "playwright-core";
+import { attachmentUpload } from "../../apps/android/src/features/chat/upload.logic.ts";
 import { withDeviceSession } from "../../apps/android/src/lib/deviceSession.logic.ts";
 import { createChitti } from "../../apps/server/src/app.ts";
 import { FAKE_ANSWER, FakeVoice } from "../../apps/server/src/calls/fakeVoice.ts";
@@ -383,7 +384,6 @@ async function driveNative() {
     PORT: "1",
     CHITTI_HOME: home,
     CHITTI_SEED: "lab",
-    CHITTI_TRUST_LOCAL: "1",
     CHITTI_PUBLIC_ORIGIN: origin,
   });
   const voice = new FakeVoice();
@@ -400,7 +400,7 @@ async function driveNative() {
     ...config,
     port: 0,
     chitti,
-    whoIs: trustLocal,
+    whoIs: async (_req, peer) => (peer?.address === "127.0.0.1" ? { route: "tailscale", user: "Fixture" } : null),
     publicIngress: { devices, access: null },
   });
   const proxy = await localProxy(server.url, home, null, () => "192.0.2.10");
@@ -477,7 +477,11 @@ async function driveNative() {
     const me = await request("/api/me");
     assert.equal(me.status, 200);
     assert.deepEqual(await me.json(), { user: "you" });
-    console.log("ok Android enrolment, signed challenge and authenticated HTTPS");
+    const upload = attachmentUpload("errands", "receipt.jpg", new Blob(["jpeg"], { type: "image/jpeg" }));
+    const uploaded = await request(upload.path, upload.init);
+    assert.equal(uploaded.status, 200);
+    assert.deepEqual(await uploaded.json(), { path: "files/receipt.jpg" });
+    console.log("ok Android enrolment, signed challenge, authenticated HTTPS and a photo upload");
 
     const ws = publicSocket("/ws", session.token);
     const chat = createClient({

@@ -13,6 +13,7 @@ import { MSG_FONTS, TYPE, useBubbles, useTheme } from "../../lib/theme";
 import { GlassSheen, LiquidFill, useGlassPress } from "../../ui/Glass";
 import { Fab, T, useFloat } from "../../ui/kit";
 import { SoapFace } from "../../ui/soap/SoapFilm";
+import { attachmentUpload } from "./upload.logic";
 
 const drafts = new Map<string, string>();
 
@@ -67,9 +68,10 @@ export function Composer({
       const name = asset.fileName ?? `photo-${Date.now()}.${asset.mimeType === "image/png" ? "png" : "jpg"}`;
       const saved = await fetch(asset.uri)
         .then((r) => r.blob())
-        .then((body) =>
-          fetchChitti(`/api/bots/${botId}/files?name=${encodeURIComponent(name)}`, { method: "POST", body }),
-        )
+        .then((body) => {
+          const upload = attachmentUpload(botId, name, body);
+          return fetchChitti(upload.path, upload.init);
+        })
         .then((r) => (r.ok ? (r.json() as Promise<{ path: string }>) : null))
         .catch(() => null);
       if (!saved) {
