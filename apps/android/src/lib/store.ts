@@ -5,7 +5,7 @@ import { AppState } from "react-native";
 import { ChittiNotifications, type EnrolResult } from "../../modules/chitti-notifications";
 import { serverOrigin } from "./deviceSession.logic";
 import { fetchFrom, openDeviceSocket } from "./deviceTransport";
-import { savedServer, saveServer, usesDeviceLogin, wsUrl } from "./server";
+import { enrollmentServer, savedServer, saveServer, wsUrl } from "./server";
 
 let server = savedServer();
 const onPhone = () => ChittiNotifications?.phonePull();
@@ -13,7 +13,8 @@ const onNotify = (data: Record<string, string>) => ChittiNotifications?.showMess
 const visible = () => AppState.currentState === "active";
 const timing = { client: "android" as const };
 function needsEnrolment(base: string | null) {
-  return Boolean(base && usesDeviceLogin(base) && !ChittiNotifications?.enrolledDevice(base));
+  const enrollment = base && enrollmentServer(base);
+  return Boolean(enrollment && !ChittiNotifications?.enrolledDevice(enrollment));
 }
 
 let connectRequired = needsEnrolment(server);
@@ -21,7 +22,7 @@ let connectRequired = needsEnrolment(server);
 function clientFor(base: string | null): ChittiClient {
   return createClient({
     url: base && !connectRequired ? wsUrl(base) : null,
-    ...(base && usesDeviceLogin(base)
+    ...(base && enrollmentServer(base)
       ? { openSocket: (url, signal) => openDeviceSocket(base, url, signal) as unknown as Promise<ClientSocket> }
       : {}),
     newId: randomUUID,
@@ -33,7 +34,7 @@ function clientFor(base: string | null): ChittiClient {
 }
 
 let client = clientFor(server);
-if (server) ChittiNotifications?.configure(server, "chitti", usesDeviceLogin(server));
+if (server) ChittiNotifications?.configure(server, "chitti", enrollmentServer(server));
 const listeners = new Set<() => void>();
 let chatOnScreen: string | null = null;
 const tellChat = () => client.onChat(chatOnScreen);
@@ -79,7 +80,7 @@ function resetConnection() {
 }
 
 ChittiNotifications?.addListener("onDeviceRemoved", ({ server: removed }) => {
-  if (removed === server && !connectRequired) resetConnection();
+  if (server && removed === enrollmentServer(server) && !connectRequired) resetConnection();
 });
 
 export function switchServer(value: string) {
@@ -87,17 +88,25 @@ export function switchServer(value: string) {
   if (!next) return false;
   saveServer(next);
   server = next;
-  ChittiNotifications?.configure(next, "chitti", usesDeviceLogin(next));
+  ChittiNotifications?.configure(next, "chitti", enrollmentServer(next));
   resetConnection();
   return true;
 }
 
-export const phoneWasRemoved = () => Boolean(server && ChittiNotifications?.deviceRemoved(server));
+export const phoneWasRemoved = () => {
+  const enrollment = server && enrollmentServer(server);
+  return Boolean(enrollment && ChittiNotifications?.deviceRemoved(enrollment));
+};
 
 export async function enrolPhone(code: string, name: string): Promise<EnrolResult> {
   const base = server;
-  if (!base || !ChittiNotifications || !usesDeviceLogin(base)) return "unavailable";
-  const result = await ChittiNotifications.enrolDevice(base, code.trim(), name.trim().slice(0, 60) || "Android phone");
+  const enrollment = base && enrollmentServer(base);
+  if (!enrollment || !ChittiNotifications) return "unavailable";
+  const result = await ChittiNotifications.enrolDevice(
+    enrollment,
+    code.trim(),
+    name.trim().slice(0, 60) || "Android phone",
+  );
   if (result === "connected" && server === base) resetConnection();
   return result;
 }

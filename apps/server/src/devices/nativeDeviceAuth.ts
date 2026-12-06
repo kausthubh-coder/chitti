@@ -15,7 +15,7 @@ const SESSION = "/api/devices/native/session";
 const CHALLENGE_MS = 60_000;
 const NO_STORE = { "cache-control": "no-store" };
 
-type Challenge = { deviceId: string; email: string; expiresAt: number };
+type Challenge = { deviceId: string; email: string | null; expiresAt: number };
 
 function readPublicKey(bytes: Uint8Array) {
   try {
@@ -38,8 +38,9 @@ export function nativeDeviceAuth(devices: DeviceStore, sessionReplaced: (id: str
   return {
     paths: new Set([NATIVE_ENROL, CHALLENGE, SESSION]),
     enrollmentPath: NATIVE_ENROL,
-    respond(path: string, email: string, body: unknown, { ip, invalid: limitInvalid }: DeviceRequestLimit) {
+    respond(path: string, email: string | null, body: unknown, { ip, invalid: limitInvalid }: DeviceRequestLimit) {
       if (path === NATIVE_ENROL) {
+        if (email === null) return refused("code_invalid");
         const parsed = NativeDeviceEnrol.safeParse(body);
         if (!parsed.success) return limitInvalid(invalid());
         const code = devices.beginEnrollment(parsed.data.code);

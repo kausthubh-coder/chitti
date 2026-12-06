@@ -1,7 +1,7 @@
 import { ChittiNotifications } from "../../modules/chitti-notifications";
 import { withDeviceSession } from "./deviceSession.logic";
 import { openSocketWithDeviceSession } from "./deviceSocket.logic";
-import { usesDeviceLogin } from "./server";
+import { enrollmentServer } from "./server";
 
 const NativeWebSocket = WebSocket as unknown as new (
   url: string,
@@ -10,8 +10,10 @@ const NativeWebSocket = WebSocket as unknown as new (
 ) => WebSocket;
 
 function sessionFor(server: string) {
-  if (!usesDeviceLogin(server)) return null;
-  return (rejected: string | null) => ChittiNotifications?.deviceSession(server, rejected) ?? Promise.resolve(null);
+  const enrollment = enrollmentServer(server);
+  if (!enrollment) return null;
+  return (rejected: string | null) =>
+    ChittiNotifications?.deviceSession(enrollment, rejected, server) ?? Promise.resolve(null);
 }
 
 export function fetchFrom(server: string, path: string, init?: RequestInit) {

@@ -39,7 +39,7 @@ import {
 import { deviceAuth } from "../devices/deviceAuth.ts";
 import type { DeviceStore } from "../devices/deviceStore.ts";
 import { nativeDeviceAuth } from "../devices/nativeDeviceAuth.ts";
-import { authenticationRateLimited, deviceIp, deviceRateLimit } from "../devices/rateLimit.ts";
+import { authenticationRateLimited, type DeviceRequestLimit, deviceIp, deviceRateLimit } from "../devices/rateLimit.ts";
 import { forgetPasskey, signInsView, signOut } from "../logins/sitesView.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 import { WEBHOOK_PATH } from "../signals/webhooks.ts";
@@ -85,6 +85,10 @@ type PublicSession = {
   cookie: string | null;
   native: boolean;
 };
+
+function rejectedDeviceSession(removed: boolean) {
+  return Response.json({ error: removed ? "device_removed" : "session_expired" }, { status: 401, headers: NO_STORE });
+}
 
 function closeExpiredPublicSocket(ws: Socket) {
   ws.close(4401, "Session expired");
@@ -261,6 +265,7 @@ export function startHttp(opts: {
     url: URL,
     verified?: Identity,
     publicSession?: PublicSession,
+    privateDevice?: Pick<PublicSession, "deviceId" | "expiresAt">,
   ) {
     if (url.pathname.startsWith("/api/") && !apiOriginAllowed(req, url.pathname, publicSession?.origin))
       return forbiddenApi();
@@ -297,16 +302,14 @@ export function startHttp(opts: {
     const identity =
       publicSession?.identity ?? verified ?? (isApi ? await opts.whoIs(req, server.requestIP(req)) : null);
     if (isApi && !identity) return tailnetOnly();
+    const nativeDeviceId = publicSession?.native ? publicSession.deviceId : privateDevice?.deviceId;
     if (url.pathname === PHONE_REQUESTS || (req.method === "POST" && UPLOAD_PATH.test(url.pathname))) {
       const site = req.headers.get("sec-fetch-site");
       const legacyAndroid =
         (identity?.route === "tailscale" || identity?.route === "local") &&
         /^(?:okhttp|Dalvik)\//.test(req.headers.get("user-agent") ?? "");
       const native =
-        site === null &&
-        !req.headers.has("origin") &&
-        !req.headers.has("cookie") &&
-        (publicSession?.native || legacyAndroid);
+        site === null && !req.headers.has("origin") && !req.headers.has("cookie") && (nativeDeviceId || legacyAndroid);
       if (site !== "same-origin" && !native && req.headers.get("x-chitti") !== "1") return forbiddenApi();
     } else if (
       isApi &&
@@ -320,7 +323,10 @@ export function startHttp(opts: {
       const canEnroll = identity?.route === "tailscale" || identity?.route === "local";
       if (req.method === "GET")
         return Response.json(
-          { canEnroll, devices: devices.list(publicSession?.email, publicSession?.deviceId) },
+          {
+            canEnroll,
+            devices: devices.list(publicSession?.email, publicSession?.deviceId ?? privateDevice?.deviceId),
+          },
           { headers: NO_STORE },
         );
       if (req.method === "POST") {
@@ -348,9 +354,10 @@ export function startHttp(opts: {
       if (removed.kind === "android") unregisterPhone(id);
       return new Response(null, { status: 204, headers: NO_STORE });
     }
-    const socketAuth = publicSession && {
-      deviceId: publicSession.deviceId,
-      authorizationExpiresAt: publicSession.expiresAt,
+    const deviceSession = publicSession ?? privateDevice;
+    const socketAuth = deviceSession && {
+      deviceId: deviceSession.deviceId,
+      authorizationExpiresAt: deviceSession.expiresAt,
     };
     const socketHeaders = publicSession ? new Headers(NO_STORE) : undefined;
     if (publicSession?.cookie) socketHeaders?.set("set-cookie", publicSession.cookie);
@@ -386,7 +393,7 @@ export function startHttp(opts: {
           data: {
             kind: "chitti",
             route: identity!.route,
-            nativeDeviceId: publicSession?.native ? publicSession.deviceId : undefined,
+            nativeDeviceId,
             ready: false,
             timings: false,
             unsubscribe: [],
@@ -543,14 +550,7 @@ export function startHttp(opts: {
       const command = Command.safeParse(body.command);
       if (!command.success || !body.commandId)
         return Response.json({ ok: false, error: "bad command" }, { status: 400 });
-      return Response.json(
-        dispatchFromClient(
-          body.commandId,
-          command.data,
-          false,
-          publicSession?.native ? publicSession.deviceId : undefined,
-        ),
-      );
+      return Response.json(dispatchFromClient(body.commandId, command.data, false, nativeDeviceId));
     }
     if (url.pathname === PHONE_REQUESTS && req.method === "GET") {
       const device = url.searchParams.get("device");
@@ -684,6 +684,13 @@ export function startHttp(opts: {
     return serveWeb(opts.webDist, url.pathname, req.headers.get("accept-encoding") ?? "");
   }
 
+  async function nativeSignIn(req: Request, path: string, email: string | null, limit: DeviceRequestLimit) {
+    if (req.headers.has("authorization") || !hasJsonContentType(req))
+      return new Response("Forbidden", { status: 403, headers: NO_STORE });
+    const form = await readForm(req);
+    return form instanceof Response ? form : nativeAuth!.respond(path, email, form, limit);
+  }
+
   return Bun.serve<SocketData>({
     port: opts.port,
     hostname: opts.host,
@@ -700,12 +707,36 @@ export function startHttp(opts: {
       const marked = origin !== null && req.headers.get("x-chitti-public-origin") === origin;
       const publicHost = devices !== undefined && hostname === devices.rpId;
       const asserted = req.headers.has(ACCESS_ASSERTION);
+      const nativeToken = req.headers.get(NATIVE_DEVICE_HEADER);
       const webhook = req.method === "POST" ? WEBHOOK_PATH.exec(url.pathname) : null;
       if (webhook && (marked || publicHost)) return chitti.webhooks.deliver(req, webhook[1]!);
       if (!marked && !publicHost && !asserted) {
         const identity = await opts.whoIs(req, peer);
-        if (identity && (!publicIngress || identity.route === "tailscale" || identity.route === "local"))
-          return webhook ? chitti.webhooks.deliver(req, webhook[1]!) : route(req, server, url, identity);
+        if (identity && (!publicIngress || identity.route === "tailscale" || identity.route === "local")) {
+          if (webhook) return chitti.webhooks.deliver(req, webhook[1]!);
+          if (
+            nativeToken === "renew" &&
+            nativeAuth?.paths.has(url.pathname) &&
+            url.pathname !== nativeAuth.enrollmentPath
+          ) {
+            if (req.method !== "POST") return new Response(null, { status: 405, headers: NO_STORE });
+            if (!apiOriginAllowed(req, url.pathname)) return forbiddenApi();
+            const ip = deviceIp(null, peer?.address ?? "");
+            const retry = rateLimit(ip);
+            if (retry !== null) return authenticationRateLimited(retry);
+            return nativeSignIn(req, url.pathname, null, { ip, invalid: (response) => response });
+          }
+          if (nativeToken === null) return route(req, server, url, identity);
+          const session = devices?.session("", nativeToken, null);
+          if (!session?.deviceId) return rejectedDeviceSession(session?.removed ?? false);
+          const expiresAt = Math.min(session.expiresAt, Date.now() + MAX_PUBLIC_SOCKET_MS);
+          const response = await route(req, server, url, identity, undefined, {
+            deviceId: session.deviceId,
+            expiresAt,
+          });
+          response?.headers.set("cache-control", "no-store");
+          return response;
+        }
         const directLocal =
           peer?.address === "127.0.0.1" &&
           (hostname === "127.0.0.1" || hostname === "localhost") &&
@@ -733,7 +764,6 @@ export function startHttp(opts: {
       const safeRead = req.method === "GET" || req.method === "HEAD";
       const socket = url.pathname === "/ws" || url.pathname === "/vnc" || url.pathname.startsWith("/browser/");
       const nativeRequest = nativeAuth.paths.has(url.pathname);
-      const nativeToken = req.headers.get(NATIVE_DEVICE_HEADER);
       if (browserOrigin !== null && browserOrigin !== origin) return forbidden();
       if (url.pathname.startsWith("/api/") && !apiOriginAllowed(req, url.pathname, origin)) return forbiddenApi();
       if (browserOrigin === null && (!safeRead || socket) && !nativeRequest && nativeToken === null) return forbidden();
@@ -775,11 +805,7 @@ export function startHttp(opts: {
             return retry === null ? response : authenticationRateLimited(retry);
           },
         };
-        if (nativeRequest) {
-          if (req.headers.has("authorization") || !hasJsonContentType(req)) return forbidden();
-          const form = await readForm(req);
-          return form instanceof Response ? form : nativeAuth.respond(url.pathname, email, form, limit);
-        }
+        if (nativeRequest) return nativeSignIn(req, url.pathname, email, limit);
         if (!hasJsonContentType(req)) return forbidden();
         const form = await privateForm(req, origin);
         return form instanceof Response ? form : auth.respond(url.pathname, email, form, limit);
@@ -789,11 +815,7 @@ export function startHttp(opts: {
       if (socket && authorizationExpiresAt <= now) return forbidden();
       const session = devices.session(req.headers.get("cookie") ?? "", nativeToken, email);
       if (!session.deviceId) {
-        if (nativeToken !== null)
-          return Response.json(
-            { error: session.removed ? "device_removed" : "session_expired" },
-            { status: 401, headers: NO_STORE },
-          );
+        if (nativeToken !== null) return rejectedDeviceSession(session.removed);
         if (
           safeRead &&
           req.headers.get("sec-fetch-mode") === "navigate" &&

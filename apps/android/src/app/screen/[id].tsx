@@ -4,7 +4,7 @@ import { useState } from "react";
 import { View, type ViewProps } from "react-native";
 import { WebView } from "react-native-webview";
 import { ScreenUnavailable } from "../../features/screen/ScreenUnavailable";
-import { usesDeviceLogin } from "../../lib/server";
+import { enrollmentServer } from "../../lib/server";
 import { getServer } from "../../lib/store";
 
 const NativeScreen = requireNativeView<ViewProps & { url: string; onClose: () => void; onUnavailable: () => void }>(
@@ -28,7 +28,7 @@ export default function Screen() {
   });
   const server = getServer();
   const url = `${server}/screen/${id}?${query}`;
-  if (usesDeviceLogin(server)) {
+  if (enrollmentServer(server)) {
     if (unavailable)
       return (
         <ScreenUnavailable

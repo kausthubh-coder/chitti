@@ -6,12 +6,10 @@ import { randomUUID } from "expo-crypto";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import { AppState as RNAppState } from "react-native";
-import appConfig from "../../../app.json";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
-import { usesDeviceLogin } from "../../lib/server";
+import { enrollmentServer } from "../../lib/server";
 
 const DEVICE_KEY = "chitti-device-id";
-const { publicServer, tailscaleServer } = appConfig.expo.extra;
 
 let pushToken: string | null = null;
 let registered = "";
@@ -19,7 +17,8 @@ let registered = "";
 export function registerThisPhone(client: ChittiClient, server: string) {
   const plugins = ChittiNotifications?.phoneReady() ?? [];
   const name = String(Device.default.deviceName ?? "Android phone");
-  const id = usesDeviceLogin(server) ? ChittiNotifications?.enrolledDevice(server) : deviceId();
+  const enrollment = enrollmentServer(server);
+  const id = enrollment ? ChittiNotifications?.enrolledDevice(enrollment) : deviceId();
   if (!id) return;
   const device = { id, name, platform: "android" as const, pushToken, plugins };
   const key = JSON.stringify(device);
@@ -27,12 +26,7 @@ export function registerThisPhone(client: ChittiClient, server: string) {
   registered = key;
   client.send({ type: "device.register", device }).then((receipt) => {
     if (!receipt.ok || !device.pushToken) return;
-    const previousId =
-      server === publicServer
-        ? SecureStore.getItem(DEVICE_KEY)
-        : server === tailscaleServer
-          ? ChittiNotifications?.enrolledDevice(publicServer)
-          : null;
+    const previousId = enrollment ? SecureStore.getItem(DEVICE_KEY) : null;
     const previous = previousId ? client.getSnapshot().state.devices[previousId] : null;
     if (previous && previous.id !== device.id && previous.pushToken === device.pushToken)
       void client.send({ type: "device.remove", deviceId: previous.id });
@@ -49,7 +43,7 @@ function deviceId() {
 }
 
 export async function setupNotifications(client: ChittiClient, server: string, signal: AbortSignal) {
-  if (!usesDeviceLogin(server)) ChittiNotifications?.phoneConfigure(deviceId());
+  if (!enrollmentServer(server)) ChittiNotifications?.phoneConfigure(deviceId());
   const perm = await Notifications.requestPermissionsAsync().catch(() => null);
   if (perm?.granted) {
     pushToken = await Notifications.getDevicePushTokenAsync()

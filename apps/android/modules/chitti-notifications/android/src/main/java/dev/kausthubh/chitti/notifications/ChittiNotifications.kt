@@ -45,9 +45,9 @@ object ChittiNotifications {
   @Volatile private var inboxInstance: ChittiInbox? = null
   @Volatile var latestActivity: android.app.Notification? = null
 
-  fun configure(context: Context, server: String, scheme: String, deviceAuth: Boolean) {
+  fun configure(context: Context, server: String, scheme: String, enrollmentServer: String?) {
     prefs(context).edit().putString("server", server).putString("scheme", scheme)
-      .putBoolean("deviceAuth", deviceAuth).apply()
+      .putString("enrollmentServer", enrollmentServer).remove("deviceAuth").apply()
     channels(context)
     watchStarts(context.applicationContext)
     resumeMessages(context.applicationContext)
@@ -68,7 +68,8 @@ object ChittiNotifications {
   private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
   fun server(context: Context): String? = prefs(context).getString("server", null)
   fun deviceServer(context: Context): String? =
-    server(context)?.takeIf { prefs(context).getBoolean("deviceAuth", false) }
+    prefs(context).getString("enrollmentServer", null)
+      ?: server(context)?.takeIf { prefs(context).getBoolean("deviceAuth", false) }
 
   private fun scheme(context: Context): String = prefs(context).getString("scheme", null) ?: "chitti"
 

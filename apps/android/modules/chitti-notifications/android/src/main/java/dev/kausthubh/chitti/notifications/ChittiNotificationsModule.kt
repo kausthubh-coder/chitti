@@ -86,8 +86,8 @@ class ChittiNotificationsModule : Module() {
       )
     }
 
-    Function("configure") { server: String, scheme: String, deviceAuth: Boolean ->
-      appContext.reactContext?.let { ChittiNotifications.configure(it, server, scheme, deviceAuth) }
+    Function("configure") { server: String, scheme: String, enrollmentServer: String? ->
+      appContext.reactContext?.let { ChittiNotifications.configure(it, server, scheme, enrollmentServer) }
     }
 
     Function("enrolledDevice") { server: String ->
@@ -103,9 +103,9 @@ class ChittiNotificationsModule : Module() {
       ChittiDevice.enrol(context, server, code, name)
     }
 
-    AsyncFunction("deviceSession") { server: String, rejected: String? ->
+    AsyncFunction("deviceSession") { enrollmentServer: String, rejected: String?, server: String ->
       val context = appContext.reactContext ?: return@AsyncFunction null
-      ChittiDevice.session(context, server, rejected)
+      ChittiDevice.session(context, enrollmentServer, rejected, server)
     }
 
     Function("showActivity") { data: Map<String, String> ->

@@ -59,11 +59,12 @@ class ChittiScreenView(context: Context, appContext: AppContext) : ExpoView(cont
 
   fun load(url: String) {
     if (target != null) return
-    val origin = ChittiNotifications.deviceServer(context)
+    val origin = ChittiNotifications.server(context)
+    val enrollmentServer = ChittiNotifications.deviceServer(context)
     val page = Uri.parse(url)
     val path = page.path ?: ""
     val bot = screen.matchEntire(path)?.groupValues?.get(1)
-    if (origin == null || !url.startsWith("$origin/") || bot == null ||
+    if (origin == null || enrollmentServer == null || !url.startsWith("$origin/") || bot == null ||
       !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) ||
       !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
     ) {
@@ -83,7 +84,8 @@ class ChittiScreenView(context: Context, appContext: AppContext) : ExpoView(cont
           return failure(403, "Forbidden")
         return try {
           val headers = if (resource == "/api/screen/credential") mapOf("x-chitti" to "1", "origin" to origin) else emptyMap()
-          val connection = ChittiDevice.connect(context, request.url.toString(), headers = headers, deviceServer = origin)
+          val connection = ChittiDevice.connect(context, request.url.toString(), headers = headers,
+            deviceServer = enrollmentServer, server = origin)
           val status = connection.responseCode
           if (status != 200) {
             connection.disconnect()
@@ -127,7 +129,7 @@ class ChittiScreenView(context: Context, appContext: AppContext) : ExpoView(cont
           }
           val stream = Stream(socketPath)
           streams[id] = stream
-          setup.execute { open(origin, socketUrl, id, stream, proxy, null) }
+          setup.execute { open(origin, enrollmentServer, socketUrl, id, stream, proxy, null) }
         }
         "close" -> streams.remove(id)?.close()
         "send" -> {
@@ -167,10 +169,12 @@ class ChittiScreenView(context: Context, appContext: AppContext) : ExpoView(cont
     }
   }
 
-  private fun open(origin: String, url: String, id: Int, stream: Stream, proxy: JavaScriptReplyProxy, rejected: String?) {
+  private fun open(origin: String, enrollmentServer: String, url: String, id: Int, stream: Stream,
+    proxy: JavaScriptReplyProxy, rejected: String?,
+  ) {
     if (stream.stopped) return
     try {
-      val token = ChittiDevice.session(context, origin, rejected) ?: throw IllegalStateException()
+      val token = ChittiDevice.session(context, enrollmentServer, rejected, origin) ?: throw IllegalStateException()
       val request = Request.Builder().url(url).header("Origin", origin).header(ChittiDevice.HEADER, token).build()
       if (stream.stopped) return
       val socket = client.newWebSocket(request, object : WebSocketListener() {
@@ -184,13 +188,13 @@ class ChittiScreenView(context: Context, appContext: AppContext) : ExpoView(cont
         }
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
           if (!stream.stopped) renewRejectedScreenSession(code, token) { rejected ->
-            ChittiDevice.session(context, origin, rejected)
+            ChittiDevice.session(context, enrollmentServer, rejected, origin)
           }
           deliver(id, stream, proxy, "close", reason, code = code)
         }
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
           if (response?.code == 401 && rejected == null && !stream.stopped) {
-            setup.execute { open(origin, url, id, stream, proxy, token) }
+            setup.execute { open(origin, enrollmentServer, url, id, stream, proxy, token) }
           } else deliver(id, stream, proxy, "close", code = 1006)
         }
       })

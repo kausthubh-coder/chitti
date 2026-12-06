@@ -131,40 +131,40 @@ object ChittiDevice {
     "connected"
   }
 
-  fun session(context: Context, server: String, rejected: String?): String? = synchronized(lock) {
-    val stored = read(context, server) ?: return@synchronized null
+  fun session(context: Context, enrollmentServer: String, rejected: String?, server: String): String? = synchronized(lock) {
+    val stored = read(context, enrollmentServer) ?: return@synchronized null
     val token = stored.optString("token")
     if (token.isNotEmpty() && token != rejected && stored.optLong("expiresAt") > System.currentTimeMillis() + 15_000)
       return@synchronized token
     val body = JSONObject().put("deviceId", stored.getString("deviceId"))
-    val challenge = renew(context, server, "/challenge", body) ?: return@synchronized null
+    val challenge = renew(context, enrollmentServer, server, "/challenge", body) ?: return@synchronized null
     val value = challenge.getString("challenge")
-    body.put("challenge", value).put("signature", sign(server, value))
-    val session = renew(context, server, "/session", body) ?: return@synchronized null
+    body.put("challenge", value).put("signature", sign(enrollmentServer, value))
+    val session = renew(context, enrollmentServer, server, "/session", body) ?: return@synchronized null
     val fresh = session.getString("token")
-    write(context, server, stored.put("token", fresh).put("expiresAt", session.getLong("expiresAt")))
+    write(context, enrollmentServer, stored.put("token", fresh).put("expiresAt", session.getLong("expiresAt")))
     fresh
   }
 
-  private fun renew(context: Context, server: String, path: String, body: JSONObject): JSONObject? {
-    val (status, reply) = authPost(server, path, body)
+  private fun renew(context: Context, enrollmentServer: String, server: String, path: String, body: JSONObject): JSONObject? {
+    val (status, reply) = authPost(server, path, body, if (server != enrollmentServer) "renew" else null)
     if (status in 200..299) return reply
     if (status == 401 && reply.optString("error") == "device_removed") {
-      if (!storage(context).edit().remove(alias(server)).putBoolean(removedFlag(server), true).commit())
+      if (!storage(context).edit().remove(alias(enrollmentServer)).putBoolean(removedFlag(enrollmentServer), true).commit())
         throw IOException("Couldn't remove device")
-      onRemoved?.invoke(server)
+      onRemoved?.invoke(enrollmentServer)
       return null
     }
     throw IOException("Couldn't renew the device session (HTTP $status)")
   }
 
-  private fun authPost(server: String, path: String, body: JSONObject): Pair<Int, JSONObject> {
+  private fun authPost(server: String, path: String, body: JSONObject, marker: String? = null): Pair<Int, JSONObject> {
     val origin = URI(server)
     require(origin.scheme == "https" && origin.host != null && origin.rawAuthority == origin.host +
       (if (origin.port == -1) "" else ":${origin.port}") && origin.rawPath.isEmpty() && origin.rawQuery == null &&
       origin.rawFragment == null)
     val connection = request("$server/api/devices/native$path", "POST", body.toString().toByteArray(), 10_000, 10_000,
-      mapOf("content-type" to "application/json"), null)
+      mapOf("content-type" to "application/json"), marker)
     return try {
       val status = connection.responseCode
       val input = if (status in 200..299) connection.inputStream else connection.errorStream
@@ -184,15 +184,17 @@ object ChittiDevice {
     connectTimeout: Int = 10_000,
     readTimeout: Int = 10_000,
     deviceServer: String? = ChittiNotifications.deviceServer(context),
+    server: String? = ChittiNotifications.server(context),
   ): HttpURLConnection {
-    val server = deviceServer?.takeIf { url.startsWith("$it/") }
+    val target = server?.takeIf { deviceServer != null && url.startsWith("$it/") }
     val bytes = body?.toString()?.toByteArray()
     val fields = if (body == null) headers else headers + ("content-type" to "application/json")
-    val token = server?.let { session(context, it, null) ?: throw IOException("Connect to Chitti again") }
+    if (target == null || deviceServer == null) return request(url, method, bytes, connectTimeout, readTimeout, fields, null)
+    val token = session(context, deviceServer, null, target) ?: throw IOException("Connect to Chitti again")
     val connection = request(url, method, bytes, connectTimeout, readTimeout, fields, token)
-    if (server == null || connection.responseCode != 401) return connection
+    if (connection.responseCode != 401) return connection
     connection.disconnect()
-    val fresh = session(context, server, token) ?: throw IOException("Connect to Chitti again")
+    val fresh = session(context, deviceServer, token, target) ?: throw IOException("Connect to Chitti again")
     return request(url, method, bytes, connectTimeout, readTimeout, fields, fresh)
   }
 

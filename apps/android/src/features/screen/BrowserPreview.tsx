@@ -5,7 +5,7 @@ import { useCallback, useRef, useState } from "react";
 import { AppState, Dimensions, Image, View } from "react-native";
 import { openDeviceSocket } from "../../lib/deviceTransport";
 import { afterPaint } from "../../lib/paint";
-import { usesDeviceLogin } from "../../lib/server";
+import { enrollmentServer } from "../../lib/server";
 import { getClient, getServer } from "../../lib/store";
 import { T } from "../../ui/kit";
 
@@ -38,7 +38,7 @@ export function BrowserPreview({ botId }: { botId: string }) {
         connecting = pending;
         let ws: WebSocket;
         try {
-          ws = usesDeviceLogin(server) ? await openDeviceSocket(server, url, pending.signal) : new WebSocket(url);
+          ws = enrollmentServer(server) ? await openDeviceSocket(server, url, pending.signal) : new WebSocket(url);
         } catch {
           if (!pending.signal.aborted)
             retry = setTimeout(() => {
