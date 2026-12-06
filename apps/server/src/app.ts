@@ -290,7 +290,7 @@ export function createChitti(options: AppOptions) {
           for (const [id, pending] of pendingConnections) if (pending.expiresAt <= now) pendingConnections.delete(id);
           const id = newId();
           pendingConnections.set(id, { botId, request, expiresAt: now + CARD_WAIT_MS });
-          const url = new URL(`/api/connections/approved/${id}`, options.publicUrl ?? options.toolsBaseUrl);
+          const url = `/api/connections/approved/${id}`;
           postCard(
             log,
             botId,
@@ -298,7 +298,7 @@ export function createChitti(options: AppOptions) {
             {
               type: "dynamic",
               title: "Finish connecting",
-              blocks: [{ type: "links", links: [{ label: "Open sign-in", url: url.href }] }],
+              blocks: [{ type: "links", links: [{ label: "Open sign-in", url }] }],
               submit: "Send",
               dismiss: "Not now",
             },

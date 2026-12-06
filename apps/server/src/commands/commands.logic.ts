@@ -145,6 +145,13 @@ export function decide(
       if (card.status !== "open") throw new Rejected("That card was already answered.");
       const c = card.card;
       const a = command.answer;
+      if (
+        c.type === "approval" &&
+        c.reviewInChat &&
+        a.type === "approve" &&
+        (command.via === "notification" || command.via === "call")
+      )
+        throw new Rejected("Open the chat to review and approve this change.");
       const valid =
         c.type === "login" || c.type === "login-code"
           ? a.type === "secret" || a.type === "dismissed" || a.type === "handled"

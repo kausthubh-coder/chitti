@@ -1809,7 +1809,7 @@ test("a settings card waits, denies without a change, and applies what it showed
     await c.until((s) => Boolean(openCard(s.bots.helper!)));
     const card = openCard(c.state().bots.helper!)!;
     expect(card.card).toMatchObject({
-      title: "Approve bot.update?",
+      title: "Change helper’s instructions, apps?",
       rows: [
         ["botId", "helper"],
         ["instructions", "File receipts."],
@@ -2076,7 +2076,7 @@ test("a connection waits for approval and sends OAuth only to the user's browser
     await c.until((s) => Boolean(openCard(s.bots.helper!)));
     const card = openCard(c.state().bots.helper!)!;
     expect(card.card).toMatchObject({
-      title: "Add this connection?",
+      title: 'Connect notion account "main"?',
       rows: [
         ["app", "notion"],
         ["name", "main"],
@@ -2097,7 +2097,7 @@ test("a connection waits for approval and sends OAuth only to the user's browser
   const item = c.state().bots.helper!.items.findLast((item) => item.kind === "card")!;
   const block = item.card.type === "dynamic" ? item.card.blocks[0] : undefined;
   if (block?.type !== "links") throw new Error("No approved sign-in link");
-  const link = block.links[0]!.url;
+  const link = new URL(block.links[0]!.url, `http://127.0.0.1:${port}`);
   expect(JSON.stringify(c.state().bots.helper!.items)).not.toContain(oauth);
   const result = await fetch(link, { redirect: "manual" });
   expect(result.status).toBe(303);

@@ -85,6 +85,7 @@ export const ApprovalCard = z.object({
   rows: z.array(z.tuple([z.string(), z.string()])),
   preview: z.string().max(12000).optional(),
   about: ApprovalAbout.optional(),
+  reviewInChat: z.literal(true).optional(),
   confirm: z.string(),
   decline: z.string(),
 });
@@ -190,6 +191,8 @@ const CardUrl = z
   .regex(/^(https?:\/\/|page:)/i, "starts with https:// or page:")
   .describe("An https:// address, or page:path/inside/your/folder for a file in your folder");
 
+export const ApprovedConnectionPath = /^\/api\/connections\/approved\/[0-9a-f-]{36}$/;
+
 export const CardBlock = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), text: z.string().min(1).max(4000).describe("Markdown") }),
   z.object({
@@ -237,7 +240,7 @@ export const CardBlock = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("links"),
     links: z
-      .array(z.object({ label: z.string().max(40), url: CardUrl }))
+      .array(z.object({ label: z.string().max(40), url: z.union([CardUrl, z.string().regex(ApprovedConnectionPath)]) }))
       .min(1)
       .max(4),
   }),
@@ -1102,6 +1105,7 @@ export type ServerMessage =
 
 export type BotState = {
   bot: Bot;
+  createdSeq?: number;
   items: ChatItem[];
   turn: { id: string; harness: HarnessName; startedAt: number; stopped?: true } | null;
   harness: HarnessName | null;

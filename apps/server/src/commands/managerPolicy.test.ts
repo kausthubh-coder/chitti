@@ -30,7 +30,7 @@ type Examples = {
 const examples: Examples = {
   "plugin.set": [{ type: "plugin.set", plugin: "cto", on: true }, "approval"],
   "bot.create": [{ type: "bot.create", id: "next", about: "", apps: [] }, "approval"],
-  "bot.update": [{ type: "bot.update", botId: "manager", patch: { paused: true } }, "approval"],
+  "bot.update": [{ type: "bot.update", botId: "other", patch: { paused: true } }, "approval"],
   "bot.delete": [{ type: "bot.delete", botId: "manager" }, "approval"],
   "chat.send": [{ type: "chat.send", botId: "other", text: "test" }, "approval"],
   "card.answer": [{ type: "card.answer", botId: "manager", itemId: "card", answer: { type: "approve" } }, "refused"],

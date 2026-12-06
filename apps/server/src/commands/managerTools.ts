@@ -1,5 +1,14 @@
+import { botName } from "@chitti/core/bots.logic";
 import { PLUGINS } from "@chitti/core/plugins.logic";
-import { type ApprovalCard, type AppState, Command, type Receipt } from "@chitti/core/protocol";
+import {
+  type ApprovalCard,
+  type AppState,
+  type BotState,
+  Command,
+  type Receipt,
+  type Routine,
+  TEAM,
+} from "@chitti/core/protocol";
 import { z } from "zod";
 import type { Cards } from "../cards/cards.ts";
 import { UNANSWERED } from "../cards/cards.ts";
@@ -37,6 +46,33 @@ function secretValue(value: unknown): boolean {
   return false;
 }
 
+function targetBotId(command: Command, state: AppState) {
+  if ("botId" in command) return command.botId ?? undefined;
+  if ("routineId" in command) return state.routines[command.routineId]?.botId;
+  if ("factId" in command) return state.facts[command.factId]?.scope;
+  if (command.type === "bot.create") return command.id;
+  if (command.type === "fact.add") return command.scope;
+  return undefined;
+}
+
+function routineDefinition({ lastRunAt: _, ...definition }: Routine) {
+  return definition;
+}
+
+function botMetadata({ bot, paused, turn }: BotState) {
+  return {
+    id: bot.id,
+    name: botName(bot),
+    apps: bot.apps,
+    skills: bot.skills,
+    status: bot.paused || paused ? "paused" : turn ? "working" : "idle",
+  };
+}
+
+function routineMetadata({ id, botId, title, schedule, enabled, lastRunAt }: Routine) {
+  return { id, botId, title, schedule, enabled, lastRunAt };
+}
+
 function current(command: Command, state: AppState) {
   switch (command.type) {
     case "chat.send":
@@ -55,10 +91,8 @@ function current(command: Command, state: AppState) {
         bot: state.bots[command.botId]?.bot,
         routines: Object.values(state.routines)
           .filter((routine) => routine.botId === command.botId)
-          .map((r) => r.id),
-        facts: Object.values(state.facts)
-          .filter((fact) => fact.scope === command.botId)
-          .map((f) => f.id),
+          .map(routineDefinition),
+        facts: Object.values(state.facts).filter((fact) => fact.scope === command.botId),
       };
     case "routine.add":
       return state.bots[command.botId]?.bot.id;
@@ -66,9 +100,7 @@ function current(command: Command, state: AppState) {
     case "routine.remove":
     case "routine.run": {
       const routine = state.routines[command.routineId];
-      if (!routine) return undefined;
-      const { lastRunAt: _, ...definition } = routine;
-      return definition;
+      return routine && routineDefinition(routine);
     }
     case "fact.update":
     case "fact.remove":
@@ -83,6 +115,77 @@ function current(command: Command, state: AppState) {
       return state.bots[command.botId]?.turn?.id;
     default:
       return undefined;
+  }
+}
+
+function approvalSummary(command: Command, state: AppState, caller: string, before: unknown) {
+  const target = targetBotId(command, state);
+  if (!target || target === caller || target === TEAM) return before;
+  if ("routineId" in command) {
+    const routine = state.routines[command.routineId];
+    return routine && routineMetadata(routine);
+  }
+  if (command.type === "rule.set") return before;
+  const bot = state.bots[target];
+  if (!bot) return undefined;
+  if (command.type === "bot.delete")
+    return {
+      bot: botMetadata(bot),
+      routines: Object.values(state.routines)
+        .filter((r) => r.botId === target)
+        .map(routineMetadata),
+      facts: Object.values(state.facts).filter((f) => f.scope === target).length,
+    };
+  return botMetadata(bot);
+}
+
+function approvalTitle(command: Command, state: AppState) {
+  const target = targetBotId(command, state);
+  const bot = target && state.bots[target];
+  const name = bot ? botName(bot.bot) : target === TEAM ? "Everyone" : target;
+  switch (command.type) {
+    case "bot.create":
+      return `Create bot ${command.id}?`;
+    case "bot.update":
+      return `Change ${name}’s ${
+        Object.keys(command.patch)
+          .map((key) => (key === "about" ? "description" : key === "paused" ? "pause setting" : key))
+          .join(", ") || "settings"
+      }?`;
+    case "bot.delete":
+      return `Delete ${name} and its routines and memories?`;
+    case "plugin.set":
+      return `Turn ${PLUGINS.find((plugin) => plugin.id === command.plugin)?.name ?? command.plugin} ${command.on ? "on" : "off"}?`;
+    case "rule.set":
+      return `Set ${command.app} ${command.group} to ${command.action}${name ? ` for ${name}` : ""}?`;
+    case "routine.add":
+      return `Add routine "${command.title}" for ${name}?`;
+    case "routine.update":
+    case "routine.remove":
+    case "routine.run": {
+      const action = command.type === "routine.update" ? "Edit" : command.type === "routine.remove" ? "Remove" : "Run";
+      return `${action} ${name}’s routine "${state.routines[command.routineId]?.title ?? command.routineId}"?`;
+    }
+    case "fact.add":
+      return `Add a fact to ${name} memory?`;
+    case "fact.import":
+      return `Import ${command.facts.length} memory facts?`;
+    case "fact.update":
+      return `Edit a fact in ${name} memory?`;
+    case "fact.remove":
+      return `Remove a fact from ${name} memory?`;
+    case "chat.send":
+      return `Send a message to ${name}?`;
+    case "chat.react":
+      return `Set your reaction in ${name}’s chat to ${command.emoji ?? "none"}?`;
+    case "call.end":
+      return `End the call with ${name}?`;
+    case "call.decline":
+      return `Decline the call from ${name}?`;
+    case "turn.stop":
+      return `Stop ${name}’s turn?`;
+    default:
+      return `Approve ${command.type}?`;
   }
 }
 
@@ -105,7 +208,7 @@ export function managerTools(deps: {
       managerOnly: true,
       available: (botId) => Boolean(log.state().bots[botId]),
       description:
-        "Read Chitti settings or change them with the same commands as the app. Give exactly one of read, command or connect. Read first to get bot, routine and fact IDs and to keep existing app and skill keys when editing. Your own routines and unpinned private memory can change immediately. To pause or resume a bot, set bot.update patch.paused. Other settings changes open a card and wait for Kausthubh's answer. Never include passwords, codes, tokens or webhook secrets. Connect starts an OAuth connection that Kausthubh finishes in his browser. For coding threads, use the T3 tools.",
+        "Read Chitti settings or change them with the same commands as the app. Give exactly one of read, command or connect. Read first to get bot, routine and fact IDs and to keep existing app and skill keys when editing. Your own routines and unpinned private memory can change immediately. To pause or resume another bot, set bot.update patch.paused. Other settings changes open a card and wait for Kausthubh's answer. Never include passwords, codes, tokens or webhook secrets. Connect starts an OAuth connection that Kausthubh finishes in his browser. For coding threads, use the T3 tools.",
       input: z
         .object({ read: Read.optional(), command: Command.optional(), connect: ConnectionRequest.optional() })
         .strict()
@@ -118,8 +221,8 @@ export function managerTools(deps: {
         const { read, command, connect: connection } = input;
         if (read) {
           const reads: Record<z.infer<typeof Read>, () => unknown> = {
-            bots: () => Object.values(state.bots).map(({ bot }) => bot),
-            routines: () => Object.values(state.routines),
+            bots: () => Object.values(state.bots).map((s) => (s.bot.id === botId ? s.bot : botMetadata(s))),
+            routines: () => Object.values(state.routines).map((r) => (r.botId === botId ? r : routineMetadata(r))),
             runs: () =>
               Object.values(state.routines).map(({ id, title, botId, lastRunAt }) => ({ id, title, botId, lastRunAt })),
             memory: () => {
@@ -149,6 +252,8 @@ export function managerTools(deps: {
           return "Enter secrets in Chitti's own sign-in forms.";
         if (policy === "approval") {
           const before = command ? current(command, state) : undefined;
+          const target = command ? targetBotId(command, state) : undefined;
+          const summary = command ? approvalSummary(command, state, botId, before) : undefined;
           const rows: ApprovalCard["rows"] = Object.entries(command ?? connection ?? {}).flatMap<[string, string]>(
             ([key, value]) => {
               if (key === "type") return [];
@@ -157,13 +262,20 @@ export function managerTools(deps: {
               return [[key, display(value)]];
             },
           );
-          if (before !== undefined) rows.push(["Current", secretValue(before) ? "[hidden]" : display(before)]);
+          if (summary !== undefined) rows.push(["Current", secretValue(summary) ? "[hidden]" : display(summary)]);
           const answer = await cards.ask(
             botId,
             {
               type: "approval",
               action: "other",
-              title: command ? `Approve ${command.type}?` : "Add this connection?",
+              title: command
+                ? approvalTitle(command, state)
+                : connection?.kind === "account"
+                  ? `Connect ${connection.app} account "${connection.name}"?`
+                  : connection?.kind === "server"
+                    ? `Connect ${new URL(connection.url).hostname}?`
+                    : "Connect Kriyan?",
+              reviewInChat: true,
               rows,
               confirm: "Approve",
               decline: "Don't",
@@ -173,11 +285,15 @@ export function managerTools(deps: {
           if (!answer || signal.aborted) return UNANSWERED;
           if (answer.type !== "approve") return "Kausthubh declined the change.";
           const latest = log.state();
-          if (!latest.bots[botId]) return "The requesting bot was deleted.";
+          if (!latest.bots[botId] || latest.bots[botId].createdSeq !== state.bots[botId]?.createdSeq)
+            return "The requesting bot was deleted.";
           if (command) {
             const latestPolicy = commandPolicy(command, latest, botId);
             if (typeof latestPolicy === "object") return latestPolicy.refuse;
-            if (JSON.stringify(current(command, latest)) !== JSON.stringify(before))
+            if (
+              (target && latest.bots[target]?.createdSeq !== state.bots[target]?.createdSeq) ||
+              JSON.stringify(current(command, latest)) !== JSON.stringify(before)
+            )
               return "The setting changed while you waited. Read it again and ask about the new change.";
           }
         }

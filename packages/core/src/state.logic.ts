@@ -323,6 +323,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
           ...state.bots,
           [event.bot.id]: {
             bot: { ...event.bot, skills: event.bot.skills ?? [] },
+            createdSeq: event.seq,
             items: [],
             turn: null,
             harness: null,
