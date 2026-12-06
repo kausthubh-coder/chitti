@@ -25,6 +25,7 @@ export const Bot = z.object({
   about: z.string(),
   instructions: z.string().max(12000).optional(),
   task: z.string(),
+  paused: z.boolean().optional(),
   apps: z.array(z.string()),
   skills: z.array(z.string()),
   createdAt: z.number(),
@@ -92,6 +93,7 @@ export const ApprovalCard = z.object({
   rows: z.array(z.tuple([z.string(), z.string()])),
   preview: z.string().max(12000).optional(),
   about: ApprovalAbout.optional(),
+  reviewInChat: z.literal(true).optional(),
   confirm: z.string(),
   decline: z.string(),
 });
@@ -197,6 +199,8 @@ const CardUrl = z
   .regex(/^(https?:\/\/|page:)/i, "starts with https:// or page:")
   .describe("An https:// address, or page:path/inside/your/folder for a file in your folder");
 
+export const ApprovedConnectionPath = /^\/api\/connections\/approved\/[0-9a-f-]{36}$/;
+
 export const CardBlock = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), text: z.string().min(1).max(4000).describe("Markdown") }),
   z.object({
@@ -244,7 +248,7 @@ export const CardBlock = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("links"),
     links: z
-      .array(z.object({ label: z.string().max(40), url: CardUrl }))
+      .array(z.object({ label: z.string().max(40), url: z.union([CardUrl, z.string().regex(ApprovedConnectionPath)]) }))
       .min(1)
       .max(4),
   }),
@@ -878,7 +882,15 @@ export const Command = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("bot.update"),
     botId: z.string(),
-    patch: Bot.pick({ name: true, about: true, instructions: true, apps: true, skills: true, color: true }).partial(),
+    patch: Bot.pick({
+      name: true,
+      about: true,
+      instructions: true,
+      apps: true,
+      skills: true,
+      color: true,
+      paused: true,
+    }).partial(),
   }),
   z.object({ type: z.literal("bot.delete"), botId: z.string() }),
   z.object({
@@ -896,7 +908,9 @@ export const Command = z.discriminatedUnion("type", [
     via: CloseSurface.optional(),
   }),
   z.object({ type: z.literal("turn.stop"), botId: z.string() }),
-  z.object({ type: z.literal("fact.add"), scope: z.string(), text: z.string().min(1).max(500) }),
+  Fact.pick({ scope: true, text: true, source: true, until: true })
+    .partial({ source: true })
+    .extend({ type: z.literal("fact.add") }),
   z.object({
     type: z.literal("fact.import"),
     facts: z
@@ -988,6 +1002,7 @@ export const WebDevice = z.object({
   lastUsedAt: z.number(),
   current: z.boolean(),
 });
+export type WebDevice = z.infer<typeof WebDevice>;
 export const WebDevices = z.object({ canEnroll: z.boolean(), devices: z.array(WebDevice) });
 export const DeviceEnrollmentCode = z.object({ code: z.string(), expiresAt: z.number(), url: z.url() });
 export const DeviceEnrollment = z.object({ code: z.string().max(64), name: z.string().trim().min(1).max(60) });
@@ -1108,6 +1123,7 @@ export type ServerMessage =
 
 export type BotState = {
   bot: Bot;
+  createdSeq?: number;
   items: ChatItem[];
   turn: { id: string; harness: HarnessName; startedAt: number; stopped?: true } | null;
   harness: HarnessName | null;

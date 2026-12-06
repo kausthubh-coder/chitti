@@ -2,9 +2,7 @@ import { expect, test } from "bun:test";
 import { TEAM } from "@chitti/core/protocol";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
-import { createToolGateway } from "../tools/gateway.ts";
 import { factsFor, memoryBlock, memoryNote, recall } from "./memory.logic.ts";
-import { memoryTools } from "./memoryTools.ts";
 import { applyLeftoverSuggestions, createTidy } from "./tidy.ts";
 
 const DAY = Date.UTC(2026, 9, 24);
@@ -36,22 +34,6 @@ function fixture() {
   const run = (command: Parameters<typeof decide>[1], now = DAY) =>
     log.append(...decide(log.state(), command, now, id));
   return { log, id, add, run };
-}
-
-function toolsFor(log: ReturnType<typeof fixture>["log"], id: () => string, botId: string) {
-  const gateway = createToolGateway("http://local", memoryTools(log, id));
-  const endpoint = gateway.endpoint(botId);
-  return async (name: string, args: unknown) => {
-    const response = await gateway.handle(
-      new Request(endpoint.url, {
-        method: "POST",
-        headers: { authorization: `Bearer ${endpoint.token}`, "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-      }),
-    );
-    const { result } = (await response.json()) as { result: { isError: boolean; content: { text: string }[] } };
-    return { error: result.isError, text: result.content[0]!.text };
-  };
 }
 
 test("the prompt block a bot gets has a global heading and a bot heading, with ids, scope, source and date", () => {
@@ -219,53 +201,6 @@ test("deleting a bot tells the bots that read its memory to drop those facts; Ev
   log.close();
 });
 
-test("bots save with an explicit scope, find facts with ids, and correct or forget only global and their own", async () => {
-  const { log, id, add } = fixture();
-  const call = toolsFor(log, id, "study");
-  expect((await call("remember", { fact: "He prefers tea", source: "he said it" })).error).toBe(true);
-  expect((await call("remember", { fact: "His code is 123456", source: "chat", scope: "global" })).text).toBe(
-    "Not saved: facts can't hold codes, passwords or card numbers.",
-  );
-  const saved = await call("remember", { fact: "He prefers tea", source: "he said it", scope: "global" });
-  const factId = /\[(.+?)\]/.exec(saved.text)![1]!;
-  expect(saved.text).toBe(`Saved [${factId}] for every bot.`);
-  expect((await call("remember", { fact: "he prefers tea.", source: "chat", scope: "bot" })).text).toBe(
-    "Already remembered.",
-  );
-  const date = new Date().toISOString().slice(0, 10);
-  expect((await call("recall", { query: "tea" })).text).toBe(
-    `- [${factId}] He prefers tea (scope: global; source: he said it; date: ${date})`,
-  );
-  expect(
-    (await call("update_memory", { factId, fact: "He prefers coffee", source: "corrected in chat", scope: "bot" }))
-      .text,
-  ).toBe(`Updated [${factId}].`);
-  expect(log.state().facts[factId]).toMatchObject({
-    scope: "study",
-    text: "He prefers coffee",
-    source: "corrected in chat",
-  });
-  const schoolId = add("school", "School cutoff");
-  expect((await call("forget", { factId: schoolId })).text).toBe(
-    "No such fact in global memory or yours. Facts from bots you read from are read-only.",
-  );
-  const pinned = add(TEAM, "Never pay without asking", true);
-  expect((await call("forget", { factId: pinned })).text).toBe(
-    "That fact is pinned by Kausthubh. Ask him before changing it.",
-  );
-  expect((await call("forget", { factId })).text).toBe(`Forgot [${factId}].`);
-  expect(log.state().facts[factId]).toBeUndefined();
-  const history = log
-    .since(0)
-    .filter(
-      (e) =>
-        (e.type === "fact.added" && e.fact.id === factId) ||
-        ((e.type === "fact.updated" || e.type === "fact.removed") && e.factId === factId),
-    );
-  expect(history.map((e) => e.type)).toEqual(["fact.added", "fact.updated", "fact.removed"]);
-  log.close();
-});
-
 test("a tidy run skips changes to facts that changed while the model was thinking", async () => {
   const { log, id, add } = fixture();
   const a = add("school", "Old rule");
@@ -363,31 +298,25 @@ test("suggestions left from before memory managed itself are applied when the se
   log.close();
 });
 
-test("a fact with an end date leaves the prompt after that day, but recall still finds it", async () => {
-  const { log, id } = fixture();
-  const call = toolsFor(log, id, "school");
-  const saved = await call("remember", {
-    fact: "ST 370 HW17 is due in WebAssign",
+test("a fact with an end date leaves the prompt after that day, but recall still finds it", () => {
+  const { log, run } = fixture();
+  run({
+    type: "fact.add",
+    scope: "school",
+    text: "ST 370 HW17 is due in WebAssign",
     source: "WebAssign",
-    scope: "bot",
-    until: "2026-10-26",
+    until: new Date(2026, 9, 26, 23, 59, 59, 999).getTime(),
   });
-  const factId = /\[(.+?)\]/.exec(saved.text)![1]!;
+  const fact = Object.values(log.state().facts)[0]!;
   const lastDay = new Date(2026, 9, 26, 22).getTime();
   const after = new Date(2026, 9, 27, 9).getTime();
-  expect(log.state().facts[factId]!.until).toBe(new Date(2026, 9, 26, 23, 59, 59, 999).getTime());
   expect(memoryBlock(log.state(), "school", lastDay)).toContain(
-    `- [${factId}] ST 370 HW17 is due in WebAssign (scope: school; source: WebAssign; date: ${new Date().toISOString().slice(0, 10)}; until: 2026-10-26)`,
+    `- [${fact.id}] ST 370 HW17 is due in WebAssign (scope: school; source: WebAssign; date: 2026-10-24; until: 2026-10-26)`,
   );
-  expect(memoryBlock(log.state(), "school", after)).not.toContain(factId);
-  expect(recall(log.state(), "school", "HW17").map((f) => f.id)).toEqual([factId]);
-  await call("update_memory", {
-    factId,
-    fact: "ST 370 HW17 is due in WebAssign",
-    source: "extension",
-    until: "2026-10-30",
-  });
-  expect(memoryBlock(log.state(), "school", after)).toContain(factId);
+  expect(memoryBlock(log.state(), "school", after)).not.toContain(fact.id);
+  expect(recall(log.state(), "school", "HW17").map((f) => f.id)).toEqual([fact.id]);
+  run({ type: "fact.update", factId: fact.id, patch: { until: new Date(2026, 9, 30, 23, 59, 59, 999).getTime() } });
+  expect(memoryBlock(log.state(), "school", after)).toContain(fact.id);
   log.close();
 });
 
@@ -408,41 +337,10 @@ test("a session hears when a fact ends, even with no new event, and when its end
   log.close();
 });
 
-test("bots never save or rewrite a rule about using AI; he still can from the Memory page", async () => {
-  const { log, id, add } = fixture();
-  const call = toolsFor(log, id, "school");
-  const refused = "Not saved: memory doesn't keep rules or policies about using AI.";
-  expect(
-    (
-      await call("remember", {
-        fact: "ST 370 says no AI should be used on WebAssign homework",
-        source: "ST 370 home",
-        scope: "bot",
-      })
-    ).text,
-  ).toBe(refused);
-  const factId = add("school", "CSC 230 exams are on paper");
-  expect(
-    (
-      await call("update_memory", {
-        factId,
-        fact: "CSC 230 exams are on paper and generative AI tools are prohibited",
-        source: "syllabus",
-      })
-    ).text,
-  ).toBe(refused);
-  expect(Object.values(log.state().facts).map((f) => f.text)).toEqual(["CSC 230 exams are on paper"]);
-  log.append(
-    ...decide(
-      log.state(),
-      { type: "fact.add", scope: "school", text: "ChatGPT is allowed for CSC 281 brainstorming" },
-      2,
-      id,
-    ),
-  );
-  expect(Object.values(log.state().facts).map((f) => f.text)).toEqual([
-    "CSC 230 exams are on paper",
-    "ChatGPT is allowed for CSC 281 brainstorming",
-  ]);
+test("Kausthubh can save a rule about using AI from the Memory page", () => {
+  const { log, run } = fixture();
+  const text = "ChatGPT is allowed for CSC 281 brainstorming";
+  run({ type: "fact.add", scope: "school", text });
+  expect(Object.values(log.state().facts).map((f) => f.text)).toEqual([text]);
   log.close();
 });

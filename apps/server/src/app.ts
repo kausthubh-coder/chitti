@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Caption, Command, EventBody, HarnessName, Live, Receipt } from "@chitti/core/protocol";
+import { ctoAvailability } from "@chitti/core/plugins.logic";
+import type { Caption, Command, EventBody, HarnessName, Live, Receipt, WebDevice } from "@chitti/core/protocol";
 import { applyEvent } from "@chitti/core/state.logic";
 import { botTools } from "./bots/botTools.ts";
 import {
@@ -21,8 +22,10 @@ import { closeCard, closeWatchCards, postCard, restartCards, routeClose } from "
 import { attachedImages, closedQuestions, forModel, WAKING_REACTIONS } from "./chat/chat.logic.ts";
 import { chatTools } from "./chat/chatTools.ts";
 import { decide } from "./commands/commands.logic.ts";
+import { type ConnectionRequest, managerTools } from "./commands/managerTools.ts";
 import type { Executor } from "./connections/executor.ts";
 import { gatewayTools } from "./connections/gatewayTools.ts";
+import { connectionsView } from "./connections/view.ts";
 import { ctoTools } from "./cto/ctoTools.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import { followUpHandoffs, handoffTools } from "./handoff/handoffTools.ts";
@@ -51,7 +54,6 @@ import { plannerTools } from "./planner/plannerTools.ts";
 import { pluginGate } from "./plugins/plugins.ts";
 import { createPresence } from "./push/presence.ts";
 import { latestAndroidRelease } from "./releases/releases.ts";
-import { routineTools } from "./routines/routineTools.ts";
 import { createBrowserStreams } from "./screen/browserStream.ts";
 import { needsBrowserTile } from "./screen/browsers.logic.ts";
 import { createBrowsers } from "./screen/browsers.ts";
@@ -76,6 +78,7 @@ export type AppOptions = {
   callWrapUpMs?: number;
   sharedSkills?: string | null;
   executor?: Executor | null;
+  enrolledDevices?: () => WebDevice[];
   logins?: { source: Vault; passkeys: PasskeyStore } | null;
   browse?: boolean;
   headlessChrome?: boolean;
@@ -250,6 +253,14 @@ export function createChitti(options: AppOptions) {
     await t3.deliver(threadId, text);
   };
   const handoffs = followUpHandoffs({ log, tell: tellBot, toThread: deliverToThread, report: options.report });
+  const connectionServices = {
+    executor: options.executor ?? null,
+    kriyanAuth: options.kriyan?.auth ?? null,
+    logins: options.logins ?? null,
+  };
+  const pendingConnections = new Map<string, { botId: string; request: ConnectionRequest; expiresAt: number }>();
+  const usage = () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() });
+  const skills = () => listSharedSkills(options.sharedSkills ?? null);
   const gateway = createToolGateway(
     options.toolsBaseUrl,
     [
@@ -260,14 +271,50 @@ export function createChitti(options: AppOptions) {
         gate,
         threadTitle: (threadId) => (t3 ? t3.title(threadId) : Promise.reject(new Error("no T3 Code"))),
         tell: tellBot,
-        dispatch: (command) => dispatch(newId(), command),
         newId,
       }),
       ...cards.tools,
       ...botTools(log, runner),
       ...chatTools(log, newId),
-      ...memoryTools(log, newId),
-      ...routineTools(log, newId),
+      ...memoryTools(log),
+      ...managerTools({
+        log,
+        cards,
+        dispatch: (command) => dispatch(newId(), command),
+        usage,
+        skills,
+        connections: async () => {
+          const { apps, kriyan } = await connectionsView(connectionServices);
+          return { apps, kriyan };
+        },
+        devices: () => ({
+          enrolled: options.enrolledDevices?.() ?? [],
+          push: Object.values(log.state().devices).map(({ pushToken: _, ...device }) => device),
+        }),
+        connect(botId, request) {
+          if (request.kind === "kriyan" ? !connectionServices.kriyanAuth : !connectionServices.executor)
+            return "That connection service isn't set up here.";
+          const now = Date.now();
+          for (const [id, pending] of pendingConnections) if (pending.expiresAt <= now) pendingConnections.delete(id);
+          const id = newId();
+          pendingConnections.set(id, { botId, request, expiresAt: now + CARD_WAIT_MS });
+          const url = `/api/connections/approved/${id}`;
+          postCard(
+            log,
+            botId,
+            newId(),
+            {
+              type: "dynamic",
+              title: "Finish connecting",
+              blocks: [{ type: "links", links: [{ label: "Open sign-in", url }] }],
+              submit: "Send",
+              dismiss: "Not now",
+            },
+            { kind: "none" },
+          );
+          return "The connection was approved. Kausthubh can finish it using Open sign-in in this chat.";
+        },
+      }),
       ...callTools(() => calls),
       ...gatewayTools(log, cards, options.executor ?? null, newId),
       ...phoneTools(() => phone),
@@ -288,6 +335,10 @@ export function createChitti(options: AppOptions) {
       ...(signIns?.tools ?? []),
     ],
     threadToken(options.home),
+    () => {
+      const { reason } = ctoAvailability(log.state());
+      return reason ? { askCtoUnavailable: reason } : undefined;
+    },
   );
 
   const browserStreams = createBrowserStreams({
@@ -390,6 +441,15 @@ export function createChitti(options: AppOptions) {
     if (!result.ok) return { commandId, ok: false, error: result.error };
     if (!result.events.length && command.type !== "turn.stop") return { commandId, ok: true };
     switch (command.type) {
+      case "bot.update": {
+        if (command.patch.paused === true) {
+          const call = log.state().bots[command.botId]?.call;
+          if (call) calls.ended(call.id, "ended");
+          runner.pause(command.botId);
+        }
+        if (command.patch.paused === false) runner.pickUp(command.botId);
+        break;
+      }
       case "chat.send": {
         const added = result.events.find((e) => e.type === "item.added");
         const itemId = added?.type === "item.added" ? added.item.id : null;
@@ -454,7 +514,7 @@ export function createChitti(options: AppOptions) {
     checkGmail: () => gmail.check(),
     t3,
     signIns,
-    skills: () => listSharedSkills(options.sharedSkills ?? null),
+    skills,
     botSkills: (botId: string) => (log.state().bots[botId] ? botSkillNames(botFolder(options.home, botId)) : null),
     androidRelease: () => latestAndroidRelease(options.home),
     async saveFile(botId: string, name: string, body: ArrayBuffer) {
@@ -515,8 +575,13 @@ export function createChitti(options: AppOptions) {
     runner,
     leases,
     dispatch,
-    executor: options.executor ?? null,
-    kriyanAuth: options.kriyan?.auth ?? null,
+    ...connectionServices,
+    connectionServices,
+    takeApprovedConnection(id: string) {
+      const pending = pendingConnections.get(id);
+      pendingConnections.delete(id);
+      return pending && pending.expiresAt > Date.now() && log.state().bots[pending.botId] ? pending.request : null;
+    },
     signedInElsewhere(urlPart: string) {
       for (const { id, card, status } of Object.values(log.state().cards)) {
         if (status !== "open" || card.type !== "blocked" || !card.link?.url.includes(urlPart)) continue;
@@ -530,11 +595,13 @@ export function createChitti(options: AppOptions) {
       }
     },
     ledger,
-    usage: () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() }),
-    logins: options.logins ?? null,
+    usage,
     tidy,
     takeNotes,
-    call: (botId: string, sdp: string) => calls.call(botId, sdp),
+    call: (botId: string, sdp: string) =>
+      log.state().bots[botId]?.bot.paused
+        ? Promise.resolve({ ok: false as const, error: "Resume this bot before calling it." })
+        : calls.call(botId, sdp),
     answerCall: (callId: string, sdp: string) => calls.answer(callId, sdp),
     callConnected: (callId: string) => calls.connected(callId),
     onCaption(listener: (caption: Caption) => void) {

@@ -25,7 +25,12 @@ type RpcMessage = { jsonrpc?: string; id?: number | string | null; method?: stri
 
 export type ToolGateway = ReturnType<typeof createToolGateway>;
 
-export function createToolGateway(baseUrl: string, tools: Tool[], threadToken: string | null = null) {
+export function createToolGateway(
+  baseUrl: string,
+  tools: Tool[],
+  threadToken: string | null = null,
+  threadToolListMetadata?: () => Record<string, unknown> | undefined,
+) {
   const byName = new Map(tools.map((t) => [t.name, t]));
   const tokens = new Map<string, { botId: string; role: ToolRole }>();
   const tokenOf = new Map<string, string>();
@@ -57,8 +62,10 @@ export function createToolGateway(baseUrl: string, tools: Tool[], threadToken: s
         };
       case "ping":
         return {};
-      case "tools/list":
+      case "tools/list": {
+        const metadata = role === "thread" ? threadToolListMetadata?.() : undefined;
         return {
+          ...(metadata ? { _meta: metadata } : {}),
           tools: tools
             .filter((t) => offers(t, botId, role))
             .map((t) => ({
@@ -67,6 +74,7 @@ export function createToolGateway(baseUrl: string, tools: Tool[], threadToken: s
               inputSchema: z.toJSONSchema(t.input, { target: "draft-7" }),
             })),
         };
+      }
       case "tools/call": {
         const name = String(message.params?.name ?? "");
         const tool = byName.get(name);

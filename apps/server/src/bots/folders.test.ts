@@ -258,7 +258,7 @@ test("the CTO bot gets the CTO skills, and they leave when CTO is taken off", ()
   const home = mkdtempSync(join(tmpdir(), "chitti-folder-"));
   const cto = { ...bot, id: "potibo", apps: ["github", "plugin.cto"] };
   const skills = join(ensureBotFolder(home, cto), ".agents", "skills");
-  for (const name of ["bot-access", "services", "thread-requests"])
+  for (const name of ["services", "thread-requests"])
     expect(readFileSync(join(skills, name, "SKILL.md"), "utf8")).toBe(
       readFileSync(join(PLUGIN_SKILLS, "cto", name, "SKILL.md"), "utf8"),
     );

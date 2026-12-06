@@ -27,4 +27,4 @@ Each lab has a collaboration check-in and sometimes a teaming check-in, due befo
 
 ## Record
 
-`remember` the topics (for example "CSC 217 Lab 5: finite state machines, the State pattern, input validation tests").
+Save the topics (for example "CSC 217 Lab 5: finite state machines, the State pattern, input validation tests").

@@ -30,4 +30,4 @@ Two actions, each with its own approval card: upload the file, then click "Save 
 
 ## Record
 
-`remember` the C topics it used (for example "CSC 230 Exercise 15: structs, dynamic arrays of structs, qsort with a comparator, file input"). Exam 2 is November 3.
+Save the C topics it used (for example "CSC 230 Exercise 15: structs, dynamic arrays of structs, qsort with a comparator, file input"). Exam 2 is November 3.

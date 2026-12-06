@@ -28,6 +28,9 @@ const harnesses =
     ? { codex, claude: new ClaudeHarness(report, codexHome.cuaRepl) }
     : { codex: new FakeHarness("codex", 400), claude: new FakeHarness("claude", 400) };
 const kriyanSignIn = kriyanAuth({ file: join(config.home, "kriyan-oauth.json") });
+const devices = config.publicOrigin
+  ? openDeviceStore(join(config.home, "device-auth.sqlite"), new URL(config.publicOrigin).hostname)
+  : null;
 const chitti = createChitti({
   home: config.home,
   toolsBaseUrl: `http://127.0.0.1:${config.port}`,
@@ -36,6 +39,7 @@ const chitti = createChitti({
   voice: codex?.voice() ?? null,
   sharedSkills: config.sharedSkills,
   executor: executorFromSecrets(config.secretsDir),
+  enrolledDevices: () => devices?.list() ?? [],
   t3Db: config.t3Db,
   t3: config.t3,
   logins: {
@@ -57,9 +61,6 @@ if (config.seed === "lab") {
   (harnesses.codex as FakeHarness).limitsValue = limits.codex;
   (harnesses.claude as FakeHarness).limitsValue = limits.claude;
 }
-const devices = config.publicOrigin
-  ? openDeviceStore(join(config.home, "device-auth.sqlite"), new URL(config.publicOrigin).hostname)
-  : null;
 const server = startHttp({
   ...config,
   chitti,

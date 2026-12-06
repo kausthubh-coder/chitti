@@ -66,7 +66,7 @@ Call `request_approval` (action `submit`) and wait before each of these, one car
 
 Do only the approved action. Then reload the live page and read the result: "Submitted for grading", the score, or the Jenkins build on the exact commit. Save a screenshot to `evidence/`. Then:
 - `planner_done` the kriyan item, quoting the receipt.
-- `remember` one fact: course, assignment, the topics and methods it used, so the study bot can build exam review from it.
+- Save one fact: course, assignment, the topics and methods it used, so the study bot can build exam review from it.
 - Update `notes.md` with the receipt.
 
 ## Moodle quizzes
