@@ -20,6 +20,15 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   )`);
   db.run("CREATE INDEX IF NOT EXISTS events_command ON events(command_id)");
   db.run("CREATE INDEX IF NOT EXISTS events_bot_type ON events(bot_id, type)");
+  db.run(`CREATE INDEX IF NOT EXISTS webhook_deliveries
+    ON events(json_extract(payload, '$.webhookId'), json_extract(payload, '$.deliveryHash'))
+    WHERE type = 'webhook.received'`);
+  db.run(`CREATE INDEX IF NOT EXISTS webhook_bodies
+    ON events(json_extract(payload, '$.webhookId'), json_extract(payload, '$.bodyHash'))
+    WHERE type = 'webhook.received'`);
+  db.run(`CREATE INDEX IF NOT EXISTS webhook_rate
+    ON events(json_extract(payload, '$.routineId'), at)
+    WHERE type = 'webhook.received'`);
   db.run(`CREATE TABLE IF NOT EXISTS receipts (
     command_id TEXT PRIMARY KEY,
     ok INTEGER NOT NULL,
@@ -67,6 +76,19 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   const byTypeSince = db.prepare<Row, [string, number]>(
     "SELECT seq, at, payload FROM events WHERE type IN (SELECT value FROM json_each(?)) AND at >= ? ORDER BY seq",
   );
+
+  const webhookDelivery = db.prepare<{ seq: number }, [string, string]>(`
+    SELECT seq FROM events WHERE type = 'webhook.received'
+      AND json_extract(payload, '$.webhookId') = ? AND json_extract(payload, '$.deliveryHash') = ? LIMIT 1
+  `);
+  const webhookBody = db.prepare<{ seq: number }, [string, string]>(`
+    SELECT seq FROM events WHERE type = 'webhook.received'
+      AND json_extract(payload, '$.webhookId') = ? AND json_extract(payload, '$.bodyHash') = ? LIMIT 1
+  `);
+  const webhookCount = db.prepare<{ count: number }, [string, number]>(`
+    SELECT count(*) AS count FROM events WHERE type = 'webhook.received'
+      AND json_extract(payload, '$.routineId') = ? AND at > ?
+  `);
 
   const itemSeq = db.prepare<{ seq: number }, [string, string]>(
     "SELECT seq FROM events WHERE bot_id = ? AND type = 'item.added' AND json_extract(payload, '$.item.id') = ? ORDER BY seq DESC LIMIT 1",
@@ -128,6 +150,9 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     alertCloses: (after: number, through: number) => alertCloses.all(after, through).map(decode),
     itemSeq: (botId: string, itemId: string) => itemSeq.get(botId, itemId)?.seq ?? null,
     ofTypes: (types: EventBody["type"][], fromAt: number) => byTypeSince.all(JSON.stringify(types), fromAt).map(decode),
+    webhookSeen: (id: string, delivery: string, body: string) =>
+      Boolean(webhookDelivery.get(id, delivery) || webhookBody.get(id, body)),
+    webhookCount: (routineId: string, after: number) => webhookCount.get(routineId, after)!.count,
     subscribe(listener: (event: ChittiEvent) => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);

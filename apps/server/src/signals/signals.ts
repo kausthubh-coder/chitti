@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { phoneFor } from "@chitti/core/phone.logic";
-import type { PendingSignal, PhoneNotification, Signal } from "@chitti/core/protocol";
+import type { EventBody, PendingSignal, PhoneNotification, RoutineRun, Signal } from "@chitti/core/protocol";
 import {
   alreadySeen,
   nextSignalTurn,
@@ -65,6 +66,7 @@ export function createSignals(deps: SignalsDeps) {
       routineIds: string[];
       triggers: Record<string, string>;
     } | null = null;
+    const runs = new Map<string, { id: string; causes: RoutineRun["causes"] }>();
     let finished = false;
     return {
       text(retrying) {
@@ -80,13 +82,59 @@ export function createSignals(deps: SignalsDeps) {
           routineIds,
           triggers: Object.fromEntries(routineIds.map((id) => [id, JSON.stringify(state.routines[id]!.schedule)])),
         };
-        log.append({
-          type: "signals.ran",
-          botId,
-          signalIds: signals.pending.map((p) => p.signal.id),
-          routineIds,
-          capped: signals.capped,
-        });
+        const events: EventBody[] = [
+          {
+            type: "signals.ran",
+            botId,
+            signalIds: signals.pending.map((p) => p.signal.id),
+            routineIds,
+            capped: signals.capped,
+          },
+        ];
+        for (const routineId of routineIds) {
+          const routine = state.routines[routineId]!;
+          const causes = signals.pending.flatMap(({ signal, routineIds }) =>
+            routineIds.includes(routineId)
+              ? [
+                  {
+                    type:
+                      signal.source === "gmail"
+                        ? "email"
+                        : signal.source === "phone.notification"
+                          ? "phone"
+                          : "webhook",
+                    sourceId: signal.id,
+                  } as const,
+                ]
+              : [],
+          );
+          const prior = runs.get(routineId);
+          if (prior) {
+            const added = causes.filter(
+              (cause) => !prior.causes.some((existing) => existing.sourceId === cause.sourceId),
+            );
+            if (added.length) {
+              prior.causes.push(...added);
+              events.push({ type: "routine.run.causes", id: prior.id, causes: added });
+            }
+          } else {
+            const id = randomUUID();
+            runs.set(routineId, { id, causes });
+            events.push({ type: "routine.run.started", id, routineId, botId, title: routine.title, causes });
+          }
+        }
+        for (const [routineId, run] of runs)
+          if (!routineIds.includes(routineId)) {
+            runs.delete(routineId);
+            events.push({
+              type: "routine.run.ended",
+              id: run.id,
+              botId,
+              status: "skipped",
+              reason: "The signal was no longer available when the bot retried.",
+            });
+          }
+        log.append(...events);
         return signalTurnText(state.routines, signals.pending, signals.capped);
       },
       label() {
@@ -96,9 +144,12 @@ export function createSignals(deps: SignalsDeps) {
         });
         return titles[0] ? { routine: titles[0], ...(titles.length > 1 ? { routines: titles } : {}) } : null;
       },
-      putBack(retrying) {
+      runIds: () => [...runs.values()].map((run) => run.id),
+      putBack(retrying, includeWebhooks) {
         if (!taken) return;
-        const entries = stillWanted(log.state(), botId, taken.entries, taken.triggers);
+        const entries = stillWanted(log.state(), botId, taken.entries, taken.triggers).filter(
+          ({ signal }) => includeWebhooks || signal.source !== "webhook",
+        );
         if (entries.length || retrying)
           log.append({
             type: "signals.returned",
@@ -109,6 +160,14 @@ export function createSignals(deps: SignalsDeps) {
           });
         taken = null;
       },
+      stop() {
+        const pending = log.state().bots[botId]?.signals?.pending ?? [];
+        const started = new Set(
+          [...runs.values()].flatMap((run) => run.causes.filter((c) => c.type === "webhook").map((c) => c.sourceId)),
+        );
+        const signalIds = pending.filter(({ signal }) => started.has(signal.id)).map(({ signal }) => signal.id);
+        if (signalIds.length) log.append({ type: "signals.discarded", botId, signalIds });
+      },
       done() {
         finished = true;
         taken = null;
@@ -116,12 +175,15 @@ export function createSignals(deps: SignalsDeps) {
     };
   }
 
-  function receive(signal: Signal): Received {
+  function receive(signal: Signal, receipt?: Extract<EventBody, { type: "webhook.received" }>): Received {
     const state = log.state();
     if (alreadySeen(state, signal)) return "duplicate";
     const hits = routeSignal(state, signal);
-    if (!hits.length) return "dropped";
-    log.append({ type: "signal.matched", signal: storedSignal(signal), hits });
+    if (!hits.length) {
+      if (receipt) log.append(receipt);
+      return "dropped";
+    }
+    log.append(...(receipt ? [receipt] : []), { type: "signal.matched", signal: storedSignal(signal), hits });
     for (const hit of hits) plan(hit.botId);
     return "matched";
   }

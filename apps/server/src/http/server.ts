@@ -22,6 +22,7 @@ import {
   type ServerMessage,
   SignOutRequest,
   type TimingRoute,
+  WebhookSetup,
 } from "@chitti/core/protocol";
 import type { Server, ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
@@ -41,6 +42,7 @@ import { nativeDeviceAuth } from "../devices/nativeDeviceAuth.ts";
 import { authenticationRateLimited, deviceIp, deviceRateLimit } from "../devices/rateLimit.ts";
 import { forgetPasskey, signInsView, signOut } from "../logins/sitesView.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
+import { WEBHOOK_PATH } from "../signals/webhooks.ts";
 import { TAILSCALE_LOGIN } from "./whoIs.logic.ts";
 import { ACCESS_ASSERTION, type AccessWhoIs, type WhoIs } from "./whoIs.ts";
 
@@ -493,6 +495,31 @@ export function startHttp(opts: {
       const reply = await chitti.answerCall(callId, answer.data.sdp);
       return Response.json(reply, { status: reply.ok ? 200 : 409 });
     }
+    const routineRoute = /^\/api\/routines\/([a-zA-Z0-9_-]{1,100})\/(runs|webhook)$/.exec(url.pathname);
+    if (routineRoute) {
+      const [, routineId, action] = routineRoute;
+      if (action === "runs" && req.method === "GET")
+        return Response.json(chitti.routineHistory.list(routineId!, url.searchParams.get("before")), {
+          headers: NO_STORE,
+        });
+      if (action === "webhook" && req.method === "POST") {
+        const form = await privateForm(req, publicSession?.origin);
+        if (form instanceof Response) return form;
+        const setup = WebhookSetup.safeParse(form);
+        if (!setup.success)
+          return Response.json({ error: "Choose a webhook provider." }, { status: 400, headers: NO_STORE });
+        const origin = devices ? `https://${devices.rpId}` : url.origin;
+        try {
+          const details = await chitti.webhooks.setup(routineId!, setup.data.provider, origin);
+          return details
+            ? Response.json(details, { status: 201, headers: NO_STORE })
+            : Response.json({ error: "That routine is gone." }, { status: 404, headers: NO_STORE });
+        } catch {
+          return Response.json({ error: "The webhook vault is unavailable." }, { status: 503, headers: NO_STORE });
+        }
+      }
+      return new Response(null, { status: 405, headers: NO_STORE });
+    }
     if (url.pathname === "/api/commands" && req.method === "POST") {
       const body = (await req.json()) as { commandId?: string; command?: unknown };
       const command = Command.safeParse(body.command);
@@ -617,10 +644,12 @@ export function startHttp(opts: {
       const marked = origin !== null && req.headers.get("x-chitti-public-origin") === origin;
       const publicHost = devices !== undefined && hostname === devices.rpId;
       const asserted = req.headers.has(ACCESS_ASSERTION);
+      const webhook = req.method === "POST" ? WEBHOOK_PATH.exec(url.pathname) : null;
+      if (webhook && (marked || publicHost)) return chitti.webhooks.deliver(req, webhook[1]!);
       if (!marked && !publicHost && !asserted) {
         const identity = await opts.whoIs(req, peer);
         if (identity && (!publicIngress || identity.route === "tailscale" || identity.route === "local"))
-          return route(req, server, url, identity);
+          return webhook ? chitti.webhooks.deliver(req, webhook[1]!) : route(req, server, url, identity);
         const directLocal =
           peer?.address === "127.0.0.1" &&
           (hostname === "127.0.0.1" || hostname === "localhost") &&

@@ -126,6 +126,17 @@ export function startPush(
       presence.notify(data);
       send(data);
     }
+    if (event.type === "routine.run.ended" && event.status === "failed") {
+      send({
+        chitti_kind: "routine-failed",
+        updated_at: String(Date.now()),
+        bot_id: event.botId,
+        item_id: event.id,
+        title: "Routine failed",
+        body: "Open Chitti to see what happened.",
+        path: `/b/${event.botId}`,
+      });
+    }
     if (event.type === "call.started" && event.from === "bot") {
       const bot = log.state().bots[event.botId]?.bot;
       send({

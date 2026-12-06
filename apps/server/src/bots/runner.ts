@@ -14,6 +14,7 @@ import type { EventLog } from "../events/eventLog.ts";
 import type { Harness, Limits, ToolServer, TurnResult } from "../harness/harness.ts";
 import type { Leases } from "../leases/leases.ts";
 import { memoryBlock } from "../memory/memory.logic.ts";
+import { type RunOutcome, type RunRequest, routineRunSummary } from "../routines/history.ts";
 import type { ToolRole } from "../tools/gateway.ts";
 import { startReply } from "../usage/timings.logic.ts";
 import { ensureBotFolder } from "./folders.ts";
@@ -89,12 +90,18 @@ type Busy = {
   manager: Manager | null;
   workers: Map<string, Worker>;
   shown: boolean;
+  routineRunIds: Set<string>;
+  routineOutcome?: RunOutcome;
+  signalTurn?: SignalTurn;
+  stopped?: boolean;
 };
 
 export type SignalTurn = {
   text: (retrying: boolean) => string | null;
   label: () => { routine: string; routines?: string[] } | null;
-  putBack: (retrying: boolean) => void;
+  runIds: () => string[];
+  putBack: (retrying: boolean, includeWebhooks: boolean) => void;
+  stop: () => void;
   done: () => void;
 };
 
@@ -141,8 +148,8 @@ export function createRunner(deps: RunnerDeps) {
     log.append({ type: "queue.changed", botId, queue });
   }
 
-  function queue(botId: string, text: string, itemId: string | null, images: string[]) {
-    setQueue(botId, [...queued(botId), { text, itemId, images }]);
+  function queue(botId: string, text: string, itemId: string | null, images: string[], routine?: RunRequest) {
+    setQueue(botId, [...queued(botId), { text, itemId, images, ...(routine ? { routine } : {}) }]);
   }
 
   const cutOff = (botId: string): string[] => log.state().bots[botId]?.cutOff ?? [];
@@ -165,16 +172,23 @@ export function createRunner(deps: RunnerDeps) {
     if (at >= 0) setCutOff(botId, tasks.toSpliced(at, 1));
   }
 
-  async function send(botId: string, message: Message, itemId: string | null = null, images: string[] = []) {
+  async function send(
+    botId: string,
+    message: Message,
+    itemId: string | null = null,
+    images: string[] = [],
+    routine?: RunRequest,
+  ) {
     const compaction = compacting.get(botId);
     if (compaction) {
       compaction.controller.abort();
       await compaction.done;
     }
-    if (paused.has(botId)) {
-      if (typeof message === "string") queue(botId, message, itemId, images);
+    if (paused.has(botId) || (routine && busy.has(botId))) {
+      if (typeof message === "string") queue(botId, message, itemId, images, routine);
       return;
     }
+    if (typeof message !== "string" && busy.has(botId)) return;
     const manager = busy.get(botId)?.manager;
     if (manager) {
       if (typeof message !== "string") return;
@@ -190,7 +204,7 @@ export function createRunner(deps: RunnerDeps) {
       }
       return;
     }
-    startManager(botId, message, itemId, images);
+    startManager(botId, message, itemId, images, undefined, routine);
   }
 
   function acknowledgeAnswer(botId: string, answerId: string, call?: QueuedMessage["call"]) {
@@ -240,7 +254,8 @@ export function createRunner(deps: RunnerDeps) {
         });
       return;
     }
-    if (busy.get(botId)?.manager) return;
+    const b = busy.get(botId);
+    if (b?.manager) return;
     if (!next) {
       settle(botId);
       if (!paused.has(botId)) {
@@ -262,8 +277,10 @@ export function createRunner(deps: RunnerDeps) {
       void compaction.done.then(() => drain(botId));
       return;
     }
+    if (next.routine && b?.workers.size) return;
+    if (b && !b.workers.size) endRoutineRuns(botId, b);
     if (!answerId) setQueue(botId, waiting.toSpliced(ready, 1));
-    startManager(botId, next.text, next.itemId, next.images, answerId);
+    startManager(botId, next.text, next.itemId, next.images, answerId, next.routine);
   }
 
   function unpause(botId: string) {
@@ -272,7 +289,14 @@ export function createRunner(deps: RunnerDeps) {
     return true;
   }
 
-  function startManager(botId: string, message: Message, itemId: string | null, images: string[], answerId?: string) {
+  function startManager(
+    botId: string,
+    message: Message,
+    itemId: string | null,
+    images: string[],
+    answerId?: string,
+    routine?: RunRequest,
+  ) {
     const crashed = (error: unknown) =>
       deps.report?.(`turn for ${botId} crashed: ${error instanceof Error ? error.stack : error}`);
     if (typeof message !== "string") {
@@ -287,7 +311,7 @@ export function createRunner(deps: RunnerDeps) {
     const told = tasks.length
       ? ` ${tasks.length === 1 ? "Your worker was" : "Your workers were"} stopped in the middle of ${tasks.map((t) => `"${clip(t, 200)}"`).join(" and ")}; hand ${tasks.length === 1 ? "it" : "them"} back with work if ${tasks.length === 1 ? "it still needs" : "they still need"} doing.`
       : "";
-    runManager(botId, message + told, itemId, images, null, false, null, null, answerId)
+    runManager(botId, message + told, itemId, images, null, false, null, null, answerId, routine)
       .catch(crashed)
       .finally(() => {
         if (closed) return;
@@ -342,6 +366,7 @@ export function createRunner(deps: RunnerDeps) {
       manager: null,
       workers: new Map(),
       shown: false,
+      routineRunIds: new Set(),
     };
     busy.set(botId, fresh);
     if (!quiet) show(botId, fresh);
@@ -354,9 +379,26 @@ export function createRunner(deps: RunnerDeps) {
     log.append({ type: "turn.started", botId, turnId: b.turnId, harness: b.harness });
   }
 
+  function endRoutineRuns(botId: string, b: Busy, result = b.routineOutcome) {
+    if (!b.routineRunIds.size) return;
+    const outcome = result ?? { status: "skipped", reason: "The bot was interrupted." };
+    log.append(...[...b.routineRunIds].map((id) => ({ type: "routine.run.ended" as const, id, botId, ...outcome })));
+    b.routineRunIds.clear();
+    b.routineOutcome = undefined;
+    b.signalTurn = undefined;
+  }
+
+  function recordRoutineStep(botId: string, text: string) {
+    const runs = busy.get(botId)?.routineRunIds;
+    if (!runs?.size) return;
+    const summary = routineRunSummary(text);
+    if (summary) log.append(...[...runs].map((id) => ({ type: "routine.run.step" as const, id, summary })));
+  }
+
   function settle(botId: string) {
     const b = busy.get(botId);
     if (!b || b.manager || b.workers.size) return;
+    endRoutineRuns(botId, b);
     busy.delete(botId);
     if (!paused.has(botId)) deps.leases.releaseAll(botId);
     log.append({ type: "turn.ended", botId, turnId: b.turnId, status: b.status, tokens: b.tokens });
@@ -367,6 +409,7 @@ export function createRunner(deps: RunnerDeps) {
     const opened: { id: string; steps: Step[] }[] = [];
     return {
       add(step) {
+        recordRoutineStep(botId, step.title);
         if (current) {
           current.steps.push(step);
           log.append({ type: "steps.updated", botId, itemId: current.id, steps: [...current.steps], open: true });
@@ -424,6 +467,7 @@ export function createRunner(deps: RunnerDeps) {
     reserved: Manager | null = null,
     timing: ReturnType<typeof startReply> | null = null,
     answerId?: string,
+    routine?: RunRequest,
   ): Promise<void> {
     const s = log.state().bots[botId];
     if (!s) return;
@@ -436,7 +480,9 @@ export function createRunner(deps: RunnerDeps) {
     const owns = () =>
       reserved
         ? busy.get(botId)?.manager === reserved && !reserved.controller.signal.aborted
-        : !busy.get(botId)?.manager;
+        : typeof message === "string"
+          ? !busy.get(botId)?.manager
+          : !busy.has(botId);
     const giveUp = () => {
       const b = busy.get(botId);
       if (reserved && b?.manager === reserved) b.manager = null;
@@ -467,17 +513,28 @@ export function createRunner(deps: RunnerDeps) {
     const opened = signalTurn && deps.browser && doesWork ? await deps.browser(botId).catch(() => null) : null;
     if (!owns()) {
       giveUp();
-      if (typeof message === "string" && !answerId) queue(botId, message, itemId, images);
+      if (typeof message === "string" && !answerId && (!routine || !reserved))
+        queue(botId, message, itemId, images, routine);
       return;
     }
+    const previousRuns = signalTurn?.runIds() ?? [];
     const built = typeof message === "string" ? message : message.text(forced !== null || fresh);
     if (built === null) {
       giveUp();
       return;
     }
     const text = built;
-    const label = signalTurn?.label() ?? null;
+    const label = signalTurn?.label() ?? (routine ? { routine: routine.title } : null);
     const b = enter(botId, harness, signalTurn !== null);
+    if (!reserved) b.stopped = false;
+    if (routine && !reserved) {
+      const id = deps.newId();
+      log.append({ type: "routine.run.started", id, botId, ...routine });
+      b.routineRunIds.add(id);
+    }
+    for (const id of previousRuns) b.routineRunIds.delete(id);
+    for (const id of signalTurn?.runIds() ?? []) b.routineRunIds.add(id);
+    if (signalTurn) b.signalTurn = signalTurn;
     if (b.shown && log.state().bots[botId]?.turn?.stopped)
       log.append({ type: "turn.started", botId, turnId: b.turnId, harness });
     const manager: Manager = {
@@ -566,6 +623,7 @@ export function createRunner(deps: RunnerDeps) {
             show(botId, b);
             const labelled = labelNext && !manager.heardHim ? (label ?? {}) : {};
             labelNext = false;
+            recordRoutineStep(botId, withoutTags(event.text));
             log.append({
               type: "item.added",
               item: { kind: "bot", id, botId, at: Date.now(), text: withoutTags(event.text), harness, ...labelled },
@@ -594,7 +652,7 @@ export function createRunner(deps: RunnerDeps) {
 
     if (result.status === "completed") acceptAnswer();
     b.manager = null;
-    b.status = result.status;
+    b.status = b.stopped ? "interrupted" : result.status;
     if (result.status !== "failed" && result.session) seen.set(result.session, now);
     if (harness === "claude" && result.status !== "failed") compactWhenIdle(botId);
     for (const [, id] of liveIds) deps.live({ botId, itemId: id, text: null });
@@ -603,16 +661,25 @@ export function createRunner(deps: RunnerDeps) {
     if (usage && harness === "claude" && log.state().bots[botId]?.sessions[harness])
       log.append({ type: "session.usage", botId, harness, ...usage });
 
-    if (result.status === "interrupted" && !accepted) signalTurn?.putBack(true);
-    if (result.status !== "failed") {
+    if (b.stopped || result.status === "interrupted") {
+      if (!accepted) signalTurn?.putBack(true, !b.stopped);
       signalTurn?.done();
+      if (b.routineRunIds.size && b.routineOutcome?.status !== "failed")
+        b.routineOutcome = { status: "skipped", reason: "The bot was interrupted." };
+      return;
+    }
+    if (result.status === "completed") {
+      signalTurn?.done();
+      if (b.routineRunIds.size && b.routineOutcome?.status !== "failed")
+        b.routineOutcome = { status: "done", reason: "The bot finished the run." };
       return;
     }
     const retry = (nextForced: HarnessName, nextFresh: boolean) => {
-      signalTurn?.putBack(true);
+      recordRoutineStep(botId, "Retrying the model call.");
+      signalTurn?.putBack(true, true);
       const reservation: Manager = { harness: nextForced, session: null, controller: new AbortController() };
       b.manager = reservation;
-      return runManager(botId, message, itemId, images, nextForced, nextFresh, reservation, reply, answerId);
+      return runManager(botId, message, itemId, images, nextForced, nextFresh, reservation, reply, answerId, routine);
     };
     if (result.error && LIMIT_ERROR.test(result.error)) {
       markLimited(harness);
@@ -628,7 +695,15 @@ export function createRunner(deps: RunnerDeps) {
         setQueue(botId, [{ ...pendingAnswer, answerHarness: "codex" }, ...queued(botId)]);
       return retry("codex", false);
     }
-    signalTurn?.putBack(false);
+    if (b.routineRunIds.size)
+      b.routineOutcome = {
+        status: "failed",
+        reason:
+          result.error && LIMIT_ERROR.test(result.error)
+            ? "The bot reached its usage limit."
+            : "The model call failed.",
+      };
+    signalTurn?.putBack(false, false);
     signalTurn?.done();
     if (pendingAnswer && !answerAccepted) return;
     show(botId, b);
@@ -988,6 +1063,9 @@ export function createRunner(deps: RunnerDeps) {
 
   return {
     send,
+    runRoutine(botId: string, routine: RunRequest, text: string) {
+      return send(botId, text, null, [], routine);
+    },
     work,
     stopWork,
     workerThread,
@@ -1008,7 +1086,12 @@ export function createRunner(deps: RunnerDeps) {
       const pause = paused.get(botId);
       if (pause) pause.wake = false;
       const b = busy.get(botId);
-      if (b) log.append({ type: "turn.stopped", botId, turnId: b.turnId });
+      if (b) {
+        b.stopped = true;
+        b.signalTurn?.stop();
+        endRoutineRuns(botId, b, { status: "skipped", reason: "You stopped the run." });
+        log.append({ type: "turn.stopped", botId, turnId: b.turnId });
+      }
       b?.manager?.controller.abort();
       for (const w of b?.workers.values() ?? []) {
         w.quiet = true;

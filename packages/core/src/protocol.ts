@@ -516,6 +516,13 @@ export type Watch = z.infer<typeof Watch>;
 export const Trigger = z.discriminatedUnion("kind", [Weekly, Monthly, GmailWatch, NotificationWatch]);
 export type Trigger = z.infer<typeof Trigger>;
 
+export const WebhookProvider = z.enum(["github", "generic"]);
+export type WebhookProvider = z.infer<typeof WebhookProvider>;
+export const WebhookTrigger = z.object({ id: z.uuid(), provider: WebhookProvider });
+export const WebhookSetup = z.object({ provider: WebhookProvider });
+export const WebhookDetails = z.object({ url: z.url(), secret: z.string() });
+export type WebhookDetails = z.infer<typeof WebhookDetails>;
+
 export const Signal = z.discriminatedUnion("source", [
   z.object({
     source: z.literal("gmail"),
@@ -531,6 +538,15 @@ export const Signal = z.discriminatedUnion("source", [
     id: z.string().max(200),
     app: z.string().max(80),
     package: z.string().max(200),
+    title: z.string().max(200),
+    snippet: z.string().max(300),
+    at: z.number(),
+  }),
+  z.object({
+    source: z.literal("webhook"),
+    id: z.string().max(200),
+    routineId: z.string(),
+    webhookId: z.uuid(),
     title: z.string().max(200),
     snippet: z.string().max(300),
     at: z.number(),
@@ -562,11 +578,37 @@ export const Routine = z.object({
   title: z.string().min(1).max(80),
   prompt: z.string().min(1).max(2000),
   schedule: Trigger,
+  webhook: WebhookTrigger.optional(),
   enabled: z.boolean(),
   createdAt: z.number(),
   lastRunAt: z.number().nullable(),
 });
 export type Routine = z.infer<typeof Routine>;
+
+export const RoutineRunCause = z.object({
+  type: z.enum(["schedule", "email", "phone", "webhook"]),
+  sourceId: z.string(),
+});
+export const RoutineRunStatus = z.enum(["done", "failed", "skipped"]);
+export type RoutineRunStatus = z.infer<typeof RoutineRunStatus>;
+
+const RoutineRunStep = z.object({ at: z.number(), summary: z.string().max(200) });
+export const RoutineRun = z.object({
+  id: z.string(),
+  routineId: z.string(),
+  botId: z.string(),
+  title: z.string(),
+  causes: z.array(RoutineRunCause),
+  startedAt: z.number(),
+  steps: z.array(RoutineRunStep),
+  outcome: z.object({ status: RoutineRunStatus, reason: z.string(), at: z.number() }).nullable(),
+});
+export type RoutineRun = z.infer<typeof RoutineRun>;
+export const RoutineRuns = z.object({
+  runs: z.array(RoutineRun),
+  before: z.string().nullable(),
+});
+export type RoutineRuns = z.infer<typeof RoutineRuns>;
 
 export const TidyProposal = z.object({
   id: z.string(),
@@ -671,6 +713,7 @@ export const QueuedMessage = z.object({
   answerRetry: z.object({ count: z.number().int().positive(), at: z.number() }).optional(),
   answerHarness: z.literal("codex").optional(),
   call: z.object({ id: z.string(), itemId: z.string(), typed: z.string().optional() }).optional(),
+  routine: RoutineRun.pick({ routineId: true, title: true, causes: true }).optional(),
 });
 export type QueuedMessage = z.infer<typeof QueuedMessage>;
 
@@ -732,11 +775,41 @@ export const EventBody = z.discriminatedUnion("type", [
     patch: Routine.pick({ title: true, prompt: true, schedule: true, enabled: true }).partial(),
   }),
   z.object({ type: z.literal("routine.removed"), routineId: z.string() }),
-  z.object({ type: z.literal("routine.ran"), routineId: z.string() }),
+  z.object({
+    type: z.literal("routine.ran"),
+    routineId: z.string(),
+    source: z.enum(["schedule", "manual"]).optional(),
+  }),
+  z.object({ type: z.literal("routine.webhook.set"), routineId: z.string(), webhook: WebhookTrigger }),
+  z.object({
+    type: z.literal("webhook.received"),
+    routineId: z.string(),
+    webhookId: z.uuid(),
+    deliveryHash: z.string(),
+    bodyHash: z.string(),
+  }),
+  z.object({
+    type: z.literal("routine.run.started"),
+    ...RoutineRun.pick({ id: true, routineId: true, botId: true, title: true, causes: true }).shape,
+  }),
+  z.object({ type: z.literal("routine.run.causes"), id: z.string(), causes: z.array(RoutineRunCause) }),
+  z.object({ type: z.literal("routine.run.step"), id: z.string(), summary: RoutineRunStep.shape.summary }),
+  z.object({
+    type: z.literal("routine.run.ended"),
+    id: z.string(),
+    botId: z.string(),
+    status: RoutineRunStatus,
+    reason: z.string(),
+  }),
   z.object({
     type: z.literal("signal.matched"),
     signal: Signal,
     hits: z.array(z.object({ botId: z.string(), routineIds: z.array(z.string()) })),
+  }),
+  z.object({
+    type: z.literal("signals.discarded"),
+    botId: z.string(),
+    signalIds: z.array(z.string()),
   }),
   z.object({
     type: z.literal("signals.returned"),

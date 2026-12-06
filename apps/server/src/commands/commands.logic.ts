@@ -387,7 +387,7 @@ export function decide(
       const routine = state.routines[command.routineId];
       if (!routine) throw new Rejected("That routine is gone.");
       if (isWatch(routine.schedule)) throw new Rejected("This routine runs when what it watches for arrives.");
-      return [{ type: "routine.ran", routineId: command.routineId }];
+      return [{ type: "routine.ran", routineId: command.routineId, source: "manual" }];
     }
     case "call.end":
     case "call.decline": {
