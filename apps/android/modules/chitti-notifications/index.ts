@@ -34,6 +34,7 @@ type Native = {
   configure(server: string, scheme: string): void;
   showActivity(data: Record<string, string>): void;
   showAlert(data: Record<string, string>): void;
+  cancelAlert(itemId: string): void;
   showMessage(data: Record<string, string>): void;
   clear(): void;
   takeSharedText(): string | null;

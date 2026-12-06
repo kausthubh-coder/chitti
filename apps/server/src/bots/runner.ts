@@ -59,9 +59,12 @@ export type RunnerDeps = {
   onLimits?: (limits: Limits) => void;
   compactAfterMs?: number;
   holdReportsMs?: number;
+  answerRetryMs?: number;
+  deliverOnCall?: (botId: string, call: NonNullable<QueuedMessage["call"]>, text: string) => Promise<boolean>;
 };
 
 export const HOLD_REPORTS_MS = 2 * 60_000;
+const MAX_ANSWER_RETRIES = 2;
 
 type Trail = { add: (step: Step) => void; split: () => void; close: () => void };
 
@@ -126,6 +129,9 @@ export function createRunner(deps: RunnerDeps) {
   const holdTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const seen = new Map<string, Seen>();
   const idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const deliveringOnCall = new Set<string>();
+  const answerRetries = new Map<string, ReturnType<typeof setTimeout>>();
+  let closed = false;
   const compacting = new Map<string, { controller: AbortController; done: Promise<void> }>();
 
   const queued = (botId: string): QueuedMessage[] => log.state().bots[botId]?.queue ?? [];
@@ -187,14 +193,77 @@ export function createRunner(deps: RunnerDeps) {
     startManager(botId, message, itemId, images);
   }
 
-  function drain(botId: string) {
-    const b = busy.get(botId);
-    if (b?.manager) return;
+  function acknowledgeAnswer(botId: string, answerId: string, call?: QueuedMessage["call"]) {
     const waiting = queued(botId);
-    const next = paused.has(botId) ? undefined : waiting[0];
-    if (!next) return settle(botId);
-    setQueue(botId, waiting.slice(1));
-    startManager(botId, next.text, next.itemId, next.images);
+    if (!waiting.some((message) => message.answerId === answerId)) return;
+    const queue = waiting.filter((message) => message.answerId !== answerId);
+    if (call?.typed !== undefined) {
+      log.append(
+        { type: "call.said", botId, callId: call.id, role: "you", text: `(typed) ${call.typed}` },
+        { type: "queue.changed", botId, queue },
+      );
+    } else setQueue(botId, queue);
+  }
+
+  function drain(botId: string) {
+    if (closed || deliveringOnCall.has(botId)) return;
+    clearTimeout(answerRetries.get(botId));
+    answerRetries.delete(botId);
+    const waiting = queued(botId);
+    const now = Date.now();
+    const ready = waiting.findIndex((message) => (message.answerRetry?.at ?? 0) <= now);
+    const next = paused.has(botId) || ready < 0 ? undefined : waiting[ready];
+    const answerId = next?.answerId;
+    if (answerId && next.call && deps.deliverOnCall) {
+      const { call, text } = next;
+      deliveringOnCall.add(botId);
+      void deps
+        .deliverOnCall(botId, call, text)
+        .catch(() => false)
+        .then((delivered) => {
+          deliveringOnCall.delete(botId);
+          if (closed) return;
+          if (delivered) acknowledgeAnswer(botId, answerId, call);
+          else {
+            const queue = queued(botId);
+            if (queue.some((message) => message.answerId === answerId))
+              setQueue(
+                botId,
+                queue.map((message) => {
+                  if (message.answerId !== answerId) return message;
+                  const { call: _call, ...fallback } = message;
+                  return fallback;
+                }),
+              );
+          }
+          drain(botId);
+        });
+      return;
+    }
+    if (busy.get(botId)?.manager) return;
+    if (!next) {
+      settle(botId);
+      if (!paused.has(botId)) {
+        const retryAt = waiting.reduce(
+          (earliest, message) => Math.min(earliest, message.answerRetry?.at ?? Infinity),
+          Infinity,
+        );
+        if (retryAt < Infinity)
+          answerRetries.set(
+            botId,
+            setTimeout(() => drain(botId), Math.max(0, retryAt - Date.now())),
+          );
+      }
+      return;
+    }
+    const compaction = compacting.get(botId);
+    if (compaction) {
+      compaction.controller.abort();
+      void compaction.done.then(() => drain(botId));
+      return;
+    }
+    if (!answerId) setQueue(botId, waiting.toSpliced(ready, 1));
+    startManager(botId, next.text, next.itemId, next.images, answerId);
   }
 
   function unpause(botId: string) {
@@ -203,7 +272,7 @@ export function createRunner(deps: RunnerDeps) {
     return true;
   }
 
-  function startManager(botId: string, message: Message, itemId: string | null, images: string[]) {
+  function startManager(botId: string, message: Message, itemId: string | null, images: string[], answerId?: string) {
     const crashed = (error: unknown) =>
       deps.report?.(`turn for ${botId} crashed: ${error instanceof Error ? error.stack : error}`);
     if (typeof message !== "string") {
@@ -218,9 +287,41 @@ export function createRunner(deps: RunnerDeps) {
     const told = tasks.length
       ? ` ${tasks.length === 1 ? "Your worker was" : "Your workers were"} stopped in the middle of ${tasks.map((t) => `"${clip(t, 200)}"`).join(" and ")}; hand ${tasks.length === 1 ? "it" : "them"} back with work if ${tasks.length === 1 ? "it still needs" : "they still need"} doing.`
       : "";
-    runManager(botId, message + told, itemId, images, null, false)
+    runManager(botId, message + told, itemId, images, null, false, null, null, answerId)
       .catch(crashed)
-      .finally(() => drain(botId));
+      .finally(() => {
+        if (closed) return;
+        if (answerId && !paused.has(botId)) {
+          const waiting = queued(botId);
+          const index = waiting.findIndex((entry) => entry.answerId === answerId);
+          if (index >= 0) {
+            const pending = waiting[index]!;
+            const count = pending.answerRetry?.count ?? 0;
+            if (count < MAX_ANSWER_RETRIES) {
+              const at = Date.now() + (deps.answerRetryMs ?? BLOCKED_RETRY_MS);
+              setQueue(botId, waiting.toSpliced(index, 1, { ...pending, answerRetry: { count: count + 1, at } }));
+            } else {
+              log.append(
+                { type: "queue.changed", botId, queue: waiting.toSpliced(index, 1) },
+                {
+                  type: "item.added",
+                  item: {
+                    kind: "error",
+                    id: deps.newId(),
+                    botId,
+                    at: Date.now(),
+                    text: pending.answerHarness
+                      ? "Chitti couldn't pass your card answer to Astra after retrying. Check the chat before sending it again."
+                      : "Chitti couldn't confirm your card answer reached the bot after retrying. Check the chat before sending it again.",
+                  },
+                },
+              );
+            }
+            if (busy.get(botId)?.status === "failed") settle(botId);
+          }
+        }
+        drain(botId);
+      });
   }
 
   function enter(botId: string, harness: HarnessName, quiet = false): Busy {
@@ -255,7 +356,7 @@ export function createRunner(deps: RunnerDeps) {
 
   function settle(botId: string) {
     const b = busy.get(botId);
-    if (!b || b.manager || b.workers.size || (queued(botId).length && !paused.has(botId))) return;
+    if (!b || b.manager || b.workers.size) return;
     busy.delete(botId);
     if (!paused.has(botId)) deps.leases.releaseAll(botId);
     log.append({ type: "turn.ended", botId, turnId: b.turnId, status: b.status, tokens: b.tokens });
@@ -322,13 +423,16 @@ export function createRunner(deps: RunnerDeps) {
     fresh: boolean,
     reserved: Manager | null = null,
     timing: ReturnType<typeof startReply> | null = null,
+    answerId?: string,
   ): Promise<void> {
     const s = log.state().bots[botId];
     if (!s) return;
     const nowAtStart = Date.now();
     const startedAt = performance.now();
+    const pendingAnswer = answerId ? queued(botId).find((entry) => entry.answerId === answerId) : undefined;
     const managerHarnesses = available.filter((name) => (unavailableUntil[name] ?? 0) <= nowAtStart);
-    const harness = forced ?? pickManager(limits, managerHarnesses, nowAtStart);
+    const harness =
+      forced ?? (harnesses.codex && pendingAnswer?.answerHarness) ?? pickManager(limits, managerHarnesses, nowAtStart);
     const owns = () =>
       reserved
         ? busy.get(botId)?.manager === reserved && !reserved.controller.signal.aborted
@@ -363,7 +467,7 @@ export function createRunner(deps: RunnerDeps) {
     const opened = signalTurn && deps.browser && doesWork ? await deps.browser(botId).catch(() => null) : null;
     if (!owns()) {
       giveUp();
-      if (typeof message === "string") queue(botId, message, itemId, images);
+      if (typeof message === "string" && !answerId) queue(botId, message, itemId, images);
       return;
     }
     const built = typeof message === "string" ? message : message.text(forced !== null || fresh);
@@ -383,6 +487,12 @@ export function createRunner(deps: RunnerDeps) {
     };
     b.manager = manager;
     let accepted = false;
+    let answerAccepted = false;
+    const acceptAnswer = () => {
+      if (!answerId || answerAccepted || closed) return;
+      answerAccepted = true;
+      acknowledgeAnswer(botId, answerId);
+    };
     let labelNext = true;
     const trail = stepTrail(botId, "manager");
     const liveIds = new Map<string, string>();
@@ -413,6 +523,7 @@ export function createRunner(deps: RunnerDeps) {
             : ""),
         ...(harness === "codex" ? { model: "gpt-6-astra" } : {}),
         images,
+        ...(answerId ? { answerId } : {}),
         tools: deps.tools(botId, "manager"),
         browser,
         signal: manager.controller.signal,
@@ -420,6 +531,9 @@ export function createRunner(deps: RunnerDeps) {
       (event) => {
         accepted = true;
         switch (event.type) {
+          case "accepted":
+            acceptAnswer();
+            return;
           case "session": {
             manager.session = event.session;
             if (harness === "codex") {
@@ -478,6 +592,7 @@ export function createRunner(deps: RunnerDeps) {
       error: error instanceof Error ? error.message : String(error),
     }));
 
+    if (result.status === "completed") acceptAnswer();
     b.manager = null;
     b.status = result.status;
     if (result.status !== "failed" && result.session) seen.set(result.session, now);
@@ -497,22 +612,25 @@ export function createRunner(deps: RunnerDeps) {
       signalTurn?.putBack(true);
       const reservation: Manager = { harness: nextForced, session: null, controller: new AbortController() };
       b.manager = reservation;
-      return runManager(botId, message, itemId, images, nextForced, nextFresh, reservation, reply);
+      return runManager(botId, message, itemId, images, nextForced, nextFresh, reservation, reply, answerId);
     };
     if (result.error && LIMIT_ERROR.test(result.error)) {
       markLimited(harness);
     }
-    if (!fresh && session && lostSession(result.error)) {
+    if (!answerAccepted && !fresh && session && lostSession(result.error)) {
       deps.report?.(`${botId}: ${NAMES[harness]} session ${session} is gone (${result.error}); starting a new one`);
       return retry(harness, true);
     }
     if (harness === "claude" && !manager.controller.signal.aborted && workerReady(limits, available, Date.now())) {
       unavailableUntil.claude = Date.now() + BLOCKED_RETRY_MS;
       deps.report?.(`${botId}: Claude failed; continuing with Astra`);
+      if (answerAccepted && pendingAnswer)
+        setQueue(botId, [{ ...pendingAnswer, answerHarness: "codex" }, ...queued(botId)]);
       return retry("codex", false);
     }
     signalTurn?.putBack(false);
     signalTurn?.done();
+    if (pendingAnswer && !answerAccepted) return;
     show(botId, b);
     log.append({
       type: "item.added",
@@ -881,6 +999,8 @@ export function createRunner(deps: RunnerDeps) {
     },
     isPaused: (botId: string) => paused.has(botId),
     stop(botId: string) {
+      clearTimeout(answerRetries.get(botId));
+      answerRetries.delete(botId);
       setQueue(botId, []);
       setHeld(botId, []);
       clearTimeout(holdTimers.get(botId));
@@ -902,6 +1022,9 @@ export function createRunner(deps: RunnerDeps) {
       drain(botId);
     },
     async close() {
+      closed = true;
+      for (const timer of answerRetries.values()) clearTimeout(timer);
+      answerRetries.clear();
       for (const timer of idleTimers.values()) clearTimeout(timer);
       idleTimers.clear();
       for (const timer of holdTimers.values()) clearTimeout(timer);

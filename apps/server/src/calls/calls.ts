@@ -1,4 +1,12 @@
-import type { CallReply, CallSpeaker, Caption, CardAnswer, ChatItem, ChatItemOf, Step } from "@chitti/core/protocol";
+import type {
+  CallReply,
+  CallSpeaker,
+  Caption,
+  CardAnswer,
+  ChatItemOf,
+  QueuedMessage,
+  Step,
+} from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import {
   callPrompt,
@@ -63,9 +71,9 @@ export function createCalls(deps: CallsDeps) {
   }
 
   function finish(a: Active, status: "ended" | "missed" | "declined" | "failed", error?: string) {
-    const current = item(a.botId, a.callId);
+    const current = log.state().bots[a.botId]?.call;
     clear(a);
-    if (current && (current.status === "ringing" || current.status === "live"))
+    if (current?.id === a.callId)
       log.append({ type: "call.ended", botId: a.botId, callId: a.callId, status, ...(error ? { error } : {}) });
     if (a.session && deps.voice && status !== "missed" && status !== "declined")
       deps.voice.stop(a.session).catch(() => {});
@@ -239,7 +247,8 @@ export function createCalls(deps: CallsDeps) {
 
     liveWith(botId: string) {
       const a = byBot(botId);
-      return a && item(botId, a.callId)?.status === "live" ? a.callId : null;
+      const current = log.state().bots[botId]?.call;
+      return a && current?.id === a.callId && current.status === "live" ? a.callId : null;
     },
 
     typed(botId: string, text: string) {
@@ -252,20 +261,32 @@ export function createCalls(deps: CallsDeps) {
 
     cardShown(card: ChatItemOf<"card">) {
       const a = byBot(card.botId);
-      if (!a?.session || !deps.voice || item(card.botId, a.callId)?.status !== "live") return;
+      const current = log.state().bots[card.botId]?.call;
+      if (!a?.session || !deps.voice || current?.id !== a.callId || current.status !== "live") return;
       const note = onCallNote(card.card);
       if (!note) return;
       if (sayYesCard(card.card)) a.pendingYes = card.id;
       deps.voice.note(a.session, note).catch(() => {});
     },
 
-    takesAnswer(botId: string, answered: ChatItem, text: string) {
-      const a = byBot(botId);
-      if (!a?.session || !deps.voice || item(botId, a.callId)?.status !== "live") return false;
-      if (a.pendingYes === answered.id) a.pendingYes = null;
-      deps.voice
-        .note(a.session, `${text} If Sol needs to continue, hand it back to Sol now, then tell him in a few words.`)
-        .catch(() => {});
+    async answerOnCall(botId: string, call: NonNullable<QueuedMessage["call"]>, text: string) {
+      const a = active.get(call.id);
+      const current = log.state().bots[botId]?.call;
+      if (!a?.session || a.botId !== botId || !deps.voice || current?.id !== call.id || current.status !== "live")
+        return false;
+      const result = await deps.voice
+        .note(
+          a.session,
+          call.typed !== undefined
+            ? `He typed this in the chat during the call: ${call.typed}`
+            : `${text} If Sol needs to continue, hand it back to Sol now, then tell him in a few words.`,
+        )
+        .then(
+          () => true,
+          () => false,
+        );
+      if (!result) return false;
+      if (a.pendingYes === call.itemId) a.pendingYes = null;
       return true;
     },
 

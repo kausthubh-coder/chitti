@@ -40,9 +40,11 @@ const botBrowser = await chromium.connectOverCDP(version.webSocketDebuggerUrl);
 const botPage = await botBrowser.contexts()[0].newPage();
 await botPage.goto(`${base}/api/bots/school/page/${saved.path}`);
 await page.goto(`${base}/b/school`);
-await page.locator(".screen img.shot").waitFor({ timeout: 10000 });
-await page.getByRole("button", { name: "Take over", exact: true }).click();
-await page.getByRole("dialog", { name: "You have school's browser" }).waitFor();
+const duo = page.locator(".msg.card").filter({ hasText: "Moodle wants a Duo check." });
+await duo.locator(".screen img.shot").waitFor({ timeout: 10000 });
+await duo.getByRole("button", { name: "Take over", exact: true }).click();
+const takeOver = page.getByRole("dialog", { name: "You have school's browser" });
+await takeOver.waitFor();
 await page.locator(".browser-view .livepage img").waitFor({ timeout: 15000 });
 const target = await botPage.getByRole("button", { name: "Continue", exact: true }).boundingBox();
 const viewport = await botPage.evaluate(() => ({ width: innerWidth, height: innerHeight }));
@@ -53,9 +55,23 @@ await page.mouse.click(
 );
 await botPage.getByRole("button", { name: "Click reached the browser", exact: true }).waitFor();
 await shot("1b-school-take-over");
-await page.getByRole("button", { name: "Give back to school" }).click();
-await page.locator(".note", { hasText: /You had the Mac for \d+:\d\d, then gave it back/ }).waitFor();
-step("school: live browser in the card, take-over click reached Chrome, gave it back and saw the bot resume");
+await takeOver.getByRole("button", { name: "Give back to school" }).click();
+await takeOver.waitFor({ state: "hidden" });
+await duo.waitFor({ state: "hidden" });
+await page.waitForFunction(
+  async () => {
+    const response = await fetch("/api/state");
+    if (!response.ok) return false;
+    const { leases } = await response.json();
+    return leases["browser:school"]?.holder !== "you";
+  },
+  undefined,
+  { polling: 100, timeout: 10000 },
+);
+await page
+  .locator(".msg:not(.me)", { hasText: /Kausthubh took over the screen for \d+ seconds and gave it back/ })
+  .waitFor({ timeout: 15000 });
+step("school: take-over click reached Chrome, Give back released the browser, closed the Duo card and reached school");
 await botPage.close();
 await botBrowser.close();
 

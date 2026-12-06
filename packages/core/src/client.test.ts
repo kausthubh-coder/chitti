@@ -42,7 +42,7 @@ test("after a dropped connection the client resumes from the last event it saw a
   });
   const first = FakeSocket.all[0]!;
   first.open();
-  expect(JSON.parse(first.sent[0]!)).toEqual({ type: "hello", after: 0, catchup: true });
+  expect(JSON.parse(first.sent[0]!)).toEqual({ type: "hello", after: 0, catchup: true, cardLedger: true });
   first.receive({ type: "snapshot", state: { seq: 7, bots: {} } });
   first.close();
   const sent = client.send({ type: "turn.stop", botId: "school" });
@@ -51,7 +51,7 @@ test("after a dropped connection the client resumes from the last event it saw a
   const second = FakeSocket.all[1]!;
   second.open();
   expect(second.sent.map((s) => JSON.parse(s))).toEqual([
-    { type: "hello", after: 7, catchup: true },
+    { type: "hello", after: 7, catchup: true, cardLedger: true },
     { type: "command", commandId: "cmd-1", command: { type: "turn.stop", botId: "school" } },
   ]);
   second.receive({ type: "receipt", receipt: { commandId: "cmd-1", ok: true } });
@@ -116,7 +116,7 @@ test("coming back after missed events shows the server's state in one render, ne
 
   const second = FakeSocket.all[1]!;
   second.open();
-  expect(JSON.parse(second.sent[0]!)).toEqual({ type: "hello", after: 2, catchup: true });
+  expect(JSON.parse(second.sent[0]!)).toEqual({ type: "hello", after: 2, catchup: true, cardLedger: true });
   second.receive({ type: "catchup", events: missed });
 
   expect(renders).toEqual([shown, server]);
@@ -223,11 +223,11 @@ test("the chat he has open is told to the Mac once, again after a reconnect, and
   second.open();
   client.onChat(null);
   expect(first.sent.map((s) => JSON.parse(s))).toEqual([
-    { type: "hello", after: 0, catchup: true },
+    { type: "hello", after: 0, catchup: true, cardLedger: true },
     { type: "presence", botId: "school" },
   ]);
   expect(second.sent.map((s) => JSON.parse(s))).toEqual([
-    { type: "hello", after: 0, catchup: true },
+    { type: "hello", after: 0, catchup: true, cardLedger: true },
     { type: "presence", botId: "school" },
     { type: "presence", botId: null },
   ]);
@@ -295,7 +295,7 @@ test("a command the server closed the socket over fails once and isn't sent agai
   await new Promise((r) => setTimeout(r, 5));
   const second = FakeSocket.all[1]!;
   second.open();
-  expect(second.sent.map((s) => JSON.parse(s))).toEqual([{ type: "hello", after: 0, catchup: true }]);
+  expect(second.sent.map((s) => JSON.parse(s))).toEqual([{ type: "hello", after: 0, catchup: true, cardLedger: true }]);
   client.close();
 });
 
@@ -364,7 +364,13 @@ test("open includes socket, hello and applying state; a warm resume measures fre
 
     at(200);
     client.reconnectNow(true);
-    expect(JSON.parse(socket.sent.at(-1)!)).toEqual({ type: "hello", after: 5, catchup: true, timings: true });
+    expect(JSON.parse(socket.sent.at(-1)!)).toEqual({
+      type: "hello",
+      after: 5,
+      catchup: true,
+      cardLedger: true,
+      timings: true,
+    });
     at(238);
     socket.receive({ type: "catchup", events: [], timings: true });
     expect(reports().slice(5)).toEqual([

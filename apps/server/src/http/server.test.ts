@@ -247,6 +247,53 @@ test("health lists a bot the runner is working on even before its turn shows, so
   chitti.runner.isRunning = isRunning;
 });
 
+test("LegacyClientClearsCard (review): catch-up and live both clear cards for a client without ledger support", async () => {
+  const { port, chitti } = boot();
+  chitti.dispatch("create-writer", { type: "bot.create", id: "writer", about: "", apps: [] });
+  for (const id of ["first", "second"])
+    chitti.log.append({
+      type: "item.added",
+      item: {
+        id,
+        botId: "writer",
+        at: Date.now(),
+        kind: "card",
+        answer: null,
+        card: {
+          type: "blocked",
+          reason: "Confirm the page",
+          screen: "tab",
+          target: null,
+        },
+      },
+    });
+  const seen = chitti.log.state().seq;
+  const answer = (itemId: string) =>
+    chitti.dispatch(`answer-${itemId}`, {
+      type: "card.answer",
+      botId: "writer",
+      itemId,
+      answer: { type: "handled", how: "approved-elsewhere", heldMs: 0 },
+    });
+  expect(answer("first").ok).toBe(true);
+  const app = listen(port, seen);
+  try {
+    await app.ready;
+    expect(answer("second").ok).toBe(true);
+    const events = await app.until(2);
+    const closes = events.flatMap((frame) => {
+      if (frame.type === "snapshot")
+        return frame.state.bots.writer!.items.flatMap((i) => (i.kind === "card" && i.answer ? [i.id] : []));
+      if (frame.type === "event" && frame.event.type === "card.answered") return [frame.event.itemId];
+      if (frame.type === "catchup") return frame.events.flatMap((e) => (e.type === "card.answered" ? [e.itemId] : []));
+      return [];
+    });
+    expect([...new Set(closes)]).toEqual(["first", "second"]);
+  } finally {
+    app.close();
+  }
+});
+
 test("an unauthenticated proxy cannot serve the app when public device sign-in is disabled", async () => {
   const { port } = boot(async () => null);
   const base = `http://127.0.0.1:${port}`;

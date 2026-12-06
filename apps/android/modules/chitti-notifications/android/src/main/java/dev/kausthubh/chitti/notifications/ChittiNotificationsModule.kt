@@ -72,6 +72,10 @@ class ChittiNotificationsModule : Module() {
       appContext.reactContext?.let { ChittiNotifications.showActivity(it, data) }
     }
 
+    Function("cancelAlert") { itemId: String ->
+      appContext.reactContext?.let { ChittiNotifications.cancelAlert(it, itemId) }
+    }
+
     Function("showAlert") { data: Map<String, String> ->
       appContext.reactContext?.let { ChittiNotifications.showAlert(it, data) }
     }

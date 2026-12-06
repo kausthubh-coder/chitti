@@ -4,6 +4,7 @@ import { extname, join } from "node:path";
 import { query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { browserServer, throughShim } from "../browserUse.logic.ts";
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
+import { answerInput } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, claudeToolStep } from "../steps.logic.ts";
 import { parentInstructionFiles } from "./claudeIsolation.logic.ts";
 
@@ -133,13 +134,16 @@ export class ClaudeHarness implements Harness {
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
     if (request.signal.aborted) return { session: request.session ?? "", status: "interrupted", error: null };
     const inbox = new Inbox();
-    inbox.push(await userContent(request.text, request.images));
+    const content = await userContent(answerInput(request), request.images);
+    if (request.signal.aborted) return { session: request.session ?? "", status: "interrupted", error: null };
+    inbox.push(content);
     if (request.session) this.inboxes.set(request.session, inbox);
     const abortController = new AbortController();
     request.signal.addEventListener("abort", () => abortController.abort(), { once: true });
     let session = request.session ?? "";
     const blocks = new Map<string, string>();
     const usage = { lastUsed: 0 };
+    let answerAccepted = false;
     let status: TurnResult["status"] = "failed";
     let error: string | null = null;
     const pinned = request.browser && this.cuaRepl ? browserServer(this.cuaRepl, request.browser.socket) : null;
@@ -188,6 +192,14 @@ export class ClaudeHarness implements Harness {
           session = m.session_id as string;
           if (!request.session || session !== request.session) emit({ type: "session", session });
           if (!this.inboxes.has(session)) this.inboxes.set(session, inbox);
+        }
+        if (
+          request.answerId &&
+          !answerAccepted &&
+          (m.type === "stream_event" || (m.type === "assistant" && !m.error))
+        ) {
+          answerAccepted = true;
+          emit({ type: "accepted" });
         }
         if (m.type === "stream_event") this.onStream(m as never, blocks, usage, emit);
         else if (m.type === "assistant") this.onAssistant(m as never, emit);

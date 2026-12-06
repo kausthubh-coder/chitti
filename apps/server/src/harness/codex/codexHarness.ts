@@ -2,6 +2,7 @@ import type { CallSpeaker } from "@chitti/core/protocol";
 import type { Voice, VoiceEvent, VoiceStart, VoiceThread } from "../../calls/voice.ts";
 import { acceptsBrowserUse, browserServer } from "../browserUse.logic.ts";
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
+import { answerInput } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, codexItemStep } from "../steps.logic.ts";
 import type { CodexHome } from "./codexHome.ts";
 import { CodexRpc, type Notification, type ServerRequest } from "./codexRpc.ts";
@@ -155,6 +156,7 @@ export class CodexHarness implements Harness {
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
     const session = await this.openThread(request, (id) => emit({ type: "session", session: id }));
+    if (request.signal.aborted) return { session, status: "interrupted", error: null };
 
     const finished = new Promise<TurnResult>((resolve) => {
       this.active.set(session, {
@@ -182,7 +184,7 @@ export class CodexHarness implements Harness {
         .request("turn/steer", {
           threadId: session,
           expectedTurnId: turnId,
-          input: codexInput(request.text, request.images),
+          input: codexInput(answerInput(request), request.images),
         })
         .then(
           () => true,
@@ -190,6 +192,7 @@ export class CodexHarness implements Harness {
         );
       if (!steered && turn) turn.turnId = null;
       if (steered) {
+        if (request.answerId) emit({ type: "accepted" });
         const result = await finished;
         request.signal.removeEventListener("abort", abort);
         return result;
@@ -198,8 +201,9 @@ export class CodexHarness implements Harness {
     try {
       const started = await this.rpc.request<{ turn: { id: string } }>("turn/start", {
         threadId: session,
-        input: codexInput(request.text, request.images),
+        input: codexInput(answerInput(request), request.images),
       });
+      if (request.answerId) emit({ type: "accepted" });
       const turn = this.active.get(session);
       if (turn) turn.turnId ??= started.turn.id;
       if (request.signal.aborted) abort();
