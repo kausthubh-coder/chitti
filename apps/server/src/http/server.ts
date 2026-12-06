@@ -10,7 +10,10 @@ import {
   type ChittiEvent,
   ClientMessage,
   Command,
+  DEVICE_REMOVED_CODE,
+  DEVICE_SIGN_IN_PATH,
   ForgetPasskeyRequest,
+  NATIVE_DEVICE_HEADER,
   NewLogin,
   PhoneResult,
   PhoneSignals,
@@ -22,6 +25,7 @@ import {
 } from "@chitti/core/protocol";
 import type { Server, ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
+import { executorState } from "../connections/catalog.logic.ts";
 import {
   AddAccountRequest,
   AddServerRequest,
@@ -31,14 +35,31 @@ import {
   completeAccount,
   connectionsView,
 } from "../connections/view.ts";
+import { deviceAuth } from "../devices/deviceAuth.ts";
+import type { DeviceStore } from "../devices/deviceStore.ts";
+import { nativeDeviceAuth } from "../devices/nativeDeviceAuth.ts";
+import { authenticationRateLimited, deviceIp, deviceRateLimit } from "../devices/rateLimit.ts";
 import { forgetPasskey, signInsView, signOut } from "../logins/sitesView.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
+import { TAILSCALE_LOGIN } from "./whoIs.logic.ts";
 import { ACCESS_ASSERTION, type AccessWhoIs, type WhoIs } from "./whoIs.ts";
 
 export const REPLAY_LIMIT = 500;
-const MAX_ACCESS_SOCKET_MS = 60 * 60 * 1000;
+const MAX_PUBLIC_SOCKET_MS = 60 * 60 * 1000;
+const CONNECTIONS_CALLBACK = "/api/connections/callback";
+const KRIYAN_CALLBACK = "/api/kriyan/callback";
+const PHONE_REQUESTS = "/api/phone/requests";
+const UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/;
+const OAUTH_STATE_MS = 10 * 60_000;
 
-type ChittiData = { kind: "chitti"; route: TimingRoute; ready: boolean; timings: boolean; unsubscribe: (() => void)[] };
+type ChittiData = {
+  nativeDeviceId?: string;
+  kind: "chitti";
+  route: TimingRoute;
+  ready: boolean;
+  timings: boolean;
+  unsubscribe: (() => void)[];
+};
 type VncData = { kind: "vnc"; tcp: TcpSocket | null; queue: Buffer[] };
 type BrowserData = {
   kind: "browser";
@@ -47,13 +68,24 @@ type BrowserData = {
   stream: ReturnType<Chitti["watchBrowser"]> | null;
 };
 type SocketData = (ChittiData | VncData | BrowserData) & {
-  accessExpiresAt?: number;
-  accessExpiryTimer?: ReturnType<typeof setTimeout>;
+  deviceId?: string;
+  authorizationExpiresAt?: number;
+  authorizationTimer?: ReturnType<typeof setTimeout>;
 };
 type Socket = ServerWebSocket<SocketData>;
+type Identity = NonNullable<Awaited<ReturnType<WhoIs>>>;
+type PublicSession = {
+  identity: Identity;
+  origin: string;
+  email: string;
+  deviceId: string;
+  expiresAt: number;
+  cookie: string | null;
+  native: boolean;
+};
 
-function closeExpiredAccessSocket(ws: Socket) {
-  ws.close(4401, "Access session expired");
+function closeExpiredPublicSocket(ws: Socket) {
+  ws.close(4401, "Session expired");
 }
 
 function legacyClose(event: ChittiEvent): ChittiEvent {
@@ -69,20 +101,65 @@ export function startHttp(opts: {
   version: string;
   chitti: Chitti;
   whoIs: WhoIs;
-  access?: { publicHost: string; whoIs: AccessWhoIs } | null;
+  publicIngress?: { devices: DeviceStore; access: AccessWhoIs | null } | null;
 }) {
-  const { chitti } = opts;
+  const { chitti, publicIngress } = opts;
+  const devices = publicIngress?.devices;
+  const auth = devices ? deviceAuth(devices) : null;
+  const nativeAuth = devices
+    ? nativeDeviceAuth(devices, (id) => closeDeviceSockets(id, 4401, "Session replaced"))
+    : null;
+  const rateLimit = deviceRateLimit();
+  const invalidEnrollmentLimit = deviceRateLimit();
+  const deviceSockets = new Map<string, Set<Socket>>();
+
+  function closeDeviceSockets(id: string, code = DEVICE_REMOVED_CODE, reason = "Device removed") {
+    const sockets = deviceSockets.get(id);
+    deviceSockets.delete(id);
+    for (const ws of sockets ?? []) ws.close(code, reason);
+  }
+  const publicOAuth = new Map<string, { deviceId: string; email: string; expiresAt: number }>();
+
+  function oauthKey(path: string, state: string) {
+    return `${path}:${path === CONNECTIONS_CALLBACK ? executorState(state) : state}`;
+  }
+
+  function startPublicOAuth(path: string, authorizationUrl: string, session: PublicSession) {
+    const state = new URL(authorizationUrl).searchParams.get("state");
+    if (!state) return false;
+    const now = Date.now();
+    for (const [key, pending] of publicOAuth) if (pending.expiresAt <= now) publicOAuth.delete(key);
+    publicOAuth.set(oauthKey(path, state), {
+      deviceId: session.deviceId,
+      email: session.email,
+      expiresAt: now + OAUTH_STATE_MS,
+    });
+    return true;
+  }
+
   const send = (ws: ServerWebSocket<ChittiData>, message: ServerMessage) => ws.send(JSON.stringify(message), true);
-  const dispatchFromClient = (commandId: string, command: Command, timings = false): Receipt =>
-    command.type === "card.answer" && command.answer.type === "secret"
-      ? { commandId, ok: false, error: "A sign-in card is answered through its private form." }
-      : chitti.dispatch(
-          commandId,
-          command.type === "card.answer" && commandId.startsWith("notif-")
-            ? { ...command, via: "notification" }
-            : command,
-          timings,
-        );
+  function unregisterPhone(id: string) {
+    if (chitti.log.state().devices[id]) chitti.dispatch(crypto.randomUUID(), { type: "device.remove", deviceId: id });
+  }
+
+  for (const { id } of devices?.removedNativeIds() ?? []) unregisterPhone(id);
+
+  function dispatchFromClient(commandId: string, command: Command, timings = false, nativeDeviceId?: string): Receipt {
+    if (command.type === "card.answer" && command.answer.type === "secret")
+      return { commandId, ok: false, error: "A sign-in card is answered through its private form." };
+    if (nativeDeviceId && !devices?.has(nativeDeviceId)) return { commandId, ok: false, error: "device_removed" };
+    if (
+      command.type === "device.register" &&
+      ((nativeDeviceId && (command.device.id !== nativeDeviceId || command.device.platform !== "android")) ||
+        devices?.wasRemovedNative(command.device.id))
+    )
+      return { commandId, ok: false, error: "Register push using the enrolled Android device ID." };
+    return chitti.dispatch(
+      commandId,
+      command.type === "card.answer" && commandId.startsWith("notif-") ? { ...command, via: "notification" } : command,
+      timings,
+    );
+  }
 
   function onChittiMessage(ws: ServerWebSocket<ChittiData>, raw: string | Buffer) {
     let json: unknown;
@@ -160,15 +237,22 @@ export function startHttp(opts: {
       if (ws.data.timings) chitti.ledger.addTimings(parsed, ws.data.route);
       return;
     }
-    send(ws, { type: "receipt", receipt: dispatchFromClient(parsed.commandId, parsed.command, ws.data.timings) });
+    send(ws, {
+      type: "receipt",
+      receipt: dispatchFromClient(parsed.commandId, parsed.command, ws.data.timings, ws.data.nativeDeviceId),
+    });
   }
 
+  const tailnetOnly = () => new Response("Chitti only answers to you on the tailnet.", { status: 403 });
   async function route(
     req: Request,
     server: Server<SocketData>,
     url: URL,
-    access?: { user: string; route: TimingRoute; origin: string; expiresAt: number },
+    verified?: Identity,
+    publicSession?: PublicSession,
   ) {
+    if (url.pathname.startsWith("/api/") && !apiOriginAllowed(req, url.pathname, publicSession?.origin))
+      return forbiddenApi();
     if (url.pathname === "/mcp") {
       server.timeout(req, 0);
       return chitti.gateway.handle(req);
@@ -184,7 +268,7 @@ export function startHttp(opts: {
         .map((b) => b.bot.id);
       return Response.json({ ok: true, version: opts.version, seq: state.seq, busy });
     }
-    if (url.pathname === "/api/kriyan/callback") {
+    if (url.pathname === KRIYAN_CALLBACK && req.method === "GET") {
       const p = url.searchParams;
       const failed = chitti.kriyanAuth
         ? await chitti.kriyanAuth.complete(p.get("state"), p.get("code"), p.get("error"))
@@ -198,21 +282,76 @@ export function startHttp(opts: {
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
     }
-    const isApi =
-      url.pathname.startsWith("/api/") ||
-      url.pathname === "/ws" ||
-      url.pathname === "/vnc" ||
-      url.pathname.startsWith("/browser/");
-    const identity = access ?? (isApi ? await opts.whoIs(req, server.requestIP(req)) : null);
-    if (isApi && !identity) return new Response("Chitti only answers to you on the tailnet.", { status: 403 });
+    const isApi = isPrivateApi(url.pathname);
+    const identity =
+      publicSession?.identity ?? verified ?? (isApi ? await opts.whoIs(req, server.requestIP(req)) : null);
+    if (isApi && !identity) return tailnetOnly();
+    if (url.pathname === PHONE_REQUESTS || (req.method === "POST" && UPLOAD_PATH.test(url.pathname))) {
+      const site = req.headers.get("sec-fetch-site");
+      const legacyAndroid =
+        (identity?.route === "tailscale" || identity?.route === "local") &&
+        /^(?:okhttp|Dalvik)\//.test(req.headers.get("user-agent") ?? "");
+      const native =
+        site === null &&
+        !req.headers.has("origin") &&
+        !req.headers.has("cookie") &&
+        (publicSession?.native || legacyAndroid);
+      if (site !== "same-origin" && !native && req.headers.get("x-chitti") !== "1") return forbiddenApi();
+    } else if (
+      isApi &&
+      req.method !== "GET" &&
+      req.method !== "HEAD" &&
+      req.method !== "OPTIONS" &&
+      !hasJsonContentType(req)
+    )
+      return forbiddenApi();
+    if (devices && url.pathname === "/api/devices") {
+      const canEnroll = identity?.route === "tailscale" || identity?.route === "local";
+      if (req.method === "GET")
+        return Response.json(
+          { canEnroll, devices: devices.list(publicSession?.email, publicSession?.deviceId) },
+          { headers: NO_STORE },
+        );
+      if (req.method === "POST") {
+        if (!canEnroll) return new Response("Forbidden", { status: 403, headers: NO_STORE });
+        const form = await privateForm(req);
+        if (form instanceof Response) return form;
+        const { code, expiresAt } = devices.issueCode();
+        return Response.json(
+          { code, expiresAt, url: `https://${devices.rpId}${DEVICE_SIGN_IN_PATH}#code=${code}` },
+          {
+            status: 201,
+            headers: NO_STORE,
+          },
+        );
+      }
+    }
+    const device = /^\/api\/devices\/([0-9a-f-]{36})$/.exec(url.pathname);
+    if (devices && device && req.method === "DELETE") {
+      const form = await privateForm(req, publicSession?.origin);
+      if (form instanceof Response) return form;
+      const id = device[1]!;
+      const removed = devices.remove(id, publicSession?.email);
+      if (!removed) return new Response(null, { status: 404, headers: NO_STORE });
+      closeDeviceSockets(id);
+      if (removed.kind === "android") unregisterPhone(id);
+      return new Response(null, { status: 204, headers: NO_STORE });
+    }
+    const socketAuth = publicSession && {
+      deviceId: publicSession.deviceId,
+      authorizationExpiresAt: publicSession.expiresAt,
+    };
+    const socketHeaders = publicSession ? new Headers(NO_STORE) : undefined;
+    if (publicSession?.cookie) socketHeaders?.set("set-cookie", publicSession.cookie);
     const browserSocket = /^\/browser\/([a-z][a-z0-9-]*)$/.exec(url.pathname);
     if (browserSocket) {
-      if (!sameOrigin(req, access?.origin)) return new Response("Forbidden", { status: 403 });
+      if (!sameOrigin(req, publicSession?.origin)) return new Response("Forbidden", { status: 403 });
       if (!chitti.log.state().bots[browserSocket[1]!]) return new Response("no such bot", { status: 404 });
       const width = Math.round(Math.min(1440, Math.max(320, Number(url.searchParams.get("width")) || 640)));
       if (
         server.upgrade(req, {
-          data: { kind: "browser", botId: browserSocket[1]!, width, stream: null, accessExpiresAt: access?.expiresAt },
+          data: { kind: "browser", botId: browserSocket[1]!, width, stream: null, ...socketAuth },
+          headers: socketHeaders,
         })
       )
         return undefined;
@@ -230,24 +369,27 @@ export function startHttp(opts: {
       }
     }
     if (url.pathname === "/ws") {
+      if (!sameOrigin(req, publicSession?.origin)) return new Response("Forbidden", { status: 403 });
       if (
         server.upgrade(req, {
           data: {
             kind: "chitti",
             route: identity!.route,
+            nativeDeviceId: publicSession?.native ? publicSession.deviceId : undefined,
             ready: false,
             timings: false,
             unsubscribe: [],
-            accessExpiresAt: access?.expiresAt,
+            ...socketAuth,
           },
+          headers: socketHeaders,
         })
       )
         return undefined;
       return new Response("expected a websocket", { status: 400 });
     }
     if (url.pathname === "/vnc") {
-      if (!sameOrigin(req, access?.origin)) return new Response("Forbidden", { status: 403 });
-      if (server.upgrade(req, { data: { kind: "vnc", tcp: null, queue: [], accessExpiresAt: access?.expiresAt } }))
+      if (!sameOrigin(req, publicSession?.origin)) return new Response("Forbidden", { status: 403 });
+      if (server.upgrade(req, { data: { kind: "vnc", tcp: null, queue: [], ...socketAuth }, headers: socketHeaders }))
         return undefined;
       return new Response("expected a websocket", { status: 400 });
     }
@@ -290,13 +432,13 @@ export function startHttp(opts: {
     }
     const page = /^\/api\/bots\/([a-z][a-z0-9-]*)\/page\/(.+)$/.exec(url.pathname);
     if (page && req.method === "GET") return chitti.page(page[1]!, page[2]!);
-    const upload = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/.exec(url.pathname);
+    const upload = UPLOAD_PATH.exec(url.pathname);
     if (upload && req.method === "POST") {
       const saved = await chitti.saveFile(upload[1]!, url.searchParams.get("name") ?? "file", await req.arrayBuffer());
       return saved ? Response.json(saved) : new Response("no such bot", { status: 404 });
     }
     if (url.pathname === "/api/sign-in/secret" && req.method === "POST") {
-      const form = await privateForm(req, access?.origin);
+      const form = await privateForm(req, publicSession?.origin);
       if (form instanceof Response) return form;
       const input = SecretSubmission.safeParse(form);
       if (!input.success)
@@ -306,7 +448,7 @@ export function startHttp(opts: {
     }
     if (url.pathname === "/api/sign-ins") return Response.json(await signInsView(chitti), { headers: NO_STORE });
     if (url.pathname === "/api/sign-ins/sign-out" && req.method === "POST") {
-      const form = await privateForm(req, access?.origin);
+      const form = await privateForm(req, publicSession?.origin);
       if (form instanceof Response) return form;
       const input = SignOutRequest.safeParse(form);
       if (!input.success)
@@ -315,7 +457,7 @@ export function startHttp(opts: {
       return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
     }
     if (url.pathname === "/api/sign-ins/forget-passkey" && req.method === "POST") {
-      const form = await privateForm(req, access?.origin);
+      const form = await privateForm(req, publicSession?.origin);
       if (form instanceof Response) return form;
       const input = ForgetPasskeyRequest.safeParse(form);
       if (!input.success)
@@ -324,7 +466,7 @@ export function startHttp(opts: {
       return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
     }
     if (url.pathname === "/api/logins" && req.method === "POST") {
-      const form = await privateForm(req, access?.origin);
+      const form = await privateForm(req, publicSession?.origin);
       if (form instanceof Response) return form;
       const input = NewLogin.safeParse(form);
       if (!input.success)
@@ -333,7 +475,8 @@ export function startHttp(opts: {
       return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
     }
     if (url.pathname === "/api/calls" && req.method === "POST") {
-      if (!sameOrigin(req, access?.origin)) return Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
+      if (!sameOrigin(req, publicSession?.origin))
+        return Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
       const offer = CallOffer.safeParse(await req.json().catch(() => null));
       if (!offer.success) return Response.json({ ok: false, error: "bad call offer" }, { status: 400 });
       const reply = await chitti.call(offer.data.botId, offer.data.sdp);
@@ -341,7 +484,8 @@ export function startHttp(opts: {
     }
     const callAction = /^\/api\/calls\/([0-9a-f-]{8,64})\/(answer|connected)$/.exec(url.pathname);
     if (callAction && req.method === "POST") {
-      if (!sameOrigin(req, access?.origin)) return Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
+      if (!sameOrigin(req, publicSession?.origin))
+        return Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
       const callId = callAction[1]!;
       if (callAction[2] === "connected") return Response.json({ ok: await chitti.callConnected(callId) });
       const answer = CallAnswer.safeParse(await req.json().catch(() => null));
@@ -354,12 +498,19 @@ export function startHttp(opts: {
       const command = Command.safeParse(body.command);
       if (!command.success || !body.commandId)
         return Response.json({ ok: false, error: "bad command" }, { status: 400 });
-      return Response.json(dispatchFromClient(body.commandId, command.data));
+      return Response.json(
+        dispatchFromClient(
+          body.commandId,
+          command.data,
+          false,
+          publicSession?.native ? publicSession.deviceId : undefined,
+        ),
+      );
     }
-    if (url.pathname === "/api/phone/requests") {
+    if (url.pathname === PHONE_REQUESTS && req.method === "GET") {
       const device = url.searchParams.get("device");
       if (!device) return Response.json({ error: "which device?" }, { status: 400 });
-      return Response.json(chitti.phone.pull(device));
+      return Response.json(chitti.phone.pull(device), { headers: NO_STORE });
     }
     if (url.pathname === "/api/phone/signals" && req.method === "POST") {
       const posted = PhoneSignals.safeParse(await req.json().catch(() => null));
@@ -392,7 +543,7 @@ export function startHttp(opts: {
       });
     }
     if (url.pathname === "/api/connections") return Response.json(await connectionsView(chitti));
-    if (url.pathname === "/api/connections/callback") {
+    if (url.pathname === CONNECTIONS_CALLBACK && req.method === "GET") {
       const p = url.searchParams;
       const done = await completeAccount(chitti, p.get("state"), p.get("code"), p.get("error"));
       return new Response(accountPage(done), { headers: { "content-type": "text/html; charset=utf-8" } });
@@ -404,7 +555,15 @@ export function startHttp(opts: {
           { error: "Name it with lowercase letters, digits or dashes, like school or work-2." },
           { status: 400 },
         );
-      return Response.json(await addAccount(chitti, request.data, publicOrigin(req, url, access?.origin)));
+      const done = await addAccount(chitti, request.data, publicOrigin(req, url, publicSession?.origin));
+      if (
+        publicSession &&
+        "url" in done &&
+        done.url &&
+        !startPublicOAuth(CONNECTIONS_CALLBACK, done.url, publicSession)
+      )
+        return Response.json({ error: "The provider didn't return a sign-in state." });
+      return Response.json(done);
     }
     if (url.pathname === "/api/connections/servers" && req.method === "POST") {
       const request = AddServerRequest.safeParse(await req.json().catch(() => null));
@@ -413,14 +572,25 @@ export function startHttp(opts: {
           { error: "Paste the server's https address, like https://mcp.example.com/mcp." },
           { status: 400 },
         );
-      return Response.json(await addServer(chitti, request.data, publicOrigin(req, url, access?.origin)));
+      const done = await addServer(chitti, request.data, publicOrigin(req, url, publicSession?.origin));
+      if (
+        publicSession &&
+        "url" in done &&
+        done.url &&
+        !startPublicOAuth(CONNECTIONS_CALLBACK, done.url, publicSession)
+      )
+        return Response.json({ error: "The provider didn't return a sign-in state." });
+      return Response.json(done);
     }
     if (url.pathname === "/api/kriyan/connect" && req.method === "POST") {
       if (!chitti.kriyanAuth) return Response.json({ error: "kriyan isn't set up here" });
       try {
-        return Response.json({
-          url: await chitti.kriyanAuth.connectUrl(`${publicOrigin(req, url)}/api/kriyan/callback`),
-        });
+        const link = await chitti.kriyanAuth.connectUrl(
+          `${publicOrigin(req, url, publicSession?.origin)}${KRIYAN_CALLBACK}`,
+        );
+        if (publicSession && !startPublicOAuth(KRIYAN_CALLBACK, link, publicSession))
+          return Response.json({ error: "The provider didn't return a sign-in state." });
+        return Response.json({ url: link });
       } catch (error) {
         return Response.json({ error: error instanceof Error ? error.message : String(error) });
       }
@@ -437,40 +607,154 @@ export function startHttp(opts: {
     idleTimeout: 120,
     async fetch(req, server) {
       const url = new URL(req.url);
-      const access = opts.access;
-      if (!access) return route(req, server, url);
-
+      const peer = server.requestIP(req);
+      const origin = devices ? `https://${devices.rpId}` : null;
       const hostname = req.headers
         .get("host")
         ?.toLowerCase()
         .replace(/(?::[0-9]+)?$/, "")
         .replace(/\.$/, "");
-      if (hostname !== access.publicHost && !req.headers.has(ACCESS_ASSERTION)) return route(req, server, url);
+      const marked = origin !== null && req.headers.get("x-chitti-public-origin") === origin;
+      const publicHost = devices !== undefined && hostname === devices.rpId;
+      const asserted = req.headers.has(ACCESS_ASSERTION);
+      if (!marked && !publicHost && !asserted) {
+        const identity = await opts.whoIs(req, peer);
+        if (identity && (!publicIngress || identity.route === "tailscale" || identity.route === "local"))
+          return route(req, server, url, identity);
+        const directLocal =
+          peer?.address === "127.0.0.1" &&
+          (hostname === "127.0.0.1" || hostname === "localhost") &&
+          !req.headers.has("x-forwarded-proto");
+        if (directLocal && privateIngressRoute(url.pathname)) return route(req, server, url);
+      }
+      if (!publicIngress && !asserted && isPrivateApi(url.pathname)) return tailnetOnly();
       const forbidden = () => new Response("Forbidden", { status: 403, headers: NO_STORE });
-      if (hostname !== access.publicHost || privateIngressRoute(url.pathname)) return forbidden();
-      const identity = await access.whoIs(req, server.requestIP(req));
-      if (!identity) return forbidden();
+      if (
+        !publicIngress ||
+        !devices ||
+        !auth ||
+        !nativeAuth ||
+        !origin ||
+        (privateIngressRoute(url.pathname) &&
+          !(url.pathname === KRIYAN_CALLBACK && req.method === "GET") &&
+          !(url.pathname === "/api/kriyan/connect" && req.method === "POST")) ||
+        (asserted && !marked && !publicHost)
+      )
+        return forbidden();
+      const access = publicIngress.access ? await publicIngress.access(req, peer) : null;
+      if (publicIngress.access && !access) return forbidden();
 
-      const origin = `https://${access.publicHost}`;
       const browserOrigin = req.headers.get("origin");
       const safeRead = req.method === "GET" || req.method === "HEAD";
       const socket = url.pathname === "/ws" || url.pathname === "/vnc" || url.pathname.startsWith("/browser/");
-      if ((browserOrigin !== null || !safeRead || socket) && browserOrigin !== origin) return forbidden();
+      const nativeRequest = nativeAuth.paths.has(url.pathname);
+      const nativeToken = req.headers.get(NATIVE_DEVICE_HEADER);
+      if (browserOrigin !== null && browserOrigin !== origin) return forbidden();
+      if (url.pathname.startsWith("/api/") && !apiOriginAllowed(req, url.pathname, origin)) return forbiddenApi();
+      if (browserOrigin === null && (!safeRead || socket) && !nativeRequest && nativeToken === null) return forbidden();
+
+      if (safeRead && (url.pathname === DEVICE_SIGN_IN_PATH || url.pathname.startsWith("/device-assets/")))
+        return serveDeviceSignIn(opts.webDist, url.pathname);
+      const email = access?.user.toLowerCase() ?? "";
+      if (req.method === "GET" && (url.pathname === CONNECTIONS_CALLBACK || url.pathname === KRIYAN_CALLBACK)) {
+        const state = url.searchParams.get("state");
+        if (!state) return forbidden();
+        const key = oauthKey(url.pathname, state);
+        const pending = publicOAuth.get(key);
+        if (!pending || pending.email !== email || pending.expiresAt <= Date.now() || !devices.has(pending.deviceId))
+          return forbidden();
+        publicOAuth.delete(key);
+        const code = url.searchParams.get("code");
+        const error = url.searchParams.get("error");
+        if (url.pathname === CONNECTIONS_CALLBACK) {
+          await completeAccount(chitti, state, code, error);
+        } else if (chitti.kriyanAuth && !(await chitti.kriyanAuth.complete(state, code, error))) {
+          chitti.signedInElsewhere("/oauth/authorize");
+        }
+        return new Response(null, {
+          status: 303,
+          headers: { ...NO_STORE, location: "/connections", "referrer-policy": "no-referrer" },
+        });
+      }
+      if (nativeRequest || auth.paths.has(url.pathname)) {
+        if (req.method !== "POST") return new Response(null, { status: 405, headers: NO_STORE });
+        const fromWorker = marked && peer?.address === "127.0.0.1" && !req.headers.has(TAILSCALE_LOGIN);
+        const ip = deviceIp(fromWorker ? req.headers.get("x-chitti-client-ip") : null, peer?.address ?? "");
+        const enrolling = auth.enrollmentPaths.has(url.pathname) || url.pathname === nativeAuth.enrollmentPath;
+        const retryAfter = enrolling ? null : rateLimit(ip);
+        if (retryAfter !== null) return authenticationRateLimited(retryAfter);
+        const limit = {
+          ip,
+          invalid(response: Response) {
+            const retry = enrolling ? invalidEnrollmentLimit(ip) : null;
+            return retry === null ? response : authenticationRateLimited(retry);
+          },
+        };
+        if (nativeRequest) {
+          if (req.headers.has("authorization") || !hasJsonContentType(req)) return forbidden();
+          const form = await readForm(req);
+          return form instanceof Response ? form : nativeAuth.respond(url.pathname, email, form, limit);
+        }
+        if (!hasJsonContentType(req)) return forbidden();
+        const form = await privateForm(req, origin);
+        return form instanceof Response ? form : auth.respond(url.pathname, email, form, limit);
+      }
       const now = Date.now();
-      const expiresAt = Math.min(identity.exp * 1000, now + MAX_ACCESS_SOCKET_MS);
-      if (socket && expiresAt <= now) return forbidden();
-      const response = await route(req, server, url, { ...identity, origin, expiresAt });
-      if (response && !url.pathname.startsWith("/assets/")) response.headers.set("cache-control", "no-store");
+      const authorizationExpiresAt = Math.min(access ? access.exp * 1_000 : Infinity, now + MAX_PUBLIC_SOCKET_MS);
+      if (socket && authorizationExpiresAt <= now) return forbidden();
+      const session = devices.session(req.headers.get("cookie") ?? "", nativeToken, email);
+      if (!session.deviceId) {
+        if (nativeToken !== null)
+          return Response.json(
+            { error: session.removed ? "device_removed" : "session_expired" },
+            { status: 401, headers: NO_STORE },
+          );
+        if (
+          safeRead &&
+          req.headers.get("sec-fetch-mode") === "navigate" &&
+          !socket &&
+          url.pathname !== "/api" &&
+          !url.pathname.startsWith("/api/")
+        ) {
+          const next = new URLSearchParams({ next: url.pathname + url.search });
+          if (session.removed) next.set("removed", "1");
+          return new Response(null, {
+            status: 303,
+            headers: { ...NO_STORE, location: `${DEVICE_SIGN_IN_PATH}?${next}` },
+          });
+        }
+        return new Response("Sign in to Chitti.", { status: 401, headers: NO_STORE });
+      }
+      const response = await route(req, server, url, undefined, {
+        deviceId: session.deviceId,
+        cookie: session.cookie,
+        native: nativeToken !== null,
+        identity: access ?? { user: "you", route: "public" },
+        email,
+        origin,
+        expiresAt: Math.min(session.expiresAt, authorizationExpiresAt),
+      });
+      if (response) {
+        response.headers.set("cache-control", "no-store");
+        if (session.cookie) response.headers.append("set-cookie", session.cookie);
+      }
       return response;
     },
     websocket: {
       maxPayloadLength: 16 << 20,
       perMessageDeflate: true,
       open(ws: Socket) {
-        if (ws.data.accessExpiresAt !== undefined) {
-          const remaining = ws.data.accessExpiresAt - Date.now();
-          if (remaining <= 0) return closeExpiredAccessSocket(ws);
-          ws.data.accessExpiryTimer = setTimeout(() => closeExpiredAccessSocket(ws), remaining);
+        const { deviceId } = ws.data;
+        if (deviceId) {
+          if (!devices?.has(deviceId)) return ws.close(DEVICE_REMOVED_CODE, "Device removed");
+          const sockets = deviceSockets.get(deviceId) ?? new Set<Socket>();
+          sockets.add(ws);
+          deviceSockets.set(deviceId, sockets);
+        }
+        if (ws.data.authorizationExpiresAt !== undefined) {
+          const remaining = ws.data.authorizationExpiresAt - Date.now();
+          if (remaining <= 0) return closeExpiredPublicSocket(ws);
+          ws.data.authorizationTimer = setTimeout(() => closeExpiredPublicSocket(ws), remaining);
         }
         if (ws.data.kind === "browser") {
           ws.data.stream = chitti.watchBrowser(ws.data.botId, ws.data.width, (message) => {
@@ -494,8 +778,9 @@ export function startHttp(opts: {
         tcp.on("close", () => ws.close());
       },
       message(ws: Socket, raw) {
-        if (ws.data.accessExpiresAt !== undefined && Date.now() >= ws.data.accessExpiresAt)
-          return closeExpiredAccessSocket(ws);
+        if (ws.data.deviceId && !deviceSockets.get(ws.data.deviceId)?.has(ws)) return;
+        if (ws.data.authorizationExpiresAt !== undefined && Date.now() >= ws.data.authorizationExpiresAt)
+          return closeExpiredPublicSocket(ws);
         if (ws.data.kind === "browser") {
           let value: unknown;
           try {
@@ -517,7 +802,12 @@ export function startHttp(opts: {
         if (ws.data.kind === "vnc") ws.data.tcp?.resume();
       },
       close(ws: Socket) {
-        clearTimeout(ws.data.accessExpiryTimer);
+        const { deviceId } = ws.data;
+        if (deviceId) {
+          const sockets = deviceSockets.get(deviceId);
+          if (sockets?.delete(ws) && !sockets.size) deviceSockets.delete(deviceId);
+        }
+        clearTimeout(ws.data.authorizationTimer);
         if (ws.data.kind === "browser") ws.data.stream?.close();
         else if (ws.data.kind === "vnc") ws.data.tcp?.destroy();
         else {
@@ -531,25 +821,80 @@ export function startHttp(opts: {
 
 const NO_STORE = { "cache-control": "no-store" };
 
+function serveDeviceSignIn(dist: string, path: string) {
+  const file =
+    path === DEVICE_SIGN_IN_PATH
+      ? "device-sign-in.html"
+      : /^\/device-assets\/[a-zA-Z0-9_.-]+\.(?:css|js|woff2?)$/.test(path)
+        ? path
+        : null;
+  if (!file || !existsSync(join(dist, file))) return new Response(null, { status: 404, headers: NO_STORE });
+  return new Response(Bun.file(join(dist, file)), {
+    headers: {
+      ...NO_STORE,
+      "content-security-policy":
+        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+function isPrivateApi(path: string) {
+  return path.startsWith("/api/") || path === "/ws" || path === "/vnc" || path.startsWith("/browser/");
+}
+
 function privateIngressRoute(path: string) {
   return (
     path === "/mcp" ||
     path.startsWith("/mcp/") ||
     path === "/api/health" ||
     path === "/api/kriyan/connect" ||
-    path === "/api/kriyan/callback" ||
+    path === KRIYAN_CALLBACK ||
     /^\/api\/browsers\/[^/]+\/cdp(?:\/|$)/.test(path)
   );
+}
+
+function forbiddenApi() {
+  return Response.json({ ok: false, error: "Forbidden" }, { status: 403, headers: NO_STORE });
+}
+
+function apiOriginAllowed(req: Request, path: string, origin?: string) {
+  if (!sameOrigin(req, origin)) return false;
+  if (req.method === "GET" && (path === CONNECTIONS_CALLBACK || path === KRIYAN_CALLBACK)) return true;
+  const site = req.headers.get("sec-fetch-site");
+  return site !== "cross-site" && site !== "same-site";
+}
+
+function hasJsonContentType(req: Request) {
+  return req.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() === "application/json";
 }
 
 async function privateForm(req: Request, origin?: string): Promise<unknown> {
   if (req.headers.get("x-chitti") !== "1" || !sameOrigin(req, origin) || req.headers.get("authorization"))
     return Response.json({ ok: false, error: "Forbidden" }, { status: 403, headers: NO_STORE });
-  if (Number(req.headers.get("content-length") ?? 0) > 16384)
-    return Response.json({ ok: false, error: "Form too large" }, { status: 413, headers: NO_STORE });
-  const raw = await req.text();
-  if (raw.length > 16384)
-    return Response.json({ ok: false, error: "Form too large" }, { status: 413, headers: NO_STORE });
+  return readForm(req);
+}
+
+async function readForm(req: Request): Promise<unknown> {
+  const limit = 16_384;
+  const tooLarge = () => Response.json({ ok: false, error: "Form too large" }, { status: 413, headers: NO_STORE });
+  if (Number(req.headers.get("content-length") ?? 0) > limit) return tooLarge();
+  if (!req.body) return null;
+  const bytes = new Uint8Array(limit);
+  const reader = req.body.getReader();
+  let end = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (end + value.length > limit) {
+      await reader.cancel();
+      return tooLarge();
+    }
+    bytes.set(value, end);
+    end += value.length;
+  }
+  const raw = new TextDecoder().decode(bytes.subarray(0, end));
   try {
     return JSON.parse(raw);
   } catch {
@@ -559,10 +904,15 @@ async function privateForm(req: Request, origin?: string): Promise<unknown> {
 
 function sameOrigin(req: Request, publicOrigin?: string) {
   const origin = req.headers.get("origin");
-  if (!origin) return true;
+  if (origin === null) return true;
   if (publicOrigin) return origin === publicOrigin;
   try {
-    return new URL(origin).host === (req.headers.get("x-forwarded-host") ?? req.headers.get("host"));
+    const incoming = new URL(req.url);
+    const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? incoming.host;
+    const scheme =
+      req.headers.get("x-forwarded-proto") ??
+      (incoming.hostname.endsWith(".ts.net") ? "https" : incoming.protocol.slice(0, -1));
+    return origin === new URL(`${scheme}://${host}`).origin;
   } catch {
     return false;
   }

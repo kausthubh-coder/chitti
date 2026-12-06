@@ -16,6 +16,7 @@ export type Config = {
   t3Db: string;
   t3: T3Options | null;
   trustLocal: boolean;
+  publicOrigin: string | null;
   access: AccessConfig | null;
 };
 
@@ -34,18 +35,21 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       "CHITTI_TRUST_LOCAL=1 lets every program on this Mac act as Kausthubh; production (~/.chitti, port 4870) never trusts it",
     );
   const host = env.HOST ?? "127.0.0.1";
-  const access = loadAccess(env);
-  if (access && trustLocal) throw new Error("CHITTI_TRUST_LOCAL=1 cannot be used with Cloudflare Access");
-  if (access && production && env.CHITTI_ACCESS_ALLOW_PRODUCTION !== "1")
-    throw new Error(
-      "Cloudflare Access is locked in production because bots can sign in with an email one-time PIN. Chitti device login is required before setting CHITTI_ACCESS_ALLOW_PRODUCTION=1.",
-    );
-  if (access && host !== "127.0.0.1") throw new Error("Cloudflare Access requires HOST=127.0.0.1");
+  const publicOrigin = env.CHITTI_PUBLIC_ORIGIN?.trim() || null;
+  if (
+    publicOrigin &&
+    !/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(publicOrigin)
+  )
+    throw new Error("CHITTI_PUBLIC_ORIGIN must be an HTTPS origin with a DNS hostname and no port or path");
+  if (trustLocal && publicOrigin) throw new Error("CHITTI_TRUST_LOCAL=1 cannot be used with CHITTI_PUBLIC_ORIGIN");
+  const access = loadAccess(env, publicOrigin);
+  if (publicOrigin && host !== "127.0.0.1") throw new Error("Public devices require HOST=127.0.0.1");
   return {
     port,
     host,
     home,
     trustLocal,
+    publicOrigin,
     access,
     webDist: resolve(import.meta.dir, "../../web/dist"),
     version: env.CHITTI_VERSION ?? "dev",
@@ -74,18 +78,21 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   };
 }
 
-function loadAccess(env: Record<string, string | undefined>): AccessConfig | null {
+function loadAccess(env: Record<string, string | undefined>, origin: string | null): AccessConfig | null {
   const team = env.CHITTI_ACCESS_TEAM?.trim().toLowerCase();
   const audience = env.CHITTI_ACCESS_AUD?.trim();
   const allow = env.CHITTI_ACCESS_EMAILS?.trim();
-  const publicHost = env.CHITTI_PUBLIC_HOST?.trim().toLowerCase();
-  if (!team && !audience && !allow && !publicHost) return null;
-  if (!team || !audience || !allow || !publicHost)
-    throw new Error("Set CHITTI_ACCESS_TEAM, CHITTI_ACCESS_AUD, CHITTI_ACCESS_EMAILS and CHITTI_PUBLIC_HOST together");
+  const legacyHost = env.CHITTI_PUBLIC_HOST?.trim().toLowerCase();
+  if (!team && !audience && !allow && !legacyHost) return null;
+  if (!team || !audience || !allow || !origin)
+    throw new Error(
+      "Set CHITTI_ACCESS_TEAM, CHITTI_ACCESS_AUD, CHITTI_ACCESS_EMAILS and CHITTI_PUBLIC_ORIGIN together",
+    );
   if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(team))
     throw new Error("CHITTI_ACCESS_TEAM must be the Cloudflare Access team name");
-  if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(publicHost))
-    throw new Error("CHITTI_PUBLIC_HOST must be a DNS hostname without a scheme, port or path");
+  const publicHost = new URL(origin).hostname;
+  if (legacyHost && legacyHost !== publicHost)
+    throw new Error("CHITTI_PUBLIC_HOST must match the hostname in CHITTI_PUBLIC_ORIGIN");
   const emails = new Set(allow.split(",").map((email) => email.trim().toLowerCase()));
   if ([...emails].some((email) => !/^[^\s@]+@[^\s@]+$/.test(email)))
     throw new Error("CHITTI_ACCESS_EMAILS must contain comma-separated email addresses");

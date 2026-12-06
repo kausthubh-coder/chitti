@@ -165,7 +165,7 @@ Run tests one at a time, because a leftover turn from one test breaks the next:
 bun test ./docs/statecharts/replay.ts -t "CONTROL"
 ```
 
-The card ledger replays #63, #67, #113 and #129 through the server in `apps/server/src/cards/ledger.replay.test.ts`. The review tests also kill the server after a pick is committed or while a typed answer is being published. They reopen the same SQLite log and check that the manager hears the answer. The model treats the acceptance and its acknowledgement as one step. If a provider accepts the input just before the process dies, the retry carries the same answer ID. `legacyLog.test.ts` reads a fixture recorded on the old server.
+The card ledger replays #63, #67, #113 and #129 through the server in `apps/server/src/cards/ledger.replay.test.ts`. The review tests also kill the server after a pick is committed or while a typed answer is being published. They reopen the same SQLite log and check that the manager hears the answer. If the provider receives an answer just before the process dies, the retry carries the same answer ID. CardLife starts after authentication. The HTTP tests in `apps/server/src/http/accessWhoIs.test.ts` check enrolled device access to card answers and catch-up. `legacyLog.test.ts` reads a fixture recorded on the old server.
 
 The names are in the file: `grep '^test(' docs/statecharts/replay.ts`.
 

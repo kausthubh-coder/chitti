@@ -31,6 +31,7 @@ await shot("1-inbox-answered");
 
 const saved = await (
   await page.request.post(`${base}/api/bots/school/files?name=browser-proof.html`, {
+    headers: { "x-chitti": "1" },
     data: "<!doctype html><title>Browser verification</title><style>body{font:24px system-ui;padding:48px}button{font:inherit;padding:20px}</style><h1>Browser verification</h1><button onclick=\"this.textContent='Click reached the browser'\">Continue</button>",
   })
 ).json();
