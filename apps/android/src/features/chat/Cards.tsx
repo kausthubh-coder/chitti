@@ -13,11 +13,12 @@ import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
 import { ExternalLink, GitMerge, Hand, Mail, Shield, Smartphone } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { Clipboard, Image, Linking, Pressable, ScrollView, View } from "react-native";
+import { Clipboard, Linking, Pressable, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
-import { getClient, getServer, useChitti } from "../../lib/store";
+import { fetchChitti, getClient, useChitti } from "../../lib/store";
 import { CardSurface, FONTS, useBubbles, useTheme } from "../../lib/theme";
+import { ChittiImage } from "../../ui/ChittiImage";
 import { Button, T, useMessageBody } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { BrowserPreview } from "../screen/BrowserPreview";
@@ -81,8 +82,8 @@ export function LiveScreen({
       {screen === "tab" && botId ? (
         <BrowserPreview botId={botId} />
       ) : (
-        <Image
-          source={{ uri: `${getServer()}/api/screen.jpg?t=${tick}` }}
+        <ChittiImage
+          path={`/api/screen.jpg?t=${tick}`}
           style={{ width: "100%", aspectRatio: 16 / 10 }}
           resizeMode="cover"
           fadeDuration={0}
@@ -457,7 +458,7 @@ function WebhookSetupCard({ id, url, claimed }: { id: string; url: string; claim
   async function copy() {
     setCopying(true);
     try {
-      const response = await fetch(`${getServer()}/api/routines/webhook-secret/${encodeURIComponent(id)}`, {
+      const response = await fetchChitti(`/api/routines/webhook-secret/${encodeURIComponent(id)}`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-chitti": "1" },
         body: "{}",

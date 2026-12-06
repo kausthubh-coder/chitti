@@ -13,7 +13,7 @@ import { ChittiMark } from "../../ui/Logo";
 import "../../ui/theme.css";
 import "../../ui/lab.css";
 import "./devices.css";
-import { ENROLLMENT_CODE_LENGTH, formatEnrollmentCode } from "./devices.logic";
+import { ENROLLMENT_CODE_LENGTH, formatEnrollmentCode } from "@chitti/core/enrollment.logic";
 import { DeviceRequestError, deviceRequest } from "./request";
 
 const route = new URL(location.href);

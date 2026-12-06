@@ -11,6 +11,12 @@ Expo (SDK 57) with native screens, plus two local Kotlin modules: `modules/chitt
 4. Metro on its own port: `bunx expo start --dev-client --port <metroPort>`, then point the debug build at it: write `debug_http_host=10.0.2.2:<metroPort>` into the app's `shared_prefs/dev.kausthubh.chitti_preferences.xml` with `adb shell run-as dev.kausthubh.chitti` (see `verify-chitti`).
 5. Server: `adb -s emulator-5580 reverse tcp:<PORT> tcp:<PORT>`. The build from step 3 already points at `http://localhost:<PORT>`; Settings changes it. Use `localhost`, not `10.0.2.2`: take over needs a secure context, and `localhost` is one.
 
+## Public device sign-in
+
+Release builds open the public Chitti address. On first launch, get a one-time code from **Settings → Devices → Add a device** on a device connected through Tailscale. Enter it on **Sign in to Chitti**. The code field groups the 16 characters in fours and turns O into 0 and I or L into 1. To switch routes, tap **Switch** on **Public link** or **Tailscale** in **Settings → The Mac**; **Use a custom address** under it takes any other address. The sign-in screen also offers **Use Tailscale instead**. A phone removed in web Settings opens on **This phone was removed**.
+
+For a debug build against an isolated HTTPS proxy, set `CHITTI_SERVER` to the proxy origin and `CHITTI_DEVICE_AUTH=1` for prebuild and Gradle. The phone must trust the proxy certificate. To exercise the native protocol on this Mac, run `bun run build` and `bun scripts/e2e/devices.ts --native`.
+
 ## Release build
 
 `bun run android:release` (from the repo root). It makes the release keystore on first run (`~/.chitti/secrets/chitti-release.keystore`, password in the login keychain as `chitti-release-keystore`), runs prebuild, builds `:app:assembleRelease` for arm64, verifies the signature and copies the APK to `~/.chitti/releases/chitti-<version>.apk`. Bump `version` and `android.versionCode` in `app.json` before a release. It also writes `latest.json` (version, versionCode, size, SHA-256) next to the APK, and the server offers that build to installed apps as an update (`/api/android/latest`, `/api/android/apk`). For a test build, set `CHITTI_RELEASES` to a folder under the worktree so phones aren't offered it; the dev server serves `<CHITTI_HOME>/releases`.

@@ -1,5 +1,5 @@
 import type { BotStatus } from "@chitti/core/bots.logic";
-import type { Bot } from "@chitti/core/protocol";
+import type { Bot, BotColor } from "@chitti/core/protocol";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import Animated, {
@@ -53,25 +53,24 @@ function Eyes({ status, blink }: { status: BotStatus; blink: boolean }) {
   );
 }
 
-export function Avatar({
-  bot,
+export function BlobFace({
+  blob,
+  color,
   status,
-  size = 40,
-  dot = true,
-  ring,
+  size,
+  delay,
 }: {
-  bot: Bot;
+  blob: number;
+  color: BotColor;
   status: BotStatus;
-  size?: number;
-  dot?: boolean;
-  ring?: string;
+  size: number;
+  delay: number;
 }) {
   const { c } = useTheme();
   const y = useSharedValue(0);
   const sx = useSharedValue(1);
   const r = useSharedValue(0);
   const [blink, setBlink] = useState(false);
-  const delay = (bot.id.charCodeAt(0) % 7) * 300;
 
   useEffect(() => {
     const ease = Easing.inOut(Easing.sin);
@@ -157,16 +156,40 @@ export function Avatar({
       { scaleY: 2 - sx.value },
     ],
   }));
-  const color = c[bot.color];
+  return (
+    <Animated.View style={[{ width: size, height: size, transformOrigin: "50% 100%" }, body]}>
+      <Svg width={size} height={size} viewBox="0 0 24 24">
+        <Path d={BLOBS[blob] ?? BLOBS[0]!} fill={c[color]} />
+        <Eyes status={status} blink={blink} />
+      </Svg>
+    </Animated.View>
+  );
+}
+
+export function Avatar({
+  bot,
+  status,
+  size = 40,
+  dot = true,
+  ring,
+}: {
+  bot: Bot;
+  status: BotStatus;
+  size?: number;
+  dot?: boolean;
+  ring?: string;
+}) {
+  const { c } = useTheme();
   const dotSize = Math.max(10, size * 0.28);
   return (
     <View style={{ width: size, height: size }} accessible={false}>
-      <Animated.View style={[{ width: size, height: size, transformOrigin: "50% 100%" }, body]}>
-        <Svg width={size} height={size} viewBox="0 0 24 24">
-          <Path d={BLOBS[bot.blob] ?? BLOBS[0]!} fill={color} />
-          <Eyes status={status} blink={blink} />
-        </Svg>
-      </Animated.View>
+      <BlobFace
+        blob={bot.blob}
+        color={bot.color}
+        status={status}
+        size={size}
+        delay={(bot.id.charCodeAt(0) % 7) * 300}
+      />
       {dot && status !== "done" ? (
         <View
           style={{

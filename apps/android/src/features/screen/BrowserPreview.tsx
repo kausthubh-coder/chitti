@@ -3,7 +3,9 @@ import { screenTimings } from "@chitti/core/timings.logic";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { AppState, Dimensions, Image, View } from "react-native";
+import { openDeviceSocket } from "../../lib/deviceTransport";
 import { afterPaint } from "../../lib/paint";
+import { enrollmentServer } from "../../lib/server";
 import { getClient, getServer } from "../../lib/store";
 import { T } from "../../ui/kit";
 
@@ -16,18 +18,41 @@ export function BrowserPreview({ botId }: { botId: string }) {
       let stopped = false;
       let retry: ReturnType<typeof setTimeout> | null = null;
       let visible = false;
-      const update = () => {
-        if (retry) clearTimeout(retry);
+      let connecting: AbortController | null = null;
+      const update = async () => {
         if (stopped || !visible || AppState.currentState !== "active") {
+          if (retry) clearTimeout(retry);
+          retry = null;
+          connecting?.abort();
           const old = active.current;
           active.current = null;
           old?.close();
           return;
         }
-        if (active.current) return;
+        if (active.current || connecting || retry) return;
         const client = getClient();
         const timing = screenTimings(performance.now(), () => performance.now(), client.reportTiming);
-        const ws = new WebSocket(`${getServer().replace(/^http/, "ws")}/browser/${botId}?width=640`);
+        const server = getServer();
+        const url = `${server.replace(/^http/, "ws")}/browser/${botId}?width=640`;
+        const pending = new AbortController();
+        connecting = pending;
+        let ws: WebSocket;
+        try {
+          ws = enrollmentServer(server) ? await openDeviceSocket(server, url, pending.signal) : new WebSocket(url);
+        } catch {
+          if (!pending.signal.aborted)
+            retry = setTimeout(() => {
+              retry = null;
+              void update();
+            }, 2000);
+          return;
+        } finally {
+          connecting = null;
+        }
+        if (pending.signal.aborted) {
+          ws.close();
+          return;
+        }
         active.current = ws;
         ws.onmessage = (event) => {
           const result = BrowserMessage.safeParse(JSON.parse(String(event.data)));
@@ -43,7 +68,10 @@ export function BrowserPreview({ botId }: { botId: string }) {
         ws.onclose = () => {
           if (active.current !== ws) return;
           active.current = null;
-          retry = setTimeout(update, 2000);
+          retry = setTimeout(() => {
+            retry = null;
+            void update();
+          }, 2000);
         };
       };
       const measure = () =>

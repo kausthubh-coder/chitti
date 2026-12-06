@@ -5,8 +5,6 @@ import android.content.Context
 import android.service.notification.NotificationListenerService
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -41,19 +39,13 @@ object ChittiSignals {
       .put("text", entry.getString("text").take(8000))
       .put("at", at)
     val body = JSONObject().put("device", device).put("notifications", JSONArray().put(notification))
-    sender.execute { post("$server/api/phone/signals", body, 0) }
+    val app = context.applicationContext
+    sender.execute { post(app, "$server/api/phone/signals", body, 0) }
   }
 
-  private fun post(url: String, body: JSONObject, attempt: Int) {
+  private fun post(context: Context, url: String, body: JSONObject, attempt: Int) {
     val delivered = try {
-      val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"
-        connectTimeout = 10_000
-        readTimeout = 15_000
-        doOutput = true
-        setRequestProperty("content-type", "application/json")
-      }
-      connection.outputStream.use { it.write(body.toString().toByteArray()) }
+      val connection = ChittiDevice.connect(context, url, "POST", body, readTimeout = 15_000)
       val code = connection.responseCode
       connection.disconnect()
       code in 200..499
@@ -61,6 +53,6 @@ object ChittiSignals {
       false
     }
     if (!delivered && attempt < RETRIES)
-      sender.schedule({ post(url, body, attempt + 1) }, RETRY_SECONDS * (attempt + 1), TimeUnit.SECONDS)
+      sender.schedule({ post(context, url, body, attempt + 1) }, RETRY_SECONDS * (attempt + 1), TimeUnit.SECONDS)
   }
 }

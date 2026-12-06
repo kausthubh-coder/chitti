@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppState, Card, CardAnswer, CardValues, ChatItemOf, Command, ServerMessage } from "@chitti/core/protocol";
 import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.logic";
+import { attachmentUpload } from "../../android/src/features/chat/upload.logic.ts";
 import { type AppOptions, createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN } from "./cards/cards.ts";
 import { openEventLog } from "./events/eventLog.ts";
@@ -1078,6 +1079,20 @@ test("files uploaded into a bot's folder open as sandboxed pages, and a reserved
   expect(await form.text()).toBe("This is a reserved practice form. It opens on 2999-01-01.");
   expect((await fetch(`${base}/page/..%2F..%2Fevents.sqlite`)).status).toBe(404);
   expect((await fetch(`${base}/page/.agents/x.html`)).status).toBe(404);
+  a.close();
+});
+
+test("a photo the Android app attaches is saved in the bot's folder", async () => {
+  const { port } = boot();
+  const a = await client(port);
+  a.send({ type: "bot.create", id: "helper", about: "Helps.", apps: [] });
+  await a.until((s) => Boolean(s.bots.helper));
+  const upload = attachmentUpload("helper", "photo 1.jpg", new Blob(["jpeg"], { type: "image/jpeg" }));
+  const sent = await fetch(`http://127.0.0.1:${port}${upload.path}`, { ...upload.init, redirect: "error" });
+  expect(sent.status).toBe(200);
+  expect(await sent.json()).toEqual({ path: "files/photo 1.jpg" });
+  const bare = await fetch(`http://127.0.0.1:${port}${upload.path}`, { method: "POST", body: new Blob(["jpeg"]) });
+  expect(bare.status).toBe(403);
   a.close();
 });
 

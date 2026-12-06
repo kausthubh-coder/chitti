@@ -1,13 +1,5 @@
 import { expect, test } from "bun:test";
-import { countdownLabel, deviceRows, formatEnrollmentCode, usedLabel } from "./devices.logic";
-
-test("a typed code is grouped in fours and fixes letters people mix up", () => {
-  expect(formatEnrollmentCode("ab12cd34ef56gh78")).toBe("AB12-CD34-EF56-GH78");
-  expect(formatEnrollmentCode("abo1 il2u")).toBe("AB01-112");
-  expect(formatEnrollmentCode("AB12-CD34-EF56-GH78-ZZZZ")).toBe("AB12-CD34-EF56-GH78");
-  expect(formatEnrollmentCode("ab12-")).toBe("AB12");
-  expect(formatEnrollmentCode("")).toBe("");
-});
+import { deviceRows, usedLabel } from "./devices.logic";
 
 test("one device list joins passkey devices and Tailscale devices, newest first", () => {
   const enrolled = [
@@ -76,10 +68,4 @@ test("last used reads like a person would say it", () => {
   expect(usedLabel(now - 3 * 3_600_000, now)).toBe("used 3 h ago");
   expect(usedLabel(new Date(2026, 11, 3, 9, 0).getTime(), now)).toBe("used Thu");
   expect(usedLabel(new Date(2026, 10, 20, 9, 0).getTime(), now)).toBe("used Nov 20");
-});
-
-test("the code countdown shows minutes and seconds and stops at zero", () => {
-  expect(countdownLabel(10 * 60_000, 0)).toBe("10:00");
-  expect(countdownLabel(61_500, 0)).toBe("1:01");
-  expect(countdownLabel(0, 5_000)).toBe("0:00");
 });

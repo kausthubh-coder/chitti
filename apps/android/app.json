@@ -2,7 +2,7 @@
   "expo": {
     "name": "Chitti",
     "slug": "chitti",
-    "version": "0.13.7",
+    "version": "0.13.8",
     "orientation": "portrait",
     "icon": "./assets/icons/icon.png",
     "scheme": "chitti",
@@ -10,7 +10,7 @@
     "backgroundColor": "#ffffff",
     "android": {
       "package": "dev.kausthubh.chitti",
-      "versionCode": 24,
+      "versionCode": 25,
       "adaptiveIcon": {
         "backgroundColor": "#1d1b18",
         "foregroundImage": "./assets/icons/adaptive-foreground.png",
@@ -86,6 +86,10 @@
       ],
       "./plugins/withReleaseSigning.js"
     ],
+    "extra": {
+      "publicServer": "https://chitti.kausthubh2007.workers.dev",
+      "tailscaleServer": "https://chitti.taile36082.ts.net"
+    },
     "experiments": {
       "typedRoutes": false,
       "reactCompiler": false

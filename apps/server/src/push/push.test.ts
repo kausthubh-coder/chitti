@@ -133,6 +133,32 @@ test("OneBuzzPerTurn: a turn that leaves a card waiting on him buzzes once, for 
   rig.done();
 });
 
+test("a webhook setup card sends its own alert to the registered phones", () => {
+  const rig = pushRig();
+  onTestFinished(rig.done);
+  rig.log.append({
+    type: "device.registered",
+    device: { id: "android-5678", name: "Other phone", platform: "android", pushToken: "other-token", at: 0 },
+  });
+  rig.log.append({
+    type: "item.added",
+    item: {
+      kind: "card",
+      id: "setup",
+      botId: "inbox",
+      at: Date.now(),
+      answer: null,
+      card: {
+        type: "webhook-secret",
+        routineId: "routine",
+        webhookId: "hook",
+        url: "https://chitti.test/webhooks/hook",
+      },
+    },
+  });
+  expect(rig.alerts()).toEqual(["setup", "setup"]);
+});
+
 test("OnlyMessagesNotify: a turn that only posted a card, or only answered another bot, adds no message buzz", async () => {
   const rig = pushRig();
   rig.turn("t1");

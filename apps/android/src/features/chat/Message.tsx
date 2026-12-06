@@ -2,7 +2,7 @@ import { type Receipt, reactionGroups, replyLabel, routineLabel, type Talk } fro
 import { HUMAN, type Quote } from "@chitti/core/protocol";
 import { Repeat, Reply } from "lucide-react-native";
 import { memo, useEffect, useRef } from "react";
-import { Image, Pressable, useWindowDimensions, View } from "react-native";
+import { Pressable, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   interpolate,
@@ -16,8 +16,8 @@ import Animated, {
 import Svg, { Path } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
 import { feel } from "../../lib/haptics";
-import { getServer } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
+import { ChittiImage } from "../../ui/ChittiImage";
 import { T, useMessageBody } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 
@@ -39,11 +39,9 @@ export function Bubble({ item, tail = false }: { item: Talk; tail?: boolean }) {
     <View style={{ alignItems: mine ? "flex-end" : "flex-start", gap: 4, marginBottom: hasText ? 4 : 0 }}>
       {attachments.map((a) =>
         /\.(png|jpe?g|gif|webp)$/i.test(a.path) ? (
-          <Image
+          <ChittiImage
             key={a.path}
-            source={{
-              uri: `${getServer()}/api/bots/${item.botId}/page/${a.path.split("/").map(encodeURIComponent).join("/")}`,
-            }}
+            path={`/api/bots/${item.botId}/page/${a.path.split("/").map(encodeURIComponent).join("/")}`}
             accessibilityLabel={a.path.split("/").at(-1)}
             resizeMode="cover"
             style={{ width: 240, height: 180, maxWidth: "100%", borderRadius: 18, backgroundColor: c.bubble }}

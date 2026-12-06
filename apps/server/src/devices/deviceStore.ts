@@ -188,13 +188,13 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
     enrollNative: db.transaction((hash: string, email: string, name: string, publicKey: Uint8Array<ArrayBuffer>) =>
       addDevice(hash, email, name, "android", { publicKey, id: digestPublicKey(publicKey), counter: 0 }, now()),
     ).immediate,
-    nativeKey(id: string, email: string) {
+    nativeKey(id: string, email: string | null) {
       return (
         db
-          .query<{ publicKey: Uint8Array<ArrayBuffer> }, [string, string, string]>(
-            "SELECT publicKey FROM devices WHERE id = ? AND rp = ? AND email = ? AND kind = 'android' AND removedAt IS NULL",
+          .query<{ publicKey: Uint8Array<ArrayBuffer> }, [string, string, string | null, string | null]>(
+            "SELECT publicKey FROM devices WHERE id = ? AND rp = ? AND (? IS NULL OR email = ?) AND kind = 'android' AND removedAt IS NULL",
           )
-          .get(id, rpId, email)?.publicKey ?? null
+          .get(id, rpId, email, email)?.publicKey ?? null
       );
     },
     signInNative: db.transaction((id: string) => {
@@ -212,18 +212,21 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
         .run(newCounter, at, device.id, rpId, device.counter);
       return changes ? startSession(device.id, at).token : null;
     }).immediate,
-    session: db.transaction((cookie: string, nativeToken: string | null, email: string) => {
+    session: db.transaction((cookie: string, nativeToken: string | null, email: string | null) => {
       const kind: DeviceKind = nativeToken === null ? "web" : "android";
       const token = nativeToken ?? /(?:^|;\s*)__Host-chitti_device=([A-Za-z0-9_-]{43})(?:;|$)/.exec(cookie)?.[1];
       if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return missing;
       const hash = digest(token);
       const at = now();
       const session = db
-        .query<{ deviceId: string; expiresAt: number; removedAt: number | null }, [string, string, string, DeviceKind]>(
+        .query<
+          { deviceId: string; expiresAt: number; removedAt: number | null },
+          [string, string, string | null, string | null, DeviceKind]
+        >(
           `SELECT s.deviceId, s.expiresAt, d.removedAt FROM device_sessions s JOIN devices d ON d.id = s.deviceId
-           WHERE s.hash = ? AND d.rp = ? AND d.email = ? AND d.kind = ?`,
+           WHERE s.hash = ? AND d.rp = ? AND (? IS NULL OR d.email = ?) AND d.kind = ?`,
         )
-        .get(hash, rpId, email, kind);
+        .get(hash, rpId, email, email, kind);
       if (!session) return missing;
       if (session.removedAt !== null) return { ...missing, removed: true };
       if (session.expiresAt <= at) return missing;

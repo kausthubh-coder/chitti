@@ -443,13 +443,17 @@ export function messageNotice(state: AppState, botId: string, itemId: string): M
 
 export const ALERT_WINDOW_MS = 60_000;
 
+export function cardHasAlert(card: Card) {
+  return needsHim(card) || card.type === "webhook-secret";
+}
+
 export function newAlerts(state: AppState, told: ReadonlySet<string>, now: number): ChatItemOf<"card">[] {
   const since = now - ALERT_WINDOW_MS;
   const cards: ChatItemOf<"card">[] = [];
   for (const s of Object.values(state.bots)) {
     for (const item of s.items) {
       if (item.at <= since || told.has(item.id)) continue;
-      if (item.kind === "card" && item.answer === null && needsHim(item.card)) cards.push(item);
+      if (item.kind === "card" && item.answer === null && cardHasAlert(item.card)) cards.push(item);
     }
   }
   return cards;

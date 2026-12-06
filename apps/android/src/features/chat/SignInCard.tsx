@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import { KeyRound } from "lucide-react-native";
 import { useState } from "react";
 import { TextInput, View } from "react-native";
-import { getServer, useChitti } from "../../lib/store";
+import { fetchChitti, useChitti } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { Button, T, useMessageBody } from "../../ui/kit";
 
@@ -12,7 +12,7 @@ type CardItem = ChatItemOf<"card">;
 
 export async function sendSecret(body: Record<string, unknown>): Promise<string | null> {
   try {
-    const response = await fetch(`${getServer()}/api/sign-in/secret`, {
+    const response = await fetchChitti("/api/sign-in/secret", {
       method: "POST",
       headers: { "content-type": "application/json", "x-chitti": "1" },
       body: JSON.stringify(body),

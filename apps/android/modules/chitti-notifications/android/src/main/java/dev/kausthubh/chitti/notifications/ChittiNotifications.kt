@@ -25,8 +25,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.UUID
 
 object ChittiNotifications {
@@ -47,8 +45,9 @@ object ChittiNotifications {
   @Volatile private var inboxInstance: ChittiInbox? = null
   @Volatile var latestActivity: android.app.Notification? = null
 
-  fun configure(context: Context, server: String, scheme: String) {
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("server", server).putString("scheme", scheme).apply()
+  fun configure(context: Context, server: String, scheme: String, enrollmentServer: String?) {
+    prefs(context).edit().putString("server", server).putString("scheme", scheme)
+      .putString("enrollmentServer", enrollmentServer).remove("deviceAuth").apply()
     channels(context)
     watchStarts(context.applicationContext)
     resumeMessages(context.applicationContext)
@@ -68,6 +67,10 @@ object ChittiNotifications {
 
   private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
   fun server(context: Context): String? = prefs(context).getString("server", null)
+  fun deviceServer(context: Context): String? =
+    prefs(context).getString("enrollmentServer", null)
+      ?: server(context)?.takeIf { prefs(context).getBoolean("deviceAuth", false) }
+
   private fun scheme(context: Context): String = prefs(context).getString("scheme", null) ?: "chitti"
 
   private fun channels(context: Context) {
@@ -177,10 +180,7 @@ object ChittiNotifications {
   private fun fetchPicture(context: Context, path: String): Bitmap? {
     val server = server(context) ?: return null
     return try {
-      val connection = (URL("${server.trimEnd('/')}$path").openConnection() as HttpURLConnection).apply {
-        connectTimeout = 8_000
-        readTimeout = 8_000
-      }
+      val connection = ChittiDevice.connect(context, "${server.trimEnd('/')}$path", connectTimeout = 8_000, readTimeout = 8_000)
       val bitmap = if (connection.responseCode == 200) BitmapFactory.decodeStream(connection.inputStream) else null
       connection.disconnect()
       bitmap
@@ -387,7 +387,7 @@ object ChittiNotifications {
     val body = JSONObject()
       .put("commandId", "notif-${UUID.randomUUID()}")
       .put("command", JSONObject().put("type", "chat.send").put("botId", botId).put("text", text))
-    return post("${server.trimEnd('/')}/api/commands", body, emptyMap())
+    return post(context, "${server.trimEnd('/')}/api/commands", body, emptyMap())
   }
 
   fun replied(context: Context, botId: String, failed: String?) {
@@ -419,10 +419,8 @@ object ChittiNotifications {
   private fun fetchNotice(context: Context, botId: String, itemId: String): JSONObject? {
     val server = server(context) ?: return null
     return try {
-      val connection = (URL("${server.trimEnd('/')}/api/bots/${Uri.encode(botId)}/messages/${Uri.encode(itemId)}/notice").openConnection() as HttpURLConnection).apply {
-        connectTimeout = 6_000
-        readTimeout = 6_000
-      }
+      val path = "/api/bots/${Uri.encode(botId)}/messages/${Uri.encode(itemId)}/notice"
+      val connection = ChittiDevice.connect(context, "${server.trimEnd('/')}$path", connectTimeout = 6_000, readTimeout = 6_000)
       val notice = if (connection.responseCode == 200) JSONObject(connection.inputStream.bufferedReader().readText()) else null
       connection.disconnect()
       notice
@@ -531,26 +529,18 @@ object ChittiNotifications {
           .put("itemId", itemId)
           .put("answer", answer)
       )
-    return post("${server.trimEnd('/')}/api/commands", body, emptyMap())
+    return post(context, "${server.trimEnd('/')}/api/commands", body, emptyMap())
   }
 
   fun sendCode(context: Context, botId: String, itemId: String, code: String): String? {
     val server = server(context) ?: return "Chitti doesn't know the Mac's address yet."
     val body = JSONObject().put("type", "code").put("botId", botId).put("itemId", itemId).put("code", code)
-    return post("${server.trimEnd('/')}/api/sign-in/secret", body, mapOf("x-chitti" to "1"))
+    return post(context, "${server.trimEnd('/')}/api/sign-in/secret", body, mapOf("x-chitti" to "1"))
   }
 
-  private fun post(url: String, body: JSONObject, headers: Map<String, String>): String? {
+  private fun post(context: Context, url: String, body: JSONObject, headers: Map<String, String>): String? {
     return try {
-      val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"
-        connectTimeout = 10_000
-        readTimeout = 10_000
-        doOutput = true
-        setRequestProperty("content-type", "application/json")
-        for ((key, value) in headers) setRequestProperty(key, value)
-      }
-      connection.outputStream.use { it.write(body.toString().toByteArray()) }
+      val connection = ChittiDevice.connect(context, url, "POST", body, headers)
       val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
       val reply = try {
         JSONObject(stream?.bufferedReader()?.readText() ?: "{}")
