@@ -509,7 +509,14 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
     }
     case "manager.notice": {
       const { managerNotice: _notice, ...rest } = s;
-      return event.shown ? { ...rest, managerNotice: true } : rest;
+      if (!event.shown) return rest;
+      const itemId = event.itemId ?? s.items.findLast((item) => item.kind === "bot" && item.harness === null)?.id;
+      if (!itemId) return rest;
+      const next = { ...rest, managerNotice: itemId };
+      const text = event.text;
+      return text === undefined
+        ? next
+        : mapItem(next, itemId, (item) => (item.kind === "bot" ? { ...item, text } : item));
     }
     case "cutoff.changed": {
       const { cutOff: _cutOff, ...rest } = s;

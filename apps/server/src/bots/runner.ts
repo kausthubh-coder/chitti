@@ -162,8 +162,11 @@ export function createRunner(deps: RunnerDeps) {
     log.append({ type: "queue.changed", botId, queue });
   }
 
-  function queue(botId: string, text: string, itemId: string | null, images: string[]) {
-    setQueue(botId, [...queued(botId), { text, itemId, images }]);
+  function queue(botId: string, text: string, itemId: string | null, images: string[], workerReport = false) {
+    setQueue(botId, [
+      ...queued(botId),
+      { text, itemId, images, ...(workerReport ? { workerReport: true as const } : {}) },
+    ]);
   }
 
   const cutOff = (botId: string): string[] => log.state().bots[botId]?.cutOff ?? [];
@@ -199,7 +202,7 @@ export function createRunner(deps: RunnerDeps) {
       await compaction.done;
     }
     if (paused.has(botId)) {
-      if (typeof message === "string") queue(botId, message, itemId, images);
+      if (typeof message === "string") queue(botId, message, itemId, images, workerReport);
       return;
     }
     const manager = busy.get(botId)?.manager;
@@ -217,18 +220,18 @@ export function createRunner(deps: RunnerDeps) {
         : false;
       if (steered) manager.heardHim = true;
       if (!steered && (!report || manager.reports.delete(report))) {
-        queue(botId, text, itemId, images);
+        queue(botId, text, itemId, images, workerReport);
         drain(botId);
       }
       return;
     }
     if (managerWaits.has(botId) || !crew().manager) {
-      if (typeof message === "string") queue(botId, message, itemId, images);
+      if (typeof message === "string") queue(botId, message, itemId, images, workerReport);
       else deferredSignals.set(botId, message);
       drain(botId);
       return;
     }
-    startManager(botId, message, itemId, images);
+    startManager(botId, message, itemId, images, undefined, false, workerReport);
   }
 
   function acknowledgeAnswer(botId: string, answerId: string, call?: QueuedMessage["call"]) {
@@ -250,16 +253,14 @@ export function createRunner(deps: RunnerDeps) {
   }
 
   function crewForAnswer(botId: string, answer: QueuedMessage | undefined, now: number) {
-    if (!answer?.answerAcceptedBy && !answer?.answerHarness) return crew(now);
-    return crew(
-      now,
-      available.filter(
-        (harness) =>
-          !answer.answerAcceptedBy?.some(
-            (entry) => entry.harness === harness && entry.session === managerSession(botId, harness),
-          ) && !(answer.answerHarness && harness === "claude"),
-      ),
+    if (!answer?.answerAcceptedBy && !answer?.answerHarness) return { ...crew(now), freshSession: false };
+    const eligible = available.filter(
+      (harness) =>
+        !answer.answerAcceptedBy?.some(
+          (entry) => entry.harness === harness && entry.session === managerSession(botId, harness),
+        ) && !(answer.answerHarness && harness === "claude"),
     );
+    return eligible.length ? { ...crew(now, eligible), freshSession: false } : { ...crew(now), freshSession: true };
   }
 
   function drain(botId: string) {
@@ -324,7 +325,7 @@ export function createRunner(deps: RunnerDeps) {
           waitForManager(
             botId,
             retryAt < Infinity ? retryAt : null,
-            due.some((message) => message.itemId !== null),
+            due.some((message) => message.itemId !== null || message.answerId || message.workerReport),
           );
         } else if (retryAt < Infinity) {
           answerRetries.set(
@@ -348,7 +349,7 @@ export function createRunner(deps: RunnerDeps) {
     }
     if (next) {
       if (!answerId) setQueue(botId, waiting.toSpliced(ready, 1));
-      startManager(botId, next.text, next.itemId, next.images, answerId, next.resume);
+      startManager(botId, next.text, next.itemId, next.images, answerId, next.resume, next.workerReport);
     } else if (signal) {
       deferredSignals.delete(botId);
       startManager(botId, signal, null, [], undefined, true);
@@ -365,13 +366,20 @@ export function createRunner(deps: RunnerDeps) {
   function waitForManager(botId: string, retryAt: number | null, notify: boolean) {
     const wait = managerWaits.get(botId) ?? { at: null, timer: null };
     managerWaits.set(botId, wait);
-    if (notify && !log.state().bots[botId]?.managerNotice) {
+    const bot = log.state().bots[botId];
+    const noticeId = bot?.managerNotice;
+    const notice = noticeId ? bot?.items.find((item) => item.id === noticeId) : undefined;
+    if (notice?.kind === "bot") {
+      const text = unavailable(retryAt);
+      if (notice.text !== text) log.append({ type: "manager.notice", botId, shown: true, itemId: notice.id, text });
+    } else if (notify && !noticeId) {
+      const itemId = deps.newId();
       log.append(
         {
           type: "item.added",
-          item: { kind: "bot", id: deps.newId(), botId, at: Date.now(), text: unavailable(retryAt), harness: null },
+          item: { kind: "bot", id: itemId, botId, at: Date.now(), text: unavailable(retryAt), harness: null },
         },
-        { type: "manager.notice", botId, shown: true },
+        { type: "manager.notice", botId, shown: true, itemId },
       );
     }
     if (wait.timer && wait.at === retryAt) return;
@@ -402,6 +410,7 @@ export function createRunner(deps: RunnerDeps) {
     images: string[],
     answerId?: string,
     resume = false,
+    workerReport = false,
   ) {
     const crashed = (error: unknown) =>
       deps.report?.(`turn for ${botId} crashed: ${error instanceof Error ? error.stack : error}`);
@@ -417,7 +426,7 @@ export function createRunner(deps: RunnerDeps) {
     const told = tasks.length
       ? ` ${tasks.length === 1 ? "Your worker was" : "Your workers were"} stopped in the middle of ${tasks.map((t) => `"${clip(t, 200)}"`).join(" and ")}; hand ${tasks.length === 1 ? "it" : "them"} back with work if ${tasks.length === 1 ? "it still needs" : "they still need"} doing.`
       : "";
-    runManager(botId, message + told, itemId, images, false, resume, null, answerId)
+    runManager(botId, message + told, itemId, images, false, resume, null, answerId, undefined, workerReport)
       .catch(crashed)
       .then((result) => {
         if (closed || result === "deferred") return;
@@ -565,6 +574,7 @@ export function createRunner(deps: RunnerDeps) {
     timing: ReturnType<typeof startReply> | null = null,
     answerId?: string,
     reserved?: Manager,
+    workerReport = false,
   ): Promise<undefined | "deferred"> {
     const s = log.state().bots[botId];
     if (!s) return;
@@ -581,13 +591,19 @@ export function createRunner(deps: RunnerDeps) {
       if (typeof message !== "string") deferredSignals.set(botId, message);
       else if (!pendingAnswer)
         setQueue(botId, [
-          { text: message, itemId, images, ...(retrying ? { resume: true as const } : {}) },
+          {
+            text: message,
+            itemId,
+            images,
+            ...(retrying ? { resume: true as const } : {}),
+            ...(workerReport ? { workerReport: true as const } : {}),
+          },
           ...queued(botId),
         ]);
       return "deferred";
     }
     const harness = selected.manager === "astra" ? "codex" : "claude";
-    const session = fresh ? null : managerSession(botId, harness);
+    const session = fresh || selected.freshSession ? null : managerSession(botId, harness);
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const earlier = s.items.filter((i) => i.id !== itemId);
     const source = itemId ? s.items.findLast((item) => item.id === itemId && item.kind === "user") : null;
@@ -657,7 +673,7 @@ export function createRunner(deps: RunnerDeps) {
         text:
           text +
           note +
-          (retrying
+          (retrying || selected.freshSession
             ? `\n${harness === "codex" && (pendingAnswer?.answerHarness || pendingAnswer?.answerAcceptedBy?.some((entry) => entry.harness === "claude")) ? "Claude stopped during this request." : "The previous attempt may have started this request."} Check chat_history and the current state before continuing. Do not repeat actions that already succeeded.`
             : ""),
         ...(harness === "codex" ? { model: "gpt-6-astra" } : {}),
@@ -748,13 +764,24 @@ export function createRunner(deps: RunnerDeps) {
       return;
     }
     if (manager.controller.signal.aborted || closed) return;
-    for (const report of manager.reports) queue(botId, report.text, null, []);
+    for (const report of manager.reports) queue(botId, report.text, null, [], true);
     manager.reports.clear();
     const retry = (newSession: boolean, continueRequest: boolean) => {
       signalTurn?.putBack(true);
       const reservation: Manager = { harness, session: null, controller: new AbortController(), reports: new Set() };
       b.manager = reservation;
-      return runManager(botId, message, itemId, images, newSession, continueRequest, reply, answerId, reservation);
+      return runManager(
+        botId,
+        message,
+        itemId,
+        images,
+        newSession,
+        continueRequest,
+        reply,
+        answerId,
+        reservation,
+        workerReport,
+      );
     };
     const limited =
       Boolean(result.error && LIMIT_ERROR.test(result.error)) || limitEndsAt(limits[harness], Date.now()) !== null;
@@ -1097,7 +1124,7 @@ export function createRunner(deps: RunnerDeps) {
       unpause(botId);
       const reports = takeReports(botId);
       if (queued(botId).length) {
-        if (reports) queue(botId, reports, null, []);
+        if (reports) queue(botId, reports, null, [], true);
         drain(botId);
         return;
       }
@@ -1109,7 +1136,7 @@ export function createRunner(deps: RunnerDeps) {
             ? "Kausthubh had the Mac for a while and has given it back. Look at the screen again before you act, then continue where you left off."
             : "Kausthubh had your browser for a while and has given it back. Look at the page again before you act, then continue where you left off.";
       const message = [reports, back].filter(Boolean).join("\n\n");
-      if (message) send(botId, message);
+      if (message) send(botId, message, null, [], Boolean(reports));
       else drain(botId);
     }, 0);
   }
@@ -1162,7 +1189,7 @@ export function createRunner(deps: RunnerDeps) {
     isRunning: (botId: string) => busy.has(botId),
     pickUp(botId: string) {
       const reports = takeReports(botId);
-      if (reports) queue(botId, reports, null, []);
+      if (reports) queue(botId, reports, null, [], true);
       drain(botId);
     },
     async close() {

@@ -2,7 +2,7 @@ import { test as bunTest, expect, setSystemTime } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AppState, Card, CardValues, ChatItemOf, ServerMessage } from "@chitti/core/protocol";
+import type { AppState, Card, CardAnswer, CardValues, ChatItemOf, Command, ServerMessage } from "@chitti/core/protocol";
 import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.logic";
 import { createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN } from "./cards/cards.ts";
@@ -648,6 +648,139 @@ test("review: an Opus fallback worker and its manager are told native Mac work n
   expect(job?.instructions).toContain("tell the manager it needs to wait for a worker with native Mac access");
   const manager = claude.requests.find((request) => request.text.includes("work: check the Finder window"));
   expect(manager?.instructions).toContain("tell Kausthubh that part is waiting for a worker with native Mac access");
+});
+
+const reviewNow = Date.UTC(2026, 11, 6, 17);
+const reviewHour = 60 * 60_000;
+
+function bootSubscriptionReview() {
+  setSystemTime(reviewNow);
+  const { port, chitti, harnesses } = boot();
+  return {
+    ...harnesses,
+    chitti,
+    bot: () => chitti.log.state().bots.infra!,
+    send: async (command: Command) => {
+      expect(await dispatchOverHttp(port, command)).toMatchObject({ ok: true });
+    },
+  };
+}
+
+function reviewLimit(harness: FakeHarness, resetsAt: number) {
+  return { harness: harness.name, at: Date.now(), blocked: true, windows: [], resetsAt };
+}
+
+async function openReviewCard(app: ReturnType<typeof bootSubscriptionReview>, text: string) {
+  await app.send({ type: "bot.create", id: "infra", about: "", apps: [] });
+  await app.send({ type: "chat.send", botId: "infra", text });
+  await fallbackWaitFor(() => !app.bot().turn && app.bot().items.some((item) => item.kind === "card"));
+  return app.bot().items.find((item) => item.kind === "card")!.id;
+}
+
+const outageNotices = (app: ReturnType<typeof bootSubscriptionReview>) =>
+  app.bot().items.filter((item) => item.kind === "bot" && item.harness === null);
+
+const noticeCardCases = [
+  ["question", "ask: Which backup? | A, B", { type: "option", key: "B" }],
+  ["approval", "approve: Replace the backup", { type: "approve" }],
+] satisfies [string, string, CardAnswer][];
+
+for (const [kind, text, answer] of noticeCardCases) {
+  clockTest(`review recheck: shows one return notice when an outage queues the ${kind} answer`, async () => {
+    const app = bootSubscriptionReview();
+    const itemId = await openReviewCard(app, text);
+    const turnCount = app.chitti.log.ofTypes(["turn.started"], 0).length;
+    app.claude.limitsValue = reviewLimit(app.claude, reviewNow + reviewHour);
+    app.codex.limitsValue = reviewLimit(app.codex, reviewNow + 2 * reviewHour);
+    await app.chitti.runner.refreshLimits();
+    await app.send({ type: "card.answer", botId: "infra", itemId, answer });
+    expect(app.chitti.log.state().cards[itemId]?.status).toBe("answered");
+    expect(app.bot().queue).toMatchObject([{ answerId: `card:${itemId}` }]);
+    expect(app.chitti.log.ofTypes(["turn.started"], 0)).toHaveLength(turnCount);
+    expect(outageNotices(app)).toEqual([
+      expect.objectContaining({ text: expect.stringMatching(/back.*automatically/i) }),
+    ]);
+  });
+}
+
+clockTest("review recheck: resumes a card answer after both managers accepted it and hit their limits", async () => {
+  const app = bootSubscriptionReview();
+  const itemId = await openReviewCard(app, "ask: Which backup? | A, B");
+  const attempts: { harness: string; session: string | null; text: string }[] = [];
+  for (const harness of [app.claude, app.codex]) {
+    const run = harness.run.bind(harness);
+    harness.run = (request, emit) => {
+      if (!request.answerId) return run(request, emit);
+      attempts.push({ harness: harness.name, session: request.session, text: request.text });
+      const resetsAt = reviewNow + (harness.name === "codex" ? reviewHour : 2 * reviewHour);
+      if (Date.now() >= resetsAt) return run(request, emit);
+      const session = request.session ?? `${harness.name}-first-answer`;
+      if (!request.session) emit({ type: "session", session });
+      emit({ type: "accepted" });
+      harness.limitsValue = reviewLimit(harness, resetsAt);
+      emit({ type: "limits", limits: harness.limitsValue });
+      return Promise.resolve({ session, status: "failed", error: "Usage limit" });
+    };
+  }
+  await app.send({ type: "card.answer", botId: "infra", itemId, answer: { type: "option", key: "B" } });
+  await fallbackWaitFor(() => attempts.length === 2 && !app.bot().turn);
+  expect(app.bot().queue).toMatchObject([{ answerId: `card:${itemId}` }]);
+  setSystemTime(reviewNow + reviewHour);
+  await app.chitti.runner.refreshLimits();
+  await fallbackWaitFor(() => !app.bot().turn);
+  expect(attempts.slice(2)).toEqual([
+    { harness: "codex", session: null, text: expect.stringContaining("Do not repeat actions that already succeeded.") },
+  ]);
+  expect(app.bot().queue).toBeUndefined();
+});
+
+clockTest("review recheck: updates the same notice when a newly reported reset is later", async () => {
+  const app = bootSubscriptionReview();
+  app.claude.run = () => Promise.resolve({ session: "", status: "failed", error: "Usage limit" });
+  app.codex.limitsValue = reviewLimit(app.codex, reviewNow + 4 * reviewHour);
+  await app.chitti.runner.refreshLimits();
+  await app.send({ type: "bot.create", id: "infra", about: "", apps: [] });
+  await app.send({ type: "chat.send", botId: "infra", text: "Check the backup" });
+  await fallbackWaitFor(() => outageNotices(app).length === 1);
+  const original = outageNotices(app)[0]!;
+  const resetsAt = reviewNow + 2 * reviewHour;
+  const reportedTime = new Date(resetsAt).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
+  app.claude.limitsValue = reviewLimit(app.claude, resetsAt);
+  await app.chitti.runner.refreshLimits();
+  expect(outageNotices(app)).toEqual([
+    expect.objectContaining({ id: original.id, at: original.at, text: expect.stringContaining(reportedTime) }),
+  ]);
+});
+
+clockTest("review recheck: a bot with a delegated task explains why its result must wait", async () => {
+  const app = bootSubscriptionReview();
+  const releaseWorker = Promise.withResolvers<void>();
+  const run = app.codex.run.bind(app.codex);
+  app.codex.run = async (request, emit) => {
+    if (request.text !== "check the backup") return run(request, emit);
+    await releaseWorker.promise;
+    return { session: "", status: "failed", error: "Usage limit" };
+  };
+  try {
+    await app.send({ type: "bot.create", id: "infra", about: "", apps: [] });
+    await app.send({ type: "chat.send", botId: "infra", text: "work: check the backup" });
+    await fallbackWaitFor(() => app.bot().items.some((item) => item.kind === "bot" && item.text === "I'm on it."));
+    app.claude.limitsValue = reviewLimit(app.claude, reviewNow + 2 * reviewHour);
+    app.codex.limitsValue = reviewLimit(app.codex, reviewNow + reviewHour);
+    await app.chitti.runner.refreshLimits();
+  } finally {
+    releaseWorker.resolve();
+  }
+  await fallbackWaitFor(() => !app.bot().turn && Boolean(app.bot().queue?.length));
+  expect(outageNotices(app)).toEqual([
+    expect.objectContaining({ text: expect.stringMatching(/back.*automatically/i) }),
+  ]);
 });
 
 test("a question card doesn't hold the turn, and his pick reaches the bot later as a new message", async () => {
