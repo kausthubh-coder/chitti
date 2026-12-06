@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { client, useChitti, useNow } from "../../lib/store";
 import "./devices.css";
-import { countdownLabel, type DeviceRow, deviceRows, usedLabel } from "./devices.logic";
+import { countdownLabel } from "@chitti/core/enrollment.logic";
+import { type DeviceRow, deviceRows, usedLabel } from "./devices.logic";
 import { deviceRequest } from "./request";
 
 const thisYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });

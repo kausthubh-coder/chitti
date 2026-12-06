@@ -9,6 +9,8 @@ export type NativeCallState = {
   error: string | null;
 };
 
+export type EnrolResult = "connected" | "invalid" | "limited" | "unavailable" | "no-key";
+
 export type UpdateStatus = "prompt" | "needs-prompt" | "installed" | "cancelled" | "failed";
 
 export type NativePhonePlugin = {
@@ -34,7 +36,8 @@ type Native = {
   addListener(event: "onDeviceRemoved", listener: (device: { server: string }) => void): EventSubscription;
   configure(server: string, scheme: string, deviceAuth: boolean): void;
   enrolledDevice(server: string): string | null;
-  enrolDevice(server: string, code: string, name: string): Promise<"connected" | "invalid" | "limited" | "unavailable">;
+  deviceRemoved(server: string): boolean;
+  enrolDevice(server: string, code: string, name: string): Promise<EnrolResult>;
   deviceSession(server: string, rejected: string | null): Promise<string | null>;
   showActivity(data: Record<string, string>): void;
   showAlert(data: Record<string, string>): void;

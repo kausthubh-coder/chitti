@@ -3,9 +3,9 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { View, type ViewProps } from "react-native";
 import { WebView } from "react-native-webview";
+import { ScreenUnavailable } from "../../features/screen/ScreenUnavailable";
 import { usesDeviceLogin } from "../../lib/server";
 import { getServer } from "../../lib/store";
-import { Button } from "../../ui/kit";
 
 const NativeScreen = requireNativeView<ViewProps & { url: string; onClose: () => void; onUnavailable: () => void }>(
   "ChittiNotifications",
@@ -19,6 +19,7 @@ export default function Screen() {
     screen?: string;
   }>();
   const [unavailable, setUnavailable] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const query = new URLSearchParams({
     client: "android",
     screen: screen === "desktop" ? "desktop" : "tab",
@@ -28,10 +29,19 @@ export default function Screen() {
   const server = getServer();
   const url = `${server}/screen/${id}?${query}`;
   if (usesDeviceLogin(server)) {
-    if (unavailable) return <Button title="Couldn’t open the screen. Go back" onPress={() => router.back()} />;
+    if (unavailable)
+      return (
+        <ScreenUnavailable
+          botId={id}
+          onRetry={() => {
+            setAttempt((n) => n + 1);
+            setUnavailable(false);
+          }}
+        />
+      );
     return (
       <NativeScreen
-        key={url}
+        key={`${url}#${attempt}`}
         url={url}
         style={{ flex: 1 }}
         onClose={() => router.back()}

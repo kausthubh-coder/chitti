@@ -2,7 +2,7 @@ import { type ChittiClient, type ClientSocket, createClient } from "@chitti/core
 import { randomUUID } from "expo-crypto";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
-import { ChittiNotifications } from "../../modules/chitti-notifications";
+import { ChittiNotifications, type EnrolResult } from "../../modules/chitti-notifications";
 import { serverOrigin } from "./deviceSession.logic";
 import { fetchFrom, openDeviceSocket } from "./deviceTransport";
 import { savedServer, saveServer, usesDeviceLogin, wsUrl } from "./server";
@@ -64,6 +64,7 @@ export const getServer = () => server ?? "";
 export const serverChosen = () => server !== null;
 
 export const needsDeviceLogin = () => connectRequired;
+export const needsCodeFor = (base: string) => needsEnrolment(base);
 export const fetchChitti = (path: string, init?: RequestInit) => fetchFrom(getServer(), path, init);
 
 function resetConnection() {
@@ -91,7 +92,9 @@ export function switchServer(value: string) {
   return true;
 }
 
-export async function enrolPhone(code: string, name: string) {
+export const phoneWasRemoved = () => Boolean(server && ChittiNotifications?.deviceRemoved(server));
+
+export async function enrolPhone(code: string, name: string): Promise<EnrolResult> {
   const base = server;
   if (!base || !ChittiNotifications || !usesDeviceLogin(base)) return "unavailable";
   const result = await ChittiNotifications.enrolDevice(base, code.trim(), name.trim().slice(0, 60) || "Android phone");

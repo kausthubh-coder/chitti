@@ -94,6 +94,10 @@ class ChittiNotificationsModule : Module() {
       appContext.reactContext?.let { ChittiDevice.deviceId(it, server) }
     }
 
+    Function("deviceRemoved") { server: String ->
+      appContext.reactContext?.let { ChittiDevice.removed(it, server) } ?: false
+    }
+
     AsyncFunction("enrolDevice") { server: String, code: String, name: String ->
       val context = appContext.reactContext ?: return@AsyncFunction "unavailable"
       ChittiDevice.enrol(context, server, code, name)

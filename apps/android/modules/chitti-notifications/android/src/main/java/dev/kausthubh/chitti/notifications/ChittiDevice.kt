@@ -108,16 +108,26 @@ object ChittiDevice {
 
   fun deviceId(context: Context, server: String): String? = read(context, server)?.getString("deviceId")
 
+  private fun removedFlag(server: String) = "removed-" + alias(server)
+
+  fun removed(context: Context, server: String) = storage(context).getBoolean(removedFlag(server), false)
+
   fun enrol(context: Context, server: String, code: String, name: String): String = synchronized(lock) {
     if (deviceId(context, server) != null && keys().containsAlias(alias(server))) return@synchronized "connected"
-    keys().deleteEntry(alias(server))
-    createKey(server)
-    val body = JSONObject().put("code", code).put("name", name).put("publicKey", publicKeySpki(server))
+    val publicKey = try {
+      keys().deleteEntry(alias(server))
+      createKey(server)
+      publicKeySpki(server)
+    } catch (_: Exception) {
+      return@synchronized "no-key"
+    }
+    val body = JSONObject().put("code", code).put("name", name).put("publicKey", publicKey)
     val (status, result) = authPost(server, "/enrol", body)
     if (status == 429) return@synchronized "limited"
     if (status == 400 || (status == 401 && result.optString("error") == "code_invalid")) return@synchronized "invalid"
     if (status !in 200..299) throw IOException("Couldn't connect the device (HTTP $status)")
     write(context, server, JSONObject().put("deviceId", result.getString("deviceId")))
+    storage(context).edit().remove(removedFlag(server)).commit()
     "connected"
   }
 
@@ -140,7 +150,8 @@ object ChittiDevice {
     val (status, reply) = authPost(server, path, body)
     if (status in 200..299) return reply
     if (status == 401 && reply.optString("error") == "device_removed") {
-      if (!storage(context).edit().remove(alias(server)).commit()) throw IOException("Couldn't remove device")
+      if (!storage(context).edit().remove(alias(server)).putBoolean(removedFlag(server), true).commit())
+        throw IOException("Couldn't remove device")
       onRemoved?.invoke(server)
       return null
     }

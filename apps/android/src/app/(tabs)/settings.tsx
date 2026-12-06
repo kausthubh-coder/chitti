@@ -2,21 +2,19 @@ import { releasePage, updateView } from "@chitti/core/update.logic";
 import Constants from "expo-constants";
 import { router } from "expo-router";
 import { ChevronRight, Gauge, KeyRound, type LucideIcon, Smartphone } from "lucide-react-native";
-import { useContext, useState } from "react";
-import { Linking, Pressable, ScrollView, TextInput, View } from "react-native";
+import { useContext } from "react";
+import { Linking, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import appConfig from "../../../app.json";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
+import { TheMac, ThisPhone } from "../../features/devices/TheMac";
 import { feel } from "../../lib/haptics";
-import { getServer, serverChosen, switchServer, useChitti } from "../../lib/store";
-import { GlassContext, type ThemeChoice, ThemeChoiceContext, TYPE, useTheme } from "../../lib/theme";
+import { serverChosen } from "../../lib/store";
+import { GlassContext, type ThemeChoice, ThemeChoiceContext, useTheme } from "../../lib/theme";
 import { checkForUpdate, updateAction, useUpdate } from "../../lib/update";
 import { DOCK_SPACE } from "../../ui/Dock";
 import { GlassSwitch } from "../../ui/Glass";
 import { GlassSegments } from "../../ui/GlassSegments";
 import { Button, Divider, Panel, Section, T } from "../../ui/kit";
-
-const { publicServer, tailscaleServer } = appConfig.expo.extra;
 
 function AppVersion() {
   const { c } = useTheme();
@@ -107,18 +105,9 @@ function Places() {
 
 export default function Settings() {
   const { c } = useTheme();
-  const { status } = useChitti();
   const insets = useSafeAreaInsets();
   const { choice, setChoice } = useContext(ThemeChoiceContext);
   const glass = useContext(GlassContext);
-  const [server, setServer] = useState(getServer());
-  const [serverError, setServerError] = useState(false);
-  const connect = (url: string) => {
-    if (switchServer(url)) {
-      setServer(getServer());
-      setServerError(false);
-    } else setServerError(true);
-  };
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: c.bg }}
@@ -169,30 +158,8 @@ export default function Settings() {
           </View>
         </Panel>
       </Section>
-      <Section title="The Mac" aside={status === "online" ? "connected" : status}>
-        <TextInput
-          value={server}
-          onChangeText={setServer}
-          placeholder="Your Mac's address"
-          placeholderTextColor={c.ink3}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-          style={[
-            TYPE.body,
-            { minHeight: 48, borderRadius: 14, backgroundColor: c.bubble, paddingHorizontal: 16, color: c.ink },
-          ]}
-          accessibilityLabel="Server address"
-        />
-        <Button title="Connect" onPress={() => connect(server)} />
-        {serverError ? <T v="meta">Enter a valid server address.</T> : null}
-        {getServer() !== publicServer ? (
-          <Button title="Use Chitti’s public address" onPress={() => connect(publicServer)} />
-        ) : null}
-        {getServer() !== tailscaleServer ? (
-          <Button title="Use Tailscale" onPress={() => connect(tailscaleServer)} />
-        ) : null}
-      </Section>
+      <TheMac />
+      <ThisPhone />
       <AppVersion />
       <Section title="Notifications">
         <Button title="Live status on the lock screen" onPress={() => ChittiNotifications?.openLiveUpdateSettings()} />

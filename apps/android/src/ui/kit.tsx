@@ -118,6 +118,8 @@ export function Button({
   icon,
   style,
   accessibilityLabel,
+  tall = false,
+  haptic = true,
 }: {
   title: string;
   onPress?: () => void;
@@ -126,14 +128,17 @@ export function Button({
   icon?: ReactNode;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
+  tall?: boolean;
+  haptic?: boolean;
 }) {
   const { c } = useTheme();
   const squish = useGlassPress([1.03, 1.05]);
   const bubble = useBubbles();
+  const radius = tall ? 26 : 22;
   return (
     <GlassPressable
       onPress={() => {
-        feel.toggle();
+        if (haptic) feel.toggle();
         onPress?.();
       }}
       onPressIn={squish.onPressIn}
@@ -143,9 +148,9 @@ export function Button({
       accessibilityLabel={accessibilityLabel ?? title}
       style={[
         {
-          minHeight: 44,
+          minHeight: tall ? 52 : 44,
           paddingHorizontal: 18,
-          borderRadius: 22,
+          borderRadius: radius,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "center",
@@ -163,7 +168,7 @@ export function Button({
       <T v="label" color={primary ? c.onInk : c.ink} style={{ fontSize: 15 }}>
         {title}
       </T>
-      <GlassSheen radius={22} press={squish.press} solid={primary} />
+      <GlassSheen radius={radius} press={squish.press} solid={primary} />
     </GlassPressable>
   );
 }
