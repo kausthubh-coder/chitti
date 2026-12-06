@@ -1,5 +1,5 @@
 import { expect } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppState, Card, CardValues, ChatItemOf, ServerMessage } from "@chitti/core/protocol";
@@ -1685,6 +1685,22 @@ test("a Claude outage continues through Astra and Sol, including follow-up messa
   expect(claude.attempts).toBe(1);
   expect(codex.requests[2]!.model).toBe("gpt-6-astra");
   expect(chitti.log.state().bots.research!.sessions.codex!.session).not.toBe(codex.requests[2]!.session);
+});
+
+test("startup installs a selected skill and skips an archived file linked from its library", async () => {
+  const { port, home } = boot();
+  await dispatchOverHttp(port, { type: "bot.create", id: "cto", about: "", skills: ["poteto-mode"] });
+  const sharedSkills = join(home, "shared-skills");
+  mkdirSync(join(sharedSkills, "poteto-mode"), { recursive: true });
+  writeFileSync(join(sharedSkills, "poteto-mode", "SKILL.md"), "# Poteto mode");
+  const archived = join(home, "archive.md");
+  writeFileSync(archived, "# Archived skill");
+  symlinkSync(archived, join(sharedSkills, "old-skill"));
+
+  const again = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses: {}, sharedSkills });
+  afterConcurrentTest(() => again.close());
+  expect(again.botSkills("cto")).toContain("poteto-mode");
+  expect(again.skills().map((skill) => skill.name)).toEqual(["poteto-mode"]);
 });
 
 for (const name of ["claude", "codex"] as const) {

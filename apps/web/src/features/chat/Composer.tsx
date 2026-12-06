@@ -1,5 +1,6 @@
 import { type Talk, talkText } from "@chitti/core/chat.logic";
 import type { Attachment } from "@chitti/core/protocol";
+import { isSkillName } from "@chitti/core/skillInvocation.logic";
 import { ArrowUp, FileText, Mic, Paperclip, Plus, Square, X } from "lucide-react";
 import { type ClipboardEvent, type KeyboardEvent, type Ref, useEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
@@ -59,8 +60,9 @@ export function Composer({
   const [skills, setSkills] = useState<string[]>([]);
   const area = useRef<HTMLTextAreaElement>(null);
   const plusRef = useRef<HTMLButtonElement>(null);
-  const showSkills = /^\/[A-Za-z0-9_-]*$/.test(text);
-  const suggestions = showSkills ? skills.filter((skill) => skill.startsWith(text.slice(1))) : [];
+  const skillPrefix = text.slice(1);
+  const showSkills = text.startsWith("/") && (skillPrefix === "" || isSkillName(skillPrefix));
+  const suggestions = showSkills ? skills.filter((skill) => isSkillName(skill) && skill.startsWith(skillPrefix)) : [];
   useEffect(() => {
     if (!showSkills) {
       setSkills([]);

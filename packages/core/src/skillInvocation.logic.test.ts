@@ -5,6 +5,7 @@ test.each([
   ["/poteto-mode fix the login bug", { command: "/poteto-mode", name: "poteto-mode" }],
   ["$poteto-mode\nfix the login bug", { command: "$poteto-mode", name: "poteto-mode" }],
   ["/notes_v2", { command: "/notes_v2", name: "notes_v2" }],
+  ["/meeting.notes summarize this", { command: "/meeting.notes", name: "meeting.notes" }],
   ["/", null],
   ["$", null],
   ["please /poteto-mode run", null],

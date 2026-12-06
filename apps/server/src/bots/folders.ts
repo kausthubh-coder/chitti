@@ -1,4 +1,6 @@
 import {
+  accessSync,
+  constants,
   cpSync,
   existsSync,
   lstatSync,
@@ -6,29 +8,36 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { botMayUsePlugin, PLUGINS } from "@chitti/core/plugins.logic";
 import type { Bot, SharedSkill } from "@chitti/core/protocol";
-import { parseSkillInvocation } from "./skillInvocation.logic.ts";
+import { parseSkillInvocation } from "@chitti/core/skillInvocation.logic";
 
 export const botsRoot = (home: string) => join(home, "bots");
 export const TEMPLATES = join(import.meta.dir, "templates");
 export const BUILT_IN_SKILLS = join(import.meta.dir, "skills");
 export const PLUGIN_SKILLS = join(import.meta.dir, "plugin-skills");
 const BUILT_IN_MARK = ".chitti-built-in";
+const RETIRED_SKILL_SOURCES = [join("vendor", "cursor-plugins", "pstack"), join("vendor", "tstack")];
 export const botFolder = (home: string, id: string) => join(botsRoot(home), id);
 export const OWN_NOTES_HEADING = "## Your own notes";
 
 export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | null = null) {
   const dir = botFolder(home, bot.id);
-  const skills = join(dir, ".agents", "skills");
-  mkdirSync(skills, { recursive: true });
+  const agentsDir = join(dir, ".agents");
+  const skills = join(agentsDir, "skills");
+  mkdirSync(dir, { recursive: true });
+  const botRoot = realpathSync(dir);
+  ensureSkillDirectory(botRoot, agentsDir);
+  ensureSkillDirectory(botRoot, skills);
   mkdirSync(join(dir, ".claude"), { recursive: true });
   const agents = join(dir, "AGENTS.md");
   const template = bot.template ? join(TEMPLATES, bot.template, "AGENTS.md") : null;
@@ -58,12 +67,12 @@ export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | n
   if (!existsSync(claude)) writeFileSync(claude, "@AGENTS.md\n");
   const claudeSkills = join(dir, ".claude", "skills");
   if (!existsSync(claudeSkills)) symlinkSync("../.agents/skills", claudeSkills);
-  copyChittiSkills(skills, [
+  const sources = [
     BUILT_IN_SKILLS,
     ...(bot.template ? [join(TEMPLATES, bot.template, "skills")] : []),
     ...PLUGINS.filter((p) => botMayUsePlugin(bot.apps, p.id)).map((p) => join(PLUGIN_SKILLS, p.id)),
-  ]);
-  linkSharedSkills(skills, sharedSkills, bot.skills);
+  ];
+  syncSkills(botRoot, skills, sources, sharedSkills, bot.skills);
   return dir;
 }
 
@@ -81,32 +90,97 @@ export function installedSkillInvocation(cwd: string, text: string) {
 }
 
 function hasSkill(dir: string) {
-  return statSync(join(dir, "SKILL.md"), { throwIfNoEntry: false })?.isFile() ?? false;
+  const file = join(dir, "SKILL.md");
+  try {
+    if (!statSync(file).isFile()) return false;
+    accessSync(file, constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function skillNames(from: string | null, includeLinks = false): string[] {
-  if (!from || !existsSync(from)) return [];
-  return readdirSync(from, { withFileTypes: true })
-    .filter((d) => (d.isDirectory() || (includeLinks && d.isSymbolicLink())) && hasSkill(join(from, d.name)))
-    .map((d) => d.name)
-    .sort();
+  if (!from) return [];
+  try {
+    return readdirSync(from, { withFileTypes: true })
+      .filter((d) => (d.isDirectory() || (includeLinks && d.isSymbolicLink())) && hasSkill(join(from, d.name)))
+      .map((d) => d.name)
+      .sort();
+  } catch {
+    return [];
+  }
 }
 
-function copyChittiSkills(into: string, sources: readonly string[]) {
-  const skills = new Map(sources.flatMap((from) => skillNames(from).map((name) => [name, join(from, name)] as const)));
-  for (const entry of readdirSync(into, { withFileTypes: true })) {
-    const path = join(into, entry.name);
-    if (entry.isDirectory() && !skills.has(entry.name) && existsSync(join(path, BUILT_IN_MARK)))
-      rmSync(path, { recursive: true, force: true });
+function linkTarget(path: string) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
   }
-  for (const [name, from] of skills) {
+}
+
+function inside(root: string, path: string | null) {
+  if (!path) return false;
+  const rel = relative(root, path);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+function ensureSkillDirectory(botRoot: string, path: string) {
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() && !inside(botRoot, linkTarget(path)))
+    unlinkSync(path);
+  mkdirSync(path, { recursive: true });
+}
+
+function syncSkills(
+  botRoot: string,
+  into: string,
+  sources: readonly string[],
+  library: string | null,
+  chosen: readonly string[],
+) {
+  const managed = new Map<string, { kind: "copy" | "link"; source: string }>();
+  for (const source of sources)
+    for (const name of skillNames(source)) managed.set(name, { kind: "copy", source: join(source, name) });
+  if (library && chosen.length) {
+    for (const name of skillNames(library, true))
+      if (chosen.includes(name) && !managed.has(name))
+        managed.set(name, { kind: "link", source: resolve(library, name) });
+  }
+
+  for (const entry of readdirSync(into, { withFileTypes: true })) {
+    const { name } = entry;
+    const path = join(into, name);
+    const wanted = managed.get(name);
+    if (entry.isDirectory() && existsSync(join(path, BUILT_IN_MARK))) {
+      if (wanted?.kind !== "copy") rmSync(path, { recursive: true, force: true });
+      continue;
+    }
+    if (entry.isSymbolicLink()) {
+      if (wanted?.kind === "link" && readlinkSync(path) === wanted.source) continue;
+      const target = linkTarget(path);
+      if (!inside(botRoot, target) || RETIRED_SKILL_SOURCES.some((source) => inside(join(botRoot, source), target))) {
+        unlinkSync(path);
+        continue;
+      }
+    }
+    if (wanted) {
+      let saved = `${name}-local`;
+      for (let n = 2; managed.has(saved) || lstatSync(join(into, saved), { throwIfNoEntry: false }); n++)
+        saved = `${name}-local-${n}`;
+      renameSync(path, join(into, saved));
+    }
+  }
+
+  for (const [name, { kind, source }] of managed) {
     const to = join(into, name);
-    const existing = lstatSync(to, { throwIfNoEntry: false });
-    if (existing?.isSymbolicLink()) unlinkSync(to);
-    if (existing?.isDirectory() && !existsSync(join(to, BUILT_IN_MARK))) continue;
-    if (sameFiles(from, to)) continue;
+    if (kind === "link") {
+      if (!lstatSync(to, { throwIfNoEntry: false })) symlinkSync(source, to);
+      continue;
+    }
+    if (sameFiles(source, to)) continue;
     rmSync(to, { recursive: true, force: true });
-    cpSync(from, to, { recursive: true });
+    cpSync(source, to, { recursive: true });
     writeFileSync(join(to, BUILT_IN_MARK), "Chitti writes this skill and replaces edits to it.\n");
   }
 }
@@ -119,22 +193,6 @@ function sameFiles(from: string, to: string) {
     const copy = join(to, file);
     return existsSync(copy) && readFileSync(copy, "utf8") === readFileSync(source, "utf8");
   });
-}
-
-function linkSharedSkills(into: string, from: string | null, chosen: readonly string[]) {
-  const wanted = new Map<string, string>();
-  if (from && chosen.length) {
-    for (const name of skillNames(from, true)) if (chosen.includes(name)) wanted.set(name, resolve(from, name));
-  }
-  for (const entry of readdirSync(into, { withFileTypes: true })) {
-    if (!entry.isSymbolicLink()) continue;
-    const path = join(into, entry.name);
-    if (readlinkSync(path) !== wanted.get(entry.name)) unlinkSync(path);
-  }
-  for (const [name, target] of wanted) {
-    const path = join(into, name);
-    if (!lstatSync(path, { throwIfNoEntry: false })) symlinkSync(target, path);
-  }
 }
 
 function skillFrontmatter(dir: string): Record<string, unknown> {
@@ -163,20 +221,26 @@ function bundledSkillNames(dir: string, wrapper: string): string[] {
 
 export function listSharedSkills(from: string | null): SharedSkill[] {
   if (!from) return [];
-  return skillNames(from, true).map((name) => {
+  return skillNames(from, true).flatMap((name) => {
     const dir = join(from, name);
-    const { description, "disable-model-invocation": typedOnly } = skillFrontmatter(dir);
-    return {
-      name,
-      description:
-        typeof description === "string"
-          ? (description
-              .trim()
-              .replace(/\s+/g, " ")
-              .split(/(?<=\.) /)[0] ?? "")
-          : "",
-      typedOnly: typedOnly === true,
-      bundledSkills: bundledSkillNames(dir, name),
-    };
+    try {
+      const { description, "disable-model-invocation": typedOnly } = skillFrontmatter(dir);
+      return [
+        {
+          name,
+          description:
+            typeof description === "string"
+              ? (description
+                  .trim()
+                  .replace(/\s+/g, " ")
+                  .split(/(?<=\.) /)[0] ?? "")
+              : "",
+          typedOnly: typedOnly === true,
+          bundledSkills: bundledSkillNames(dir, name),
+        },
+      ];
+    } catch {
+      return [];
+    }
   });
 }

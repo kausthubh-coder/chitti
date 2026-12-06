@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -89,28 +90,52 @@ test("a bot replaces stale skill links and keeps skills it wrote", () => {
   const shared = join(home, "shared");
   const dir = ensureBotFolder(home, bot);
   const skills = join(dir, ".agents", "skills");
-  const vendor = join(dir, "vendor", "poteto-mode");
+  const vendor = join(dir, "vendor", "cursor-plugins", "pstack", "skills", "poteto-mode");
   for (const [folder, text] of [
     [join(shared, "poteto-mode"), "# library"],
     [vendor, "# old vendor copy"],
     [join(skills, "mine"), "# bot's own"],
+    [join(dir, "notes", "summarize"), "# bot's linked skill"],
   ] as const) {
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "SKILL.md"), text);
   }
-  symlinkSync("../../vendor/poteto-mode", join(skills, "poteto-mode"));
+  symlinkSync("../../vendor/cursor-plugins/pstack/skills/poteto-mode", join(skills, "poteto-mode"));
   symlinkSync(vendor, join(skills, "unselected"));
   symlinkSync(join(shared, "missing"), join(skills, "broken"));
+  symlinkSync("../../notes/summarize", join(skills, "summarize"));
 
   ensureBotFolder(home, { ...bot, skills: ["poteto-mode"] }, shared);
-  expect(readdirSync(skills).sort()).toEqual([...builtInSkillNames(), "mine", "poteto-mode"].sort());
+  expect(readdirSync(skills).sort()).toEqual([...builtInSkillNames(), "mine", "poteto-mode", "summarize"].sort());
   expect(readlinkSync(join(skills, "poteto-mode"))).toBe(join(shared, "poteto-mode"));
   expect(readFileSync(join(skills, "poteto-mode", "SKILL.md"), "utf8")).toBe("# library");
   expect(readFileSync(join(skills, "mine", "SKILL.md"), "utf8")).toBe("# bot's own");
   expect(readFileSync(join(vendor, "SKILL.md"), "utf8")).toBe("# old vendor copy");
 
   ensureBotFolder(home, bot);
-  expect(readdirSync(skills).sort()).toEqual([...builtInSkillNames(), "mine"].sort());
+  expect(readdirSync(skills).sort()).toEqual([...builtInSkillNames(), "mine", "summarize"].sort());
+  expect(readlinkSync(join(skills, "summarize"))).toBe("../../notes/summarize");
+  expect(readFileSync(join(skills, "summarize", "SKILL.md"), "utf8")).toBe("# bot's linked skill");
+});
+
+test.each([".agents", ".agents/skills"])("sync replaces an outside link at %s without changing its target", (path) => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-folder-"));
+  const dir = ensureBotFolder(home, bot);
+  const outside = join(home, "outside");
+  const outsideSkills = path === ".agents" ? join(outside, "skills") : outside;
+  mkdirSync(outsideSkills, { recursive: true });
+  const elsewhere = join(home, "elsewhere");
+  mkdirSync(elsewhere);
+  writeFileSync(join(elsewhere, "SKILL.md"), "# someone else's skill");
+  symlinkSync(elsewhere, join(outsideSkills, "keep"));
+  rmSync(join(dir, path), { recursive: true });
+  symlinkSync(outside, join(dir, path));
+
+  ensureBotFolder(home, bot);
+  expect(readdirSync(outsideSkills)).toEqual(["keep"]);
+  expect(readlinkSync(join(outsideSkills, "keep"))).toBe(elsewhere);
+  expect(lstatSync(join(dir, path)).isDirectory()).toBe(true);
+  expect(readdirSync(join(dir, ".agents", "skills")).sort()).toEqual(builtInSkillNames());
 });
 
 test("the shared library lists descriptions, typed-only skills and their bundled skill names", () => {
@@ -240,4 +265,27 @@ test("the CTO bot gets the CTO skills, and they leave when CTO is taken off", ()
   ensureBotFolder(home, { ...cto, apps: ["github"] });
   expect(readdirSync(skills).sort()).toEqual(builtInSkillNames());
   expect(existsSync(join(ensureBotFolder(home, bot), ".agents", "skills", "services"))).toBe(false);
+});
+
+test("a CTO skill takes its managed name and keeps the bot's conflicting folder under a free name", () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-folder-"));
+  const skills = join(ensureBotFolder(home, bot), ".agents", "skills");
+  for (const [name, text] of [
+    ["services", "# bot's services"],
+    ["services-local", "# already here"],
+  ] as const) {
+    mkdirSync(join(skills, name));
+    writeFileSync(join(skills, name, "SKILL.md"), text);
+  }
+  writeFileSync(join(skills, "services", "notes.md"), "Keep this too.");
+  const cto = { ...bot, apps: ["github", "plugin.cto"] };
+
+  ensureBotFolder(home, cto);
+  ensureBotFolder(home, cto);
+  expect(readFileSync(join(skills, "services", "SKILL.md"), "utf8")).toBe(
+    readFileSync(join(PLUGIN_SKILLS, "cto", "services", "SKILL.md"), "utf8"),
+  );
+  expect(readFileSync(join(skills, "services-local", "SKILL.md"), "utf8")).toBe("# already here");
+  expect(readFileSync(join(skills, "services-local-2", "SKILL.md"), "utf8")).toBe("# bot's services");
+  expect(readFileSync(join(skills, "services-local-2", "notes.md"), "utf8")).toBe("Keep this too.");
 });
