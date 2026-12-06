@@ -3,8 +3,13 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 const testCleanups = new AsyncLocalStorage<Array<() => void | Promise<void>>>();
 
-export function concurrentTest(name: string, run: () => void | Promise<void>, timeout = 20_000) {
-  test.concurrent(
+export function concurrentTest(
+  name: string,
+  run: () => void | Promise<void>,
+  timeout = 20_000,
+  register = test.concurrent,
+) {
+  register(
     name,
     async () => {
       const cleanups: Array<() => void | Promise<void>> = [];

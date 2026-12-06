@@ -172,6 +172,7 @@ export function createChitti(options: AppOptions) {
     },
     report: options.report,
     onLimits: (limits) => ledger.record(limits),
+    availability: ledger,
     compactAfterMs: options.compactAfterMs,
     holdReportsMs: options.holdReportsMs,
     answerRetryMs: options.answerRetryMs,
