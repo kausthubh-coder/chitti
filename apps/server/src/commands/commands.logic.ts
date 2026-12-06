@@ -152,11 +152,18 @@ export function decide(
       if (card.status !== "open") throw new Rejected("That card was already answered.");
       const c = card.card;
       if (
-        command.via === "call" &&
+        (command.via === "call" || command.via === "notification") &&
         (card.waiter.kind === "routine-webhook" || (c.type === "approval" && c.answerOnCard))
       )
         throw new Rejected("Answer this approval on the card.");
       const a = command.answer;
+      if (
+        c.type === "approval" &&
+        c.reviewInChat &&
+        a.type === "approve" &&
+        (command.via === "notification" || command.via === "call")
+      )
+        throw new Rejected("Open the chat to review and approve this change.");
       const valid =
         c.type === "login" || c.type === "login-code"
           ? a.type === "secret" || a.type === "dismissed" || a.type === "handled"
@@ -230,7 +237,8 @@ export function decide(
             id: newId(),
             scope: command.scope,
             text: command.text.trim(),
-            source: "you said it",
+            source: command.source ?? "you said it",
+            ...(command.until === undefined ? {} : { until: command.until }),
             at: now,
             pinned: false,
           },
@@ -282,6 +290,7 @@ export function decide(
       if (!state.facts[command.factId]) throw new Rejected("That fact is gone.");
       return [{ type: "fact.removed", factId: command.factId }];
     case "routine.add": {
+      if (command.webhook) throw new Rejected("Set up a webhook using Routines or manage_chitti.");
       const refused = watchRefusal(bot(command.botId).bot.apps, command.schedule);
       if (refused) throw new Rejected(refused);
       return [
@@ -401,6 +410,7 @@ export function decide(
     case "routine.run": {
       const routine = state.routines[command.routineId];
       if (!routine) throw new Rejected("That routine is gone.");
+      if (bot(routine.botId).bot.paused) throw new Rejected("Resume this bot before running its routine.");
       if (routine.schedule.kind === "webhook" || isWatch(routine.schedule))
         throw new Rejected("This routine runs when what it watches for arrives.");
       return [{ type: "routine.ran", routineId: command.routineId, source: "manual" }];

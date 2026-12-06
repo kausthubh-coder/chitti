@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import type { HarnessName } from "@chitti/core/protocol";
 import type { Harness, HarnessEvent, Limits, TurnRequest, TurnResult } from "./harness.ts";
 
@@ -96,6 +97,7 @@ export class FakeHarness implements Harness {
     const ask = /^ask:\s*(.+?)\s*\|\s*(.+)$/im.exec(text);
     const showCard = /^card:\s*(\{[\s\S]*\})\s*$/im.exec(text);
     const approve = /^approve:\s*(.+)$/im.exec(text);
+    const manage = /^manage_chitti: *(\{[^\n]+\}) *$/m.exec(text);
     const remember = /^remember:\s*(.+)$/im.exec(text);
     const blocked = /^blocked:\s*(.+)$/im.exec(text);
     const submit = /^submit:\s*(.+?)\s*\|\s*([\s\S]+)$/i.exec(text);
@@ -158,8 +160,12 @@ export class FakeHarness implements Harness {
       reply = "Done browsing.";
     } else if (phone) {
       reply = await callTool(request, phone[1]!, JSON.parse(phone[2]!));
+    } else if (manage) {
+      reply = await callTool(request, "manage_chitti", JSON.parse(manage[1]!));
     } else if (remember) {
-      reply = await callTool(request, "remember", { fact: remember[1], source: "he said it", scope: "bot" });
+      reply = await callTool(request, "manage_chitti", {
+        command: { type: "fact.add", text: remember[1], source: "he said it", scope: basename(request.cwd) },
+      });
     } else if (submit) {
       reply = await callTool(request, "request_approval", {
         action: "submit",

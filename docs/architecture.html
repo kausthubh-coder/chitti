@@ -182,7 +182,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td><span class="st need">NEEDS YOU</span></td><td>Reconnect both Gmail accounts in Executor: on 9 Nov every Google connection answered "requires reauthorization", so email signals can't run until then.</td></tr>
 <tr><td><span class="st need">NEEDS YOU</span></td><td>Pick the chat font: Inter (now), Roboto, or a tighter Figtree.</td></tr>
 <tr><td><span class="st note">NEXT</span></td><td>Move Chitti to its own Mac user, so bots can't read the 1Password token or the password field (section 10).</td></tr>
-<tr><td><span class="st note">KNOWN</span></td><td>Not yet run with real models: <code>update_memory</code>, <code>forget</code>, <code>react</code>, <code>reply</code>, limit fallbacks, a real Duo through <code>sign_in</code>, a Gmail send, calls while workers run.</td></tr>
+<tr><td><span class="st note">KNOWN</span></td><td>Not yet run with real models: <code>manage_chitti</code>, <code>react</code>, <code>reply</code>, limit fallbacks, a real Duo through <code>sign_in</code>, a Gmail send, calls while workers run.</td></tr>
 
 </tbody></table></div>
 
@@ -252,7 +252,10 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Each app runs the events through the same reducer (<code>packages/core/src/state.logic.ts</code>).</li>
 </ol>
 <ul class="rules">
-<li>Model tools write the same way. A bot's <code>react</code> appends a <code>reaction.set</code> event.</li>
+<li><code>manage_chitti</code> passes the same Zod commands to <code>dispatch()</code> in <code>app.ts</code>. The gateway offers the tool to managers. <code>managerPolicy.logic.ts</code> assigns a policy to every command.</li>
+<li>Own routines and unpinned private memory apply immediately. The existing approval card names the change and shows the proposed values. Approve settings changes in the full chat card. After approval the tool checks the current value and policy before dispatch. Device changes, card answers and screen control belong to Kausthubh.</li>
+<li>An approved OAuth connection posts a sign-in link in chat. The link stays on the current Chitti origin and uses the same handlers as Connections. The provider redirect goes to Kausthubh's browser.</li>
+<li><code>node scripts/service.mjs status</code> checks what coding threads see at <code>/mcp/t3</code>. The authenticated tool list explains a missing <code>ask_cto</code> when the CTO plugin is off or no bot has the app.</li>
 <li>A command id runs once, even if a dropped connection sends it twice (the receipts table).</li>
 <li>State keeps the last 300 items of each chat (<code>ITEMS_KEPT</code>). Older items stay in the log, and <code>chat_history</code> reads them.</li>
 <li>Wire messages are Zod schemas in <code>packages/core/src/protocol.ts</code>. Old logs must always replay.</li>
@@ -470,6 +473,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h3 id="s7-1"><span class="n">7.1</span>Rules</h3>
 <ul class="rules">
 <li>Payments and submissions always wait for an approval card. A composed card is never an approval.</li>
+<li>Account calls that send, post, pay, submit or run general-purpose code always ask. If Executor pauses for confirmation, the card shows its request. Chitti sends the answer for that call only.</li>
+<li>Provider failures return a tool error and appear as failed in account activity. Chitti tells the bot when an account needs signing in again.</li>
 <li>A card shows the thing itself when it can: the email (from, to, subject, body) or the pull request (repo, branches, lines, checks).</li>
 <li>IF you approve a Gmail draft, THEN Chitti reads it again and refuses the send if anything changed since you saw it, Bcc included.</li>
 <li>A composed card has up to 12 blocks: text, facts, table, stats, bars, image, links, and answer blocks (choice, text, number, date, rating, toggle). Blocks are data, never HTML.</li>
@@ -819,7 +824,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <rect x="700" y="172" width="74" height="56" rx="12" class="bx"/><text x="737" y="196" text-anchor="middle" font-weight="600" font-size="14">[quiet]</text><text x="737" y="214" text-anchor="middle" class="m" font-size="12">nothing</text>
 </svg></div>
 <ol class="steps">
-<li>A bot adds a routine with <code>add_routine</code> and a watch: Gmail (account, sender, words) or a phone app (app, words).</li>
+<li>A manager sends <code>routine.add</code> through <code>manage_chitti</code> with a Gmail, phone notification, or webhook trigger. Webhook setup waits for approval in the chat before <code>routines/webhookRoutines.ts</code> sets it up.</li>
 <li>Details shows it as "When email arrives in school from *@ncsu.edu and mentions "WebAssign"". He can pause it from its row, and edit or delete it from the pencil.</li>
 <li>In the editor, words are separated by commas, and a line under the field shows how the routine will read.</li>
 <li>The phone forwards each new notification to <code>/api/phone/signals</code>, only while its Notifications plugin is on.</li>
@@ -880,7 +885,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td><span class="st done">HOLDS</span></td><td>Signals a cut-off call had are never lost.</td></tr>
 </tbody></table></div>
 <p class="meta">392,994 states for the safety rules, with a take-over (also while a retry waits), a failed model call and its retry, restarts, access and read-rule changes, an edited watch, a message from you, and a seen list of one id. The "reaches the bot in the end" rule is checked on a narrower run of 11,564 states. The chart draws a smaller run.</p>
-<p class="change"><b>Change it:</b> <code>packages/core/src/signals.logic.ts</code> (matching, limits, the turn's words), <code>signals/signals.ts</code>, <code>signals/gmail.ts</code>, <code>ChittiSignals.kt</code>, <code>routines/routineTools.ts</code>.</p>
+<p class="change"><b>Change it:</b> <code>packages/core/src/signals.logic.ts</code> (matching, limits, the turn's words), <code>signals/signals.ts</code>, <code>signals/gmail.ts</code>, <code>ChittiSignals.kt</code>, <code>commands/managerTools.ts</code>.</p>
 
 <!-- 14 -->
 <h2 id="s14"><span class="n">14</span>Bots asking bots, and T3 Code</h2>
@@ -982,7 +987,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td><span class="st done">HOLDS</span></td><td>A card still open and under a minute old has buzzed the phone once the app is caught up.</td></tr>
 </tbody></table></div>
 <p class="meta">5,592 states with up to 4 events. The chart is drawn with up to 2. The model has one card and one phone, and treats a snapshot like a catch-up.</p>
-<p class="change"><b>Change it:</b> <code>packages/core/src/client.ts</code>, the hello case in <code>http/server.ts</code>, <code>newAlerts</code> in <code>notify.logic.ts</code>, <code>scheduler/scheduler.ts</code>, <code>routines/routineTools.ts</code>, <code>scripts/service.mjs</code>.</p>
+<p class="change"><b>Change it:</b> <code>packages/core/src/client.ts</code>, the hello case in <code>http/server.ts</code>, <code>newAlerts</code> in <code>notify.logic.ts</code>, <code>scheduler/scheduler.ts</code>, <code>commands/managerTools.ts</code>, <code>scripts/service.mjs</code>.</p>
 
 <!-- 17 -->
 <h2 id="s17"><span class="n">17</span>Safety rules</h2>

@@ -3,6 +3,7 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { alertFor } from "@chitti/core/notify.logic";
 import { RoutineRuns, WebhookDetails, type WebhookProvider } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { FakeVoice } from "../calls/fakeVoice.ts";
@@ -507,6 +508,19 @@ const botWebhook = {
   webhook: { provider: "github", repo: "example/infra", events: ["pull_request"] },
 };
 
+async function proposeWebhook(
+  app: Awaited<ReturnType<ReturnType<typeof setup>["boot"]>>,
+  webhook: { provider: string } = botWebhook.webhook,
+) {
+  const result = botTool(app, "manage_chitti", {
+    command: { type: "routine.add", botId: "infra", ...botWebhook, webhook },
+  });
+  const approval = () =>
+    Object.values(app.chitti.log.state().cards).find((card) => card.status === "open" && card.type === "approval");
+  await waitFor(() => Boolean(approval()), "manage_chitti did not open a webhook approval card");
+  return { card: approval()!, result };
+}
+
 test("a bot-proposed GitHub hook is created only on approval and removed with its routine", async () => {
   const token = randomBytes(32).toString("hex");
   const githubCalls: { method: string; path: string; usedToken: boolean }[] = [];
@@ -531,22 +545,19 @@ test("a bot-proposed GitHub hook is created only on approval and removed with it
   const app = await setup(harness, false, fetcher).boot();
   await app.command({ type: "bot.update", botId: "infra", patch: { apps: ["github/main"] } });
   await app.chitti.githubTokens?.save("main", token);
-  const declared = await botTool(app, "add_routine", botWebhook);
-  expect(declared).toContain("Waiting for Kausthubh to approve");
-  const approval = () =>
-    Object.values(app.chitti.log.state().cards).find((card) => card.status === "open" && card.type === "approval");
-  expect(approval()?.card).toMatchObject({ title: "Let infra add a webhook to example/infra for pull_request?" });
+  const denied = await proposeWebhook(app);
+  expect(denied.card.card).toMatchObject({ title: "Let infra add a webhook to example/infra for pull_request?" });
   expect(githubCalls).toEqual([]);
   expect(Object.values(app.chitti.log.state().routines).some((routine) => routine.title === botWebhook.title)).toBe(
     false,
   );
-  await app.command({ type: "card.answer", botId: "infra", itemId: approval()!.id, answer: { type: "decline" } });
+  await app.command({ type: "card.answer", botId: "infra", itemId: denied.card.id, answer: { type: "decline" } });
+  expect(await denied.result).toContain("Kausthubh declined the change.");
   expect(githubCalls).toEqual([]);
   expect(Object.values(app.chitti.log.state().routines).some((routine) => routine.title === botWebhook.title)).toBe(
     false,
   );
-  await botTool(app, "add_routine", botWebhook);
-  const card = approval()!;
+  const { card, result } = await proposeWebhook(app);
   const approved = await app.command({
     type: "card.answer",
     botId: "infra",
@@ -554,6 +565,8 @@ test("a bot-proposed GitHub hook is created only on approval and removed with it
     answer: { type: "approve" },
   });
   expect(await approved.json()).toMatchObject({ ok: true });
+  const added = await result;
+  expect(added).toContain("GitHub webhook added.");
   const active = () =>
     Object.values(app.chitti.log.state().routines).find((routine) => routine.webhook?.github?.hookId === 19);
   for (let i = 0; i < 50 && !active(); i++) await Bun.sleep(5);
@@ -579,19 +592,23 @@ test("a bot-proposed GitHub hook is created only on approval and removed with it
   });
   expect(signedDelivery.status).toBe(202);
   expect((await untilRunEnds(() => app.history(routine!.id))).outcome?.status).toBe("done");
-  expect(harness.heard.some((text) => text.includes("GitHub webhook added."))).toBe(true);
 
-  const removed = await app.command({ type: "routine.remove", routineId: routine!.id });
-  expect(await removed.json()).toMatchObject({ ok: true });
+  const removed = await botTool(app, "manage_chitti", { command: { type: "routine.remove", routineId: routine!.id } });
+  expect(removed).toContain("Applied routine.remove.");
   for (let i = 0; i < 30 && githubCalls.length < 2; i++) await Bun.sleep(5);
   expect(githubCalls.at(-1)).toEqual({ method: "DELETE", path: "/repos/example/infra/hooks/19", usedToken: true });
-  const visible = JSON.stringify({ events: app.chitti.log.since(0), model: harness.heard, tool: declared });
+  const visible = JSON.stringify({ events: app.chitti.log.since(0), model: harness.heard, tool: added });
   expect(visible.includes(config!.secret) || visible.includes(token)).toBe(false);
 });
 
 test("a manual webhook gives the bot its URL and lets the owner claim its secret once", async () => {
   const app = await setup().boot();
-  const result = await botTool(app, "add_routine", { ...botWebhook, webhook: { provider: "generic" } });
+  const proposal = await proposeWebhook(app, { provider: "generic" });
+  expect(Object.values(app.chitti.log.state().routines).some((routine) => routine.title === botWebhook.title)).toBe(
+    false,
+  );
+  await app.command({ type: "card.answer", botId: "infra", itemId: proposal.card.id, answer: { type: "approve" } });
+  const result = await proposal.result;
   expect(result).toContain("Webhook URL:");
   const card = Object.values(app.chitti.log.state().cards).find((item) => item.type === ("webhook-secret" as string));
   expect(card?.card.type).toBe("webhook-secret");
@@ -621,8 +638,7 @@ async function waitFor(check: () => boolean, description: string) {
 async function approveGitHub(app: Awaited<ReturnType<ReturnType<typeof setup>["boot"]>>) {
   await app.command({ type: "bot.update", botId: "infra", patch: { apps: ["github/main"] } });
   await app.chitti.githubTokens.save("main", randomBytes(32).toString("hex"));
-  expect(await botTool(app, "add_routine", botWebhook)).toContain("Waiting for Kausthubh to approve");
-  const card = Object.values(app.chitti.log.state().cards).find((item) => item.type === "approval")!;
+  const { card, result } = await proposeWebhook(app);
   const response = await app.command({
     type: "card.answer",
     botId: "infra",
@@ -630,7 +646,7 @@ async function approveGitHub(app: Awaited<ReturnType<ReturnType<typeof setup>["b
     answer: { type: "approve" },
   });
   expect(await response.json()).toMatchObject({ ok: true });
-  return card;
+  return result;
 }
 
 test.each([
@@ -659,14 +675,9 @@ test.each([
   const harness = new FakeHarness("claude", 5);
   const fixture = setup(harness, false, githubFetch);
   const app = await fixture.boot();
-  const card = await approveGitHub(app);
-  if (card.waiter.kind !== "routine-webhook") throw new Error("Missing webhook approval");
-  const id = card.waiter.request.routineId;
+  expect(await approveGitHub(app)).toContain("GitHub webhook failed: GitHub did not confirm the request.");
+  const id = Object.values(app.chitti.log.state().routines).find((routine) => routine.title === botWebhook.title)!.id;
   await returned.promise;
-  await waitFor(
-    () => harness.heard.some((message) => message.startsWith("GitHub webhook failed")),
-    "No result from create",
-  );
   if (deletion === "bot") {
     const response = await app.command({ type: "bot.delete", botId: "infra" });
     expect(await response.json()).toMatchObject({ ok: true });
@@ -770,15 +781,23 @@ test("webhook approval requires an explicit card answer during a live call", asy
   await app.chitti.githubTokens.save("main", randomBytes(32).toString("hex"));
   const offer = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=browser offer\r\n";
   expect(await (await app.post("/api/calls", { botId: "infra", sdp: offer })).json()).toMatchObject({ ok: true });
-  expect(await botTool(app, "add_routine", botWebhook)).toContain("Waiting for Kausthubh to approve");
-  const card = Object.values(app.chitti.log.state().cards).find((item) => item.waiter.kind === "routine-webhook")!;
+  const { card, result } = await proposeWebhook(app);
+  const state = app.chitti.log.state();
+  const item = state.bots.infra!.items.find((entry) => entry.kind === "card" && entry.id === card.id);
+  if (item?.kind !== "card") throw new Error("Missing webhook approval card in chat");
+  expect(alertFor(state, "infra", item)?.actions).toEqual([
+    { type: "open", label: "Review in chat", path: "/b/infra" },
+  ]);
   voice.emit("fake-thread-1", { type: "said", role: "you", text: "Yes, go ahead." });
   expect(app.chitti.log.state().cards[card.id]?.status).toBe("open");
   const answer = { type: "card.answer", botId: "infra", itemId: card.id, answer: { type: "approve" } };
   expect(await (await app.command({ ...answer, via: "call" })).json()).toMatchObject({ ok: false });
-  expect(voice.notes).toContainEqual(expect.stringContaining("answer it on the card"));
+  const shortcut = await app.post("/api/commands", { commandId: `notif-${randomUUID()}`, command: answer });
+  expect(await shortcut.json()).toMatchObject({ ok: false });
+  expect(voice.notes).toContainEqual(expect.stringContaining("open the card there"));
+  expect(app.chitti.log.state().cards[card.id]?.status).toBe("open");
   expect(calls).toEqual([]);
   expect(await (await app.command(answer)).json()).toMatchObject({ ok: true });
-  await waitFor(() => calls.length > 0, "No GitHub create after card approval");
+  expect(await result).toContain("GitHub webhook added.");
   expect(calls).toEqual(["POST"]);
 });

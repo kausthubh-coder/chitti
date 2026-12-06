@@ -246,6 +246,7 @@ function AccountDetail({ app }: { app: AppStatus }) {
             <RuleSeg
               label={`${GROUP_LABELS[group]} on ${app.name}`}
               current={current}
+              askOnly={group === "send"}
               onPick={(value) => client.send({ type: "rule.set", app: app.key, group, action: value })}
             />
             {group === "read" ? <StoppedWatches app={app.key} rule={current} /> : null}

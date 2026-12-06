@@ -224,7 +224,7 @@ export function createRunner(deps: RunnerDeps) {
       compaction.controller.abort();
       await compaction.done;
     }
-    if (paused.has(botId) || (routine && busy.has(botId))) {
+    if (paused.has(botId) || log.state().bots[botId]?.bot.paused || (routine && busy.has(botId))) {
       if (typeof message === "string") queue(botId, message, itemId, images, workerReport, routine);
       return;
     }
@@ -306,7 +306,8 @@ export function createRunner(deps: RunnerDeps) {
     if (waiting.length !== pending.length) setQueue(botId, waiting);
     const now = Date.now();
     const selected = crew(now);
-    const signal = paused.has(botId) ? undefined : deferredSignals.get(botId);
+    const isPaused = paused.has(botId) || log.state().bots[botId]?.bot.paused;
+    const signal = isPaused ? undefined : deferredSignals.get(botId);
     const retryingSignal = Boolean(signal && b?.signalTurn === signal);
     const ready = waiting.findIndex(
       (message) =>
@@ -314,7 +315,7 @@ export function createRunner(deps: RunnerDeps) {
         (message.answerRetry?.at ?? 0) <= now &&
         (message.call || crewForAnswer(botId, message, now).manager),
     );
-    const next = paused.has(botId) || ready < 0 ? undefined : waiting[ready];
+    const next = isPaused || ready < 0 ? undefined : waiting[ready];
     const answerId = next?.answerId;
     if (answerId && next.call && deps.deliverOnCall) {
       const { call, text } = next;
@@ -345,7 +346,7 @@ export function createRunner(deps: RunnerDeps) {
     if (b?.manager) return;
     if ((!next && !signal) || !selected.manager) {
       settle(botId);
-      if (!paused.has(botId)) {
+      if (!isPaused) {
         const due = waiting.filter((message) => (message.answerRetry?.at ?? 0) <= now);
         const retryAt = waiting.reduce(
           (earliest, message) => {
@@ -971,7 +972,8 @@ export function createRunner(deps: RunnerDeps) {
     const s = log.state().bots[botId];
     const claude = harnesses.claude;
     const session = s?.sessions.claude;
-    if (!s || !claude || !session || busy.has(botId) || paused.has(botId) || compacting.has(botId)) return;
+    if (!s || s.bot.paused || !claude || !session || busy.has(botId) || paused.has(botId) || compacting.has(botId))
+      return;
     if (session.usedTokens < IDLE_COMPACT_MIN_TOKENS || crew().manager !== "opus") return;
     const controller = new AbortController();
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
@@ -1333,7 +1335,11 @@ export function createRunner(deps: RunnerDeps) {
       deps.leases.releaseAll(botId);
       abortAll(botId);
     },
-    isPaused: (botId: string) => paused.has(botId),
+    pause(botId: string) {
+      abortAll(botId);
+      compacting.get(botId)?.controller.abort();
+    },
+    isPaused: (botId: string) => paused.has(botId) || log.state().bots[botId]?.bot.paused === true,
     stop(botId: string) {
       clearTimeout(answerRetries.get(botId));
       answerRetries.delete(botId);

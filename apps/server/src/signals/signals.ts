@@ -54,7 +54,7 @@ export function createSignals(deps: SignalsDeps) {
     const s = state.bots[botId];
     const signals = s?.signals;
     const at = nextSignalTurn(signals, now(), deps.batchMs);
-    if (!s || !signals || at === null || s.turn || s.paused) return;
+    if (!s || !signals || at === null || s.turn || s.paused || s.bot.paused) return;
     if (at > now()) return plan(botId);
     deps.wake(botId, turnFor(botId));
   }
@@ -72,7 +72,7 @@ export function createSignals(deps: SignalsDeps) {
       text(retrying) {
         const state = log.state();
         const s = state.bots[botId];
-        if (finished || !s || s.paused || s.turn?.stopped || (!retrying && s.turn)) return null;
+        if (finished || !s || s.paused || s.bot.paused || s.turn?.stopped || (!retrying && s.turn)) return null;
         const signals = s.signals;
         if (!signals?.pending.length) return null;
         const routineIds = signalRoutines(state.routines, signals.pending);
@@ -189,7 +189,12 @@ export function createSignals(deps: SignalsDeps) {
   }
 
   const unsubscribe = log.subscribe((event) => {
-    if (event.type === "turn.ended" || event.type === "bot.resumed" || event.type === "signals.returned")
+    if (
+      event.type === "turn.ended" ||
+      event.type === "bot.resumed" ||
+      event.type === "signals.returned" ||
+      (event.type === "bot.updated" && event.patch.paused === false)
+    )
       plan(event.botId);
   });
   for (const botId of Object.keys(log.state().bots)) plan(botId);

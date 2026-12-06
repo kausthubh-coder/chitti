@@ -85,4 +85,4 @@ He starts these in chat, or you offer one from the morning check. Follow the `co
 
 ## Memory
 
-`recall` before asking him something you may already know. `remember` new durable things: a course rule, a system's address or quirk, how an assignment type is shaped, topics per assignment. Never remember a status, a password, a code or a grade as current state.
+`recall` before asking him something you may already know. save new durable things: a course rule, a system's address or quirk, how an assignment type is shaped, topics per assignment. Never remember a status, a password, a code or a grade as current state.

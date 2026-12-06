@@ -25,6 +25,7 @@ export function createScheduler(opts: {
   function tick(now = Date.now()) {
     for (const r of Object.values(opts.log.state().routines)) {
       if (
+        !opts.log.state().bots[r.botId]?.bot.paused &&
         r.enabled &&
         r.schedule.kind !== "webhook" &&
         !isWatch(r.schedule) &&
