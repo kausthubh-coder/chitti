@@ -20,7 +20,7 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile --ignore-scripts
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: |
             apps/*/node_modules/.cache/chitti.tsbuildinfo
