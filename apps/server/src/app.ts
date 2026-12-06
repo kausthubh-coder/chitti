@@ -1,24 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import {
-  type Caption,
-  type ChatItemOf,
-  type Command,
-  DESKTOP,
-  type HarnessName,
-  type Live,
-  type Receipt,
-} from "@chitti/core/protocol";
-import { endedCards } from "@chitti/core/state.logic";
+import type { Caption, Command, EventBody, HarnessName, Live, Receipt } from "@chitti/core/protocol";
+import { applyEvent } from "@chitti/core/state.logic";
 import { botTools } from "./bots/botTools.ts";
 import { botFolder, ensureBotFolder, listSharedSkills } from "./bots/folders.ts";
 import { createRunner } from "./bots/runner.ts";
 import { createCalls } from "./calls/calls.ts";
 import { callTools } from "./calls/callTools.ts";
 import type { Voice } from "./calls/voice.ts";
-import { answerForModel, CARD_WAIT_MS, createCards } from "./cards/cards.ts";
+import { CARD_WAIT_MS, createCards } from "./cards/cards.ts";
 import { leftHost } from "./cards/leaving.logic.ts";
+import { closeCard, closeWatchCards, postCard, restartCards, routeClose } from "./cards/ledger.ts";
 import { attachedImages, closedQuestions, forModel, WAKING_REACTIONS } from "./chat/chat.logic.ts";
 import { chatTools } from "./chat/chatTools.ts";
 import { decide } from "./commands/commands.logic.ts";
@@ -28,7 +21,6 @@ import { ctoTools } from "./cto/ctoTools.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import { followUpHandoffs, handoffTools } from "./handoff/handoffTools.ts";
 import type { Harness } from "./harness/harness.ts";
-import { pausedByTakeOver } from "./leases/leases.logic.ts";
 import { createLeases } from "./leases/leases.ts";
 import { hostOf, matchesHost } from "./logins/hosts.logic.ts";
 import { loginTools } from "./logins/loginTools.ts";
@@ -85,6 +77,7 @@ export type AppOptions = {
   ask?: Ask;
   compactAfterMs?: number;
   holdReportsMs?: number;
+  answerRetryMs?: number;
   t3Db?: string;
   t3?: T3Options | null;
   watchGmail?: boolean;
@@ -93,10 +86,6 @@ export type AppOptions = {
 };
 
 export type Chitti = ReturnType<typeof createChitti>;
-
-const WAITING_CARDS = new Set(["blocked", "login", "login-code", "login-phone", "login-permission"]);
-
-const TAKE_OVER_CARDS = new Set(["blocked", "login", "login-code", "login-phone"]);
 
 export const RESTARTED_NOTE = "Chitti restarted for an update; picking up where it left off.";
 
@@ -108,16 +97,9 @@ export function createChitti(options: AppOptions) {
   const log = openEventLog(join(options.home, "events.sqlite"));
   const ledger = openLedger(join(options.home, "usage.sqlite"));
   const newId = () => randomUUID();
-  const closeEnded = (botId: string) => {
-    const s = log.state().bots[botId];
-    for (const itemId of s ? endedCards(s) : [])
-      log.append({ type: "card.answered", botId, itemId, answer: { type: "dismissed" } });
-  };
+  restartCards(log);
   const cutOff: string[] = [];
   for (const s of Object.values(log.state().bots)) {
-    for (const item of s.items)
-      if (item.kind === "card" && !item.answer && (item.waits || WAITING_CARDS.has(item.card.type)))
-        log.append({ type: "card.answered", botId: s.bot.id, itemId: item.id, answer: { type: "dismissed" } });
     if (s.turn) {
       if (!s.turn.stopped) cutOff.push(s.bot.id);
       log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
@@ -126,7 +108,6 @@ export function createChitti(options: AppOptions) {
       log.append({ type: "work.ended", botId: s.bot.id, workId: w.id, status: "interrupted" });
     if (s.call) log.append({ type: "call.ended", botId: s.bot.id, callId: s.call.id, status: "ended" });
     if (s.paused) log.append({ type: "bot.resumed", botId: s.bot.id });
-    closeEnded(s.bot.id);
   }
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
   const captionListeners = new Set<(caption: Caption) => void>();
@@ -155,19 +136,9 @@ export function createChitti(options: AppOptions) {
           })),
         );
     },
-    answer: (botId, itemId, answer) => dispatch(`watch:${itemId}`, { type: "card.answer", botId, itemId, answer }),
   });
   const leases = createLeases(log);
   for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
-  const takeOvers = new Map<string, { cards: { botId: string; itemId: string }[]; at: number }>();
-  const closeHeldCards = (held: { botId: string; itemId: string }[], answer: (item: ChatItemOf<"card">) => void) => {
-    for (const { botId, itemId } of held) {
-      const item = log.state().bots[botId]?.items.find((i) => i.id === itemId);
-      if (item?.kind === "card" && !item.answer) answer(item);
-    }
-  };
-  const dismiss = (item: ChatItemOf<"card">) =>
-    log.append({ type: "card.answered", botId: item.botId, itemId: item.id, answer: { type: "dismissed" } });
   applyLeftoverSuggestions(log, newId);
   const tidy = createTidy(log, options.ask ?? (async () => '{"changes":[]}'), newId);
   const takeNotes = createNoteTaker(log, options.ask ?? (async () => '{"facts":[]}'), newId);
@@ -196,6 +167,8 @@ export function createChitti(options: AppOptions) {
     onLimits: (limits) => ledger.record(limits),
     compactAfterMs: options.compactAfterMs,
     holdReportsMs: options.holdReportsMs,
+    answerRetryMs: options.answerRetryMs,
+    deliverOnCall: (botId, call, text) => calls.answerOnCall(botId, call, text),
   });
   const signals = createSignals({
     log,
@@ -223,7 +196,7 @@ export function createChitti(options: AppOptions) {
     },
     tellManager: (botId, text) => runner.send(botId, text),
     answerCard: (botId, itemId, answer) =>
-      dispatch(`call-answer:${itemId}`, { type: "card.answer", botId, itemId, answer }),
+      dispatch(`call-answer:${itemId}`, { type: "card.answer", botId, itemId, answer, via: "call" }),
     report: options.report,
     ringMs: options.callRingMs,
     wrapUpMs: options.callWrapUpMs,
@@ -255,7 +228,7 @@ export function createChitti(options: AppOptions) {
         log,
         cards,
         answer: (botId, itemId, answer) => {
-          dispatch(`secret:${itemId}`, { type: "card.answer", botId, itemId, answer });
+          dispatch(`secret:${itemId}`, { type: "card.answer", botId, itemId, answer, via: "chitti" });
         },
       })
     : null;
@@ -318,24 +291,38 @@ export function createChitti(options: AppOptions) {
   log.subscribe((event) => {
     if (event.type === "item.added" && event.item.kind === "card" && !event.item.answer) calls.cardShown(event.item);
     if (event.type === "turn.started") browsers.setBusy(event.botId, true);
-    if (event.type === "turn.ended") browsers.setBusy(event.botId, false);
-    if (event.type === "turn.ended" || event.type === "item.added")
-      closeEnded(event.type === "item.added" ? event.item.botId : event.botId);
+    if (event.type === "turn.ended") {
+      browsers.setBusy(event.botId, false);
+      closeWatchCards(log, event.botId, event.turnId);
+    }
+    if (event.type === "takeover.started")
+      for (const botId of event.botIds) runner.pauseForHuman(botId, event.resource);
+    if (event.type === "card.closed") {
+      const state = log.state();
+      const card = state.cards[event.itemId];
+      if (card) {
+        const route = routeClose(card, event.close);
+        switch (route.kind) {
+          case "phone":
+            phone.answered(card.botId, card, route.answer, route.requestId);
+            break;
+          case "queue":
+            runner.pickUp(card.botId);
+            break;
+        }
+      }
+    }
     if (event.type === "item.added" || event.type === "steps.updated") {
       const botId = event.type === "item.added" ? event.item.botId : event.botId;
       const s = log.state().bots[botId];
       if (s && needsBrowserTile(s))
-        log.append({
-          type: "item.added",
-          item: {
-            kind: "card",
-            id: newId(),
-            botId,
-            at: Date.now(),
-            card: { type: "watch", screen: "tab", target: null, note: "Browsing in its own Chrome" },
-            answer: null,
-          },
-        });
+        postCard(
+          log,
+          botId,
+          newId(),
+          { type: "watch", screen: "tab", target: null, note: "Browsing in its own Chrome" },
+          { kind: "none" },
+        );
     }
     if (
       gmailTimer &&
@@ -353,8 +340,39 @@ export function createChitti(options: AppOptions) {
   });
 
   function dispatch(commandId: string, command: Command, timings = false): Receipt {
-    const before = log.state();
-    const result = log.commit(commandId, (state) => decide(state, command, Date.now(), newId));
+    const result = log.commit(commandId, (state) => {
+      const now = Date.now();
+      const events = decide(state, command, now, newId, commandId);
+      if (command.type !== "chat.send" || !events.some((event) => event.type === "card.closed")) return events;
+      const added = events[0];
+      if (added?.type !== "item.added") return events;
+      const next = events.reduce((view, event) => applyEvent(view, { ...event, at: now, seq: view.seq + 1 }), state);
+      const bot = next.bots[command.botId]!;
+      const itemId = added.item.id;
+      const typed = command.text.trim();
+      const closed = events.flatMap((event) => {
+        if (event.type !== "card.closed") return [];
+        const card = state.cards[event.itemId];
+        return card ? [card.card] : [];
+      });
+      const queued: EventBody = {
+        type: "queue.changed",
+        botId: command.botId,
+        queue: [
+          ...(bot.queue ?? []),
+          {
+            text: forModel(bot, typed, itemId, closedQuestions(closed)),
+            itemId,
+            images: attachedImages(command.attachments).map((path) =>
+              join(botFolder(options.home, command.botId), path),
+            ),
+            answerId: `typed:${itemId}`,
+            ...(bot.call?.status === "live" ? { call: { id: bot.call.id, itemId, typed } } : {}),
+          },
+        ],
+      };
+      return [...events, queued];
+    });
     if (!result.ok) return { commandId, ok: false, error: result.error };
     if (!result.events.length && command.type !== "turn.stop") return { commandId, ok: true };
     switch (command.type) {
@@ -372,11 +390,12 @@ export function createChitti(options: AppOptions) {
         const added = result.events.find((e) => e.type === "item.added");
         const itemId = added?.type === "item.added" ? added.item.id : null;
         const s = log.state().bots[command.botId];
-        if (s && calls.liveWith(command.botId)) calls.typed(command.botId, command.text.trim());
+        if (result.events.some((event) => event.type === "queue.changed")) runner.pickUp(command.botId);
+        else if (s && calls.liveWith(command.botId)) calls.typed(command.botId, command.text.trim());
         else if (s)
           runner.send(
             command.botId,
-            forModel(s, command.text.trim(), itemId, closedQuestions(before.bots[command.botId], s)),
+            forModel(s, command.text.trim(), itemId),
             itemId,
             attachedImages(command.attachments).map((path) => join(botFolder(options.home, command.botId), path)),
           );
@@ -390,15 +409,6 @@ export function createChitti(options: AppOptions) {
           runner.send(command.botId, forModel(s, "", null));
         break;
       }
-      case "card.answer": {
-        if (cards.deliver(command.itemId, command.answer)) break;
-        const item = log.state().bots[command.botId]?.items.find((i) => i.id === command.itemId);
-        if (item?.kind !== "card") break;
-        if (phone.answered(command.botId, item, command.answer)) break;
-        const told = answerForModel(item.card, command.answer);
-        if (!calls.takesAnswer(command.botId, item, told)) runner.send(command.botId, told);
-        break;
-      }
       case "call.end":
       case "call.decline": {
         const ended = result.events.find((e) => e.type === "call.ended");
@@ -407,45 +417,9 @@ export function createChitti(options: AppOptions) {
         break;
       }
       case "turn.stop":
-        cards.release(command.botId, true);
-        for (const takeOver of takeOvers.values())
-          closeHeldCards(
-            takeOver.cards.filter((held) => held.botId === command.botId),
-            dismiss,
-          );
         handoffs.stopped(command.botId);
         runner.stop(command.botId);
         break;
-      case "screen.take": {
-        const lease = result.events.find((e) => e.type === "lease.changed");
-        if (lease?.type !== "lease.changed") break;
-        const paused =
-          lease.resource === DESKTOP ? pausedByTakeOver(before.leases) : command.botId ? [command.botId] : [];
-        const held = command.botId && command.itemId ? [{ botId: command.botId, itemId: command.itemId }] : [];
-        for (const botId of paused) {
-          for (const itemId of cards.release(botId)) held.push({ botId, itemId });
-          runner.pauseForHuman(botId, lease.resource);
-        }
-        takeOvers.set(lease.resource, { cards: held, at: Date.now() });
-        break;
-      }
-      case "screen.give": {
-        const lease = result.events.find((e) => e.type === "lease.changed");
-        if (lease?.type !== "lease.changed") break;
-        const from = takeOvers.get(lease.resource);
-        takeOvers.delete(lease.resource);
-        closeHeldCards(from?.cards ?? [], (item) => {
-          if (command.cancel || !TAKE_OVER_CARDS.has(item.card.type)) dismiss(item);
-          else
-            dispatch(`${commandId}:${item.id}`, {
-              type: "card.answer",
-              botId: item.botId,
-              itemId: item.id,
-              answer: { type: "handled", how: "took-over", heldMs: command.heldMs },
-            });
-        });
-        break;
-      }
     }
     return { commandId, ok: true };
   }
@@ -534,16 +508,16 @@ export function createChitti(options: AppOptions) {
     executor: options.executor ?? null,
     kriyanAuth: options.kriyan?.auth ?? null,
     signedInElsewhere(urlPart: string) {
-      for (const s of Object.values(log.state().bots))
-        for (const item of s.items) {
-          if (item.kind !== "card" || item.answer || item.card.type !== "blocked") continue;
-          if (!item.card.link?.url.includes(urlPart)) continue;
-          const answer = { type: "handled", how: "approved-elsewhere", heldMs: 0 } as const;
-          log.commit(`signed-in:${item.id}`, (state) =>
-            decide(state, { type: "card.answer", botId: s.bot.id, itemId: item.id, answer }, Date.now(), newId),
-          );
-          cards.deliver(item.id, answer);
-        }
+      for (const { id, card, status } of Object.values(log.state().cards)) {
+        if (status !== "open" || card.type !== "blocked" || !card.link?.url.includes(urlPart)) continue;
+        closeCard(log, id, {
+          status: "answered",
+          why: "elsewhere",
+          by: "you",
+          via: "chitti",
+          answer: { type: "handled", how: "approved-elsewhere", heldMs: 0 },
+        });
+      }
     },
     ledger,
     usage: () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() }),

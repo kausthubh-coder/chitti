@@ -1,11 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { connect, type Socket as TcpSocket } from "node:net";
 import { join, normalize } from "node:path";
+import { displayedAnswer } from "@chitti/core/cards.logic";
 import { messageNotice } from "@chitti/core/notify.logic";
 import {
   BrowserInput,
   CallAnswer,
   CallOffer,
+  type ChittiEvent,
   ClientMessage,
   Command,
   DEVICE_REMOVED_CODE,
@@ -86,6 +88,12 @@ function closeExpiredPublicSocket(ws: Socket) {
   ws.close(4401, "Session expired");
 }
 
+function legacyClose(event: ChittiEvent): ChittiEvent {
+  if (event.type !== "card.closed") return event;
+  const { seq, at, botId, itemId, close } = event;
+  return { type: "card.answered", seq, at, botId, itemId, answer: displayedAnswer(close) };
+}
+
 export function startHttp(opts: {
   port: number;
   host: string;
@@ -146,7 +154,11 @@ export function startHttp(opts: {
         devices?.wasRemovedNative(command.device.id))
     )
       return { commandId, ok: false, error: "Register push using the enrolled Android device ID." };
-    return chitti.dispatch(commandId, command, timings);
+    return chitti.dispatch(
+      commandId,
+      command.type === "card.answer" && commandId.startsWith("notif-") ? { ...command, via: "notification" } : command,
+      timings,
+    );
   }
 
   function onChittiMessage(ws: ServerWebSocket<ChittiData>, raw: string | Buffer) {
@@ -176,16 +188,39 @@ export function startHttp(opts: {
         parsed.catchup && parsed.after > 0 && parsed.after <= state.seq && state.seq - parsed.after <= REPLAY_LIMIT
           ? chitti.log.since(parsed.after)
           : null;
-      if (!missed) send(ws, { type: "snapshot", state, ...capability });
-      else if (missed.length || parsed.timings) send(ws, { type: "catchup", events: missed, ...capability });
+      if (
+        !missed ||
+        (!parsed.cardLedger &&
+          missed.some(
+            (event) => event.type === "item.added" && event.item.kind === "card" && event.item.supersedes?.length,
+          ))
+      )
+        send(ws, { type: "snapshot", state, ...capability });
+      else if (missed.length || parsed.timings)
+        send(ws, {
+          type: "catchup",
+          events: missed.map((event) => (parsed.cardLedger ? event : legacyClose(event))),
+          ...capability,
+        });
       if (ws.data.ready) return;
       ws.data.ready = true;
       let last = state.seq;
       ws.data.unsubscribe.push(
         chitti.log.subscribe((event) => {
           if (event.seq <= last) return;
+          if (
+            !parsed.cardLedger &&
+            event.type === "item.added" &&
+            event.item.kind === "card" &&
+            event.item.supersedes?.length
+          ) {
+            const state = chitti.log.state();
+            last = state.seq;
+            send(ws, { type: "snapshot", state, ...capability });
+            return;
+          }
           last = event.seq;
-          send(ws, { type: "event", event });
+          send(ws, { type: "event", event: parsed.cardLedger ? event : legacyClose(event) });
         }),
         chitti.onLive((live) => send(ws, { type: "live", live })),
         chitti.onCaption((caption) => send(ws, { type: "caption", caption })),

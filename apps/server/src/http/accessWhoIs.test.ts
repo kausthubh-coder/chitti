@@ -719,6 +719,57 @@ async function nativeError(response: Response, error: string) {
   expect(await response.json()).toEqual({ error });
 }
 
+test("a public Android notification answer passes the device guard and catches up with its card close", async () => {
+  const native = await nativeFixture();
+  const { deviceId } = await native.enroll((await native.issue()).code);
+  const { challenge } = await native.challenge(deviceId);
+  const session = await native.post("session", { deviceId, challenge, signature: native.prove(challenge) });
+  expect(session.status).toBe(200);
+  const { token } = await session.json();
+  const headers = { ...native.headers, "x-chitti-device": token };
+  const itemId = "pick-one";
+  native.chitti.log.append({
+    type: "item.added",
+    item: {
+      kind: "card",
+      id: itemId,
+      botId: "infra",
+      at: Date.now(),
+      card: { type: "question", prompt: "Which?", options: [{ key: "A", label: "First" }] },
+      answer: null,
+    },
+  });
+  const after = native.chitti.log.state().seq;
+  const commandId = `notif-${crypto.randomUUID()}`;
+  const answer = { type: "option", key: "A" };
+  const command = { type: "card.answer", botId: "infra", itemId, answer };
+  const respond = (headers: Record<string, string>) => native.write("/api/commands", { commandId, command }, headers);
+  expect((await respond({ ...headers, origin: "https://foreign.example.test" })).status).toBe(403);
+  expect((await respond({ ...headers, origin, "sec-fetch-site": "same-site" })).status).toBe(403);
+  expect((await respond({ ...native.headers, origin })).status).toBe(401);
+  expect(native.chitti.log.state().cards[itemId]?.status).toBe("open");
+  const accepted = await respond(headers);
+  expect(accepted.status).toBe(200);
+  expect(await accepted.json()).toEqual({ commandId, ok: true });
+
+  const { socket, opened } = connectSocket(Number(native.server.url.port), "/ws", headers);
+  await opened;
+  const catchup = new Promise((resolve) => {
+    socket.onmessage = (event) => resolve(JSON.parse(String(event.data)));
+  });
+  socket.send(JSON.stringify({ type: "hello", after, catchup: true, cardLedger: true }));
+  expect(await catchup).toMatchObject({
+    type: "catchup",
+    events: expect.arrayContaining([
+      expect.objectContaining({
+        type: "card.closed",
+        itemId,
+        close: expect.objectContaining({ status: "answered", via: "notification", commandId, answer }),
+      }),
+    ]),
+  });
+});
+
 test("native enrollment validates the P-256 SPKI and consumes the shared enrollment code once", async () => {
   const native = await nativeFixture();
   const { code } = await native.issue();

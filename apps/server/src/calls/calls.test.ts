@@ -313,3 +313,50 @@ test("without the real Codex harness, calls say so instead of ringing", async ()
     body: { ok: false, error: "Calls need the real Codex harness on this Mac." },
   });
 });
+
+for (const mode of ["evicted", "refused"] as const) {
+  test(`AnswerReachesWaiter (review): a live call answer is delivered when the call is ${mode}`, async () => {
+    const voice = new FakeVoice();
+    if (mode === "refused") {
+      const note = voice.note.bind(voice);
+      voice.note = async (session, text) => {
+        if (text.startsWith("Kausthubh approved")) throw new Error("voice session unavailable");
+        await note(session, text);
+      };
+    }
+    const { port, chitti, harnesses } = boot(voice);
+    const c = await withBot(port);
+    await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+    await c.until((s) => callOf(s, "school")?.status === "live");
+    if (mode === "evicted")
+      chitti.log.append(
+        ...Array.from({ length: 301 }, (_, i) => ({
+          type: "item.added" as const,
+          item: { id: `note-${i}`, kind: "note" as const, botId: "school", at: Date.now(), text: "A note" },
+        })),
+      );
+    await solAsks(port, chitti, "school", { action: "send", title: "Send the draft?", details: [], confirm: "Send" });
+    const card = Object.values(chitti.log.state().cards).find((item) => item.botId === "school")!;
+    await post(port, "/api/commands", {
+      commandId: "answer-on-evicted-call",
+      command: {
+        type: "card.answer",
+        botId: "school",
+        itemId: card.id,
+        answer: { type: "approve" },
+      },
+    });
+    for (
+      let i = 0;
+      i < 30 && ![...voice.notes, ...harnesses.claude.heard].some((text) => text.startsWith("Kausthubh approved"));
+      i++
+    )
+      await Bun.sleep(10);
+    const delivered = (lines: string[]) =>
+      lines.filter((text) => text.startsWith('Kausthubh approved "Send the draft?"'));
+    expect([delivered(voice.notes).length, delivered(harnesses.claude.heard).length]).toEqual(
+      mode === "evicted" ? [1, 0] : [0, 1],
+    );
+    await c.until((state) => !state.bots.school?.turn);
+  });
+}

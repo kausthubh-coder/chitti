@@ -57,7 +57,6 @@ Each feature lives in one folder with its UI, logic and tests. Pure logic goes i
 ## Review guidelines
 
 A review guards the PR's own goal, stated in its `## Why`.
-
 - A finding is a defect this diff causes against that goal: wrong behavior, a security hole, a lost check, a test that can no longer fail, a regression. Each finding names file:line and a concrete failure scenario.
 - The fix is the smallest change that removes that failure. A new test only proves the finding.
 - Ideas outside the goal (features, extra checks, refactors, style, docs) go in one closing line headed "Not asked for". Builders leave that line alone.

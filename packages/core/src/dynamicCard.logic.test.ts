@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { asksForTypedAnswer } from "./cards.logic.ts";
 import { cardAsked, cardOutcome, needsHim, placeItems } from "./chat.logic.ts";
 import {
   answerLines,
@@ -14,7 +15,7 @@ import {
 } from "./dynamicCard.logic.ts";
 import { alertFor } from "./notify.logic.ts";
 import { type AppState, type BotState, type ChatItem, DynamicCard } from "./protocol.ts";
-import { endedCards, openCard, summarize } from "./state.logic.ts";
+import { openCard, summarize } from "./state.logic.ts";
 
 const form = DynamicCard.parse({
   type: "dynamic",
@@ -230,10 +231,9 @@ test("the notification opens the card's sheet and names what it asks", () => {
   expect(alertFor({ bots: { b: botState([cardItem("s", showOnly)]) } } as unknown as AppState, "b")).toBeNull();
 });
 
-test("writing in chat closes an open form but leaves a display-only card alone", () => {
-  const he: ChatItem = { kind: "user", id: "u", botId: "b", at: 20, text: "actually, never mind" };
-  expect(endedCards(botState([cardItem("f", form), cardItem("s", showOnly), he]))).toEqual(["f"]);
-  expect(endedCards(botState([he, cardItem("f", form, 30)]))).toEqual([]);
+test("only a dynamic card with answer blocks can be answered by typing", () => {
+  expect(asksForTypedAnswer(form)).toBe(true);
+  expect(asksForTypedAnswer(showOnly)).toBe(false);
 });
 
 test("an answered card keeps its place in the chat, a dismissed one leaves", () => {
