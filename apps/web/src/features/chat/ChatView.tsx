@@ -20,7 +20,7 @@ import { Avatar } from "../../ui/Avatar";
 import { Bubble, Film } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
 import { CallItem } from "../call/CallItem";
-import { useCallSession } from "../call/CallLayer";
+import { CallFull, CallSaying, CallStrip, useCallHere, useCallSession } from "../call/CallLayer";
 import { calls } from "../call/callSession";
 import { watch } from "../screen/screenStore";
 import { Card } from "./Cards";
@@ -290,6 +290,8 @@ export function ChatView({
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const call = useCallSession();
   const onCall = call.phase === "connecting" || call.phase === "live";
+  const here = useCallHere(botId);
+  const inCall = here === "full" || here === "chat";
   if (!s)
     return (
       <div className="col">
@@ -322,7 +324,7 @@ export function ChatView({
           aria-expanded={infoOpen}
           aria-label={`${name}: details`}
         >
-          <Avatar bot={s.bot} status={status} size={52} dot={false} />
+          {inCall ? null : <Avatar bot={s.bot} status={status} size={52} dot={false} />}
           <span className="names">
             <Film />
             {name}
@@ -347,16 +349,18 @@ export function ChatView({
         </Bubble>
       )}
       <span className="grow" />
-      <Bubble
-        type="button"
-        className="fab"
-        aria-label={`Call ${name}`}
-        title={onCall ? "You're on a call" : `Call ${name}`}
-        disabled={onCall}
-        onClick={() => calls.start(botId)}
-      >
-        <Phone className="i" />
-      </Bubble>
+      {inCall ? null : (
+        <Bubble
+          type="button"
+          className="fab"
+          aria-label={`Call ${name}`}
+          title={onCall ? "You're on a call" : `Call ${name}`}
+          disabled={onCall}
+          onClick={() => calls.start(botId)}
+        >
+          <Phone className="i" />
+        </Bubble>
+      )}
       <Bubble
         type="button"
         className="fab"
@@ -366,10 +370,17 @@ export function ChatView({
       >
         <Monitor className="i" />
       </Bubble>
+      {inCall ? (
+        <div className="callline">
+          <CallStrip s={s} />
+        </div>
+      ) : null}
     </div>
   );
   return (
-    <div className={`${phone ? "pscreen" : "col"} bot-${s.bot.color}${replyTo ? " replying" : ""}`}>
+    <div
+      className={`${phone ? "pscreen" : "col"} bot-${s.bot.color}${replyTo ? " replying" : ""}${inCall ? " incall" : ""}`}
+    >
       {phone ? <div className="sbar-space" /> : null}
       {head}
       <div
@@ -382,6 +393,7 @@ export function ChatView({
       >
         <div className="chat">
           <ChatItems s={s} live={live} unread={unread} onReply={setReplyTo} />
+          {inCall ? <CallSaying s={s} /> : null}
         </div>
       </div>
       {scroller.away ? (
@@ -400,6 +412,7 @@ export function ChatView({
         replying={s.items.find((i): i is Talk => i.id === replyTo && isTalk(i)) ?? null}
         onCancelReply={() => setReplyTo(null)}
       />
+      {here === "full" ? <CallFull s={s} phone={phone} /> : null}
     </div>
   );
 }

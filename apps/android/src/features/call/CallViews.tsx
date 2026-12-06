@@ -1,10 +1,13 @@
 import { botName, nameOf } from "@chitti/core/bots.logic";
+import { callPlace, captionLines } from "@chitti/core/call.logic";
 import type { BotState, ChatItemOf } from "@chitti/core/protocol";
 import { openCard } from "@chitti/core/state.logic";
 import { router, usePathname } from "expo-router";
 import {
+  AudioLines,
   Check,
   ChevronDown,
+  Maximize2,
   MessageCircle,
   Mic,
   MicOff,
@@ -13,10 +16,14 @@ import {
   PhoneOff,
   Volume2,
 } from "lucide-react-native";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { BackHandler, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, {
+  Easing,
+  interpolate,
+  type SharedValue,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
@@ -24,11 +31,14 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
-import { getClient, useChitti, useNow } from "../../lib/store";
+import { scheduleOnRN } from "react-native-worklets";
+import { feel } from "../../lib/haptics";
+import { getClient, useChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
+import { mixHex } from "../../ui/bubble.logic";
 import { GlassSheen, useGlassPress } from "../../ui/Glass";
-import { T } from "../../ui/kit";
+import { Fab, T } from "../../ui/kit";
 import { Card } from "../chat/Cards";
 import { calls, onCall, useCall } from "./callStore";
 
@@ -161,134 +171,391 @@ function Control({
   );
 }
 
-export function InCallScreen() {
+export const STRIP_HEIGHT = 114;
+export const STRIP_TOP = 56;
+const OPEN_EASE = Easing.bezier(0.32, 0.72, 0, 1);
+const CLOSE_EASE = Easing.bezier(0.3, 0, 0.2, 1);
+
+export function useCallHere(botId: string | null) {
+  const call = useCall();
+  return callPlace({ onCall: onCall(call), botId: call.botId, full: call.full }, botId);
+}
+
+function useCallClock(answeredAt: number | null) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!answeredAt) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      setNow(Date.now());
+      timer = setTimeout(tick, 1005 - ((Date.now() - answeredAt) % 1000));
+    };
+    tick();
+    return () => clearTimeout(timer);
+  }, [answeredAt]);
+  return answeredAt ? clock(now - answeredAt) : null;
+}
+
+function useStatus(item: Call | null) {
+  const call = useCall();
+  const time = useCallClock(item?.answeredAt ?? null);
+  if (call.phase === "connecting" || !time) return "Connecting…";
+  return time;
+}
+
+function Captions({ s, item }: { s: BotState; item: Call | null }) {
+  const { c } = useTheme();
+  const { captions } = useChitti();
+  const { earlier, now } = captionLines(item?.lines ?? [], item ? (captions[item.id] ?? {}) : {});
+  return (
+    <View style={{ flex: 1, paddingHorizontal: 24, gap: 14 }}>
+      {[earlier, now].map((line, i) =>
+        line ? (
+          <View key={line.role} style={{ gap: 4 }}>
+            <T v="cap" color={c.ink3}>
+              {line.role === "you" ? "You" : botName(s.bot)}
+            </T>
+            <T
+              style={i === 1 ? { fontSize: 20, lineHeight: 27 } : { fontSize: 17, lineHeight: 24 }}
+              color={i === 1 ? c.ink : c.ink3}
+            >
+              {line.text}
+            </T>
+          </View>
+        ) : null,
+      )}
+    </View>
+  );
+}
+
+export function CallFull({ s, stripTop }: { s: BotState; stripTop: number }) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
+  const screen = useWindowDimensions();
   const call = useCall();
-  const { state, captions } = useChitti();
-  const now = useNow(1000);
-  const s = call.botId ? state.bots[call.botId] : undefined;
+  const { captions } = useChitti();
+  const still = useReducedMotion();
   const item = callOf(s, call.callId);
-  const seen = useRef(false);
+  const status = useStatus(item);
+  const open = useSharedValue(still ? 1 : 0);
+  const closing = useRef(false);
   useEffect(() => {
-    if (onCall(call)) {
-      seen.current = true;
+    if (!still) open.value = withTiming(1, { duration: 480, easing: OPEN_EASE });
+  }, [open, still]);
+  const minimize = useCallback(() => {
+    if (closing.current) return;
+    closing.current = true;
+    feel.toggle();
+    if (still) {
+      calls.show(false);
       return;
     }
-    const leave = () => (router.canGoBack() ? router.back() : router.replace(call.botId ? `/b/${call.botId}` : "/"));
-    if (seen.current || call.phase === "error") {
+    open.value = withTiming(0, { duration: 360, easing: CLOSE_EASE }, (done) => {
+      if (done) scheduleOnRN(calls.show, false);
+    });
+  }, [open, still]);
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      minimize();
+      return true;
+    });
+    return () => sub.remove();
+  }, [minimize]);
+  const frame = useAnimatedStyle(() => ({
+    top: interpolate(open.value, [0, 1], [stripTop, 0]),
+    left: interpolate(open.value, [0, 1], [10, 0]),
+    right: interpolate(open.value, [0, 1], [10, 0]),
+    height: interpolate(open.value, [0, 1], [STRIP_HEIGHT, screen.height]),
+    borderRadius: interpolate(open.value, [0, 1], [26, 0]),
+    opacity: interpolate(open.value, [0, 0.2], [0, 1], "clamp"),
+  }));
+  const page = useAnimatedStyle(() => ({
+    top: -interpolate(open.value, [0, 1], [stripTop, 0]),
+    left: -interpolate(open.value, [0, 1], [10, 0]),
+  }));
+  const body = useAnimatedStyle(() => ({
+    opacity: interpolate(open.value, [0.25, 1], [0, 1], "clamp"),
+    transform: [
+      { translateY: interpolate(open.value, [0, 1], [-24, 0]) },
+      { scale: interpolate(open.value, [0, 1], [0.96, 1]) },
+    ],
+  }));
+  const steps = item
+    ? s.items.findLast((i): i is ChatItemOf<"steps"> => i.kind === "steps" && i.open && i.at >= item.at)
+    : undefined;
+  const card = openCard(s);
+  const pending = card && item && card.at >= item.at ? card : null;
+  return (
+    <Animated.View
+      style={[{ position: "absolute", zIndex: 30, overflow: "hidden" }, frame]}
+      accessibilityViewIsModal
+      accessibilityLabel={`Call with ${botName(s.bot)}`}
+    >
+      <Animated.View style={[{ position: "absolute", width: screen.width, height: screen.height }, page]}>
+        <Wash color={c[s.bot.color]} />
+        <Animated.View style={[{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom + 16 }, body]}>
+          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 8 }}>
+            <Fab label="Minimize call" onPress={minimize}>
+              <ChevronDown size={20} color={c.ink} strokeWidth={1.75} />
+            </Fab>
+            <View style={{ flex: 1, alignItems: "center" }}>
+              <T v="sub">{botName(s.bot)}</T>
+              <T v="meta" color={c.ink3}>
+                {status}
+              </T>
+            </View>
+            <View style={{ width: 44 }} />
+          </View>
+          <View style={{ alignItems: "center", paddingVertical: 18 }}>
+            <Talking s={s} talking={Boolean(item && captions[item.id]?.bot)} size={pending ? 84 : 120} />
+          </View>
+          <Captions s={s} item={item} />
+          {steps?.open ? (
+            <View
+              style={{
+                marginHorizontal: 16,
+                marginBottom: 12,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 10,
+                padding: 12,
+                borderRadius: 16,
+                backgroundColor: c.bubble,
+              }}
+            >
+              <Avatar bot={s.bot} status="work" size={26} dot={false} />
+              <T v="label" lines={1} style={{ flex: 1, fontSize: 14 }}>
+                {steps.steps.at(-1)?.title ?? "Working"}
+              </T>
+            </View>
+          ) : null}
+          {pending ? (
+            <View style={{ marginHorizontal: 12, marginBottom: 12 }}>
+              <Card item={pending} working={false} />
+            </View>
+          ) : null}
+          <View style={{ flexDirection: "row", justifyContent: "space-around", paddingHorizontal: 18, paddingTop: 6 }}>
+            <Control label="Mute" on={call.muted} onPress={() => calls.mute(!call.muted)}>
+              {call.muted ? (
+                <MicOff size={22} color={c.onInk} strokeWidth={1.75} />
+              ) : (
+                <Mic size={22} color={c.ink} strokeWidth={1.75} />
+              )}
+            </Control>
+            <Control label="Speaker" on={call.speaker} onPress={() => calls.speaker(!call.speaker)}>
+              <Volume2 size={22} color={call.speaker ? c.onInk : c.ink} strokeWidth={1.75} />
+            </Control>
+            <Control label="Chat" onPress={minimize}>
+              <MessageCircle size={22} color={c.ink} strokeWidth={1.75} />
+            </Control>
+            <Control label="End" danger onPress={calls.end}>
+              <PhoneOff size={22} color="#fff" strokeWidth={1.75} />
+            </Control>
+          </View>
+        </Animated.View>
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
+function Wave({ color, talking }: { color: string; talking: boolean }) {
+  const beat = useSharedValue(0);
+  useEffect(() => {
+    beat.value = talking
+      ? withRepeat(withTiming(1, { duration: 420, easing: Easing.inOut(Easing.sin) }), -1, true)
+      : withTiming(0, { duration: 200 });
+  }, [talking, beat]);
+  const bars = [0.5, 0.9, 1.4, 0.7, 1.1];
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 3, height: 22, marginRight: 4 }}>
+      {bars.map((k, i) => (
+        <WaveBar key={i} beat={beat} k={k} flip={i % 2 === 1} color={color} />
+      ))}
+    </View>
+  );
+}
+
+function WaveBar({ beat, k, flip, color }: { beat: SharedValue<number>; k: number; flip: boolean; color: string }) {
+  const style = useAnimatedStyle(() => {
+    const level = flip ? 1 - beat.value : beat.value;
+    return { transform: [{ scaleY: Math.min(1, 0.2 + level * k * 0.6) }] };
+  });
+  return <Animated.View style={[{ width: 3, height: 22, borderRadius: 2, backgroundColor: color }, style]} />;
+}
+
+function StripButton({
+  label,
+  on,
+  danger,
+  onPress,
+  children,
+}: {
+  label: string;
+  on?: boolean;
+  danger?: boolean;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  const { c } = useTheme();
+  const squish = useGlassPress();
+  return (
+    <Pressable
+      onPress={onPress}
+      onPressIn={squish.onPressIn}
+      onPressOut={squish.onPressOut}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: on }}
+      android_ripple={{ color: c.line2, borderless: false }}
+      style={{ flex: danger ? 0 : 1, minWidth: danger ? 88 : undefined }}
+    >
+      <Animated.View
+        style={[
+          {
+            height: 40,
+            borderRadius: 20,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+            backgroundColor: danger ? c.decline : on ? c.ink : c.bg,
+            borderWidth: danger || on ? 0 : StyleSheet.hairlineWidth,
+            borderColor: c.line2,
+          },
+          squish.style,
+        ]}
+      >
+        {children}
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+export function CallStrip({ s, top }: { s: BotState; top: number }) {
+  const { c } = useTheme();
+  const call = useCall();
+  const { captions } = useChitti();
+  const item = callOf(s, call.callId);
+  const status = useStatus(item);
+  const talking = Boolean(item && captions[item.id]?.bot);
+  const ink = call.muted ? c.onInk : c.ink;
+  return (
+    <View
+      accessibilityLabel={`Call with ${botName(s.bot)}, ${status}`}
+      style={{
+        position: "absolute",
+        zIndex: 20,
+        top,
+        left: 10,
+        right: 10,
+        height: STRIP_HEIGHT,
+        padding: 10,
+        paddingLeft: 12,
+        gap: 10,
+        borderRadius: 26,
+        backgroundColor: mixHex(c.bg, c[s.bot.color], 0.14),
+        boxShadow: "0 6px 20px rgba(0,0,0,0.10)",
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10, height: 44 }}>
+        <Talking s={s} talking={talking} size={36} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T v="sub" lines={1} style={{ fontSize: 16, lineHeight: 20 }}>
+            {botName(s.bot)}
+          </T>
+          <T v="meta" color={c.ink2}>
+            {status}
+          </T>
+        </View>
+        <Wave color={c[s.bot.color]} talking={talking} />
+        <Fab label="Full screen call" size={40} onPress={() => calls.show(true)}>
+          <Maximize2 size={18} color={c.ink} strokeWidth={1.75} />
+        </Fab>
+      </View>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <StripButton label="Mute" on={call.muted} onPress={() => calls.mute(!call.muted)}>
+          {call.muted ? (
+            <MicOff size={16} color={ink} strokeWidth={1.75} />
+          ) : (
+            <Mic size={16} color={ink} strokeWidth={1.75} />
+          )}
+          <T v="label" color={ink} style={{ fontSize: 14 }}>
+            Mute
+          </T>
+        </StripButton>
+        <StripButton label="Speaker" on={call.speaker} onPress={() => calls.speaker(!call.speaker)}>
+          <Volume2 size={16} color={call.speaker ? c.onInk : c.ink} strokeWidth={1.75} />
+          <T v="label" color={call.speaker ? c.onInk : c.ink} style={{ fontSize: 14 }}>
+            Speaker
+          </T>
+        </StripButton>
+        <StripButton label="End call" danger onPress={calls.end}>
+          <PhoneOff size={16} color="#fff" strokeWidth={1.75} />
+          <T v="label" color="#fff" style={{ fontSize: 14 }}>
+            End
+          </T>
+        </StripButton>
+      </View>
+    </View>
+  );
+}
+
+export function CallSaying({ s, width }: { s: BotState; width: number }) {
+  const { c } = useTheme();
+  const call = useCall();
+  const { captions } = useChitti();
+  const item = callOf(s, call.callId);
+  if (!item) return null;
+  const { now } = captionLines(item.lines, captions[item.id] ?? {});
+  if (!now) return null;
+  const mine = now.role === "you";
+  const ink = mine ? c.onMe : c.ink;
+  const Icon = mine ? Mic : AudioLines;
+  return (
+    <View
+      style={{
+        alignSelf: mine ? "flex-end" : "flex-start",
+        maxWidth: Math.min(width * 0.78, 320),
+        paddingHorizontal: 12,
+        paddingVertical: 7,
+        borderRadius: 18,
+        backgroundColor: mine ? c.me : c.bubble,
+        borderWidth: now.live ? 1.5 : 0,
+        borderColor: `${c[s.bot.color]}99`,
+        marginTop: 6,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, opacity: 0.7, marginBottom: 2 }}>
+        <Icon size={12} color={ink} strokeWidth={2} />
+        <T v="meta" color={ink} style={{ fontSize: 11, lineHeight: 14 }}>
+          {now.live ? (mine ? "You're saying" : "Saying") : "Said"}
+        </T>
+      </View>
+      <T color={ink} style={{ fontSize: 17, lineHeight: 22 }}>
+        {now.text}
+      </T>
+    </View>
+  );
+}
+
+export function CallRoute() {
+  const { c } = useTheme();
+  const call = useCall();
+  useEffect(() => {
+    if (onCall(call) && call.botId) {
+      calls.show(true);
+      router.replace(`/b/${call.botId}`);
+      return;
+    }
+    const leave = () => (router.canGoBack() ? router.back() : router.replace("/"));
+    if (call.phase === "error") {
       leave();
       return;
     }
     const timer = setTimeout(leave, 4000);
     return () => clearTimeout(timer);
   }, [call]);
-  if (!s || !onCall(call)) return <View style={{ flex: 1, backgroundColor: c.bg }} />;
-  const caps = item ? (captions[item.id] ?? {}) : {};
-  const last = (role: "you" | "bot") => [...(item?.lines ?? [])].reverse().find((l) => l.role === role)?.text ?? "";
-  const current = caps.bot ? "bot" : caps.you ? "you" : (item?.lines.at(-1)?.role ?? "bot");
-  const other = current === "bot" ? "you" : "bot";
-  const line = (role: "you" | "bot", isNow: boolean) => {
-    const text = (isNow ? caps[role] : "") || last(role);
-    if (!text) return null;
-    return (
-      <View key={role} style={{ gap: 4 }}>
-        <T v="cap" color={c.ink3}>
-          {role === "you" ? "You" : s.bot.id}
-        </T>
-        <T
-          style={isNow ? { fontSize: 20, lineHeight: 27 } : { fontSize: 17, lineHeight: 24 }}
-          color={isNow ? c.ink : c.ink3}
-        >
-          {text}
-        </T>
-      </View>
-    );
-  };
-  const status =
-    call.phase === "connecting" ? "Connecting…" : item?.answeredAt ? clock(now - item.answeredAt) : "Connecting…";
-  const steps = item
-    ? [...s.items].reverse().find((i): i is ChatItemOf<"steps"> => i.kind === "steps" && i.open && i.at >= item.at)
-    : undefined;
-  const card = openCard(s);
-  const pending = card && item && card.at >= item.at ? card : null;
-  return (
-    <View style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom + 16 }}>
-      <Wash color={c[s.bot.color]} />
-      <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 8 }}>
-        <Pressable
-          onPress={() => router.navigate(`/b/${s.bot.id}`)}
-          accessibilityLabel="Minimize call"
-          style={{
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: c.field,
-          }}
-        >
-          <ChevronDown size={20} color={c.ink} strokeWidth={1.75} />
-        </Pressable>
-        <View style={{ flex: 1, alignItems: "center" }}>
-          <T v="sub">{botName(s.bot)}</T>
-          <T v="meta" color={c.ink3}>
-            {status}
-          </T>
-        </View>
-        <View style={{ width: 44 }} />
-      </View>
-      <View style={{ alignItems: "center", paddingVertical: 18 }}>
-        <Talking s={s} talking={Boolean(caps.bot)} size={pending ? 84 : 120} />
-      </View>
-      <View style={{ flex: 1, paddingHorizontal: 24, gap: 14 }}>
-        {line(other, false)}
-        {line(current, true)}
-      </View>
-      {steps?.open ? (
-        <View
-          style={{
-            marginHorizontal: 16,
-            marginBottom: 12,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 10,
-            padding: 12,
-            borderRadius: 16,
-            backgroundColor: c.bubble,
-          }}
-        >
-          <Avatar bot={s.bot} status="work" size={26} dot={false} />
-          <T v="label" lines={1} style={{ flex: 1, fontSize: 14 }}>
-            {steps.steps.at(-1)?.title ?? "Working"}
-          </T>
-        </View>
-      ) : null}
-      {pending ? (
-        <View style={{ marginHorizontal: 12, marginBottom: 12 }}>
-          <Card item={pending} working={false} />
-        </View>
-      ) : null}
-      <View style={{ flexDirection: "row", justifyContent: "space-around", paddingHorizontal: 18, paddingTop: 6 }}>
-        <Control label="Mute" on={call.muted} onPress={() => calls.mute(!call.muted)}>
-          {call.muted ? (
-            <MicOff size={22} color={c.onInk} strokeWidth={1.75} />
-          ) : (
-            <Mic size={22} color={c.ink} strokeWidth={1.75} />
-          )}
-        </Control>
-        <Control label="Speaker" on={call.speaker} onPress={() => calls.speaker(!call.speaker)}>
-          <Volume2 size={22} color={call.speaker ? c.onInk : c.ink} strokeWidth={1.75} />
-        </Control>
-        <Control label="Chat" onPress={() => router.navigate(`/b/${s.bot.id}`)}>
-          <MessageCircle size={22} color={c.ink} strokeWidth={1.75} />
-        </Control>
-        <Control label="End" danger onPress={calls.end}>
-          <PhoneOff size={22} color="#fff" strokeWidth={1.75} />
-        </Control>
-      </View>
-    </View>
-  );
+  return <View style={{ flex: 1, backgroundColor: c.bg }} />;
 }
 
 function Ringing({ s, item }: { s: BotState; item: Call }) {
@@ -364,7 +631,11 @@ function Ringing({ s, item }: { s: BotState; item: Call }) {
         <Round
           label="Answer"
           color={c.answer}
-          onPress={() => calls.answer(s.bot.id, item.id).then((ok) => ok && router.push("/call"))}
+          onPress={() =>
+            calls.answer(s.bot.id, item.id).then((ok) => {
+              if (ok) router.navigate(`/b/${s.bot.id}`);
+            })
+          }
         >
           <Phone size={26} color="#fff" strokeWidth={1.75} />
         </Round>
@@ -379,10 +650,11 @@ export function CallOverlay() {
   const call = useCall();
   const path = usePathname();
   const { state } = useChitti();
-  const now = useNow(1000);
 
   const live = onCall(call) && call.botId ? state.bots[call.botId] : undefined;
   const item = callOf(live, call.callId);
+  const status = useStatus(item);
+  const here = useCallHere(/^\/b\/([^/]+)$/.exec(path)?.[1] ?? null);
   const ringing = Object.values(state.bots)
     .map((s) => ({ s, item: s.call?.status === "ringing" ? callOf(s, s.call.id) : null }))
     .find((r) => r.item?.from === "bot" && r.item.id !== call.callId);
@@ -393,9 +665,12 @@ export function CallOverlay() {
   }, [call.phase]);
   return (
     <>
-      {live && path !== "/call" ? (
+      {live && here === "elsewhere" && path !== "/call" ? (
         <Pressable
-          onPress={() => router.push("/call")}
+          onPress={() => {
+            calls.show(true);
+            router.navigate(`/b/${live.bot.id}`);
+          }}
           accessibilityRole="button"
           accessibilityLabel="Return to call"
           style={{
@@ -415,7 +690,7 @@ export function CallOverlay() {
         >
           <Phone size={14} color="#fff" strokeWidth={2} />
           <T v="label" color="#fff" style={{ fontSize: 14 }}>
-            {live.bot.id} · {item?.answeredAt ? clock(now - item.answeredAt) : "Connecting…"}
+            {botName(live.bot)} · {status}
           </T>
           <View style={{ flex: 1 }} />
           <T v="label" color="#fff" style={{ fontSize: 14 }}>
@@ -536,7 +811,7 @@ export function CallItem({ item }: { item: Call }) {
         ? item.lines.map((l, i) => (
             <T key={i} color={c.ink2} style={{ fontSize: 14 }}>
               <T v="label" style={{ fontSize: 14 }}>
-                {l.role === "you" ? "You" : item.botId}
+                {l.role === "you" ? "You" : name}
               </T>{" "}
               {l.text}
             </T>
@@ -554,7 +829,7 @@ export function CallItem({ item }: { item: Call }) {
         ) : null}
         {item.status !== "ringing" && item.status !== "live" && bot && !onCall(call) ? (
           <Pressable
-            onPress={() => calls.start(bot).then((ok) => ok && router.push("/call"))}
+            onPress={() => calls.start(bot)}
             accessibilityRole="button"
             style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 14, backgroundColor: c.field }}
           >
