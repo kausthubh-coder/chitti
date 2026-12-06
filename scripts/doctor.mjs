@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   git,
@@ -12,6 +12,7 @@ import {
   root,
   samePath,
 } from "./checkout.mjs";
+import { dependenciesReady } from "./dependencies.mjs";
 
 let failed = 0;
 const ok = (msg) => console.log(`ok    ${msg}`);
@@ -29,11 +30,9 @@ else ok(`worktree; the main checkout is ${mainCheckout()} (never edit it)`);
 
 existsSync(join(root, ".claude", "skills")) ? ok(".claude/skills is linked") : fail(".claude/skills is missing", SETUP);
 
-const stamp = join(root, "node_modules", ".chitti-installed");
-if (!existsSync(stamp)) fail("dependencies not installed", SETUP);
-else if (statSync(stamp).mtimeMs < statSync(join(root, "bun.lock")).mtimeMs)
-  fail("bun.lock changed since install", SETUP);
-else ok("dependencies match bun.lock");
+dependenciesReady()
+  ? ok("dependencies match the manifests and lockfile")
+  : fail("dependencies missing or stale", SETUP);
 
 const env = readEnv();
 if (!env) fail(".env.local is missing", SETUP);
@@ -76,9 +75,10 @@ if (!inCloud) {
 
 let behind = "unknown";
 try {
-  git("fetch", "origin", "main", "-q");
   behind = git("rev-list", "--count", "HEAD..origin/main");
-  Number(behind) > 0 ? warn(`${behind} commits behind origin/main`) : ok("up to date with origin/main");
+  Number(behind) > 0
+    ? warn(`${behind} commits behind the local origin/main ref`)
+    : ok("up to date with the local origin/main ref");
 } catch {
   warn("couldn't compare with origin/main");
 }

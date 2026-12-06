@@ -7,6 +7,8 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "${configDir}/node_modules/.cache/chitti.tsbuildinfo",
     "skipLibCheck": true,
     "esModuleInterop": true,
     "resolveJsonModule": true,

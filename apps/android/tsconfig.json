@@ -5,6 +5,8 @@
     "noUncheckedIndexedAccess": true,
     "allowImportingTsExtensions": true,
     "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./node_modules/.cache/chitti.tsbuildinfo",
     "skipLibCheck": true,
     "types": ["node", "bun"]
   },
