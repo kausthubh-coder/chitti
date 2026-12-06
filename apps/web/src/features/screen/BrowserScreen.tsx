@@ -28,13 +28,12 @@ export function BrowserScreen({
   const control = view.mode === "take" && lease?.holder === HUMAN;
   const [zoom, setZoom] = useState(1);
   const width = Math.min(1440, Math.round(innerWidth * Math.min(window.devicePixelRatio || 1, 2) * zoom));
-  const stream = useBrowserStream(bot.id, width, true, control ? lease.epoch : undefined);
+  const stream = useBrowserStream(bot.id, width, true, control ? lease.epoch : undefined, view.openedAt);
   const tab = stream.tabs.find((t) => t.id === stream.frame?.targetId);
-  const image = useRef<HTMLImageElement>(null);
   const keys = useRef<HTMLTextAreaElement>(null);
   const touchY = useRef<number | null>(null);
   const point = (clientX: number, clientY: number) => {
-    const rect = image.current?.getBoundingClientRect();
+    const rect = stream.image.current?.getBoundingClientRect();
     if (!rect) return { x: 0, y: 0 };
     return {
       x: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
@@ -169,7 +168,8 @@ export function BrowserScreen({
             }}
           >
             <img
-              ref={image}
+              ref={stream.image}
+              onLoad={stream.frameLoaded}
               src={`data:image/jpeg;base64,${stream.frame.data}`}
               alt={`${botName(bot)}'s browser: ${stream.frame.title || stream.frame.url}`}
               style={{ aspectRatio: `${stream.frame.width} / ${stream.frame.height}` }}

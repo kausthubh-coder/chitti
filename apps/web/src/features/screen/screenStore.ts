@@ -6,6 +6,7 @@ export type ScreenView = {
   botId: string;
   itemId: string | null;
   since: number;
+  openedAt: number;
   screen: "tab" | "desktop";
 } | null;
 
@@ -26,12 +27,17 @@ export function useScreenView() {
   );
 }
 
-export const watch = (botId: string, screen: "tab" | "desktop" = "tab") =>
-  set({ mode: "watch", botId, itemId: null, since: Date.now(), screen });
+export const watch = (botId: string, screen: "tab" | "desktop" = "tab", openedAt = performance.now()) =>
+  set({ mode: "watch", botId, itemId: null, since: Date.now(), screen, openedAt });
 
-export async function takeOver(botId: string, itemId: string | null = null, screen: "tab" | "desktop" = "tab") {
+export async function takeOver(
+  botId: string,
+  itemId: string | null = null,
+  screen: "tab" | "desktop" = "tab",
+  openedAt = performance.now(),
+) {
   const receipt = await client.send({ type: "screen.take", botId, itemId, screen });
-  if (receipt.ok) set({ mode: "take", botId, itemId, since: Date.now(), screen });
+  if (receipt.ok) set({ mode: "take", botId, itemId, since: Date.now(), screen, openedAt });
 }
 
 export async function giveBack(cancel = false) {

@@ -352,7 +352,7 @@ export function createChitti(options: AppOptions) {
     );
   });
 
-  function dispatch(commandId: string, command: Command): Receipt {
+  function dispatch(commandId: string, command: Command, timings = false): Receipt {
     const before = log.state();
     const result = log.commit(commandId, (state) => decide(state, command, Date.now(), newId));
     if (!result.ok) return { commandId, ok: false, error: result.error };
@@ -380,6 +380,7 @@ export function createChitti(options: AppOptions) {
             itemId,
             attachedImages(command.attachments).map((path) => join(botFolder(options.home, command.botId), path)),
           );
+        if (timings && itemId) return { commandId, ok: true, itemId };
         break;
       }
       case "chat.react": {

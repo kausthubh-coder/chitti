@@ -1,4 +1,4 @@
-import type { TimingClient, TimingRoute, TimingSpan } from "@chitti/core/protocol";
+import type { ReplyTiming, TimingClient, TimingRoute, TimingSpan } from "@chitti/core/protocol";
 import type { TimingSummary } from "@chitti/core/timings.logic";
 
 export const DAY_MS = 86_400_000;
@@ -10,6 +10,22 @@ export type RecordedTiming = {
   span: TimingSpan;
   ms: number;
 };
+
+export function startReply(messageId: string, acceptedAt: number, wallNow: number, startedAt: number) {
+  let streamed = false;
+  return {
+    firstStream(harnessAt: number, firstTextAt: number): ReplyTiming | null {
+      if (streamed) return null;
+      streamed = true;
+      return {
+        messageId,
+        queue: Math.max(0, wallNow - acceptedAt),
+        start: harnessAt - startedAt,
+        text: firstTextAt - harnessAt,
+      };
+    },
+  };
+}
 
 export function summarizeTimings(rows: RecordedTiming[], now: number): TimingSummary[] {
   const groups = new Map<string, { rows: number[]; summary: TimingSummary }>();

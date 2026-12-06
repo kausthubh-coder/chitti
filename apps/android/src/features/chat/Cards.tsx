@@ -9,6 +9,7 @@ import { ExternalLink, GitMerge, Hand, Mail, Shield, Smartphone } from "lucide-r
 import { useEffect, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
+import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { getClient, getServer, useChitti } from "../../lib/store";
 import { CardSurface, FONTS, useBubbles, useTheme } from "../../lib/theme";
 import { Button, T, useMessageBody } from "../../ui/kit";
@@ -139,6 +140,15 @@ function CardBody({ item, working, wide = false }: CardProps) {
   const { busy, error, answer } = useAnswer(item);
   const { state } = useChitti();
   const card = item.card;
+  const approval = useVisibleTiming(card.type === "approval" && !item.answer, () => getClient().approvalShown(item.id));
+  useEffect(() => {
+    if (card.type !== "approval" || item.answer) return;
+    const openedWith = getClient();
+    return () => {
+      const closed = openedWith.getSnapshot().state.bots[item.botId]?.items.find((entry) => entry.id === item.id);
+      if (closed?.kind === "card" && closed.answer) afterPaint(() => openedWith.approvalClosed(item.id));
+    };
+  }, [card.type, item.answer, item.botId, item.id]);
   const box = {
     alignSelf: "flex-start" as const,
     width: wide ? ("100%" as const) : ("92%" as const),
@@ -232,7 +242,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
     );
   if (card.type === "approval")
     return (
-      <View style={box}>
+      <View style={box} collapsable={false} {...approval}>
         <ApprovalBody card={card} />
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
           <Button

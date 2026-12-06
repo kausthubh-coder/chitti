@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { openLedger } from "./ledger.ts";
-import { DAY_MS } from "./timings.logic.ts";
+import { DAY_MS, startReply } from "./timings.logic.ts";
 
 test("usage groups persisted spans by route, client and window and computes exact percentiles", () => {
   const ledger = openLedger(":memory:");
@@ -39,4 +39,10 @@ test("usage groups persisted spans by route, client and window and computes exac
   } finally {
     ledger.close();
   }
+});
+
+test("a turn reports its queue, setup and first text once, across startup retries", () => {
+  const reply = startReply("user-message", 100, 175, 50);
+  expect(reply.firstStream(80, 125)).toEqual({ messageId: "user-message", queue: 75, start: 30, text: 45 });
+  expect(reply.firstStream(180, 195)).toBeNull();
 });

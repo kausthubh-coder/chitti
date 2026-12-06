@@ -9,12 +9,14 @@ let server = savedServer();
 const onPhone = () => ChittiNotifications?.phonePull();
 const onNotify = (data: Record<string, string>) => ChittiNotifications?.showMessage(data);
 const visible = () => AppState.currentState === "active";
+const timing = { client: "android" as const };
 let client: ChittiClient = createClient({
   url: server ? wsUrl(server) : null,
   newId: randomUUID,
   onPhone,
   onNotify,
   visible,
+  timing,
 });
 const listeners = new Set<() => void>();
 let chatOnScreen: string | null = null;
@@ -29,7 +31,7 @@ AppState.addEventListener("change", (s) => {
   tellChat();
   if (s !== "active") return;
   readOnScreen();
-  client.reconnectNow();
+  client.reconnectNow(true);
   ChittiNotifications?.phonePull();
 });
 
@@ -48,7 +50,7 @@ export function switchServer(next: string) {
   client.close();
   server = next.replace(/\/$/, "");
   stopReading();
-  client = createClient({ url: wsUrl(server), newId: randomUUID, onPhone, onNotify, visible });
+  client = createClient({ url: wsUrl(server), newId: randomUUID, onPhone, onNotify, visible, timing });
   stopReading = client.subscribe(readOnScreen);
   tellChat();
   for (const l of listeners) l();

@@ -3,7 +3,8 @@ import { nameOf } from "@chitti/core/bots.logic";
 import { phonePlugin } from "@chitti/core/phone.logic";
 import type { ApprovalCard, CardAnswer, ChatItemOf, PullRequestFacts } from "@chitti/core/protocol";
 import { ExternalLink, GitMerge, Hand, Mail, Monitor, Shield, Smartphone } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { client, useChitti } from "../../lib/store";
 import { Bubble } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
@@ -91,6 +92,15 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
   const onTakeOver = () => takeOver(item.botId, item.id, item.card.type === "blocked" ? item.card.screen : "tab");
   const onWatch = () => watch(item.botId, item.card.type === "watch" ? item.card.screen : "tab");
   const c = item.card;
+  const approvalRef = useVisibleTiming(c.type === "approval" && !item.answer, () => client.approvalShown(item.id));
+  useEffect(() => {
+    if (c.type !== "approval" || item.answer) return;
+    const openedWith = client;
+    return () => {
+      const closed = openedWith.getSnapshot().state.bots[item.botId]?.items.find((entry) => entry.id === item.id);
+      if (closed?.kind === "card" && closed.answer) afterPaint(() => openedWith.approvalClosed(item.id));
+    };
+  }, [c.type, item.answer, item.botId, item.id]);
   if (c.type === "watch") {
     if (!working) return null;
     return (
@@ -126,7 +136,8 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
         {err}
       </div>
     );
-  if (c.type === "approval") return <Approval card={c} busy={busy} answer={answer} err={err} />;
+  if (c.type === "approval")
+    return <Approval card={c} busy={busy} answer={answer} err={err} approvalRef={approvalRef} />;
   if (c.type === "phone-access")
     return (
       <div className="msg card">
@@ -191,17 +202,19 @@ function Approval({
   busy,
   answer,
   err,
+  approvalRef,
 }: {
   card: ApprovalCard;
   busy: string | null;
   answer: (key: string, value: CardAnswer) => void;
   err: ReactNode;
+  approvalRef: ReturnType<typeof useVisibleTiming>;
 }) {
   const about = card.about;
   const Icon = card.action === "merge" ? GitMerge : about?.kind === "email" ? Mail : Shield;
   const facts = card.rows;
   return (
-    <div className="msg card">
+    <div className="msg card" ref={approvalRef}>
       <span className="flag">
         <Icon className="i s" />
         {approvalFlag(card)}

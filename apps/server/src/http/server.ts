@@ -55,10 +55,10 @@ export function startHttp(opts: {
 }) {
   const { chitti } = opts;
   const send = (ws: ServerWebSocket<ChittiData>, message: ServerMessage) => ws.send(JSON.stringify(message), true);
-  const dispatchFromClient = (commandId: string, command: Command): Receipt =>
+  const dispatchFromClient = (commandId: string, command: Command, timings = false): Receipt =>
     command.type === "card.answer" && command.answer.type === "secret"
       ? { commandId, ok: false, error: "A sign-in card is answered through its private form." }
-      : chitti.dispatch(commandId, command);
+      : chitti.dispatch(commandId, command, timings);
 
   function onChittiMessage(ws: ServerWebSocket<ChittiData>, raw: string | Buffer) {
     let json: unknown;
@@ -113,7 +113,7 @@ export function startHttp(opts: {
       if (ws.data.timings) chitti.ledger.addTimings(parsed, ws.data.route);
       return;
     }
-    send(ws, { type: "receipt", receipt: dispatchFromClient(parsed.commandId, parsed.command) });
+    send(ws, { type: "receipt", receipt: dispatchFromClient(parsed.commandId, parsed.command, ws.data.timings) });
   }
 
   return Bun.serve<ChittiData | VncData | BrowserData>({

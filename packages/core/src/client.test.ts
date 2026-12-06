@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createClient } from "./client.ts";
 import { newAlerts } from "./notify.logic.ts";
-import type { AppState, Bot, ChittiEvent, EventBody } from "./protocol.ts";
+import { type AppState, type Bot, type ChittiEvent, ClientMessage, type EventBody } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 
 class FakeSocket {
@@ -297,4 +297,134 @@ test("a command the server closed the socket over fails once and isn't sent agai
   second.open();
   expect(second.sent.map((s) => JSON.parse(s))).toEqual([{ type: "hello", after: 0, catchup: true }]);
   client.close();
+});
+
+function timedClient() {
+  let at = 0;
+  let socket: FakeSocket;
+  const client = createClient({
+    url: "ws://x/ws",
+    socket: () => (socket = new FakeSocket()),
+    timing: { client: "web", now: () => at, openedAt: -4 },
+  });
+  return {
+    client,
+    socket: socket!,
+    at: (time: number) => {
+      at = time;
+    },
+    reports: () =>
+      socket!.sent
+        .map((raw) => ClientMessage.parse(JSON.parse(raw)))
+        .filter((message) => message.type === "timings")
+        .flatMap((report) => report.samples),
+    lastCommand: () => {
+      const command = socket!.sent
+        .map((raw) => ClientMessage.parse(JSON.parse(raw)))
+        .findLast((m) => m.type === "command");
+      return command!.commandId;
+    },
+  };
+}
+
+test("open includes socket, hello and applying state; a warm resume measures fresh state without a new socket", () => {
+  const { client, socket, at, reports } = timedClient();
+  try {
+    client.subscribe(() => {
+      if (client.getSnapshot().state.seq === 5) at(85);
+    });
+    at(30);
+    socket.open();
+    at(75);
+    socket.receive({ type: "snapshot", state: { ...emptyState(), seq: 5 }, timings: true });
+    expect(client.getSnapshot().state.seq).toBe(5);
+    expect(reports()).toEqual([
+      { span: "open", ms: 89 },
+      { span: "open.prepare", ms: 4 },
+      { span: "open.connect", ms: 30 },
+      { span: "open.sync", ms: 45 },
+      { span: "open.apply", ms: 10 },
+    ]);
+
+    at(200);
+    client.reconnectNow(true);
+    expect(JSON.parse(socket.sent.at(-1)!)).toEqual({ type: "hello", after: 5, catchup: true, timings: true });
+    at(238);
+    socket.receive({ type: "catchup", events: [], timings: true });
+    expect(reports().slice(5)).toEqual([
+      { span: "resume", ms: 38 },
+      { span: "resume.sync", ms: 38 },
+      { span: "resume.apply", ms: 0 },
+    ]);
+  } finally {
+    client.close();
+  }
+});
+
+test("replies use the matching message receipt and finish when streamed text is drawn", async () => {
+  const { client, socket, at, reports, lastCommand } = timedClient();
+  try {
+    socket.open();
+    socket.receive({ type: "snapshot", state: emptyState(), timings: true });
+
+    at(100);
+    const sent = client.send({ type: "chat.send", botId: "school", text: "Hello" });
+    const commandId = lastCommand();
+    at(120);
+    socket.receive({ type: "receipt", receipt: { commandId, ok: true, itemId: "hello" } });
+    await sent;
+
+    at(240);
+    const live = {
+      botId: "school",
+      itemId: "answer",
+      text: "Hi",
+      timing: { messageId: "hello", queue: 70, start: 30, text: 20 },
+    };
+    socket.receive({ type: "live", live });
+    expect(reports().slice(5)).toEqual([{ span: "reply.receipt", ms: 20 }]);
+    at(265);
+    client.replyDrawn(client.getSnapshot().live.answer!);
+    at(290);
+    client.replyDrawn(live);
+    expect(reports().slice(5)).toEqual([
+      { span: "reply.receipt", ms: 20 },
+      { span: "reply", ms: 165 },
+      { span: "reply.queue", ms: 70 },
+      { span: "reply.start", ms: 30 },
+      { span: "reply.text", ms: 20 },
+    ]);
+  } finally {
+    client.close();
+  }
+});
+
+test("approval records the decision and both endpoints even when the card closes before its receipt arrives", async () => {
+  const { client, socket, at, reports, lastCommand } = timedClient();
+  try {
+    socket.open();
+    socket.receive({ type: "snapshot", state: emptyState(), timings: true });
+
+    at(25);
+    client.approvalShown("card");
+    at(99);
+    client.approvalShown("card");
+    at(125);
+    const sent = client.send({ type: "card.answer", botId: "school", itemId: "card", answer: { type: "approve" } });
+    const commandId = lastCommand();
+    at(145);
+    client.approvalClosed("card");
+    expect(reports().slice(5)).toEqual([]);
+    at(156);
+    socket.receive({ type: "receipt", receipt: { commandId, ok: true } });
+    await sent;
+    expect(reports().slice(5)).toEqual([
+      { span: "approval.receipt", ms: 31 },
+      { span: "approval.decide", ms: 100 },
+      { span: "approval.close", ms: 20 },
+      { span: "approval", ms: 120 },
+    ]);
+  } finally {
+    client.close();
+  }
 });

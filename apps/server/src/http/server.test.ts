@@ -4,11 +4,12 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { constants, gunzipSync, inflateRawSync } from "node:zlib";
+import { createClient } from "@chitti/core/client";
 import type { ServerMessage } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { REPLAY_LIMIT, startHttp } from "./server.ts";
-import { trustLocal } from "./whoIs.ts";
+import { trustLocal, type WhoIs } from "./whoIs.ts";
 
 const running: { stop: () => void; close: () => Promise<void> }[] = [];
 afterEach(async () => {
@@ -18,7 +19,7 @@ afterEach(async () => {
   }
 });
 
-function boot() {
+function boot(whoIs: WhoIs = trustLocal) {
   const home = mkdtempSync(join(tmpdir(), "chitti-http-"));
   const webDist = join(home, "web");
   mkdirSync(join(webDist, "assets"), { recursive: true });
@@ -26,7 +27,7 @@ function boot() {
   const port = 20000 + Math.floor(Math.random() * 20000);
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses });
-  const server = startHttp({ port, host: "127.0.0.1", webDist, version: "test", chitti, whoIs: trustLocal });
+  const server = startHttp({ port, host: "127.0.0.1", webDist, version: "test", chitti, whoIs });
   running.push({ stop: () => server.stop(true), close: () => chitti.close() });
   return { port, webDist, chitti };
 }
@@ -198,6 +199,34 @@ test("an app from before catch-ups gets the whole state in one snapshot, so it n
   await app.ready;
   expect(await app.until(1)).toEqual([{ type: "snapshot", state: chitti.log.state() }]);
   app.close();
+});
+
+test("an authenticated app reports waits through its socket and Usage uses the verified route", async () => {
+  const { port } = boot(async () => ({ user: "tester", route: "access" }));
+  const client = createClient({ url: `ws://127.0.0.1:${port}/ws`, timing: { client: "android", now: () => 10 } });
+  try {
+    const loaded = await client.send({ type: "bot.create", id: "school", about: "", apps: [] });
+    expect(loaded.ok).toBe(true);
+    client.reportTiming({ span: "screen", ms: 25 }, { span: "screen.input", ms: 42 });
+    client.reconnectNow(true);
+    const barrier = await client.send({ type: "turn.stop", botId: "school" });
+    expect(barrier.ok).toBe(true);
+    const response = await fetch(`http://127.0.0.1:${port}/api/usage`);
+    expect(response.ok).toBe(true);
+    const usage = (await response.json()) as ReturnType<ReturnType<typeof createChitti>["usage"]>;
+    const rows = usage.timings.filter((row) => row.days === 1);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        { days: 1, client: "android", route: "access", span: "open", count: 1, median: 0, p90: 0 },
+        { days: 1, client: "android", route: "access", span: "resume", count: 1, median: 0, p90: 0 },
+        { days: 1, client: "android", route: "access", span: "screen", count: 1, median: 25, p90: 25 },
+        { days: 1, client: "android", route: "access", span: "screen.input", count: 1, median: 42, p90: 42 },
+      ]),
+    );
+    expect(rows.every((row) => row.client === "android" && row.route === "access")).toBe(true);
+  } finally {
+    client.close();
+  }
 });
 
 test("health lists a bot the runner is working on even before its turn shows, so a deploy waits for a quiet signal call", async () => {
