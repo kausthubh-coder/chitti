@@ -92,5 +92,6 @@ export function usageView(deps: {
     tokensToday: heat.at(-1) ?? 0,
     heat,
     heatStart: start.getTime(),
+    timings: deps.ledger.timings(now),
   };
 }

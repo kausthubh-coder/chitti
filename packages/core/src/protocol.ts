@@ -858,18 +858,70 @@ export type CallAnswer = z.infer<typeof CallAnswer>;
 
 export type CallReply = { ok: true; callId: string; sdp: string } | { ok: false; error: string };
 
+export const TimingClient = z.enum(["web", "android"]);
+export type TimingClient = z.infer<typeof TimingClient>;
+
+export const TimingRoute = z.enum(["local", "tailscale", "access"]);
+export type TimingRoute = z.infer<typeof TimingRoute>;
+
+export const TimingSpan = z.enum([
+  "open",
+  "open.connect",
+  "open.sync",
+  "open.apply",
+  "resume",
+  "resume.connect",
+  "resume.sync",
+  "resume.apply",
+  "reply",
+  "reply.receipt",
+  "reply.queue",
+  "reply.start",
+  "reply.text",
+  "screen",
+  "screen.input",
+  "approval",
+  "approval.decide",
+  "approval.receipt",
+  "approval.close",
+]);
+export type TimingSpan = z.infer<typeof TimingSpan>;
+
+export const TimingSample = z.object({
+  span: TimingSpan,
+  ms: z
+    .number()
+    .min(0)
+    .max(7 * 86_400_000),
+});
+export type TimingSample = z.infer<typeof TimingSample>;
+
+export const TimingReport = z.object({
+  type: z.literal("timings"),
+  id: z.uuid(),
+  client: TimingClient,
+  samples: z.array(TimingSample).min(1).max(8),
+});
+export type TimingReport = z.infer<typeof TimingReport>;
+
 export const ClientMessage = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("hello"), after: z.number().int(), catchup: z.literal(true).optional() }),
+  z.object({
+    type: z.literal("hello"),
+    after: z.number().int(),
+    catchup: z.literal(true).optional(),
+    timings: z.literal(true).optional(),
+  }),
   z.object({ type: z.literal("command"), commandId: z.string().min(8), command: Command }),
   z.object({ type: z.literal("presence"), botId: BotId.nullable() }),
+  TimingReport,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
 export type Receipt = { commandId: string; ok: true } | { commandId: string; ok: false; error: string };
 
 export type ServerMessage =
-  | { type: "snapshot"; state: AppState }
-  | { type: "catchup"; events: ChittiEvent[] }
+  | { type: "snapshot"; state: AppState; timings?: true }
+  | { type: "catchup"; events: ChittiEvent[]; timings?: true }
   | { type: "event"; event: ChittiEvent }
   | { type: "live"; live: Live | { botId: string; itemId: string; text: null } }
   | { type: "receipt"; receipt: Receipt }

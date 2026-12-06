@@ -1,19 +1,20 @@
+import type { TimingRoute } from "@chitti/core/protocol";
 import { isTailscaleDaemon, peerPidFromNetstat, peerPidFromSs, TAILSCALE_LOGIN } from "./whoIs.logic.ts";
 
 export type Peer = { address: string; port: number } | null;
-export type WhoIs = (req: Request, peer: Peer) => Promise<string | null>;
+export type WhoIs = (req: Request, peer: Peer) => Promise<{ user: string; route: TimingRoute } | null>;
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
 export const trustLocal: WhoIs = async (req, peer) =>
-  peer && LOOPBACK.has(peer.address) ? (req.headers.get(TAILSCALE_LOGIN) ?? "local") : null;
+  peer && LOOPBACK.has(peer.address) ? { user: req.headers.get(TAILSCALE_LOGIN) ?? "local", route: "local" } : null;
 
 export function tailscaleWhoIs(serverPort: number, isProxy: (pid: number) => Promise<boolean> = runsTailscale): WhoIs {
   return async (req, peer) => {
     const login = req.headers.get(TAILSCALE_LOGIN);
     if (!login || peer?.address !== "127.0.0.1") return null;
     const pid = await peerPid(peer.port, serverPort);
-    return pid !== null && (await isProxy(pid)) ? login : null;
+    return pid !== null && (await isProxy(pid)) ? { user: login, route: "tailscale" } : null;
   };
 }
 

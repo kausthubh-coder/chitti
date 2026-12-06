@@ -16,6 +16,7 @@ import {
   SecretSubmission,
   type ServerMessage,
   SignOutRequest,
+  type TimingRoute,
 } from "@chitti/core/protocol";
 import type { ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
@@ -34,7 +35,7 @@ import type { WhoIs } from "./whoIs.ts";
 
 export const REPLAY_LIMIT = 500;
 
-type ChittiData = { kind: "chitti"; user: string; ready: boolean; unsubscribe: (() => void)[] };
+type ChittiData = { kind: "chitti"; route: TimingRoute; ready: boolean; timings: boolean; unsubscribe: (() => void)[] };
 type VncData = { kind: "vnc"; tcp: TcpSocket | null; queue: Buffer[] };
 type BrowserData = {
   kind: "browser";
@@ -70,6 +71,7 @@ export function startHttp(opts: {
     const read = ClientMessage.safeParse(json);
     if (!read.success) {
       const { type, commandId } = (json ?? {}) as { type?: unknown; commandId?: unknown };
+      if (type === "timings") return;
       if (type === "command" && typeof commandId === "string" && commandId.length >= 8)
         send(ws, { type: "receipt", receipt: { commandId, ok: false, error: "Chitti couldn't use that change." } });
       else ws.close(1003, "bad message");
@@ -77,15 +79,18 @@ export function startHttp(opts: {
     }
     const parsed = read.data;
     if (parsed.type === "hello") {
-      if (ws.data.ready) return;
-      ws.data.ready = true;
+      if (ws.data.ready && !(ws.data.timings && parsed.timings)) return;
+      ws.data.timings = parsed.timings === true;
+      const capability = parsed.timings ? { timings: true as const } : {};
       const state = chitti.log.state();
       const missed =
-        parsed.catchup && parsed.after > 0 && state.seq - parsed.after <= REPLAY_LIMIT
+        parsed.catchup && parsed.after > 0 && parsed.after <= state.seq && state.seq - parsed.after <= REPLAY_LIMIT
           ? chitti.log.since(parsed.after)
           : null;
-      if (!missed) send(ws, { type: "snapshot", state });
-      else if (missed.length) send(ws, { type: "catchup", events: missed });
+      if (!missed) send(ws, { type: "snapshot", state, ...capability });
+      else if (missed.length || parsed.timings) send(ws, { type: "catchup", events: missed, ...capability });
+      if (ws.data.ready) return;
+      ws.data.ready = true;
       let last = state.seq;
       ws.data.unsubscribe.push(
         chitti.log.subscribe((event) => {
@@ -102,6 +107,10 @@ export function startHttp(opts: {
     }
     if (parsed.type === "presence") {
       chitti.presence.set(ws.data, parsed.botId);
+      return;
+    }
+    if (parsed.type === "timings") {
+      if (ws.data.timings) chitti.ledger.addTimings(parsed, ws.data.route);
       return;
     }
     send(ws, { type: "receipt", receipt: dispatchFromClient(parsed.commandId, parsed.command) });
@@ -147,8 +156,8 @@ export function startHttp(opts: {
         url.pathname === "/ws" ||
         url.pathname === "/vnc" ||
         url.pathname.startsWith("/browser/");
-      const user = isApi ? await opts.whoIs(req, server.requestIP(req)) : null;
-      if (isApi && !user) return new Response("Chitti only answers to you on the tailnet.", { status: 403 });
+      const identity = isApi ? await opts.whoIs(req, server.requestIP(req)) : null;
+      if (isApi && !identity) return new Response("Chitti only answers to you on the tailnet.", { status: 403 });
       const browserSocket = /^\/browser\/([a-z][a-z0-9-]*)$/.exec(url.pathname);
       if (browserSocket) {
         if (!sameOrigin(req)) return new Response("Forbidden", { status: 403 });
@@ -170,7 +179,11 @@ export function startHttp(opts: {
         }
       }
       if (url.pathname === "/ws") {
-        if (server.upgrade(req, { data: { kind: "chitti", user: user!, ready: false, unsubscribe: [] } }))
+        if (
+          server.upgrade(req, {
+            data: { kind: "chitti", route: identity!.route, ready: false, timings: false, unsubscribe: [] },
+          })
+        )
           return undefined;
         return new Response("expected a websocket", { status: 400 });
       }
@@ -180,7 +193,7 @@ export function startHttp(opts: {
         return new Response("expected a websocket", { status: 400 });
       }
       if (url.pathname === "/api/state") return Response.json(chitti.log.state());
-      if (url.pathname === "/api/me") return Response.json({ user });
+      if (url.pathname === "/api/me") return Response.json({ user: identity!.user });
       if (url.pathname === "/api/screen.jpg") {
         const jpeg = await snapshot();
         return jpeg
@@ -306,7 +319,7 @@ export function startHttp(opts: {
         if (!result.success) return Response.json({ ok: false, error: "bad phone result" }, { status: 400 });
         return Response.json({ ok: chitti.phone.complete(result.data) });
       }
-      if (url.pathname === "/api/usage") return Response.json(chitti.usage());
+      if (url.pathname === "/api/usage") return Response.json(chitti.usage(), { headers: NO_STORE });
       if (url.pathname === "/api/skills") return Response.json(chitti.skills());
       if (url.pathname === "/api/android/latest") {
         const release = chitti.androidRelease();
