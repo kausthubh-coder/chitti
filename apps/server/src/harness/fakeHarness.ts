@@ -72,6 +72,7 @@ export class FakeHarness implements Harness {
     await pause(this.delayMs, request.signal);
 
     this.heard.push(request.text);
+    if (request.answerId) emit({ type: "accepted" });
     this.instructions.push(request.instructions);
     if (request.images.length) this.images.push(request.images);
     const tagged = TAG.exec(request.text);

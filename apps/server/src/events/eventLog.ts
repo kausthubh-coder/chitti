@@ -28,6 +28,34 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     at INTEGER NOT NULL
   )`);
 
+  db.transaction(() => {
+    db.run(`CREATE TABLE IF NOT EXISTS alert_delivery (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      through_seq INTEGER NOT NULL
+    )`);
+    db.run("INSERT OR IGNORE INTO alert_delivery SELECT 1, COALESCE(MAX(seq), 0) FROM events");
+    db.run(`CREATE TABLE IF NOT EXISTS alert_device_delivery (
+      device_id TEXT PRIMARY KEY,
+      through_seq INTEGER NOT NULL
+    )`);
+  })();
+  const alertThrough = db.prepare<{ through_seq: number }, [string]>(`SELECT COALESCE(
+    (SELECT through_seq FROM alert_device_delivery WHERE device_id = ?1),
+    MAX(
+      (SELECT through_seq FROM alert_delivery WHERE id = 1),
+      COALESCE((SELECT MIN(seq) FROM events
+        WHERE type = 'device.registered' AND json_extract(payload, '$.device.id') = ?1), 0)
+    )
+  ) AS through_seq`);
+  const confirmAlerts = db.prepare(`INSERT INTO alert_device_delivery (device_id, through_seq) VALUES (?, ?)
+    ON CONFLICT (device_id) DO UPDATE SET through_seq = MAX(alert_device_delivery.through_seq, excluded.through_seq)`);
+  const alertCloses = db.prepare<Row, [number, number]>(`SELECT seq, at, payload FROM events
+    WHERE seq > ? AND seq <= ? AND (
+      type IN ('card.closed', 'card.answered')
+      OR (type = 'item.added' AND json_array_length(payload, '$.item.supersedes') > 0)
+    )
+    ORDER BY seq`);
+
   const insert = db.prepare<{ seq: number }, [string, string | null, number, string | null, string]>(
     "INSERT INTO events (type, bot_id, at, command_id, payload) VALUES (?, ?, ?, ?, ?) RETURNING seq",
   );
@@ -93,6 +121,11 @@ export function openEventLog(path: string, now: () => number = Date.now) {
         ),
       ),
     since: (seq: number) => since.all(seq).map(decode),
+    alertCloseThrough: (deviceId: string) => alertThrough.get(deviceId)!.through_seq,
+    confirmAlertCloses: (deviceId: string, seq: number) => {
+      confirmAlerts.run(deviceId, seq);
+    },
+    alertCloses: (after: number, through: number) => alertCloses.all(after, through).map(decode),
     itemSeq: (botId: string, itemId: string) => itemSeq.get(botId, itemId)?.seq ?? null,
     ofTypes: (types: EventBody["type"][], fromAt: number) => byTypeSince.all(JSON.stringify(types), fromAt).map(decode),
     subscribe(listener: (event: ChittiEvent) => void) {

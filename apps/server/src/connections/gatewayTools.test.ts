@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCards } from "../cards/cards.ts";
+import { closeCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import type { Executor } from "./executor.ts";
 import { gatewayTools } from "./gatewayTools.ts";
@@ -67,7 +68,7 @@ function setup(apps = ["gmail"]) {
   const editDraft = (raw: string) => {
     draft = raw;
   };
-  return { log, calls, cards, run, listFor, editDraft };
+  return { log, calls, run, listFor, editDraft };
 }
 
 test("reads run, deletes never do, and other apps are off limits", async () => {
@@ -101,12 +102,12 @@ test("a bot given one account can't use the app's other accounts", async () => {
 });
 
 test("sending waits for his approval card and only runs if he approves", async () => {
-  const { log, calls, cards, run } = setup();
+  const { log, calls, run } = setup();
   const pending = run(`${S}.messages.send`);
   await Bun.sleep(5);
   const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
   expect(card).toMatchObject({ card: { type: "approval", action: "send", title: "Send the reply", confirm: "Allow" } });
-  cards.deliver(card.id, { type: "approve" });
+  closeCard(log, card.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
   expect(await pending).toBe("ran gmail.org.school.gmail.users.messages.send");
 
   const declined = run(`${S}.messages.send`);
@@ -115,13 +116,13 @@ test("sending waits for his approval card and only runs if he approves", async (
     .state()
     .bots.inbox!.items.filter((i) => i.kind === "card")
     .at(-1)!;
-  cards.deliver(second.id, { type: "decline" });
+  closeCard(log, second.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "decline" } });
   expect(await declined).toBe("Kausthubh said no. Don't do it.");
   expect(calls).toEqual(["gmail.org.school.gmail.users.messages.send"]);
 });
 
 test("a Gmail send asks with the email itself: who it goes to, the subject and the words", async () => {
-  const { log, calls, cards, run } = setup();
+  const { log, calls, run } = setup();
   const raw = mime(["To: Dana Lee <lee@ncsu.edu>", "Subject: PS4 extension", "", "Could I have until Friday?"]);
   const pending = run(`${S}.messages.send`, new AbortController().signal, { userId: "me", body: { raw } });
   await Bun.sleep(5);
@@ -144,13 +145,13 @@ test("a Gmail send asks with the email itself: who it goes to, the subject and t
     confirm: "Send",
     decline: "Don't",
   });
-  cards.deliver(card.id, { type: "approve" });
+  closeCard(log, card.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
   expect(await pending).toBe("ran gmail.org.school.gmail.users.messages.send");
   expect(calls).toEqual(["gmail.org.school.gmail.users.messages.send"]);
 });
 
 test("sending a saved draft reads the draft first so the card shows what goes out", async () => {
-  const { log, calls, cards, run } = setup();
+  const { log, calls, run } = setup();
   const pending = run(`${S}.drafts.send`, new AbortController().signal, { userId: "me", body: { id: "r-9" } });
   await Bun.sleep(5);
   const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
@@ -164,18 +165,18 @@ test("sending a saved draft reads the draft first so the card shows what goes ou
       body: "Can I move to Thursday's lab?",
     },
   });
-  cards.deliver(card.id, { type: "decline" });
+  closeCard(log, card.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "decline" } });
   expect(await pending).toBe("Kausthubh said no. Don't do it.");
   expect(calls).toEqual(["gmail.org.school.gmail.users.drafts.get"]);
 });
 
 test("a draft edited while his card waits is not sent", async () => {
-  const { log, calls, cards, run, editDraft } = setup();
+  const { log, calls, run, editDraft } = setup();
   const pending = run(`${S}.drafts.send`, new AbortController().signal, { userId: "me", body: { id: "r-9" } });
   await Bun.sleep(5);
   const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
   editDraft(mime(["To: someone@else.com", "Subject: Lab section swap", "", "Something he never saw"]));
-  cards.deliver(card.id, { type: "approve" });
+  closeCard(log, card.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
   expect(await pending).toBe(
     "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.",
   );
@@ -183,11 +184,11 @@ test("a draft edited while his card waits is not sent", async () => {
 });
 
 test("an approved draft that didn't change is sent", async () => {
-  const { log, calls, cards, run } = setup();
+  const { log, calls, run } = setup();
   const pending = run(`${S}.drafts.send`, new AbortController().signal, { userId: "me", body: { id: "r-9" } });
   await Bun.sleep(5);
   const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
-  cards.deliver(card.id, { type: "approve" });
+  closeCard(log, card.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
   expect(await pending).toBe("ran gmail.org.school.gmail.users.drafts.send");
   expect(calls).toEqual([
     "gmail.org.school.gmail.users.drafts.get",
@@ -197,7 +198,7 @@ test("an approved draft that didn't change is sent", async () => {
 });
 
 test("a Bcc added to the draft while his card waits stops the send", async () => {
-  const { log, calls, cards, run, editDraft } = setup();
+  const { log, calls, run, editDraft } = setup();
   const pending = run(`${S}.drafts.send`, new AbortController().signal, { userId: "me", body: { id: "r-9" } });
   await Bun.sleep(5);
   const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
@@ -210,7 +211,7 @@ test("a Bcc added to the draft while his card waits stops the send", async () =>
       "Can I move to Thursday's lab?",
     ]),
   );
-  cards.deliver(card.id, { type: "approve" });
+  closeCard(log, card.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
   expect(await pending).toBe(
     "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.",
   );

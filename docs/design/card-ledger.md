@@ -107,7 +107,7 @@ Display-only cards (a `show_card` without answer blocks) don't enter the ledger.
 
 The reducer does three things with them:
 
-- `item.added` with a card creates `cards[id]` with status `open`. Each id in `supersedes` turns `superseded` at the same seq, with `supersededBy` set. That replaces the rescan in `endedCards()`: the server decides a re-ask once, when it posts the newer card.
+- `item.added` with a card creates `cards[id]` with status `open`. Each id in `supersedes` turns `superseded` at the same seq, with `supersededBy` set. That replaces the rescan in `endedCards()`: the server decides a re-ask once, when it posts the newer card. Approval matching uses the action, title, rows, preview and any attached draft or PR. Phone approvals also match the tool action and its arguments, so two requests with the same title can stay open.
 - `takeover.started` sets `heldBy` on each listed card and moves its waiter to `{kind: "message"}`. The take-over has already ended the tool's wait (`cards.release`), so an answer or Give back reaches the bot as a message from then on. `takeover.ended` clears `heldBy` and deletes the slice entry. The closes it causes are their own `card.closed` events in the same commit.
 - `card.closed` sets `status`, `closedSeq` and `close`. Until stage 4 it also writes the chat item's `answer` for display (`close.answer`, or `{type: "dismissed"}` for a close without one), so the web and Android card components need no change in stage 1.
 
@@ -177,15 +177,17 @@ function routeClose(state: AppState, card: CardState, close: CardClose): EventBo
 It switches on `card.waiter.kind`, once:
 
 - `tool`: no events. After the commit, the server resolves the in-process promise in `cards.ts`, which is now a cache keyed by item id. If the promise is gone, the ledger is wrong, which CardLife's `WaiterIsReal` rule rules out: a restart or a take-over always changes the waiter first.
-- `message`: when `close.status` is `answered`, a `queue.changed` that appends `answerForModel(card, answer)` to the bot's durable queue. After the commit the server calls `runner.pickUp(botId)`, which drains it now or at the end of the running turn. When the bot is on a live call (`state.bots[id].call.status === "live"`), the router writes no queue event and the server hands the text to the voice session instead, as `calls.takesAnswer` does today.
+- `message`: when `close.status` is `answered`, a `queue.changed` that appends `answerForModel(card, answer)` to the bot's durable queue. After the commit the server calls `runner.pickUp(botId)`, which drains it now or at the end of the running turn. For a live call, the queue entry names the call. The runner tries it first and passes the answer to the manager if the call declines.
 - `phone`: no events; after the commit the server calls `phone.answered(card, answer)`. The phone module keeps its own fallback for a request lost in a restart.
 - `none`: nothing.
+
+The queue keeps the answer until the harness accepts it. Delivery is at least once: a crash after the harness receives the input and before Chitti records acceptance can replay the same answer. The `[Card answer delivery …]` note carries a stable ID and tells the model to skip an action it already handled. The note guides the model. The queue alone cannot prevent duplicate action. When Claude accepts the answer and then fails, Astra gets the same answer and checks what already succeeded. A failed delivery ends the turn and releases its leases. Chitti can try twice more, 15 minutes apart, while later messages can run. If delivery still fails, Chitti posts an error in the bot's chat.
 
 Withdrawn, expired and superseded closes reach a live tool call as its `UNANSWERED` return, and reach nobody else. This deletes the four-way chain in `app.ts:392`.
 
 ### 2.6 What the model checks
 
-`docs/statecharts/card/CardLife.tla` now models the ledger: one card of three kinds (blocked or sign-in, approval through `cards.ask`, and question-style cards), his answers from the app or a notification, a lost response and its retry, typing instead, timeout, Stop, take-over from the card or the screen button, Give back, closing the take-over, restarts at any time, the bot's queue draining, and a re-ask.
+`docs/statecharts/card/CardLife.tla` now models the ledger: one card that can be a blocked or sign-in card, a tool approval, a question-style card, or a phone approval, his answers from the app or a notification, a lost response and its retry, typing instead, timeout, Stop, take-over from the card or the screen button, Give back, closing the take-over, restarts at any time, the bot's queue draining, and a re-ask.
 
 | Rule | In his words |
 | --- | --- |
@@ -195,15 +197,18 @@ Withdrawn, expired and superseded closes reach a live tool call as its `UNANSWER
 | OnlyNewestCopyAsks | A card asked again is up once. |
 | OneCloseEvent | The log holds exactly one `card.closed` for a closed card and none for an open one. |
 | WaiterIsReal | An open card that says a tool call waits on it has one. |
-| AnswerReachesWaiter | His answer reaches whoever waits on it, across restarts. |
-| TellsOnce | Nothing hears a card's outcome twice. |
+| AnswerReachesWaiter | An answer survives restart until its waiter hears it or Chitti reports that delivery could not be confirmed. |
+| HandlesAnswerOnce | A replay may reach the model again. A model that follows the delivery note acts on that ID once. |
+| RetryReleasesTurn | A failed answer stays queued while the bot releases the turn and its leases. |
+| ExhaustedRetriesAreReported | The retry cap ends delivery with an error in chat. |
+| DistinctActionsStayOpen | Phone requests with the same title and different actions stay separately answerable. |
 | TypedAnswerCloses | A question he answered by typing doesn't still ask. |
 | NoFalseFailure | An answer that went through never shows as failed on the phone. |
 
-TLC: 76 states, 232 steps, every rule holds, no deadlock. The break table in `docs/statecharts/README.md` lists 16 edits; each breaks its rule. Four of them replay the old bugs:
+The break table in `docs/statecharts/README.md` lists ways to break these rules. Four bug replays cover the original issues:
 
 - **#63.** Startup doesn't withdraw a card whose tool call it lost, or Stop ends the wait without closing the card. Both break NoDeadCards, and the restart path also breaks AnswerReachesWaiter (he answers a card nobody waits on).
-- **#67.** The 25-minute timeout ends the wait and leaves the card (NoDeadCards), or typing an answer leaves the question open (TypedAnswerCloses; TellsOnce too, because the bot then hears both).
+- **#67.** The 25-minute timeout ends the wait and leaves the card (NoDeadCards), or typing an answer leaves the question open (TypedAnswerCloses).
 - **#113.** Give back closes only the card the take-over started from, so Take over from Watch leaves the blocked card (NoDeadCards). Startup closes only blocked cards, so an approval stays open (NoDeadCards).
 - **#129.** A re-ask leaves the older copy open (OnlyNewestCopyAsks).
 

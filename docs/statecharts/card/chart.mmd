@@ -13,34 +13,33 @@ stateDiagram-v2
   s0: No card
   s1: Up, a tool call waits on it
   s2: Up, the bot hears your answer as a message
-  s3: You have the screen
-  s4: Withdrawn by Chitti
-  s5: Expired
-  s6: Answered, waiting in the bot's queue
-  s7: Answered, the bot heard it
+  s3: Withdrawn by Chitti
+  s4: Expired
+  s5: Answered, waiting in the bot's queue
+  s6: Answered, the bot heard it
+  s7: You have the screen
   s8: Sent
   s9: Refused: draft changed
   [*] --> s0
   s0 --> s1: bot is blocked, or asks to send
   s0 --> s2: question, show_card, or request_approval
-  s1 --> s3: take over
-  s1 --> s4: restart or you press Stop
-  s1 --> s5: 25 minutes pass
-  s1 --> s7: you answer
+  s1 --> s3: restart or you press Stop
+  s1 --> s4: 25 minutes pass
+  s1 --> s6: you answer
+  s1 --> s7: take over
   s1 --> s8: you answer
-  s2 --> s6: you answer
-  s2 --> s7: you type instead
-  s3 --> s4: you press Stop or restart or give back or close the screen without Give back
+  s2 --> s5: you answer or you type instead
   s1 --> s9: you answer or approve [draft changed]
-  s3 --> s6: give back
-  s6 --> s7: the bot's queue drains
+  s7 --> s3: restart or give back or close the screen without Give back or you press Stop
+  s7 --> s5: you answer or give back or approve [draft changed]
+  s5 --> s6: the bot hears the answer
   class s0 tan
   class s1 orange
   class s2 orange
-  class s3 orange
+  class s3 teal
   class s4 teal
   class s5 teal
   class s6 teal
-  class s7 teal
+  class s7 orange
   class s8 teal
   class s9 teal

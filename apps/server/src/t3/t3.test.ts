@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bot } from "@chitti/core/protocol";
 import { createCards } from "../cards/cards.ts";
+import { closeCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { pluginGate } from "../plugins/plugins.ts";
 import { createToolGateway } from "../tools/gateway.ts";
@@ -182,7 +183,7 @@ test("a project that isn't a folder under ~/dev is refused before T3 runs", asyn
 });
 
 test("merging asks him first, and only an approval sends the merge message", async () => {
-  const { log, cards, tools, ctx, state, setState, calls, cardsNow, cardAfter } = setup();
+  const { log, tools, ctx, state, setState, calls, cardsNow, cardAfter } = setup();
   await tools.t3_start!.run({ project: "kriyan", task: "Add a dark mode toggle", worktree: "main" }, ctx);
   const s = state();
   s.threads["mcp:t1"].status = "completed";
@@ -204,7 +205,7 @@ test("merging asks him first, and only an approval sends the merge message", asy
     },
   });
   expect(calls().some((c) => c.args[1] === "send")).toBe(false);
-  cards.deliver(card!.id, { type: "approve" });
+  closeCard(log, card!.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
   expect(await asking).toBe("Asked mcp:t1 to merge PR #9. You'll get a [T3] message when it's merged.");
   const send = calls().find((c) => c.args[1] === "send")!;
   expect(send.args).toEqual(["thread", "send", "--json", "mcp:t1", "-"]);
@@ -214,7 +215,7 @@ test("merging asks him first, and only an approval sends the merge message", asy
 });
 
 test("the merge card shows the pull request from GitHub: title, branches, size and checks", async () => {
-  const { dir, cards, tools, ctx, state, setState, log, cardsNow, cardAfter } = setup();
+  const { dir, tools, ctx, state, setState, log, cardsNow, cardAfter } = setup();
   await tools.t3_start!.run({ project: "kriyan", task: "Add a dark mode toggle", worktree: "main" }, ctx);
   const s = state();
   s.threads["mcp:t1"].status = "completed";
@@ -266,7 +267,7 @@ test("the merge card shows the pull request from GitHub: title, branches, size a
     decline: "Don't",
   });
   expect(readFileSync(join(dir, "gh.log"), "utf8")).toStartWith("pr view https://github.com/k/kriyan/pull/9 --json");
-  cards.deliver(card.id, { type: "decline" });
+  closeCard(log, card.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "decline" } });
   expect(await asking).toBe("Kausthubh said no. Don't do it.");
   log.close();
 });

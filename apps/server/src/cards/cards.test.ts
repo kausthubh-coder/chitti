@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Card, CardAnswer } from "@chitti/core/protocol";
+import type { Card } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { openEventLog } from "../events/eventLog.ts";
-import { answerItem, createCards, UNANSWERED, WENT_BACK } from "./cards.ts";
+import { answerItem } from "./answers.logic.ts";
+import { createCards, UNANSWERED, WENT_BACK } from "./cards.ts";
 
 const pay = (confirm: string): Card => ({
   type: "approval",
@@ -117,14 +118,10 @@ test("request_approval with an email posts it as an email card", async () => {
 
 test("a Duo card clears by itself once the watch says he's done, and the bot hears he handled it", async () => {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
+  log.append({ type: "bot.created", bot: school });
   let done = false;
-  const answered: { itemId: string; answer: CardAnswer }[] = [];
   const cards = createCards(log, () => crypto.randomUUID(), 60_000, {
     leaving: async (host) => (host === "duosecurity.com" ? async () => done : null),
-    answer: (_botId, itemId, answer) => {
-      answered.push({ itemId, answer });
-      cards.deliver(itemId, answer);
-    },
     everyMs: 10,
   });
   const needYou = cards.tools.find((t) => t.name === "need_you")!;
@@ -133,22 +130,26 @@ test("a Duo card clears by itself once the watch says he's done, and the bot hea
     { botId: "school", signal: new AbortController().signal },
   );
   await Bun.sleep(50);
-  expect(answered).toEqual([]);
+  expect(Object.values(log.state().cards).map((card) => card.status)).toEqual(["open"]);
   done = true;
   expect(await reply).toBe("Kausthubh says he handled it on his side (for example approved the Duo push). Continue.");
-  expect(answered).toEqual([
-    { itemId: expect.any(String), answer: { type: "handled", how: "approved-elsewhere", heldMs: expect.any(Number) } },
+  expect(Object.values(log.state().cards)).toMatchObject([
+    {
+      close: {
+        status: "answered",
+        why: "elsewhere",
+        answer: { type: "handled", how: "approved-elsewhere", heldMs: expect.any(Number) },
+      },
+    },
   ]);
 });
 
 test("a Duo card keeps waiting while reading Chrome fails", async () => {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
+  log.append({ type: "bot.created", bot: school });
   const cards = createCards(log, () => crypto.randomUUID(), 120, {
     leaving: async () => async () => {
       throw new Error("Chrome is busy");
-    },
-    answer: () => {
-      throw new Error("should not answer");
     },
     everyMs: 10,
   });
@@ -163,14 +164,10 @@ test("a Duo card keeps waiting while reading Chrome fails", async () => {
 
 test("a sign-in card whose page bounces back to sign-in closes and tells the bot it didn't finish", async () => {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
+  log.append({ type: "bot.created", bot: school });
   let now: false | "back" = false;
-  const answered: CardAnswer[] = [];
   const cards = createCards(log, () => crypto.randomUUID(), 60_000, {
     leaving: async () => async () => now,
-    answer: (_botId, itemId, answer) => {
-      answered.push(answer);
-      cards.deliver(itemId, answer);
-    },
     everyMs: 10,
   });
   const needYou = cards.tools.find((t) => t.name === "need_you")!;
@@ -186,16 +183,14 @@ test("a sign-in card whose page bounces back to sign-in closes and tells the bot
   await Bun.sleep(40);
   now = "back";
   expect(await reply).toBe(WENT_BACK);
-  expect(answered).toEqual([{ type: "dismissed" }]);
+  expect(Object.values(log.state().cards)).toMatchObject([{ close: { status: "withdrawn", why: "cut-off" } }]);
 });
 
 test("a sign-in card with a link ignores the tab and waits for the sign-in itself", async () => {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
+  log.append({ type: "bot.created", bot: school });
   const cards = createCards(log, () => crypto.randomUUID(), 120, {
     leaving: async () => async () => "done",
-    answer: () => {
-      throw new Error("the tab must not answer a linked card");
-    },
     everyMs: 10,
   });
   const needYou = cards.tools.find((t) => t.name === "need_you")!;
@@ -241,6 +236,7 @@ test("a live-screen card nobody gets to closes when its wait runs out, so the bo
   await Bun.sleep(10);
   expect(summarize(log.state().bots.school!).status).toBe("need");
   expect(await reply).toBe(UNANSWERED);
+  expect(Object.values(log.state().cards)).toMatchObject([{ close: { status: "expired", why: "timeout" } }]);
   expect(log.state().bots.school!.items).toMatchObject([{ kind: "card", answer: { type: "dismissed" } }]);
   expect(summarize(log.state().bots.school!).status).toBe("done");
 });
@@ -254,6 +250,7 @@ test("any card a tool waits on closes when that tool call is cut off, not only l
   await Bun.sleep(10);
   call.abort();
   expect(await waiting).toBeNull();
+  expect(Object.values(log.state().cards)).toMatchObject([{ close: { status: "withdrawn", why: "cut-off" } }]);
   expect(log.state().bots.school!.items).toMatchObject([{ kind: "card", answer: { type: "dismissed" } }]);
   expect(summarize(log.state().bots.school!).status).toBe("done");
 });
@@ -268,7 +265,13 @@ test("taking over the screen ends the wait but keeps the card open, so Give back
     new AbortController().signal,
   );
   await Bun.sleep(10);
-  cards.release("school");
+  const card = log.state().bots.school!.items[0]!;
+  log.append({ type: "takeover.started", resource: "browser:school", epoch: 1, botIds: ["school"], cards: [card.id] });
   expect(await waiting).toBeNull();
   expect(log.state().bots.school!.items).toMatchObject([{ kind: "card", answer: null }]);
+  expect(log.state().cards[card.id]).toMatchObject({
+    status: "open",
+    waiter: { kind: "message" },
+    heldBy: "browser:school",
+  });
 });
