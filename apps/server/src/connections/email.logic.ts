@@ -5,7 +5,7 @@ export type GmailSend = { raw: string } | { draftId: string };
 const MAX_BODY = 12_000;
 
 export function gmailSendOf(method: string, args: Record<string, unknown>): GmailSend | null {
-  const body = args.body;
+  const body = args.body ?? args.input;
   if (!body || typeof body !== "object") return null;
   const { raw, id, message } = body as { raw?: unknown; id?: unknown; message?: { raw?: unknown } };
   if (method.endsWith("users.messages.send")) return typeof raw === "string" ? { raw } : null;
@@ -14,10 +14,14 @@ export function gmailSendOf(method: string, args: Record<string, unknown>): Gmai
   return typeof id === "string" ? { draftId: id } : null;
 }
 
-export function rawOfDraft(text: string): string | null {
+export function rawOfDraft(value: unknown): string | null {
   try {
-    const draft = JSON.parse(text) as { message?: { raw?: unknown } };
-    return typeof draft.message?.raw === "string" ? draft.message.raw : null;
+    type Draft = { message?: { raw?: unknown } };
+    const result = (typeof value === "string" ? JSON.parse(value) : value) as
+      | (Draft & { ok?: boolean; data?: Draft })
+      | null;
+    const raw = (result?.ok === true ? result.data : result)?.message?.raw;
+    return typeof raw === "string" ? raw : null;
   } catch {
     return null;
   }
