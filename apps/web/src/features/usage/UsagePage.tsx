@@ -1,6 +1,8 @@
+import type { TimingSummary } from "@chitti/core/timings.logic";
 import { useEffect, useState } from "react";
 import { useChitti, useNow } from "../../lib/store";
 import { compactTokens, heatLevels, range, resetLabel } from "./usage.logic";
+import { WaitTimings } from "./WaitTimings";
 
 type Window = { id: string; label: string; usedPercent: number; resetsAt: number | null; pace: number | null };
 type View = {
@@ -13,6 +15,7 @@ type View = {
   tokensToday: number;
   heat: number[];
   heatStart: number;
+  timings?: TimingSummary[];
 };
 
 const FRIEND = "color-mix(in oklch, var(--ink3) 45%, transparent)";
@@ -141,6 +144,7 @@ export function UsagePage({ phone }: { phone: boolean }) {
           <p className="meta">No limits reported yet; they appear after the first turn.</p>
         ) : null}
       </div>
+      {view ? <WaitTimings summaries={view.timings ?? []} /> : null}
       <div className="sec">
         <h3>Your last 12 weeks</h3>
         <div className="heatwrap">

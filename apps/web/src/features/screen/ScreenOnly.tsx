@@ -11,8 +11,8 @@ export function ScreenOnly({ botId }: { botId: string }) {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const screen = params.get("screen") === "desktop" ? "desktop" : "tab";
-    if (params.get("mode") === "take") takeOver(botId, params.get("item"), screen);
-    else watch(botId, screen);
+    if (params.get("mode") === "take") takeOver(botId, params.get("item"), screen, 0);
+    else watch(botId, screen, 0);
     return () => closeWatch();
   }, [botId]);
   useEffect(() => {

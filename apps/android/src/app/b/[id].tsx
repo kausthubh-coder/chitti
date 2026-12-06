@@ -9,7 +9,7 @@ import {
   stepsLine,
   type Talk,
 } from "@chitti/core/chat.logic";
-import type { ChatItem, NoteHandoff } from "@chitti/core/protocol";
+import type { ChatItem, Live, NoteHandoff } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { BlurTargetView } from "expo-blur";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -36,7 +36,8 @@ import { Composer } from "../../features/chat/Composer";
 import { type BubbleRect, Message } from "../../features/chat/Message";
 import { Tapback } from "../../features/chat/Tapback";
 import { feel } from "../../lib/haptics";
-import { setChatOnScreen, useChitti, useNow } from "../../lib/store";
+import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
+import { getClient, setChatOnScreen, useChitti, useNow } from "../../lib/store";
 import { FONTS, MSG_FONTS, useBubbles, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { argb, OVERLAY } from "../../ui/bubble.logic";
@@ -281,6 +282,27 @@ function BotGround({ color, background }: { color: string; background: string })
   );
 }
 
+function StreamedReply({ live, width }: { live: Live; width: number }) {
+  const { c } = useTheme();
+  const visibility = useVisibleTiming(Boolean(live.timing), () => getClient().replyDrawn(live));
+  return (
+    <View
+      collapsable={false}
+      {...visibility}
+      style={{
+        alignSelf: "flex-start",
+        maxWidth: Math.min(width * 0.72, 280),
+        paddingHorizontal: 12,
+        paddingVertical: 7,
+        borderRadius: 18,
+        backgroundColor: c.bubble,
+      }}
+    >
+      <Markdown text={live.text} color={c.ink} botId={live.botId} chat />
+    </View>
+  );
+}
+
 export default function Chat() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { c } = useTheme();
@@ -424,22 +446,7 @@ export default function Chat() {
     );
   }
   const streaming = Object.values(live).filter((l) => l.botId === id);
-  for (const l of streaming)
-    out.push(
-      <View
-        key={l.itemId}
-        style={{
-          alignSelf: "flex-start",
-          maxWidth: Math.min(screen.width * 0.72, 280),
-          paddingHorizontal: 12,
-          paddingVertical: 7,
-          borderRadius: 18,
-          backgroundColor: c.bubble,
-        }}
-      >
-        <Markdown text={l.text} color={c.ink} botId={l.botId} chat />
-      </View>,
-    );
+  for (const l of streaming) out.push(<StreamedReply key={l.itemId} live={l} width={screen.width} />);
   const doing = activity(s, streaming.length > 0);
   if (doing && s.turn && !streaming.length) out.push(<Typing key="typing" name={botName(s.bot)} />);
   const headerSolid = insets.top + barSpace + 86 + (doing ? 18 : 0);
@@ -474,6 +481,7 @@ export default function Chat() {
                 }
               }}
               onScroll={(e) => {
+                checkTimingVisibility();
                 const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
                 const fromBottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
                 if (from > 0 && !prepending.current && contentOffset.y < layoutMeasurement.height) {

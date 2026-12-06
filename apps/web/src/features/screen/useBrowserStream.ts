@@ -1,10 +1,19 @@
 import { type BrowserInput, BrowserMessage } from "@chitti/core/protocol";
+import { screenTimings } from "@chitti/core/timings.logic";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export function useBrowserStream(botId: string, width = 640, enabled = true, holdEpoch?: number) {
+import { afterPaint } from "../../lib/paint";
+import { client } from "../../lib/store";
+
+type Frame = Extract<BrowserMessage, { type: "frame" }> & { number: number; socket: WebSocket };
+
+export function useBrowserStream(botId: string, width = 640, enabled = true, holdEpoch?: number, openedAt?: number) {
   const ref = useRef<HTMLElement | null>(null);
   const socket = useRef<WebSocket | null>(null);
-  const [frame, setFrame] = useState<Extract<BrowserMessage, { type: "frame" }> | null>(null);
+  const timing = useRef<ReturnType<typeof screenTimings> | null>(null);
+  const opening = useRef<number | undefined>(undefined);
+  const image = useRef<HTMLImageElement>(null);
+  const [frame, setFrame] = useState<Frame | null>(null);
   const [tabs, setTabs] = useState<Extract<BrowserMessage, { type: "tabs" }>["tabs"]>([]);
   const [message, setMessage] = useState("Connecting to the browser…");
   useEffect(() => {
@@ -18,6 +27,7 @@ export function useBrowserStream(botId: string, width = 640, enabled = true, hol
       const previous = current;
       current = null;
       socket.current = null;
+      timing.current = null;
       previous?.close();
     };
     const update = () => {
@@ -26,11 +36,15 @@ export function useBrowserStream(botId: string, width = 640, enabled = true, hol
         return;
       }
       if (current) return;
+      const started = opening.current !== openedAt ? openedAt : undefined;
+      opening.current = openedAt;
+      const measured = screenTimings(started ?? performance.now(), () => performance.now(), client.reportTiming);
       const ws = new WebSocket(
         `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/browser/${botId}?width=${width}`,
       );
       current = ws;
       socket.current = ws;
+      timing.current = measured;
       ws.onopen = () => {
         if (holdEpoch) ws.send(JSON.stringify({ type: "hold", epoch: holdEpoch }));
       };
@@ -40,9 +54,10 @@ export function useBrowserStream(botId: string, width = 640, enabled = true, hol
         if (!parsed.success) return;
         const data = parsed.data;
         if (data.type === "frame") {
-          setFrame(data);
+          setFrame({ ...data, number: measured.frameReceived(), socket: ws });
           setMessage("");
-        } else if (data.type === "tabs") setTabs(data.tabs);
+        } else if (data.type === "input.applied") measured.inputApplied(data.timingId);
+        else if (data.type === "tabs") setTabs(data.tabs);
         else {
           setMessage(data.message);
           setFrame(null);
@@ -52,6 +67,7 @@ export function useBrowserStream(botId: string, width = 640, enabled = true, hol
         if (current !== ws) return;
         current = null;
         socket.current = null;
+        timing.current = null;
         setMessage("Reconnecting to the browser…");
         retry = setTimeout(update, 2000);
       };
@@ -68,9 +84,19 @@ export function useBrowserStream(botId: string, width = 640, enabled = true, hol
       document.removeEventListener("visibilitychange", update);
       disconnect();
     };
-  }, [botId, width, enabled, holdEpoch]);
+  }, [botId, width, enabled, holdEpoch, openedAt]);
   const input = useCallback((event: BrowserInput) => {
-    if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(event));
+    if (socket.current?.readyState !== WebSocket.OPEN) return;
+    socket.current.send(JSON.stringify({ ...event, timingId: timing.current?.inputSent() }));
   }, []);
-  return { ref, frame, tabs, message, input };
+  const frameLoaded = useCallback(() => {
+    const node = image.current;
+    if (!frame || !node?.complete || !node.naturalWidth) return;
+    return afterPaint(() => {
+      if (socket.current !== frame.socket || document.visibilityState !== "visible" || !node.isConnected) return;
+      if (node.currentSrc === `data:image/jpeg;base64,${frame.data}`) timing.current?.frameDrawn(frame.number);
+    });
+  }, [frame]);
+  useEffect(frameLoaded, [frameLoaded]);
+  return { ref, frame, tabs, message, input, image, frameLoaded };
 }

@@ -1,4 +1,12 @@
-import { APPS, DESKTOP, type HarnessName, type Live, type QueuedMessage, type Step } from "@chitti/core/protocol";
+import {
+  APPS,
+  DESKTOP,
+  type HarnessName,
+  type Live,
+  type QueuedMessage,
+  type ReplyTiming,
+  type Step,
+} from "@chitti/core/protocol";
 import { isQuiet, mayBecomeQuiet } from "@chitti/core/signals.logic";
 import type { VoiceThread } from "../calls/voice.ts";
 import { liveWithoutTags, withoutTags } from "../chat/chat.logic.ts";
@@ -7,6 +15,7 @@ import type { Harness, Limits, ToolServer, TurnResult } from "../harness/harness
 import type { Leases } from "../leases/leases.ts";
 import { memoryBlock } from "../memory/memory.logic.ts";
 import type { ToolRole } from "../tools/gateway.ts";
+import { startReply } from "../usage/timings.logic.ts";
 import { ensureBotFolder } from "./folders.ts";
 import { handoff, managerInstructions, workerInstructions } from "./instructions.logic.ts";
 import {
@@ -312,10 +321,12 @@ export function createRunner(deps: RunnerDeps) {
     forced: HarnessName | null,
     fresh: boolean,
     reserved: Manager | null = null,
+    timing: ReturnType<typeof startReply> | null = null,
   ): Promise<void> {
     const s = log.state().bots[botId];
     if (!s) return;
     const nowAtStart = Date.now();
+    const startedAt = performance.now();
     const managerHarnesses = available.filter((name) => (unavailableUntil[name] ?? 0) <= nowAtStart);
     const harness = forced ?? pickManager(limits, managerHarnesses, nowAtStart);
     const owns = () =>
@@ -334,6 +345,8 @@ export function createRunner(deps: RunnerDeps) {
         : (previous?.session ?? null);
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const earlier = s.items.filter((i) => i.id !== itemId);
+    const source = itemId ? s.items.findLast((item) => item.id === itemId && item.kind === "user") : null;
+    const reply = timing ?? (source ? startReply(source.id, source.at, nowAtStart, startedAt) : null);
     const role =
       managerInstructions(s.bot, cwd) +
       (harness === "codex"
@@ -382,8 +395,11 @@ export function createRunner(deps: RunnerDeps) {
       return id;
     };
     let context: Context | null = null;
+    let firstTextAt: number | null = null;
+    let firstStream: { id: string; timing: ReplyTiming } | null = null;
 
     const browser = signalTurn ? opened : deps.browser && doesWork ? await deps.browser(botId).catch(() => null) : null;
+    const harnessAt = performance.now();
     const result: TurnResult = await harnesses[harness]!.run(
       {
         session,
@@ -415,12 +431,17 @@ export function createRunner(deps: RunnerDeps) {
             return;
           }
           case "text": {
+            if (reply && !event.done && event.text.trim()) firstTextAt ??= performance.now();
             const id = itemFor(event.itemId);
             if (!event.done) {
               const text = liveWithoutTags(event.text);
               if (mayBecomeQuiet(text)) return;
               show(botId, b);
-              deps.live({ botId, itemId: id, text });
+              if (reply && text.trim() && firstTextAt !== null && !firstStream) {
+                const measured = reply.firstStream(harnessAt, firstTextAt);
+                if (measured) firstStream = { id, timing: measured };
+              }
+              deps.live({ botId, itemId: id, text, ...(id === firstStream?.id ? { timing: firstStream.timing } : {}) });
               return;
             }
             trail.split();
@@ -476,7 +497,7 @@ export function createRunner(deps: RunnerDeps) {
       signalTurn?.putBack(true);
       const reservation: Manager = { harness: nextForced, session: null, controller: new AbortController() };
       b.manager = reservation;
-      return runManager(botId, message, itemId, images, nextForced, nextFresh, reservation);
+      return runManager(botId, message, itemId, images, nextForced, nextFresh, reservation, reply);
     };
     if (result.error && LIMIT_ERROR.test(result.error)) {
       markLimited(harness);

@@ -1,4 +1,6 @@
+import type { TimingSummary } from "@chitti/core/timings.logic";
 import { View } from "react-native";
+import { WaitTimings } from "../features/usage/WaitTimings";
 import { useApi, useChitti, useNow } from "../lib/store";
 import { useTheme } from "../lib/theme";
 import { Section, T } from "../ui/kit";
@@ -14,6 +16,7 @@ type View_ = {
   tokensToday: number;
   heat: number[];
   heatStart: number;
+  timings?: TimingSummary[];
 };
 
 const compact = (n: number) =>
@@ -145,6 +148,7 @@ export default function Usage() {
           <Track key={`c${w.id}`} name="Claude" w={w} now={now} />
         ))}
       </Section>
+      {v ? <WaitTimings summaries={v.timings ?? []} /> : null}
       <Section title="Your last 12 weeks">
         <View style={{ flexDirection: "row", gap: 3 }}>
           {Array.from({ length: cols }, (_, col) => (

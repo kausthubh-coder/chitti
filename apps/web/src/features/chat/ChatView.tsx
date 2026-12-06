@@ -13,6 +13,7 @@ import type { BotState, ChatItem, Live, NoteHandoff } from "@chitti/core/protoco
 import { summarize } from "@chitti/core/state.logic";
 import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor, Phone } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useVisibleTiming } from "../../lib/paint";
 import { navigate } from "../../lib/router";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
@@ -91,6 +92,15 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
   }
 }
 
+function StreamedReply({ live }: { live: Live }) {
+  const ref = useVisibleTiming(Boolean(live.timing), () => client.replyDrawn(live));
+  return (
+    <div className="msg live" ref={ref}>
+      <Markdown text={live.text} botId={live.botId} />
+    </div>
+  );
+}
+
 function ChatItems({
   s,
   live,
@@ -152,12 +162,7 @@ function ChatItems({
   }
   if (opened) out.push(<div key="scrim" className="tbscrim" onClick={close} aria-hidden="true" />);
   const streaming = Object.values(live).filter((l) => l.botId === s.bot.id);
-  for (const l of streaming)
-    out.push(
-      <div key={l.itemId} className="msg live">
-        <Markdown text={l.text} botId={l.botId} />
-      </div>,
-    );
+  for (const l of streaming) out.push(<StreamedReply key={l.itemId} live={l} />);
   if (!streaming.length && s.turn && activity(s, false))
     out.push(
       <div key="typing" className="typing" role="status" aria-label={`${botName(s.bot)} is typing`}>

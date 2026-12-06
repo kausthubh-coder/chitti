@@ -51,7 +51,7 @@ function botStream(deps: StreamDeps, botId: string) {
   let releaseTimer: ReturnType<typeof setTimeout> | null = null;
 
   const broadcast = (message: BrowserMessage) => {
-    if (message.type !== "tabs") lastMessage = message;
+    if (message.type === "frame" || message.type === "status") lastMessage = message;
     for (const viewer of viewers) viewer.send(message);
   };
 
@@ -161,7 +161,7 @@ function botStream(deps: StreamDeps, botId: string) {
   async function drive(event: Exclude<BrowserInput, { type: "hold" | "tab" }>, epoch: number) {
     const lease = deps.leases()[resource];
     const connection = cdp;
-    if (lease?.holder !== HUMAN || lease.epoch !== epoch || !connection) return;
+    if (lease?.holder !== HUMAN || lease.epoch !== epoch || !connection) return false;
     const at = (x: number, y: number) => ({ x: x * viewport.width, y: y * viewport.height });
     switch (event.type) {
       case "click": {
@@ -169,7 +169,7 @@ function botStream(deps: StreamDeps, botId: string) {
         await connection.send("Input.dispatchMouseEvent", { ...point, type: "mouseMoved", button: "none" });
         await connection.send("Input.dispatchMouseEvent", { ...point, type: "mousePressed" });
         await connection.send("Input.dispatchMouseEvent", { ...point, type: "mouseReleased" });
-        return;
+        return true;
       }
       case "scroll":
         await connection.send("Input.dispatchMouseEvent", {
@@ -178,10 +178,10 @@ function botStream(deps: StreamDeps, botId: string) {
           deltaX: event.deltaX,
           deltaY: event.deltaY,
         });
-        return;
+        return true;
       case "text":
         await connection.send("Input.insertText", { text: event.text });
-        return;
+        return true;
       case "key": {
         const key = KEYS[event.key];
         const down = {
@@ -197,14 +197,16 @@ function botStream(deps: StreamDeps, botId: string) {
           windowsVirtualKeyCode: key.code,
           type: "keyUp",
         });
-        return;
+        return true;
       }
       case "back": {
         const history = await connection.send<{ currentIndex: number; entries: { id: number }[] }>(
           "Page.getNavigationHistory",
         );
         const previous = history.entries[history.currentIndex - 1];
-        if (previous) await connection.send("Page.navigateToHistoryEntry", { entryId: previous.id });
+        if (!previous) return false;
+        await connection.send("Page.navigateToHistoryEntry", { entryId: previous.id });
+        return true;
       }
     }
   }
@@ -228,6 +230,9 @@ function botStream(deps: StreamDeps, botId: string) {
       timer ??= setInterval(poll, 1000);
       poll();
       let attached = true;
+      const applied = (timingId: number | undefined) => {
+        if (attached && timingId !== undefined) viewer.send({ type: "input.applied", timingId });
+      };
       return {
         input(event: BrowserInput) {
           if (!attached) return;
@@ -241,13 +246,16 @@ function botStream(deps: StreamDeps, botId: string) {
           }
           if (event.type === "tab") {
             pinned = event.targetId;
+            applied(event.timingId);
             poll();
             return;
           }
           if (controller !== viewer || !lease) return;
           const epoch = lease.epoch;
           inputs = inputs
-            .then(() => drive(event, epoch))
+            .then(async () => {
+              if (await drive(event, epoch)) applied(event.timingId);
+            })
             .catch(() => broadcast({ type: "status", message: "That input didn't reach the page. Try again." }));
         },
         close() {

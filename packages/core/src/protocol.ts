@@ -844,7 +844,15 @@ export const Command = z.discriminatedUnion("type", [
 ]);
 export type Command = z.infer<typeof Command>;
 
-export const Live = z.object({ botId: z.string(), itemId: z.string(), text: z.string() });
+export const ReplyTiming = z.object({ messageId: z.string(), queue: z.number(), start: z.number(), text: z.number() });
+export type ReplyTiming = z.infer<typeof ReplyTiming>;
+
+export const Live = z.object({
+  botId: z.string(),
+  itemId: z.string(),
+  text: z.string(),
+  timing: ReplyTiming.optional(),
+});
 export type Live = z.infer<typeof Live>;
 
 export const Caption = z.object({ botId: z.string(), callId: z.string(), role: CallSpeaker, text: z.string() });
@@ -858,18 +866,73 @@ export type CallAnswer = z.infer<typeof CallAnswer>;
 
 export type CallReply = { ok: true; callId: string; sdp: string } | { ok: false; error: string };
 
+export const TimingClient = z.enum(["web", "android"]);
+export type TimingClient = z.infer<typeof TimingClient>;
+
+export const TimingRoute = z.enum(["local", "tailscale", "access"]);
+export type TimingRoute = z.infer<typeof TimingRoute>;
+
+export const TimingSpan = z.enum([
+  "open",
+  "open.prepare",
+  "open.connect",
+  "open.sync",
+  "open.apply",
+  "resume",
+  "resume.connect",
+  "resume.sync",
+  "resume.apply",
+  "reply",
+  "reply.receipt",
+  "reply.queue",
+  "reply.start",
+  "reply.text",
+  "screen",
+  "screen.input",
+  "approval",
+  "approval.decide",
+  "approval.receipt",
+  "approval.close",
+]);
+export type TimingSpan = z.infer<typeof TimingSpan>;
+
+export const TimingSample = z.object({
+  span: TimingSpan,
+  ms: z
+    .number()
+    .min(0)
+    .max(7 * 86_400_000),
+});
+export type TimingSample = z.infer<typeof TimingSample>;
+
+export const TimingReport = z.object({
+  type: z.literal("timings"),
+  id: z.uuid(),
+  client: TimingClient,
+  samples: z.array(TimingSample).min(1).max(8),
+});
+export type TimingReport = z.infer<typeof TimingReport>;
+
 export const ClientMessage = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("hello"), after: z.number().int(), catchup: z.literal(true).optional() }),
+  z.object({
+    type: z.literal("hello"),
+    after: z.number().int(),
+    catchup: z.literal(true).optional(),
+    timings: z.literal(true).optional(),
+  }),
   z.object({ type: z.literal("command"), commandId: z.string().min(8), command: Command }),
   z.object({ type: z.literal("presence"), botId: BotId.nullable() }),
+  TimingReport,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
-export type Receipt = { commandId: string; ok: true } | { commandId: string; ok: false; error: string };
+export type Receipt =
+  | { commandId: string; ok: true; itemId?: string }
+  | { commandId: string; ok: false; error: string };
 
 export type ServerMessage =
-  | { type: "snapshot"; state: AppState }
-  | { type: "catchup"; events: ChittiEvent[] }
+  | { type: "snapshot"; state: AppState; timings?: true }
+  | { type: "catchup"; events: ChittiEvent[]; timings?: true }
   | { type: "event"; event: ChittiEvent }
   | { type: "live"; live: Live | { botId: string; itemId: string; text: null } }
   | { type: "receipt"; receipt: Receipt }
@@ -929,24 +992,26 @@ export const HUMAN = "you";
 export const DESKTOP = "desktop";
 export const APPS = "apps";
 
-export const BrowserInput = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("hold"), epoch: z.number().int().min(1) }),
-  z.object({ type: z.literal("click"), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),
-  z.object({
-    type: z.literal("scroll"),
-    x: z.number().min(0).max(1),
-    y: z.number().min(0).max(1),
-    deltaX: z.number().min(-3000).max(3000),
-    deltaY: z.number().min(-3000).max(3000),
-  }),
-  z.object({ type: z.literal("text"), text: z.string().max(4000) }),
-  z.object({
-    type: z.literal("key"),
-    key: z.enum(["Enter", "Backspace", "Tab", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Delete"]),
-  }),
-  z.object({ type: z.literal("back") }),
-  z.object({ type: z.literal("tab"), targetId: z.string().max(100) }),
-]);
+export const BrowserInput = z
+  .discriminatedUnion("type", [
+    z.object({ type: z.literal("hold"), epoch: z.number().int().min(1) }),
+    z.object({ type: z.literal("click"), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),
+    z.object({
+      type: z.literal("scroll"),
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1),
+      deltaX: z.number().min(-3000).max(3000),
+      deltaY: z.number().min(-3000).max(3000),
+    }),
+    z.object({ type: z.literal("text"), text: z.string().max(4000) }),
+    z.object({
+      type: z.literal("key"),
+      key: z.enum(["Enter", "Backspace", "Tab", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Delete"]),
+    }),
+    z.object({ type: z.literal("back") }),
+    z.object({ type: z.literal("tab"), targetId: z.string().max(100) }),
+  ])
+  .and(z.object({ timingId: z.number().int().positive().optional() }));
 export type BrowserInput = z.infer<typeof BrowserInput>;
 
 export const BrowserMessage = z.discriminatedUnion("type", [
@@ -964,6 +1029,7 @@ export const BrowserMessage = z.discriminatedUnion("type", [
     tabs: z.array(z.object({ id: z.string(), url: z.string(), title: z.string() })),
   }),
   z.object({ type: z.literal("status"), message: z.string() }),
+  z.object({ type: z.literal("input.applied"), timingId: z.number().int().positive() }),
 ]);
 export type BrowserMessage = z.infer<typeof BrowserMessage>;
 

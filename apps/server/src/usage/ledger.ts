@@ -1,7 +1,8 @@
 import { Database } from "bun:sqlite";
-import type { HarnessName } from "@chitti/core/protocol";
+import type { HarnessName, TimingReport, TimingRoute } from "@chitti/core/protocol";
 import type { Limits } from "../harness/harness.ts";
 import type { Sample } from "./attribution.logic.ts";
+import { DAY_MS, type RecordedTiming, summarizeTimings } from "./timings.logic.ts";
 
 export type Ledger = ReturnType<typeof openLedger>;
 
@@ -30,6 +31,29 @@ export function openLedger(path: string) {
   const since = db.prepare<Row, [string, string, number]>(
     "SELECT rowid, at, used_percent, resets_at, last_seen FROM samples WHERE harness = ? AND window = ? AND at >= ? ORDER BY at",
   );
+  db.run(`CREATE TABLE IF NOT EXISTS timings (
+    id TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    client TEXT NOT NULL,
+    route TEXT NOT NULL,
+    span TEXT NOT NULL,
+    ms REAL NOT NULL,
+    PRIMARY KEY (id, span)
+  )`);
+  db.run("CREATE INDEX IF NOT EXISTS timings_at ON timings(at)");
+  const insertTiming = db.prepare("INSERT OR IGNORE INTO timings VALUES (?, ?, ?, ?, ?, ?)");
+  const recentTimings = db.prepare<RecordedTiming, [number, number]>(
+    "SELECT at, client, route, span, ms FROM timings WHERE at BETWEEN ? AND ?",
+  );
+  const pruneTimings = db.prepare("DELETE FROM timings WHERE at < ?");
+  let prunedAt = 0;
+  const addTimings = db.transaction((report: TimingReport, route: TimingRoute, now: number) => {
+    if (now - prunedAt >= DAY_MS) {
+      pruneTimings.run(now - 7 * DAY_MS);
+      prunedAt = now;
+    }
+    for (const sample of report.samples) insertTiming.run(report.id, now, report.client, route, sample.span, sample.ms);
+  });
 
   return {
     record(limits: Limits) {
@@ -47,6 +71,10 @@ export function openLedger(path: string) {
         .all(harness, window, from)
         .map((r) => ({ at: r.at, lastSeen: r.last_seen ?? r.at, usedPercent: r.used_percent, resetsAt: r.resets_at }));
     },
+    addTimings(report: TimingReport, route: TimingRoute, now = Date.now()) {
+      addTimings(report, route, now);
+    },
+    timings: (now: number) => summarizeTimings(recentTimings.all(now - 7 * DAY_MS, now), now),
     close: () => db.close(),
   };
 }

@@ -1,5 +1,17 @@
-import type { AppState, CallSpeaker, ChittiEvent, Command, Live, Receipt, ServerMessage } from "./protocol.ts";
+import type {
+  AppState,
+  CallSpeaker,
+  ChittiEvent,
+  Command,
+  Live,
+  Receipt,
+  ServerMessage,
+  TimingClient,
+  TimingReport,
+  TimingSample,
+} from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
+import { interactionTimings, type SyncWait, syncTimings } from "./timings.logic.ts";
 
 export type ConnectionStatus = "connecting" | "online" | "offline";
 
@@ -32,6 +44,7 @@ export type ClientOptions = {
   onNotify?: (data: Record<string, string>) => void;
   renewMs?: number;
   visible?: () => boolean;
+  timing?: { client: TimingClient; now?: () => number; openedAt?: number; appLifecycle?: false };
 };
 
 export type ChittiClient = ReturnType<typeof createClient>;
@@ -71,6 +84,24 @@ export function createClient(options: ClientOptions) {
   const listeners = new Set<() => void>();
   const pending = new Map<string, { command: Command; resolve: (r: Receipt) => void }>();
   let socket: Socket | null = null;
+  let timingReady = false;
+  const now = options.timing?.now ?? (() => performance.now());
+  const timeLifecycle = options.timing && options.timing.appLifecycle !== false && options.url;
+  let sync: SyncWait | null = timeLifecycle ? { phase: "open", started: options.timing?.openedAt ?? now() } : null;
+  const reports: TimingReport[] = [];
+  const flushTimings = () => {
+    if (!timingReady || socket?.readyState !== 1) return;
+    for (const report of reports.splice(0)) socket.send(JSON.stringify(report));
+  };
+  const reportTiming = (...samples: TimingSample[]) => {
+    if (!options.timing) return;
+    const valid = samples.filter(({ ms }) => Number.isFinite(ms) && ms >= 0 && ms <= 7 * 86_400_000);
+    if (!valid.length) return;
+    if (reports.length >= 32) reports.shift();
+    reports.push({ type: "timings", id: newId(), client: options.timing.client, samples: valid });
+    flushTimings();
+  };
+  const interactions = options.timing ? interactionTimings(now, (samples) => reportTiming(...samples)) : null;
   let attempt = 0;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -89,23 +120,45 @@ export function createClient(options: ClientOptions) {
     for (const listener of listeners) listener();
   };
 
+  function hello(ws: Socket) {
+    if (sync) sync.hello = now();
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        after: snapshot.state.seq,
+        catchup: true,
+        ...(options.timing ? { timings: true } : {}),
+      }),
+    );
+  }
+
   function connect() {
     if (stopped || !options.url) return;
+    if (sync) sync.connecting ??= now();
     const ws = open(options.url);
     socket = ws;
     ws.onopen = () => {
       attempt = 0;
-      ws.send(JSON.stringify({ type: "hello", after: snapshot.state.seq, catchup: true }));
+      if (sync) sync.opened = now();
+      hello(ws);
       told = null;
       tellChat(false);
       set({ status: "online" });
       for (const [commandId, { command }] of pending) ws.send(JSON.stringify({ type: "command", commandId, command }));
     };
     ws.onmessage = (e) => {
+      if (socket !== ws) return;
+      const received = now();
       const message = JSON.parse(String(e.data)) as ServerMessage;
-      if (message.type === "snapshot") set({ state: message.state, live: {}, captions: {}, via: "catchup" });
-      else if (message.type === "catchup") set({ ...withEvents(snapshot, message.events), via: "catchup" });
-      else if (message.type === "event") set({ ...withEvents(snapshot, [message.event]), via: "live" });
+      if (message.type === "snapshot" || message.type === "catchup") {
+        if (message.type === "snapshot") set({ state: message.state, live: {}, captions: {}, via: "catchup" });
+        else if (message.events.length) set({ ...withEvents(snapshot, message.events), via: "catchup" });
+        timingReady = message.timings === true;
+        const wait = sync;
+        sync = null;
+        if (wait && timingReady) reportTiming(...syncTimings(wait, received, now()));
+        flushTimings();
+      } else if (message.type === "event") set({ ...withEvents(snapshot, [message.event]), via: "live" });
       else if (message.type === "live") {
         const live = { ...snapshot.live };
         if (message.live.text === null) delete live[message.live.itemId];
@@ -119,6 +172,7 @@ export function createClient(options: ClientOptions) {
       } else if (message.type === "notify") {
         options.onNotify?.(message.data);
       } else if (message.type === "receipt") {
+        interactions?.receipt(message.receipt, received);
         pending.get(message.receipt.commandId)?.resolve(message.receipt);
         pending.delete(message.receipt.commandId);
       }
@@ -126,6 +180,7 @@ export function createClient(options: ClientOptions) {
     ws.onclose = (e) => {
       if (socket !== ws) return;
       socket = null;
+      timingReady = false;
       if ((e as { code?: number } | null)?.code === 1003)
         for (const [commandId, { resolve }] of pending) {
           pending.delete(commandId);
@@ -149,6 +204,13 @@ export function createClient(options: ClientOptions) {
     },
     send(command: Command): Promise<Receipt> {
       const commandId = newId();
+      if (interactions) {
+        const card =
+          command.type === "card.answer" && (command.answer.type === "approve" || command.answer.type === "decline")
+            ? snapshot.state.bots[command.botId]?.items.findLast((item) => item.id === command.itemId)
+            : null;
+        interactions.sent(commandId, command, card?.kind === "card" && card.card.type === "approval");
+      }
       return new Promise((resolve) => {
         pending.set(commandId, { command, resolve });
         if (socket?.readyState === 1) socket.send(JSON.stringify({ type: "command", commandId, command }));
@@ -158,7 +220,24 @@ export function createClient(options: ClientOptions) {
       chat = botId;
       tellChat(false);
     },
-    reconnectNow() {
+    reportTiming,
+    replyDrawn(live: Live) {
+      if (options.visible?.() ?? true) interactions?.replyDrawn(live);
+    },
+    approvalShown(itemId: string) {
+      if (options.visible?.() ?? true) interactions?.approvalShown(itemId);
+    },
+    approvalClosed(itemId: string) {
+      if (options.visible?.() ?? true) interactions?.approvalClosed(itemId);
+    },
+    reconnectNow(resuming = false) {
+      if (resuming && timeLifecycle && !sync && !stopped) {
+        if (timingReady || socket?.readyState !== 1) {
+          const started = now();
+          sync = { phase: "resume", started, ...(socket?.readyState === 0 ? { connecting: started } : {}) };
+        }
+        if (sync && socket?.readyState === 1) hello(socket);
+      }
       if (socket || stopped) return;
       if (timer) clearTimeout(timer);
       attempt = 0;
