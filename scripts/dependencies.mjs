@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { root } from "./checkout.mjs";
 
@@ -7,6 +7,25 @@ const modules = join(root, "node_modules");
 export const installStamp = join(modules, ".chitti-installed");
 export const skiaAndroidLibs = join(modules, "@shopify/react-native-skia/libs/android");
 export const skiaAndroidPackageLibs = join(modules, "react-native-skia-android/libs");
+
+const androidAbis = ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"];
+const skiaArchives = [
+  "libjsonreader.a",
+  "libskia.a",
+  "libskottie.a",
+  "libskparagraph.a",
+  "libsksg.a",
+  "libskshaper.a",
+  "libskunicode_core.a",
+  "libskunicode_icu.a",
+  "libsvg.a",
+];
+
+export function skiaAndroidLibrariesReady(dir) {
+  return androidAbis.every((abi) =>
+    skiaArchives.every((archive) => statSync(join(dir, abi, archive), { throwIfNoEntry: false })?.isFile()),
+  );
+}
 
 export function dependencyStamp() {
   const workspaces = ["apps", "packages"].flatMap((dir) =>
@@ -27,6 +46,6 @@ export function dependenciesReady(stamp = dependencyStamp()) {
     existsSync(installStamp) &&
     readFileSync(installStamp, "utf8").trim() === stamp &&
     [".bin/biome", ".bin/tsc", "@chitti/core", "expo/package.json"].every((path) => existsSync(join(modules, path))) &&
-    existsSync(join(skiaAndroidLibs, "arm64-v8a", "libskia.a"))
+    skiaAndroidLibrariesReady(skiaAndroidLibs)
   );
 }

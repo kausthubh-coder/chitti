@@ -15,6 +15,8 @@ import { afterConcurrentTest, reserveTestPort, concurrentTest as test } from "./
 
 type Heard = Harness & { heard: string[] };
 
+const fakeManagerReplies = (report: string) => [`(claude) Got it: ${report}`, `(claude) Also noted: ${report}`];
+
 function boot(stopMs = 0, solMs = 5, compactAfterMs?: number, holdReportsMs?: number) {
   return bootWith(
     { codex: new FakeHarness("codex", solMs, stopMs), claude: new FakeHarness("claude", 5, stopMs) },
@@ -140,9 +142,11 @@ test("the manager hands work to Sol, Sol's steps show as worker steps, and the m
   const said = items.flatMap((i) => (i.kind === "bot" ? [{ text: i.text, harness: i.harness }] : []));
   expect(said[0]!.text).toStartWith("Sol is on it.");
   expect(said[1]!.harness).toBe("claude");
-  expect(said[1]!.text).toEndWith(
-    '[Sol] On "open example.com and read the title":\n(codex) Got it: open example.com and read the title',
-  );
+  expect(
+    fakeManagerReplies(
+      '[Sol] On "open example.com and read the title":\n(codex) Got it: open example.com and read the title',
+    ),
+  ).toContain(said[1]!.text);
   expect(c.state().bots.infra!.works).toEqual([]);
   expect(Object.keys(c.state().bots.infra!.sessions).sort()).toEqual(["claude", "codex"]);
 
@@ -212,9 +216,11 @@ test("the manager splits a job across Sol workers that run at once, and hears ev
     ].join("\n"),
   );
   expect(said).toHaveLength(2);
-  expect(said[1]).toEndWith(
-    '[Sol] On "check Moodle":\n(codex) Got it: check Moodle\n\n[Sol 2] On "check WebAssign":\n(codex) Got it: check WebAssign',
-  );
+  expect(
+    fakeManagerReplies(
+      '[Sol] On "check Moodle":\n(codex) Got it: check Moodle\n\n[Sol 2] On "check WebAssign":\n(codex) Got it: check WebAssign',
+    ),
+  ).toContain(said[1]);
   const types = chitti.log.ofTypes(["turn.started", "turn.ended"], 0).map((e) => e.type);
   expect(types).toEqual(["turn.started", "turn.ended"]);
   expect(Object.keys(c.state().bots.school!.sessions).sort()).toEqual(["claude", "codex"]);
