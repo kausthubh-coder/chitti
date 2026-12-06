@@ -34,6 +34,7 @@ test("one device list joins passkey devices and Tailscale devices, newest first"
       lastUsedAt: 90,
       getsPhoneRequests: true,
       enrolled: true,
+      current: false,
     },
     {
       id: "tailnet-tablet",
@@ -44,6 +45,7 @@ test("one device list joins passkey devices and Tailscale devices, newest first"
       lastUsedAt: 70,
       getsPhoneRequests: false,
       enrolled: false,
+      current: false,
     },
     {
       id: "11111111-1111-4111-8111-111111111111",
@@ -54,6 +56,7 @@ test("one device list joins passkey devices and Tailscale devices, newest first"
       lastUsedAt: 50,
       getsPhoneRequests: false,
       enrolled: true,
+      current: true,
     },
   ]);
 });

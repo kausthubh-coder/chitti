@@ -42,5 +42,30 @@ test("a verb Chitti doesn't know is never treated as a read", () => {
 test("sending asks and deleting is off until he changes it", () => {
   expect(ruleFor({ rules: {} }, "gmail", "send")).toBe("ask");
   expect(ruleFor({ rules: {} }, "gmail", "delete")).toBe("never");
-  expect(ruleFor({ rules: { "gmail:send": "allow" } }, "gmail", "send")).toBe("allow");
+});
+
+test.each([
+  "tools.gmail.org.school.gmail.users.messages.send",
+  "tools.slack.org.work.postMessage",
+  "tools.stripe.org.main.pay_invoice",
+  "tools.stripe.org.main.create_payment_intent",
+  "tools.forms.org.school.submit_assignment",
+  "tools.cloudflare.org.main.execute",
+  "tools.posthog.org.main.exec",
+  "tools.custom.org.main.run_code",
+])("%s always asks even with a saved rule", (tool) => {
+  for (const action of ["allow", "ask", "never"] as const) {
+    const rules = { "app:write": action, "app:send": action };
+    expect(ruleFor({ rules }, "app", toolGroup(tool))).toBe("ask");
+  }
+});
+
+test("named read tools can run without approval", () => {
+  for (const tool of [
+    "tools.stripe.org.main.list_payment_intents",
+    "tools.cloudflare.org.main.list_zones",
+    "tools.posthog.org.main.list_projects",
+  ]) {
+    expect(ruleFor({ rules: {} }, "app", toolGroup(tool))).toBe("allow");
+  }
 });

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, jest, onTestFinished, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import { createChitti } from "../app.ts";
 import { type EventLog, openEventLog } from "../events/eventLog.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { createPresence, PRESENCE_TTL_MS } from "./presence.ts";
-import { ACTIVITY_DEBOUNCE_MS, startPush } from "./push.ts";
+import { startPush } from "./push.ts";
 
 function pushRig(now: () => number = Date.now) {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
@@ -392,7 +392,8 @@ test("a card closing for any reason takes its alert off his phone; a browser til
   log.close();
 });
 
-test("the live card follows what a bot is doing as its steps come in, and an unchanged card is not sent again", async () => {
+test("the live card sends the latest step once per debounce window and skips unchanged cards", () => {
+  jest.useFakeTimers();
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
   log.append({
     type: "bot.created",
@@ -410,6 +411,13 @@ test("the live card follows what a bot is doing as its steps come in, and an unc
       return "sent";
     },
   });
+  onTestFinished(() => {
+    push.stop();
+    log.close();
+    jest.useRealTimers();
+  });
+  const activity = () =>
+    sent.filter((d) => d.chitti_kind === "activity").map((d) => [d.title, d.text, d.chip, d.face_0]);
   log.append({ type: "turn.started", botId: "school", turnId: "t1", harness: "claude" });
   log.append({
     type: "item.added",
@@ -422,15 +430,15 @@ test("the live card follows what a bot is doing as its steps come in, and an unc
     open: true,
     steps: [{ kind: "browse", title: "Finding Problem Set 4 on Moodle" }],
   });
-  await Bun.sleep(ACTIVITY_DEBOUNCE_MS + 100);
+  jest.advanceTimersByTime(2499);
+  expect(activity()).toEqual([]);
+  jest.advanceTimersByTime(1);
+  const delivered = [["school is browsing…", "Finding Problem Set 4 on Moodle…", "school", "blue\t0\twork"]];
+  expect(activity()).toEqual(delivered);
   log.append({ type: "bot.updated", botId: "school", patch: { task: "" } });
-  await Bun.sleep(ACTIVITY_DEBOUNCE_MS + 100);
-  expect(sent.filter((d) => d.chitti_kind === "activity").map((d) => [d.title, d.text, d.chip, d.face_0])).toEqual([
-    ["school is browsing…", "Finding Problem Set 4 on Moodle…", "school", "blue\t0\twork"],
-  ]);
-  push.stop();
-  log.close();
-}, 10_000);
+  jest.advanceTimersByTime(2500);
+  expect(activity()).toEqual(delivered);
+});
 
 test("a token FCM calls unregistered removes its device, and it stays removed after a restart", async () => {
   const path = join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite");

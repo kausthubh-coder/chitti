@@ -41,6 +41,7 @@ type Native = {
   deviceSession(server: string, rejected: string | null): Promise<string | null>;
   showActivity(data: Record<string, string>): void;
   showAlert(data: Record<string, string>): void;
+  cancelAlert(itemId: string): void;
   showMessage(data: Record<string, string>): void;
   clear(): void;
   takeSharedText(): string | null;

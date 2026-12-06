@@ -8,6 +8,7 @@ import {
   phoneRuleFor,
 } from "@chitti/core/phone.logic";
 import type { Card, CardAnswer, ChatItemOf, PhoneRequest, PhoneResult, ToolUse } from "@chitti/core/protocol";
+import { closeCard, postCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { describe, PhoneArgsError, phoneArgs, phoneText } from "./phone.logic.ts";
 
@@ -43,6 +44,12 @@ export function createPhone(deps: PhoneDeps) {
   const revoked = new Set<string>();
   const wakeListeners = new Set<() => void>();
   log.subscribe((event) => {
+    if (event.type === "item.added" && event.item.kind === "card") {
+      for (const id of event.item.supersedes ?? []) {
+        const waiter = log.state().cards[id]?.waiter;
+        if (waiter?.kind === "phone") held.delete(waiter.requestId);
+      }
+    }
     if (event.type !== "bot.updated" || !event.patch.apps) return;
     for (const key of [...once.keys()]) {
       const [botId, pluginId] = key.split(":");
@@ -56,10 +63,13 @@ export function createPhone(deps: PhoneDeps) {
       use: { id: newId(), botId, app: phoneApp(plugin), tool: `${plugin}.${action}`, outcome, at: now() },
     });
 
-  function postCard(botId: string, card: Card) {
+  function ask(h: Held, card: Card) {
     const id = newId();
-    log.append({ type: "item.added", item: { kind: "card", id, botId, at: now(), card, answer: null } });
-    return id;
+    held.set(id, h);
+    const actionKey = createHash("sha256")
+      .update(JSON.stringify([h.plugin.id, h.action, Object.entries(h.args).sort(([a], [b]) => a.localeCompare(b))]))
+      .digest("hex");
+    postCard(log, h.botId, id, card, { kind: "phone", requestId: id, actionKey }, now());
   }
 
   function approvalCard(h: Held): Card {
@@ -184,17 +194,16 @@ export function createPhone(deps: PhoneDeps) {
     const h: Held = { botId, plugin, action: input.action, args, why };
     const allowedOnce = (once.get(`${botId}:${plugin.id}`) ?? 0) > now();
     if (!botMayUsePhone(bot.apps, plugin.id) && !allowedOnce) {
-      const id = postCard(botId, {
+      ask(h, {
         type: "phone-access",
         plugin: plugin.id,
         action: describe(plugin.id, input.action, args),
         ...(why ? { reason: why } : {}),
       });
-      held.set(id, h);
       return ACCESS_ASKED;
     }
     if (rule === "ask") {
-      held.set(postCard(botId, approvalCard(h)), h);
+      ask(h, approvalCard(h));
       return PHONE_APPROVAL_ASKED;
     }
     return execute(h, "allowed", signal);
@@ -210,7 +219,7 @@ export function createPhone(deps: PhoneDeps) {
   function proceed(h: Held, decision: "once" | "always") {
     const what = describe(h.plugin.id, h.action, h.args);
     if (phoneRuleFor(log.state(), h.plugin.id, h.plugin.actions[h.action]!) === "ask") {
-      held.set(postCard(h.botId, approvalCard(h)), h);
+      ask(h, approvalCard(h));
       return;
     }
     later(
@@ -227,10 +236,22 @@ export function createPhone(deps: PhoneDeps) {
 
   function settle(botId: string, plugin: PhonePlugin, decision: "no" | "once" | "always"): Held[] {
     const settled: Held[] = [];
-    for (const item of log.state().bots[botId]?.items ?? []) {
-      if (item.kind !== "card" || item.answer || item.card.type !== "phone-access" || item.card.plugin !== plugin.id)
+    for (const item of Object.values(log.state().cards)) {
+      if (
+        item.botId !== botId ||
+        item.status !== "open" ||
+        item.card.type !== "phone-access" ||
+        item.card.plugin !== plugin.id
+      )
         continue;
-      log.append({ type: "card.answered", botId, itemId: item.id, answer: { type: "access", decision } });
+      const { closed } = closeCard(log, item.id, {
+        status: "answered",
+        why: "answer",
+        by: "you",
+        via: "chitti",
+        answer: { type: "access", decision },
+      });
+      if (!closed) continue;
       const sibling = held.get(item.id);
       held.delete(item.id);
       if (sibling) settled.push(sibling);
@@ -238,11 +259,30 @@ export function createPhone(deps: PhoneDeps) {
     return settled;
   }
 
-  function answered(botId: string, item: ChatItemOf<"card">, answer: CardAnswer): boolean {
-    const h = held.get(item.id);
+  function answered(
+    botId: string,
+    item: Pick<ChatItemOf<"card">, "id" | "card">,
+    answer: CardAnswer,
+    requestId = item.id,
+  ): boolean {
+    const h = held.get(requestId);
     if (!h) {
       const plugin = item.card.type === "phone-access" ? phonePlugin(item.card.plugin) : null;
-      if (!plugin || answer.type !== "access" || answer.decision === "no") return false;
+      if (!plugin || answer.type !== "access") {
+        if (item.card.type !== "approval") return false;
+        deps.tellBot(
+          botId,
+          answer.type === "approve"
+            ? "[Phone] Chitti restarted before it could finish this request. It didn't do it. Ask again if it still matters."
+            : "[Phone] Kausthubh declined that phone request. Don't do it.",
+        );
+        return true;
+      }
+      if (answer.decision === "no") {
+        settle(botId, plugin, "no");
+        deps.tellBot(botId, "[Phone] Kausthubh said no to that on his phone. Don't try it again.");
+        return true;
+      }
       allow(botId, plugin, answer.decision);
       deps.tellBot(
         botId,
@@ -250,7 +290,7 @@ export function createPhone(deps: PhoneDeps) {
       );
       return true;
     }
-    held.delete(item.id);
+    held.delete(requestId);
     const what = describe(h.plugin.id, h.action, h.args);
     if (answer.type === "access" && answer.decision !== "no") {
       allow(h.botId, h.plugin, answer.decision);
@@ -302,3 +342,5 @@ export function createPhone(deps: PhoneDeps) {
     },
   };
 }
+
+import { createHash } from "node:crypto";

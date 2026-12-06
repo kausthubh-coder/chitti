@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import type { HarnessName } from "@chitti/core/protocol";
 import type { Harness, HarnessEvent, Limits, TurnRequest, TurnResult } from "./harness.ts";
 
@@ -21,14 +22,28 @@ async function callTool(request: TurnRequest, name: string, args: unknown) {
   return body.result.content[0]?.text ?? "";
 }
 
+async function startWork(request: TurnRequest, args: { task: string; model?: "opus" }) {
+  const result = await callTool(request, "work", args);
+  if (result.includes("Its report comes back to you")) return "I'm on it.";
+  if (result.startsWith("You already have 3 workers running")) return "All three workers are busy.";
+  return result;
+}
+
 const TAG = /^\[msg (\w+)\] /m;
 
 const heardText = (raw: string) =>
   raw
     .split("\n")
-    .filter((line) => !line.startsWith("Kausthubh reacted "))
+    .filter(
+      (line) =>
+        !line.startsWith("Kausthubh reacted ") &&
+        !line.startsWith("Claude stopped during this request.") &&
+        !line.startsWith("The previous attempt may have started this request."),
+    )
     .join("\n")
-    .replace(/^\[msg \w+\] (?:Kausthubh replied to .*?": )?/m, "");
+    .replace(/^\[msg \w+\] (?:Kausthubh replied to .*?": )?/m, "")
+    .replace(/^\[(?:Sol|Opus worker)(?: \d+)?\] On /gm, "On ")
+    .replace(/(?:Sol|Opus worker)(?: \d+)? on (?=")/g, "a worker on ");
 
 const sawImages = (images: string[]) =>
   images.length ? ` (saw ${images.length} ${images.length === 1 ? "image" : "images"})` : "";
@@ -68,18 +83,20 @@ export class FakeHarness implements Harness {
     }
     this.steered.set(session, []);
     const turn = ++this.counter;
-    emit({ type: "step", itemId: `step-${turn}`, step: { kind: "think", title: `Thought it over on ${this.name}` } });
+    emit({ type: "step", itemId: `step-${turn}`, step: { kind: "think", title: `Thought it over` } });
     await pause(this.delayMs, request.signal);
 
     this.heard.push(request.text);
+    if (request.answerId) emit({ type: "accepted" });
     this.instructions.push(request.instructions);
     if (request.images.length) this.images.push(request.images);
     const tagged = TAG.exec(request.text);
     const text = heardText(request.text);
-    let reply: string | null = `(${this.name}) Got it: ${text}${sawImages(request.images)}`;
+    let reply: string | null = `Got it: ${text}${sawImages(request.images)}`;
     const ask = /^ask:\s*(.+?)\s*\|\s*(.+)$/im.exec(text);
     const showCard = /^card:\s*(\{[\s\S]*\})\s*$/im.exec(text);
     const approve = /^approve:\s*(.+)$/im.exec(text);
+    const manage = /^manage_chitti: *(\{[^\n]+\}) *$/m.exec(text);
     const remember = /^remember:\s*(.+)$/im.exec(text);
     const blocked = /^blocked:\s*(.+)$/im.exec(text);
     const submit = /^submit:\s*(.+?)\s*\|\s*([\s\S]+)$/i.exec(text);
@@ -99,30 +116,30 @@ export class FakeHarness implements Harness {
     const wondering = /^Kausthubh reacted (❓|👎)/u.exec(request.text);
     const signal = text.startsWith("[Signal]") ? /^- (.+)$/m.exec(text) : null;
     if (signal) {
-      reply = /^- .*\bpromo/im.test(text) ? "[quiet]" : `(${this.name}) Heads up: ${signal[1]}`;
+      reply = /^- .*\bpromo/im.test(text) ? "[quiet]" : `Heads up: ${signal[1]}`;
     } else if (react && tagged) {
       await callTool(request, "react", { message: tagged[1], emoji: react[1] });
-      reply = react[2] ? `(${this.name}) On it: ${react[2]}` : null;
+      reply = react[2] ? `On it: ${react[2]}` : null;
     } else if (replyTo && tagged) {
-      await callTool(request, "reply", { message: tagged[1], text: `(${this.name}) ${replyTo[1]}` });
+      await callTool(request, "reply", { message: tagged[1], text: `${replyTo[1]}` });
       reply = null;
     } else if (wondering) {
       reply =
         wondering[1] === "❓"
-          ? `(${this.name}) Sorry, that was unclear. In short: it's done.`
-          : `(${this.name}) Sorry about that. Tell me what to change.`;
+          ? `Sorry, that was unclear. In short: it's done.`
+          : `Sorry about that. Tell me what to change.`;
     } else if (handoff) {
       reply = await callTool(request, "ask_bot", { bot: handoff[1], task: handoff[2] });
     } else if (handedTo && /^(silent|late):/.test(handedTo[3]!)) {
-      reply = `(${this.name}) Looking into it.`;
+      reply = `Looking into it.`;
     } else if (nudged && /^silent:/.test(nudged[3]!)) {
-      reply = `(${this.name}) Still looking.`;
+      reply = `Still looking.`;
     } else if (nudged) {
-      await callTool(request, "reply_bot", { handoff: nudged[1], answer: `(${this.name}) Done late: ${nudged[3]}` });
-      reply = `(${this.name}) Sent ${nudged[2]} the answer.`;
+      await callTool(request, "reply_bot", { handoff: nudged[1], answer: `Done late: ${nudged[3]}` });
+      reply = `Sent ${nudged[2]} the answer.`;
     } else if (handedTo) {
-      await callTool(request, "reply_bot", { handoff: handedTo[2], answer: `(${this.name}) Done: ${handedTo[3]}` });
-      reply = `(${this.name}) Sent ${handedTo[1]} the answer.`;
+      await callTool(request, "reply_bot", { handoff: handedTo[2], answer: `Done: ${handedTo[3]}` });
+      reply = `Sent ${handedTo[1]} the answer.`;
     } else if (ask) {
       reply = await callTool(request, "ask_question", { question: ask[1], options: ask[2]!.split(/\s*,\s*/) });
     } else if (showCard) {
@@ -142,8 +159,12 @@ export class FakeHarness implements Harness {
       reply = "Done browsing.";
     } else if (phone) {
       reply = await callTool(request, phone[1]!, JSON.parse(phone[2]!));
+    } else if (manage) {
+      reply = await callTool(request, "manage_chitti", JSON.parse(manage[1]!));
     } else if (remember) {
-      reply = await callTool(request, "remember", { fact: remember[1], source: "he said it", scope: "bot" });
+      reply = await callTool(request, "manage_chitti", {
+        command: { type: "fact.add", text: remember[1], source: "he said it", scope: basename(request.cwd) },
+      });
     } else if (submit) {
       reply = await callTool(request, "request_approval", {
         action: "submit",
@@ -155,12 +176,12 @@ export class FakeHarness implements Harness {
       });
     } else if (split) {
       const said: string[] = [];
-      for (const task of split[1]!.split(/\s*\|\s*/)) said.push(await callTool(request, "work", { task }));
+      for (const task of split[1]!.split(/\s*\|\s*/)) said.push(await startWork(request, { task }));
       reply = said.join("\n");
     } else if (draft) {
-      reply = await callTool(request, "work", { task: draft[1], model: "opus" });
+      reply = await startWork(request, { task: draft[1]!, model: "opus" });
     } else if (work) {
-      reply = await callTool(request, "work", { task: work[1] });
+      reply = await startWork(request, { task: work[1]! });
     } else if (callMe) {
       reply = await callTool(request, "call_me", { reason: callMe[1] });
     } else if (email) {
@@ -204,7 +225,7 @@ export class FakeHarness implements Harness {
       emit({
         type: "text",
         itemId: `${itemId}-steer-${extra.length}`,
-        text: `(${this.name}) Also noted: ${extra}`,
+        text: `Also noted: ${extra}`,
         done: true,
       });
     }

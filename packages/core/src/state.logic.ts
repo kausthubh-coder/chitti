@@ -1,9 +1,22 @@
 import { type BotStatus, botName, nameOf } from "./bots.logic.ts";
-import { andList, cardAsked, handoffOpen, isTalk, needsHim, openHandoffs, pickedText, talkText } from "./chat.logic.ts";
-import { hasFields } from "./dynamicCard.logic.ts";
+import { displayedAnswer, toolFor } from "./cards.logic.ts";
+import { andList, handoffOpen, isTalk, needsHim, openHandoffs, talkText } from "./chat.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
-import type { AppState, BotState, Card, ChatItem, ChatItemOf, ChittiEvent, Handoff, NoteHandoff } from "./protocol.ts";
+import type {
+  AppState,
+  BotState,
+  Card,
+  CardAnswer,
+  CardClose,
+  CardState,
+  CardWaiter,
+  ChatItem,
+  ChatItemOf,
+  ChittiEvent,
+  Handoff,
+  NoteHandoff,
+} from "./protocol.ts";
 import {
   alreadySeen,
   isWatch,
@@ -24,6 +37,8 @@ export const emptyState = (): AppState => ({
   notedAt: {},
   routines: {},
   leases: {},
+  cards: {},
+  takeOvers: {},
   rules: {},
   activity: [],
   devices: {},
@@ -223,6 +238,77 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return { ...next, devices: without(state.devices, event.deviceId) };
     case "tool.used":
       return { ...next, activity: [...state.activity, event.use].slice(-ACTIVITY_KEPT) };
+    case "item.added": {
+      const item = event.item;
+      const bot = state.bots[item.botId];
+      if (!bot) return next;
+      let posted = { ...next, bots: { ...state.bots, [item.botId]: reduceBot(bot, event) } };
+      if (item.kind !== "card" || (!needsHim(item.card) && item.card.type !== "watch")) return posted;
+      const cards = state.cards ?? {};
+      const prior = cards[item.id];
+      if (prior) return prior.close ? withCardDisplay(posted, prior, prior.close) : posted;
+      const close = item.answer ? answeredInOldLog(item.answer, true) : null;
+      const card: CardState = {
+        id: item.id,
+        botId: item.botId,
+        type: item.card.type,
+        card: item.card,
+        postedSeq: event.seq,
+        turnId: bot.turn?.id ?? null,
+        waiter: item.waiter ?? legacyWaiter(item),
+        heldBy: null,
+        status: close?.status ?? "open",
+        closedSeq: close ? event.seq : null,
+        closedAt: close ? event.at : null,
+        close,
+      };
+      posted = { ...posted, cards: { ...cards, [item.id]: card } };
+      for (const id of item.supersedes ?? []) {
+        const older = posted.cards[id];
+        if (older?.botId !== item.botId || id === item.id) continue;
+        posted = withCardClose(posted, older, event, {
+          status: "superseded",
+          why: "newer-copy",
+          by: "chitti",
+          via: "chitti",
+          supersededBy: item.id,
+          commandId: null,
+        });
+      }
+      return posted;
+    }
+    case "card.answered":
+    case "card.closed": {
+      const card = state.cards?.[event.itemId];
+      if (!card || card.botId !== event.botId) return next;
+      const close = event.type === "card.closed" ? event.close : answeredInOldLog(event.answer);
+      return withCardClose(next, card, event, close);
+    }
+    case "takeover.started": {
+      const cards = { ...state.cards };
+      for (const id of event.cards) {
+        const card = cards[id];
+        if (card?.status === "open") cards[id] = { ...card, heldBy: event.resource, waiter: { kind: "message" } };
+      }
+      return {
+        ...next,
+        cards,
+        takeOvers: {
+          ...state.takeOvers,
+          [event.resource]: { epoch: event.epoch, since: event.at, botIds: event.botIds, cards: event.cards },
+        },
+      };
+    }
+    case "takeover.ended": {
+      const takeOver = state.takeOvers?.[event.resource];
+      if (!takeOver) return next;
+      const cards = { ...state.cards };
+      for (const id of takeOver.cards) {
+        const card = cards[id];
+        if (card?.heldBy === event.resource) cards[id] = { ...card, heldBy: null };
+      }
+      return { ...next, cards, takeOvers: without(state.takeOvers, event.resource) };
+    }
     case "lease.changed":
       return {
         ...next,
@@ -237,6 +323,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
           ...state.bots,
           [event.bot.id]: {
             bot: { ...event.bot, skills: event.bot.skills ?? [] },
+            createdSeq: event.seq,
             items: [],
             turn: null,
             harness: null,
@@ -248,6 +335,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return {
         ...next,
         bots: without(state.bots, event.botId),
+        cards: Object.fromEntries(Object.entries(state.cards ?? {}).filter(([, card]) => card.botId !== event.botId)),
         memoryChanges: Object.values(state.facts)
           .filter((fact) => fact.scope === event.botId)
           .reduce((changes, fact) => memoryChanged(changes, event.seq, fact.id, fact.scope), state.memoryChanges),
@@ -261,7 +349,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return event.patch.apps ? withWatchablePending(updated) : updated;
     }
     default: {
-      const botId = event.type === "item.added" ? event.item.botId : event.botId;
+      const botId = event.botId;
       const current = state.bots[botId];
       if (!current) return next;
       return { ...next, bots: { ...state.bots, [botId]: reduceBot(current, event) } };
@@ -352,6 +440,49 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return rest;
 }
 
+const CLOSED_CARD_RETENTION_MS = 7 * 24 * 60 * 60_000;
+
+function legacyWaiter(item: ChatItemOf<"card">): CardWaiter {
+  if (item.card.type === "watch") return { kind: "none" };
+  if (item.waits || ["blocked", "login", "login-code", "login-phone"].includes(item.card.type))
+    return { kind: "tool", tool: toolFor(item.card), turnId: null };
+  return { kind: "message" };
+}
+
+function answeredInOldLog(answer: CardAnswer, onPost = false): CardClose {
+  if (!onPost && answer.type === "dismissed")
+    return { status: "withdrawn", why: "legacy", by: "chitti", via: "chitti", answer, commandId: null };
+  const why =
+    !onPost && answer.type === "handled" ? (answer.how === "took-over" ? "took-over" : "elsewhere") : "answer";
+  return { status: "answered", why, by: "you", via: why === "elsewhere" ? "chitti" : "web", answer, commandId: null };
+}
+
+function withCardDisplay(state: AppState, card: CardState, close: CardClose): AppState {
+  const bot = state.bots[card.botId];
+  if (!bot) return state;
+  const answer = displayedAnswer(close);
+  return {
+    ...state,
+    bots: {
+      ...state.bots,
+      [card.botId]: mapItem(bot, card.id, (item) => (item.kind === "card" ? { ...item, answer } : item)),
+    },
+  };
+}
+
+function withCardClose(state: AppState, card: CardState, event: ChittiEvent, close: CardClose): AppState {
+  if (card.status !== "open") return state;
+  const cards = {
+    ...state.cards,
+    [card.id]: { ...card, status: close.status, closedSeq: event.seq, closedAt: event.at, close },
+  };
+  const cutoff = event.at - CLOSED_CARD_RETENTION_MS;
+  for (const saved of Object.values(cards)) {
+    if (saved.closedAt !== null && saved.closedAt <= cutoff) delete cards[saved.id];
+  }
+  return withCardDisplay({ ...state, cards }, card, close);
+}
+
 function reduceBot(s: BotState, event: ChittiEvent): BotState {
   switch (event.type) {
     case "bot.updated": {
@@ -377,6 +508,17 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       const { queue: _queue, ...rest } = s;
       return event.queue.length ? { ...rest, queue: event.queue } : rest;
     }
+    case "manager.notice": {
+      const { managerNotice: _notice, ...rest } = s;
+      if (!event.shown) return rest;
+      const itemId = event.itemId ?? s.items.findLast((item) => item.kind === "bot" && item.harness === null)?.id;
+      if (!itemId) return rest;
+      const next = { ...rest, managerNotice: itemId };
+      const text = event.text;
+      return text === undefined
+        ? next
+        : mapItem(next, itemId, (item) => (item.kind === "bot" ? { ...item, text } : item));
+    }
     case "cutoff.changed": {
       const { cutOff: _cutOff, ...rest } = s;
       return event.tasks.length ? { ...rest, cutOff: event.tasks } : rest;
@@ -387,8 +529,6 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
     }
     case "steps.updated":
       return mapItem(s, event.itemId, (i) => (i.kind === "steps" ? { ...i, steps: event.steps, open: event.open } : i));
-    case "card.answered":
-      return mapItem(s, event.itemId, (i) => (i.kind === "card" ? { ...i, answer: event.answer } : i));
     case "reaction.set":
       return mapItem(s, event.itemId, (i) =>
         i.kind === "user" || i.kind === "bot"
@@ -530,40 +670,6 @@ export function openCard(s: BotState) {
     if (item.kind === "card" && item.answer === null && needsHim(item.card)) return item;
   }
   return null;
-}
-
-export function endedCards(s: BotState): string[] {
-  const picks = new Set(
-    s.items.flatMap((i) =>
-      i.kind === "card" && i.card.type === "question" && i.answer?.type === "option"
-        ? [pickedText(i.card, i.answer.key)]
-        : [],
-    ),
-  );
-  const ended: string[] = [];
-  const askedLater = new Set<string>();
-  let heAnswered = false;
-  for (let i = s.items.length - 1; i >= 0; i--) {
-    const item = s.items[i]!;
-    if (item.kind === "user" && !picks.has(item.text)) heAnswered = true;
-    if (item.kind !== "card") continue;
-    const asks = askKey(item);
-    const askedAgain = asks !== null && askedLater.has(asks);
-    if (asks) askedLater.add(asks);
-    if (item.answer) continue;
-    const thisTurn = Boolean(s.turn && item.at >= s.turn.startedAt);
-    const closesWhenHeWrites = item.card.type === "question" || (item.card.type === "dynamic" && hasFields(item.card));
-    if ((item.card.type === "watch" && !thisTurn) || (closesWhenHeWrites && heAnswered) || askedAgain)
-      ended.push(item.id);
-  }
-  return ended;
-}
-
-function askKey(item: ChatItemOf<"card">): string | null {
-  const { card } = item;
-  if (item.waits || !needsHim(card)) return null;
-  if (card.type !== "approval" && card.type !== "question" && card.type !== "dynamic") return null;
-  return `${card.type}:${cardAsked(card).trim().replace(/\s+/g, " ").toLowerCase()}`;
 }
 
 export function summarize(s: BotState): BotSummary {

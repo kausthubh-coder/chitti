@@ -5,9 +5,11 @@ import type { Chitti } from "../app.ts";
 import { signInHost, siteOf } from "../logins/hosts.logic.ts";
 import { ACCOUNT_NAME, appStatuses, CATALOG, executorState, serverKey } from "./catalog.logic.ts";
 
-let cache: { at: number; value: Awaited<ReturnType<typeof build>> } | null = null;
+type ConnectionServices = Pick<Chitti, "executor" | "kriyanAuth" | "logins">;
 
-async function build(chitti: Chitti) {
+const cache = new WeakMap<ConnectionServices, { at: number; value: Awaited<ReturnType<typeof build>> }>();
+
+async function build(chitti: ConnectionServices) {
   const executor = chitti.executor;
   let executorError: string | null = null;
   let apps = appStatuses([], [], {}, Date.now());
@@ -59,9 +61,13 @@ async function build(chitti: Chitti) {
   };
 }
 
-export async function connectionsView(chitti: Chitti) {
-  if (!cache || Date.now() - cache.at >= 20_000) cache = { at: Date.now(), value: await build(chitti) };
-  return { ...cache.value, kriyan: chitti.kriyanAuth ? { connected: chitti.kriyanAuth.connected() } : null };
+export async function connectionsView(chitti: ConnectionServices) {
+  let entry = cache.get(chitti);
+  if (!entry || Date.now() - entry.at >= 20_000) {
+    entry = { at: Date.now(), value: await build(chitti) };
+    cache.set(chitti, entry);
+  }
+  return { ...entry.value, kriyan: chitti.kriyanAuth ? { connected: chitti.kriyanAuth.connected() } : null };
 }
 
 export const AddAccountRequest = z.object({
@@ -74,7 +80,11 @@ export const AddServerRequest = z.object({ url: z.string().trim().url() });
 
 const failed = (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) });
 
-export async function addAccount(chitti: Chitti, request: z.infer<typeof AddAccountRequest>, origin: string) {
+export async function addAccount(
+  chitti: ConnectionServices,
+  request: z.infer<typeof AddAccountRequest>,
+  origin: string,
+) {
   const executor = chitti.executor;
   if (!executor) return { error: "Executor isn't set up on this Mac" };
   const app = (await connectionsView(chitti)).apps.find((a) => a.key === request.app);
@@ -83,7 +93,7 @@ export async function addAccount(chitti: Chitti, request: z.infer<typeof AddAcco
   if (app.accounts.some((a) => a.name === request.name && a.state === "connected"))
     return { error: `${app.name} already has an account named ${request.name}.` };
   if (app.signIn === "token" && !request.token) return { error: `Paste a ${app.name} token to connect it.` };
-  cache = null;
+  cache.delete(chitti);
   try {
     let integration = app.integration;
     if (!integration) {
@@ -98,7 +108,7 @@ export async function addAccount(chitti: Chitti, request: z.infer<typeof AddAcco
   }
 }
 
-export async function addServer(chitti: Chitti, request: z.infer<typeof AddServerRequest>, origin: string) {
+export async function addServer(chitti: ConnectionServices, request: z.infer<typeof AddServerRequest>, origin: string) {
   const executor = chitti.executor;
   if (!executor) return { error: "Executor isn't set up on this Mac" };
   const key = serverKey(request.url);
@@ -114,28 +124,33 @@ export async function addServer(chitti: Chitti, request: z.infer<typeof AddServe
         };
       await executor.addServer(key, key[0]!.toUpperCase() + key.slice(1), request.url, "oauth");
     }
-    cache = null;
+    cache.delete(chitti);
     return await executor.addAccount(known?.integration ?? key, "main", `${origin}/api/connections/callback`);
   } catch (error) {
     return failed(error);
   }
 }
 
-export async function completeAccount(chitti: Chitti, state: string | null, code: string | null, error: string | null) {
+export async function completeAccount(
+  chitti: ConnectionServices,
+  state: string | null,
+  code: string | null,
+  error: string | null,
+) {
   if (error) return { error: error === "access_denied" ? "You didn't allow it, so nothing was connected." : error };
   if (!chitti.executor || !state || !code)
     return { error: "This sign-in link is incomplete. Start again from Connections." };
-  cache = null;
+  cache.delete(chitti);
   return chitti.executor.completeAccount(executorState(state), code);
 }
 
-export async function addLogin(chitti: Pick<Chitti, "logins">, request: NewLogin) {
+export async function addLogin(chitti: ConnectionServices, request: NewLogin) {
   if (!chitti.logins) return { ok: false as const, error: "1Password isn't set up on this Mac." };
   const host = signInHost(request.host);
   if (!host) return { ok: false as const, error: "Enter the website's address, like github.com." };
   const saved = await chitti.logins.source.save(host, request).catch(() => null);
   if (!saved) return { ok: false as const, error: "1Password didn't save it. Try again." };
   if (!saved.created) return { ok: false as const, error: `A login for ${host} is already in the agent vault.` };
-  cache = null;
+  cache.delete(chitti);
   return { ok: true as const, host, id: saved.id };
 }

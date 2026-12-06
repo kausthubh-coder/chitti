@@ -24,7 +24,12 @@ export function createScheduler(opts: {
 
   function tick(now = Date.now()) {
     for (const r of Object.values(opts.log.state().routines)) {
-      if (r.enabled && !isWatch(r.schedule) && isDue(r.schedule, r.lastRunAt, r.createdAt, now))
+      if (
+        !opts.log.state().bots[r.botId]?.bot.paused &&
+        r.enabled &&
+        !isWatch(r.schedule) &&
+        isDue(r.schedule, r.lastRunAt, r.createdAt, now)
+      )
         opts.log.append({ type: "routine.ran", routineId: r.id });
     }
     const last = existsSync(stamp) ? readFileSync(stamp, "utf8").trim() : null;

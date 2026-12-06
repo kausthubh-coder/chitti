@@ -4,6 +4,7 @@ import { extname, join } from "node:path";
 import { query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { browserServer, throughShim } from "../browserUse.logic.ts";
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
+import { answerInput } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, claudeToolStep } from "../steps.logic.ts";
 import { parentInstructionFiles } from "./claudeIsolation.logic.ts";
 
@@ -120,8 +121,7 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
 export class ClaudeHarness implements Harness {
   readonly name = "claude" as const;
   private windows = new Map<string, LimitWindow>();
-  private blocked = false;
-  private limitsAt = 0;
+  private latestLimits: Limits | null = null;
   private inboxes = new Map<string, Inbox>();
   private contextWindow: number | null = null;
 
@@ -133,13 +133,16 @@ export class ClaudeHarness implements Harness {
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
     if (request.signal.aborted) return { session: request.session ?? "", status: "interrupted", error: null };
     const inbox = new Inbox();
-    inbox.push(await userContent(request.text, request.images));
+    const content = await userContent(answerInput(request), request.images);
+    if (request.signal.aborted) return { session: request.session ?? "", status: "interrupted", error: null };
+    inbox.push(content);
     if (request.session) this.inboxes.set(request.session, inbox);
     const abortController = new AbortController();
     request.signal.addEventListener("abort", () => abortController.abort(), { once: true });
     let session = request.session ?? "";
     const blocks = new Map<string, string>();
     const usage = { lastUsed: 0 };
+    let answerAccepted = false;
     let status: TurnResult["status"] = "failed";
     let error: string | null = null;
     const pinned = request.browser && this.cuaRepl ? browserServer(this.cuaRepl, request.browser.socket) : null;
@@ -189,6 +192,14 @@ export class ClaudeHarness implements Harness {
           if (!request.session || session !== request.session) emit({ type: "session", session });
           if (!this.inboxes.has(session)) this.inboxes.set(session, inbox);
         }
+        if (
+          request.answerId &&
+          !answerAccepted &&
+          (m.type === "stream_event" || (m.type === "assistant" && !m.error))
+        ) {
+          answerAccepted = true;
+          emit({ type: "accepted" });
+        }
         if (m.type === "stream_event") this.onStream(m as never, blocks, usage, emit);
         else if (m.type === "assistant") this.onAssistant(m as never, emit);
         else if (m.type === "rate_limit_event") this.onRateLimit(m as never, emit);
@@ -236,8 +247,7 @@ export class ClaudeHarness implements Harness {
   }
 
   async limits(): Promise<Limits | null> {
-    if (!this.limitsAt) return null;
-    return { harness: "claude", windows: [...this.windows.values()], blocked: this.blocked, at: this.limitsAt };
+    return this.latestLimits;
   }
 
   async close() {}
@@ -297,20 +307,24 @@ export class ClaudeHarness implements Harness {
     emit: (event: HarnessEvent) => void,
   ) {
     const info = m.rate_limit_info;
-    this.blocked = info.status === "rejected";
-    this.limitsAt = Date.now();
+    const blocked = info.status === "rejected";
+    const resetsAt = info.resetsAt ? info.resetsAt * 1000 : null;
     if (info.rateLimitType && WINDOW_LABELS[info.rateLimitType]) {
       this.windows.set(info.rateLimitType, {
         id: info.rateLimitType,
         label: WINDOW_LABELS[info.rateLimitType]!,
         usedPercent: Math.round((info.utilization ?? 0) * 100),
-        resetsAt: info.resetsAt ? info.resetsAt * 1000 : null,
+        resetsAt,
       });
     }
-    emit({
-      type: "limits",
-      limits: { harness: "claude", windows: [...this.windows.values()], blocked: this.blocked, at: this.limitsAt },
-    });
+    this.latestLimits = {
+      harness: "claude",
+      windows: [...this.windows.values()],
+      blocked,
+      at: Date.now(),
+      ...(blocked && resetsAt !== null ? { resetsAt } : {}),
+    };
+    emit({ type: "limits", limits: this.latestLimits });
   }
 }
 

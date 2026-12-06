@@ -25,6 +25,7 @@ export const Bot = z.object({
   about: z.string(),
   instructions: z.string().max(12000).optional(),
   task: z.string(),
+  paused: z.boolean().optional(),
   apps: z.array(z.string()),
   skills: z.array(z.string()),
   createdAt: z.number(),
@@ -32,6 +33,14 @@ export const Bot = z.object({
   memoryFrom: z.array(z.string()).optional(),
 });
 export type Bot = z.infer<typeof Bot>;
+
+export const SharedSkill = z.object({
+  name: z.string(),
+  description: z.string(),
+  typedOnly: z.boolean(),
+  bundledSkills: z.array(z.string()),
+});
+export type SharedSkill = z.infer<typeof SharedSkill>;
 
 export const Step = z.object({
   kind: z.enum(["command", "tool", "search", "edit", "browse", "think", "you"]),
@@ -84,6 +93,7 @@ export const ApprovalCard = z.object({
   rows: z.array(z.tuple([z.string(), z.string()])),
   preview: z.string().max(12000).optional(),
   about: ApprovalAbout.optional(),
+  reviewInChat: z.literal(true).optional(),
   confirm: z.string(),
   decline: z.string(),
 });
@@ -189,6 +199,8 @@ const CardUrl = z
   .regex(/^(https?:\/\/|page:)/i, "starts with https:// or page:")
   .describe("An https:// address, or page:path/inside/your/folder for a file in your folder");
 
+export const ApprovedConnectionPath = /^\/api\/connections\/approved\/[0-9a-f-]{36}$/;
+
 export const CardBlock = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), text: z.string().min(1).max(4000).describe("Markdown") }),
   z.object({
@@ -236,7 +248,7 @@ export const CardBlock = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("links"),
     links: z
-      .array(z.object({ label: z.string().max(40), url: CardUrl }))
+      .array(z.object({ label: z.string().max(40), url: z.union([CardUrl, z.string().regex(ApprovedConnectionPath)]) }))
       .min(1)
       .max(4),
   }),
@@ -315,6 +327,65 @@ export const CardAnswer = z.discriminatedUnion("type", [
   z.object({ type: z.literal("dismissed") }),
 ]);
 export type CardAnswer = z.infer<typeof CardAnswer>;
+
+export const CardStatus = z.enum(["open", "answered", "expired", "superseded", "withdrawn"]);
+export type CardStatus = z.infer<typeof CardStatus>;
+
+export const CardWaiter = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("tool"),
+    tool: z.enum(["need_you", "sign_in", "approval"]),
+    turnId: z.string().nullable(),
+  }),
+  z.object({ kind: z.literal("message") }),
+  z.object({ kind: z.literal("phone"), requestId: z.string(), actionKey: z.string().optional() }),
+  z.object({ kind: z.literal("none") }),
+]);
+export type CardWaiter = z.infer<typeof CardWaiter>;
+
+export const CloseReason = z.enum([
+  "answer",
+  "typed",
+  "took-over",
+  "elsewhere",
+  "timeout",
+  "stopped",
+  "cut-off",
+  "turn-ended",
+  "take-over-closed",
+  "restart",
+  "newer-copy",
+  "legacy",
+  "permission-revoked",
+]);
+export type CloseReason = z.infer<typeof CloseReason>;
+
+export const CloseSurface = z.enum(["web", "android", "notification", "call", "chitti"]);
+export const CardClose = z.object({
+  status: CardStatus.exclude(["open"]),
+  why: CloseReason,
+  by: z.enum(["you", "chitti"]),
+  via: CloseSurface,
+  answer: CardAnswer.optional(),
+  supersededBy: z.string().optional(),
+  commandId: z.string().nullable(),
+});
+export type CardClose = z.infer<typeof CardClose>;
+
+export type CardState = {
+  id: string;
+  botId: string;
+  type: Card["type"];
+  card: Card;
+  postedSeq: number;
+  turnId: string | null;
+  waiter: CardWaiter;
+  heldBy: string | null;
+  status: CardStatus;
+  closedSeq: number | null;
+  closedAt: number | null;
+  close: CardClose | null;
+};
 
 export const TEAM = "team";
 
@@ -578,6 +649,8 @@ export const ChatItem = z.discriminatedUnion("kind", [
     card: Card,
     answer: CardAnswer.nullable(),
     waits: z.boolean().optional(),
+    waiter: CardWaiter.optional(),
+    supersedes: z.array(z.string()).optional(),
   }),
   z.object({ ...ItemBase, kind: z.literal("error"), text: z.string() }),
   z.object({
@@ -602,7 +675,18 @@ export const ChatItem = z.discriminatedUnion("kind", [
 export type ChatItem = z.infer<typeof ChatItem>;
 export type ChatItemOf<K extends ChatItem["kind"]> = Extract<ChatItem, { kind: K }>;
 
-export const QueuedMessage = z.object({ text: z.string(), itemId: z.string().nullable(), images: z.array(z.string()) });
+export const QueuedMessage = z.object({
+  text: z.string(),
+  itemId: z.string().nullable(),
+  images: z.array(z.string()),
+  resume: z.literal(true).optional(),
+  workerReport: z.literal(true).optional(),
+  answerId: z.string().optional(),
+  answerRetry: z.object({ count: z.number().int().positive(), at: z.number() }).optional(),
+  answerHarness: z.literal("codex").optional(),
+  answerAcceptedBy: z.array(z.object({ harness: HarnessName, session: z.string().nullable() })).optional(),
+  call: z.object({ id: z.string(), itemId: z.string(), typed: z.string().optional() }).optional(),
+});
 export type QueuedMessage = z.infer<typeof QueuedMessage>;
 
 export const EventBody = z.discriminatedUnion("type", [
@@ -622,6 +706,7 @@ export const EventBody = z.discriminatedUnion("type", [
     open: z.boolean(),
   }),
   z.object({ type: z.literal("card.answered"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
+  z.object({ type: z.literal("card.closed"), botId: z.string(), itemId: z.string(), close: CardClose }),
   z.object({ type: z.literal("turn.started"), botId: z.string(), turnId: z.string(), harness: HarnessName }),
   z.object({
     type: z.literal("turn.ended"),
@@ -683,6 +768,19 @@ export const EventBody = z.discriminatedUnion("type", [
     capped: z.number().int(),
   }),
   z.object({
+    type: z.literal("takeover.started"),
+    resource: z.string(),
+    epoch: z.number().int(),
+    botIds: z.array(z.string()),
+    cards: z.array(z.string()),
+  }),
+  z.object({
+    type: z.literal("takeover.ended"),
+    resource: z.string(),
+    how: z.enum(["gave-back", "closed", "stopped", "restart"]),
+    heldMs: z.number(),
+  }),
+  z.object({
     type: z.literal("lease.changed"),
     resource: z.string(),
     holder: z.string().nullable(),
@@ -718,6 +816,13 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("bot.paused"), botId: z.string(), reason: z.string() }),
   z.object({ type: z.literal("bot.resumed"), botId: z.string() }),
   z.object({ type: z.literal("queue.changed"), botId: z.string(), queue: z.array(QueuedMessage) }),
+  z.object({
+    type: z.literal("manager.notice"),
+    botId: z.string(),
+    shown: z.boolean(),
+    itemId: z.string().optional(),
+    text: z.string().optional(),
+  }),
   z.object({ type: z.literal("cutoff.changed"), botId: z.string(), tasks: z.array(z.string()) }),
   z.object({ type: z.literal("reports.changed"), botId: z.string(), reports: z.array(z.string()) }),
   z.object({
@@ -777,7 +882,15 @@ export const Command = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("bot.update"),
     botId: z.string(),
-    patch: Bot.pick({ name: true, about: true, instructions: true, apps: true, skills: true, color: true }).partial(),
+    patch: Bot.pick({
+      name: true,
+      about: true,
+      instructions: true,
+      apps: true,
+      skills: true,
+      color: true,
+      paused: true,
+    }).partial(),
   }),
   z.object({ type: z.literal("bot.delete"), botId: z.string() }),
   z.object({
@@ -787,9 +900,17 @@ export const Command = z.discriminatedUnion("type", [
     attachments: z.array(Attachment).max(10).optional(),
     replyTo: z.string().optional(),
   }),
-  z.object({ type: z.literal("card.answer"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
+  z.object({
+    type: z.literal("card.answer"),
+    botId: z.string(),
+    itemId: z.string(),
+    answer: CardAnswer,
+    via: CloseSurface.optional(),
+  }),
   z.object({ type: z.literal("turn.stop"), botId: z.string() }),
-  z.object({ type: z.literal("fact.add"), scope: z.string(), text: z.string().min(1).max(500) }),
+  Fact.pick({ scope: true, text: true, source: true, until: true })
+    .partial({ source: true })
+    .extend({ type: z.literal("fact.add") }),
   z.object({
     type: z.literal("fact.import"),
     facts: z
@@ -881,6 +1002,7 @@ export const WebDevice = z.object({
   lastUsedAt: z.number(),
   current: z.boolean(),
 });
+export type WebDevice = z.infer<typeof WebDevice>;
 export const WebDevices = z.object({ canEnroll: z.boolean(), devices: z.array(WebDevice) });
 export const DeviceEnrollmentCode = z.object({ code: z.string(), expiresAt: z.number(), url: z.url() });
 export const DeviceEnrollment = z.object({ code: z.string().max(64), name: z.string().trim().min(1).max(60) });
@@ -976,6 +1098,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
     type: z.literal("hello"),
     after: z.number().int(),
     catchup: z.literal(true).optional(),
+    cardLedger: z.literal(true).optional(),
     timings: z.literal(true).optional(),
   }),
   z.object({ type: z.literal("command"), commandId: z.string().min(8), command: Command }),
@@ -1000,6 +1123,7 @@ export type ServerMessage =
 
 export type BotState = {
   bot: Bot;
+  createdSeq?: number;
   items: ChatItem[];
   turn: { id: string; harness: HarnessName; startedAt: number; stopped?: true } | null;
   harness: HarnessName | null;
@@ -1008,6 +1132,7 @@ export type BotState = {
   heardAt?: number;
   paused?: string;
   queue?: QueuedMessage[];
+  managerNotice?: string;
   cutOff?: string[];
   reports?: string[];
   routineRan?: { title: string; at: number };
@@ -1034,6 +1159,8 @@ export type AppState = {
   notedAt: Record<string, number>;
   routines: Record<string, Routine>;
   leases: Record<string, Lease>;
+  cards: Record<string, CardState>;
+  takeOvers: Record<string, { epoch: number; since: number; botIds: string[]; cards: string[] }>;
   rules: Record<string, RuleAction>;
   activity: ToolUse[];
   devices: Record<string, Device>;

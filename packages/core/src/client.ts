@@ -130,6 +130,7 @@ export function createClient(options: ClientOptions) {
         type: "hello",
         after: snapshot.state.seq,
         catchup: true,
+        cardLedger: true,
         ...(options.timing ? { timings: true } : {}),
       }),
     );

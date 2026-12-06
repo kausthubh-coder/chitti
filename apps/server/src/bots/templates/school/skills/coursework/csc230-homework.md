@@ -37,4 +37,4 @@ Approval cards for `git add` of the exact files plus the commit, then the push, 
 
 ## Record
 
-`remember` the topics (for example "CSC 230 HW3: bitwise XOR, masks and shifts, finite-field multiplication, column-major arrays, binary file I/O, Makefile dependencies").
+Save the topics (for example "CSC 230 HW3: bitwise XOR, masks and shifts, finite-field multiplication, column-major arrays, binary file I/O, Makefile dependencies").

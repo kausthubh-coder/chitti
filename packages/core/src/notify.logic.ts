@@ -83,6 +83,13 @@ function cardAlert(s: BotState, item: ChatItemOf<"card">): CardView {
     case "approval": {
       const rows = approvalSummary(c) ?? c.rows.map(([k, v]) => `${k}: ${v}`).join("\n");
       const decline: NotifyAction = { type: "answer", label: c.decline, answer: { type: "decline" } };
+      if (c.reviewInChat)
+        return {
+          badge: approvalBadge(c),
+          title: c.title,
+          body: "Open the chat to review this change.",
+          actions: [open("Review in chat"), decline],
+        };
       if (needsFingerprint(c))
         return {
           badge: approvalBadge(c),
@@ -358,9 +365,19 @@ export function watchTurns(watch: TurnWatch, event: EventBody): { watch: TurnWat
       if (event.item.kind === "bot")
         return quiet({ ...watch, [event.item.botId]: { ...turn, message: event.item.id } });
       if (event.item.kind === "card" && !event.item.answer && needsHim(event.item.card))
-        return quiet({ ...watch, [event.item.botId]: { ...turn, cards: [...turn.cards, event.item.id] } });
+        return quiet({
+          ...watch,
+          [event.item.botId]: {
+            ...turn,
+            cards: [
+              ...turn.cards.filter((id) => !(event.item.kind === "card" && event.item.supersedes?.includes(id))),
+              event.item.id,
+            ],
+          },
+        });
       return quiet(watch);
     }
+    case "card.closed":
     case "card.answered": {
       const turn = watch[event.botId];
       if (!turn?.cards.includes(event.itemId)) return quiet(watch);

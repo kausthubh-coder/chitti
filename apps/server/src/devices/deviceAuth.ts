@@ -6,11 +6,11 @@ import {
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
-import { type DeviceStore, deviceCookie } from "./deviceStore.ts";
-
+import { codeAttemptLimit, type DeviceStore, deviceCookie } from "./deviceStore.ts";
 import { pendingChallenges } from "./pendingChallenges.ts";
+import { authenticationRateLimited, type DeviceRequestLimit } from "./rateLimit.ts";
 
-export const ENROLL_OPTIONS = "/api/device-auth/enroll/options";
+const ENROLL_OPTIONS = "/api/device-auth/enroll/options";
 const ENROLL_VERIFY = "/api/device-auth/enroll/verify";
 const SIGN_IN_OPTIONS = "/api/device-auth/sign-in/options";
 const SIGN_IN_VERIFY = "/api/device-auth/sign-in/verify";
@@ -36,14 +36,17 @@ export function deviceAuth(devices: DeviceStore) {
 
   return {
     paths: new Set([ENROLL_OPTIONS, ENROLL_VERIFY, SIGN_IN_OPTIONS, SIGN_IN_VERIFY]),
-    async respond(path: string, email: string, body: unknown, ip: string, limited: () => Response) {
+    enrollmentPaths: new Set([ENROLL_OPTIONS, ENROLL_VERIFY]),
+    async respond(path: string, email: string, body: unknown, { ip, invalid: limitInvalid }: DeviceRequestLimit) {
       const invalid = () => Response.json({ error: "Check the sign-in fields." }, { status: 400, headers: NO_STORE });
       const refused = (error: string) => Response.json({ error }, { status: 401, headers: NO_STORE });
       if (path === ENROLL_OPTIONS) {
         const parsed = DeviceEnrollment.safeParse(body);
-        if (!parsed.success) return invalid();
-        const code = devices.findCode(parsed.data.code);
-        if (!code) return refused("That code is invalid or expired. Get a new one in Settings → Devices.");
+        if (!parsed.success) return limitInvalid(invalid());
+        const code = devices.beginEnrollment(parsed.data.code);
+        if (!code)
+          return limitInvalid(refused("That code is invalid or expired. Get a new one in Settings → Devices."));
+        if (code.limited) return codeAttemptLimit();
         const options = await generateRegistrationOptions({
           rpName: "Chitti",
           rpID,
@@ -60,7 +63,7 @@ export function deviceAuth(devices: DeviceStore) {
           expiresAt: Math.min(code.expiresAt, Date.now() + CHALLENGE_MS),
           enrollment: { hash: code.hash, name: parsed.data.name },
         });
-        return flow ? Response.json({ flow, options }, { headers: NO_STORE }) : limited();
+        return flow ? Response.json({ flow, options }, { headers: NO_STORE }) : authenticationRateLimited(60);
       }
       if (path === SIGN_IN_OPTIONS) {
         const allowCredentials = email ? devices.credentials(email) : undefined;
@@ -72,14 +75,14 @@ export function deviceAuth(devices: DeviceStore) {
           timeout: CHALLENGE_MS,
         });
         const flow = begin(ip, { email, challenge: options.challenge, expiresAt: Date.now() + CHALLENGE_MS });
-        return flow ? Response.json({ flow, options }, { headers: NO_STORE }) : limited();
+        return flow ? Response.json({ flow, options }, { headers: NO_STORE }) : authenticationRateLimited(60);
       }
       const registration = path === ENROLL_VERIFY ? DeviceRegistrationProof.safeParse(body).data : undefined;
       const assertion = path === SIGN_IN_VERIFY ? DeviceAssertionProof.safeParse(body).data : undefined;
       const flow = (registration ?? assertion)?.flow;
-      if (!flow) return invalid();
+      if (!flow) return limitInvalid(invalid());
       const challenge = pending.get(flow);
-      const denied = () => refused("Chitti couldn't verify that passkey. Try again.");
+      const denied = () => limitInvalid(refused("Chitti couldn't verify that passkey. Try again."));
       if (
         !challenge ||
         challenge.email !== email ||

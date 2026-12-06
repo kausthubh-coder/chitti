@@ -37,4 +37,4 @@ A Moodle quiz with the study-group question first (his answer has been "Working 
 
 ## Record
 
-`remember` the data structures and algorithms the workshop used (for example "CSC 316 Workshop 8: hash maps, compression, resizing, linear probing, separate chaining, skip-list buckets"). Exam 2 is November 2.
+Save the data structures and algorithms the workshop used (for example "CSC 316 Workshop 8: hash maps, compression, resizing, linear probing, separate chaining, skip-list buckets"). Exam 2 is November 2.

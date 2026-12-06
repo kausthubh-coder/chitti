@@ -1,5 +1,5 @@
 import { pageOf } from "./markdown.logic.ts";
-import type { CardBlock, CardValues, DynamicCard } from "./protocol.ts";
+import { ApprovedConnectionPath, type CardBlock, type CardValues, type DynamicCard } from "./protocol.ts";
 
 export type CardField = Extract<
   CardBlock,
@@ -158,7 +158,7 @@ export function answerLines(card: DynamicCard, values: CardValues): AnswerLine[]
 }
 
 export function assetPath(botId: string, url: string): string | null {
-  if (/^https?:\/\//i.test(url)) return url;
+  if (/^https?:\/\//i.test(url) || ApprovedConnectionPath.test(url)) return url;
   const page = pageOf(url);
   return page ? `/api/bots/${botId}/page/${encodeURI(page)}` : null;
 }

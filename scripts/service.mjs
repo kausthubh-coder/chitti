@@ -4,6 +4,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { git, PRODUCTION_HOME, PRODUCTION_PORT } from "./checkout.mjs";
+import { withChittiMcp } from "./codexConfig.mjs";
+import { t3McpStatus } from "./t3McpStatus.mjs";
 
 const LABEL = "box.chitti";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -35,6 +37,7 @@ function plist(sha) {
     CHITTI_VERSION: sha,
     CHITTI_HARNESS: "real",
     CHITTI_PUBLIC_URL: "https://chitti.taile36082.ts.net",
+    CHITTI_PUBLIC_ORIGIN: "https://chitti.kausthubh2007.workers.dev",
   };
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -128,8 +131,7 @@ function connectCodingAgents() {
   ]);
   const codexConfig = join(homedir(), ".codex", "config.toml");
   const before = existsSync(codexConfig) ? readFileSync(codexConfig, "utf8") : "";
-  const rest = before.replace(/^\[mcp_servers\.chitti\]\n(?:(?!\[).*\n?)*/m, "").trimEnd();
-  const after = `${rest}${rest ? "\n\n" : ""}[mcp_servers.chitti]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer ${token}" }\nenv_http_headers = { "X-T3-Thread" = "T3CODE_THREAD_ID" }\n`;
+  const after = withChittiMcp(before, url, token);
   if (after !== before) writeFileSync(codexConfig, after);
   console.log(`Claude Code and Codex reach Chitti's CTO at ${url}`);
 }
@@ -213,11 +215,14 @@ else if (command === "serve") serve();
 else if (command === "tunnel") tunnel(arg ?? process.env.CHITTI_PUBLIC_HOST);
 else if (command === "worker-deploy") await deployWorker();
 else if (command === "connect") connectCodingAgents();
-else if (command === "status")
+else if (command === "status") {
+  const tokenPath = join(PRODUCTION_HOME, "t3-mcp-token");
+  const token = existsSync(tokenPath) ? readFileSync(tokenPath, "utf8").trim() : null;
   console.log(
     JSON.stringify(
       {
         health: await health(),
+        t3Mcp: await t3McpStatus(`http://127.0.0.1:${PRODUCTION_PORT}`, token),
         release: existsSync(join(PRODUCTION_HOME, "release"))
           ? readFileSync(join(PRODUCTION_HOME, "release"), "utf8").trim()
           : null,
@@ -227,7 +232,7 @@ else if (command === "status")
       2,
     ),
   );
-else {
+} else {
   console.error(
     "usage: node scripts/service.mjs deploy [ref] | serve | tunnel [public-host] | worker-deploy | connect | status",
   );

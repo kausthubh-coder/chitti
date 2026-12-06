@@ -5,7 +5,6 @@ import { join } from "node:path";
 import type { Bot } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { createCards } from "../cards/cards.ts";
-import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { followUpHandoffs, handoffTools, nudgeText } from "../handoff/handoffTools.ts";
 import { pluginGate } from "../plugins/plugins.ts";
@@ -60,11 +59,6 @@ function team() {
         gate,
         threadTitle: async (threadId) => (threadId === "th-1" ? "Add scores table" : "Other"),
         tell: (botId, text) => told.push({ botId, text }),
-        dispatch: (command) => {
-          const commandId = useId();
-          const result = log.commit(commandId, (state) => decide(state, command, 1, newId));
-          return result.ok ? { commandId, ok: true } : { commandId, ok: false, error: result.error };
-        },
         newId,
       }),
     ],
@@ -142,7 +136,7 @@ test("threads see ask_cto only once CTO is on, and bots never see thread tools",
   log.append({ type: "plugin.set", plugin: "cto", on: true });
   expect(await threadTools("th-1")).toEqual(["ask_cto"]);
   expect(await threadTools(null)).toEqual(["ask_cto", "cto_answer"]);
-  expect(await botTools("potibo---cto")).toEqual(["bot_access"]);
+  expect(await botTools("potibo---cto")).toEqual([]);
   expect(await botTools("school")).toEqual([]);
   log.close();
 });
@@ -165,7 +159,7 @@ test("a krida thread asks the CTO and the answer goes back into that thread", as
     handoff: { id: "h1", with: "t3:th-1", name: "krida thread", role: "helped", answered: false },
   });
 
-  expect(await botTools("potibo---cto")).toEqual(["reply_bot", "bot_access"]);
+  expect(await botTools("potibo---cto")).toEqual(["reply_bot"]);
   expect(
     await botCall("potibo---cto", "reply_bot", { handoff: "h1", answer: "RLS is on, with a read-own-rows policy." }),
   ).toBe("Sent to the krida thread.");
@@ -287,53 +281,5 @@ test("a rule of never turns thread requests away", async () => {
     `Kausthubh's rules don't allow "Take requests from coding threads". Ask him directly.`,
   );
   expect(told).toEqual([]);
-  log.close();
-});
-
-test("the CTO takes access away at once and gives it when he allows giving", async () => {
-  const { log, botCall } = team();
-  log.append({ type: "plugin.set", plugin: "cto", on: true });
-  expect(await botCall("potibo---cto", "bot_access", {})).toBe(
-    "- potibo---cto (Potibo): plugin.cto, github\n- school (school): gmail",
-  );
-  expect(await botCall("potibo---cto", "bot_access", { bot: "school", take: "gmail" })).toBe("Took gmail from school.");
-  expect(log.state().bots.school!.bot.apps).toEqual([]);
-
-  log.append({ type: "rule.set", app: "plugin.cto", group: "send", action: "allow" });
-  expect(await botCall("potibo---cto", "bot_access", { bot: "school", give: "gmail/me@ncsu.edu" })).toBe(
-    "Gave school gmail/me@ncsu.edu.",
-  );
-  expect(log.state().bots.school!.bot.apps).toEqual(["gmail/me@ncsu.edu"]);
-  expect(await botCall("potibo---cto", "bot_access", { bot: "school", give: "plugin.cto" })).toBe(
-    "Potibo is already the CTO. Take CTO off it first.",
-  );
-  log.close();
-});
-
-test("giving access is refused when his rule says never", async () => {
-  const { log, botCall } = team();
-  log.append({ type: "plugin.set", plugin: "cto", on: true });
-  log.append({ type: "rule.set", app: "plugin.cto", group: "send", action: "never" });
-  expect(await botCall("potibo---cto", "bot_access", { bot: "school", give: "supabase" })).toBe(
-    `Kausthubh's rules don't allow "Give a bot more access". Tell him what you wanted to do instead.`,
-  );
-  expect(log.state().bots.school!.bot.apps).toEqual(["gmail"]);
-  log.close();
-});
-
-test("giving access after his approval keeps changes he made while the card was open", async () => {
-  const { log, cards, botCall } = team();
-  log.append({ type: "plugin.set", plugin: "cto", on: true });
-  const giving = botCall("potibo---cto", "bot_access", { bot: "school", give: "supabase" });
-  let card = log.state().bots["potibo---cto"]!.items.findLast((i) => i.kind === "card");
-  for (let i = 0; !card && i < 50; i++) {
-    await Bun.sleep(5);
-    card = log.state().bots["potibo---cto"]!.items.findLast((i) => i.kind === "card");
-  }
-  expect(card).toMatchObject({ card: { type: "approval", title: "Give school access to supabase?" } });
-  log.append({ type: "bot.updated", botId: "school", patch: { apps: ["gmail", "phone.calendar"] } });
-  cards.deliver(card!.id, { type: "approve" });
-  expect(await giving).toBe("Gave school supabase.");
-  expect(log.state().bots.school!.bot.apps).toEqual(["gmail", "phone.calendar", "supabase"]);
   log.close();
 });

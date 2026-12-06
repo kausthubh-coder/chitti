@@ -8,6 +8,7 @@ import { createClient } from "@chitti/core/client";
 import type { ServerMessage } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
+import { reserveTestPort } from "../testFixtures.ts";
 import { REPLAY_LIMIT, startHttp } from "./server.ts";
 import { trustLocal, type WhoIs } from "./whoIs.ts";
 
@@ -24,9 +25,11 @@ function boot(whoIs: WhoIs = trustLocal) {
   const webDist = join(home, "web");
   mkdirSync(join(webDist, "assets"), { recursive: true });
   writeFileSync(join(webDist, "index.html"), "<!doctype html><script src=/assets/index-abc.js></script>");
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const reservation = reserveTestPort();
+  const port = reservation.port;
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses });
+  reservation.stop();
   const server = startHttp({ port, host: "127.0.0.1", webDist, version: "test", chitti, whoIs });
   running.push({ stop: () => server.stop(true), close: () => chitti.close() });
   return { port, webDist, chitti };
@@ -242,6 +245,53 @@ test("health lists a bot the runner is working on even before its turn shows, so
   expect(chitti.log.state().bots.errands!.turn).toBeNull();
   expect((await health()).busy).toEqual(["errands"]);
   chitti.runner.isRunning = isRunning;
+});
+
+test("LegacyClientClearsCard (review): catch-up and live both clear cards for a client without ledger support", async () => {
+  const { port, chitti } = boot();
+  chitti.dispatch("create-writer", { type: "bot.create", id: "writer", about: "", apps: [] });
+  for (const id of ["first", "second"])
+    chitti.log.append({
+      type: "item.added",
+      item: {
+        id,
+        botId: "writer",
+        at: Date.now(),
+        kind: "card",
+        answer: null,
+        card: {
+          type: "blocked",
+          reason: "Confirm the page",
+          screen: "tab",
+          target: null,
+        },
+      },
+    });
+  const seen = chitti.log.state().seq;
+  const answer = (itemId: string) =>
+    chitti.dispatch(`answer-${itemId}`, {
+      type: "card.answer",
+      botId: "writer",
+      itemId,
+      answer: { type: "handled", how: "approved-elsewhere", heldMs: 0 },
+    });
+  expect(answer("first").ok).toBe(true);
+  const app = listen(port, seen);
+  try {
+    await app.ready;
+    expect(answer("second").ok).toBe(true);
+    const events = await app.until(2);
+    const closes = events.flatMap((frame) => {
+      if (frame.type === "snapshot")
+        return frame.state.bots.writer!.items.flatMap((i) => (i.kind === "card" && i.answer ? [i.id] : []));
+      if (frame.type === "event" && frame.event.type === "card.answered") return [frame.event.itemId];
+      if (frame.type === "catchup") return frame.events.flatMap((e) => (e.type === "card.answered" ? [e.itemId] : []));
+      return [];
+    });
+    expect([...new Set(closes)]).toEqual(["first", "second"]);
+  } finally {
+    app.close();
+  }
 });
 
 test("an unauthenticated proxy cannot serve the app when public device sign-in is disabled", async () => {

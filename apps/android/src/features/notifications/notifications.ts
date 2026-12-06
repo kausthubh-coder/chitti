@@ -99,6 +99,10 @@ function onEvents(client: ChittiClient, onCard: (card: ChatItemOf<"card">) => vo
   return client.subscribe(() => {
     const { state } = client.getSnapshot();
     if (state.seq === seq) return;
+    for (const [id, card] of Object.entries(state.cards ?? {})) {
+      if (card.type !== "watch" && card.closedSeq !== null && (firstSnapshot || card.closedSeq > seq))
+        ChittiNotifications?.cancelAlert?.(id);
+    }
     seq = state.seq;
     if (firstSnapshot) {
       firstSnapshot = false;

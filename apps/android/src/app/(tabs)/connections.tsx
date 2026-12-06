@@ -568,6 +568,7 @@ export default function Connections() {
                           label={GROUP_LABELS[g]}
                           where={app.name}
                           current={ruleFor(state, app.key, g)}
+                          askOnly={g === "send"}
                           pick={(a) => getClient().send({ type: "rule.set", app: app.key, group: g, action: a })}
                         />
                         {g === "read" ? <StoppedWatches app={app.key} rule={ruleFor(state, app.key, g)} /> : null}
