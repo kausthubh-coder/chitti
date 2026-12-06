@@ -671,6 +671,7 @@ export const QueuedMessage = z.object({
   answerId: z.string().optional(),
   answerRetry: z.object({ count: z.number().int().positive(), at: z.number() }).optional(),
   answerHarness: z.literal("codex").optional(),
+  answerAcceptedBy: z.array(z.object({ harness: HarnessName, session: z.string().nullable() })).optional(),
   call: z.object({ id: z.string(), itemId: z.string(), typed: z.string().optional() }).optional(),
 });
 export type QueuedMessage = z.infer<typeof QueuedMessage>;
@@ -802,6 +803,7 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("bot.paused"), botId: z.string(), reason: z.string() }),
   z.object({ type: z.literal("bot.resumed"), botId: z.string() }),
   z.object({ type: z.literal("queue.changed"), botId: z.string(), queue: z.array(QueuedMessage) }),
+  z.object({ type: z.literal("manager.notice"), botId: z.string(), shown: z.boolean() }),
   z.object({ type: z.literal("cutoff.changed"), botId: z.string(), tasks: z.array(z.string()) }),
   z.object({ type: z.literal("reports.changed"), botId: z.string(), reports: z.array(z.string()) }),
   z.object({
@@ -1099,6 +1101,7 @@ export type BotState = {
   heardAt?: number;
   paused?: string;
   queue?: QueuedMessage[];
+  managerNotice?: true;
   cutOff?: string[];
   reports?: string[];
   routineRan?: { title: string; at: number };

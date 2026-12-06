@@ -11,13 +11,18 @@ export type UnavailableUntil = Partial<Record<HarnessName, number>>;
 
 type Crew = { manager: "opus" | "astra" | null; workers: readonly WorkerKind[]; retryAt: number | null };
 
-export function limitEndsAt(limits: Limits | null | undefined, now: number): number | null {
+export function knownLimitReset(limits: Limits | null | undefined): number | null {
   if (!limits?.blocked) return null;
   const resets = limits.windows.flatMap((window) =>
     window.usedPercent >= 100 && window.resetsAt !== null ? [window.resetsAt] : [],
   );
   if (limits.resetsAt != null) resets.push(limits.resetsAt);
-  const end = resets.length ? Math.max(...resets) : limits.at + BLOCKED_RETRY_MS;
+  return resets.length ? Math.max(...resets) : null;
+}
+
+export function limitEndsAt(limits: Limits | null | undefined, now: number): number | null {
+  if (!limits?.blocked) return null;
+  const end = knownLimitReset(limits) ?? limits.at + BLOCKED_RETRY_MS;
   return end > now ? end : null;
 }
 

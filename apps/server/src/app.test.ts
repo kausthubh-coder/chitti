@@ -35,8 +35,8 @@ function bootWith<H extends { codex: Heard; claude: Heard }>(
   harnesses: H,
   compactAfterMs?: number,
   holdReportsMs?: number,
+  home = mkdtempSync(join(tmpdir(), "chitti-app-")),
 ) {
-  const home = mkdtempSync(join(tmpdir(), "chitti-app-"));
   const port = 20000 + Math.floor(Math.random() * 20000);
   const chitti = createChitti({
     home,
@@ -454,6 +454,163 @@ test("a limit reported before a failed turn keeps its known reset", async () => 
   await send("Is it fixed?");
   expect(claude.requests).toHaveLength(2);
   expectNoModelNames(chitti.log.state().bots.infra!.items);
+});
+
+test("review: a report steered into a failed manager reaches its replacement", async () => {
+  const now = Date.now();
+  setSystemTime(now);
+  const claude = new RecordingHarness("claude", 5);
+  const codex = new RecordingHarness("codex", 5);
+  const { port, chitti } = bootWith({ claude, codex });
+  const releaseWorker = Promise.withResolvers<void>();
+  const reportSteered = Promise.withResolvers<void>();
+  const firstReset = now + 60_000;
+  codex.limitsValue = null;
+  claude.limitsValue = { ...atLimit("claude"), resetsAt: firstReset, windows: [] };
+  const run = codex.run.bind(codex);
+  codex.run = async (request, emit) => {
+    if (request.text === "read the backup") await releaseWorker.promise;
+    if (request.text.endsWith("Has it finished?")) {
+      emit({ type: "session", session: "astra-review" });
+      releaseWorker.resolve();
+      await reportSteered.promise;
+      setSystemTime(firstReset);
+      return { session: "astra-review", status: "failed", error: "Usage limit" };
+    }
+    return run(request, emit);
+  };
+  codex.steer = async (_session, text) => {
+    if (text.includes('[Sol] On "read the backup"')) {
+      reportSteered.resolve();
+      return true;
+    }
+    return false;
+  };
+  await chitti.runner.refreshLimits();
+  await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
+  await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "work: read the backup" });
+  await fallbackWaitFor(() => chitti.log.state().bots.infra!.items.some((item) => item.kind === "bot"));
+  await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "Has it finished?" });
+  await fallbackWaitFor(() => !chitti.log.state().bots.infra!.turn);
+  expect(claude.heard.filter((text) => text.includes('[Sol] On "read the backup"'))).toHaveLength(1);
+});
+
+test("review: a card answer waits for a manager session that has not accepted it", async () => {
+  const now = Date.now();
+  setSystemTime(now);
+  const claude = new RecordingHarness("claude", 5);
+  const codex = new RecordingHarness("codex", 5);
+  const { port, chitti } = bootWith({ claude, codex });
+  const claudeReset = now + 60_000;
+  const codexReset = now + 120_000;
+  const attempts: { harness: string; id: string; session: string | null }[] = [];
+  for (const harness of [claude, codex]) {
+    const run = harness.run.bind(harness);
+    harness.run = async (request, emit) => {
+      if (!request.answerId) return run(request, emit);
+      attempts.push({ harness: harness.name, id: request.answerId, session: request.session });
+      const resetsAt = harness.name === "claude" ? claudeReset : codexReset;
+      if (Date.now() >= resetsAt) return run(request, emit);
+      if (harness.name === "claude") emit({ type: "accepted" });
+      harness.limitsValue = { ...atLimit(harness.name), windows: [], resetsAt };
+      emit({ type: "limits", limits: harness.limitsValue });
+      return { session: request.session ?? "", status: "failed", error: "Usage limit" };
+    };
+  }
+  await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
+  await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "ask: Which backup? | A, B" });
+  const bot = () => chitti.log.state().bots.infra!;
+  await fallbackWaitFor(() => !bot().turn && bot().items.some((item) => item.kind === "card"));
+  const card = bot().items.find((item) => item.kind === "card")!;
+  const originalSession = bot().sessions.claude!.session;
+  await dispatchOverHttp(port, {
+    type: "card.answer",
+    botId: "infra",
+    itemId: card.id,
+    answer: { type: "option", key: "B" },
+  });
+  await fallbackWaitFor(() => attempts.length === 2 && !bot().turn);
+  setSystemTime(claudeReset);
+  await chitti.runner.refreshLimits();
+  await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "Is the server up?" });
+  await fallbackWaitFor(() => !bot().turn && claude.heard.some((text) => text.includes("Is the server up?")));
+  expect(attempts).toEqual([
+    { harness: "claude", id: `card:${card.id}`, session: originalSession },
+    { harness: "codex", id: `card:${card.id}`, session: null },
+  ]);
+  expect(bot().queue?.map((item) => item.answerId)).toEqual([`card:${card.id}`]);
+  setSystemTime(codexReset);
+  await chitti.runner.refreshLimits();
+  await fallbackWaitFor(() => !bot().turn && !bot().queue?.length);
+  expect(attempts.map(({ harness }) => harness)).toEqual(["claude", "codex", "codex"]);
+});
+
+test("review: a late reset sample replaces the 15-minute fallback", async () => {
+  const now = Date.now();
+  setSystemTime(now);
+  const claude = new RecordingHarness("claude", 5);
+  const codex = new RecordingHarness("codex", 5);
+  const { port, chitti } = bootWith({ claude, codex });
+  const resetsAt = now + 60_000;
+  const run = claude.run.bind(claude);
+  claude.run = (request, emit) =>
+    Date.now() < resetsAt
+      ? Promise.resolve({ session: "", status: "failed", error: "Usage limit" })
+      : run(request, emit);
+  await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
+  await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "Check the server" });
+  await fallbackWaitFor(() => !chitti.log.state().bots.infra!.turn);
+  claude.limitsValue = { ...atLimit("claude"), windows: [], resetsAt };
+  await chitti.runner.refreshLimits();
+  setSystemTime(resetsAt);
+  await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "Is it fixed?" });
+  await fallbackWaitFor(() => !chitti.log.state().bots.infra!.turn);
+  expect(claude.heard.filter((text) => text.endsWith("Is it fixed?"))).toHaveLength(1);
+});
+
+test("review: restarting during a subscription wait preserves the queue and single notice", async () => {
+  const now = Date.now();
+  setSystemTime(now);
+  const first = boot();
+  const resetsAt = now + 500;
+  first.harnesses.claude.limitsValue = atLimit("claude");
+  first.harnesses.codex.limitsValue = { ...atLimit("codex"), windows: [], resetsAt };
+  await first.chitti.runner.refreshLimits();
+  await dispatchOverHttp(first.port, { type: "bot.create", id: "infra", about: "", apps: [] });
+  await dispatchOverHttp(first.port, { type: "chat.send", botId: "infra", text: "Check the server after the wait" });
+  await fallbackWaitFor(() => Boolean(first.chitti.log.state().bots.infra!.queue?.length));
+  const old = running.pop()!;
+  old.stop();
+  await old.close();
+
+  const claude = new RecordingHarness("claude", 5);
+  const codex = new RecordingHarness("codex", 5);
+  const second = bootWith({ claude, codex }, undefined, undefined, first.home);
+  const bot = () => second.chitti.log.state().bots.infra!;
+  expect(claude.requests.map((request) => request.text)).toEqual([]);
+  expect(codex.requests.map((request) => request.text)).toEqual([]);
+  expect(bot().queue).toHaveLength(1);
+  expect(bot().items.filter((item) => item.kind === "bot" && item.harness === null)).toHaveLength(1);
+  setSystemTime(resetsAt);
+  await fallbackWaitFor(() => !bot().queue?.length && !bot().turn);
+  expect(codex.heard.filter((text) => text.endsWith("Check the server after the wait"))).toHaveLength(1);
+  expect(claude.requests.map((request) => request.text)).toEqual([]);
+});
+
+test("review: an Opus fallback worker and its manager are told native Mac work needs to wait", async () => {
+  const claude = new RecordingHarness("claude", 5);
+  const codex = new RecordingHarness("codex", 5);
+  const { port, chitti } = bootWith({ claude, codex });
+  codex.limitsValue = atLimit("codex");
+  await chitti.runner.refreshLimits();
+  await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
+  await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "work: check the Finder window" });
+  await fallbackWaitFor(() => !chitti.log.state().bots.infra!.turn);
+  const job = claude.requests.find((request) => request.text === "check the Finder window");
+  expect(job?.instructions).toContain("You have Chrome. You cannot use native Mac apps.");
+  expect(job?.instructions).toContain("tell the manager it needs to wait for a worker with native Mac access");
+  const manager = claude.requests.find((request) => request.text.includes("work: check the Finder window"));
+  expect(manager?.instructions).toContain("tell Kausthubh that part is waiting for a worker with native Mac access");
 });
 
 test("a question card doesn't hold the turn, and his pick reaches the bot later as a new message", async () => {

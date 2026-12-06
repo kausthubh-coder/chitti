@@ -16,9 +16,11 @@ import type { Harness, Limits, ToolServer, TurnResult } from "../harness/harness
 import type { Leases } from "../leases/leases.ts";
 import { memoryBlock } from "../memory/memory.logic.ts";
 import type { ToolRole } from "../tools/gateway.ts";
+import type { Ledger } from "../usage/ledger.ts";
 import { startReply } from "../usage/timings.logic.ts";
 import {
   BLOCKED_RETRY_MS,
+  knownLimitReset,
   LIMIT_ERROR,
   type LimitsByHarness,
   limitEndsAt,
@@ -60,6 +62,7 @@ export type RunnerDeps = {
   live: (live: Live | { botId: string; itemId: string; text: null }) => void;
   report?: (line: string) => void;
   onLimits?: (limits: Limits) => void;
+  availability?: Pick<Ledger, "availability" | "saveAvailability">;
   compactAfterMs?: number;
   holdReportsMs?: number;
   answerRetryMs?: number;
@@ -71,7 +74,13 @@ const MAX_ANSWER_RETRIES = 2;
 
 type Trail = { add: (step: Step) => void; split: () => void; close: () => void };
 
-type Manager = { harness: HarnessName; session: string | null; controller: AbortController; heardHim?: true };
+type Manager = {
+  harness: HarnessName;
+  session: string | null;
+  controller: AbortController;
+  reports: Set<{ text: string }>;
+  heardHim?: true;
+};
 
 type Worker = {
   id: string;
@@ -111,7 +120,7 @@ type Pause = { waitingFor: Map<string, string>; human: "mac" | "browser" | null;
 
 type WorkerDone = { report: string; status: TurnResult["status"] };
 
-type ManagerWait = { at: number | null; timer: ReturnType<typeof setTimeout> | null; notified: boolean };
+type ManagerWait = { at: number | null; timer: ReturnType<typeof setTimeout> | null };
 
 const clip = (text: string, max = 70) => {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -127,7 +136,13 @@ export function createRunner(deps: RunnerDeps) {
   const unavailableUntil: UnavailableUntil = {};
   const astraSessions = new Map<string, string>();
   const available = Object.keys(harnesses) as HarnessName[];
-  const crew = (now = Date.now()) => selectCrew(limits, unavailableUntil, available, now);
+  for (const harness of available) {
+    const saved = deps.availability?.availability(harness);
+    if (!saved) continue;
+    limits[harness] = saved.limits;
+    if (saved.until !== null) unavailableUntil[harness] = saved.until;
+  }
+  const crew = (now = Date.now(), installed = available) => selectCrew(limits, unavailableUntil, installed, now);
   const paused = new Map<string, Pause>();
   const sideThreads = new Map<string, Map<string, string>>();
   const holdTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -171,7 +186,13 @@ export function createRunner(deps: RunnerDeps) {
     if (at >= 0) setCutOff(botId, tasks.toSpliced(at, 1));
   }
 
-  async function send(botId: string, message: Message, itemId: string | null = null, images: string[] = []) {
+  async function send(
+    botId: string,
+    message: Message,
+    itemId: string | null = null,
+    images: string[] = [],
+    workerReport = false,
+  ) {
     const compaction = compacting.get(botId);
     if (compaction) {
       compaction.controller.abort();
@@ -185,14 +206,17 @@ export function createRunner(deps: RunnerDeps) {
     if (manager) {
       if (typeof message !== "string") return;
       const text = message;
-      const steered =
+      const canSteer =
         !manager.controller.signal.aborted &&
         manager.session &&
-        crew().workers.includes(manager.harness === "codex" ? "sol" : "opus")
-          ? await harnesses[manager.harness]!.steer(manager.session, text, images)
-          : false;
+        crew().workers.includes(manager.harness === "codex" ? "sol" : "opus");
+      const report = workerReport && canSteer ? { text } : null;
+      if (report) manager.reports.add(report);
+      const steered = canSteer
+        ? await harnesses[manager.harness]!.steer(manager.session!, text, images).catch(() => false)
+        : false;
       if (steered) manager.heardHim = true;
-      if (!steered) {
+      if (!steered && (!report || manager.reports.delete(report))) {
         queue(botId, text, itemId, images);
         drain(botId);
       }
@@ -219,6 +243,25 @@ export function createRunner(deps: RunnerDeps) {
     } else setQueue(botId, queue);
   }
 
+  function managerSession(botId: string, harness: HarnessName): string | null {
+    return harness === "codex"
+      ? (astraSessions.get(botId) ?? null)
+      : (log.state().bots[botId]?.sessions.claude?.session ?? null);
+  }
+
+  function crewForAnswer(botId: string, answer: QueuedMessage | undefined, now: number) {
+    if (!answer?.answerAcceptedBy && !answer?.answerHarness) return crew(now);
+    return crew(
+      now,
+      available.filter(
+        (harness) =>
+          !answer.answerAcceptedBy?.some(
+            (entry) => entry.harness === harness && entry.session === managerSession(botId, harness),
+          ) && !(answer.answerHarness && harness === "claude"),
+      ),
+    );
+  }
+
   function drain(botId: string) {
     if (closed || deliveringOnCall.has(botId)) return;
     clearTimeout(answerRetries.get(botId));
@@ -230,7 +273,11 @@ export function createRunner(deps: RunnerDeps) {
     }
     const waiting = queued(botId);
     const now = Date.now();
-    const ready = waiting.findIndex((message) => (message.answerRetry?.at ?? 0) <= now);
+    const selected = crew(now);
+    const ready = waiting.findIndex(
+      (message) =>
+        (message.answerRetry?.at ?? 0) <= now && (message.call || crewForAnswer(botId, message, now).manager),
+    );
     const next = paused.has(botId) || ready < 0 ? undefined : waiting[ready];
     const answerId = next?.answerId;
     if (answerId && next.call && deps.deliverOnCall) {
@@ -261,30 +308,31 @@ export function createRunner(deps: RunnerDeps) {
     }
     if (busy.get(botId)?.manager) return;
     const signal = paused.has(botId) ? undefined : deferredSignals.get(botId);
-    if (!next && !signal) {
-      if (!paused.has(botId)) clearManagerWait(botId);
+    if ((!next && !signal) || !selected.manager) {
       settle(botId);
       if (!paused.has(botId)) {
+        const due = waiting.filter((message) => (message.answerRetry?.at ?? 0) <= now);
         const retryAt = waiting.reduce(
-          (earliest, message) => Math.min(earliest, message.answerRetry?.at ?? Infinity),
-          Infinity,
+          (earliest, message) => {
+            const delayed = message.answerRetry?.at ?? 0;
+            const at = delayed > now ? delayed : (crewForAnswer(botId, message, now).retryAt ?? Infinity);
+            return Math.min(earliest, at);
+          },
+          signal ? (selected.retryAt ?? Infinity) : Infinity,
         );
-        if (retryAt < Infinity)
+        if (due.length || signal) {
+          waitForManager(
+            botId,
+            retryAt < Infinity ? retryAt : null,
+            due.some((message) => message.itemId !== null),
+          );
+        } else if (retryAt < Infinity) {
           answerRetries.set(
             botId,
             setTimeout(() => drain(botId), Math.max(0, retryAt - Date.now())),
           );
+        } else clearManagerWait(botId);
       }
-      return;
-    }
-    const selected = crew(now);
-    if (!selected.manager) {
-      settle(botId);
-      waitForManager(
-        botId,
-        selected.retryAt,
-        waiting.some((message) => message.itemId !== null),
-      );
       return;
     }
     const wait = managerWaits.get(botId);
@@ -311,17 +359,20 @@ export function createRunner(deps: RunnerDeps) {
     const wait = managerWaits.get(botId);
     if (wait?.timer) clearTimeout(wait.timer);
     managerWaits.delete(botId);
+    if (log.state().bots[botId]?.managerNotice) log.append({ type: "manager.notice", botId, shown: false });
   }
 
   function waitForManager(botId: string, retryAt: number | null, notify: boolean) {
-    const wait = managerWaits.get(botId) ?? { at: null, timer: null, notified: false };
+    const wait = managerWaits.get(botId) ?? { at: null, timer: null };
     managerWaits.set(botId, wait);
-    if (notify && !wait.notified) {
-      wait.notified = true;
-      log.append({
-        type: "item.added",
-        item: { kind: "bot", id: deps.newId(), botId, at: Date.now(), text: unavailable(retryAt), harness: null },
-      });
+    if (notify && !log.state().bots[botId]?.managerNotice) {
+      log.append(
+        {
+          type: "item.added",
+          item: { kind: "bot", id: deps.newId(), botId, at: Date.now(), text: unavailable(retryAt), harness: null },
+        },
+        { type: "manager.notice", botId, shown: true },
+      );
     }
     if (wait.timer && wait.at === retryAt) return;
     if (wait.timer) clearTimeout(wait.timer);
@@ -484,6 +535,9 @@ export function createRunner(deps: RunnerDeps) {
 
   function recordLimits(fresh: Limits) {
     limits[fresh.harness] = fresh;
+    const reset = knownLimitReset(fresh);
+    if (reset !== null) unavailableUntil[fresh.harness] = reset;
+    deps.availability?.saveAvailability(fresh.harness, fresh, unavailableUntil[fresh.harness] ?? null);
     deps.onLimits?.(fresh);
     for (const botId of managerWaits.keys()) drain(botId);
   }
@@ -492,8 +546,13 @@ export function createRunner(deps: RunnerDeps) {
     const now = Date.now();
     const previous = limits[harness];
     const blocked = { ...previous, harness, windows: previous?.windows ?? [], blocked: true, at: now };
-    unavailableUntil[harness] = limitEndsAt(blocked, now) ?? now + BLOCKED_RETRY_MS;
     limits[harness] = blocked;
+    setUnavailableUntil(harness, limitEndsAt(blocked, now) ?? now + BLOCKED_RETRY_MS);
+  }
+
+  function setUnavailableUntil(harness: HarnessName, until: number) {
+    unavailableUntil[harness] = until;
+    deps.availability?.saveAvailability(harness, limits[harness] ?? null, until);
   }
 
   async function runManager(
@@ -512,7 +571,7 @@ export function createRunner(deps: RunnerDeps) {
     const nowAtStart = Date.now();
     const startedAt = performance.now();
     const pendingAnswer = answerId ? queued(botId).find((entry) => entry.answerId === answerId) : undefined;
-    const selected = crew(nowAtStart);
+    const selected = crewForAnswer(botId, pendingAnswer, nowAtStart);
     const releaseReservation = () => {
       const b = busy.get(botId);
       if (reserved && b?.manager === reserved) b.manager = null;
@@ -528,12 +587,7 @@ export function createRunner(deps: RunnerDeps) {
       return "deferred";
     }
     const harness = selected.manager === "astra" ? "codex" : "claude";
-    const previous = s.sessions[harness];
-    const session = fresh
-      ? null
-      : harness === "codex"
-        ? (astraSessions.get(botId) ?? null)
-        : (previous?.session ?? null);
+    const session = fresh ? null : managerSession(botId, harness);
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const earlier = s.items.filter((i) => i.id !== itemId);
     const source = itemId ? s.items.findLast((item) => item.id === itemId && item.kind === "user") : null;
@@ -567,6 +621,7 @@ export function createRunner(deps: RunnerDeps) {
       harness,
       session,
       controller: reserved?.controller ?? new AbortController(),
+      reports: new Set(),
     };
     b.manager = manager;
     let accepted = false;
@@ -603,7 +658,7 @@ export function createRunner(deps: RunnerDeps) {
           text +
           note +
           (retrying
-            ? `\n${pendingAnswer?.answerHarness && harness === "codex" ? "Claude stopped during this request." : "The previous attempt may have started this request."} Check chat_history and the current state before continuing. Do not repeat actions that already succeeded.`
+            ? `\n${harness === "codex" && (pendingAnswer?.answerHarness || pendingAnswer?.answerAcceptedBy?.some((entry) => entry.harness === "claude")) ? "Claude stopped during this request." : "The previous attempt may have started this request."} Check chat_history and the current state before continuing. Do not repeat actions that already succeeded.`
             : ""),
         ...(harness === "codex" ? { model: "gpt-6-astra" } : {}),
         images,
@@ -693,9 +748,11 @@ export function createRunner(deps: RunnerDeps) {
       return;
     }
     if (manager.controller.signal.aborted || closed) return;
+    for (const report of manager.reports) queue(botId, report.text, null, []);
+    manager.reports.clear();
     const retry = (newSession: boolean, continueRequest: boolean) => {
       signalTurn?.putBack(true);
-      const reservation: Manager = { harness, session: null, controller: new AbortController() };
+      const reservation: Manager = { harness, session: null, controller: new AbortController(), reports: new Set() };
       b.manager = reservation;
       return runManager(botId, message, itemId, images, newSession, continueRequest, reply, answerId, reservation);
     };
@@ -709,19 +766,18 @@ export function createRunner(deps: RunnerDeps) {
     const canSwitchFromClaude = harness === "claude" && selected.workers.includes("sol");
     if (limited || temporary || canSwitchFromClaude) {
       if (limited) markLimited(harness);
-      else unavailableUntil[harness] = Date.now() + BLOCKED_RETRY_MS;
+      else setUnavailableUntil(harness, Date.now() + BLOCKED_RETRY_MS);
       deps.report?.(`${botId}: ${harness} manager unavailable (${result.error ?? "unknown error"})`);
       if (pendingAnswer) {
         const waiting = queued(botId).filter((entry) => entry.answerId !== answerId);
-        const { answerHarness: _answerHarness, ...answer } = pendingAnswer;
-        setQueue(botId, [
-          {
-            ...answer,
-            resume: true,
-            ...(harness === "claude" && answerAccepted ? { answerHarness: "codex" as const } : {}),
-          },
-          ...waiting,
-        ]);
+        const answer = { ...pendingAnswer, resume: true as const };
+        if (answerAccepted) {
+          answer.answerAcceptedBy = [
+            ...(answer.answerAcceptedBy ?? []),
+            { harness, session: manager.session ?? (result.session || null) },
+          ];
+        }
+        setQueue(botId, [answer, ...waiting]);
       }
       return retry(false, true);
     }
@@ -900,7 +956,7 @@ export function createRunner(deps: RunnerDeps) {
 
   function deliverReports(botId: string, note = ""): boolean {
     if (paused.has(botId) || !held(botId).length) return false;
-    send(botId, takeReports(botId) + note);
+    send(botId, takeReports(botId) + note, null, [], true);
     return true;
   }
 
@@ -1113,7 +1169,8 @@ export function createRunner(deps: RunnerDeps) {
       closed = true;
       for (const timer of answerRetries.values()) clearTimeout(timer);
       answerRetries.clear();
-      for (const botId of managerWaits.keys()) clearManagerWait(botId);
+      for (const wait of managerWaits.values()) if (wait.timer) clearTimeout(wait.timer);
+      managerWaits.clear();
       deferredSignals.clear();
       for (const timer of idleTimers.values()) clearTimeout(timer);
       idleTimers.clear();

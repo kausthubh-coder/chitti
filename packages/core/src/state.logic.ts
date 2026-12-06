@@ -507,6 +507,10 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       const { queue: _queue, ...rest } = s;
       return event.queue.length ? { ...rest, queue: event.queue } : rest;
     }
+    case "manager.notice": {
+      const { managerNotice: _notice, ...rest } = s;
+      return event.shown ? { ...rest, managerNotice: true } : rest;
+    }
     case "cutoff.changed": {
       const { cutOff: _cutOff, ...rest } = s;
       return event.tasks.length ? { ...rest, cutOff: event.tasks } : rest;
