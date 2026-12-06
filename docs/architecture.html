@@ -465,6 +465,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h3 id="s7-1"><span class="n">7.1</span>Rules</h3>
 <ul class="rules">
 <li>Payments and submissions always wait for an approval card. A composed card is never an approval.</li>
+<li>Account calls that send, post, pay, submit or run general-purpose code always ask. If Executor pauses for confirmation, the card shows its request. Chitti sends the answer for that call only.</li>
+<li>Provider failures return a tool error and appear as failed in account activity. Chitti tells the bot when an account needs signing in again.</li>
 <li>A card shows the thing itself when it can: the email (from, to, subject, body) or the pull request (repo, branches, lines, checks).</li>
 <li>IF you approve a Gmail draft, THEN Chitti reads it again and refuses the send if anything changed since you saw it, Bcc included.</li>
 <li>A composed card has up to 12 blocks: text, facts, table, stats, bars, image, links, and answer blocks (choice, text, number, date, rating, toggle). Blocks are data, never HTML.</li>

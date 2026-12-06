@@ -1,4 +1,4 @@
-import type { AppState, RuleAction, ToolGroup } from "./protocol.ts";
+import type { ApprovalCard, AppState, RuleAction, ToolGroup } from "./protocol.ts";
 
 const DELETE_WORDS = new Set([
   "delete",
@@ -19,10 +19,6 @@ const SEND_WORDS = new Set([
   "publish",
   "invite",
   "share",
-  "pay",
-  "purchase",
-  "charge",
-  "submit",
   "merge",
   "deploy",
   "transfer",
@@ -45,6 +41,9 @@ const READ_WORDS = new Set([
   "describe",
 ]);
 const SHARING_RESOURCES = new Set(["acl", "permissions", "permission"]);
+const CODE_WORDS = new Set(["exec", "execute", "eval"]);
+const PAYMENT_VERBS = new Set(["pay", "purchase", "charge"]);
+const PAYMENT_INTENT_VERBS = new Set(["create", "confirm", "capture"]);
 
 function words(segment: string) {
   return segment
@@ -54,10 +53,26 @@ function words(segment: string) {
     .filter(Boolean);
 }
 
+export function accountApprovalAction(tool: string): ApprovalCard["action"] {
+  const method = tool.split(".").at(-1) ?? "";
+  const verbs = words(method);
+  if (verbs.some((word) => PAYMENT_VERBS.has(word))) return "pay";
+  if (verbs.includes("payment") && verbs.includes("intent") && verbs.some((word) => PAYMENT_INTENT_VERBS.has(word)))
+    return "pay";
+  if (
+    verbs.includes("submit") ||
+    verbs.some((word) => CODE_WORDS.has(word)) ||
+    (verbs.includes("run") && (verbs.length === 1 || verbs.includes("code") || verbs.includes("script")))
+  )
+    return "submit";
+  return "other";
+}
+
 export function toolGroup(tool: string): ToolGroup {
   const segments = tool.split(".");
   const verbs = words(segments.at(-1) ?? "");
   const resource = (segments.at(-2) ?? "").toLowerCase();
+  if (accountApprovalAction(tool) !== "other") return "send";
   if (verbs.some((w) => DELETE_WORDS.has(w))) return "delete";
   if (verbs.some((w) => SEND_WORDS.has(w))) return "send";
   const reads = verbs.some((w) => READ_WORDS.has(w));
@@ -75,11 +90,12 @@ export const DEFAULT_RULES: Record<ToolGroup, RuleAction> = {
 export const GROUP_LABELS: Record<ToolGroup, string> = {
   read: "Read and search",
   write: "Draft, edit and label",
-  send: "Send, post and pay",
+  send: "Send, post, pay, submit or run code",
   delete: "Delete",
 };
 
 export function ruleFor(state: Pick<AppState, "rules">, app: string, group: ToolGroup): RuleAction {
+  if (group === "send") return "ask";
   return state.rules[`${app}:${group}`] ?? DEFAULT_RULES[group];
 }
 

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { z } from "zod";
 
 export type AuthMethod = {
   kind: string;
@@ -28,7 +29,29 @@ export type Connection = {
   lastHealth: { status: string } | null;
 };
 export type ExecutorTool = { address: string; integration: string; name: string; description: string | null };
-export type CallResult = { status: "completed" | "paused"; text: string; isError: boolean; executionId: string | null };
+export type CallResult =
+  | { status: "completed"; text: string; isError: boolean; executionId: null; providerError?: ProviderError }
+  | { status: "paused"; text: string; isError: false; executionId: string | null; approval: string | null };
+
+const ProviderError = z.object({ code: z.string().optional(), status: z.number().optional() });
+const ProviderFailure = z.object({
+  ok: z.literal(false),
+  error: ProviderError.catch({}),
+});
+type ProviderError = z.infer<typeof ProviderError>;
+
+const Confirmation = z.object({
+  kind: z.literal("form"),
+  message: z.string().trim().min(1),
+  requestedSchema: z.record(z.string(), z.unknown()).optional(),
+});
+
+type ExecutionResponse = {
+  status: "completed" | "paused";
+  text: string;
+  isError?: boolean;
+  structured?: { executionId?: string; interaction?: unknown; result?: unknown };
+};
 
 export interface Executor {
   readonly consoleUrl: string | null;
@@ -64,29 +87,42 @@ export function executorFromSecrets(secretsDir: string): Executor | null {
 }
 
 export function httpExecutor(base: string, key: string, consoleUrl: string | null): Executor {
-  const api = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
+  const api = async <T>(path: string, init: RequestInit = {}, gone?: string): Promise<T> => {
     const res = await fetch(`${base.replace(/\/$/, "")}/api${path}`, {
       ...init,
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json", ...(init.headers ?? {}) },
       signal: AbortSignal.timeout(60_000),
     });
     if (!res.ok) {
+      if (res.status === 410 && gone) throw new Error(gone);
       const body = (await res.json().catch(() => null)) as { message?: unknown } | null;
       throw new Error(typeof body?.message === "string" ? body.message : `Executor answered ${res.status} for ${path}`);
     }
     return (await res.json()) as T;
   };
-  const toResult = (r: {
-    status: "completed" | "paused";
-    text: string;
-    isError?: boolean;
-    structured?: { executionId?: string };
-  }): CallResult => ({
-    status: r.status,
-    text: r.text,
-    isError: Boolean(r.isError),
-    executionId: r.structured?.executionId ?? null,
-  });
+  const toResult = (r: ExecutionResponse): CallResult => {
+    if (r.status === "paused") {
+      const interaction = Confirmation.safeParse(r.structured?.interaction);
+      return {
+        status: "paused",
+        text: r.text,
+        isError: false,
+        executionId: r.structured?.executionId ?? null,
+        approval:
+          interaction.success && !Object.keys(interaction.data.requestedSchema ?? {}).length
+            ? interaction.data.message
+            : null,
+      };
+    }
+    const failure = ProviderFailure.safeParse(r.structured?.result);
+    return {
+      status: "completed",
+      text: r.text,
+      isError: Boolean(r.isError) || failure.success,
+      executionId: null,
+      ...(failure.success ? { providerError: failure.data.error } : {}),
+    };
+  };
   const probe = (url: string) =>
     api<OAuthProbe>("/oauth/probe", { method: "POST", body: JSON.stringify({ url }) }).catch(() => null);
   return {
@@ -194,10 +230,11 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
     },
     async resume(executionId, action) {
       return toResult(
-        await api(`/executions/${encodeURIComponent(executionId)}/resume`, {
-          method: "POST",
-          body: JSON.stringify({ action }),
-        }),
+        await api(
+          `/executions/${encodeURIComponent(executionId)}/resume`,
+          { method: "POST", body: JSON.stringify({ action }) },
+          "Executor's approval expired. Ask Kausthubh to try again.",
+        ),
       );
     },
   };
