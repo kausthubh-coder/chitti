@@ -147,9 +147,38 @@ function serve() {
   console.log(out.join("\n"));
 }
 
+function tunnel(host) {
+  const hostname = host?.trim().toLowerCase();
+  const team = process.env.CHITTI_ACCESS_TEAM?.trim().toLowerCase();
+  const audience = process.env.CHITTI_ACCESS_AUD?.trim();
+  if (!hostname || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(hostname)) {
+    console.error("usage: node scripts/service.mjs tunnel <public-host> (or set CHITTI_PUBLIC_HOST)");
+    process.exit(2);
+  }
+  if (!team || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(team) || !audience) {
+    console.error("Set CHITTI_ACCESS_TEAM to the team name and CHITTI_ACCESS_AUD to the Access app's Audience tag.");
+    process.exit(2);
+  }
+  console.error(
+    "Use one identity provider on the Access app. Turn off email one-time PIN and set a short session duration (one hour or less).\nKeep production locked until Chitti device login ships. Bots can read email PINs from Gmail.",
+  );
+  console.log(`ingress:
+  - hostname: ${JSON.stringify(hostname)}
+    service: http://127.0.0.1:${PRODUCTION_PORT}
+    originRequest:
+      httpHostHeader: ${JSON.stringify(hostname)}
+      access:
+        required: true
+        teamName: ${JSON.stringify(team)}
+        audTag:
+          - ${JSON.stringify(audience)}
+  - service: http_status:404`);
+}
+
 const [command, arg] = process.argv.slice(2);
 if (command === "deploy") await deploy(arg && arg !== "--now" ? arg : "origin/main", process.argv.includes("--now"));
 else if (command === "serve") serve();
+else if (command === "tunnel") tunnel(arg ?? process.env.CHITTI_PUBLIC_HOST);
 else if (command === "connect") connectCodingAgents();
 else if (command === "status")
   console.log(
@@ -166,6 +195,6 @@ else if (command === "status")
     ),
   );
 else {
-  console.error("usage: node scripts/service.mjs deploy [ref] | serve | connect | status");
+  console.error("usage: node scripts/service.mjs deploy [ref] | serve | tunnel [public-host] | connect | status");
   process.exit(2);
 }

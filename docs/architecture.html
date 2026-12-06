@@ -258,6 +258,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Wire messages are Zod schemas in <code>packages/core/src/protocol.ts</code>. Old logs must always replay.</li>
 <li><span class="if">LOGIN</span> Tailscale adds a <code>tailscale-user-login</code> header, and the server trusts it. Only Tailscale's own proxy counts as you. The server checks that the connection comes from the root <code>tailscaled</code> process (<code>http/whoIs.ts</code>). A program on the Mac gets 403, even with a forged header. Dev trusts localhost only with <code>CHITTI_TRUST_LOCAL=1</code>, and production refuses to start with it.
 </li>
+<li>Cloudflare Access is an optional second login for the web app. On the configured public hostname, Chitti accepts a <code>Cf-Access-Jwt-Assertion</code> header over a loopback connection. It verifies the RS256 signature against the team's published keys and checks the issuer, audience, token dates and email allow list. Tailscale still uses its own identity check.</li>
 </ul>
 <p class="change"><b>Change it:</b> <code>packages/core/src/protocol.ts</code>, <code>state.logic.ts</code>, <code>commands/commands.logic.ts</code>, <code>events/eventLog.ts</code>, <code>http/server.ts</code>, <code>app.ts</code>.</p>
 
@@ -992,6 +993,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>Composed card blocks</td><td><code>DynamicCard</code> in <code>protocol.ts</code>, <code>dynamicCard.logic.ts</code>, <code>features/chat/DynamicCard.tsx</code></td></tr>
 <tr><td>What a restart does</td><td><code>RESUME_AFTER_RESTART</code>, <code>WAITING_CARDS</code> in <code>app.ts</code></td></tr>
 <tr><td>Memory size, ranking, refusals</td><td><code>memory/memory.logic.ts</code></td></tr>
+<tr><td>How the phone and laptop sign in to Chitti</td><td><code>apps/server/src/config.ts</code>, <code>http/whoIs.ts</code>, <code>http/server.ts</code>. See <a href="#access-login">Cloudflare Access login</a>.</td></tr>
 <tr><td>Sign-in matching and permissions</td><td><code>logins/hosts.logic.ts</code>, <code>packages/core/src/rules.logic.ts</code></td></tr>
 <tr><td>Phone actions</td><td><code>PHONE_PLUGINS</code> in <code>packages/core/src/phone.logic.ts</code>, <code>PhoneActions.kt</code></td></tr>
 <tr><td>What a signal matches, the batch window and the hourly cap</td><td><code>packages/core/src/signals.logic.ts</code></td></tr>
@@ -1006,6 +1008,12 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>The state charts</td><td><code>docs/statecharts/</code>: one model per flow, and its README for the commands</td></tr>
 <tr><td>The look</td><td><code>docs/design/lab.html</code> first, then <code>apps/web/src/ui/</code></td></tr>
 </tbody></table></div>
+
+<h3 id="access-login">Cloudflare Access login</h3>
+<p>Set <code>CHITTI_ACCESS_TEAM</code> to the team name in <code>&lt;team&gt;.cloudflareaccess.com</code>, <code>CHITTI_ACCESS_AUD</code> to the Access application's Audience tag, <code>CHITTI_ACCESS_EMAILS</code> to a comma-separated list of allowed email addresses, and <code>CHITTI_PUBLIC_HOST</code> to the public hostname. Set all four together. Keep the server on <code>127.0.0.1</code> and turn off <code>CHITTI_TRUST_LOCAL</code>. To disable Access in Chitti, remove all four settings.</p>
+<p>Export <code>CHITTI_ACCESS_TEAM</code> and <code>CHITTI_ACCESS_AUD</code>, then run <code>node scripts/service.mjs tunnel chitti.example.com</code> to print the ingress section for a locally managed tunnel. The rule makes <code>cloudflared</code> verify the assertion for that team and Audience tag. Use the same hostname for the Access application, the public route and the origin's <code>Host</code> header. Attach an Access Allow policy for the same identities before publishing the route.</p>
+<p>Configure the Access app with one identity provider, email one-time PIN off, and a short session duration of one hour or less. Bots can read email PINs from Gmail, so keep production locked until Chitti device login ships. Leave <code>CHITTI_ACCESS_ALLOW_PRODUCTION</code> unset for this pilot.</p>
+<p>The public hostname refuses MCP, internal health, Kriyan setup and callback, and browser CDP. Browser writes and WebSocket upgrades require the configured HTTPS origin. Each Access WebSocket closes with code <code>4401</code> at the token's expiry or after one hour, whichever comes first. The client authenticates again on reconnect. HTTP JWT validation allows 30 seconds of clock skew. The native Android app continues to use Tailscale in this phase.</p>
 
 <!-- 19 -->
 <h2 id="s19"><span class="n">19</span>How this page was checked</h2>
