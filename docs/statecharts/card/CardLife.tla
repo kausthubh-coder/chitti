@@ -1,135 +1,220 @@
 ---- MODULE CardLife ----
-\* One card. Mirrors apps/server/src/cards/cards.ts (ask, release, deliver), the card.answer,
-\* turn.stop, screen.take and screen.give cases (closeHeldCards) and the startup loop in apps/server/src/app.ts,
-\* endedCards() in packages/core/src/state.logic.ts, and the draft re-read in connections/gatewayTools.ts.
-\* kind: "wait" is a blocked or sign-in card, its tool call waits.
-\*       "gate" is an approval through cards.ask (send mail, plugin rule on Ask), its tool call waits too.
-\*       "later" is ask_question, show_card with answer blocks, or request_approval; the tool returns at once.
-\* cards.ask marks the card item waits: true, so "wait" and "gate" cards carry it and "later" cards don't.
-\* approved records that you pressed Approve on this card.
-\* older is an earlier copy of this "later" card: the bot asked the same thing again, so endedCards() closes it.
-VARIABLES kind, status, waiter, hold, draftChanged, outcome, approved, older
+EXTENDS Naturals
+\* One card in the card ledger (docs/design/card-ledger.md). Every closer calls closeCard(), which commits
+\* `close:<itemId>`, checks the card is still open, and appends one card.closed with a status and a reason.
+\* The card's waiter is written in the log when it is posted and changed only by events, so one router reads it.
+\*
+\* kind: "wait" is a blocked or sign-in card; its tool call waits (waiter "tool").
+\*       "gate" is an approval through cards.ask (send mail, plugin rule on Ask); its tool call waits too.
+\*       "later" is ask_question, show_card with answer blocks, or request_approval; the bot hears the answer
+\*       as a message (waiter "message").
+\* status: the ledger's CardStatus. "none" means not posted yet.
+\* waiter: who the ledger says waits on the answer. live: the tool call's promise is alive in this process
+\*         (a restart loses it). hold: the take-over holding this card, from takeover.started in the log.
+\* closes: card.closed events written for this card. told: times the waiter heard this card's outcome.
+\* queued: the answer sits in the bot's durable queue (queue.changed in the same commit as card.closed).
+\* older: an earlier copy of this "later" card that the bot asked again. typed: he answered by typing.
+\* reply: what the phone shows after he answers from a notification; "lost" means the HTTP response was lost.
+VARIABLES kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, typed, reply
 
-vars == <<kind, status, waiter, hold, draftChanged, outcome, approved, older>>
+vars == <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, typed, reply>>
+
+Closed == {"answered", "expired", "superseded", "withdrawn"}
 
 Init ==
-  /\ kind = "none" /\ status = "none" /\ waiter = FALSE /\ hold = "no"
-  /\ draftChanged = FALSE /\ outcome = "none" /\ approved = FALSE /\ older = "none"
+  /\ kind = "none" /\ status = "none" /\ waiter = "none" /\ live = FALSE /\ hold = "no"
+  /\ closes = 0 /\ told = 0 /\ queued = FALSE
+  /\ draftChanged = FALSE /\ outcome = "none" /\ approved = FALSE /\ older = "none" /\ typed = FALSE
+  /\ reply = "none"
+
+\* closeCard(): one card.closed, only while the card is open.
+Close(to) ==
+  /\ status = "open"
+  /\ status' = to /\ closes' = closes + 1
+
+\* The router reads the waiter the ledger names. A live tool call gets the outcome as its return value;
+\* a message waiter gets it in the bot's durable queue, written in the same commit as the close.
+Route(heard) ==
+  IF waiter = "tool"
+    THEN /\ told' = IF live /\ heard THEN told + 1 ELSE told
+         /\ UNCHANGED queued
+    ELSE IF waiter = "message" /\ heard
+      THEN queued' = TRUE /\ UNCHANGED told
+      ELSE UNCHANGED <<told, queued>>
 
 BotPostsWaitingCard ==
   /\ status = "none"
-  /\ kind' = "wait" /\ status' = "open" /\ waiter' = TRUE
-  /\ UNCHANGED <<hold, draftChanged, outcome, approved, older>>
+  /\ kind' = "wait" /\ status' = "open" /\ waiter' = "tool" /\ live' = TRUE
+  /\ UNCHANGED <<hold, closes, told, queued, draftChanged, outcome, approved, older, typed, reply>>
 
 BotAsksToSend ==
   /\ status = "none"
-  /\ kind' = "gate" /\ status' = "open" /\ waiter' = TRUE
-  /\ UNCHANGED <<hold, draftChanged, outcome, approved, older>>
+  /\ kind' = "gate" /\ status' = "open" /\ waiter' = "tool" /\ live' = TRUE
+  /\ UNCHANGED <<hold, closes, told, queued, draftChanged, outcome, approved, older, typed, reply>>
 
 BotPostsLaterCard ==
   /\ status = "none"
-  /\ kind' = "later" /\ status' = "open" /\ waiter' = FALSE
-  /\ UNCHANGED <<hold, draftChanged, outcome, approved, older>>
+  /\ kind' = "later" /\ status' = "open" /\ waiter' = "message" /\ live' = FALSE
+  /\ UNCHANGED <<hold, closes, told, queued, draftChanged, outcome, approved, older, typed, reply>>
 
 DraftChanges ==
-  /\ kind = "gate" /\ status = "open" /\ waiter /\ ~draftChanged
+  /\ kind = "gate" /\ status = "open" /\ live /\ ~draftChanged
   /\ draftChanged' = TRUE
-  /\ UNCHANGED <<kind, status, waiter, hold, outcome, approved, older>>
+  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, outcome, approved, older, typed, reply>>
+
+\* His answer, from the web, the app or a notification action: card.answer with status "answered".
+Approve ==
+  /\ Close("answered") /\ Route(TRUE) /\ live' = FALSE
+  /\ outcome' = IF waiter = "tool" /\ live THEN IF draftChanged THEN "refused" ELSE "sent" ELSE "told"
+  /\ approved' = TRUE
+
+Answer ==
+  /\ Close("answered") /\ Route(TRUE) /\ live' = FALSE
+  /\ outcome' = "told"
+  /\ UNCHANGED approved
 
 YouApprove ==
   /\ status = "open" /\ kind = "gate" /\ hold = "no"
-  /\ status' = "answered" /\ waiter' = FALSE
-  /\ outcome' = IF ~waiter THEN "told" ELSE IF draftChanged THEN "refused" ELSE "sent"
-  /\ approved' = TRUE
-  /\ UNCHANGED <<kind, hold, draftChanged, older>>
+  /\ Approve
+  /\ UNCHANGED <<kind, waiter, hold, draftChanged, older, typed, reply>>
 
 YouAnswer ==
   /\ status = "open" /\ kind \in {"wait", "later"} /\ hold = "no"
-  /\ status' = "answered" /\ waiter' = FALSE /\ outcome' = "told"
-  /\ UNCHANGED <<kind, hold, draftChanged, approved, older>>
+  /\ Answer
+  /\ UNCHANGED <<kind, waiter, hold, draftChanged, older, typed, reply>>
 
 YouDecline ==
   /\ status = "open" /\ kind = "gate" /\ hold = "no"
-  /\ status' = "answered" /\ waiter' = FALSE /\ outcome' = "told"
-  /\ UNCHANGED <<kind, hold, draftChanged, approved, older>>
+  /\ Answer
+  /\ UNCHANGED <<kind, waiter, hold, draftChanged, older, typed, reply>>
 
+\* A notification action carries card:<itemId>:<answer> as its command id. The first try commits; its
+\* response can be lost on the way back.
+PhoneAnswers ==
+  /\ reply = "none" /\ status = "open" /\ hold = "no"
+  /\ IF kind = "gate" THEN Approve ELSE Answer
+  /\ reply' \in {"ok", "lost"}
+  /\ UNCHANGED <<kind, waiter, hold, draftChanged, older, typed>>
+
+\* The phone answers a card someone or something already closed: the result says how it closed.
+PhoneAnswersClosedCard ==
+  /\ reply = "none" /\ status \in Closed
+  /\ reply' = "already"
+  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, typed>>
+
+\* A retry sends the same command id, so the log hands back the first receipt.
+PhoneRetries ==
+  /\ reply = "lost"
+  /\ reply' = "ok"
+  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, typed>>
+
+\* He answers a question by typing in the chat. His message reaches the bot as a chat message, and the card
+\* closes as answered (reason "typed") in the same commit.
 YouTypeInstead ==
-  /\ status = "open" /\ kind = "later"
-  /\ status' = "closed" /\ outcome' = "told"
-  /\ UNCHANGED <<kind, waiter, hold, draftChanged, approved, older>>
+  /\ status = "open" /\ kind = "later" /\ ~typed
+  /\ typed' = TRUE
+  /\ Close("answered") /\ told' = told + 1 /\ outcome' = "told"
+  /\ UNCHANGED <<kind, waiter, live, hold, queued, draftChanged, approved, older, reply>>
 
+\* The tool call's 25-minute wait runs out: the card expires and the tool returns "he didn't get to it".
 TimesOut ==
-  /\ status = "open" /\ waiter
-  /\ status' = "closed" /\ waiter' = FALSE
-  /\ UNCHANGED <<kind, hold, draftChanged, outcome, approved, older>>
+  /\ status = "open" /\ live
+  /\ Close("expired") /\ told' = told + 1 /\ live' = FALSE
+  /\ UNCHANGED <<kind, waiter, hold, queued, draftChanged, outcome, approved, older, typed, reply>>
 
-\* Stop closes the cards still waiting and the cards a take-over is holding for that bot.
+\* Stop withdraws the cards still waiting and the cards a take-over holds for that bot. The turn ends,
+\* so the tool's return goes nowhere.
 YouPressStop ==
-  /\ status = "open" /\ (waiter \/ hold # "no")
-  /\ status' = "closed" /\ waiter' = FALSE
-  /\ UNCHANGED <<kind, hold, draftChanged, outcome, approved, older>>
+  /\ status = "open" /\ (live \/ hold # "no")
+  /\ Close("withdrawn") /\ live' = FALSE
+  /\ UNCHANGED <<kind, waiter, hold, told, queued, draftChanged, outcome, approved, older, typed, reply>>
 
-\* cards.release(botId) ends the wait without closing the card, and the take-over holds every card it released,
-\* plus the card it started from.
+\* takeover.started {resource, epoch, cards}: the take-over ends the tool's wait, and the event moves each
+\* held card's waiter to "message", so his answer or Give back reaches the bot through its queue.
 TakeOverFromCard ==
   /\ status = "open" /\ kind = "wait" /\ hold = "no"
-  /\ hold' = "card" /\ waiter' = FALSE
-  /\ UNCHANGED <<kind, status, draftChanged, outcome, approved, older>>
+  /\ hold' = "card" /\ live' = FALSE /\ waiter' = "message"
+  /\ UNCHANGED <<kind, status, closes, told, queued, draftChanged, outcome, approved, older, typed, reply>>
 
 TakeOverFromScreenButton ==
   /\ status = "open" /\ kind \in {"wait", "gate"} /\ hold = "no"
-  /\ hold' = "button" /\ waiter' = FALSE
-  /\ UNCHANGED <<kind, status, draftChanged, outcome, approved, older>>
+  /\ hold' = "button" /\ live' = FALSE /\ waiter' = "message"
+  /\ UNCHANGED <<kind, status, closes, told, queued, draftChanged, outcome, approved, older, typed, reply>>
 
-\* Give back answers a held blocked or sign-in card "took over" and closes a held approval,
-\* whichever button the take-over started from.
+\* takeover.ended {how: "gave-back"}: a held blocked or sign-in card is answered "took over", a held approval
+\* is withdrawn (a take-over never approves), whichever button the take-over started from.
 GiveBack ==
   /\ hold # "no"
   /\ hold' = "no"
   /\ IF status = "open" /\ kind = "wait"
-       THEN status' = "answered" /\ outcome' = "told"
+       THEN Close("answered") /\ Route(TRUE) /\ outcome' = "told"
        ELSE IF status = "open"
-         THEN status' = "closed" /\ UNCHANGED outcome
-         ELSE UNCHANGED <<status, outcome>>
-  /\ UNCHANGED <<kind, waiter, draftChanged, approved, older>>
+         THEN Close("withdrawn") /\ UNCHANGED <<told, queued, outcome>>
+         ELSE UNCHANGED <<status, closes, told, queued, outcome>>
+  /\ UNCHANGED <<kind, waiter, live, draftChanged, approved, older, typed, reply>>
 
-\* Closing the take-over without Give back closes every held card.
+\* takeover.ended {how: "closed"}: closing the screen without Give back withdraws every held card.
 YouCloseTakeOver ==
   /\ hold # "no"
   /\ hold' = "no"
-  /\ status' = IF status = "open" THEN "closed" ELSE status
-  /\ UNCHANGED <<kind, waiter, draftChanged, outcome, approved, older>>
+  /\ IF status = "open" THEN Close("withdrawn") ELSE UNCHANGED <<status, closes>>
+  /\ UNCHANGED <<kind, waiter, live, told, queued, draftChanged, outcome, approved, older, typed, reply>>
 
-\* Startup closes every open card with waits: true, so blocked, sign-in and cards.ask approvals.
+\* A restart loses the process: tool calls and their promises. Startup reads the ledger: it ends every
+\* take-over in the log (takeover.ended {how: "restart"}) and withdraws every open card whose waiter is a
+\* tool call or a take-over. The bot's durable queue survives.
 ChittiRestarts ==
-  /\ status = "open" /\ kind # "later"
-  /\ hold' = "no" /\ waiter' = FALSE
-  /\ status' = "closed"
-  /\ UNCHANGED <<kind, draftChanged, outcome, approved, older>>
+  /\ live' = FALSE /\ hold' = "no"
+  /\ IF status = "open" /\ (waiter = "tool" \/ hold # "no")
+       THEN Close("withdrawn")
+       ELSE UNCHANGED <<status, closes>>
+  /\ UNCHANGED <<kind, waiter, told, queued, draftChanged, outcome, approved, older, typed, reply>>
 
-\* The bot posts the same question, composed card or request_approval again (a revised draft after he typed
-\* changes). The new copy is the card on screen; the copy it replaces closes.
+\* The bot's runner drains its queue and the bot hears the answer.
+BotHears ==
+  /\ queued
+  /\ queued' = FALSE /\ told' = told + 1
+  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, draftChanged, outcome, approved, older, typed, reply>>
+
+\* The bot posts the same question, composed card or request_approval again. The new card's item.added
+\* names the copy it replaces, and the reducer marks that copy superseded in the same event.
 BotAsksAgain ==
   /\ status = "open" /\ kind = "later" /\ older = "none"
-  /\ older' = "closed"
-  /\ UNCHANGED <<kind, status, waiter, hold, draftChanged, outcome, approved>>
+  /\ older' = "superseded"
+  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, typed, reply>>
 
 Done ==
-  /\ status \in {"answered", "closed"}
+  /\ status \in Closed /\ ~queued /\ reply # "lost"
   /\ UNCHANGED vars
 
 Next ==
-  \/ BotPostsWaitingCard \/ BotAsksToSend \/ BotPostsLaterCard \/ DraftChanges
-  \/ BotAsksAgain \/ YouApprove \/ YouAnswer \/ YouDecline \/ YouTypeInstead \/ TimesOut \/ YouPressStop
-  \/ TakeOverFromCard \/ TakeOverFromScreenButton \/ GiveBack \/ YouCloseTakeOver \/ ChittiRestarts \/ Done
+  \/ BotPostsWaitingCard \/ BotAsksToSend \/ BotPostsLaterCard \/ DraftChanges \/ BotAsksAgain
+  \/ YouApprove \/ YouAnswer \/ YouDecline \/ PhoneAnswers \/ PhoneAnswersClosedCard \/ PhoneRetries
+  \/ YouTypeInstead \/ TimesOut \/ YouPressStop
+  \/ TakeOverFromCard \/ TakeOverFromScreenButton \/ GiveBack \/ YouCloseTakeOver
+  \/ ChittiRestarts \/ BotHears \/ Done
 
-\* A card on screen always has something behind it: a tool call waiting, your take-over,
-\* or, for a question, show_card or request_approval, a bot that will hear your answer as a message.
-NoDeadCards == (status = "open" /\ kind # "later") => (waiter \/ hold # "no")
+Delivered == told + (IF queued THEN 1 ELSE 0)
+
+\* A blocked, sign-in or approval card on screen always has something behind it: a tool call waiting
+\* or his take-over.
+NoDeadCards == (status = "open" /\ kind # "later") => (live \/ hold # "no")
 \* A send goes out only if the draft is what you saw.
 SendsOnlyWhatYouSaw == outcome = "sent" => ~draftChanged
 \* Only your Approve sends, and only on a card you answered.
 SendsOnlyOnApproval == outcome = "sent" => approved /\ status = "answered"
 \* A card asked again is up once: the older copy never still asks for him.
 OnlyNewestCopyAsks == older # "open"
+\* The log holds exactly one card.closed for a closed card and none for an open one.
+OneCloseEvent == closes = IF status \in Closed THEN 1 ELSE 0
+\* The waiter the ledger names is really there: an open card that says a tool call waits has a live one.
+WaiterIsReal == (status = "open" /\ waiter = "tool") => live
+\* His answer reaches whoever waits on it, exactly once, across restarts.
+AnswerReachesWaiter == status = "answered" => Delivered = 1
+\* Nothing hears a card's outcome twice.
+TellsOnce == Delivered <= 1
+\* A question he answered by typing doesn't still ask.
+TypedAnswerCloses == typed => status # "open"
+\* An answer that went through never shows as failed on the phone, even after a retry or a race.
+NoFalseFailure == reply # "failed"
 ====

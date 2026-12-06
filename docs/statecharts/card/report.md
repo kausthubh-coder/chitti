@@ -1,8 +1,8 @@
 # CardLife
 
-TLC reached 26 states and 67 steps. The chart draws 8 states and 11 arrows.
-The chart does not draw 10 steps that stay in one chart state.
-The view hides 16 steps, so the chart does not draw them.
+TLC reached 76 states and 232 steps. The chart draws 10 states and 13 arrows.
+The chart does not draw 87 steps that stay in one chart state.
+The view hides 84 steps, so the chart does not draw them.
 
 ## Rules that hold
-NoDeadCards, SendsOnlyWhatYouSaw, SendsOnlyOnApproval, OnlyNewestCopyAsks, NoDeadlock
+NoDeadCards, SendsOnlyWhatYouSaw, SendsOnlyOnApproval, OnlyNewestCopyAsks, OneCloseEvent, WaiterIsReal, AnswerReachesWaiter, TellsOnce, TypedAnswerCloses, NoFalseFailure, NoDeadlock
