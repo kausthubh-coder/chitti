@@ -678,3 +678,24 @@ test("a catch-up buzzes for each fresh card one bot posted while he was away, ol
   expect(alertFor(state, "inbox", first)?.itemId).toBe("c1");
   expect(alertFor(state, "inbox")?.itemId).toBe("c2");
 });
+
+test("webhook setup posts a one-time alert to open the chat without putting the bot in needs you", () => {
+  const setup: ChatItemOf<"card"> = {
+    kind: "card",
+    id: "setup",
+    botId: "inbox",
+    at: NOW - 1_000,
+    answer: null,
+    card: { type: "webhook-secret", routineId: "routine", webhookId: "hook", url: "https://chitti.test/webhooks/hook" },
+  };
+  const state = replay([{ type: "bot.created", bot: bot("inbox", "blue") }, added(setup)]);
+  const alerts = newAlerts(state, new Set(), NOW);
+  expect(alerts).toEqual([setup]);
+  expect(alertFor(state, "inbox", alerts[0])).toMatchObject({
+    title: "Webhook setup",
+    body: "Open Chitti to copy the signing secret.",
+    actions: [{ type: "open", label: "Open", path: "/b/inbox" }],
+  });
+  expect(newAlerts(state, new Set(["setup"]), NOW)).toEqual([]);
+  expect(activityFor(state).active).toBe(false);
+});

@@ -1,9 +1,9 @@
-import { needsHim } from "@chitti/core/chat.logic";
 import {
   activityData,
   activityFor,
   alertData,
   alertFor,
+  cardHasAlert,
   messageData,
   missedCallFor,
   type TurnWatch,
@@ -190,13 +190,18 @@ export function startPush(
       through = Math.max(through, event.seq);
       for (const phone of phones()) void flushCloses(phone);
     }
-    if (event.type === "item.added" && event.item.kind === "card" && needsHim(event.item.card) && !event.item.answer) {
-      const botId = event.item.botId;
-      const id = event.item.id;
+    if (
+      event.type === "item.added" &&
+      event.item.kind === "card" &&
+      cardHasAlert(event.item.card) &&
+      !event.item.answer
+    ) {
+      const item = event.item;
       const show = (phone: Device) => {
-        if (stopped || log.state().cards[id]?.status !== "open") return;
-        const alert = alertFor(log.state(), botId);
-        if (alert?.itemId === id && log.state().devices[phone.id]?.pushToken === phone.pushToken)
+        const state = log.state();
+        if (stopped || state.cards[item.id]?.status !== "open") return;
+        const alert = alertFor(state, item.botId, item.card.type === "webhook-secret" ? item : undefined);
+        if (alert?.itemId === item.id && state.devices[phone.id]?.pushToken === phone.pushToken)
           void sendTo(phone, { ...alertData(alert), updated_at: String(Date.now()) });
       };
       for (const phone of phones()) {
