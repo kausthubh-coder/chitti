@@ -19,6 +19,7 @@ async function chromeWithPasskeys() {
   );
   let page: Bun.ServerWebSocket<unknown> | null = null;
   const server = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     fetch: (req, s) => (s.upgrade(req) ? undefined : new Response("no")),
     websocket: {

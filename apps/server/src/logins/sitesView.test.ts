@@ -8,6 +8,7 @@ import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
+import { reserveTestPort } from "../testFixtures.ts";
 import { fakeOp } from "./fakeOp.ts";
 import { passkeyStore } from "./passkeys.ts";
 import { onePassword } from "./vault.ts";
@@ -32,7 +33,8 @@ const school: Bot = {
 
 async function boot() {
   const home = mkdtempSync(join(tmpdir(), "chitti-sign-ins-"));
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const reservation = reserveTestPort();
+  const port = reservation.port;
   mkdirSync(join(home, "browsers", "school", "Default"), { recursive: true });
   const db = new Database(join(home, "browsers", "school", "Default", "Cookies"));
   db.run(
@@ -58,6 +60,7 @@ async function boot() {
     logins: { source: onePassword("agent", fakeOp().command), passkeys },
   });
   chitti.log.append({ type: "bot.created", bot: school });
+  reservation.stop();
   const server = startHttp({
     port,
     host: "127.0.0.1",

@@ -8,6 +8,7 @@ import { createClient } from "@chitti/core/client";
 import type { ServerMessage } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
+import { reserveTestPort } from "../testFixtures.ts";
 import { REPLAY_LIMIT, startHttp } from "./server.ts";
 import { trustLocal, type WhoIs } from "./whoIs.ts";
 
@@ -24,9 +25,11 @@ function boot(whoIs: WhoIs = trustLocal) {
   const webDist = join(home, "web");
   mkdirSync(join(webDist, "assets"), { recursive: true });
   writeFileSync(join(webDist, "index.html"), "<!doctype html><script src=/assets/index-abc.js></script>");
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const reservation = reserveTestPort();
+  const port = reservation.port;
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses });
+  reservation.stop();
   const server = startHttp({ port, host: "127.0.0.1", webDist, version: "test", chitti, whoIs });
   running.push({ stop: () => server.stop(true), close: () => chitti.close() });
   return { port, webDist, chitti };
