@@ -1,5 +1,7 @@
 ---- MODULE CardLife ----
 EXTENDS Naturals
+
+CONSTANT StableAnswerIds
 \* One card in the card ledger (docs/design/card-ledger.md). Every closer calls closeCard(), which commits
 \* `close:<itemId>`, checks the card is still open, and appends one card.closed with a status and a reason.
 \* The card's waiter is written in the log when it is posted and changed only by events, so one router reads it.
@@ -11,20 +13,20 @@ EXTENDS Naturals
 \* status: the ledger's CardStatus. "none" means not posted yet.
 \* waiter: who the ledger says waits on the answer. live: the tool call's promise is alive in this process
 \*         (a restart loses it). hold: the take-over holding this card, from takeover.started in the log.
-\* closes: card.closed events written for this card. told: times the waiter heard this card's outcome.
+\* closes: card.closed events for this card. told: times the waiter heard this card's outcome.
 \* queued: the answer sits in the bot's durable queue (queue.changed in the same commit as card.closed).
-\* older: an earlier copy of this "later" card that the bot asked again. typed: he answered by typing.
+\* older: an earlier copy of this "later" card. olderCloses counts the close in the new item.added.
 \* reply: what the phone shows after he answers from a notification; "lost" means the HTTP response was lost.
-VARIABLES kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, typed, reply
+VARIABLES kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply
 
-vars == <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, typed, reply>>
+vars == <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
 
 Closed == {"answered", "expired", "superseded", "withdrawn"}
 
 Init ==
   /\ kind = "none" /\ status = "none" /\ waiter = "none" /\ live = FALSE /\ hold = "no"
   /\ closes = 0 /\ told = 0 /\ queued = FALSE
-  /\ draftChanged = FALSE /\ outcome = "none" /\ approved = FALSE /\ older = "none" /\ typed = FALSE
+  /\ draftChanged = FALSE /\ outcome = "none" /\ approved = FALSE /\ older = "none" /\ olderCloses = 0 /\ typed = FALSE
   /\ reply = "none"
 
 \* closeCard(): one card.closed, only while the card is open.
@@ -45,22 +47,22 @@ Route(heard) ==
 BotPostsWaitingCard ==
   /\ status = "none"
   /\ kind' = "wait" /\ status' = "open" /\ waiter' = "tool" /\ live' = TRUE
-  /\ UNCHANGED <<hold, closes, told, queued, draftChanged, outcome, approved, older, typed, reply>>
+  /\ UNCHANGED <<hold, closes, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
 
 BotAsksToSend ==
   /\ status = "none"
   /\ kind' = "gate" /\ status' = "open" /\ waiter' = "tool" /\ live' = TRUE
-  /\ UNCHANGED <<hold, closes, told, queued, draftChanged, outcome, approved, older, typed, reply>>
+  /\ UNCHANGED <<hold, closes, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
 
 BotPostsLaterCard ==
   /\ status = "none"
   /\ kind' = "later" /\ status' = "open" /\ waiter' = "message" /\ live' = FALSE
-  /\ UNCHANGED <<hold, closes, told, queued, draftChanged, outcome, approved, older, typed, reply>>
+  /\ UNCHANGED <<hold, closes, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
 
 DraftChanges ==
   /\ kind = "gate" /\ status = "open" /\ live /\ ~draftChanged
   /\ draftChanged' = TRUE
-  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, outcome, approved, older, typed, reply>>
+  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, outcome, approved, older, olderCloses, typed, reply>>
 
 \* His answer, from the web, the app or a notification action: card.answer with status "answered".
 Approve ==
@@ -74,39 +76,38 @@ Answer ==
   /\ UNCHANGED approved
 
 YouApprove ==
-  /\ status = "open" /\ kind = "gate" /\ hold = "no"
+  /\ status = "open" /\ kind = "gate"
   /\ Approve
-  /\ UNCHANGED <<kind, waiter, hold, draftChanged, older, typed, reply>>
+  /\ UNCHANGED <<kind, waiter, hold, draftChanged, older, olderCloses, typed, reply>>
 
 YouAnswer ==
-  /\ status = "open" /\ kind \in {"wait", "later"} /\ hold = "no"
+  /\ status = "open" /\ kind \in {"wait", "later"}
   /\ Answer
-  /\ UNCHANGED <<kind, waiter, hold, draftChanged, older, typed, reply>>
+  /\ UNCHANGED <<kind, waiter, hold, draftChanged, older, olderCloses, typed, reply>>
 
 YouDecline ==
-  /\ status = "open" /\ kind = "gate" /\ hold = "no"
+  /\ status = "open" /\ kind = "gate"
   /\ Answer
-  /\ UNCHANGED <<kind, waiter, hold, draftChanged, older, typed, reply>>
+  /\ UNCHANGED <<kind, waiter, hold, draftChanged, older, olderCloses, typed, reply>>
 
-\* A notification action carries card:<itemId>:<answer> as its command id. The first try commits; its
-\* response can be lost on the way back.
+\* The notification answer commits. Its response can be lost. StableAnswerIds models the stage 3 retry.
 PhoneAnswers ==
-  /\ reply = "none" /\ status = "open" /\ hold = "no"
+  /\ reply = "none" /\ status = "open"
   /\ IF kind = "gate" THEN Approve ELSE Answer
   /\ reply' \in {"ok", "lost"}
-  /\ UNCHANGED <<kind, waiter, hold, draftChanged, older, typed>>
+  /\ UNCHANGED <<kind, waiter, hold, draftChanged, older, olderCloses, typed>>
 
 \* The phone answers a card someone or something already closed: the result says how it closed.
 PhoneAnswersClosedCard ==
   /\ reply = "none" /\ status \in Closed
-  /\ reply' = "already"
-  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, typed>>
+  /\ reply' = IF StableAnswerIds THEN "already" ELSE "failed"
+  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, olderCloses, typed>>
 
 \* A retry sends the same command id, so the log hands back the first receipt.
 PhoneRetries ==
   /\ reply = "lost"
-  /\ reply' = "ok"
-  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, typed>>
+  /\ reply' = IF StableAnswerIds THEN "ok" ELSE "failed"
+  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, olderCloses, typed>>
 
 \* He answers a question by typing in the chat. His message reaches the bot as a chat message, and the card
 \* closes as answered (reason "typed") in the same commit.
@@ -114,32 +115,32 @@ YouTypeInstead ==
   /\ status = "open" /\ kind = "later" /\ ~typed
   /\ typed' = TRUE
   /\ Close("answered") /\ told' = told + 1 /\ outcome' = "told"
-  /\ UNCHANGED <<kind, waiter, live, hold, queued, draftChanged, approved, older, reply>>
+  /\ UNCHANGED <<kind, waiter, live, hold, queued, draftChanged, approved, older, olderCloses, reply>>
 
 \* The tool call's 25-minute wait runs out: the card expires and the tool returns "he didn't get to it".
 TimesOut ==
   /\ status = "open" /\ live
   /\ Close("expired") /\ told' = told + 1 /\ live' = FALSE
-  /\ UNCHANGED <<kind, waiter, hold, queued, draftChanged, outcome, approved, older, typed, reply>>
+  /\ UNCHANGED <<kind, waiter, hold, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
 
 \* Stop withdraws the cards still waiting and the cards a take-over holds for that bot. The turn ends,
 \* so the tool's return goes nowhere.
 YouPressStop ==
   /\ status = "open" /\ (live \/ hold # "no")
-  /\ Close("withdrawn") /\ live' = FALSE
-  /\ UNCHANGED <<kind, waiter, hold, told, queued, draftChanged, outcome, approved, older, typed, reply>>
+  /\ Close("withdrawn") /\ live' = FALSE /\ hold' = "no"
+  /\ UNCHANGED <<kind, waiter, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
 
 \* takeover.started {resource, epoch, cards}: the take-over ends the tool's wait, and the event moves each
 \* held card's waiter to "message", so his answer or Give back reaches the bot through its queue.
 TakeOverFromCard ==
   /\ status = "open" /\ kind = "wait" /\ hold = "no"
   /\ hold' = "card" /\ live' = FALSE /\ waiter' = "message"
-  /\ UNCHANGED <<kind, status, closes, told, queued, draftChanged, outcome, approved, older, typed, reply>>
+  /\ UNCHANGED <<kind, status, closes, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
 
 TakeOverFromScreenButton ==
   /\ status = "open" /\ kind \in {"wait", "gate"} /\ hold = "no"
   /\ hold' = "button" /\ live' = FALSE /\ waiter' = "message"
-  /\ UNCHANGED <<kind, status, closes, told, queued, draftChanged, outcome, approved, older, typed, reply>>
+  /\ UNCHANGED <<kind, status, closes, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
 
 \* takeover.ended {how: "gave-back"}: a held blocked or sign-in card is answered "took over", a held approval
 \* is withdrawn (a take-over never approves), whichever button the take-over started from.
@@ -151,14 +152,14 @@ GiveBack ==
        ELSE IF status = "open"
          THEN Close("withdrawn") /\ UNCHANGED <<told, queued, outcome>>
          ELSE UNCHANGED <<status, closes, told, queued, outcome>>
-  /\ UNCHANGED <<kind, waiter, live, draftChanged, approved, older, typed, reply>>
+  /\ UNCHANGED <<kind, waiter, live, draftChanged, approved, older, olderCloses, typed, reply>>
 
 \* takeover.ended {how: "closed"}: closing the screen without Give back withdraws every held card.
 YouCloseTakeOver ==
   /\ hold # "no"
   /\ hold' = "no"
   /\ IF status = "open" THEN Close("withdrawn") ELSE UNCHANGED <<status, closes>>
-  /\ UNCHANGED <<kind, waiter, live, told, queued, draftChanged, outcome, approved, older, typed, reply>>
+  /\ UNCHANGED <<kind, waiter, live, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
 
 \* A restart loses the process: tool calls and their promises. Startup reads the ledger: it ends every
 \* take-over in the log (takeover.ended {how: "restart"}) and withdraws every open card whose waiter is a
@@ -168,19 +169,19 @@ ChittiRestarts ==
   /\ IF status = "open" /\ (waiter = "tool" \/ hold # "no")
        THEN Close("withdrawn")
        ELSE UNCHANGED <<status, closes>>
-  /\ UNCHANGED <<kind, waiter, told, queued, draftChanged, outcome, approved, older, typed, reply>>
+  /\ UNCHANGED <<kind, waiter, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
 
 \* The bot's runner drains its queue and the bot hears the answer.
 BotHears ==
   /\ queued
   /\ queued' = FALSE /\ told' = told + 1
-  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, draftChanged, outcome, approved, older, typed, reply>>
+  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
 
 \* The bot posts the same question, composed card or request_approval again. The new card's item.added
 \* names the copy it replaces, and the reducer marks that copy superseded in the same event.
 BotAsksAgain ==
   /\ status = "open" /\ kind = "later" /\ older = "none"
-  /\ older' = "superseded"
+  /\ older' = "superseded" /\ olderCloses' = olderCloses + 1
   /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, typed, reply>>
 
 Done ==
@@ -205,8 +206,10 @@ SendsOnlyWhatYouSaw == outcome = "sent" => ~draftChanged
 SendsOnlyOnApproval == outcome = "sent" => approved /\ status = "answered"
 \* A card asked again is up once: the older copy never still asks for him.
 OnlyNewestCopyAsks == older # "open"
-\* The log holds exactly one card.closed for a closed card and none for an open one.
-OneCloseEvent == closes = IF status \in Closed THEN 1 ELSE 0
+\* Each closed card gets one close, written as card.closed or as a supersedes entry on the new card.
+OneCloseEvent ==
+  /\ closes = IF status \in Closed THEN 1 ELSE 0
+  /\ olderCloses = IF older \in Closed THEN 1 ELSE 0
 \* The waiter the ledger names is really there: an open card that says a tool call waits has a live one.
 WaiterIsReal == (status = "open" /\ waiter = "tool") => live
 \* His answer reaches whoever waits on it, exactly once, across restarts.
