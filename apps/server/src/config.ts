@@ -27,14 +27,19 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const port = Number(env.PORT);
   if (!Number.isInteger(port) || port <= 0) throw new Error("PORT is not set; run `bun run setup` or set PORT");
   const home = resolve(env.CHITTI_HOME ?? join(homedir(), ".chitti"));
+  const production = home === join(homedir(), ".chitti") || port === PRODUCTION_PORT;
   const trustLocal = env.CHITTI_TRUST_LOCAL === "1";
-  if (trustLocal && (home === join(homedir(), ".chitti") || port === PRODUCTION_PORT))
+  if (trustLocal && production)
     throw new Error(
       "CHITTI_TRUST_LOCAL=1 lets every program on this Mac act as Kausthubh; production (~/.chitti, port 4870) never trusts it",
     );
   const host = env.HOST ?? "127.0.0.1";
   const access = loadAccess(env);
   if (access && trustLocal) throw new Error("CHITTI_TRUST_LOCAL=1 cannot be used with Cloudflare Access");
+  if (access && production && env.CHITTI_ACCESS_ALLOW_PRODUCTION !== "1")
+    throw new Error(
+      "Cloudflare Access is locked in production because bots can sign in with an email one-time PIN. Chitti device login is required before setting CHITTI_ACCESS_ALLOW_PRODUCTION=1.",
+    );
   if (access && host !== "127.0.0.1") throw new Error("Cloudflare Access requires HOST=127.0.0.1");
   return {
     port,

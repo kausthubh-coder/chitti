@@ -1,9 +1,9 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from "jose";
+import { customFetch, exportJWK, generateKeyPair, type JWK, type JWTPayload, SignJWT } from "jose";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "./server.ts";
@@ -21,6 +21,7 @@ const config = {
 const peer = { address: "127.0.0.1", port: 40000 };
 const running: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
+  setSystemTime();
   for (const stop of running.splice(0).reverse()) await stop();
 });
 
@@ -42,27 +43,38 @@ function sign(key: SigningKey, overrides: Partial<JWTPayload> = {}, kid = key.jw
   return new SignJWT({ ...claims(), ...overrides }).setProtectedHeader({ alg: "RS256", kid }).sign(key.privateKey);
 }
 
-function keysServer(key: SigningKey) {
+function keysServer(
+  key: JWK,
+  options?: {
+    cooldownDuration?: number;
+    timeoutDuration?: number;
+    response?: (req: Request) => Response | Promise<Response>;
+  },
+) {
   const requests: string[] = [];
-  let keys = [key.jwk];
+  let keys = [key];
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch(req) {
       if (new URL(req.url).pathname !== "/cdn-cgi/access/certs") return new Response(null, { status: 404 });
-      return Response.json({ keys });
+      return options?.response?.(req) ?? Response.json({ keys });
     },
   });
   running.push(() => server.stop(true));
-  const whoIs = cloudflareAccessWhoIs(config, (url, init) => {
-    requests.push(String(url));
-    return fetch(new URL(new URL(url).pathname, server.url), init);
+  const whoIs = cloudflareAccessWhoIs(config, {
+    [customFetch]: (url, init) => {
+      requests.push(String(url));
+      return fetch(new URL(new URL(url).pathname, server.url), init);
+    },
+    cooldownDuration: options?.cooldownDuration,
+    timeoutDuration: options?.timeoutDuration,
   });
   return {
     whoIs,
     requests,
     rotate(next: SigningKey) {
-      keys = [next.jwk, key.jwk];
+      keys = [next.jwk, key];
     },
   };
 }
@@ -70,18 +82,19 @@ function keysServer(key: SigningKey) {
 const request = (token?: string) =>
   new Request(origin, { headers: token ? { [ACCESS_ASSERTION]: token } : { cookie: "CF_Authorization=ignored" } });
 
-test("Access returns the allow-listed email and uses cached keys for subsequent requests", async () => {
+test("Access returns the allow-listed email and token expiry and reuses cached keys", async () => {
   const key = await first;
-  const { whoIs, requests } = keysServer(key);
-  const req = request(await sign(key));
-  expect((await whoIs(req, peer))?.user).toBe(email);
-  expect((await whoIs(req, peer))?.user).toBe(email);
+  const { whoIs, requests } = keysServer(key.jwk);
+  const exp = Math.floor(Date.now() / 1000) + 60;
+  const req = request(await sign(key, { exp }));
+  expect(await whoIs(req, peer)).toEqual({ user: email, route: "access", exp });
+  expect(await whoIs(req, peer)).toEqual({ user: email, route: "access", exp });
   expect(requests).toEqual([`${config.issuer}/cdn-cgi/access/certs`]);
 });
 
 test("Access requires an assertion header and a loopback TCP peer", async () => {
   const key = await first;
-  const { whoIs, requests } = keysServer(key);
+  const { whoIs, requests } = keysServer(key.jwk);
   const req = request(await sign(key));
   expect(await whoIs(request(), peer)).toBeNull();
   expect(await whoIs(req, { address: "192.0.2.11", port: peer.port })).toBeNull();
@@ -89,21 +102,26 @@ test("Access requires an assertion header and a loopback TCP peer", async () => 
   expect(requests).toEqual([]);
 });
 
-test("Access rejects bad signatures and algorithms other than RS256", async () => {
+test("Access rejects a bad signature", async () => {
   const key = await first;
-  const { whoIs } = keysServer(key);
+  const { whoIs } = keysServer(key.jwk);
   const forged = await sign(await second, {}, key.jwk.kid);
-  const hs = await new SignJWT(claims())
-    .setProtectedHeader({ alg: "HS256", kid: key.jwk.kid })
-    .sign(crypto.getRandomValues(new Uint8Array(32)));
   expect(await whoIs(request(forged), peer)).toBeNull();
-  expect(await whoIs(request(hs), peer)).toBeNull();
+});
+
+test("Access rejects a valid RS384 signature when the JWKS key has no algorithm", async () => {
+  const { publicKey, privateKey } = await generateKeyPair("RS384");
+  const { kty, n, e } = await exportJWK(publicKey);
+  const kid = "rsa-without-alg";
+  const { whoIs } = keysServer({ kty, n, e, kid, use: "sig" });
+  const token = await new SignJWT(claims()).setProtectedHeader({ alg: "RS384", kid }).sign(privateKey);
+  expect(await whoIs(request(token), peer)).toBeNull();
 });
 
 const rejectedClaims: [string, () => Partial<JWTPayload>][] = [
   ["a wrong audience", () => ({ aud: ["other-app"] })],
   ["a wrong issuer", () => ({ iss: "https://other-team.cloudflareaccess.com" })],
-  ["an expired assertion", () => ({ exp: Math.floor(Date.now() / 1000) - 1 })],
+  ["an assertion expired beyond clock tolerance", () => ({ exp: Math.floor(Date.now() / 1000) - 60 })],
   ["no expiry", () => ({ exp: undefined })],
   ["a future not-before time", () => ({ nbf: Math.floor(Date.now() / 1000) + 60 })],
   ["an email outside the allow list", () => ({ email: "other@example.test" })],
@@ -111,21 +129,32 @@ const rejectedClaims: [string, () => Partial<JWTPayload>][] = [
 for (const [reason, overrides] of rejectedClaims) {
   test(`Access rejects ${reason}`, async () => {
     const key = await first;
-    const { whoIs } = keysServer(key);
+    const { whoIs } = keysServer(key.jwk);
     expect(await whoIs(request(await sign(key, overrides())), peer)).toBeNull();
   });
 }
 
 test("Access accepts an assertion without an optional not-before claim", async () => {
   const key = await first;
-  const { whoIs } = keysServer(key);
+  const { whoIs } = keysServer(key.jwk);
   expect((await whoIs(request(await sign(key, { nbf: undefined })), peer))?.user).toBe(email);
+});
+
+test("Access allows 30 seconds of clock skew for expiry and not-before", async () => {
+  const key = await first;
+  const { whoIs } = keysServer(key.jwk);
+  const now = Math.floor(Date.now() / 1000);
+  setSystemTime(new Date(now * 1000));
+  expect((await whoIs(request(await sign(key, { exp: now - 29 })), peer))?.user).toBe(email);
+  expect((await whoIs(request(await sign(key, { nbf: now + 30 })), peer))?.user).toBe(email);
+  expect(await whoIs(request(await sign(key, { exp: now - 31 })), peer)).toBeNull();
+  expect(await whoIs(request(await sign(key, { nbf: now + 31 })), peer)).toBeNull();
 });
 
 test("an unknown key ID refreshes the JWKS and accepts a rotated key", async () => {
   const key = await first;
   const rotated = await second;
-  const { whoIs, requests, rotate } = keysServer(key);
+  const { whoIs, requests, rotate } = keysServer(key.jwk, { cooldownDuration: 1_000 });
   expect((await whoIs(request(await sign(key)), peer))?.user).toBe(email);
   rotate(rotated);
   await Bun.sleep(1_050);
@@ -135,9 +164,37 @@ test("an unknown key ID refreshes the JWKS and accepts a rotated key", async () 
   expect(requests).toEqual([`${config.issuer}/cdn-cgi/access/certs`, `${config.issuer}/cdn-cgi/access/certs`]);
 });
 
+test("Access rejects an assertion when the JWKS endpoint returns 500", async () => {
+  const key = await first;
+  const { whoIs, requests } = keysServer(key.jwk, { response: () => new Response(null, { status: 500 }) });
+  expect(await whoIs(request(await sign(key)), peer)).toBeNull();
+  expect(requests).toHaveLength(1);
+});
+
+test("Access times out and rejects an assertion when the JWKS endpoint hangs", async () => {
+  const key = await first;
+  const { whoIs, requests } = keysServer(key.jwk, {
+    timeoutDuration: 100,
+    response: () => new Promise(() => {}),
+  });
+  expect(await whoIs(request(await sign(key)), peer)).toBeNull();
+  expect(requests).toHaveLength(1);
+}, 2_000);
+
+test("the default JWKS cooldown bounds fetches during a flood of 50 unknown key IDs", async () => {
+  const key = await first;
+  const { whoIs, requests } = keysServer(key.jwk);
+  expect((await whoIs(request(await sign(key)), peer))?.user).toBe(email);
+  await Bun.sleep(1_050);
+  for (let i = 0; i < 50; i++) {
+    expect(await whoIs(request(await sign(key, {}, crypto.randomUUID())), peer)).toBeNull();
+  }
+  expect(requests).toHaveLength(1);
+});
+
 async function boot() {
   const key = await first;
-  const { whoIs } = keysServer(key);
+  const { whoIs } = keysServer(key.jwk);
   const home = mkdtempSync(join(tmpdir(), "chitti-access-"));
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const chitti = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
@@ -160,6 +217,7 @@ async function boot() {
     chitti,
     server,
     publicHeaders: { host: publicHost, [ACCESS_ASSERTION]: await sign(key), origin },
+    accessHeaders: async (exp: number) => ({ host: publicHost, [ACCESS_ASSERTION]: await sign(key, { exp }), origin }),
   };
 }
 
@@ -271,4 +329,75 @@ test("public chat and screen WebSockets require a verified Access assertion and 
   for (const path of ["/ws", "/browser/infra"]) {
     expect(await upgrade(port, path, publicHeaders)).toBe("HTTP/1.1 101 Switching Protocols");
   }
+});
+
+function connectSocket(port: number, path: string, headers: Record<string, string>) {
+  const BunWebSocket = WebSocket as typeof WebSocket & (new (url: string, options: Bun.WebSocketOptions) => WebSocket);
+  const socket = new BunWebSocket(`ws://127.0.0.1:${port}${path}`, { headers });
+  running.push(() => socket.close());
+  return {
+    socket,
+    opened: new Promise<void>((resolve, reject) => {
+      socket.onopen = () => resolve();
+      socket.onerror = () => reject(new Error(`WebSocket failed to open: ${path}`));
+    }),
+    closed: new Promise<number>((resolve) => {
+      socket.onclose = (event) => resolve(event.code);
+    }),
+  };
+}
+
+test("Usage records timing reports from an authenticated WebSocket under the Access route", async () => {
+  const { server, publicHeaders } = await boot();
+  const { socket, opened } = connectSocket(Number(server.url.port), "/ws", publicHeaders);
+  await opened;
+  const commandId = crypto.randomUUID();
+  const processed = new Promise<void>((resolve) => {
+    socket.onmessage = (event) => {
+      const message = JSON.parse(String(event.data));
+      if (message.type === "receipt" && message.receipt.commandId === commandId) resolve();
+    };
+  });
+  socket.send(JSON.stringify({ type: "hello", after: 0, timings: true }));
+  socket.send(
+    JSON.stringify({ type: "timings", id: crypto.randomUUID(), client: "web", samples: [{ span: "open", ms: 42 }] }),
+  );
+  socket.send(JSON.stringify({ type: "command", commandId, command: { type: "turn.stop", botId: "infra" } }));
+  await processed;
+  const usage = await fetch(new URL("/api/usage", server.url), { headers: publicHeaders });
+  expect(usage.status).toBe(200);
+  expect((await usage.json()).timings).toEqual(
+    [1, 7].map((days) => ({ days, client: "web", route: "access", span: "open", count: 1, median: 42, p90: 42 })),
+  );
+});
+
+test("Access closes an open chat and browser WebSocket at token expiry with code 4401", async () => {
+  const { server, accessHeaders } = await boot();
+  const expiresAt = Date.now() + 1_200;
+  const headers = await accessHeaders(expiresAt / 1000);
+  const port = Number(server.url.port);
+  const sockets = [connectSocket(port, "/ws", headers), connectSocket(port, "/browser/infra", headers)];
+  await Promise.all(sockets.map(({ opened }) => opened));
+  expect(await Promise.all(sockets.map(({ closed }) => closed))).toEqual([4401, 4401]);
+  expect(Date.now()).toBeGreaterThanOrEqual(expiresAt);
+});
+
+test("Access limits WebSocket authorization to one hour even when the token is valid for longer", async () => {
+  const { server, accessHeaders } = await boot();
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  const headers = await accessHeaders(Math.floor(now / 1000) + 7200);
+  const { socket, opened, closed } = connectSocket(Number(server.url.port), "/ws", headers);
+  await opened;
+  setSystemTime(new Date(now + 60 * 60 * 1000 + 1));
+  socket.send(JSON.stringify({ type: "hello", after: 0 }));
+  expect(await closed).toBe(4401);
+});
+
+test("Access clock tolerance does not let an expired assertion open a WebSocket", async () => {
+  const { server, accessHeaders } = await boot();
+  const headers = await accessHeaders(Math.floor(Date.now() / 1000) - 10);
+  const me = await fetch(new URL("/api/me", server.url), { headers });
+  expect(me.status).toBe(200);
+  expect(await upgrade(Number(server.url.port), "/ws", headers)).toBe("HTTP/1.1 403 Forbidden");
 });

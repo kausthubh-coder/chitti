@@ -31,9 +31,10 @@ import {
 } from "../connections/view.ts";
 import { forgetPasskey, signInsView, signOut } from "../logins/sitesView.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
-import { ACCESS_ASSERTION, type WhoIs } from "./whoIs.ts";
+import { ACCESS_ASSERTION, type AccessWhoIs, type WhoIs } from "./whoIs.ts";
 
 export const REPLAY_LIMIT = 500;
+const MAX_ACCESS_SOCKET_MS = 60 * 60 * 1000;
 
 type ChittiData = { kind: "chitti"; route: TimingRoute; ready: boolean; timings: boolean; unsubscribe: (() => void)[] };
 type VncData = { kind: "vnc"; tcp: TcpSocket | null; queue: Buffer[] };
@@ -43,8 +44,15 @@ type BrowserData = {
   width: number;
   stream: ReturnType<Chitti["watchBrowser"]> | null;
 };
-type SocketData = ChittiData | VncData | BrowserData;
+type SocketData = (ChittiData | VncData | BrowserData) & {
+  accessExpiresAt?: number;
+  accessExpiryTimer?: ReturnType<typeof setTimeout>;
+};
 type Socket = ServerWebSocket<SocketData>;
+
+function closeExpiredAccessSocket(ws: Socket) {
+  ws.close(4401, "Access session expired");
+}
 
 export function startHttp(opts: {
   port: number;
@@ -53,7 +61,7 @@ export function startHttp(opts: {
   version: string;
   chitti: Chitti;
   whoIs: WhoIs;
-  access?: { publicHost: string; whoIs: WhoIs } | null;
+  access?: { publicHost: string; whoIs: AccessWhoIs } | null;
 }) {
   const { chitti } = opts;
   const send = (ws: ServerWebSocket<ChittiData>, message: ServerMessage) => ws.send(JSON.stringify(message), true);
@@ -122,7 +130,7 @@ export function startHttp(opts: {
     req: Request,
     server: Server<SocketData>,
     url: URL,
-    access?: { user: string; route: TimingRoute; origin: string },
+    access?: { user: string; route: TimingRoute; origin: string; expiresAt: number },
   ) {
     if (url.pathname === "/mcp") {
       server.timeout(req, 0);
@@ -165,7 +173,11 @@ export function startHttp(opts: {
       if (!sameOrigin(req, access?.origin)) return new Response("Forbidden", { status: 403 });
       if (!chitti.log.state().bots[browserSocket[1]!]) return new Response("no such bot", { status: 404 });
       const width = Math.round(Math.min(1440, Math.max(320, Number(url.searchParams.get("width")) || 640)));
-      if (server.upgrade(req, { data: { kind: "browser", botId: browserSocket[1]!, width, stream: null } }))
+      if (
+        server.upgrade(req, {
+          data: { kind: "browser", botId: browserSocket[1]!, width, stream: null, accessExpiresAt: access?.expiresAt },
+        })
+      )
         return undefined;
       return new Response("expected a websocket", { status: 400 });
     }
@@ -183,7 +195,14 @@ export function startHttp(opts: {
     if (url.pathname === "/ws") {
       if (
         server.upgrade(req, {
-          data: { kind: "chitti", route: identity!.route, ready: false, timings: false, unsubscribe: [] },
+          data: {
+            kind: "chitti",
+            route: identity!.route,
+            ready: false,
+            timings: false,
+            unsubscribe: [],
+            accessExpiresAt: access?.expiresAt,
+          },
         })
       )
         return undefined;
@@ -191,7 +210,8 @@ export function startHttp(opts: {
     }
     if (url.pathname === "/vnc") {
       if (!sameOrigin(req, access?.origin)) return new Response("Forbidden", { status: 403 });
-      if (server.upgrade(req, { data: { kind: "vnc", tcp: null, queue: [] } })) return undefined;
+      if (server.upgrade(req, { data: { kind: "vnc", tcp: null, queue: [], accessExpiresAt: access?.expiresAt } }))
+        return undefined;
       return new Response("expected a websocket", { status: 400 });
     }
     if (url.pathname === "/api/state") return Response.json(chitti.log.state());
@@ -399,7 +419,10 @@ export function startHttp(opts: {
       const safeRead = req.method === "GET" || req.method === "HEAD";
       const socket = url.pathname === "/ws" || url.pathname === "/vnc" || url.pathname.startsWith("/browser/");
       if ((browserOrigin !== null || !safeRead || socket) && browserOrigin !== origin) return forbidden();
-      const response = await route(req, server, url, { ...identity, origin });
+      const now = Date.now();
+      const expiresAt = Math.min(identity.exp * 1000, now + MAX_ACCESS_SOCKET_MS);
+      if (socket && expiresAt <= now) return forbidden();
+      const response = await route(req, server, url, { ...identity, origin, expiresAt });
       if (response && !url.pathname.startsWith("/assets/")) response.headers.set("cache-control", "no-store");
       return response;
     },
@@ -407,6 +430,11 @@ export function startHttp(opts: {
       maxPayloadLength: 16 << 20,
       perMessageDeflate: true,
       open(ws: Socket) {
+        if (ws.data.accessExpiresAt !== undefined) {
+          const remaining = ws.data.accessExpiresAt - Date.now();
+          if (remaining <= 0) return closeExpiredAccessSocket(ws);
+          ws.data.accessExpiryTimer = setTimeout(() => closeExpiredAccessSocket(ws), remaining);
+        }
         if (ws.data.kind === "browser") {
           ws.data.stream = chitti.watchBrowser(ws.data.botId, ws.data.width, (message) => {
             if (message.type === "frame" && ws.getBufferedAmount() > 512_000) return;
@@ -429,6 +457,8 @@ export function startHttp(opts: {
         tcp.on("close", () => ws.close());
       },
       message(ws: Socket, raw) {
+        if (ws.data.accessExpiresAt !== undefined && Date.now() >= ws.data.accessExpiresAt)
+          return closeExpiredAccessSocket(ws);
         if (ws.data.kind === "browser") {
           let value: unknown;
           try {
@@ -450,6 +480,7 @@ export function startHttp(opts: {
         if (ws.data.kind === "vnc") ws.data.tcp?.resume();
       },
       close(ws: Socket) {
+        clearTimeout(ws.data.accessExpiryTimer);
         if (ws.data.kind === "browser") ws.data.stream?.close();
         else if (ws.data.kind === "vnc") ws.data.tcp?.destroy();
         else {

@@ -1,10 +1,15 @@
 import type { TimingRoute } from "@chitti/core/protocol";
-import { createRemoteJWKSet, customFetch, jwtVerify, type RemoteJWKSetOptions } from "jose";
+import { createRemoteJWKSet, type customFetch, jwtVerify, type RemoteJWKSetOptions } from "jose";
+
 import type { AccessConfig } from "../config.ts";
 import { isTailscaleDaemon, peerPidFromNetstat, peerPidFromSs, TAILSCALE_LOGIN } from "./whoIs.logic.ts";
 
 export type Peer = { address: string; port: number } | null;
-export type WhoIs = (req: Request, peer: Peer) => Promise<{ user: string; route: TimingRoute } | null>;
+export type WhoIs<Identity = { user: string; route: TimingRoute }> = (
+  req: Request,
+  peer: Peer,
+) => Promise<Identity | null>;
+export type AccessWhoIs = WhoIs<{ user: string; route: "access"; exp: number }>;
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 export const ACCESS_ASSERTION = "cf-access-jwt-assertion";
@@ -14,13 +19,10 @@ export const trustLocal: WhoIs = async (req, peer) =>
 
 export function cloudflareAccessWhoIs(
   config: AccessConfig,
-  fetchKeys?: RemoteJWKSetOptions[typeof customFetch],
-): WhoIs {
+  options?: Pick<RemoteJWKSetOptions, typeof customFetch | "cooldownDuration" | "timeoutDuration">,
+): AccessWhoIs {
   const { issuer, audience, emails } = config;
-  const keys = createRemoteJWKSet(new URL("/cdn-cgi/access/certs", issuer), {
-    [customFetch]: fetchKeys,
-    cooldownDuration: 1_000,
-  });
+  const keys = createRemoteJWKSet(new URL("/cdn-cgi/access/certs", issuer), options);
   return async (req, peer) => {
     const assertion = req.headers.get(ACCESS_ASSERTION);
     if (!assertion || !peer || !LOOPBACK.has(peer.address)) return null;
@@ -31,10 +33,14 @@ export function cloudflareAccessWhoIs(
           if (typeof header.kid !== "string" || !header.kid) throw new Error("Access assertion has no key ID");
           return keys(header, token);
         },
-        { algorithms: ["RS256"], issuer, audience, requiredClaims: ["exp", "email"] },
+        { algorithms: ["RS256"], issuer, audience, requiredClaims: ["exp", "email"], clockTolerance: 30 },
       );
-      return typeof payload.email === "string" && emails.has(payload.email.toLowerCase())
-        ? { user: payload.email, route: "access" }
+      const { email, exp } = payload;
+      return typeof email === "string" &&
+        emails.has(email.toLowerCase()) &&
+        typeof exp === "number" &&
+        Number.isFinite(exp)
+        ? { user: email, route: "access", exp }
         : null;
     } catch {
       return null;
