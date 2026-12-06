@@ -41,6 +41,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     !/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(publicOrigin)
   )
     throw new Error("CHITTI_PUBLIC_ORIGIN must be an HTTPS origin with a DNS hostname and no port or path");
+  if (trustLocal && publicOrigin) throw new Error("CHITTI_TRUST_LOCAL=1 cannot be used with CHITTI_PUBLIC_ORIGIN");
   const access = loadAccess(env, publicOrigin);
   if (publicOrigin && host !== "127.0.0.1") throw new Error("Public devices require HOST=127.0.0.1");
   return {

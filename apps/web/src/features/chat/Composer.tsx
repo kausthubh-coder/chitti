@@ -152,6 +152,7 @@ export function Composer({
     for (const { file, name } of files) {
       const res = await fetch(`/api/bots/${botId}/files?name=${encodeURIComponent(name)}`, {
         method: "POST",
+        headers: { "x-chitti": "1" },
         body: file,
       }).catch(() => null);
       if (!res?.ok) {

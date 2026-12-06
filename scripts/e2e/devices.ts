@@ -12,7 +12,7 @@ import { loadConfig } from "../../apps/server/src/config.ts";
 import { openDeviceStore } from "../../apps/server/src/devices/deviceStore.ts";
 import { FakeHarness } from "../../apps/server/src/harness/fakeHarness.ts";
 import { startHttp } from "../../apps/server/src/http/server.ts";
-import { ACCESS_ASSERTION, cloudflareAccessWhoIs, trustLocal } from "../../apps/server/src/http/whoIs.ts";
+import { ACCESS_ASSERTION, cloudflareAccessWhoIs } from "../../apps/server/src/http/whoIs.ts";
 import { seedLab } from "../../apps/server/src/seed/lab.ts";
 import { root } from "../checkout.mjs";
 
@@ -133,7 +133,6 @@ async function drive(useAccess: boolean) {
     PORT: "1",
     CHITTI_HOME: home,
     CHITTI_SEED: "lab",
-    CHITTI_TRUST_LOCAL: "1",
     CHITTI_PUBLIC_ORIGIN: origin,
     ...(useAccess
       ? {
@@ -164,7 +163,7 @@ async function drive(useAccess: boolean) {
     ...config,
     port: 0,
     chitti,
-    whoIs: trustLocal,
+    whoIs: async (_req, peer) => (peer?.address === "127.0.0.1" ? { route: "tailscale", user: "Fixture" } : null),
     publicIngress: {
       devices,
       access: config.access
@@ -285,6 +284,27 @@ async function drive(useAccess: boolean) {
         { httpOnly: session?.httpOnly, secure: session?.secure, sameSite: session?.sameSite, path: session?.path },
         { httpOnly: true, secure: true, sameSite: "Strict", path: "/" },
       );
+      if (!useAccess && scenario === scenarios[0]) {
+        await page.getByRole("button", { name: "Add", exact: true }).click();
+        const chooser = page.waitForEvent("filechooser");
+        await page.getByRole("button", { name: /Attach screenshots/ }).click();
+        const upload = page.waitForResponse(
+          (response) => new URL(response.url()).pathname === "/api/bots/errands/files",
+        );
+        await (await chooser).setFiles({
+          name: "device-proof.png",
+          mimeType: "image/png",
+          buffer: Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jL9sAAAAASUVORK5CYII=",
+            "base64",
+          ),
+        });
+        const stored = await upload;
+        assert.equal(stored.request().headers()["x-chitti"], "1");
+        assert.equal(stored.status(), 200);
+        await page.locator(".tray li").first().waitFor();
+        console.log("ok public: Composer attachment upload accepted");
+      }
       const composer = page.getByLabel("Message errands");
       const message = `Checking in from my ${width === 390 ? "phone" : "laptop"} (${theme}).`;
       await composer.fill(message);

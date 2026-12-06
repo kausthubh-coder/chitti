@@ -11,8 +11,22 @@ test("a typed code is grouped in fours and fixes letters people mix up", () => {
 
 test("one device list joins passkey devices and Tailscale devices, newest first", () => {
   const enrolled = [
-    { id: "11111111-1111-4111-8111-111111111111", name: "Laptop", route: "public", addedAt: 10, lastUsedAt: 50 },
-    { id: "22222222-2222-4222-8222-222222222222", name: "Pixel", route: "android", addedAt: 20, lastUsedAt: 90 },
+    {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Laptop",
+      route: "public",
+      addedAt: 10,
+      lastUsedAt: 50,
+      current: true,
+    },
+    {
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Pixel",
+      route: "android",
+      addedAt: 20,
+      lastUsedAt: 90,
+      current: false,
+    },
   ] as const;
   const registered = [
     { id: "22222222-2222-4222-8222-222222222222", name: "Pixel", platform: "android", pushToken: null, at: 80 },
