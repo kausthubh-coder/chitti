@@ -6,20 +6,23 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { customFetch, exportJWK, generateKeyPair, type JWK, type JWTPayload, SignJWT } from "jose";
-import { createChitti } from "../app.ts";
+import { type AppOptions, createChitti } from "../app.ts";
+import type { Executor } from "../connections/executor.ts";
 import { openDeviceStore } from "../devices/deviceStore.ts";
 import { testPasskey } from "../devices/webauthn.fixture.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
+import { kriyanAuth, kriyanMcp } from "../planner/kriyan.ts";
 import { startHttp } from "./server.ts";
 import { ACCESS_ASSERTION, cloudflareAccessWhoIs, tailscaleWhoIs, trustLocal, type WhoIs } from "./whoIs.ts";
 
 const publicHost = "chitti.example.test";
 const origin = `https://${publicHost}`;
 const email = "chitti-user@example.test";
+const otherEmail = "other-chitti-user@example.test";
 const config = {
   issuer: "https://chitti-test.cloudflareaccess.com",
   audience: "chitti-test-audience",
-  emails: new Set([email]),
+  emails: new Set([email, otherEmail]),
   publicHost,
 };
 const peer = { address: "127.0.0.1", port: 40000 };
@@ -201,15 +204,17 @@ const trustTailnet: WhoIs = async () => ({ route: "tailscale", user: email });
 async function boot({
   useAccess = true,
   privateWhoIs = trustLocal,
+  integrations,
 }: {
   useAccess?: boolean;
   privateWhoIs?: WhoIs;
+  integrations?: Pick<AppOptions, "executor" | "kriyan">;
 } = {}) {
   const key = await first;
   const { whoIs } = keysServer(key.jwk);
   const home = mkdtempSync(join(tmpdir(), "chitti-access-"));
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
-  const chitti = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
+  const chitti = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses, ...integrations });
   const path = join(home, "device-auth.sqlite");
   const devices = openDeviceStore(path, publicHost);
   const server = startHttp({
@@ -275,7 +280,11 @@ async function boot({
     registration,
     beginSignIn,
     enroll,
-    accessHeaders: async (exp: number) => ({ host: publicHost, [ACCESS_ASSERTION]: await sign(key, { exp }), origin }),
+    accessHeaders: async (exp: number, signedEmail = email) => ({
+      host: publicHost,
+      [ACCESS_ASSERTION]: await sign(key, { exp, email: signedEmail }),
+      origin,
+    }),
     publicHeaders: async (): Promise<Record<string, string>> => ({ ...headers, cookie: (await enroll()).cookie }),
   };
 }
@@ -331,7 +340,12 @@ test("the public host authenticates the chat API, checks the HTTPS origin and pr
   }
   const form = await fetch(new URL("/api/sign-in/secret", server.url), {
     method: "POST",
-    headers: { ...publicHeaders, "x-chitti": "1", "x-forwarded-host": "ignored.example.test" },
+    headers: {
+      ...publicHeaders,
+      "x-chitti": "1",
+      "content-type": "application/json",
+      "x-forwarded-host": "ignored.example.test",
+    },
     body: "{}",
   });
   expect(form.status).toBe(400);
@@ -543,7 +557,9 @@ test("only one enrollment can redeem a code, including concurrent verifications"
   const { devices, canEnroll } = await (await settings()).json();
   const name = results[0]!.ok ? "My phone" : "Second phone";
   expect(canEnroll).toBe(true);
-  expect(devices).toEqual([{ id: devices[0].id, name, route: "public", addedAt: now, lastUsedAt: now }]);
+  expect(devices).toEqual([
+    { id: devices[0].id, name, route: "public", addedAt: now, lastUsedAt: now, current: false },
+  ]);
 });
 
 test("a returning device needs a fresh verified assertion and cannot regress its counter", async () => {
@@ -674,10 +690,10 @@ test("public authentication is limited by the Worker IP and by a global cap", as
 async function nativeFixture() {
   const app = await boot({ useAccess: false });
   const headers = { "x-chitti-public-origin": origin, "content-type": "application/json" };
-  const post = (path: string, body: unknown) =>
+  const post = (path: string, body: unknown, extraHeaders = {}) =>
     app.request(`/api/devices/native/${path}`, {
       method: "POST",
-      headers,
+      headers: { ...headers, ...extraHeaders },
       body: JSON.stringify(body),
     });
   const key = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
@@ -724,6 +740,7 @@ test("native enrollment validates the P-256 SPKI and consumes the shared enrollm
       route: "android",
       addedAt: devices[0].addedAt,
       lastUsedAt: devices[0].addedAt,
+      current: false,
     },
   ]);
 
@@ -854,10 +871,355 @@ test("native device removal revokes its token, open socket, pending challenge an
   );
 });
 
-test("native challenges and browser assertions share the public rate limit", async () => {
+test("authentication counts IPv6 by /64 and trusts the Worker IP only on the exact public route", async () => {
+  const app = await boot({ useAccess: false, privateWhoIs: async () => null });
+  const attempt = (ip: string, marker?: string) =>
+    app.write(
+      "/api/devices/native/challenge",
+      { deviceId: "dab26fc0-9c70-4c89-8c7b-d7621f137ec9" },
+      {
+        host: publicHost,
+        "x-chitti-client-ip": ip,
+        ...(marker ? { "x-chitti-public-origin": marker } : {}),
+      },
+    );
+  for (let i = 0; i < 20; i++)
+    await nativeError(await attempt(`2001:db8:42:1::${i.toString(16)}`, origin), "device_removed");
+  expect((await attempt("2001:0db8:0042:0001::ffff", origin)).status).toBe(429);
+  expect((await attempt("2001:db8:42:2::1", origin)).status).toBe(401);
+  for (let i = 0; i < 20; i++)
+    expect((await attempt(`198.51.100.${i}`, i % 2 ? "https://wrong.example.test" : undefined)).status).toBe(401);
+  expect((await attempt("198.51.100.21", "https://wrong.example.test")).status).toBe(429);
+  expect((await attempt("198.51.100.22")).status).toBe(429);
+  expect((await attempt("198.51.100.22", origin)).status).toBe(401);
+
+  const local = await boot({ useAccess: false, privateWhoIs: trustTailnet });
+  const directly = await local.write("/api/devices/native/challenge", {}, { "x-chitti-client-ip": "198.51.100.22" });
+  expect(directly.status).toBe(404);
+  const mismatched = await local.request("/api/me", {
+    headers: { "x-chitti-client-ip": "198.51.100.22", "x-chitti-public-origin": "https://wrong.example.test" },
+  });
+  expect(await mismatched.json()).toEqual({ user: email });
+});
+
+test("only code redemption consumes the shared global budget", async () => {
+  const app = await nativeFixture();
+  const web = (path: string, data: object, ip: string) =>
+    app.write(path, data, {
+      ...app.headers,
+      origin,
+      "x-chitti-client-ip": ip,
+    });
+  const { deviceId } = await app.enroll((await app.issue()).code);
+  const enrol = "/api/device-auth/enroll/options";
+  const signIn = "/api/device-auth/sign-in/options";
+  for (let i = 0; i < 20; i++) expect((await web(signIn, {}, `2001:db8:1:${i.toString(16)}::1`)).status).toBe(200);
+  for (let i = 1; i < 300; i++) {
+    const ip = `2001:db8:2:${i.toString(16)}::1`;
+    const code = "WRONG";
+    const reply =
+      i % 2
+        ? await web(enrol, { code, name: "Fixture" }, ip)
+        : await app.post("enrol", { code, name: "Fixture", publicKey: app.publicKey }, { "x-chitti-client-ip": ip });
+    expect(reply.status).toBe(401);
+  }
+  const fresh = "192.0.2.25";
+  expect((await web(enrol, { code: "WRONG", name: "Fixture" }, fresh)).status).toBe(429);
+  expect(
+    (
+      await app.post(
+        "enrol",
+        { code: "WRONG", name: "Fixture", publicKey: app.publicKey },
+        { "x-chitti-client-ip": fresh },
+      )
+    ).status,
+  ).toBe(429);
+  expect((await web(signIn, {}, fresh)).status).toBe(200);
+  expect((await app.post("challenge", { deviceId }, { "x-chitti-client-ip": fresh })).status).toBe(200);
+});
+
+test("each IP has an outstanding challenge limit and keeps its active WebAuthn and Android proofs", async () => {
+  const app = await nativeFixture();
+  const android = await app.enroll((await app.issue()).code);
+  const key = testPasskey(origin);
+  const { code } = await app.issue();
+  const registered = await readOptions(await app.registration(code));
+  const initial = await app.write(
+    "/api/device-auth/enroll/verify",
+    { flow: registered.flow, credential: key.register(registered.options.challenge) },
+    { ...app.headers, origin },
+  );
+  expect(initial.status).toBe(200);
+  const startWeb = (ip: string) =>
+    app.write(
+      "/api/device-auth/sign-in/options",
+      {},
+      {
+        ...app.headers,
+        origin,
+        "x-chitti-client-ip": ip,
+      },
+    );
+  const startNative = (ip: string) =>
+    app.post("challenge", { deviceId: android.deviceId }, { "x-chitti-client-ip": ip });
+  const ownerIp = "192.0.2.31";
+  const web = await readOptions(await startWeb(ownerIp));
+  const native = await (await startNative(ownerIp)).json();
+  for (let i = 1; i < 8; i++) {
+    expect((await startWeb(ownerIp)).status).toBe(200);
+    expect((await startNative(ownerIp)).status).toBe(200);
+  }
+  expect((await startWeb(ownerIp)).status).toBe(429);
+  expect((await startNative(ownerIp)).status).toBe(429);
+  for (let i = 0; i < 260; i++) {
+    const ip = `2001:db8:3:${i.toString(16)}::1`;
+    expect((await startWeb(ip)).status).toBe(200);
+    expect((await startNative(ip)).status).toBe(200);
+  }
+  expect(
+    (
+      await app.write(
+        "/api/device-auth/sign-in/verify",
+        { flow: web.flow, credential: key.assert(web.options.challenge, 1) },
+        { ...app.headers, origin },
+      )
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await app.post("session", {
+        deviceId: android.deviceId,
+        challenge: native.challenge,
+        signature: app.prove(native.challenge),
+      })
+    ).status,
+  ).toBe(200);
+  expect((await startWeb(ownerIp)).status).toBe(200);
+  expect((await startNative(ownerIp)).status).toBe(200);
+});
+
+test("a new Android session replaces the previous token and closes its socket", async () => {
   const native = await nativeFixture();
   const { deviceId } = await native.enroll((await native.issue()).code);
-  for (let i = 0; i < 19; i++) expect((await native.post("challenge", { deviceId })).status).toBe(200);
-  expect((await native.post("challenge", { deviceId })).status).toBe(429);
-  expect((await native.write("/api/device-auth/sign-in/options", {}, { ...native.headers, origin })).status).toBe(429);
+  async function session() {
+    const { challenge } = await native.challenge(deviceId);
+    const response = await native.post("session", { deviceId, challenge, signature: native.prove(challenge) });
+    expect(response.status).toBe(200);
+    return { ...native.headers, "x-chitti-device": (await response.json()).token as string };
+  }
+  const old = await session();
+  const socket = connectSocket(Number(native.server.url.port), "/ws", old);
+  await socket.opened;
+  const renewed = await session();
+  await nativeError(await native.request("/api/me", { headers: old }), "session_expired");
+  expect(await socket.closed).toBe(4401);
+  expect((await native.request("/api/me", { headers: renewed })).status).toBe(200);
+  const upload = await native.request("/api/bots/infra/files?name=phone.txt", {
+    method: "POST",
+    headers: { ...renewed, "content-type": "text/plain", "x-chitti": "1" },
+    body: "Fixture attachment",
+  });
+  expect(upload.status).toBe(200);
+  const fromPhone = await (await native.request("/api/devices", { headers: renewed })).json();
+  expect(fromPhone.devices.map(({ id, current }: { id: string; current: boolean }) => ({ id, current }))).toEqual([
+    { id: deviceId, current: true },
+  ]);
+});
+
+test("the device list marks only the requesting device as current", async () => {
+  const app = await boot({ useAccess: false });
+  const anonymous = await (await app.settings()).json();
+  expect(anonymous.devices).toEqual([]);
+  const first = await app.publicHeaders();
+  const second = await app.publicHeaders();
+  const list = async (headers?: Record<string, string>) =>
+    (await (await app.request("/api/devices", { headers })).json()).devices as { id: string; current: boolean }[];
+  const trusted = await list();
+  expect(trusted.map(({ current }) => current)).toEqual([false, false]);
+  const one = (await list(first)).filter(({ current }) => current);
+  const two = (await list(second)).filter(({ current }) => current);
+  expect(one.length).toBe(1);
+  expect(two.length).toBe(1);
+  expect([one[0]!.id, two[0]!.id].sort()).toEqual(trusted.map(({ id }) => id).sort());
+});
+
+test("API writes reject foreign origins and unmarked uploads or non-JSON bodies on every route", async () => {
+  const publicApp = await boot({ useAccess: false });
+  const publicHeaders = await publicApp.publicHeaders();
+  for (const [app, headers] of [
+    [publicApp, publicHeaders],
+    [publicApp, {}],
+    [await boot({ useAccess: false, privateWhoIs: trustTailnet }), {}],
+  ] as const) {
+    const allowedOrigin = "origin" in headers ? origin : app.server.url.origin;
+    for (const path of [
+      "/api/commands",
+      "/api/bots/infra/files?name=fixture.txt",
+      "/api/connections/accounts",
+      "/api/connections/servers",
+      "/api/tidy",
+      "/api/kriyan/connect",
+    ]) {
+      const upload = path.includes("/files?");
+      for (const [origin, contentType, uploadHeader] of [
+        ["https://foreign.example.test", "text/plain", false],
+        ["https://foreign.example.test", "application/json", upload],
+        [allowedOrigin, "text/plain", false],
+      ] as const) {
+        const response = await app.request(path, {
+          method: "POST",
+          headers: {
+            ...headers,
+            origin,
+            "content-type": contentType,
+            ...(uploadHeader ? { "x-chitti": "1" } : {}),
+          },
+          body: "{}",
+        });
+        expect(response.status).toBe(403);
+      }
+    }
+    if (!("origin" in headers)) {
+      const port = Number(app.server.url.port);
+      expect(
+        await upgrade(port, "/ws", {
+          host: app.server.url.host,
+          origin: "https://foreign.example.test",
+        }),
+      ).toBe("HTTP/1.1 403 Forbidden");
+    }
+    const upload = await app.request("/api/bots/infra/files?name=allowed.txt", {
+      method: "POST",
+      headers: { ...headers, origin: allowedOrigin, "content-type": "text/plain", "x-chitti": "1" },
+      body: "Fixture attachment",
+    });
+    expect(upload.status).toBe(200);
+  }
+});
+
+test("the web Composer upload and bodyless call-connected POST pass the write guard", async () => {
+  const app = await boot({ useAccess: false });
+  const headers = await app.publicHeaders();
+  const file = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: "image/png" });
+  const uploaded = await app.request("/api/bots/infra/files?name=browser.png", {
+    method: "POST",
+    headers: { ...headers, "x-chitti": "1" },
+    body: file,
+  });
+  expect(uploaded.status).toBe(200);
+  const { path } = await uploaded.json();
+  expect(path).toMatch(/browser\.png$/);
+
+  const connected = await app.request("/api/calls/aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa/connected", {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+  });
+  expect(connected.status).toBe(200);
+  expect(await connected.json()).toEqual({ ok: false });
+});
+
+test("public OAuth callbacks consume authenticated state once and redirect without the device cookie", async () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-callback-"));
+  running.push(() => rmSync(home, { recursive: true, force: true }));
+  const completed: [string, string][] = [];
+  const redirects: string[] = [];
+  const integrations = [{ slug: "vercel", name: "Vercel", description: "", kind: "mcp" as const }];
+  const executor: Executor = {
+    consoleUrl: null,
+    integrations: async () => integrations,
+    connections: async () => [],
+    tools: async () => [],
+    call: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
+    probe: async () => null,
+    addServer: async () => {},
+    addToken: async () => ({ connected: true }),
+    addAccount: async (_integration, _name, redirect) => {
+      redirects.push(redirect);
+      return { url: `https://account.example.test/authorize?state=${crypto.randomUUID()}` };
+    },
+    completeAccount: async (state, code) => {
+      completed.push([state, code]);
+      return { integration: "vercel", name: "main", identity: null };
+    },
+    resume: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
+  };
+  const exchanged: string[] = [];
+  const auth = kriyanAuth({
+    file: join(home, "kriyan.json"),
+    mcp: "https://planner.example.test/mcp",
+    fetcher: (async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      const base = "https://planner.example.test";
+      if (path === "/.well-known/oauth-protected-resource/mcp")
+        return Response.json({ resource: `${base}/mcp`, authorization_servers: [base] });
+      if (path === "/.well-known/oauth-authorization-server")
+        return Response.json({
+          authorization_endpoint: `${base}/authorize`,
+          registration_endpoint: `${base}/register`,
+          token_endpoint: `${base}/token`,
+        });
+      if (path === "/register") return Response.json({ client_id: "fixture" });
+      if (path === "/token") {
+        exchanged.push(new URLSearchParams(String(init?.body)).get("code") ?? "");
+        return Response.json({ access_token: "fixture", expires_in: 3600 });
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch,
+  });
+  const app = await boot({
+    useAccess: false,
+    integrations: { executor, kriyan: { auth, client: kriyanMcp(auth.token) } },
+  });
+  const headers = await app.publicHeaders();
+  const { origin: _origin, ...ingress } = app.headers;
+  const connect = async (start: string) => {
+    const response = await app.write(start, { app: "vercel", name: "main" }, headers);
+    expect(response.status).toBe(200);
+    return new URL((await response.json()).url).searchParams.get("state")!;
+  };
+  const callback = (path: string, state: string) =>
+    app.request(`${path}?${new URLSearchParams({ state, code: "fixture-code" })}`, {
+      headers: ingress,
+      redirect: "manual",
+    });
+  for (const [start, path] of [
+    ["/api/connections/accounts", "/api/connections/callback"],
+    ["/api/kriyan/connect", "/api/kriyan/callback"],
+  ] as const) {
+    expect((await app.write(start, {}, app.headers)).status).toBe(401);
+    expect((await callback(path, "unrecorded")).status).toBe(403);
+    const issued = await connect(start);
+    const other = path.includes("kriyan") ? "/api/connections/callback" : "/api/kriyan/callback";
+    expect((await callback(other, issued)).status).toBe(403);
+    const response = await callback(path, issued);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/connections");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect((await callback(path, issued)).status).toBe(403);
+  }
+  expect(completed.map(([, code]) => code)).toEqual(["fixture-code"]);
+  expect(redirects).toEqual([`${origin}/api/connections/callback`]);
+  expect(exchanged).toEqual(["fixture-code"]);
+  const late = await connect("/api/connections/accounts");
+  setSystemTime(new Date(Date.now() + 600_001));
+  expect((await callback("/api/connections/callback", late)).status).toBe(403);
+  expect(completed).toHaveLength(1);
+  const afterRemoval = await connect("/api/connections/accounts");
+  const {
+    devices: [device],
+  } = await (await app.settings()).json();
+  expect((await app.write(`/api/devices/${device.id}`, {}, {}, "DELETE")).status).toBe(204);
+  expect((await callback("/api/connections/callback", afterRemoval)).status).toBe(403);
+  expect(completed).toHaveLength(1);
+
+  const access = await boot({ integrations: { executor } });
+  const withDevice = await access.publicHeaders();
+  const started = await access.write("/api/connections/accounts", { app: "vercel", name: "main" }, withDevice);
+  expect(started.status).toBe(200);
+  const state = new URL((await started.json()).url).searchParams.get("state")!;
+  const path = `/api/connections/callback?${new URLSearchParams({ state, code: "fixture-code" })}`;
+  const other = await access.accessHeaders(Math.floor(Date.now() / 1000) + 60, otherEmail);
+  expect((await access.request(path, { headers: other, redirect: "manual" })).status).toBe(403);
+  expect((await access.request(path, { headers: access.headers, redirect: "manual" })).status).toBe(303);
+  expect(completed).toHaveLength(2);
 });

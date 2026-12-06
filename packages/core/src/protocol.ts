@@ -879,6 +879,7 @@ export const WebDevice = z.object({
   route: z.enum(["access", "public", "android"]),
   addedAt: z.number(),
   lastUsedAt: z.number(),
+  current: z.boolean(),
 });
 export const WebDevices = z.object({ canEnroll: z.boolean(), devices: z.array(WebDevice) });
 export const DeviceEnrollmentCode = z.object({ code: z.string(), expiresAt: z.number(), url: z.url() });

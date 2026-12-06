@@ -7,11 +7,12 @@ import {
 } from "@chitti/core/protocol";
 import type { DeviceStore } from "./deviceStore.ts";
 
-const ENROL = "/api/devices/native/enrol";
+import { pendingChallenges } from "./pendingChallenges.ts";
+
+export const NATIVE_ENROL = "/api/devices/native/enrol";
 const CHALLENGE = "/api/devices/native/challenge";
 const SESSION = "/api/devices/native/session";
 const CHALLENGE_MS = 60_000;
-const MAX_CHALLENGES = 256;
 const NO_STORE = { "cache-control": "no-store" };
 
 type Challenge = { deviceId: string; email: string; expiresAt: number };
@@ -27,17 +28,17 @@ function readPublicKey(bytes: Uint8Array) {
   }
 }
 
-export function nativeDeviceAuth(devices: DeviceStore) {
-  const pending = new Map<string, Challenge>();
+export function nativeDeviceAuth(devices: DeviceStore, sessionReplaced: (id: string) => void) {
+  const pending = pendingChallenges<Challenge>();
   const invalid = () =>
     Response.json({ error: "Check the device sign-in fields." }, { status: 400, headers: NO_STORE });
   const refused = (error: NativeDeviceAuthError["error"]) =>
     Response.json({ error }, { status: 401, headers: NO_STORE });
 
   return {
-    paths: new Set([ENROL, CHALLENGE, SESSION]),
-    respond(path: string, email: string, body: unknown) {
-      if (path === ENROL) {
+    paths: new Set([NATIVE_ENROL, CHALLENGE, SESSION]),
+    respond(path: string, email: string, body: unknown, ip: string, limited: () => Response) {
+      if (path === NATIVE_ENROL) {
         const parsed = NativeDeviceEnrol.safeParse(body);
         if (!parsed.success) return invalid();
         const publicKey = Buffer.from(parsed.data.publicKey, "base64");
@@ -53,11 +54,9 @@ export function nativeDeviceAuth(devices: DeviceStore) {
         const { deviceId } = parsed.data;
         if (!devices.nativeKey(deviceId, email)) return refused("device_removed");
         const now = Date.now();
-        for (const [value, entry] of pending) if (entry.expiresAt <= now) pending.delete(value);
-        if (pending.size >= MAX_CHALLENGES) pending.delete(pending.keys().next().value!);
         const challenge = randomBytes(32).toString("base64");
         const expiresAt = now + CHALLENGE_MS;
-        pending.set(challenge, { deviceId, email, expiresAt });
+        if (!pending.add(challenge, ip, { deviceId, email, expiresAt })) return limited();
         return Response.json({ challenge, expiresAt }, { headers: NO_STORE });
       }
       const parsed = NativeDeviceSessionRequest.safeParse(body);
@@ -72,7 +71,9 @@ export function nativeDeviceAuth(devices: DeviceStore) {
       const key = readPublicKey(stored);
       if (!key || !verify("sha256", Buffer.from(challenge, "base64"), key, Buffer.from(signature, "base64")))
         return refused("signature_invalid");
-      return Response.json(devices.signInNative(deviceId), { headers: NO_STORE });
+      const session = devices.signInNative(deviceId);
+      sessionReplaced(deviceId);
+      return Response.json(session, { headers: NO_STORE });
     },
   };
 }

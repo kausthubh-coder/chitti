@@ -56,6 +56,20 @@ else {
   ok(`harnesses: ${env.CHITTI_HARNESS ?? "real"} (set CHITTI_HARNESS=fake in .env.local to spend no model usage)`);
 }
 
+if (process.platform === "darwin") {
+  const status = run("tailscale", ["status", "--json"]);
+  let self;
+  try {
+    if (status.status === 0) self = JSON.parse(status.stdout).Self;
+  } catch {}
+  if (self?.Tags?.includes("tag:mac-mini")) ok("this Mac has Tailscale tag:mac-mini");
+  else
+    fail(
+      "could not verify Tailscale tag:mac-mini on this Mac",
+      "connect Tailscale, apply tag:mac-mini to this Mac in the Tailscale admin console, then rerun `bun run doctor`",
+    );
+}
+
 if (!inCloud) {
   const codex = run("codex", ["login", "status"]);
   /Logged in/.test(`${codex.stdout}${codex.stderr}`)

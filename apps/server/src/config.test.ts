@@ -40,7 +40,6 @@ test("Cloudflare Access requires the team, audience, email allow list and public
   expect(() => loadConfig({ ...env, ...access, CHITTI_PUBLIC_ORIGIN: "https://chitti.example.com/path" })).toThrow(
     "must be an HTTPS origin",
   );
-  expect(loadConfig({ ...env, ...access, CHITTI_TRUST_LOCAL: "1" }).trustLocal).toBe(true);
   expect(() => loadConfig({ ...env, ...access, HOST: "0.0.0.0" })).toThrow("require HOST=127.0.0.1");
 });
 
@@ -71,4 +70,12 @@ test("public device configuration rejects non-HTTPS and ambiguous origins", () =
     expect(() => loadConfig({ ...env, CHITTI_PUBLIC_ORIGIN: origin })).toThrow("must be an HTTPS origin");
   }
   expect(() => loadConfig({ ...env, ...access, CHITTI_PUBLIC_HOST: "different.example.com" })).toThrow("must match");
+});
+
+test("a public origin can never be combined with local trust", () => {
+  const dev = { PORT: "5000", CHITTI_HOME: "/tmp/chitti-dev", CHITTI_TRUST_LOCAL: "1" };
+  for (const configs of [{ CHITTI_PUBLIC_ORIGIN: "https://chitti.example.com" }, access])
+    expect(() => loadConfig({ ...dev, ...configs })).toThrow(
+      "CHITTI_TRUST_LOCAL=1 cannot be used with CHITTI_PUBLIC_ORIGIN",
+    );
 });

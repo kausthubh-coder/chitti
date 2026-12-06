@@ -120,7 +120,7 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
       const record = codeExpiry.get(rpId, hash, now());
       return record && { hash, expiresAt: record.expiresAt };
     },
-    list(email?: string) {
+    list(email?: string, currentId?: string) {
       const devices = db
         .query<
           { id: string; name: string; addedAt: number; lastUsedAt: number; email: string; kind: DeviceKind },
@@ -132,6 +132,7 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
         .all(rpId, email ?? null, email ?? null);
       return devices.map(({ email, kind, ...device }) => ({
         ...device,
+        current: device.id === currentId,
         route: kind === "android" ? ("android" as const) : email ? ("access" as const) : ("public" as const),
       }));
     },
@@ -181,6 +182,7 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
     },
     signInNative: db.transaction((id: string) => {
       const at = now();
+      db.query("DELETE FROM device_sessions WHERE deviceId = ?").run(id);
       updateLastUsed.run(at, id);
       return startSession(id, at);
     }).immediate,

@@ -8,12 +8,13 @@ import {
 } from "@simplewebauthn/server";
 import { type DeviceStore, deviceCookie } from "./deviceStore.ts";
 
-const ENROLL_OPTIONS = "/api/device-auth/enroll/options";
+import { pendingChallenges } from "./pendingChallenges.ts";
+
+export const ENROLL_OPTIONS = "/api/device-auth/enroll/options";
 const ENROLL_VERIFY = "/api/device-auth/enroll/verify";
 const SIGN_IN_OPTIONS = "/api/device-auth/sign-in/options";
 const SIGN_IN_VERIFY = "/api/device-auth/sign-in/verify";
 const CHALLENGE_MS = 2 * 60_000;
-const MAX_CHALLENGES = 256;
 const NO_STORE = { "cache-control": "no-store" };
 
 type Challenge = {
@@ -24,21 +25,18 @@ type Challenge = {
 };
 
 export function deviceAuth(devices: DeviceStore) {
-  const pending = new Map<string, Challenge>();
+  const pending = pendingChallenges<Challenge>();
   const rpID = devices.rpId;
   const origin = `https://${rpID}`;
 
-  function begin(challenge: Challenge) {
-    for (const [id, prior] of pending) if (prior.expiresAt <= Date.now()) pending.delete(id);
-    if (pending.size >= MAX_CHALLENGES) pending.delete(pending.keys().next().value!);
+  function begin(ip: string, challenge: Challenge) {
     const flow = crypto.randomUUID();
-    pending.set(flow, challenge);
-    return flow;
+    return pending.add(flow, ip, challenge) ? flow : null;
   }
 
   return {
     paths: new Set([ENROLL_OPTIONS, ENROLL_VERIFY, SIGN_IN_OPTIONS, SIGN_IN_VERIFY]),
-    async respond(path: string, email: string, body: unknown) {
+    async respond(path: string, email: string, body: unknown, ip: string, limited: () => Response) {
       const invalid = () => Response.json({ error: "Check the sign-in fields." }, { status: 400, headers: NO_STORE });
       const refused = (error: string) => Response.json({ error }, { status: 401, headers: NO_STORE });
       if (path === ENROLL_OPTIONS) {
@@ -56,13 +54,13 @@ export function deviceAuth(devices: DeviceStore) {
           authenticatorSelection: { userVerification: "required", residentKey: email ? "preferred" : "required" },
           timeout: CHALLENGE_MS,
         });
-        const flow = begin({
+        const flow = begin(ip, {
           email,
           challenge: options.challenge,
           expiresAt: Math.min(code.expiresAt, Date.now() + CHALLENGE_MS),
           enrollment: { hash: code.hash, name: parsed.data.name },
         });
-        return Response.json({ flow, options }, { headers: NO_STORE });
+        return flow ? Response.json({ flow, options }, { headers: NO_STORE }) : limited();
       }
       if (path === SIGN_IN_OPTIONS) {
         const allowCredentials = email ? devices.credentials(email) : undefined;
@@ -73,8 +71,8 @@ export function deviceAuth(devices: DeviceStore) {
           userVerification: "required",
           timeout: CHALLENGE_MS,
         });
-        const flow = begin({ email, challenge: options.challenge, expiresAt: Date.now() + CHALLENGE_MS });
-        return Response.json({ flow, options }, { headers: NO_STORE });
+        const flow = begin(ip, { email, challenge: options.challenge, expiresAt: Date.now() + CHALLENGE_MS });
+        return flow ? Response.json({ flow, options }, { headers: NO_STORE }) : limited();
       }
       const registration = path === ENROLL_VERIFY ? DeviceRegistrationProof.safeParse(body).data : undefined;
       const assertion = path === SIGN_IN_VERIFY ? DeviceAssertionProof.safeParse(body).data : undefined;
