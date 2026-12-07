@@ -13,10 +13,10 @@ import android.widget.FrameLayout
 class ChittiAssistLaunchActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    ChittiAssistCapture.publish(null, null)
 
     val keyguard = getSystemService(KeyguardManager::class.java)
     if (!keyguard.isKeyguardLocked) return openChitti()
-    ChittiAssistCapture.publish(null, null)
 
     setContentView(FrameLayout(this).apply {
       val unlock = Button(context).apply {
