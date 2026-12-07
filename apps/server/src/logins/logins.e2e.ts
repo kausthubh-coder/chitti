@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCards } from "../cards/cards.ts";
 import { openEventLog } from "../events/eventLog.ts";
+import { createLeases } from "../leases/leases.ts";
 import { chittiChrome } from "./chittiChrome.ts";
 import { fakeOp } from "./fakeOp.ts";
 import { loginTools } from "./loginTools.ts";
@@ -56,6 +57,7 @@ const log = openEventLog(join(dir, "events.sqlite"));
 const {
   tools: [signIn],
 } = loginTools({
+  leases: createLeases(log),
   chromeFor: async () => chrome,
   vault: onePassword(
     "agent",

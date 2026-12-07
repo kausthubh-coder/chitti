@@ -1,11 +1,13 @@
 import { siteOff } from "@chitti/core/logins.logic";
-import type { Card, CardAnswer, SecretSubmission } from "@chitti/core/protocol";
+import { browserResource, type Card, type CardAnswer, type SecretSubmission } from "@chitti/core/protocol";
 import { loginRuleFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import { leftHost } from "../cards/leaving.logic.ts";
 import { closeCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
+import { type Leases, ScreenUnavailable } from "../leases/leases.ts";
+import type { ScreenTools } from "../screen/screenTools.ts";
 import { defineTool } from "../tools/gateway.ts";
 import type { Cdp } from "./cdp.ts";
 import type { ChittiChrome, Target } from "./chittiChrome.ts";
@@ -16,8 +18,9 @@ import { typeCredentials, type Vault } from "./vault.ts";
 
 const ONCE_MS = 5 * 60_000;
 
-export async function inspectLogin(cdp: Cdp, host: string): Promise<LoginPage> {
+export async function inspectLogin(cdp: Cdp, host: string, signal?: AbortSignal): Promise<LoginPage> {
   for (let attempt = 0; attempt < 30; attempt++) {
+    signal?.throwIfAborted();
     try {
       const { result } = await cdp.send<{ result: { value?: { fields: LoginFields; text: string } } }>(
         "Runtime.evaluate",
@@ -40,7 +43,13 @@ export async function inspectLogin(cdp: Cdp, host: string): Promise<LoginPage> {
         },
       );
       if (result.value) return readLoginPage(result.value.fields, result.value.text);
-    } catch {}
+    } catch (error) {
+      if (
+        error instanceof ScreenUnavailable ||
+        (error instanceof Error && /^Chrome (?:closed|timed out)/.test(error.message))
+      )
+        throw error;
+    }
     await Bun.sleep(100);
   }
   throw new Error("The sign-in page moved. Open sign-in again.");
@@ -61,6 +70,8 @@ type Once = { id: string; at: number; targetId: string; next: "password" | "code
 
 export function loginTools(deps: {
   chromeFor: (botId: string) => Promise<ChittiChrome>;
+  leases: Leases;
+  browserHealth?: ScreenTools["browserHealth"];
   vault: Vault;
   passkeys: PasskeyStore;
   log: EventLog;
@@ -199,16 +210,23 @@ export function loginTools(deps: {
         return `failed: he turned off sign-in for ${siteOf(host)} on the Passwords page. Don't sign in there another way; tell him in one line what you needed.`;
       const key = `${botId}:${host}`;
       if (active.has(key)) return "A sign-in for this site is already waiting. Use its card.";
+      const permit = deps.leases.holdScreen(browserResource(botId), botId, signal);
       active.add(key);
       let cdp: Cdp | null = null;
+      let chrome: ChittiChrome | undefined;
+      let target: Target | undefined;
       try {
-        const chrome = await deps.chromeFor(botId);
-        const target =
+        chrome = await deps.chromeFor(botId);
+        target =
           (await chrome.pages()).find((t) => exactHost(hostOf(t.url) ?? "", host)) ??
-          (await chrome.open(URL.canParse(site) ? site : `https://${host}`));
-        cdp = await chrome.connect(target);
+          (await chrome.open(URL.canParse(site) ? site : `https://${host}`, permit.check));
+        if (deps.browserHealth) {
+          const health = await deps.browserHealth(botId, chrome, permit, target.id);
+          if (health.status !== "ready") return health.reason!;
+        }
+        cdp = await chrome.connect(target, permit.signal, permit.check);
         await deps.passkeys.attach(cdp, host);
-        const page = await inspectLogin(cdp, host);
+        const page = await inspectLogin(cdp, host, permit.signal);
         const phase = step ?? (page.code ? (page.sms ? "sms" : "authenticator") : page.phone ? "phone" : "login");
         if (phase === "phone") return await approveOnPhone(chrome, target, host, page, reason, botId, signal);
         if (phase === "login" ? !page.login : !page.code) {
@@ -247,7 +265,7 @@ export function loginTools(deps: {
         const allowed = sameSignIn || (await permitted(botId, host, picked.id, reason, signal));
         if (allowed === "waiting") return UNANSWERED;
         if (!allowed) return "Login permission declined.";
-        if (signal.aborted) return "Sign-in stopped.";
+        permit.check();
         if (phase === "sms") {
           onces.set(key, { id: picked.id, at: Date.now(), targetId: target.id, next: "code" });
           return await privateCard({ ...task, type: "code", loginId: picked.id }, page.sentTo);
@@ -267,11 +285,17 @@ export function loginTools(deps: {
         }
         used(botId, host);
         return "typed: Chitti typed the saved login and submitted. Look at the page; call sign_in again for a password page or second step.";
-      } catch {
+      } catch (error) {
+        if (error instanceof ScreenUnavailable) throw error;
+        if (chrome && target && deps.browserHealth && !permit.signal.aborted) {
+          const health = await deps.browserHealth(botId, chrome, permit, target.id);
+          if (health.status !== "ready") return health.reason!;
+        }
         return "failed: sign-in could not finish. Look at the page, or use need_you for Take over; no credential was returned.";
       } finally {
         cdp?.close();
         active.delete(key);
+        permit.close();
       }
     },
   });
@@ -300,16 +324,18 @@ export function loginTools(deps: {
         });
         return { ok: false, error: "This bot is no longer allowed to use this login." };
       }
+      let permit: ReturnType<Leases["holdScreen"]> | undefined;
       task.busy = true;
       let cdp: Cdp | null = null;
       try {
+        permit = deps.leases.holdScreen(browserResource(task.botId), task.botId, task.signal);
         const target = (await task.chrome.pages()).find(
           (t) => t.id === task.target.id && exactHost(hostOf(t.url) ?? "", task.host),
         );
         if (!target) throw new Error("page moved");
-        cdp = await task.chrome.connect(target);
-        const page = await inspectLogin(cdp, task.host);
-        if (task.signal.aborted) throw new Error("stopped");
+        cdp = await task.chrome.connect(target, permit.signal, permit.check);
+        const page = await inspectLogin(cdp, task.host, permit.signal);
+        permit.check();
         await typeCredentials(
           cdp,
           task.host,
@@ -338,7 +364,8 @@ export function loginTools(deps: {
         used(task.botId, task.host);
         deps.answer(task.botId, input.itemId, { type: "secret", result });
         return { ok: true };
-      } catch {
+      } catch (error) {
+        if (error instanceof ScreenUnavailable) return { ok: false, error: error.message };
         return {
           ok: false,
           error: "Couldn't type or save this login. Check the page, then try again. Your form was cleared.",
@@ -346,6 +373,7 @@ export function loginTools(deps: {
       } finally {
         task.busy = false;
         cdp?.close();
+        permit?.close();
       }
     },
   };

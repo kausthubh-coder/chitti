@@ -30,6 +30,7 @@ export function createToolGateway(
   tools: Tool[],
   threadToken: string | null = null,
   threadToolListMetadata?: () => Record<string, unknown> | undefined,
+  screenGuard?: (botId: string, surface: unknown, wait: boolean, signal: AbortSignal) => Promise<Response>,
 ) {
   const byName = new Map(tools.map((t) => [t.name, t]));
   const tokens = new Map<string, { botId: string; role: ToolRole }>();
@@ -118,6 +119,8 @@ export function createToolGateway(
   async function serve(req: Request, caller: { botId: string; role: ToolRole }): Promise<Response> {
     if (req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
     const body = (await req.json()) as RpcMessage | RpcMessage[];
+    if (!Array.isArray(body) && body.method === "screen/guard" && caller.role !== "thread" && screenGuard)
+      return screenGuard(caller.botId, body.params?.surface, body.params?.wait === true, req.signal);
     const batch = Array.isArray(body) ? body : [body];
     const replies = [];
     for (const message of batch) {

@@ -1,0 +1,264 @@
+import type { EventLog } from "../events/eventLog.ts";
+import { Cdp } from "../logins/cdp.ts";
+import type { ChittiChrome, Target } from "../logins/chittiChrome.ts";
+
+const RECOVERY_MS = 3000;
+const PROBE_MS = 1500;
+
+type Tab = {
+  target: Target;
+  cdp: Cdp;
+  closed: boolean;
+  crashed: boolean;
+  wrote: boolean;
+  document: { url: string; loaderId: string } | null;
+};
+
+type Health = { status: "ready" | "recovered" | "blocked"; reason?: string };
+
+export function createBrowserRecovery(log: EventLog, timeout = RECOVERY_MS) {
+  const connections = new Map<string, Map<string, Tab>>();
+
+  function record(botId: string, step: string, ok: boolean) {
+    const at = Date.now();
+    log.append(
+      {
+        type: "tool.used",
+        use: { id: crypto.randomUUID(), botId, app: "chrome", tool: step, outcome: ok ? "allowed" : "failed", at },
+      },
+      {
+        type: "item.added",
+        item: {
+          kind: "steps",
+          id: crypto.randomUUID(),
+          botId,
+          at,
+          steps: [{ kind: "browse", title: `${step} ${ok ? "worked" : "failed"}` }],
+          open: false,
+          by: "worker",
+        },
+      },
+    );
+  }
+
+  async function attach(target: Target, signal: AbortSignal): Promise<Tab> {
+    const cdp = new Cdp(target.webSocketDebuggerUrl, signal);
+    const tab: Tab = { target, cdp, closed: false, crashed: false, wrote: false, document: null };
+    cdp.on("Inspector.targetCrashed", () => {
+      tab.crashed = true;
+    });
+    cdp.on("Inspector.detached", () => {
+      tab.closed = true;
+    });
+    let navigation: { loaderId: unknown; url: string } | undefined;
+    cdp.on("Network.requestWillBeSent", ({ type, request, loaderId }) => {
+      const { method, url } = request as { method: string; url: string };
+      if (method !== "GET" && method !== "HEAD") tab.wrote = true;
+      if (type === "Document" && method === "GET") navigation = { loaderId, url };
+    });
+    cdp.on("Page.frameNavigated", ({ frame }) => {
+      const { parentId, loaderId, url } = frame as { parentId?: string; loaderId: string; url: string };
+      if (!parentId)
+        tab.document = navigation?.loaderId === loaderId && navigation.url === url ? { url, loaderId } : null;
+    });
+    try {
+      await cdp.send("Inspector.enable", {}, undefined, signal);
+      await cdp.send("Network.enable", {}, undefined, signal);
+      await cdp.send("Page.enable", {}, undefined, signal);
+      return tab;
+    } catch (error) {
+      cdp.close();
+      throw error;
+    }
+  }
+
+  async function probe(tab: Tab, signal: AbortSignal) {
+    if (tab.crashed || tab.closed) throw new Error("Chrome detached from the tab");
+    const reply = await tab.cdp.send<{ result?: { value?: boolean } }>(
+      "Runtime.evaluate",
+      { expression: "document.isConnected && location.href !== 'chrome-error://chromewebdata/'", returnByValue: true },
+      undefined,
+      signal,
+    );
+    if (tab.crashed || reply.result?.value !== true) throw new Error("Chrome did not return a live page");
+  }
+
+  async function check(
+    botId: string,
+    chrome: ChittiChrome,
+    signal: AbortSignal,
+    assertLease: () => void,
+    targetId?: string,
+  ): Promise<Health> {
+    const tabs = connections.get(botId) ?? new Map<string, Tab>();
+    connections.set(botId, tabs);
+    const list = (stepSignal: AbortSignal) => chrome.targets(stepSignal);
+    const bounded = (ms = timeout) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
+    const initial = bounded(Math.min(timeout, PROBE_MS));
+    const pages = await list(initial).catch(() => null);
+    const crashed = pages?.find((page) => tabs.get(page.id)?.crashed);
+    const target = targetId
+      ? (pages?.find((page) => page.id === targetId) ?? tabs.get(targetId)?.target)
+      : (crashed ?? pages?.[0] ?? tabs.values().next().value?.target);
+    if (pages && !target && !targetId) return { status: "ready" };
+    const previous = target && tabs.get(target.id);
+    let current = previous;
+    const replace = (next: Tab) => {
+      const old = tabs.get(next.target.id);
+      if (old !== next) old?.cdp.close();
+      tabs.set(next.target.id, next);
+      current = next;
+    };
+    if (pages) {
+      for (const [id, tab] of tabs) {
+        if (id === target?.id || pages.some((page) => page.id === id)) continue;
+        tab.cdp.close();
+        tabs.delete(id);
+      }
+      await Promise.all(
+        pages
+          .filter((page) => page.id !== target?.id && !tabs.has(page.id))
+          .map(async (page) => {
+            const monitored = await attach(page, initial).catch(() => null);
+            if (monitored) tabs.set(page.id, monitored);
+          }),
+      );
+    }
+
+    try {
+      if (!target || !pages) throw new Error("Chrome did not list the tab");
+      if (previous) previous.target = target;
+      else replace(await attach(target, initial));
+      await probe(current!, initial);
+      return { status: "ready" };
+    } catch {
+      assertLease();
+    }
+    const tried: string[] = [];
+    async function attempt(name: string, action: (stepSignal: AbortSignal) => Promise<void>) {
+      assertLease();
+      tried.push(name);
+      try {
+        await action(bounded());
+        assertLease();
+        record(botId, name, true);
+        return true;
+      } catch {
+        assertLease();
+        record(botId, name, false);
+        return false;
+      }
+    }
+
+    const failedTab = current;
+    let refreshed = target;
+    let reattached: Tab | undefined;
+    try {
+      const reconnected = await attempt("Reattaching Chrome", async (stepSignal) => {
+        const refreshedPages = await list(stepSignal);
+        refreshed = target ? (refreshedPages.find((page) => page.id === target.id) ?? target) : refreshedPages[0];
+        if (!refreshed) throw new Error("Chrome did not list the tab");
+        reattached = await attach(refreshed, stepSignal);
+        if (failedTab) {
+          reattached.wrote ||= failedTab.wrote;
+          reattached.document ??= failedTab.document;
+        }
+        await probe(reattached, stepSignal);
+      });
+      if (reconnected) {
+        replace(reattached!);
+        reattached = undefined;
+        return { status: "recovered", reason: "Chitti reattached Chrome. Look at the page again before acting." };
+      }
+
+      const url = refreshed?.url;
+      const canNavigate = () =>
+        failedTab?.cdp.connected &&
+        !failedTab.closed &&
+        !failedTab.wrote &&
+        !reattached?.wrote &&
+        (url === "about:blank" || (url && /^https?:\/\//i.test(url) && failedTab.document?.url === url.split("#")[0]));
+      if (!canNavigate())
+        return {
+          status: "blocked",
+          reason:
+            "Chrome stopped responding. Chitti tried reattaching. The tab may have a form submission in progress, so it left the page in place.",
+        };
+
+      if (
+        await attempt("Reloading the tab", async (stepSignal) => {
+          if (!canNavigate() || !refreshed) throw new Error("The tab cannot be reloaded");
+          reattached ??= await attach(refreshed, stepSignal);
+          if (!canNavigate()) throw new Error("A request is in progress");
+          assertLease();
+          const document = failedTab?.document;
+          await reattached.cdp.send(
+            "Page.reload",
+            document ? { loaderId: document.loaderId } : {},
+            undefined,
+            stepSignal,
+          );
+          await probe(reattached, stepSignal);
+        })
+      ) {
+        replace(reattached!);
+        reattached = undefined;
+        return { status: "recovered", reason: "Chitti reloaded the tab. Look at the page again before acting." };
+      }
+
+      if (
+        await attempt("Reopening the tab", async (stepSignal) => {
+          if (!canNavigate() || !refreshed || !url) throw new Error("The tab cannot be reopened safely");
+          const { webSocketDebuggerUrl } = await chrome.version(stepSignal);
+          const browser = new Cdp(webSocketDebuggerUrl, stepSignal, assertLease);
+          try {
+            if (!canNavigate()) throw new Error("A request is in progress");
+            const closed = await browser.send<{ success: boolean }>(
+              "Target.closeTarget",
+              { targetId: refreshed.id },
+              undefined,
+              stepSignal,
+            );
+            if (!closed.success) throw new Error("Chrome did not close the tab");
+            if (failedTab?.wrote || reattached?.wrote) throw new Error("A request was in progress");
+            const { targetId } = await browser.send<{ targetId: string }>(
+              "Target.createTarget",
+              { url },
+              undefined,
+              stepSignal,
+            );
+            const reopened = (await list(stepSignal)).find((page) => page.id === targetId);
+            if (!reopened) throw new Error("Chrome did not reopen the tab");
+            const restored = await attach(reopened, stepSignal);
+            try {
+              await probe(restored, stepSignal);
+              assertLease();
+              replace(restored);
+            } catch (error) {
+              restored.cdp.close();
+              throw error;
+            }
+          } finally {
+            browser.close();
+          }
+        })
+      )
+        return { status: "recovered", reason: "Chitti reopened the tab. Look at the page again before acting." };
+
+      return {
+        status: "blocked",
+        reason: `Chrome stopped responding. Chitti tried ${tried.map((step) => step.toLowerCase()).join(", ")}.`,
+      };
+    } finally {
+      reattached?.cdp.close();
+    }
+  }
+
+  return {
+    check,
+    close() {
+      for (const tabs of connections.values()) for (const tab of tabs.values()) tab.cdp.close();
+      connections.clear();
+    },
+  };
+}

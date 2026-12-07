@@ -6,7 +6,7 @@ import { z } from "zod";
 import { botFolder } from "../bots/folders.ts";
 import type { Cards } from "../cards/cards.ts";
 import type { EventLog } from "../events/eventLog.ts";
-import type { Leases } from "../leases/leases.ts";
+import { type Leases, ScreenUnavailable } from "../leases/leases.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { MEET_GUEST, type MeetPage } from "./meetPage.ts";
 
@@ -17,7 +17,7 @@ const LOST_PAGE_MS = 15_000;
 const TRANSCRIPT_CHARS = 12_000;
 
 type MeetingOptions = {
-  open: (botId: string, url: string) => Promise<MeetPage>;
+  open: (botId: string, url: string, check: () => void) => Promise<MeetPage>;
   now?: () => number;
   pollMs?: number;
 };
@@ -123,11 +123,13 @@ export function createMeetings(
 
     const resource = browserResource(botId);
     const holder = `meeting:${job.id}`;
-    if (!leases.acquire(resource, holder).ok) {
-      say(botId, "I couldn't join because Chrome was in use.");
+    const grant = leases.acquire(resource, holder);
+    if (!grant.ok) {
+      say(botId, `I couldn't join. ${new ScreenUnavailable(grant.heldBy).message}`);
       return;
     }
 
+    const check = () => leases.checkScreen(resource, holder);
     const status = (value: "joining" | "live") =>
       log.append({ type: "meeting.changed", botId, meeting: { id: job.id, status: value, at: now() } });
     let page: MeetPage | undefined;
@@ -138,7 +140,7 @@ export function createMeetings(
       status("joining");
       if (signal.aborted) return;
       room.searchParams.set("hl", "en");
-      page = await opts.open(botId, room.href);
+      page = await opts.open(botId, room.href, check);
       let phase: "lobby" | "waiting" | "live" = "lobby";
       let deadline = now() + LOBBY_MS;
       let aloneSince: number | null = null;
@@ -153,6 +155,7 @@ export function createMeetings(
               : "I couldn't open the guest lobby in Google Meet.";
           break;
         }
+        check();
         const view = await page.step(phase);
         if (view.state === "denied") {
           reason = phase === "live" ? "I lost access to the meeting." : "Google Meet didn't let me join as a guest.";
@@ -203,7 +206,7 @@ export function createMeetings(
         reason = recording ? "I lost the connection to the meeting." : "I couldn't open Google Meet.";
     } finally {
       if (page) {
-        await page.step("leaving").catch(() => {});
+        if (log.state().leases[resource]?.holder === holder) await page.step("leaving").catch(() => {});
         await page.close().catch((error) => opts.report?.(`Closing Meet for ${botId}: ${error}`));
       }
       leases.release(resource, holder);

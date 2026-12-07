@@ -17,23 +17,14 @@ test("Codex can read the plugin's command, environment and nested tool options f
   });
 });
 
-test("the bots' config turns plugins and Codex memories off and adds computer use for the Mac's apps only", () => {
+test("the bots' config turns plugins and Codex memories off and leaves tool registration to the thread", () => {
   const base = {
     project_root_markers: [],
     features: { apps: false, plugins: false, memories: false },
     memories: { generate_memories: false, use_memories: false },
     shell_environment_policy: { set: { HOME: "/Users/me" } },
   };
-  expect(Bun.TOML.parse(codexHomeConfig("/Users/me", null))).toEqual(base);
-  expect(Bun.TOML.parse(codexHomeConfig("/Users/me", { server, hooks }))).toEqual({
-    ...base,
-    mcp_servers: {
-      cua_repl: {
-        ...server,
-        env: { ...server.env, CUA_REPL_ENABLED_SURFACES: "computer", HOME: "/Users/me" },
-      },
-    },
-  });
+  expect(Bun.TOML.parse(codexHomeConfig("/Users/me"))).toEqual(base);
 });
 
 test("computer use needs both the cua_repl server and the plugin's hooks", () => {

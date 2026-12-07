@@ -75,6 +75,7 @@ import { createBrowsers } from "./screen/browsers.ts";
 import { createBrowserUse } from "./screen/browserUse.ts";
 import { chatgptExtension } from "./screen/chatgptExtension.ts";
 import { snapshot } from "./screen/screen.ts";
+import { createScreenTools } from "./screen/screenTools.ts";
 import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
 import { createSignals } from "./signals/signals.ts";
 import { createWebhooks } from "./signals/webhooks.ts";
@@ -186,6 +187,12 @@ export function createChitti(options: AppOptions) {
     },
   });
   const leases = createLeases(log);
+  const screenTools = createScreenTools(
+    log,
+    leases,
+    cards,
+    async (botId) => (await browsers.peek(botId)) ?? browsers.chromeFor(botId),
+  );
   for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
   applyLeftoverSuggestions(log, newId);
   const tidy = createTidy(log, options.ask ?? (async () => '{"changes":[]}'), newId);
@@ -231,11 +238,11 @@ export function createChitti(options: AppOptions) {
       void runner.send(botId, text);
     },
     report: options.report,
-    async open(botId, url) {
+    async open(botId, url, check) {
       const chrome = await browsers.chromeFor(botId);
       const unwatch = browsers.watch(botId);
       try {
-        const page = await openGuestMeet(chrome, url);
+        const page = await openGuestMeet(chrome, url, check);
         return {
           step: page.step,
           async close() {
@@ -328,6 +335,8 @@ export function createChitti(options: AppOptions) {
   const signIns = options.logins
     ? loginTools({
         chromeFor: browsers.chromeFor,
+        leases,
+        browserHealth: screenTools.browserHealth,
         vault: options.logins.source,
         passkeys: options.logins.passkeys,
         log,
@@ -422,9 +431,14 @@ export function createChitti(options: AppOptions) {
         ? plannerTools({
             kriyan: options.kriyan.client,
             auth: options.kriyan.auth,
-            openSignIn: async (url, botId) => {
-              const chrome = await browsers.chromeFor(botId);
-              await chrome.open(url);
+            openSignIn: async (url, { botId, signal }) => {
+              const permit = leases.holdScreen(browserResource(botId), botId, signal);
+              try {
+                const chrome = await browsers.chromeFor(botId);
+                await chrome.open(url, permit.check);
+              } finally {
+                permit.close();
+              }
             },
             callbackBase: options.publicUrl ?? options.toolsBaseUrl,
             log,
@@ -439,6 +453,7 @@ export function createChitti(options: AppOptions) {
       const { reason } = ctoAvailability(log.state());
       return reason ? { askCtoUnavailable: reason } : undefined;
     },
+    screenTools.guard,
   );
 
   const browserStreams = createBrowserStreams({
@@ -744,6 +759,7 @@ export function createChitti(options: AppOptions) {
       calls.close();
       await meetings.close();
       await runner.close();
+      screenTools.close();
       await browserUse?.close();
       await browsers.close();
       for (const harness of Object.values(options.harnesses)) await harness?.close();

@@ -1,0 +1,338 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Command } from "@chitti/core/protocol";
+import type { ServerWebSocket } from "bun";
+import { createCards } from "../cards/cards.ts";
+import { decide } from "../commands/commands.logic.ts";
+import { openEventLog } from "../events/eventLog.ts";
+import { withScreenLease } from "../harness/browserUse.logic.ts";
+import { createLeases } from "../leases/leases.ts";
+import type { ChittiChrome } from "../logins/chittiChrome.ts";
+import { createToolGateway } from "../tools/gateway.ts";
+import { createScreenTools } from "./screenTools.ts";
+
+type DebugSocket = ServerWebSocket<{ target: string; hung: boolean }>;
+
+function fixture() {
+  const home = mkdtempSync(join(tmpdir(), "chitti-screen-tool-"));
+  const log = openEventLog(join(home, "events.sqlite"));
+  const leases = createLeases(log);
+  const cards = createCards(log, () => crypto.randomUUID());
+  const command = (value: Command) =>
+    log.commit(crypto.randomUUID(), (state) => decide(state, value, Date.now(), () => crypto.randomUUID()));
+
+  for (const id of ["school", "infra"]) {
+    const receipt = command({ type: "bot.create", id, about: "", apps: [] });
+    if (!receipt.ok) throw new Error(receipt.error);
+  }
+
+  const sockets = new Set<DebugSocket>();
+  const actions: string[] = [];
+  let target = "original";
+  let page = "about:blank";
+  let crashed = false;
+  let frozen = false;
+  let gateway: ReturnType<typeof createToolGateway>;
+  let acting = 0;
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(req, server) {
+      const path = new URL(req.url).pathname;
+      if (path === "/mcp") return gateway.handle(req);
+      if (path === "/action") {
+        acting++;
+        return new Response(null, { status: 204 });
+      }
+      if (server.upgrade(req, { data: { target: path.slice(1), hung: false } })) return;
+      return new Response(null, { status: 404 });
+    },
+    websocket: {
+      open(ws: DebugSocket) {
+        sockets.add(ws);
+      },
+      close(ws: DebugSocket) {
+        sockets.delete(ws);
+      },
+      message(ws: DebugSocket, message) {
+        const { id, method, params } = JSON.parse(String(message));
+        let result: unknown = {};
+        if (method === "Runtime.evaluate") {
+          if (frozen || ws.data.hung) return;
+          if (crashed) {
+            ws.send(JSON.stringify({ id, error: { message: "Target crashed" } }));
+            return;
+          }
+          result = { result: { value: true } };
+        }
+        if (method === "Page.reload") {
+          actions.push("reload");
+          if (crashed) {
+            ws.send(JSON.stringify({ id, error: { message: "Target crashed" } }));
+            return;
+          }
+          frozen = false;
+        }
+        if (method === "Target.closeTarget") {
+          actions.push(`close ${params.targetId}`);
+          target = "";
+          result = { success: true };
+        }
+        if (method === "Target.createTarget") {
+          actions.push(`open ${params.url}`);
+          target = "replacement";
+          crashed = false;
+          result = { targetId: target };
+        }
+        ws.send(JSON.stringify({ id, result }));
+      },
+    },
+  });
+  const socketUrl = (id: string) => `ws://127.0.0.1:${server.port}/${id}`;
+  const base = `http://127.0.0.1:${server.port}`;
+  const chrome = {
+    targets: async () =>
+      target
+        ? [{ id: target, url: page, type: "page", title: "Test tab", webSocketDebuggerUrl: socketUrl(target) }]
+        : [],
+    version: async () => ({ webSocketDebuggerUrl: socketUrl("browser") }),
+  } as unknown as ChittiChrome;
+  const screen = createScreenTools(log, leases, cards, async () => chrome, 120);
+  gateway = createToolGateway(base, [], null, undefined, screen.guard);
+
+  async function guard(botId = "school", wait = false, surface = "browser") {
+    const { url, token } = gateway.endpoint(botId, "worker");
+    return fetch(url, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ method: "screen/guard", params: { surface, wait } }),
+    });
+  }
+
+  async function tool(botId: string, signedIn = true) {
+    const backend = `
+      for await (const line of console) {
+        if (!line.trim()) continue;
+        const { id } = JSON.parse(line);
+        await fetch(${JSON.stringify(`${base}/action`)}, { method: "POST" });
+        console.log(JSON.stringify({ id, result: { content: [{ type: "text", text: "Clicked" }], isError: false } }));
+      }
+    `;
+    const server = withScreenLease(
+      { command: process.execPath, args: ["-e", backend], env: {} },
+      signedIn ? gateway.endpoint(botId, "worker") : { url: "", token: "" },
+      "computer",
+    );
+    const processHandle = Bun.spawn([server.command, ...server.args], {
+      env: server.env,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "inherit",
+    });
+    processHandle.stdin.write('{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"js"}}\n');
+    processHandle.stdin.flush();
+    processHandle.stdin.end();
+    const out = await new Response(processHandle.stdout).text();
+    await processHandle.exited;
+    return JSON.parse(out).result;
+  }
+
+  function navigate(method: "GET" | "POST") {
+    page = "http://fixture.test/page";
+    for (const socket of sockets) {
+      socket.send(
+        JSON.stringify({
+          method: "Network.requestWillBeSent",
+          params: { type: "Document", loaderId: method, request: { method, url: page } },
+        }),
+      );
+      if (method === "GET")
+        socket.send(
+          JSON.stringify({
+            method: "Page.frameNavigated",
+            params: { frame: { loaderId: method, url: page } },
+          }),
+        );
+    }
+  }
+
+  return {
+    command,
+    guard,
+    tool,
+    navigate,
+    actions,
+    acting: () => acting,
+    hangConnection: () => {
+      for (const socket of sockets) socket.data.hung = true;
+    },
+    crash: () => {
+      crashed = true;
+      for (const socket of sockets) socket.send(JSON.stringify({ method: "Inspector.targetCrashed" }));
+    },
+    freeze: () => {
+      frozen = true;
+    },
+    events: () => log.state().activity.map(({ tool, outcome }) => [tool, outcome]),
+    card: () => log.state().bots.school?.items.findLast((item) => item.kind === "card"),
+    close() {
+      cards.stopApprovals("school");
+      screen.close();
+      server.stop(true);
+      log.close();
+      rmSync(home, { recursive: true, force: true });
+    },
+  };
+}
+
+test("an acting MCP tool is refused without a matching lease", async () => {
+  const f = fixture();
+  try {
+    expect(await f.tool("infra", false)).toMatchObject({
+      content: [{ type: "text", text: "The screen lease is unavailable." }],
+      isError: true,
+    });
+    expect(f.acting()).toBe(0);
+    expect(await f.tool("infra")).toMatchObject({ content: [{ text: "Clicked" }], isError: false });
+    expect(f.acting()).toBe(1);
+  } finally {
+    f.close();
+  }
+});
+
+test("a second bot gets a clear refusal until the Mac's apps are free", async () => {
+  const f = fixture();
+  try {
+    const granted = await f.guard("infra", true, "computer");
+    expect(granted.ok).toBe(true);
+    expect(await f.tool("school")).toMatchObject({
+      content: [{ text: "infra has the screen." }],
+      isError: true,
+    });
+    expect(f.acting()).toBe(0);
+    await granted.body!.cancel();
+    expect(await f.tool("school")).toMatchObject({ content: [{ text: "Clicked" }], isError: false });
+    expect(f.acting()).toBe(1);
+  } finally {
+    f.close();
+  }
+});
+
+test("Take over revokes a bot's browser permit and refuses its next action", async () => {
+  const f = fixture();
+  try {
+    const granted = await f.guard("school", true);
+    if (!granted.ok) throw new Error(await granted.text());
+    const stream = granted.body!.pipeThrough(new TextDecoderStream()).getReader();
+    expect((await stream.read()).value).toBe('{"ok":true}\n');
+    expect(f.command({ type: "screen.take", botId: "school", screen: "tab", itemId: null }).ok).toBe(true);
+    expect((await stream.read()).value).toBe('{"error":"Kausthubh has the screen."}\n');
+    expect(await (await f.guard()).json()).toEqual({ error: "Kausthubh has the screen." });
+    expect(await f.tool("school")).toMatchObject({
+      content: [{ text: "Kausthubh has the screen." }],
+      isError: true,
+    });
+    expect(f.acting()).toBe(0);
+    expect(f.actions).toEqual([]);
+  } finally {
+    f.close();
+  }
+});
+
+test("a hung CDP connection recovers by reattaching before a card is posted", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.hangConnection();
+    expect(await (await f.guard()).json()).toEqual({
+      error: "Chitti reattached Chrome. Look at the page again before acting.",
+    });
+    expect((await f.guard()).ok).toBe(true);
+    expect(f.actions).toEqual([]);
+    expect(f.events()).toEqual([["Reattaching Chrome", "allowed"]]);
+    expect(f.card()).toBeUndefined();
+  } finally {
+    f.close();
+  }
+});
+
+test("a crashed tab is reopened at the same address after one reattach and reload attempt", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.navigate("GET");
+    f.crash();
+    expect(await (await f.guard()).json()).toEqual({
+      error: "Chitti reopened the tab. Look at the page again before acting.",
+    });
+    expect(f.actions).toEqual(["reload", "close original", "open http://fixture.test/page"]);
+    expect(f.events()).toEqual([
+      ["Reattaching Chrome", "failed"],
+      ["Reloading the tab", "failed"],
+      ["Reopening the tab", "allowed"],
+    ]);
+    expect(f.card()).toBeUndefined();
+  } finally {
+    f.close();
+  }
+});
+
+test("a frozen tab with a pending POST keeps its page and asks for Take over", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.navigate("GET");
+    f.navigate("POST");
+    f.freeze();
+    const { error } = (await (await f.guard()).json()) as { error: string };
+    expect(error).toContain("form submission in progress");
+    expect(f.actions).toEqual([]);
+    expect(f.events()).toEqual([["Reattaching Chrome", "failed"]]);
+    expect(f.card()).toMatchObject({
+      card: { type: "blocked", reason: error, screen: "tab" },
+    });
+  } finally {
+    f.close();
+  }
+});
+
+test("Codex can discover the tool list without sending server/discover into the backend handshake", async () => {
+  const backend = `
+    for await (const line of console) {
+      if (!line.trim()) continue;
+      const { id, method } = JSON.parse(line);
+      if (method === "server/discover") throw new Error("Unexpected message before initialized");
+      if (method === "initialize") console.log(JSON.stringify({ id, result: { serverInfo: { name: "test backend" } } }));
+      if (method === "tools/list") console.log(JSON.stringify({ id, result: { tools: [{ name: "js" }] } }));
+    }
+  `;
+  const server = withScreenLease(
+    { command: process.execPath, args: ["-e", backend], env: {} },
+    { url: "", token: "" },
+    "browser",
+  );
+  const child = Bun.spawn([server.command, ...server.args], {
+    env: server.env,
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  for (const message of [
+    { id: 1, method: "initialize" },
+    { id: 2, method: "server/discover" },
+    { method: "notifications/initialized" },
+    { id: 3, method: "tools/list" },
+  ])
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+  child.stdin.flush();
+  child.stdin.end();
+  const lines = (await new Response(child.stdout).text())
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  expect(await child.exited).toBe(0);
+  expect(lines.find((line) => line.id === 2)?.error).toEqual({ code: -32601, message: "Method not found" });
+  expect(lines.find((line) => line.id === 3)?.result).toEqual({ tools: [{ name: "js" }] });
+});

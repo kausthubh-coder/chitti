@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { browserServer, throughShim } from "../browserUse.logic.ts";
+import { browserServer, withScreenLease } from "../browserUse.logic.ts";
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
 import { answerInput } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, claudeToolStep } from "../steps.logic.ts";
@@ -10,8 +10,6 @@ import { parentInstructionFiles } from "./claudeIsolation.logic.ts";
 
 export const CLAUDE_EFFORT = "xhigh";
 export const CLAUDE_MODEL = "claude-opus-5-5";
-
-const CODEX_BROWSER = join(import.meta.dir, "codexBrowser.ts");
 
 const WINDOW_LABELS: Record<string, string> = {
   five_hour: "5-hour",
@@ -146,7 +144,9 @@ export class ClaudeHarness implements Harness {
     let status: TurnResult["status"] = "failed";
     let error: string | null = null;
     const pinned = request.browser && this.cuaRepl ? browserServer(this.cuaRepl, request.browser.socket) : null;
-    const browser = pinned ? { type: "stdio" as const, ...throughShim(pinned, CODEX_BROWSER, process.execPath) } : null;
+    const browser = pinned
+      ? { type: "stdio" as const, ...withScreenLease(pinned, request.tools, "browser", true) }
+      : null;
 
     const run = query({
       prompt: inbox,

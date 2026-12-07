@@ -288,5 +288,5 @@ test("a human Chrome takeover ends the meeting without giving their lease back",
   expect(c.send({ type: "screen.take", botId, screen: "tab", itemId: null }).ok).toBe(true);
   await until(() => expect(c.closed()).toBe(1));
   expect(c.lease()?.holder).toBe("you");
-  expect(c.clicks.at(-1)).toBe("Leave call");
+  expect(c.clicks).not.toContain("Leave call");
 });

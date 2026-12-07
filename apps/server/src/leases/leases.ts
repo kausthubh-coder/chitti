@@ -1,10 +1,22 @@
+import { APPS, browserResource, DESKTOP, HUMAN } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import { canHold, heldBy, nextEpoch } from "./leases.logic.ts";
 
 export type Leases = ReturnType<typeof createLeases>;
 
+export class ScreenUnavailable extends Error {
+  constructor(holder?: string) {
+    super(
+      holder
+        ? `${holder === HUMAN ? "Kausthubh" : holder.startsWith("meeting:") ? "Meeting notes" : holder} has the screen.`
+        : "The screen lease ended.",
+    );
+  }
+}
+
 export function createLeases(log: EventLog) {
   const waiters = new Map<string, Set<() => void>>();
+  const scopes = new Map<string, { holder: string; count: number; owned: boolean }>();
 
   log.subscribe((event) => {
     if (event.type !== "lease.changed" || event.holder !== null) return;
@@ -19,13 +31,74 @@ export function createLeases(log: EventLog) {
     log.append({ type: "lease.changed", resource, holder: null, epoch: current.epoch });
   }
 
+  function acquire(resource: string, holder: string) {
+    const table = log.state().leases;
+    const grant = canHold(table, resource, holder);
+    if (grant.ok && table[resource]?.holder !== holder)
+      log.append({ type: "lease.changed", resource, holder, epoch: nextEpoch(table, resource) });
+    return grant;
+  }
+
+  function checkScreen(resource: string, holder: string) {
+    const table = log.state().leases;
+    const grant = canHold(table, resource, holder);
+    if (!grant.ok) throw new ScreenUnavailable(grant.heldBy);
+    if (table[resource]?.holder !== holder) throw new ScreenUnavailable();
+  }
+
   return {
-    acquire(resource: string, holder: string) {
-      const table = log.state().leases;
-      const grant = canHold(table, resource, holder);
-      if (grant.ok && table[resource]?.holder !== holder)
-        log.append({ type: "lease.changed", resource, holder, epoch: nextEpoch(table, resource) });
-      return grant;
+    acquire,
+    checkScreen,
+    holdScreen(resource: string, botId: string, signal: AbortSignal) {
+      signal.throwIfAborted();
+      const state = log.state();
+      if (state.leases[browserResource(botId)]?.holder === HUMAN) throw new ScreenUnavailable(HUMAN);
+      if (state.bots[botId]?.paused && state.leases[DESKTOP]?.holder === HUMAN) throw new ScreenUnavailable(HUMAN);
+      if (!state.bots[botId] || state.bots[botId]?.bot.paused || state.bots[botId]?.turn?.stopped)
+        throw new Error("This bot is stopped.");
+      const grant = acquire(resource, botId);
+      if (!grant.ok) throw new ScreenUnavailable(grant.heldBy);
+      const controller = new AbortController();
+      const guarded = AbortSignal.any([signal, controller.signal]);
+      const current = scopes.get(resource);
+      const scope =
+        current?.holder === botId
+          ? current
+          : {
+              holder: botId,
+              count: 0,
+              owned: !state.leases[resource],
+            };
+      scopes.set(resource, scope);
+      scope.count++;
+      const check = () => {
+        guarded.throwIfAborted();
+        checkScreen(resource, botId);
+      };
+      const unsubscribe = log.subscribe((event) => {
+        if (event.type !== "lease.changed") return;
+        if (event.resource === browserResource(botId) && event.holder === HUMAN)
+          controller.abort(new ScreenUnavailable(HUMAN));
+        try {
+          checkScreen(resource, botId);
+        } catch (error) {
+          controller.abort(error);
+        }
+      });
+      let closed = false;
+      return {
+        check,
+        signal: guarded,
+        close() {
+          if (closed) return;
+          closed = true;
+          unsubscribe();
+          if (--scope.count || scopes.get(resource) !== scope) return;
+          scopes.delete(resource);
+          if (scope.owned && (resource !== APPS || !log.state().bots[botId]?.turn) && !controller.signal.aborted)
+            release(resource, botId);
+        },
+      };
     },
     release,
     releaseAll(holder: string) {

@@ -8,6 +8,7 @@ import { loginRuleFor } from "@chitti/core/rules.logic";
 import { createCards, UNANSWERED } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
+import { createLeases } from "../leases/leases.ts";
 import type { ChittiChrome } from "./chittiChrome.ts";
 import { type FakeLogin, fakeOp, totpNow } from "./fakeOp.ts";
 import type { LoginFields } from "./loginPage.logic.ts";
@@ -89,6 +90,7 @@ function setup(logins: FakeLogin[] = [], perBot = false) {
   } as unknown as ChittiChrome;
   const op = fakeOp(logins);
   const service = loginTools({
+    leases: createLeases(log),
     chromeFor: async (botId: string) => (!perBot || botId === "inbox" ? chrome : elsewhere),
     vault: onePassword("agent", op.command),
     passkeys: { attach: async () => {}, sites: async () => [] } as unknown as PasskeyStore,
@@ -354,4 +356,18 @@ test("a site he turned off refuses sign-in for every bot before the vault, a car
   expect(f.card()).toBeUndefined();
   f.log.append({ type: "rule.set", app: "site:cengage.com", group: "read", action: "allow" });
   expect(await f.run("school")).not.toStartWith("failed: he turned off");
+});
+
+test("sign_in refuses to type while Kausthubh has the browser", async () => {
+  const { log, allow, run, typed } = setup([SAVED]);
+  allow("school", "allow");
+  expect(
+    log.commit(crypto.randomUUID(), (state) =>
+      decide(state, { type: "screen.take", botId: "school", screen: "tab", itemId: null }, 2, () =>
+        crypto.randomUUID(),
+      ),
+    ).ok,
+  ).toBe(true);
+  await expect(run()).rejects.toThrow("Kausthubh has the screen");
+  expect(typed).toEqual([]);
 });
