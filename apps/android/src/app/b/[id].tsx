@@ -29,7 +29,15 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { GlassBackdrop } from "../../../modules/chitti-glass";
-import { CallItem } from "../../features/call/CallViews";
+import {
+  CallFull,
+  CallItem,
+  CallSaying,
+  CallStrip,
+  STRIP_HEIGHT,
+  STRIP_TOP,
+  useCallHere,
+} from "../../features/call/CallViews";
 import { calls, onCall, useCall } from "../../features/call/callStore";
 import { Card } from "../../features/chat/Cards";
 import { Composer } from "../../features/chat/Composer";
@@ -311,7 +319,9 @@ export default function Chat() {
   const now = useNow(60_000);
   const insets = useSafeAreaInsets();
   const call = useCall();
-  const barSpace = onCall(call) ? 52 : 0;
+  const here = useCallHere(id);
+  const inCall = here === "full" || here === "chat";
+  const barSpace = here === "elsewhere" ? 52 : 0;
   const float = useFloat();
   const seeThrough = useBubbles();
   const namePress = useGlassPress();
@@ -449,7 +459,8 @@ export default function Chat() {
   for (const l of streaming) out.push(<StreamedReply key={l.itemId} live={l} width={screen.width} />);
   const doing = activity(s, streaming.length > 0);
   if (doing && s.turn && !streaming.length) out.push(<Typing key="typing" name={botName(s.bot)} />);
-  const headerSolid = insets.top + barSpace + 86 + (doing ? 18 : 0);
+  if (inCall) out.push(<CallSaying key="saying" s={s} width={screen.width} />);
+  const headerSolid = insets.top + (inCall ? STRIP_TOP + STRIP_HEIGHT - 8 : barSpace + 86 + (doing ? 18 : 0));
   const headerHeight = headerSolid + FADE;
   const footerSolid = composerHeight + keyboard.height;
   const edgeOptics = {
@@ -495,7 +506,7 @@ export default function Chat() {
               scrollEventThrottle={64}
               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               contentContainerStyle={{
-                paddingTop: insets.top + barSpace + 114,
+                paddingTop: insets.top + (inCall ? STRIP_TOP + STRIP_HEIGHT + 12 : barSpace + 114),
                 paddingBottom: composerHeight + keyboard.height + FADE,
                 paddingHorizontal: 14,
                 gap: 6,
@@ -525,7 +536,7 @@ export default function Chat() {
               blur={OVERLAY.blur}
               tint={argb(c.bg, OVERLAY.tint)}
               edge="top"
-              edgeSolid={(insets.top + barSpace) / headerHeight}
+              edgeSolid={(insets.top + (inCall ? STRIP_TOP : barSpace)) / headerHeight}
               style={{ position: "absolute", top: 0, left: 0, right: 0, height: headerHeight }}
             />
             <Fab label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}>
@@ -543,7 +554,7 @@ export default function Chat() {
                 accessibilityLabel={`${botName(s.bot)}: details`}
                 style={{ alignItems: "center" }}
               >
-                <Avatar bot={s.bot} status={status} size={52} dot={false} />
+                {inCall ? null : <Avatar bot={s.bot} status={status} size={52} dot={false} />}
                 <View
                   style={[
                     {
@@ -551,7 +562,7 @@ export default function Chat() {
                       alignItems: "center",
                       gap: 3,
                       height: 34,
-                      marginTop: -6,
+                      marginTop: inCall ? 6 : -6,
                       paddingLeft: 15,
                       paddingRight: 11,
                       borderRadius: 17,
@@ -565,7 +576,7 @@ export default function Chat() {
                   </T>
                   <ChevronRight size={16} color={c.ink3} strokeWidth={2} />
                 </View>
-                {doing ? (
+                {doing && !inCall ? (
                   <T v="meta" color={c.ink3} style={{ fontSize: 12, lineHeight: 16, marginTop: 2 }}>
                     {doing}
                   </T>
@@ -574,10 +585,7 @@ export default function Chat() {
             </View>
             <View style={{ flex: 1 }} />
             {onCall(call) ? null : (
-              <Fab
-                label={`Call ${botName(s.bot)}`}
-                onPress={() => calls.start(s.bot).then((ok) => ok && router.push("/call"))}
-              >
+              <Fab label={`Call ${botName(s.bot)}`} onPress={() => calls.start(s.bot)}>
                 <Phone size={20} color={c.ink} strokeWidth={1.75} />
               </Fab>
             )}
@@ -588,6 +596,7 @@ export default function Chat() {
               <Monitor size={20} color={c.ink} strokeWidth={1.75} />
             </Fab>
           </View>
+          {inCall ? <CallStrip s={s} top={insets.top + STRIP_TOP} /> : null}
           <GlassBackdrop
             target={blurTarget}
             {...edgeOptics}
@@ -634,6 +643,7 @@ export default function Chat() {
           ) : null}
         </View>
       </BlurTarget>
+      {here === "full" ? <CallFull s={s} stripTop={insets.top + STRIP_TOP} /> : null}
     </View>
   );
 }

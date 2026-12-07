@@ -780,8 +780,10 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>You can settle a send or small approval by saying yes or no. Pay and submit still need the card and your fingerprint.</li>
 <li>IF nobody answers in 35 s, THEN the call is missed, and the bot texts you instead.</li>
 <li>On Android the call runs natively, with a ring screen over the lock screen.</li>
+<li>A call opens full screen in the bot's chat. Minimize shrinks it into a strip at the top of that chat; Full screen grows it back.</li>
+<li>The strip keeps Mute and End one tap away, and the words being spoken show as a bubble at the end of the chat.</li>
 </ul>
-<p class="change"><b>Change it:</b> <code>calls/calls.ts</code>, <code>calls/calls.logic.ts</code> (prompt, voices), <code>calls/callTools.ts</code>, <code>harness/codex/codexHarness.ts</code>, <code>apps/android/modules/chitti-notifications/</code>.</p>
+<p class="change"><b>Change it:</b> <code>calls/calls.ts</code>, <code>calls/calls.logic.ts</code> (prompt, voices), <code>calls/callTools.ts</code>, <code>harness/codex/codexHarness.ts</code>, <code>apps/android/modules/chitti-notifications/</code>, the call screens in <code>apps/web/src/features/call/</code> and <code>apps/android/src/features/call/</code>, and <code>packages/core/src/call.logic.ts</code> (full, in the chat, or elsewhere).</p>
 
 <!-- 13 -->
 <h2 id="s13"><span class="n">13</span>Phone plugins</h2>

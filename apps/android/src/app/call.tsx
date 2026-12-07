@@ -1,5 +1,3 @@
-import { InCallScreen } from "../features/call/CallViews";
+import { CallRoute } from "../features/call/CallViews";
 
-export default function CallRoute() {
-  return <InCallScreen />;
-}
+export default CallRoute;

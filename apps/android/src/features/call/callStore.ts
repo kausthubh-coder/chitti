@@ -3,15 +3,25 @@ import { useSyncExternalStore } from "react";
 import { ChittiNotifications, type NativeCallState } from "../../../modules/chitti-notifications";
 import { feel } from "../../lib/haptics";
 
-const IDLE: NativeCallState = { phase: "idle", botId: null, callId: null, muted: false, speaker: false, error: null };
+export type CallState = NativeCallState & { full: boolean };
+
+const IDLE: CallState = {
+  phase: "idle",
+  botId: null,
+  callId: null,
+  muted: false,
+  speaker: false,
+  error: null,
+  full: true,
+};
 
 const NO_MIC =
   "Chitti needs your microphone for calls. Allow it in Settings, Apps, Chitti, Permissions, then try again.";
 
-let current: NativeCallState = ChittiNotifications?.callState() ?? IDLE;
+let current: CallState = { ...(ChittiNotifications?.callState() ?? IDLE), full: true };
 const listeners = new Set<() => void>();
 
-function publish(next: NativeCallState) {
+function publish(next: CallState) {
   current = next;
   for (const listener of listeners) listener();
 }
@@ -22,7 +32,7 @@ ChittiNotifications?.addListener("onCallState", (next) => {
     else if (next.error) feel.warn();
     else if (next.phase === "idle") feel.stop();
   }
-  publish(next);
+  publish({ ...next, full: onCall(current) && onCall(next) ? current.full : true });
 });
 
 export function useCall() {
@@ -35,7 +45,9 @@ export function useCall() {
   );
 }
 
-export const onCall = (s: NativeCallState) => s.phase === "connecting" || s.phase === "live";
+export function onCall(s: NativeCallState) {
+  return s.phase === "connecting" || s.phase === "live";
+}
 
 async function mic(botId: string) {
   const result = await ChittiNotifications?.requestMicrophone().catch(() => null);
@@ -50,6 +62,7 @@ export const calls = {
     if (!ChittiNotifications || onCall(current)) return false;
     if (!(await mic(bot.id))) return false;
     feel.commit();
+    publish({ ...current, full: true });
     ChittiNotifications.startCall(bot.id, bot.color, bot.blob);
     return true;
   },
@@ -57,10 +70,14 @@ export const calls = {
     if (!ChittiNotifications) return false;
     if (!(await mic(botId))) return false;
     feel.commit();
+    publish({ ...current, full: true });
     ChittiNotifications.answerCall(botId, callId);
     return true;
   },
   end: () => ChittiNotifications?.endCall(),
+  show: (full: boolean) => {
+    if (current.full !== full) publish({ ...current, full });
+  },
   dismiss: () => {
     if (current.phase === "error") publish(IDLE);
   },

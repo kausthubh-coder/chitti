@@ -20,10 +20,10 @@ html .bubli-root {
   --bubli-scrim: var(--scrim);
 }
 
-.cx :is(.fab, .namepill, .mic, .btn, .search, .callctl .k, .names, .field) {
+.cx :is(.fab, .namepill, .mic, .btn, .search, .callctl .k, .callstrip .ctl, .names, .field) {
   position: relative;
 }
-.cx :is(.fab, .namepill, .mic, .btn, .search, .callctl .k, .names, .field)[data-bubli-state="bubble"],
+.cx :is(.fab, .namepill, .mic, .btn, .search, .callctl .k, .callstrip .ctl, .names, .field)[data-bubli-state="bubble"],
 .cx :is(.fab, .namepill, .mic, .btn, .search, .names):hover:not(:disabled)[data-bubli-state="bubble"] {
   background: none;
   box-shadow: var(--bubble-drop);
@@ -43,7 +43,7 @@ html[data-surfaces="bubble"] .cx {
 html[data-surfaces="bubble"][data-theme="dark"] .cx {
   --bubble-drop: 0 8px 26px -6px rgb(0 0 0 / 0.6);
 }
-.cx :is(.sheet, .pal, .callpip, .calltoast, .menu, .tapback, .tbmenu, .mpanel)[data-bubli-state="bubble"] {
+.cx :is(.sheet, .pal, .calltoast, .menu, .tapback, .tbmenu, .mpanel)[data-bubli-state="bubble"] {
   background: none;
   box-shadow: var(--pop);
 }

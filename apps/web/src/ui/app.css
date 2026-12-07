@@ -1699,26 +1699,37 @@ html {
   );
   animation: cx-fade 160ms var(--out);
 }
-.cx .callscreen.bot-blue {
+.cx :is(.callscreen, .callstrip, .incall).bot-blue {
   --c: var(--blue);
 }
-.cx .callscreen.bot-teal {
+.cx :is(.callscreen, .callstrip, .incall).bot-teal {
   --c: var(--teal);
 }
-.cx .callscreen.bot-orange {
+.cx :is(.callscreen, .callstrip, .incall).bot-orange {
   --c: var(--orange);
 }
-.cx .callscreen.bot-purple {
+.cx :is(.callscreen, .callstrip, .incall).bot-purple {
   --c: var(--purple);
 }
-.cx .callscreen.bot-green {
+.cx :is(.callscreen, .callstrip, .incall).bot-green {
   --c: var(--green);
 }
-.cx .callscreen.bot-pink {
+.cx :is(.callscreen, .callstrip, .incall).bot-pink {
   --c: var(--pink);
 }
 .cx .callscreen .grow {
   flex: 1;
+}
+.cx .callscreen .callbody {
+  flex: 1;
+  min-height: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.cx .callscreen:focus {
+  outline: none;
 }
 .cx .calltop {
   display: flex;
@@ -1752,6 +1763,7 @@ html {
   margin: 18px 0 6px;
 }
 .cx .talking {
+  transform: scale(calc(1 + var(--level, 0) * 0.18), calc(1 - var(--level, 0) * 0.1));
   transition: transform 80ms linear;
   transform-origin: 50% 90%;
 }
@@ -1799,6 +1811,14 @@ html {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.cx .col .callscreen :is(.captions, .callctl) {
+  max-width: 600px;
+}
+.cx .col .callscreen :is(.doingnow, .callcard) {
+  align-self: center;
+  width: calc(100% - 32px);
+  max-width: 568px;
+}
 .cx .callcard {
   align-self: stretch;
   margin: 0 12px 12px;
@@ -1836,18 +1856,6 @@ html {
   background: var(--decline);
   color: #fff;
 }
-.cx .callctl.compact {
-  padding: 0;
-  gap: 8px;
-}
-.cx .callctl.compact button {
-  flex: 1;
-}
-.cx .callctl.compact .k {
-  width: 100%;
-  height: 36px;
-  border-radius: 18px;
-}
 
 .cx .callscreen.ringing {
   padding-bottom: 34px;
@@ -1877,18 +1885,6 @@ html {
   .cx .callstage .ring.r3 {
     animation-delay: 1.6s;
   }
-  .cx .callbar .wave i {
-    animation: cx-wave 1s ease-in-out infinite;
-  }
-  .cx .callbar .wave i:nth-child(2) {
-    animation-delay: 0.15s;
-  }
-  .cx .callbar .wave i:nth-child(3) {
-    animation-delay: 0.3s;
-  }
-  .cx .callbar .wave i:nth-child(4) {
-    animation-delay: 0.45s;
-  }
 }
 @keyframes cx-ring {
   from {
@@ -1898,15 +1894,6 @@ html {
   to {
     transform: scale(1.5);
     opacity: 0;
-  }
-}
-@keyframes cx-wave {
-  0%,
-  100% {
-    transform: scaleY(0.35);
-  }
-  50% {
-    transform: scaleY(1);
   }
 }
 .cx .ringwho {
@@ -1986,66 +1973,158 @@ html {
   font: var(--t-label);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
+  animation: cx-fade 160ms var(--out);
+}
+.cx .callbar.desk {
+  top: auto;
+  left: auto;
+  right: 20px;
+  bottom: 24px;
+  min-width: 280px;
+  box-shadow: var(--pop);
 }
 .cx .callbar .grow {
   flex: 1;
 }
-.cx .callbar .wave {
-  display: flex;
-  gap: 2px;
-  align-items: center;
-  height: 14px;
-}
-.cx .callbar .wave i {
-  display: block;
-  width: 3px;
-  height: 14px;
-  border-radius: 2px;
-  background: #fff;
-}
 
-.cx .callpip {
-  position: absolute;
-  z-index: 25;
-  right: 20px;
-  bottom: 96px;
-  width: 280px;
-  border-radius: 22px;
-  background: var(--bg);
-  box-shadow: var(--pop);
-  padding: 14px;
-  display: grid;
-  gap: 10px;
-  animation: cx-fade 160ms var(--out);
+.cx .callline {
+  flex: 0 0 100%;
+  margin-top: 8px;
+  pointer-events: none;
 }
-.cx .callpip .piphead {
+.cx .callstrip {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 10px 10px 10px 12px;
+  border-radius: 26px;
+  background: color-mix(in oklab, var(--c, var(--blue)) 14%, var(--bg));
+  box-shadow: var(--float);
+  pointer-events: auto;
+}
+.cx .incall :is(.ptop.float, .chathead) {
+  flex-wrap: wrap;
+}
+.cx.phone .ptop.float .callline {
+  margin-top: 46px;
+}
+.cx .callstrip .r1 {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-.cx .callpip .piphead b {
+.cx .callstrip .who {
+  flex: 1;
+  min-width: 0;
+}
+.cx .callstrip .who b {
   display: block;
   font: var(--t-sub);
-  font-size: 15px;
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.cx .callpip .piphead span {
+.cx .callstrip .who span {
   font: var(--t-meta);
-  color: var(--ink3);
+  color: var(--ink2);
   font-variant-numeric: tabular-nums;
 }
-.cx .callpip .captions {
-  padding: 0;
+.cx .callstrip .wave {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  height: 22px;
+  margin-right: 4px;
+}
+.cx .callstrip .wave i {
+  display: block;
+  width: 3px;
+  height: 22px;
+  border-radius: 2px;
+  background: var(--c, var(--blue));
+  transform: scaleY(calc(0.2 + var(--level, 0) * var(--k, 0.8)));
+  transition: transform 90ms linear;
+}
+.cx .callstrip .wave i:nth-child(1) {
+  --k: 0.5;
+}
+.cx .callstrip .wave i:nth-child(2) {
+  --k: 0.9;
+}
+.cx .callstrip .wave i:nth-child(3) {
+  --k: 1.4;
+}
+.cx .callstrip .wave i:nth-child(4) {
+  --k: 0.7;
+}
+.cx .callstrip .wave i:nth-child(5) {
+  --k: 1.1;
+}
+.cx .callstrip .fab.mini {
+  width: 40px;
+  height: 40px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--bg);
+}
+.cx .callstrip .r2 {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.cx .callstrip .ctl {
+  position: relative;
+  flex: 1;
+  height: 40px;
+  border-radius: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: 6px;
-  flex: none;
-}
-.cx .callpip .cline {
+  font: var(--t-label);
   font-size: 14px;
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
-.cx .callpip .cline.now {
-  font-size: 15px;
+.cx .callstrip .ctl.on {
+  background: var(--ink);
+  color: var(--on-ink);
+  box-shadow: none;
 }
-.cx .callpip .doingnow {
-  margin: 0;
+.cx .callstrip .ctl.end {
+  flex: 0 0 96px;
+  background: var(--decline);
+  color: #fff;
+  box-shadow: none;
+}
+.cx .incall .chat {
+  padding-top: 196px;
+}
+.cx.phone .incall .chat {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 176px);
+}
+.cx.phone .incall .ptop.float:has(.stack) {
+  padding-bottom: 20px;
+}
+.cx .msg.saying {
+  font: var(--t-msg);
+}
+.cx .msg.saying .said {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font: var(--t-cap);
+  font-size: 11px;
+  line-height: 14px;
+  opacity: 0.7;
+  margin-bottom: 2px;
+}
+.cx .msg.saying .said .i {
+  width: 12px;
+  height: 12px;
+}
+.cx .msg.saying.live {
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--c, var(--blue)) 60%, transparent);
 }
 .cx .calltoast {
   position: absolute;
