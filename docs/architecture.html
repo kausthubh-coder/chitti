@@ -490,6 +490,10 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>IF you approve a Gmail draft that changed after you saw it, THEN the send is refused.</li>
 <li>A question, composed card or <code>request_approval</code> replaces an older copy when the new card lands. An open card stays in the ledger even after it scrolls out of the chat history.</li>
 <li>A close records who closed the card and why. Chitti commits a pick or typed answer with its close and keeps it in the bot’s queue until the harness accepts it. If a live call cannot accept the answer, the manager gets it.</li>
+<li>Web and Android chat group open Send and Other approvals that share a bot, action and account.</li>
+<li>Allow all closes the cards you saw that are still eligible. Each tool or bot gets its own answer from the same commit.</li>
+<li><code>GET /api/approvals</code> reads approvals and denials from the event log after closed cards leave the live state.</li>
+<li>Approval history lists the newest decisions first and uses <code>before</code> to fetch older decisions.</li>
 <li>A failed delivery ends the turn and releases its leases. A queued answer can retry twice while later chat messages continue. If Claude accepts it and then fails, Astra gets the answer. Chitti keeps the same delivery ID on a retry and skips any manager session that already accepted it. If every session accepted the answer, the first provider to recover starts a fresh session and checks for actions already taken.</li>
 <li>Push keeps a separate close cursor for each phone. A failed send delays that phone’s updates. On upgrade, the cursor starts at the newest event so old closes stay out of the push queue.</li>
 </ul>
@@ -1028,6 +1032,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>Which reactions wake a bot</td><td><code>WAKING_REACTIONS</code> in <code>chat/chat.logic.ts</code></td></tr>
 <tr><td>How long a waiting card waits</td><td><code>CARD_WAIT_MS</code> in <code>cards/cards.ts</code></td></tr>
 <tr><td>What an approval card shows</td><td><code>packages/core/src/approval.logic.ts</code>, <code>features/chat/Cards.tsx</code> (web and Android)</td></tr>
+<tr><td>Which approvals Allow all can answer</td><td><code>packages/core/src/approvalGroup.logic.ts</code>, <code>commands/commands.logic.ts</code></td></tr>
+<tr><td>Which decisions appear in approval history</td><td><code>events/eventLog.ts</code>, <code>http/server.ts</code> for <code>GET /api/approvals</code></td></tr>
 <tr><td>Composed card blocks</td><td><code>DynamicCard</code> in <code>protocol.ts</code>, <code>dynamicCard.logic.ts</code>, <code>features/chat/DynamicCard.tsx</code></td></tr>
 <tr><td>What a restart does</td><td><code>RESUME_AFTER_RESTART</code>, <code>WAITING_CARDS</code> in <code>app.ts</code></td></tr>
 <tr><td>Memory size, ranking, refusals</td><td><code>memory/memory.logic.ts</code></td></tr>

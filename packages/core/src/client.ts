@@ -10,6 +10,7 @@ import type {
   TimingReport,
   TimingSample,
 } from "./protocol.ts";
+import { ApprovalHistory } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 import { interactionTimings, type SyncWait, syncTimings } from "./timings.logic.ts";
 
@@ -50,6 +51,13 @@ export type ClientOptions = {
 };
 
 export type ChittiClient = ReturnType<typeof createClient>;
+
+export async function approvals(before?: number, request: (path: string) => Promise<Response> = fetch) {
+  const path = before === undefined ? "/api/approvals" : `/api/approvals?before=${before}`;
+  const response = await request(path);
+  if (!response.ok) throw new Error("Couldn't load approval history.");
+  return ApprovalHistory.parse(await response.json());
+}
 
 function withEvents(from: ClientSnapshot, events: ChittiEvent[]): Partial<ClientSnapshot> {
   let { state, live, captions } = from;

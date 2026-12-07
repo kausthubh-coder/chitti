@@ -1,10 +1,18 @@
 import { Database } from "bun:sqlite";
-import type { AppState, ChittiEvent, EventBody } from "@chitti/core/protocol";
+import type {
+  ApprovalCard,
+  ApprovalHistory,
+  ApprovalRecord,
+  AppState,
+  ChittiEvent,
+  EventBody,
+} from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
 
 export type EventLog = ReturnType<typeof openEventLog>;
 
 type Row = { seq: number; at: number; payload: string };
+type ApprovalRow = Omit<ApprovalRecord, "card" | "together"> & { card: string; together: number | null };
 
 export function openEventLog(path: string, now: () => number = Date.now) {
   const db = new Database(path, { create: true, strict: true });
@@ -20,6 +28,11 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   )`);
   db.run("CREATE INDEX IF NOT EXISTS events_command ON events(command_id)");
   db.run("CREATE INDEX IF NOT EXISTS events_bot_type ON events(bot_id, type)");
+  db.run(`CREATE INDEX IF NOT EXISTS approval_posts
+    ON events(bot_id, json_extract(payload, '$.item.id'))
+    WHERE type = 'item.added' AND json_extract(payload, '$.item.card.type') = 'approval'`);
+  db.run(`CREATE INDEX IF NOT EXISTS card_closes ON events(seq)
+    WHERE type IN ('card.closed', 'card.answered')`);
   db.run(`CREATE INDEX IF NOT EXISTS webhook_deliveries
     ON events(json_extract(payload, '$.webhookId'), json_extract(payload, '$.deliveryHash'))
     WHERE type = 'webhook.received'`);
@@ -106,6 +119,29 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   const itemSeq = db.prepare<{ seq: number }, [string, string]>(
     "SELECT seq FROM events WHERE bot_id = ? AND type = 'item.added' AND json_extract(payload, '$.item.id') = ? ORDER BY seq DESC LIMIT 1",
   );
+  const approvalHistory = db.prepare<ApprovalRow, [number, number]>(`
+    SELECT closed.seq, closed.bot_id AS botId, json_extract(closed.payload, '$.itemId') AS itemId,
+      json_extract(posted.payload, '$.item.card') AS card,
+      json_extract(posted.payload, '$.item.at') AS askedAt, closed.at AS decidedAt,
+      CASE COALESCE(json_extract(closed.payload, '$.close.answer.type'), json_extract(closed.payload, '$.answer.type'))
+        WHEN 'approve' THEN 'approved' ELSE 'denied' END AS result,
+      COALESCE(json_extract(closed.payload, '$.close.via'), 'web') AS via,
+      json_extract(closed.payload, '$.close.together') AS together
+    FROM events AS closed
+    JOIN events AS posted ON posted.seq = (
+      SELECT seq FROM events
+      WHERE type = 'item.added' AND json_extract(payload, '$.item.card.type') = 'approval'
+        AND bot_id = closed.bot_id AND json_extract(payload, '$.item.id') = json_extract(closed.payload, '$.itemId')
+        AND seq < closed.seq
+      ORDER BY seq DESC LIMIT 1
+    )
+    WHERE closed.seq < ? AND closed.type IN ('card.closed', 'card.answered') AND (
+      (closed.type = 'card.closed' AND json_extract(closed.payload, '$.close.status') = 'answered'
+        AND json_extract(closed.payload, '$.close.answer.type') IN ('approve', 'decline'))
+      OR (closed.type = 'card.answered' AND json_extract(closed.payload, '$.answer.type') IN ('approve', 'decline'))
+    )
+    ORDER BY closed.seq DESC LIMIT ?
+  `);
 
   const decode = (row: Row): ChittiEvent => ({ ...(JSON.parse(row.payload) as EventBody), seq: row.seq, at: row.at });
 
@@ -167,6 +203,15 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     nextAlertReminder: () => nextReminder.get()!.due_at,
     takeAlertReminders: (through: number) => takeReminders.all(through),
     itemSeq: (botId: string, itemId: string) => itemSeq.get(botId, itemId)?.seq ?? null,
+    approvals(before: number | undefined, limit: number): ApprovalHistory {
+      const rows = approvalHistory.all(before ?? state.seq + 1, limit + 1);
+      const records = rows.slice(0, limit).map(({ card, together, ...record }) => ({
+        ...record,
+        card: JSON.parse(card) as ApprovalCard,
+        ...(together === null ? {} : { together }),
+      }));
+      return { records, next: rows.length > limit ? (records.at(-1)?.seq ?? null) : null };
+    },
     ofTypes: (types: EventBody["type"][], fromAt: number) => byTypeSince.all(JSON.stringify(types), fromAt).map(decode),
     webhookSeen: (id: string, delivery: string, body: string) =>
       Boolean(webhookDelivery.get(id, delivery) || webhookBody.get(id, body)),

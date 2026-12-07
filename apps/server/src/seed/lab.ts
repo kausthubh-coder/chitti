@@ -1,8 +1,8 @@
-import type { Bot, ChatItem, ChatItemOf, EventBody, Routine } from "@chitti/core/protocol";
+import type { ApprovalCard, Bot, CardClose, ChatItem, ChatItemOf, EventBody, Routine } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Ledger } from "../usage/ledger.ts";
 
-export function labEvents(now = Date.now()): EventBody[] {
+function labEvents(now: number): { at: number; body: EventBody }[] {
   const ago = (minutes: number) => now - minutes * 60_000;
   const bots: Bot[] = [
     {
@@ -89,6 +89,25 @@ export function labEvents(now = Date.now()): EventBody[] {
     ...steps(botId, t, ...titles),
     by: "worker",
   });
+  const approval = (botId: string, at: number, card: ApprovalCard): ChatItemOf<"card"> => ({
+    kind: "card",
+    id: id(),
+    botId,
+    at,
+    card,
+    answer: null,
+    waiter: { kind: "message" },
+  });
+  const email = (at: number, name: string, to: string, subject: string, body: string) =>
+    approval("inbox", at, {
+      type: "approval",
+      action: "send",
+      title: `Send your reply to ${name}?`,
+      rows: [],
+      about: { kind: "email", email: { from: "kaust@school.edu", to: [to], cc: [], subject, body } },
+      confirm: "Send",
+      decline: "Not now",
+    });
 
   const items: ChatItem[] = [
     user("school", ago(18), "Submit problem set 4 for Econ 201 on Moodle when it's ready. The PDF is in Drive."),
@@ -151,6 +170,27 @@ export function labEvents(now = Date.now()): EventBody[] {
       },
       answer: null,
     },
+    email(
+      ago(521),
+      "Jordan",
+      "Jordan Lee <jordan@example.edu>",
+      "Re: Lab check-in",
+      "Hey Jordan, I can meet at 2 on Wednesday. I'll bring the latest results.",
+    ),
+    email(
+      ago(520),
+      "Priya",
+      "Priya Shah <priya@example.edu>",
+      "Re: Slides for Friday",
+      "Thanks, Priya. I'll take the first two slides and hand it over to you for the demo.",
+    ),
+    email(
+      ago(519),
+      "Sam",
+      "Sam Rivera <sam@example.edu>",
+      "Re: Office hours",
+      "Hi Sam, Tuesday at 11 works for me. I have one question about the practice problems.",
+    ),
     bot("inbox", ago(490), "Morning! I archived 28 threads.", "claude"),
     bot(
       "inbox",
@@ -229,6 +269,93 @@ export function labEvents(now = Date.now()): EventBody[] {
   ];
 
   const days = (d: number) => now - d * 86_400_000;
+  const answered = (
+    item: ChatItemOf<"card">,
+    at: number,
+    answer: "approve" | "decline",
+    via: CardClose["via"],
+    commandId: string,
+    together?: number,
+  ): { at: number; body: EventBody }[] => [
+    { at: item.at, body: { type: "item.added", item } },
+    {
+      at,
+      body: {
+        type: "card.closed",
+        botId: item.botId,
+        itemId: item.id,
+        close: {
+          status: "answered",
+          why: "answer",
+          by: "you",
+          via,
+          answer: { type: answer },
+          ...(together === undefined ? {} : { together }),
+          commandId,
+        },
+      },
+    },
+  ];
+  const history = [
+    ...answered(
+      approval("errands", days(3) - 600_000, {
+        type: "approval",
+        action: "other",
+        title: "Add your dentist cleaning to Calendar?",
+        rows: [
+          ["Calendar", "Personal"],
+          ["When", "Tue Oct 28 at 4:30 PM"],
+        ],
+        confirm: "Add to Calendar",
+        decline: "Not now",
+      }),
+      days(3),
+      "approve",
+      "web",
+      "seed-calendar",
+    ),
+    ...answered(
+      email(
+        days(2) - 600_000,
+        "Alex",
+        "Alex Kim <alex@example.edu>",
+        "Re: Volunteer shift",
+        "Hi Alex, I can cover the noon shift.",
+      ),
+      days(2),
+      "decline",
+      "notification",
+      "seed-volunteer",
+    ),
+    ...answered(
+      email(
+        days(1) - 600_000,
+        "Nina",
+        "Nina Patel <nina@example.edu>",
+        "Re: Library room",
+        "Thanks, Nina. Room 204 works for me.",
+      ),
+      days(1),
+      "approve",
+      "android",
+      "seed-allow-all",
+      2,
+    ),
+    ...answered(
+      email(
+        days(1) - 600_000,
+        "Eli",
+        "Eli Brooks <eli@example.edu>",
+        "Re: Project outline",
+        "Hey Eli, I'm good with the outline. I'll draft the intro.",
+      ),
+      days(1),
+      "approve",
+      "android",
+      "seed-allow-all",
+      2,
+    ),
+  ].sort((a, b) => a.at - b.at);
   const fact = (scope: string, text: string, source: string, at: number): EventBody => ({
     type: "fact.added",
     fact: { id: id(), scope, text, source, at, pinned: false },
@@ -281,8 +408,7 @@ export function labEvents(now = Date.now()): EventBody[] {
     }),
   ];
 
-  return [
-    ...bots.map((b): EventBody => ({ type: "bot.created", bot: b })),
+  const live: EventBody[] = [
     ...items.map((item): EventBody => ({ type: "item.added", item })),
     ...facts,
     ...routines,
@@ -318,10 +444,15 @@ export function labEvents(now = Date.now()): EventBody[] {
     ),
     { type: "turn.started", botId: "research", turnId: "seed-turn", harness: "codex" },
   ];
+  return [
+    ...bots.map((bot) => ({ at: now, body: { type: "bot.created" as const, bot } })),
+    ...history,
+    ...live.map((body) => ({ at: now, body })),
+  ];
 }
 
 export function seedLab(log: EventLog) {
-  log.append(...labEvents());
+  log.importHistory(labEvents(Date.now()));
 }
 
 export function seedUsage(log: EventLog, ledger: Ledger, now = Date.now()) {

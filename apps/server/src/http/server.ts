@@ -171,7 +171,9 @@ export function startHttp(opts: {
       return { commandId, ok: false, error: "Register push using the enrolled Android device ID." };
     return chitti.dispatch(
       commandId,
-      command.type === "card.answer" && commandId.startsWith("notif-") ? { ...command, via: "notification" } : command,
+      (command.type === "card.answer" || command.type === "card.answerGroup") && commandId.startsWith("notif-")
+        ? { ...command, via: "notification" }
+        : command,
       timings,
     );
   }
@@ -412,6 +414,18 @@ export function startHttp(opts: {
       return new Response("expected a websocket", { status: 400 });
     }
     if (url.pathname === "/api/state") return Response.json(chitti.log.state());
+    if (url.pathname === "/api/approvals" && req.method === "GET") {
+      const cursor = url.searchParams.get("before");
+      const before = cursor === null ? undefined : Number(cursor);
+      const limit = Number(url.searchParams.get("limit") ?? 50);
+      if (
+        (before !== undefined && (!Number.isSafeInteger(before) || before < 0)) ||
+        !Number.isSafeInteger(limit) ||
+        limit < 1
+      )
+        return Response.json({ error: "Invalid approval history page." }, { status: 400, headers: NO_STORE });
+      return Response.json(chitti.log.approvals(before, Math.min(limit, 100)), { headers: NO_STORE });
+    }
     if (url.pathname === "/api/me") return Response.json({ user: identity!.user });
     if (url.pathname === "/api/screen.jpg") {
       const jpeg = await snapshot();

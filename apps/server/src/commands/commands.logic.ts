@@ -1,3 +1,4 @@
+import { groupAnswerTargets, mayAnswerGroupFrom } from "@chitti/core/approvalGroup.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { asksForTypedAnswer } from "@chitti/core/cards.logic";
 import { isTalk, myReaction, quoteOf } from "@chitti/core/chat.logic";
@@ -196,6 +197,33 @@ export function decide(
           commandId,
         ),
         ...(echo ? [{ type: "item.added" as const, item: echo }] : []),
+      ];
+    }
+    case "card.answerGroup": {
+      if (!mayAnswerGroupFrom(command.via)) throw new Rejected("Answer these on the full card in the chat.");
+      const { cards } = groupAnswerTargets(state, command.botId, command.key, command.itemIds);
+      if (!cards.length) throw new Rejected("Those approvals were already answered.");
+      const answer = { type: command.answer };
+      const closes = decideCloses(
+        state,
+        cards,
+        () => ({
+          status: "answered",
+          why: "answer",
+          by: "you",
+          via: command.via ?? "web",
+          answer,
+          together: cards.length,
+        }),
+        commandId,
+        now,
+      );
+      return [
+        ...closes,
+        ...cards.flatMap((card): EventBody[] => {
+          const item = answerItem(card.card, answer, card.botId, newId(), now);
+          return item ? [{ type: "item.added", item }] : [];
+        }),
       ];
     }
     case "turn.stop": {
