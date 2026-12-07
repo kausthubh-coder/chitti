@@ -174,7 +174,7 @@ await eachLine(Bun.stdin.stream(), (line) => {
     );
     return;
   }
-  if (claude && message?.method === "server/discover") {
+  if (message?.method === "server/discover") {
     forward(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } }));
     return;
   }

@@ -297,3 +297,42 @@ test("a frozen tab with a pending POST keeps its page and asks for Take over", a
     f.close();
   }
 });
+
+test("Codex can discover the tool list without sending server/discover into the backend handshake", async () => {
+  const backend = `
+    for await (const line of console) {
+      if (!line.trim()) continue;
+      const { id, method } = JSON.parse(line);
+      if (method === "server/discover") throw new Error("Unexpected message before initialized");
+      if (method === "initialize") console.log(JSON.stringify({ id, result: { serverInfo: { name: "test backend" } } }));
+      if (method === "tools/list") console.log(JSON.stringify({ id, result: { tools: [{ name: "js" }] } }));
+    }
+  `;
+  const server = withScreenLease(
+    { command: process.execPath, args: ["-e", backend], env: {} },
+    { url: "", token: "" },
+    "browser",
+  );
+  const child = Bun.spawn([server.command, ...server.args], {
+    env: server.env,
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  for (const message of [
+    { id: 1, method: "initialize" },
+    { id: 2, method: "server/discover" },
+    { method: "notifications/initialized" },
+    { id: 3, method: "tools/list" },
+  ])
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+  child.stdin.flush();
+  child.stdin.end();
+  const lines = (await new Response(child.stdout).text())
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  expect(await child.exited).toBe(0);
+  expect(lines.find((line) => line.id === 2)?.error).toEqual({ code: -32601, message: "Method not found" });
+  expect(lines.find((line) => line.id === 3)?.result).toEqual({ tools: [{ name: "js" }] });
+});
