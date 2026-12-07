@@ -1,10 +1,4 @@
-import type {
-  ConnectionAccount,
-  ConnectionsView,
-  ConnectResult,
-  ServerProbe,
-  SignInKind,
-} from "@chitti/core/protocol";
+import type { ConnectionAccount, ConnectionsView, ConnectResult, ServerProbe, SignInKind } from "@chitti/core/protocol";
 import { Linking } from "react-native";
 import { fetchChitti, refreshApi, useApi } from "../../lib/store";
 
@@ -17,7 +11,11 @@ async function send<T>(path: string, init: RequestInit, fallback: T): Promise<T>
 }
 
 const post = <T>(path: string, body: unknown, fallback: T) =>
-  send<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, fallback);
+  send<T>(
+    path,
+    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
+    fallback,
+  );
 
 const accountPath = (app: string, name: string) =>
   `/api/connections/accounts/${encodeURIComponent(app)}/${encodeURIComponent(name)}`;
@@ -44,9 +42,13 @@ export const probeServer = (url: string) =>
   post<ServerProbe | { error: string }>("/api/connections/probe", { url }, { error: UNREACHABLE });
 
 export const checkAccount = (app: string, name: string) =>
-  send<ConnectionAccount | { error: string }>(`${accountPath(app, name)}/check`, { method: "POST" }, {
-    error: UNREACHABLE,
-  });
+  send<ConnectionAccount | { error: string }>(
+    `${accountPath(app, name)}/check`,
+    { method: "POST" },
+    {
+      error: UNREACHABLE,
+    },
+  );
 
 export async function removeAccount(app: string, name: string): Promise<string | null> {
   const res = await fetchChitti(accountPath(app, name), { method: "DELETE" }).catch(() => null);
@@ -56,4 +58,3 @@ export async function removeAccount(app: string, name: string): Promise<string |
 }
 
 export const connectKriyan = () => post<ConnectResult>("/api/kriyan/connect", {}, { error: UNREACHABLE });
-

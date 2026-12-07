@@ -1,4 +1,4 @@
-import { canUse, toggleAccount } from "@chitti/core/access.logic";
+import { canUse } from "@chitti/core/access.logic";
 import { botName, nameOf } from "@chitti/core/bots.logic";
 import {
   type AccountRow,
@@ -17,12 +17,13 @@ import {
   pluginRuleGroups,
   togglePluginApp,
 } from "@chitti/core/plugins.logic";
-import type { AccountHealth, ConnectionApp, ToolGroup } from "@chitti/core/protocol";
+import type { ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
 import { router } from "expo-router";
 import { ArrowLeftRight, Code2, Plus, RotateCw, ServerCog } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
+import { type Bot, BotChips, HealthDot } from "../../features/connections/AccountBits";
 import {
   checkAccount,
   connectKriyan,
@@ -43,63 +44,6 @@ import { RulePicker } from "../../ui/RulePicker";
 import { StoppedWatches } from "../../ui/StoppedWatches";
 
 const GROUPS: ToolGroup[] = ["read", "write", "send", "delete"];
-
-type Bot = ReturnType<typeof useChitti>["state"]["bots"][string]["bot"];
-
-export function HealthDot({ health }: { health: AccountHealth }) {
-  const { c } = useTheme();
-  const color = health === "working" ? c.ok : health === "signin" ? c.orange : c.need;
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
-      <T v="meta" color={health === "working" ? c.ink3 : color}>
-        {HEALTH_LABEL[health]}
-      </T>
-    </View>
-  );
-}
-
-export function BotChips({ bots, app, name }: { bots: Bot[]; app: ConnectionApp; name: string }) {
-  const { c } = useTheme();
-  const names = app.accounts.map((a) => a.name);
-  return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingVertical: 6 }}>
-      {bots.map((b) => {
-        const on = canUse(b.apps, app.key, name);
-        return (
-          <Pressable
-            key={b.id}
-            onPress={() => {
-              feel.toggle();
-              getClient().send({
-                type: "bot.update",
-                botId: b.id,
-                patch: { apps: toggleAccount(b.apps, app.key, name, names) },
-              });
-            }}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: on }}
-            accessibilityLabel={`${botName(b)} may use ${app.name} ${name}`}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              minHeight: 44,
-              paddingHorizontal: 12,
-              borderRadius: 22,
-              backgroundColor: on ? c.ink : c.bubble,
-            }}
-          >
-            <Avatar bot={b} status="done" size={18} dot={false} />
-            <T v="cap" color={on ? c.bg : c.ink2}>
-              {botName(b)}
-            </T>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
 
 function NewToken({ row, onDone }: { row: AccountRow; onDone: () => void }) {
   const { c } = useTheme();
@@ -133,7 +77,10 @@ function NewToken({ row, onDone }: { row: AccountRow; onDone: () => void }) {
         autoComplete="off"
         autoFocus
         accessibilityLabel={`New ${row.app.name} token`}
-        style={[TYPE.body, { minHeight: 48, borderRadius: 14, backgroundColor: c.bubble, paddingHorizontal: 16, color: c.ink }]}
+        style={[
+          TYPE.body,
+          { minHeight: 48, borderRadius: 14, backgroundColor: c.bubble, paddingHorizontal: 16, color: c.ink },
+        ]}
       />
       <T v="meta" color={c.ink3}>
         Chitti checks it before it replaces the old one.
@@ -147,7 +94,17 @@ function NewToken({ row, onDone }: { row: AccountRow; onDone: () => void }) {
   );
 }
 
-function AccountDetail({ row, bots, retoken, setRetoken }: { row: AccountRow; bots: Bot[]; retoken: boolean; setRetoken: (on: boolean) => void }) {
+function AccountDetail({
+  row,
+  bots,
+  retoken,
+  setRetoken,
+}: {
+  row: AccountRow;
+  bots: Bot[];
+  retoken: boolean;
+  setRetoken: (on: boolean) => void;
+}) {
   const { c } = useTheme();
   const { state } = useChitti();
   const { app, account } = row;
@@ -217,7 +174,11 @@ function AccountDetail({ row, bots, retoken, setRetoken }: { row: AccountRow; bo
         </View>
       ) : (
         <View style={{ flexDirection: "row", gap: 8, paddingTop: 10, justifyContent: "space-between" }}>
-          {app.signIn === "token" && !retoken ? <Button title="Replace token" onPress={() => setRetoken(true)} /> : <View />}
+          {app.signIn === "token" && !retoken ? (
+            <Button title="Replace token" onPress={() => setRetoken(true)} />
+          ) : (
+            <View />
+          )}
           <Button title="Remove account" onPress={() => setConfirming(true)} />
         </View>
       )}
@@ -225,7 +186,17 @@ function AccountDetail({ row, bots, retoken, setRetoken }: { row: AccountRow; bo
   );
 }
 
-function AccountItem({ row, bots, expanded, onToggle }: { row: AccountRow; bots: Bot[]; expanded: boolean; onToggle: (open: boolean) => void }) {
+function AccountItem({
+  row,
+  bots,
+  expanded,
+  onToggle,
+}: {
+  row: AccountRow;
+  bots: Bot[];
+  expanded: boolean;
+  onToggle: (open: boolean) => void;
+}) {
   const { c } = useTheme();
   const { app, account } = row;
   const [retoken, setRetoken] = useState(false);

@@ -22,7 +22,6 @@ import {
 
 const GROUPS: ToolGroup[] = ["read", "write", "send", "delete"];
 
-
 export function HealthPill({ health }: { health: AccountRow["account"]["health"] }) {
   return (
     <span className={`status health-${health}${health === "working" ? "" : " bad"}`}>
