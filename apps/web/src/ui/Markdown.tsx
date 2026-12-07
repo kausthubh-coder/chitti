@@ -1,15 +1,18 @@
 import { blocks, type Inline, pageOf } from "@chitti/core/markdown.logic";
+import { FileText } from "lucide-react";
 import { createContext, Fragment, useContext } from "react";
 import { navigate } from "../lib/router";
+import "./markdown.css";
 
 const BotContext = createContext<string | null>(null);
 
-function Link({ text, href }: { text: string; href: string }) {
+function Link({ text, href, chip = false }: { text: string; href: string; chip?: boolean }) {
   const botId = useContext(BotContext);
   const page = pageOf(href);
   if (page && botId)
     return (
       <a
+        className={chip ? "pagelink" : undefined}
         href={`/b/${botId}/page/${encodeURI(page)}`}
         onClick={(e) => {
           if (e.metaKey || e.ctrlKey || e.shiftKey) return;
@@ -17,7 +20,14 @@ function Link({ text, href }: { text: string; href: string }) {
           navigate({ name: "bot", botId, page });
         }}
       >
-        {text}
+        {chip ? (
+          <>
+            <FileText className="i" />
+            <span>{text}</span>
+          </>
+        ) : (
+          text
+        )}
       </a>
     );
   if (page) return <>{text}</>;
@@ -58,7 +68,11 @@ function Lines({ lines }: { lines: Inline[][] }) {
   return lines.map((line, j) => (
     <Fragment key={j}>
       {j > 0 ? <br /> : null}
-      <Inlines parts={line} />
+      {line.length === 1 && line[0]?.t === "link" && pageOf(line[0].href) ? (
+        <Link text={line[0].v} href={line[0].href} chip />
+      ) : (
+        <Inlines parts={line} />
+      )}
     </Fragment>
   ));
 }

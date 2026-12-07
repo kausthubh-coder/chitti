@@ -1,6 +1,7 @@
 import { blocks, type Inline, pageOf } from "@chitti/core/markdown.logic";
+import { FileText } from "lucide-react-native";
 import { createContext, useContext } from "react";
-import { Linking, ScrollView, Text, type TextStyle, View } from "react-native";
+import { Linking, Pressable, ScrollView, Text, type TextStyle, View } from "react-native";
 import { getServer } from "../lib/store";
 import { FONTS, MSG_FONTS, TYPE, useTheme } from "../lib/theme";
 
@@ -84,6 +85,36 @@ export function Markdown({
   );
 }
 
+function PageChip({ text, href }: { text: string; href: string }) {
+  const { c } = useTheme();
+  const botId = useContext(BotContext);
+  return (
+    <Pressable
+      onPress={() => open(href, botId)}
+      accessibilityRole="link"
+      accessibilityLabel={text}
+      style={({ pressed }) => ({
+        alignSelf: "flex-start",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        height: 34,
+        paddingLeft: 10,
+        paddingRight: 14,
+        borderRadius: 17,
+        backgroundColor: c.bubble2,
+        borderWidth: 1,
+        borderColor: pressed ? c.line2 : c.line,
+      })}
+    >
+      <FileText size={16} color={c.ink3} strokeWidth={1.75} />
+      <Text numberOfLines={1} style={{ fontFamily: FONTS.medium, fontSize: 15, lineHeight: 20, color: c.ink }}>
+        {text}
+      </Text>
+    </Pressable>
+  );
+}
+
 function Blocks({ text, color }: { text: string; color: string }) {
   const { c } = useTheme();
   const { body } = useContext(TypeContext);
@@ -158,6 +189,8 @@ function Blocks({ text, color }: { text: string; color: string }) {
               ))}
             </View>
           );
+        const only = b.lines.length === 1 && b.lines[0]?.length === 1 ? b.lines[0][0] : null;
+        if (only?.t === "link" && pageOf(only.href)) return <PageChip key={i} text={only.v} href={only.href} />;
         return (
           <Text key={i} style={[body, { color }]}>
             <Lines lines={b.lines} color={color} />

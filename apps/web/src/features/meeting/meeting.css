@@ -1,0 +1,113 @@
+.cx .inmeeting :is(.ptop.float, .chathead) {
+  flex-wrap: wrap;
+}
+.cx .inmeeting .chat {
+  padding-top: 148px;
+}
+.cx.phone .inmeeting .chat {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 176px);
+}
+.cx .meetstrip.bot-blue {
+  --c: var(--blue);
+}
+.cx .meetstrip.bot-teal {
+  --c: var(--teal);
+}
+.cx .meetstrip.bot-orange {
+  --c: var(--orange);
+}
+.cx .meetstrip.bot-purple {
+  --c: var(--purple);
+}
+.cx .meetstrip.bot-green {
+  --c: var(--green);
+}
+.cx .meetstrip.bot-pink {
+  --c: var(--pink);
+}
+.cx .meetstrip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 8px 8px 8px 10px;
+  border-radius: 26px;
+  background: color-mix(in oklab, var(--c, var(--blue)) 12%, var(--bg));
+  box-shadow: var(--float);
+  pointer-events: auto;
+  animation: cx-meet-in 220ms var(--out);
+}
+.cx .meetstrip .mtile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--c, var(--blue));
+  color: #fff;
+}
+.cx .meetstrip .grow {
+  flex: 1;
+  min-width: 0;
+}
+.cx .meetstrip .grow > b {
+  display: block;
+  font: var(--t-label);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .meetstrip .grow > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--t-meta);
+  color: var(--ink2);
+  font-variant-numeric: tabular-nums;
+}
+.cx .meetstrip .rec {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--decline);
+  animation: cx-meet-rec 2.4s ease-in-out infinite;
+}
+.cx .meetstrip .ctl {
+  position: relative;
+  flex: none;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 19px;
+  font: var(--t-label);
+  font-size: 14px;
+  color: #fff;
+  background: var(--decline);
+}
+.cx .meetstrip .ctl:hover {
+  background: color-mix(in oklab, var(--decline) 88%, black);
+}
+.cx .meetstrip .ctl[data-bubli-state="bubble"] {
+  background: none;
+}
+@keyframes cx-meet-rec {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes cx-meet-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx .meetstrip,
+  .cx .meetstrip .rec {
+    animation: none;
+  }
+}
