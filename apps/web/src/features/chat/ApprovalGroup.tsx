@@ -1,10 +1,5 @@
 import type { ApprovalGroup } from "@chitti/core/approvalGroup.logic";
-import {
-  droppedFromGroup,
-  groupAccountLabel,
-  groupTitle,
-  leftGroupReason,
-} from "@chitti/core/approvalGroupView.logic";
+import { droppedFromGroup, groupAccountLabel, groupTitle, leftGroupReason } from "@chitti/core/approvalGroupView.logic";
 import type { CardAnswer } from "@chitti/core/protocol";
 import { Layers } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -64,7 +59,13 @@ export function ApprovalGroupCard({ group, botName }: { group: ApprovalGroup; bo
     const itemIds = [...ids];
     setBusy(answer);
     setError(null);
-    const receipt = await client.send({ type: "card.answerGroup", botId: group.botId, key: group.key, itemIds, answer });
+    const receipt = await client.send({
+      type: "card.answerGroup",
+      botId: group.botId,
+      key: group.key,
+      itemIds,
+      answer,
+    });
     setBusy(null);
     if (!receipt.ok) {
       setError(receipt.error);
@@ -73,7 +74,11 @@ export function ApprovalGroupCard({ group, botName }: { group: ApprovalGroup; bo
     const dropped = droppedFromGroup(client.getSnapshot().state, itemIds, receipt.commandId);
     setOutcome(
       dropped.length
-        ? { botId: group.botId, ids: dropped, text: outcomeText(answer, itemIds.length - dropped.length, dropped.length) }
+        ? {
+            botId: group.botId,
+            ids: dropped,
+            text: outcomeText(answer, itemIds.length - dropped.length, dropped.length),
+          }
         : null,
     );
   }
@@ -138,8 +143,8 @@ export function ApprovalGroupCard({ group, botName }: { group: ApprovalGroup; bo
         </Bubble>
       </div>
       <p className="d small">
-        Allow all covers only the {group.cards.length} above. If one changes before you tap, it drops out and waits
-        for you.
+        Allow all covers only the {group.cards.length} above. If one changes before you tap, it drops out and waits for
+        you.
       </p>
       {error ? <p className="err">{error}</p> : null}
     </div>

@@ -1,5 +1,5 @@
 import { approvalSummary } from "./approval.logic.ts";
-import type { AppState, ApprovalCard, ApprovalRecord, CardState } from "./protocol.ts";
+import type { ApprovalCard, ApprovalRecord, AppState, CardState } from "./protocol.ts";
 
 export function groupTitle(cards: readonly CardState[], botName: string): string {
   const first = cards[0]?.card;
@@ -23,7 +23,8 @@ export function leftGroupReason(card: CardState | undefined): string {
   if (card.status === "expired") return "Timed out";
   if (card.status === "withdrawn") return "The bot stopped asking";
   const answer = card.close?.answer?.type;
-  const where = card.close?.via === "notification" ? " from a notification" : card.close?.via === "call" ? " on a call" : "";
+  const where =
+    card.close?.via === "notification" ? " from a notification" : card.close?.via === "call" ? " on a call" : "";
   if (answer === "approve") return `You approved this one${where}`;
   if (answer === "decline") return `You said no to this one${where}`;
   return "Answered";

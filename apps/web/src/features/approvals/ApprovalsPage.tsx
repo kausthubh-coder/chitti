@@ -97,7 +97,9 @@ export function ApprovalsPage({ phone }: { phone: boolean }) {
       </div>
       <div className="sec">
         {records && !records.length ? (
-          <p className="meta pad">Nothing yet. Each time you approve or deny something a bot asked for, it shows here.</p>
+          <p className="meta pad">
+            Nothing yet. Each time you approve or deny something a bot asked for, it shows here.
+          </p>
         ) : null}
         {historyDays(records ?? []).map(({ day, records: list }) => (
           <section key={day} className="aday">
