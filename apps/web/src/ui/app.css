@@ -2769,10 +2769,11 @@ html {
   align-self: center;
 }
 .cx .appr .who {
+  display: -webkit-box;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 .cx .appr .who b {
   font-weight: 600;

@@ -331,7 +331,15 @@ function CardBody({ item, working, wide = false }: CardProps) {
   );
 }
 
-export function ApprovalBody({ card, number }: { card: ApprovalCard; number?: number }) {
+export function ApprovalBody({
+  card,
+  number,
+  heading = true,
+}: {
+  card: ApprovalCard;
+  number?: number;
+  heading?: boolean;
+}) {
   const { c } = useTheme();
   const about = card.about;
   const Icon = card.action === "merge" ? GitMerge : about?.kind === "email" ? Mail : Shield;
@@ -348,7 +356,7 @@ export function ApprovalBody({ card, number }: { card: ApprovalCard; number?: nu
     ));
   return (
     <>
-      {number === undefined ? (
+      {!heading ? null : number === undefined ? (
         <>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <Icon size={15} color={c.need} strokeWidth={1.75} />

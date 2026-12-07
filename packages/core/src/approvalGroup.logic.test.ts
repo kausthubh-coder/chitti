@@ -138,3 +138,15 @@ test("only web and Android chat can answer a group", () => {
   const surfaces = [undefined, "web", "android", "notification", "call", "chitti"] as const;
   expect(surfaces.map(mayAnswerGroupFrom)).toEqual([true, true, true, false, false, false]);
 });
+
+test("a long run of similar approvals splits into groups of at most ten, each small enough for one answer", () => {
+  const ids = Array.from({ length: 23 }, (_, index) => `draft-${index}`);
+  const groups = approvalGroups(replay(...ids.map((id) => post(id))), "inbox");
+  expect(groups.map((group) => [group.part, group.cards.map((card) => card.id)])).toEqual([
+    [0, ids.slice(0, 10)],
+    [1, ids.slice(10, 20)],
+    [2, ids.slice(20)],
+  ]);
+  const lonely = approvalGroups(replay(...ids.slice(0, 21).map((id) => post(id))), "inbox");
+  expect(lonely.map((group) => group.cards.length)).toEqual([10, 10]);
+});

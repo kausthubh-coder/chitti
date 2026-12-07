@@ -66,7 +66,7 @@ function Row({ record, color, name }: { record: ApprovalRecord; color: string; n
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
-          <T v="label" style={{ flex: 1 }} lines={1}>
+          <T v="label" style={{ flex: 1 }} lines={2}>
             {name} {approvalBadge(record.card)} {record.card.title}
           </T>
           <T v="cap" color={denied ? c.need : c.ok}>
@@ -95,7 +95,7 @@ function Row({ record, color, name }: { record: ApprovalRecord; color: string; n
       </Pressable>
       {open ? (
         <View style={{ paddingHorizontal: 14, paddingBottom: 14, gap: 10 }}>
-          <ApprovalBody card={record.card} />
+          <ApprovalBody card={record.card} heading={false} />
         </View>
       ) : null}
     </View>

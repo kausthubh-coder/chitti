@@ -150,7 +150,11 @@ function ChatItems({
     if (inGroup) {
       if (inGroup.anchor)
         out.push(
-          <ApprovalGroupCard key={`group:${inGroup.group.key}`} group={inGroup.group} botName={botName(s.bot)} />,
+          <ApprovalGroupCard
+            key={`group:${inGroup.group.key}:${inGroup.group.part}`}
+            group={inGroup.group}
+            botName={botName(s.bot)}
+          />,
         );
       above = item.id;
       continue;

@@ -3,7 +3,9 @@ import type { ApprovalCard, AppState, CardState, CloseSurface } from "./protocol
 const GROUPED_ACTIONS = new Set<ApprovalCard["action"]>(["send", "other"]);
 const GROUP_SURFACES = new Set<CloseSurface>(["web", "android"]);
 
-export type ApprovalGroup = { key: string; botId: string; cards: CardState[] };
+const GROUP_MAX = 10;
+
+export type ApprovalGroup = { key: string; part: number; botId: string; cards: CardState[] };
 
 export function approvalAccount(card: ApprovalCard): string | null {
   if (card.about?.kind === "email") {
@@ -33,7 +35,13 @@ export function approvalGroups(state: AppState, botId: string): ApprovalGroup[] 
     const key = approvalGroupKey(card);
     if (key) byKey.set(key, [...(byKey.get(key) ?? []), card]);
   }
-  return [...byKey.entries()].filter(([, cards]) => cards.length > 1).map(([key, cards]) => ({ key, botId, cards }));
+  const groups: ApprovalGroup[] = [];
+  for (const [key, cards] of byKey)
+    for (let start = 0; start < cards.length; start += GROUP_MAX) {
+      const part = cards.slice(start, start + GROUP_MAX);
+      if (part.length > 1) groups.push({ key, part: start / GROUP_MAX, botId, cards: part });
+    }
+  return groups;
 }
 
 export function mayAnswerGroupFrom(via: CloseSurface | undefined): boolean {
