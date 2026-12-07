@@ -14,11 +14,12 @@ import {
   Terminal,
   Wrench,
 } from "lucide-react-native";
+import { useEffect } from "react";
 import { View } from "react-native";
 import { Card } from "../../features/chat/Cards";
 import { Sheet } from "../../features/sheet/Sheet";
 import { feel } from "../../lib/haptics";
-import { getClient, useChitti, useNow } from "../../lib/store";
+import { getClient, setJobOnScreen, useChitti, useNow } from "../../lib/store";
 import { CardInset, FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Button, T } from "../../ui/kit";
@@ -38,6 +39,10 @@ export default function JobSheet() {
   const { c } = useTheme();
   const { state } = useChitti();
   const now = useNow();
+  useEffect(() => {
+    setJobOnScreen(id);
+    return () => setJobOnScreen(null);
+  }, [id]);
   const job = jobOf(state, id);
   const bot = state.bots[id]?.bot;
   if (!job || !bot)

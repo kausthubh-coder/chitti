@@ -6,14 +6,14 @@
 - Groups from `todayOf()` in `packages/core/src/today.logic.ts`: "Needs you now" (take-overs and sign-in codes), "Approve" (approvals first, then questions), "Fix" (failed runs from `failedRuns`, accounts from `accountHealth`). Oldest first. A reconnect card for an account Fix already lists is not shown twice.
 - Each card has a header with the bot, "asked <time>" and "Reminded <time>" from the card's `remindedAt`, then the same card the chat shows, so answering works the same. Desktop adds Open chat.
 - Failed run: Run now (routine runs, `routine.run`), Open chat, Dismiss (`run.dismiss`).
-- Working now: bots with a turn, a job, a running routine or an open ask. Job `label` chip, newest step with its `host`, "On it N min · last step N ago". Tapping one opens the job as a sheet on the phone and a floating panel on desktop: task, started time, what waits on him, steps with times, bots it asked, Stop.
+- Working now: bots with a turn, a job, a running routine or an open ask. Job `label` chip, newest step with its `host`, "On it N min · last step N ago". Tapping one opens the job as a sheet on the phone and a floating panel on desktop, loading that bot's chat (summaries drop finished steps): task, started time, what waits on him, steps with times, bots it asked, Stop.
 - Coming up: enabled routines with `upcoming`, timed ones first ("tomorrow 7:00 AM"), then watches.
 - Calm day: every bot's face, "Nothing needs you", and who is still working.
 - The take-over card, in Today and in chat, names the bot and the site and shows who holds the lease on the live screen: the bot (Take over, I approved it), you (Give back, Open screen) or another bot on the Mac (Watch, Take over anyway).
 
 ## How to get to it (user POV)
 
-Phone: the first dock tab. Desktop: the Today row at the top of the sidebar.
+Phone: the first dock tab. Desktop: the Today row at the top of the sidebar. Android: the first dock tab and the screen the app opens on (`features/today/Today.tsx`); a job opens as the `job/[id]` sheet.
 
 ## Driving it
 

@@ -27,26 +27,26 @@ try {
   console.log("ok     / opens Today");
 
   const tko = page.locator(".tko");
-  assert.match(await tko.locator(".tko-h").innerText(), /school\s*· moodle\.school\.edu/);
-  assert.equal(await tko.locator(".held").innerText(), "school has the screen");
+  assert.match(await tko.locator(".tko-h").textContent(), /school\s*· moodle\.school\.edu/);
+  assert.equal(await tko.locator(".held").textContent(), "school has the screen");
   console.log("ok     take-over card names school, moodle.school.edu and who has the screen");
 
   await page.locator(".titem", { hasText: "didn't finish" }).getByRole("button", { name: "Dismiss" }).click();
   await until((s) => Object.keys(s.failedRuns ?? {}).length === 0);
-  await page.waitForFunction(() => !document.body.innerText.includes("didn't finish"));
+  await page.waitForFunction(() => !document.body.textContent.includes("didn't finish"));
   console.log("ok     Dismiss sent run.dismiss and the failed run left Today");
 
-  const before = Number(await page.locator(".todayrow .count").innerText());
+  const before = Number(await page.locator(".todayrow .count").textContent());
   await page.getByRole("button", { name: "Pay $12.20", exact: true }).click();
   await until((s) =>
     Object.values(s.cards).some((c) => c.card.type === "approval" && c.card.action === "pay" && c.status !== "open"),
   );
-  await page.waitForFunction(() => !document.body.innerText.includes("Pay $12.20 to renew"));
-  assert.equal(Number(await page.locator(".todayrow .count").innerText()), before - 1);
+  await page.waitForFunction(() => !document.body.textContent.includes("Pay $12.20 to renew"));
+  assert.equal(Number(await page.locator(".todayrow .count").textContent()), before - 1);
   console.log("ok     paying from Today closed infra's card and the count dropped");
 
   await page.locator(".twork", { hasText: "research" }).click();
-  assert.match(await page.locator(".jpanel .jtask").innerText(), /laptop stand/);
+  assert.match(await page.locator(".jpanel .jtask").textContent(), /laptop stand/);
   await page.keyboard.press("Escape");
   console.log("ok     a working bot opens its job panel");
 
