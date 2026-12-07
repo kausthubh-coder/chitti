@@ -238,23 +238,25 @@ function AccountItem({
       >
         <Brand name={app.key} />
         <View style={{ flex: 1, gap: 2 }}>
-          <T v="label" style={{ fontSize: 15 }} lines={1}>
+          <T v="label" style={{ fontSize: 15 }} lines={2}>
             {accountTitle(row)}
           </T>
-          <T v="meta" color={account.health === "working" || shown ? c.ink3 : c.need} lines={2}>
+          <T v="meta" color={account.health === "working" || shown ? c.ink3 : c.need} lines={3}>
             {shown ?? account.problem ?? account.identity ?? "Connected"}
           </T>
           {account.health === "working" ? null : <HealthDot health={account.health} />}
         </View>
-        <View style={{ flexDirection: "row" }}>
-          {users.slice(0, 3).map((b, j) => (
-            <View key={b.id} style={{ marginLeft: j ? -6 : 0 }}>
-              <Avatar bot={b} status="done" size={22} dot={false} />
-            </View>
-          ))}
-        </View>
         {account.health === "working" ? (
-          <HealthDot health="working" />
+          <>
+            <View style={{ flexDirection: "row" }}>
+              {users.slice(0, 3).map((b, j) => (
+                <View key={b.id} style={{ marginLeft: j ? -6 : 0 }}>
+                  <Avatar bot={b} status="done" size={22} dot={false} />
+                </View>
+              ))}
+            </View>
+            <HealthDot health="working" />
+          </>
         ) : (
           <Button title="Reconnect" onPress={reconnect} style={{ paddingHorizontal: 14 }} />
         )}

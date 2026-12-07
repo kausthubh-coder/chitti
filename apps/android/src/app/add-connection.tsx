@@ -1,4 +1,4 @@
-import { addable, looksLikeServerUrl } from "@chitti/core/connections.logic";
+import { addGroups, looksLikeServerUrl } from "@chitti/core/connections.logic";
 import type { ConnectionApp, ConnectResult, ServerProbe, SignInKind } from "@chitti/core/protocol";
 import { router } from "expo-router";
 import { ArrowLeft, Check, ChevronRight, Eye, EyeOff, Globe, KeyRound, Search, X } from "lucide-react-native";
@@ -16,7 +16,7 @@ import { Sheet } from "../features/sheet/Sheet";
 import { refreshApi, useChitti } from "../lib/store";
 import { TYPE, useTheme } from "../lib/theme";
 import { Brand } from "../ui/Brand";
-import { Button, Divider, Panel, T } from "../ui/kit";
+import { Button, Divider, Panel, Section, T } from "../ui/kit";
 
 type Target = { kind: "app"; app: ConnectionApp } | { kind: "server"; url: string; probe: ServerProbe };
 type Step =
@@ -78,7 +78,8 @@ function PickStep({ apps, onPick }: { apps: ConnectionApp[]; onPick: (target: Ta
   const [error, setError] = useState<string | null>(null);
   const q = query.trim().toLowerCase();
   const isUrl = looksLikeServerUrl(query);
-  const list = addable(apps).filter((app) => !q || isUrl || app.name.toLowerCase().includes(q));
+  const groups = addGroups(apps.filter((app) => !q || isUrl || app.name.toLowerCase().includes(q)));
+  const list = [...groups.popular, ...groups.yours, ...groups.more];
   const probe = async () => {
     setProbing(true);
     setError(null);
@@ -136,27 +137,39 @@ function PickStep({ apps, onPick }: { apps: ConnectionApp[]; onPick: (target: Ta
         </Panel>
       ) : null}
       {error ? <T color={c.need}>{error}</T> : null}
-      {list.length && !isUrl ? (
-        <Panel>
-          {list.slice(0, q ? 40 : 14).map((app, i) => (
-            <View key={app.key}>
-              {i ? <Divider /> : null}
-              <Row
-                icon={<Brand name={app.key} />}
-                title={app.name}
-                sub={
-                  app.accounts.length
-                    ? `${app.accounts.length} ${app.accounts.length === 1 ? "account" : "accounts"} · add another`
-                    : app.signIn === "token"
-                      ? "Paste an API token"
-                      : "Sign in"
-                }
-                onPress={() => onPick({ kind: "app", app }, app.signIn)}
-              />
-            </View>
-          ))}
-        </Panel>
-      ) : null}
+      {isUrl
+        ? null
+        : (
+            [
+              ["Popular", groups.popular],
+              ["Add another account", groups.yours],
+              ["More apps", groups.more],
+            ] as const
+          ).map(([label, group]) =>
+            group.length ? (
+              <Section key={label} title={label}>
+                <Panel>
+                  {group.map((app, i) => (
+                    <View key={app.key}>
+                      {i ? <Divider /> : null}
+                      <Row
+                        icon={<Brand name={app.key} />}
+                        title={app.name}
+                        sub={
+                          app.accounts.length
+                            ? `${app.accounts.length} ${app.accounts.length === 1 ? "account" : "accounts"} · add another`
+                            : app.signIn === "token"
+                              ? "Paste an API token"
+                              : "Sign in"
+                        }
+                        onPress={() => onPick({ kind: "app", app }, app.signIn)}
+                      />
+                    </View>
+                  ))}
+                </Panel>
+              </Section>
+            ) : null,
+          )}
       {!list.length && !isUrl ? (
         <T v="meta" color={c.ink3}>
           No app called “{query.trim()}”. Paste its MCP server address instead.
