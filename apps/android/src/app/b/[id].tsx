@@ -318,7 +318,7 @@ function StreamedReply({ live, width }: { live: Live; width: number }) {
 }
 
 export default function Chat() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, item: noticeItem } = useLocalSearchParams<{ id: string; item?: string }>();
   const { c } = useTheme();
   const screen = useWindowDimensions();
   const { state, live } = useChitti();
@@ -344,6 +344,7 @@ export default function Chat() {
   const blurTarget = useRef<View>(null);
   const stuck = useRef(true);
   const grew = useRef(false);
+  const openedNotice = useRef<string | undefined>(undefined);
   const positions = useRef(new Map<string, number>());
   const [away, setAway] = useState(false);
   const [composerHeight, setComposerHeight] = useState(96);
@@ -427,7 +428,8 @@ export default function Chat() {
   const out: ReactNode[] = [];
   const placed = placeItems(s.items, now);
   const sent = receipt(s);
-  const from = Math.max(0, s.items.length - shown);
+  const noticeIndex = noticeItem ? s.items.findIndex(({ id }) => id === noticeItem) : -1;
+  const from = Math.max(0, Math.min(s.items.length - shown, noticeIndex < 0 ? Infinity : noticeIndex - 5));
   const grouped = new Map<string, { group: ChatApprovalGroup; anchor: boolean }>();
   for (const group of groupView.groups)
     for (const card of group.cards) grouped.set(card.id, { group, anchor: card === group.cards.at(-1) });
@@ -493,6 +495,21 @@ export default function Chat() {
             onHold={hold}
             onQuote={quote}
           />
+        </View>
+      ) : item.id === noticeItem ? (
+        <View
+          key={item.id}
+          onLayout={(event) => {
+            if (openedNotice.current === noticeItem) return;
+            openedNotice.current = noticeItem;
+            const y = event.nativeEvent.layout.y;
+            stuck.current = false;
+            requestAnimationFrame(() => {
+              scroll.current?.scrollTo({ y: Math.max(0, y - insets.top - 140), animated: false });
+            });
+          }}
+        >
+          <Item item={item} working={Boolean(s.turn && item.at >= s.turn.startedAt)} />
         </View>
       ) : (
         <Item key={item.id} item={item} working={Boolean(s.turn && item.at >= s.turn.startedAt)} />

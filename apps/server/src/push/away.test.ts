@@ -9,6 +9,7 @@ import { noticeData } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { closeCard, postCard } from "../cards/ledger.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
+import type { HarnessEvent, TurnRequest, TurnResult } from "../harness/harness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
 import { reserveTestPort } from "../testFixtures.ts";
@@ -19,11 +20,15 @@ afterEach(async () => {
   for (const stop of running.splice(0)) await stop();
 });
 
-function boot() {
+function boot(
+  harnesses: Parameters<typeof createChitti>[0]["harnesses"] = {
+    codex: new FakeHarness("codex", 5, 0),
+    claude: new FakeHarness("claude", 5, 0),
+  },
+) {
   const home = mkdtempSync(join(tmpdir(), "chitti-away-"));
   const reservation = reserveTestPort();
   const port = reservation.port;
-  const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses });
   reservation.stop();
   const server = startHttp({
@@ -224,4 +229,58 @@ test("ClosedAlertNeverShows: hello after a missed close fences late deliveries w
     { key: "card:open", loud: false },
     { key: "live", loud: false },
   ]);
+});
+
+test("failed chat, worker and scheduled runs each alert once and point at their chat items", async () => {
+  class FailingHarness extends FakeHarness {
+    override async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+      if (request.text.includes('On "Worker task"')) return super.run(request, emit);
+      return { session: "fixture", status: "failed", error: "Private fixture error" };
+    }
+  }
+
+  const { port, chitti, pushed } = boot({ claude: new FailingHarness("claude") });
+  const web = app(port);
+  await web.client.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await web.client.send({
+    type: "device.register",
+    device: { id: "android-1", name: "Pixel", platform: "android", pushToken: "tok" },
+  });
+  const failures = () => pushed.filter((d) => d.chitti_kind === "routine-failed");
+  await web.client.send({ type: "chat.send", botId: "inbox", text: "Check the inbox" });
+  await web.until((s) => !s.bots.inbox?.turn && s.bots.inbox?.items.some(({ kind }) => kind === "error") === true);
+  const error = chitti.log.state().bots.inbox!.items.find(({ kind }) => kind === "error")!;
+  expect(failures()).toMatchObject([{ title: "inbox's run failed", loud: "true", path: `/b/inbox?item=${error.id}` }]);
+
+  web.client.onChat("inbox");
+  await web.until(() => chitti.presence.watching("inbox"));
+  chitti.runner.work("inbox", { task: "Worker task", model: "opus" });
+  await web.until(() => failures().length === 2);
+  const trail = chitti.log.state().bots.inbox!.items.find(({ kind }) => kind === "steps")!;
+  expect(failures()[1]).toMatchObject({
+    title: "inbox's run failed",
+    loud: "false",
+    path: `/b/inbox?item=${trail.id}`,
+  });
+
+  web.client.onChat(null);
+  await web.until(() => !chitti.presence.watching("inbox"));
+  await chitti.runner.runRoutine(
+    "inbox",
+    {
+      routineId: "scheduled-check",
+      title: "Inbox check",
+      causes: [{ type: "schedule", sourceId: "scheduled-check:1" }],
+    },
+    "Run the scheduled check",
+  );
+  await web.until(() => failures().length === 3);
+  const routineError = chitti.log.state().bots.inbox!.items.findLast(({ kind }) => kind === "error")!;
+  expect(routineError.id).not.toBe(error.id);
+  expect(failures()[2]).toMatchObject({
+    title: "inbox's routine failed",
+    loud: "true",
+    path: `/b/inbox?item=${routineError.id}`,
+  });
+  expect(failures()).toHaveLength(3);
 });

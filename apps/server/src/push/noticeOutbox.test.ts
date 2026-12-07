@@ -113,3 +113,77 @@ test("LiveShowsNow: opening and closing a card inside one debounce sends calm to
   expect(live.map(({ title }) => title)).toEqual(["All caught up", "All caught up"]);
   expect(live.at(-1)?.seq).toBe(String(closed));
 });
+
+test("a failed turn buzzes once across replays, Stop stays quiet, and a watched failure is silent", async () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-failed-run-"));
+  const path = join(home, "events.sqlite");
+  const sent: Record<string, string>[] = [];
+  const sender = {
+    project: "test",
+    async send(_: string, data: Record<string, string>) {
+      if (data.chitti_kind === "routine-failed") sent.push(data);
+      return "sent" as const;
+    },
+  };
+  let log = openEventLog(path);
+  const presence = createPresence();
+  let push = startPush(log, sender, undefined, presence);
+  onTestFinished(() => {
+    push.stop();
+    log.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+  log.append(
+    {
+      type: "bot.created",
+      bot: { id: "inbox", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+    },
+    {
+      type: "device.registered",
+      device: { id: "pixel", name: "Pixel", platform: "android", pushToken: "tok", at: 0 },
+    },
+  );
+  log.append({
+    type: "turn.ended",
+    botId: "inbox",
+    turnId: "first",
+    status: "failed",
+    failure: { itemId: "error-first", quiet: false },
+  });
+  log.append({ type: "turn.ended", botId: "inbox", turnId: "stopped", status: "interrupted" });
+  const web = {};
+  presence.set(web, "inbox");
+  log.append({
+    type: "routine.run.ended",
+    botId: "inbox",
+    id: "watched",
+    status: "failed",
+    reason: "Private error data",
+    failure: { itemId: "error-watched", quiet: true },
+  });
+  presence.set(web, null);
+  await Bun.sleep(10);
+  for (let replay = 0; replay < 2; replay++) {
+    push.stop();
+    log.close();
+    log = openEventLog(path);
+    push = startPush(log, sender);
+    await Bun.sleep(10);
+  }
+  expect(sent.map(({ key, loud, title, body, path }) => ({ key, loud, title, body, path }))).toEqual([
+    {
+      key: "routine:turn:first",
+      loud: "true",
+      title: "inbox's run failed",
+      body: "Tap to see what happened.",
+      path: "/b/inbox?item=error-first",
+    },
+    {
+      key: "routine:watched",
+      loud: "false",
+      title: "inbox's routine failed",
+      body: "Tap to see what happened.",
+      path: "/b/inbox?item=error-watched",
+    },
+  ]);
+});
