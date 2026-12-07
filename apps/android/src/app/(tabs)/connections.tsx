@@ -129,7 +129,7 @@ function AccountDetail({
     <View style={{ paddingHorizontal: 16, paddingBottom: 14, backgroundColor: c.hover, gap: 4 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48 }}>
         <T v="meta" color={c.ink2} style={{ flex: 1 }} lines={2}>
-          {account.problem ?? (account.identity ? `Signed in as ${account.identity}` : "Connected")} ·{" "}
+          {account.identity ? `Signed in as ${account.identity}` : "Signed in"} ·{" "}
           {agoLine(account.checkedAt, Date.now())}
         </T>
         <Button
@@ -200,7 +200,8 @@ function AccountItem({
   const { c } = useTheme();
   const { app, account } = row;
   const [retoken, setRetoken] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<{ text: string; health: string } | null>(null);
+  const shown = note?.health === account.health ? note.text : null;
   const users = bots.filter((b) => canUse(b.apps, app.key, account.name));
   const reconnect = async () => {
     if (app.signIn === "token") {
@@ -209,13 +210,14 @@ function AccountItem({
       return;
     }
     const result = await openSignIn(reconnectAccount(app.key, account.name));
-    setNote(
-      result.url
+    setNote({
+      text: result.url
         ? `Finish signing in to ${app.name} in the browser.`
         : result.connected
           ? `${app.name} is back.`
           : (result.error ?? "That didn't work. Try again."),
-    );
+      health: account.health,
+    });
   };
   return (
     <View>
@@ -239,8 +241,8 @@ function AccountItem({
           <T v="label" style={{ fontSize: 15 }} lines={1}>
             {accountTitle(row)}
           </T>
-          <T v="meta" color={account.health === "working" || note ? c.ink3 : c.need} lines={2}>
-            {note ?? account.problem ?? account.identity ?? "Connected"}
+          <T v="meta" color={account.health === "working" || shown ? c.ink3 : c.need} lines={2}>
+            {shown ?? account.problem ?? account.identity ?? "Connected"}
           </T>
           {account.health === "working" ? null : <HealthDot health={account.health} />}
         </View>

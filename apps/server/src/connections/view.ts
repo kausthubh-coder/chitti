@@ -11,7 +11,15 @@ import { toolGroup } from "@chitti/core/rules.logic";
 import type { z } from "zod";
 import type { Chitti } from "../app.ts";
 import { signInHost, siteOf } from "../logins/hosts.logic.ts";
-import { appKeyFor, appStatuses, CATALOG, connectionAccount, executorState, serverKey } from "./catalog.logic.ts";
+import {
+  appKeyFor,
+  appStatuses,
+  CATALOG,
+  connectionAccount,
+  executorState,
+  parseToolAddress,
+  serverKey,
+} from "./catalog.logic.ts";
 import type { Connection, Executor } from "./executor.ts";
 
 type ConnectionServices = Pick<
@@ -78,7 +86,8 @@ async function buildAccounts(executor: Executor) {
     const group = toolGroup(t.address);
     const byGroup = examples[t.integration] ?? {};
     const list = byGroup[group] ?? [];
-    if (list.length < 2) list.push(t.address.split(".").slice(-2).join("."));
+    const example = (parseToolAddress(t.address)?.method ?? t.address).split(".").slice(-2).join(".");
+    if (list.length < 2 && !list.includes(example)) list.push(example);
     byGroup[group] = list;
     examples[t.integration] = byGroup;
   }
@@ -343,13 +352,14 @@ export async function removeAccount(chitti: ConnectionServices, key: string, nam
       if (integration && app.accounts.some((account) => account.name === name))
         await executor.removeAccount(integration.slug, name);
       if (key === "github") chitti.githubTokens.remove(name);
-      const grant = `${key}/${name}`;
+      const lastAccount = app.accounts.every((account) => account.name === name);
+      const dropped = (grant: string) => grant === `${key}/${name}` || (lastAccount && grant === key);
       for (const { bot } of Object.values(chitti.log.state().bots)) {
-        if (!bot.apps.includes(grant)) continue;
+        if (!bot.apps.some(dropped)) continue;
         const result = chitti.dispatch(crypto.randomUUID(), {
           type: "bot.update",
           botId: bot.id,
-          patch: { apps: bot.apps.filter((app) => app !== grant) },
+          patch: { apps: bot.apps.filter((grant) => !dropped(grant)) },
         });
         if (!result.ok) return { error: "Chitti couldn't remove a bot's access. Try again.", status: 500 };
       }

@@ -19,8 +19,20 @@ export function needsYou(apps: ConnectionApp[]): AccountRow[] {
   return accountRows(apps).filter((row) => row.account.health !== "working");
 }
 
+export type AddGroups = { popular: ConnectionApp[]; yours: ConnectionApp[]; more: ConnectionApp[] };
+
+export function addGroups(apps: ConnectionApp[]): AddGroups {
+  const byName = (a: ConnectionApp, b: ConnectionApp) => a.name.localeCompare(b.name);
+  return {
+    popular: apps.filter((app) => app.featured && !app.accounts.length).sort(byName),
+    yours: apps.filter((app) => app.accounts.length).sort(byName),
+    more: apps.filter((app) => !app.featured && !app.accounts.length).sort(byName),
+  };
+}
+
 export function addable(apps: ConnectionApp[]): ConnectionApp[] {
-  return [...apps].sort((a, b) => Number(b.featured) - Number(a.featured) || a.name.localeCompare(b.name));
+  const groups = addGroups(apps);
+  return [...groups.popular, ...groups.yours, ...groups.more];
 }
 
 export function accountTitle({ app, account }: AccountRow): string {

@@ -26,7 +26,7 @@ export function HealthDot({ health }: { health: AccountHealth }) {
 
 export function BotChips({ bots, app, name }: { bots: Bot[]; app: ConnectionApp; name: string }) {
   const { c } = useTheme();
-  const names = app.accounts.map((a) => a.name);
+  const names = [...new Set([...app.accounts.map((a) => a.name), name])];
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingVertical: 6 }}>
       {bots.map((b) => {

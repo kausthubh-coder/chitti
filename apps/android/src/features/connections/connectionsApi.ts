@@ -42,16 +42,13 @@ export const probeServer = (url: string) =>
   post<ServerProbe | { error: string }>("/api/connections/probe", { url }, { error: UNREACHABLE });
 
 export const checkAccount = (app: string, name: string) =>
-  send<ConnectionAccount | { error: string }>(
-    `${accountPath(app, name)}/check`,
-    { method: "POST" },
-    {
-      error: UNREACHABLE,
-    },
-  );
+  post<ConnectionAccount | { error: string }>(`${accountPath(app, name)}/check`, {}, { error: UNREACHABLE });
 
 export async function removeAccount(app: string, name: string): Promise<string | null> {
-  const res = await fetchChitti(accountPath(app, name), { method: "DELETE" }).catch(() => null);
+  const res = await fetchChitti(accountPath(app, name), {
+    method: "DELETE",
+    headers: { "content-type": "application/json" },
+  }).catch(() => null);
   if (!res) return UNREACHABLE;
   const body = (await res.json().catch(() => ({}))) as { error?: string };
   return res.ok && !body.error ? null : (body.error ?? `Chitti answered ${res.status}`);

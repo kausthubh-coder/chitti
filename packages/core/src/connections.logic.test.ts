@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { accountRows, accountTitle, addable, agoLine, looksLikeServerUrl, needsYou } from "./connections.logic.ts";
+import {
+  accountRows,
+  accountTitle,
+  addable,
+  addGroups,
+  agoLine,
+  looksLikeServerUrl,
+  needsYou,
+} from "./connections.logic.ts";
 import type { ConnectionAccount, ConnectionApp } from "./protocol.ts";
 
 const account = (name: string, health: ConnectionAccount["health"]): ConnectionAccount => ({
@@ -49,7 +57,8 @@ test("an app's only main account is called by the app's name; others add the acc
   expect(rows.map(accountTitle)).toEqual(["Gmail · school", "PostHog", "Gmail · personal"]);
 });
 
-test("featured apps come first in the add sheet, then by name", () => {
+test("the add sheet lists new popular apps, then apps he already has, then the rest", () => {
+  expect(addGroups(apps)).toEqual({ popular: [apps[2]], yours: [apps[1], apps[0]], more: [apps[3]] });
   expect(addable(apps).map((a) => a.key)).toEqual(["cf", "gmail", "posthog", "neon"]);
 });
 

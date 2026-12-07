@@ -1,4 +1,4 @@
-import { addable, looksLikeServerUrl } from "@chitti/core/connections.logic";
+import { addGroups, looksLikeServerUrl } from "@chitti/core/connections.logic";
 import type { ConnectionApp, ConnectionsView, ServerProbe, SignInKind } from "@chitti/core/protocol";
 import { ArrowLeft, Check, ChevronRight, Globe, KeyRound, LogIn, Search, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -56,9 +56,9 @@ function PickStep({
   useEffect(() => input.current?.focus(), []);
   const q = query.trim().toLowerCase();
   const isUrl = looksLikeServerUrl(query);
-  const list = addable(apps).filter((app) => !q || isUrl || app.name.toLowerCase().includes(q));
-  const featured = list.filter((app) => app.featured);
-  const rest = list.filter((app) => !app.featured);
+  const matches = (app: ConnectionApp) => !q || isUrl || app.name.toLowerCase().includes(q);
+  const groups = addGroups(apps.filter(matches));
+  const list = [...groups.popular, ...groups.yours, ...groups.more];
   const probe = async () => {
     setProbing(true);
     setError(null);
@@ -74,7 +74,7 @@ function PickStep({
         <b>{app.name}</b>
         <span>
           {app.accounts.length
-            ? `${app.accounts.length} ${app.accounts.length === 1 ? "account" : "accounts"} · add another`
+            ? app.accounts.map((a) => a.name).join(", ")
             : app.signIn === "token"
               ? "Paste an API token"
               : "Sign in"}
@@ -127,18 +127,22 @@ function PickStep({
           {error}
         </p>
       ) : null}
-      {featured.length ? (
-        <div className="addgroup">
-          <p className="dlabel">{q && !isUrl ? "Apps" : "Popular"}</p>
-          <div className="panel">{featured.map(row)}</div>
-        </div>
-      ) : null}
-      {rest.length && !isUrl ? (
-        <div className="addgroup">
-          <p className="dlabel">More apps</p>
-          <div className="panel">{rest.map(row)}</div>
-        </div>
-      ) : null}
+      {isUrl
+        ? null
+        : (
+            [
+              ["Popular", groups.popular],
+              ["Add another account", groups.yours],
+              ["More apps", groups.more],
+            ] as const
+          ).map(([label, group]) =>
+            group.length ? (
+              <div key={label} className="addgroup">
+                <p className="dlabel">{label}</p>
+                <div className="panel">{group.map(row)}</div>
+              </div>
+            ) : null,
+          )}
       {!list.length && !isUrl ? (
         <p className="meta">
           No app called “{query.trim()}”. Paste its MCP server address instead, like https://mcp.example.com/mcp.

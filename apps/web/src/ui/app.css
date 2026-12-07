@@ -2879,3 +2879,14 @@ html {
 .cx.phone .danger-row .btn {
   min-height: 44px;
 }
+.cx .acct .pr .grow {
+  flex: 1;
+  min-width: 0;
+}
+.cx.phone .acct .prrow:has(> .connect) .pr > .status,
+.cx.phone .acct .prrow:has(> .connect) .pr > .stack {
+  display: none;
+}
+.cx.phone .acct .prrow > .connect {
+  margin-right: 12px;
+}

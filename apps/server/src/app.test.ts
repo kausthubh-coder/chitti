@@ -2618,7 +2618,7 @@ function connectionsApp(
   return { ...app, request };
 }
 
-test("removing an account revokes exact bot grants and the unused custom MCP server", async () => {
+test("removing an app's last account revokes its account and app grants and the unused custom MCP server", async () => {
   const endpoint = "https://mcp.weather.test/v2/mcp?edition=hourly";
   const integrations = [{ slug: "weather", name: "Weather", kind: "mcp", description: "", displayUrl: endpoint }];
   const connections = [{ owner: "org", integration: "weather", name: "home", identityLabel: null, lastHealth: null }];
@@ -2685,7 +2685,7 @@ test("removing an account revokes exact bot grants and the unused custom MCP ser
   expect(await response.json()).toEqual({ ok: true });
   expect(removed).toEqual(["/api/connections/org/weather/home", "/api/mcp/servers/weather"]);
   const state = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json();
-  expect(state.bots.forecast.bot.apps).toEqual(["weather", "gmail"]);
+  expect(state.bots.forecast.bot.apps).toEqual(["gmail"]);
   expect(state.accountHealth).toEqual({});
   expect(
     chitti.log
@@ -2693,7 +2693,7 @@ test("removing an account revokes exact bot grants and the unused custom MCP ser
       .filter((event) => event.type === "bot.updated" || event.type === "account.removed")
       .map(({ seq: _, at: __, ...event }) => event),
   ).toEqual([
-    { type: "bot.updated", botId: "forecast", patch: { apps: ["weather", "gmail"] } },
+    { type: "bot.updated", botId: "forecast", patch: { apps: ["gmail"] } },
     { type: "account.removed", app: "weather", account: "home" },
   ]);
   expect((await (await request("")).json()).apps.some((app: { key: string }) => app.key === "weather")).toBe(false);

@@ -147,13 +147,20 @@ export async function probeServer(url: string): Promise<ServerProbe | { error: s
 }
 
 export async function checkAccount(app: string, name: string): Promise<ConnectionAccount | { error: string }> {
-  const res = await fetch(`${accountPath(app, name)}/check`, { method: "POST" }).catch(() => null);
+  const res = await fetch(`${accountPath(app, name)}/check`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  }).catch(() => null);
   if (!res) return { error: "Couldn't reach Chitti. Try again." };
   return res.json().catch(() => ({ error: `Chitti answered ${res.status}` }));
 }
 
 export async function removeAccount(app: string, name: string): Promise<string | null> {
-  const res = await fetch(accountPath(app, name), { method: "DELETE" }).catch(() => null);
+  const res = await fetch(accountPath(app, name), {
+    method: "DELETE",
+    headers: { "content-type": "application/json" },
+  }).catch(() => null);
   if (!res) return "Couldn't reach Chitti. Try again.";
   const body = (await res.json().catch(() => ({}))) as { error?: string };
   return res.ok && !body.error ? null : (body.error ?? `Chitti answered ${res.status}`);

@@ -22,6 +22,8 @@ import {
 
 const GROUPS: ToolGroup[] = ["read", "write", "send", "delete"];
 
+type Note = { text: string; health: AccountRow["account"]["health"] };
+
 export function HealthPill({ health }: { health: AccountRow["account"]["health"] }) {
   return (
     <span className={`status health-${health}${health === "working" ? "" : " bad"}`}>
@@ -34,7 +36,7 @@ export function HealthPill({ health }: { health: AccountRow["account"]["health"]
 export function BotPicker({ app, name }: { app: ConnectionApp; name: string }) {
   const { state } = useChitti();
   const bots = Object.values(state.bots).map((s) => s.bot);
-  const names = app.accounts.map((a) => a.name);
+  const names = [...new Set([...app.accounts.map((a) => a.name), name])];
   if (!bots.length) return <p className="meta">No bots yet.</p>;
   return (
     <div className="botpick">
@@ -198,7 +200,7 @@ function AccountDetail({
     <div className="detail">
       <div className="healthline">
         <span>
-          {account.problem ?? (account.identity ? `Signed in as ${account.identity}` : "Connected")}
+          {account.identity ? `Signed in as ${account.identity}` : "Signed in"}
           {" · "}
           {agoLine(account.checkedAt, now)}
         </span>
@@ -274,12 +276,13 @@ function AccountItem({
   row: AccountRow;
   expanded: boolean;
   onToggle: (open: boolean) => void;
-  onNote: (note: string) => void;
-  note: string | undefined;
+  onNote: (note: Note) => void;
+  note: Note | undefined;
 }) {
   const { app, account } = row;
   const { state } = useChitti();
   const [retoken, setRetoken] = useState(false);
+  const shown = note?.health === account.health ? note.text : null;
   const users = Object.values(state.bots)
     .map((s) => s.bot)
     .filter((b) => canUse(b.apps, app.key, account.name));
@@ -289,15 +292,16 @@ function AccountItem({
       onToggle(true);
       return;
     }
-    onNote("Opening the sign-in page…");
+    onNote({ text: "Opening the sign-in page…", health: account.health });
     const result = await signInTab(() => reconnectAccount(app.key, account.name));
-    onNote(
-      result.url
+    onNote({
+      text: result.url
         ? `Finish signing in to ${app.name} in the new tab.`
         : result.connected
           ? `${app.name} is back.`
           : (result.error ?? "That didn't work. Try again."),
-    );
+      health: account.health,
+    });
   };
   return (
     <div className="acct">
@@ -306,8 +310,8 @@ function AccountItem({
           <Brand name={app.key} />
           <span className="grow">
             <b>{accountTitle(row)}</b>
-            <span className={account.health === "working" || note ? undefined : "bad"}>
-              {note ?? account.problem ?? account.identity ?? "Connected"}
+            <span className={account.health === "working" || shown ? undefined : "bad"}>
+              {shown ?? account.problem ?? account.identity ?? "Connected"}
             </span>
           </span>
           {users.length ? (
@@ -332,15 +336,15 @@ function AccountItem({
 
 export function AccountsSection({ view, onAdd }: { view: ConnectionsView | null; onAdd: () => void }) {
   const [open, setOpen] = useState<string | null>(null);
-  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState<Record<string, Note>>({});
+  const [kriyanNote, setKriyanNote] = useState<string | null>(null);
   const rows = accountRows(view?.apps ?? []);
   const kriyanSignIn = async () => {
-    setNotes((n) => ({ ...n, kriyan: "Opening the sign-in page…" }));
+    setKriyanNote("Opening the sign-in page…");
     const result = await signInTab(connectKriyan);
-    setNotes((n) => ({
-      ...n,
-      kriyan: result.url ? "Finish signing in to Kriyan in the new tab." : (result.error ?? "Kriyan is connected."),
-    }));
+    setKriyanNote(
+      result.url ? "Finish signing in to Kriyan in the new tab." : (result.error ?? "Kriyan is connected."),
+    );
   };
   return (
     <div className="sec">
@@ -371,7 +375,7 @@ export function AccountsSection({ view, onAdd }: { view: ConnectionsView | null;
                 <span className="grow">
                   <b>Kriyan</b>
                   <span>
-                    {notes.kriyan ??
+                    {kriyanNote ??
                       (view.kriyan.connected
                         ? "Assignments, classes and exams for the school bot"
                         : "Not connected. The school bot's planner uses it.")}
