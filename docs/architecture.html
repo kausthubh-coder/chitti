@@ -490,7 +490,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ul class="rules">
 <li>IF you take over from Watch instead of from the card, THEN give-back still answers the bot's waiting card.</li>
 <li>IF you press Stop during a take-over, THEN the cards that take-over held close.</li>
-<li>IF Chitti restarts while an approval's tool call waits, THEN that card closes. Browser and desktop approval cards, questions and composed cards stay up. An unopened Take over card from a manual review also survives.</li>
+<li>IF Chitti restarts while an approval's tool call waits, THEN that card closes. Browser and desktop approval cards, questions and composed cards stay up. An unopened Take over card from a manual review also survives. Older browser and desktop approvals open the same Take over review.</li>
 <li>IF you approve a Gmail draft that changed after you saw it, THEN the send is refused.</li>
 <li>A question, composed card or <code>request_approval</code> replaces an older copy when the new card lands. An open card stays in the ledger even after it scrolls out of the chat history.</li>
 <li>A close records who closed the card and why. Chitti commits a pick or typed answer with its close and keeps it in the bot’s queue until the harness accepts it. If a live call cannot accept the answer, the manager gets it. A backup manager gets the answer only when the first manager never accepted it.</li>

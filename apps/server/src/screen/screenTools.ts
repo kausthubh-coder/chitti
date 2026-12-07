@@ -1,5 +1,6 @@
 import { APPS, browserResource } from "@chitti/core/protocol";
 import type { Cards } from "../cards/cards.ts";
+import { manualApproval } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Leases } from "../leases/leases.ts";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
@@ -49,16 +50,12 @@ export function createScreenTools(
 
   function manualReviewPending(botId: string, surface: "browser" | "computer") {
     const screen = surface === "browser" ? "tab" : "desktop";
-    return Object.values(log.state().cards).some(
-      ({ status, botId: owner, card }) =>
-        status === "open" &&
-        (screen === "desktop" || owner === botId) &&
-        ((card.type === "approval" &&
-          card.manual &&
-          (card.execution?.expiresAt ?? 0) > Date.now() &&
-          (card.screen ?? "tab") === screen) ||
-          (card.type === "blocked" && card.approvalId && card.screen === screen)),
-    );
+    return Object.values(log.state().cards).some((item) => {
+      if (item.status !== "open" || (screen === "tab" && item.botId !== botId)) return false;
+      if (item.card.type === "blocked") return !!item.card.approvalId && item.card.screen === screen;
+      const manual = manualApproval(item);
+      return !!manual && (manual.screen ?? "tab") === screen && (manual.execution?.expiresAt ?? Infinity) > Date.now();
+    });
   }
 
   return {

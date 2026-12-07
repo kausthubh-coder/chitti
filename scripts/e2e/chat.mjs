@@ -80,9 +80,9 @@ await page.goto(`${base}/b/infra`);
 await page.getByRole("button", { name: "Pay $12.20", exact: true }).click();
 await page.locator(".note", { hasText: "You approved $12.20" }).waitFor();
 await page
-  .locator(".msg", { hasText: 'Kausthubh approved "Pay $12.20 to renew kausthubh.dev?". Go ahead.' })
+  .getByText("Review the live details and complete this action: Pay $12.20 to renew kausthubh.dev?", { exact: true })
   .waitFor({ timeout: 15000 });
-step("infra: approved the payment card");
+step("infra: approved the review and saw the Take over card");
 await shot("2-infra-approved");
 
 await page.getByRole("button", { name: "New bot" }).first().click();

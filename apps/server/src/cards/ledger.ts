@@ -36,6 +36,11 @@ export function cardPosted(
   };
 }
 
+export function manualApproval(item: CardState) {
+  const { card, waiter } = item;
+  return card.type === "approval" && (card.manual || (!card.execution && waiter.kind === "message")) ? card : null;
+}
+
 export function routeClose(card: CardState, close: CardClose) {
   const answer = close.status === "answered" ? close.answer : undefined;
   if (!answer) return { kind: "none" } as const;
@@ -53,7 +58,8 @@ export function routeClose(card: CardState, close: CardClose) {
         return close.via === "chitti"
           ? ({ kind: "none" } as const)
           : ({ kind: "phone", requestId: card.id, answer } as const);
-      return { kind: "queue", text: answerForModel(card.card, answer) } as const;
+      const manual = manualApproval(card);
+      return { kind: "queue", text: answerForModel(manual ? { ...manual, manual: true } : card.card, answer) } as const;
     }
   }
 }
@@ -77,7 +83,8 @@ export function decideClose(state: AppState, itemId: string, details: Close, com
     if (bot && (!target || bot.createdSeq === target.createdSeq))
       events.push({ type: "routine.webhook.provisioning", approvalId: card.id, botId, request });
   }
-  if (card.card.type === "approval" && card.card.manual && close.answer?.type === "approve") {
+  const manual = manualApproval(card);
+  if (manual && close.answer?.type === "approve") {
     events.push(
       cardPosted(
         state,
@@ -86,8 +93,8 @@ export function decideClose(state: AppState, itemId: string, details: Close, com
         {
           type: "blocked",
           approvalId: card.id,
-          reason: `Review the live details and complete this action: ${card.card.title}`,
-          screen: card.card.screen ?? "tab",
+          reason: `Review the live details and complete this action: ${manual.title}`,
+          screen: manual.screen ?? "tab",
           target: null,
         },
         { kind: "message" },
