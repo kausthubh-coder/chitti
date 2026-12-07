@@ -513,6 +513,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Payments and submissions open the app for your fingerprint. Smaller approvals go through from the alert.</li>
 <li>One live notification covers all bots. It shows who is working and leads with any card that needs you.</li>
 <li>When a card closes, the server asks the phone to remove its alert. After a restart, the server retries any close it had yet to confirm with FCM. Connected Android clients apply the close while older clients get an event or snapshot they understand.</li>
+<li>If a question, approval or blocked card is still open an hour after its first alert, the server sends one reminder with the same actions. SQLite keeps the deadline and the device IDs that FCM accepted the first alert for, so the reminder survives a restart.</li>
 </ol>
 <ul class="rules">
 <li>IF Google says a phone's app is gone, THEN Chitti removes that device and stops sending to it.</li>

@@ -66,8 +66,9 @@ function faceOf(s: BotState, mood: Mood): Face {
 }
 
 type CardView = { badge: string; title: string; body: string; actions: NotifyAction[]; picture?: string };
+type AlertCard = Pick<ChatItemOf<"card">, "id" | "card">;
 
-function cardAlert(s: BotState, item: ChatItemOf<"card">): CardView {
+function cardAlert(s: BotState, item: AlertCard): CardView {
   const c = item.card;
   const name = botName(s.bot);
   const chat = `/b/${s.bot.id}`;
@@ -195,7 +196,7 @@ function cardAlert(s: BotState, item: ChatItemOf<"card">): CardView {
   }
 }
 
-export function alertFor(state: AppState, botId: string, card?: ChatItemOf<"card">): AlertPayload | null {
+export function alertFor(state: AppState, botId: string, card?: AlertCard): AlertPayload | null {
   const s = state.bots[botId];
   if (!s) return null;
   const item = card ?? openCard(s);

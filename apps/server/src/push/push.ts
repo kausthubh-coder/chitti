@@ -16,6 +16,7 @@ import type { FcmSender } from "./fcm.ts";
 import { createPresence, type Presence } from "./presence.ts";
 
 export const ACTIVITY_DEBOUNCE_MS = 2500;
+const CARD_REMINDER_MS = 60 * 60_000;
 
 type CloseDelivery = {
   retry?: ReturnType<typeof setTimeout>;
@@ -31,18 +32,43 @@ export function startPush(
   let stopped = false;
   const phones = () => Object.values(log.state().devices).filter((d) => d.platform === "android" && d.pushToken);
   async function sendTo(phone: Device, data: Record<string, string>, collapse?: string) {
-    if (!fcm || stopped || !phone.pushToken) return false;
+    if (!fcm || stopped || !phone.pushToken) return "failed";
     const result = await fcm.send(phone.pushToken, data, collapse).catch(() => "failed" as const);
-    if (stopped) return false;
+    if (stopped) return "failed";
     if (result === "unregistered" && log.state().devices[phone.id]?.pushToken === phone.pushToken)
       log.append({ type: "device.removed", deviceId: phone.id, reason: "unregistered" });
     if (result === "failed") report("FCM send failed");
-    return result !== "failed";
+    return result;
   }
   async function send(data: Record<string, string>, collapse?: string) {
     if (!fcm) return false;
-    return (await Promise.all(phones().map((phone) => sendTo(phone, data, collapse)))).every(Boolean);
+    return (await Promise.all(phones().map((phone) => sendTo(phone, data, collapse)))).every(
+      (result) => result !== "failed",
+    );
   }
+  let reminderTimer: ReturnType<typeof setTimeout> | undefined;
+  function scheduleNextReminder() {
+    if (!fcm || stopped) return;
+    clearTimeout(reminderTimer);
+    const next = log.nextAlertReminder();
+    if (next === null) return;
+    reminderTimer = setTimeout(
+      () => {
+        const now = Date.now();
+        for (const { item_id, device_id } of log.takeAlertReminders(now)) {
+          const state = log.state();
+          const card = state.cards[item_id];
+          const phone = state.devices[device_id];
+          if (card?.status !== "open" || phone?.platform !== "android" || !phone.pushToken) continue;
+          const alert = alertFor(state, card.botId, card);
+          if (alert) void sendTo(phone, { ...alertData(alert), updated_at: String(now) });
+        }
+        scheduleNextReminder();
+      },
+      Math.max(0, next - Date.now()),
+    );
+  }
+  scheduleNextReminder();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let lastActivity = "";
   const activity = () => {
@@ -58,14 +84,15 @@ export function startPush(
   };
   const deliveries = new Map<string, CloseDelivery>();
   let through = log.state().seq;
-  function clearCard(phone: Device, botId: string, itemId: string) {
-    if (log.state().cards[itemId]?.type === "watch") return Promise.resolve(true);
-    return sendTo(phone, {
+  async function clearCard(phone: Device, botId: string, itemId: string) {
+    if (log.state().cards[itemId]?.type === "watch") return true;
+    const result = await sendTo(phone, {
       chitti_kind: "alert-closed",
       updated_at: String(Date.now()),
       bot_id: botId,
       item_id: itemId,
     });
+    return result !== "failed";
   }
   function flushCloses(phone: Device) {
     if (!fcm || stopped) return Promise.resolve();
@@ -89,7 +116,7 @@ export function startPush(
                     await Promise.all((event.item.supersedes ?? []).map((id) => clearCard(phone, event.item.botId, id)))
                   ).every(Boolean)
                 : event.type === "routine.run.ended"
-                  ? await sendTo(phone, {
+                  ? (await sendTo(phone, {
                       chitti_kind: "routine-failed",
                       updated_at: String(event.at),
                       bot_id: event.botId,
@@ -97,7 +124,7 @@ export function startPush(
                       title: "Routine failed",
                       body: "Open Chitti to see what happened.",
                       path: `/b/${event.botId}`,
-                    })
+                    })) !== "failed"
                   : true;
           if (!active()) return;
           if (!sent) {
@@ -197,16 +224,30 @@ export function startPush(
       !event.item.answer
     ) {
       const item = event.item;
-      const show = (phone: Device) => {
+      const needsReminder =
+        item.card.type === "question" || item.card.type === "approval" || item.card.type === "blocked";
+      let reminderAt: number | undefined;
+      const show = async (phone: Device) => {
         const state = log.state();
-        if (stopped || state.cards[item.id]?.status !== "open") return;
+        const card = state.cards[item.id];
+        if (stopped || card?.status !== "open") return;
         const alert = alertFor(state, item.botId, item.card.type === "webhook-secret" ? item : undefined);
-        if (alert?.itemId === item.id && state.devices[phone.id]?.pushToken === phone.pushToken)
-          void sendTo(phone, { ...alertData(alert), updated_at: String(Date.now()) });
+        if (alert?.itemId !== item.id || state.devices[phone.id]?.pushToken !== phone.pushToken) return;
+        const result = await sendTo(phone, { ...alertData(alert), updated_at: String(Date.now()) });
+        if (
+          result !== "sent" ||
+          !needsReminder ||
+          card.postedSeq !== event.seq ||
+          log.state().cards[item.id]?.status !== "open"
+        )
+          return;
+        reminderAt ??= Date.now() + CARD_REMINDER_MS;
+        log.scheduleAlertReminder(item.id, phone.id, reminderAt);
+        scheduleNextReminder();
       };
       for (const phone of phones()) {
         if (replaced) void flushCloses(phone).then(() => show(phone));
-        else show(phone);
+        else void show(phone);
       }
     }
   });
@@ -216,6 +257,7 @@ export function startPush(
       stopped = true;
       for (const delivery of deliveries.values()) clearTimeout(delivery.retry);
       if (timer) clearTimeout(timer);
+      clearTimeout(reminderTimer);
       off();
     },
     wakePhone: () => send({ chitti_kind: "phone", updated_at: String(Date.now()) }, "chitti-phone"),

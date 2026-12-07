@@ -65,6 +65,18 @@ export function openEventLog(path: string, now: () => number = Date.now) {
       OR (type = 'item.added' AND json_array_length(payload, '$.item.supersedes') > 0)
     )
     ORDER BY seq`);
+  db.run(`CREATE TABLE IF NOT EXISTS alert_reminders (
+    item_id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    due_at INTEGER NOT NULL,
+    PRIMARY KEY (item_id, device_id)
+  )`);
+  db.run("CREATE INDEX IF NOT EXISTS alert_reminders_due ON alert_reminders(due_at)");
+  const scheduleReminder = db.prepare("INSERT OR IGNORE INTO alert_reminders VALUES (?, ?, ?)");
+  const nextReminder = db.prepare<{ due_at: number | null }, []>("SELECT MIN(due_at) AS due_at FROM alert_reminders");
+  const takeReminders = db.prepare<{ item_id: string; device_id: string }, [number]>(
+    "DELETE FROM alert_reminders WHERE due_at <= ? RETURNING item_id, device_id",
+  );
 
   const insert = db.prepare<{ seq: number }, [string, string | null, number, string | null, string]>(
     "INSERT INTO events (type, bot_id, at, command_id, payload) VALUES (?, ?, ?, ?, ?) RETURNING seq",
@@ -149,6 +161,11 @@ export function openEventLog(path: string, now: () => number = Date.now) {
       confirmAlerts.run(deviceId, seq);
     },
     alertEvents: (after: number, through: number) => alertEvents.all(after, through).map(decode),
+    scheduleAlertReminder: (itemId: string, deviceId: string, dueAt: number) => {
+      scheduleReminder.run(itemId, deviceId, dueAt);
+    },
+    nextAlertReminder: () => nextReminder.get()!.due_at,
+    takeAlertReminders: (through: number) => takeReminders.all(through),
     itemSeq: (botId: string, itemId: string) => itemSeq.get(botId, itemId)?.seq ?? null,
     ofTypes: (types: EventBody["type"][], fromAt: number) => byTypeSince.all(JSON.stringify(types), fromAt).map(decode),
     webhookSeen: (id: string, delivery: string, body: string) =>
