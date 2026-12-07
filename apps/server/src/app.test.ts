@@ -1607,6 +1607,79 @@ test("HeGetsAnAnswer: a message he wrote into a signal turn is answered after a 
   expect(heard()).toEqual([expect.stringContaining(RESUME_AFTER_RESTART)]);
 });
 
+test("HeGetsAnAnswer: a message he wrote into a failed signal call is answered when the retry has nothing left", async () => {
+  const codex = new FakeHarness("codex");
+  const claude = new FakeHarness("claude");
+  const steered: string[] = [];
+  const signalStarted = Promise.withResolvers<void>();
+  const signalFailed = Promise.withResolvers<TurnResult>();
+  claude.run = async (request, emit) => {
+    claude.heard.push(request.text);
+    emit({ type: "session", session: "ride-watch" });
+    signalStarted.resolve();
+    return signalFailed.promise;
+  };
+  claude.steer = async (_session, text) => {
+    steered.push(text);
+    return true;
+  };
+  claude.close = async () => signalFailed.resolve({ session: "ride-watch", status: "interrupted", error: null });
+  const { port, chitti } = bootWith({ codex, claude }, undefined, undefined, undefined, {
+    signalBatchMs: 0,
+  });
+  expect(
+    await dispatchOverHttp(port, { type: "bot.create", id: "errands", about: "", apps: ["phone.notifications"] }),
+  ).toMatchObject({ ok: true });
+  expect(
+    await dispatchOverHttp(port, {
+      type: "device.register",
+      device: { id: "pixel-123456", name: "Pixel", platform: "android", pushToken: null, plugins: ["notifications"] },
+    }),
+  ).toMatchObject({ ok: true });
+  expect(
+    await dispatchOverHttp(port, {
+      type: "routine.add",
+      botId: "errands",
+      title: "Rides",
+      prompt: "Tell me when my ride is here.",
+      schedule: { kind: "phone.notification", app: "Uber", words: [] },
+    }),
+  ).toMatchObject({ ok: true });
+  const posted = await fetch(`http://127.0.0.1:${port}/api/phone/signals`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      device: "pixel-123456",
+      notifications: [
+        {
+          key: "ride-1",
+          package: "com.ubercab",
+          app: "Uber",
+          title: "Your driver is arriving",
+          text: "3 min",
+          at: 1_000,
+        },
+      ],
+    }),
+  });
+  expect(await posted.json()).toEqual({ ok: true, received: ["matched"] });
+  await signalStarted.promise;
+  expect(claude.heard).toEqual([expect.stringContaining("[Signal]")]);
+
+  const message = "Where should I meet the driver?";
+  expect(await dispatchOverHttp(port, { type: "chat.send", botId: "errands", text: message })).toMatchObject({
+    ok: true,
+  });
+  expect(steered).toEqual([expect.stringContaining(message)]);
+  expect(chitti.log.state().bots.errands!.queue ?? []).toEqual([]);
+  expect(await dispatchOverHttp(port, { type: "bot.update", botId: "errands", patch: { apps: [] } })).toMatchObject({
+    ok: true,
+  });
+  signalFailed.resolve({ session: "ride-watch", status: "failed", error: "503 Service Unavailable" });
+  await fallbackWaitFor(() => !chitti.runner.isRunning("errands"));
+  expect(codex.heard).toEqual([expect.stringMatching(/check chat_history.*reply to Kausthubh/is)]);
+});
+
 test("stopping a bot while its Duo card waits closes the card, so the bot no longer needs him", async () => {
   const { port } = boot();
   const c = await client(port);

@@ -896,8 +896,9 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>The first Gmail check only marks where to start, so old mail never fires.</li>
 <li>A bot waits for its own turn to end before a signal turn starts.</li>
 <li>Chitti hands the bot's runner a signal turn, not text. The runner opens the browser first, then asks for the text, which takes what the bot can read right then.</li>
-<li>IF the bot is paused, already in a turn, or nothing is left, THEN no turn starts and nothing shows as working.</li>
+<li>IF the bot is paused, already in a turn, or nothing is left, THEN no signal turn starts.</li>
 <li>IF the model call fails and is retried, THEN the signals go back uncounted, and the retry takes them again after its own waits.</li>
+<li>If you wrote into the failed call and the retry has no signals left, the bot gets a chat turn to answer you.</li>
 <li>The ↻ label goes only on the first reply of the signal call, never on a reply to something you wrote.</li>
 <li>A signal turn shows no typing, status or Stop until it writes something other than [quiet].</li>
 <li>IF you take over before the model took the call, THEN the signals go back for after Give back.</li>

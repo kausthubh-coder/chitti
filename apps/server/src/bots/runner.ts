@@ -82,6 +82,7 @@ type Manager = {
   controller: AbortController;
   reports: Set<{ text: string }>;
   heardHim?: true;
+  steeredUserMessage?: true;
   routineRunIds?: readonly string[];
 };
 
@@ -161,6 +162,7 @@ export function createRunner(deps: RunnerDeps) {
   const answerRetries = new Map<string, ReturnType<typeof setTimeout>>();
   const managerWaits = new Map<string, ManagerWait>();
   const deferredSignals = new Map<string, SignalTurn>();
+  const signalsWithSteeredMessages = new WeakSet<SignalTurn>();
   let closed = false;
   const compacting = new Map<string, { controller: AbortController; done: Promise<void> }>();
 
@@ -244,7 +246,10 @@ export function createRunner(deps: RunnerDeps) {
       const steered = canSteer
         ? await harnesses[manager.harness]!.steer(manager.session!, text, images).catch(() => false)
         : false;
-      if (steered) manager.heardHim = true;
+      if (steered) {
+        manager.heardHim = true;
+        if (source?.kind === "user") manager.steeredUserMessage = true;
+      }
       if (!steered && (!report || manager.reports.delete(report))) {
         queue(botId, text, itemId, images, workerReport);
         drain(botId);
@@ -722,6 +727,8 @@ export function createRunner(deps: RunnerDeps) {
     const built = typeof message === "string" ? message : message.text(retrying || fresh);
     if (built === null) {
       releaseReservation();
+      if (signalTurn && signalsWithSteeredMessages.delete(signalTurn))
+        queue(botId, "Kausthubh wrote during the failed turn. Check chat_history and reply to Kausthubh.", null, []);
       return;
     }
     const skill = source?.kind === "user" ? installedSkillInvocation(cwd, source.text) : null;
@@ -889,6 +896,7 @@ export function createRunner(deps: RunnerDeps) {
     manager.reports.clear();
     const retry = (newSession: boolean, continueRequest: boolean) => {
       recordRoutineStep(botId, routineRunIds, "Retrying the model call.");
+      if (signalTurn && manager.steeredUserMessage) signalsWithSteeredMessages.add(signalTurn);
       signalTurn?.putBack(true, true);
       const reservation: Manager = { harness, session: null, controller: new AbortController(), reports: new Set() };
       b.manager = reservation;
