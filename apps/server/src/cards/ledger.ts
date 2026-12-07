@@ -53,7 +53,7 @@ export function routeClose(card: CardState, close: CardClose) {
         return close.via === "chitti"
           ? ({ kind: "none" } as const)
           : ({ kind: "phone", requestId: card.id, answer } as const);
-      return { kind: "queue", text: answerForModel(card.card, answer) } as const;
+      return { kind: "queue", text: answerForModel(card.card, answer, card.id) } as const;
     }
   }
 }

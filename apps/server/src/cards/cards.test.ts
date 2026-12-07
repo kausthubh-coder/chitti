@@ -104,6 +104,7 @@ test("request_approval with an email posts it as an email card", async () => {
   const item = log.state().bots.school?.items.find((i) => i.kind === "card");
   expect(item?.kind === "card" && item.card).toEqual({
     type: "approval",
+    execution: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), expiresAt: expect.any(Number) },
     action: "send",
     title: "Send the extension request to Professor Lee?",
     rows: [],

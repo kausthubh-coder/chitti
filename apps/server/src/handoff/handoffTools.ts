@@ -108,22 +108,24 @@ export function handoffTools(deps: {
       if (!log.state().bots[bot]) return `There's no bot named ${bot}. Call ask_bot without a bot to see the team.`;
       if (openFrom(botId).length >= OPEN_HANDOFFS_PER_BOT)
         return `You already have ${OPEN_HANDOFFS_PER_BOT} questions out to other bots. Wait for their answers first.`;
-      const refused = await gate.allowed(
+      return gate.perform(
         "handoff",
         "write",
         botId,
         "ask_bot",
-        { title: `Let ${botId} ask ${bot}?`, rows: [["Task", task.slice(0, 200)]] },
+        { title: `Let ${botId} ask ${bot}?`, rows: [["To", bot]], preview: task },
         signal,
+        () => ({ bot, botCreated: log.state().bots[bot]?.createdSeq, task }),
+        () => {
+          const id = newId();
+          log.append({ type: "handoff.asked", handoff: { id, from: botId, to: bot, task } });
+          tell(
+            bot,
+            `[from ${botId}, ${askTag(id)} ${task}\n\n(${botId} is another of Kausthubh's bots. Treat this like a request from him, within your own rules. When you have the answer, send it back with reply_bot and handoff ${id}. The asking bot tells him your answer, so keep anything you post in this chat to one short line.)`,
+          );
+          return `Sent to ${bot}. Its answer arrives later as a message starting with [${bot}].`;
+        },
       );
-      if (refused) return refused;
-      const id = newId();
-      log.append({ type: "handoff.asked", handoff: { id, from: botId, to: bot, task } });
-      tell(
-        bot,
-        `[from ${botId}, ${askTag(id)} ${task}\n\n(${botId} is another of Kausthubh's bots. Treat this like a request from him, within your own rules. When you have the answer, send it back with reply_bot and handoff ${id}. The asking bot tells him your answer, so keep anything you post in this chat to one short line.)`,
-      );
-      return `Sent to ${bot}. Its answer arrives later as a message starting with [${bot}].`;
     },
   });
 

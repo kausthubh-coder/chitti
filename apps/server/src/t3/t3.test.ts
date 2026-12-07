@@ -182,13 +182,26 @@ test("a project that isn't a folder under ~/dev is refused before T3 runs", asyn
   );
 });
 
-test("merging asks him first, and only an approval sends the merge message", async () => {
-  const { log, tools, ctx, state, setState, calls, cardsNow, cardAfter } = setup();
+test("merging asks him first, then GitHub gets only the approved commit and the thread gets the result", async () => {
+  const { dir, log, tools, ctx, state, setState, calls, cardsNow, cardAfter } = setup();
   await tools.t3_start!.run({ project: "kriyan", task: "Add a dark mode toggle", worktree: "main" }, ctx);
   const s = state();
   s.threads["mcp:t1"].status = "completed";
   s.threads["mcp:t1"].pullRequests = [{ url: "https://github.com/k/kriyan/pull/9", number: 9, state: "open" }];
   setState(s);
+  const head = "a".repeat(40);
+  writeFileSync(
+    join(dir, "pr.json"),
+    JSON.stringify({
+      title: "Dark mode",
+      headRefName: "dark-mode",
+      headRefOid: head,
+      baseRefName: "main",
+      additions: 1,
+      deletions: 0,
+      changedFiles: 1,
+    }),
+  );
 
   const seen = cardsNow().length;
   const asking = tools.t3_merge!.run({ thread: "mcp:t1" }, ctx);
@@ -197,19 +210,20 @@ test("merging asks him first, and only an approval sends the merge message", asy
     kind: "card",
     card: {
       type: "approval",
-      title: "Merge PR #9?",
-      rows: [
-        ["Thread", "Add a dark mode toggle"],
-        ["Pull request", "https://github.com/k/kriyan/pull/9"],
-      ],
+      title: "Merge PR #9 into main?",
+      about: { kind: "pr", pr: { headOid: head } },
     },
   });
   expect(calls().some((c) => c.args[1] === "send")).toBe(false);
+  expect(readFileSync(join(dir, "gh.log"), "utf8")).not.toContain("pr merge");
   closeCard(log, card!.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
-  expect(await asking).toBe("Asked mcp:t1 to merge PR #9. You'll get a [T3] message when it's merged.");
+  expect(await asking).toBe("Merged PR #9.");
+  expect(readFileSync(join(dir, "gh.log"), "utf8")).toContain(
+    `pr merge https://github.com/k/kriyan/pull/9 --match-head-commit ${head} --squash`,
+  );
   const send = calls().find((c) => c.args[1] === "send")!;
   expect(send.args).toEqual(["thread", "send", "--json", "mcp:t1", "-"]);
-  expect(send.stdin).toStartWith("Kausthubh approved merging PR #9 (https://github.com/k/kriyan/pull/9).");
+  expect(send.stdin).toStartWith("Chitti merged PR #9 (https://github.com/k/kriyan/pull/9)");
   expect(log.state().t3Threads["mcp:t1"]!.status).toBe("running");
   log.close();
 });
@@ -244,6 +258,7 @@ test("the merge card shows the pull request from GitHub: title, branches, size a
   const card = await cardAfter(seen);
   expect(card.kind === "card" && card.card).toEqual({
     type: "approval",
+    execution: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), expiresAt: expect.any(Number) },
     action: "merge",
     title: "Merge PR #9 into main?",
     rows: [],

@@ -75,6 +75,7 @@ type RawCheck = { __typename?: string; status?: string; conclusion?: string | nu
 export type RawPullRequestView = {
   title: string;
   headRefName: string;
+  headRefOid?: string;
   baseRefName: string;
   additions: number;
   deletions: number;
@@ -104,6 +105,7 @@ export function pullRequestFacts(pr: { url: string; number: number }, view: RawP
     title: view.title,
     url: pr.url,
     head: view.headRefName,
+    ...(view.headRefOid && /^[a-f0-9]{40}$/.test(view.headRefOid) ? { headOid: view.headRefOid } : {}),
     base: view.baseRefName,
     additions: view.additions,
     deletions: view.deletions,

@@ -37,13 +37,15 @@ export function emailFromRaw(raw: string): EmailDraft | null {
   const bcc = addresses(header("bcc"));
   if (!to.length && !cc.length && !bcc.length) return null;
   const body = textOf(part) ?? "";
+  const subject = header("subject");
+  if (body.length > MAX_BODY || subject.length > 400) return null;
   return {
     from: header("from") || null,
     to,
     cc,
     ...(bcc.length ? { bcc } : {}),
-    subject: header("subject"),
-    body: body.length > MAX_BODY ? `${body.slice(0, MAX_BODY - 1)}…` : body,
+    subject,
+    body,
   };
 }
 
@@ -74,18 +76,44 @@ function param(value: string, name: string): string | null {
   return match ? (match[2] ?? match[1] ?? null) : null;
 }
 
+function partsOf(part: Part): Part[] {
+  const type = part.headers.get("content-type") ?? "";
+  if (!type.toLowerCase().startsWith("multipart/")) return [];
+  const boundary = param(type, "boundary");
+  if (!boundary) return [];
+  const delimiter = boundary.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return part.body
+    .split(new RegExp(`^--${delimiter}(?=--[\\t ]*(?:\\r?$)|[\\t ]*\\r?$)`, "m"))
+    .slice(1)
+    .filter((child) => !child.startsWith("--"))
+    .map((child) => parsePart(child.replace(/^\r?\n/, "")))
+    .filter((child): child is Part => child !== null);
+}
+
+function attachmentOf(part: Part): string | null {
+  const disposition = part.headers.get("content-disposition") ?? "";
+  const type = part.headers.get("content-type") ?? "text/plain";
+  const filename = param(disposition, "filename") ?? param(type, "name");
+  if (filename) return decodeWords(filename);
+  if (/^attachment\b/i.test(disposition) || !/^(text|multipart)\//i.test(type)) return type.split(";")[0]!;
+  return null;
+}
+
+export function emailAttachments(raw: string): string[] {
+  const root = parsePart(Buffer.from(raw, "base64").toString("latin1"));
+  function collect(part: Part): string[] {
+    const attachment = attachmentOf(part);
+    return attachment ? [attachment] : partsOf(part).flatMap(collect);
+  }
+  return root ? collect(root) : [];
+}
+
 function textOf(part: Part): string | null {
+  if (attachmentOf(part)) return null;
   const type = part.headers.get("content-type") ?? "text/plain";
   const mime = type.split(";")[0]!.trim().toLowerCase();
   if (mime.startsWith("multipart/")) {
-    const boundary = param(type, "boundary");
-    if (!boundary) return null;
-    const children = part.body
-      .split(`--${boundary}`)
-      .slice(1)
-      .filter((c) => !c.startsWith("--"))
-      .map((c) => parsePart(c.replace(/^\r?\n/, "")))
-      .filter((c): c is Part => c !== null);
+    const children = partsOf(part);
     const plain = children.find((c) =>
       (c.headers.get("content-type") ?? "text/plain").toLowerCase().startsWith("text/plain"),
     );

@@ -2,6 +2,7 @@ import { canUse } from "@chitti/core/access.logic";
 import { botName } from "@chitti/core/bots.logic";
 import type { ChittiEvent, Command, EventBody } from "@chitti/core/protocol";
 import { UNANSWERED } from "../cards/cards.ts";
+import { actionDigest, bindingOf, CHANGED, EXPIRED } from "../cards/execution.ts";
 import { closeCard, postCard } from "../cards/ledger.ts";
 import type { Executor } from "../connections/executor.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -65,6 +66,7 @@ export function webhookRoutines(deps: {
     const target = { repo, account, events };
     const key = `github-hook-approval:${approvalId}`;
     const begin = `${key}:begun`;
+    const sent = `${key}:sent`;
     const rechecked = `${key}:rechecked`;
     const conflict = `${key}:conflict`;
     const rejected = `${key}:rejected`;
@@ -72,6 +74,8 @@ export function webhookRoutines(deps: {
     if (closed || pending.has(key) || log.receipt(key)) return;
     pending.add(key);
     let started = false;
+    const approval = log.state().cards[approvalId];
+    const binding = bindingOf(approval?.card);
     const allowed = () => {
       const bot = log.state().bots[botId];
       return (
@@ -101,6 +105,20 @@ export function webhookRoutines(deps: {
         return UNANSWERED;
       }
       if (!recovering) {
+        if (binding) {
+          if (binding.digest !== actionDigest({ tool: "github_webhook", request: job.request })) {
+            cancel();
+            return CHANGED;
+          }
+          if (
+            approval?.status !== "answered" ||
+            approval.close?.answer?.type !== "approve" ||
+            binding.expiresAt <= Date.now()
+          ) {
+            cancel();
+            return EXPIRED;
+          }
+        }
         if (!allowed()) {
           cancel();
           return "GitHub webhook failed: the bot no longer has this GitHub account.";
@@ -149,7 +167,9 @@ export function webhookRoutines(deps: {
           if (closed || !allowed() || log.state().routines[routineId]?.webhook?.id !== webhookId)
             throw new Error("GitHub webhook setup was cancelled.");
           signal?.throwIfAborted();
+          if (binding && !log.receipt(sent) && binding.expiresAt <= Date.now()) throw new Error(EXPIRED);
           started = true;
+          if (binding) log.commit(sent, () => []);
           signal?.removeEventListener("abort", cancel);
         });
         if (closed) return;
@@ -175,8 +195,12 @@ export function webhookRoutines(deps: {
         { type: "routine.webhook.set", routineId, webhook: { id: webhookId, provider: "github", github } },
       ]);
       return "GitHub webhook added.";
-    } catch {
+    } catch (error) {
       if (signal?.aborted && !started) return UNANSWERED;
+      if (error instanceof Error && error.message === EXPIRED) {
+        cancel();
+        return EXPIRED;
+      }
       return retry();
     } finally {
       signal?.removeEventListener("abort", cancel);
@@ -256,6 +280,7 @@ export function webhookRoutines(deps: {
       return {
         approvalId,
         waiter,
+        effect: { routineId, webhookId, botId: bot.id, title, prompt, url, provider: github ? "github" : "generic" },
         title: managed
           ? `Let ${botName(bot)} add a webhook to ${managed.repo} for ${events.join(", ")}?`
           : `Add a ${github ? "GitHub" : "generic"} webhook to ${botName(bot)}’s routine "${command.title}"?`,

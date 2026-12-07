@@ -70,15 +70,16 @@ export function createScreenTools(
           new ReadableStream({
             start(stream) {
               const send = (value: object) => stream.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
-              const revoke = () => {
+              const revoke = (reason: string) => {
                 detach?.();
-                send({ error: (held.signal.reason as Error)?.message ?? "The screen lease ended." });
+                send({ error: reason });
                 stream.close();
                 held.close();
               };
-              detach = () => held.signal.removeEventListener("abort", revoke);
+              const onAbort = () => revoke((held.signal.reason as Error)?.message ?? "The screen lease ended.");
+              detach = () => held.signal.removeEventListener("abort", onAbort);
               send({ ok: true });
-              held.signal.addEventListener("abort", revoke, { once: true });
+              held.signal.addEventListener("abort", onAbort, { once: true });
             },
             cancel() {
               detach?.();

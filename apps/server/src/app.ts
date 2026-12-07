@@ -76,6 +76,7 @@ import { createBrowsers } from "./screen/browsers.ts";
 import { createBrowserUse } from "./screen/browserUse.ts";
 import { chatgptExtension } from "./screen/chatgptExtension.ts";
 import { snapshot } from "./screen/screen.ts";
+import { screenApprovalTool } from "./screen/screenApproval.ts";
 import { createScreenTools } from "./screen/screenTools.ts";
 import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
 import { createSignals } from "./signals/signals.ts";
@@ -391,6 +392,7 @@ export function createChitti(options: AppOptions) {
         newId,
       }),
       ...cards.tools,
+      screenApprovalTool(log, leases, browsers.peek),
       ...botTools(log, runner),
       ...chatTools(log, newId),
       ...memoryTools(log),

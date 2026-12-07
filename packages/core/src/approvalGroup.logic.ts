@@ -8,20 +8,20 @@ const GROUP_MAX = 10;
 export type ApprovalGroup = { key: string; part: number; botId: string; cards: CardState[] };
 
 export function approvalAccount(card: ApprovalCard): string | null {
+  const account = card.rows.find(([label]) => label === "Account")?.[1]?.trim();
   if (card.about?.kind === "email") {
     const from = card.about.email.from?.trim().toLowerCase();
-    return from ? `email:${from}` : null;
+    if (!from) return null;
+    return card.execution && account ? `email:${JSON.stringify([account, from])}` : `email:${from}`;
   }
-  if (card.about) return null;
-  const account = card.rows.find(([label]) => label === "Account")?.[1]?.trim();
-  return account ? `account:${account}` : null;
+  return !card.about && account ? `account:${account}` : null;
 }
 
 export function approvalGroupKey(card: CardState): string | null {
   const c = card.card;
   if (card.status !== "open" || c.type !== "approval" || card.heldBy !== null) return null;
   if (card.waiter.kind !== "message" && card.waiter.kind !== "tool") return null;
-  if (!GROUPED_ACTIONS.has(c.action) || c.answerOnCard || c.reviewInChat) return null;
+  if (!GROUPED_ACTIONS.has(c.action) || c.answerOnCard || c.reviewInChat || c.screenAction) return null;
   const account = approvalAccount(c);
   return account ? JSON.stringify([card.botId, c.action, account]) : null;
 }

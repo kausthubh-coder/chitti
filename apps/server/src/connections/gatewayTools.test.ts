@@ -601,9 +601,10 @@ test("a Gmail send asks with the email itself: who it goes to, the subject and t
   const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
   expect(card.kind === "card" && card.card).toEqual({
     type: "approval",
+    execution: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), expiresAt: expect.any(Number) },
     action: "send",
     title: "Send the reply",
-    rows: [],
+    rows: [["Account", "gmail/school (kvnandim@ncsu.edu)"]],
     about: {
       kind: "email",
       email: {
@@ -733,4 +734,39 @@ test("a sign-in a bot finds expired sends him one reconnect card that closes whe
   });
   expect(reconnectCards()).toEqual([{ ...card, status: "withdrawn" }]);
   setSystemTime();
+});
+
+test("changing the bytes of an attachment with the same name refuses a saved draft", async () => {
+  const { log, calls, run, editDraft } = setup();
+  const attached = (contents: string) =>
+    mime([
+      "To: ta@ncsu.edu",
+      "Subject: Lab notes",
+      'Content-Type: multipart/mixed; boundary="lab-notes"',
+      "",
+      "--lab-notes",
+      "Content-Type: text/plain",
+      "",
+      "Here are the lab notes.",
+      "--lab-notes",
+      'Content-Type: application/octet-stream; name="notes.txt"',
+      'Content-Disposition: attachment; filename="notes.txt"',
+      "Content-Transfer-Encoding: base64",
+      "",
+      Buffer.from(contents).toString("base64"),
+      "--lab-notes--",
+    ]);
+  editDraft(attached("The notes he approved"));
+  const pending = run(`${S}.drafts.send`, undefined, { userId: "me", body: { id: "draft-with-attachment" } });
+  while (Object.keys(log.state().cards).length === 0) await Bun.sleep(1);
+  const item = Object.values(log.state().cards)[0]!;
+  expect(item.card).toMatchObject({
+    rows: expect.arrayContaining([["Attachments", "notes.txt"]]),
+    about: { kind: "email", email: { body: "Here are the lab notes." } },
+  });
+  closeCard(log, item.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
+  editDraft(attached("Different notes, same filename"));
+  expect(await pending).toContain("The draft changed after Kausthubh saw it");
+  expect(calls).not.toContain("gmail.org.school.gmail.users.drafts.send");
+  log.close();
 });

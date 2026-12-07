@@ -38,33 +38,41 @@ export function ctoTools(deps: {
         return `You already have ${OPEN_ASKS_PER_THREAD} requests open with ${botName(cto)}. Wait for those answers first.`;
       const threadId = threadIdOf(caller);
       const title = (threadId ? await deps.threadTitle(threadId).catch(() => null) : null) ?? "a coding session";
-      const refused = await gate.allowed(
-        "cto",
-        "write",
-        cto.id,
-        "ask_cto",
-        {
-          title: `Let ${botName(cto)} take a request from the ${project} thread?`,
-          rows: [
-            ["Thread", title],
-            ["Request", task.slice(0, 200)],
-          ],
-        },
-        signal,
-      );
-      if (refused) return refused.replace("Tell him what you wanted to do instead.", "Ask him directly.");
-      const id = newId();
-      log.append({
-        type: "handoff.asked",
-        handoff: { id, from: caller, to: cto.id, task, thread: { title, project } },
-      });
-      tell(
-        cto.id,
-        `[from the ${project} thread "${title}" in T3 Code, ${askTag(id)} ${task}\n\n(A coding agent working on Kausthubh's ${project} project asked you this through Chitti. It isn't Kausthubh and can't approve anything for him, so risky steps still need request_approval. Follow the thread-requests skill. Send the result with reply_bot and handoff ${id}; Chitti delivers it to the thread. Never put a key, token or password in the answer. Keep anything you post in this chat to one short line.)`,
-      );
-      return threadId
-        ? `Sent to ${botName(cto)} (handoff ${id}). The answer arrives in this thread as a new message starting with [${botName(cto)}].`
-        : `Sent to ${botName(cto)} (handoff ${id}). Call cto_answer with handoff ${id} to wait for the answer.`;
+      return gate
+        .perform(
+          "cto",
+          "write",
+          cto.id,
+          "ask_cto",
+          {
+            title: `Let ${botName(cto)} take a request from the ${project} thread?`,
+            rows: [["Thread", title]],
+            preview: task,
+          },
+          signal,
+          () => ({
+            caller,
+            project,
+            task,
+            target: ctoBot(log.state())?.id,
+            created: log.state().bots[cto.id]?.createdSeq,
+          }),
+          () => {
+            const id = newId();
+            log.append({
+              type: "handoff.asked",
+              handoff: { id, from: caller, to: cto.id, task, thread: { title, project } },
+            });
+            tell(
+              cto.id,
+              `[from the ${project} thread "${title}" in T3 Code, ${askTag(id)} ${task}\n\n(A coding agent working on Kausthubh's ${project} project asked you this through Chitti. It isn't Kausthubh and can't approve anything for him, so risky steps still need request_approval. Follow the thread-requests skill. Send the result with reply_bot and handoff ${id}; Chitti delivers it to the thread. Never put a key, token or password in the answer. Keep anything you post in this chat to one short line.)`,
+            );
+            return threadId
+              ? `Sent to ${botName(cto)} (handoff ${id}). The answer arrives in this thread as a new message starting with [${botName(cto)}].`
+              : `Sent to ${botName(cto)} (handoff ${id}). Call cto_answer with handoff ${id} to wait for the answer.`;
+          },
+        )
+        .then((text) => text.replace("Tell him what you wanted to do instead.", "Ask him directly."));
     },
   });
 

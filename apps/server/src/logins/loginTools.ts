@@ -2,7 +2,8 @@ import { siteOff } from "@chitti/core/logins.logic";
 import { browserResource, type Card, type CardAnswer, type SecretSubmission } from "@chitti/core/protocol";
 import { loginRuleFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
-import { type Cards, UNANSWERED } from "../cards/cards.ts";
+import { CARD_WAIT_MS, type Cards, UNANSWERED } from "../cards/cards.ts";
+import { actionDigest, CHANGED, checkBinding, claimApproval, EXPIRED } from "../cards/execution.ts";
 import { leftHost } from "../cards/leaving.logic.ts";
 import { closeCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -12,7 +13,7 @@ import { defineTool } from "../tools/gateway.ts";
 import type { Cdp } from "./cdp.ts";
 import type { ChittiChrome, Target } from "./chittiChrome.ts";
 import { exactHost, hostOf, signInHost, siteOf } from "./hosts.logic.ts";
-import { type LoginFields, type LoginPage, readLoginPage } from "./loginPage.logic.ts";
+import { type LoginFields, type LoginPage, readLoginPage, signInDestination, signInField } from "./loginPage.logic.ts";
 import type { PasskeyStore } from "./passkeys.ts";
 import { typeCredentials, type Vault } from "./vault.ts";
 
@@ -22,10 +23,10 @@ export async function inspectLogin(cdp: Cdp, host: string, signal?: AbortSignal)
   for (let attempt = 0; attempt < 30; attempt++) {
     signal?.throwIfAborted();
     try {
-      const { result } = await cdp.send<{ result: { value?: { fields: LoginFields; text: string } } }>(
-        "Runtime.evaluate",
-        {
-          expression: `(() => {
+      const { result } = await cdp.send<{
+        result: { value?: { fields: LoginFields; text: string; destinations?: LoginPage["destinations"] } };
+      }>("Runtime.evaluate", {
+        expression: `(() => {
       if (document.readyState === 'loading' || location.hostname !== ${JSON.stringify(host)}) return null;
       const visible = (e) => e.getClientRects().length && !e.disabled && !e.readOnly;
       const inputs = [...document.querySelectorAll('input')].filter(visible);
@@ -37,12 +38,19 @@ export async function inspectLogin(cdp: Cdp, host: string, signal?: AbortSignal)
           code: inputs.some(e => e.autocomplete === 'one-time-code' || /otp|verification.?code|passcode|sms.?code/i.test(e.name + ' ' + e.id)),
         },
         text: (document.body?.innerText ?? '').slice(0, 4000),
+        destinations: {
+          login: (${signInDestination.toString()})((${signInField.toString()})("login")),
+          code: (${signInDestination.toString()})((${signInField.toString()})("code")),
+        },
       };
     })()`,
-          returnByValue: true,
-        },
-      );
-      if (result.value) return readLoginPage(result.value.fields, result.value.text);
+        returnByValue: true,
+      });
+      if (result.value)
+        return {
+          ...readLoginPage(result.value.fields, result.value.text),
+          destinations: result.value.destinations,
+        };
     } catch (error) {
       if (
         error instanceof ScreenUnavailable ||
@@ -61,7 +69,8 @@ type Pending = {
   target: Target;
   type: "login" | "code";
   signal: AbortSignal;
-  busy: boolean;
+  submission?: Promise<{ ok: boolean; error?: string }>;
+  destination: string;
   chrome: ChittiChrome;
   loginId: string | null;
 };
@@ -95,14 +104,22 @@ export function loginTools(deps: {
       },
     });
 
-  async function privateCard(task: Omit<Pending, "busy">, sentTo?: string) {
+  function loginDigest(host: string, targetId: string, loginId: string | null, step: string, destination: string) {
+    return actionDigest({ tool: "sign_in", host, targetId, loginId, step, destination });
+  }
+
+  async function privateCard(task: Pending, sentTo?: string) {
     const id = crypto.randomUUID();
-    pending.set(id, { ...task, busy: false });
+    pending.set(id, task);
     const site = siteOf(task.host);
+    const execution = {
+      digest: loginDigest(task.host, task.target.id, task.loginId, task.type, task.destination),
+      expiresAt: Date.now() + CARD_WAIT_MS,
+    };
     const card: Card =
       task.type === "login"
-        ? { type: "login", host: task.host, site }
-        : { type: "login-code", host: task.host, site, ...(sentTo ? { sentTo } : {}) };
+        ? { type: "login", host: task.host, site, execution }
+        : { type: "login-code", host: task.host, site, execution, ...(sentTo ? { sentTo } : {}) };
     try {
       const answer = await deps.cards.ask(task.botId, card, task.signal, null, id);
       if (task.loginId && loginRuleFor(deps.log.state(), task.botId, task.loginId) === "never")
@@ -120,18 +137,55 @@ export function loginTools(deps: {
     }
   }
 
-  async function permitted(botId: string, host: string, id: string, reason: string | undefined, signal: AbortSignal) {
+  async function permitted(
+    botId: string,
+    host: string,
+    id: string,
+    reason: string | undefined,
+    signal: AbortSignal,
+    target: Target,
+    phase: string,
+    destination: string,
+    actualDestination: () => Promise<string>,
+  ) {
     const rule = loginRuleFor(deps.log.state(), botId, id);
     if (rule !== "ask") return rule === "allow";
     const bots = Object.keys(deps.log.state().bots);
     const owner = bots.find((b) => b !== botId && loginRuleFor(deps.log.state(), b, id) === "allow") ?? null;
+    const approvalId = crypto.randomUUID();
+    const execution = {
+      digest: loginDigest(host, target.id, id, phase, destination),
+      expiresAt: Date.now() + CARD_WAIT_MS,
+    };
     const answer = await deps.cards.ask(
       botId,
-      { type: "login-permission", host, site: siteOf(host), itemId: id, owner, ...(reason ? { reason } : {}) },
+      {
+        type: "login-permission",
+        host,
+        site: siteOf(host),
+        itemId: id,
+        owner,
+        execution,
+        ...(reason ? { reason } : {}),
+      },
       signal,
+      null,
+      approvalId,
     );
     if (!answer) return "waiting";
     if (answer.type !== "login-permission" || answer.decision === "no") return false;
+    const actual = await actualDestination();
+    signal.throwIfAborted();
+    if (loginRuleFor(deps.log.state(), botId, id) === "never" || siteOff(deps.log.state(), siteOf(host))) return false;
+    const { previous } = claimApproval(
+      deps.log,
+      botId,
+      approvalId,
+      loginDigest(host, target.id, id, phase, actual),
+      (answer) => answer?.type === "login-permission" && answer.decision !== "no",
+    );
+    if (previous) return false;
+    deps.log.finishApproval(approvalId, "Login permission accepted.", null);
     if (answer.decision === "always")
       deps.log.append({ type: "rule.set", app: `login:${id}`, group: "read", botId, action: "allow" });
     return true;
@@ -249,7 +303,9 @@ export function loginTools(deps: {
         );
         const items = item ? matching.filter((i) => i.id === item) : matching;
         if (item && !items.length) return "failed: that item is not saved for this exact host";
-        const task = { botId, host, target, signal, chrome };
+        const kind = phase === "login" ? "login" : "code";
+        const destination = page.destinations?.[kind] ?? target.url;
+        const task = { botId, host, target, signal, chrome, destination };
         if (!items.length)
           return await privateCard({ ...task, type: phase === "login" ? "login" : "code", loginId: null }, page.sentTo);
         if (items.length > 1)
@@ -262,7 +318,14 @@ export function loginTools(deps: {
           Date.now() - once.at < ONCE_MS &&
           (phase === "login" ? once.next === "password" && page.password && !page.username : once.next === "code");
         if (loginRuleFor(deps.log.state(), botId, picked.id) === "never") return "Login permission declined.";
-        const allowed = sameSignIn || (await permitted(botId, host, picked.id, reason, signal));
+        const activeConnection = cdp;
+        const allowed =
+          sameSignIn ||
+          (await permitted(botId, host, picked.id, reason, signal, target, phase, destination, async () => {
+            const current = (await chrome!.pages()).find(({ id }) => id === target!.id);
+            if (!current || !exactHost(hostOf(current.url) ?? "", host)) throw new Error(CHANGED);
+            return (await inspectLogin(activeConnection, host, permit.signal)).destinations?.[kind] ?? current.url;
+          }));
         if (allowed === "waiting") return UNANSWERED;
         if (!allowed) return "Login permission declined.";
         permit.check();
@@ -271,11 +334,11 @@ export function loginTools(deps: {
           return await privateCard({ ...task, type: "code", loginId: picked.id }, page.sentTo);
         }
         if (phase === "authenticator") {
-          if (!(await deps.vault.typeOtp(cdp, host, picked.id)))
+          if (!(await deps.vault.typeOtp(cdp, host, picked.id, page.destinations?.code)))
             return await privateCard({ ...task, type: "code", loginId: picked.id }, page.sentTo);
           onces.delete(key);
         } else {
-          await deps.vault.typeSaved(cdp, host, picked.id);
+          await deps.vault.typeSaved(cdp, host, picked.id, page.destinations?.login);
           onces.set(key, {
             id: picked.id,
             at: Date.now(),
@@ -287,6 +350,7 @@ export function loginTools(deps: {
         return "typed: Chitti typed the saved login and submitted. Look at the page; call sign_in again for a password page or second step.";
       } catch (error) {
         if (error instanceof ScreenUnavailable) throw error;
+        if (error instanceof Error && [CHANGED, EXPIRED].includes(error.message)) return error.message;
         if (chrome && target && deps.browserHealth && !permit.signal.aborted) {
           const health = await deps.browserHealth(botId, chrome, permit, target.id);
           if (health.status !== "ready") return health.reason!;
@@ -303,78 +367,109 @@ export function loginTools(deps: {
   return {
     tools: [signIn],
     async submit(input: SecretSubmission): Promise<{ ok: boolean; error?: string }> {
-      const task = pending.get(input.itemId);
-      const item = deps.log.state().bots[input.botId]?.items.find((i) => i.id === input.itemId);
-      if (
-        !task ||
-        task.botId !== input.botId ||
-        task.signal.aborted ||
-        task.type !== input.type ||
-        item?.kind !== "card" ||
-        item.answer
-      )
+      const item = deps.log.state().cards[input.itemId];
+      const cardType = input.type === "login" ? "login" : "login-code";
+      if (item?.botId !== input.botId || item.card.type !== cardType)
         return { ok: false, error: "This sign-in card expired. Ask the bot to sign in again." };
-      if (task.busy) return { ok: false, error: "This form is already being submitted." };
-      if (task.loginId && loginRuleFor(deps.log.state(), task.botId, task.loginId) === "never") {
-        closeCard(deps.log, input.itemId, {
-          status: "withdrawn",
-          why: "permission-revoked",
-          by: "chitti",
-          via: "chitti",
-        });
-        return { ok: false, error: "This bot is no longer allowed to use this login." };
-      }
-      let permit: ReturnType<Leases["holdScreen"]> | undefined;
-      task.busy = true;
-      let cdp: Cdp | null = null;
+      const task = pending.get(input.itemId);
+      if (task?.submission) return task.submission;
+      const receipt = deps.log.approvalRun(input.itemId);
+      if (receipt)
+        return receipt.result !== null
+          ? { ok: true }
+          : {
+              ok: false,
+              error: receipt.error ?? "Chitti could not confirm the sign-in. Check the page before trying again.",
+            };
+      if (!task || task.signal.aborted || item.status !== "open")
+        return { ok: false, error: "This sign-in card expired. Ask the bot to sign in again." };
+      const result = submitPrivate(task, input);
+      task.submission = result;
       try {
-        permit = deps.leases.holdScreen(browserResource(task.botId), task.botId, task.signal);
-        const target = (await task.chrome.pages()).find(
-          (t) => t.id === task.target.id && exactHost(hostOf(t.url) ?? "", task.host),
-        );
-        if (!target) throw new Error("page moved");
-        cdp = await task.chrome.connect(target, permit.signal, permit.check);
-        const page = await inspectLogin(cdp, task.host, permit.signal);
-        permit.check();
-        await typeCredentials(
-          cdp,
-          task.host,
-          input.type === "code" ? { code: input.code } : { username: input.username, password: input.password },
-        );
-        let result: "saved" | "typed" = "typed";
-        if (input.type === "login" && input.save) {
-          const saved = await deps.vault.save(task.host, input);
-          if (saved.created) {
-            result = "saved";
-            deps.log.append({
-              type: "rule.set",
-              app: `login:${saved.id}`,
-              group: "read",
-              botId: task.botId,
-              action: "allow",
-            });
-            onces.set(`${task.botId}:${task.host}`, {
-              id: saved.id,
-              at: Date.now(),
-              targetId: target.id,
-              next: page.password ? "code" : "password",
-            });
-          }
-        }
-        used(task.botId, task.host);
-        deps.answer(task.botId, input.itemId, { type: "secret", result });
-        return { ok: true };
-      } catch (error) {
-        if (error instanceof ScreenUnavailable) return { ok: false, error: error.message };
-        return {
-          ok: false,
-          error: "Couldn't type or save this login. Check the page, then try again. Your form was cleared.",
-        };
+        return await result;
       } finally {
-        task.busy = false;
-        cdp?.close();
-        permit?.close();
+        task.submission = undefined;
       }
     },
   };
+
+  async function submitPrivate(task: Pending, input: SecretSubmission): Promise<{ ok: boolean; error?: string }> {
+    if (task.loginId && loginRuleFor(deps.log.state(), task.botId, task.loginId) === "never") {
+      closeCard(deps.log, input.itemId, {
+        status: "withdrawn",
+        why: "permission-revoked",
+        by: "chitti",
+        via: "chitti",
+      });
+      return { ok: false, error: "This bot is no longer allowed to use this login." };
+    }
+    let permit: ReturnType<Leases["holdScreen"]> | undefined;
+    let claimed = false;
+    let cdp: Cdp | null = null;
+    try {
+      permit = deps.leases.holdScreen(browserResource(task.botId), task.botId, task.signal);
+      const target = (await task.chrome.pages()).find(
+        (t) => t.id === task.target.id && exactHost(hostOf(t.url) ?? "", task.host),
+      );
+      if (!target) throw new Error(CHANGED);
+      cdp = await task.chrome.connect(target, permit.signal, permit.check);
+      const page = await inspectLogin(cdp, task.host, permit.signal);
+      permit.check();
+      const destination = page.destinations?.[task.type];
+      const { item, binding } = checkBinding(
+        deps.log,
+        input.botId,
+        input.itemId,
+        loginDigest(task.host, target.id, task.loginId, task.type, destination ?? target.url),
+      );
+      if (item.status !== "open" || binding.expiresAt <= Date.now()) throw new Error(EXPIRED);
+      if (
+        siteOff(deps.log.state(), siteOf(task.host)) ||
+        (task.loginId && loginRuleFor(deps.log.state(), task.botId, task.loginId) === "never")
+      )
+        throw new Error(CHANGED);
+      claimed = deps.log.startApproval(input.itemId);
+      if (!claimed) throw new Error("This form is already being submitted.");
+      await typeCredentials(
+        cdp,
+        task.host,
+        input.type === "code" ? { code: input.code } : { username: input.username, password: input.password },
+        destination,
+      );
+      let result: "saved" | "typed" = "typed";
+      if (input.type === "login" && input.save) {
+        const saved = await deps.vault.save(task.host, input);
+        if (saved.created) {
+          result = "saved";
+          deps.log.append({
+            type: "rule.set",
+            app: `login:${saved.id}`,
+            group: "read",
+            botId: task.botId,
+            action: "allow",
+          });
+          onces.set(`${task.botId}:${task.host}`, {
+            id: saved.id,
+            at: Date.now(),
+            targetId: target.id,
+            next: page.password ? "code" : "password",
+          });
+        }
+      }
+      used(task.botId, task.host);
+      deps.log.finishApproval(input.itemId, result, null);
+      deps.answer(task.botId, input.itemId, { type: "secret", result });
+      return { ok: true };
+    } catch (error) {
+      const message =
+        error instanceof Error && (error instanceof ScreenUnavailable || [CHANGED, EXPIRED].includes(error.message))
+          ? error.message
+          : "Couldn't finish this sign-in. Check the page before asking again. Your form was cleared.";
+      if (claimed) deps.log.finishApproval(input.itemId, null, message);
+      return { ok: false, error: message };
+    } finally {
+      cdp?.close();
+      permit?.close();
+    }
+  }
 }

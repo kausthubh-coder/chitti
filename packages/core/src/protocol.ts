@@ -75,6 +75,10 @@ export const PullRequestFacts = z.object({
   title: z.string(),
   url: z.string().url(),
   head: z.string(),
+  headOid: z
+    .string()
+    .regex(/^[a-f0-9]{40}$/)
+    .optional(),
   base: z.string(),
   additions: z.number().int(),
   deletions: z.number().int(),
@@ -147,6 +151,26 @@ export const ApprovalAbout = z.discriminatedUnion("kind", [
 ]);
 export type ApprovalAbout = z.infer<typeof ApprovalAbout>;
 
+export const ApprovalBinding = z.object({
+  digest: z.hash("sha256"),
+  expiresAt: z.number().int(),
+  requestDigest: z.hash("sha256").optional(),
+});
+export type ApprovalBinding = z.infer<typeof ApprovalBinding>;
+
+export const ScreenApproval = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("tab"), origin: z.url(), control: z.string().trim().min(1).max(200) }),
+  z.object({
+    kind: z.literal("desktop"),
+    bundleId: z
+      .string()
+      .regex(/^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/)
+      .max(200),
+    control: z.string().trim().min(1).max(200),
+  }),
+]);
+export type ScreenApproval = z.infer<typeof ScreenApproval>;
+
 export const ApprovalCard = z.object({
   type: z.literal("approval"),
   action: z.enum(["pay", "submit", "send", "merge", "other"]),
@@ -155,6 +179,8 @@ export const ApprovalCard = z.object({
   preview: z.string().max(12000).optional(),
   answerOnCard: z.literal(true).optional(),
   about: ApprovalAbout.optional(),
+  execution: ApprovalBinding.optional(),
+  screenAction: ScreenApproval.optional(),
   reviewInChat: z.literal(true).optional(),
   confirm: z.string(),
   decline: z.string(),
@@ -176,8 +202,14 @@ export const WatchCard = z.object({
   target: z.string().nullable(),
 });
 
-export const LoginCard = z.object({ type: z.literal("login"), host: z.string(), site: z.string() });
+export const LoginCard = z.object({
+  type: z.literal("login"),
+  host: z.string(),
+  site: z.string(),
+  execution: ApprovalBinding.optional(),
+});
 export const CodeCard = z.object({
+  execution: ApprovalBinding.optional(),
   type: z.literal("login-code"),
   host: z.string(),
   site: z.string(),
@@ -191,6 +223,7 @@ export const PhoneCard = z.object({
   number: z.string().optional(),
 });
 export const LoginPermissionCard = z.object({
+  execution: ApprovalBinding.optional(),
   type: z.literal("login-permission"),
   host: z.string(),
   site: z.string(),
@@ -199,6 +232,7 @@ export const LoginPermissionCard = z.object({
   reason: z.string().optional(),
 });
 export const PhoneAccessCard = z.object({
+  execution: ApprovalBinding.optional(),
   type: z.literal("phone-access"),
   plugin: z.string(),
   action: z.string(),

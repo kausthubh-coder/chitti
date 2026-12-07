@@ -8,6 +8,8 @@ import {
   phoneRuleFor,
 } from "@chitti/core/phone.logic";
 import type { Card, CardAnswer, ChatItemOf, PhoneRequest, PhoneResult, ToolUse } from "@chitti/core/protocol";
+import { DEFERRED_APPROVAL_MS } from "../cards/cards.ts";
+import { actionDigest, bindingOf, claimApproval, EXPIRED } from "../cards/execution.ts";
 import { closeCard, postCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { describe, PhoneArgsError, phoneArgs, phoneText } from "./phone.logic.ts";
@@ -37,11 +39,11 @@ export function createPhone(deps: PhoneDeps) {
   const { log, newId } = deps;
   const now = deps.now ?? Date.now;
   const waitMs = deps.waitMs ?? PHONE_WAIT_MS;
-  const queue = new Map<string, { request: PhoneRequest; deviceId: string; held: Held }>();
+  const queue = new Map<string, { request: PhoneRequest; deviceId: string; held: Held; approvalId?: string }>();
   const waiting = new Map<string, (result: PhoneResult | null) => void>();
   const held = new Map<string, Held>();
   const once = new Map<string, number>();
-  const revoked = new Set<string>();
+  const refusals = new Map<string, string>();
   const wakeListeners = new Set<() => void>();
   log.subscribe((event) => {
     if (event.type === "item.added" && event.item.kind === "card") {
@@ -66,10 +68,15 @@ export function createPhone(deps: PhoneDeps) {
   function ask(h: Held, card: Card) {
     const id = newId();
     held.set(id, h);
-    const actionKey = createHash("sha256")
-      .update(JSON.stringify([h.plugin.id, h.action, Object.entries(h.args).sort(([a], [b]) => a.localeCompare(b))]))
-      .digest("hex");
-    postCard(log, h.botId, id, card, { kind: "phone", requestId: id, actionKey }, now());
+    const at = now();
+    const actionKey = phoneDigest(h, phoneFor(log.state(), h.plugin.id)?.id);
+    const execution = { digest: actionKey, expiresAt: at + DEFERRED_APPROVAL_MS };
+    const bound = card.type === "approval" || card.type === "phone-access" ? { ...card, execution } : card;
+    postCard(log, h.botId, id, bound, { kind: "phone", requestId: id, actionKey }, at);
+  }
+
+  function phoneDigest(h: Held, deviceId: string | undefined) {
+    return actionDigest({ tool: h.plugin.id, action: h.action, deviceId, args: h.args });
   }
 
   function approvalCard(h: Held): Card {
@@ -83,6 +90,14 @@ export function createPhone(deps: PhoneDeps) {
         ["Phone", h.plugin.name],
         ...(h.why ? [["Why", h.why] as [string, string]] : []),
         ...(typeof h.args.to === "string" ? [["To", h.args.to] as [string, string]] : []),
+        ...Object.entries(h.args).flatMap<[string, string]>(([key, value]) => {
+          if (key === "to" || key === "text") return [];
+          const formatted =
+            typeof value === "number" && ["at", "start", "end", "from"].includes(key)
+              ? new Date(value).toLocaleString()
+              : String(value);
+          return [[key, formatted]];
+        }),
       ],
       ...(text ? { preview: text } : {}),
       confirm: h.plugin.actions[h.action] === "send" ? "Send" : "Allow",
@@ -97,7 +112,12 @@ export function createPhone(deps: PhoneDeps) {
     return allowed && phoneRuleFor(state, plugin.id, plugin.actions[action]!) !== "never";
   }
 
-  async function execute(h: Held, outcome: "allowed" | "approved", signal?: AbortSignal): Promise<string> {
+  async function execute(
+    h: Held,
+    outcome: "allowed" | "approved",
+    signal?: AbortSignal,
+    approvalId?: string,
+  ): Promise<string> {
     if (!permitted(h.botId, h.plugin, h.action)) {
       record(h.botId, h.plugin.id, h.action, "refused");
       return `Kausthubh's access or rules changed, so Chitti didn't ${describe(h.plugin.id, h.action, h.args)}.`;
@@ -113,14 +133,28 @@ export function createPhone(deps: PhoneDeps) {
       record(h.botId, h.plugin.id, h.action, "failed");
       return `${h.plugin.name} is off on his phone now.`;
     }
+    if (approvalId) {
+      const { previous } = claimApproval(
+        log,
+        h.botId,
+        approvalId,
+        phoneDigest(h, device.id),
+        (answer) => answer?.type === "approve" || (answer?.type === "access" && answer.decision !== "no"),
+        now(),
+      );
+      if (previous) {
+        if (previous.result !== null) return previous.result;
+        throw new Error(previous.error ?? "Chitti could not confirm what the phone did. Check before asking again.");
+      }
+    }
     const request: PhoneRequest = {
-      id: newId(),
+      id: approvalId ?? newId(),
       botId: h.botId,
       plugin: h.plugin.id,
       action: h.action,
       args,
     };
-    queue.set(request.id, { request, deviceId: device.id, held: h });
+    queue.set(request.id, { request, deviceId: device.id, held: h, approvalId });
     const result = await new Promise<PhoneResult | null>((resolve) => {
       const timer = setTimeout(() => finish(null), waitMs);
       const onAbort = () => finish(null);
@@ -135,9 +169,11 @@ export function createPhone(deps: PhoneDeps) {
       signal?.addEventListener("abort", onAbort, { once: true });
       for (const listener of wakeListeners) listener();
     });
-    if (revoked.delete(request.id)) {
+    const refusal = refusals.get(request.id);
+    if (refusal) {
+      refusals.delete(request.id);
       record(h.botId, h.plugin.id, h.action, "refused");
-      return `Kausthubh's access or rules changed, so Chitti didn't ${describe(h.plugin.id, h.action, h.args)}.`;
+      return refusal;
     }
     if (!result) {
       record(h.botId, h.plugin.id, h.action, "failed");
@@ -209,14 +245,21 @@ export function createPhone(deps: PhoneDeps) {
     return execute(h, "allowed", signal);
   }
 
-  function later(h: Held, intro: string) {
-    execute(h, "approved").then(
-      (text) => deps.tellBot(h.botId, `${intro} ${text}`),
-      (error) => deps.tellBot(h.botId, `${intro} It failed: ${error instanceof Error ? error.message : error}`),
+  function later(h: Held, intro: string, approvalId: string) {
+    execute(h, "approved", undefined, approvalId).then(
+      (text) => {
+        log.finishApproval(approvalId, text, null);
+        deps.tellBot(h.botId, `${intro} ${text}`);
+      },
+      (error) => {
+        const reason = error instanceof Error ? error.message : String(error);
+        log.finishApproval(approvalId, null, reason);
+        deps.tellBot(h.botId, `${intro} ${reason}`);
+      },
     );
   }
 
-  function proceed(h: Held, decision: "once" | "always") {
+  function proceed(h: Held, decision: "once" | "always", approvalId: string) {
     const what = describe(h.plugin.id, h.action, h.args);
     if (phoneRuleFor(log.state(), h.plugin.id, h.plugin.actions[h.action]!) === "ask") {
       ask(h, approvalCard(h));
@@ -225,17 +268,18 @@ export function createPhone(deps: PhoneDeps) {
     later(
       h,
       `[Phone] Kausthubh let you use ${h.plugin.name}${decision === "once" ? " for the next 10 minutes" : ""}. You asked to ${what}:`,
+      approvalId,
     );
   }
 
   function allow(botId: string, plugin: PhonePlugin, decision: "once" | "always") {
     if (decision === "always") deps.grant(botId, phoneApp(plugin.id));
     else once.set(`${botId}:${plugin.id}`, now() + ONCE_MS);
-    for (const sibling of settle(botId, plugin, decision)) proceed(sibling, decision);
+    for (const [id, sibling] of settle(botId, plugin, decision)) proceed(sibling, decision, id);
   }
 
-  function settle(botId: string, plugin: PhonePlugin, decision: "no" | "once" | "always"): Held[] {
-    const settled: Held[] = [];
+  function settle(botId: string, plugin: PhonePlugin, decision: "no" | "once" | "always"): [string, Held][] {
+    const settled: [string, Held][] = [];
     for (const item of Object.values(log.state().cards)) {
       if (
         item.botId !== botId ||
@@ -254,7 +298,7 @@ export function createPhone(deps: PhoneDeps) {
       if (!closed) continue;
       const sibling = held.get(item.id);
       held.delete(item.id);
-      if (sibling) settled.push(sibling);
+      if (sibling) settled.push([item.id, sibling]);
     }
     return settled;
   }
@@ -294,16 +338,16 @@ export function createPhone(deps: PhoneDeps) {
     const what = describe(h.plugin.id, h.action, h.args);
     if (answer.type === "access" && answer.decision !== "no") {
       allow(h.botId, h.plugin, answer.decision);
-      proceed(h, answer.decision);
+      proceed(h, answer.decision, item.id);
       return true;
     }
     if (answer.type === "approve") {
-      later(h, `[Phone] Kausthubh approved: ${what}.`);
+      later(h, `[Phone] Kausthubh approved: ${what}.`, item.id);
       return true;
     }
     record(h.botId, h.plugin.id, h.action, "declined");
     if (answer.type === "access")
-      for (const sibling of settle(h.botId, h.plugin, "no"))
+      for (const [, sibling] of settle(h.botId, h.plugin, "no"))
         record(sibling.botId, sibling.plugin.id, sibling.action, "declined");
     deps.tellBot(
       h.botId,
@@ -322,11 +366,16 @@ export function createPhone(deps: PhoneDeps) {
       for (const [id, q] of queue) {
         if (q.deviceId !== deviceId) continue;
         queue.delete(id);
-        if (permitted(q.held.botId, q.held.plugin, q.held.action)) out.push(q.request);
-        else {
-          revoked.add(id);
-          waiting.get(id)?.(null);
+        if (q.approvalId && (bindingOf(log.state().cards[q.approvalId]?.card)?.expiresAt ?? 0) <= now()) {
+          refusals.set(id, EXPIRED);
+        } else if (!permitted(q.held.botId, q.held.plugin, q.held.action)) {
+          refusals.set(
+            id,
+            `Kausthubh's access or rules changed, so Chitti didn't ${describe(q.held.plugin.id, q.held.action, q.held.args)}.`,
+          );
         }
+        if (refusals.has(id)) waiting.get(id)?.(null);
+        else out.push(q.request);
       }
       return out;
     },
@@ -342,5 +391,3 @@ export function createPhone(deps: PhoneDeps) {
     },
   };
 }
-
-import { createHash } from "node:crypto";

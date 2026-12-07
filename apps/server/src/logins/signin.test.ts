@@ -142,7 +142,7 @@ test("a new login opens a private card, types and saves it, and only the word sa
   const f = setup();
   const waiting = f.run();
   const card = await f.waitCard();
-  expect(card.card).toEqual({ type: "login", host: "account.cengage.com", site: "cengage.com" });
+  expect(card.card).toMatchObject({ type: "login", host: "account.cengage.com", site: "cengage.com" });
   expect(alertFor(f.log.state(), "school")).toMatchObject({
     title: "school needs your cengage.com password",
     body: "You type it. school never sees it.",
@@ -180,7 +180,7 @@ test("another bot gets an allow card naming who saved it; Once types once, then 
   f.allow("school", "allow");
   const waiting = f.run("inbox", { reason: "Check a Cengage receipt" });
   const card = await f.waitCard("inbox");
-  expect(card.card).toEqual({
+  expect(card.card).toMatchObject({
     type: "login-permission",
     host: "account.cengage.com",
     site: "cengage.com",
@@ -217,7 +217,7 @@ test("Always is remembered for that bot, and its SMS code goes through the priva
   f.setPage(SMS_PAGE);
   const sms = f.run();
   const codeCard = await f.waitCard();
-  expect(codeCard.card).toEqual({
+  expect(codeCard.card).toMatchObject({
     type: "login-code",
     host: "account.cengage.com",
     site: "cengage.com",
@@ -229,9 +229,10 @@ test("Always is remembered for that bot, and its SMS code goes through the priva
   expect(await sms).toStartWith("typed:");
   expect(f.typed.at(-1)).toEqual({ code: "654321" });
   expect(JSON.stringify(f.log.since(0))).not.toContain("654321");
-  expect(await f.service.submit({ type: "code", botId: "school", itemId: codeCard.id, code: "654321" })).toMatchObject({
-    ok: false,
+  expect(await f.service.submit({ type: "code", botId: "school", itemId: codeCard.id, code: "654321" })).toEqual({
+    ok: true,
   });
+  expect(f.typed).toEqual([{ username: "student", password: "saved-secret-value" }, { code: "654321" }]);
 });
 
 test("an authenticator step types the saved item's current code without a card", async () => {
@@ -261,6 +262,11 @@ test("a private form cannot be submitted for another bot or after the tab left t
   const waiting = f.run();
   const card = await f.waitCard();
   expect(await f.service.submit(entry("inbox", card.id))).toMatchObject({ ok: false });
+  f.target.url = "https://account.cengage.com/different-form";
+  expect(await f.service.submit(entry("school", card.id))).toEqual({
+    ok: false,
+    error: "The details changed after approval.",
+  });
   f.target.url = "https://evil.com/";
   expect(await f.service.submit(entry("school", card.id))).toMatchObject({ ok: false });
   expect(f.typed).toHaveLength(0);
