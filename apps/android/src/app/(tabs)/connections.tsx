@@ -1,5 +1,13 @@
 import { canUse, toggleAccount } from "@chitti/core/access.logic";
-import { botName } from "@chitti/core/bots.logic";
+import { botName, nameOf } from "@chitti/core/bots.logic";
+import {
+  type AccountRow,
+  accountRows,
+  accountTitle,
+  agoLine,
+  HEALTH_LABEL,
+  needsYou,
+} from "@chitti/core/connections.logic";
 import {
   botMayUsePlugin,
   PLUGINS,
@@ -9,14 +17,23 @@ import {
   pluginRuleGroups,
   togglePluginApp,
 } from "@chitti/core/plugins.logic";
-import type { ToolGroup } from "@chitti/core/protocol";
+import type { AccountHealth, ConnectionApp, ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
-import { ArrowLeftRight, ChevronDown, Code2, Plus, ServerCog } from "lucide-react-native";
+import { router } from "expo-router";
+import { ArrowLeftRight, Code2, Plus, RotateCw, ServerCog } from "lucide-react-native";
 import { useState } from "react";
-import { Linking, Pressable, TextInput, View } from "react-native";
+import { Pressable, TextInput, View } from "react-native";
+import {
+  checkAccount,
+  connectKriyan,
+  openSignIn,
+  reconnectAccount,
+  removeAccount,
+  useConnectionsView,
+} from "../../features/connections/connectionsApi";
 import { feel } from "../../lib/haptics";
-import { fetchChitti, getClient, useApi, useChitti } from "../../lib/store";
-import { useTheme } from "../../lib/theme";
+import { getClient, refreshApi, useChitti } from "../../lib/store";
+import { TYPE, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
 import { GlassSwitch } from "../../ui/Glass";
@@ -25,273 +42,251 @@ import { Page } from "../../ui/Page";
 import { RulePicker } from "../../ui/RulePicker";
 import { StoppedWatches } from "../../ui/StoppedWatches";
 
-type AccountStatus = { name: string; identity: string | null; state: "connected" | "expired" };
-type AppStatus = {
-  key: string;
-  name: string;
-  integration: string | null;
-  accounts: AccountStatus[];
-  tools: number;
-  state: "connected" | "expired" | "not-connected";
-  featured: boolean;
-  signIn: "oauth" | "token";
-  tokenPage: string | null;
-};
-type ViewData = {
-  consoleUrl: string | null;
-  apps: AppStatus[];
-  kriyan: { connected: boolean } | null;
-  logins: { host: string; method: "passkey" | "password" }[];
-  vault: { name: string; items: number };
-};
-
 const GROUPS: ToolGroup[] = ["read", "write", "send", "delete"];
 
 type Bot = ReturnType<typeof useChitti>["state"]["bots"][string]["bot"];
 
-function AccountRow({ bots, app, account }: { bots: Bot[]; app: AppStatus; account: AccountStatus }) {
+export function HealthDot({ health }: { health: AccountHealth }) {
   const { c } = useTheme();
-  const [open, setOpen] = useState(false);
-  const names = app.accounts.map((a) => a.name);
-  const withAccess = bots.filter((b) => canUse(b.apps, app.key, account.name));
+  const color = health === "working" ? c.ok : health === "signin" ? c.orange : c.need;
   return (
-    <View style={{ paddingHorizontal: 14, paddingVertical: 12, gap: 10 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <View style={{ flex: 1 }}>
-          <T v="label">{account.name}</T>
-          <T v="meta" color={account.state === "expired" ? c.need : c.ink3} lines={1}>
-            {account.identity ?? "Connected"}
-            {account.state === "expired" ? " · sign in again" : ""}
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
+      <T v="meta" color={health === "working" ? c.ink3 : color}>
+        {HEALTH_LABEL[health]}
+      </T>
+    </View>
+  );
+}
+
+export function BotChips({ bots, app, name }: { bots: Bot[]; app: ConnectionApp; name: string }) {
+  const { c } = useTheme();
+  const names = app.accounts.map((a) => a.name);
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingVertical: 6 }}>
+      {bots.map((b) => {
+        const on = canUse(b.apps, app.key, name);
+        return (
+          <Pressable
+            key={b.id}
+            onPress={() => {
+              feel.toggle();
+              getClient().send({
+                type: "bot.update",
+                botId: b.id,
+                patch: { apps: toggleAccount(b.apps, app.key, name, names) },
+              });
+            }}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={`${botName(b)} may use ${app.name} ${name}`}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              minHeight: 44,
+              paddingHorizontal: 12,
+              borderRadius: 22,
+              backgroundColor: on ? c.ink : c.bubble,
+            }}
+          >
+            <Avatar bot={b} status="done" size={18} dot={false} />
+            <T v="cap" color={on ? c.bg : c.ink2}>
+              {botName(b)}
+            </T>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function NewToken({ row, onDone }: { row: AccountRow; onDone: () => void }) {
+  const { c } = useTheme();
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    const result = await reconnectAccount(row.app.key, row.account.name, token.trim());
+    setBusy(false);
+    setToken("");
+    if (result.connected) {
+      refreshApi();
+      onDone();
+    } else setError(result.error ?? "That didn't work. Try again.");
+  };
+  return (
+    <View style={{ gap: 8, padding: 12, borderRadius: 14, backgroundColor: c.bg, borderWidth: 1, borderColor: c.line }}>
+      <T v="cap" color={c.ink3}>
+        New {row.app.name} token
+      </T>
+      <TextInput
+        value={token}
+        onChangeText={setToken}
+        placeholder="Paste it here"
+        placeholderTextColor={c.ink3}
+        secureTextEntry
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="off"
+        autoFocus
+        accessibilityLabel={`New ${row.app.name} token`}
+        style={[TYPE.body, { minHeight: 48, borderRadius: 14, backgroundColor: c.bubble, paddingHorizontal: 16, color: c.ink }]}
+      />
+      <T v="meta" color={c.ink3}>
+        Chitti checks it before it replaces the old one.
+      </T>
+      {error ? <T color={c.need}>{error}</T> : null}
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Button primary title={busy ? "Checking…" : "Save token"} disabled={busy || !token.trim()} onPress={save} />
+        <Button title="Cancel" onPress={onDone} />
+      </View>
+    </View>
+  );
+}
+
+function AccountDetail({ row, bots, retoken, setRetoken }: { row: AccountRow; bots: Bot[]; retoken: boolean; setRetoken: (on: boolean) => void }) {
+  const { c } = useTheme();
+  const { state } = useChitti();
+  const { app, account } = row;
+  const [checking, setChecking] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const check = async () => {
+    setChecking(true);
+    setNote(null);
+    const result = await checkAccount(app.key, account.name);
+    setChecking(false);
+    if ("error" in result) setNote(result.error);
+    refreshApi();
+  };
+  const remove = async () => {
+    const failed = await removeAccount(app.key, account.name);
+    setConfirming(false);
+    if (failed) setNote(failed);
+    else refreshApi();
+  };
+  return (
+    <View style={{ paddingHorizontal: 16, paddingBottom: 14, backgroundColor: c.hover, gap: 4 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48 }}>
+        <T v="meta" color={c.ink2} style={{ flex: 1 }} lines={2}>
+          {account.problem ?? (account.identity ? `Signed in as ${account.identity}` : "Connected")} ·{" "}
+          {agoLine(account.checkedAt, Date.now())}
+        </T>
+        <Button
+          title={checking ? "Checking…" : "Check now"}
+          icon={<RotateCw size={14} color={c.ink2} />}
+          disabled={checking}
+          onPress={check}
+          style={{ paddingHorizontal: 12 }}
+        />
+      </View>
+      {note ? <T color={c.need}>{note}</T> : null}
+      {retoken ? <NewToken row={row} onDone={() => setRetoken(false)} /> : null}
+      <T v="cap" color={c.ink3} style={{ paddingTop: 8 }}>
+        Bots that can use it
+      </T>
+      <BotChips bots={bots} app={app} name={account.name} />
+      <T v="cap" color={c.ink3} style={{ paddingTop: 8 }}>
+        Rules for {app.accounts.length > 1 ? `every ${app.name} account` : app.name}
+      </T>
+      {GROUPS.map((g) => (
+        <View key={g}>
+          <RulePicker
+            label={GROUP_LABELS[g]}
+            where={app.name}
+            current={ruleFor(state, app.key, g)}
+            askOnly={g === "send"}
+            pick={(a) => getClient().send({ type: "rule.set", app: app.key, group: g, action: a })}
+          />
+          {g === "read" ? <StoppedWatches app={app.key} rule={ruleFor(state, app.key, g)} /> : null}
+        </View>
+      ))}
+      <Divider />
+      {confirming ? (
+        <View style={{ gap: 8, paddingTop: 10 }}>
+          <T v="meta" color={c.ink2}>
+            Remove {accountTitle(row)}? Bots lose it right away. You can add it again later.
           </T>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Button primary title="Remove" onPress={remove} style={{ backgroundColor: c.need }} />
+            <Button title="Cancel" onPress={() => setConfirming(false)} />
+          </View>
+        </View>
+      ) : (
+        <View style={{ flexDirection: "row", gap: 8, paddingTop: 10, justifyContent: "space-between" }}>
+          {app.signIn === "token" && !retoken ? <Button title="Replace token" onPress={() => setRetoken(true)} /> : <View />}
+          <Button title="Remove account" onPress={() => setConfirming(true)} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+function AccountItem({ row, bots, expanded, onToggle }: { row: AccountRow; bots: Bot[]; expanded: boolean; onToggle: (open: boolean) => void }) {
+  const { c } = useTheme();
+  const { app, account } = row;
+  const [retoken, setRetoken] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const users = bots.filter((b) => canUse(b.apps, app.key, account.name));
+  const reconnect = async () => {
+    if (app.signIn === "token") {
+      setRetoken(true);
+      onToggle(true);
+      return;
+    }
+    const result = await openSignIn(reconnectAccount(app.key, account.name));
+    setNote(
+      result.url
+        ? `Finish signing in to ${app.name} in the browser.`
+        : result.connected
+          ? `${app.name} is back.`
+          : (result.error ?? "That didn't work. Try again."),
+    );
+  };
+  return (
+    <View>
+      <Pressable
+        onPress={() => onToggle(!expanded)}
+        android_ripple={{ color: c.select }}
+        accessibilityState={{ expanded }}
+        accessibilityLabel={`${accountTitle(row)}, ${HEALTH_LABEL[account.health]}`}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12,
+          minHeight: 64,
+          paddingHorizontal: 16,
+          paddingVertical: 10,
+          backgroundColor: expanded ? c.hover : "transparent",
+        }}
+      >
+        <Brand name={app.key} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <T v="label" style={{ fontSize: 15 }} lines={1}>
+            {accountTitle(row)}
+          </T>
+          <T v="meta" color={account.health === "working" || note ? c.ink3 : c.need} lines={2}>
+            {note ?? account.problem ?? account.identity ?? "Connected"}
+          </T>
+          {account.health === "working" ? null : <HealthDot health={account.health} />}
         </View>
         <View style={{ flexDirection: "row" }}>
-          {withAccess.slice(0, 3).map((b, j) => (
+          {users.slice(0, 3).map((b, j) => (
             <View key={b.id} style={{ marginLeft: j ? -6 : 0 }}>
               <Avatar bot={b} status="done" size={22} dot={false} />
             </View>
           ))}
         </View>
-        {bots.length ? (
-          <Pressable
-            onPress={() => setOpen(!open)}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: open }}
-            accessibilityLabel={`Bots that can use ${app.name} ${account.name}`}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 4,
-              minHeight: 44,
-              paddingHorizontal: 12,
-              borderRadius: 22,
-              backgroundColor: c.bubble,
-            }}
-          >
-            <T v="cap" color={c.ink2}>
-              {withAccess.length ? `${withAccess.length} ${withAccess.length === 1 ? "bot" : "bots"}` : "No bots"}
-            </T>
-            <ChevronDown size={14} color={c.ink3} />
-          </Pressable>
-        ) : null}
-      </View>
-      {open ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {bots.map((b) => {
-            const on = canUse(b.apps, app.key, account.name);
-            return (
-              <Pressable
-                key={b.id}
-                onPress={() => {
-                  feel.toggle();
-                  getClient().send({
-                    type: "bot.update",
-                    botId: b.id,
-                    patch: { apps: toggleAccount(b.apps, app.key, account.name, names) },
-                  });
-                }}
-                accessibilityRole="switch"
-                accessibilityState={{ checked: on }}
-                accessibilityLabel={`${b.id} may use ${app.name} ${account.name}`}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                  height: 36,
-                  paddingHorizontal: 12,
-                  borderRadius: 18,
-                  backgroundColor: on ? c.ink : c.bubble,
-                }}
-              >
-                <Avatar bot={b} status="done" size={18} dot={false} />
-                <T v="cap" color={on ? c.bg : c.ink2}>
-                  {botName(b)}
-                </T>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-type ConnectResult = { url?: string; connected?: true; error?: string };
-
-async function connectVia(path: string, body: unknown, name: string): Promise<string> {
-  const res: ConnectResult = await fetchChitti(path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  })
-    .then((r) => r.json() as Promise<ConnectResult>)
-    .catch(() => ({ error: "Couldn't reach the Mac." }));
-  if (res.url) {
-    Linking.openURL(res.url);
-    return `Finish signing in to ${name} in the browser.`;
-  }
-  if (res.connected) return `${name} is connected.`;
-  return res.error ?? "That didn't work. Try again.";
-}
-
-function Field(props: {
-  value: string;
-  onChangeText: (v: string) => void;
-  placeholder: string;
-  label: string;
-  secret?: boolean;
-}) {
-  const { c } = useTheme();
-  return (
-    <TextInput
-      value={props.value}
-      onChangeText={props.onChangeText}
-      placeholder={props.placeholder}
-      placeholderTextColor={c.ink2}
-      autoCapitalize="none"
-      autoCorrect={false}
-      secureTextEntry={props.secret}
-      accessibilityLabel={props.label}
-      style={{
-        flex: 1,
-        minHeight: 44,
-        borderRadius: 22,
-        paddingHorizontal: 16,
-        backgroundColor: c.bubble,
-        color: c.ink,
-      }}
-    />
-  );
-}
-
-function AddAccount({ app }: { app: AppStatus }) {
-  const { c } = useTheme();
-  const token = app.signIn === "token";
-  const [name, setName] = useState(app.accounts.length ? "" : "main");
-  const [secret, setSecret] = useState("");
-  const [note, setNote] = useState<string | null>(null);
-  const submit = async () => {
-    setNote(null);
-    const account = name.trim().toLowerCase();
-    setNote(
-      await connectVia(
-        "/api/connections/accounts",
-        token ? { app: app.key, name: account, token: secret.trim() } : { app: app.key, name: account },
-        app.name,
-      ),
-    );
-    setSecret("");
-  };
-  return (
-    <View style={{ gap: 8, paddingTop: 12 }}>
-      <T v="label">{app.accounts.length ? "Add account" : `Connect ${app.name}`}</T>
-      <Field
-        value={name}
-        onChangeText={setName}
-        placeholder="Name it, like school"
-        label={`Name for the new ${app.name} account`}
-      />
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        {token ? (
-          <Field
-            value={secret}
-            onChangeText={setSecret}
-            placeholder={`Paste a ${app.name} token`}
-            label={`${app.name} token`}
-            secret
-          />
-        ) : null}
-        <Button
-          title={token ? "Connect" : "Sign in"}
-          onPress={submit}
-          disabled={!name.trim() || (token && !secret.trim())}
-          style={{ minHeight: 44, flexGrow: token ? 0 : 1 }}
-        />
-      </View>
-      {token && app.tokenPage ? (
-        <Pressable onPress={() => app.tokenPage && Linking.openURL(app.tokenPage)} accessibilityRole="link">
-          <T v="meta" color={c.ink2}>
-            Make a token on {app.name}, give it access to the repos the bots should use, and paste it here.
-          </T>
-        </Pressable>
-      ) : null}
-      {note ? (
-        <T v="meta" color={c.ink3}>
-          {note}
-        </T>
-      ) : null}
-    </View>
-  );
-}
-
-function ConnectMore({ more, consoleUrl }: { more: AppStatus[]; consoleUrl: string | null }) {
-  const { c } = useTheme();
-  const [url, setUrl] = useState("");
-  const [note, setNote] = useState<string | null>(null);
-  return (
-    <View style={{ paddingHorizontal: 16, paddingBottom: 14, backgroundColor: c.hover, gap: 10 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {more.map((app) => (
-          <Pressable
-            key={app.key}
-            onPress={async () =>
-              setNote(await connectVia("/api/connections/accounts", { app: app.key, name: "main" }, app.name))
-            }
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              minHeight: 40,
-              paddingHorizontal: 12,
-              borderRadius: 20,
-              backgroundColor: c.bubble,
-            }}
-          >
-            <Brand name={app.key} size={22} />
-            <T v="meta">{app.name}</T>
-          </Pressable>
-        ))}
-      </View>
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <Field value={url} onChangeText={setUrl} placeholder="Paste an MCP server URL" label="MCP server address" />
-        <Button
-          title="Sign in"
-          onPress={async () => setNote(await connectVia("/api/connections/servers", { url: url.trim() }, "the server"))}
-          disabled={!url.trim()}
-          style={{ minHeight: 44 }}
-        />
-      </View>
-      {note ? (
-        <T v="meta" color={c.ink3}>
-          {note}
-        </T>
-      ) : null}
-      {consoleUrl ? (
-        <Pressable onPress={() => Linking.openURL(consoleUrl)} accessibilityRole="link">
-          <T v="meta" color={c.ink2}>
-            A Google or Microsoft app, an API key or an OpenAPI spec? Add it in Executor.
-          </T>
-        </Pressable>
-      ) : null}
+        {account.health === "working" ? (
+          <HealthDot health="working" />
+        ) : (
+          <Button title="Reconnect" onPress={reconnect} style={{ paddingHorizontal: 14 }} />
+        )}
+      </Pressable>
+      {expanded ? <AccountDetail row={row} bots={bots} retoken={retoken} setRetoken={setRetoken} /> : null}
     </View>
   );
 }
@@ -382,7 +377,7 @@ function PluginsSection({ bots }: { bots: Bot[] }) {
                           }}
                           accessibilityRole="switch"
                           accessibilityState={{ checked: allowed }}
-                          accessibilityLabel={`${b.id} may use ${plugin.name}`}
+                          accessibilityLabel={`${botName(b)} may use ${plugin.name}`}
                           style={{
                             flexDirection: "row",
                             alignItems: "center",
@@ -428,38 +423,28 @@ function PluginsSection({ bots }: { bots: Bot[] }) {
 export default function Connections() {
   const { c } = useTheme();
   const { state } = useChitti();
-  const v = useApi<ViewData>("/api/connections");
+  const v = useConnectionsView();
   const [open, setOpen] = useState<string | null>(null);
+  const [kriyanNote, setKriyanNote] = useState<string | null>(null);
   const bots = Object.values(state.bots).map((s) => s.bot);
   const today = state.activity.filter((a) => new Date(a.at).toDateString() === new Date().toDateString()).length;
   const asked = state.activity.filter(
     (a) => (a.outcome === "approved" || a.outcome === "declined") && Date.now() - a.at < 7 * 86_400_000,
   ).length;
   const apps = v?.apps ?? [];
-  const listed = apps.filter((a) => a.featured || a.integration);
-  const more = apps.filter((a) => !a.featured && !a.integration);
-  const [notes, setNotes] = useState<Record<string, string>>({});
-  const connect = async (app: AppStatus) => {
-    if (app.signIn === "token") return setOpen(app.key);
-    const expired = app.accounts.find((a) => a.state === "expired");
-    const note = await connectVia(
-      "/api/connections/accounts",
-      { app: app.key, name: expired?.name ?? "main" },
-      app.name,
-    );
-    setNotes((n) => ({ ...n, [app.key]: note }));
-  };
+  const rows = accountRows(apps);
+  const needs = needsYou(apps).length + (v?.kriyan && !v.kriyan.connected ? 1 : 0);
   const tiles: [string, string | number, boolean][] = [
-    ["Accounts", v ? apps.filter((a) => a.state === "connected").length : "–", false],
+    ["Accounts", v ? rows.length : "–", false],
     ["Tool calls today", today, false],
     ["Asked you, this week", asked, false],
-    ["Needs you", apps.filter((a) => a.state === "expired").length, apps.some((a) => a.state === "expired")],
+    ["Needs you", v ? needs : "–", needs > 0],
   ];
   return (
     <Page
       tab
       title="Connections"
-      lead="Your accounts live in Executor on the Mac. Bots reach them through Chitti, under your rules."
+      lead="The accounts your bots can use. Chitti keeps the keys on the Mac, and bots ask you before they send, post or pay."
     >
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
         {tiles.map(([label, value, need]) => (
@@ -484,106 +469,27 @@ export default function Connections() {
           </View>
         ))}
       </View>
-      <Section title="Accounts">
+      <Section title="Accounts" aside={v?.executorError ?? undefined}>
         <Panel>
-          {listed.map((app, i) => {
-            const users = bots.filter((b) => b.apps.some((a) => a === app.key || a.startsWith(`${app.key}/`)));
-            const expanded = open === app.key;
+          {rows.map((row, i) => {
+            const key = `${row.app.key}/${row.account.name}`;
             return (
-              <View key={app.key}>
+              <View key={key}>
                 {i ? <Divider /> : null}
-                <Pressable
-                  onPress={() => setOpen(expanded ? null : app.key)}
-                  android_ripple={{ color: c.select }}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 12,
-                    minHeight: 62,
-                    paddingHorizontal: 16,
-                    backgroundColor: expanded ? c.hover : "transparent",
-                  }}
-                >
-                  <Brand name={app.key} />
-                  <View style={{ flex: 1 }}>
-                    <T v="label" style={{ fontSize: 15 }}>
-                      {app.name}
-                    </T>
-                    <T v="meta" color={c.ink3} lines={notes[app.key] ? 2 : 1}>
-                      {notes[app.key] ??
-                        (!app.accounts.length
-                          ? "Not connected yet"
-                          : app.accounts.length === 1
-                            ? (app.accounts[0]!.identity ?? app.accounts[0]!.name)
-                            : `${app.accounts.length} accounts · ${app.accounts.map((a) => a.name).join(", ")}`)}
-                    </T>
-                  </View>
-                  <View style={{ flexDirection: "row" }}>
-                    {users.slice(0, 3).map((b, j) => (
-                      <View key={b.id} style={{ marginLeft: j ? -6 : 0 }}>
-                        <Avatar bot={b} status="done" size={22} dot={false} />
-                      </View>
-                    ))}
-                  </View>
-                  {app.state === "connected" ? (
-                    <T v="meta" color={c.ink3}>
-                      {app.tools} tools
-                    </T>
-                  ) : expanded && app.signIn === "token" ? null : (
-                    <Button
-                      title={app.state === "expired" ? "Reconnect" : "Connect"}
-                      onPress={() => connect(app)}
-                      style={{ minHeight: 36, paddingHorizontal: 12 }}
-                    />
-                  )}
-                </Pressable>
-                {expanded ? (
-                  <View style={{ paddingHorizontal: 16, paddingBottom: 14, backgroundColor: c.hover, gap: 4 }}>
-                    <View
-                      style={{
-                        borderRadius: 14,
-                        backgroundColor: c.bg,
-                        borderWidth: 1,
-                        borderColor: c.line,
-                        marginTop: 4,
-                      }}
-                    >
-                      {app.accounts.map((a, i) => (
-                        <View key={a.name}>
-                          {i ? <Divider /> : null}
-                          <AccountRow bots={bots} app={app} account={a} />
-                        </View>
-                      ))}
-                      {app.accounts.length ? <Divider /> : null}
-                      <View style={{ paddingHorizontal: 14, paddingBottom: 12 }}>
-                        <AddAccount app={app} />
-                      </View>
-                    </View>
-                    <T v="cap" color={c.ink3} style={{ paddingTop: 12 }}>
-                      Rules for {app.accounts.length > 1 ? `every ${app.name} account` : app.name}
-                    </T>
-                    {GROUPS.map((g) => (
-                      <View key={g}>
-                        <RulePicker
-                          label={GROUP_LABELS[g]}
-                          where={app.name}
-                          current={ruleFor(state, app.key, g)}
-                          askOnly={g === "send"}
-                          pick={(a) => getClient().send({ type: "rule.set", app: app.key, group: g, action: a })}
-                        />
-                        {g === "read" ? <StoppedWatches app={app.key} rule={ruleFor(state, app.key, g)} /> : null}
-                      </View>
-                    ))}
-                  </View>
-                ) : null}
+                <AccountItem
+                  row={row}
+                  bots={bots}
+                  expanded={open === key}
+                  onToggle={(next) => setOpen(next ? key : null)}
+                />
               </View>
             );
           })}
           {v?.kriyan ? (
             <View>
-              <Divider />
+              {rows.length ? <Divider /> : null}
               <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 62, paddingHorizontal: 16 }}
+                style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64, paddingHorizontal: 16 }}
               >
                 <Brand name="kriyan" />
                 <View style={{ flex: 1 }}>
@@ -591,24 +497,24 @@ export default function Connections() {
                     Kriyan
                   </T>
                   <T v="meta" color={c.ink3} lines={2}>
-                    {notes.kriyan ??
+                    {kriyanNote ??
                       (v.kriyan.connected
-                        ? "Connected. The school bot keeps your planner in sync."
-                        : "Not connected yet")}
+                        ? "Assignments, classes and exams for the school bot"
+                        : "Not connected. The school bot's planner uses it.")}
                   </T>
                 </View>
                 {v.kriyan.connected ? (
-                  <T v="meta" color={c.ink3}>
-                    Planner
-                  </T>
+                  <HealthDot health="working" />
                 ) : (
                   <Button
                     title="Connect"
                     onPress={async () => {
-                      const note = await connectVia("/api/kriyan/connect", {}, "Kriyan");
-                      setNotes((n) => ({ ...n, kriyan: note }));
+                      const result = await openSignIn(connectKriyan());
+                      setKriyanNote(
+                        result.url ? "Finish signing in to Kriyan in the browser." : (result.error ?? null),
+                      );
                     }}
-                    style={{ minHeight: 36, paddingHorizontal: 12 }}
+                    style={{ paddingHorizontal: 14 }}
                   />
                 )}
               </View>
@@ -616,16 +522,10 @@ export default function Connections() {
           ) : null}
           <Divider />
           <Pressable
-            onPress={() => setOpen(open === "+" ? null : "+")}
+            onPress={() => router.push("/add-connection")}
             android_ripple={{ color: c.select }}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 12,
-              minHeight: 62,
-              paddingHorizontal: 16,
-              backgroundColor: open === "+" ? c.hover : "transparent",
-            }}
+            accessibilityRole="button"
+            style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64, paddingHorizontal: 16 }}
           >
             <View
               style={{
@@ -641,19 +541,13 @@ export default function Connections() {
             </View>
             <View style={{ flex: 1 }}>
               <T v="label" style={{ fontSize: 15 }}>
-                Connect an account
+                Add a connection
               </T>
               <T v="meta" color={c.ink3} lines={1}>
-                {more.length
-                  ? `${more
-                      .slice(0, 3)
-                      .map((a) => a.name)
-                      .join(", ")} and more, or any MCP server`
-                  : "Any MCP server"}
+                Cloudflare, Notion, Vercel, any MCP server
               </T>
             </View>
           </Pressable>
-          {open === "+" ? <ConnectMore more={more} consoleUrl={v?.consoleUrl ?? null} /> : null}
         </Panel>
       </Section>
       <PluginsSection bots={bots} />
@@ -664,7 +558,7 @@ export default function Connections() {
             .slice(0, 8)
             .map((a) => (
               <T key={a.id} v="meta" color={c.ink2} lines={1} style={{ fontFamily: "monospace", fontSize: 12 }}>
-                {a.botId.padEnd(9)} {a.tool.slice(0, 26).padEnd(27)} {a.outcome}
+                {nameOf(state, a.botId).slice(0, 8).padEnd(9)} {a.tool.slice(0, 26).padEnd(27)} {a.outcome}
               </T>
             ))}
           {!state.activity.length ? (
