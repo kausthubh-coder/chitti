@@ -414,5 +414,5 @@ PermissionRevokedCloses == revoked => status = "withdrawn"
 ChartStates ==
   /\ kind # "phone" /\ flight # "call" /\ ~callTried /\ callItemInChat
   /\ ~legacySynced /\ alertShown /\ ~pushThrough /\ ~revoked
-  /\ delivery.retries = 0 /\ ~delivery.reported /\ ~delivery.fresh
+  /\ delivery.retries = 0 /\ ~delivery.reported /\ ~delivery.fresh /\ ~delivery.switched
 ====

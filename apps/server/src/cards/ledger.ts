@@ -59,13 +59,13 @@ export function decideClose(state: AppState, itemId: string, details: Close, com
     close.answer?.type === "approve" &&
     close.via !== "call" &&
     close.via !== "notification"
-  )
-    events.push({
-      type: "routine.webhook.provisioning",
-      approvalId: card.id,
-      botId: card.botId,
-      request: card.waiter.request,
-    });
+  ) {
+    const { target, request } = card.waiter;
+    const botId = target?.botId ?? card.botId;
+    const bot = state.bots[botId];
+    if (bot && (!target || bot.createdSeq === target.createdSeq))
+      events.push({ type: "routine.webhook.provisioning", approvalId: card.id, botId, request });
+  }
   if (route.kind === "queue") {
     const bot = state.bots[card.botId];
     events.push({

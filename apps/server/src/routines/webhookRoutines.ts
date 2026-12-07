@@ -201,6 +201,7 @@ export function webhookRoutines(deps: {
         if (
           !recorded.has(card.id) &&
           card.waiter.kind === "routine-webhook" &&
+          !card.waiter.target &&
           card.close?.answer?.type === "approve" &&
           card.close.via !== "call" &&
           card.close.via !== "notification"
@@ -217,8 +218,9 @@ export function webhookRoutines(deps: {
       for (const event of log.ofTypes(["routine.removed"], 0)) if (event.type === "routine.removed") remove(event);
     },
     async prepare(command: Extract<Command, { type: "routine.add" }>) {
-      const bot = log.state().bots[command.botId]?.bot;
-      if (!bot) return null;
+      const owner = log.state().bots[command.botId];
+      if (!owner) return null;
+      const { bot } = owner;
       const github = command.webhook?.provider === "github" ? command.webhook : undefined;
       let account: string | undefined;
       if (github && deps.publicIngress && origin.startsWith("https://")) {
@@ -245,7 +247,11 @@ export function webhookRoutines(deps: {
       const title = command.title.trim();
       const prompt = command.prompt.trim();
       const waiter = managed
-        ? { kind: "routine-webhook" as const, request: { routineId, webhookId, title, prompt, url, ...managed } }
+        ? {
+            kind: "routine-webhook" as const,
+            target: { botId: bot.id, createdSeq: owner.createdSeq },
+            request: { routineId, webhookId, title, prompt, url, ...managed },
+          }
         : undefined;
       return {
         approvalId,
