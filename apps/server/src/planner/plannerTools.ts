@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
-import { defineTool } from "../tools/gateway.ts";
+import { defineTool, type ToolContext } from "../tools/gateway.ts";
 import {
   classChangePlan,
   fieldsOf,
@@ -51,7 +51,7 @@ type Links = Record<string, string>;
 export function plannerTools(deps: {
   kriyan: Kriyan;
   auth: KriyanAuth | null;
-  openSignIn: ((url: string, botId: string) => Promise<void>) | null;
+  openSignIn: ((url: string, ctx: ToolContext) => Promise<void>) | null;
   callbackBase: string;
   log: EventLog;
   linksFile: string;
@@ -276,7 +276,7 @@ export function plannerTools(deps: {
       if (!deps.auth || !deps.openSignIn) return "Kriyan isn't set up on this Chitti.";
       if (await deps.auth.token()) return "Already connected to kriyan.";
       const url = await deps.auth.connectUrl(`${deps.callbackBase}/api/kriyan/callback`);
-      await deps.openSignIn(url, ctx.botId);
+      await deps.openSignIn(url, ctx);
       return [
         `Sign-in address (valid 30 minutes): ${url}`,
         "Opened kriyan's sign-in in a new tab in Chitti's Chrome. Finish it with your browser tool, one page at a time:",

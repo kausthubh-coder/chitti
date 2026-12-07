@@ -44,7 +44,7 @@ export function prepareCodexHome(dir: string, realHome = homedir()): CodexHome {
   const home = join(dir, "home");
   mkdirSync(home, { recursive: true });
   const computerUse = readComputerUse(realHome);
-  writeFileSync(join(dir, "config.toml"), codexHomeConfig(realHome, computerUse));
+  writeFileSync(join(dir, "config.toml"), codexHomeConfig(realHome));
   const hooks = join(dir, "hooks.json");
   if (computerUse) writeFileSync(hooks, `${JSON.stringify(computerUse.hooks, null, 2)}\n`);
   else rmSync(hooks, { force: true });

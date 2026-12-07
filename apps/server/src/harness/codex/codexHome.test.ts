@@ -39,8 +39,8 @@ test("the bots' Codex home links his sign-in, turns plugins off and keeps only c
   const config = Bun.TOML.parse(readFileSync(join(dir, "config.toml"), "utf8"));
   expect(config).toMatchObject({
     features: { plugins: false },
-    mcp_servers: { cua_repl: { command: "new-node", args: [] } },
   });
+  expect(config).not.toHaveProperty("mcp_servers");
   expect(JSON.parse(readFileSync(join(dir, "hooks.json"), "utf8"))).toEqual({ hooks: { Stop: [] } });
   expect(existsSync(join(dir, "plugins"))).toBe(false);
 });

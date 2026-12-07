@@ -131,22 +131,14 @@ export function readMeet(origin: string, path: string, phase: Phase, displayName
   return { state: "requested" };
 }
 
-export async function openGuestMeet(chrome: ChittiChrome, url: string): Promise<MeetPage> {
-  const browser = new Cdp((await chrome.version()).webSocketDebuggerUrl);
-  let context: string | undefined;
-  const close = async () => {
-    try {
-      if (context) await browser.send("Target.disposeBrowserContext", { browserContextId: context });
-    } finally {
-      browser.close();
-    }
-  };
+export async function openGuestMeet(chrome: ChittiChrome, url: string, check?: () => void): Promise<MeetPage> {
+  const browser = new Cdp((await chrome.version()).webSocketDebuggerUrl, undefined, check);
+  const close = async () => browser.close();
   try {
     const room = new URL(url);
     const { browserContextId } = await browser.send<{ browserContextId: string }>("Target.createBrowserContext", {
       disposeOnDetach: true,
     });
-    context = browserContextId;
     for (const name of ["microphone", "camera"])
       await browser.send("Browser.setPermission", { permission: { name }, setting: "denied", browserContextId });
     const { targetId } = await browser.send<{ targetId: string }>("Target.createTarget", {

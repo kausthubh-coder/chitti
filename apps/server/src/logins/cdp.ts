@@ -7,20 +7,32 @@ export class Cdp {
   private handlers = new Map<string, Set<(params: Record<string, unknown>) => void>>();
   readonly ready: Promise<void>;
 
-  constructor(url: string) {
+  constructor(
+    url: string,
+    signal?: AbortSignal,
+    private check?: () => void,
+  ) {
+    signal?.throwIfAborted();
     this.ws = new WebSocket(url);
     this.ready = new Promise((resolve, reject) => {
+      const finish = (error?: unknown) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
+        if (error === undefined) resolve();
+        else reject(error);
+      };
+      const abort = () => {
+        finish(signal?.reason);
+        this.ws.close();
+      };
       const timer = setTimeout(() => {
-        reject(new Error("Chrome connection timed out"));
+        finish(new Error("Chrome connection timed out"));
         this.ws.close();
       }, 5000);
-      this.ws.onopen = () => {
-        clearTimeout(timer);
-        resolve();
-      };
+      signal?.addEventListener("abort", abort, { once: true });
+      this.ws.onopen = () => finish();
       this.ws.onerror = () => {
-        clearTimeout(timer);
-        reject(new Error("couldn't reach Chrome's debugging port"));
+        finish(new Error("Couldn't reach Chrome's debugging port"));
       };
     });
     this.ws.onmessage = (e) => {
@@ -48,23 +60,30 @@ export class Cdp {
     method: string,
     params: Record<string, unknown> = {},
     sessionId?: string,
+    signal?: AbortSignal,
   ): Promise<T> {
     await this.ready;
+    signal?.throwIfAborted();
+    this.check?.();
+    if (this.ws.readyState !== WebSocket.OPEN) throw new Error("Chrome closed the connection");
     const id = this.next++;
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const fail = (error: unknown) => {
         this.pending.delete(id);
-        reject(new Error(`Chrome timed out: ${method}`));
-      }, 10_000);
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
+        reject(error);
+      };
+      const abort = () => fail(signal?.reason);
+      const timer = setTimeout(() => fail(new Error(`Chrome timed out: ${method}`)), 10_000);
+      signal?.addEventListener("abort", abort, { once: true });
       this.pending.set(id, {
         resolve: (value) => {
           clearTimeout(timer);
+          signal?.removeEventListener("abort", abort);
           resolve(value as T);
         },
-        reject: (error) => {
-          clearTimeout(timer);
-          reject(error);
-        },
+        reject: fail,
       });
       this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
@@ -75,6 +94,10 @@ export class Cdp {
     set.add(handler);
     this.handlers.set(method, set);
     return () => set.delete(handler);
+  }
+
+  get connected() {
+    return this.ws.readyState === WebSocket.OPEN;
   }
 
   close() {

@@ -226,6 +226,38 @@ try {
   });
   assert((await fetch(`${api}/api/health`)).ok);
   console.log("ok malformed browser input closes only its socket");
+  const guard = async () => {
+    const { token } = app.gateway.endpoint("school", "worker");
+    return fetch(`${api}/mcp`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ method: "screen/guard", params: { surface: "browser", wait: false } }),
+    });
+  };
+  const tab = await school.open("about:blank");
+  const renderer = await school.connect(tab);
+  controllers.add(renderer);
+  assert((await guard()).ok);
+  await renderer.send("Page.navigate", { url: `${fixtureUrl}/static` });
+  await until(
+    async () => (await school.targets()).some((p) => p.id === tab.id && p.url.endsWith("/static")),
+    "GET navigation",
+  );
+  await renderer.send("Inspector.enable");
+  let crashed = false;
+  renderer.on("Inspector.targetCrashed", () => {
+    crashed = true;
+  });
+  void renderer.send("Page.crash").catch(() => {});
+  await until(() => crashed, "Chrome reports the renderer crashed");
+  const recovery = await guard();
+  assert.deepEqual(await recovery.json(), { error: "Chitti reopened the tab. Look at the page again before acting." });
+  const reopened = (await school.targets()).find((p) => p.id !== tab.id && p.url === `${fixtureUrl}/static`);
+  assert(reopened);
+  assert(!(await school.targets()).some((p) => p.id === tab.id));
+  assert.match(await school.textOf(reopened), /Nothing moves here/);
+  assert((await guard()).ok);
+  console.log("ok a crashed renderer was reopened at its original URL through the bot's MCP screen guard");
 } finally {
   for (const ws of sockets) ws.close();
   for (const c of controllers) c.close();

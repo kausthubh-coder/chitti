@@ -49,7 +49,7 @@ function botStream(deps: StreamDeps, botId: string) {
   let viewport = { width: 1, height: 1 };
   let inputs = Promise.resolve();
   let controller: Viewer | null = null;
-  let controlEpoch = 0;
+  let controllerLease: Lease | null = null;
   let releaseTimer: ReturnType<typeof setTimeout> | null = null;
 
   const broadcast = (message: BrowserMessage) => {
@@ -82,7 +82,7 @@ function botStream(deps: StreamDeps, botId: string) {
       return;
     }
     width = Math.max(...[...viewers].map((v) => v.width));
-    if (hidden) await connection.send("Page.bringToFront");
+    if (hidden && deps.leases()[resource]?.holder === HUMAN) await connection.send("Page.bringToFront");
     cdp = connection;
     target = next;
     const metrics = await connection.send<{ cssLayoutViewport: { clientWidth: number; clientHeight: number } }>(
@@ -175,21 +175,24 @@ function botStream(deps: StreamDeps, botId: string) {
     }
   }
 
-  async function drive(event: Exclude<BrowserInput, { type: "hold" | "tab" }>, epoch: number) {
-    const lease = deps.leases()[resource];
+  async function drive(event: Exclude<BrowserInput, { type: "hold" | "tab" }>, held: Lease) {
     const connection = cdp;
-    if (lease?.holder !== HUMAN || lease.epoch !== epoch || !connection) return false;
+    if (deps.leases()[resource] !== held || !connection) return false;
+    const send = <T = Record<string, unknown>>(method: string, params?: Record<string, unknown>) => {
+      if (deps.leases()[resource] !== held || cdp !== connection) throw new Error("The browser lease ended.");
+      return connection.send<T>(method, params);
+    };
     const at = (x: number, y: number) => ({ x: x * viewport.width, y: y * viewport.height });
     switch (event.type) {
       case "click": {
         const point = { ...at(event.x, event.y), button: "left", clickCount: 1 };
-        await connection.send("Input.dispatchMouseEvent", { ...point, type: "mouseMoved", button: "none" });
-        await connection.send("Input.dispatchMouseEvent", { ...point, type: "mousePressed" });
-        await connection.send("Input.dispatchMouseEvent", { ...point, type: "mouseReleased" });
+        await send("Input.dispatchMouseEvent", { ...point, type: "mouseMoved", button: "none" });
+        await send("Input.dispatchMouseEvent", { ...point, type: "mousePressed" });
+        await send("Input.dispatchMouseEvent", { ...point, type: "mouseReleased" });
         return true;
       }
       case "scroll":
-        await connection.send("Input.dispatchMouseEvent", {
+        await send("Input.dispatchMouseEvent", {
           type: "mouseWheel",
           ...at(event.x, event.y),
           deltaX: event.deltaX,
@@ -197,7 +200,7 @@ function botStream(deps: StreamDeps, botId: string) {
         });
         return true;
       case "text":
-        await connection.send("Input.insertText", { text: event.text });
+        await send("Input.insertText", { text: event.text });
         return true;
       case "key": {
         const key = KEYS[event.key];
@@ -207,8 +210,8 @@ function botStream(deps: StreamDeps, botId: string) {
           windowsVirtualKeyCode: key.code,
           ...(key.text ? { text: key.text } : {}),
         };
-        await connection.send("Input.dispatchKeyEvent", { ...down, type: key.text ? "keyDown" : "rawKeyDown" });
-        await connection.send("Input.dispatchKeyEvent", {
+        await send("Input.dispatchKeyEvent", { ...down, type: key.text ? "keyDown" : "rawKeyDown" });
+        await send("Input.dispatchKeyEvent", {
           key: event.key,
           code: event.key,
           windowsVirtualKeyCode: key.code,
@@ -217,12 +220,10 @@ function botStream(deps: StreamDeps, botId: string) {
         return true;
       }
       case "back": {
-        const history = await connection.send<{ currentIndex: number; entries: { id: number }[] }>(
-          "Page.getNavigationHistory",
-        );
+        const history = await send<{ currentIndex: number; entries: { id: number }[] }>("Page.getNavigationHistory");
         const previous = history.entries[history.currentIndex - 1];
         if (!previous) return false;
-        await connection.send("Page.navigateToHistoryEntry", { entryId: previous.id });
+        await send("Page.navigateToHistoryEntry", { entryId: previous.id });
         return true;
       }
     }
@@ -257,7 +258,7 @@ function botStream(deps: StreamDeps, botId: string) {
           if (event.type === "hold") {
             if (lease?.holder !== HUMAN || lease.epoch !== event.epoch) return;
             controller = viewer;
-            controlEpoch = event.epoch;
+            controllerLease = lease;
             if (releaseTimer) clearTimeout(releaseTimer);
             return;
           }
@@ -267,11 +268,10 @@ function botStream(deps: StreamDeps, botId: string) {
             poll();
             return;
           }
-          if (controller !== viewer || !lease) return;
-          const epoch = lease.epoch;
+          if (controller !== viewer || !lease || controllerLease !== lease) return;
           inputs = inputs
             .then(async () => {
-              if (await drive(event, epoch)) applied(event.timingId);
+              if (controller === viewer && (await drive(event, lease))) applied(event.timingId);
             })
             .catch(() => broadcast({ type: "status", message: "That input didn't reach the page. Try again." }));
         },
@@ -284,8 +284,7 @@ function botStream(deps: StreamDeps, botId: string) {
               if (controller !== viewer) return;
               controller = null;
               const lease = deps.leases()[resource];
-              if (lease?.holder === HUMAN && lease.epoch === controlEpoch)
-                deps.giveBack(botId, Date.now() - lease.since);
+              if (lease?.holder === HUMAN && lease === controllerLease) deps.giveBack(botId, Date.now() - lease.since);
             }, CONTROL_GRACE_MS);
             releaseTimer.unref();
           }

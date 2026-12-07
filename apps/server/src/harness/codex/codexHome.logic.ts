@@ -21,7 +21,7 @@ export function macAppsEnv(server: JsonTable, realHome: string) {
   return { ...(isTable(server.env) ? server.env : {}), CUA_REPL_ENABLED_SURFACES: "computer", HOME: realHome };
 }
 
-export function codexHomeConfig(realHome: string, computerUse: ComputerUse | null): string {
+export function codexHomeConfig(realHome: string): string {
   return [
     "project_root_markers = []",
     "",
@@ -37,12 +37,6 @@ export function codexHomeConfig(realHome: string, computerUse: ComputerUse | nul
     "[shell_environment_policy]",
     `set = { HOME = ${JSON.stringify(realHome)} }`,
     "",
-    ...(computerUse
-      ? tomlTable(`mcp_servers.${COMPUTER_USE_SERVER}`, {
-          ...computerUse.server,
-          env: macAppsEnv(computerUse.server, realHome),
-        })
-      : []),
   ].join("\n");
 }
 

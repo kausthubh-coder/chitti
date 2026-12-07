@@ -28,6 +28,8 @@ run() {
 }
 
 run bot BotAtWork.tla BotAtWork.cfg view.ts
+run screen ScreenAction.tla ScreenAction.cfg ""
+
 run card CardLife.tla CardLife-stages-1-2.cfg view.ts
 run card CardLife.tla CardLife.cfg view.ts
 run card CardGroup.tla CardGroup.cfg group-view.ts

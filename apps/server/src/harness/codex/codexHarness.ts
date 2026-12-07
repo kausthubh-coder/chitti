@@ -1,9 +1,10 @@
 import type { CallSpeaker } from "@chitti/core/protocol";
 import type { Voice, VoiceEvent, VoiceStart, VoiceThread } from "../../calls/voice.ts";
-import { acceptsBrowserUse, browserServer } from "../browserUse.logic.ts";
+import { acceptsBrowserUse, browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
 import { answerInput } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, codexItemStep } from "../steps.logic.ts";
+import { COMPUTER_USE_SERVER } from "./codexHome.logic.ts";
 import type { CodexHome } from "./codexHome.ts";
 import { CodexRpc, type Notification, type ServerRequest } from "./codexRpc.ts";
 
@@ -111,7 +112,8 @@ export class CodexHarness implements Harness {
     await this.trimBundledSkills();
     const cuaRepl = this.home?.cuaRepl;
     const pinned = request.browser && cuaRepl ? browserServer(cuaRepl, request.browser.socket) : null;
-    const browser = pinned && cuaRepl ? { ...cuaRepl, ...pinned } : null;
+    const browser = pinned && { ...cuaRepl, ...withScreenLease(pinned, request.tools, "browser") };
+    const computer = cuaRepl && computerServer(cuaRepl);
     const config = {
       "features.apps": false,
       model_reasoning_effort: CODEX_EFFORT,
@@ -120,6 +122,14 @@ export class CodexHarness implements Harness {
         http_headers: { Authorization: `Bearer ${request.tools.token}` },
         tool_timeout_sec: 1800,
       },
+      ...(computer
+        ? {
+            [`mcp_servers.${COMPUTER_USE_SERVER}`]: {
+              ...cuaRepl,
+              ...withScreenLease(computer, request.tools, "computer"),
+            },
+          }
+        : {}),
       ...(browser ? { [`mcp_servers.${BROWSER_TOOL_SERVER}`]: browser } : {}),
     };
     let threadId = request.session;

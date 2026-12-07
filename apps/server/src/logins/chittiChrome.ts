@@ -48,7 +48,12 @@ export function chittiChrome(opts: { profileDir: string; binary?: string; headle
     return `http://127.0.0.1:${port}`;
   };
   const json = async <T>(path: string, init?: RequestInit) =>
-    (await (await fetch(`${base()}${path}`, { ...init, signal: AbortSignal.timeout(5000) })).json()) as T;
+    (await (
+      await fetch(`${base()}${path}`, {
+        ...init,
+        signal: init?.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000),
+      })
+    ).json()) as T;
 
   async function running() {
     return port !== null && (await answers(port));
@@ -133,7 +138,7 @@ export function chittiChrome(opts: { profileDir: string; binary?: string; headle
     launch,
     attach,
     running,
-    version: () => json<{ webSocketDebuggerUrl: string }>("/json/version"),
+    version: (signal?: AbortSignal) => json<{ webSocketDebuggerUrl: string }>("/json/version", { signal }),
     async send<T>(method: string, params: Record<string, unknown> = {}) {
       const cdp = new Cdp((await json<{ webSocketDebuggerUrl: string }>("/json/version")).webSocketDebuggerUrl);
       try {
@@ -162,9 +167,13 @@ export function chittiChrome(opts: { profileDir: string; binary?: string; headle
         for (let i = 0; i < 100 && alive(pid); i++) await Bun.sleep(50);
       }
     },
-    async open(url: string): Promise<Target> {
+    async open(url: string, check?: () => void): Promise<Target> {
       await launch();
+      check?.();
       return json<Target>(`/json/new?${encodeURIComponent(url)}`, { method: "PUT" });
+    },
+    async targets(signal?: AbortSignal): Promise<Target[]> {
+      return (await json<Target[]>("/json/list", { signal })).filter((t) => t.type === "page");
     },
     async pages(): Promise<Target[]> {
       if (!(await running())) return [];
@@ -204,8 +213,8 @@ export function chittiChrome(opts: { profileDir: string; binary?: string; headle
         cdp.close();
       }
     },
-    connect: async (target: Target) => {
-      const cdp = new Cdp(target.webSocketDebuggerUrl);
+    connect: async (target: Target, signal?: AbortSignal, check?: () => void) => {
+      const cdp = new Cdp(target.webSocketDebuggerUrl, signal, check);
       await cdp.ready;
       return cdp;
     },

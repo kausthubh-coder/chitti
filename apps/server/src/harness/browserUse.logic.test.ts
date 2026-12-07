@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { acceptsBrowserUse, browserServer, throughShim } from "./browserUse.logic.ts";
+import { acceptsBrowserUse, browserServer, withScreenLease } from "./browserUse.logic.ts";
 
 const prompt = (tool_name: string, connector_id = "browser-use") => ({
   codex_approval_kind: "mcp_tool_call",
@@ -51,11 +51,18 @@ test("the browser server is ChatGPT's cua_repl with only the browser, pinned to 
   expect(browserServer({ args: [] }, "/tmp/x.sock")).toBeNull();
 });
 
-test("Claude reaches the same server through the shim", () => {
+test("Claude reaches its pinned browser through the lease gate", () => {
   const server = browserServer(cuaRepl, "/tmp/chitti-browsers-1/school.sock")!;
-  expect(throughShim(server, "/app/codexBrowser.ts", "/bin/bun")).toEqual({
-    ...server,
-    command: "/bin/bun",
-    args: ["/app/codexBrowser.ts", "/Applications/ChatGPT.app/node", "cua-repl.mjs"],
+  const tools = { url: "http://127.0.0.1:1/mcp", token: "test" };
+  expect(withScreenLease(server, tools, "browser", true)).toEqual({
+    command: process.execPath,
+    args: [expect.stringMatching(/\/screenMcp\.ts$/), "/Applications/ChatGPT.app/node", "cua-repl.mjs"],
+    env: {
+      ...server.env,
+      CHITTI_SCREEN_URL: tools.url,
+      CHITTI_SCREEN_TOKEN: tools.token,
+      CHITTI_SCREEN_SURFACE: "browser",
+      CHITTI_SCREEN_CLAUDE: "1",
+    },
   });
 });

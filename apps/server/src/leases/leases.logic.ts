@@ -6,11 +6,11 @@ export type Grant = { ok: true; epoch: number } | { ok: false; heldBy: string };
 
 export function canHold(table: LeaseTable, resource: string, holder: string): Grant {
   const current = table[resource];
-  if (current && current.holder !== holder) return { ok: false, heldBy: current.holder };
   if (holder !== HUMAN && resource === APPS) {
     const desk = table[DESKTOP];
     if (desk && desk.holder !== holder) return { ok: false, heldBy: desk.holder };
   }
+  if (current && current.holder !== holder) return { ok: false, heldBy: current.holder };
   return { ok: true, epoch: current?.epoch ?? nextEpoch(table, resource) };
 }
 
