@@ -203,13 +203,9 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
           type="button"
           className="btn press"
           disabled={Boolean(busy)}
-          onClick={() =>
-            c.approvalId
-              ? answer("cancel", { type: "dismissed" })
-              : answer("ok", { type: "handled", how: "approved-elsewhere", heldMs: 0 })
-          }
+          onClick={() => answer("ok", { type: "handled", how: "approved-elsewhere", heldMs: 0 })}
         >
-          {c.approvalId ? "Cancel review" : "I approved it"}
+          I approved it
         </Bubble>
       </div>
       {err}

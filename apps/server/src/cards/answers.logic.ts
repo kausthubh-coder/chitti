@@ -2,7 +2,7 @@ import { pickedText } from "@chitti/core/chat.logic";
 import { answerLines } from "@chitti/core/dynamicCard.logic";
 import type { ApprovalCard, Card, CardAnswer, ChatItem } from "@chitti/core/protocol";
 
-export function answerForModel(card: Card, answer: CardAnswer): string {
+export function answerForModel(card: Card, answer: CardAnswer, itemId?: string): string {
   if (answer.type === "option" && card.type === "question") {
     const label = card.options.find((o) => o.key === answer.key)?.label ?? answer.key;
     return `On your question "${card.prompt}", Kausthubh picked ${answer.key}: ${label}.`;
@@ -27,16 +27,11 @@ export function answerForModel(card: Card, answer: CardAnswer): string {
       : "Kausthubh allowed it. Call the phone tool again.";
   const asked = card.type === "approval" ? ` "${card.title}"` : "";
   if (answer.type === "approve")
-    return card.type === "approval" && card.manual
-      ? `Kausthubh approved${asked}. Chitti opened Take over for him to review the page and perform the final action himself.`
+    return card.type === "approval" && card.screenAction && itemId
+      ? `Kausthubh approved${asked}. Call perform_screen_approval with approval_id ${itemId} to do the final action.`
       : `Kausthubh approved${asked}. Go ahead.`;
   if (answer.type === "decline")
     return `Kausthubh said no${asked ? ` to${asked}` : ""}. Don't do it; tell him briefly what you'll do instead.`;
-  if (card.type === "blocked" && card.approvalId) {
-    if (answer.type === "dismissed") return "Kausthubh closed Take over. Leave the final action to him.";
-    if (answer.type === "handled")
-      return "Kausthubh gave the screen back. Check what happened on the page. Leave the final action to him.";
-  }
   if (answer.type === "handled")
     return answer.how === "took-over"
       ? `Kausthubh took over the screen for ${Math.round(answer.heldMs / 1000)} seconds and gave it back. Look at the screen again before you continue.`
@@ -55,7 +50,6 @@ export function answerItem(card: Card, answer: CardAnswer, botId: string, id: st
 const LINE_AFTER = new Set<ApprovalCard["action"]>(["pay", "submit", "send"]);
 
 function approvedLine(card: ApprovalCard): string {
-  if (card.manual) return "You approved a screen review";
   if (card.about?.kind === "email") return `You approved sending "${card.about.email.subject}"`;
   if (card.action === "pay") return `You approved ${card.confirm.replace(/^Pay\b\s*/i, "")}`.trim();
   return "You approved";

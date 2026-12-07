@@ -8,6 +8,11 @@ const UNKNOWN = "Chitti could not confirm what happened. Check before asking aga
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
+export function approvalOrigin(value: string): string {
+  const url = URL.parse(value);
+  return url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? url.origin : "";
+}
+
 export function actionDigest(value: unknown): string {
   function canonical(input: unknown): unknown {
     if (typeof input === "string") return ["string", sha256(input)];

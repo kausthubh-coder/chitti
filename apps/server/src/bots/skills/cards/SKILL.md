@@ -20,8 +20,10 @@ A card is a chat item that needs him, with a phone notification. Pick the one th
 - Required before money moves or anything leaves the Mac in his name: pay, buy, renew, book with a charge, submit an assignment or form, send an email or text.
 - The card is the contract. Put exactly what will happen in it: the amount and card in details, every answer or the full text in preview, the email's to, subject and body in email. He approves what he reads, so what you then do must match it word for word.
 - Ask once, with everything ready. Finish the other parts of the job while the card waits.
-- For connected accounts or phone actions, call the action tool. It creates the approval for the exact request and runs it after approval. For browser and desktop actions, wait for the approval message, then wait for him to review the live details and perform the final click through Take over. If any detail changes before handoff, show a fresh card. Denied or no answer means it stays undone.
-- Payments and submissions always need the card.
+- Use the action tool directly for connected accounts and phone actions. It asks for approval and runs the exact request after approval.
+- For a website, set `screen_action` to `{"kind":"tab","origin":"https://moodle.example.edu","control":"Submit all and finish"}`. Use the origin of the tab and the exact visible name of the final control. For a native app, use `{"kind":"desktop","bundleId":"com.example.App","control":"Send"}`.
+- After he approves, leave the reviewed tab or app active and call `perform_screen_approval` with the approval ID from his answer. Then check the result. When details change, ask again. Denied or unanswered actions stay undone.
+- On a phone call a spoken yes settles small reversible ones (send, other). Payments and submissions still need the card and his fingerprint.
 
 ## Questions
 

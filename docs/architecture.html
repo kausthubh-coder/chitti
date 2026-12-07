@@ -465,7 +465,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>Sign-in (4 kinds)</td><td>Yes, up to 25 min</td><td>As the tool's result</td></tr>
 <tr><td>Approval through <code>cards.ask</code> (a Gmail send, a plugin rule on Ask)</td><td>Yes, up to 25 min</td><td>As the tool's result</td></tr>
 <tr><td>Question (A to E)</td><td>No</td><td>As a new message</td></tr>
-<tr><td>Browser or desktop approval from <code>request_approval</code></td><td>No</td><td>Approve opens Take over</td></tr>
+<tr><td>Browser or desktop approval from <code>request_approval</code></td><td>No</td><td>The bot runs the approved control</td></tr>
 <tr><td>Composed card (<code>show_card</code>)</td><td>No</td><td>As a new message</td></tr>
 <tr><td>Phone access</td><td>No</td><td>The phone action runs, then a <code>[Phone]</code> message</td></tr>
 <tr><td>Live browser tile</td><td>No</td><td>No answer; it closes when the turn ends</td></tr>
@@ -479,7 +479,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>A card shows the thing itself when it can: the email (from, to, subject, body) or the pull request (repo, branches, lines, checks).</li>
 <li>Each approval records an expiry and a digest of the action. Chitti checks the actual request and claims the card once before dispatch. Retrying an account request with the same request ID returns its saved result. If the provider never confirmed the outcome, Chitti asks the bot to check before retrying.</li>
 <li>Chitti rereads a Gmail draft after approval and sends the verified MIME content. A change to any recipient, body or attachment requires fresh approval.</li>
-<li>For a browser or desktop action, Chitti pauses bot input while you review. Approve opens a Take over card. You check the live details and perform the final action.</li>
+<li>For a browser or desktop action, the bot runs the approved control after you approve. Chitti claims the approval once under the bot’s lease and checks the active tab origin or frontmost native app before clicking.</li>
 <li>Stop cancels approved account calls and settings changes that are still waiting to run. After Allow all, each account call checks for Stop before it starts. Approval history still records your decision.</li>
 <li>A composed card has up to 12 blocks: text, facts, table, stats, bars, image, links, and answer blocks (choice, text, number, date, rating, toggle). Blocks are data, never HTML.</li>
 <li>IF a composed card has no answer blocks, THEN it just sits in the chat: no status, alert or buttons.</li>
@@ -490,11 +490,11 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ul class="rules">
 <li>IF you take over from Watch instead of from the card, THEN give-back still answers the bot's waiting card.</li>
 <li>IF you press Stop during a take-over, THEN the cards that take-over held close.</li>
-<li>IF Chitti restarts while an approval's tool call waits, THEN that card closes. Browser and desktop approval cards, questions and composed cards stay up. An unopened Take over card from a manual review also survives. Older browser and desktop approvals open the same Take over review.</li>
+<li>IF Chitti restarts while an approval's tool call waits, THEN that card closes. Browser and desktop approval cards, questions and composed cards stay up.</li>
 <li>IF you approve a Gmail draft that changed after you saw it, THEN the send is refused.</li>
 <li>A question, composed card or <code>request_approval</code> replaces an older copy when the new card lands. An open card stays in the ledger even after it scrolls out of the chat history.</li>
 <li>A close records who closed the card and why. Chitti commits a pick or typed answer with its close and keeps it in the bot’s queue until the harness accepts it. If a live call cannot accept the answer, the manager gets it. A backup manager gets the answer only when the first manager never accepted it.</li>
-<li>Web and Android chat group eligible Send and Other approvals that share a bot, action and account. Browser and desktop approvals are reviewed individually.</li>
+<li>Web and Android chat group eligible Send and Other approvals that share a bot, action and account. Approvals for a named screen control are reviewed individually.</li>
 <li>Allow all closes the cards you saw that are still eligible. Review adds new cards to the group. The server rejects requests with more than ten IDs or eligible cards from multiple groups. Each tool or bot gets its own answer from the same commit.</li>
 <li><code>GET /api/approvals</code> reads approvals and denials from the event log after closed cards leave the live state.</li>
 <li>Approval history lists the newest decisions first and uses <code>before</code> to fetch older decisions.</li>

@@ -158,6 +158,19 @@ export const ApprovalBinding = z.object({
 });
 export type ApprovalBinding = z.infer<typeof ApprovalBinding>;
 
+export const ScreenApproval = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("tab"), origin: z.url(), control: z.string().trim().min(1).max(200) }),
+  z.object({
+    kind: z.literal("desktop"),
+    bundleId: z
+      .string()
+      .regex(/^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/)
+      .max(200),
+    control: z.string().trim().min(1).max(200),
+  }),
+]);
+export type ScreenApproval = z.infer<typeof ScreenApproval>;
+
 export const ApprovalCard = z.object({
   type: z.literal("approval"),
   action: z.enum(["pay", "submit", "send", "merge", "other"]),
@@ -167,8 +180,7 @@ export const ApprovalCard = z.object({
   answerOnCard: z.literal(true).optional(),
   about: ApprovalAbout.optional(),
   execution: ApprovalBinding.optional(),
-  manual: z.literal(true).optional(),
-  screen: z.enum(["tab", "desktop"]).optional(),
+  screenAction: ScreenApproval.optional(),
   reviewInChat: z.literal(true).optional(),
   confirm: z.string(),
   decline: z.string(),
@@ -176,7 +188,6 @@ export const ApprovalCard = z.object({
 export type ApprovalCard = z.infer<typeof ApprovalCard>;
 
 export const BlockedCard = z.object({
-  approvalId: z.string().optional(),
   type: z.literal("blocked"),
   reason: z.string(),
   screen: z.enum(["tab", "desktop"]),

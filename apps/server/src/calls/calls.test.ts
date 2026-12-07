@@ -282,6 +282,7 @@ test("on a call, a spoken yes settles a small approval and the answer goes to th
     action: "send",
     title: "Send the extension email to Professor Lee?",
     details: [{ label: "To", value: "Professor Lee" }],
+    screen_action: { kind: "tab", origin: "https://mail.example.test", control: "Send" },
     confirm: "Send",
     decline: "Not now",
   });
@@ -293,8 +294,9 @@ test("on a call, a spoken yes settles a small approval and the answer goes to th
   voice!.emit(thread, { type: "said", role: "you", text: "Yeah, go ahead." });
   await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card" && i.answer?.type === "approve"));
   await c.until(() => voice!.notes.length === 2);
+  const item = c.state().bots.school!.items.find((i) => i.kind === "card" && i.answer?.type === "approve");
   expect(voice!.notes[1]).toBe(
-    'Kausthubh approved "Send the extension email to Professor Lee?". Chitti opened Take over for him to review the page and perform the final action himself. If Sol needs to continue, hand it back to Sol now, then tell him in a few words.',
+    `Kausthubh approved "Send the extension email to Professor Lee?". Call perform_screen_approval with approval_id ${item?.id} to do the final action. If Sol needs to continue, hand it back to Sol now, then tell him in a few words.`,
   );
   expect(harnesses.claude.heard).toEqual([]);
 });

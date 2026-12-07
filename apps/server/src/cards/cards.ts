@@ -1,11 +1,18 @@
 import { toolFor } from "@chitti/core/cards.logic";
 import { cardProblem, hasFields } from "@chitti/core/dynamicCard.logic";
-import { type ApprovalCard, type Card, type CardAnswer, type CardWaiter, DynamicCard } from "@chitti/core/protocol";
+import {
+  type ApprovalCard,
+  type Card,
+  type CardAnswer,
+  type CardWaiter,
+  DynamicCard,
+  ScreenApproval,
+} from "@chitti/core/protocol";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { answerForModel } from "./answers.logic.ts";
-import { actionDigest } from "./execution.ts";
+import { actionDigest, approvalOrigin } from "./execution.ts";
 import { closeCard, postCard } from "./ledger.ts";
 
 export const CARD_WAIT_MS = 25 * 60_000;
@@ -24,7 +31,7 @@ export const ASKED =
   "The card is up for him. His pick arrives later as a new message. Keep going with anything that doesn't depend on it; when nothing is left, end your turn without repeating the question in chat.";
 
 export const APPROVAL_ASKED =
-  "The approval card is up for him. Once he approves, Chitti opens Take over so he can review the page and complete the final action himself. Keep going with anything that doesn't depend on it.";
+  "The approval card is up for him. Wait for his answer before doing the action. Keep going with anything that doesn't depend on it.";
 
 export const CARD_ASKED =
   "The card is up for him. His answers arrive later as a new message. Keep going with anything that doesn't depend on them; when nothing is left, end your turn without repeating the card in chat. This card is not an approval: paying, buying, submitting or sending still needs request_approval.";
@@ -177,7 +184,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
   const requestApproval = defineTool({
     name: "request_approval",
     description:
-      "Request review before a browser or desktop payment, purchase, submission or send. After he approves, Chitti opens Take over so he can review the live details and perform the final action. Connected accounts and phone tools ask for approval themselves.",
+      "Ask before a payment, purchase, submission or send. For a browser or desktop action, give screen_action with the exact final control and its origin or native app. After approval call perform_screen_approval. Connected accounts and phone tools ask for approval themselves.",
     input: z.object({
       action: z.enum(["pay", "submit", "send", "other"]),
       title: z.string().describe("The question on the card, e.g. 'Pay $12.20 to Cloudflare?'"),
@@ -204,23 +211,33 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         .describe(
           "For an email (action send): the sender, recipients, subject and exact words. The card shows it as the email he'll send; leave out preview.",
         ),
-      where: z
-        .enum(["tab", "desktop"])
-        .optional()
-        .describe("Where he can review and complete the action. Default: your browser tab."),
+      screen_action: ScreenApproval.optional().describe(
+        "Required for browser and native desktop actions. Use the visible button, link or menu item name. Use the browser tab origin for websites.",
+      ),
+      confirm: z.string().describe("Button text to approve, e.g. 'Pay $12.20' or 'Submit'."),
       decline: z.string().default("Not now"),
     }),
-    async run({ action, title, details, preview, email, decline, where }, ctx) {
+    async run({ action, title, details, preview, email, confirm, decline, screen_action }, ctx) {
+      const screenAction =
+        screen_action?.kind === "tab"
+          ? { ...screen_action, origin: approvalOrigin(screen_action.origin) }
+          : screen_action;
+      if (screenAction?.kind === "tab" && !screenAction.origin) throw new Error("Give the tab's HTTP or HTTPS origin.");
+      const rows = details.map((d): [string, string] => [d.label, d.value]);
+      if (screenAction)
+        rows.push(screenAction.kind === "tab" ? ["Origin", screenAction.origin] : ["App", screenAction.bundleId], [
+          "Control",
+          screenAction.control,
+        ]);
       const card: ApprovalCard = {
         type: "approval",
-        manual: true,
-        ...(where ? { screen: where } : {}),
+        ...(screenAction ? { screenAction } : {}),
         action,
         title,
-        rows: details.map((d): [string, string] => [d.label, d.value]),
+        rows,
         ...(preview ? { preview } : {}),
         ...(email ? { about: { kind: "email" as const, email: { ...email, from: email.from ?? null } } } : {}),
-        confirm: "Review on screen",
+        confirm,
         decline,
       };
       show(ctx.botId, {

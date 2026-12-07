@@ -21,7 +21,7 @@ export function approvalGroupKey(card: CardState): string | null {
   const c = card.card;
   if (card.status !== "open" || c.type !== "approval" || card.heldBy !== null) return null;
   if (card.waiter.kind !== "message" && card.waiter.kind !== "tool") return null;
-  if (!GROUPED_ACTIONS.has(c.action) || c.answerOnCard || c.reviewInChat || c.manual) return null;
+  if (!GROUPED_ACTIONS.has(c.action) || c.answerOnCard || c.reviewInChat || c.screenAction) return null;
   const account = approvalAccount(c);
   return account ? JSON.stringify([card.botId, c.action, account]) : null;
 }

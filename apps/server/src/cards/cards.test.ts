@@ -105,7 +105,6 @@ test("request_approval with an email posts it as an email card", async () => {
   expect(item?.kind === "card" && item.card).toEqual({
     type: "approval",
     execution: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), expiresAt: expect.any(Number) },
-    manual: true,
     action: "send",
     title: "Send the extension request to Professor Lee?",
     rows: [],
@@ -113,7 +112,7 @@ test("request_approval with an email posts it as an email card", async () => {
       kind: "email",
       email: { from: null, to: ["lee@ncsu.edu"], cc: [], subject: "PS4 extension", body: "Could I have until Friday?" },
     },
-    confirm: "Review on screen",
+    confirm: "Send",
     decline: "Not now",
   });
 });

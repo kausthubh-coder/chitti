@@ -499,18 +499,11 @@ test("HTTP notification commands cannot answer a group and Android chat can answ
       commandId: "answer-in-chat",
       ok: true,
     });
-    const cards = chitti.log.state().cards;
-    expect(command.itemIds.map((id) => [cards[id]?.status, cards[id]?.close?.via, cards[id]?.close?.together])).toEqual(
-      [
-        ["answered", "android", 2],
-        ["answered", "android", 2],
-      ],
-    );
     expect(
-      Object.values(cards).flatMap(({ card, status }) => (card.type === "blocked" ? [[card.approvalId, status]] : [])),
+      Object.values(chitti.log.state().cards).map((card) => [card.status, card.close?.via, card.close?.together]),
     ).toEqual([
-      ["first", "open"],
-      ["second", "open"],
+      ["answered", "android", 2],
+      ["answered", "android", 2],
     ]);
   } finally {
     client.close();

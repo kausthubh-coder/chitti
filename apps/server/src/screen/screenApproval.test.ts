@@ -1,0 +1,163 @@
+import { expect, setSystemTime, test } from "bun:test";
+import { APPS, type Command, type ScreenApproval } from "@chitti/core/protocol";
+import { createCards } from "../cards/cards.ts";
+import { decide } from "../commands/commands.logic.ts";
+import { openEventLog } from "../events/eventLog.ts";
+import { createLeases } from "../leases/leases.ts";
+import type { ChittiChrome } from "../logins/chittiChrome.ts";
+import { createToolGateway } from "../tools/gateway.ts";
+import { screenApprovalTool } from "./screenApproval.ts";
+
+const origin = "https://moodle.example.test";
+const changed = "The details changed after approval.";
+
+function fixture() {
+  const log = openEventLog(":memory:");
+  const leases = createLeases(log);
+  const cards = createCards(log, () => crypto.randomUUID());
+  const sent: string[] = [];
+  const pressed: [string, string][] = [];
+  let url = `${origin}/quiz`;
+  const chrome = {
+    pages: async () => [{ id: "quiz", url }],
+    async connect() {
+      return {
+        async send(method: string) {
+          if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main" } } };
+          if (method === "Page.createIsolatedWorld") return { executionContextId: 1 };
+          if (method !== "Runtime.evaluate") throw new Error(method);
+          expect(log.state().leases["browser:school"]?.holder).toBe("school");
+          sent.push(url);
+          return { result: { value: "clicked" } };
+        },
+        close() {},
+      };
+    },
+  } as unknown as ChittiChrome;
+  const gateway = createToolGateway("http://localhost", [
+    ...cards.tools,
+    screenApprovalTool(
+      log,
+      leases,
+      async () => chrome,
+      async (bundleId, control) => {
+        expect(log.state().leases[APPS]?.holder).toBe("school");
+        pressed.push([bundleId, control]);
+        return "clicked";
+      },
+    ),
+  ]);
+  const command = (command: Command) =>
+    log.commit(crypto.randomUUID(), (state) => decide(state, command, Date.now(), () => crypto.randomUUID()));
+  for (const id of ["school", "infra"]) command({ type: "bot.create", id, about: "", apps: [] });
+  async function call(bot: string, name: string, args: object) {
+    const { url, token } = gateway.endpoint(bot, "worker");
+    const response = await gateway.handle(
+      new Request(url, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      }),
+    );
+    return (await response.json()).result;
+  }
+  async function ask(screenAction: ScreenApproval = { kind: "tab", origin, control: "Submit all and finish" }) {
+    const result = await call("school", "request_approval", {
+      action: "submit",
+      title: "Submit the quiz?",
+      details: [],
+      preview: "Answer A",
+      confirm: "Submit",
+      screen_action: screenAction,
+    });
+    expect(result).toMatchObject({ isError: false });
+    return Object.values(log.state().cards).at(-1)!;
+  }
+  return {
+    log,
+    command,
+    ask,
+    sent,
+    pressed,
+    navigate(next: string) {
+      url = next;
+    },
+    approve: (id: string) => command({ type: "card.answer", botId: "school", itemId: id, answer: { type: "approve" } }),
+    act: (id: string, bot = "school") => call(bot, "perform_screen_approval", { approval_id: id }),
+  };
+}
+
+const error = (text: string) => ({ isError: true, content: [{ type: "text", text }] });
+
+test("the bot can submit once on the approved origin without handing the screen to the user", async () => {
+  const f = fixture();
+  try {
+    const item = await f.ask();
+    expect(item.card).toMatchObject({
+      type: "approval",
+      rows: [
+        ["Origin", origin],
+        ["Control", "Submit all and finish"],
+      ],
+    });
+    expect(await f.act(item.id)).toEqual(error("This action needs your approval."));
+    expect(f.approve(item.id).ok).toBe(true);
+    expect(f.log.state().bots.school?.queue?.[0]?.text).toContain(
+      `perform_screen_approval with approval_id ${item.id}`,
+    );
+    expect(Object.values(f.log.state().cards).filter(({ card }) => card.type === "blocked")).toEqual([]);
+    expect(await f.act(item.id, "infra")).toEqual(error(changed));
+    f.navigate("https://payments.example.test/quiz");
+    expect(await f.act(item.id)).toEqual(error(changed));
+    expect(f.sent).toEqual([]);
+    f.navigate(`${origin}/quiz`);
+    const results = await Promise.all([f.act(item.id), f.act(item.id)]);
+    expect(results).toContainEqual({
+      isError: false,
+      content: [
+        { type: "text", text: 'Clicked "Submit all and finish" on the approved screen. Check the result there.' },
+      ],
+    });
+    expect(results).toContainEqual(error("This approval was already used. Ask again for another action."));
+    expect(f.sent).toEqual([`${origin}/quiz`]);
+  } finally {
+    f.log.close();
+  }
+});
+
+test("a human screen lease and an expired approval both stop the bot from submitting", async () => {
+  const f = fixture();
+  try {
+    const item = await f.ask();
+    expect(f.approve(item.id).ok).toBe(true);
+    expect(f.command({ type: "screen.take", botId: "school", screen: "tab", itemId: null }).ok).toBe(true);
+    expect(await f.act(item.id)).toEqual(error("Kausthubh has the screen."));
+    expect(f.command({ type: "screen.give", botId: "school", heldMs: 1, cancel: false }).ok).toBe(true);
+    setSystemTime(Date.now() + 25 * 60 * 60_000);
+    expect(await f.act(item.id)).toEqual(error("This approval expired. Ask again."));
+    expect(f.sent).toEqual([]);
+  } finally {
+    setSystemTime();
+    f.log.close();
+  }
+});
+
+test("a native action runs once under the bot's desktop lease", async () => {
+  const f = fixture();
+  try {
+    const item = await f.ask({ kind: "desktop", bundleId: "com.example.Mail", control: "Send" });
+    expect(item.card).toMatchObject({
+      rows: [
+        ["App", "com.example.Mail"],
+        ["Control", "Send"],
+      ],
+    });
+    expect(f.approve(item.id).ok).toBe(true);
+    expect(await f.act(item.id)).toMatchObject({ isError: false });
+    expect(await f.act(item.id)).toEqual(error("This approval was already used. Ask again for another action."));
+    expect(f.pressed).toEqual([["com.example.Mail", "Send"]]);
+    expect(f.sent).toEqual([]);
+  } finally {
+    f.log.close();
+  }
+});

@@ -168,13 +168,13 @@ test("a single group commit delivers each answer to its waiter and adds each cha
     expect(await waiting).toEqual({ type: "approve" });
     expect(log.state().bots.inbox?.queue).toEqual([
       {
-        text: 'Kausthubh approved "Send reply message-a?". Chitti opened Take over for him to review the page and perform the final action himself.',
+        text: 'Kausthubh approved "Send reply message-a?". Go ahead.',
         itemId: null,
         images: [],
         answerId: "card:message-a",
       },
       {
-        text: 'Kausthubh approved "Send reply message-b?". Chitti opened Take over for him to review the page and perform the final action himself.',
+        text: 'Kausthubh approved "Send reply message-b?". Go ahead.',
         itemId: null,
         images: [],
         answerId: "card:message-b",
@@ -190,9 +190,6 @@ test("a single group commit delivers each answer to its waiter and adds each cha
       [{ kind: "you", title: "You approved" }],
       [{ kind: "you", title: "You approved" }],
     ]);
-    expect(
-      Object.values(log.state().cards).flatMap(({ card }) => (card.type === "blocked" ? [card.approvalId] : [])),
-    ).toEqual(["message-a", "message-b"]);
     expect(["tool", "message-a", "message-b"].map((itemId) => log.state().cards[itemId]?.close?.together)).toEqual([
       3, 3, 3,
     ]);

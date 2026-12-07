@@ -1,8 +1,8 @@
 ---- MODULE ScreenAction ----
 EXTENDS Naturals
 
-VARIABLES holder, permit, afterWrite, phase, acted, navigated, manual
-vars == <<holder, permit, afterWrite, phase, acted, navigated, manual>>
+VARIABLES holder, permit, afterWrite, phase, acted, navigated, approvalOrigin
+vars == <<holder, permit, afterWrite, phase, acted, navigated, approvalOrigin>>
 
 Init ==
   /\ holder \in {"free", "other"}
@@ -11,64 +11,61 @@ Init ==
   /\ phase = "ready"
   /\ acted = FALSE
   /\ navigated = FALSE
-  /\ manual = "none"
+  /\ approvalOrigin = "none"
 
 Acquire ==
   /\ holder = "free"
-  /\ manual = "none"
   /\ holder' = "bot"
   /\ permit' = TRUE
-  /\ UNCHANGED <<afterWrite, phase, acted, navigated, manual>>
+  /\ UNCHANGED <<afterWrite, phase, acted, navigated, approvalOrigin>>
 
 TakeOver ==
   /\ holder # "you"
   /\ holder' = "you"
   /\ permit' = FALSE
   /\ acted' = FALSE
-  /\ navigated' = FALSE
-  /\ manual' = IF manual = "approved" THEN "takeover" ELSE manual
+  /\ navigated' = FALSE /\ approvalOrigin' = "none"
   /\ UNCHANGED <<afterWrite, phase>>
 
 GiveBack ==
   /\ holder \in {"you", "other"}
   /\ holder' = "free"
-  /\ manual' = IF holder = "you" /\ manual = "takeover" THEN "none" ELSE manual
-  /\ UNCHANGED <<permit, afterWrite, phase, acted, navigated>>
+  /\ UNCHANGED <<permit, afterWrite, phase, acted, navigated, approvalOrigin>>
 
 Release ==
   /\ holder = "bot"
   /\ holder' = "free"
   /\ permit' = FALSE
   /\ acted' = FALSE
-  /\ navigated' = FALSE
-  /\ UNCHANGED <<afterWrite, phase, manual>>
+  /\ navigated' = FALSE /\ approvalOrigin' = "none"
+  /\ UNCHANGED <<afterWrite, phase>>
 
-CanAct == holder = "bot" /\ permit /\ manual = "none"
+CanAct == holder = "bot" /\ permit
 
 Dispatch ==
   /\ CanAct
   /\ phase = "ready"
   /\ acted' = TRUE
-  /\ UNCHANGED <<holder, permit, afterWrite, phase, navigated, manual>>
+  /\ UNCHANGED <<holder, permit, afterWrite, phase, navigated, approvalOrigin>>
 
 ObserveWrite ==
   /\ acted
   /\ phase = "ready"
   /\ afterWrite' = TRUE
   /\ navigated' = FALSE
-  /\ UNCHANGED <<holder, permit, phase, acted, manual>>
+  /\ UNCHANGED <<holder, permit, phase, acted, approvalOrigin>>
 
 DetectFailure ==
   /\ CanAct
   /\ phase = "ready"
   /\ phase' = "reattach"
-  /\ UNCHANGED <<holder, permit, afterWrite, acted, navigated, manual>>
+  /\ UNCHANGED <<holder, permit, afterWrite, acted, navigated, approvalOrigin>>
 
 Reattach ==
   /\ CanAct
   /\ phase = "reattach"
   /\ phase' \in IF afterWrite THEN {"recovered", "blocked"} ELSE {"recovered", "reload"}
-  /\ UNCHANGED <<holder, permit, afterWrite, acted, navigated, manual>>
+  /\ UNCHANGED <<holder, permit, afterWrite, acted, navigated, approvalOrigin>>
 
 Reload ==
   /\ CanAct
@@ -76,7 +73,7 @@ Reload ==
   /\ phase = "reload"
   /\ phase' \in {"recovered", "reopen"}
   /\ navigated' = TRUE
-  /\ UNCHANGED <<holder, permit, afterWrite, acted, manual>>
+  /\ UNCHANGED <<holder, permit, afterWrite, acted, approvalOrigin>>
 
 Reopen ==
   /\ CanAct
@@ -84,24 +81,17 @@ Reopen ==
   /\ phase = "reopen"
   /\ phase' \in {"recovered", "blocked"}
   /\ navigated' = TRUE
-  /\ UNCHANGED <<holder, permit, afterWrite, acted, manual>>
+  /\ UNCHANGED <<holder, permit, afterWrite, acted, approvalOrigin>>
 
-PostManual ==
-  /\ manual = "none" /\ holder # "you"
-  /\ manual' = "review" /\ permit' = FALSE
-  /\ acted' = FALSE /\ navigated' = FALSE
-  /\ UNCHANGED <<holder, afterWrite, phase>>
-
-ApproveManual ==
-  /\ manual = "review" /\ manual' = "approved"
-  /\ UNCHANGED <<holder, permit, afterWrite, phase, acted, navigated>>
-
-CloseManual ==
-  /\ manual \in {"review", "approved"} /\ manual' = "none"
-  /\ UNCHANGED <<holder, permit, afterWrite, phase, acted, navigated>>
+ApprovedDispatch(origin) ==
+  /\ CanAct
+  /\ phase = "ready"
+  /\ origin = "approvedSite"
+  /\ acted' = TRUE /\ approvalOrigin' = origin
+  /\ UNCHANGED <<holder, permit, afterWrite, phase, navigated>>
 
 Next == Acquire \/ TakeOver \/ GiveBack \/ Release \/ Dispatch \/ ObserveWrite \/ DetectFailure \/ Reattach \/ Reload \/ Reopen
-        \/ PostManual \/ ApproveManual \/ CloseManual
+        \/ (\E origin \in {"approvedSite", "otherSite"} : ApprovedDispatch(origin))
 
 Spec == Init /\ [][Next]_vars
 BotInputRequiresLease == acted => CanAct
@@ -109,6 +99,6 @@ RecoveryRequiresLease == navigated => CanAct
 NoNavigationAfterWrite == afterWrite => ~navigated
 TakeOverRevokesPermit == holder = "you" => ~permit
 
-ManualReviewReservesScreen == manual # "none" => ~permit
+ApprovedInputRequiresLeaseAndOrigin == approvalOrigin # "none" => (CanAct /\ approvalOrigin = "approvedSite")
 
 ====

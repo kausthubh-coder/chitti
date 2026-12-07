@@ -170,8 +170,6 @@ export function decide(
       )
         throw new Rejected("Answer this approval on the card.");
       const a = command.answer;
-      if (c.type === "blocked" && c.approvalId && a.type !== "dismissed")
-        throw new Rejected("Use Take over to complete the action on screen.");
       if (
         (a.type === "approve" ||
           (a.type === "login-permission" && a.decision !== "no") ||
@@ -259,8 +257,7 @@ export function decide(
           card.status === "open" &&
           (card.waiter.kind === "tool" ||
             card.heldBy !== null ||
-            (card.card.type === "approval" && card.card.manual) ||
-            (card.card.type === "blocked" && card.card.approvalId)),
+            (card.card.type === "approval" && card.card.screenAction !== undefined)),
       );
       const takeOvers: EventBody[] = [];
       for (const [resource, takeOver] of Object.entries(state.takeOvers)) {

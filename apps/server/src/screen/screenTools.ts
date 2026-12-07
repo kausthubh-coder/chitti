@@ -1,6 +1,5 @@
 import { APPS, browserResource } from "@chitti/core/protocol";
 import type { Cards } from "../cards/cards.ts";
-import { manualApproval } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Leases } from "../leases/leases.ts";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
@@ -48,33 +47,17 @@ export function createScreenTools(
     return check;
   }
 
-  function manualReviewPending(botId: string, surface: "browser" | "computer") {
-    const screen = surface === "browser" ? "tab" : "desktop";
-    return Object.values(log.state().cards).some((item) => {
-      if (item.status !== "open" || (screen === "tab" && item.botId !== botId)) return false;
-      if (item.card.type === "blocked") return !!item.card.approvalId && item.card.screen === screen;
-      const manual = manualApproval(item);
-      return !!manual && (manual.screen ?? "tab") === screen && (manual.execution?.expiresAt ?? Infinity) > Date.now();
-    });
-  }
-
   return {
     browserHealth,
     async guard(botId: string, surface: unknown, wait: boolean, signal: AbortSignal) {
       if (surface !== "browser" && surface !== "computer") return new Response("Unknown screen", { status: 400 });
       let permit: ReturnType<Leases["holdScreen"]> | undefined;
-      const checkReview = () => {
-        if (manualReviewPending(botId, surface))
-          throw new Error("This screen is waiting for Kausthubh to review and complete the action.");
-      };
       try {
-        checkReview();
         permit = leases.holdScreen(surface === "computer" ? APPS : browserResource(botId), botId, signal);
         if (surface === "browser") {
           const health = await browserHealth(botId, await chromeFor(botId), permit);
           if (health.status !== "ready") throw new Error(health.reason);
         }
-        checkReview();
         permit.check();
         if (!wait) {
           permit.close();
@@ -94,14 +77,7 @@ export function createScreenTools(
                 held.close();
               };
               const onAbort = () => revoke((held.signal.reason as Error)?.message ?? "The screen lease ended.");
-              const unsubscribe = log.subscribe((event) => {
-                if (event.type === "item.added" && event.item.kind === "card" && manualReviewPending(botId, surface))
-                  revoke("This screen is waiting for Kausthubh to review and complete the action.");
-              });
-              detach = () => {
-                unsubscribe();
-                held.signal.removeEventListener("abort", onAbort);
-              };
+              detach = () => held.signal.removeEventListener("abort", onAbort);
               send({ ok: true });
               held.signal.addEventListener("abort", onAbort, { once: true });
             },
