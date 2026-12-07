@@ -1,10 +1,11 @@
 import { type Talk, talkText } from "@chitti/core/chat.logic";
 import type { Attachment } from "@chitti/core/protocol";
-import { isSkillName } from "@chitti/core/skillInvocation.logic";
+import { skillQuery } from "@chitti/core/skillMenu.logic";
 import { ArrowUp, FileText, Mic, Paperclip, Plus, Square, X } from "lucide-react";
 import { type ClipboardEvent, type KeyboardEvent, type Ref, useEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
 import { Bubble, Film, Grow } from "../../ui/bubbles";
+import { SkillMenu, useSkillOptions } from "./SkillMenu";
 
 type Recognition = {
   start(): void;
@@ -57,26 +58,18 @@ export function Composer({
   const [menu, setMenu] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending[]>(() => pendingDrafts.get(botId) ?? []);
-  const [skills, setSkills] = useState<string[]>([]);
+  const [activeSkill, setActiveSkill] = useState(0);
+  const [skillsDismissed, setSkillsDismissed] = useState<string | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const plusRef = useRef<HTMLButtonElement>(null);
-  const skillPrefix = text.slice(1);
-  const showSkills = text.startsWith("/") && (skillPrefix === "" || isSkillName(skillPrefix));
-  const suggestions = showSkills ? skills.filter((skill) => isSkillName(skill) && skill.startsWith(skillPrefix)) : [];
-  useEffect(() => {
-    if (!showSkills) {
-      setSkills([]);
-      return;
-    }
-    const controller = new AbortController();
-    fetch(`/api/bots/${botId}/skills`, { signal: controller.signal })
-      .then((response) => (response.ok ? response.json() : []))
-      .then((names: string[]) => {
-        if (!controller.signal.aborted) setSkills(names);
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, [botId, showSkills]);
+  const skillPrefix = skillsDismissed === text ? null : skillQuery(text);
+  const suggestions = useSkillOptions(botId, skillPrefix);
+  const skillMenuOpen = suggestions.length > 0;
+  const skillMenuId = `skills-${botId}`;
+  const pickSkill = (skill: string) => {
+    update(`/${skill} `);
+    area.current?.focus();
+  };
   useEffect(() => {
     if (!menu) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -114,6 +107,7 @@ export function Composer({
 
   const update = (value: string) => {
     setText(value);
+    setActiveSkill(0);
     drafts.set(botId, value);
     requestAnimationFrame(resize);
   };
@@ -139,6 +133,27 @@ export function Composer({
   };
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (skillMenuOpen && !e.nativeEvent.isComposing) {
+      const last = suggestions.length - 1;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setActiveSkill((i) => (e.key === "ArrowDown" ? (i >= last ? 0 : i + 1) : i <= 0 ? last : i - 1));
+        return;
+      }
+      if ((e.key === "Tab" || e.key === "Enter") && !e.shiftKey) {
+        const picked = suggestions[Math.min(activeSkill, last)];
+        if (picked && (e.key === "Tab" || `/${picked.name}` !== text)) {
+          e.preventDefault();
+          pickSkill(picked.name);
+          return;
+        }
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setSkillsDismissed(text);
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       send();
@@ -202,22 +217,15 @@ export function Composer({
   const showSend = text.trim().length > 0 || pending.length > 0;
   return (
     <div className="comp" ref={ref}>
-      {suggestions.length ? (
-        <ul aria-label="Skills">
-          {suggestions.map((skill) => (
-            <li key={skill}>
-              <button
-                type="button"
-                onClick={() => {
-                  update(`/${skill} `);
-                  area.current?.focus();
-                }}
-              >
-                /{skill}
-              </button>
-            </li>
-          ))}
-        </ul>
+      {skillMenuOpen ? (
+        <SkillMenu
+          id={skillMenuId}
+          options={suggestions}
+          query={skillPrefix ?? ""}
+          active={Math.min(activeSkill, suggestions.length - 1)}
+          onHover={setActiveSkill}
+          onPick={pickSkill}
+        />
       ) : null}
       {note ? <p className="compnote">{note}</p> : null}
       {pending.length ? (
@@ -284,6 +292,11 @@ export function Composer({
             value={text}
             placeholder={replying ? "Reply" : `Ask ${name}`}
             aria-label={`Message ${name}`}
+            aria-controls={skillMenuOpen ? skillMenuId : undefined}
+            aria-autocomplete={skillMenuOpen ? "list" : undefined}
+            aria-activedescendant={
+              skillMenuOpen ? `${skillMenuId}-${Math.min(activeSkill, suggestions.length - 1)}` : undefined
+            }
             onChange={(e) => update(e.target.value)}
             onKeyDown={onKey}
             onPaste={onPaste}

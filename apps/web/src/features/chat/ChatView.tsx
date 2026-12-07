@@ -22,6 +22,7 @@ import { Markdown } from "../../ui/Markdown";
 import { CallItem } from "../call/CallItem";
 import { CallFull, CallSaying, CallStrip, useCallHere, useCallSession } from "../call/CallLayer";
 import { calls } from "../call/callSession";
+import { MeetingStrip } from "../meeting/MeetingStrip";
 import { watch } from "../screen/screenStore";
 import { Card } from "./Cards";
 import { Composer } from "./Composer";
@@ -374,12 +375,16 @@ export function ChatView({
         <div className="callline">
           <CallStrip s={s} />
         </div>
+      ) : s.meeting ? (
+        <div className="callline">
+          <MeetingStrip s={s} />
+        </div>
       ) : null}
     </div>
   );
   return (
     <div
-      className={`${phone ? "pscreen" : "col"} bot-${s.bot.color}${replyTo ? " replying" : ""}${inCall ? " incall" : ""}`}
+      className={`${phone ? "pscreen" : "col"} bot-${s.bot.color}${replyTo ? " replying" : ""}${inCall ? " incall" : s.meeting ? " inmeeting" : ""}`}
     >
       {phone ? <div className="sbar-space" /> : null}
       {head}

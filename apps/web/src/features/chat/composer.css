@@ -1,0 +1,135 @@
+.cx .skillmenu {
+  max-width: 680px;
+  margin: 0 auto 10px;
+  padding-left: 54px;
+  animation: cx-skillmenu-in 160ms var(--out);
+}
+.cx .skillmenu .slist {
+  max-height: min(340px, 46vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border-radius: 22px 22px 8px 8px;
+  background: var(--field);
+  box-shadow: var(--pop);
+  scrollbar-width: thin;
+}
+.cx .skillmenu .sopt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 12px 6px 8px;
+  border-radius: 16px;
+  text-align: left;
+  color: var(--ink);
+  scroll-margin: 6px;
+}
+.cx .skillmenu .sopt[aria-selected="true"] {
+  background: var(--select);
+}
+.cx .skillmenu .stile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--bubble);
+  color: var(--ink2);
+  font: 600 16px / 1 var(--mono);
+}
+.cx .skillmenu .sopt[aria-selected="true"] .stile {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.cx .skillmenu .grow {
+  flex: 1;
+  min-width: 0;
+}
+.cx .skillmenu .grow > b {
+  display: block;
+  font: var(--t-label);
+  font-size: 14px;
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .skillmenu .grow > b:has(mark) {
+  color: var(--ink3);
+}
+.cx .skillmenu .grow > b mark {
+  background: none;
+  color: var(--ink);
+}
+.cx .skillmenu .grow > span {
+  display: block;
+  font: var(--t-meta);
+  color: var(--ink3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .skillmenu .skit {
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
+  font: var(--t-cap);
+  line-height: 22px;
+  color: var(--ink2);
+  background: var(--bubble);
+}
+.cx .skillmenu .slabel {
+  padding: 10px 12px 4px;
+  font: var(--t-cap);
+  color: var(--ink3);
+}
+.cx .skillmenu .slabel.split {
+  margin-top: 4px;
+  box-shadow: inset 0 1px 0 var(--line);
+}
+.cx .skillmenu .shint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 14px 0;
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .skillmenu kbd {
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 5px;
+  font: 500 11px / 18px var(--font);
+  text-align: center;
+  color: var(--ink2);
+  background: var(--bubble);
+}
+.cx.phone .skillmenu {
+  padding-left: 0;
+}
+.cx.phone .skillmenu .slist {
+  border-radius: 24px;
+  max-height: min(300px, 40vh);
+}
+.cx.phone .skillmenu .sopt {
+  min-height: 56px;
+}
+.cx.phone .skillmenu .shint {
+  display: none;
+}
+@keyframes cx-skillmenu-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx .skillmenu {
+    animation: none;
+  }
+}

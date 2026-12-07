@@ -1,0 +1,30 @@
+.cx .md a.pagelink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 12px 0 9px;
+  border-radius: 15px;
+  vertical-align: middle;
+  font: var(--t-label);
+  font-size: 14px;
+  text-decoration: none;
+  color: var(--ink);
+  background: var(--bubble-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.cx .md a.pagelink:hover {
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+.cx .md a.pagelink .i {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--ink3);
+}
+.cx .md a.pagelink span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

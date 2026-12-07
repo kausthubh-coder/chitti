@@ -43,6 +43,7 @@ import { Card } from "../../features/chat/Cards";
 import { Composer } from "../../features/chat/Composer";
 import { type BubbleRect, Message } from "../../features/chat/Message";
 import { Tapback } from "../../features/chat/Tapback";
+import { MEET_STRIP_HEIGHT, MeetingStrip } from "../../features/meeting/MeetingStrip";
 import { feel } from "../../lib/haptics";
 import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
 import { getClient, setChatOnScreen, useChitti, useNow } from "../../lib/store";
@@ -460,7 +461,9 @@ export default function Chat() {
   const doing = activity(s, streaming.length > 0);
   if (doing && s.turn && !streaming.length) out.push(<Typing key="typing" name={botName(s.bot)} />);
   if (inCall) out.push(<CallSaying key="saying" s={s} width={screen.width} />);
-  const headerSolid = insets.top + (inCall ? STRIP_TOP + STRIP_HEIGHT - 8 : barSpace + 86 + (doing ? 18 : 0));
+  const nameBlock = barSpace + 86 + (doing ? 18 : 0);
+  const meetSpace = s.meeting && !inCall ? MEET_STRIP_HEIGHT + 10 : 0;
+  const headerSolid = insets.top + (inCall ? STRIP_TOP + STRIP_HEIGHT - 8 : nameBlock + meetSpace);
   const headerHeight = headerSolid + FADE;
   const footerSolid = composerHeight + keyboard.height;
   const edgeOptics = {
@@ -506,7 +509,7 @@ export default function Chat() {
               scrollEventThrottle={64}
               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               contentContainerStyle={{
-                paddingTop: insets.top + (inCall ? STRIP_TOP + STRIP_HEIGHT + 12 : barSpace + 114),
+                paddingTop: insets.top + (inCall ? STRIP_TOP + STRIP_HEIGHT + 12 : barSpace + 114 + meetSpace),
                 paddingBottom: composerHeight + keyboard.height + FADE,
                 paddingHorizontal: 14,
                 gap: 6,
@@ -596,7 +599,11 @@ export default function Chat() {
               <Monitor size={20} color={c.ink} strokeWidth={1.75} />
             </Fab>
           </View>
-          {inCall ? <CallStrip s={s} top={insets.top + STRIP_TOP} /> : null}
+          {inCall ? (
+            <CallStrip s={s} top={insets.top + STRIP_TOP} />
+          ) : s.meeting ? (
+            <MeetingStrip s={s} top={insets.top + nameBlock + 4} />
+          ) : null}
           <GlassBackdrop
             target={blurTarget}
             {...edgeOptics}

@@ -1,5 +1,6 @@
 import { quoteOf, type Talk } from "@chitti/core/chat.logic";
 import type { Attachment } from "@chitti/core/protocol";
+import { skillQuery } from "@chitti/core/skillMenu.logic";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { ArrowUp, Plus, Square, X } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
@@ -13,6 +14,7 @@ import { MSG_FONTS, TYPE, useBubbles, useTheme } from "../../lib/theme";
 import { GlassSheen, LiquidFill, useGlassPress } from "../../ui/Glass";
 import { Fab, T, useFloat } from "../../ui/kit";
 import { SoapFace } from "../../ui/soap/SoapFilm";
+import { SkillMenu, useSkillOptions } from "./SkillMenu";
 import { attachmentUpload } from "./upload.logic";
 
 const drafts = new Map<string, string>();
@@ -48,6 +50,8 @@ export function Composer({
   const [pending, setPending] = useState<Pending[]>(() => pendingDrafts.get(botId) ?? []);
   const [note, setNote] = useState<string | null>(null);
   const input = useRef<TextInput>(null);
+  const skillPrefix = skillQuery(text);
+  const skills = useSkillOptions(botId, skillPrefix);
   useEffect(() => {
     if (replying) input.current?.focus();
   }, [replying]);
@@ -119,6 +123,16 @@ export function Composer({
           paddingBottom: insets.bottom + 12,
         }}
       >
+        {skills.length ? (
+          <SkillMenu
+            options={skills}
+            query={skillPrefix ?? ""}
+            onPick={(skill) => {
+              update(`/${skill} `);
+              input.current?.focus();
+            }}
+          />
+        ) : null}
         {replying ? (
           <View style={{ width: "100%", paddingLeft: 56 }}>
             <View
