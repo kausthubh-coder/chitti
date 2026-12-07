@@ -11,14 +11,7 @@ import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
 import { Bubble } from "../../ui/bubbles";
 import { RuleSeg } from "./RuleSeg";
-import {
-  checkAccount,
-  connectKriyan,
-  reconnectAccount,
-  refreshConnections,
-  removeAccount,
-  signInTab,
-} from "./useConnections";
+import { checkAccount, connectKriyan, reconnectAccount, removeAccount, signInTab } from "./useConnections";
 
 const GROUPS: ToolGroup[] = ["read", "write", "send", "delete"];
 
@@ -134,7 +127,6 @@ function NewToken({ row, onDone }: { row: AccountRow; onDone: () => void }) {
     setBusy(false);
     setToken("");
     if (result.connected) {
-      refreshConnections();
       onDone();
     } else setNote(result.error ?? "That didn't work. Try again.");
   };
@@ -188,12 +180,10 @@ function AccountDetail({
     const result = await checkAccount(app.key, account.name);
     setChecking(false);
     if ("error" in result) setNote(result.error);
-    refreshConnections();
   };
   const remove = async () => {
     const failed = await removeAccount(app.key, account.name);
     if (failed) setNote(failed);
-    else refreshConnections();
     setConfirming(false);
   };
   return (

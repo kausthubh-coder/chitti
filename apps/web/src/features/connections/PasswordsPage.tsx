@@ -21,8 +21,6 @@ import { RuleSeg } from "./RuleSeg";
 import {
   addLogin,
   forgetPasskey,
-  refreshConnections,
-  refreshSignIns,
   type SignInsView,
   signOutBot,
   useConnections,
@@ -92,7 +90,7 @@ function LoginDetail({ login }: { login: VaultLogin }) {
   );
 }
 
-function SessionDetail({ session, onDone }: { session: SignInsView["sessions"][number]; onDone: () => void }) {
+function SessionDetail({ session }: { session: SignInsView["sessions"][number] }) {
   const { state } = useChitti();
   const now = useNow();
   const [busy, setBusy] = useState<string | null>(null);
@@ -103,7 +101,6 @@ function SessionDetail({ session, onDone }: { session: SignInsView["sessions"][n
     const failed = await signOutBot(botId, session.site);
     setBusy(null);
     if (failed) setError(failed);
-    else onDone();
   };
   return (
     <div className="detail">
@@ -140,15 +137,7 @@ function SessionDetail({ session, onDone }: { session: SignInsView["sessions"][n
   );
 }
 
-function PasskeyDetail({
-  site,
-  passkeys,
-  onDone,
-}: {
-  site: string;
-  passkeys: SignInsView["passkeys"];
-  onDone: () => void;
-}) {
+function PasskeyDetail({ site, passkeys }: { site: string; passkeys: SignInsView["passkeys"] }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const remove = async (rpId: string, credentialId: string) => {
@@ -157,7 +146,6 @@ function PasskeyDetail({
     const failed = await forgetPasskey(rpId, credentialId);
     setBusy(null);
     if (failed) setError(failed);
-    else onDone();
   };
   return (
     <div className="detail">
@@ -381,7 +369,7 @@ export function PasswordsPage({ phone }: { phone: boolean }) {
                     </span>
                   </button>
                 </div>
-                {expanded ? <SessionDetail session={session} onDone={refreshSignIns} /> : null}
+                {expanded ? <SessionDetail session={session} /> : null}
               </div>
             );
           })}
@@ -425,7 +413,7 @@ export function PasswordsPage({ phone }: { phone: boolean }) {
                     </span>
                   </button>
                 </div>
-                {expanded ? <PasskeyDetail site={site} passkeys={keys} onDone={refreshSignIns} /> : null}
+                {expanded ? <PasskeyDetail site={site} passkeys={keys} /> : null}
               </div>
             );
           })}
@@ -540,7 +528,6 @@ export function PasswordsPage({ phone }: { phone: boolean }) {
           onSaved={() => {
             setAdding(false);
             setQuery("");
-            refreshConnections();
           }}
         />
       ) : null}

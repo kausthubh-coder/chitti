@@ -21,12 +21,14 @@ import {
   serverKey,
 } from "./catalog.logic.ts";
 import type { Connection, Executor } from "./executor.ts";
+import { mergeHealth } from "./health.logic.ts";
 import { reconnectCloses, recordHealth } from "./health.ts";
 
 type ConnectionServices = Pick<
   Chitti,
   "executor" | "kriyanAuth" | "logins" | "githubTokens" | "githubIdentity" | "log" | "dispatch"
->;
+> &
+  Partial<Pick<Chitti, "viewsChanged">>;
 
 const cache = new WeakMap<ConnectionServices, { at: number; value: ReturnType<typeof build> }>();
 const changes = new WeakMap<ConnectionServices, Promise<unknown>>();
@@ -38,11 +40,16 @@ const SERVER_ADDRESS = "Paste the server's https address, like https://mcp.examp
 const TOKEN_REQUIRED = "That server doesn't let apps sign in on their own. Add it with a token.";
 const ACCOUNT_GONE = "That account is gone. Add it again from Connections.";
 
+export function invalidateConnections(chitti: ConnectionServices) {
+  cache.delete(chitti);
+  if (!changes.has(chitti)) chitti.viewsChanged?.("connections");
+}
+
 function change<T>(chitti: ConnectionServices, run: () => Promise<T>): Promise<T> {
   const pending = (changes.get(chitti) ?? Promise.resolve()).then(run);
   const done = pending.finally(() => {
-    cache.delete(chitti);
     if (changes.get(chitti) === done) changes.delete(chitti);
+    invalidateConnections(chitti);
   });
   changes.set(chitti, done);
   return done;
@@ -72,12 +79,27 @@ async function checkedConnection(executor: Executor, connection: Connection, ifS
   }
 }
 
-async function buildAccounts(executor: Executor) {
+async function buildAccounts(chitti: ConnectionServices, executor: Executor) {
+  let refreshed = false;
   const [{ integrations, connections }, tools] = await Promise.all([
     inventory(executor).then(async ({ integrations, connections }) => ({
       integrations,
       connections: await Promise.all(
-        connections.map((connection) => checkedConnection(executor, connection, 6 * 3600_000)),
+        connections.map(async (connection) => {
+          const checked = await checkedConnection(executor, connection, 6 * 3600_000);
+          const app = appKeyFor(connection.integration);
+          const label = integrations.find(({ slug }) => slug === connection.integration)?.name ?? app;
+          const record = chitti.log.state().accountHealth[`${app}/${connection.name}`];
+          const before = mergeHealth(label, connection.lastHealth, record);
+          const after = mergeHealth(label, checked.lastHealth, record);
+          if (
+            before.health !== after.health ||
+            before.checkedAt !== after.checkedAt ||
+            before.problem !== after.problem
+          )
+            refreshed = true;
+          return checked;
+        }),
       ),
     })),
     executor.tools(),
@@ -97,12 +119,13 @@ async function buildAccounts(executor: Executor) {
     examples[t.integration] = byGroup;
   }
   const counts = Object.fromEntries(Object.entries(names).map(([key, names]) => [key, names.size]));
+  if (refreshed) chitti.viewsChanged?.("connections");
   return { integrations, connections, counts, examples, executorError: null };
 }
 
 async function build(chitti: ConnectionServices) {
   const accounts = chitti.executor
-    ? buildAccounts(chitti.executor).catch(() =>
+    ? buildAccounts(chitti, chitti.executor).catch(() =>
         emptyAccounts("Chitti couldn't load the connected accounts. Try again."),
       )
     : emptyAccounts(MISSING_EXECUTOR);
@@ -430,6 +453,7 @@ export async function addLogin(chitti: ConnectionServices, request: NewLogin) {
   const saved = await chitti.logins.source.save(host, request).catch(() => null);
   if (!saved) return { ok: false as const, error: "1Password didn't save it. Try again." };
   if (!saved.created) return { ok: false as const, error: `A login for ${host} is already in the agent vault.` };
-  cache.delete(chitti);
+  invalidateConnections(chitti);
+  chitti.viewsChanged?.("signIns");
   return { ok: true as const, host, id: saved.id };
 }

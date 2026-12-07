@@ -13,7 +13,7 @@ import {
   useConnectionsView,
 } from "../features/connections/connectionsApi";
 import { Sheet } from "../features/sheet/Sheet";
-import { refreshApi, useChitti } from "../lib/store";
+import { useChitti } from "../lib/store";
 import { TYPE, useTheme } from "../lib/theme";
 import { Brand } from "../ui/Brand";
 import { Button, Divider, Panel, Section, T } from "../ui/kit";
@@ -339,15 +339,6 @@ export default function AddConnection() {
   const [step, setStep] = useState<Step>({ name: "pick" });
   useEffect(() => {
     if (step.name !== "waiting") return;
-    const sub = AppState.addEventListener("change", (s) => s === "active" && refreshApi());
-    const t = setInterval(refreshApi, 4_000);
-    return () => {
-      sub.remove();
-      clearInterval(t);
-    };
-  }, [step.name]);
-  useEffect(() => {
-    if (step.name !== "waiting") return;
     const key = targetKey(step.target);
     const found = apps.find((a) => a.key === key)?.accounts.find((a) => a.name === step.account);
     if (found?.health === "working") setStep({ name: "done", key, account: step.account });
@@ -403,7 +394,6 @@ export default function AddConnection() {
           taken={apps.find((a) => a.key === targetKey(step.target))?.accounts.map((a) => a.name) ?? []}
           onStarted={(account) => setStep({ name: "waiting", target: step.target, account })}
           onConnected={(account) => {
-            refreshApi();
             setStep({ name: "done", key: targetKey(step.target), account });
           }}
         />

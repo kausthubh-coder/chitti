@@ -3,14 +3,13 @@ import type { z } from "zod";
 import type { Chitti } from "../app.ts";
 import { siteOf } from "./hosts.logic.ts";
 import type { StoredCredential } from "./passkeys.ts";
-import { signedInSites } from "./sessions.logic.ts";
 
-export async function signInsView(chitti: Pick<Chitti, "log" | "browsers" | "logins">) {
-  const now = Date.now();
+export async function signInsView(chitti: Pick<Chitti, "log" | "siteSessions" | "logins">) {
   const bySite = new Map<string, { botId: string; expiresAt: number | null }[]>();
-  for (const botId of Object.keys(chitti.log.state().bots)) {
-    const cookies = await chitti.browsers.cookies(botId).catch(() => []);
-    for (const { site, expiresAt } of signedInSites(cookies, now))
+  const bots = Object.keys(chitti.log.state().bots);
+  const sites = await Promise.all(bots.map((botId) => chitti.siteSessions.read(botId)));
+  for (const [index, botId] of bots.entries()) {
+    for (const { site, expiresAt } of sites[index]!)
       bySite.set(site, [...(bySite.get(site) ?? []), { botId, expiresAt }]);
   }
   const stored: Record<string, StoredCredential[]> = chitti.logins

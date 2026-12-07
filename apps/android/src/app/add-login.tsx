@@ -3,7 +3,7 @@ import { Eye, EyeOff, X } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { AppState, Pressable, TextInput, View } from "react-native";
 import { Sheet } from "../features/sheet/Sheet";
-import { postPrivate, refreshApi } from "../lib/store";
+import { postPrivate } from "../lib/store";
 import { TYPE, useTheme } from "../lib/theme";
 import { Button, T } from "../ui/kit";
 
@@ -42,7 +42,6 @@ export default function AddLogin() {
     setBusy(false);
     if (failed) setError(failed);
     else {
-      refreshApi();
       router.back();
     }
   };

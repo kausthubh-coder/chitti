@@ -1,5 +1,19 @@
 import { Database } from "bun:sqlite";
-import { existsSync } from "node:fs";
+import { existsSync, watch } from "node:fs";
+import { basename, dirname } from "node:path";
+
+export function watchT3Usage(path: string, changed: () => void) {
+  const file = basename(path);
+  try {
+    const watcher = watch(dirname(path), { persistent: false }, (_, name) => {
+      if (name === file || name === `${file}-wal`) changed();
+    });
+    watcher.on("error", () => watcher.close());
+    return () => watcher.close();
+  } catch {
+    return () => {};
+  }
+}
 
 export type T3Turn = { start: number; end: number; tokens: number };
 

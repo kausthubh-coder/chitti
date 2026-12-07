@@ -1,6 +1,6 @@
 import type { ConnectionAccount, ConnectionsView, ConnectResult, ServerProbe, SignInKind } from "@chitti/core/protocol";
 import { Linking } from "react-native";
-import { fetchChitti, refreshApi, useApi } from "../../lib/store";
+import { fetchChitti, useApi } from "../../lib/store";
 
 const UNREACHABLE = "Couldn't reach the Mac. Try again.";
 
@@ -20,12 +20,11 @@ const post = <T>(path: string, body: unknown, fallback: T) =>
 const accountPath = (app: string, name: string) =>
   `/api/connections/accounts/${encodeURIComponent(app)}/${encodeURIComponent(name)}`;
 
-export const useConnectionsView = () => useApi<ConnectionsView>("/api/connections", 15_000);
+export const useConnectionsView = () => useApi<ConnectionsView>("/api/connections");
 
 export async function openSignIn(start: Promise<ConnectResult>): Promise<ConnectResult> {
   const result = await start;
   if (result.url) await Linking.openURL(result.url);
-  if (result.connected) refreshApi();
   return result;
 }
 

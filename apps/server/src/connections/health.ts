@@ -45,8 +45,15 @@ export function reconnectCloses(state: AppState, app: string, account: string): 
   );
 }
 
-export async function checkAccounts(log: EventLog, executor: Executor, newId: () => string, ifStaleMs: number) {
+export async function checkAccounts(
+  log: EventLog,
+  executor: Executor,
+  newId: () => string,
+  ifStaleMs: number,
+  changed?: () => void,
+) {
   const [integrations, connections] = await Promise.all([executor.integrations(), executor.connections()]);
+  let refreshed = false;
   for (const connection of connections) {
     const integration = integrations.find((entry) => entry.slug === connection.integration);
     if (connection.owner !== "org" || !integration) continue;
@@ -55,13 +62,19 @@ export async function checkAccounts(log: EventLog, executor: Executor, newId: ()
     const app = appKeyFor(connection.integration);
     const record = log.state().accountHealth[`${app}/${connection.name}`];
     const merged = mergeHealth(integration.name, verdict, record);
-    if (merged.checkedAt === null || merged.health === record?.health) continue;
+    if (merged.checkedAt === null) continue;
+    if (merged.health === record?.health) {
+      const before = mergeHealth(integration.name, connection.lastHealth, record);
+      if (merged.checkedAt !== before.checkedAt || merged.problem !== before.problem) refreshed = true;
+      continue;
+    }
     recordHealth(log, newId, app, connection.name, {
       health: merged.health,
       problem: merged.problem,
       at: merged.checkedAt,
     });
   }
+  if (refreshed) changed?.();
 }
 
 export function watchAccounts(
@@ -69,12 +82,13 @@ export function watchAccounts(
   executor: Executor,
   newId: () => string,
   report: (line: string) => void,
+  changed: () => void,
   everyMs = ACCOUNT_WATCH_MS,
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   const sweep = async () => {
-    await checkAccounts(log, executor, newId, everyMs / 2).catch(() => report("account check failed"));
+    await checkAccounts(log, executor, newId, everyMs / 2, changed).catch(() => report("account check failed"));
     if (!stopped) timer = setTimeout(sweep, everyMs);
   };
   timer = setTimeout(sweep, 60_000);

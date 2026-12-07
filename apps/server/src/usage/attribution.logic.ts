@@ -64,9 +64,3 @@ export function attribute(samples: readonly Sample[], activity: readonly Activit
   }
   return share;
 }
-
-export function pace(resetsAt: number | null, windowMins: number, now: number) {
-  if (!resetsAt) return null;
-  const length = windowMins * 60_000;
-  return Math.min(1, Math.max(0, 1 - (resetsAt - now) / length));
-}
