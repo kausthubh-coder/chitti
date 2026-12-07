@@ -157,10 +157,14 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     FROM (${approvalDecisions}) WHERE decidedAt > ?
   `);
 
+  db.run("CREATE TABLE IF NOT EXISTS notice_ledger (slot INTEGER PRIMARY KEY CHECK (slot = 1), id TEXT NOT NULL)");
+  db.run("INSERT OR IGNORE INTO notice_ledger VALUES (1, ?)", [crypto.randomUUID()]);
+  const noticeLedgerId = db.query<{ id: string }, []>("SELECT id FROM notice_ledger WHERE slot = 1").get()!.id;
+
   const decode = (row: Row): ChittiEvent => ({ ...(JSON.parse(row.payload) as EventBody), seq: row.seq, at: row.at });
 
   let state: AppState = since.all(0).map(decode).reduce(applyEvent, emptyState());
-  const listeners = new Set<(event: ChittiEvent) => void>();
+  const listeners = new Set<(event: ChittiEvent, before: AppState, after: AppState) => void>();
 
   const write = db.transaction((bodies: EventBody[], commandId: string | null, stamps?: number[]) =>
     bodies.map((body, i) => {
@@ -178,16 +182,20 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     }),
   );
 
-  const outbox: ChittiEvent[] = [];
+  const outbox: { event: ChittiEvent; before: AppState; after: AppState }[] = [];
   let delivering = false;
 
   function publish(events: ChittiEvent[]) {
-    for (const event of events) state = applyEvent(state, event);
-    outbox.push(...events);
+    for (const event of events) {
+      const before = state;
+      state = applyEvent(state, event);
+      outbox.push({ event, before, after: state });
+    }
     if (delivering) return events;
     delivering = true;
     try {
-      for (let event = outbox.shift(); event; event = outbox.shift()) for (const listener of listeners) listener(event);
+      for (let frame = outbox.shift(); frame; frame = outbox.shift())
+        for (const listener of listeners) listener(frame.event, frame.before, frame.after);
     } finally {
       delivering = false;
     }
@@ -196,6 +204,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
 
   return {
     state: () => state,
+    noticeLedgerId,
     append: (...bodies: EventBody[]) => publish(write(bodies, null)),
     importHistory: (dated: { at: number; body: EventBody }[]) =>
       publish(
@@ -234,7 +243,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     webhookSeen: (id: string, delivery: string, body: string) =>
       Boolean(webhookDelivery.get(id, delivery) || webhookBody.get(id, body)),
     webhookCount: (routineId: string, after: number) => webhookCount.get(routineId, after)!.count,
-    subscribe(listener: (event: ChittiEvent) => void) {
+    subscribe(listener: (event: ChittiEvent, before: AppState, after: AppState) => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },

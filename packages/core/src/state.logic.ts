@@ -291,6 +291,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         type: item.card.type,
         card: item.card,
         postedSeq: event.seq,
+        postedAt: item.at,
         turnId: bot.turn?.id ?? null,
         waiter: item.waiter ?? legacyWaiter(item),
         heldBy: null,
@@ -708,7 +709,7 @@ export function openCard(s: BotState) {
   return null;
 }
 
-export function summarize(s: BotState): BotSummary {
+export function summarize(s: BotState, card = openCard(s)): BotSummary {
   if (s.call?.status === "live")
     return { id: s.bot.id, name: botName(s.bot), status: "work", line: "On a call", statusAt: s.call.at };
   if (s.call?.status === "ringing") {
@@ -722,7 +723,6 @@ export function summarize(s: BotState): BotSummary {
         statusAt: s.call.at,
       };
   }
-  const card = openCard(s);
   if (card) return { id: s.bot.id, name: botName(s.bot), status: "need", line: cardLine(card.card), statusAt: card.at };
   const last = [...s.items].reverse().find((i) => i.kind === "bot" || i.kind === "steps" || i.kind === "error");
   if (s.turn) {

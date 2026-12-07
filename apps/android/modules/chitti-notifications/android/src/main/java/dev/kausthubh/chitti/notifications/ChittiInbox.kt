@@ -23,6 +23,119 @@ class ChittiInbox(private val store: InboxStore) {
     }
   }
 
+  data class Notice(val key: String, val seq: Long, val op: String, val loud: Boolean, val data: Map<String, String>) {
+    companion object {
+      fun from(data: Map<String, String>): Notice? {
+        val key = data["key"] ?: return null
+        val seq = data["seq"]?.toLongOrNull() ?: return null
+        val op = data["op"]?.takeIf { it == "show" || it == "update" || it == "close" } ?: return null
+        return Notice(key, seq, op, op == "show" && data["loud"] == "true", data)
+      }
+    }
+  }
+
+  private fun noticeStore(ledger: String): InboxStore = object : InboxStore {
+    val prefix = "ledger:$ledger:"
+    override fun long(key: String) = store.long(prefix + key)
+    override fun string(key: String) = store.string(prefix + key)
+    override fun write(values: Map<String, Any?>) = store.write(values.mapKeys { prefix + it.key })
+    override fun keys() = store.keys().filter { it.startsWith(prefix) }.mapTo(mutableSetOf()) { it.removePrefix(prefix) }
+  }
+
+  @Synchronized
+  fun fromActiveLedger(ledger: String?): Boolean {
+    if (ledger == null) return false
+    val active = store.string("noticeLedger")
+    if (active == null) store.write(mapOf("noticeLedger" to ledger))
+    return active == null || active == ledger
+  }
+
+  @Synchronized
+  fun notice(notice: Notice, apply: (Notice) -> Unit) {
+    val ledger = notice.data["ledger_id"] ?: return
+    if (fromActiveLedger(ledger)) acceptNotice(noticeStore(ledger), notice, syncing = false, restoring = false, apply)
+  }
+
+  private fun acceptNotice(
+    notices: InboxStore,
+    notice: Notice,
+    syncing: Boolean,
+    restoring: Boolean,
+    apply: (Notice) -> Unit,
+  ) {
+    val (key, seq, op) = notice
+    val isCard = key.startsWith("card:")
+    val newestKey = "newest:$key"
+    val onTrayKey = "open:$key"
+    val newest = notices.long(newestKey)
+    if (seq < newest || seq == newest && !restoring && (seq > 0 || newestKey in notices.keys())) return
+    if (isCard && !syncing && seq <= notices.long("noticeAsOf")) return
+    if (key.startsWith("reminder:")) {
+      val card = "card:" + key.removePrefix("reminder:")
+      val open = notices.string("open:$card")
+      if (open == "closed" || open == null && seq <= notices.long("noticeAsOf") || notices.string("dismissed:$card") != null)
+        return
+      val previous = notices.long("newest:$card")
+      if (seq > previous) notices.write(mapOf("newest:$card" to seq, "open:$card" to "open"))
+    }
+    notices.write(
+      if (isCard) mapOf(newestKey to seq, onTrayKey to if (op == "close") "closed" else "open")
+      else mapOf(newestKey to seq)
+    )
+    if (isCard && op != "close" && notices.string("dismissed:$key") != null) return
+    apply(if (syncing) notice.copy(loud = false) else notice)
+  }
+
+  @Synchronized
+  fun sync(
+    ledger: String,
+    asOf: Long,
+    latest: List<Notice>,
+    resetTray: () -> Unit,
+    apply: (Notice) -> Unit,
+  ) {
+    val active = store.string("noticeLedger")
+    val switching = active != null && active != ledger
+    val notices = noticeStore(ledger)
+    if (asOf < notices.long("noticeAsOf")) return
+    if (switching) resetTray()
+    store.write(mapOf("noticeLedger" to ledger))
+    notices.write(mapOf("noticeAsOf" to asOf))
+    val keys = latest.mapTo(mutableSetOf()) { it.key }
+    val knownCards = notices.keys().filter { it.startsWith("open:card:") }.map { it.removePrefix("open:") }
+    for (key in knownCards) {
+      if (key in keys || notices.long("newest:$key") > asOf) continue
+      if (notices.string("open:$key") == "open")
+        apply(Notice(key, asOf, "close", false, mapOf("item_id" to key.removePrefix("card:"))))
+      notices.write(mapOf(
+        "newest:$key" to null, "open:$key" to null,
+        "newest:reminder:${key.removePrefix("card:")}" to null, "dismissed:$key" to null,
+      ))
+    }
+    for (notice in latest) acceptNotice(notices, notice, syncing = true, restoring = switching, apply)
+  }
+
+  @Synchronized
+  fun dismissCard(itemId: String, cancel: () -> Unit) {
+    store.string("noticeLedger")?.let {
+      noticeStore(it).write(mapOf("dismissed:card:$itemId" to "dismissed"))
+    }
+    cancel()
+  }
+
+  @Synchronized
+  fun whileCardOpen(itemId: String, refresh: () -> Unit) {
+    val ledger = store.string("noticeLedger") ?: return
+    val notices = noticeStore(ledger)
+    if (notices.string("open:card:$itemId") == "open" && notices.string("dismissed:card:$itemId") == null) refresh()
+  }
+
+  @Synchronized
+  fun whileNoticeCurrent(key: String, seq: Long?, refresh: () -> Unit) {
+    val ledger = store.string("noticeLedger") ?: return
+    if (seq != null && noticeStore(ledger).long("newest:$key") == seq) refresh()
+  }
+
   private val locks = ConcurrentHashMap<String, Any>()
 
   private fun <T> locked(botId: String, block: () -> T): T = synchronized(locks.getOrPut(botId) { Any() }) { block() }

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { connect, type Socket as TcpSocket } from "node:net";
 import { join, normalize } from "node:path";
 import { displayedAnswer } from "@chitti/core/cards.logic";
+import { latestNotices } from "@chitti/core/notices.logic";
 import { messageNotice } from "@chitti/core/notify.logic";
 import {
   AddAccountRequest,
@@ -17,6 +18,7 @@ import {
   ForgetPasskeyRequest,
   NATIVE_DEVICE_HEADER,
   NewLogin,
+  noticeData,
   PhoneResult,
   PhoneSignals,
   ProbeServerRequest,
@@ -223,6 +225,7 @@ export function startHttp(opts: {
           events: missed.map((event) => (parsed.cardLedger ? event : legacyClose(event))),
           ...capability,
         });
+      if (parsed.notices) send(ws, latestNotices(state, chitti.log.noticeLedgerId));
       if (ws.data.ready) return;
       ws.data.ready = true;
       let last = state.seq;
@@ -246,7 +249,11 @@ export function startHttp(opts: {
         chitti.onLive((live) => send(ws, { type: "live", live })),
         chitti.onCaption((caption) => send(ws, { type: "caption", caption })),
         chitti.phone.onWake(() => send(ws, { type: "phone" })),
-        chitti.presence.onNotify((data) => send(ws, { type: "notify", data })),
+        chitti.presence.onNotify((notice, deviceId) => {
+          if (deviceId && parsed.notices?.deviceId !== deviceId) return;
+          if (parsed.notices) send(ws, { type: "notice", notice });
+          else if (notice.kind === "message") send(ws, { type: "notify", data: noticeData(notice) });
+        }),
       );
       return;
     }

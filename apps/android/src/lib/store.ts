@@ -1,15 +1,16 @@
 import { type ChittiClient, type ClientSocket, createClient } from "@chitti/core/client";
+import { noticeData } from "@chitti/core/protocol";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { ChittiNotifications, type EnrolResult } from "../../modules/chitti-notifications";
+import { notificationDeviceId } from "../features/notifications/notifications";
 import { serverOrigin } from "./deviceSession.logic";
 import { fetchFrom, openDeviceSocket } from "./deviceTransport";
 import { enrollmentServer, savedServer, saveServer, wsUrl } from "./server";
 
 let server = savedServer();
 const onPhone = () => ChittiNotifications?.phonePull();
-const onNotify = (data: Record<string, string>) => ChittiNotifications?.showMessage(data);
 const visible = () => AppState.currentState === "active";
 const timing = { client: "android" as const };
 function needsEnrolment(base: string | null) {
@@ -27,7 +28,9 @@ function clientFor(base: string | null): ChittiClient {
       : {}),
     newId: randomUUID,
     onPhone,
-    onNotify,
+    noticeDeviceId: base ? notificationDeviceId(base) : undefined,
+    onNotice: (notice) => ChittiNotifications?.receiveNotice(noticeData(notice)),
+    onNotices: ({ ledgerId, asOf, latest }) => ChittiNotifications?.syncNotices(ledgerId, asOf, latest.map(noticeData)),
     visible,
     timing,
   });

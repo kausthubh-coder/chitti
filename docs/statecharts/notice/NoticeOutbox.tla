@@ -1,6 +1,6 @@
 ---- MODULE NoticeOutbox ----
-\* The numbered notice outbox (docs/design/card-ledger.md, stage 4): one card that needs him and the phone's
-\* live notification. The server alone decides notices: notices(prev, next, presence) turns each event into
+\* The numbered notice outbox (docs/design/card-ledger.md, stages 5 and 6): one card that needs him and the phone's
+\* live notification. The server alone decides notices: notices(prev, next, event, presence) turns each event into
 \* {key, seq, op}, where seq is the event's log seq. Every notice goes out twice, over FCM and over the app's
 \* WebSocket, and either copy can arrive in any order, twice, or never. The phone (ChittiInbox generalised to
 \* every key, SharedPreferences) keeps the newest seq per key and acts only on a newer notice. When the socket
@@ -94,21 +94,18 @@ SocketDrops ==
   /\ sock' = {}
   /\ UNCHANGED <<card, watching, watchedAtPost, outbox, fcm, newest, trayCard, trayLive, buzzes, heardClose, heardCalm, swiped>>
 
-Latest(k) == {n \in outbox : n.key = k /\ \A m \in outbox : m.key = k => m.seq <= n.seq}
-
-\* hello after a reconnect: the server hands back the latest notice per key and the phone applies each
-\* silently, the card's first, then the live notification's.
+\* latestNotices uses the current card and live view. An absent card at asOf 2
+\* closes the key and fences older deliveries, even if the phone had never shown it.
 PhoneSyncs ==
-  /\ outbox # {}
-  /\ LET c == Latest("card")
-         l == Latest("live")
-         nc == IF c = {} THEN N("card", 0, "none") ELSE CHOOSE n \in c : TRUE
-         nl == CHOOSE n \in l : TRUE
+  /\ card # "none"
+  /\ LET asOf == IF card = "open" THEN 1 ELSE 2
+         nc == N("card", asOf, IF card = "open" THEN "show" ELSE "close")
+         nl == N("live", asOf, IF card = "open" THEN "need" ELSE "calm")
      IN /\ newest' = [k \in Keys |-> IF k = "card" THEN IF nc.seq > newest["card"] THEN nc.seq ELSE newest["card"]
                                      ELSE IF nl.seq > newest["live"] THEN nl.seq ELSE newest["live"]]
         /\ trayCard' = IF nc.seq > newest["card"] THEN IF nc.op = "show" THEN "alert" ELSE "none" ELSE trayCard
         /\ trayLive' = IF nl.seq > newest["live"] THEN nl.op ELSE trayLive
-        /\ Heard(c \cup l)
+        /\ Heard({nc, nl})
   /\ UNCHANGED <<card, watching, watchedAtPost, outbox, fcm, sock, buzzes, swiped>>
 
 YouSwipeAway ==

@@ -473,6 +473,7 @@ export type CardState = {
   type: Card["type"];
   card: Card;
   postedSeq: number;
+  postedAt?: number;
   turnId: string | null;
   waiter: CardWaiter;
   heldBy: string | null;
@@ -1390,12 +1391,36 @@ export const TimingReport = z.object({
 });
 export type TimingReport = z.infer<typeof TimingReport>;
 
+export const Notice = z.object({
+  key: z.string(),
+  seq: z.number().int().nonnegative(),
+  op: z.enum(["show", "update", "close"]),
+  kind: z.enum(["alert", "live", "message", "call"]),
+  loud: z.boolean(),
+  data: z.record(z.string(), z.string()),
+});
+export type Notice = z.infer<typeof Notice>;
+
+export function noticeData({ key, seq, op, loud, data }: Notice) {
+  return { ...data, key, seq: String(seq), op, loud: String(loud) };
+}
+
+export const NoticeMessage = z.object({ type: z.literal("notice"), notice: Notice });
+export const NoticesMessage = z.object({
+  type: z.literal("notices"),
+  ledgerId: z.string(),
+  asOf: z.number().int().nonnegative(),
+  latest: z.array(Notice),
+});
+export type NoticesMessage = z.infer<typeof NoticesMessage>;
+
 export const ClientMessage = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("hello"),
     after: z.number().int(),
     catchup: z.literal(true).optional(),
     cardLedger: z.literal(true).optional(),
+    notices: z.object({ deviceId: z.string().optional() }).optional(),
     timings: z.literal(true).optional(),
   }),
   z.object({ type: z.literal("command"), commandId: z.string().min(8), command: Command }),
@@ -1416,7 +1441,9 @@ export type ServerMessage =
   | { type: "receipt"; receipt: Receipt }
   | { type: "caption"; caption: Caption }
   | { type: "phone" }
-  | { type: "notify"; data: Record<string, string> };
+  | { type: "notify"; data: Record<string, string> }
+  | z.infer<typeof NoticeMessage>
+  | NoticesMessage;
 
 export type BotState = {
   bot: Bot;

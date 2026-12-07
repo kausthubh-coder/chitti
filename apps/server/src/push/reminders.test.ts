@@ -7,6 +7,7 @@ import { createCards } from "../cards/cards.ts";
 import { closeCard, postCard, restartCards } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import type { FcmSender } from "./fcm.ts";
+import { createPresence } from "./presence.ts";
 import { startPush } from "./push.ts";
 
 const HOUR = 60 * 60_000;
@@ -63,7 +64,8 @@ function rig(deliver: FcmSender["send"] = async () => "sent") {
       return deliver(token, data, collapse);
     },
   };
-  let push = startPush(log, sender);
+  const presence = createPresence();
+  let push = startPush(log, sender, undefined, presence);
   const stop = () => {
     push.stop();
     log.close();
@@ -78,6 +80,7 @@ function rig(deliver: FcmSender["send"] = async () => "sent") {
       return log;
     },
     alerts,
+    presence,
     register,
     post(id: string, card: Card, at = Date.now()) {
       postCard(log, "inbox", id, card, { kind: "message" }, at);
@@ -87,7 +90,7 @@ function rig(deliver: FcmSender["send"] = async () => "sent") {
       jest.advanceTimersByTime(downtime);
       log = openEventLog(path);
       restartCards(log);
-      push = startPush(log, sender);
+      push = startPush(log, sender, undefined, presence);
     },
   };
 }
@@ -113,7 +116,7 @@ test.each([question, review, blocked])(
     jest.advanceTimersByTime(1);
     expect(phone.alerts).toEqual([
       first!,
-      { token: "pixel", data: { ...first!.data, updated_at: String(alertedAt + HOUR) } },
+      { token: "pixel", data: { ...first!.data, key: "reminder:card", updated_at: String(alertedAt + HOUR) } },
     ]);
     jest.advanceTimersByTime(3 * HOUR);
     expect(phone.alerts).toHaveLength(2);
@@ -182,4 +185,14 @@ test("the reminder goes to the devices FCM accepted the first alert for, includi
       .map(({ token }) => token)
       .sort(),
   ).toEqual(["pixel", "tablet-new-token"]);
+});
+
+test("NoBuzzWhileWatching: the hour reminder stays quiet when he is on that chat", async () => {
+  const phone = rig();
+  phone.post("question", question);
+  await letPushFinish();
+  jest.advanceTimersByTime(HOUR - 1);
+  phone.presence.set({}, "inbox");
+  jest.advanceTimersByTime(1);
+  expect(phone.alerts.map(({ data }) => data.key)).toEqual(["card:question"]);
 });

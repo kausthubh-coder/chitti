@@ -46,10 +46,8 @@ type Native = {
   deviceRemoved(server: string): boolean;
   enrolDevice(server: string, code: string, name: string): Promise<EnrolResult>;
   deviceSession(enrollmentServer: string, rejected: string | null, server: string): Promise<string | null>;
-  showActivity(data: Record<string, string>): void;
-  showAlert(data: Record<string, string>): void;
-  cancelAlert(itemId: string): void;
-  showMessage(data: Record<string, string>): void;
+  receiveNotice(data: Record<string, string>): void;
+  syncNotices(ledgerId: string, asOf: number, latest: Record<string, string>[]): void;
   clear(): void;
   takeSharedText(): string | null;
   setBotOnScreen(botId: string | null): void;

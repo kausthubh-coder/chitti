@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { approvals, createClient } from "./client.ts";
-import { newAlerts } from "./notify.logic.ts";
 import { type AppState, type Bot, type ChittiEvent, ClientMessage, type EventBody } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 
@@ -154,61 +153,27 @@ test("a catch-up drops the streaming text of replies that finished while he was 
   client.close();
 });
 
-function phoneWatching(now: number) {
+test("Android requests a notice sync on hello and forwards notices separately from chat replay", () => {
   FakeSocket.all = [];
-  const client = createClient({ url: "ws://x/ws", socket: () => new FakeSocket(), retryMs: () => 0 });
-  const buzzed: string[] = [];
-  const told = new Set<string>();
-  client.subscribe(() => {
-    for (const card of newAlerts(client.getSnapshot().state, told, now)) {
-      told.add(card.id);
-      buzzed.push(card.id);
-    }
+  const received: unknown[] = [];
+  const client = createClient({
+    url: "ws://x/ws",
+    socket: () => new FakeSocket(),
+    noticeDeviceId: "pixel",
+    onNotice: (notice) => received.push(notice),
+    onNotices: (sync) => received.push(sync),
   });
-  const first = FakeSocket.all[0]!;
-  first.open();
-  first.receive({ type: "catchup", events: eventsFrom(1, [{ type: "bot.created", bot: writer }]) });
-  first.close();
-  const comeBack = async (missed: EventBody[]) => {
-    await new Promise((r) => setTimeout(r, 5));
-    const again = FakeSocket.all.at(-1)!;
-    again.open();
-    again.receive({ type: "catchup", events: eventsFrom(2, missed) });
-    client.close();
-    return buzzed;
-  };
-  return comeBack;
-}
-
-const tone = (at: number): EventBody => ({
-  type: "item.added",
-  item: {
-    kind: "card",
-    id: "c1",
-    botId: "writer",
-    at,
-    answer: null,
-    card: { type: "question", prompt: "Which tone?", options: [{ key: "a", label: "Warm" }] },
-  },
-});
-
-test("NoStaleAlert: a card posted and answered while he was away never buzzes the phone when the app catches up", async () => {
-  const comeBack = phoneWatching(100_000);
-  const missed = [
-    tone(90_000),
-    { type: "card.answered", botId: "writer", itemId: "c1", answer: { type: "option", key: "a" } },
-  ];
-  expect(await comeBack(missed as EventBody[])).toEqual([]);
-});
-
-test("NoStaleAlert: a card past its one-minute window never buzzes the phone when the app catches up", async () => {
-  const comeBack = phoneWatching(100_000);
-  expect(await comeBack([tone(100_000 - 61_000)])).toEqual([]);
-});
-
-test("FreshCardAlerts: a fresh card with a reply after it still buzzes the phone once when the app catches up", async () => {
-  const comeBack = phoneWatching(100_000);
-  expect(await comeBack([tone(95_000), say("b1", "bot", "Waiting on your pick.")])).toEqual(["c1"]);
+  const socket = FakeSocket.all[0]!;
+  socket.open();
+  expect(JSON.parse(socket.sent[0]!)).toMatchObject({ type: "hello", notices: { deviceId: "pixel" } });
+  socket.receive({ type: "catchup", events: eventsFrom(1, [{ type: "bot.created", bot: writer }]) });
+  expect(received).toEqual([]);
+  const sync = { type: "notices", ledgerId: "ledger", asOf: 1, latest: [] } as const;
+  const notice = { key: "card:c1", seq: 2, kind: "alert", op: "show", loud: true, data: {} } as const;
+  socket.receive({ ...sync, latest: [] });
+  socket.receive({ type: "notice", notice });
+  expect(received).toEqual([sync, notice]);
+  client.close();
 });
 
 test("the chat he has open is told to the Mac once, again after a reconnect, and cleared when he leaves it", async () => {

@@ -4,6 +4,8 @@ import type {
   ChittiEvent,
   Command,
   Live,
+  Notice,
+  NoticesMessage,
   Receipt,
   ServerMessage,
   TimingClient,
@@ -46,6 +48,9 @@ export type ClientOptions = {
   onSocketClose?: (code: number | undefined) => void;
   onPhone?: () => void;
   onNotify?: (data: Record<string, string>) => void;
+  onNotice?: (notice: Notice) => void;
+  onNotices?: (sync: NoticesMessage) => void;
+  noticeDeviceId?: string;
   renewMs?: number;
   visible?: () => boolean;
   timing?: { client: TimingClient; now?: () => number; openedAt?: number; appLifecycle?: false };
@@ -147,6 +152,7 @@ export function createClient(options: ClientOptions) {
         after: snapshot.state.seq,
         catchup: true,
         cardLedger: true,
+        ...(options.onNotices ? { notices: { deviceId: options.noticeDeviceId } } : {}),
         ...(options.timing ? { timings: true } : {}),
       }),
     );
@@ -214,6 +220,10 @@ export function createClient(options: ClientOptions) {
         set({ captions: { ...snapshot.captions, [callId]: { ...snapshot.captions[callId], [role]: text } } });
       } else if (message.type === "phone") {
         options.onPhone?.();
+      } else if (message.type === "notice") {
+        options.onNotice?.(message.notice);
+      } else if (message.type === "notices") {
+        options.onNotices?.(message);
       } else if (message.type === "notify") {
         options.onNotify?.(message.data);
       } else if (message.type === "receipt") {

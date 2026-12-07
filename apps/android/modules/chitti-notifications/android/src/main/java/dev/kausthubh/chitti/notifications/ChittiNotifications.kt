@@ -96,20 +96,56 @@ object ChittiNotifications {
   }
 
   fun receive(context: Context, data: Map<String, String>) {
-    channels(context)
-    when (data["chitti_kind"]) {
-      "alert" -> showAlert(context, data)
-      "routine-failed" -> data["item_id"]?.let { showRoutineFailure(context, it, data) }
-      "alert-closed" -> data["item_id"]?.let { cancelAlert(context, it) }
-      "message" -> showMessage(context, data)
-      "activity" -> showActivity(context, data)
-      "call" -> ChittiRing.show(context, data)
-      "phone" -> ChittiPhoneWorker.enqueue(context)
-      "call-answered" -> data["call_id"]?.let { ChittiRing.cancel(context, it) }
-      "call-ended" -> data["call_id"]?.let {
+    if (data["chitti_kind"] == "phone") {
+      ChittiPhoneWorker.enqueue(context)
+      return
+    }
+    val notice = ChittiInbox.Notice.from(data) ?: return
+    val inbox = inbox(context)
+    if (data["chitti_kind"] == "message") {
+      if (inbox.fromActiveLedger(data["ledger_id"])) showMessage(context, data)
+      return
+    }
+    inbox.notice(notice) { applyNotice(context, it) }
+  }
+
+  fun syncNotices(context: Context, ledgerId: String, asOf: Long, latest: List<Map<String, String>>) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    inbox(context).sync(
+      ledgerId, asOf, latest.mapNotNull { ChittiInbox.Notice.from(it) },
+      resetTray = {
+        for (shown in manager.activeNotifications)
+          if (shown.tag == ALERT_TAG) manager.cancel(ALERT_TAG, shown.id)
+        shownAlerts.keys.forEach(ChittiTextedCodes::forget)
+        shownAlerts.clear()
+        postActivity(context, emptyMap())
+      },
+    ) { applyNotice(context, it) }
+    val current = latest.mapNotNull { it["item_id"]?.hashCode() }.toSet()
+    for (shown in manager.activeNotifications) {
+      if (shown.tag == ALERT_TAG && !shown.notification.extras.containsKey(SEQ_EXTRA) && shown.id !in current)
+        manager.cancel(ALERT_TAG, shown.id)
+    }
+  }
+
+  private fun applyNotice(context: Context, notice: ChittiInbox.Notice) {
+    val data = notice.data
+    when {
+      notice.key.startsWith("card:") && notice.op == "close" ->
+        cancelAlert(context, notice.key.removePrefix("card:"))
+      notice.key == "live" -> postActivity(context, data)
+      notice.key.startsWith("card:") || notice.key.startsWith("reminder:") || notice.key.startsWith("routine:") ->
+        showAlert(context, notice)
+      data["chitti_kind"] == "call" -> {
+        channels(context)
+        ChittiRing.show(context, data)
+      }
+      data["chitti_kind"] == "call-answered" || data["chitti_kind"] == "call-ended" -> data["call_id"]?.let {
         ChittiRing.cancel(context, it)
-        ChittiCalls.endedRemotely(context, it)
-        if (data["status"] == "missed") ChittiRing.showMissed(context, data)
+        if (data["chitti_kind"] == "call-ended") {
+          ChittiCalls.endedRemotely(context, it)
+          if (data["status"] == "missed") ChittiRing.showMissed(context, data)
+        }
       }
     }
   }
@@ -127,29 +163,30 @@ object ChittiNotifications {
 
   private val shownAlerts = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
 
-  fun showAlert(context: Context, data: Map<String, String>) {
+  private fun alertIsShowing(context: Context, itemId: String) =
+    context.getSystemService(NotificationManager::class.java).activeNotifications
+      .any { it.tag == ALERT_TAG && it.id == itemId.hashCode() }
+
+  private fun showAlert(context: Context, notice: ChittiInbox.Notice) {
     channels(context)
+    val data = notice.data
     val botId = data["bot_id"] ?: return
     val itemId = data["item_id"] ?: return
-    if (appInForeground() && botOnScreen == botId) return
+    val routine = notice.key.startsWith("routine:")
+    if (!routine && onChat(botId)) return
     shownAlerts[itemId] = data
-    notify(context, ALERT_TAG, itemId.hashCode(), alertBuilder(context, data, null))
+    notify(context, ALERT_TAG, itemId.hashCode(), alertBuilder(context, data, null)
+      .setSilent(!notice.loud)
+      .setOnlyAlertOnce(notice.op == "update"))
     val picture = data["picture"]?.takeIf { it.isNotBlank() } ?: return
     val app = context.applicationContext
     Thread {
       val bitmap = fetchPicture(app, picture) ?: return@Thread
-      if (shownAlerts[itemId] !== data) return@Thread
-      notify(app, ALERT_TAG, itemId.hashCode(), alertBuilder(app, data, bitmap).setOnlyAlertOnce(true))
+      inbox(app).whileCardOpen(itemId) {
+        if (shownAlerts[itemId] === data && alertIsShowing(app, itemId))
+          notify(app, ALERT_TAG, itemId.hashCode(), alertBuilder(app, data, bitmap).setOnlyAlertOnce(true).setSilent(true))
+      }
     }.start()
-  }
-
-  @Synchronized
-  private fun showRoutineFailure(context: Context, id: String, data: Map<String, String>) {
-    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    val seen = prefs.getString("routine_failures", "").orEmpty().split(",").filter { it.isNotEmpty() }
-    if (id in seen) return
-    notify(context, ALERT_TAG, id.hashCode(), alertBuilder(context, data, null).setOnlyAlertOnce(true))
-    prefs.edit().putString("routine_failures", (seen + id).takeLast(100).joinToString(",")).apply()
   }
 
   private fun alertBuilder(context: Context, data: Map<String, String>, picture: Bitmap?): NotificationCompat.Builder {
@@ -173,6 +210,16 @@ object ChittiNotifications {
       .setAutoCancel(true)
       .setGroup("chitti-alerts")
       .setContentIntent(openIntent(context, data["path"] ?: "/b/$botId", code))
+    data["seq"]?.toLongOrNull()?.let { seq ->
+      builder.addExtras(android.os.Bundle().apply { putLong(SEQ_EXTRA, seq) })
+    }
+    if (data["chitti_kind"] == "alert") {
+      val dismiss = Intent(context, ChittiActionReceiver::class.java)
+        .setAction(ChittiActionReceiver.ACTION_CARD_DISMISSED)
+        .setData(Uri.parse("chitti-card-dismiss:///${Uri.encode(itemId)}"))
+        .putExtra("item_id", itemId)
+      builder.setDeleteIntent(PendingIntent.getBroadcast(context, code, dismiss, PendingIntent.FLAG_IMMUTABLE))
+    }
     addActions(context, builder, botId, itemId, data["actions"], code)
     return builder
   }
@@ -261,15 +308,25 @@ object ChittiNotifications {
   }
 
   private fun refresh(context: Context, itemId: String) {
-    shownAlerts[itemId]?.let { notify(context, ALERT_TAG, itemId.hashCode(), alertBuilder(context, it, null).setOnlyAlertOnce(true)) }
-    lastActivity?.takeIf { it["item_id"] == itemId }?.let { data -> handler.post { postActivity(context, data) } }
+    inbox(context).whileCardOpen(itemId) {
+      shownAlerts[itemId]?.takeIf { alertIsShowing(context, itemId) }?.let {
+        notify(context, ALERT_TAG, itemId.hashCode(), alertBuilder(context, it, null).setOnlyAlertOnce(true).setSilent(true))
+      }
+    }
+    handler.post {
+      inbox(context).whileNoticeCurrent("live", lastActivity?.get("seq")?.toLongOrNull()) {
+        lastActivity?.takeIf { it["item_id"] == itemId }?.let { postActivity(context, it) }
+      }
+    }
   }
 
   fun answerFailed(context: Context, itemId: String, why: String) {
-    val data = shownAlerts[itemId] ?: return
-    val next = data + ("body" to why) - "picture"
-    shownAlerts[itemId] = next
-    notify(context, ALERT_TAG, itemId.hashCode(), alertBuilder(context, next, null).setOnlyAlertOnce(true))
+    inbox(context).whileCardOpen(itemId) {
+      val data = shownAlerts[itemId]?.takeIf { alertIsShowing(context, itemId) } ?: return@whileCardOpen
+      val next = data + ("body" to why) - "picture"
+      shownAlerts[itemId] = next
+      notify(context, ALERT_TAG, itemId.hashCode(), alertBuilder(context, next, null).setOnlyAlertOnce(true).setSilent(true))
+    }
   }
 
   fun inbox(context: Context): ChittiInbox {
@@ -429,28 +486,16 @@ object ChittiNotifications {
     }
   }
 
-  fun cancelAlert(context: Context, itemId: String) {
+  fun dismissAlert(context: Context, itemId: String) =
+    inbox(context).dismissCard(itemId) { cancelAlert(context, itemId) }
+
+  private fun cancelAlert(context: Context, itemId: String) {
     shownAlerts.remove(itemId)
     ChittiTextedCodes.forget(itemId)
     NotificationManagerCompat.from(context).cancel(ALERT_TAG, itemId.hashCode())
   }
 
   private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-  @Volatile private var pendingActivity: Map<String, String>? = null
-  private const val ACTIVITY_SETTLE_MS = 700L
-
-  fun showActivity(context: Context, data: Map<String, String>) {
-    val first = pendingActivity == null
-    pendingActivity = data
-    if (!first) return
-    val app = context.applicationContext
-    handler.postDelayed({
-      val latest = pendingActivity
-      pendingActivity = null
-      if (latest != null) postActivity(app, latest)
-    }, ACTIVITY_SETTLE_MS)
-  }
-
   @Volatile private var lastActivity: Map<String, String>? = null
 
   private fun postActivity(context: Context, data: Map<String, String>) {

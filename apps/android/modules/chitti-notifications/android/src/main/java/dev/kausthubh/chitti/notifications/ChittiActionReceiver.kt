@@ -14,6 +14,7 @@ class ChittiActionReceiver : BroadcastReceiver() {
     const val ACTION_HANG_UP = "dev.kausthubh.chitti.HANG_UP"
     const val ACTION_REPLY = "dev.kausthubh.chitti.REPLY"
     const val REPLY_KEY = "reply"
+    const val ACTION_CARD_DISMISSED = "dev.kausthubh.chitti.CARD_DISMISSED"
     const val ACTION_DISMISSED = "dev.kausthubh.chitti.MESSAGE_DISMISSED"
   }
 
@@ -34,6 +35,10 @@ class ChittiActionReceiver : BroadcastReceiver() {
           pending.finish()
         }
       }.start()
+      return
+    }
+    if (intent.action == ACTION_CARD_DISMISSED) {
+      intent.getStringExtra("item_id")?.let { ChittiNotifications.dismissAlert(context.applicationContext, it) }
       return
     }
     if (intent.action == ACTION_DISMISSED) {
@@ -67,7 +72,7 @@ class ChittiActionReceiver : BroadcastReceiver() {
           ACTION_USE_CODE -> ChittiNotifications.sendCode(app, botId, itemId, intent.getStringExtra("code") ?: "")
           else -> return@Thread
         }
-        if (failed == null) ChittiNotifications.cancelAlert(app, itemId)
+        if (failed == null) ChittiNotifications.dismissAlert(app, itemId)
         else ChittiNotifications.answerFailed(app, itemId, failed)
       } finally {
         pending.finish()
