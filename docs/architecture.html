@@ -179,7 +179,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td><span class="st done">DONE</span></td><td>Opening the app after a bot worked shows the chat as it is now, in one redraw, instead of replaying every change. A card that closed while you were away no longer buzzes the phone. Not live yet.</td></tr>
 <tr><td><span class="st done">LIVE</span></td><td>All of the above is in production since 7 Nov: the server and web app run <code>afe04bb</code>, and Android 0.13.3 is out (these fixes didn't need a new app).</td></tr>
 <tr><td><span class="st note">BUILT</span></td><td>Signals: a new email or phone notification can wake a bot through a routine, and the bot stays quiet when it doesn't matter (section 13.1). Not live yet.</td></tr>
-<tr><td><span class="st need">NEEDS YOU</span></td><td>Reconnect both Gmail accounts in Executor: on 9 Nov every Google connection answered "requires reauthorization", so email signals can't run until then.</td></tr>
+<tr><td><span class="st need">NEEDS YOU</span></td><td>Reconnect the expired Google accounts on the Connections screen: on 9 Nov every Google connection answered "requires reauthorization", so email signals can't run until then.</td></tr>
 <tr><td><span class="st need">NEEDS YOU</span></td><td>Pick the chat font: Inter (now), Roboto, or a tighter Figtree.</td></tr>
 <tr><td><span class="st note">NEXT</span></td><td>Move Chitti to its own Mac user, so bots can't read the 1Password token or the password field (section 10).</td></tr>
 <tr><td><span class="st note">KNOWN</span></td><td>Not yet run with real models: <code>manage_chitti</code>, <code>react</code>, <code>reply</code>, limit fallbacks, a real Duo through <code>sign_in</code>, a Gmail send, calls while workers run.</td></tr>
@@ -733,6 +733,44 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 </div>
 <div class="warn"><b>Known limit.</b> The password is typed into the bot's own Chrome, which the bot also drives, and bots can read the 1Password token from the keychain. Moving Chitti to its own Mac user fixes both (status board).</div>
 <p class="change"><b>Change it:</b> <code>logins/loginTools.ts</code>, <code>logins/vault.ts</code>, <code>logins/hosts.logic.ts</code>, <code>packages/core/src/rules.logic.ts</code>, the Passwords page (web <code>features/connections/PasswordsPage.tsx</code>, Android <code>app/passwords.tsx</code>).</p>
+
+<h3 id="s10-1"><span class="n">10.1</span>Accounts and Connections</h3>
+<p class="what">Executor holds the account keys. Chitti is the only door: bots go through Chitti's MCP, and you add, check, reconnect and remove accounts on the Connections screen.</p>
+<div class="fig"><svg class="dia" viewBox="0 0 760 300" role="img" aria-labelledby="f-acct">
+<title id="f-acct">Bots and the Connections screen both reach Executor only through Chitti; Executor calls the provider</title>
+<defs><marker id="a10" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" style="fill:var(--ink3)"/></marker></defs>
+<rect x="20" y="20" width="200" height="58" rx="12" class="so"/><text x="120" y="44" text-anchor="middle" font-weight="600" font-size="14">Bot</text><text x="120" y="62" text-anchor="middle" class="m" font-size="12">account_tools, use_account</text>
+<rect x="20" y="200" width="200" height="58" rx="12" class="nd"/><text x="120" y="224" text-anchor="middle" font-weight="600" font-size="14">You, Connections screen</text><text x="120" y="242" text-anchor="middle" class="m" font-size="12">add, check, reconnect, remove</text>
+<path d="M220 49H290V110" class="ln" marker-end="url(#a10)"/>
+<path d="M220 229H290V170" class="ln" marker-end="url(#a10)"/>
+<rect x="250" y="112" width="250" height="58" rx="12" class="bx"/><text x="375" y="136" text-anchor="middle" font-weight="600" font-size="14">Chitti server</text><text x="375" y="154" text-anchor="middle" class="m" font-size="12">grants, rules, cards, health</text>
+<path d="M500 141H548" class="ln" marker-end="url(#a10)"/>
+<rect x="550" y="112" width="190" height="58" rx="12" class="bx"/><text x="645" y="136" text-anchor="middle" font-weight="600" font-size="14">Executor</text><text x="645" y="154" text-anchor="middle" class="m" font-size="12">keys, refresh, loopback</text>
+<path d="M645 170V208" class="ln" marker-end="url(#a10)"/>
+<rect x="560" y="210" width="170" height="46" rx="12" class="op"/><text x="645" y="238" text-anchor="middle" font-weight="600" font-size="14">Gmail, Cloudflare, …</text>
+<text x="375" y="290" text-anchor="middle" class="m" font-size="12">Tokens go from his secret field to Executor. They never reach a model, a log or an event.</text>
+</svg></div>
+<ol class="steps">
+<li>A bot calls <code>account_tools</code> to see the accounts it may use, then <code>use_account</code> with a tool's full address.</li>
+<li>Chitti checks the bot's grant and the app's rule. Ask posts a card and waits. Pay, send, post, submit and general-purpose code always ask.</li>
+<li>Chitti sends the call to Executor's <code>/api/executions</code> with its own key. Executor adds the account's credentials and calls the provider.</li>
+<li>Chitti records the outcome. A sign-in error marks the account Needs sign-in; another provider error marks it Failing; the next success marks it Working (event <code>account.health</code>).</li>
+</ol>
+<div class="wrap"><table>
+<thead><tr><th scope="col">On the Connections screen</th><th scope="col">Chitti does</th></tr></thead>
+<tbody>
+<tr><td>Add an app that signs in (Notion, Vercel, any MCP server that registers itself)</td><td>Adds the server to Executor, registers, opens the app's sign-in in a new tab. The callback comes back to Chitti.</td></tr>
+<tr><td>Add an app that takes a token (Cloudflare, GitHub, an MCP server without self-registration)</td><td>Adds the server with bearer auth, saves the pasted token as the account, checks it. A refused token saves nothing.</td></tr>
+<tr><td>Reconnect</td><td>Signs in again under the same account name, or checks a new token before it replaces the old one.</td></tr>
+<tr><td>Check</td><td>Asks Executor for a fresh health check and records it.</td></tr>
+<tr><td>Remove</td><td>Deletes the account in Executor, takes it from every bot that had it, drops a pasted server with no accounts left.</td></tr>
+</tbody></table></div>
+<ul class="rules">
+<li>Health is the newer of Executor's check (at most every 6 hours on page load) and Chitti's last call result.</li>
+<li>Executor's console is never linked. Everything he needs happens in Chitti.</li>
+<li><code>CHITTI_SEED=lab</code> uses a stand-in Executor in memory (<code>connections/labExecutor.ts</code>).</li>
+</ul>
+<p class="change"><b>Change it:</b> <code>connections/executor.ts</code> (the Executor adapter), <code>connections/view.ts</code> (the screen's data and actions), <code>connections/gatewayTools.ts</code> (bot tools), <code>connections/catalog.logic.ts</code> (known apps), <code>packages/core/src/connections.logic.ts</code>, the Connections page (web <code>features/connections/ConnectionsPage.tsx</code>, Android <code>app/(tabs)/connections.tsx</code>).</p>
 
 <!-- 11 -->
 <h2 id="s11"><span class="n">11</span>Memory</h2>
