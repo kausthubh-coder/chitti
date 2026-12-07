@@ -21,8 +21,9 @@ Settings (the gear at the bottom of the sidebar), then Connections. On the phone
 
 ## Gotchas
 
-- Executor runs as `box.executor` on 127.0.0.1:4788; its key is in `~/.chitti/secrets/executor.env`. No accounts are connected until Kausthubh signs in to each one, so every row says "Not connected yet" before that.
-- `bun run dev` reads Executor's key from `~/.chitti/secrets` unless `CHITTI_SECRETS` is set, so a worktree's Connect button writes to the real Executor. Before clicking Connect, run your own Executor with its own data folder and port (`EXECUTOR_DATA_DIR`, `PORT` in `apps/host-selfhost` of the Executor checkout at `~/box/jobs/executor/src/executor`, a bootstrap admin from `EXECUTOR_BOOTSTRAP_ADMIN_*`), sign in to it for a key, write `EXECUTOR_LOCAL_URL`, `EXECUTOR_URL` and `EXECUTOR_API_KEY` to `.chitti-dev/secrets/executor.env`, and start dev with `CHITTI_SECRETS=$PWD/.chitti-dev/secrets`.
+- With `CHITTI_SEED=lab`, Connections uses an in-memory stand-in for Executor. A token containing `bad` is refused, and OAuth sign-in completes immediately in the new tab.
+- The real Executor runs as `box.executor` on 127.0.0.1:4788. Its key is in `~/.chitti/secrets/executor.env`.
+- Outside lab mode, `bun run dev` reads Executor's key from `~/.chitti/secrets` unless `CHITTI_SECRETS` is set. Before clicking Connect in that mode, run your own Executor with its own data folder and port (`EXECUTOR_DATA_DIR`, `PORT` in `apps/host-selfhost` of the Executor checkout at `~/box/jobs/executor/src/executor`, a bootstrap admin from `EXECUTOR_BOOTSTRAP_ADMIN_*`), sign in to it for a key, write `EXECUTOR_LOCAL_URL`, `EXECUTOR_URL` and `EXECUTOR_API_KEY` to `.chitti-dev/secrets/executor.env`, and start dev with `CHITTI_SECRETS=$PWD/.chitti-dev/secrets`.
 - Some sign-in servers accept only https or `localhost` return addresses (Convex refuses `127.0.0.1`), so drive the dev web app at `http://localhost:<PORT_WEB>`. Production uses `https://chitti.taile36082.ts.net`.
 - `CHITTI_SEED=lab` turns Kriyan off, so its row only shows without the seed.
 - Bots never see Executor's own admin tools (`executor.*`).

@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { createChitti } from "./app.ts";
 import { loadConfig } from "./config.ts";
 import { executorFromSecrets } from "./connections/executor.ts";
+import { labExecutor } from "./connections/labExecutor.ts";
 import { openDeviceStore } from "./devices/deviceStore.ts";
 import { askClaude, ClaudeHarness } from "./harness/claude/claudeHarness.ts";
 import { CodexHarness } from "./harness/codex/codexHarness.ts";
@@ -38,7 +39,7 @@ const chitti = createChitti({
   harnesses,
   voice: codex?.voice() ?? null,
   sharedSkills: config.sharedSkills,
-  executor: executorFromSecrets(config.secretsDir),
+  executor: config.seed === "lab" ? labExecutor() : executorFromSecrets(config.secretsDir),
   enrolledDevices: () => devices?.list() ?? [],
   t3Db: config.t3Db,
   t3: config.t3,
