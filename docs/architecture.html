@@ -1085,7 +1085,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>How long a waiting card waits</td><td><code>CARD_WAIT_MS</code> in <code>cards/cards.ts</code></td></tr>
 <tr><td>What an approval card shows</td><td><code>packages/core/src/approval.logic.ts</code>, <code>features/chat/Cards.tsx</code> (web and Android)</td></tr>
 <tr><td>Which approvals Allow all can answer</td><td><code>packages/core/src/approvalGroup.logic.ts</code>, <code>commands/commands.logic.ts</code></td></tr>
-<tr><td>Which decisions appear in approval history</td><td><code>events/eventLog.ts</code>, <code>http/server.ts</code> for <code>GET /api/approvals</code></td></tr>
+<tr><td>Which decisions appear in approval history and how the week is counted</td><td><code>events/eventLog.ts</code> counts the last seven days across all pages. <code>http/server.ts</code> returns the totals with the first <code>GET /api/approvals</code> page.</td></tr>
 <tr><td>Composed card blocks</td><td><code>DynamicCard</code> in <code>protocol.ts</code>, <code>dynamicCard.logic.ts</code>, <code>features/chat/DynamicCard.tsx</code></td></tr>
 <tr><td>What a restart does</td><td><code>RESUME_AFTER_RESTART</code>, <code>WAITING_CARDS</code> in <code>app.ts</code></td></tr>
 <tr><td>Memory size, ranking, refusals</td><td><code>memory/memory.logic.ts</code></td></tr>

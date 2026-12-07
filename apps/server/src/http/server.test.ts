@@ -402,6 +402,7 @@ test("approval history keeps pruned and legacy decisions and pages past only rec
       },
     ],
     next: events[6]!.seq,
+    weekly: { approved: 0, denied: 0 },
   });
   const older = await fetch(`${url}?before=${events[6]!.seq}&limit=2`);
   expect(ApprovalHistory.parse(await older.json())).toEqual({

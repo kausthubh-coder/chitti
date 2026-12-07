@@ -1,5 +1,30 @@
 import { approvalSummary } from "./approval.logic.ts";
+import { type ApprovalGroup, approvalGroupKey, approvalGroups } from "./approvalGroup.logic.ts";
 import type { ApprovalCard, ApprovalRecord, AppState, CardState } from "./protocol.ts";
+
+export type ChatApprovalGroup = ApprovalGroup & { shown: string[] };
+
+export function chatApprovalGroups(state: AppState, botId: string, previous: ChatApprovalGroup[]): ChatApprovalGroup[] {
+  const groups = approvalGroups(state, botId).map((group) => ({
+    ...group,
+    shown:
+      previous.find(({ key, part }) => key === group.key && part === group.part)?.shown ??
+      group.cards.map(({ id }) => id),
+  }));
+  const grouped = new Set(groups.flatMap((group) => group.cards.map((card) => card.id)));
+  for (const group of previous) {
+    if (group.botId !== botId || groups.some(({ key, part }) => key === group.key && part === group.part)) continue;
+    const remaining = group.cards
+      .filter(({ id }) => group.shown.includes(id) && !grouped.has(id))
+      .map(({ id }) => state.cards[id])
+      .filter((card): card is CardState => card !== undefined && approvalGroupKey(card) === group.key);
+    if (remaining.length === 1) {
+      groups.push({ ...group, cards: remaining });
+      grouped.add(remaining[0]!.id);
+    }
+  }
+  return groups;
+}
 
 export function groupTitle(cards: readonly CardState[], botName: string): string {
   const first = cards[0]?.card;

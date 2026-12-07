@@ -1,4 +1,4 @@
-import { type ApprovalGroup, approvalGroups } from "@chitti/core/approvalGroup.logic";
+import { type ChatApprovalGroup, chatApprovalGroups } from "@chitti/core/approvalGroupView.logic";
 import { botName } from "@chitti/core/bots.logic";
 import {
   activity,
@@ -323,6 +323,13 @@ export default function Chat() {
   const screen = useWindowDimensions();
   const { state, live } = useChitti();
   const groupOutcome = useGroupOutcome(id);
+  const [groupView, setGroupView] = useState(() => ({
+    cards: state.cards,
+    botId: id,
+    groups: chatApprovalGroups(state, id, []),
+  }));
+  if (groupView.cards !== state.cards || groupView.botId !== id)
+    setGroupView({ cards: state.cards, botId: id, groups: chatApprovalGroups(state, id, groupView.groups) });
   const now = useNow(60_000);
   const insets = useSafeAreaInsets();
   const call = useCall();
@@ -421,8 +428,8 @@ export default function Chat() {
   const placed = placeItems(s.items, now);
   const sent = receipt(s);
   const from = Math.max(0, s.items.length - shown);
-  const grouped = new Map<string, { group: ApprovalGroup; anchor: boolean }>();
-  for (const group of approvalGroups(state, s.bot.id))
+  const grouped = new Map<string, { group: ChatApprovalGroup; anchor: boolean }>();
+  for (const group of groupView.groups)
     for (const card of group.cards) grouped.set(card.id, { group, anchor: card === group.cards.at(-1) });
   for (const [index, item] of s.items.entries()) {
     if (index < from) continue;
@@ -459,6 +466,14 @@ export default function Chat() {
             key={`group:${inGroup.group.key}:${inGroup.group.part}`}
             group={inGroup.group}
             botName={botName(s.bot)}
+            onReview={() =>
+              setGroupView((current) => ({
+                ...current,
+                groups: current.groups.map((group) =>
+                  group === inGroup.group ? { ...group, shown: group.cards.map(({ id }) => id) } : group,
+                ),
+              }))
+            }
           />,
         );
       continue;
