@@ -58,7 +58,12 @@ test("an app's only main account is called by the app's name; others add the acc
 });
 
 test("the add sheet lists new popular apps, then apps he already has, then the rest", () => {
-  expect(addGroups(apps)).toEqual({ popular: [apps[2]], yours: [apps[1], apps[0]], more: [apps[3]] });
+  const groups = addGroups(apps);
+  expect({
+    popular: groups.popular.map((a) => a.key),
+    yours: groups.yours.map((a) => a.key),
+    more: groups.more.map((a) => a.key),
+  }).toEqual({ popular: ["cf"], yours: ["gmail", "posthog"], more: ["neon"] });
   expect(addable(apps).map((a) => a.key)).toEqual(["cf", "gmail", "posthog", "neon"]);
 });
 

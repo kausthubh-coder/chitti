@@ -2645,7 +2645,6 @@ html {
   white-space: pre-wrap;
 }
 
-/* Connections: accounts with health, the add sheet */
 .cx .status.health-failing {
   color: var(--need);
 }
