@@ -2,8 +2,7 @@ import type { EventLog } from "../events/eventLog.ts";
 import { Cdp } from "../logins/cdp.ts";
 import type { ChittiChrome, Target } from "../logins/chittiChrome.ts";
 
-const RECOVERY_MS = 3000;
-const PROBE_MS = 1500;
+const CDP_STEP_MS = 3000;
 
 type Tab = {
   target: Target;
@@ -16,7 +15,7 @@ type Tab = {
 
 type Health = { status: "ready" | "recovered" | "blocked"; reason?: string };
 
-export function createBrowserRecovery(log: EventLog, timeout = RECOVERY_MS) {
+export function createBrowserRecovery(log: EventLog) {
   const connections = new Map<string, Map<string, Tab>>();
 
   function record(botId: string, step: string, ok: boolean) {
@@ -93,8 +92,8 @@ export function createBrowserRecovery(log: EventLog, timeout = RECOVERY_MS) {
     const tabs = connections.get(botId) ?? new Map<string, Tab>();
     connections.set(botId, tabs);
     const list = (stepSignal: AbortSignal) => chrome.targets(stepSignal);
-    const bounded = (ms = timeout) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
-    const initial = bounded(Math.min(timeout, PROBE_MS));
+    const bounded = () => AbortSignal.any([signal, AbortSignal.timeout(CDP_STEP_MS)]);
+    const initial = bounded();
     const pages = await list(initial).catch(() => null);
     const crashed = pages?.find((page) => tabs.get(page.id)?.crashed);
     const target = targetId
