@@ -1,5 +1,10 @@
-import type { ApprovalGroup } from "@chitti/core/approvalGroup.logic";
-import { droppedFromGroup, groupAccountLabel, groupTitle, leftGroupReason } from "@chitti/core/approvalGroupView.logic";
+import {
+  type ChatApprovalGroup,
+  droppedFromGroup,
+  groupAccountLabel,
+  groupTitle,
+  leftGroupReason,
+} from "@chitti/core/approvalGroupView.logic";
 import type { CardAnswer } from "@chitti/core/protocol";
 import { Layers } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
@@ -33,16 +38,25 @@ function outcomeText(answer: "approve" | "decline", done: number, dropped: numbe
   return `${did}. ${dropped} ${one ? "item" : "items"} changed before you tapped, so ${one ? "it" : "they"} still ${one ? "needs" : "need"} your answer.`;
 }
 
-export function ApprovalGroupCard({ group, botName }: { group: ApprovalGroup; botName: string }) {
+export function ApprovalGroupCard({
+  group,
+  botName,
+  onReview,
+}: {
+  group: ChatApprovalGroup;
+  botName: string;
+  onReview: () => void;
+}) {
   const { state } = useChitti();
   const ids = group.cards.map((card) => card.id);
-  const [shown, setShown] = useState<string[]>(ids);
+  const { shown } = group;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const cards = group.cards.filter((card) => shown.includes(card.id));
   const left = shown.filter((id) => !ids.includes(id));
   const newCount = ids.length - cards.length;
   const account = groupAccountLabel(cards);
+  const bulk = ids.length > 1 && cards.length > 0;
 
   async function answerOne(id: string, answer: CardAnswer) {
     setBusy(`${id}:${answer.type}`);
@@ -86,7 +100,7 @@ export function ApprovalGroupCard({ group, botName }: { group: ApprovalGroup; bo
         <Layers className="i s" />
         {cards.length ? `${cards.length} waiting for your OK` : "New approvals"}
       </span>
-      {cards.length ? <p className="t">{groupTitle(cards, botName)}</p> : null}
+      {cards.length > 1 ? <p className="t">{groupTitle(cards, botName)}</p> : null}
       {account ? <p className="d">From {account}. Each one is shown in full below.</p> : null}
       <ol className="gitems">
         {cards.map((cardState, index) => {
@@ -131,29 +145,31 @@ export function ApprovalGroupCard({ group, botName }: { group: ApprovalGroup; bo
           );
         })}
       </ol>
-      <div className="acts">
-        {cards.length ? (
-          <>
-            <Bubble
-              type="button"
-              className="btn pri press"
-              disabled={Boolean(busy)}
-              onClick={() => answerAll("approve")}
-            >
-              {busy === "approve" ? "Approving…" : `Allow all ${cards.length}`}
+      {bulk || newCount ? (
+        <div className="acts">
+          {bulk ? (
+            <>
+              <Bubble
+                type="button"
+                className="btn pri press"
+                disabled={Boolean(busy)}
+                onClick={() => answerAll("approve")}
+              >
+                {busy === "approve" ? "Approving…" : `Allow all ${cards.length}`}
+              </Bubble>
+              <Bubble type="button" className="btn press" disabled={Boolean(busy)} onClick={() => answerAll("decline")}>
+                Deny all
+              </Bubble>
+            </>
+          ) : null}
+          {newCount ? (
+            <Bubble type="button" className="btn press" disabled={Boolean(busy)} onClick={onReview}>
+              {newCount} new, review
             </Bubble>
-            <Bubble type="button" className="btn press" disabled={Boolean(busy)} onClick={() => answerAll("decline")}>
-              Deny all
-            </Bubble>
-          </>
-        ) : null}
-        {newCount ? (
-          <Bubble type="button" className="btn press" disabled={Boolean(busy)} onClick={() => setShown(ids)}>
-            {newCount} new, review
-          </Bubble>
-        ) : null}
-      </div>
-      {cards.length ? (
+          ) : null}
+        </div>
+      ) : null}
+      {bulk ? (
         <p className="d small">
           Allow all covers only the {cards.length} above. If one changes before you tap, it drops out and waits for you.
         </p>

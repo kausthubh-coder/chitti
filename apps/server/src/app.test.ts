@@ -3006,6 +3006,99 @@ test("removing an app's last account revokes its account and app grants and the 
   expect((await (await request("")).json()).apps.some((app: { key: string }) => app.key === "weather")).toBe(false);
 });
 
+test("custom MCP servers keep separate accounts when both slug choices are already in use", async () => {
+  const endpoints = [
+    "https://mcp.weather.test/mcp",
+    "https://mcp.mcp-3up0fitxfzk7d.test/mcp",
+    "https://mcp.weather.dev/mcp",
+  ];
+  const integrations: Integration[] = [];
+  const connections: Connection[] = [];
+  const { request } = connectionsApp(
+    async (req, url) => {
+      if (url.pathname === "/api/mcp/servers") {
+        const { slug, name, endpoint } = await req.json();
+        const integration = {
+          slug,
+          name,
+          kind: "mcp",
+          description: "",
+          displayUrl: endpoint,
+          authMethods: [{ kind: "apikey", template: "header" }],
+        };
+        const index = integrations.findIndex((item) => item.slug === slug);
+        if (index < 0) integrations.push(integration);
+        else integrations[index] = integration;
+        return Response.json({ slug });
+      }
+      if (url.pathname === "/api/connections") {
+        const { integration, name, value } = await req.json();
+        const account = { owner: "org", integration, name, identityLabel: `Account ${value.at(-1)}`, lastHealth: null };
+        const index = connections.findIndex((item) => item.integration === integration && item.name === name);
+        if (index < 0) connections.push(account);
+        else connections[index] = account;
+        return Response.json(account);
+      }
+      return Response.json({ status: "healthy" });
+    },
+    { integrations, connections },
+  );
+  for (const [i, url] of endpoints.entries()) {
+    const res = await request("/servers", "POST", { url, auth: "token", token: `fixture-${i}` });
+    expect(await res.json()).toEqual({ connected: true });
+  }
+  const view = await (await request("")).json();
+  expect(
+    view.apps
+      .filter((app: { url: string | null }) => app.url !== null)
+      .map((app: { url: string; accounts: { name: string; identity: string }[] }) => [
+        app.url,
+        app.accounts.map(({ name, identity }) => [name, identity]),
+      ]),
+  ).toEqual(endpoints.map((endpoint, i) => [new URL(endpoint).hostname, [["main", `Account ${i}`]]]));
+});
+
+test("finishing browser reconnect after Remove leaves the account disconnected", async () => {
+  const authorizationUrl = "https://signin.example.test/authorize";
+  const integrations: Integration[] = [
+    {
+      slug: "vercel",
+      name: "Vercel",
+      kind: "mcp",
+      description: "",
+      authMethods: [{ kind: "oauth", template: "oauth", oauth: { authorizationUrl } }],
+    },
+  ];
+  const account = { owner: "org", integration: "vercel", name: "work", identityLabel: null, lastHealth: null };
+  const connections = [account];
+  const { request } = connectionsApp(
+    (req, url) => {
+      if (url.pathname === "/api/oauth/clients")
+        return Response.json([{ owner: "org", slug: "vercel", grant: "authorization_code", authorizationUrl }]);
+      if (url.pathname === "/api/oauth/start")
+        return Response.json({ authorizationUrl: `${authorizationUrl}?state=reconnect-fixture` });
+      if (url.pathname === "/api/oauth/complete") {
+        connections.push(account);
+        return Response.json(account);
+      }
+      if (req.method === "DELETE" && url.pathname === "/api/connections/org/vercel/work") {
+        connections.splice(0);
+        return Response.json({ removed: true });
+      }
+      return Response.json({ status: "healthy" });
+    },
+    { integrations, connections },
+  );
+  const started = await request("/accounts", "POST", { app: "vercel", name: "work", reconnect: true });
+  const state = new URL((await started.json()).url).searchParams.get("state");
+  expect(state).toBe("reconnect-fixture");
+  expect(await (await request("/accounts/vercel/work", "DELETE")).json()).toEqual({ ok: true });
+  const finish = await request(`/callback?state=${state}&code=fixture-code`);
+  const view = await (await request("")).json();
+  expect(view.apps.find((app: { key: string }) => app.key === "vercel").accounts).toEqual([]);
+  expect(await finish.text()).toContain("That account is gone.");
+});
+
 test("removing GitHub clears its webhook token and leaves the catalog integration available", async () => {
   const integrations = [{ slug: "github", name: "GitHub", kind: "mcp", description: "" }];
   const connections = [{ owner: "org", integration: "github", name: "work", identityLabel: null, lastHealth: null }];

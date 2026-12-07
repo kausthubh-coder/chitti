@@ -27,6 +27,7 @@ function dayLabel(at: number, now: number) {
 
 function useHistory() {
   const [records, setRecords] = useState<ApprovalRecord[] | null>(null);
+  const [weekly, setWeekly] = useState<ApprovalHistory["weekly"]>();
   const [next, setNext] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -36,6 +37,7 @@ function useHistory() {
       const res = await fetchChitti(`/api/approvals${before === null ? "" : `?before=${before}`}`);
       if (!res.ok) throw new Error(`Chitti answered ${res.status}`);
       const page = ApprovalHistory.parse(await res.json());
+      if (before === null) setWeekly(page.weekly);
       setRecords((old) => (before === null ? page.records : [...(old ?? []), ...page.records]));
       setNext(page.next);
       setError(null);
@@ -45,14 +47,15 @@ function useHistory() {
       setLoading(false);
     }
   }, []);
-  return { records, next, error, loading, load };
+  return { records, weekly, next, error, loading, load };
 }
 
 function Row({ record, color, name }: { record: ApprovalRecord; color: string; name: string }) {
-  const { c } = useTheme();
+  const { c, dark } = useTheme();
   const [open, setOpen] = useState(false);
   const covers = approvalCovers(record.card);
   const denied = record.result === "denied";
+  const approvedColor = dark ? c.ok : c.answer;
   return (
     <View>
       <Pressable
@@ -69,7 +72,7 @@ function Row({ record, color, name }: { record: ApprovalRecord; color: string; n
           <T v="label" style={{ flex: 1 }} lines={2}>
             {name} {approvalBadge(record.card)} {record.card.title}
           </T>
-          <T v="cap" color={denied ? c.need : c.ok}>
+          <T v="cap" color={denied ? c.need : approvedColor}>
             {denied ? "Denied" : "Approved"}
           </T>
           <T v="meta" color={c.ink3}>
@@ -106,11 +109,11 @@ export default function Approvals() {
   const { c } = useTheme();
   const { state } = useChitti();
   const now = useNow(60_000);
-  const { records, next, error, loading, load } = useHistory();
+  const { records, weekly, next, error, loading, load } = useHistory();
   useEffect(() => {
     load(null);
   }, [load]);
-  const week = (records ?? []).filter((r) => now - r.decidedAt < WEEK);
+  const week = weekly ? [] : (records ?? []).filter((r) => now - r.decidedAt < WEEK);
   return (
     <Page
       title="Approvals"
@@ -118,13 +121,13 @@ export default function Approvals() {
     >
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 28 }}>
         <View>
-          <T v="big">{records ? week.filter((r) => r.result === "approved").length : "–"}</T>
+          <T v="big">{weekly?.approved ?? (records ? week.filter((r) => r.result === "approved").length : "–")}</T>
           <T color={c.ink3} style={{ fontSize: 15 }}>
             approved this week
           </T>
         </View>
         <View>
-          <T v="big">{records ? week.filter((r) => r.result === "denied").length : "–"}</T>
+          <T v="big">{weekly?.denied ?? (records ? week.filter((r) => r.result === "denied").length : "–")}</T>
           <T color={c.ink3} style={{ fontSize: 15 }}>
             denied
           </T>

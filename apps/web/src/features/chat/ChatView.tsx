@@ -1,4 +1,4 @@
-import { type ApprovalGroup, approvalGroups } from "@chitti/core/approvalGroup.logic";
+import { type ChatApprovalGroup, chatApprovalGroups } from "@chitti/core/approvalGroupView.logic";
 import { botName } from "@chitti/core/bots.logic";
 import {
   activity,
@@ -118,8 +118,15 @@ function ChatItems({
   const now = useNow(60_000);
   const { state } = useChitti();
   const outcome = useGroupOutcome(s.bot.id);
-  const grouped = new Map<string, { group: ApprovalGroup; anchor: boolean }>();
-  for (const group of approvalGroups(state, s.bot.id))
+  const [view, setView] = useState(() => ({
+    cards: state.cards,
+    botId: s.bot.id,
+    groups: chatApprovalGroups(state, s.bot.id, []),
+  }));
+  if (view.cards !== state.cards || view.botId !== s.bot.id)
+    setView({ cards: state.cards, botId: s.bot.id, groups: chatApprovalGroups(state, s.bot.id, view.groups) });
+  const grouped = new Map<string, { group: ChatApprovalGroup; anchor: boolean }>();
+  for (const group of view.groups)
     for (const card of group.cards) grouped.set(card.id, { group, anchor: card === group.cards.at(-1) });
   const [opened, setOpened] = useState<Opened>(null);
   const close = useCallback(() => setOpened(null), []);
@@ -155,6 +162,14 @@ function ChatItems({
             key={`group:${inGroup.group.key}:${inGroup.group.part}`}
             group={inGroup.group}
             botName={botName(s.bot)}
+            onReview={() =>
+              setView((current) => ({
+                ...current,
+                groups: current.groups.map((group) =>
+                  group === inGroup.group ? { ...group, shown: group.cards.map(({ id }) => id) } : group,
+                ),
+              }))
+            }
           />,
         );
       above = item.id;

@@ -22,6 +22,7 @@ function dayLabel(at: number, now: number) {
 
 function useHistory() {
   const [records, setRecords] = useState<ApprovalRecord[] | null>(null);
+  const [weekly, setWeekly] = useState<ApprovalHistory["weekly"]>();
   const [next, setNext] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -31,6 +32,7 @@ function useHistory() {
       const res = await fetch(`/api/approvals${before === null ? "" : `?before=${before}`}`, { cache: "no-store" });
       if (!res.ok) throw new Error(`Chitti answered ${res.status}`);
       const page = ApprovalHistory.parse(await res.json());
+      if (before === null) setWeekly(page.weekly);
       setRecords((old) => (before === null ? page.records : [...(old ?? []), ...page.records]));
       setNext(page.next);
       setError(null);
@@ -40,7 +42,7 @@ function useHistory() {
       setLoading(false);
     }
   }, []);
-  return { records, next, error, loading, load };
+  return { records, weekly, next, error, loading, load };
 }
 
 function Row({ record, color, name }: { record: ApprovalRecord; color: string; name: string }) {
@@ -77,21 +79,21 @@ function Row({ record, color, name }: { record: ApprovalRecord; color: string; n
 export function ApprovalsPage({ phone }: { phone: boolean }) {
   const { state } = useChitti();
   const now = useNow(60_000);
-  const { records, next, error, loading, load } = useHistory();
+  const { records, weekly, next, error, loading, load } = useHistory();
   useEffect(() => {
     load(null);
   }, [load]);
-  const week = (records ?? []).filter((r) => now - r.decidedAt < WEEK);
+  const week = weekly ? [] : (records ?? []).filter((r) => now - r.decidedAt < WEEK);
   return (
     <div className="page approvals">
       <div className="ph1">
         <h2 hidden={phone}>Approvals</h2>
         <div className="stats">
           <span>
-            <b>{week.filter((r) => r.result === "approved").length}</b> approved this week
+            <b>{weekly?.approved ?? week.filter((r) => r.result === "approved").length}</b> approved this week
           </span>
           <span>
-            <b>{week.filter((r) => r.result === "denied").length}</b> denied
+            <b>{weekly?.denied ?? week.filter((r) => r.result === "denied").length}</b> denied
           </span>
         </div>
       </div>

@@ -456,7 +456,11 @@ export const ApprovalRecord = z.object({
 });
 export type ApprovalRecord = z.infer<typeof ApprovalRecord>;
 
-export const ApprovalHistory = z.object({ records: z.array(ApprovalRecord), next: z.number().int().nullable() });
+export const ApprovalHistory = z.object({
+  records: z.array(ApprovalRecord),
+  next: z.number().int().nullable(),
+  weekly: z.object({ approved: z.number().int().nonnegative(), denied: z.number().int().nonnegative() }).optional(),
+});
 export type ApprovalHistory = z.infer<typeof ApprovalHistory>;
 
 export type CardState = {

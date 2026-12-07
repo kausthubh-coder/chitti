@@ -402,6 +402,7 @@ test("approval history keeps pruned and legacy decisions and pages past only rec
       },
     ],
     next: events[6]!.seq,
+    weekly: { approved: 0, denied: 0 },
   });
   const older = await fetch(`${url}?before=${events[6]!.seq}&limit=2`);
   expect(ApprovalHistory.parse(await older.json())).toEqual({
@@ -463,6 +464,7 @@ test("approval history defaults to 50 records and caps a request at 100", async 
     expect(page.records.map((record) => record.itemId)).toEqual(
       Array.from({ length: count }, (_, i) => `page-${105 - i}`),
     );
+    expect(page.weekly).toEqual({ approved: 105, denied: 0 });
     expect(page.next).toBe(page.records[count - 1]!.seq);
   }
 });
