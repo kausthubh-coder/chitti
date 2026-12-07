@@ -122,8 +122,12 @@ test("assistant voice shares scrubbed screen context and stays quiet when it con
   expect(prompt).toContain("Problem Set 5");
   expect(prompt).toContain("Verification code: [removed]");
   expect(prompt).not.toContain("623714");
-  const connected = await post(port, `/api/calls/${reply.body.callId}/connected`, {});
+  const connectedPath = `/api/calls/${reply.body.callId}/connected`;
+  const openingAudio = Buffer.from([0, 128, 255, 127]).toString("base64");
+  const connected = await post(port, connectedPath, { openingAudio });
   expect(connected.body).toEqual({ ok: true });
+  expect((await post(port, connectedPath, { openingAudio })).body).toEqual({ ok: true });
+  expect(voice?.audio).toEqual([{ data: openingAudio, samplesPerChannel: 2 }]);
   expect(voice?.spoken).toEqual([]);
 });
 

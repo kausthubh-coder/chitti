@@ -727,7 +727,7 @@ export function createChitti(options: AppOptions) {
         ? Promise.resolve({ ok: false as const, error: "Resume this bot before calling it." })
         : calls.call(...args),
     answerCall: (callId: string, sdp: string) => calls.answer(callId, sdp),
-    callConnected: (callId: string) => calls.connected(callId),
+    callConnected: (callId: string, openingAudio?: string) => calls.connected(callId, openingAudio),
     onCaption(listener: (caption: Caption) => void) {
       captionListeners.add(listener);
       return () => captionListeners.delete(listener);

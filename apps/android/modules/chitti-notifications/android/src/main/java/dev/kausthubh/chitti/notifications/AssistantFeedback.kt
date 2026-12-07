@@ -11,6 +11,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.view.View
 
@@ -44,18 +45,21 @@ internal class AssistantFeedback(private val context: Context) {
             VibrationEffect.startComposition().addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, strength).compose(),
             VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH),
           )
+          Log.d("ChittiAssistantHaptics", "detent primitive requested")
         }
       } else {
-        view.performHapticFeedback(when {
+        val applied = view.performHapticFeedback(when {
           Build.VERSION.SDK_INT < 34 -> HapticFeedbackConstants.CLOCK_TICK
           strength >= 0.6f -> HapticFeedbackConstants.SEGMENT_TICK
           else -> HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
         })
+        Log.d("ChittiAssistantHaptics", "detent accepted=$applied")
       }
     } else {
-      view.performHapticFeedback(
+      val applied = view.performHapticFeedback(
         if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS,
       )
+      Log.d("ChittiAssistantHaptics", "snap accepted=$applied")
     }
     if (audio.ringerMode == AudioManager.RINGER_MODE_NORMAL &&
       Settings.System.getInt(context.contentResolver, Settings.System.SOUND_EFFECTS_ENABLED, 0) != 0

@@ -11,6 +11,7 @@ import {
   AddServerRequest,
   BrowserInput,
   CallAnswer,
+  CallConnected,
   CallOffer,
   type ChittiEvent,
   ClientMessage,
@@ -532,7 +533,11 @@ export function startHttp(opts: {
       if (!sameOrigin(req, publicSession?.origin))
         return Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
       const callId = callAction[1]!;
-      if (callAction[2] === "connected") return Response.json({ ok: await chitti.callConnected(callId) });
+      if (callAction[2] === "connected") {
+        const input = CallConnected.safeParse(await req.json().catch(() => ({})));
+        if (!input.success) return Response.json({ ok: false }, { status: 400 });
+        return Response.json({ ok: await chitti.callConnected(callId, input.data.openingAudio) });
+      }
       const answer = CallAnswer.safeParse(await req.json().catch(() => null));
       if (!answer.success) return Response.json({ ok: false, error: "bad call answer" }, { status: 400 });
       const reply = await chitti.answerCall(callId, answer.data.sdp);

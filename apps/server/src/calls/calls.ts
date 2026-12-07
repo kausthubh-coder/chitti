@@ -43,6 +43,7 @@ type Active = {
   from: CallSpeaker;
   reason: string | null;
   assistant?: CallOffer["assistant"];
+  openingAudio?: Promise<boolean>;
   session: string | null;
   pendingYes: string | null;
   ring: ReturnType<typeof setTimeout> | null;
@@ -241,10 +242,20 @@ export function createCalls(deps: CallsDeps) {
       return connect(a, sdp);
     },
 
-    async connected(callId: string) {
+    async connected(callId: string, openingAudio?: string) {
       const a = active.get(callId);
       if (!a?.session || !deps.voice) return false;
-      if (a.assistant) return true;
+      if (a.assistant) {
+        if (!openingAudio) return true;
+        const byteLength = Buffer.from(openingAudio, "base64").byteLength;
+        if (!byteLength || byteLength % 2 !== 0) return false;
+        a.openingAudio ??= deps.voice.appendAudio(a.session, openingAudio, byteLength / 2).then(
+          () => true,
+          () => false,
+        );
+        return a.openingAudio;
+      }
+      if (openingAudio) return false;
       const opener = a.from === "bot" ? (a.reason ?? "Hey, it's me. Got a sec?") : `Hey, it's ${a.botId}. What's up?`;
       await deps.voice.speak(a.session, opener).catch((error) => deps.report?.(`call greeting failed: ${error}`));
       return true;

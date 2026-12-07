@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.util.Base64
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import org.webrtc.AudioTrack
@@ -69,10 +70,10 @@ object ChittiCalls {
     listener?.invoke(next)
   }
 
-  fun start(context: Context, botId: String, assistant: JSONObject? = null) {
+  internal fun start(context: Context, botId: String, assistant: JSONObject? = null, openingAudio: AssistantAudioBuffer? = null) {
     if (state.phase == "connecting" || state.phase == "live") return
     assistantCall = assistant != null
-    connect(context.applicationContext, botId, null, assistant)
+    connect(context.applicationContext, botId, null, assistant, openingAudio)
   }
 
   fun answer(context: Context, botId: String, callId: String) {
@@ -164,7 +165,13 @@ object ChittiCalls {
     return made
   }
 
-  private fun connect(context: Context, botId: String, callId: String?, assistant: JSONObject? = null) {
+  private fun connect(
+    context: Context,
+    botId: String,
+    callId: String?,
+    assistant: JSONObject? = null,
+    openingAudio: AssistantAudioBuffer? = null,
+  ) {
     generation += 1
     val mine = generation
     set(IDLE.copy(phase = "connecting", botId = botId, callId = callId))
@@ -212,7 +219,16 @@ object ChittiCalls {
                 if (!told && id != null) {
                   told = true
                   Thread {
-                    val reply = post(context, "/api/calls/$id/connected", JSONObject())
+                    val payload = JSONObject()
+                    openingAudio?.take()?.takeIf { it.isNotEmpty() }?.let {
+                      payload.put("openingAudio", Base64.encodeToString(it, Base64.NO_WRAP))
+                    }
+                    val reply = post(context, "/api/calls/$id/connected", payload)
+                    if (mine != generation) return@Thread
+                    if (openingAudio != null) {
+                      if (reply?.optBoolean("ok") == true) mic?.setEnabled(!state.muted)
+                      else fail(context, mine, "Couldn't send the start of your message.")
+                    }
                     Log.i(TAG, "told the Mac call $id is connected: ${reply?.optBoolean("ok")}")
                   }.start()
                 }
@@ -227,6 +243,7 @@ object ChittiCalls {
         source = src
         val track = f.createAudioTrack("chitti-mic", src)
         mic = track
+        if (openingAudio != null) track.setEnabled(false)
         pc.addTrack(track, listOf("chitti"))
         pc.createDataChannel("oai-events", DataChannel.Init())
         val offer = await<SessionDescription> { obs -> pc.createOffer(obs, MediaConstraints()) }
@@ -252,6 +269,7 @@ object ChittiCalls {
           pc.setRemoteDescription(obs, SessionDescription(SessionDescription.Type.ANSWER, reply.getString("sdp")))
         }
       } catch (error: Exception) {
+        openingAudio?.discard()
         fail(context, mine, error.message ?: "The call didn't connect.")
       }
     }

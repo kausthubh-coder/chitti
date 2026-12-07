@@ -1322,6 +1322,10 @@ export const CallOffer = z
   .strict();
 export type CallOffer = z.infer<typeof CallOffer>;
 
+export const CallConnected = z.object({
+  openingAudio: z.base64().max(1_280_000).optional(),
+});
+
 export const CallAnswer = z.object({ sdp: z.string().min(10).max(20000) }).strict();
 export type CallAnswer = z.infer<typeof CallAnswer>;
 
