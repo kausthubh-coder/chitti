@@ -540,7 +540,35 @@ clockTest("review: a report steered into a failed manager reaches its replacemen
   expect(claude.heard.filter((text) => text.includes('[Sol] On "read the backup"'))).toHaveLength(1);
 });
 
-clockTest("review: a card answer waits for a manager session that has not accepted it", async () => {
+for (const consumed of [true, false]) {
+  clockTest(
+    `failover delivers a card answer once when Claude ${consumed ? "accepted it" : "failed before accepting it"}`,
+    async () => {
+      const app = bootSubscriptionReview();
+      const itemId = await openReviewCard(app, "ask: Which backup? | A, B");
+      const attempts: string[] = [];
+      const runClaude = app.claude.run.bind(app.claude);
+      app.claude.run = (request, emit) => {
+        if (!request.answerId) return runClaude(request, emit);
+        attempts.push("claude");
+        if (consumed) emit({ type: "accepted" });
+        return Promise.resolve({ session: request.session ?? "", status: "failed", error: "Usage limit" });
+      };
+      const runCodex = app.codex.run.bind(app.codex);
+      app.codex.run = (request, emit) => {
+        if (request.answerId) attempts.push("codex");
+        return runCodex(request, emit);
+      };
+      await app.send({ type: "card.answer", botId: "infra", itemId, answer: { type: "option", key: "B" } });
+      await fallbackWaitFor(() => !app.bot().turn && !app.bot().queue?.length);
+      expect(attempts).toEqual(consumed ? ["claude"] : ["claude", "codex"]);
+      await app.send({ type: "chat.send", botId: "infra", text: "Can you check the server?" });
+      await fallbackWaitFor(() => app.codex.heard.some((text) => text.includes("Can you check the server?")));
+    },
+  );
+}
+
+clockTest("an unaccepted card answer waits until a manager has capacity", async () => {
   const now = Date.now();
   setSystemTime(now);
   const claude = new RecordingHarness("claude", 5);
@@ -556,7 +584,6 @@ clockTest("review: a card answer waits for a manager session that has not accept
       attempts.push({ harness: harness.name, id: request.answerId, session: request.session });
       const resetsAt = harness.name === "claude" ? claudeReset : codexReset;
       if (Date.now() >= resetsAt) return run(request, emit);
-      if (harness.name === "claude") emit({ type: "accepted" });
       harness.limitsValue = { ...atLimit(harness.name), windows: [], resetsAt };
       emit({ type: "limits", limits: harness.limitsValue });
       return { session: request.session ?? "", status: "failed", error: "Usage limit" };
@@ -577,17 +604,15 @@ clockTest("review: a card answer waits for a manager session that has not accept
   await fallbackWaitFor(() => attempts.length === 2 && !bot().turn);
   setSystemTime(claudeReset);
   await chitti.runner.refreshLimits();
+  await fallbackWaitFor(() => !bot().turn && !bot().queue?.length);
   await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text: "Is the server up?" });
   await fallbackWaitFor(() => !bot().turn && claude.heard.some((text) => text.includes("Is the server up?")));
   expect(attempts).toEqual([
     { harness: "claude", id: `card:${card.id}`, session: originalSession },
     { harness: "codex", id: `card:${card.id}`, session: null },
+    { harness: "claude", id: `card:${card.id}`, session: originalSession },
   ]);
-  expect(bot().queue?.map((item) => item.answerId)).toEqual([`card:${card.id}`]);
-  setSystemTime(codexReset);
-  await chitti.runner.refreshLimits();
-  await fallbackWaitFor(() => !bot().turn && !bot().queue?.length);
-  expect(attempts.map(({ harness }) => harness)).toEqual(["claude", "codex", "codex"]);
+  expect(bot().queue).toBeUndefined();
 });
 
 clockTest("review: a late reset sample replaces the 15-minute fallback", async () => {
@@ -709,7 +734,7 @@ for (const [kind, text, answer] of noticeCardCases) {
   });
 }
 
-clockTest("review recheck: resumes a card answer after both managers accepted it and hit their limits", async () => {
+clockTest("a card answer accepted by the backup is not sent again after its limit resets", async () => {
   const app = bootSubscriptionReview();
   const itemId = await openReviewCard(app, "ask: Which backup? | A, B");
   const attempts: { harness: string; session: string | null; text: string }[] = [];
@@ -722,7 +747,7 @@ clockTest("review recheck: resumes a card answer after both managers accepted it
       if (Date.now() >= resetsAt) return run(request, emit);
       const session = request.session ?? `${harness.name}-first-answer`;
       if (!request.session) emit({ type: "session", session });
-      emit({ type: "accepted" });
+      if (harness.name === "codex") emit({ type: "accepted" });
       harness.limitsValue = reviewLimit(harness, resetsAt);
       emit({ type: "limits", limits: harness.limitsValue });
       return Promise.resolve({ session, status: "failed", error: "Usage limit" });
@@ -730,13 +755,11 @@ clockTest("review recheck: resumes a card answer after both managers accepted it
   }
   await app.send({ type: "card.answer", botId: "infra", itemId, answer: { type: "option", key: "B" } });
   await fallbackWaitFor(() => attempts.length === 2 && !app.bot().turn);
-  expect(app.bot().queue).toMatchObject([{ answerId: `card:${itemId}` }]);
+  expect(app.bot().queue).toBeUndefined();
   setSystemTime(reviewNow + reviewHour);
   await app.chitti.runner.refreshLimits();
   await fallbackWaitFor(() => !app.bot().turn);
-  expect(attempts.slice(2)).toEqual([
-    { harness: "codex", session: null, text: expect.stringContaining("Do not repeat actions that already succeeded.") },
-  ]);
+  expect(attempts.map(({ harness }) => harness)).toEqual(["claude", "codex"]);
   expect(app.bot().queue).toBeUndefined();
 });
 

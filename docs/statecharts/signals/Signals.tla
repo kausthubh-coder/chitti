@@ -1,5 +1,7 @@
 ---- MODULE Signals ----
 \* One bot, errands, with routines that watch Gmail and phone notifications.
+\* WebhookRuns models the other entry into receive(): once a managed hook has its approved target and can sign
+\* a delivery, provisioning does not block routeSignal(). The receipt and matched signal land together.
 \* Mirrors apps/server/src/signals/signals.ts (receive, plan, deliver hands the runner a signal turn; its text()
 \* takes what waits, putBack() returns it after a failed try, done() ends it; the turn.ended, bot.resumed and
 \* signals.returned re-plans; the startup plan), runManager in apps/server/src/bots/runner.ts (it opens the browser,

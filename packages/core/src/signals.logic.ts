@@ -154,6 +154,10 @@ export function withSeen(state: Pick<AppState, "signalsSeen" | "signalHorizons">
   return { signalsSeen: all.slice(evicted.length), signalHorizons };
 }
 
+export function githubWebhookTarget(webhook: NonNullable<Routine["webhook"]>) {
+  return webhook.github ?? (typeof webhook.provisioning === "object" ? webhook.provisioning : undefined);
+}
+
 export function wantsSignal(
   state: Pick<AppState, "rules">,
   apps: readonly string[],
@@ -163,12 +167,12 @@ export function wantsSignal(
   if (!routine?.enabled || !readsAutomatically(state, apps, routine.schedule)) return false;
   if (signal.source === "webhook") {
     const webhook = routine.webhook;
+    if (!webhook || routine.id !== signal.routineId || webhook.id !== signal.webhookId) return false;
+    const managed = githubWebhookTarget(webhook);
     return (
-      routine.id === signal.routineId &&
-      webhook?.id === signal.webhookId &&
-      !webhook.provisioning &&
+      webhook.provisioning !== true &&
       (webhook.provider !== "github" || ruleFor(state, "github", "read") === "allow") &&
-      (!webhook.github || canUse(apps, "github", webhook.github.account))
+      (!managed || canUse(apps, "github", managed.account))
     );
   }
   return isWatch(routine.schedule);
