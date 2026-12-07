@@ -10,19 +10,22 @@ import { nameOf } from "@chitti/core/bots.logic";
 import { phonePlugin } from "@chitti/core/phone.logic";
 import {
   type ApprovalCard,
+  type BlockedCard,
   type CardAnswer,
   type ChatItemOf,
   type PullRequestFacts,
   WebhookSecret,
 } from "@chitti/core/protocol";
+import { holderLine, screenHolder } from "@chitti/core/today.logic";
 import { ExternalLink, GitMerge, Hand, Mail, Maximize2, Monitor, Shield, Smartphone, Video } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { client, useChitti } from "../../lib/store";
+import { Avatar } from "../../ui/Avatar";
 import { Bubble } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
 import "./cards.css";
-import { takeOver, useScreenView, watch } from "../screen/screenStore";
+import { giveBack, takeOver, useScreenView, watch } from "../screen/screenStore";
 import { useBrowserStream } from "../screen/useBrowserStream";
 import { useSnapshot } from "../screen/useSnapshot";
 
@@ -50,12 +53,14 @@ export function LiveScreen({
   onOpen,
   botId,
   screen = "tab",
+  holder = null,
 }: {
   target: string | null;
   label: string;
   onOpen?: () => void;
   botId?: string;
   screen?: "tab" | "desktop";
+  holder?: ReactNode;
 }) {
   const view = useScreenView();
   const streaming = screen === "tab" && Boolean(botId);
@@ -90,6 +95,7 @@ export function LiveScreen({
           Live
         </span>
       ) : null}
+      {holder}
       {onOpen ? (
         <span className="go">
           <Maximize2 className="i s" />
@@ -100,7 +106,7 @@ export function LiveScreen({
   );
 }
 
-export function Card({ item, working }: { item: CardItem; working: boolean }) {
+export function Card({ item, working, compact = false }: { item: CardItem; working: boolean; compact?: boolean }) {
   const { busy, error, answer } = useAnswer(item);
   const { state } = useChitti();
   const onTakeOver = () => takeOver(item.botId, item.id, item.card.type === "blocked" ? item.card.screen : "tab");
@@ -183,31 +189,119 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
       </div>
     );
   return (
-    <div className="msg card">
-      <span className="flag">
-        <Hand className="i s" />
-        Needs you
-      </span>
-      <LiveScreen botId={item.botId} screen={c.screen} target={c.target} label="Open" onOpen={onOpenBlocked} />
-      <p className="d">{c.reason}</p>
-      <div className="acts">
-        <Bubble type="button" className="btn pri press" onClick={onTakeOver}>
-          Take over
-        </Bubble>
-        {c.link ? (
-          <a className="btn press" href={c.link.url} target="_blank" rel="noreferrer">
-            {c.link.label}
-          </a>
-        ) : null}
+    <TakeOverCard
+      item={item}
+      card={c}
+      busy={busy}
+      answer={answer}
+      err={err}
+      onOpen={onOpenBlocked}
+      onTakeOver={onTakeOver}
+      compact={compact}
+    />
+  );
+}
+
+function TakeOverCard({
+  item,
+  card,
+  busy,
+  answer,
+  err,
+  onOpen,
+  onTakeOver,
+  compact = false,
+}: {
+  item: CardItem;
+  card: BlockedCard;
+  busy: string | null;
+  answer: (key: string, value: CardAnswer) => void;
+  err: ReactNode;
+  onOpen: () => void;
+  onTakeOver: () => void;
+  compact?: boolean;
+}) {
+  const { state } = useChitti();
+  const bot = state.bots[item.botId]?.bot;
+  const holder = screenHolder(state, item.botId, card.screen);
+  const site = card.target ?? (card.screen === "desktop" ? "Mac" : null);
+  const handled = (
+    <Bubble
+      type="button"
+      className="btn press"
+      disabled={Boolean(busy)}
+      onClick={() => answer("ok", { type: "handled", how: "approved-elsewhere", heldMs: 0 })}
+    >
+      I approved it
+    </Bubble>
+  );
+  const link = card.link ? (
+    <a className="btn press" href={card.link.url} target="_blank" rel="noreferrer">
+      {card.link.label}
+    </a>
+  ) : null;
+  const acts =
+    holder?.kind === "you" ? (
+      <>
         <Bubble
           type="button"
-          className="btn press"
-          disabled={Boolean(busy)}
-          onClick={() => answer("ok", { type: "handled", how: "approved-elsewhere", heldMs: 0 })}
+          className="btn pri press"
+          onClick={() => giveBack(false, { botId: item.botId, screen: card.screen })}
         >
-          I approved it
+          Give back
         </Bubble>
-      </div>
+        <Bubble type="button" className="btn press" onClick={onOpen}>
+          Open screen
+        </Bubble>
+      </>
+    ) : holder?.kind === "other" ? (
+      <>
+        <Bubble type="button" className="btn press" onClick={onOpen}>
+          <Monitor className="i s" />
+          Watch
+        </Bubble>
+        <Bubble type="button" className="btn ghost press" onClick={onTakeOver}>
+          Take over anyway
+        </Bubble>
+      </>
+    ) : (
+      <>
+        <Bubble type="button" className="btn pri press" onClick={onTakeOver}>
+          <Hand className="i s" />
+          Take over
+        </Bubble>
+        {link}
+        {handled}
+      </>
+    );
+  return (
+    <div className="msg card tko">
+      <span className="tko-h">
+        {bot ? <Avatar bot={bot} status="need" size={22} dot={false} /> : null}
+        <b>{nameOf(state, item.botId)}</b>
+        {site ? <span>· {site}</span> : null}
+      </span>
+      <LiveScreen
+        botId={item.botId}
+        screen={card.screen}
+        target={card.target}
+        label="Open"
+        onOpen={onOpen}
+        holder={
+          holder ? (
+            <span className={`held held-${holder.kind}`}>
+              <i />
+              {holderLine(state, holder)}
+            </span>
+          ) : null
+        }
+      />
+      {compact ? null : (
+        <p className="d">
+          {holder?.kind === "you" ? `${nameOf(state, item.botId)} is paused until you give it back.` : card.reason}
+        </p>
+      )}
+      <div className="acts">{acts}</div>
       {err}
     </div>
   );

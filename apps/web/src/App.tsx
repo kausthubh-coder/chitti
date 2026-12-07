@@ -1,3 +1,4 @@
+import { todayOf } from "@chitti/core/today.logic";
 import { ChevronLeft } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BotDetails } from "./features/bots/BotDetails";
@@ -14,8 +15,9 @@ import { ScreenOnly } from "./features/screen/ScreenOnly";
 import { ScreenOverlay } from "./features/screen/Viewer";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { Sidebar } from "./features/sidebar/Sidebar";
+import { TodayPage } from "./features/today/TodayPage";
 import { useOrderedBots } from "./lib/bots";
-import { navigate, useRoute } from "./lib/router";
+import { navigate, parse, useRoute } from "./lib/router";
 import { useChitti, useMedia } from "./lib/store";
 import { followPointer } from "./ui/Avatar";
 import { Bubble } from "./ui/bubbles";
@@ -43,6 +45,7 @@ function Main() {
   const { state, status } = useChitti();
   const bots = useOrderedBots(state);
   const need = bots.filter((b) => b.status === "need").length;
+  const waiting = todayOf(state).count;
   const user = useUser();
   const [sheet, setSheet] = useState<"new" | "search" | null>(null);
   const [info, setInfo] = useState(false);
@@ -60,10 +63,13 @@ function Main() {
     return () => removeEventListener("keydown", onKey);
   }, []);
 
-  const firstBot = bots[0]?.id;
+  const hasBots = bots.length > 0;
   useEffect(() => {
-    if (!phone && route.name === "home" && firstBot) navigate({ name: "bot", botId: firstBot }, true);
-  }, [phone, route.name, firstBot]);
+    if (!phone && route.name === "home" && hasBots) navigate({ name: "today" }, true);
+  }, [phone, route.name, hasBots]);
+  useEffect(() => {
+    if (phone && parse(location.pathname).name === "home") navigate({ name: "today" }, true);
+  }, [phone]);
   useEffect(() => {
     document.title = need ? `(${need}) Chitti` : "Chitti";
   }, [need]);
@@ -89,6 +95,8 @@ function Main() {
       <div ref={root} className="cx phone">
         {botId ? (
           <ChatView key={botId} botId={botId} phone infoOpen={info} onInfo={() => setInfo((v) => !v)} />
+        ) : route.name === "today" ? (
+          <TodayPage phone />
         ) : page ? (
           <div className={`pscreen${isTab(route.name) ? " tabbed" : ""}`}>
             <div className="sbar-space" />
@@ -107,7 +115,7 @@ function Main() {
         ) : (
           <PhoneHome onNewBot={openNew} />
         )}
-        {isTab(route.name) ? <Dock active={route.name} onSearch={() => setSheet("search")} /> : null}
+        {isTab(route.name) ? <Dock active={route.name} count={waiting} onSearch={() => setSheet("search")} /> : null}
         {botId && info ? (
           <div className="psheet">
             <BotDetails key={`details-${botId}`} botId={botId} onClose={() => setInfo(false)} />
@@ -128,6 +136,8 @@ function Main() {
       <Sidebar route={route} user={user} onSearch={() => setSheet("search")} onNewBot={openNew} />
       {botId ? (
         <ChatView key={botId} botId={botId} phone={false} infoOpen={info} onInfo={() => setInfo((v) => !v)} />
+      ) : route.name === "today" ? (
+        <TodayPage phone={false} />
       ) : page ? (
         <div className="col">
           <div className="scroll">

@@ -296,6 +296,7 @@ export function upcomingLabel(upcoming: UpcomingRoutine["upcoming"], now: number
 
 export function minutesLabel(ms: number): string {
   const minutes = Math.max(0, Math.floor(ms / 60_000));
+  if (minutes < 1) return "<1 min";
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
@@ -345,6 +346,7 @@ export function failedRunLine(state: AppState, run: FailedRun): string {
 export function accountLine(state: AppState, account: TodayAccount): string {
   const users = account.botIds.map((id) => nameOf(state, id));
   const who = users.length ? `${andList(users)} can't use it until you sign in again.` : "Sign in again to use it.";
-  const problem = account.record.problem ? `${account.record.problem} ` : "";
+  const said = account.record.problem?.trim() ?? "";
+  const problem = said ? `${/[.!?]$/.test(said) ? said : `${said}.`} ` : "";
   return `${problem}${who} Since ${clock(account.record.at)}.`;
 }

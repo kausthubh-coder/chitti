@@ -23,3 +23,48 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.cx .msg.card .tko-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 18px;
+  padding: 0 2px;
+  min-width: 0;
+}
+.cx .msg.card .tko-h b {
+  font-weight: 600;
+}
+.cx .msg.card .tko-h > span:last-child {
+  color: var(--ink2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx .screen .held {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 12px;
+  background: oklch(14% 0.004 70 / 0.78);
+  color: oklch(97% 0.004 85);
+  font: var(--t-cap);
+  white-space: nowrap;
+}
+.cx .screen .held i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.cx .screen .held.held-you i {
+  background: var(--need);
+}
+.cx .screen .held.held-other i {
+  background: oklch(70% 0.008 70);
+}

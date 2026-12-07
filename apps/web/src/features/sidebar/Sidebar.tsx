@@ -1,6 +1,7 @@
 import { botName } from "@chitti/core/bots.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
-import { Plus, Search, Settings } from "lucide-react";
+import { todayOf, waitingLine } from "@chitti/core/today.logic";
+import { Plus, Search, Settings, Sun } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useOrderedBots } from "../../lib/bots";
 import { navigate, type Route } from "../../lib/router";
@@ -24,6 +25,7 @@ export function Sidebar({
 }) {
   const { state } = useChitti();
   const bots = useOrderedBots(state);
+  const waiting = todayOf(state).count;
   const now = useNow();
   const [menu, setMenu] = useState(false);
   const foot = useRef<HTMLDivElement>(null);
@@ -54,6 +56,22 @@ export function Sidebar({
         </Bubble>
       </div>
       <nav className="bots">
+        <button
+          type="button"
+          className="todayrow"
+          aria-current={route.name === "today" ? "true" : "false"}
+          onClick={() => navigate({ name: "today" })}
+        >
+          <span className="sun">
+            <Sun className="i" />
+          </span>
+          <span className="grow">
+            <b>Today</b>
+            <span>{waitingLine(waiting)}</span>
+          </span>
+          {waiting ? <span className="count">{waiting}</span> : null}
+        </button>
+        <span className="todaysep" />
         {bots.map((b) => (
           <button
             key={b.id}
@@ -65,6 +83,9 @@ export function Sidebar({
             <Avatar bot={b.state.bot} status={b.status} />
             <span className="nm">
               <b>{botName(b.state.bot)}</b>
+              {b.status === "done" || !b.state.works?.[0]?.label ? null : (
+                <span className="chip">{b.state.works[0].label}</span>
+              )}
             </span>
             <span className={`tm${b.status === "need" ? " need" : ""}`}>
               {b.status === "work" ? "now" : timeLabel(b.statusAt, now)}
