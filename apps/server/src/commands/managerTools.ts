@@ -262,6 +262,7 @@ export function managerTools(deps: {
               : null;
         if (CATALOG.some((entry) => entry.key === app && entry.connect.kind === "token"))
           return "Kausthubh can connect that app by pasting a token on Chitti's Connections screen.";
+        const approvalSignal = policy === "approval" ? cards.approvalSignal(botId, signal) : signal;
         const webhook =
           command?.type === "routine.add" && command.schedule.kind === "webhook"
             ? await deps.prepareWebhook(command)
@@ -297,11 +298,11 @@ export function managerTools(deps: {
               confirm: "Approve",
               decline: "Don't",
             },
-            signal,
+            approvalSignal,
             null,
             webhook?.approvalId,
           );
-          if (!answer || signal.aborted) return UNANSWERED;
+          if (!answer || approvalSignal.aborted) return UNANSWERED;
           if (answer.type !== "approve") return "Kausthubh declined the change.";
           const latest = log.state();
           if (!latest.bots[botId] || latest.bots[botId].createdSeq !== state.bots[botId]?.createdSeq)
@@ -316,8 +317,8 @@ export function managerTools(deps: {
               return "The setting changed while you waited. Read it again and ask about the new change.";
           }
         }
-        if (signal.aborted) return UNANSWERED;
-        if (webhook) return webhook.apply(botId);
+        if (approvalSignal.aborted) return UNANSWERED;
+        if (webhook) return webhook.apply(botId, approvalSignal);
         if (connection) return deps.connect(botId, connection);
         if (!command) return "Choose a command.";
         const receipt = deps.dispatch(command);

@@ -40,12 +40,17 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     });
   }
 
-  async function accountCall(address: ToolAddress, run: () => Promise<CallResult>, trackSuccess: boolean) {
+  async function accountCall(
+    address: ToolAddress,
+    run: () => Promise<CallResult>,
+    trackSuccess: boolean,
+    signal?: AbortSignal,
+  ) {
     let response: CallResult;
     try {
       response = await run();
     } catch (error) {
-      markHealth(address, "failing");
+      if (!signal?.aborted || error !== signal.reason) markHealth(address, "failing");
       throw error;
     }
     if (response.status === "completed") {
@@ -126,6 +131,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       if (!address) return `${tool} isn't a tool address. Use a full address from account_tools.`;
       const { app, account } = address;
       if (address.integration === ADMIN_INTEGRATION) return "Bots can't manage Executor itself.";
+      const approvalSignal = cards.approvalSignal(botId, signal);
       const bot = log.state().bots[botId]?.bot;
       if (!canUse(bot?.apps ?? [], app, account)) {
         record({ botId, app, tool, outcome: "refused" });
@@ -183,19 +189,25 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
               confirm: "Allow",
               decline: "Don't",
             };
-        const answer = await cards.ask(botId, card, signal);
-        if (answer?.type !== "approve") {
+        const answer = await cards.ask(botId, card, approvalSignal);
+        if (answer?.type !== "approve" || approvalSignal.aborted) {
           record({ botId, app, tool, outcome: "declined" });
-          return answer ? DECLINED : UNANSWERED;
-        }
-        if (savedDraft && (await rawOf(address, savedDraft)) !== raw) {
-          record({ botId, app, tool, outcome: "refused" });
-          return CHANGED_DRAFT;
+          return !approvalSignal.aborted && answer ? DECLINED : UNANSWERED;
         }
         outcome = "approved";
       }
       try {
-        let result = await accountCall(address, () => executor.call(address.path, args), true);
+        const callSignal = outcome === "approved" ? approvalSignal : undefined;
+        if (callSignal && savedDraft) {
+          const latest = await rawOf(address, savedDraft);
+          callSignal.throwIfAborted();
+          if (latest !== raw) {
+            outcome = "refused";
+            return CHANGED_DRAFT;
+          }
+        }
+        callSignal?.throwIfAborted();
+        let result = await accountCall(address, () => executor.call(address.path, args, callSignal), true, callSignal);
         while (result.status === "paused") {
           const { executionId, approval } = result;
           if (!executionId) throw new Error("Executor paused without an approval ID.");
@@ -203,7 +215,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
           const answer = await cards.ask(
             botId,
             { type: "approval", action, title: approval, rows, confirm: "Approve", decline: "Don't" },
-            signal,
+            approvalSignal,
           );
           if (answer?.type === "decline") {
             outcome = "declined";
@@ -211,12 +223,13 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
             await executor.resume(executionId, "decline", address.integration).catch(() => {});
             throw new Error(DECLINED);
           }
-          if (answer?.type !== "approve" || signal.aborted) throw new Error(UNANSWERED);
-          if (savedDraft && (await rawOf(address, savedDraft)) !== raw) {
+          if (answer?.type !== "approve" || approvalSignal.aborted) throw new Error(UNANSWERED);
+          const latest = savedDraft ? await rawOf(address, savedDraft) : raw;
+          if (approvalSignal.aborted) throw new Error(UNANSWERED);
+          if (latest !== raw) {
             outcome = "refused";
             return CHANGED_DRAFT;
           }
-          if (signal.aborted) throw new Error(UNANSWERED);
           result = await accountCall(address, () => executor.resume(executionId, "accept", address.integration), true);
           outcome = "approved";
         }
@@ -232,6 +245,11 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         if (result.isError) throw new Error(text);
         return text;
       } catch (error) {
+        if (approvalSignal.aborted && error === approvalSignal.reason) {
+          outcome = "declined";
+          record({ botId, app, tool, outcome });
+          return UNANSWERED;
+        }
         if (outcome !== "declined") outcome = "failed";
         throw error;
       } finally {

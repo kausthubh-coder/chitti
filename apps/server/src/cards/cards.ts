@@ -37,10 +37,24 @@ export const WENT_BACK =
 
 export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WAIT_MS, watch: CardWatch | null = null) {
   const waiters = new Map<string, (answer: CardAnswer | null) => void>();
+  const approvalControllers = new Map<string, AbortController>();
+
+  function stopApprovals(botId: string) {
+    const controller = approvalControllers.get(botId);
+    approvalControllers.delete(botId);
+    controller?.abort();
+  }
+
   log.subscribe((event) => {
     if (event.type === "card.closed")
       waiters.get(event.itemId)?.(event.close.status === "answered" ? (event.close.answer ?? null) : null);
     if (event.type === "takeover.started") for (const id of event.cards) waiters.get(id)?.(null);
+    if (
+      event.type === "turn.stopped" ||
+      (event.type === "turn.ended" && event.status === "interrupted") ||
+      event.type === "bot.deleted"
+    )
+      stopApprovals(event.botId);
   });
 
   async function post(botId: string, card: Card, signal: AbortSignal, until: Until | null = null) {
@@ -239,6 +253,17 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
 
   return {
     ask,
+    approvalSignal(botId: string, requestSignal?: AbortSignal) {
+      const bot = log.state().bots[botId];
+      if (!bot || bot.turn?.stopped) return AbortSignal.abort();
+      let controller = approvalControllers.get(botId);
+      if (!controller) {
+        controller = new AbortController();
+        approvalControllers.set(botId, controller);
+      }
+      return requestSignal ? AbortSignal.any([requestSignal, controller.signal]) : controller.signal;
+    },
+    stopApprovals,
     tools: [askQuestion, showCard, requestApproval, needYou],
   };
 }

@@ -6,9 +6,10 @@ const hookResponse = z.object({ id: z.number().int().positive() });
 const hookList = z.array(hookResponse.extend({ config: z.object({ url: z.string() }) }));
 
 export function githubHooks(tokens: ReturnType<typeof githubTokenVault>, fetcher: typeof fetch = fetch) {
-  async function request(account: string, path: string, init: RequestInit) {
+  async function request(account: string, path: string, init: RequestInit, beforeSend?: () => void) {
     const token = await tokens.read(account);
     if (!token) throw new Error("The GitHub account token is unavailable.");
+    beforeSend?.();
     return fetcher(`https://api.github.com${path}`, {
       ...init,
       headers: {
@@ -33,7 +34,13 @@ export function githubHooks(tokens: ReturnType<typeof githubTokenVault>, fetcher
       const parsed = z.object({ login: z.string() }).safeParse(await response.json());
       return parsed.success ? parsed.data.login : null;
     },
-    async create(hook: Omit<GitHubHook, "hookId">, url: string, secret: string | null, recovering: boolean) {
+    async create(
+      hook: Omit<GitHubHook, "hookId">,
+      url: string,
+      secret: string | null,
+      recovering: boolean,
+      beforeCreate?: () => void,
+    ) {
       const path = `/repos/${hook.repo}/hooks`;
       if (recovering) {
         for (let page = 1; ; page++) {
@@ -46,15 +53,20 @@ export function githubHooks(tokens: ReturnType<typeof githubTokenVault>, fetcher
         }
       }
       if (!secret) return { hookId: null } as const;
-      const response = await request(hook.account, path, {
-        method: "POST",
-        body: JSON.stringify({
-          name: "web",
-          active: true,
-          events: hook.events,
-          config: { url, content_type: "json", secret, insecure_ssl: "0" },
-        }),
-      });
+      const response = await request(
+        hook.account,
+        path,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            name: "web",
+            active: true,
+            events: hook.events,
+            config: { url, content_type: "json", secret, insecure_ssl: "0" },
+          }),
+        },
+        beforeCreate,
+      );
       if (response.status >= 500) throw new Error(`GitHub returned HTTP ${response.status}.`);
       if (!response.ok) return { error: `GitHub returned HTTP ${response.status}.` } as const;
       return { hookId: hookResponse.parse(await response.json()).id } as const;
