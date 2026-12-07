@@ -147,6 +147,10 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     ORDER BY closed.seq DESC LIMIT ?
   `);
 
+  db.run("CREATE TABLE IF NOT EXISTS notice_ledger (slot INTEGER PRIMARY KEY CHECK (slot = 1), id TEXT NOT NULL)");
+  db.run("INSERT OR IGNORE INTO notice_ledger VALUES (1, ?)", [crypto.randomUUID()]);
+  const noticeLedgerId = db.query<{ id: string }, []>("SELECT id FROM notice_ledger WHERE slot = 1").get()!.id;
+
   const decode = (row: Row): ChittiEvent => ({ ...(JSON.parse(row.payload) as EventBody), seq: row.seq, at: row.at });
 
   let state: AppState = since.all(0).map(decode).reduce(applyEvent, emptyState());
@@ -190,6 +194,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
 
   return {
     state: () => state,
+    noticeLedgerId,
     append: (...bodies: EventBody[]) => publish(write(bodies, null)),
     importHistory: (dated: { at: number; body: EventBody }[]) =>
       publish(

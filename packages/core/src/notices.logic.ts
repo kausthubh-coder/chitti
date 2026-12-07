@@ -14,9 +14,10 @@ type Watching = (botId: string) => boolean;
 
 const liveData = (state: AppState) => activityData(activityFor(state));
 
-export function latestNotices(state: AppState): NoticesMessage {
+export function latestNotices(state: AppState, ledgerId: string): NoticesMessage {
   return {
     type: "notices",
+    ledgerId,
     asOf: state.seq,
     latest: [
       ...attentionOf(state).map(

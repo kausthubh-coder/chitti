@@ -139,8 +139,8 @@ class ChittiNotificationsModule : Module() {
       appContext.reactContext?.let { ChittiNotifications.receive(it, data) }
     }
 
-    Function("syncNotices") { asOf: Double, latest: List<Map<String, String>> ->
-      appContext.reactContext?.let { ChittiNotifications.syncNotices(it, asOf.toLong(), latest) }
+    Function("syncNotices") { ledgerId: String, asOf: Double, latest: List<Map<String, String>> ->
+      appContext.reactContext?.let { ChittiNotifications.syncNotices(it, ledgerId, asOf.toLong(), latest) }
     }
 
     Function("clear") {

@@ -105,6 +105,7 @@ test("with his web chat open nothing buzzes; once he leaves it, the phone hears 
     key: "message:inbox",
     op: "show",
     loud: "true",
+    ledger_id: chitti.log.noticeLedgerId,
   };
   expect(pushed.filter((d) => d.chitti_kind === "message")).toEqual([expected]);
   expect(phone.told).toEqual([expected]);
@@ -181,7 +182,7 @@ test("OneBuzzPerAlert: Android's socket and FCM carry the same numbered card ale
   expect(received).toEqual([
     {
       key: "card:inbox-question",
-      seq: chitti.log.state().cards["inbox-question"]?.postedSeq,
+      seq: chitti.log.state().cards["inbox-question"]!.postedSeq,
       op: "show",
       kind: "alert",
       loud: true,
@@ -216,7 +217,8 @@ test("ClosedAlertNeverShows: hello after a missed close fences late deliveries w
     onNotices: sync.resolve,
   });
   running.push(async () => phone.close());
-  const { asOf, latest } = await sync.promise;
+  const { ledgerId, asOf, latest } = await sync.promise;
+  expect(ledgerId).toBe(chitti.log.noticeLedgerId);
   expect(asOf).toBe(chitti.log.state().seq);
   expect(latest.map(({ key, loud }) => ({ key, loud }))).toEqual([
     { key: "card:open", loud: false },

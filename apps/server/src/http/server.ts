@@ -225,7 +225,7 @@ export function startHttp(opts: {
           events: missed.map((event) => (parsed.cardLedger ? event : legacyClose(event))),
           ...capability,
         });
-      if (parsed.notices) send(ws, latestNotices(state));
+      if (parsed.notices) send(ws, latestNotices(state, chitti.log.noticeLedgerId));
       if (ws.data.ready) return;
       ws.data.ready = true;
       let last = state.seq;

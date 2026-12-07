@@ -168,7 +168,7 @@ test("Android requests a notice sync on hello and forwards notices separately fr
   expect(JSON.parse(socket.sent[0]!)).toMatchObject({ type: "hello", notices: { deviceId: "pixel" } });
   socket.receive({ type: "catchup", events: eventsFrom(1, [{ type: "bot.created", bot: writer }]) });
   expect(received).toEqual([]);
-  const sync = { type: "notices", asOf: 1, latest: [] } as const;
+  const sync = { type: "notices", ledgerId: "ledger", asOf: 1, latest: [] } as const;
   const notice = { key: "card:c1", seq: 2, kind: "alert", op: "show", loud: true, data: {} } as const;
   socket.receive({ ...sync, latest: [] });
   socket.receive({ type: "notice", notice });

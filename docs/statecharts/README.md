@@ -137,6 +137,7 @@ A rule that always holds proves nothing if the model can no longer break it. Aft
 | ClosedAlertNeverShows | the phone acts on notices in arrival order, as `alert` and `alert-closed` by item id do today: `Fresh(n) == TRUE` | ClosedAlertNeverShows, LiveShowsNow, OneBuzzPerAlert, SwipedStaysGone |
 | OneBuzzPerAlert | a second producer buzzes on its own copy, as the Android JS beside FCM does: a stale `show` still adds a buzz in `Apply`'s ELSE branch | OneBuzzPerAlert |
 | NoBuzzWhileWatching | the server sends the alert without asking who is watching: `IF FALSE THEN {} ELSE` in `BotPostsCard` | NoBuzzWhileWatching |
+| NoBuzzWhileWatching | `PhoneSyncs` adds a buzz for an open card posted while he watched its chat | NoBuzzWhileWatching, OneBuzzPerAlert |
 | LiveShowsNow | the live notification ignores seq order: `Fresh(n) == n.seq > newest[n.key] \/ n.key = "live"` | LiveShowsNow |
 | ClosedAlertNeverShows | the reconnect sync only adds alerts, as `newAlerts` does: `trayCard' = IF nc.seq > newest["card"] /\ nc.op = "show" THEN "alert" ELSE trayCard` | ClosedAlertNeverShows |
 | SwipedStaysGone | the phone lets an equal seq through, so the second copy shows again: `Fresh(n) == n.seq >= newest[n.key] /\ n.seq > 0` | SwipedStaysGone, OneBuzzPerAlert |

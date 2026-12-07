@@ -30,7 +30,7 @@ function clientFor(base: string | null): ChittiClient {
     onPhone,
     noticeDeviceId: base ? notificationDeviceId(base) : undefined,
     onNotice: (notice) => ChittiNotifications?.receiveNotice(noticeData(notice)),
-    onNotices: ({ asOf, latest }) => ChittiNotifications?.syncNotices(asOf, latest.map(noticeData)),
+    onNotices: ({ ledgerId, asOf, latest }) => ChittiNotifications?.syncNotices(ledgerId, asOf, latest.map(noticeData)),
     visible,
     timing,
   });

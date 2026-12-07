@@ -1400,6 +1400,7 @@ export function noticeData({ key, seq, op, loud, data }: Notice) {
 export const NoticeMessage = z.object({ type: z.literal("notice"), notice: Notice });
 export const NoticesMessage = z.object({
   type: z.literal("notices"),
+  ledgerId: z.string(),
   asOf: z.number().int().nonnegative(),
   latest: z.array(Notice),
 });

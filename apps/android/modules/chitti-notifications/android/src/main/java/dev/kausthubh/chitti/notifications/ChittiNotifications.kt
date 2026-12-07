@@ -101,17 +101,27 @@ object ChittiNotifications {
       return
     }
     val notice = ChittiInbox.Notice.from(data) ?: return
+    val inbox = inbox(context)
     if (data["chitti_kind"] == "message") {
-      showMessage(context, data)
+      if (inbox.fromActiveLedger(data["ledger_id"])) showMessage(context, data)
       return
     }
-    inbox(context).notice(notice) { applyNotice(context, it) }
+    inbox.notice(notice) { applyNotice(context, it) }
   }
 
-  fun syncNotices(context: Context, asOf: Long, latest: List<Map<String, String>>) {
-    inbox(context).sync(asOf, latest.mapNotNull { ChittiInbox.Notice.from(it) }) { applyNotice(context, it) }
-    val current = latest.mapNotNull { it["item_id"]?.hashCode() }.toSet()
+  fun syncNotices(context: Context, ledgerId: String, asOf: Long, latest: List<Map<String, String>>) {
     val manager = context.getSystemService(NotificationManager::class.java)
+    inbox(context).sync(
+      ledgerId, asOf, latest.mapNotNull { ChittiInbox.Notice.from(it) },
+      resetTray = {
+        for (shown in manager.activeNotifications)
+          if (shown.tag == ALERT_TAG) manager.cancel(ALERT_TAG, shown.id)
+        shownAlerts.keys.forEach(ChittiTextedCodes::forget)
+        shownAlerts.clear()
+        postActivity(context, emptyMap())
+      },
+    ) { applyNotice(context, it) }
+    val current = latest.mapNotNull { it["item_id"]?.hashCode() }.toSet()
     for (shown in manager.activeNotifications) {
       if (shown.tag == ALERT_TAG && !shown.notification.extras.containsKey(SEQ_EXTRA) && shown.id !in current)
         manager.cancel(ALERT_TAG, shown.id)
@@ -164,7 +174,6 @@ object ChittiNotifications {
     val itemId = data["item_id"] ?: return
     val routine = notice.key.startsWith("routine:")
     if (!routine && onChat(botId)) return
-    if (notice.op == "update" && !alertIsShowing(context, itemId)) return
     shownAlerts[itemId] = data
     notify(context, ALERT_TAG, itemId.hashCode(), alertBuilder(context, data, null)
       .setSilent(!notice.loud)

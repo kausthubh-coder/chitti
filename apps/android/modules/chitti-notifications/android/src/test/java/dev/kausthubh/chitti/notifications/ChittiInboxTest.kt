@@ -22,7 +22,8 @@ class ChittiInboxTest {
     seq: Long,
     op: String = "show",
     loud: Boolean = op == "show",
-  ) = ChittiInbox.Notice.from(mapOf("key" to key, "seq" to "$seq", "op" to op, "loud" to "$loud"))!!
+    ledger: String = "mac",
+  ) = ChittiInbox.Notice.from(mapOf("ledger_id" to ledger, "key" to key, "seq" to "$seq", "op" to op, "loud" to "$loud"))!!
 
   private class Tray {
     val showing = mutableMapOf<String, Long>()
@@ -52,7 +53,7 @@ class ChittiInboxTest {
     val tray = Tray()
     inbox.notice(notice("card:old", 10), tray::apply)
     inbox.notice(notice("card:new", 13), tray::apply)
-    inbox.sync(12, emptyList(), tray::apply)
+    inbox.sync("mac", 12, emptyList(), {}, tray::apply)
     inbox.notice(notice("card:old", 10), tray::apply)
     inbox.notice(notice("reminder:old", 10), tray::apply)
     inbox.notice(notice("card:never-seen", 11), tray::apply)
@@ -66,7 +67,7 @@ class ChittiInboxTest {
     val tray = Tray()
     ChittiInbox(store).notice(notice("live", 12, "update"), tray::apply)
     ChittiInbox(store).notice(notice("live", 10, "update"), tray::apply)
-    ChittiInbox(store).sync(11, listOf(notice("live", 11, "update")), tray::apply)
+    ChittiInbox(store).sync("mac", 11, listOf(notice("live", 11, "update")), {}, tray::apply)
     assertEquals(mapOf("live" to 12L), tray.showing)
     assertEquals(0, tray.buzzes)
   }
@@ -78,7 +79,7 @@ class ChittiInboxTest {
     val show = notice("card:question", 10)
     ChittiInbox(store).notice(show, tray::apply)
     ChittiInbox(store).notice(show, tray::apply)
-    ChittiInbox(store).sync(12, listOf(notice("card:question", 12)), tray::apply)
+    ChittiInbox(store).sync("mac", 12, listOf(notice("card:question", 12)), {}, tray::apply)
     assertEquals(mapOf("card:question" to 12L), tray.showing)
     assertEquals(1, tray.buzzes)
   }
@@ -94,7 +95,7 @@ class ChittiInboxTest {
     val restarted = ChittiInbox(store)
     restarted.notice(show, tray::apply)
     restarted.notice(notice("reminder:question", 10), tray::apply)
-    restarted.sync(12, listOf(notice("card:question", 12)), tray::apply)
+    restarted.sync("mac", 12, listOf(notice("card:question", 12)), {}, tray::apply)
     assertEquals(emptyMap<String, Long>(), tray.showing)
     assertEquals(1, tray.buzzes)
   }
@@ -103,9 +104,34 @@ class ChittiInboxTest {
   fun NoBuzzWhileWatchingWhenTheFirstCopyIsASync() {
     val inbox = ChittiInbox(MapStore())
     val tray = Tray()
-    inbox.sync(10, listOf(notice("card:question", 10)), tray::apply)
+    inbox.sync("mac", 10, listOf(notice("card:question", 10)), {}, tray::apply)
     assertEquals(mapOf("card:question" to 10L), tray.showing)
     assertEquals(0, tray.buzzes)
+  }
+
+  @Test
+  fun anUpdateBeforeTheInitialShowStillDisplaysTheNewerCardQuietly() {
+    val inbox = ChittiInbox(MapStore())
+    val tray = Tray()
+    inbox.notice(notice("card:question", 12, "update"), tray::apply)
+    inbox.notice(notice("card:question", 10), tray::apply)
+    assertEquals(mapOf("card:question" to 12L), tray.showing)
+    assertEquals(0, tray.buzzes)
+  }
+
+  @Test
+  fun aDifferentMacHasItsOwnSeqsAndSwitchingBackKeepsADismissedCardGone() {
+    val inbox = ChittiInbox(MapStore())
+    val tray = Tray()
+    inbox.sync("mac", 900, listOf(notice("card:one", 900)), tray.showing::clear, tray::apply)
+    inbox.dismissCard("one") { tray.showing.remove("card:one") }
+    inbox.sync("dev", 10, listOf(notice("card:two", 10)), tray.showing::clear, tray::apply)
+    inbox.notice(notice("card:three", 11, ledger = "dev"), tray::apply)
+    inbox.notice(notice("card:late", 901), tray::apply)
+    assertEquals(mapOf("card:two" to 10L, "card:three" to 11L), tray.showing)
+    inbox.sync("mac", 900, listOf(notice("card:one", 900)), tray.showing::clear, tray::apply)
+    assertEquals(emptyMap<String, Long>(), tray.showing)
+    assertEquals(1, tray.buzzes)
   }
 
   private fun item(itemId: String, seq: Long) = ChittiInbox.Item("inbox", itemId, "inbox", seq)

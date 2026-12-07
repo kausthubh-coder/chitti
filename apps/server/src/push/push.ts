@@ -20,6 +20,10 @@ export function startPush(
   presence: Presence = createPresence(),
 ) {
   let stopped = false;
+  const withLedger = (notice: Notice): Notice => ({
+    ...notice,
+    data: { ...notice.data, ledger_id: log.noticeLedgerId },
+  });
   const phones = () => Object.values(log.state().devices).filter((d) => d.platform === "android" && d.pushToken);
   async function sendTo(phone: Device, data: Record<string, string>, collapse?: string) {
     if (!fcm || stopped || !phone.pushToken) return "failed";
@@ -49,8 +53,9 @@ export function startPush(
           const state = log.state();
           const phone = state.devices[device_id];
           if (phone?.platform !== "android" || !phone.pushToken) continue;
-          const reminder = reminderNotice(state, item_id, presence.watching, now);
-          if (!reminder) continue;
+          const due = reminderNotice(state, item_id, presence.watching, now);
+          if (!due) continue;
+          const reminder = withLedger(due);
           presence.notify(reminder, phone.id);
           void sendTo(phone, noticeData(reminder));
         }
@@ -92,7 +97,9 @@ export function startPush(
         const next = through;
         for (const event of log.alertEvents(cursor, next)) {
           const sent = (
-            await Promise.all(durableNotices(event, log.state()).map((notice) => sendTo(phone, noticeData(notice))))
+            await Promise.all(
+              durableNotices(event, log.state()).map((notice) => sendTo(phone, noticeData(withLedger(notice)))),
+            )
           ).every((result) => result !== "failed");
           if (!active()) return;
           if (!sent) {
@@ -139,7 +146,8 @@ export function startPush(
       deliveries.delete(event.deviceId);
     }
 
-    for (const notice of decided) {
+    for (const next of decided) {
+      const notice = withLedger(next);
       if (notice.kind === "live") {
         activity(notice);
         continue;

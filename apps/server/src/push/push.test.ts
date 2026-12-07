@@ -84,6 +84,7 @@ const message = (log: EventLog, itemId: string) => ({
   bot_name: "Postie",
   seq: String(addedSeq(log, itemId)),
   key: "message:inbox",
+  ledger_id: log.noticeLedgerId,
   op: "show",
   loud: "true",
 });
@@ -334,6 +335,7 @@ test("a bot calling rings his phone with its reason and look; answering or hangi
   expect(sent.filter((d) => d.chitti_kind?.startsWith("call"))).toEqual([
     {
       chitti_kind: "call",
+      ledger_id: log.noticeLedgerId,
       key: "call:c2",
       seq: "4",
       op: "show",
@@ -348,6 +350,7 @@ test("a bot calling rings his phone with its reason and look; answering or hangi
       path: "/b/infra",
     },
     {
+      ledger_id: log.noticeLedgerId,
       key: "call:c2",
       seq: "5",
       op: "close",
@@ -358,6 +361,7 @@ test("a bot calling rings his phone with its reason and look; answering or hangi
       bot_id: "infra",
     },
     {
+      ledger_id: log.noticeLedgerId,
       key: "call:c2",
       seq: "6",
       op: "close",
@@ -400,6 +404,7 @@ test("a bot call he doesn't pick up leaves a missed call on his phone; one he de
   expect(sent.filter((d) => d.chitti_kind === "call-ended")).toEqual([
     {
       chitti_kind: "call-ended",
+      ledger_id: log.noticeLedgerId,
       key: "call:c1",
       seq: "4",
       op: "close",
@@ -413,6 +418,7 @@ test("a bot call he doesn't pick up leaves a missed call on his phone; one he de
       path: "/b/infra",
     },
     {
+      ledger_id: log.noticeLedgerId,
       key: "call:c2",
       seq: "6",
       op: "close",
