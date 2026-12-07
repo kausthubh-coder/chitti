@@ -106,6 +106,16 @@
       android:turnScreenOn="true"
       android:taskAffinity="dev.kausthubh.chitti.assist"
       android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+    <activity-alias
+      android:name=".ChittiAssistActivity"
+      android:targetActivity=".ChittiAssistLaunchActivity"
+      android:exported="true"
+      android:permission="android.permission.START_ANY_ACTIVITY">
+      <intent-filter>
+        <action android:name="android.intent.action.ASSIST" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+    </activity-alias>
     <activity
       android:name=".ChittiRingActivity"
       android:exported="false"
