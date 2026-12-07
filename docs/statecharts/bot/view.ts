@@ -8,9 +8,12 @@ export const state = (v: any) => {
   if (running && v.youHold) return "Working while you drive";
   if (v.manager === "run" && v.stopped) return "Working after Stop";
   if (v.manager === "run" && v.cutOffUntold) return "Cut-off job forgotten";
+  if (Object.keys(v.queue).length && v.manager === "none" && !v.pausedFor.length && !(!v.believe && v.waitTimer))
+    return "Work waits, nothing will wake it";
   if (v.pausedFor.includes("you")) return "Paused: you have its browser";
   if (v.pausedFor.includes("other")) return "Paused: another bot has the apps";
   if (v.stopped && (v.manager !== "none" || v.worker !== "none")) return "Stopping";
+  if (!v.believe && Object.keys(v.queue).length && v.manager === "none") return "Out of usage: waiting for the reset";
   if (v.worker === "run") return "Worker on a job";
   if (v.manager === "run") return "Manager answering";
   return "Idle";
@@ -26,6 +29,7 @@ const PY = "Paused: you have its browser", PO = "Paused: another bot has the app
 const BUSY = "Working while you drive", AGAIN = "Working after Stop";
 const FORGOT = "Cut-off job forgotten", DROP = "Report dropped";
 const GONE = "Message gone";
+const STRANDED = "Work waits, nothing will wake it";
 const RESTARTS: Record<string, string> = {
   [`${S}|${I}`]: "restart [after Stop]",
   [`${PY}|${M}`]: "restart [a message waits]",
@@ -77,8 +81,13 @@ const selfSteps: Record<string, string> = {
   WorkerReports: "worker reports",
   WorkerStopReportArrives: "stopped worker reports",
   ChittiRestarts: "Chitti restarts",
+  SubscriptionsRunOut: "both subscriptions run out",
+  RunnerSeesLimit: "Chitti sees the limit",
+  SubscriptionsReset: "the subscriptions reset",
+  ManagerHitsLimit: "usage runs out mid-answer",
+  TimerFires: "the reset time comes",
 };
-const BUGS = new Set([BUSY, AGAIN, FORGOT, DROP, GONE]);
+const BUGS = new Set([BUSY, AGAIN, FORGOT, DROP, GONE, STRANDED]);
 export const step = (action: string, from: any, to: any) => {
   const a = state(from);
   const b = state(to);
@@ -87,6 +96,7 @@ export const step = (action: string, from: any, to: any) => {
   if (action !== "YouPressStop" && JSON.stringify(from.dropped) !== JSON.stringify(to.dropped)) return selfSteps[action] ?? action;
   const pair = `${a}|${b}`;
   if (action === "ChittiRestarts") return RESTARTS[pair] ?? null;
+  if (action === "ManagerHitsLimit" || action === "TimerFires") return selfSteps[action];
   const only = shown[pair];
   if (only && !only.includes(action)) return null;
   return arrows[pair] ?? null;

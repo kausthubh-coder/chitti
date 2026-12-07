@@ -41,6 +41,9 @@ export const step = (action: string, from: any) =>
       ChittiRestarts: "restart",
       BotHears: "the bot hears the answer",
       BotAsksAgain: "bot asks the same again",
+      ManagerTakesQueuedAnswer: "the bot's turn picks up the answer",
+      ManagerReceivesAnswer: "the model receives the answer",
+      ManagerFailsOver: "usage runs out, a backup manager gets the answer again",
       Done: null,
     }) as Record<string, string | null>
   )[action] ?? null;

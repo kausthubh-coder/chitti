@@ -44,6 +44,10 @@ Run `bun run build` and `bun run e2e:devices`. The script starts two isolated la
 - `CHITTI_PROOF_HOLD=1` keeps the server up after the checks, with a login card on inbox and a code card on school, for the Android sheet. Stop it with the PID it prints.
 - Android: start your own emulator (`-read-only` on an AVD nobody else is running, its own `-port`), install the debug APK, `adb reverse` the server and Metro ports, set `debug_http_host`, then `scripts/e2e/adb.sh` with `CHITTI_EMULATOR=<your emulator>`. The app's theme is in its Settings, not the system dark mode.
 
+## Flow models
+
+A change to the runner, cards, signals, routines, handoffs, push or reconnect also runs `verify-models`: its TLA+ models must still hold.
+
 ## Evidence
 
 Save task evidence under `.agents/reports/<slice>/` (gitignored). Scripts land in `.verify/` (gitignored): `.verify/shots/*.png`, `.verify/e2e/*.png`. Look at the screenshots; a passing script is not proof the screen looks right. For real-harness changes, quote the bot's reply, the harness it ran on and the time it took.
