@@ -28,6 +28,7 @@ function memoryPolicy(botId: string, scope: string, texts: (string | undefined)[
 const policies: {
   [T in Command["type"]]: (command: Extract<Command, { type: T }>, state: AppState, botId: string) => Policy;
 } = {
+  "assist.context": () => ({ refuse: "Only the Android assistant can share screen context." }),
   "plugin.set": approval,
   "bot.create": approval,
   "bot.update": ({ botId, patch }, _, caller) =>

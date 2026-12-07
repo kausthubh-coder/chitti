@@ -32,14 +32,17 @@ class ChittiNotificationsModule : Module() {
 
     AsyncFunction("drawScreenPip") { jpeg: String -> screenPip.draw(jpeg) }
 
-    OnActivityEntersForeground {
-      if (ChittiAssistActivity.pending.get()) sendEvent("onAssist", emptyMap<String, Any>())
+    Function("takeAssistRequest") {
+      val activity = appContext.currentActivity ?: return@Function null
+      if (activity.getSystemService(KeyguardManager::class.java).isKeyguardLocked) null else ChittiAssistCapture.take()
     }
 
-    Function("takeAssistRequest") {
-      val activity = appContext.currentActivity
-      activity != null && ChittiAssistActivity.pending.getAndSet(false) &&
-        !activity.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+    Function("discardAssistRequest") { id: String -> ChittiAssistCapture.clear(id) }
+
+    AsyncFunction("takeAssistScreenshot") { id: String ->
+      val activity = appContext.currentActivity ?: return@AsyncFunction null
+      if (activity.getSystemService(KeyguardManager::class.java).isKeyguardLocked) null
+      else ChittiAssistCapture.takeScreenshot(id)
     }
 
     View(ChittiScreenView::class) {
@@ -49,6 +52,7 @@ class ChittiNotificationsModule : Module() {
     }
 
     OnCreate {
+      ChittiAssistCapture.listener = { sendEvent("onAssist", emptyMap<String, Any>()) }
       NetworkingModule.setCustomClientBuilder { builder ->
         builder.addNetworkInterceptor { chain ->
           val original = chain.call().request()
@@ -70,6 +74,7 @@ class ChittiNotificationsModule : Module() {
     }
 
     OnDestroy {
+      ChittiAssistCapture.listener = null
       Handler(Looper.getMainLooper()).post { screenPip.dispose() }
       ChittiDevice.onRemoved = null
       ChittiCalls.listener = null

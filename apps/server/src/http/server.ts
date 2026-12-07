@@ -568,7 +568,10 @@ export function startHttp(opts: {
       const command = Command.safeParse(body.command);
       if (!command.success || !body.commandId)
         return Response.json({ ok: false, error: "bad command" }, { status: 400 });
-      return Response.json(dispatchFromClient(body.commandId, command.data, false, nativeDeviceId));
+      return Response.json(
+        dispatchFromClient(body.commandId, command.data, false, nativeDeviceId),
+        command.data.type === "assist.context" ? { headers: NO_STORE } : undefined,
+      );
     }
     if (url.pathname === PHONE_REQUESTS && req.method === "GET") {
       const device = url.searchParams.get("device");

@@ -1148,7 +1148,36 @@ export type EventBody = z.infer<typeof EventBody>;
 export const ChittiEvent = z.intersection(EventBody, z.object({ seq: z.number().int(), at: z.number() }));
 export type ChittiEvent = EventBody & { seq: number; at: number };
 
+export const AssistContext = z.object({
+  package: z.string().max(255),
+  url: z.string().max(2048).optional(),
+  title: z.string().max(256).optional(),
+  text: z.string().max(16000),
+  details: z
+    .object({
+      due: z.string().max(120).optional(),
+      file: z.string().max(2048).optional(),
+      rule: z.string().max(500).optional(),
+    })
+    .optional(),
+});
+export type AssistContext = z.infer<typeof AssistContext>;
+
+export const AssistResult = z.object({
+  botId: BotId.nullable(),
+  context: AssistContext.nullable(),
+  cards: z.array(
+    z.object({
+      kind: z.enum(["calendar", "drive", "remember"]),
+      label: z.string(),
+      detail: z.string(),
+    }),
+  ),
+});
+export type AssistResult = z.infer<typeof AssistResult>;
+
 export const Command = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("assist.context"), context: AssistContext.nullable(), lastBotId: BotId.optional() }),
   z.object({ type: z.literal("plugin.set"), plugin: PluginId, on: z.boolean() }),
   z.object({
     type: z.literal("bot.create"),
@@ -1397,7 +1426,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
 export type Receipt =
-  | { commandId: string; ok: true; itemId?: string }
+  | { commandId: string; ok: true; itemId?: string; assist?: AssistResult }
   | { commandId: string; ok: false; error: string };
 
 export type ServerMessage =

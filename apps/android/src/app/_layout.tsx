@@ -19,7 +19,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../modules/chitti-notifications";
-import { AssistantCall } from "../features/call/AssistantCall";
+import { AssistantPreview } from "../features/assist/AssistantPreview";
 import { CallOverlay } from "../features/call/CallViews";
 import { ConnectToChitti } from "../features/devices/ConnectToChitti";
 import { setupNotifications } from "../features/notifications/notifications";
@@ -76,7 +76,7 @@ function Shell() {
     return (
       <>
         <StatusBar style={dark ? "light" : "dark"} />
-        <AssistantCall needsLogin />
+        <AssistantPreview needsLogin />
         <ConnectToChitti />
       </>
     );
@@ -98,7 +98,7 @@ function Shell() {
         <Stack.Screen name="share" options={{ presentation: "transparentModal", animation: "fade" }} />
         <Stack.Screen name="call" options={{ animation: "fade_from_bottom" }} />
       </Stack>
-      <AssistantCall needsLogin={false} />
+      <AssistantPreview needsLogin={false} />
       {pip?.active ? null : <CallOverlay />}
     </>
   );
