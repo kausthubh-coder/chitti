@@ -40,6 +40,7 @@ const examples: Examples = {
     "refused",
   ],
   "turn.stop": [{ type: "turn.stop", botId: "other" }, "approval"],
+  "run.dismiss": [{ type: "run.dismiss", runId: "failed-run" }, "refused"],
   "fact.add": [{ type: "fact.add", scope: "manager", text: "Fact" }, "free"],
   "fact.import": [{ type: "fact.import", facts: [state.facts.mine!] }, "free"],
   "fact.update": [{ type: "fact.update", factId: "mine", patch: { text: "New" } }, "free"],

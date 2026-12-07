@@ -14,6 +14,7 @@ import type {
   ChatItem,
   ChatItemOf,
   ChittiEvent,
+  FailedRun,
   Handoff,
   NoteHandoff,
 } from "./protocol.ts";
@@ -35,6 +36,7 @@ export const emptyState = (): AppState => ({
   tidy: {},
   notedAt: {},
   routines: {},
+  failedRuns: {},
   leases: {},
   cards: {},
   takeOvers: {},
@@ -96,13 +98,38 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     case "tidy.resolved":
       return { ...next, tidy: without(state.tidy, event.proposalId) };
     case "webhook.received":
-    case "routine.run.started":
     case "routine.run.causes":
     case "routine.run.step":
-    case "routine.run.ended":
       return next;
+    case "routine.run.started": {
+      if (!state.routines[event.routineId]) return next;
+      const { id, routineId, botId, title } = event;
+      return { ...next, activeRoutineRuns: { ...state.activeRoutineRuns, [id]: { routineId, botId, title } } };
+    }
+    case "routine.run.ended": {
+      const run = state.activeRoutineRuns?.[event.id];
+      if (!run) return next;
+      const ended = { ...next, activeRoutineRuns: without(state.activeRoutineRuns ?? {}, event.id) };
+      if (event.status === "done")
+        return clearFailedRuns(ended, (failure) => failure.kind === "routine" && failure.routineId === run.routineId);
+      if (event.status !== "failed") return ended;
+      return withFailedRun(ended, {
+        ...run,
+        id: event.id,
+        kind: "routine",
+        at: event.at,
+        reason: event.reason,
+        itemId: event.failure?.itemId,
+      });
+    }
+    case "run.dismissed":
+      return { ...next, failedRuns: without(state.failedRuns ?? {}, event.runId) };
     case "routine.added":
       return { ...next, routines: { ...state.routines, [event.routine.id]: event.routine } };
+    case "routine.upcoming": {
+      const r = state.routines[event.routineId];
+      return r ? { ...next, routines: { ...state.routines, [r.id]: { ...r, upcoming: event.upcoming } } } : next;
+    }
     case "routine.updated": {
       const r = state.routines[event.routineId];
       if (!r) return next;
@@ -133,7 +160,16 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     }
     case "routine.removed": {
       const r = state.routines[event.routineId];
-      const removed = { ...next, routines: without(state.routines, event.routineId) };
+      const removed = clearFailedRuns(
+        {
+          ...next,
+          routines: without(state.routines, event.routineId),
+          activeRoutineRuns: Object.fromEntries(
+            Object.entries(state.activeRoutineRuns ?? {}).filter(([, run]) => run.routineId !== event.routineId),
+          ),
+        },
+        (failure) => failure.kind === "routine" && failure.routineId === event.routineId,
+      );
       return r ? withWatchablePending(removed) : removed;
     }
     case "signal.matched": {
@@ -178,7 +214,11 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     case "routine.ran": {
       const r = state.routines[event.routineId];
       if (!r) return next;
-      const ran = { ...next, routines: { ...state.routines, [r.id]: { ...r, lastRunAt: event.at } } };
+      const updated = { ...next, routines: { ...state.routines, [r.id]: { ...r, lastRunAt: event.at } } };
+      const ran =
+        event.source === "manual"
+          ? clearFailedRuns(updated, (failure) => failure.kind === "routine" && failure.routineId === r.id)
+          : updated;
       const s = ran.bots[r.botId];
       if (!s || event.source) return ran;
       return { ...ran, bots: { ...ran.bots, [r.botId]: { ...s, routineRan: { title: r.title, at: event.at } } } };
@@ -333,6 +373,11 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       const close = event.type === "card.closed" ? event.close : answeredInOldLog(event.answer);
       return withCardClose(next, card, event, close);
     }
+    case "card.reminded": {
+      const card = state.cards[event.itemId];
+      if (!card || card.botId !== event.botId || card.remindedAt !== undefined) return next;
+      return { ...next, cards: { ...state.cards, [card.id]: { ...card, remindedAt: event.remindedAt } } };
+    }
     case "takeover.started": {
       const cards = { ...state.cards };
       for (const id of event.cards) {
@@ -381,21 +426,78 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         },
       };
     case "bot.deleted":
-      return {
-        ...next,
-        bots: without(state.bots, event.botId),
-        cards: Object.fromEntries(Object.entries(state.cards ?? {}).filter(([, card]) => card.botId !== event.botId)),
-        memoryChanges: Object.values(state.facts)
-          .filter((fact) => fact.scope === event.botId)
-          .reduce((changes, fact) => memoryChanged(changes, event.seq, fact.id, fact.scope), state.memoryChanges),
-        facts: Object.fromEntries(Object.entries(state.facts).filter(([, f]) => f.scope !== event.botId)),
-        routines: Object.fromEntries(Object.entries(state.routines).filter(([, r]) => r.botId !== event.botId)),
-      };
+      return clearFailedRuns(
+        {
+          ...next,
+          bots: without(state.bots, event.botId),
+          cards: Object.fromEntries(Object.entries(state.cards ?? {}).filter(([, card]) => card.botId !== event.botId)),
+          memoryChanges: Object.values(state.facts)
+            .filter((fact) => fact.scope === event.botId)
+            .reduce((changes, fact) => memoryChanged(changes, event.seq, fact.id, fact.scope), state.memoryChanges),
+          facts: Object.fromEntries(Object.entries(state.facts).filter(([, f]) => f.scope !== event.botId)),
+          routines: Object.fromEntries(Object.entries(state.routines).filter(([, r]) => r.botId !== event.botId)),
+          activeRoutineRuns: Object.fromEntries(
+            Object.entries(state.activeRoutineRuns ?? {}).filter(([, run]) => run.botId !== event.botId),
+          ),
+        },
+        (failure) => failure.botId === event.botId,
+      );
     case "bot.updated": {
       const s = state.bots[event.botId];
       if (!s) return next;
       const updated = { ...next, bots: { ...state.bots, [event.botId]: reduceBot(s, event) } };
       return event.patch.apps ? withWatchablePending(updated) : updated;
+    }
+    case "turn.ended": {
+      const bot = state.bots[event.botId];
+      if (bot?.turn?.id !== event.turnId) return next;
+      const ended = { ...next, bots: { ...state.bots, [event.botId]: reduceBot(bot, event) } };
+      if (event.status === "completed" && !event.ranRoutine)
+        return clearFailedRuns(ended, (failure) => failure.kind === "turn" && failure.botId === event.botId);
+      if (event.status !== "failed" || (event.ranRoutine && !event.failure)) return ended;
+      const itemId = event.failure?.itemId;
+      const startedAt = bot.turn.startedAt;
+      const item = itemId
+        ? bot.items.find((item) => item.id === itemId)
+        : bot.items.findLast((item) => item.kind === "error" && item.at >= startedAt);
+      if (
+        !itemId &&
+        (item?.kind !== "error" ||
+          bot.turn.stopped ||
+          Object.values(ended.failedRuns ?? {}).some(
+            (run) => run.kind === "routine" && run.botId === event.botId && run.at >= startedAt,
+          ))
+      )
+        return ended;
+      return withFailedRun(ended, {
+        id: `turn:${event.turnId}`,
+        kind: "turn",
+        botId: event.botId,
+        at: event.at,
+        itemId: itemId ?? item?.id,
+        reason: item?.kind === "error" ? item.text : "The bot couldn't finish this turn.",
+      });
+    }
+    case "work.ended": {
+      const bot = state.bots[event.botId];
+      const work = bot?.works?.find((work) => work.id === event.workId);
+      if (!work || !bot) return next;
+      const ended = { ...next, bots: { ...state.bots, [event.botId]: reduceBot(bot, event) } };
+      if (event.status === "completed")
+        return clearFailedRuns(
+          ended,
+          (failure) => failure.kind === "work" && failure.botId === event.botId && failure.title === work.task,
+        );
+      if (event.status !== "failed" || !event.failure) return ended;
+      return withFailedRun(ended, {
+        id: `work:${event.workId}`,
+        kind: "work",
+        botId: event.botId,
+        title: work.task,
+        at: event.at,
+        itemId: event.failure.itemId,
+        reason: "The bot couldn't finish this task.",
+      });
     }
     default: {
       const botId = event.botId;
@@ -404,6 +506,16 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return { ...next, bots: { ...state.bots, [botId]: reduceBot(current, event) } };
     }
   }
+}
+
+function withFailedRun(state: AppState, run: FailedRun): AppState {
+  return { ...state, failedRuns: { ...state.failedRuns, [run.id]: run } };
+}
+
+function clearFailedRuns(state: AppState, handled: (run: FailedRun) => boolean): AppState {
+  const open = Object.entries(state.failedRuns ?? {});
+  const keeping = open.filter(([, run]) => !handled(run));
+  return keeping.length === open.length ? state : { ...state, failedRuns: Object.fromEntries(keeping) };
 }
 
 const gist = (text: string) => {
@@ -538,7 +650,15 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
     case "item.added": {
       if (isRetired(event.item)) return s;
       const routine = event.item.kind === "bot" ? s.routineRan : undefined;
-      const item = routine && event.item.kind === "bot" ? { ...event.item, routine: routine.title } : event.item;
+      let item = event.item;
+      if (item.kind === "steps") {
+        const { at, by } = item;
+        item = {
+          ...item,
+          steps: item.steps.map((step) => (by || step.kind !== "you" ? { ...step, at: step.at ?? at } : step)),
+        };
+      }
+      if (routine && item.kind === "bot") item = { ...item, routine: routine.title };
       const items = [...s.items.filter((i) => i.id !== item.id), item].slice(-ITEMS_KEPT);
       if (!routine) return { ...s, items };
       const { routineRan: _ran, ...rest } = s;
@@ -574,7 +694,15 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       return event.reports.length ? { ...rest, reports: event.reports } : rest;
     }
     case "steps.updated":
-      return mapItem(s, event.itemId, (i) => (i.kind === "steps" ? { ...i, steps: event.steps, open: event.open } : i));
+      return mapItem(s, event.itemId, (item) =>
+        item.kind === "steps"
+          ? {
+              ...item,
+              steps: event.steps.map((step, index) => ({ ...step, at: step.at ?? item.steps[index]?.at ?? event.at })),
+              open: event.open,
+            }
+          : item,
+      );
     case "reaction.set":
       return mapItem(s, event.itemId, (i) =>
         i.kind === "user" || i.kind === "bot"
@@ -681,6 +809,10 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
           {
             id: event.workId,
             task: event.task,
+            label: (event.label ?? event.task.trim().split(/\s+/).slice(0, 3).join(" "))
+              .replace(/\s+/g, " ")
+              .slice(0, 48)
+              .trim(),
             worker: event.worker ?? "sol",
             harness: event.harness ?? "codex",
             startedAt: event.at,

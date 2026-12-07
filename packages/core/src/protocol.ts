@@ -45,6 +45,8 @@ export type SharedSkill = z.infer<typeof SharedSkill>;
 export const Step = z.object({
   kind: z.enum(["command", "tool", "search", "edit", "browse", "think", "you"]),
   title: z.string(),
+  at: z.number().optional(),
+  host: z.string().optional(),
 });
 export type Step = z.infer<typeof Step>;
 
@@ -475,6 +477,7 @@ export type CardState = {
   card: Card;
   postedSeq: number;
   postedAt?: number;
+  remindedAt?: number;
   turnId: string | null;
   waiter: CardWaiter;
   heldBy: string | null;
@@ -781,6 +784,11 @@ export const PhoneSignals = z.object({
 export const PendingSignal = z.object({ signal: Signal, routineIds: z.array(z.string()), matchedAt: z.number() });
 export type PendingSignal = z.infer<typeof PendingSignal>;
 
+const RoutineUpcoming = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("scheduled"), at: z.number() }),
+  z.object({ kind: z.literal("watching") }),
+]);
+
 export const Routine = z.object({
   id: z.string(),
   botId: z.string(),
@@ -791,6 +799,7 @@ export const Routine = z.object({
   enabled: z.boolean(),
   createdAt: z.number(),
   lastRunAt: z.number().nullable(),
+  upcoming: RoutineUpcoming.nullable().optional(),
 });
 export type Routine = z.infer<typeof Routine>;
 
@@ -799,6 +808,20 @@ export const RoutineRunCause = z.object({
   sourceId: z.string(),
 });
 const RunFailure = z.object({ itemId: z.string(), quiet: z.boolean() });
+
+const FailedRunDetails = z.object({
+  id: z.string(),
+  botId: z.string(),
+  at: z.number(),
+  itemId: z.string().optional(),
+  reason: z.string(),
+});
+export const FailedRun = z.discriminatedUnion("kind", [
+  FailedRunDetails.extend({ kind: z.literal("turn") }),
+  FailedRunDetails.extend({ kind: z.literal("work"), title: z.string() }),
+  FailedRunDetails.extend({ kind: z.literal("routine"), routineId: z.string(), title: z.string() }),
+]);
+export type FailedRun = z.infer<typeof FailedRun>;
 
 export const RoutineRunStatus = z.enum(["done", "failed", "skipped"]);
 export type RoutineRunStatus = z.infer<typeof RoutineRunStatus>;
@@ -820,6 +843,12 @@ export const RoutineRuns = z.object({
   before: z.string().nullable(),
 });
 export type RoutineRuns = z.infer<typeof RoutineRuns>;
+
+export const WorkLabel = z
+  .string()
+  .trim()
+  .max(48)
+  .regex(/^\S+(?:\s+\S+){1,2}$/);
 
 export const TidyProposal = z.object({
   id: z.string(),
@@ -955,6 +984,7 @@ export const EventBody = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("card.answered"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
   z.object({ type: z.literal("card.closed"), botId: z.string(), itemId: z.string(), close: CardClose }),
+  z.object({ type: z.literal("card.reminded"), botId: z.string(), itemId: z.string(), remindedAt: z.number() }),
   z.object({ type: z.literal("turn.started"), botId: z.string(), turnId: z.string(), harness: HarnessName }),
   z.object({
     type: z.literal("turn.ended"),
@@ -962,9 +992,11 @@ export const EventBody = z.discriminatedUnion("type", [
     turnId: z.string(),
     status: z.enum(["completed", "interrupted", "failed"]),
     failure: RunFailure.optional(),
+    ranRoutine: z.literal(true).optional(),
     tokens: z.number().optional(),
   }),
   z.object({ type: z.literal("turn.stopped"), botId: z.string(), turnId: z.string() }),
+  z.object({ type: z.literal("run.dismissed"), runId: z.string() }),
   z.object({
     type: z.literal("session.started"),
     botId: z.string(),
@@ -996,6 +1028,7 @@ export const EventBody = z.discriminatedUnion("type", [
     patch: Routine.pick({ title: true, prompt: true, schedule: true, enabled: true }).partial(),
   }),
   z.object({ type: z.literal("routine.removed"), routineId: z.string(), github: GitHubHook.optional() }),
+  z.object({ type: z.literal("routine.upcoming"), routineId: z.string(), upcoming: RoutineUpcoming.nullable() }),
   z.object({
     type: z.literal("routine.ran"),
     routineId: z.string(),
@@ -1104,6 +1137,7 @@ export const EventBody = z.discriminatedUnion("type", [
     botId: z.string(),
     workId: z.string(),
     task: z.string(),
+    label: WorkLabel.optional(),
     worker: z.string().optional(),
     harness: HarnessName.optional(),
   }),
@@ -1241,6 +1275,7 @@ export const Command = z.discriminatedUnion("type", [
     via: CloseSurface.optional(),
   }),
   z.object({ type: z.literal("turn.stop"), botId: z.string() }),
+  z.object({ type: z.literal("run.dismiss"), runId: z.string().min(1).max(128) }),
   Fact.pick({ scope: true, text: true, source: true, until: true })
     .partial({ source: true })
     .extend({ type: z.literal("fact.add") }),
@@ -1511,7 +1546,14 @@ export type BotState = {
   meeting?: z.infer<typeof ActiveMeeting> | null;
 };
 
-export type WorkState = { id: string; task: string; worker: string; harness: HarnessName; startedAt: number };
+export type WorkState = {
+  id: string;
+  task: string;
+  label?: string;
+  worker: string;
+  harness: HarnessName;
+  startedAt: number;
+};
 
 export type SessionState = {
   session: string;
@@ -1529,6 +1571,8 @@ export type AppState = {
   tidy: Record<string, TidyProposal>;
   notedAt: Record<string, number>;
   routines: Record<string, Routine>;
+  activeRoutineRuns?: Record<string, Pick<RoutineRun, "routineId" | "botId" | "title">>;
+  failedRuns?: Record<string, FailedRun>;
   leases: Record<string, Lease>;
   cards: Record<string, CardState>;
   takeOvers: Record<string, { epoch: number; since: number; botIds: string[]; cards: string[] }>;

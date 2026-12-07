@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { alertFor } from "@chitti/core/notify.logic";
-import { RoutineRuns, WebhookDetails, type WebhookProvider } from "@chitti/core/protocol";
+import { type AppState, RoutineRuns, WebhookDetails, type WebhookProvider } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { FakeVoice } from "../calls/fakeVoice.ts";
 import { UNANSWERED } from "../cards/cards.ts";
@@ -594,6 +594,8 @@ test("a bot-proposed GitHub hook is created only on approval and removed with it
   for (let i = 0; i < 50 && !active(); i++) await Bun.sleep(5);
   const routine = active();
   expect(routine).toMatchObject({ enabled: true, schedule: { kind: "webhook" } });
+  const state = (await (await app.request("/api/state")).json()) as AppState;
+  expect(state.routines[routine!.id]?.upcoming).toEqual({ kind: "watching" });
   expect(githubCalls).toEqual([{ method: "POST", path: "/repos/example/infra/hooks", usedToken: true }]);
   expect(subscribed).toEqual(["pull_request"]);
   expect(config?.url).toBe(`${origin}/webhooks/${routine?.webhook?.id}`);

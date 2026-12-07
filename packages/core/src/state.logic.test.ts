@@ -22,6 +22,24 @@ function replay(bodies: EventBody[]) {
   );
 }
 
+test("steps written before per-step timestamps keep the time they first appeared on replay", () => {
+  const first = { kind: "command", title: "Read the assignment" } as const;
+  const second = { kind: "browse", title: "Used Chrome" } as const;
+  const state = replay([
+    { type: "bot.created", bot },
+    { type: "item.added", item: { kind: "steps", id: "work", botId: "inbox", at: 2000, steps: [first], open: true } },
+    { type: "steps.updated", botId: "inbox", itemId: "work", steps: [first, second], open: true },
+    { type: "steps.updated", botId: "inbox", itemId: "work", steps: [first, second], open: false },
+  ]);
+  expect(state.bots.inbox?.items[0]).toMatchObject({
+    open: false,
+    steps: [
+      { ...first, at: 2000 },
+      { ...second, at: 3000 },
+    ],
+  });
+});
+
 test("an unanswered question makes the bot need you, and answering it clears that", () => {
   const card: Card = {
     type: "question",

@@ -69,6 +69,7 @@ import { latestAndroidRelease } from "./releases/releases.ts";
 import { githubHooks } from "./routines/githubHooks.ts";
 import { openRoutineHistory } from "./routines/history.ts";
 import { webhookRoutines } from "./routines/webhookRoutines.ts";
+import { openRoutineScheduleView } from "./scheduler/scheduler.ts";
 import { createBrowserStreams } from "./screen/browserStream.ts";
 import { needsBrowserTile } from "./screen/browsers.logic.ts";
 import { createBrowsers } from "./screen/browsers.ts";
@@ -126,6 +127,7 @@ export function createChitti(options: AppOptions) {
   mkdirSync(options.home, { recursive: true });
   const log = openEventLog(join(options.home, "events.sqlite"));
   const routineHistory = openRoutineHistory(log);
+  const closeRoutineScheduleView = openRoutineScheduleView(log);
   const ledger = openLedger(join(options.home, "usage.sqlite"));
   const newId = () => randomUUID();
   restartCards(log);
@@ -200,6 +202,14 @@ export function createChitti(options: AppOptions) {
   const presence = createPresence();
   const runner = createRunner({
     watching: presence.watching,
+    async browserHost(botId) {
+      const chrome = await browsers.peek(botId);
+      if (!chrome) return null;
+      const pages = await chrome.pages();
+      const page = pages.length === 1 ? pages[0] : await chrome.activePage(pages);
+      const url = page ? URL.parse(page.url) : null;
+      return url && (url.protocol === "http:" || url.protocol === "https:") ? url.hostname : null;
+    },
     log,
     leases,
     harnesses: options.harnesses,
@@ -755,6 +765,7 @@ export function createChitti(options: AppOptions) {
       if (gmailTimer) clearInterval(gmailTimer);
       signals.close();
       routineHistory.close();
+      closeRoutineScheduleView();
       await routineWebhooks.close();
       calls.close();
       await meetings.close();

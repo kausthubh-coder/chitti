@@ -58,6 +58,7 @@ export type RunnerDeps = {
   harnesses: Partial<Record<HarnessName, Harness>>;
   tools: (botId: string, role: ToolRole) => ToolServer;
   browser?: (botId: string) => Promise<{ socket: string } | null>;
+  browserHost?: (botId: string) => Promise<string | null>;
   home: string;
   sharedSkills: string | null;
   newId: () => string;
@@ -75,7 +76,12 @@ export type RunnerDeps = {
 export const HOLD_REPORTS_MS = 2 * 60_000;
 const MAX_ANSWER_RETRIES = 2;
 
-type Trail = { add: (step: Step) => void; split: () => void; close: () => void };
+type Trail = {
+  add: (step: Step, pendingBrowserId?: string) => void;
+  browserFinished: (itemId: string) => void;
+  split: () => void;
+  close: () => void;
+};
 
 type Manager = {
   harness: HarnessName;
@@ -107,6 +113,7 @@ type Busy = {
   workers: Map<string, Worker>;
   shown: boolean;
   routineRunIds: Set<string>;
+  ranRoutine?: true;
   routineOutcome?: RunOutcome;
   failureItemId?: string;
   signalTurn?: SignalTurn;
@@ -124,7 +131,7 @@ export type SignalTurn = {
 
 export type Message = string | SignalTurn;
 
-export type WorkRequest = { task: string; worker?: string; model?: WorkerKind };
+export type WorkRequest = { task: string; label?: string; worker?: string; model?: WorkerKind };
 
 type Context = { usedTokens: number; windowTokens: number | null };
 
@@ -555,6 +562,7 @@ export function createRunner(deps: RunnerDeps) {
 
   function endRoutineRuns(botId: string, b: Busy, result = b.routineOutcome) {
     if (!b.routineRunIds.size) return;
+    b.ranRoutine = true;
     const outcome = result ?? { status: "skipped", reason: "The bot was interrupted." };
     const failure =
       outcome.status === "failed" && b.failureItemId
@@ -596,7 +604,15 @@ export function createRunner(deps: RunnerDeps) {
       b.status === "failed" && b.failureItemId && !b.stopped
         ? { itemId: b.failureItemId, quiet: deps.watching?.(botId) ?? false }
         : undefined;
-    log.append({ type: "turn.ended", botId, turnId: b.turnId, status: b.status, tokens: b.tokens, failure });
+    log.append({
+      type: "turn.ended",
+      botId,
+      turnId: b.turnId,
+      status: b.status,
+      tokens: b.tokens,
+      failure,
+      ranRoutine: b.ranRoutine,
+    });
   }
 
   function stepTrail(
@@ -605,29 +621,57 @@ export function createRunner(deps: RunnerDeps) {
     routineRunIds: readonly string[] = [],
     firstId?: string,
   ): Trail {
-    let current: { id: string; steps: Step[] } | null = null;
-    const opened: { id: string; steps: Step[] }[] = [];
+    const opened: { id: string; steps: Step[]; open: boolean }[] = [];
+    let current: (typeof opened)[number] | null = null;
+    const pending = new Map<string, () => void>();
+    const update = ({ id, steps, open }: (typeof opened)[number]) =>
+      log.append({ type: "steps.updated", botId, itemId: id, steps: [...steps], open });
     return {
-      add(step) {
+      add(step, pendingBrowserId) {
+        const at = Date.now();
+        const stamped = { ...step, at };
         recordRoutineStep(botId, routineRunIds, step.title);
         if (current) {
-          current.steps.push(step);
-          log.append({ type: "steps.updated", botId, itemId: current.id, steps: [...current.steps], open: true });
-          return;
+          current.steps.push(stamped);
+          update(current);
+        } else {
+          current = {
+            id: (opened.length === 0 ? firstId : undefined) ?? deps.newId(),
+            steps: [stamped],
+            open: true,
+          };
+          opened.push(current);
+          log.append({ type: "item.added", item: { kind: "steps", ...current, at, botId, by, steps: [stamped] } });
         }
-        current = { id: (opened.length === 0 ? firstId : undefined) ?? deps.newId(), steps: [step] };
-        opened.push(current);
-        log.append({
-          type: "item.added",
-          item: { kind: "steps", id: current.id, botId, at: Date.now(), steps: [step], open: true, by },
-        });
+        if (step.kind !== "browse" || !["Used Chrome", "Used the browser"].includes(step.title)) return;
+        const item = current;
+        const index = item.steps.length - 1;
+        const readHost = () => {
+          void deps
+            .browserHost?.(botId)
+            .then((host) => {
+              if (!host || closed || !log.state().bots[botId]?.items.some(({ id }) => id === item.id)) return;
+              item.steps[index] = { ...stamped, host };
+              update(item);
+            })
+            .catch(() => {});
+        };
+        if (pendingBrowserId) pending.set(pendingBrowserId, readHost);
+        else readHost();
+      },
+      browserFinished(itemId) {
+        pending.get(itemId)?.();
+        pending.delete(itemId);
       },
       split() {
         current = null;
       },
       close() {
-        for (const done of opened)
-          log.append({ type: "steps.updated", botId, itemId: done.id, steps: done.steps, open: false });
+        pending.clear();
+        for (const done of opened) {
+          done.open = false;
+          update(done);
+        }
       },
     };
   }
@@ -860,7 +904,10 @@ export function createRunner(deps: RunnerDeps) {
           }
           case "step":
             claimScreen(botId, event.step);
-            trail.add(event.step);
+            trail.add(event.step, event.browserPending ? event.itemId : undefined);
+            return;
+          case "browser.step.finished":
+            trail.browserFinished(event.itemId);
             return;
           case "limits":
             recordLimits(event.limits);
@@ -1065,14 +1112,14 @@ export function createRunner(deps: RunnerDeps) {
       return `You already have ${MAX_WORKERS} workers running: ${list}. Wait for a report, pass an update to one with worker, or stop one with stop_work.`;
     }
     const b = b0 ?? enter(botId, selected.manager === "astra" ? "codex" : "claude");
-    startWorker(botId, b, name, kind, task);
+    startWorker(botId, b, name, kind, task, request.label);
     const others = busyNames.length
       ? ` ${busyNames.length === 1 ? `${workerLabel(busyNames[0]!)} is` : `${busyNames.map(workerLabel).join(" and ")} are`} still working too.`
       : "";
     return `${workerLabel(name)} is on it. Its report comes back to you as a message starting with ${workerTag(name)}; to pass it an update, call work with worker "${name}".${others} If the wait will be noticeable, tell Kausthubh it's underway in a few words; then end your turn without waiting.`;
   }
 
-  function startWorker(botId: string, b: Busy, name: string, kind: WorkerKind, task: string) {
+  function startWorker(botId: string, b: Busy, name: string, kind: WorkerKind, task: string, label?: string) {
     const routineRunIds = [...(b.manager?.routineRunIds ?? [])];
     const id = deps.newId();
     const worker: Worker = {
@@ -1087,7 +1134,15 @@ export function createRunner(deps: RunnerDeps) {
     };
     b.workers.set(name, worker);
     worker.trail.add({ kind: "tool", title: `Delegated: ${clip(task, 44)}` });
-    log.append({ type: "work.started", botId, workId: worker.id, task, worker: name, harness: WORKER_HARNESS[kind] });
+    log.append({
+      type: "work.started",
+      botId,
+      workId: worker.id,
+      task,
+      label,
+      worker: name,
+      harness: WORKER_HARNESS[kind],
+    });
     runWorker(botId, b, worker)
       .catch((error) => {
         deps.report?.(`${workerLabel(name)} for ${botId} crashed: ${error instanceof Error ? error.stack : error}`);
@@ -1208,7 +1263,10 @@ export function createRunner(deps: RunnerDeps) {
             return;
           case "step":
             claimScreen(botId, event.step);
-            worker.trail.add(event.step);
+            worker.trail.add(event.step, event.browserPending ? event.itemId : undefined);
+            return;
+          case "browser.step.finished":
+            worker.trail.browserFinished(event.itemId);
             return;
           case "limits":
             recordLimits(event.limits);

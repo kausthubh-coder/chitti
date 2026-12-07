@@ -57,7 +57,12 @@ export function startPush(
           if (!due) continue;
           const reminder = withLedger(due);
           presence.notify(reminder, phone.id);
-          void sendTo(phone, noticeData(reminder));
+          void sendTo(phone, noticeData(reminder)).then((result) => {
+            if (result !== "sent" || stopped) return;
+            const card = log.state().cards[item_id];
+            if (card && card.remindedAt === undefined)
+              log.append({ type: "card.reminded", botId: card.botId, itemId: card.id, remindedAt: now });
+          });
         }
         scheduleNextReminder();
       },

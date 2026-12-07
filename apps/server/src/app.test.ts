@@ -15,6 +15,8 @@ import { FakeHarness } from "./harness/fakeHarness.ts";
 import type { Harness, HarnessEvent, TurnRequest, TurnResult } from "./harness/harness.ts";
 import { startHttp } from "./http/server.ts";
 import { trustLocal } from "./http/whoIs.ts";
+import { chittiChrome } from "./logins/chittiChrome.ts";
+import { createScheduler } from "./scheduler/scheduler.ts";
 import { afterConcurrentTest, reserveTestPort, concurrentTest as test } from "./testFixtures.ts";
 
 type Heard = Harness & { heard: string[] };
@@ -181,6 +183,116 @@ test("the manager hands work to Sol, Sol's steps show as worker steps, and the m
   expect(types).toEqual(["turn.started", "work.started", "work.ended:completed", "turn.ended:completed"]);
   c.close();
 });
+
+clockTest("job status exposes each step's own time and only the hostname from the bot's active tab", async () => {
+  const started = new Date(2026, 11, 7, 15, 58).getTime();
+  setSystemTime(started);
+  let tabUrl = "https://portal.school.edu/";
+  const codex = new FakeHarness("codex");
+  codex.run = async (_, emit) => {
+    setSystemTime(started + 100);
+    emit({ type: "step", itemId: "read", step: { kind: "command", title: "Read PS4_final.pdf" } });
+    setSystemTime(started + 200);
+    emit({ type: "step", itemId: "chrome", step: { kind: "browse", title: "Used Chrome" }, browserPending: true });
+    await Bun.sleep(20);
+    tabUrl = "https://fixture-user:fixture-pass@moodle.school.edu:8443/courses/ps4?token=fixture-secret#answer";
+    emit({ type: "browser.step.finished", itemId: "chrome" });
+    setSystemTime(started + 300);
+    return { session: "job", status: "completed", error: null };
+  };
+  const { chitti, port, home } = bootWith({ codex, claude: new FakeHarness("claude") });
+  const chrome = chittiChrome({ profileDir: join(home, "test-chrome") });
+  const active = {
+    id: "active",
+    type: "page",
+    title: "Coursework",
+    url: "",
+    webSocketDebuggerUrl: "",
+  };
+  chrome.pages = async () => [
+    { ...active, id: "background", url: "https://calendar.school.edu/" },
+    { ...active, url: tabUrl },
+  ];
+  chrome.activePage = async (pages) => pages.find(({ id }) => id === "active") ?? null;
+  chitti.browsers.peek = async (botId) => (botId === "school" ? chrome : null);
+  const c = await client(port);
+  afterConcurrentTest(c.close);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "work: check the homework" });
+  const steps = () =>
+    c.state().bots.school?.items.find((i): i is ChatItemOf<"steps"> => i.kind === "steps" && i.by === "worker");
+  await c.until(() => steps()?.open === false && steps()?.steps.some((s) => s.host === "moodle.school.edu") === true);
+  expect(steps()?.steps).toEqual([
+    { kind: "tool", title: "Delegated: check the homework", at: started },
+    { kind: "command", title: "Read PS4_final.pdf", at: started + 100 },
+    { kind: "browse", title: "Used Chrome", at: started + 200, host: "moodle.school.edu" },
+  ]);
+  const state = await (await fetch(`http://127.0.0.1:${port}/api/state`)).text();
+  expect(state).not.toContain("fixture-secret");
+  expect(state).not.toContain("fixture-pass");
+  expect(state).not.toContain("/courses/ps4");
+});
+
+test("a successful chat clears its failed turn while a successful job clears the matching failed work", async () => {
+  const codex = new FakeHarness("codex");
+  const claude = new FakeHarness("claude");
+  const task = "Check the backup";
+  const message = "Check the calendar";
+  let fail = true;
+  for (const harness of [codex, claude]) {
+    const reply = harness.run.bind(harness);
+    harness.run = async (request, emit) => {
+      if (fail && (request.text.startsWith(task) || request.text.includes(message))) {
+        return { session: "fixture", status: "failed", error: "fixture failure" };
+      }
+      return reply(request, emit);
+    };
+  }
+  const { chitti, port } = bootWith({ codex, claude });
+  const c = await client(port);
+  afterConcurrentTest(c.close);
+  c.send({ type: "bot.create", id: "infra", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.infra));
+  const failures = () => Object.values(c.state().failedRuns ?? {});
+  const work = () => managerRpc(chitti, "infra", { task }, "manager", "work");
+  expect(await work()).toMatchObject({ error: false });
+  await c.until(() => failures().length === 1 && !c.state().bots.infra?.turn);
+  expect(failures()).toMatchObject([{ kind: "work", botId: "infra", title: task }]);
+  c.send({ type: "chat.send", botId: "infra", text: message });
+  await c.until(() => failures().length === 2 && !c.state().bots.infra?.turn);
+  expect(failures()).toMatchObject([
+    { kind: "work", botId: "infra", title: task },
+    { kind: "turn", botId: "infra", reason: "infra couldn't finish this turn. Send your message again to retry." },
+  ]);
+  fail = false;
+  c.send({ type: "chat.send", botId: "infra", text: message });
+  await c.until(() => failures().length === 1);
+  expect(failures()).toMatchObject([{ kind: "work", botId: "infra", title: task }]);
+  expect(await work()).toMatchObject({ error: false });
+  await c.until(() => failures().length === 0);
+});
+
+test("live work uses a manager's chip label or the first three words of the task", async () => {
+  const { chitti, port } = boot(0, 800);
+  const c = await client(port);
+  afterConcurrentTest(c.close);
+  c.send({ type: "bot.create", id: "research", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.research));
+  const tasks = [
+    { task: "Find the best laptop stands for a narrow desk", label: "  Laptop   stands  " },
+    { task: "Compare three monitors with USB-C and DisplayPort" },
+  ];
+  for (const args of tasks) {
+    expect(await managerRpc(chitti, "research", args, "manager", "work")).toMatchObject({ error: false });
+  }
+  await c.until((s) => s.bots.research?.works?.length === 2);
+  expect(c.state().bots.research?.works?.map(({ task, label }) => [task, label])).toEqual([
+    [tasks[0]!.task, "Laptop stands"],
+    [tasks[1]!.task, "Compare three monitors"],
+  ]);
+  await c.until((s) => s.bots.research?.works?.length === 0);
+}, 10_000);
 
 test("while Sol works, a new message gets the manager's answer right away", async () => {
   const { port } = boot(0, 600);
@@ -1048,6 +1160,143 @@ test("running a routine now starts the bot's turn and labels its reply with the 
   });
   c.close();
 });
+
+clockTest("the app sees the scheduler's next weekly and monthly runs and the effect of pausing", async () => {
+  const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
+  setSystemTime(at(7, 6));
+  const { chitti, port, home } = boot();
+  const c = await client(port);
+  afterConcurrentTest(c.close);
+  const command = async (value: Command) => expect(await dispatchOverHttp(port, value)).toMatchObject({ ok: true });
+  await command({ type: "bot.create", id: "school", about: "", apps: ["phone.notifications"] });
+  await command({
+    type: "routine.add",
+    botId: "school",
+    title: "Morning coursework",
+    prompt: "Read coursework",
+    schedule: { kind: "weekly", days: [1], time: "07:00" },
+  });
+  await command({
+    type: "routine.add",
+    botId: "school",
+    title: "Monthly review",
+    prompt: "Review notes",
+    schedule: { kind: "monthly", day: 7, time: "08:00" },
+  });
+  await command({
+    type: "routine.add",
+    botId: "school",
+    title: "Watch for rides",
+    prompt: "Tell me about the ride",
+    schedule: { kind: "phone.notification", app: "Uber", words: [] },
+  });
+  const upcoming = () => Object.values(c.state().routines).map((r) => r.upcoming);
+  const nextTime = (index: number) => {
+    const run = upcoming()[index];
+    return run?.kind === "scheduled" ? run.at : null;
+  };
+  await c.until(() => upcoming().filter(Boolean).length === 3);
+  expect(upcoming()).toEqual([
+    { kind: "scheduled", at: at(7, 7) },
+    { kind: "scheduled", at: at(7, 8) },
+    { kind: "watching" },
+  ]);
+
+  const scheduler = createScheduler({ log: chitti.log, home, tidy: async () => {} });
+  afterConcurrentTest(scheduler.stop);
+  setSystemTime(at(7, 6, 59));
+  scheduler.tick();
+  expect(Object.values(chitti.log.state().routines).map((r) => r.lastRunAt)).toEqual([null, null, null]);
+  setSystemTime(at(7, 7));
+  scheduler.tick();
+  await c.until(() => nextTime(0) === at(14, 7));
+  expect(Object.values(c.state().routines).map((r) => r.lastRunAt)).toEqual([at(7, 7), null, null]);
+
+  const monthly = Object.values(c.state().routines)[1]!;
+  await command({
+    type: "routine.update",
+    routineId: monthly.id,
+    patch: { schedule: { kind: "monthly", day: 8, time: "08:30" } },
+  });
+  await c.until(() => nextTime(1) === at(8, 8, 30));
+  await command({ type: "bot.update", botId: "school", patch: { paused: true } });
+  await c.until(() => upcoming().every((entry) => entry === null));
+  await command({ type: "bot.update", botId: "school", patch: { paused: false } });
+  await c.until(() => upcoming().filter(Boolean).length === 3);
+  expect(upcoming()[1]).toEqual({ kind: "scheduled", at: at(8, 8, 30) });
+});
+
+test("failed routine runs survive restart and clear on Run now, success, or Dismiss", async () => {
+  let fails = true;
+  const harnesses = () => {
+    const codex = new FakeHarness("codex");
+    const claude = new FakeHarness("claude");
+    for (const harness of [codex, claude]) {
+      const reply = harness.run.bind(harness);
+      harness.run = async (request, emit) => {
+        if (!fails) return reply(request, emit);
+        emit({ type: "step", itemId: "check", step: { kind: "think", title: "Checked the course" } });
+        return { session: "fixture", status: "failed", error: "fixture failure" };
+      };
+    }
+    return { codex, claude };
+  };
+  const first = bootWith(harnesses());
+  const c = await client(first.port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({
+    type: "routine.add",
+    botId: "school",
+    title: "Course check",
+    prompt: "Check grades",
+    schedule: { kind: "weekly", days: [1], time: "07:00" },
+  });
+  await c.until((s) => Object.values(s.routines).length === 1);
+  const routineId = Object.keys(c.state().routines)[0]!;
+  c.send({ type: "routine.run", routineId });
+  await c.until((s) => Object.keys(s.failedRuns ?? {}).length === 1 && !s.bots.school?.turn);
+  const failure = Object.values(c.state().failedRuns ?? {})[0]!;
+  expect(failure).toMatchObject({
+    kind: "routine",
+    routineId,
+    botId: "school",
+    title: "Course check",
+    reason: "The model call failed.",
+  });
+  c.close();
+  await first.close();
+
+  const second = bootWith(harnesses(), undefined, undefined, first.home);
+  const next = await client(second.port);
+  afterConcurrentTest(next.close);
+  await next.until((s) => !!s.failedRuns?.[failure.id]);
+  expect(next.state().failedRuns).toEqual({ [failure.id]: failure });
+  next.send({ type: "routine.run", routineId });
+  await next.until((s) => Object.keys(s.failedRuns ?? {}).some((id) => id !== failure.id) && !s.bots.school?.turn);
+  expect(Object.keys(next.state().failedRuns ?? {})).toHaveLength(1);
+  const failedRetry = Object.keys(next.state().failedRuns ?? {})[0]!;
+
+  fails = false;
+  second.chitti.log.append({ type: "routine.ran", routineId, source: "schedule" });
+  await next.until((s) => !s.failedRuns?.[failedRetry]);
+  expect(next.state().failedRuns).toEqual({});
+  await next.until((s) => !s.bots.school?.turn);
+
+  fails = true;
+  next.send({ type: "routine.run", routineId });
+  await next.until((s) => Object.keys(s.failedRuns ?? {}).length === 1 && !s.bots.school?.turn);
+  const runId = Object.keys(next.state().failedRuns ?? {})[0]!;
+  expect(await dispatchOverHttp(second.port, { type: "run.dismiss", runId })).toMatchObject({ ok: true });
+  await next.until((s) => !s.failedRuns?.[runId]);
+  const history = await (await fetch(`http://127.0.0.1:${second.port}/api/routines/${routineId}/runs`)).json();
+  expect(history.runs.map((run: { outcome: { status: string } }) => run.outcome.status)).toEqual([
+    "failed",
+    "done",
+    "failed",
+    "failed",
+  ]);
+}, 10_000);
 
 test("taking over pauses the bot using the Mac's apps, shown as its status; giving back answers its card and resumes it", async () => {
   const { port } = boot(300);
@@ -2372,6 +2621,7 @@ async function managerRpc(
   botId: string,
   args: unknown,
   role: "manager" | "worker" = "manager",
+  name = "manage_chitti",
 ) {
   const { url, token } = chitti.gateway.endpoint(botId, role);
   const res = await fetch(url, {
@@ -2381,7 +2631,7 @@ async function managerRpc(
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "manage_chitti", arguments: args },
+      params: { name, arguments: args },
     }),
   });
   const { result } = (await res.json()) as { result: { content: { text: string }[]; isError: boolean } };
