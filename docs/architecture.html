@@ -1035,7 +1035,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ul class="rules">
 <li>On connect, an app sends the last event number it has and the chat on screen.</li>
 <li>IF it is up to 500 behind, THEN it gets every missed event in one catch-up message; ELSE one snapshot.</li>
-<li>The snapshot carries every bot, its live status and the cards waiting on you, but each chat as a summary: its newest message of each kind, open cards, an open step list, a live call and open handoffs. Only the chat on screen comes whole.</li>
+<li>The snapshot carries every bot, its live status and the cards waiting on you, but each chat as a summary: its newest message of each kind, everything from a running turn, open cards, open step lists, a live call and open handoffs. Cards, work labels, failed runs and routine schedules live outside the chat, so Today reads the same as from a full snapshot. Only the chat on screen comes whole.</li>
 <li>Opening another chat asks for it once (<code>chat</code>). Chitti answers with that bot's whole state as of the last event it sent on this socket, so an event that crosses the load lands once.</li>
 <li>A catch-up keeps only the newest step list of each step item. On the production log a 500-event catch-up went from 775 KB to 103 KB.</li>
 <li>Android 0.13.14 and older don't ask for summaries, so they still get every chat whole.</li>

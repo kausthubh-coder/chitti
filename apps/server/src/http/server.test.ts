@@ -10,6 +10,7 @@ import { createClient } from "@chitti/core/client";
 import {
   type ApprovalCard,
   ApprovalHistory,
+  type AppState,
   type CardClose,
   type ChatItemOf,
   type ServerMessage,
@@ -234,6 +235,111 @@ test("an app that loads chats on open gets each bot's summary on connect and a c
   app.send({ type: "chat", botId: "errands" });
   expect((await app.until(2))[1]).toEqual({ type: "chat", bot: full.bots.errands! });
   app.close();
+});
+
+function today(state: AppState) {
+  return {
+    cards: Object.values(state.cards)
+      .filter((card) => card.status === "open")
+      .map((card) => [card.id, card.remindedAt ?? null]),
+    failedRuns: state.failedRuns ?? {},
+    activeRoutineRuns: state.activeRoutineRuns ?? {},
+    upcoming: Object.values(state.routines).map((routine) => [routine.id, routine.upcoming ?? null]),
+    attention: attentionOf(state),
+    bots: Object.values(state.bots).map((bot) => ({
+      id: bot.bot.id,
+      summary: summarize(bot),
+      turn: bot.turn,
+      works: bot.works ?? [],
+      steps: bot.items.findLast((item) => item.kind === "steps") ?? null,
+    })),
+  };
+}
+
+test("a client on chat summaries sees the same Today data as a client on full snapshots", async () => {
+  const { port, chitti } = boot();
+  seedLab(chitti.log);
+  const at = Date.now();
+  const step = (title: string, minutes: number) => ({
+    kind: "browse" as const,
+    title,
+    at: at + minutes * 60_000,
+    host: "calendar.google.com",
+  });
+  const [open, later] = Object.values(chitti.log.state().cards).filter((card) => card.status === "open");
+  const routine = Object.values(chitti.log.state().routines)[0]!;
+  chitti.log.append(
+    { type: "turn.started", botId: "errands", turnId: "today-turn", harness: "codex" },
+    {
+      type: "item.added",
+      item: { kind: "error", id: "first-error", botId: "errands", at, text: "Calendar refused the booking." },
+    },
+    {
+      type: "item.added",
+      item: { kind: "error", id: "second-error", botId: "errands", at: at + 1, text: "Retry failed." },
+    },
+    {
+      type: "work.started",
+      botId: "errands",
+      workId: "today-work",
+      task: "Book the dentist cleaning for next week",
+      label: "Booking dentist cleaning",
+    },
+    {
+      type: "item.added",
+      item: { kind: "steps", id: "today-steps", botId: "errands", at, steps: [step("Opened calendar", 0)], open: true },
+    },
+    {
+      type: "steps.updated",
+      botId: "errands",
+      itemId: "today-steps",
+      steps: [step("Opened calendar", 0), step("Picked Tuesday", 1)],
+      open: true,
+    },
+    { type: "card.reminded", botId: open!.botId, itemId: open!.id, remindedAt: at },
+    { type: "routine.upcoming", routineId: routine.id, upcoming: { kind: "scheduled", at: at + 3_600_000 } },
+  );
+  const full = listen(port, 0, { catchup: true, cardLedger: true });
+  const light = createClient({ url: `ws://127.0.0.1:${port}/ws` });
+  try {
+    await full.ready;
+    await light.send({ type: "turn.stop", botId: "nobody" });
+    expect(Object.values(light.getSnapshot().state.bots).every((bot) => bot.partial)).toBe(true);
+    chitti.log.append(
+      {
+        type: "turn.ended",
+        botId: "errands",
+        turnId: "today-turn",
+        status: "failed",
+        failure: { itemId: "first-error", quiet: false },
+      },
+      {
+        type: "work.ended",
+        botId: "errands",
+        workId: "today-work",
+        status: "failed",
+        failure: { itemId: "second-error", quiet: false },
+      },
+      { type: "card.reminded", botId: later!.botId, itemId: later!.id, remindedAt: at + 5 },
+    );
+    await light.send({ type: "turn.stop", botId: "nobody" });
+    const heard = await full.until(4);
+    const [snapshot, ...live] = heard;
+    if (snapshot?.type !== "snapshot") throw new Error("expected a snapshot");
+    const fullState = live.reduce(
+      (state, message) => (message.type === "event" ? applyEvent(state, message.event) : state),
+      snapshot.state,
+    );
+    const server = chitti.log.state();
+    expect(light.getSnapshot().state.seq).toBe(server.seq);
+    expect(fullState.seq).toBe(server.seq);
+    expect(server.failedRuns?.["turn:today-turn"]?.reason).toBe("Calendar refused the booking.");
+    expect(today(light.getSnapshot().state)).toEqual(today(server));
+    expect(today(fullState)).toEqual(today(server));
+  } finally {
+    light.close();
+    full.close();
+  }
 });
 
 test("an app from before chats load on open (Android 0.13.14) still gets every chat in full", async () => {
