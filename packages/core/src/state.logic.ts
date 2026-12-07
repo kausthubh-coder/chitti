@@ -621,6 +621,8 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         },
       };
     }
+    case "meeting.changed":
+      return { ...s, meeting: event.meeting };
     case "call.started": {
       const item: ChatItem = {
         kind: "call",

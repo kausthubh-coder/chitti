@@ -904,6 +904,8 @@ export const QueuedMessage = z.object({
 });
 export type QueuedMessage = z.infer<typeof QueuedMessage>;
 
+const ActiveMeeting = z.object({ id: z.uuid(), status: z.enum(["joining", "live"]), at: z.number() });
+
 export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("bot.created"), bot: Bot }),
   z.object({
@@ -1090,6 +1092,7 @@ export const EventBody = z.discriminatedUnion("type", [
     status: z.enum(["completed", "interrupted", "failed"]),
     tokens: z.number().optional(),
   }),
+  z.object({ type: z.literal("meeting.changed"), botId: z.string(), meeting: ActiveMeeting.nullable() }),
   z.object({
     type: z.literal("call.started"),
     botId: z.string(),
@@ -1397,6 +1400,7 @@ export type BotState = {
   routineRan?: { title: string; at: number };
   signals?: { pending: PendingSignal[]; capped: number; runs: number[] };
   call?: { id: string; status: "ringing" | "live"; at: number } | null;
+  meeting?: z.infer<typeof ActiveMeeting> | null;
 };
 
 export type WorkState = { id: string; task: string; worker: string; harness: HarnessName; startedAt: number };

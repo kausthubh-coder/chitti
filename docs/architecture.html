@@ -514,6 +514,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Payments and submissions open the app for your fingerprint. Smaller approvals go through from the alert.</li>
 <li>One live notification covers all bots. It shows who is working and leads with any card that needs you.</li>
 <li>When a card closes, the server asks the phone to remove its alert. After a restart, the server retries any close it had yet to confirm with FCM. Connected Android clients apply the close while older clients get an event or snapshot they understand.</li>
+<li>If a question, approval or blocked card is still open an hour after its first alert, the server sends one reminder with the same actions. SQLite keeps the deadline and the device IDs that FCM accepted the first alert for, so the reminder survives a restart.</li>
 </ol>
 <ul class="rules">
 <li>IF Google says a phone's app is gone, THEN Chitti removes that device and stops sending to it.</li>
@@ -823,6 +824,11 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>The strip keeps Mute and End one tap away, and the words being spoken show as a bubble at the end of the chat.</li>
 </ul>
 <p class="change"><b>Change it:</b> <code>calls/calls.ts</code>, <code>calls/calls.logic.ts</code> (prompt, voices), <code>calls/callTools.ts</code>, <code>harness/codex/codexHarness.ts</code>, <code>apps/android/modules/chitti-notifications/</code>, the call screens in <code>apps/web/src/features/call/</code> and <code>apps/android/src/features/call/</code>, and <code>packages/core/src/call.logic.ts</code> (full, in the chat, or elsewhere).</p>
+
+<h3 id="meet">Google Meet notes</h3>
+<p>The manager calls <code>take_meeting_notes</code> when you ask in chat or a routine gives it a Meet link. The approval card must be answered in chat. After approval, the server takes the bot's browser lease and opens a signed-out Chrome session with camera and microphone access denied.</p>
+<p>The bot asks to join as Kausthubh's notes. Once admitted, it saves speaker names and live captions to a text file in its bot folder. It leaves when the meeting ends, after two minutes alone, or on Stop. If the host hasn't admitted it in ten minutes, it leaves the lobby. The manager reads the transcript, then posts the decisions, action items, and transcript link in chat.</p>
+<p class="change">The join, caption capture, and transcript tools live in <code>apps/server/src/meetings/</code>.</p>
 
 <!-- 13 -->
 <h2 id="s13"><span class="n">13</span>Phone plugins</h2>

@@ -2,7 +2,16 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ctoAvailability } from "@chitti/core/plugins.logic";
-import type { Caption, Command, EventBody, HarnessName, Live, Receipt, WebDevice } from "@chitti/core/protocol";
+import {
+  browserResource,
+  type Caption,
+  type Command,
+  type EventBody,
+  type HarnessName,
+  type Live,
+  type Receipt,
+  type WebDevice,
+} from "@chitti/core/protocol";
 import { applyEvent } from "@chitti/core/state.logic";
 import { botTools } from "./bots/botTools.ts";
 import {
@@ -35,6 +44,8 @@ import { hostOf, matchesHost } from "./logins/hosts.logic.ts";
 import { loginTools } from "./logins/loginTools.ts";
 import type { KeySource, PasskeyStore } from "./logins/passkeys.ts";
 import { githubTokenVault, localWebhookKey, type Vault } from "./logins/vault.ts";
+import { createMeetings } from "./meetings/meetings.ts";
+import { openGuestMeet } from "./meetings/meetPage.ts";
 import { memoryTools } from "./memory/memoryTools.ts";
 import { createNoteTaker } from "./memory/notes.ts";
 import { type Ask, applyLeftoverSuggestions, createTidy } from "./memory/tidy.ts";
@@ -86,6 +97,7 @@ export type AppOptions = {
   logins?: { source: Vault; passkeys: PasskeyStore } | null;
   browse?: boolean;
   headlessChrome?: boolean;
+  meeting?: Partial<Pick<Parameters<typeof createMeetings>[0], "open" | "now" | "pollMs">>;
   kriyan?: { client: Kriyan; auth: KriyanAuth | null } | null;
   ask?: Ask;
   compactAfterMs?: number;
@@ -194,6 +206,38 @@ export function createChitti(options: AppOptions) {
     holdReportsMs: options.holdReportsMs,
     answerRetryMs: options.answerRetryMs,
     deliverOnCall: (botId, call, text) => calls.answerOnCall(botId, call, text),
+  });
+  const meetings = createMeetings({
+    home: options.home,
+    log,
+    cards,
+    leases,
+    newId,
+    tellManager: (botId, text) => {
+      void runner.send(botId, text);
+    },
+    report: options.report,
+    async open(botId, url) {
+      const chrome = await browsers.chromeFor(botId);
+      const unwatch = browsers.watch(botId);
+      try {
+        const page = await openGuestMeet(chrome, url);
+        return {
+          step: page.step,
+          async close() {
+            try {
+              await page.close();
+            } finally {
+              unwatch();
+            }
+          },
+        };
+      } catch (error) {
+        unwatch();
+        throw error;
+      }
+    },
+    ...options.meeting,
   });
   const signals = createSignals({
     log,
@@ -357,6 +401,7 @@ export function createChitti(options: AppOptions) {
         },
       }),
       ...callTools(() => calls),
+      ...meetings.tools,
       ...gatewayTools(log, cards, options.executor ?? null, newId),
       ...phoneTools(() => phone),
       ...(options.kriyan
@@ -400,7 +445,10 @@ export function createChitti(options: AppOptions) {
       closeWatchCards(log, event.botId, event.turnId);
     }
     if (event.type === "takeover.started")
-      for (const botId of event.botIds) runner.pauseForHuman(botId, event.resource);
+      for (const botId of event.botIds) {
+        if (event.resource === browserResource(botId)) meetings.stop(botId);
+        runner.pauseForHuman(botId, event.resource);
+      }
     if (event.type === "card.closed") {
       const state = log.state();
       const card = state.cards[event.itemId];
@@ -449,10 +497,12 @@ export function createChitti(options: AppOptions) {
   });
 
   function dispatch(commandId: string, command: Command, timings = false): Receipt {
+    const stopsMeeting = command.type === "chat.send" && meetings.stopsFromChat(command.botId, command.text);
     const result = log.commit(commandId, (state) => {
       const now = Date.now();
       const events = decide(state, command, now, newId, commandId);
-      if (command.type !== "chat.send" || !events.some((event) => event.type === "card.closed")) return events;
+      if (command.type !== "chat.send" || stopsMeeting || !events.some((event) => event.type === "card.closed"))
+        return events;
       const added = events[0];
       if (added?.type !== "item.added") return events;
       const next = events.reduce((view, event) => applyEvent(view, { ...event, at: now, seq: view.seq + 1 }), state);
@@ -492,14 +542,23 @@ export function createChitti(options: AppOptions) {
           const call = log.state().bots[command.botId]?.call;
           if (call) calls.ended(call.id, "ended");
           runner.pause(command.botId);
+          meetings.stop(command.botId);
         }
         if (command.patch.paused === false) runner.pickUp(command.botId);
         break;
       }
+      case "bot.delete":
+        meetings.stop(command.botId);
+        break;
       case "chat.send": {
         const added = result.events.find((e) => e.type === "item.added");
         const itemId = added?.type === "item.added" ? added.item.id : null;
         const s = log.state().bots[command.botId];
+        if (stopsMeeting) {
+          meetings.stop(command.botId);
+          if (timings && itemId) return { commandId, ok: true, itemId };
+          break;
+        }
         if (result.events.some((event) => event.type === "queue.changed")) runner.pickUp(command.botId);
         else if (
           s &&
@@ -534,6 +593,7 @@ export function createChitti(options: AppOptions) {
       case "turn.stop":
         handoffs.stopped(command.botId);
         runner.stop(command.botId);
+        meetings.stop(command.botId);
         break;
     }
     return { commandId, ok: true };
@@ -666,6 +726,7 @@ export function createChitti(options: AppOptions) {
       routineHistory.close();
       await routineWebhooks.close();
       calls.close();
+      await meetings.close();
       await runner.close();
       await browserUse?.close();
       await browsers.close();
