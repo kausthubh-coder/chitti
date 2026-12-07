@@ -91,7 +91,7 @@
       <meta-data android:name="android.speech" android:resource="@xml/chitti_recognition" />
     </service>
     <activity
-      android:name=".ChittiAssistUnlockActivity"
+      android:name=".ChittiAssistLaunchActivity"
       android:exported="false"
       android:excludeFromRecents="true"
       android:showWhenLocked="true"

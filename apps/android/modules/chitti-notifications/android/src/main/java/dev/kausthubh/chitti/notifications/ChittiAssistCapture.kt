@@ -36,7 +36,6 @@ internal object ChittiAssistCapture {
   private data class Capture(val id: String, val screen: AssistScreen?, val timestamp: Long, var screenshot: Bitmap?)
   private var latest: Capture? = null
   private var pending = false
-  var listener: (() -> Unit)? = null
 
   @Synchronized
   fun publish(screen: AssistScreen?, bitmap: Bitmap?) {
@@ -44,7 +43,6 @@ internal object ChittiAssistCapture {
     latest = Capture(id, screen, SystemClock.elapsedRealtime(), bitmap.takeIf { screen != null })
     pending = true
     Handler(Looper.getMainLooper()).postDelayed({ clear(id) }, CAPTURE_LIFETIME_MS)
-    listener?.invoke()
   }
 
   @Synchronized

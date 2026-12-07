@@ -35,7 +35,6 @@ type Native = {
   takeAssistRequest(): { id: string; screen: AssistScreen | null; hasScreenshot: boolean } | null;
   discardAssistRequest(id: string): void;
   takeAssistScreenshot(id: string): Promise<string | null>;
-  addListener(event: "onAssist", listener: () => void): EventSubscription;
   addListener(event: "onCallState", listener: (state: NativeCallState) => void): EventSubscription;
   addListener(event: "onScreenPipChanged", listener: (state: ScreenPipState) => void): EventSubscription;
   addListener(

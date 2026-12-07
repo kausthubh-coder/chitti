@@ -1,5 +1,6 @@
 import { AssistResult, BotId, type Command } from "@chitti/core/protocol";
 import { randomUUID } from "expo-crypto";
+import { router, usePathname } from "expo-router";
 import { useEffect, useState } from "react";
 import { AppState, Button, Modal, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -18,6 +19,7 @@ export function AssistantPreview({ needsLogin }: { needsLogin: boolean }) {
   const server = getServer();
   const { state } = useChitti();
   const call = useCall();
+  const path = usePathname();
   const [preview, setPreview] = useState<Preview | null>(null);
   const [remember, setRemember] = useState<string | null>(null);
   const selected = preview?.result?.botId;
@@ -71,11 +73,9 @@ export function AssistantPreview({ needsLogin }: { needsLogin: boolean }) {
         }
       })();
     };
-    const assist = native.addListener("onAssist", check);
     const appState = AppState.addEventListener("change", (state) => (state === "active" ? check() : clear()));
     check();
     return () => {
-      assist.remove();
       appState.remove();
       clear();
     };
@@ -136,9 +136,12 @@ export function AssistantPreview({ needsLogin }: { needsLogin: boolean }) {
                 <Button
                   title={onCall(call) ? "Open call" : `Call ${bot.name ?? bot.id}`}
                   onPress={() => {
+                    const active = onCall(call);
+                    const callBotId = active ? call.botId : bot.id;
                     dismiss();
-                    if (onCall(call)) calls.show(true);
-                    else void calls.start(bot);
+                    if (callBotId && path !== `/b/${callBotId}`) router.push(`/b/${callBotId}`);
+                    if (active) calls.show(true, { animateOpen: false });
+                    else void calls.start(bot, { animateOpen: false });
                   }}
                 />
               ) : null}

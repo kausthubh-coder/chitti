@@ -23,7 +23,7 @@ class ChittiNotificationsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ChittiNotifications")
 
-    Events("onCallState", "onUpdateProgress", "onUpdateStatus", "onDeviceRemoved", "onAssist", "onScreenPipChanged")
+    Events("onCallState", "onUpdateProgress", "onUpdateStatus", "onDeviceRemoved", "onScreenPipChanged")
 
     AsyncFunction("setScreenPip") { width: Int, height: Int ->
       val activity = appContext.currentActivity as? ComponentActivity ?: return@AsyncFunction
@@ -52,7 +52,6 @@ class ChittiNotificationsModule : Module() {
     }
 
     OnCreate {
-      ChittiAssistCapture.listener = { sendEvent("onAssist", emptyMap<String, Any>()) }
       NetworkingModule.setCustomClientBuilder { builder ->
         builder.addNetworkInterceptor { chain ->
           val original = chain.call().request()
@@ -74,7 +73,6 @@ class ChittiNotificationsModule : Module() {
     }
 
     OnDestroy {
-      ChittiAssistCapture.listener = null
       Handler(Looper.getMainLooper()).post { screenPip.dispose() }
       ChittiDevice.onRemoved = null
       ChittiCalls.listener = null
