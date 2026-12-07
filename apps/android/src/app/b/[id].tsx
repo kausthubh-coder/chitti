@@ -628,7 +628,7 @@ export default function Chat() {
           <Composer
             botId={id}
             name={botName(s.bot)}
-            working={Boolean(s.turn || s.queue?.length)}
+            working={Boolean(s.turn || s.queue?.length || s.meeting)}
             onHeight={setComposerHeight}
             replying={replying}
             onCancelReply={() => setReplyTo(null)}
