@@ -62,7 +62,6 @@ export function startPush(
   scheduleNextReminder();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let liveWaiting: Notice | undefined;
-  let lastLive = "";
   function publish(notice: Notice, collapse?: string) {
     presence.notify(notice);
     void send(noticeData(notice), collapse);
@@ -73,10 +72,6 @@ export function startPush(
       timer = undefined;
       const latest = liveWaiting!;
       liveWaiting = undefined;
-      const { updated_at: _at, ...data } = latest.data;
-      const content = JSON.stringify(data);
-      if (content === lastLive) return;
-      lastLive = content;
       publish(latest, "chitti-activity");
     }, ACTIVITY_DEBOUNCE_MS);
   }

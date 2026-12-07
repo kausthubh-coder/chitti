@@ -47,13 +47,13 @@ function phone() {
   return {
     sent,
     presence,
-    post: () => {
-      postCard(log, "inbox", "question", question, { kind: "message" });
+    post: (id = "question") => {
+      postCard(log, "inbox", id, question, { kind: "message" });
       return log.state().seq;
     },
-    close: () => {
-      closeCard(log, "question", { status: "withdrawn", why: "stopped", by: "chitti", via: "chitti" });
-      return log.state().cards.question?.closedSeq;
+    close: (id = "question") => {
+      closeCard(log, id, { status: "withdrawn", why: "stopped", by: "chitti", via: "chitti" });
+      return log.state().cards[id]?.closedSeq;
     },
   };
 }
@@ -97,4 +97,19 @@ test("LiveShowsNow: the calm live notice carries the close seq and supersedes th
     { key: "live", seq: String(posted), active: "true", title: "inbox needs you" },
     { key: "live", seq: String(closed), active: "false", title: "All caught up" },
   ]);
+});
+
+test("LiveShowsNow: opening and closing a card inside one debounce sends calm to phones that synced mid-window", () => {
+  jest.useFakeTimers();
+  onTestFinished(() => jest.useRealTimers());
+  const app = phone();
+  app.post();
+  app.close();
+  jest.advanceTimersByTime(ACTIVITY_DEBOUNCE_MS);
+  app.post("second");
+  const closed = app.close("second");
+  jest.advanceTimersByTime(ACTIVITY_DEBOUNCE_MS);
+  const live = app.sent.filter((data) => data.chitti_kind === "activity");
+  expect(live.map(({ title }) => title)).toEqual(["All caught up", "All caught up"]);
+  expect(live.at(-1)?.seq).toBe(String(closed));
 });
