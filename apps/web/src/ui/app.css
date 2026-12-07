@@ -747,33 +747,12 @@ html {
   font: var(--t-meta);
   color: oklch(80% 0.01 80);
 }
-.cx.phone .take .macscreen {
-  border-radius: 0;
-  width: 100%;
-  box-shadow: none;
-}
 .cx .keytrap {
   position: absolute;
   opacity: 0;
   width: 1px;
   height: 1px;
   pointer-events: none;
-}
-.cx.phone .take .tbar {
-  flex-wrap: nowrap;
-  padding-top: calc(env(safe-area-inset-top, 0px) + 10px);
-}
-.cx.phone .take .tbar .meta {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.cx.phone .take .tbar b {
-  white-space: nowrap;
-}
-.cx.phone .take .tfoot {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
 }
 
 .cx .acct + .acct,
@@ -856,9 +835,6 @@ html {
 .cx .prrow > .pr:hover,
 .cx .prrow > .pr[aria-expanded="true"] {
   background: none;
-}
-.cx.screenonly .take {
-  animation: none;
 }
 .cx .pol code {
   font: 400 12.5px / 16px var(--mono);

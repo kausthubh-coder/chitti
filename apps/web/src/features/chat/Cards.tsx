@@ -15,7 +15,7 @@ import {
   type PullRequestFacts,
   WebhookSecret,
 } from "@chitti/core/protocol";
-import { ExternalLink, GitMerge, Hand, Mail, Monitor, Shield, Smartphone, Video } from "lucide-react";
+import { ExternalLink, GitMerge, Hand, Mail, Maximize2, Monitor, Shield, Smartphone, Video } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { client, useChitti } from "../../lib/store";
@@ -92,7 +92,7 @@ export function LiveScreen({
       ) : null}
       {onOpen ? (
         <span className="go">
-          <Hand className="i s" />
+          <Maximize2 className="i s" />
           {label}
         </span>
       ) : null}
@@ -105,6 +105,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
   const { state } = useChitti();
   const onTakeOver = () => takeOver(item.botId, item.id, item.card.type === "blocked" ? item.card.screen : "tab");
   const onWatch = () => watch(item.botId, item.card.type === "watch" ? item.card.screen : "tab");
+  const onOpenBlocked = () => watch(item.botId, item.card.type === "blocked" ? item.card.screen : "tab", item.id);
   const c = item.card;
   const approvalRef = useVisibleTiming(c.type === "approval" && !item.answer, () => client.approvalShown(item.id));
   useEffect(() => {
@@ -187,7 +188,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
         <Hand className="i s" />
         Needs you
       </span>
-      <LiveScreen botId={item.botId} screen={c.screen} target={c.target} label="Take over" onOpen={onTakeOver} />
+      <LiveScreen botId={item.botId} screen={c.screen} target={c.target} label="Open" onOpen={onOpenBlocked} />
       <p className="d">{c.reason}</p>
       <div className="acts">
         <Bubble type="button" className="btn pri press" onClick={onTakeOver}>

@@ -13,6 +13,7 @@ type StreamDeps = {
 };
 
 export const CONTROL_GRACE_MS = 10_000;
+const FRAME_GAP_MS = 100;
 
 export function createBrowserStreams(deps: StreamDeps) {
   const streams = new Map<string, ReturnType<typeof botStream>>();
@@ -44,6 +45,7 @@ function botStream(deps: StreamDeps, botId: string) {
   let pinned: string | null = null;
   let unwatch: (() => void) | null = null;
   let lastFrame = 0;
+  let trailingFrame: ReturnType<typeof setTimeout> | null = null;
   let viewport = { width: 1, height: 1 };
   let inputs = Promise.resolve();
   let controller: Viewer | null = null;
@@ -57,6 +59,8 @@ function botStream(deps: StreamDeps, botId: string) {
 
   function detach() {
     generation++;
+    if (trailingFrame) clearTimeout(trailingFrame);
+    trailingFrame = null;
     const previous = cdp;
     cdp = null;
     target = null;
@@ -100,16 +104,29 @@ function botStream(deps: StreamDeps, botId: string) {
       setTimeout(() => connection.send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch(() => {}), 100);
       const metadata = event.metadata as { deviceWidth: number; deviceHeight: number };
       viewport = { width: metadata.deviceWidth, height: metadata.deviceHeight };
-      if (Date.now() - lastFrame < 100 || !target) return;
-      lastFrame = Date.now();
-      broadcast({
+      if (!target) return;
+      const frame: BrowserMessage = {
         type: "frame",
         data: String(event.data),
         ...viewport,
         targetId: target.id,
         url: target.url,
         title: target.title,
-      });
+      };
+      const wait = FRAME_GAP_MS - (Date.now() - lastFrame);
+      if (trailingFrame) clearTimeout(trailingFrame);
+      trailingFrame = null;
+      if (wait <= 0) {
+        lastFrame = Date.now();
+        broadcast(frame);
+        return;
+      }
+      trailingFrame = setTimeout(() => {
+        trailingFrame = null;
+        if (cdp !== connection) return;
+        lastFrame = Date.now();
+        broadcast(frame);
+      }, wait);
     });
     await connection.send("Page.startScreencast", {
       format: "jpeg",

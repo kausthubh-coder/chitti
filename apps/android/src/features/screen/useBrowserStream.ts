@@ -1,0 +1,125 @@
+import { type BrowserInput, BrowserMessage } from "@chitti/core/protocol";
+import { screenTimings } from "@chitti/core/timings.logic";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
+import { openDeviceSocket } from "../../lib/deviceTransport";
+import { enrollmentServer } from "../../lib/server";
+import { getClient, getServer } from "../../lib/store";
+
+export type LiveFrame = {
+  src: string;
+  width: number;
+  height: number;
+  url: string;
+  title: string;
+  targetId: string;
+  drawn: () => void;
+};
+
+type Tabs = Extract<BrowserMessage, { type: "tabs" }>["tabs"];
+
+export function useBrowserStream(botId: string, width: number, enabled: boolean, holdEpoch?: number) {
+  const active = useRef<WebSocket | null>(null);
+  const timing = useRef<ReturnType<typeof screenTimings> | null>(null);
+  const [frame, setFrame] = useState<LiveFrame | null>(null);
+  const [tabs, setTabs] = useState<Tabs>([]);
+  const [message, setMessage] = useState("Connecting to the browser…");
+  useEffect(() => {
+    let stopped = false;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    let connecting: AbortController | null = null;
+    const disconnect = () => {
+      if (retry) clearTimeout(retry);
+      retry = null;
+      connecting?.abort();
+      const old = active.current;
+      active.current = null;
+      timing.current = null;
+      old?.close();
+    };
+    const update = async () => {
+      if (stopped || !enabled || AppState.currentState !== "active") {
+        disconnect();
+        return;
+      }
+      if (active.current || connecting || retry) return;
+      const client = getClient();
+      const measured = screenTimings(performance.now(), () => performance.now(), client.reportTiming);
+      const server = getServer();
+      const url = `${server.replace(/^http/, "ws")}/browser/${botId}?width=${width}`;
+      const pending = new AbortController();
+      connecting = pending;
+      let ws: WebSocket;
+      try {
+        ws = enrollmentServer(server) ? await openDeviceSocket(server, url, pending.signal) : new WebSocket(url);
+      } catch {
+        if (!pending.signal.aborted)
+          retry = setTimeout(() => {
+            retry = null;
+            void update();
+          }, 2000);
+        return;
+      } finally {
+        connecting = null;
+      }
+      if (pending.signal.aborted || stopped) {
+        ws.close();
+        return;
+      }
+      active.current = ws;
+      timing.current = measured;
+      const hold = () => {
+        if (holdEpoch) ws.send(JSON.stringify({ type: "hold", epoch: holdEpoch }));
+      };
+      if (ws.readyState === WebSocket.OPEN) hold();
+      else ws.onopen = hold;
+      ws.onmessage = (event) => {
+        const result = BrowserMessage.safeParse(JSON.parse(String(event.data)));
+        if (active.current !== ws || !result.success) return;
+        const data = result.data;
+        if (data.type === "frame") {
+          const number = measured.frameReceived();
+          setMessage("");
+          setFrame({
+            src: `data:image/jpeg;base64,${data.data}`,
+            width: data.width,
+            height: data.height,
+            url: data.url,
+            title: data.title,
+            targetId: data.targetId,
+            drawn: () => {
+              if (active.current === ws && AppState.currentState === "active") measured.frameDrawn(number);
+            },
+          });
+        } else if (data.type === "tabs") setTabs(data.tabs);
+        else if (data.type === "input.applied") measured.inputApplied(data.timingId);
+        else {
+          setMessage(data.message);
+          setFrame(null);
+        }
+      };
+      ws.onclose = () => {
+        if (active.current !== ws) return;
+        active.current = null;
+        timing.current = null;
+        setMessage("Reconnecting to the browser…");
+        retry = setTimeout(() => {
+          retry = null;
+          void update();
+        }, 2000);
+      };
+    };
+    void update();
+    const listener = AppState.addEventListener("change", () => void update());
+    return () => {
+      stopped = true;
+      listener.remove();
+      disconnect();
+    };
+  }, [botId, width, enabled, holdEpoch]);
+  const input = useCallback((event: BrowserInput) => {
+    if (active.current?.readyState !== WebSocket.OPEN) return;
+    active.current.send(JSON.stringify({ ...event, timingId: timing.current?.inputSent() }));
+  }, []);
+  return { frame, tabs, message, input };
+}

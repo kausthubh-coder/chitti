@@ -7,6 +7,7 @@ import { TextInput, View } from "react-native";
 import { fetchChitti, useChitti } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { Button, T, useMessageBody } from "../../ui/kit";
+import { screens } from "../screen/screenStore";
 
 type CardItem = ChatItemOf<"card">;
 
@@ -100,7 +101,7 @@ export function SignInCard({
     borderRadius: 22,
     ...body,
   };
-  const take = () => router.push({ pathname: "/screen/[id]", params: { id: item.botId, mode: "take", item: item.id } });
+  const take = () => void screens.take(item.botId, item.id);
   const err = error ? (
     <T v="meta" color={c.need}>
       {error}
