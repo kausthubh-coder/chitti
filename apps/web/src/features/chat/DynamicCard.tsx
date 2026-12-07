@@ -2,6 +2,7 @@ import { needsHim } from "@chitti/core/chat.logic";
 import {
   answerLines,
   answerProblem,
+  asksToReconnect,
   assetPath,
   barWidths,
   type CardDraft,
@@ -296,6 +297,8 @@ export function DynamicCardView({
     else answer("send", { type: "values", values });
   };
   const shownError = problem ?? error;
+  const reconnect = !hasFields(card) && asksToReconnect(card) && !answered;
+  const reconnectLinks = reconnect ? card.blocks.flatMap((block) => (block.type === "links" ? block.links : [])) : [];
   return (
     <div className="msg card dyn">
       <p className="t">{card.title}</p>
@@ -310,7 +313,7 @@ export function DynamicCardView({
               onChange={(value) => set(block.id, value)}
             />
           )
-        ) : (
+        ) : reconnect && block.type === "links" ? null : (
           <Display key={`block-${i}`} block={block} botId={item.botId} />
         ),
       )}
@@ -336,6 +339,11 @@ export function DynamicCardView({
               {busy === "send" ? "Sending…" : card.submit}
             </Bubble>
           ) : null}
+          {reconnectLinks.map((link) => (
+            <a key={link.url} className="btn pri press" href={link.url} target="_blank" rel="noreferrer">
+              {link.label}
+            </a>
+          ))}
           <Bubble
             type="button"
             className="btn press"
