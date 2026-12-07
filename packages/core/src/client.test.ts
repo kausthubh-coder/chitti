@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { approvals, createClient } from "./client.ts";
 import { type AppState, type Bot, type ChittiEvent, ClientMessage, type EventBody } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
+import { summaryState } from "./sync.logic.ts";
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -41,7 +42,13 @@ test("after a dropped connection the client resumes from the last event it saw a
   });
   const first = FakeSocket.all[0]!;
   first.open();
-  expect(JSON.parse(first.sent[0]!)).toEqual({ type: "hello", after: 0, catchup: true, cardLedger: true });
+  expect(JSON.parse(first.sent[0]!)).toEqual({
+    type: "hello",
+    after: 0,
+    catchup: true,
+    cardLedger: true,
+    chatsOnOpen: true,
+  });
   first.receive({ type: "snapshot", state: { seq: 7, bots: {} } });
   first.close();
   const sent = client.send({ type: "turn.stop", botId: "school" });
@@ -50,7 +57,7 @@ test("after a dropped connection the client resumes from the last event it saw a
   const second = FakeSocket.all[1]!;
   second.open();
   expect(second.sent.map((s) => JSON.parse(s))).toEqual([
-    { type: "hello", after: 7, catchup: true, cardLedger: true },
+    { type: "hello", after: 7, catchup: true, cardLedger: true, chatsOnOpen: true },
     { type: "command", commandId: "cmd-1", command: { type: "turn.stop", botId: "school" } },
   ]);
   second.receive({ type: "receipt", receipt: { commandId: "cmd-1", ok: true } });
@@ -126,7 +133,13 @@ test("coming back after missed events shows the server's state in one render, ne
 
   const second = FakeSocket.all[1]!;
   second.open();
-  expect(JSON.parse(second.sent[0]!)).toEqual({ type: "hello", after: 2, catchup: true, cardLedger: true });
+  expect(JSON.parse(second.sent[0]!)).toEqual({
+    type: "hello",
+    after: 2,
+    catchup: true,
+    cardLedger: true,
+    chatsOnOpen: true,
+  });
   second.receive({ type: "catchup", events: missed });
 
   expect(renders).toEqual([shown, server]);
@@ -199,11 +212,11 @@ test("the chat he has open is told to the Mac once, again after a reconnect, and
   second.open();
   client.onChat(null);
   expect(first.sent.map((s) => JSON.parse(s))).toEqual([
-    { type: "hello", after: 0, catchup: true, cardLedger: true },
+    { type: "hello", after: 0, catchup: true, cardLedger: true, chatsOnOpen: true, open: "school" },
     { type: "presence", botId: "school" },
   ]);
   expect(second.sent.map((s) => JSON.parse(s))).toEqual([
-    { type: "hello", after: 0, catchup: true, cardLedger: true },
+    { type: "hello", after: 0, catchup: true, cardLedger: true, chatsOnOpen: true, open: "school" },
     { type: "presence", botId: "school" },
     { type: "presence", botId: null },
   ]);
@@ -271,7 +284,9 @@ test("a command the server closed the socket over fails once and isn't sent agai
   await new Promise((r) => setTimeout(r, 5));
   const second = FakeSocket.all[1]!;
   second.open();
-  expect(second.sent.map((s) => JSON.parse(s))).toEqual([{ type: "hello", after: 0, catchup: true, cardLedger: true }]);
+  expect(second.sent.map((s) => JSON.parse(s))).toEqual([
+    { type: "hello", after: 0, catchup: true, cardLedger: true, chatsOnOpen: true },
+  ]);
   client.close();
 });
 
@@ -345,6 +360,7 @@ test("open includes socket, hello and applying state; a warm resume measures fre
       after: 5,
       catchup: true,
       cardLedger: true,
+      chatsOnOpen: true,
       timings: true,
     });
     at(238);
@@ -433,4 +449,63 @@ test("the approval history fetcher sends the cursor and parses the response", as
     return Response.json({ records: [], next: null, ignored: true });
   };
   expect(await approvals(42, fetchHistory)).toEqual({ records: [], next: null });
+});
+
+test("a chat he opens loads its whole history once, and events that cross the load land exactly once", () => {
+  FakeSocket.all = [];
+  const client = createClient({ url: "ws://x/ws", socket: () => new FakeSocket(), retryMs: () => 0 });
+  const socket = FakeSocket.all[0]!;
+  socket.open();
+  const history = eventsFrom(1, [
+    { type: "bot.created", bot: writer },
+    ...Array.from({ length: 8 }, (_, i) => say(`old${i}`, i % 2 ? "bot" : "user", `line ${i}`)),
+  ]);
+  const atConnect = history.reduce(applyEvent, emptyState());
+  socket.receive({ type: "snapshot", state: summaryState(atConnect) });
+  expect(client.getSnapshot().state.bots.writer?.items.map((i) => i.id)).toEqual(["old6", "old7"]);
+
+  client.onChat("writer");
+  client.onChat("writer");
+  const crossing = eventsFrom(10, [say("u2", "user", "thanks")])[0]!;
+  socket.receive({ type: "event", event: crossing });
+  const atLoad = applyEvent(atConnect, crossing);
+  socket.receive({ type: "chat", bot: atLoad.bots.writer });
+  const after = eventsFrom(11, [say("b3", "bot", "Any time.")])[0]!;
+  socket.receive({ type: "event", event: after });
+
+  expect(socket.sent.map((s) => JSON.parse(s)).filter((m) => m.type === "chat")).toEqual([
+    { type: "chat", botId: "writer" },
+  ]);
+  expect(client.getSnapshot().state).toEqual(applyEvent(atLoad, after));
+  expect(client.getSnapshot().state.bots.writer?.partial).toBeUndefined();
+  client.close();
+});
+
+test("a server that sends whole chats is never asked for one", () => {
+  FakeSocket.all = [];
+  const client = createClient({ url: "ws://x/ws", socket: () => new FakeSocket(), retryMs: () => 0 });
+  const socket = FakeSocket.all[0]!;
+  socket.open();
+  socket.receive({
+    type: "snapshot",
+    state: eventsFrom(1, [{ type: "bot.created", bot: writer }]).reduce(applyEvent, emptyState()),
+  });
+  client.onChat("writer");
+  expect(socket.sent.map((s) => JSON.parse(s).type)).toEqual(["hello", "presence"]);
+  client.close();
+});
+
+test("a screen fed by Chitti's REST views refreshes when the Mac says it changed and after every reconnect", async () => {
+  FakeSocket.all = [];
+  const client = createClient({ url: "ws://x/ws", socket: () => new FakeSocket(), retryMs: () => 0 });
+  const first = FakeSocket.all[0]!;
+  first.open();
+  expect(client.getSnapshot().views).toEqual({ approvals: 0, connections: 0, signIns: 0, usage: 0, devices: 0 });
+  first.receive({ type: "changed", views: ["approvals", "usage"] });
+  expect(client.getSnapshot().views).toEqual({ approvals: 1, connections: 0, signIns: 0, usage: 1, devices: 0 });
+  first.close();
+  await new Promise((r) => setTimeout(r, 5));
+  FakeSocket.all[1]!.open();
+  expect(client.getSnapshot().views).toEqual({ approvals: 2, connections: 1, signIns: 1, usage: 2, devices: 1 });
+  client.close();
 });

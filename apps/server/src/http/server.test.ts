@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { constants, gunzipSync, inflateRawSync } from "node:zlib";
 import { approvalGroups } from "@chitti/core/approvalGroup.logic";
+import { attentionOf } from "@chitti/core/attention.logic";
 import { createClient } from "@chitti/core/client";
 import {
   type ApprovalCard,
@@ -13,6 +14,7 @@ import {
   type ChatItemOf,
   type ServerMessage,
 } from "@chitti/core/protocol";
+import { applyEvent, summarize } from "@chitti/core/state.logic";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { seedLab } from "../seed/lab.ts";
@@ -162,7 +164,7 @@ function listen(port: number, after: number, hello: Record<string, unknown> = { 
     while (heard.length < count && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     return heard;
   };
-  return { ready, until, close: () => ws.close() };
+  return { ready, until, send: (message: unknown) => ws.send(JSON.stringify(message)), close: () => ws.close() };
 }
 
 const note = (id: string) => ({
@@ -209,6 +211,77 @@ test("an app from before catch-ups gets the whole state in one snapshot, so it n
   const app = listen(port, seen, {});
   await app.ready;
   expect(await app.until(1)).toEqual([{ type: "snapshot", state: chitti.log.state() }]);
+  app.close();
+});
+
+test("an app that loads chats on open gets each bot's summary on connect and a chat's whole history when it opens it", async () => {
+  const { port, chitti } = boot();
+  seedLab(chitti.log);
+  const full = chitti.log.state();
+  const app = listen(port, 0, { catchup: true, cardLedger: true, chatsOnOpen: true, open: "inbox" });
+  await app.ready;
+  const [snapshot] = await app.until(1);
+  if (snapshot?.type !== "snapshot") throw new Error("expected a snapshot");
+  const light = snapshot.state;
+  expect(light.bots.inbox).toEqual(full.bots.inbox!);
+  for (const id of Object.keys(full.bots)) {
+    expect(summarize(light.bots[id]!)).toEqual(summarize(full.bots[id]!));
+    if (id !== "inbox") expect(light.bots[id]!.partial).toBe(true);
+  }
+  expect(attentionOf(light)).toEqual(attentionOf(full));
+  expect(JSON.stringify(light).length).toBeLessThan(JSON.stringify(full).length);
+
+  app.send({ type: "chat", botId: "errands" });
+  expect((await app.until(2))[1]).toEqual({ type: "chat", bot: full.bots.errands! });
+  app.close();
+});
+
+test("an app from before chats load on open (Android 0.13.14) still gets every chat in full", async () => {
+  const { port, chitti } = boot();
+  seedLab(chitti.log);
+  const app = listen(port, 0, { catchup: true, cardLedger: true });
+  await app.ready;
+  expect(await app.until(1)).toEqual([{ type: "snapshot", state: chitti.log.state() }]);
+  app.close();
+});
+
+test("a catch-up sends only the newest step list of each step item and lands on the same state", async () => {
+  const { port, chitti } = boot();
+  seedLab(chitti.log);
+  const before = chitti.log.state();
+  const steps = Object.values(before.bots)
+    .flatMap((bot) => bot.items)
+    .find((item) => item.kind === "steps")!;
+  if (steps.kind !== "steps") throw new Error("the lab seed has a steps item");
+  for (const count of [1, 2, 3])
+    chitti.log.append({
+      type: "steps.updated",
+      botId: steps.botId,
+      itemId: steps.id,
+      steps: steps.steps.slice(0, count),
+      open: true,
+    });
+  chitti.log.append(note("n1"));
+  const app = listen(port, before.seq, { catchup: true, cardLedger: true });
+  await app.ready;
+  const [catchup] = await app.until(1);
+  if (catchup?.type !== "catchup") throw new Error("expected a catch-up");
+  expect(catchup.events.map((event) => event.type)).toEqual(["steps.updated", "item.added"]);
+  expect(catchup.events.reduce(applyEvent, before)).toEqual(chitti.log.state());
+  app.close();
+});
+
+test("Approvals history hears that it changed when an approval is decided, so it never waits for a reload", async () => {
+  const { port, chitti } = boot();
+  seedLab(chitti.log);
+  const open = Object.values(chitti.log.state().cards).find(
+    (card) => card.status === "open" && card.card.type === "approval",
+  )!;
+  const app = listen(port, chitti.log.state().seq, { catchup: true, cardLedger: true, chatsOnOpen: true });
+  await app.ready;
+  chitti.log.append({ type: "card.answered", botId: open.botId, itemId: open.id, answer: { type: "approve" } });
+  const heard = await app.until(2);
+  expect(heard).toContainEqual({ type: "changed", views: ["approvals"] });
   app.close();
 });
 

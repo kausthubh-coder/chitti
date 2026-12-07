@@ -32,6 +32,7 @@ import {
   type TimingRoute,
   WebhookSetup,
 } from "@chitti/core/protocol";
+import { compactCatchup, summaryState } from "@chitti/core/sync.logic";
 import type { Server, ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
 import { appKeyFor, executorState } from "../connections/catalog.logic.ts";
@@ -221,11 +222,15 @@ export function startHttp(opts: {
             (event) => event.type === "item.added" && event.item.kind === "card" && event.item.supersedes?.length,
           ))
       )
-        send(ws, { type: "snapshot", state, ...capability });
+        send(ws, {
+          type: "snapshot",
+          state: parsed.chatsOnOpen ? summaryState(state, parsed.open) : state,
+          ...capability,
+        });
       else if (missed.length || parsed.timings)
         send(ws, {
           type: "catchup",
-          events: missed.map((event) => (parsed.cardLedger ? event : legacyClose(event))),
+          events: compactCatchup(missed).map((event) => (parsed.cardLedger ? event : legacyClose(event))),
           ...capability,
         });
       if (parsed.notices) send(ws, latestNotices(state, chitti.log.noticeLedgerId));
@@ -251,6 +256,7 @@ export function startHttp(opts: {
         }),
         chitti.onLive((live) => send(ws, { type: "live", live })),
         chitti.onCaption((caption) => send(ws, { type: "caption", caption })),
+        chitti.onViewsChanged((views) => send(ws, { type: "changed", views })),
         chitti.phone.onWake(() => send(ws, { type: "phone" })),
         chitti.presence.onNotify((notice, deviceId) => {
           if (deviceId && parsed.notices?.deviceId !== deviceId) return;
@@ -262,6 +268,11 @@ export function startHttp(opts: {
     }
     if (parsed.type === "presence") {
       chitti.presence.set(ws.data, parsed.botId);
+      return;
+    }
+    if (parsed.type === "chat") {
+      const bot = chitti.log.state().bots[parsed.botId];
+      if (ws.data.ready && bot) send(ws, { type: "chat", bot });
       return;
     }
     if (parsed.type === "timings") {
