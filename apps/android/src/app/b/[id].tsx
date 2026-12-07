@@ -30,6 +30,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { GlassBackdrop } from "../../../modules/chitti-glass";
+import { rememberAssistantBot } from "../../features/call/AssistantCall";
 import {
   CallFull,
   CallItem,
@@ -346,6 +347,12 @@ export default function Chat() {
     if (keyboard.isVisible) scroll.current?.scrollToEnd({ animated: true });
   }, [keyboard.isVisible]);
   const s = state.bots[id];
+  const botId = s?.bot.id;
+  useFocusEffect(
+    useCallback(() => {
+      if (botId) rememberAssistantBot(botId);
+    }, [botId]),
+  );
   const decided = useRef(false);
   const [unread, setUnread] = useState<string | null>(null);
   const latest = s?.items.at(-1)?.at ?? 0;

@@ -3,7 +3,7 @@ import Constants from "expo-constants";
 import { router } from "expo-router";
 import { ChevronRight, Gauge, KeyRound, type LucideIcon, ShieldCheck, Smartphone } from "lucide-react-native";
 import { useContext } from "react";
-import { Linking, Pressable, ScrollView, View } from "react-native";
+import { Alert, Linking, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { TheMac, ThisPhone } from "../../features/devices/TheMac";
@@ -121,6 +121,27 @@ export default function Settings() {
     >
       <T v="head">Settings</T>
       {serverChosen() ? <Places /> : null}
+      <Panel>
+        <Pressable
+          accessibilityRole="button"
+          android_ripple={{ color: c.line2 }}
+          onPress={() => {
+            feel.toggle();
+            Linking.sendIntent("android.settings.VOICE_INPUT_SETTINGS").catch(() =>
+              Alert.alert(
+                "Digital assistant app",
+                "In Android Settings, go to Apps, Default apps, Digital assistant app.",
+              ),
+            );
+          }}
+          style={{ paddingHorizontal: 16, paddingVertical: 14 }}
+        >
+          <T v="label">Digital assistant</T>
+          <T v="meta" color={c.ink3}>
+            Choose Chitti as your default digital assistant to call your last bot with the assistant gesture.
+          </T>
+        </Pressable>
+      </Panel>
       <Section title="Appearance">
         <Panel>
           <View
