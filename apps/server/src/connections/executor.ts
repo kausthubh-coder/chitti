@@ -26,8 +26,10 @@ export type Connection = {
   name: string;
   integration: string;
   identityLabel: string | null;
-  lastHealth: { status: string } | null;
+  lastHealth: HealthVerdict | null;
 };
+export type HealthVerdict = { status: string; checkedAt?: number; httpStatus?: number; reason?: string };
+export type ServerSignIn = { name: string; signIn: ServerAuth } | null;
 export type ExecutorTool = { address: string; integration: string; name: string; description: string | null };
 export type CallResult =
   | {
@@ -76,6 +78,11 @@ export interface Executor {
   addToken(integration: string, name: string, token: string): Promise<AddAccountResult>;
   completeAccount(state: string, code: string): Promise<CompleteAccountResult>;
   resume(executionId: string, action: "accept" | "decline", integration: string): Promise<CallResult>;
+  removeAccount(integration: string, name: string): Promise<void>;
+  removeServer(slug: string): Promise<void>;
+  checkHealth(integration: string, name: string, ifStaleMs: number): Promise<HealthVerdict>;
+  probeServer(url: string): Promise<ServerSignIn>;
+  replaceToken(integration: string, name: string, token: string): Promise<AddAccountResult>;
 }
 
 export function readEnvFile(path: string): Record<string, string> {

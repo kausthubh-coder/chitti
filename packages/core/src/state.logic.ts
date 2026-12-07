@@ -40,6 +40,7 @@ export const emptyState = (): AppState => ({
   takeOvers: {},
   rules: {},
   activity: [],
+  accountHealth: {},
   devices: {},
   plugins: {},
   handoffs: {},
@@ -263,6 +264,13 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return { ...next, devices: without(state.devices, event.deviceId) };
     case "tool.used":
       return { ...next, activity: [...state.activity, event.use].slice(-ACTIVITY_KEPT) };
+    case "account.health":
+      return {
+        ...next,
+        accountHealth: { ...state.accountHealth, [`${event.app}/${event.account}`]: event.record },
+      };
+    case "account.removed":
+      return { ...next, accountHealth: without(state.accountHealth, `${event.app}/${event.account}`) };
     case "item.added": {
       const item = event.item;
       const bot = state.bots[item.botId];
