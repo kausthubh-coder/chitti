@@ -58,7 +58,7 @@ function targetBotId(command: Command, state: AppState) {
   return undefined;
 }
 
-function routineDefinition({ lastRunAt: _, ...definition }: Routine) {
+function routineDefinition({ lastRunAt: _, upcoming: _upcoming, ...definition }: Routine) {
   return definition;
 }
 

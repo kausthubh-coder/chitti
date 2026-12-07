@@ -166,6 +166,87 @@ test("a webhook setup card sends its own alert to the registered phones", () => 
   expect(rig.alerts()).toEqual(["setup", "setup"]);
 });
 
+test("a card records its first confirmed hourly reminder across phones and restarts", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "chitti-reminder-")), "e.sqlite");
+  const log = openEventLog(path);
+  const now = Date.now();
+  for (const id of ["inbox", "school"]) {
+    log.append({
+      type: "bot.created",
+      bot: { id, color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: now },
+    });
+  }
+  for (const id of ["test-phone-one", "test-phone-two"]) {
+    log.append({
+      type: "device.registered",
+      device: { id, name: id, platform: "android", pushToken: id, at: now },
+    });
+  }
+  for (const id of ["confirmed", "failed", "watching", "closed"]) {
+    log.append({
+      type: "item.added",
+      item: {
+        kind: "card",
+        id,
+        botId: id === "watching" ? "school" : "inbox",
+        at: now - 3_600_000,
+        answer: id === "closed" ? { type: "option", key: "a" } : null,
+        card: {
+          type: "question",
+          prompt: "Which folder?",
+          options: [
+            { key: "a", label: "Promos" },
+            { key: "b", label: "Work" },
+          ],
+        },
+      },
+    });
+    for (const phone of ["test-phone-one", "test-phone-two"]) log.scheduleAlertReminder(id, phone, now);
+  }
+  expect(log.state().cards.confirmed?.remindedAt).toBeUndefined();
+  const sent: Record<string, string>[] = [];
+  const projected = Promise.withResolvers<void>();
+  log.subscribe((event) => {
+    if (event.type === "card.reminded") projected.resolve();
+  });
+  const presence = createPresence();
+  presence.set({}, "school");
+  const push = startPush(
+    log,
+    {
+      project: "test",
+      send: async (_, data) => {
+        sent.push(data);
+        return data.item_id === "failed" ? "failed" : "sent";
+      },
+    },
+    undefined,
+    presence,
+  );
+  try {
+    await projected.promise;
+    const reminders = sent.filter((data) => data.key?.startsWith("reminder:"));
+    expect(reminders.map((data) => data.item_id).sort()).toEqual(["confirmed", "confirmed", "failed", "failed"]);
+    const timestamp = Number(reminders.find((data) => data.item_id === "confirmed")?.updated_at);
+    expect(log.state().cards.confirmed?.remindedAt).toBe(timestamp);
+    expect(["failed", "watching", "closed"].map((id) => log.state().cards[id]?.remindedAt)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(log.ofTypes(["card.reminded"], 0)).toHaveLength(1);
+    const reopened = openEventLog(path);
+    try {
+      expect(reopened.state().cards.confirmed?.remindedAt).toBe(timestamp);
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    push.stop();
+    log.close();
+  }
+});
+
 test("OnlyMessagesNotify: a turn that only posted a card, or only answered another bot, adds no message buzz", async () => {
   const rig = pushRig();
   rig.turn("t1");

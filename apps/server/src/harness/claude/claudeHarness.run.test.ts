@@ -2,7 +2,7 @@ import { expect, mock, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Limits, TurnRequest } from "../harness.ts";
+import type { HarnessEvent, Limits, TurnRequest } from "../harness.ts";
 
 type Prompt = AsyncIterable<{ message: { content: unknown } }>;
 type Call = { resume: string | undefined; prompts: unknown[] };
@@ -11,6 +11,7 @@ const calls: Call[] = [];
 let started = () => {};
 let release = Promise.resolve();
 let rejectedUntil: number | null = null;
+let browserTranscript = false;
 
 mock.module("@anthropic-ai/claude-agent-sdk", () => ({
   query: ({ prompt, options }: { prompt: Prompt; options: { resume?: string } }) =>
@@ -24,6 +25,29 @@ mock.module("@anthropic-ai/claude-agent-sdk", () => ({
         if (rejectedUntil !== null) {
           yield { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: rejectedUntil } };
           yield { type: "result", subtype: "error_during_execution", session_id: session, errors: ["Usage limit"] };
+          return;
+        }
+        if (browserTranscript) {
+          yield {
+            type: "assistant",
+            parent_tool_use_id: null,
+            message: {
+              content: [
+                { type: "tool_use", id: "navigation", name: "mcp__chitti_chrome__js" },
+                { type: "tool_use", id: "refused", name: "mcp__chitti_chrome__js" },
+              ],
+            },
+          };
+          yield {
+            type: "user",
+            message: {
+              content: [
+                { type: "tool_result", tool_use_id: "refused", is_error: true },
+                { type: "tool_result", tool_use_id: "navigation" },
+              ],
+            },
+          };
+          yield { type: "result", subtype: "success", session_id: session };
           return;
         }
         if (call.prompts.length === 1) {
@@ -70,6 +94,21 @@ test("a turn stopped before it starts never reaches Claude", async () => {
   const result = await new ClaudeHarness().run(request("opus-worker-session", controller.signal), () => {});
   expect(result).toEqual({ session: "opus-worker-session", status: "interrupted", error: null });
   expect(calls).toEqual([]);
+});
+
+test("a Claude browser step is visible immediately and its site can be read after the tool returns", async () => {
+  browserTranscript = true;
+  const events: HarnessEvent[] = [];
+  try {
+    await new ClaudeHarness().run(request(null, new AbortController().signal), (event) => events.push(event));
+  } finally {
+    browserTranscript = false;
+  }
+  expect(events.slice(1)).toEqual([
+    { type: "step", itemId: "navigation", step: { kind: "browse", title: "Used Chrome" }, browserPending: true },
+    { type: "step", itemId: "refused", step: { kind: "browse", title: "Used Chrome" }, browserPending: true },
+    { type: "browser.step.finished", itemId: "navigation" },
+  ]);
 });
 
 test("Claude reports the reset from a rejection even when the SDK omits the usage window", async () => {

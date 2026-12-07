@@ -448,6 +448,10 @@ export function decide(
         throw new Rejected("This routine runs when what it watches for arrives.");
       return [{ type: "routine.ran", routineId: command.routineId, source: "manual" }];
     }
+    case "run.dismiss":
+      return Object.hasOwn(state.failedRuns ?? {}, command.runId)
+        ? [{ type: "run.dismissed", runId: command.runId }]
+        : [];
     case "call.end":
     case "call.decline": {
       const s = bot(command.botId);

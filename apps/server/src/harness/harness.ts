@@ -29,7 +29,8 @@ export type HarnessEvent =
   | { type: "accepted" }
   | { type: "session"; session: string }
   | { type: "text"; itemId: string; text: string; done: boolean }
-  | { type: "step"; itemId: string; step: Step }
+  | { type: "step"; itemId: string; step: Step; browserPending?: true }
+  | { type: "browser.step.finished"; itemId: string }
   | { type: "context"; usedTokens: number; windowTokens: number | null }
   | { type: "limits"; limits: Limits };
 

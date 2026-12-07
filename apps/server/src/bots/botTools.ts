@@ -1,3 +1,4 @@
+import { WorkLabel } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
@@ -47,6 +48,7 @@ export function botTools(log: EventLog, desk: WorkDesk) {
           "A brief like you'd give a coworker: what's wanted, what you already know, what done looks like, and what needs his approval first",
         ),
       model: z.enum(WORKER_KINDS).optional().describe("sol (default) for hands-on work, opus for thinking and writing"),
+      label: WorkLabel.optional().describe("A 2–3 word title Kausthubh can see while the job runs, e.g. Laptop stands"),
       worker: WorkerName.optional(),
     }),
     async run(request, { botId }) {

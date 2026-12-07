@@ -139,6 +139,7 @@ export class ClaudeHarness implements Harness {
     request.signal.addEventListener("abort", () => abortController.abort(), { once: true });
     let session = request.session ?? "";
     const blocks = new Map<string, string>();
+    const browsing = new Set<string>();
     const usage = { lastUsed: 0 };
     let answerAccepted = false;
     let status: TurnResult["status"] = "failed";
@@ -201,8 +202,13 @@ export class ClaudeHarness implements Harness {
           emit({ type: "accepted" });
         }
         if (m.type === "stream_event") this.onStream(m as never, blocks, usage, emit);
-        else if (m.type === "assistant") this.onAssistant(m as never, emit);
-        else if (m.type === "rate_limit_event") this.onRateLimit(m as never, emit);
+        else if (m.type === "assistant") this.onAssistant(m as never, emit, browsing);
+        else if (m.type === "user" && Array.isArray(m.message.content)) {
+          for (const block of m.message.content) {
+            if (block.type === "tool_result" && browsing.delete(block.tool_use_id) && !block.is_error)
+              emit({ type: "browser.step.finished", itemId: block.tool_use_id });
+          }
+        } else if (m.type === "rate_limit_event") this.onRateLimit(m as never, emit);
         else if (m.type === "system" && m.subtype === "compact_boundary") {
           const meta = (m as { compact_metadata?: { trigger?: string; pre_tokens?: number; post_tokens?: number } })
             .compact_metadata;
@@ -293,12 +299,18 @@ export class ClaudeHarness implements Harness {
       message: { content: { type: string; id?: string; name?: string; input?: unknown }[] };
     },
     emit: (event: HarnessEvent) => void,
+    browsing: Set<string>,
   ) {
     if (m.parent_tool_use_id) return;
     for (const block of m.message.content) {
       if (block.type !== "tool_use" || !block.name) continue;
       const step = claudeToolStep(block.name, (block.input ?? {}) as Record<string, unknown>);
-      if (step) emit({ type: "step", itemId: block.id ?? block.name, step });
+      if (!step) continue;
+      const itemId = block.id ?? block.name;
+      if (block.name.startsWith(`mcp__${BROWSER_TOOL_SERVER}__`)) {
+        browsing.add(itemId);
+        emit({ type: "step", itemId, step, browserPending: true });
+      } else emit({ type: "step", itemId, step });
     }
   }
 
