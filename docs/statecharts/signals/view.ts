@@ -71,7 +71,10 @@ export const step = (action: string, from: any, to: any) => {
     case "HourPasses":
       return "an hour passes";
     case "ChittiRestarts":
-      return state(from) !== state(to) ? "Chitti restarts" : null;
+      return state(from) !== state(to) &&
+        !["Gmail not checked yet", "Bot stayed quiet, nothing posted", "Bot told him"].includes(state(to))
+        ? "Chitti restarts"
+        : null;
     case "YouTakeAccess":
     case "YouStopReading":
       return "he takes away the bot's access, or sets reading to Ask or Never";
