@@ -23,4 +23,4 @@ For a debug build against an isolated HTTPS proxy, set `CHITTI_SERVER` to the pr
 
 ## Push
 
-`google-services.json` is read from `~/.chitti/secrets/` at build time, so the app registers for FCM and sends its token to the server. The server sends FCM data messages only when `~/.chitti/secrets/firebase-service-account.json` exists. Until then the app keeps its own connection open while bots are active (a `specialUse` foreground service carrying the live-status notification) and raises alerts itself.
+`google-services.json` is read from `~/.chitti/secrets/` at build time, so the app registers for FCM and sends its token to the server. The server sends FCM data messages only when `<CHITTI_HOME>/secrets/firebase-service-account.json` exists, so production pushes and a dev server doesn't. Until then the app keeps its own connection open while bots are active (a `specialUse` foreground service carrying the live-status notification) and raises alerts itself.

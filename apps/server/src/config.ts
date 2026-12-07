@@ -70,7 +70,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
             projects: resolve(env.CHITTI_PROJECTS ?? join(homedir(), "dev")),
             model: env.CHITTI_T3_MODEL ?? "claudeAgent/claude-opus-5-5",
           },
-    secretsDir: resolve(env.CHITTI_SECRETS ?? join(homedir(), ".chitti", "secrets")),
+    secretsDir: resolve(env.CHITTI_SECRETS ?? join(home, "secrets")),
     sharedSkills:
       env.CHITTI_SHARED_SKILLS === "none"
         ? null

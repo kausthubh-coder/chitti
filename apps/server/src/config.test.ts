@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "./config.ts";
 
@@ -78,4 +78,13 @@ test("a public origin can never be combined with local trust", () => {
     expect(() => loadConfig({ ...dev, ...configs })).toThrow(
       "CHITTI_TRUST_LOCAL=1 cannot be used with CHITTI_PUBLIC_ORIGIN",
     );
+});
+
+test("a dev data folder reads secrets from its own folder, and production keeps ~/.chitti/secrets", () => {
+  const dev = join(tmpdir(), "chitti-dev-home");
+  expect(loadConfig({ PORT: "5000", CHITTI_HOME: dev }).secretsDir).toBe(join(dev, "secrets"));
+  expect(loadConfig({ PORT: "4870", CHITTI_HOME: join(homedir(), ".chitti") }).secretsDir).toBe(
+    join(homedir(), ".chitti", "secrets"),
+  );
+  expect(loadConfig({ PORT: "5000", CHITTI_HOME: dev, CHITTI_SECRETS: "/elsewhere" }).secretsDir).toBe("/elsewhere");
 });
