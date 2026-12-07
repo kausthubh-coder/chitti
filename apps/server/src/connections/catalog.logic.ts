@@ -115,6 +115,15 @@ export function appKeyFor(integration: string): string {
   return CATALOG.find((app) => app.key === integration || app.match.test(integration))?.key ?? integration;
 }
 
+function matchesCatalog(integration: Integration, app: CatalogApp): boolean {
+  if (integration.kind === "mcp" && integration.displayUrl) return serverKey(integration.displayUrl) === app.key;
+  return app.key === integration.slug || app.match.test(integration.slug) || app.match.test(integration.name);
+}
+
+export function isCustomMcp(integration: Integration): boolean {
+  return integration.kind === "mcp" && !CATALOG.some((app) => matchesCatalog(integration, app));
+}
+
 export type ToolAddress = { integration: string; app: string; account: string; method: string; path: string };
 
 export function parseToolAddress(address: string): ToolAddress | null {
@@ -158,7 +167,7 @@ export function appStatuses(
       key,
       name,
       integration: slug,
-      url: !catalog && integration?.kind === "mcp" ? (integration.displayUrl ?? null) : null,
+      url: !catalog && integration?.kind === "mcp" ? (URL.parse(integration.displayUrl ?? "")?.hostname ?? null) : null,
       accounts: connections
         .filter((c) => c.owner === "org" && c.integration === slug)
         .map((c) => connectionAccount({ name, signIn }, c, records[`${key}/${c.name}`]))
@@ -172,11 +181,7 @@ export function appStatuses(
     };
   };
   const known = CATALOG.map((app) => {
-    const integration = integrations.find((i) =>
-      i.kind === "mcp" && i.displayUrl
-        ? serverKey(i.displayUrl) === app.key
-        : app.key === i.slug || app.match.test(i.slug) || app.match.test(i.name),
-    );
+    const integration = integrations.find((i) => matchesCatalog(i, app));
     return status(app.key, app.name, integration, app);
   });
   const extra = integrations

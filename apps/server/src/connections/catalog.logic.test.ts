@@ -83,7 +83,7 @@ test("catalog apps list their accounts with health, sign-in and token instructio
     accounts: [],
     url: null,
   });
-  expect(apps.at(-1)).toMatchObject({ key: "weather", url: "https://mcp.weather.test/mcp", accounts: [], tools: 2 });
+  expect(apps.at(-1)).toMatchObject({ key: "weather", url: "mcp.weather.test", accounts: [], tools: 2 });
 });
 
 test("a tool address names its app, account and method", () => {

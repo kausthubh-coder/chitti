@@ -326,10 +326,7 @@ export function createChitti(options: AppOptions) {
         skills,
         connections: async () => {
           const { apps, kriyan } = await connectionsView(connectionServices);
-          return {
-            apps: apps.map((app) => ({ ...app, url: app.url?.split("?")[0] ?? null })),
-            kriyan,
-          };
+          return { apps, kriyan };
         },
         devices: () => ({
           enrolled: options.enrolledDevices?.() ?? [],

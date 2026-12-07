@@ -1,11 +1,11 @@
 import { canUse } from "@chitti/core/access.logic";
 import type { AccountHealth, Card, ToolUse } from "@chitti/core/protocol";
-import { accountApprovalAction, GROUP_LABELS, ruleFor, toolGroup } from "@chitti/core/rules.logic";
+import { accountApprovalAction, GROUP_LABELS, isPlainRead, ruleFor, toolGroup } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
-import { appKeyFor, CATALOG, parseToolAddress, type ToolAddress } from "./catalog.logic.ts";
+import { appKeyFor, CATALOG, isCustomMcp, parseToolAddress, type ToolAddress } from "./catalog.logic.ts";
 import { emailFromRaw, type GmailSend, gmailSendOf, rawOfDraft } from "./email.logic.ts";
 import { ADMIN_INTEGRATION, type CallResult, type Executor } from "./executor.ts";
 import { accountProblem, mergeHealth } from "./health.logic.ts";
@@ -17,6 +17,14 @@ const CHANGED_DRAFT = "The draft changed after Kausthubh saw it, so it wasn't se
 export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | null, newId: () => string) {
   const record = (use: Omit<ToolUse, "id" | "at">) =>
     log.append({ type: "tool.used", use: { ...use, id: newId(), at: Date.now() } });
+
+  function accountRule(address: ToolAddress, tool: string, group: ReturnType<typeof toolGroup>, custom: boolean) {
+    const state = log.state();
+    const rule = ruleFor(state, address.app, group, custom);
+    if (custom && group === "read" && !isPlainRead(tool) && rule !== "never")
+      return { group: "write" as const, rule: ruleFor(state, address.app, "write", true) };
+    return { group, rule };
+  }
 
   function markHealth({ app, account }: ToolAddress, health: AccountHealth) {
     if (health === "working" && log.state().accountHealth[`${app}/${account}`]?.health === "working") return;
@@ -75,7 +83,9 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         return lines.length ? lines.join("\n") : "No accounts are connected yet.";
       }
       const [appKey, account] = app.split("/");
-      const tools = (await executor.tools()).flatMap((t) => {
+      const [available, integrations] = await Promise.all([executor.tools(), executor.integrations()]);
+      const custom = new Map(integrations.map((integration) => [integration.slug, isCustomMcp(integration)]));
+      const tools = available.flatMap((t) => {
         const address = parseToolAddress(t.address);
         if (!address || address.app !== appKey || (account && address.account !== account)) return [];
         return canUse(botApps, address.app, address.account) ? [{ t, address }] : [];
@@ -84,7 +94,12 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         return `You have no ${app} tools. Kausthubh can connect the account or give you access on the Connections screen.`;
       return tools
         .map(({ t, address }) => {
-          const rule = ruleFor(log.state(), address.app, toolGroup(t.address));
+          const { rule } = accountRule(
+            address,
+            t.address,
+            toolGroup(t.address),
+            custom.get(address.integration) ?? true,
+          );
           return `- ${t.address}${rule === "allow" ? "" : rule === "ask" ? " (asks Kausthubh first)" : " (not allowed)"}: ${(t.description ?? "").slice(0, 160)}`;
         })
         .join("\n");
@@ -114,8 +129,20 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         record({ botId, app, tool, outcome: "refused" });
         return `You can't use ${app}/${account}. Kausthubh can give you access on the Connections screen.`;
       }
-      const group = toolGroup(tool, args);
-      const rule = ruleFor(log.state(), app, group);
+      const usualGroup = toolGroup(tool, args);
+      const needsIntegration =
+        usualGroup === "send"
+          ? log.state().rules[`${app}:send`] === "never"
+          : usualGroup !== "read" || !isPlainRead(tool);
+      const integration = needsIntegration
+        ? (await executor.integrations().catch(() => [])).find(({ slug }) => slug === address.integration)
+        : undefined;
+      const { group, rule } = accountRule(
+        address,
+        tool,
+        usualGroup,
+        needsIntegration && (!integration || isCustomMcp(integration)),
+      );
       if (rule === "never") {
         record({ botId, app, tool, outcome: "refused" });
         return `Kausthubh's rules don't allow "${GROUP_LABELS[group]}" on ${app}. Tell him what you wanted to do instead.`;

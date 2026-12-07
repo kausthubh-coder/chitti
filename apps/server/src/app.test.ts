@@ -2618,6 +2618,46 @@ function connectionsApp(
   return { ...app, request };
 }
 
+for (const surface of ["connections API", "manager tool"]) {
+  test(`the ${surface} exposes only the hostname of a custom MCP server`, async () => {
+    const { port, request, chitti } = connectionsApp(() => new Response(null, { status: 404 }), {
+      integrations: [
+        {
+          slug: "weather",
+          name: "Weather",
+          kind: "mcp",
+          description: "",
+          displayUrl: "https://mcp.weather.test/path-fixture/mcp?key=query-fixture",
+        },
+      ],
+      connections: [],
+    });
+    await dispatchOverHttp(port, { type: "bot.create", id: "forecast", about: "", apps: [] });
+    const text =
+      surface === "connections API"
+        ? await (await request("")).text()
+        : (await managerRpc(chitti, "forecast", { read: "connections" })).text;
+    expect(JSON.parse(text).apps.find((app: { key: string }) => app.key === "weather").url).toBe("mcp.weather.test");
+  });
+}
+
+test("a pasted MCP address with userinfo is refused before it reaches Executor", async () => {
+  const routes: string[] = [];
+  const { request } = connectionsApp(
+    (_, url) => {
+      routes.push(url.pathname);
+      return new Response(null, { status: 404 });
+    },
+    { integrations: [], connections: [] },
+  );
+  const url = "https://fixture-user:fixture-password@mcp.weather.test/mcp";
+  expect(await (await request("/probe", "POST", { url })).json()).toHaveProperty("error");
+  expect(
+    await (await request("/servers", "POST", { url, auth: "token", token: "fixture-token" })).json(),
+  ).toHaveProperty("error");
+  expect(routes).toEqual([]);
+});
+
 test("removing an app's last account revokes its account and app grants and the unused custom MCP server", async () => {
   const endpoint = "https://mcp.weather.test/v2/mcp?edition=hourly";
   const integrations = [{ slug: "weather", name: "Weather", kind: "mcp", description: "", displayUrl: endpoint }];
@@ -2649,7 +2689,7 @@ test("removing an app's last account revokes its account and app grants and the 
   expect(before).toEqual({
     key: "weather",
     name: "Weather",
-    url: endpoint,
+    url: "mcp.weather.test",
     integration: "weather",
     accounts: [
       {
@@ -2727,7 +2767,7 @@ test("removing GitHub clears its webhook token and leaves the catalog integratio
   });
 });
 
-test("Cloudflare reconnect keeps the original token until Executor validates the replacement", async () => {
+test("Cloudflare reconnect keeps the account name and saves the replacement before removing the old token", async () => {
   const integrations = [
     {
       slug: "cloudflare",
@@ -2746,10 +2786,8 @@ test("Cloudflare reconnect keeps the original token until Executor validates the
   const replacement = "replacement-credential-fixture";
   const rejected = "rejected-credential-fixture";
   let saved: string | null = original;
-  const writes: [string, string][] = [];
   const { request, chitti } = connectionsApp(
     async (req, url) => {
-      writes.push([req.method, url.pathname]);
       if (url.pathname === "/api/connections/validate") {
         const input = await req.json();
         expect(input).toEqual({ owner: "org", integration: "cloudflare", template: "header", value: input.value });
@@ -2760,22 +2798,24 @@ test("Cloudflare reconnect keeps the original token until Executor validates the
         });
       }
       if (req.method === "DELETE" && url.pathname === "/api/connections/org/cloudflare/main") {
-        saved = null;
-        connections.splice(0);
+        expect(saved).toBe(replacement);
+        connections.splice(0, 1);
         return Response.json({ removed: true });
       }
       if (req.method === "POST" && url.pathname === "/api/connections") {
         const input = await req.json();
-        expect(input).toEqual({
+        expect(saved).toBe(original);
+        expect(input).toMatchObject({
           owner: "org",
           integration: "cloudflare",
-          name: "main",
           template: "header",
           value: replacement,
         });
+        if (connections.some(({ name }) => name === input.name)) return new Response(null, { status: 409 });
         saved = input.value;
-        connections.push(account);
-        return Response.json(account);
+        const staged = { ...account, name: input.name, description: input.description };
+        connections.push(staged);
+        return Response.json(staged);
       }
       return new Response(null, { status: 404 });
     },
@@ -2788,14 +2828,11 @@ test("Cloudflare reconnect keeps the original token until Executor validates the
   expect(refusal).not.toContain(rejected);
   expect(saved).toBe(original);
   expect(chitti.log.state().accountHealth).toEqual({});
-  expect(writes).toEqual([["POST", "/api/connections/validate"]]);
   expect(await (await reconnect(replacement)).text()).toBe('{"connected":true}');
   expect(saved).toBe(replacement);
-  expect(writes).toEqual([
-    ["POST", "/api/connections/validate"],
-    ["POST", "/api/connections/validate"],
-    ["DELETE", "/api/connections/org/cloudflare/main"],
-    ["POST", "/api/connections"],
+  expect(connections).toHaveLength(1);
+  expect((await (await request("")).json()).apps.find((app: { key: string }) => app.key === "cf").accounts).toEqual([
+    { name: "main", identity: null, signIn: "token", health: "working", problem: null, checkedAt: expect.any(Number) },
   ]);
   expect(chitti.log.state().accountHealth["cf/main"]).toEqual({
     health: "working",
@@ -2888,7 +2925,7 @@ test("pasted server addresses retain their path and query, with tokens confined 
   expect(view).not.toContain(secret);
   expect(view).not.toContain(rejected);
   expect(JSON.parse(view).apps.find((app: { key: string }) => app.key === "forecast")).toMatchObject({
-    url: endpoint,
+    url: "mcp.forecast.test",
     signIn: "token",
     accounts: [{ name: "personal", health: "working", problem: null, signIn: "token" }],
   });

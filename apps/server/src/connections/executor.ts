@@ -60,6 +60,19 @@ const SlackFailure = z.object({
 });
 type ProviderError = z.infer<typeof ProviderError>;
 
+const HealthResponse = z.object({
+  status: z.enum(["healthy", "expired", "misconfigured", "degraded", "unknown"]).catch("unknown"),
+  checkedAt: z.number().optional().catch(undefined),
+  httpStatus: z.number().int().min(100).max(599).optional().catch(undefined),
+});
+
+function safeHealth(value: unknown): HealthVerdict {
+  const health = HealthResponse.parse(value);
+  return health.status === "healthy" || health.status === "unknown"
+    ? health
+    : { ...health, reason: "The provider could not complete the check." };
+}
+
 const Confirmation = z.object({
   kind: z.literal("form"),
   message: z.string().trim().min(1),
@@ -104,6 +117,19 @@ export function readEnvFile(path: string): Record<string, string> {
 
 export const ADMIN_INTEGRATION = "executor";
 const rejectedToken = "That token didn't work. Check it and paste it again.";
+const replacementPrefix = "chittiReplacement";
+const replacementDescription = "Chitti account: ";
+type StoredConnection = Connection & { description?: string | null };
+
+function accountAlias(account: StoredConnection): string {
+  return account.name.startsWith(replacementPrefix) && account.description?.startsWith(replacementDescription)
+    ? account.description.slice(replacementDescription.length)
+    : account.name;
+}
+
+function accountOrder(a: StoredConnection, b: StoredConnection): number {
+  return Number(a.name !== accountAlias(a)) - Number(b.name !== accountAlias(b)) || a.name.localeCompare(b.name);
+}
 
 export function executorFromSecrets(secretsDir: string): Executor | null {
   const env = readEnvFile(join(secretsDir, "executor.env"));
@@ -123,7 +149,9 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
       if (res.status === 410 && gone) throw new Error(gone);
       throw new Error(`Executor answered ${res.status} for ${path}`);
     }
-    return (await res.json()) as T;
+    return (await res.json().catch(() => {
+      throw new Error(`Executor returned an unreadable response for ${path}`);
+    })) as T;
   };
   const toResult = (r: ExecutionResponse, integration: string): CallResult => {
     if (r.status === "paused") {
@@ -162,7 +190,12 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
   const accountPath = (integration: string, name: string) =>
     `/connections/org/${encodeURIComponent(integration)}/${encodeURIComponent(name)}`;
   const serverPath = (slug: string) => `/mcp/servers/${encodeURIComponent(slug)}`;
-  const removeAccount = async (integration: string, name: string) => {
+  const storedAccounts = () => api<StoredConnection[]>("/connections?owner=org");
+  const accountVersions = async (integration: string, alias: string) =>
+    (await storedAccounts())
+      .filter((c) => c.owner === "org" && c.integration === integration && accountAlias(c) === alias)
+      .sort(accountOrder);
+  const removeStoredAccount = async (integration: string, name: string) => {
     await api(accountPath(integration, name), { method: "DELETE" });
   };
   async function tokenTemplate(integration: string) {
@@ -186,22 +219,61 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
     }
     return null;
   }
-  async function createToken(integration: string, name: string, template: string, token: string) {
-    return api<Connection>("/connections", {
+  async function createToken(integration: string, name: string, template: string, token: string, description?: string) {
+    const account = await api<Connection>("/connections", {
       method: "POST",
-      body: JSON.stringify({ owner: "org", name, integration, template, value: token }),
+      body: JSON.stringify({ owner: "org", name, integration, template, value: token, description }),
     });
+    return account.lastHealth ? safeHealth(account.lastHealth) : null;
   }
   return {
     consoleUrl,
     integrations,
-    connections: () => api<Connection[]>("/connections?owner=org"),
-    tools: async (integration) =>
-      (
+    async connections() {
+      const active = new Map<string, Connection>();
+      for (const account of (await storedAccounts()).sort(accountOrder)) {
+        const { owner, integration, identityLabel, lastHealth } = account;
+        const name = accountAlias(account);
+        const key = `${owner}/${integration}/${name}`;
+        if (!active.has(key))
+          active.set(key, {
+            owner,
+            integration,
+            identityLabel,
+            name,
+            lastHealth: lastHealth ? safeHealth(lastHealth) : null,
+          });
+      }
+      return [...active.values()];
+    },
+    async tools(integration) {
+      const tools = (
         await api<ExecutorTool[]>(`/tools${integration ? `?integration=${encodeURIComponent(integration)}` : ""}`)
-      ).filter((t) => t.integration !== ADMIN_INTEGRATION),
+      ).filter((t) => t.integration !== ADMIN_INTEGRATION);
+      if (!tools.some((tool) => tool.address.split(".")[3]?.startsWith(replacementPrefix))) return tools;
+      const accounts = (await storedAccounts()).sort(accountOrder);
+      return tools.flatMap((tool) => {
+        const path = tool.address.split(".");
+        if (path[2] !== "org" || !path[3]?.startsWith(replacementPrefix)) return [tool];
+        const account = accounts.find(
+          (c) => c.owner === "org" && c.integration === tool.integration && c.name === path[3],
+        );
+        if (!account) return [];
+        path[3] = accountAlias(account);
+        const active = accounts.find(
+          (c) => c.owner === "org" && c.integration === tool.integration && accountAlias(c) === path[3],
+        );
+        return active === account ? [{ ...tool, address: path.join(".") }] : [];
+      });
+    },
     async call(toolPath, args) {
       const path = toolPath.split(".");
+      const [integration, owner, name] = path;
+      if (owner === "org" && integration && name) {
+        if (name.startsWith(replacementPrefix)) throw new Error("Use the account name from account_tools.");
+        const versions = await accountVersions(integration, name).catch(() => []);
+        if (versions[0]) path[2] = versions[0].name;
+      }
       const code = `let call = tools; for (const p of ${JSON.stringify(path)}) call = call[p]; return await call(${JSON.stringify(args ?? {})});`;
       return toResult(await api("/executions", { method: "POST", body: JSON.stringify({ code }) }), path[0] ?? "");
     },
@@ -215,15 +287,23 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
         ? { name: result.serverName || result.name, signIn: result.supportsDynamicRegistration ? "oauth" : "token" }
         : null;
     },
-    removeAccount,
+    async removeAccount(integration, name) {
+      const [active, ...staged] = await accountVersions(integration, name);
+      for (const account of staged) await removeStoredAccount(integration, account.name);
+      if (active) await removeStoredAccount(integration, active.name);
+    },
     async removeServer(slug) {
       await api(serverPath(slug), { method: "DELETE" });
     },
-    checkHealth: (integration, name, ifStaleMs) =>
-      api<HealthVerdict>(`${accountPath(integration, name)}/health?ifStaleMs=${ifStaleMs}`, {
-        method: "POST",
-        signal: AbortSignal.timeout(5_000),
-      }),
+    async checkHealth(integration, name, ifStaleMs) {
+      const [active] = await accountVersions(integration, name);
+      return safeHealth(
+        await api(`${accountPath(integration, active?.name ?? name)}/health?ifStaleMs=${ifStaleMs}`, {
+          method: "POST",
+          signal: AbortSignal.timeout(5_000),
+        }),
+      );
+    },
     async addServer(slug, name, url, auth) {
       await api("/mcp/servers", {
         method: "POST",
@@ -291,9 +371,9 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
       try {
         const template = await tokenTemplate(integration);
         if (!template) return { error: "This app doesn't accept a token. Use browser sign-in in Connections." };
-        const made = await createToken(integration, name, template, token);
-        if (made.lastHealth && made.lastHealth.status !== "healthy") {
-          await removeAccount(integration, name);
+        const health = await createToken(integration, name, template, token);
+        if (health && health.status !== "healthy") {
+          await removeStoredAccount(integration, name);
           return { error: rejectedToken };
         }
         return { connected: true };
@@ -306,26 +386,42 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
       try {
         template = await tokenTemplate(integration);
         if (!template) return { error: "This app doesn't accept a token. Use browser sign-in in Connections." };
-        const verdict = await api<HealthVerdict>("/connections/validate", {
-          method: "POST",
-          body: JSON.stringify({ owner: "org", integration, template, value: token }),
-        });
+        const verdict = safeHealth(
+          await api("/connections/validate", {
+            method: "POST",
+            body: JSON.stringify({ owner: "org", integration, template, value: token }),
+          }),
+        );
         if (verdict.status !== "healthy") return { error: rejectedToken };
       } catch {
         return { error: "Chitti couldn't check that token. Try again." };
       }
       try {
-        await removeAccount(integration, name);
-      } catch {
-        return { error: "Chitti couldn't remove the previous token. Try reconnecting again." };
-      }
-      try {
-        const made = await createToken(integration, name, template, token);
-        if (made.lastHealth && made.lastHealth.status !== "healthy")
-          return { error: "Chitti saved the new token, but the service didn't accept it. Reconnect to try again." };
+        const [active, ...staged] = await accountVersions(integration, name);
+        if (!active) return { error: "That account is gone. Add it again from Connections." };
+        for (const account of staged) await removeStoredAccount(integration, account.name);
+        const sequence = Number(active.name.slice(replacementPrefix.length, replacementPrefix.length + 8)) || 0;
+        const replacement = `${replacementPrefix}${String(sequence + 1).padStart(8, "0")}${crypto.randomUUID().replaceAll("-", "")}`;
+        try {
+          const health = await createToken(
+            integration,
+            replacement,
+            template,
+            token,
+            `${replacementDescription}${name}`,
+          );
+          if (health && health.status !== "healthy") {
+            await removeStoredAccount(integration, replacement);
+            return { error: rejectedToken };
+          }
+        } catch {
+          await removeStoredAccount(integration, replacement).catch(() => {});
+          return { error: "Chitti couldn't save the new token. Try reconnecting again." };
+        }
+        await removeStoredAccount(integration, active.name);
         return { connected: true };
       } catch {
-        return { error: "Chitti couldn't save the new token. If the account is gone, add it again in Connections." };
+        return { error: "Chitti couldn't finish replacing the token. Try reconnecting again." };
       }
     },
     async completeAccount(state, code) {

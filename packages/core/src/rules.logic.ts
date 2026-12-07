@@ -42,6 +42,7 @@ const READ_WORDS = new Set([
 ]);
 const SHARING_RESOURCES = new Set(["acl", "permissions", "permission"]);
 const CODE_WORDS = new Set(["exec", "execute", "eval"]);
+const WRITE_WORDS = new Set(["add", "apply", "create", "insert", "modify", "patch", "process", "run", "set", "update"]);
 const PAYMENT_VERBS = new Set(["pay", "purchase", "charge"]);
 const PAYMENT_INTENT_VERBS = new Set(["create", "confirm", "capture"]);
 const CALENDAR_EVENT_WRITES = new Set(["insert", "update", "patch", "delete", "move", "quickAdd"]);
@@ -113,6 +114,11 @@ export function toolGroup(tool: string, args?: Record<string, unknown>): ToolGro
   return reads ? "read" : "write";
 }
 
+export function isPlainRead(tool: string): boolean {
+  const [verb, ...rest] = words(tool.split(".").at(-1) ?? "");
+  return verb !== undefined && READ_WORDS.has(verb) && !rest.some((word) => WRITE_WORDS.has(word));
+}
+
 export const DEFAULT_RULES: Record<ToolGroup, RuleAction> = {
   read: "allow",
   write: "allow",
@@ -127,9 +133,11 @@ export const GROUP_LABELS: Record<ToolGroup, string> = {
   delete: "Delete",
 };
 
-export function ruleFor(state: Pick<AppState, "rules">, app: string, group: ToolGroup): RuleAction {
+export function ruleFor(state: Pick<AppState, "rules">, app: string, group: ToolGroup, customMcp = false): RuleAction {
+  const saved = state.rules[`${app}:${group}`];
+  if (customMcp && group !== "read") return saved === "never" ? "never" : "ask";
   if (group === "send") return "ask";
-  return state.rules[`${app}:${group}`] ?? DEFAULT_RULES[group];
+  return saved ?? DEFAULT_RULES[group];
 }
 
 export function loginRuleKey(botId: string, itemId: string) {
