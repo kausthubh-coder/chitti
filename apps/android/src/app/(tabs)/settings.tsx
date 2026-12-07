@@ -1,7 +1,15 @@
 import { releasePage, updateView } from "@chitti/core/update.logic";
 import Constants from "expo-constants";
 import { router } from "expo-router";
-import { ChevronRight, Gauge, KeyRound, type LucideIcon, ShieldCheck, Smartphone } from "lucide-react-native";
+import {
+  AudioLines,
+  ChevronRight,
+  Gauge,
+  KeyRound,
+  type LucideIcon,
+  ShieldCheck,
+  Smartphone,
+} from "lucide-react-native";
 import { useContext } from "react";
 import { Alert, Linking, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -50,7 +58,7 @@ function AppVersion() {
 }
 
 const PLACES: {
-  path: "/phone" | "/passwords" | "/approvals" | "/usage";
+  path: "/phone" | "/passwords" | "/approvals" | "/usage" | "assistant";
   label: string;
   line: string;
   Icon: LucideIcon;
@@ -59,7 +67,19 @@ const PLACES: {
   { path: "/passwords", label: "Passwords", line: "Logins from the 1Password agent vault", Icon: KeyRound },
   { path: "/approvals", label: "Approvals", line: "What you approved or denied, and when", Icon: ShieldCheck },
   { path: "/usage", label: "Usage limits", line: "Codex and Claude plan usage", Icon: Gauge },
+  {
+    path: "assistant",
+    label: "Digital assistant",
+    line: "Swipe from a corner to call your last bot",
+    Icon: AudioLines,
+  },
 ];
+
+function openAssistantSettings() {
+  Linking.sendIntent("android.settings.VOICE_INPUT_SETTINGS").catch(() =>
+    Alert.alert("Digital assistant app", "In Android Settings, go to Apps, Default apps, Digital assistant app."),
+  );
+}
 
 function Places() {
   const { c } = useTheme();
@@ -71,7 +91,8 @@ function Places() {
           <Pressable
             onPress={() => {
               feel.toggle();
-              router.push(path);
+              if (path === "assistant") openAssistantSettings();
+              else router.push(path);
             }}
             accessibilityRole="button"
             accessibilityLabel={label}
@@ -121,27 +142,6 @@ export default function Settings() {
     >
       <T v="head">Settings</T>
       {serverChosen() ? <Places /> : null}
-      <Panel>
-        <Pressable
-          accessibilityRole="button"
-          android_ripple={{ color: c.line2 }}
-          onPress={() => {
-            feel.toggle();
-            Linking.sendIntent("android.settings.VOICE_INPUT_SETTINGS").catch(() =>
-              Alert.alert(
-                "Digital assistant app",
-                "In Android Settings, go to Apps, Default apps, Digital assistant app.",
-              ),
-            );
-          }}
-          style={{ paddingHorizontal: 16, paddingVertical: 14 }}
-        >
-          <T v="label">Digital assistant</T>
-          <T v="meta" color={c.ink3}>
-            Choose Chitti as your default digital assistant to call your last bot with the assistant gesture.
-          </T>
-        </Pressable>
-      </Panel>
       <Section title="Appearance">
         <Panel>
           <View
