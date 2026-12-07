@@ -1,4 +1,11 @@
-import { approvalFlag, checksSummary, previewCaption } from "@chitti/core/approval.logic";
+import {
+  approvalFlag,
+  checksSummary,
+  isMeetingApproval,
+  meetLink,
+  previewCaption,
+  shortLink,
+} from "@chitti/core/approval.logic";
 import { nameOf } from "@chitti/core/bots.logic";
 import { phonePlugin } from "@chitti/core/phone.logic";
 import {
@@ -8,12 +15,13 @@ import {
   type PullRequestFacts,
   WebhookSecret,
 } from "@chitti/core/protocol";
-import { ExternalLink, GitMerge, Hand, Mail, Monitor, Shield, Smartphone } from "lucide-react";
+import { ExternalLink, GitMerge, Hand, Mail, Monitor, Shield, Smartphone, Video } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { client, useChitti } from "../../lib/store";
 import { Bubble } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
+import "./cards.css";
 import { takeOver, useScreenView, watch } from "../screen/screenStore";
 import { useBrowserStream } from "../screen/useBrowserStream";
 import { useSnapshot } from "../screen/useSnapshot";
@@ -204,6 +212,18 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
   );
 }
 
+function RowValue({ value }: { value: string }) {
+  const meet = meetLink(value);
+  const link = meet ? { href: meet.href, text: `Google Meet · ${meet.code}` } : shortLink(value);
+  if (!link) return value;
+  return (
+    <a className="rowlink" href={link.href} target="_blank" rel="noreferrer" title={value}>
+      {meet ? <Video className="i s" /> : <ExternalLink className="i s" />}
+      <span>{link.text}</span>
+    </a>
+  );
+}
+
 function Approval({
   card,
   busy,
@@ -218,7 +238,13 @@ function Approval({
   approvalRef: ReturnType<typeof useVisibleTiming>;
 }) {
   const about = card.about;
-  const Icon = card.action === "merge" ? GitMerge : about?.kind === "email" ? Mail : Shield;
+  const Icon = isMeetingApproval(card)
+    ? Video
+    : card.action === "merge"
+      ? GitMerge
+      : about?.kind === "email"
+        ? Mail
+        : Shield;
   return (
     <div className="msg card" ref={approvalRef}>
       <span className="flag">
@@ -294,7 +320,9 @@ export function ApprovalBody({ card }: { card: ApprovalCard }) {
             {facts.map(([k, v]) => (
               <div key={k} className="kvr">
                 <dt>{k}</dt>
-                <dd>{v}</dd>
+                <dd>
+                  <RowValue value={v} />
+                </dd>
               </div>
             ))}
           </dl>

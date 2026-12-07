@@ -1,0 +1,25 @@
+.cx .kv a.rowlink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 3px;
+}
+.cx .kv a.rowlink:hover {
+  text-decoration-color: currentColor;
+}
+.cx .kv a.rowlink .i {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--ink3);
+}
+.cx .kv a.rowlink span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

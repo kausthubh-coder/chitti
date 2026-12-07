@@ -334,6 +334,8 @@ export function createChitti(options: AppOptions) {
   };
   const handoffs = followUpHandoffs({ log, tell: tellBot, toThread: deliverToThread, report: options.report });
   const connectionServices = {
+    log,
+    dispatch,
     executor: options.executor ?? null,
     kriyanAuth: options.kriyan?.auth ?? null,
     logins: options.logins ?? null,
@@ -609,7 +611,6 @@ export function createChitti(options: AppOptions) {
   routineWebhooks.start();
 
   return {
-    log,
     browsers,
     watchBrowser: browserStreams.watch,
     gateway,
@@ -682,7 +683,6 @@ export function createChitti(options: AppOptions) {
     },
     runner,
     leases,
-    dispatch,
     ...connectionServices,
     connectionServices,
     takeApprovedConnection(id: string) {

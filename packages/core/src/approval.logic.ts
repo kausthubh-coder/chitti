@@ -1,6 +1,27 @@
 import type { ApprovalCard, PullRequestFacts } from "./protocol.ts";
 
+export function meetLink(value: string): { href: string; code: string } | null {
+  const match = /^https:\/\/meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})\/?(?:\?.*)?$/i.exec(value.trim());
+  return match ? { href: value.trim(), code: match[1]!.toLowerCase() } : null;
+}
+
+export function shortLink(value: string): { href: string; text: string } | null {
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    const path = url.pathname === "/" ? "" : url.pathname.replace(/\/$/, "");
+    return { href: url.href, text: `${url.host.replace(/^www\./, "")}${path}` };
+  } catch {
+    return null;
+  }
+}
+
+export function isMeetingApproval(card: ApprovalCard): boolean {
+  return card.action === "submit" && card.rows.some(([, v]) => meetLink(v));
+}
+
 export function approvalFlag(card: ApprovalCard): string {
+  if (isMeetingApproval(card)) return "Approve to join";
   if (card.action === "pay") return "Approve to pay";
   if (card.action === "submit") return "Approve to submit";
   if (card.action === "merge") return "Approve to merge";

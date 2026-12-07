@@ -1,6 +1,8 @@
 import { botName } from "@chitti/core/bots.logic";
 import { PLUGINS } from "@chitti/core/plugins.logic";
 import {
+  AddAccountRequest,
+  AddServerRequest,
   type ApprovalCard,
   type AppState,
   type BotState,
@@ -12,7 +14,7 @@ import {
 import { z } from "zod";
 import type { Cards } from "../cards/cards.ts";
 import { UNANSWERED } from "../cards/cards.ts";
-import { AddAccountRequest, AddServerRequest } from "../connections/view.ts";
+import { CATALOG, serverKey } from "../connections/catalog.logic.ts";
 import { scopesFor } from "../memory/memory.logic.ts";
 import type { webhookRoutines } from "../routines/webhookRoutines.ts";
 import { defineTool } from "../tools/gateway.ts";
@@ -20,7 +22,7 @@ import { commandPolicy } from "./managerPolicy.logic.ts";
 
 export const ConnectionRequest = z.discriminatedUnion("kind", [
   AddAccountRequest.extend({ kind: z.literal("account") }),
-  AddServerRequest.extend({ kind: z.literal("server") }),
+  AddServerRequest.omit({ auth: true }).extend({ kind: z.literal("server") }),
   z.object({ kind: z.literal("kriyan") }),
 ]);
 export type ConnectionRequest = z.infer<typeof ConnectionRequest>;
@@ -250,8 +252,16 @@ export function managerTools(deps: {
           if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
             return "Use an HTTPS server address without credentials, parameters or a fragment.";
         }
-        if (secretValue(input) || (connection?.kind === "account" && connection.token !== undefined))
+        if (secretValue(input) || (connection?.kind !== "kriyan" && connection?.token !== undefined))
           return "Enter secrets in Chitti's own sign-in forms.";
+        const app =
+          connection?.kind === "account"
+            ? connection.app
+            : connection?.kind === "server"
+              ? serverKey(connection.url)
+              : null;
+        if (CATALOG.some((entry) => entry.key === app && entry.connect.kind === "token"))
+          return "Kausthubh can connect that app by pasting a token on Chitti's Connections screen.";
         const webhook =
           command?.type === "routine.add" && command.schedule.kind === "webhook"
             ? await deps.prepareWebhook(command)

@@ -1,4 +1,5 @@
-import { canUse, toggleAccount } from "@chitti/core/access.logic";
+import { botName, nameOf } from "@chitti/core/bots.logic";
+import { accountRows, needsYou } from "@chitti/core/connections.logic";
 import {
   botMayUsePhone,
   PHONE_GROUP_LABELS,
@@ -20,9 +21,6 @@ import {
   pluginRuleGroups,
   togglePluginApp,
 } from "@chitti/core/plugins.logic";
-import type { RuleAction, ToolGroup } from "@chitti/core/protocol";
-import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
-import { watchesStoppedBy } from "@chitti/core/signals.logic";
 import { Toggle } from "bubli";
 import {
   AlarmClock,
@@ -30,35 +28,23 @@ import {
   BatteryMedium,
   Bell,
   CalendarDays,
-  ChevronDown,
   Code2,
   ExternalLink,
   type LucideIcon,
   MapPin,
   MessageSquare,
   MoonStar,
-  Plus,
   ServerCog,
   UserRound,
 } from "lucide-react";
 import { useState } from "react";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
-import { Brand } from "../../ui/Brand";
-import { Bubble } from "../../ui/bubbles";
+import { AccountsSection, StoppedWatches } from "./AccountsSection";
+import { AddConnectionSheet } from "./AddConnectionSheet";
 import { RuleSeg } from "./RuleSeg";
-import {
-  type AppStatus,
-  addAccount,
-  addServer,
-  type ConnectResult,
-  connectKriyan,
-  refreshConnections,
-  signInTab,
-  useConnections,
-} from "./useConnections";
+import { useConnections } from "./useConnections";
 
-const GROUPS: ToolGroup[] = ["read", "write", "send", "delete"];
 const DAY = 86_400_000;
 
 function timeShort(at: number, now: number) {
@@ -66,195 +52,6 @@ function timeShort(at: number, now: number) {
   if (d.toDateString() === new Date(now).toDateString())
     return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/, "");
   return d.toLocaleDateString("en-US", { weekday: "short" });
-}
-
-function AccountRow({ app, account }: { app: AppStatus; account: AppStatus["accounts"][number] }) {
-  const { state } = useChitti();
-  const [picking, setPicking] = useState(false);
-  const bots = Object.values(state.bots).map((s) => s.bot);
-  const names = app.accounts.map((a) => a.name);
-  const withAccess = bots.filter((b) => canUse(b.apps, app.key, account.name));
-  const toggle = (botId: string) => {
-    const bot = state.bots[botId]?.bot;
-    if (bot)
-      client.send({
-        type: "bot.update",
-        botId,
-        patch: { apps: toggleAccount(bot.apps, app.key, account.name, names) },
-      });
-  };
-  return (
-    <div className="acctrow">
-      <span className="grow">
-        <b>{account.name}</b>
-        <span className={account.state === "expired" ? "bad" : undefined}>
-          {account.identity ?? "Connected"}
-          {account.state === "expired" ? " · sign in again" : ""}
-        </span>
-      </span>
-      {withAccess.length ? (
-        <span className="stack">
-          {withAccess.slice(0, 4).map((b) => (
-            <Avatar key={b.id} bot={b} status="done" size={22} dot={false} />
-          ))}
-        </span>
-      ) : null}
-      {bots.length ? (
-        <button
-          type="button"
-          className="meth"
-          aria-expanded={picking}
-          aria-label={`Bots that can use ${app.name} ${account.name}`}
-          onClick={() => setPicking(!picking)}
-        >
-          {withAccess.length ? `${withAccess.length} ${withAccess.length === 1 ? "bot" : "bots"}` : "No bots"}
-          <ChevronDown className="i s" />
-        </button>
-      ) : null}
-      {picking ? (
-        <div className="botpick">
-          {bots.map((b) => {
-            const on = canUse(b.apps, app.key, account.name);
-            return (
-              <button
-                key={b.id}
-                type="button"
-                className={`meth${on ? " on" : ""}`}
-                aria-pressed={on}
-                onClick={() => toggle(b.id)}
-              >
-                <Avatar bot={b} status="done" size={18} dot={false} />
-                {b.id}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function resultNote(result: ConnectResult, name: string) {
-  if (result.url) return `Finish signing in to ${name} in the new tab.`;
-  if (result.connected) return `${name} is connected.`;
-  return result.error ?? "That didn't work. Try again.";
-}
-
-function AddAccount({ app }: { app: AppStatus }) {
-  const first = !app.accounts.length;
-  const token = app.signIn === "token";
-  const [name, setName] = useState(first ? "main" : "");
-  const [secret, setSecret] = useState("");
-  const [open, setOpen] = useState(first && token);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setNote(null);
-    setBusy(true);
-    const account = name.trim().toLowerCase();
-    const result = token
-      ? await addAccount(app.key, account, secret.trim())
-      : await signInTab(() => addAccount(app.key, account));
-    setBusy(false);
-    setNote(resultNote(result, app.name));
-    if (result.connected) {
-      setSecret("");
-      refreshConnections();
-    }
-  };
-  if (!open)
-    return (
-      <button type="button" className="acctadd" onClick={() => setOpen(true)}>
-        <Plus className="i s" />
-        {first ? `Connect ${app.name}` : "Add another account"}
-      </button>
-    );
-  return (
-    <form className="addacct" onSubmit={submit}>
-      <input
-        className="in"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        placeholder="Name it, like school or work"
-        aria-label={`Name for the new ${app.name} account`}
-      />
-      {token ? (
-        <input
-          className="in"
-          type="password"
-          autoComplete="off"
-          value={secret}
-          onChange={(e) => setSecret(e.target.value)}
-          placeholder={`Paste a ${app.name} token`}
-          aria-label={`${app.name} token`}
-        />
-      ) : null}
-      <Bubble type="submit" className="btn pri" disabled={busy || !name.trim() || (token && !secret.trim())}>
-        {token ? "Connect" : "Sign in"}
-      </Bubble>
-      <button type="button" className="btn ghost" onClick={() => setOpen(false)}>
-        Cancel
-      </button>
-      {token && app.tokenPage ? (
-        <p className="meta">
-          <a href={app.tokenPage} target="_blank" rel="noopener noreferrer">
-            Make a token on {app.name}
-          </a>
-          , give it access to the repos the bots should use, and paste it here. Chitti keeps it in Executor.
-        </p>
-      ) : null}
-      {note ? (
-        <p className="meta" role="status">
-          {note}
-        </p>
-      ) : null}
-    </form>
-  );
-}
-
-function StoppedWatches({ app, rule }: { app: string; rule: RuleAction }) {
-  const { state } = useChitti();
-  const count = rule === "allow" ? 0 : watchesStoppedBy(state, app);
-  if (!count) return null;
-  return (
-    <p className="meta stops">
-      {rule === "ask" ? "Ask" : "Never"} stops {count} {count === 1 ? "watch" : "watches"}: they only run on Allow.
-    </p>
-  );
-}
-
-function AccountDetail({ app }: { app: AppStatus }) {
-  const { state } = useChitti();
-  return (
-    <div className="detail">
-      <div className="acctlist">
-        {app.accounts.map((account) => (
-          <AccountRow key={account.name} app={app} account={account} />
-        ))}
-        <AddAccount app={app} />
-      </div>
-      <p className="dlabel">Rules for {app.accounts.length > 1 ? `every ${app.name} account` : app.name}</p>
-      {GROUPS.map((group) => {
-        const current = ruleFor(state, app.key, group);
-        return (
-          <div key={group} className="pol">
-            <span>
-              {GROUP_LABELS[group]}
-              {app.examples[group]?.length ? <code>{app.examples[group]!.join(", ")}</code> : null}
-            </span>
-            <RuleSeg
-              label={`${GROUP_LABELS[group]} on ${app.name}`}
-              current={current}
-              askOnly={group === "send"}
-              onPick={(value) => client.send({ type: "rule.set", app: app.key, group, action: value })}
-            />
-            {group === "read" ? <StoppedWatches app={app.key} rule={current} /> : null}
-          </div>
-        );
-      })}
-    </div>
-  );
 }
 
 const PHONE_ICONS: Record<string, LucideIcon> = {
@@ -290,7 +87,7 @@ function PhoneDetail({ plugin, on }: { plugin: PhonePlugin; on: boolean }) {
               }
             >
               <Avatar bot={b} status="done" size={18} dot={false} />
-              {b.id}
+              {botName(b)}
             </button>
           );
         })}
@@ -399,7 +196,7 @@ function PluginDetail({ plugin }: { plugin: ChittiPlugin }) {
               }
             >
               <Avatar bot={b} status="done" size={18} dot={false} />
-              {b.id}
+              {botName(b)}
             </button>
           );
         })}
@@ -428,7 +225,7 @@ function PluginDetail({ plugin }: { plugin: ChittiPlugin }) {
                 <span className="grow">
                   <b>{t.title}</b>
                   <span>
-                    {t.botId} · {t.project} · {t.waiting ? "waiting on you" : t.status}
+                    {nameOf(state, t.botId)} · {t.project} · {t.waiting ? "waiting on you" : t.status}
                     {t.pr ? (
                       <>
                         {" · "}
@@ -513,113 +310,33 @@ function PluginsSection() {
   );
 }
 
-function accountsLine(app: AppStatus) {
-  if (!app.accounts.length) return "Not connected yet";
-  if (app.accounts.length === 1) return app.accounts[0]!.identity ?? app.accounts[0]!.name;
-  return `${app.accounts.length} accounts · ${app.accounts.map((a) => a.name).join(", ")}`;
-}
-
-function ConnectMore({
-  more,
-  consoleUrl,
-  note,
-  onApp,
-  onServer,
-}: {
-  more: AppStatus[];
-  consoleUrl: string | null;
-  note: string | undefined;
-  onApp: (app: AppStatus) => void;
-  onServer: (url: string) => void;
-}) {
-  const [url, setUrl] = useState("");
-  return (
-    <div className="detail">
-      {more.length ? (
-        <div className="skills">
-          {more.map((app) => (
-            <button key={app.key} type="button" className="meth" onClick={() => onApp(app)}>
-              <Brand name={app.key} small />
-              {app.name}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <form
-        className="addacct"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onServer(url.trim());
-        }}
-      >
-        <input
-          className="in"
-          type="url"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="Paste an MCP server URL"
-          aria-label="MCP server address"
-        />
-        <Bubble type="submit" className="btn pri" disabled={!url.trim()}>
-          Sign in
-        </Bubble>
-        {note ? (
-          <p className="meta" role="status">
-            {note}
-          </p>
-        ) : null}
-      </form>
-      {consoleUrl ? (
-        <p className="meta">
-          A Google or Microsoft app, an API key or an OpenAPI spec?{" "}
-          <a href={consoleUrl} target="_blank" rel="noopener noreferrer">
-            Add it in Executor
-          </a>
-          .
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
 export function ConnectionsPage({ phone }: { phone: boolean }) {
   const view = useConnections();
   const { state } = useChitti();
   const now = useNow();
-  const [open, setOpen] = useState<string | null>(null);
-  const bots = Object.values(state.bots).map((s) => s.bot);
+  const [adding, setAdding] = useState(false);
   const activity = state.activity;
   const today = activity.filter((a) => new Date(a.at).toDateString() === new Date(now).toDateString()).length;
   const asked = activity.filter(
     (a) => (a.outcome === "approved" || a.outcome === "declined") && now - a.at < 7 * DAY,
   ).length;
   const apps = view?.apps ?? [];
-  const connected = apps.filter((a) => a.state === "connected").length;
-  const needs = apps.filter((a) => a.state === "expired").length;
-  const [notes, setNotes] = useState<Record<string, string>>({});
-  const listed = apps.filter((a) => a.featured || a.integration);
-  const more = apps.filter((a) => !a.featured && !a.integration);
-  const signIn = async (key: string, name: string, start: () => Promise<ConnectResult>) => {
-    setNotes((n) => ({ ...n, [key]: "Opening the sign-in page…" }));
-    const result = await signInTab(start);
-    setNotes((n) => ({ ...n, [key]: resultNote(result, name) }));
-  };
-  const connect = (app: AppStatus) => {
-    if (app.signIn === "token") return setOpen(app.key);
-    const expired = app.accounts.find((a) => a.state === "expired");
-    return signIn(app.key, app.name, () => addAccount(app.key, expired?.name ?? "main"));
-  };
+  const accounts = accountRows(apps).length;
+  const needs = needsYou(apps).length + (view?.kriyan && !view.kriyan.connected ? 1 : 0);
 
   return (
     <div className="page">
       <div className="ph1">
         <h2 hidden={phone}>Connections</h2>
-        <p>Your accounts live in Executor on the Mac. Bots reach them through Chitti, under your rules.</p>
+        <p>
+          The accounts your bots can use. Chitti keeps the keys on the Mac, and bots ask you before they send, post or
+          pay.
+        </p>
       </div>
       <div className="tiles">
         <div className="tile">
           <span>Accounts</span>
-          <b>{view ? connected : "–"}</b>
+          <b>{view ? accounts : "–"}</b>
         </div>
         <div className="tile">
           <span>Tool calls today</span>
@@ -631,124 +348,11 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
         </div>
         <div className={`tile${needs ? " need" : ""}`}>
           <span>Needs you</span>
-          <b>{needs}</b>
+          <b>{view ? needs : "–"}</b>
         </div>
       </div>
 
-      <div className="sec">
-        <h3>
-          Accounts
-          {view?.executorError ? <span className="bad">{view.executorError}</span> : null}
-        </h3>
-        <div className="panel">
-          {listed.map((app) => {
-            const users = bots.filter((b) => b.apps.some((a) => a === app.key || a.startsWith(`${app.key}/`)));
-            const expanded = open === app.key;
-            return (
-              <div key={app.key} className="acct">
-                <div className="prrow">
-                  <button
-                    type="button"
-                    className="pr"
-                    aria-expanded={expanded}
-                    onClick={() => setOpen(expanded ? null : app.key)}
-                  >
-                    <Brand name={app.key} />
-                    <span className="grow">
-                      <b>{app.name}</b>
-                      <span>{notes[app.key] ?? accountsLine(app)}</span>
-                    </span>
-                    {users.length ? (
-                      <span className="stack">
-                        {users.slice(0, 4).map((b) => (
-                          <Avatar key={b.id} bot={b} status="done" size={22} dot={false} />
-                        ))}
-                      </span>
-                    ) : null}
-                    {app.state === "connected" ? (
-                      <span className="status">
-                        <i className="dot" />
-                        {app.tools} tools
-                      </span>
-                    ) : null}
-                  </button>
-                  {app.state === "connected" || (expanded && app.signIn === "token") ? null : (
-                    <Bubble type="button" className="btn connect" onClick={() => connect(app)}>
-                      {app.state === "expired" ? "Reconnect" : "Connect"}
-                    </Bubble>
-                  )}
-                </div>
-                {expanded ? <AccountDetail app={app} /> : null}
-              </div>
-            );
-          })}
-          {view?.kriyan ? (
-            <div className="acct">
-              <div className="prrow">
-                <div className="pr">
-                  <Brand name="kriyan" />
-                  <span className="grow">
-                    <b>Kriyan</b>
-                    <span>
-                      {notes.kriyan ??
-                        (view.kriyan.connected
-                          ? "Connected. The school bot keeps assignments, classes and exams in sync."
-                          : "Not connected yet. The school bot's planner tools use it.")}
-                    </span>
-                  </span>
-                  {view.kriyan.connected ? (
-                    <span className="status">
-                      <i className="dot" />
-                      Planner
-                    </span>
-                  ) : null}
-                </div>
-                {view.kriyan.connected ? null : (
-                  <Bubble
-                    type="button"
-                    className="btn connect"
-                    onClick={() => signIn("kriyan", "Kriyan", connectKriyan)}
-                  >
-                    Connect
-                  </Bubble>
-                )}
-              </div>
-            </div>
-          ) : null}
-          <div className="acct">
-            <button
-              type="button"
-              className="pr"
-              aria-expanded={open === "+"}
-              onClick={() => setOpen(open === "+" ? null : "+")}
-            >
-              <span className="logo plus">
-                <Plus className="i s" />
-              </span>
-              <span className="grow">
-                <b>Connect an account</b>
-                <span>
-                  {more.length
-                    ? `${more
-                        .slice(0, 3)
-                        .map((a) => a.name)
-                        .join(", ")} and more, or any MCP server`
-                    : "Any MCP server that lets apps sign in"}
-                </span>
-              </span>
-            </button>
-            {open === "+" ? (
-              <ConnectMore
-                more={more}
-                consoleUrl={view?.consoleUrl ?? null}
-                note={notes["+"]}
-                onApp={(app) => signIn("+", app.name, () => addAccount(app.key, "main"))}
-                onServer={(url) => signIn("+", "the server", () => addServer(url))}
-              />
-            ) : null}
-          </div>
-        </div>
-      </div>
+      <AccountsSection view={view} onAdd={() => setAdding(true)} />
 
       <PhoneSection />
 
@@ -764,7 +368,7 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
               .map((a) => (
                 <div key={a.id}>
                   <span>{timeShort(a.at, now).padEnd(6, " ")}</span>
-                  {a.botId.padEnd(10, " ")}
+                  {nameOf(state, a.botId).slice(0, 9).padEnd(10, " ")}
                   {a.tool.slice(0, 34).padEnd(36, " ")}
                   {a.outcome === "approved" ? (
                     <b>you approved</b>
@@ -782,6 +386,7 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
           <p className="meta">Nothing yet. Every tool call a bot makes through Chitti shows up here.</p>
         )}
       </div>
+      {adding ? <AddConnectionSheet view={view} onClose={() => setAdding(false)} /> : null}
     </div>
   );
 }

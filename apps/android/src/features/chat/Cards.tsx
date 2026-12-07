@@ -1,4 +1,11 @@
-import { approvalFlag, checksSummary, previewCaption } from "@chitti/core/approval.logic";
+import {
+  approvalFlag,
+  checksSummary,
+  isMeetingApproval,
+  meetLink,
+  previewCaption,
+  shortLink,
+} from "@chitti/core/approval.logic";
 import { nameOf } from "@chitti/core/bots.logic";
 import { needsFingerprint } from "@chitti/core/chat.logic";
 import { phonePlugin } from "@chitti/core/phone.logic";
@@ -11,7 +18,7 @@ import {
 } from "@chitti/core/protocol";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
-import { ExternalLink, GitMerge, Hand, Mail, Shield, Smartphone } from "lucide-react-native";
+import { ExternalLink, GitMerge, Hand, Mail, Shield, Smartphone, Video } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Clipboard, Linking, Pressable, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
@@ -331,6 +338,28 @@ function CardBody({ item, working, wide = false }: CardProps) {
   );
 }
 
+function RowValue({ value }: { value: string }) {
+  const { c } = useTheme();
+  const meet = meetLink(value);
+  const link = meet ? { href: meet.href, text: `Google Meet · ${meet.code}` } : shortLink(value);
+  if (!link) return <T style={{ flex: 1, fontSize: 15 }}>{value}</T>;
+  const LinkIcon = meet ? Video : ExternalLink;
+  return (
+    <Pressable
+      onPress={() => Linking.openURL(link.href)}
+      accessibilityRole="link"
+      accessibilityLabel={link.text}
+      hitSlop={6}
+      style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }}
+    >
+      <LinkIcon size={15} color={c.ink3} strokeWidth={1.75} />
+      <T lines={1} style={{ flex: 1, fontSize: 15, textDecorationLine: "underline", textDecorationColor: c.line2 }}>
+        {link.text}
+      </T>
+    </Pressable>
+  );
+}
+
 export function ApprovalBody({
   card,
   number,
@@ -342,7 +371,13 @@ export function ApprovalBody({
 }) {
   const { c } = useTheme();
   const about = card.about;
-  const Icon = card.action === "merge" ? GitMerge : about?.kind === "email" ? Mail : Shield;
+  const Icon = isMeetingApproval(card)
+    ? Video
+    : card.action === "merge"
+      ? GitMerge
+      : about?.kind === "email"
+        ? Mail
+        : Shield;
   const panel = { borderRadius: 14, backgroundColor: c.bubble2, borderWidth: 1, borderColor: c.line };
   const facts = card.rows;
   const kv = (rows: [string, string][]) =>
@@ -351,7 +386,7 @@ export function ApprovalBody({
         <T color={c.ink3} style={{ width: 76, fontSize: 15 }}>
           {k}
         </T>
-        <T style={{ flex: 1, fontSize: 15 }}>{v}</T>
+        <RowValue value={v} />
       </View>
     ));
   return (

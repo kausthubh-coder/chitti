@@ -533,6 +533,91 @@ export const ToolUse = z.object({
 });
 export type ToolUse = z.infer<typeof ToolUse>;
 
+export const AccountHealth = z.enum(["working", "signin", "failing"]);
+export type AccountHealth = z.infer<typeof AccountHealth>;
+
+export const AccountHealthRecord = z.object({
+  health: AccountHealth,
+  problem: z.string().max(200).nullable(),
+  at: z.number(),
+});
+export type AccountHealthRecord = z.infer<typeof AccountHealthRecord>;
+
+export const SignInKind = z.enum(["oauth", "token"]);
+export type SignInKind = z.infer<typeof SignInKind>;
+
+export const ConnectionAccount = z.object({
+  name: z.string(),
+  identity: z.string().nullable(),
+  health: AccountHealth,
+  problem: z.string().nullable(),
+  checkedAt: z.number().nullable(),
+  signIn: SignInKind,
+});
+export type ConnectionAccount = z.infer<typeof ConnectionAccount>;
+
+export const ConnectionApp = z.object({
+  key: z.string(),
+  name: z.string(),
+  integration: z.string().nullable(),
+  url: z.string().nullable(),
+  accounts: z.array(ConnectionAccount),
+  tools: z.number(),
+  examples: z.partialRecord(ToolGroup, z.array(z.string())),
+  featured: z.boolean(),
+  signIn: SignInKind,
+  tokenPage: z.string().nullable(),
+  tokenHint: z.string().nullable(),
+});
+export type ConnectionApp = z.infer<typeof ConnectionApp>;
+
+export const VaultLogin = z.object({
+  id: z.string(),
+  title: z.string(),
+  account: z.string().nullable(),
+  host: z.string(),
+  site: z.string(),
+  method: z.enum(["passkey", "password"]),
+});
+export type VaultLogin = z.infer<typeof VaultLogin>;
+
+export const ConnectionsView = z.object({
+  executorError: z.string().nullable(),
+  apps: z.array(ConnectionApp),
+  logins: z.array(VaultLogin),
+  vault: z.object({ name: z.string(), items: z.number() }),
+  kriyan: z.object({ connected: z.boolean() }).nullable(),
+});
+export type ConnectionsView = z.infer<typeof ConnectionsView>;
+
+export const ConnectResult = z.object({
+  url: z.string().optional(),
+  connected: z.literal(true).optional(),
+  error: z.string().optional(),
+});
+export type ConnectResult = z.infer<typeof ConnectResult>;
+
+export const ServerProbe = z.object({ key: z.string(), name: z.string(), signIn: SignInKind, known: z.boolean() });
+export type ServerProbe = z.infer<typeof ServerProbe>;
+
+const AccountName = z.string().regex(/^[a-z][a-z0-9-]{0,23}$/);
+const ConnectionToken = z.string().trim().min(1).optional();
+
+export const AddAccountRequest = z.object({
+  app: z.string(),
+  name: AccountName,
+  token: ConnectionToken,
+  reconnect: z.boolean().optional(),
+});
+
+export const ProbeServerRequest = z.object({ url: z.string().trim().url() });
+
+export const AddServerRequest = ProbeServerRequest.extend({
+  auth: SignInKind,
+  token: ConnectionToken,
+  name: AccountName.optional(),
+});
+
 export const Device = z.object({
   id: z.string().min(8).max(80),
   name: z.string().max(80),
@@ -989,6 +1074,13 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("handoff.closed"), handoffId: z.string(), reason: HandoffClosed }),
   z.object({ type: z.literal("t3.thread"), thread: T3Thread }),
   z.object({ type: z.literal("tool.used"), use: ToolUse }),
+  z.object({
+    type: z.literal("account.health"),
+    app: z.string(),
+    account: z.string(),
+    record: AccountHealthRecord,
+  }),
+  z.object({ type: z.literal("account.removed"), app: z.string(), account: z.string() }),
   z.object({ type: z.literal("device.registered"), device: Device }),
   z.object({ type: z.literal("device.removed"), deviceId: z.string(), reason: z.enum(["removed", "unregistered"]) }),
   z.object({
@@ -1360,6 +1452,7 @@ export type AppState = {
   takeOvers: Record<string, { epoch: number; since: number; botIds: string[]; cards: string[] }>;
   rules: Record<string, RuleAction>;
   activity: ToolUse[];
+  accountHealth: Record<string, AccountHealthRecord>;
   devices: Record<string, Device>;
   plugins: Partial<Record<PluginId, boolean>>;
   handoffs: Record<string, Handoff>;

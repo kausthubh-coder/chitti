@@ -1,14 +1,15 @@
 import { botName } from "@chitti/core/bots.logic";
-import { type SharedSkill, TEAM } from "@chitti/core/protocol";
+import { TEAM } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
-import { Brain, Check, ChevronRight, Pencil, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Brain, ChevronRight, Pencil, Trash2, X } from "lucide-react";
+import { useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
 import { Bubble } from "../../ui/bubbles";
 import { Routines } from "../routines/Routines";
+import { Skills } from "./Skills";
 
 function Rename({ botId, current, onDone }: { botId: string; current: string; onDone: () => void }) {
   const [name, setName] = useState(current);
@@ -94,67 +95,6 @@ function About({ botId, current }: { botId: string; current: string }) {
         }
       }}
     />
-  );
-}
-
-function Skills({ botId, chosen }: { botId: string; chosen: string[] }) {
-  const [all, setAll] = useState<SharedSkill[] | null>(null);
-  const [picking, setPicking] = useState(false);
-  useEffect(() => {
-    fetch("/api/skills")
-      .then((r) => r.json())
-      .then(setAll)
-      .catch(() => setAll([]));
-  }, []);
-  const toggle = (name: string) =>
-    client.send({
-      type: "bot.update",
-      botId,
-      patch: { skills: chosen.includes(name) ? chosen.filter((n) => n !== name) : [...chosen, name] },
-    });
-  const shown = picking ? all : all?.filter((skill) => chosen.includes(skill.name));
-  return (
-    <div>
-      <h4>
-        Skills
-        <button
-          type="button"
-          className="btn ico"
-          aria-label={picking ? "Done choosing skills" : "Choose skills"}
-          aria-expanded={picking}
-          onClick={() => setPicking(!picking)}
-        >
-          {picking ? <Check className="i s" /> : <Pencil className="i s" />}
-        </button>
-      </h4>
-      {picking ? (
-        <p className="meta">Extra know-how it loads when a task needs it. Pick only what fits its job.</p>
-      ) : null}
-      {shown?.length ? (
-        <div className="skills">
-          {shown.map((skill) => (
-            <button
-              key={skill.name}
-              type="button"
-              className={`meth${chosen.includes(skill.name) ? " on" : ""}`}
-              aria-pressed={chosen.includes(skill.name)}
-              title={skill.description}
-              onClick={() => toggle(skill.name)}
-            >
-              {skill.name}
-            </button>
-          ))}
-        </div>
-      ) : !all ? (
-        <p className="meta">Loading…</p>
-      ) : all.length ? (
-        <button type="button" className="meta more" onClick={() => setPicking(true)}>
-          None yet. Choose from {all.length} on this Mac
-        </button>
-      ) : (
-        <p className="meta">No skills on this Mac.</p>
-      )}
-    </div>
   );
 }
 
