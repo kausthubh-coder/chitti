@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { attribute, currentWindow, pace } from "./attribution.logic.ts";
+import { usageWindowPace } from "@chitti/core/usage.logic";
+import { attribute, currentWindow } from "./attribution.logic.ts";
 
 const MIN = 60_000;
 const s = (minute: number, usedPercent: number, resetsAt = 999) => ({ at: minute * MIN, usedPercent, resetsAt });
@@ -31,7 +32,7 @@ test("his share of a rise is split between the bots and T3 by how long each ran"
 
 test("only samples from the current window count, and pace is the share of the window gone by", () => {
   expect(currentWindow([s(0, 80, 1), s(5, 2, 2), s(9, 4, 2)]).map((x) => x.usedPercent)).toEqual([2, 4]);
-  expect(pace(10_080 * MIN, 10_080, 2_520 * MIN)).toBeCloseTo(0.25);
+  expect(usageWindowPace(10_080 * MIN, "weekly", 2_520 * MIN)).toBeCloseTo(0.25);
 });
 
 test("a rise counts from the last time the old value was seen, not from when it first appeared", () => {

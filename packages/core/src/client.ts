@@ -7,13 +7,15 @@ import type {
   Notice,
   NoticesMessage,
   Receipt,
+  RestView,
   ServerMessage,
   TimingClient,
   TimingReport,
   TimingSample,
 } from "./protocol.ts";
-import { ApprovalHistory } from "./protocol.ts";
+import { ApprovalHistory, RestView as RestViews } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
+import { withChat } from "./sync.logic.ts";
 import { interactionTimings, type SyncWait, syncTimings } from "./timings.logic.ts";
 
 export type ConnectionStatus = "connecting" | "online" | "offline";
@@ -27,7 +29,16 @@ export type ClientSnapshot = {
   status: ConnectionStatus;
   hasState: boolean;
   via: "catchup" | "live";
+  views: Record<RestView, number>;
 };
+
+const noViews = () => Object.fromEntries(RestViews.options.map((view) => [view, 0])) as Record<RestView, number>;
+
+function bumped(views: Record<RestView, number>, changed: readonly RestView[]) {
+  const next = { ...views };
+  for (const view of changed) next[view] += 1;
+  return next;
+}
 
 export type ClientSocket = {
   readyState: number;
@@ -103,6 +114,7 @@ export function createClient(options: ClientOptions) {
     status: "connecting",
     hasState: false,
     via: "catchup",
+    views: noViews(),
   };
   const listeners = new Set<() => void>();
   const pending = new Map<string, { command: Command; resolve: (r: Receipt) => void }>();
@@ -131,6 +143,14 @@ export function createClient(options: ClientOptions) {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let chat: string | null = null;
   let told: string | null = null;
+  let asked: string | null = null;
+  let connectedBefore = false;
+  const askChat = () => {
+    if (socket?.readyState !== 1 || !chat || chat === asked || !snapshot.hasState) return;
+    if (!snapshot.state.bots[chat]?.partial) return;
+    asked = chat;
+    socket.send(JSON.stringify({ type: "chat", botId: chat }));
+  };
   const tellChat = (renewing: boolean) => {
     const now = chat && (options.visible?.() ?? true) ? chat : null;
     if (socket?.readyState !== 1 || (now === told && !(renewing && now))) return;
@@ -152,6 +172,8 @@ export function createClient(options: ClientOptions) {
         after: snapshot.state.seq,
         catchup: true,
         cardLedger: true,
+        chatsOnOpen: true,
+        ...(chat ? { open: chat } : {}),
         ...(options.onNotices ? { notices: { deviceId: options.noticeDeviceId } } : {}),
         ...(options.timing ? { timings: true } : {}),
       }),
@@ -192,8 +214,11 @@ export function createClient(options: ClientOptions) {
       if (sync) sync.opened = now();
       hello(ws);
       told = null;
+      asked = null;
       tellChat(false);
-      set({ status: "online" });
+      set({ status: "online", ...(connectedBefore ? { views: bumped(snapshot.views, RestViews.options) } : {}) });
+      connectedBefore = true;
+      askChat();
       for (const [commandId, { command }] of pending) ws.send(JSON.stringify({ type: "command", commandId, command }));
     };
     ws.onmessage = (e) => {
@@ -201,15 +226,19 @@ export function createClient(options: ClientOptions) {
       const received = now();
       const message = JSON.parse(String(e.data)) as ServerMessage;
       if (message.type === "snapshot" || message.type === "catchup") {
-        if (message.type === "snapshot")
+        if (message.type === "snapshot") {
+          asked = null;
           set({ state: message.state, live: {}, captions: {}, hasState: true, via: "catchup" });
-        else if (message.events.length) set({ ...withEvents(snapshot, message.events), via: "catchup" });
+        } else if (message.events.length) set({ ...withEvents(snapshot, message.events), via: "catchup" });
+        askChat();
         timingReady = message.timings === true;
         const wait = sync;
         sync = null;
         if (wait && timingReady) reportTiming(...syncTimings(wait, received, now()));
         flushTimings();
       } else if (message.type === "event") set({ ...withEvents(snapshot, [message.event]), via: "live" });
+      else if (message.type === "chat") set({ state: withChat(snapshot.state, message.bot), via: "catchup" });
+      else if (message.type === "changed") set({ views: bumped(snapshot.views, message.views) });
       else if (message.type === "live") {
         const live = { ...snapshot.live };
         if (message.live.text === null) delete live[message.live.itemId];
@@ -277,6 +306,7 @@ export function createClient(options: ClientOptions) {
     onChat(botId: string | null) {
       chat = botId;
       tellChat(false);
+      askChat();
     },
     reportTiming,
     replyDrawn(live: Live) {

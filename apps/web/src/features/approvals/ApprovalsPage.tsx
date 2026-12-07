@@ -1,10 +1,12 @@
 import { approvalBadge } from "@chitti/core/approval.logic";
 import { approvalCovers, historyDays, historyResult } from "@chitti/core/approvalGroupView.logic";
+import { APPROVAL_PAGE_SIZE, readApprovalHistory } from "@chitti/core/approvalHistory";
 import { nameOf } from "@chitti/core/bots.logic";
-import { ApprovalHistory, type ApprovalRecord } from "@chitti/core/protocol";
+import type { ApprovalRecord } from "@chitti/core/protocol";
 import { ChevronDown } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useChitti, useNow } from "../../lib/store";
+import { useRestView } from "../../lib/useRestView";
 import { ApprovalBody } from "../chat/Cards";
 
 const WEEK = 7 * 24 * 60 * 60_000;
@@ -18,31 +20,6 @@ function dayLabel(at: number, now: number) {
   if (day === new Date(now).toDateString()) return "Today";
   if (day === new Date(now - 24 * 60 * 60_000).toDateString()) return "Yesterday";
   return new Date(at).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
-}
-
-function useHistory() {
-  const [records, setRecords] = useState<ApprovalRecord[] | null>(null);
-  const [weekly, setWeekly] = useState<ApprovalHistory["weekly"]>();
-  const [next, setNext] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const load = useCallback(async (before: number | null) => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/approvals${before === null ? "" : `?before=${before}`}`, { cache: "no-store" });
-      if (!res.ok) throw new Error(`Chitti answered ${res.status}`);
-      const page = ApprovalHistory.parse(await res.json());
-      if (before === null) setWeekly(page.weekly);
-      setRecords((old) => (before === null ? page.records : [...(old ?? []), ...page.records]));
-      setNext(page.next);
-      setError(null);
-    } catch {
-      setError("Couldn't load your approvals. Try again in a moment.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-  return { records, weekly, next, error, loading, load };
 }
 
 function Row({ record, color, name }: { record: ApprovalRecord; color: string; name: string }) {
@@ -79,10 +56,19 @@ function Row({ record, color, name }: { record: ApprovalRecord; color: string; n
 export function ApprovalsPage({ phone }: { phone: boolean }) {
   const { state } = useChitti();
   const now = useNow(60_000);
-  const { records, weekly, next, error, loading, load } = useHistory();
-  useEffect(() => {
-    load(null);
-  }, [load]);
+  const [limit, setLimit] = useState(APPROVAL_PAGE_SIZE);
+  const load = useCallback(
+    (request: (path: string) => Promise<Response>) => readApprovalHistory(request, limit),
+    [limit],
+  );
+  const { data, failed, loading, retry } = useRestView("approvals", "/api/approvals", load);
+  const { records, weekly, next = null } = data ?? {};
+  const error = failed ? "Couldn't load your approvals. Try again in a moment." : null;
+  const older = () => {
+    const more = (records?.length ?? 0) + APPROVAL_PAGE_SIZE;
+    if (more === limit) retry();
+    else setLimit(more);
+  };
   const week = weekly ? [] : (records ?? []).filter((r) => now - r.decidedAt < WEEK);
   return (
     <div className="page approvals">
@@ -125,7 +111,7 @@ export function ApprovalsPage({ phone }: { phone: boolean }) {
           </p>
         ) : null}
         {next !== null ? (
-          <button type="button" className="btn press more" disabled={loading} onClick={() => load(next)}>
+          <button type="button" className="btn press more" disabled={loading} onClick={older}>
             {loading ? "Loading…" : "Older"}
           </button>
         ) : null}

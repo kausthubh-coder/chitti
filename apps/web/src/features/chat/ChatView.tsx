@@ -293,7 +293,7 @@ function useUnread(s: BotState | undefined, stuck: { current: boolean }, via: "c
       localStorage.setItem(readKey(botId), String(latest));
   }, [botId, latest, stuck]);
   useEffect(() => {
-    if (!s?.items.length) return;
+    if (!s?.items.length || s.partial) return;
     if (!decidedFor.current || (via === "catchup" && !unread && decidedFor.current !== s)) {
       decidedFor.current = s;
       setUnread(firstUnread(s.items, Number(localStorage.getItem(readKey(s.bot.id)) ?? 0)));
@@ -302,7 +302,7 @@ function useUnread(s: BotState | undefined, stuck: { current: boolean }, via: "c
   }, [s, via, unread, markRead]);
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState !== "visible" || !s?.items.length) return;
+      if (document.visibilityState !== "visible" || !s?.items.length || s.partial) return;
       const fresh = firstUnread(s.items, Number(localStorage.getItem(readKey(s.bot.id)) ?? 0));
       setUnread((current) => current ?? fresh);
       markRead();

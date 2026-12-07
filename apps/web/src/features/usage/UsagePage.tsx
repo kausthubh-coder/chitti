@@ -1,10 +1,11 @@
 import type { TimingSummary } from "@chitti/core/timings.logic";
-import { useEffect, useState } from "react";
+import { usageWindowPace } from "@chitti/core/usage.logic";
 import { useChitti, useNow } from "../../lib/store";
+import { useRestView } from "../../lib/useRestView";
 import { compactTokens, heatLevels, range, resetLabel } from "./usage.logic";
 import { WaitTimings } from "./WaitTimings";
 
-type Window = { id: string; label: string; usedPercent: number; resetsAt: number | null; pace: number | null };
+type Window = { id: string; label: string; usedPercent: number; resetsAt: number | null };
 type View = {
   codex: {
     windows: Window[];
@@ -20,26 +21,10 @@ type View = {
 
 const FRIEND = "color-mix(in oklch, var(--ink3) 45%, transparent)";
 
-function useUsage() {
-  const [view, setView] = useState<View | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const load = () =>
-      fetch("/api/usage")
-        .then((r) => r.json())
-        .then((v: View) => alive && setView(v))
-        .catch(() => {});
-    load();
-    const t = setInterval(load, 60_000);
-    return () => {
-      alive = false;
-      clearInterval(t);
-    };
-  }, []);
-  return view;
-}
+const useUsage = () => useRestView<View>("usage", "/api/usage").data;
 
 function Track({ name, w, now }: { name: string; w: Window; now: number }) {
+  const pace = usageWindowPace(w.resetsAt, w.label, now);
   return (
     <div className="goal">
       <div className="top">
@@ -52,11 +37,11 @@ function Track({ name, w, now }: { name: string; w: Window; now: number }) {
         className="track"
         style={{
           ["--p" as string]: `${Math.min(100, w.usedPercent)}%`,
-          ["--pace" as string]: `${Math.round((w.pace ?? 0) * 100)}%`,
+          ["--pace" as string]: `${Math.round((pace ?? 0) * 100)}%`,
         }}
       >
         <i />
-        {w.pace !== null ? <b /> : null}
+        {pace !== null ? <b /> : null}
       </div>
     </div>
   );

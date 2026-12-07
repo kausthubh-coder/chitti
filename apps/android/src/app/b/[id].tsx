@@ -368,7 +368,7 @@ export default function Chat() {
   const [unread, setUnread] = useState<string | null>(null);
   const latest = s?.items.at(-1)?.at ?? 0;
   useEffect(() => {
-    if (!s?.items.length) return;
+    if (!s?.items.length || s.partial) return;
     if (!decided.current) {
       decided.current = true;
       setUnread(firstUnread(s.items, Number(SecureStore.getItem(readKey(s.bot.id)) ?? 0)));

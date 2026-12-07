@@ -7,7 +7,7 @@ import type {
   ChittiEvent,
   EventBody,
 } from "@chitti/core/protocol";
-import { applyEvent, emptyState } from "@chitti/core/state.logic";
+import { applyEvent, emptyState, withTurnOutcome } from "@chitti/core/state.logic";
 
 export type EventLog = ReturnType<typeof openEventLog>;
 
@@ -182,8 +182,11 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   let state: AppState = since.all(0).map(decode).reduce(applyEvent, emptyState());
   const listeners = new Set<(event: ChittiEvent, before: AppState, after: AppState) => void>();
 
-  const write = db.transaction((bodies: EventBody[], commandId: string | null, stamps?: number[]) =>
-    bodies.map((body, i) => {
+  const write = db.transaction((bodies: EventBody[], commandId: string | null, stamps?: number[]) => {
+    const resolving = bodies.some((body) => body.type === "turn.ended" && body.status === "failed");
+    let before = state;
+    return bodies.map((written, i) => {
+      const body = resolving ? withTurnOutcome(before, written) : written;
       const at = stamps?.[i] ?? now();
       const botId =
         body.type === "bot.created"
@@ -194,9 +197,11 @@ export function openEventLog(path: string, now: () => number = Date.now) {
               ? (body.botId ?? null)
               : null;
       const { seq } = insert.get(body.type, botId, at, commandId, JSON.stringify(body))!;
-      return { ...body, seq, at } as ChittiEvent;
-    }),
-  );
+      const event = { ...body, seq, at } as ChittiEvent;
+      if (resolving) before = applyEvent(before, event);
+      return event;
+    });
+  });
 
   const outbox: { event: ChittiEvent; before: AppState; after: AppState }[] = [];
   let delivering = false;

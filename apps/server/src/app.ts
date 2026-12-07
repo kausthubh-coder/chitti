@@ -10,9 +10,11 @@ import {
   type HarnessName,
   type Live,
   type Receipt,
+  type RestView,
   type WebDevice,
 } from "@chitti/core/protocol";
 import { applyEvent } from "@chitti/core/state.logic";
+import { viewsChangedBy } from "@chitti/core/sync.logic";
 import { assistContext } from "./assist/assist.logic.ts";
 import { botTools } from "./bots/botTools.ts";
 import {
@@ -35,7 +37,7 @@ import { decide } from "./commands/commands.logic.ts";
 import { type ConnectionRequest, managerTools } from "./commands/managerTools.ts";
 import type { Executor } from "./connections/executor.ts";
 import { gatewayTools } from "./connections/gatewayTools.ts";
-import { connectionsView } from "./connections/view.ts";
+import { connectionsView, invalidateConnections } from "./connections/view.ts";
 import { ctoTools } from "./cto/ctoTools.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import { followUpHandoffs, handoffTools } from "./handoff/handoffTools.ts";
@@ -44,6 +46,7 @@ import { createLeases } from "./leases/leases.ts";
 import { hostOf, matchesHost } from "./logins/hosts.logic.ts";
 import { loginTools } from "./logins/loginTools.ts";
 import type { KeySource, PasskeyStore } from "./logins/passkeys.ts";
+import { watchSiteSessions } from "./logins/siteSessions.ts";
 import { githubTokenVault, localWebhookKey, type Vault } from "./logins/vault.ts";
 import { createMeetings } from "./meetings/meetings.ts";
 import { openGuestMeet } from "./meetings/meetPage.ts";
@@ -85,6 +88,7 @@ import { createT3, type T3Options } from "./t3/t3.ts";
 import { t3Tools } from "./t3/t3Tools.ts";
 import { createToolGateway, threadToken } from "./tools/gateway.ts";
 import { openLedger } from "./usage/ledger.ts";
+import { watchT3Usage } from "./usage/t3.ts";
 import { usageView } from "./usage/usageView.ts";
 
 export type AppOptions = {
@@ -129,7 +133,6 @@ export function createChitti(options: AppOptions) {
   const log = openEventLog(join(options.home, "events.sqlite"));
   const routineHistory = openRoutineHistory(log);
   const closeRoutineScheduleView = openRoutineScheduleView(log);
-  const ledger = openLedger(join(options.home, "usage.sqlite"));
   const newId = () => randomUUID();
   restartCards(log);
   const cutOff: string[] = [];
@@ -163,7 +166,38 @@ export function createChitti(options: AppOptions) {
   }
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
   const captionListeners = new Set<(caption: Caption) => void>();
-  const browsers = createBrowsers({ home: options.home, headless: options.headlessChrome, report: options.report });
+  const viewListeners = new Set<(views: RestView[]) => void>();
+  const viewsChanged = (...views: RestView[]) => {
+    for (const listener of viewListeners) listener(views);
+  };
+  let lastUsageChange = -Infinity;
+  let usageTimer: ReturnType<typeof setTimeout> | undefined;
+  const publishUsage = () => {
+    usageTimer = undefined;
+    lastUsageChange = performance.now();
+    viewsChanged("usage");
+  };
+  const usageChanged = () => {
+    if (usageTimer) return;
+    const wait = 5_000 - (performance.now() - lastUsageChange);
+    if (wait <= 0) publishUsage();
+    else {
+      usageTimer = setTimeout(publishUsage, Math.ceil(wait));
+      usageTimer.unref();
+    }
+  };
+  const ledger = openLedger(join(options.home, "usage.sqlite"), usageChanged);
+  const stopT3Usage = options.t3Db ? watchT3Usage(options.t3Db, usageChanged) : undefined;
+  const browsers = createBrowsers({
+    home: options.home,
+    headless: options.headlessChrome,
+    report: options.report,
+  });
+  const siteSessions = watchSiteSessions(
+    browsers,
+    (botId) => Boolean(log.state().bots[botId]),
+    () => viewsChanged("signIns"),
+  );
   const extension = options.browse ? chatgptExtension({ home: options.home, report: options.report }) : null;
   extension?.prefetch().catch((error) => options.report?.(String(error)));
   const browserUse = extension
@@ -352,6 +386,10 @@ export function createChitti(options: AppOptions) {
         passkeys: options.logins.passkeys,
         log,
         cards,
+        loginSaved: () => {
+          invalidateConnections(connectionServices);
+          viewsChanged("signIns");
+        },
         answer: (botId, itemId, answer) => {
           dispatch(`secret:${itemId}`, { type: "card.answer", botId, itemId, answer, via: "chitti" });
         },
@@ -375,7 +413,20 @@ export function createChitti(options: AppOptions) {
     logins: options.logins ?? null,
     githubTokens,
     githubIdentity: github.identity,
+    viewsChanged,
   };
+  const stopPasskeyWatch = options.logins?.passkeys.onChanged?.(() => {
+    invalidateConnections(connectionServices);
+    viewsChanged("signIns");
+  });
+  log.subscribe((event) => {
+    const views = viewsChangedBy(event);
+    if (event.type === "bot.deleted") siteSessions.forget(event.botId);
+    if (views.includes("connections")) invalidateConnections(connectionServices);
+    if (views.includes("usage")) usageChanged();
+    const other = views.filter((view) => view !== "connections" && view !== "usage");
+    if (other.length) viewsChanged(...other);
+  });
   const pendingConnections = new Map<string, { botId: string; request: ConnectionRequest; expiresAt: number }>();
   const usage = () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() });
   const skills = () => listSharedSkills(options.sharedSkills ?? null);
@@ -666,6 +717,7 @@ export function createChitti(options: AppOptions) {
     checkGmail: () => gmail.check(),
     t3,
     signIns,
+    siteSessions,
     skills,
     botSkills: (botId: string) => (log.state().bots[botId] ? botSkillNames(botFolder(options.home, botId)) : null),
     androidRelease: () => latestAndroidRelease(options.home),
@@ -759,6 +811,10 @@ export function createChitti(options: AppOptions) {
       captionListeners.add(listener);
       return () => captionListeners.delete(listener);
     },
+    onViewsChanged(listener: (views: RestView[]) => void) {
+      viewListeners.add(listener);
+      return () => viewListeners.delete(listener);
+    },
     onLive(listener: (live: Live | { botId: string; itemId: string; text: null }) => void) {
       liveListeners.add(listener);
       return () => liveListeners.delete(listener);
@@ -774,8 +830,12 @@ export function createChitti(options: AppOptions) {
       await runner.close();
       screenTools.close();
       await browserUse?.close();
+      siteSessions.close();
       await browsers.close();
       for (const harness of Object.values(options.harnesses)) await harness?.close();
+      stopPasskeyWatch?.();
+      stopT3Usage?.();
+      clearTimeout(usageTimer);
       ledger.close();
       log.close();
     },

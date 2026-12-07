@@ -1,18 +1,13 @@
 import type { HarnessName } from "@chitti/core/protocol";
+import { usageWindowPace } from "@chitti/core/usage.logic";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Limits } from "../harness/harness.ts";
-import { type Activity, attribute, currentWindow, pace } from "./attribution.logic.ts";
+import { type Activity, attribute, currentWindow } from "./attribution.logic.ts";
 import type { Ledger } from "./ledger.ts";
 import { readT3Turns } from "./t3.ts";
 
 const DAY = 86_400_000;
 export const HEAT_DAYS = 84;
-const WINDOW_MINS: Record<string, number> = {
-  "5-hour": 300,
-  weekly: 10_080,
-  "weekly Opus": 10_080,
-  "weekly Sonnet": 10_080,
-};
 
 export function chittiActivity(log: EventLog, harness: HarnessName, from: number, now: number): Activity[] {
   const open = new Map<string, { who: string; start: number }>();
@@ -46,7 +41,7 @@ export function usageView(deps: {
       label: w.label,
       usedPercent: w.usedPercent,
       resetsAt: w.resetsAt,
-      pace: pace(w.resetsAt, WINDOW_MINS[w.label] ?? 10_080, now),
+      pace: usageWindowPace(w.resetsAt, w.label, now),
     }));
 
   const codex = windows("codex");

@@ -1026,6 +1026,7 @@ export const EventBody = z.discriminatedUnion("type", [
     turnId: z.string(),
     status: z.enum(["completed", "interrupted", "failed"]),
     failure: RunFailure.optional(),
+    failedRun: z.object({ itemId: z.string().optional(), reason: z.string() }).nullable().optional(),
     ranRoutine: z.literal(true).optional(),
     tokens: z.number().optional(),
   }),
@@ -1420,6 +1421,8 @@ export const WebDevices = z.object({ canEnroll: z.boolean(), devices: z.array(We
 export const DeviceEnrollmentCode = z.object({ code: z.string(), expiresAt: z.number(), url: z.url() });
 export const DeviceEnrollment = z.object({ code: z.string().max(64), name: z.string().trim().min(1).max(60) });
 
+export const RenameDeviceRequest = DeviceEnrollment.pick({ name: true });
+
 export const NativeDeviceEnrol = DeviceEnrollment.extend({ publicKey: z.base64().max(256) });
 export const NativeDeviceEnrolled = z.object({ deviceId: z.uuid() });
 export const NativeDeviceChallengeRequest = NativeDeviceEnrolled;
@@ -1529,17 +1532,23 @@ export const NoticesMessage = z.object({
 });
 export type NoticesMessage = z.infer<typeof NoticesMessage>;
 
+export const RestView = z.enum(["approvals", "connections", "signIns", "usage", "devices"]);
+export type RestView = z.infer<typeof RestView>;
+
 export const ClientMessage = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("hello"),
     after: z.number().int(),
     catchup: z.literal(true).optional(),
     cardLedger: z.literal(true).optional(),
+    chatsOnOpen: z.literal(true).optional(),
+    open: BotId.optional(),
     notices: z.object({ deviceId: z.string().optional() }).optional(),
     timings: z.literal(true).optional(),
   }),
   z.object({ type: z.literal("command"), commandId: z.string().min(8), command: Command }),
   z.object({ type: z.literal("presence"), botId: BotId.nullable() }),
+  z.object({ type: z.literal("chat"), botId: BotId }),
   TimingReport,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
@@ -1552,6 +1561,8 @@ export type ServerMessage =
   | { type: "snapshot"; state: AppState; timings?: true }
   | { type: "catchup"; events: ChittiEvent[]; timings?: true }
   | { type: "event"; event: ChittiEvent }
+  | { type: "chat"; bot: BotState }
+  | { type: "changed"; views: RestView[] }
   | { type: "live"; live: Live | { botId: string; itemId: string; text: null } }
   | { type: "receipt"; receipt: Receipt }
   | { type: "caption"; caption: Caption }
@@ -1578,6 +1589,7 @@ export type BotState = {
   signals?: { pending: PendingSignal[]; capped: number; runs: number[] };
   call?: { id: string; status: "ringing" | "live"; at: number } | null;
   meeting?: z.infer<typeof ActiveMeeting> | null;
+  partial?: true;
 };
 
 export type WorkState = {

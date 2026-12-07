@@ -9,12 +9,12 @@ import { Button, T } from "../../../ui/kit";
 export default function Approve() {
   const { bot, item } = useLocalSearchParams<{ bot: string; item: string }>();
   const { c } = useTheme();
-  const { state, status } = useChitti();
+  const { state, status, hasState } = useChitti();
   const [result, setResult] = useState<string | null>(null);
   const card = state.bots[bot]?.items.find((i) => i.id === item);
   useEffect(() => {
-    if (status !== "online" || !card || result) return;
-    if (card.kind !== "card" || card.answer) {
+    if (status !== "online" || !hasState || result) return;
+    if (card?.kind !== "card" || card.answer) {
       router.replace(`/b/${bot}`);
       return;
     }
@@ -33,7 +33,7 @@ export default function Approve() {
       if (receipt.ok) router.replace(`/b/${bot}`);
       else setResult(receipt.error);
     })();
-  }, [status, card, bot, item, result]);
+  }, [status, hasState, card, bot, item, result]);
   return (
     <View
       style={{ flex: 1, backgroundColor: c.bg, alignItems: "center", justifyContent: "center", gap: 16, padding: 24 }}

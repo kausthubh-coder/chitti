@@ -15,21 +15,32 @@ stateDiagram-v2
   s2: Away: screen frozen at what you last saw
   s3: Back: hello on its way
   s4: Catch-up on its way
+  s5: Live: chats you haven't opened show their summary
+  s6: Live: the open chat's history on its way
   [*] --> s0
-  s0 --> s1: the bot posts a card or the card is answered or closes
+  s0 --> s1: Chitti records an event or the bot posts a card
   s0 --> s2: the app closes or loses the network
+  s1 --> s0: the screen shows a live event or the open chat's history arrives
   s1 --> s2: the app closes or loses the network
-  s1 --> s0: the screen shows a live event
   s2 --> s3: you open or refocus the app
   s3 --> s2: the app closes or loses the network
-  s3 --> s1: Chitti sends the current chat
-  s3 --> s4: Chitti sends the current chat or Chitti sends what you missed
-  s3 --> s0: Chitti sends nothing [nothing missed]
+  s3 --> s1: Chitti sends every chat's summary
+  s3 --> s4: Chitti sends every chat's summary
+  s1 --> s5: the screen shows a live event
   s4 --> s2: the app closes or loses the network
-  s4 --> s0: the screen jumps to now
+  s4 --> s5: the screen jumps to now
+  s5 --> s1: Chitti records an event or the bot posts a card
+  s5 --> s2: the app closes or loses the network
+  s5 --> s6: you open the chat
+  s1 --> s6: the screen shows a live event
+  s4 --> s6: the screen jumps to now
+  s6 --> s1: Chitti records an event or the bot posts a card or Chitti sends the whole chat
+  s6 --> s2: the app closes or loses the network
   s4 --> s1: the screen jumps to now
   class s0 teal
   class s1 teal
   class s2 tan
   class s3 orange
   class s4 orange
+  class s5 teal
+  class s6 teal
