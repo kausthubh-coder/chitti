@@ -15,7 +15,7 @@ import { createScreenTools } from "./screenTools.ts";
 
 type DebugSocket = ServerWebSocket<{ target: string; hung: boolean }>;
 
-function fixture() {
+function fixture(probeDelayMs = 0) {
   const home = mkdtempSync(join(tmpdir(), "chitti-screen-tool-"));
   const log = openEventLog(join(home, "events.sqlite"));
   const leases = createLeases(log);
@@ -56,7 +56,7 @@ function fixture() {
       close(ws: DebugSocket) {
         sockets.delete(ws);
       },
-      message(ws: DebugSocket, message) {
+      async message(ws: DebugSocket, message) {
         const { id, method, params } = JSON.parse(String(message));
         let result: unknown = {};
         if (method === "Runtime.evaluate") {
@@ -65,6 +65,7 @@ function fixture() {
             ws.send(JSON.stringify({ id, error: { message: "Target crashed" } }));
             return;
           }
+          if (probeDelayMs > 0) await Bun.sleep(probeDelayMs);
           result = { result: { value: true } };
         }
         if (method === "Page.reload") {
@@ -99,7 +100,7 @@ function fixture() {
         : [],
     version: async () => ({ webSocketDebuggerUrl: socketUrl("browser") }),
   } as unknown as ChittiChrome;
-  const screen = createScreenTools(log, leases, cards, async () => chrome, 120);
+  const screen = createScreenTools(log, leases, cards, async () => chrome);
   gateway = createToolGateway(base, [], null, undefined, screen.guard);
 
   async function guard(botId = "school", wait = false, surface = "browser") {
@@ -241,6 +242,16 @@ test("Take over revokes a bot's browser permit and refuses its next action", asy
   }
 });
 
+test("a slow CDP reply grants the browser permit without reattaching", async () => {
+  const f = fixture(2100);
+  try {
+    expect(await (await f.guard()).json()).toEqual({ ok: true });
+    expect(f.events()).toEqual([]);
+  } finally {
+    f.close();
+  }
+});
+
 test("a hung CDP connection recovers by reattaching before a card is posted", async () => {
   const f = fixture();
   try {
@@ -296,7 +307,7 @@ test("a frozen tab with a pending POST keeps its page and asks for Take over", a
   } finally {
     f.close();
   }
-});
+}, 10_000);
 
 test("Codex can discover the tool list without sending server/discover into the backend handshake", async () => {
   const backend = `

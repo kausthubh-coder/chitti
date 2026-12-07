@@ -12,9 +12,8 @@ export function createScreenTools(
   leases: Leases,
   cards: Cards,
   chromeFor: (botId: string) => Promise<ChittiChrome>,
-  recoveryMs?: number,
 ) {
-  const recovery = createBrowserRecovery(log, recoveryMs);
+  const recovery = createBrowserRecovery(log);
   const blocked = new Map<string, string>();
   const checks = new Map<string, ReturnType<typeof recovery.check>>();
   const reportBlocked = (botId: string, reason: string) => {
