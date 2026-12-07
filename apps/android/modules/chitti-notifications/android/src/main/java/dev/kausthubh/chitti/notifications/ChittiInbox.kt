@@ -23,6 +23,79 @@ class ChittiInbox(private val store: InboxStore) {
     }
   }
 
+  data class Notice(val key: String, val seq: Long, val op: String, val loud: Boolean, val data: Map<String, String>) {
+    companion object {
+      fun from(data: Map<String, String>): Notice? {
+        val key = data["key"] ?: return null
+        val seq = data["seq"]?.toLongOrNull() ?: return null
+        val op = data["op"]?.takeIf { it == "show" || it == "update" || it == "close" } ?: return null
+        return Notice(key, seq, op, op == "show" && data["loud"] == "true", data)
+      }
+    }
+  }
+
+  @Synchronized
+  fun notice(notice: Notice, apply: (Notice) -> Unit) = acceptNotice(notice, false, apply)
+
+  private fun acceptNotice(notice: Notice, syncing: Boolean, apply: (Notice) -> Unit) {
+    val (key, seq, op) = notice
+    val isCard = key.startsWith("card:")
+    val newestKey = "newest:$key"
+    val onTrayKey = "open:$key"
+    if (seq <= store.long(newestKey) && store.keys().contains(newestKey)) return
+    if (isCard && !syncing && seq <= store.long("noticeAsOf")) return
+    if (key.startsWith("reminder:")) {
+      val card = "card:" + key.removePrefix("reminder:")
+      val open = store.string("open:$card")
+      if (open == "closed" || open == null && seq <= store.long("noticeAsOf") || store.string("dismissed:$card") != null)
+        return
+      val previous = store.long("newest:$card")
+      if (seq > previous) store.write(mapOf("newest:$card" to seq, "open:$card" to "open"))
+    }
+    val hadCard = isCard && store.string(onTrayKey) == "open"
+    store.write(
+      if (isCard) mapOf(newestKey to seq, onTrayKey to if (op == "close") "closed" else "open")
+      else mapOf(newestKey to seq)
+    )
+    if (isCard && op != "close" && store.string("dismissed:$key") != null) return
+    if (isCard && op == "update" && !hadCard) return
+    apply(if (syncing) notice.copy(loud = false) else notice)
+  }
+
+  @Synchronized
+  fun sync(asOf: Long, latest: List<Notice>, apply: (Notice) -> Unit) {
+    if (asOf < store.long("noticeAsOf")) return
+    store.write(mapOf("noticeAsOf" to asOf))
+    val keys = latest.mapTo(mutableSetOf()) { it.key }
+    val knownCards = store.keys().filter { it.startsWith("open:card:") }.map { it.removePrefix("open:") }
+    for (key in knownCards) {
+      if (key in keys || store.long("newest:$key") > asOf) continue
+      if (store.string("open:$key") == "open")
+        apply(Notice(key, asOf, "close", false, mapOf("item_id" to key.removePrefix("card:"))))
+      store.write(mapOf(
+        "newest:$key" to null, "open:$key" to null,
+        "newest:reminder:${key.removePrefix("card:")}" to null, "dismissed:$key" to null,
+      ))
+    }
+    for (notice in latest) acceptNotice(notice, true, apply)
+  }
+
+  @Synchronized
+  fun dismissCard(itemId: String, cancel: () -> Unit) {
+    store.write(mapOf("dismissed:card:$itemId" to "dismissed"))
+    cancel()
+  }
+
+  @Synchronized
+  fun whileCardOpen(itemId: String, refresh: () -> Unit) {
+    if (store.string("open:card:$itemId") == "open" && store.string("dismissed:card:$itemId") == null) refresh()
+  }
+
+  @Synchronized
+  fun whileNoticeCurrent(key: String, seq: Long?, refresh: () -> Unit) {
+    if (seq != null && store.long("newest:$key") == seq) refresh()
+  }
+
   private val locks = ConcurrentHashMap<String, Any>()
 
   private fun <T> locked(botId: String, block: () -> T): T = synchronized(locks.getOrPut(botId) { Any() }) { block() }

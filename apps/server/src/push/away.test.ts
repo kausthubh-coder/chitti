@@ -4,8 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@chitti/core/client";
 import { PRIVATE_MESSAGE } from "@chitti/core/notify.logic";
-import type { AppState } from "@chitti/core/protocol";
+import type { AppState, Notice, NoticesMessage } from "@chitti/core/protocol";
+import { noticeData } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
+import { closeCard, postCard } from "../cards/ledger.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
@@ -100,6 +102,9 @@ test("with his web chat open nothing buzzes; once he leaves it, the phone hears 
     item_id: finished.id,
     bot_name: "inbox",
     seq: String(itemAdded(finished.id)),
+    key: "message:inbox",
+    op: "show",
+    loud: "true",
   };
   expect(pushed.filter((d) => d.chitti_kind === "message")).toEqual([expected]);
   expect(phone.told).toEqual([expected]);
@@ -144,4 +149,77 @@ test("closing the chat's socket counts as leaving it", async () => {
   web.client.close();
   await Bun.sleep(50);
   expect(chitti.presence.watching("inbox")).toBe(false);
+});
+
+test("OneBuzzPerAlert: Android's socket and FCM carry the same numbered card alert", async () => {
+  const { port, chitti, pushed } = boot();
+  const received: Notice[] = [];
+  const client = createClient({
+    url: `ws://127.0.0.1:${port}/ws`,
+    onNotice: (notice) => received.push(notice),
+    onNotices: () => {},
+  });
+  running.push(async () => client.close());
+  await client.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await client.send({
+    type: "device.register",
+    device: { id: "android-pixel", name: "Pixel", platform: "android", pushToken: "tok" },
+  });
+  postCard(
+    chitti.log,
+    "inbox",
+    "inbox-question",
+    {
+      type: "question",
+      prompt: "Which folder?",
+      options: [{ key: "A", label: "Archive" }],
+    },
+    { kind: "message" },
+  );
+  const deadline = Date.now() + 2000;
+  while (!received.length && Date.now() < deadline) await Bun.sleep(10);
+  expect(received).toEqual([
+    {
+      key: "card:inbox-question",
+      seq: chitti.log.state().cards["inbox-question"]?.postedSeq,
+      op: "show",
+      kind: "alert",
+      loud: true,
+      data: expect.objectContaining({ title: "Which folder?" }),
+    },
+  ]);
+  expect(pushed).toEqual([noticeData(received[0]!)]);
+});
+
+test("ClosedAlertNeverShows: hello after a missed close fences late deliveries with the current log seq", async () => {
+  const { port, chitti } = boot();
+  const web = app(port);
+  await web.client.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  const post = (id: string) =>
+    postCard(
+      chitti.log,
+      "inbox",
+      id,
+      {
+        type: "question",
+        prompt: id,
+        options: [{ key: "A", label: "Archive" }],
+      },
+      { kind: "message" },
+    );
+  post("closed");
+  post("open");
+  closeCard(chitti.log, "closed", { status: "withdrawn", why: "stopped", by: "chitti", via: "chitti" });
+  const sync = Promise.withResolvers<NoticesMessage>();
+  const phone = createClient({
+    url: `ws://127.0.0.1:${port}/ws`,
+    onNotices: sync.resolve,
+  });
+  running.push(async () => phone.close());
+  const { asOf, latest } = await sync.promise;
+  expect(asOf).toBe(chitti.log.state().seq);
+  expect(latest.map(({ key, loud }) => ({ key, loud }))).toEqual([
+    { key: "card:open", loud: false },
+    { key: "live", loud: false },
+  ]);
 });

@@ -1,16 +1,6 @@
-import {
-  activityData,
-  activityFor,
-  alertData,
-  alertFor,
-  cardHasAlert,
-  messageData,
-  missedCallFor,
-  type TurnWatch,
-  watchFrom,
-  watchTurns,
-} from "@chitti/core/notify.logic";
-import type { Device } from "@chitti/core/protocol";
+import { durableNotices, notices, reminderNotice } from "@chitti/core/notices.logic";
+import { watchFrom, watchTurns } from "@chitti/core/notify.logic";
+import { type Device, type Notice, noticeData } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import type { FcmSender } from "./fcm.ts";
 import { createPresence, type Presence } from "./presence.ts";
@@ -57,11 +47,12 @@ export function startPush(
         const now = Date.now();
         for (const { item_id, device_id } of log.takeAlertReminders(now)) {
           const state = log.state();
-          const card = state.cards[item_id];
           const phone = state.devices[device_id];
-          if (card?.status !== "open" || phone?.platform !== "android" || !phone.pushToken) continue;
-          const alert = alertFor(state, card.botId, card);
-          if (alert) void sendTo(phone, { ...alertData(alert), updated_at: String(now) });
+          if (phone?.platform !== "android" || !phone.pushToken) continue;
+          const reminder = reminderNotice(state, item_id, presence.watching, now);
+          if (!reminder) continue;
+          presence.notify(reminder, phone.id);
+          void sendTo(phone, noticeData(reminder));
         }
         scheduleNextReminder();
       },
@@ -69,31 +60,28 @@ export function startPush(
     );
   }
   scheduleNextReminder();
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let lastActivity = "";
-  const activity = () => {
-    if (timer) return;
-    timer = setTimeout(() => {
-      timer = null;
-      const data = activityData(activityFor(log.state()));
-      const key = JSON.stringify(data);
-      if (key === lastActivity) return;
-      lastActivity = key;
-      send({ ...data, updated_at: String(Date.now()) }, "chitti-activity");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let liveWaiting: Notice | undefined;
+  let lastLive = "";
+  function publish(notice: Notice, collapse?: string) {
+    presence.notify(notice);
+    void send(noticeData(notice), collapse);
+  }
+  function activity(notice: Notice) {
+    liveWaiting = notice;
+    timer ??= setTimeout(() => {
+      timer = undefined;
+      const latest = liveWaiting!;
+      liveWaiting = undefined;
+      const { updated_at: _at, ...data } = latest.data;
+      const content = JSON.stringify(data);
+      if (content === lastLive) return;
+      lastLive = content;
+      publish(latest, "chitti-activity");
     }, ACTIVITY_DEBOUNCE_MS);
-  };
+  }
   const deliveries = new Map<string, CloseDelivery>();
   let through = log.state().seq;
-  async function clearCard(phone: Device, botId: string, itemId: string) {
-    if (log.state().cards[itemId]?.type === "watch") return true;
-    const result = await sendTo(phone, {
-      chitti_kind: "alert-closed",
-      updated_at: String(Date.now()),
-      bot_id: botId,
-      item_id: itemId,
-    });
-    return result !== "failed";
-  }
   function flushCloses(phone: Device) {
     if (!fcm || stopped) return Promise.resolve();
     const delivery = deliveries.get(phone.id) ?? {};
@@ -108,24 +96,9 @@ export function startPush(
       while (active() && cursor < through) {
         const next = through;
         for (const event of log.alertEvents(cursor, next)) {
-          const sent =
-            event.type === "card.closed" || event.type === "card.answered"
-              ? await clearCard(phone, event.botId, event.itemId)
-              : event.type === "item.added" && event.item.kind === "card"
-                ? (
-                    await Promise.all((event.item.supersedes ?? []).map((id) => clearCard(phone, event.item.botId, id)))
-                  ).every(Boolean)
-                : event.type === "routine.run.ended"
-                  ? (await sendTo(phone, {
-                      chitti_kind: "routine-failed",
-                      updated_at: String(event.at),
-                      bot_id: event.botId,
-                      item_id: event.id,
-                      title: "Routine failed",
-                      body: "Open Chitti to see what happened.",
-                      path: `/b/${event.botId}`,
-                    })) !== "failed"
-                  : true;
+          const sent = (
+            await Promise.all(durableNotices(event, log.state()).map((notice) => sendTo(phone, noticeData(notice))))
+          ).every((result) => result !== "failed");
           if (!active()) return;
           if (!sent) {
             delivery.retry = setTimeout(() => {
@@ -136,7 +109,6 @@ export function startPush(
             return;
           }
           log.confirmAlertCloses(phone.id, event.seq);
-          activity();
         }
         cursor = next;
         log.confirmAlertCloses(phone.id, cursor);
@@ -153,101 +125,64 @@ export function startPush(
     return delivery.running;
   }
   for (const phone of phones()) void flushCloses(phone);
-  let turns: TurnWatch = watchFrom(log.state());
-  const off = log.subscribe((event) => {
+  let turns = watchFrom(log.state());
+  const off = log.subscribe((event, before, after) => {
     const seen = watchTurns(turns, event);
     turns = seen.watch;
     const seq = seen.finished ? log.itemSeq(seen.finished.botId, seen.finished.itemId) : null;
-    if (seen.finished && seq !== null && !presence.watching(seen.finished.botId)) {
-      const data = { ...messageData(log.state(), seen.finished, seq), updated_at: String(Date.now()) };
-      presence.notify(data);
-      send(data);
-    }
-    if (event.type === "call.started" && event.from === "bot") {
-      const bot = log.state().bots[event.botId]?.bot;
-      send({
-        chitti_kind: "call",
-        updated_at: String(Date.now()),
-        call_id: event.callId,
-        bot_id: event.botId,
-        bot_color: bot?.color ?? "blue",
-        bot_blob: String(bot?.blob ?? 0),
-        title: event.botId,
-        body: event.reason ?? "Calling you",
-        path: `/b/${event.botId}`,
-      });
-    }
-    if (event.type === "call.answered")
-      send({
-        chitti_kind: "call-answered",
-        updated_at: String(Date.now()),
-        call_id: event.callId,
-        bot_id: event.botId,
-      });
-    if (event.type === "call.ended")
-      send({
-        chitti_kind: "call-ended",
-        updated_at: String(Date.now()),
-        call_id: event.callId,
-        bot_id: event.botId,
-        status: event.status,
-        ...missedCallFor(log.state(), event.botId, event.callId),
-      });
-    if (
-      event.type === "turn.started" ||
-      event.type === "turn.ended" ||
-      event.type === "card.answered" ||
-      event.type === "card.closed" ||
-      event.type === "steps.updated" ||
-      event.type === "item.added" ||
-      event.type === "bot.updated" ||
-      event.type === "handoff.answered" ||
-      event.type === "handoff.closed"
-    )
-      activity();
-    const closed = event.type === "card.closed" || event.type === "card.answered";
-    const replaced = event.type === "item.added" && event.item.kind === "card" && !!event.item.supersedes?.length;
+    const decided = notices(
+      before,
+      after,
+      event,
+      presence.watching,
+      seen.finished && seq !== null ? { ...seen.finished, seq } : null,
+    );
     if (event.type === "device.registered" && event.device.platform === "android" && event.device.pushToken)
       void flushCloses(event.device);
     if (event.type === "device.removed") {
       clearTimeout(deliveries.get(event.deviceId)?.retry);
       deliveries.delete(event.deviceId);
     }
-    if (closed || replaced || (event.type === "routine.run.ended" && event.status === "failed")) {
-      through = Math.max(through, event.seq);
-      for (const phone of phones()) void flushCloses(phone);
-    }
-    if (
-      event.type === "item.added" &&
-      event.item.kind === "card" &&
-      cardHasAlert(event.item.card) &&
-      !event.item.answer
-    ) {
-      const item = event.item;
-      const needsReminder =
-        item.card.type === "question" || item.card.type === "approval" || item.card.type === "blocked";
-      let reminderAt: number | undefined;
-      const show = async (phone: Device) => {
-        const state = log.state();
-        const card = state.cards[item.id];
-        if (stopped || card?.status !== "open") return;
-        const alert = alertFor(state, item.botId, item.card.type === "webhook-secret" ? item : undefined);
-        if (alert?.itemId !== item.id || state.devices[phone.id]?.pushToken !== phone.pushToken) return;
-        const result = await sendTo(phone, { ...alertData(alert), updated_at: String(Date.now()) });
-        if (
-          result !== "sent" ||
-          !needsReminder ||
-          card.postedSeq !== event.seq ||
-          log.state().cards[item.id]?.status !== "open"
-        )
-          return;
-        reminderAt ??= Date.now() + CARD_REMINDER_MS;
-        log.scheduleAlertReminder(item.id, phone.id, reminderAt);
-        scheduleNextReminder();
-      };
+
+    for (const notice of decided) {
+      if (notice.kind === "live") {
+        activity(notice);
+        continue;
+      }
+      const itemId = notice.data.item_id;
+      const card = itemId ? log.state().cards[itemId] : undefined;
+      const isCard = notice.key.startsWith("card:");
+      if (isCard && notice.op !== "close" && card?.status !== "open") continue;
+      presence.notify(notice);
+      const durable =
+        (isCard && notice.op === "close" && event.type !== "bot.deleted") ||
+        notice.data.chitti_kind === "routine-failed";
+      if (durable) {
+        through = Math.max(through, event.seq);
+        for (const phone of phones()) void flushCloses(phone);
+        continue;
+      }
       for (const phone of phones()) {
-        if (replaced) void flushCloses(phone).then(() => show(phone));
-        else void show(phone);
+        const sendNotice = async () => {
+          if (log.state().devices[phone.id]?.pushToken !== phone.pushToken) return;
+          if (isCard && notice.op !== "close" && log.state().cards[itemId!]?.status !== "open") return;
+          const result = await sendTo(phone, noticeData(notice));
+          if (
+            result !== "sent" ||
+            notice.op !== "show" ||
+            !isCard ||
+            !itemId ||
+            card?.postedSeq !== notice.seq ||
+            log.state().cards[itemId]?.status !== "open" ||
+            (card.type !== "question" && card.type !== "approval" && card.type !== "blocked")
+          )
+            return;
+          log.scheduleAlertReminder(itemId, phone.id, Date.now() + CARD_REMINDER_MS);
+          scheduleNextReminder();
+        };
+        if (isCard && event.type === "item.added" && event.item.kind === "card" && event.item.supersedes?.length)
+          void flushCloses(phone).then(sendNotice);
+        else void sendNotice();
       }
     }
   });

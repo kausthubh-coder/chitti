@@ -1,4 +1,5 @@
 import { approvalBadge, approvalSummary } from "./approval.logic.ts";
+import { attentionOf } from "./attention.logic.ts";
 import { botName, nameOf, orderBots } from "./bots.logic.ts";
 import { activity, andList, needsFingerprint, needsHim } from "./chat.logic.ts";
 import { fieldsOf } from "./dynamicCard.logic.ts";
@@ -231,9 +232,12 @@ export function missedCallFor(state: AppState, botId: string, callId: string): M
 }
 
 export function activityFor(state: AppState): ActivityPayload {
-  const bots = orderBots(Object.values(state.bots).map((s) => ({ s, ...summarize(s) }))).filter(
-    (b) => b.status !== "done",
-  );
+  const cards = new Map<string, ChatItemOf<"card">>();
+  for (const { card, botId } of attentionOf(state))
+    if (card.card.type !== "webhook-secret" && !cards.has(botId)) cards.set(botId, card);
+  const bots = orderBots(
+    Object.values(state.bots).map((s) => ({ s, ...summarize(s, cards.get(s.bot.id) ?? null) })),
+  ).filter((b) => b.status !== "done");
   const needs = bots.filter((b) => b.status === "need");
   const working = bots.filter((b) => b.status === "work");
   const doing = (s: BotState) => activity(s, false) ?? "working…";
@@ -289,7 +293,7 @@ export function activityFor(state: AppState): ActivityPayload {
     faces: bots.slice(0, 3).map((b) => faceOf(b.s, b.status === "need" ? "need" : "work")),
     since: bots.length ? Math.min(...bots.map((b) => b.statusAt)) : 0,
     path: needs.length === 1 || (!needs.length && working.length === 1) ? `/b/${front!.id}` : "/",
-    card: needs.length ? alertFor(state, needs[0]!.id) : null,
+    card: front && needs.length && cards.has(front.id) ? alertFor(state, front.id, cards.get(front.id)) : null,
   };
 }
 
@@ -440,22 +444,4 @@ export function messageNotice(state: AppState, botId: string, itemId: string): M
     body: looksSecret(item.text) ? PRIVATE_MESSAGE : clip(text, 240),
     face: faceText(faceOf(s, "done")),
   };
-}
-
-export const ALERT_WINDOW_MS = 60_000;
-
-export function cardHasAlert(card: Card) {
-  return needsHim(card) || card.type === "webhook-secret";
-}
-
-export function newAlerts(state: AppState, told: ReadonlySet<string>, now: number): ChatItemOf<"card">[] {
-  const since = now - ALERT_WINDOW_MS;
-  const cards: ChatItemOf<"card">[] = [];
-  for (const s of Object.values(state.bots)) {
-    for (const item of s.items) {
-      if (item.at <= since || told.has(item.id)) continue;
-      if (item.kind === "card" && item.answer === null && cardHasAlert(item.card)) cards.push(item);
-    }
-  }
-  return cards;
 }

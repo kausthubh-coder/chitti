@@ -17,6 +17,97 @@ class ChittiInboxTest {
     override fun keys(): Set<String> = values.keys.toSet()
   }
 
+  private fun notice(
+    key: String,
+    seq: Long,
+    op: String = "show",
+    loud: Boolean = op == "show",
+  ) = ChittiInbox.Notice.from(mapOf("key" to key, "seq" to "$seq", "op" to op, "loud" to "$loud"))!!
+
+  private class Tray {
+    val showing = mutableMapOf<String, Long>()
+    var buzzes = 0
+
+    fun apply(notice: ChittiInbox.Notice) {
+      if (notice.op == "close") showing.remove(notice.key)
+      else showing[notice.key] = notice.seq
+      if (notice.loud) buzzes++
+    }
+  }
+
+  @Test
+  fun ClosedAlertNeverShows() {
+    val inbox = ChittiInbox(MapStore())
+    val tray = Tray()
+    inbox.notice(notice("card:question", 12, "close"), tray::apply)
+    inbox.notice(notice("reminder:question", 10), tray::apply)
+    inbox.notice(notice("card:question", 10), tray::apply)
+    assertEquals(emptyMap<String, Long>(), tray.showing)
+    assertEquals(0, tray.buzzes)
+  }
+
+  @Test
+  fun ClosedAlertNeverShowsAfterSyncWhenTheCloseWasDropped() {
+    val inbox = ChittiInbox(MapStore())
+    val tray = Tray()
+    inbox.notice(notice("card:old", 10), tray::apply)
+    inbox.notice(notice("card:new", 13), tray::apply)
+    inbox.sync(12, emptyList(), tray::apply)
+    inbox.notice(notice("card:old", 10), tray::apply)
+    inbox.notice(notice("reminder:old", 10), tray::apply)
+    inbox.notice(notice("card:never-seen", 11), tray::apply)
+    assertEquals(mapOf("card:new" to 13L), tray.showing)
+    assertEquals(2, tray.buzzes)
+  }
+
+  @Test
+  fun LiveShowsNow() {
+    val store = MapStore()
+    val tray = Tray()
+    ChittiInbox(store).notice(notice("live", 12, "update"), tray::apply)
+    ChittiInbox(store).notice(notice("live", 10, "update"), tray::apply)
+    ChittiInbox(store).sync(11, listOf(notice("live", 11, "update")), tray::apply)
+    assertEquals(mapOf("live" to 12L), tray.showing)
+    assertEquals(0, tray.buzzes)
+  }
+
+  @Test
+  fun OneBuzzPerAlert() {
+    val store = MapStore()
+    val tray = Tray()
+    val show = notice("card:question", 10)
+    ChittiInbox(store).notice(show, tray::apply)
+    ChittiInbox(store).notice(show, tray::apply)
+    ChittiInbox(store).sync(12, listOf(notice("card:question", 12)), tray::apply)
+    assertEquals(mapOf("card:question" to 12L), tray.showing)
+    assertEquals(1, tray.buzzes)
+  }
+
+  @Test
+  fun SwipedStaysGone() {
+    val store = MapStore()
+    val tray = Tray()
+    val inbox = ChittiInbox(store)
+    val show = notice("card:question", 10)
+    inbox.notice(show, tray::apply)
+    inbox.dismissCard("question") { tray.showing.remove(show.key) }
+    val restarted = ChittiInbox(store)
+    restarted.notice(show, tray::apply)
+    restarted.notice(notice("reminder:question", 10), tray::apply)
+    restarted.sync(12, listOf(notice("card:question", 12)), tray::apply)
+    assertEquals(emptyMap<String, Long>(), tray.showing)
+    assertEquals(1, tray.buzzes)
+  }
+
+  @Test
+  fun NoBuzzWhileWatchingWhenTheFirstCopyIsASync() {
+    val inbox = ChittiInbox(MapStore())
+    val tray = Tray()
+    inbox.sync(10, listOf(notice("card:question", 10)), tray::apply)
+    assertEquals(mapOf("card:question" to 10L), tray.showing)
+    assertEquals(0, tray.buzzes)
+  }
+
   private fun item(itemId: String, seq: Long) = ChittiInbox.Item("inbox", itemId, "inbox", seq)
 
   @Test

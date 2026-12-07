@@ -1,6 +1,4 @@
 import type { ChittiClient } from "@chitti/core/client";
-import { activityData, activityFor, alertData, alertFor, newAlerts } from "@chitti/core/notify.logic";
-import type { ChatItemOf } from "@chitti/core/protocol";
 import * as Device from "expo-constants";
 import { randomUUID } from "expo-crypto";
 import * as Notifications from "expo-notifications";
@@ -18,7 +16,7 @@ export function registerThisPhone(client: ChittiClient, server: string) {
   const plugins = ChittiNotifications?.phoneReady() ?? [];
   const name = String(Device.default.deviceName ?? "Android phone");
   const enrollment = enrollmentServer(server);
-  const id = enrollment ? ChittiNotifications?.enrolledDevice(enrollment) : deviceId();
+  const id = notificationDeviceId(server);
   if (!id) return;
   const device = { id, name, platform: "android" as const, pushToken, plugins };
   const key = JSON.stringify(device);
@@ -31,6 +29,11 @@ export function registerThisPhone(client: ChittiClient, server: string) {
     if (previous && previous.id !== device.id && previous.pushToken === device.pushToken)
       void client.send({ type: "device.remove", deviceId: previous.id });
   });
+}
+
+export function notificationDeviceId(server: string) {
+  const enrollment = enrollmentServer(server);
+  return enrollment ? (ChittiNotifications?.enrolledDevice(enrollment) ?? undefined) : deviceId();
 }
 
 function deviceId() {
@@ -56,57 +59,5 @@ export async function setupNotifications(client: ChittiClient, server: string, s
   ChittiNotifications?.phonePull();
   const appState = RNAppState.addEventListener("change", (s) => s === "active" && registerThisPhone(client, server));
 
-  let last = "";
-  const showActivity = () => {
-    const data = activityData(activityFor(client.getSnapshot().state));
-    const key = JSON.stringify(data);
-    if (key === last) return;
-    last = key;
-    ChittiNotifications?.showActivity(data);
-  };
-  let ready = false;
-  const off = client.subscribe(() => {
-    if (!ready && client.getSnapshot().status === "online") {
-      ready = true;
-      showActivity();
-    }
-  });
-  const offEvents = onEvents(
-    client,
-    (card) => {
-      const alert = alertFor(client.getSnapshot().state, card.botId, card);
-      if (alert) ChittiNotifications?.showAlert(alertData(alert));
-    },
-    showActivity,
-  );
-  return () => {
-    off();
-    offEvents();
-    appState.remove();
-  };
-}
-
-function onEvents(client: ChittiClient, onCard: (card: ChatItemOf<"card">) => void, onChange: () => void) {
-  let seq = client.getSnapshot().state.seq;
-  const told = new Set<string>();
-  let firstSnapshot = true;
-  return client.subscribe(() => {
-    const { state } = client.getSnapshot();
-    if (state.seq === seq) return;
-    for (const [id, card] of Object.entries(state.cards ?? {})) {
-      if (card.type !== "watch" && card.closedSeq !== null && (firstSnapshot || card.closedSeq > seq))
-        ChittiNotifications?.cancelAlert?.(id);
-    }
-    seq = state.seq;
-    if (firstSnapshot) {
-      firstSnapshot = false;
-      for (const s of Object.values(state.bots)) for (const item of s.items) told.add(item.id);
-      return;
-    }
-    for (const card of newAlerts(state, told, Date.now())) {
-      told.add(card.id);
-      onCard(card);
-    }
-    onChange();
-  });
+  return () => appState.remove();
 }

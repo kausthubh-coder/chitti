@@ -6,7 +6,6 @@ import {
   alertFor,
   messageData,
   messageNotice,
-  newAlerts,
   PRIVATE_MESSAGE,
   watchTurns,
 } from "./notify.logic.ts";
@@ -638,47 +637,6 @@ test("a bot waiting on another bot's answer stays on the phone as talking to it"
 
 const NOW = 1_000_000;
 const added = (item: ChatItem): EventBody => ({ type: "item.added", item });
-const ask = (id: string, at: number): ChatItemOf<"card"> => ({
-  kind: "card",
-  id,
-  botId: "inbox",
-  at,
-  answer: null,
-  card: pay,
-});
-
-test("a catch-up never buzzes for a card that was answered while he was away", () => {
-  const state = replay([
-    { type: "bot.created", bot: bot("inbox", "blue") },
-    added(ask("c1", NOW - 5_000)),
-    { type: "card.answered", botId: "inbox", itemId: "c1", answer: { type: "approve" } },
-  ]);
-  expect(newAlerts(state, new Set(), NOW)).toEqual([]);
-});
-
-test("a catch-up buzzes for a fresh card still waiting, even with notes after it, and skips one past its minute", () => {
-  const card = ask("c1", NOW - 5_000);
-  const fresh = replay([
-    { type: "bot.created", bot: bot("inbox", "blue") },
-    added(card),
-    added({ kind: "note", id: "n1", botId: "inbox", at: NOW - 4_000, text: "Waiting for you." }),
-  ]);
-  expect(newAlerts(fresh, new Set(), NOW)).toEqual([card]);
-  expect(newAlerts(fresh, new Set(["c1"]), NOW)).toEqual([]);
-
-  const old = replay([{ type: "bot.created", bot: bot("inbox", "blue") }, added(ask("c2", NOW - 61_000))]);
-  expect(newAlerts(old, new Set(), NOW)).toEqual([]);
-});
-
-test("a catch-up buzzes for each fresh card one bot posted while he was away, oldest first, each with its own alert", () => {
-  const first = ask("c1", NOW - 8_000);
-  const second = ask("c2", NOW - 3_000);
-  const state = replay([{ type: "bot.created", bot: bot("inbox", "blue") }, added(first), added(second)]);
-  expect(newAlerts(state, new Set(), NOW)).toEqual([first, second]);
-  expect(alertFor(state, "inbox", first)?.itemId).toBe("c1");
-  expect(alertFor(state, "inbox")?.itemId).toBe("c2");
-});
-
 test("webhook setup posts a one-time alert to open the chat without putting the bot in needs you", () => {
   const setup: ChatItemOf<"card"> = {
     kind: "card",
@@ -689,13 +647,10 @@ test("webhook setup posts a one-time alert to open the chat without putting the 
     card: { type: "webhook-secret", routineId: "routine", webhookId: "hook", url: "https://chitti.test/webhooks/hook" },
   };
   const state = replay([{ type: "bot.created", bot: bot("inbox", "blue") }, added(setup)]);
-  const alerts = newAlerts(state, new Set(), NOW);
-  expect(alerts).toEqual([setup]);
-  expect(alertFor(state, "inbox", alerts[0])).toMatchObject({
+  expect(alertFor(state, "inbox", setup)).toMatchObject({
     title: "Webhook setup",
     body: "Open Chitti to copy the signing secret.",
     actions: [{ type: "open", label: "Open", path: "/b/inbox" }],
   });
-  expect(newAlerts(state, new Set(["setup"]), NOW)).toEqual([]);
   expect(activityFor(state).active).toBe(false);
 });

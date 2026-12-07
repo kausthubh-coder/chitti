@@ -150,7 +150,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   const decode = (row: Row): ChittiEvent => ({ ...(JSON.parse(row.payload) as EventBody), seq: row.seq, at: row.at });
 
   let state: AppState = since.all(0).map(decode).reduce(applyEvent, emptyState());
-  const listeners = new Set<(event: ChittiEvent) => void>();
+  const listeners = new Set<(event: ChittiEvent, before: AppState, after: AppState) => void>();
 
   const write = db.transaction((bodies: EventBody[], commandId: string | null, stamps?: number[]) =>
     bodies.map((body, i) => {
@@ -168,16 +168,20 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     }),
   );
 
-  const outbox: ChittiEvent[] = [];
+  const outbox: { event: ChittiEvent; before: AppState; after: AppState }[] = [];
   let delivering = false;
 
   function publish(events: ChittiEvent[]) {
-    for (const event of events) state = applyEvent(state, event);
-    outbox.push(...events);
+    for (const event of events) {
+      const before = state;
+      state = applyEvent(state, event);
+      outbox.push({ event, before, after: state });
+    }
     if (delivering) return events;
     delivering = true;
     try {
-      for (let event = outbox.shift(); event; event = outbox.shift()) for (const listener of listeners) listener(event);
+      for (let frame = outbox.shift(); frame; frame = outbox.shift())
+        for (const listener of listeners) listener(frame.event, frame.before, frame.after);
     } finally {
       delivering = false;
     }
@@ -220,7 +224,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     webhookSeen: (id: string, delivery: string, body: string) =>
       Boolean(webhookDelivery.get(id, delivery) || webhookBody.get(id, body)),
     webhookCount: (routineId: string, after: number) => webhookCount.get(routineId, after)!.count,
-    subscribe(listener: (event: ChittiEvent) => void) {
+    subscribe(listener: (event: ChittiEvent, before: AppState, after: AppState) => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },

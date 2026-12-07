@@ -135,20 +135,12 @@ class ChittiNotificationsModule : Module() {
       ChittiDevice.session(context, enrollmentServer, rejected, server)
     }
 
-    Function("showActivity") { data: Map<String, String> ->
-      appContext.reactContext?.let { ChittiNotifications.showActivity(it, data) }
+    Function("receiveNotice") { data: Map<String, String> ->
+      appContext.reactContext?.let { ChittiNotifications.receive(it, data) }
     }
 
-    Function("cancelAlert") { itemId: String ->
-      appContext.reactContext?.let { ChittiNotifications.cancelAlert(it, itemId) }
-    }
-
-    Function("showAlert") { data: Map<String, String> ->
-      appContext.reactContext?.let { ChittiNotifications.showAlert(it, data) }
-    }
-
-    Function("showMessage") { data: Map<String, String> ->
-      appContext.reactContext?.let { ChittiNotifications.showMessage(it, data) }
+    Function("syncNotices") { asOf: Double, latest: List<Map<String, String>> ->
+      appContext.reactContext?.let { ChittiNotifications.syncNotices(it, asOf.toLong(), latest) }
     }
 
     Function("clear") {

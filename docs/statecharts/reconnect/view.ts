@@ -17,7 +17,6 @@ export const step = (action: string, from: any, to: any) =>
       BotReplies: "the bot replies",
       BotPostsCard: "the bot posts a card",
       CardCloses: "the card is answered or closes",
-      MinutePasses: "the card passes its one-minute alert window",
       SocketDrops: "the app closes or loses the network",
       YouComeBack: "you open or refocus the app",
       ServerSubscribes: "Chitti starts sending live events",

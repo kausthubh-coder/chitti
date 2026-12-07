@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Card } from "@chitti/core/protocol";
+import { noticeData } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { type EventLog, openEventLog } from "../events/eventLog.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
@@ -32,7 +33,9 @@ function pushRig(now: () => number = Date.now) {
   const sent: Record<string, string>[] = [];
   const overSocket: Record<string, string>[] = [];
   const presence = createPresence(now);
-  presence.onNotify((data) => overSocket.push(data));
+  presence.onNotify((notice) => {
+    if (notice.kind === "message") overSocket.push(noticeData(notice));
+  });
   const push = startPush(
     log,
     {
@@ -80,6 +83,9 @@ const message = (log: EventLog, itemId: string) => ({
   item_id: itemId,
   bot_name: "Postie",
   seq: String(addedSeq(log, itemId)),
+  key: "message:inbox",
+  op: "show",
+  loud: "true",
 });
 
 test("AwayHearsDone: a bot finishing its work while he's away buzzes his phone once, saying only who and which message", async () => {
@@ -328,6 +334,10 @@ test("a bot calling rings his phone with its reason and look; answering or hangi
   expect(sent.filter((d) => d.chitti_kind?.startsWith("call"))).toEqual([
     {
       chitti_kind: "call",
+      key: "call:c2",
+      seq: "4",
+      op: "show",
+      loud: "true",
       updated_at: expect.any(String),
       call_id: "c2",
       bot_id: "infra",
@@ -337,8 +347,27 @@ test("a bot calling rings his phone with its reason and look; answering or hangi
       body: "Your site's down. I can roll back.",
       path: "/b/infra",
     },
-    { chitti_kind: "call-answered", updated_at: expect.any(String), call_id: "c2", bot_id: "infra" },
-    { chitti_kind: "call-ended", updated_at: expect.any(String), call_id: "c2", bot_id: "infra", status: "ended" },
+    {
+      key: "call:c2",
+      seq: "5",
+      op: "close",
+      loud: "false",
+      chitti_kind: "call-answered",
+      updated_at: expect.any(String),
+      call_id: "c2",
+      bot_id: "infra",
+    },
+    {
+      key: "call:c2",
+      seq: "6",
+      op: "close",
+      loud: "false",
+      chitti_kind: "call-ended",
+      updated_at: expect.any(String),
+      call_id: "c2",
+      bot_id: "infra",
+      status: "ended",
+    },
   ]);
   push.stop();
   log.close();
@@ -371,6 +400,10 @@ test("a bot call he doesn't pick up leaves a missed call on his phone; one he de
   expect(sent.filter((d) => d.chitti_kind === "call-ended")).toEqual([
     {
       chitti_kind: "call-ended",
+      key: "call:c1",
+      seq: "4",
+      op: "close",
+      loud: "false",
       updated_at: expect.any(String),
       call_id: "c1",
       bot_id: "infra",
@@ -379,7 +412,17 @@ test("a bot call he doesn't pick up leaves a missed call on his phone; one he de
       body: "Your site's down.",
       path: "/b/infra",
     },
-    { chitti_kind: "call-ended", updated_at: expect.any(String), call_id: "c2", bot_id: "infra", status: "declined" },
+    {
+      key: "call:c2",
+      seq: "6",
+      op: "close",
+      loud: "false",
+      chitti_kind: "call-ended",
+      updated_at: expect.any(String),
+      call_id: "c2",
+      bot_id: "infra",
+      status: "declined",
+    },
   ]);
   push.stop();
   log.close();
