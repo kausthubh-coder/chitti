@@ -1,0 +1,147 @@
+import type { ApprovalGroup } from "@chitti/core/approvalGroup.logic";
+import {
+  droppedFromGroup,
+  groupAccountLabel,
+  groupTitle,
+  leftGroupReason,
+} from "@chitti/core/approvalGroupView.logic";
+import type { CardAnswer } from "@chitti/core/protocol";
+import { Layers } from "lucide-react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { client, useChitti } from "../../lib/store";
+import { Bubble } from "../../ui/bubbles";
+import { ApprovalBody } from "./Cards";
+
+type Outcome = { botId: string; text: string; ids: string[] };
+
+let outcome: Outcome | null = null;
+const listeners = new Set<() => void>();
+function setOutcome(next: Outcome | null) {
+  outcome = next;
+  for (const listener of listeners) listener();
+}
+
+export function useGroupOutcome(botId: string): Outcome | null {
+  const current = useSyncExternalStore(
+    (notify) => {
+      listeners.add(notify);
+      return () => listeners.delete(notify);
+    },
+    () => outcome,
+  );
+  return current?.botId === botId ? current : null;
+}
+
+function outcomeText(answer: "approve" | "decline", done: number, dropped: number): string {
+  const did = answer === "approve" ? `You approved ${done}` : `You said no to ${done}`;
+  const one = dropped === 1;
+  return `${did}. ${dropped} ${one ? "item" : "items"} changed before you tapped, so ${one ? "it" : "they"} still ${one ? "needs" : "need"} your answer.`;
+}
+
+export function ApprovalGroupCard({ group, botName }: { group: ApprovalGroup; botName: string }) {
+  const { state } = useChitti();
+  const ids = group.cards.map((card) => card.id);
+  const [shown, setShown] = useState<string[]>(ids);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const joined = ids.join(" ");
+  useEffect(() => {
+    const now = joined.split(" ");
+    setShown((before) => [...before, ...now.filter((id) => !before.includes(id))]);
+  }, [joined]);
+  const left = shown.filter((id) => !ids.includes(id));
+  const account = groupAccountLabel(group.cards);
+
+  async function answerOne(id: string, answer: CardAnswer) {
+    setBusy(`${id}:${answer.type}`);
+    setError(null);
+    const receipt = await client.send({ type: "card.answer", botId: group.botId, itemId: id, answer });
+    setBusy(null);
+    if (!receipt.ok) setError(receipt.error);
+  }
+
+  async function answerAll(answer: "approve" | "decline") {
+    const itemIds = [...ids];
+    setBusy(answer);
+    setError(null);
+    const receipt = await client.send({ type: "card.answerGroup", botId: group.botId, key: group.key, itemIds, answer });
+    setBusy(null);
+    if (!receipt.ok) {
+      setError(receipt.error);
+      return;
+    }
+    const dropped = droppedFromGroup(client.getSnapshot().state, itemIds, receipt.commandId);
+    setOutcome(
+      dropped.length
+        ? { botId: group.botId, ids: dropped, text: outcomeText(answer, itemIds.length - dropped.length, dropped.length) }
+        : null,
+    );
+  }
+
+  return (
+    <div className="msg card group" data-group={group.key}>
+      <span className="flag">
+        <Layers className="i s" />
+        {group.cards.length} waiting for your OK
+      </span>
+      <p className="t">{groupTitle(group.cards, botName)}</p>
+      {account ? <p className="d">From {account}. Each one is shown in full below.</p> : null}
+      <ol className="gitems">
+        {group.cards.map((cardState, index) => {
+          const card = cardState.card;
+          if (card.type !== "approval") return null;
+          return (
+            <li key={cardState.id} className="gitem">
+              <div className="gtop">
+                <span className="n">{index + 1}</span>
+                <p className="gt">{card.title}</p>
+              </div>
+              <ApprovalBody card={card} />
+              <div className="acts">
+                <Bubble
+                  type="button"
+                  className="btn press"
+                  disabled={Boolean(busy)}
+                  onClick={() => answerOne(cardState.id, { type: "approve" })}
+                >
+                  {busy === `${cardState.id}:approve` ? "Approving…" : card.confirm}
+                </Bubble>
+                <Bubble
+                  type="button"
+                  className="btn press"
+                  disabled={Boolean(busy)}
+                  onClick={() => answerOne(cardState.id, { type: "decline" })}
+                >
+                  {card.decline}
+                </Bubble>
+              </div>
+            </li>
+          );
+        })}
+        {left.map((id) => {
+          const gone = state.cards[id];
+          const title = gone?.card.type === "approval" ? gone.card.title : "An approval";
+          return (
+            <li key={id} className="gitem gone">
+              <p className="gt">{title}</p>
+              <p className="why">{leftGroupReason(gone)}</p>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="acts">
+        <Bubble type="button" className="btn pri press" disabled={Boolean(busy)} onClick={() => answerAll("approve")}>
+          {busy === "approve" ? "Approving…" : `Allow all ${group.cards.length}`}
+        </Bubble>
+        <Bubble type="button" className="btn press" disabled={Boolean(busy)} onClick={() => answerAll("decline")}>
+          Deny all
+        </Bubble>
+      </div>
+      <p className="d small">
+        Allow all covers only the {group.cards.length} above. If one changes before you tap, it drops out and waits
+        for you.
+      </p>
+      {error ? <p className="err">{error}</p> : null}
+    </div>
+  );
+}

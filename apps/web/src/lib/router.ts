@@ -9,6 +9,7 @@ export type Route =
   | { name: "passwords" }
   | { name: "memory" }
   | { name: "usage" }
+  | { name: "approvals" }
   | { name: "screen"; botId: string };
 
 export function parse(pathname: string): Route {
@@ -24,6 +25,7 @@ export function parse(pathname: string): Route {
   if (pathname === "/passwords") return { name: "passwords" };
   if (pathname === "/memory") return { name: "memory" };
   if (pathname === "/usage") return { name: "usage" };
+  if (pathname === "/approvals") return { name: "approvals" };
   return { name: "home" };
 }
 
