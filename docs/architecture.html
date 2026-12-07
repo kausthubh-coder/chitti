@@ -492,7 +492,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>A question, composed card or <code>request_approval</code> replaces an older copy when the new card lands. An open card stays in the ledger even after it scrolls out of the chat history.</li>
 <li>A close records who closed the card and why. Chitti commits a pick or typed answer with its close and keeps it in the bot’s queue until the harness accepts it. If a live call cannot accept the answer, the manager gets it.</li>
 <li>Web and Android chat group open Send and Other approvals that share a bot, action and account.</li>
-<li>Allow all closes the cards you saw that are still eligible. Each tool or bot gets its own answer from the same commit.</li>
+<li>Allow all closes the cards you saw that are still eligible. Review adds new cards to the group. The server rejects requests with more than ten IDs or eligible cards from multiple groups. Each tool or bot gets its own answer from the same commit.</li>
 <li><code>GET /api/approvals</code> reads approvals and denials from the event log after closed cards leave the live state.</li>
 <li>Approval history lists the newest decisions first and uses <code>before</code> to fetch older decisions.</li>
 <li>A failed delivery ends the turn and releases its leases. A queued answer can retry twice while later chat messages continue. If Claude accepts it and then fails, Astra gets the answer. Chitti keeps the same delivery ID on a retry and skips any manager session that already accepted it. If every session accepted the answer, the first provider to recover starts a fresh session and checks for actions already taken.</li>

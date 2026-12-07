@@ -73,6 +73,11 @@ describe("emailFromRaw", () => {
   test("gives up on a message with no recipients", () => {
     expect(emailFromRaw(raw("Subject: nobody\n\nbody"))).toBeNull();
   });
+
+  test("discloses blind-copy recipients even without a To header", () => {
+    const email = emailFromRaw(raw("Bcc: first@example.test,\n second@example.test\n\nbody"));
+    expect(email?.bcc).toEqual(["first@example.test", "second@example.test"]);
+  });
 });
 
 describe("gmailSendOf", () => {

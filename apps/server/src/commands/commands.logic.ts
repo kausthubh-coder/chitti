@@ -201,7 +201,9 @@ export function decide(
     }
     case "card.answerGroup": {
       if (!mayAnswerGroupFrom(command.via)) throw new Rejected("Answer these on the full card in the chat.");
-      const { cards } = groupAnswerTargets(state, command.botId, command.key, command.itemIds);
+      const targets = groupAnswerTargets(state, command.botId, command.key, command.itemIds);
+      if (!targets) throw new Rejected("These approvals no longer fit in one group. Review the chat and try again.");
+      const { cards } = targets;
       if (!cards.length) throw new Rejected("Those approvals were already answered.");
       const answer = { type: command.answer };
       const closes = decideCloses(

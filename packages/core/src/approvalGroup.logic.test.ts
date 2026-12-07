@@ -66,8 +66,8 @@ test("groups only cards with the same bot, action and account", () => {
     "missing-account",
     "first",
   ]);
-  expect(targets.cards.map((card) => card.id)).toEqual(["first", "second"]);
-  expect(targets.dropped).toEqual(["different-bot", "different-action", "different-account", "missing-account"]);
+  expect(targets?.cards.map((card) => card.id)).toEqual(["first", "second"]);
+  expect(targets?.dropped).toEqual(["different-bot", "different-action", "different-account", "missing-account"]);
 });
 
 test("groups email drafts by sender despite different recipients and subjects", () => {

@@ -1,0 +1,111 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ApprovalCard, Command, Receipt } from "@chitti/core/protocol";
+import { createChitti } from "../app.ts";
+import { postCard } from "../cards/ledger.ts";
+import type { Executor } from "../connections/executor.ts";
+import { labExecutor } from "../connections/labExecutor.ts";
+import { FakeHarness } from "../harness/fakeHarness.ts";
+import { startHttp } from "../http/server.ts";
+import { trustLocal } from "../http/whoIs.ts";
+
+export const sender = "inbox@example.test";
+export const botId = "inbox";
+
+export function boot(executor?: Executor) {
+  const home = mkdtempSync(join(tmpdir(), "chitti-approval-review-"));
+  const reservation = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+  const port = reservation.port;
+  const base = `http://127.0.0.1:${port}`;
+  const chitti = createChitti({
+    home,
+    toolsBaseUrl: base,
+    executor,
+    harnesses: { claude: new FakeHarness("claude", 5, 0) },
+  });
+  reservation.stop();
+  const server = startHttp({
+    port,
+    host: "127.0.0.1",
+    webDist: join(import.meta.dir, "../../../web/dist"),
+    version: "review",
+    chitti,
+    whoIs: trustLocal,
+  });
+  async function command(command: Command): Promise<Receipt> {
+    const response = await fetch(`${base}/api/commands`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ commandId: crypto.randomUUID(), command }),
+    });
+    return response.json();
+  }
+  async function useAccount(tool: string, args: Record<string, unknown>) {
+    const { url, token } = chitti.gateway.endpoint(botId);
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "use_account",
+          arguments: { tool, arguments: args, why: "Review this change" },
+        },
+      }),
+    });
+    return response.json();
+  }
+  function post(id: string, card: ApprovalCard) {
+    postCard(chitti.log, botId, id, card, { kind: "message" });
+  }
+  return {
+    chitti,
+    base,
+    command,
+    useAccount,
+    post,
+    async startBot(apps: string[] = []) {
+      const result = await command({ type: "bot.create", id: botId, about: "", apps });
+      if (!result.ok) throw new Error(result.error);
+      await command({ type: "bot.update", botId, patch: { paused: true } });
+    },
+    async close() {
+      await server.stop(true);
+      await chitti.close();
+      rmSync(home, { recursive: true, force: true });
+    },
+  };
+}
+
+export function emailCard(title: string, body: string): ApprovalCard {
+  return {
+    type: "approval",
+    action: "send",
+    title,
+    rows: [],
+    about: { kind: "email", email: { from: sender, to: ["reader@example.test"], cc: [], subject: title, body } },
+    confirm: "Send",
+    decline: "Don't send",
+  };
+}
+
+export function fakeProvider() {
+  const sent: { path: string; args: unknown }[] = [];
+  const executor = labExecutor();
+  executor.call = async (path, args) => {
+    sent.push({ path, args });
+    return { status: "completed", text: "recorded by fake provider", isError: false, executionId: null };
+  };
+  return { executor, sent };
+}
+
+export async function waitFor(predicate: () => boolean) {
+  const deadline = Date.now() + 3_000;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error("Expected review fixture event did not arrive");
+    await Bun.sleep(10);
+  }
+}

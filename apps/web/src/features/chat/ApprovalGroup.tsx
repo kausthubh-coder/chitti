@@ -2,7 +2,7 @@ import type { ApprovalGroup } from "@chitti/core/approvalGroup.logic";
 import { droppedFromGroup, groupAccountLabel, groupTitle, leftGroupReason } from "@chitti/core/approvalGroupView.logic";
 import type { CardAnswer } from "@chitti/core/protocol";
 import { Layers } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { client, useChitti } from "../../lib/store";
 import { Bubble } from "../../ui/bubbles";
 import { ApprovalBody } from "./Cards";
@@ -39,13 +39,10 @@ export function ApprovalGroupCard({ group, botName }: { group: ApprovalGroup; bo
   const [shown, setShown] = useState<string[]>(ids);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const joined = ids.join(" ");
-  useEffect(() => {
-    const now = joined.split(" ");
-    setShown((before) => [...before, ...now.filter((id) => !before.includes(id))]);
-  }, [joined]);
+  const cards = group.cards.filter((card) => shown.includes(card.id));
   const left = shown.filter((id) => !ids.includes(id));
-  const account = groupAccountLabel(group.cards);
+  const newCount = ids.length - cards.length;
+  const account = groupAccountLabel(cards);
 
   async function answerOne(id: string, answer: CardAnswer) {
     setBusy(`${id}:${answer.type}`);
@@ -56,7 +53,7 @@ export function ApprovalGroupCard({ group, botName }: { group: ApprovalGroup; bo
   }
 
   async function answerAll(answer: "approve" | "decline") {
-    const itemIds = [...ids];
+    const itemIds = cards.map((card) => card.id);
     setBusy(answer);
     setError(null);
     const receipt = await client.send({
@@ -87,12 +84,12 @@ export function ApprovalGroupCard({ group, botName }: { group: ApprovalGroup; bo
     <div className="msg card group" data-group={group.key}>
       <span className="flag">
         <Layers className="i s" />
-        {group.cards.length} waiting for your OK
+        {cards.length ? `${cards.length} waiting for your OK` : "New approvals"}
       </span>
-      <p className="t">{groupTitle(group.cards, botName)}</p>
+      {cards.length ? <p className="t">{groupTitle(cards, botName)}</p> : null}
       {account ? <p className="d">From {account}. Each one is shown in full below.</p> : null}
       <ol className="gitems">
-        {group.cards.map((cardState, index) => {
+        {cards.map((cardState, index) => {
           const card = cardState.card;
           if (card.type !== "approval") return null;
           return (
@@ -135,17 +132,32 @@ export function ApprovalGroupCard({ group, botName }: { group: ApprovalGroup; bo
         })}
       </ol>
       <div className="acts">
-        <Bubble type="button" className="btn pri press" disabled={Boolean(busy)} onClick={() => answerAll("approve")}>
-          {busy === "approve" ? "Approving…" : `Allow all ${group.cards.length}`}
-        </Bubble>
-        <Bubble type="button" className="btn press" disabled={Boolean(busy)} onClick={() => answerAll("decline")}>
-          Deny all
-        </Bubble>
+        {cards.length ? (
+          <>
+            <Bubble
+              type="button"
+              className="btn pri press"
+              disabled={Boolean(busy)}
+              onClick={() => answerAll("approve")}
+            >
+              {busy === "approve" ? "Approving…" : `Allow all ${cards.length}`}
+            </Bubble>
+            <Bubble type="button" className="btn press" disabled={Boolean(busy)} onClick={() => answerAll("decline")}>
+              Deny all
+            </Bubble>
+          </>
+        ) : null}
+        {newCount ? (
+          <Bubble type="button" className="btn press" disabled={Boolean(busy)} onClick={() => setShown(ids)}>
+            {newCount} new, review
+          </Bubble>
+        ) : null}
       </div>
-      <p className="d small">
-        Allow all covers only the {group.cards.length} above. If one changes before you tap, it drops out and waits for
-        you.
-      </p>
+      {cards.length ? (
+        <p className="d small">
+          Allow all covers only the {cards.length} above. If one changes before you tap, it drops out and waits for you.
+        </p>
+      ) : null}
       {error ? <p className="err">{error}</p> : null}
     </div>
   );

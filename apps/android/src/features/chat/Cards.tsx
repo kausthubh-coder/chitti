@@ -429,6 +429,7 @@ export function ApprovalBody({
               ...(about.email.from ? [["From", about.email.from] as [string, string]] : []),
               ["To", about.email.to.join(", ")],
               ...(about.email.cc.length ? [["Cc", about.email.cc.join(", ")] as [string, string]] : []),
+              ...(about.email.bcc?.length ? [["Bcc", about.email.bcc.join(", ")] as [string, string]] : []),
             ])}
           </View>
           <ScrollView

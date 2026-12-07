@@ -1,7 +1,7 @@
 ---- MODULE CardGroup ----
 EXTENDS Naturals, FiniteSets
 
-CONSTANT ChartRun
+CONSTANTS ChartRun, GroupLimit
 
 VARIABLES outside, cards, seen, group, acted
 
@@ -9,6 +9,7 @@ vars == <<outside, cards, seen, group, acted>>
 
 Similar == {"draft", "request", "extra", "copy"}
 Ids == Similar \cup {"outside"}
+PostOrder == [draft |-> 1, request |-> 2, extra |-> 3, copy |-> 4, outside |-> 5]
 GroupKey == <<"inbox", "send", "mail">>
 Answers == {"approve", "decline"}
 Surfaces == {"web", "android", "notification", "call"}
@@ -44,6 +45,12 @@ Matches(id, key) ==
   /\ CanGroup(id)
   /\ Key(id) = key
 
+Part(id, key) ==
+  Cardinality({earlier \in Ids : Matches(earlier, key) /\ PostOrder[earlier] < PostOrder[id]}) \div GroupLimit
+
+CrossesParts(listed, key) ==
+  \E a, b \in listed : Matches(a, key) /\ Matches(b, key) /\ Part(a, key) # Part(b, key)
+
 StartCard(id, open) ==
   [status |-> IF open THEN "open" ELSE "unposted",
    waiter |-> CASE id = "draft" -> "tool"
@@ -54,7 +61,7 @@ StartCard(id, open) ==
 
 NoView == [ids |-> {}, posted |-> {}, key |-> <<>>]
 NoPress == [via |-> "none", answer |-> "none", key |-> <<>>, accepted |-> FALSE,
-            closed |-> {}, changed |-> {}, postedLater |-> {}]
+            closed |-> {}, changed |-> {}, postedLater |-> {}, tooBig |-> FALSE, crossesParts |-> FALSE]
 
 Init ==
   /\ outside \in OutsideKinds
@@ -65,7 +72,7 @@ Init ==
 
 ReviewGroup ==
   /\ seen = NoView
-  /\ LET shown == {id \in Ids : Matches(id, GroupKey)}
+  /\ LET shown == {id \in Ids : Matches(id, GroupKey) /\ Part(id, GroupKey) = 0}
      IN /\ Cardinality(shown) >= 2
         /\ seen' = [ids |-> shown, posted |-> {id \in Ids : cards[id].status # "unposted"},
                     key |-> GroupKey]
@@ -132,7 +139,9 @@ CloseForGroup(card, answer, together) == RouteAnswer(Close(card, "answered", ans
 
 GroupPress(via, answer, listed) ==
   LET eligible == {id \in listed : Matches(id, seen.key)}
-      accepted == via \in {"web", "android"} /\ eligible # {}
+      tooBig == Cardinality(listed) > GroupLimit
+      crossesParts == CrossesParts(listed, seen.key)
+      accepted == via \in {"web", "android"} /\ eligible # {} /\ ~tooBig /\ ~crossesParts
       closed == IF accepted THEN eligible ELSE {}
   IN /\ cards' = [id \in Ids |-> IF id \in closed
                                    THEN CloseForGroup(cards[id], answer, Cardinality(closed))
@@ -140,13 +149,15 @@ GroupPress(via, answer, listed) ==
      /\ group' = [via |-> via, answer |-> answer, key |-> seen.key, accepted |-> accepted,
                    closed |-> closed,
                    changed |-> {id \in closed : cards[id].closes > 0 \/ cards[id].held},
-                   postedLater |-> closed \ seen.posted]
+                   postedLater |-> closed \ seen.posted, tooBig |-> tooBig, crossesParts |-> crossesParts]
      /\ UNCHANGED <<outside, seen, acted>>
 
 YouPressGroupAnswer ==
   /\ ReviewOpen
-  /\ \E via \in Surfaces, answer \in Answers,
-        listed \in (IF ChartRun THEN {seen.ids} ELSE {seen.ids, seen.ids \cup {"outside"}}) :
+  /\ LET crossPartPairs == {pair \in {{a, b} : a, b \in Ids} : CrossesParts(pair, seen.key)}
+         requests == IF ChartRun THEN {seen.ids}
+                     ELSE {seen.ids, seen.ids \cup {"outside"}, Similar} \cup crossPartPairs
+     IN \E via \in Surfaces, answer \in Answers, listed \in requests :
        GroupPress(via, answer, listed)
 
 BotActs ==
@@ -166,6 +177,8 @@ Next ==
   \/ Done
 
 AllowAllOnlyWhatHeSaw == group.closed \subseteq seen.ids
+
+OneGroupPerAnswer == (group.tooBig \/ group.crossesParts) => ~group.accepted /\ group.closed = {}
 
 ChangedItemDropsOut == group.changed = {} /\ group.postedLater = {}
 

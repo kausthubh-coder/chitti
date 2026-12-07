@@ -306,6 +306,12 @@ export function ApprovalBody({ card }: { card: ApprovalCard }) {
                 <dd>{about.email.cc.join(", ")}</dd>
               </div>
             ) : null}
+            {about.email.bcc?.length ? (
+              <div className="kvr">
+                <dt>Bcc</dt>
+                <dd>{about.email.bcc.join(", ")}</dd>
+              </div>
+            ) : null}
           </dl>
           <div className="mail">
             <p className="subj">{about.email.subject || "(no subject)"}</p>

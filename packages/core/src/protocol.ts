@@ -61,6 +61,7 @@ export const EmailDraft = z.object({
   from: z.string().max(320).nullable(),
   to: z.array(z.string().max(320)).max(50),
   cc: z.array(z.string().max(320)).max(50),
+  bcc: z.array(z.string().max(320)).max(50).optional(),
   subject: z.string().max(400),
   body: z.string().max(12000),
 });
@@ -1190,7 +1191,7 @@ export const Command = z.discriminatedUnion("type", [
     type: z.literal("card.answerGroup"),
     botId: z.string(),
     key: z.string(),
-    itemIds: z.array(z.string()).min(2).max(50),
+    itemIds: z.array(z.string()).min(1).max(50),
     answer: z.enum(["approve", "decline"]),
     via: CloseSurface.optional(),
   }),

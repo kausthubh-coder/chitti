@@ -53,13 +53,24 @@ export function groupAnswerTargets(
   botId: string,
   key: string,
   itemIds: readonly string[],
-): { cards: CardState[]; dropped: string[] } {
+): { cards: CardState[]; dropped: string[] } | null {
+  if (itemIds.length > GROUP_MAX) return null;
   const cards: CardState[] = [];
   const dropped: string[] = [];
-  for (const id of new Set(itemIds)) {
+  const selected = new Set(itemIds);
+  const bots = new Set([botId]);
+  for (const id of selected) {
     const card = state.cards?.[id];
-    if (card && card.botId === botId && approvalGroupKey(card) === key) cards.push(card);
+    const cardKey = card ? approvalGroupKey(card) : null;
+    if (card && cardKey) bots.add(card.botId);
+    if (card && card.botId === botId && cardKey === key) cards.push(card);
     else dropped.push(id);
+  }
+  for (const bot of bots) {
+    for (const group of approvalGroups(state, bot)) {
+      if (!group.cards.some((card) => selected.has(card.id))) continue;
+      if (group.key !== key || !cards.every((card) => group.cards.includes(card))) return null;
+    }
   }
   return { cards, dropped };
 }

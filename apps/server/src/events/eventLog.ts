@@ -128,11 +128,15 @@ export function openEventLog(path: string, now: () => number = Date.now) {
       COALESCE(json_extract(closed.payload, '$.close.via'), 'web') AS via,
       json_extract(closed.payload, '$.close.together') AS together
     FROM events AS closed
+    JOIN events AS created ON created.seq = (
+      SELECT MAX(seq) FROM events
+      WHERE bot_id = closed.bot_id AND type IN ('bot.created', 'bot.deleted')
+    ) AND created.type = 'bot.created'
     JOIN events AS posted ON posted.seq = (
       SELECT seq FROM events
       WHERE type = 'item.added' AND json_extract(payload, '$.item.card.type') = 'approval'
         AND bot_id = closed.bot_id AND json_extract(payload, '$.item.id') = json_extract(closed.payload, '$.itemId')
-        AND seq < closed.seq
+        AND seq > created.seq AND seq < closed.seq
       ORDER BY seq DESC LIMIT 1
     )
     WHERE closed.seq < ? AND closed.type IN ('card.closed', 'card.answered') AND (

@@ -1,15 +1,15 @@
 # CardGroup
 
-TLC reached 95,050 states, more than the chart budget of 500, so the command wrote no chart.mmd.
+TLC reached 57,350 states, more than the chart budget of 500, so the command wrote no chart.mmd.
 
 ## Rules that hold
-AllowAllOnlyWhatHeSaw, ChangedItemDropsOut, OnlySimilarGrouped, NoGroupAnswerFromNotificationOrVoice, OneCloseEvent, EachWaiterHearsOnce, SendsOnlyOnApproval, NoDeadlock
+AllowAllOnlyWhatHeSaw, OneGroupPerAnswer, ChangedItemDropsOut, OnlySimilarGrouped, NoGroupAnswerFromNotificationOrVoice, OneCloseEvent, EachWaiterHearsOnce, SendsOnlyOnApproval, NoDeadlock
 
 ## TLC runs
 
 | Config | States generated | Distinct states | Depth | Checks |
 | --- | ---: | ---: | ---: | --- |
-| `CardGroup.cfg` | 259,730 | 95,050 | 10 | Seven invariants and deadlock |
+| `CardGroup.cfg` | 136,460 | 57,350 | 9 | Eight invariants and deadlock |
 | `CardGroup-chart.cfg` | 72 | 9 | 5 | None |
 
 Both runs ended with `Model checking completed. No error has been found.`
@@ -36,4 +36,4 @@ The runner reached its follow-up limit of 100,000 distinct states after finding 
 
 - At review and press, the model assumes the client submits the displayed IDs and reports its actual source. The wire command carries caller-supplied IDs and an optional `via` that the grouping helper defaults to web. Those fields alone establish neither what the person saw nor where they pressed.
 - At replacement, the model checks a new ID that closes an older request and a separate new post that leaves the older card open. The current ledger only supersedes matching ask keys. Changing approval rows, preview, or subject data can change that key and leave both cards open.
-- At group render, the grouping helper has no size cap. The command schema accepts at most 50 IDs, so a larger group needs a client policy before it can be answered in one press.
+- The chat and server split open approvals into groups of ten. The model uses groups of two to exercise requests that exceed the cap or cross a group boundary.

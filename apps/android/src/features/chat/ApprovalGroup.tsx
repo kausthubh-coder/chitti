@@ -2,7 +2,7 @@ import type { ApprovalGroup } from "@chitti/core/approvalGroup.logic";
 import { droppedFromGroup, groupAccountLabel, groupTitle, leftGroupReason } from "@chitti/core/approvalGroupView.logic";
 import type { CardAnswer } from "@chitti/core/protocol";
 import { Layers } from "lucide-react-native";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { getClient, useChitti } from "../../lib/store";
@@ -52,13 +52,10 @@ function GroupBody({ group, botName }: { group: ApprovalGroup; botName: string }
   const [shown, setShown] = useState<string[]>(ids);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const joined = ids.join(" ");
-  useEffect(() => {
-    const now = joined.split(" ");
-    setShown((before) => [...before, ...now.filter((id) => !before.includes(id))]);
-  }, [joined]);
+  const cards = group.cards.filter((card) => shown.includes(card.id));
   const left = shown.filter((id) => !ids.includes(id));
-  const account = groupAccountLabel(group.cards);
+  const newCount = ids.length - cards.length;
+  const account = groupAccountLabel(cards);
 
   async function answerOne(id: string, answer: CardAnswer) {
     feel.commit();
@@ -72,7 +69,7 @@ function GroupBody({ group, botName }: { group: ApprovalGroup; botName: string }
 
   async function answerAll(answer: "approve" | "decline") {
     feel.commit();
-    const itemIds = [...ids];
+    const itemIds = cards.map((card) => card.id);
     setBusy(answer);
     setError(null);
     const client = getClient();
@@ -108,12 +105,12 @@ function GroupBody({ group, botName }: { group: ApprovalGroup; botName: string }
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         <Layers size={15} color={c.need} strokeWidth={1.75} />
         <T v="cap" color={c.need}>
-          {group.cards.length} waiting for your OK
+          {cards.length ? `${cards.length} waiting for your OK` : "New approvals"}
         </T>
       </View>
-      <T v="sub">{groupTitle(group.cards, botName)}</T>
+      {cards.length ? <T v="sub">{groupTitle(cards, botName)}</T> : null}
       {account ? <T color={c.ink2}>From {account}. Each one is shown in full below.</T> : null}
-      {group.cards.map((cardState, index) => {
+      {cards.map((cardState, index) => {
         const card = cardState.card;
         if (card.type !== "approval") return null;
         return (
@@ -149,18 +146,26 @@ function GroupBody({ group, botName }: { group: ApprovalGroup; botName: string }
         );
       })}
       <View style={[{ flexDirection: "row", gap: 8, flexWrap: "wrap" }, divider]}>
-        <Button
-          primary
-          title={busy === "approve" ? "Approving…" : `Allow all ${group.cards.length}`}
-          disabled={Boolean(busy)}
-          onPress={() => answerAll("approve")}
-        />
-        <Button title="Deny all" disabled={Boolean(busy)} onPress={() => answerAll("decline")} />
+        {cards.length ? (
+          <>
+            <Button
+              primary
+              title={busy === "approve" ? "Approving…" : `Allow all ${cards.length}`}
+              disabled={Boolean(busy)}
+              onPress={() => answerAll("approve")}
+            />
+            <Button title="Deny all" disabled={Boolean(busy)} onPress={() => answerAll("decline")} />
+          </>
+        ) : null}
+        {newCount ? (
+          <Button title={`${newCount} new, review`} disabled={Boolean(busy)} onPress={() => setShown(ids)} />
+        ) : null}
       </View>
-      <T v="meta" color={c.ink3}>
-        Allow all covers only the {group.cards.length} above. If one changes before you tap, it drops out and waits for
-        you.
-      </T>
+      {cards.length ? (
+        <T v="meta" color={c.ink3}>
+          Allow all covers only the {cards.length} above. If one changes before you tap, it drops out and waits for you.
+        </T>
+      ) : null}
       {error ? (
         <T v="meta" color={c.need}>
           {error}
