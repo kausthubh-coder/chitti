@@ -1,7 +1,11 @@
+import type { AccountHealthRecord, ConnectionAccount, ConnectionApp } from "@chitti/core/protocol";
+import type { Connection, Integration } from "./executor.ts";
+import { mergeHealth } from "./health.logic.ts";
+
 export type Connect =
   | { kind: "google" }
   | { kind: "mcp"; slug: string; url: string }
-  | { kind: "token"; slug: string; url: string; tokenPage: string };
+  | { kind: "token"; slug: string; url: string; tokenPage: string; tokenHint: string };
 
 export type CatalogApp = { key: string; name: string; match: RegExp; featured: boolean; connect: Connect };
 
@@ -27,10 +31,23 @@ export const CATALOG: CatalogApp[] = [
       slug: "github",
       url: "https://api.githubcopilot.com/mcp/",
       tokenPage: "https://github.com/settings/personal-access-tokens/new",
+      tokenHint: "Give it access to the repos bots should use.",
     },
   },
   mcp("vercel", "Vercel", "https://mcp.vercel.com", true),
-  mcp("cf", "Cloudflare", "https://mcp.cloudflare.com/mcp", true, "cloudflare"),
+  {
+    key: "cf",
+    name: "Cloudflare",
+    match: /cloudflare/i,
+    featured: true,
+    connect: {
+      kind: "token",
+      slug: "cloudflare",
+      url: "https://mcp.cloudflare.com/mcp",
+      tokenPage: "https://dash.cloudflare.com/profile/api-tokens",
+      tokenHint: "Give it Account Resources Read, plus anything bots should change. Leave IP filtering off.",
+    },
+  },
   mcp("stripe", "Stripe", "https://mcp.stripe.com", true),
   mcp("posthog", "PostHog", "https://mcp.posthog.com/mcp", true),
   mcp("convex", "Convex", "https://mcp.convex.dev/mcp", true),
@@ -64,40 +81,38 @@ export const CATALOG: CatalogApp[] = [
   mcp("gamma", "Gamma", "https://mcp.gamma.app/mcp"),
 ];
 
+const catalogDomains = new Map(
+  CATALOG.flatMap(({ key, connect }) =>
+    connect.kind === "google" || key === "netlify"
+      ? []
+      : [[new URL(connect.url).hostname.split(".").slice(-2).join("."), key] as const],
+  ),
+);
+catalogDomains.set("github.com", "github");
+catalogDomains.set("gmail.com", "gmail");
+
 export function serverKey(url: string): string | null {
   let host: string;
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== "https:") return null;
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.hash) return null;
     host = parsed.hostname;
   } catch {
     return null;
   }
-  const site = host
-    .split(".")
-    .at(-2)
-    ?.replace(/[^a-z0-9-]/g, "");
-  if (!site) return null;
-  return CATALOG.find((app) => app.key === site || app.match.test(site))?.key ?? site;
+  const known = catalogDomains.get(host.split(".").slice(-2).join("."));
+  if (known) return known;
+  if (host === "netlify-mcp.netlify.app") return "netlify";
+  if (host === "drive.google.com") return "drive";
+  if (host === "calendar.google.com") return "cal";
+  const site = (host.split(".").at(-2) ?? host).replace(/[^a-z0-9-]/g, "");
+  return !site || CATALOG.some((app) => app.key === site || app.match.test(site)) || site === "executor"
+    ? `mcp-${Bun.hash(host).toString(36)}`
+    : site;
 }
 
-export type AccountStatus = { name: string; identity: string | null; state: "connected" | "expired" };
-
-export type AppStatus = {
-  key: string;
-  name: string;
-  integration: string | null;
-  accounts: AccountStatus[];
-  tools: number;
-  examples: Partial<Record<"read" | "write" | "send" | "delete", string[]>>;
-  state: "connected" | "expired" | "not-connected";
-  featured: boolean;
-  signIn: "oauth" | "token";
-  tokenPage: string | null;
-};
-
 export function appKeyFor(integration: string): string {
-  return CATALOG.find((app) => app.match.test(integration))?.key ?? integration;
+  return CATALOG.find((app) => app.key === integration || app.match.test(integration))?.key ?? integration;
 }
 
 export type ToolAddress = { integration: string; app: string; account: string; method: string; path: string };
@@ -114,52 +129,59 @@ export function parseToolAddress(address: string): ToolAddress | null {
   };
 }
 
-export const ACCOUNT_NAME = /^[a-z][a-z0-9-]{0,23}$/;
+export function connectionAccount(
+  app: Pick<ConnectionApp, "name" | "signIn">,
+  connection: Connection,
+  record?: AccountHealthRecord,
+): ConnectionAccount {
+  return {
+    name: connection.name,
+    identity: connection.identityLabel,
+    signIn: app.signIn,
+    ...mergeHealth(app.name, connection.lastHealth, record),
+  };
+}
 
 export function appStatuses(
-  integrations: { slug: string; name: string }[],
-  connections: {
-    integration: string;
-    name: string;
-    identityLabel: string | null;
-    lastHealth: { status: string } | null;
-  }[],
+  integrations: Integration[],
+  connections: Connection[],
   toolCounts: Record<string, number>,
-  now: number,
-  examples: Record<string, AppStatus["examples"]> = {},
-): AppStatus[] {
-  const accountsOf = (slug: string): AccountStatus[] =>
-    connections
-      .filter((c) => c.integration === slug)
-      .map((c) => ({
-        name: c.name,
-        identity: c.identityLabel,
-        state: c.lastHealth?.status === "expired" ? ("expired" as const) : ("connected" as const),
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  const status = (key: string, name: string, slug: string | null): AppStatus => {
-    const accounts = slug ? accountsOf(slug) : [];
-    const connect = CATALOG.find((app) => app.key === key)?.connect;
+  records: Record<string, AccountHealthRecord>,
+  examples: Record<string, ConnectionApp["examples"]> = {},
+): ConnectionApp[] {
+  const status = (key: string, name: string, integration?: Integration, catalog?: CatalogApp): ConnectionApp => {
+    const slug = integration?.slug ?? null;
+    const connect = catalog?.connect;
+    const usesToken = integration?.authMethods?.some((method) => method.kind === "apikey" || method.kind === "header");
+    const signIn = (connect ? connect.kind === "token" : usesToken) ? "token" : "oauth";
     return {
       key,
       name,
       integration: slug,
-      accounts,
+      url: !catalog && integration?.kind === "mcp" ? (integration.displayUrl ?? null) : null,
+      accounts: connections
+        .filter((c) => c.owner === "org" && c.integration === slug)
+        .map((c) => connectionAccount({ name, signIn }, c, records[`${key}/${c.name}`]))
+        .sort((a, b) => a.name.localeCompare(b.name)),
       tools: slug ? (toolCounts[slug] ?? 0) : 0,
       examples: slug ? (examples[slug] ?? {}) : {},
-      state: !accounts.length ? "not-connected" : accounts.some((a) => a.state === "expired") ? "expired" : "connected",
-      featured: CATALOG.find((app) => app.key === key)?.featured ?? true,
-      signIn: connect?.kind === "token" ? "token" : "oauth",
+      featured: catalog?.featured ?? true,
+      signIn,
       tokenPage: connect?.kind === "token" ? connect.tokenPage : null,
+      tokenHint: connect?.kind === "token" ? connect.tokenHint : null,
     };
   };
   const known = CATALOG.map((app) => {
-    const integration = integrations.find((i) => app.match.test(i.slug) || app.match.test(i.name)) ?? null;
-    return status(app.key, app.name, integration?.slug ?? null);
+    const integration = integrations.find((i) =>
+      i.kind === "mcp" && i.displayUrl
+        ? serverKey(i.displayUrl) === app.key
+        : app.key === i.slug || app.match.test(i.slug) || app.match.test(i.name),
+    );
+    return status(app.key, app.name, integration, app);
   });
   const extra = integrations
     .filter((i) => !known.some((k) => k.integration === i.slug))
-    .map((i) => status(i.slug, i.name, i.slug));
+    .map((i) => status(i.slug, i.name, i));
   return [...known, ...extra];
 }
 

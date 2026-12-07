@@ -4,6 +4,8 @@ import { join, normalize } from "node:path";
 import { displayedAnswer } from "@chitti/core/cards.logic";
 import { messageNotice } from "@chitti/core/notify.logic";
 import {
+  AddAccountRequest,
+  AddServerRequest,
   BrowserInput,
   CallAnswer,
   CallOffer,
@@ -17,6 +19,7 @@ import {
   NewLogin,
   PhoneResult,
   PhoneSignals,
+  ProbeServerRequest,
   type Receipt,
   SecretSubmission,
   type ServerMessage,
@@ -28,13 +31,14 @@ import type { Server, ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
 import { executorState } from "../connections/catalog.logic.ts";
 import {
-  AddAccountRequest,
-  AddServerRequest,
   addAccount,
   addLogin,
   addServer,
+  checkAccount,
   completeAccount,
   connectionsView,
+  probeServer,
+  removeAccount,
 } from "../connections/view.ts";
 import { deviceAuth } from "../devices/deviceAuth.ts";
 import type { DeviceStore } from "../devices/deviceStore.ts";
@@ -605,7 +609,7 @@ export function startHttp(opts: {
         request.kind === "account"
           ? await addAccount(chitti.connectionServices, request, origin)
           : request.kind === "server"
-            ? await addServer(chitti.connectionServices, request, origin)
+            ? await addServer(chitti.connectionServices, { ...request, auth: "oauth" }, origin)
             : await kriyanConnection(origin);
       if ("url" in done && done.url) {
         const callback = request.kind === "kriyan" ? KRIYAN_CALLBACK : CONNECTIONS_CALLBACK;
@@ -644,7 +648,7 @@ export function startHttp(opts: {
         !startPublicOAuth(CONNECTIONS_CALLBACK, done.url, publicSession)
       )
         return Response.json({ error: "The provider didn't return a sign-in state." });
-      return Response.json(done);
+      return Response.json(done, { headers: NO_STORE });
     }
     if (url.pathname === "/api/connections/servers" && req.method === "POST") {
       const request = AddServerRequest.safeParse(await req.json().catch(() => null));
@@ -665,7 +669,33 @@ export function startHttp(opts: {
         !startPublicOAuth(CONNECTIONS_CALLBACK, done.url, publicSession)
       )
         return Response.json({ error: "The provider didn't return a sign-in state." });
-      return Response.json(done);
+      return Response.json(done, { headers: NO_STORE });
+    }
+    if (url.pathname === "/api/connections/probe" && req.method === "POST") {
+      const request = ProbeServerRequest.safeParse(await req.json().catch(() => null));
+      if (!request.success)
+        return Response.json({ error: "Enter the MCP server's HTTPS address." }, { status: 400, headers: NO_STORE });
+      const result = await probeServer(chitti.connectionServices, request.data.url);
+      return Response.json(result, { status: "error" in result ? 400 : 200, headers: NO_STORE });
+    }
+    const accountRoute = /^\/api\/connections\/accounts\/([^/]+)\/([^/]+)(\/check)?$/.exec(url.pathname);
+    if (accountRoute && req.method === (accountRoute[3] ? "POST" : "DELETE")) {
+      const segments = accountRoute.slice(1, 3).map((segment) => {
+        try {
+          return decodeURIComponent(segment);
+        } catch {
+          return "";
+        }
+      });
+      const [app, name] = segments;
+      if (!app || !name || segments.some((value) => value.includes("/")))
+        return Response.json({ error: "Invalid account address." }, { status: 400, headers: NO_STORE });
+      const result = accountRoute[3]
+        ? await checkAccount(chitti.connectionServices, app, name)
+        : await removeAccount(chitti.connectionServices, app, name);
+      if ("error" in result)
+        return Response.json({ error: result.error }, { status: result.status, headers: NO_STORE });
+      return Response.json(result, { headers: NO_STORE });
     }
     if (url.pathname === "/api/kriyan/connect" && req.method === "POST") {
       const result = await kriyanConnection(publicOrigin(req, url, publicSession?.origin));

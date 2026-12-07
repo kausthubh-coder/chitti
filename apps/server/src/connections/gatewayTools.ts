@@ -1,5 +1,5 @@
 import { canUse } from "@chitti/core/access.logic";
-import type { Card, ToolUse } from "@chitti/core/protocol";
+import type { AccountHealth, Card, ToolUse } from "@chitti/core/protocol";
 import { accountApprovalAction, GROUP_LABELS, ruleFor, toolGroup } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { type Cards, UNANSWERED } from "../cards/cards.ts";
@@ -7,7 +7,8 @@ import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { appKeyFor, CATALOG, parseToolAddress, type ToolAddress } from "./catalog.logic.ts";
 import { emailFromRaw, type GmailSend, gmailSendOf, rawOfDraft } from "./email.logic.ts";
-import { ADMIN_INTEGRATION, type Executor } from "./executor.ts";
+import { ADMIN_INTEGRATION, type CallResult, type Executor } from "./executor.ts";
+import { accountProblem, mergeHealth } from "./health.logic.ts";
 
 const MAX_RESULT = 12_000;
 const DECLINED = "Kausthubh said no. Don't do it.";
@@ -16,6 +17,35 @@ const CHANGED_DRAFT = "The draft changed after Kausthubh saw it, so it wasn't se
 export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | null, newId: () => string) {
   const record = (use: Omit<ToolUse, "id" | "at">) =>
     log.append({ type: "tool.used", use: { ...use, id: newId(), at: Date.now() } });
+
+  function markHealth({ app, account }: ToolAddress, health: AccountHealth) {
+    if (health === "working" && log.state().accountHealth[`${app}/${account}`]?.health === "working") return;
+    const at = Date.now();
+    const label = CATALOG.find((entry) => entry.key === app)?.name ?? app;
+    log.append({
+      type: "account.health",
+      app,
+      account,
+      record: { health, problem: accountProblem(label, health, at), at },
+    });
+  }
+
+  async function accountCall(address: ToolAddress, run: () => Promise<CallResult>, trackSuccess: boolean) {
+    let response: CallResult;
+    try {
+      response = await run();
+    } catch (error) {
+      markHealth(address, "failing");
+      throw error;
+    }
+    if (response.status === "completed") {
+      if (response.providerError) {
+        const { code } = response.providerError;
+        markHealth(address, code === "oauth_reauth_required" || code === "connection_rejected" ? "signin" : "failing");
+      } else if (!response.isError && trackSuccess) markHealth(address, "working");
+    }
+    return response;
+  }
 
   const list = defineTool({
     name: "account_tools",
@@ -29,14 +59,17 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       const botApps = log.state().bots[botId]?.bot.apps ?? [];
       if (!app) {
         const [integrations, connections] = await Promise.all([executor.integrations(), executor.connections()]);
+        const records = log.state().accountHealth;
         const lines = connections
           .filter((c) => integrations.some((i) => i.slug === c.integration))
           .map((c) => {
             const key = appKeyFor(c.integration);
             const name = integrations.find((i) => i.slug === c.integration)?.name ?? key;
             const allowed = canUse(botApps, key, c.name);
-            const health = c.lastHealth?.status === "expired" ? " (expired; needs signing in again)" : "";
-            return `- ${key}/${c.name}: ${name}${c.identityLabel ? `, ${c.identityLabel}` : ""}${health}${allowed ? "" : " (not allowed for you; ask Kausthubh to give you access)"}`;
+            const { health } = mergeHealth(name, c.lastHealth, records[`${key}/${c.name}`]);
+            const status =
+              health === "signin" ? " (expired; needs signing in again)" : health === "failing" ? " (failing)" : "";
+            return `- ${key}/${c.name}: ${name}${c.identityLabel ? `, ${c.identityLabel}` : ""}${status}${allowed ? "" : " (not allowed for you; ask Kausthubh to give you access)"}`;
           })
           .sort();
         return lines.length ? lines.join("\n") : "No accounts are connected yet.";
@@ -133,7 +166,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         outcome = "approved";
       }
       try {
-        let result = await executor.call(address.path, args);
+        let result = await accountCall(address, () => executor.call(address.path, args), true);
         while (result.status === "paused") {
           const { executionId, approval } = result;
           if (!executionId) throw new Error("Executor paused without an approval ID.");
@@ -155,7 +188,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
             return CHANGED_DRAFT;
           }
           if (signal.aborted) throw new Error(UNANSWERED);
-          result = await executor.resume(executionId, "accept", address.integration);
+          result = await accountCall(address, () => executor.resume(executionId, "accept", address.integration), true);
           outcome = "approved";
         }
         if (result.providerError) {
@@ -180,9 +213,17 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
 
   async function rawOf(address: ToolAddress, send: GmailSend): Promise<string | null> {
     if ("raw" in send) return send.raw;
-    const result = await executor
-      ?.call(address.path.replace(/drafts\.send$/, "drafts.get"), { userId: "me", id: send.draftId, format: "raw" })
-      .catch(() => null);
+    if (!executor) return null;
+    const result = await accountCall(
+      address,
+      () =>
+        executor.call(address.path.replace(/drafts\.send$/, "drafts.get"), {
+          userId: "me",
+          id: send.draftId,
+          format: "raw",
+        }),
+      false,
+    ).catch(() => null);
     return result?.status === "completed" && !result.isError
       ? rawOfDraft(result.structuredResult ?? result.text)
       : null;

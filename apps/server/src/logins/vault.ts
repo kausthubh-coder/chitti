@@ -213,6 +213,9 @@ export function githubTokenVault(home: string, key: KeySource) {
   const pathFor = (account: string) =>
     join(home, `github-token-${createHash("sha256").update(account).digest("hex")}.enc`);
   return {
+    remove(account: string) {
+      rmSync(pathFor(account), { force: true });
+    },
     async read(account: string) {
       const path = pathFor(account);
       if (!existsSync(path)) return null;

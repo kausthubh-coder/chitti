@@ -53,6 +53,11 @@ function setup(apps = ["gmail"], upstream?: Executor, waitMs?: number) {
         };
       return { status: "completed", text: `ran ${path}`, isError: false, executionId: null };
     },
+    removeAccount: async () => {},
+    removeServer: async () => {},
+    checkHealth: async () => ({ status: "unknown" }),
+    probeServer: async () => null,
+    replaceToken: async () => ({ error: "Unexpected reconnect" }),
     probe: async () => null,
     addServer: async () => {},
     addAccount: async () => ({ error: "not in tests" }),
@@ -289,7 +294,8 @@ test.each([true, false])("approving an Executor pause rechecks the draft (edited
   }
 });
 
-test("an Executor reauthorization failure reaches the bot as an error and the account is listed as expired", async () => {
+test("reauthorization marks an account as needing sign-in and successful calls restore it once", async () => {
+  let attempts = 0;
   const executor = executorFixture((req) => {
     switch (new URL(req.url).pathname) {
       case "/api/integrations":
@@ -301,7 +307,7 @@ test("an Executor reauthorization failure reaches the bot as an error and the ac
             name: "school",
             integration: "gmail",
             identityLabel: null,
-            lastHealth: { status: "expired" },
+            lastHealth: { status: "healthy" },
           },
           {
             owner: "org",
@@ -312,6 +318,8 @@ test("an Executor reauthorization failure reaches the bot as an error and the ac
           },
         ]);
       case "/api/executions":
+        if (++attempts === 2) return completed({ reason: "Arguments were invalid" }, true, "Arguments were invalid.");
+        if (attempts > 2) return completed({ ok: true }, false, "Profile loaded.");
         return completed({
           ok: false,
           error: {
@@ -337,6 +345,29 @@ test("an Executor reauthorization failure reaches the bot as an error and the ac
   });
   expect(log.state().activity.map((a) => a.outcome)).toEqual(["failed"]);
   expect(await listFor()).toBe("- gmail/personal: Gmail\n- gmail/school: Gmail (expired; needs signing in again)");
+  const health = () =>
+    log
+      .since(0)
+      .flatMap((event) =>
+        event.type === "account.health"
+          ? [{ app: event.app, account: event.account, health: event.record.health }]
+          : [],
+      );
+  const needsSignIn = { app: "gmail", account: "school", health: "signin" } as const;
+  expect(health()).toEqual([needsSignIn]);
+  expect(await call(`${S}.getProfile`)).toEqual({
+    isError: true,
+    content: [{ type: "text", text: "Arguments were invalid." }],
+  });
+  expect(health()).toEqual([needsSignIn]);
+  for (const _ of [1, 2]) {
+    expect(await call(`${S}.getProfile`)).toEqual({
+      isError: false,
+      content: [{ type: "text", text: "Profile loaded." }],
+    });
+  }
+  expect(health()).toEqual([needsSignIn, { app: "gmail", account: "school", health: "working" }]);
+  expect(await listFor()).toBe("- gmail/personal: Gmail\n- gmail/school: Gmail");
 });
 
 test("other structured provider failures reach the bot as a short error", async () => {
@@ -349,6 +380,9 @@ test("other structured provider failures reach the bot as a short error", async 
     content: [{ type: "text", text: "school Gmail is receiving too many requests." }],
   });
   expect(log.state().activity.map((a) => a.outcome)).toEqual(["failed"]);
+  expect(log.since(0).flatMap((event) => (event.type === "account.health" ? [event.record.health] : []))).toEqual([
+    "failing",
+  ]);
 });
 
 test.each([

@@ -7,7 +7,14 @@ export type AuthMethod = {
   template: string;
   oauth?: { authorizationUrl?: string; discoveryUrl?: string } | null;
 };
-export type Integration = { slug: string; name: string; description: string; kind: string; authMethods?: AuthMethod[] };
+export type Integration = {
+  slug: string;
+  name: string;
+  description: string;
+  kind: string;
+  authMethods?: AuthMethod[];
+  displayUrl?: string;
+};
 type OAuthClient = { owner: "org" | "user"; slug: string; grant: string; authorizationUrl: string };
 export type OAuthProbe = {
   issuer?: string | null;
@@ -96,6 +103,7 @@ export function readEnvFile(path: string): Record<string, string> {
 }
 
 export const ADMIN_INTEGRATION = "executor";
+const rejectedToken = "That token didn't work. Check it and paste it again.";
 
 export function executorFromSecrets(secretsDir: string): Executor | null {
   const env = readEnvFile(join(secretsDir, "executor.env"));
@@ -109,12 +117,11 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
     const res = await fetch(`${base.replace(/\/$/, "")}/api${path}`, {
       ...init,
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json", ...(init.headers ?? {}) },
-      signal: AbortSignal.timeout(60_000),
+      signal: init.signal ?? AbortSignal.timeout(60_000),
     });
     if (!res.ok) {
       if (res.status === 410 && gone) throw new Error(gone);
-      const body = (await res.json().catch(() => null)) as { message?: unknown } | null;
-      throw new Error(typeof body?.message === "string" ? body.message : `Executor answered ${res.status} for ${path}`);
+      throw new Error(`Executor answered ${res.status} for ${path}`);
     }
     return (await res.json()) as T;
   };
@@ -150,10 +157,45 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
   };
   const probe = (url: string) =>
     api<OAuthProbe>("/oauth/probe", { method: "POST", body: JSON.stringify({ url }) }).catch(() => null);
+  const integrations = async () =>
+    (await api<Integration[]>("/integrations")).filter((i) => i.slug !== ADMIN_INTEGRATION);
+  const accountPath = (integration: string, name: string) =>
+    `/connections/org/${encodeURIComponent(integration)}/${encodeURIComponent(name)}`;
+  const serverPath = (slug: string) => `/mcp/servers/${encodeURIComponent(slug)}`;
+  const removeAccount = async (integration: string, name: string) => {
+    await api(accountPath(integration, name), { method: "DELETE" });
+  };
+  async function tokenTemplate(integration: string) {
+    const found = (await integrations()).find((i) => i.slug === integration);
+    const method = found?.authMethods?.find((m) => m.kind === "apikey" || m.kind === "header");
+    if (method) return method.template;
+    if (found?.kind === "mcp" && found.slug === "cloudflare") {
+      await api(`${serverPath(integration)}/auth`, {
+        method: "POST",
+        body: JSON.stringify({
+          authenticationTemplate: [
+            {
+              type: "apiKey",
+              slug: "header",
+              headers: { Authorization: ["Bearer ", { type: "variable", name: "token" }] },
+            },
+          ],
+        }),
+      });
+      return "header";
+    }
+    return null;
+  }
+  async function createToken(integration: string, name: string, template: string, token: string) {
+    return api<Connection>("/connections", {
+      method: "POST",
+      body: JSON.stringify({ owner: "org", name, integration, template, value: token }),
+    });
+  }
   return {
     consoleUrl,
-    integrations: async () => (await api<Integration[]>("/integrations")).filter((i) => i.slug !== ADMIN_INTEGRATION),
-    connections: () => api<Connection[]>("/connections"),
+    integrations,
+    connections: () => api<Connection[]>("/connections?owner=org"),
     tools: async (integration) =>
       (
         await api<ExecutorTool[]>(`/tools${integration ? `?integration=${encodeURIComponent(integration)}` : ""}`)
@@ -164,6 +206,24 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
       return toResult(await api("/executions", { method: "POST", body: JSON.stringify({ code }) }), path[0] ?? "");
     },
     probe,
+    async probeServer(url) {
+      const result = await api<{ name: string; serverName: string | null; supportsDynamicRegistration: boolean }>(
+        "/mcp/probe",
+        { method: "POST", body: JSON.stringify({ endpoint: url }) },
+      ).catch(() => null);
+      return result
+        ? { name: result.serverName || result.name, signIn: result.supportsDynamicRegistration ? "oauth" : "token" }
+        : null;
+    },
+    removeAccount,
+    async removeServer(slug) {
+      await api(serverPath(slug), { method: "DELETE" });
+    },
+    checkHealth: (integration, name, ifStaleMs) =>
+      api<HealthVerdict>(`${accountPath(integration, name)}/health?ifStaleMs=${ifStaleMs}`, {
+        method: "POST",
+        signal: AbortSignal.timeout(5_000),
+      }),
     async addServer(slug, name, url, auth) {
       await api("/mcp/servers", {
         method: "POST",
@@ -182,13 +242,14 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
       const found = (await api<Integration[]>("/integrations")).find((i) => i.slug === integration);
       const label = found?.name ?? integration;
       const method = found?.authMethods?.find((m) => m.kind === "oauth" && m.oauth);
-      if (!method?.oauth) return { error: `${label} doesn't sign in with OAuth; add it in Executor.` };
+      if (!method?.oauth)
+        return { error: `${label} doesn't support browser sign-in. Add it with a token in Connections.` };
       const discoveryUrl = method.oauth.discoveryUrl;
       let client: Pick<OAuthClient, "slug" | "owner"> | undefined;
       if (discoveryUrl) {
         const discovered = await probe(discoveryUrl);
         if (!discovered?.registrationEndpoint)
-          return { error: `${label} needs an app registered with it before anyone can sign in; add it in Executor.` };
+          return { error: "That server doesn't let apps sign in on their own. Add it with a token in Connections." };
         const registered = await api<{ client: string }>("/oauth/clients/register-dynamic", {
           method: "POST",
           body: JSON.stringify({
@@ -211,7 +272,7 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
         client = (await api<OAuthClient[]>("/oauth/clients")).find(
           (c) => c.grant === "authorization_code" && c.authorizationUrl === method.oauth?.authorizationUrl,
         );
-      if (!client) return { error: `No OAuth app for ${label} yet; add one in Executor.` };
+      if (!client) return { error: `Browser sign-in for ${label} isn't available on this Mac yet.` };
       const started = await api<{ status: string; authorizationUrl?: string }>("/oauth/start", {
         method: "POST",
         body: JSON.stringify({
@@ -227,20 +288,45 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
       return started.authorizationUrl ? { url: started.authorizationUrl } : { connected: true };
     },
     async addToken(integration, name, token) {
-      const found = (await api<Integration[]>("/integrations")).find((i) => i.slug === integration);
-      const method = found?.authMethods?.find((m) => m.kind === "apikey");
-      if (!method) return { error: `${found?.name ?? integration} doesn't take a token; add it in Executor.` };
-      const made = await api<Connection>("/connections", {
-        method: "POST",
-        body: JSON.stringify({ owner: "org", name, integration, template: method.template, value: token }),
-      });
-      if (made.lastHealth && made.lastHealth.status !== "healthy") {
-        await api(`/connections/org/${encodeURIComponent(integration)}/${encodeURIComponent(name)}`, {
-          method: "DELETE",
-        });
-        return { error: `${found?.name ?? integration} didn't accept that token. Check it and paste it again.` };
+      try {
+        const template = await tokenTemplate(integration);
+        if (!template) return { error: "This app doesn't accept a token. Use browser sign-in in Connections." };
+        const made = await createToken(integration, name, template, token);
+        if (made.lastHealth && made.lastHealth.status !== "healthy") {
+          await removeAccount(integration, name);
+          return { error: rejectedToken };
+        }
+        return { connected: true };
+      } catch {
+        return { error: "Chitti couldn't connect with that token. Check it and try again." };
       }
-      return { connected: true };
+    },
+    async replaceToken(integration, name, token) {
+      let template: string | null;
+      try {
+        template = await tokenTemplate(integration);
+        if (!template) return { error: "This app doesn't accept a token. Use browser sign-in in Connections." };
+        const verdict = await api<HealthVerdict>("/connections/validate", {
+          method: "POST",
+          body: JSON.stringify({ owner: "org", integration, template, value: token }),
+        });
+        if (verdict.status !== "healthy") return { error: rejectedToken };
+      } catch {
+        return { error: "Chitti couldn't check that token. Try again." };
+      }
+      try {
+        await removeAccount(integration, name);
+      } catch {
+        return { error: "Chitti couldn't remove the previous token. Try reconnecting again." };
+      }
+      try {
+        const made = await createToken(integration, name, template, token);
+        if (made.lastHealth && made.lastHealth.status !== "healthy")
+          return { error: "Chitti saved the new token, but the service didn't accept it. Reconnect to try again." };
+        return { connected: true };
+      } catch {
+        return { error: "Chitti couldn't save the new token. If the account is gone, add it again in Connections." };
+      }
     },
     async completeAccount(state, code) {
       try {
@@ -249,8 +335,8 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
           body: JSON.stringify({ state, code }),
         });
         return { integration: done.integration, name: done.name, identity: done.identityLabel };
-      } catch (error) {
-        return { error: error instanceof Error ? error.message : String(error) };
+      } catch {
+        return { error: "Chitti couldn't finish signing in. Try again from Connections." };
       }
     },
     async resume(executionId, action, integration) {

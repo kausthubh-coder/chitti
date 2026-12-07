@@ -7,6 +7,7 @@ import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.
 import { attachmentUpload } from "../../android/src/features/chat/upload.logic.ts";
 import { type AppOptions, createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN } from "./cards/cards.ts";
+import { type Connection, httpExecutor, type Integration } from "./connections/executor.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import type { Harness, HarnessEvent, TurnRequest, TurnResult } from "./harness/harness.ts";
@@ -2514,6 +2515,11 @@ test("a connection waits for approval and sends OAuth only to the user's browser
         integrations: async () => [{ slug: "notion", name: "Notion", kind: "mcp", description: "" }],
         connections: async () => [],
         tools: async () => [],
+        removeAccount: async () => {},
+        removeServer: async () => {},
+        checkHealth: async () => ({ status: "unknown" }),
+        probeServer: async () => null,
+        replaceToken: async () => ({ error: "Unexpected reconnect" }),
         probe: async () => null,
         addServer: async () => {
           throw new Error("Unexpected server registration");
@@ -2525,7 +2531,7 @@ test("a connection waits for approval and sends OAuth only to the user's browser
           started.push(args);
           return { url: oauth };
         },
-        completeAccount: async () => ({ error: "Unexpected OAuth callback" }),
+        completeAccount: async () => ({ integration: "notion", name: "main", identity: "member@example.test" }),
         call: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
         resume: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
       },
@@ -2568,5 +2574,325 @@ test("a connection waits for approval and sends OAuth only to the user's browser
   expect(result.headers.get("location")).toBe(oauth);
   expect(started).toEqual([["notion", "main", `http://127.0.0.1:${port}/api/connections/callback`]]);
   expect((await fetch(link, { redirect: "manual" })).status).toBe(404);
+  const completed = await fetch(
+    `http://127.0.0.1:${port}/api/connections/callback?state=private-fixture&code=fixture-code`,
+  );
+  expect(await completed.text()).toContain("member@example.test");
+  expect(chitti.log.state().accountHealth["notion/main"]).toEqual({
+    health: "working",
+    problem: null,
+    at: expect.any(Number),
+  });
   c.close();
+});
+
+function connectionsApp(
+  route: (request: Request, url: URL) => Response | Promise<Response>,
+  list: { integrations: Integration[]; connections: Connection[] },
+) {
+  const upstream = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/integrations") return Response.json(list.integrations);
+      if (url.pathname === "/api/tools") return Response.json([]);
+      if (url.pathname === "/api/connections" && request.method === "GET") return Response.json(list.connections);
+      return route(request, url);
+    },
+  });
+  afterConcurrentTest(() => upstream.stop(true));
+  const app = bootWith(
+    { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) },
+    undefined,
+    undefined,
+    undefined,
+    { executor: httpExecutor(upstream.url.origin, "executor-fixture-key", null) },
+  );
+  const request = (path: string, method = "GET", payload?: unknown) =>
+    fetch(`http://127.0.0.1:${app.port}/api/connections${path}`, {
+      method,
+      headers: { "content-type": "application/json" },
+      ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+    });
+  return { ...app, request };
+}
+
+test("removing an account revokes exact bot grants and the unused custom MCP server", async () => {
+  const endpoint = "https://mcp.weather.test/v2/mcp?edition=hourly";
+  const integrations = [{ slug: "weather", name: "Weather", kind: "mcp", description: "", displayUrl: endpoint }];
+  const connections = [{ owner: "org", integration: "weather", name: "home", identityLabel: null, lastHealth: null }];
+  const removed: string[] = [];
+  const healthRequests: string[] = [];
+  const { port, request, chitti } = connectionsApp(
+    (req, url) => {
+      if (req.method === "DELETE") {
+        removed.push(url.pathname);
+        if (url.pathname === "/api/connections/org/weather/home") connections.splice(0);
+        if (url.pathname === "/api/mcp/servers/weather") integrations.splice(0);
+        return Response.json({ removed: true });
+      }
+      healthRequests.push(`${req.method} ${url.pathname}${url.search}`);
+      return Response.json({ status: "expired", checkedAt: Date.parse("2026-12-06T17:00:00Z") });
+    },
+    { integrations, connections },
+  );
+  expect(
+    await dispatchOverHttp(port, {
+      type: "bot.create",
+      id: "forecast",
+      about: "",
+      apps: ["weather/home", "weather", "gmail"],
+    }),
+  ).toMatchObject({ ok: true });
+  const before = (await (await request("")).json()).apps.find((app: { key: string }) => app.key === "weather");
+  expect(before).toEqual({
+    key: "weather",
+    name: "Weather",
+    url: endpoint,
+    integration: "weather",
+    accounts: [
+      {
+        name: "home",
+        identity: null,
+        health: "signin",
+        problem: "Weather stopped accepting the sign-in on Dec 6",
+        checkedAt: Date.parse("2026-12-06T17:00:00Z"),
+        signIn: "oauth",
+      },
+    ],
+    tools: 0,
+    examples: {},
+    featured: true,
+    signIn: "oauth",
+    tokenPage: null,
+    tokenHint: null,
+  });
+  const checked = await request("/accounts/weather/home/check", "POST");
+  expect(checked.status).toBe(200);
+  expect(await checked.json()).toEqual(before.accounts[0]);
+  expect(healthRequests).toEqual([
+    "POST /api/connections/org/weather/home/health?ifStaleMs=21600000",
+    "POST /api/connections/org/weather/home/health?ifStaleMs=0",
+  ]);
+  expect(chitti.log.state().accountHealth["weather/home"]).toEqual({
+    health: "signin",
+    problem: "Weather stopped accepting the sign-in on Dec 6",
+    at: Date.parse("2026-12-06T17:00:00Z"),
+  });
+  const response = await request("/accounts/weather/home", "DELETE");
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ ok: true });
+  expect(removed).toEqual(["/api/connections/org/weather/home", "/api/mcp/servers/weather"]);
+  const state = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json();
+  expect(state.bots.forecast.bot.apps).toEqual(["weather", "gmail"]);
+  expect(state.accountHealth).toEqual({});
+  expect(
+    chitti.log
+      .since(0)
+      .filter((event) => event.type === "bot.updated" || event.type === "account.removed")
+      .map(({ seq: _, at: __, ...event }) => event),
+  ).toEqual([
+    { type: "bot.updated", botId: "forecast", patch: { apps: ["weather", "gmail"] } },
+    { type: "account.removed", app: "weather", account: "home" },
+  ]);
+  expect((await (await request("")).json()).apps.some((app: { key: string }) => app.key === "weather")).toBe(false);
+});
+
+test("removing GitHub clears its webhook token and leaves the catalog integration available", async () => {
+  const integrations = [{ slug: "github", name: "GitHub", kind: "mcp", description: "" }];
+  const connections = [{ owner: "org", integration: "github", name: "work", identityLabel: null, lastHealth: null }];
+  const removed: string[] = [];
+  const { request, chitti } = connectionsApp(
+    (req, url) => {
+      if (req.method === "DELETE") {
+        removed.push(url.pathname);
+        connections.splice(0);
+        return Response.json({ removed: true });
+      }
+      return new Response(null, { status: 404 });
+    },
+    { integrations, connections },
+  );
+  const fixture = "github-webhook-credential-fixture";
+  await chitti.githubTokens.save("work", fixture);
+  await chitti.githubTokens.save("personal", fixture);
+  expect(await (await request("/accounts/github/work", "DELETE")).json()).toEqual({ ok: true });
+  expect(removed).toEqual(["/api/connections/org/github/work"]);
+  expect(await chitti.githubTokens.read("work")).toBeNull();
+  expect(await chitti.githubTokens.read("personal")).toBe(fixture);
+  expect((await (await request("")).json()).apps.find((app: { key: string }) => app.key === "github")).toMatchObject({
+    integration: "github",
+    accounts: [],
+  });
+});
+
+test("Cloudflare reconnect keeps the original token until Executor validates the replacement", async () => {
+  const integrations = [
+    {
+      slug: "cloudflare",
+      name: "Cloudflare",
+      kind: "mcp",
+      description: "",
+      displayUrl: "https://mcp.cloudflare.com/mcp",
+      authMethods: [{ kind: "apikey", template: "header" }],
+    },
+  ];
+  const connections = [
+    { owner: "org", integration: "cloudflare", name: "main", identityLabel: null, lastHealth: null },
+  ];
+  const account = connections[0]!;
+  const original = "existing-credential-fixture";
+  const replacement = "replacement-credential-fixture";
+  const rejected = "rejected-credential-fixture";
+  let saved: string | null = original;
+  const writes: [string, string][] = [];
+  const { request, chitti } = connectionsApp(
+    async (req, url) => {
+      writes.push([req.method, url.pathname]);
+      if (url.pathname === "/api/connections/validate") {
+        const input = await req.json();
+        expect(input).toEqual({ owner: "org", integration: "cloudflare", template: "header", value: input.value });
+        return Response.json({
+          status: input.value === replacement ? "healthy" : "expired",
+          checkedAt: Date.now(),
+          detail: input.value,
+        });
+      }
+      if (req.method === "DELETE" && url.pathname === "/api/connections/org/cloudflare/main") {
+        saved = null;
+        connections.splice(0);
+        return Response.json({ removed: true });
+      }
+      if (req.method === "POST" && url.pathname === "/api/connections") {
+        const input = await req.json();
+        expect(input).toEqual({
+          owner: "org",
+          integration: "cloudflare",
+          name: "main",
+          template: "header",
+          value: replacement,
+        });
+        saved = input.value;
+        connections.push(account);
+        return Response.json(account);
+      }
+      return new Response(null, { status: 404 });
+    },
+    { integrations, connections },
+  );
+  const reconnect = (token: string) =>
+    request("/accounts", "POST", { app: "cf", name: "main", token, reconnect: true });
+  const refusal = await (await reconnect(rejected)).text();
+  expect(JSON.parse(refusal)).toEqual({ error: "That token didn't work. Check it and paste it again." });
+  expect(refusal).not.toContain(rejected);
+  expect(saved).toBe(original);
+  expect(chitti.log.state().accountHealth).toEqual({});
+  expect(writes).toEqual([["POST", "/api/connections/validate"]]);
+  expect(await (await reconnect(replacement)).text()).toBe('{"connected":true}');
+  expect(saved).toBe(replacement);
+  expect(writes).toEqual([
+    ["POST", "/api/connections/validate"],
+    ["POST", "/api/connections/validate"],
+    ["DELETE", "/api/connections/org/cloudflare/main"],
+    ["POST", "/api/connections"],
+  ]);
+  expect(chitti.log.state().accountHealth["cf/main"]).toEqual({
+    health: "working",
+    problem: null,
+    at: expect.any(Number),
+  });
+  const events = JSON.stringify(chitti.log.since(0));
+  expect(events).not.toContain(rejected);
+  expect(events).not.toContain(replacement);
+});
+
+test("pasted server addresses retain their path and query, with tokens confined to the credential request", async () => {
+  const endpoint = "https://mcp.forecast.test/workspace/weather?edition=hourly&limit=5";
+  const secret = "private-forecast-token-fixture";
+  const rejected = "provider-echoes-this-token-fixture";
+  const integrations: Integration[] = [];
+  const connections: Connection[] = [];
+  const { request, chitti } = connectionsApp(
+    async (req, url) => {
+      if (url.pathname === "/api/mcp/probe") {
+        expect(await req.json()).toEqual({ endpoint });
+        return Response.json({
+          requiresOAuth: false,
+          supportsDynamicRegistration: false,
+          serverName: "Forecast API",
+          name: "Forecast",
+        });
+      }
+      if (url.pathname === "/api/mcp/servers") {
+        expect(await req.json()).toEqual({
+          endpoint,
+          slug: "forecast",
+          name: "Forecast",
+          transport: "remote",
+          auth: { kind: "header", headerName: "Authorization", prefix: "Bearer " },
+        });
+        integrations.push({
+          slug: "forecast",
+          name: "Forecast",
+          kind: "mcp",
+          description: "",
+          displayUrl: endpoint,
+          authMethods: [{ kind: "apikey", template: "header" }],
+        });
+        return Response.json({ slug: "forecast" });
+      }
+      if (url.pathname === "/api/connections" && req.method === "POST") {
+        const input = await req.json();
+        if (input.value === rejected) return Response.json({ message: rejected }, { status: 400 });
+        expect(input).toEqual({
+          owner: "org",
+          integration: "forecast",
+          name: "personal",
+          template: "header",
+          value: secret,
+        });
+        const account = {
+          owner: "org",
+          integration: "forecast",
+          name: "personal",
+          identityLabel: "Forecast user",
+          lastHealth: null,
+        };
+        connections.push(account);
+        return Response.json(account);
+      }
+      return Response.json({ status: "unknown", checkedAt: Date.now(), detail: secret });
+    },
+    { integrations, connections },
+  );
+  expect(await (await request("/probe", "POST", { url: "https://mcp.cloudflare.com/mcp" })).json()).toEqual({
+    key: "cf",
+    name: "Cloudflare",
+    signIn: "token",
+    known: true,
+  });
+  expect(await (await request("/probe", "POST", { url: endpoint })).json()).toEqual({
+    key: "forecast",
+    name: "Forecast API",
+    signIn: "token",
+    known: false,
+  });
+  const add = (token: string, name: string) =>
+    request("/servers", "POST", { url: endpoint, auth: "token", token, name });
+  expect(await (await add(secret, "personal")).text()).toBe('{"connected":true}');
+  expect(await (await add(rejected, "work")).json()).toEqual({
+    error: "Chitti couldn't connect with that token. Check it and try again.",
+  });
+  const view = await (await request("")).text();
+  expect(view).not.toContain(secret);
+  expect(view).not.toContain(rejected);
+  expect(JSON.parse(view).apps.find((app: { key: string }) => app.key === "forecast")).toMatchObject({
+    url: endpoint,
+    signIn: "token",
+    accounts: [{ name: "personal", health: "working", problem: null, signIn: "token" }],
+  });
+  const events = JSON.stringify(chitti.log.since(0));
+  expect(events).not.toContain(secret);
+  expect(events).not.toContain(rejected);
 });

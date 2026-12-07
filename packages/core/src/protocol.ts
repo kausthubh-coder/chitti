@@ -582,6 +582,24 @@ export type ConnectResult = z.infer<typeof ConnectResult>;
 export const ServerProbe = z.object({ key: z.string(), name: z.string(), signIn: SignInKind, known: z.boolean() });
 export type ServerProbe = z.infer<typeof ServerProbe>;
 
+const AccountName = z.string().regex(/^[a-z][a-z0-9-]{0,23}$/);
+const ConnectionToken = z.string().trim().min(1).optional();
+
+export const AddAccountRequest = z.object({
+  app: z.string(),
+  name: AccountName,
+  token: ConnectionToken,
+  reconnect: z.boolean().optional(),
+});
+
+export const ProbeServerRequest = z.object({ url: z.string().trim().url() });
+
+export const AddServerRequest = ProbeServerRequest.extend({
+  auth: SignInKind,
+  token: ConnectionToken,
+  name: AccountName.optional(),
+});
+
 export const Device = z.object({
   id: z.string().min(8).max(80),
   name: z.string().max(80),
