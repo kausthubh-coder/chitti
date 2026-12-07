@@ -9,6 +9,7 @@ import { appKeyFor, CATALOG, isCustomMcp, parseToolAddress, type ToolAddress } f
 import { emailFromRaw, type GmailSend, gmailSendOf, rawOfDraft } from "./email.logic.ts";
 import { ADMIN_INTEGRATION, type CallResult, type Executor } from "./executor.ts";
 import { accountProblem, mergeHealth } from "./health.logic.ts";
+import { recordHealth } from "./health.ts";
 
 const MAX_RESULT = 12_000;
 const DECLINED = "Kausthubh said no. Don't do it.";
@@ -27,21 +28,17 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     return { group, rule };
   }
 
-  function markHealth({ app, account }: ToolAddress, health: AccountHealth) {
+  function markHealth({ app, account }: ToolAddress, health: AccountHealth, botId: string) {
     const at = Date.now();
     const previous = log.state().accountHealth[`${app}/${account}`];
     if (health === "working" && previous?.health === "working" && at - previous.at < WORKING_REFRESH_MS) return;
     const label = CATALOG.find((entry) => entry.key === app)?.name ?? app;
-    log.append({
-      type: "account.health",
-      app,
-      account,
-      record: { health, problem: accountProblem(label, health, at), at },
-    });
+    recordHealth(log, newId, app, account, { health, problem: accountProblem(label, health, at), at }, botId);
   }
 
   async function accountCall(
     address: ToolAddress,
+    botId: string,
     run: () => Promise<CallResult>,
     trackSuccess: boolean,
     signal?: AbortSignal,
@@ -50,14 +47,18 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     try {
       response = await run();
     } catch (error) {
-      if (!signal?.aborted || error !== signal.reason) markHealth(address, "failing");
+      if (!signal?.aborted || error !== signal.reason) markHealth(address, "failing", botId);
       throw error;
     }
     if (response.status === "completed") {
       if (response.providerError) {
         const { code } = response.providerError;
-        markHealth(address, code === "oauth_reauth_required" || code === "connection_rejected" ? "signin" : "failing");
-      } else if (!response.isError && trackSuccess) markHealth(address, "working");
+        markHealth(
+          address,
+          code === "oauth_reauth_required" || code === "connection_rejected" ? "signin" : "failing",
+          botId,
+        );
+      } else if (!response.isError && trackSuccess) markHealth(address, "working", botId);
     }
     return response;
   }
@@ -164,7 +165,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       ];
       const gmailSend = group === "send" && app === "gmail" ? gmailSendOf(address.method, args) : null;
       const savedDraft = gmailSend && "draftId" in gmailSend ? gmailSend : null;
-      const raw = gmailSend ? await rawOf(address, gmailSend) : null;
+      const raw = gmailSend ? await rawOf(address, botId, gmailSend) : null;
       if (savedDraft && !raw) {
         record({ botId, app, tool, outcome: "failed" });
         throw new Error("Chitti couldn't read the Gmail draft, so it wasn't sent.");
@@ -199,7 +200,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       try {
         const callSignal = outcome === "approved" ? approvalSignal : undefined;
         if (callSignal && savedDraft) {
-          const latest = await rawOf(address, savedDraft);
+          const latest = await rawOf(address, botId, savedDraft);
           callSignal.throwIfAborted();
           if (latest !== raw) {
             outcome = "refused";
@@ -207,7 +208,13 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
           }
         }
         callSignal?.throwIfAborted();
-        let result = await accountCall(address, () => executor.call(address.path, args, callSignal), true, callSignal);
+        let result = await accountCall(
+          address,
+          botId,
+          () => executor.call(address.path, args, callSignal),
+          true,
+          callSignal,
+        );
         while (result.status === "paused") {
           const { executionId, approval } = result;
           if (!executionId) throw new Error("Executor paused without an approval ID.");
@@ -224,13 +231,18 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
             throw new Error(DECLINED);
           }
           if (answer?.type !== "approve" || approvalSignal.aborted) throw new Error(UNANSWERED);
-          const latest = savedDraft ? await rawOf(address, savedDraft) : raw;
+          const latest = savedDraft ? await rawOf(address, botId, savedDraft) : raw;
           if (approvalSignal.aborted) throw new Error(UNANSWERED);
           if (latest !== raw) {
             outcome = "refused";
             return CHANGED_DRAFT;
           }
-          result = await accountCall(address, () => executor.resume(executionId, "accept", address.integration), true);
+          result = await accountCall(
+            address,
+            botId,
+            () => executor.resume(executionId, "accept", address.integration),
+            true,
+          );
           outcome = "approved";
         }
         if (result.providerError) {
@@ -258,11 +270,12 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     },
   });
 
-  async function rawOf(address: ToolAddress, send: GmailSend): Promise<string | null> {
+  async function rawOf(address: ToolAddress, botId: string, send: GmailSend): Promise<string | null> {
     if ("raw" in send) return send.raw;
     if (!executor) return null;
     const result = await accountCall(
       address,
+      botId,
       () =>
         executor.call(address.path.replace(/drafts\.send$/, "drafts.get"), {
           userId: "me",

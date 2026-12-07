@@ -1,5 +1,5 @@
 import { pageOf } from "./markdown.logic.ts";
-import { ApprovedConnectionPath, type CardBlock, type CardValues, type DynamicCard } from "./protocol.ts";
+import { type CardBlock, type CardValues, ConnectionLinkPath, type DynamicCard } from "./protocol.ts";
 
 export type CardField = Extract<
   CardBlock,
@@ -22,6 +22,11 @@ export const isField = (block: CardBlock): block is CardField => FIELD_TYPES.has
 export const fieldsOf = (card: DynamicCard): CardField[] => card.blocks.filter(isField);
 
 export const hasFields = (card: DynamicCard): boolean => card.blocks.some(isField);
+
+export const asksToReconnect = (card: DynamicCard): boolean =>
+  card.blocks.some(
+    (block) => block.type === "links" && block.links.some((link) => link.url.startsWith("/api/connections/reconnect/")),
+  );
 
 const SECRET_LABEL =
   /pass(word|code|phrase)|one[- ]time|\botp\b|\b2fa\b|\bpin\b|(verification|security|auth\w*|login|sign[- ]?in|sms) code|cvv|cvc|card number|\bssn\b|social security/i;
@@ -158,7 +163,7 @@ export function answerLines(card: DynamicCard, values: CardValues): AnswerLine[]
 }
 
 export function assetPath(botId: string, url: string): string | null {
-  if (/^https?:\/\//i.test(url) || ApprovedConnectionPath.test(url)) return url;
+  if (/^https?:\/\//i.test(url) || ConnectionLinkPath.test(url)) return url;
   const page = pageOf(url);
   return page ? `/api/bots/${botId}/page/${encodeURI(page)}` : null;
 }

@@ -620,6 +620,18 @@ export function startHttp(opts: {
         },
       });
     }
+    const signInRedirect = (done: { url?: string; error?: string } | { connected: true }, callback: string) => {
+      if ("url" in done && done.url) {
+        if (publicSession && !startPublicOAuth(callback, done.url, publicSession))
+          return new Response("The provider didn't return a sign-in state.", { status: 409, headers: NO_STORE });
+        return new Response(null, {
+          status: 303,
+          headers: { ...NO_STORE, location: done.url, "referrer-policy": "no-referrer" },
+        });
+      }
+      const message = "error" in done && done.error ? html(done.error) : "The account is connected.";
+      return new Response(page(message), { headers: { ...NO_STORE, "content-type": "text/html; charset=utf-8" } });
+    };
     const approvedLink = /^\/api\/connections\/approved\/([0-9a-f-]{36})$/.exec(url.pathname);
     if (approvedLink && req.method === "GET") {
       const request = chitti.takeApprovedConnection(approvedLink[1]!);
@@ -635,17 +647,23 @@ export function startHttp(opts: {
           : request.kind === "server"
             ? await addServer(chitti.connectionServices, { ...request, auth: "oauth" }, origin)
             : await kriyanConnection(origin);
-      if ("url" in done && done.url) {
-        const callback = request.kind === "kriyan" ? KRIYAN_CALLBACK : CONNECTIONS_CALLBACK;
-        if (publicSession && !startPublicOAuth(callback, done.url, publicSession))
-          return new Response("The provider didn't return a sign-in state.", { status: 409, headers: NO_STORE });
-        return new Response(null, {
-          status: 303,
-          headers: { ...NO_STORE, location: done.url, "referrer-policy": "no-referrer" },
-        });
-      }
-      const message = "error" in done && done.error ? html(done.error) : "The account is connected.";
-      return new Response(page(message), { headers: { ...NO_STORE, "content-type": "text/html; charset=utf-8" } });
+      return signInRedirect(done, request.kind === "kriyan" ? KRIYAN_CALLBACK : CONNECTIONS_CALLBACK);
+    }
+    const reconnectLink = /^\/api\/connections\/reconnect\/([a-z0-9-]{1,64})\/([a-z][a-z0-9-]{0,23})$/.exec(
+      url.pathname,
+    );
+    if (reconnectLink && req.method === "GET") {
+      const app = reconnectLink[1]!;
+      const name = reconnectLink[2]!;
+      const { apps } = await connectionsView(chitti.connectionServices);
+      if (apps.find((entry) => entry.key === app)?.signIn === "token")
+        return new Response(null, { status: 303, headers: { ...NO_STORE, location: "/connections" } });
+      const done = await addAccount(
+        chitti.connectionServices,
+        { app, name, reconnect: true },
+        publicOrigin(req, url, publicSession?.origin),
+      );
+      return signInRedirect(done, CONNECTIONS_CALLBACK);
     }
     if (url.pathname === "/api/connections") return Response.json(await connectionsView(chitti.connectionServices));
     if (url.pathname === CONNECTIONS_CALLBACK && req.method === "GET") {

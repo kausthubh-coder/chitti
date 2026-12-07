@@ -1,4 +1,13 @@
-import type { AccountHealth, AccountHealthRecord, ConnectionAccount } from "@chitti/core/protocol";
+import { canUse } from "@chitti/core/access.logic";
+import { botName } from "@chitti/core/bots.logic";
+import type {
+  AccountHealth,
+  AccountHealthRecord,
+  AppState,
+  CardState,
+  ConnectionAccount,
+  DynamicCard,
+} from "@chitti/core/protocol";
 import type { HealthVerdict } from "./executor.ts";
 
 const date = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" });
@@ -33,4 +42,49 @@ export function mergeHealth(
   return health
     ? { health, problem: accountProblem(app, health, checkedAt), checkedAt }
     : { health: "working", problem: null, checkedAt: null };
+}
+
+export const reconnectPath = (app: string, account: string) => `/api/connections/reconnect/${app}/${account}`;
+
+export function openReconnectCards(state: AppState, app: string, account: string): CardState[] {
+  const path = reconnectPath(app, account);
+  return Object.values(state.cards).filter(
+    ({ status, card }) =>
+      status === "open" &&
+      card.type === "dynamic" &&
+      card.blocks.some((block) => block.type === "links" && block.links.some((link) => link.url === path)),
+  );
+}
+
+export function reconnectCard(
+  state: AppState,
+  app: string,
+  account: string,
+  label: string,
+  problem: string | null,
+  preferredBot?: string,
+): { botId: string; card: DynamicCard } | null {
+  const users = Object.values(state.bots)
+    .map(({ bot }) => bot)
+    .filter((bot) => canUse(bot.apps, app, account))
+    .sort((a, b) => botName(a).localeCompare(botName(b)));
+  const target = users.find((bot) => bot.id === preferredBot) ?? users[0];
+  if (!target) return null;
+  const names = new Intl.ListFormat("en", { type: "conjunction" }).format(users.map(botName));
+  return {
+    botId: target.id,
+    card: {
+      type: "dynamic",
+      title: `Sign in to ${label} (${account}) again`,
+      blocks: [
+        {
+          type: "text",
+          text: `${problem ?? `${label} stopped accepting the sign-in`}. ${names} can't use it until you sign in again.`,
+        },
+        { type: "links", links: [{ label: "Reconnect", url: reconnectPath(app, account) }] },
+      ],
+      submit: "Send",
+      dismiss: "Not now",
+    },
+  };
 }

@@ -259,7 +259,8 @@ const CardUrl = z
   .regex(/^(https?:\/\/|page:)/i, "starts with https:// or page:")
   .describe("An https:// address, or page:path/inside/your/folder for a file in your folder");
 
-export const ApprovedConnectionPath = /^\/api\/connections\/approved\/[0-9a-f-]{36}$/;
+export const ConnectionLinkPath =
+  /^\/api\/connections\/(approved\/[0-9a-f-]{36}|reconnect\/[a-z0-9-]{1,64}\/[a-z][a-z0-9-]{0,23})$/;
 
 export const CardBlock = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), text: z.string().min(1).max(4000).describe("Markdown") }),
@@ -308,7 +309,7 @@ export const CardBlock = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("links"),
     links: z
-      .array(z.object({ label: z.string().max(40), url: z.union([CardUrl, z.string().regex(ApprovedConnectionPath)]) }))
+      .array(z.object({ label: z.string().max(40), url: z.union([CardUrl, z.string().regex(ConnectionLinkPath)]) }))
       .min(1)
       .max(4),
   }),

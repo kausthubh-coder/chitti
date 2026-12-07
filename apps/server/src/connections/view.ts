@@ -21,6 +21,7 @@ import {
   serverKey,
 } from "./catalog.logic.ts";
 import type { Connection, Executor } from "./executor.ts";
+import { recordHealth } from "./health.ts";
 
 type ConnectionServices = Pick<
   Chitti,
@@ -148,13 +149,10 @@ export async function connectionsView(chitti: ConnectionServices): Promise<Conne
   };
 }
 
+const newId = () => crypto.randomUUID();
+
 function markWorking(chitti: ConnectionServices, app: string, account: string) {
-  chitti.log.append({
-    type: "account.health",
-    app,
-    account,
-    record: { health: "working", problem: null, at: Date.now() },
-  });
+  recordHealth(chitti.log, newId, app, account, { health: "working", problem: null, at: Date.now() });
 }
 
 async function saveToken(
@@ -373,12 +371,7 @@ export async function checkAccount(chitti: ConnectionServices, key: string, name
       const checked = await checkedConnection(executor, connection, 0);
       const account = connectionAccount(app, checked, chitti.log.state().accountHealth[`${key}/${name}`]);
       const checkedAt = account.checkedAt ?? Date.now();
-      chitti.log.append({
-        type: "account.health",
-        app: key,
-        account: name,
-        record: { health: account.health, problem: account.problem, at: checkedAt },
-      });
+      recordHealth(chitti.log, newId, key, name, { health: account.health, problem: account.problem, at: checkedAt });
       return { ...account, checkedAt };
     } catch {
       return { error: "Chitti couldn't check that account. Try again.", status: 502 };

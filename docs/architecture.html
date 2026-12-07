@@ -775,6 +775,12 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Chitti sends the call to Executor's <code>/api/executions</code> with its own key. Executor adds the account's credentials and calls the provider.</li>
 <li>Chitti records the outcome. A sign-in error marks the account Needs sign-in; another provider error marks it Failing; the next success marks it Working (event <code>account.health</code>).</li>
 </ol>
+<ol class="steps">
+<li>Every 30 minutes Chitti asks Executor to check each account (<code>watchAccounts</code> in <code>connections/health.ts</code>). The check refreshes the access token, so a dead sign-in shows up within 30 minutes, not when a bot next needs it.</li>
+<li>Every health change, from a bot call, the watcher, Check or a finished sign-in, goes through <code>recordHealth</code> and lands in the event log as <code>account.health</code>.</li>
+<li>When an account first needs sign-in, Chitti posts one card in the chat of a bot that uses it. The card names every bot that uses it and has a Reconnect link (<code>/api/connections/reconnect/&lt;app&gt;/&lt;account&gt;</code>). The phone gets it as a notification.</li>
+<li>The next Working record closes the card. Bots read health live from <code>account_tools</code>, so they see the account back right away.</li>
+</ol>
 <div class="wrap"><table>
 <thead><tr><th scope="col">On the Connections screen</th><th scope="col">Chitti does</th></tr></thead>
 <tbody>
@@ -785,7 +791,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>Remove</td><td>Deletes the account in Executor, takes it from every bot that had it, drops a pasted server with no accounts left.</td></tr>
 </tbody></table></div>
 <ul class="rules">
-<li>Health is the newer of Executor's check (at most every 6 hours on page load) and Chitti's last call result.</li>
+<li>Health is the newer of Executor's check and Chitti's last record. One card per outage: a dismissed card stays dismissed until the account works and breaks again.</li>
+<li>Google sign-ins made through a Cloud project in Testing die 7 days after sign-in. The project must be In production for sign-ins to last.</li>
 <li>Executor's console is never linked. Everything he needs happens in Chitti.</li>
 <li><code>CHITTI_SEED=lab</code> uses a stand-in Executor in memory (<code>connections/labExecutor.ts</code>).</li>
 </ul>

@@ -9,6 +9,7 @@ import { attachmentUpload } from "../../android/src/features/chat/upload.logic.t
 import { type AppOptions, createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN, UNANSWERED } from "./cards/cards.ts";
 import { type Connection, httpExecutor, type Integration } from "./connections/executor.ts";
+import { checkAccounts } from "./connections/health.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import type { Harness, HarnessEvent, TurnRequest, TurnResult } from "./harness/harness.ts";
@@ -3315,4 +3316,81 @@ test("pasted server addresses retain their path and query, with tokens confined 
   const events = JSON.stringify(chitti.log.since(0));
   expect(events).not.toContain(secret);
   expect(events).not.toContain(rejected);
+});
+
+test("an expired sign-in the watcher finds gets one reconnect card, and signing in closes it", async () => {
+  const googleAuth = "https://accounts.google.com/o/oauth2/v2/auth";
+  let verdict = "expired";
+  const started: string[] = [];
+  const { port, chitti } = connectionsApp(
+    async (req, url) => {
+      if (url.pathname === "/api/connections/org/gmail/school/health")
+        return Response.json({ status: verdict, checkedAt: Date.now() });
+      if (url.pathname === "/api/oauth/clients")
+        return Response.json([
+          { owner: "org", slug: "gmail-api", grant: "authorization_code", authorizationUrl: googleAuth },
+        ]);
+      if (url.pathname === "/api/oauth/start") {
+        started.push((await req.json()).name);
+        return Response.json({ status: "pending", authorizationUrl: `${googleAuth}?state=fixture-state` });
+      }
+      if (url.pathname === "/api/oauth/complete") {
+        verdict = "healthy";
+        return Response.json({ integration: "gmail", name: "school", identityLabel: "kvnandim@ncsu.edu" });
+      }
+      return new Response(null, { status: 404 });
+    },
+    {
+      integrations: [
+        {
+          slug: "gmail",
+          name: "Gmail",
+          description: "",
+          kind: "openapi",
+          authMethods: [{ kind: "oauth", template: "oauth", oauth: { authorizationUrl: googleAuth } }],
+        },
+      ],
+      connections: [
+        { owner: "org", name: "school", integration: "gmail", identityLabel: "kvnandim@ncsu.edu", lastHealth: null },
+      ],
+    },
+  );
+  for (const [id, apps] of [
+    ["school", ["gmail/school"]],
+    ["jarvis", ["gmail"]],
+    ["infra", []],
+  ] as const)
+    chitti.log.append({
+      type: "bot.created",
+      bot: { id, color: "orange", blob: 0, about: "", task: "", apps: [...apps], skills: [], createdAt: 0 },
+    });
+  const executor = chitti.connectionServices.executor!;
+  const cards = () =>
+    Object.values(chitti.log.state().cards).map(({ botId, status, card }) => ({
+      botId,
+      status,
+      title: card.type === "dynamic" ? card.title : card.type,
+    }));
+  await checkAccounts(chitti.log, executor, () => crypto.randomUUID(), 0);
+  await checkAccounts(chitti.log, executor, () => crypto.randomUUID(), 0);
+  expect(chitti.log.state().accountHealth["gmail/school"]?.health).toBe("signin");
+  expect(cards()).toEqual([{ botId: "jarvis", status: "open", title: "Sign in to Gmail (school) again" }]);
+  const card = Object.values(chitti.log.state().cards)[0]!.card;
+  expect(card.type === "dynamic" && card.blocks[0]).toEqual({
+    type: "text",
+    text: expect.stringMatching(
+      /^Gmail stopped accepting the sign-in on \w+ \d+\. jarvis and school can't use it until you sign in again\.$/,
+    ),
+  });
+  const reconnect = await fetch(`http://127.0.0.1:${port}/api/connections/reconnect/gmail/school`, {
+    redirect: "manual",
+  });
+  expect(reconnect.status).toBe(303);
+  expect(reconnect.headers.get("location")).toBe(`${googleAuth}?state=fixture-state`);
+  expect(started).toEqual(["school"]);
+  await fetch(`http://127.0.0.1:${port}/api/connections/callback?state=fixture-state&code=fixture-code`);
+  expect(chitti.log.state().accountHealth["gmail/school"]?.health).toBe("working");
+  expect(cards()).toEqual([{ botId: "jarvis", status: "withdrawn", title: "Sign in to Gmail (school) again" }]);
+  await checkAccounts(chitti.log, executor, () => crypto.randomUUID(), 0);
+  expect(cards()).toHaveLength(1);
 });

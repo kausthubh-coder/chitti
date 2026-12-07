@@ -1,3 +1,4 @@
+import { needsHim } from "@chitti/core/chat.logic";
 import {
   answerLines,
   answerProblem,
@@ -328,11 +329,13 @@ export function DynamicCardView({
           {shownError}
         </p>
       ) : null}
-      {hasFields(card) && !answered ? (
+      {needsHim(card) && !answered ? (
         <div className="acts">
-          <Bubble type="button" className="btn pri press" disabled={Boolean(busy)} onClick={send}>
-            {busy === "send" ? "Sending…" : card.submit}
-          </Bubble>
+          {hasFields(card) ? (
+            <Bubble type="button" className="btn pri press" disabled={Boolean(busy)} onClick={send}>
+              {busy === "send" ? "Sending…" : card.submit}
+            </Bubble>
+          ) : null}
           <Bubble
             type="button"
             className="btn press"
