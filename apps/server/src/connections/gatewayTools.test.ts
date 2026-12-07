@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +24,10 @@ function setup(apps = ["gmail"], upstream?: Executor, waitMs?: number) {
   let draft = DRAFT;
   const executor: Executor = {
     consoleUrl: null,
-    integrations: async () => [{ slug: "gmail", name: "Gmail", description: "", kind: "openapi" }],
+    integrations: async () => [
+      { slug: "gmail", name: "Gmail", description: "", kind: "openapi" },
+      { slug: "calendar", name: "Google Calendar", description: "", kind: "openapi" },
+    ],
     connections: async () => [
       {
         owner: "org",
@@ -53,6 +56,11 @@ function setup(apps = ["gmail"], upstream?: Executor, waitMs?: number) {
         };
       return { status: "completed", text: `ran ${path}`, isError: false, executionId: null };
     },
+    removeAccount: async () => {},
+    removeServer: async () => {},
+    checkHealth: async () => ({ status: "unknown" }),
+    probeServer: async () => null,
+    replaceToken: async () => ({ error: "Unexpected reconnect" }),
     probe: async () => null,
     addServer: async () => {},
     addAccount: async () => ({ error: "not in tests" }),
@@ -106,6 +114,60 @@ function executorFixture(fetch: (request: Request) => Response | Promise<Respons
 function completed(result: unknown, isError = false, text = JSON.stringify(result)) {
   return Response.json({ status: "completed", text, isError, structured: { status: "completed", result, logs: [] } });
 }
+
+test("a custom MCP tool needs approval unless it is a plain read", async () => {
+  const prefix = "tools.weather.org.home";
+  const calls: string[] = [];
+  const executor = executorFixture(async (req) => {
+    switch (new URL(req.url).pathname) {
+      case "/api/integrations":
+        return Response.json([{ slug: "weather", kind: "mcp", displayUrl: "https://mcp.weather.test/mcp" }]);
+      case "/api/tools":
+        return Response.json(
+          ["process", "process_query", "list_reports", "submit_report"].map((name) => ({
+            address: `${prefix}.${name}`,
+            integration: "weather",
+            name,
+            description: "Report tool",
+          })),
+        );
+      case "/api/executions":
+        calls.push((await req.json()).code);
+        return completed(null, false, "ran");
+      default:
+        return new Response(null, { status: 404 });
+    }
+  });
+  const { log, listFor, run } = setup(["weather"], executor, 0);
+  expect(await run(`${prefix}.list_reports`)).toBe("ran");
+  const unsubscribe = log.subscribe((event) => {
+    if (event.type !== "item.added" || event.item.kind !== "card") return;
+    const { id } = event.item;
+    queueMicrotask(() =>
+      closeCard(log, id, {
+        status: "answered",
+        why: "answer",
+        by: "you",
+        via: "web",
+        answer: { type: "decline" },
+      }),
+    );
+  });
+  try {
+    log.append({ type: "rule.set", app: "weather", group: "write", action: "allow" });
+    expect(await run(`${prefix}.process`)).toBe("Kausthubh said no. Don't do it.");
+    expect(await run(`${prefix}.process_query`)).toBe("Kausthubh said no. Don't do it.");
+    expect(await run(`${prefix}.delete_report`)).toBe("Kausthubh said no. Don't do it.");
+    expect(await listFor("weather/home")).toContain(`${prefix}.process (asks Kausthubh first)`);
+    log.append({ type: "rule.set", app: "weather", group: "write", action: "never" });
+    log.append({ type: "rule.set", app: "weather", group: "send", action: "never" });
+    expect(await run(`${prefix}.process`)).toContain("rules don't allow");
+    expect(await run(`${prefix}.submit_report`)).toContain("rules don't allow");
+    expect(calls).toHaveLength(1);
+  } finally {
+    unsubscribe();
+  }
+});
 
 function paused(title: string, requestedSchema: Record<string, unknown> = {}) {
   return Response.json({
@@ -174,7 +236,7 @@ test.each([
   const requests: string[] = [];
   const executor = executorFixture((req) => {
     const path = new URL(req.url).pathname;
-    requests.push(path);
+    if (req.method === "POST") requests.push(path);
     return path === "/api/executions" ? paused("Allow loading the profile?", schema) : completed(null);
   });
   const { call, log } = setup(["gmail"], executor, 0);
@@ -289,7 +351,8 @@ test.each([true, false])("approving an Executor pause rechecks the draft (edited
   }
 });
 
-test("an Executor reauthorization failure reaches the bot as an error and the account is listed as expired", async () => {
+test("reauthorization marks an account as needing sign-in and successful calls restore it once", async () => {
+  let attempts = 0;
   const executor = executorFixture((req) => {
     switch (new URL(req.url).pathname) {
       case "/api/integrations":
@@ -301,7 +364,7 @@ test("an Executor reauthorization failure reaches the bot as an error and the ac
             name: "school",
             integration: "gmail",
             identityLabel: null,
-            lastHealth: { status: "expired" },
+            lastHealth: { status: "healthy" },
           },
           {
             owner: "org",
@@ -312,6 +375,8 @@ test("an Executor reauthorization failure reaches the bot as an error and the ac
           },
         ]);
       case "/api/executions":
+        if (++attempts === 2) return completed({ reason: "Arguments were invalid" }, true, "Arguments were invalid.");
+        if (attempts > 2) return completed({ ok: true }, false, "Profile loaded.");
         return completed({
           ok: false,
           error: {
@@ -337,6 +402,67 @@ test("an Executor reauthorization failure reaches the bot as an error and the ac
   });
   expect(log.state().activity.map((a) => a.outcome)).toEqual(["failed"]);
   expect(await listFor()).toBe("- gmail/personal: Gmail\n- gmail/school: Gmail (expired; needs signing in again)");
+  const health = () =>
+    log
+      .since(0)
+      .flatMap((event) =>
+        event.type === "account.health"
+          ? [{ app: event.app, account: event.account, health: event.record.health }]
+          : [],
+      );
+  const needsSignIn = { app: "gmail", account: "school", health: "signin" } as const;
+  expect(health()).toEqual([needsSignIn]);
+  expect(await call(`${S}.getProfile`)).toEqual({
+    isError: true,
+    content: [{ type: "text", text: "Arguments were invalid." }],
+  });
+  expect(health()).toEqual([needsSignIn]);
+  for (const _ of [1, 2]) {
+    expect(await call(`${S}.getProfile`)).toEqual({
+      isError: false,
+      content: [{ type: "text", text: "Profile loaded." }],
+    });
+  }
+  expect(health()).toEqual([needsSignIn, { app: "gmail", account: "school", health: "working" }]);
+  expect(await listFor()).toBe("- gmail/personal: Gmail\n- gmail/school: Gmail");
+});
+
+test("a successful call after a newer failing health check shows the account working again", async () => {
+  const executor = executorFixture((req) => {
+    switch (new URL(req.url).pathname) {
+      case "/api/integrations":
+        return Response.json([{ slug: "gmail", name: "Gmail" }]);
+      case "/api/connections":
+        return Response.json([
+          {
+            owner: "org",
+            name: "school",
+            integration: "gmail",
+            identityLabel: null,
+            lastHealth: { status: "healthy" },
+          },
+        ]);
+      case "/api/executions":
+        return completed({ ok: true }, false, "Profile loaded.");
+      default:
+        return new Response(null, { status: 404 });
+    }
+  });
+  const { call, log } = setup(["gmail"], executor);
+  const workingAt = () => log.since(0).flatMap((event) => (event.type === "account.health" ? [event.record.at] : []));
+  const start = Date.UTC(2026, 11, 7, 15);
+  try {
+    setSystemTime(start);
+    await call(`${S}.getProfile`);
+    setSystemTime(start + 30_000);
+    await call(`${S}.getProfile`);
+    expect(workingAt()).toEqual([start]);
+    setSystemTime(start + 10 * 60_000);
+    await call(`${S}.getProfile`);
+    expect(workingAt()).toEqual([start, start + 10 * 60_000]);
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("other structured provider failures reach the bot as a short error", async () => {
@@ -349,6 +475,9 @@ test("other structured provider failures reach the bot as a short error", async 
     content: [{ type: "text", text: "school Gmail is receiving too many requests." }],
   });
   expect(log.state().activity.map((a) => a.outcome)).toEqual(["failed"]);
+  expect(log.since(0).flatMap((event) => (event.type === "account.health" ? [event.record.health] : []))).toEqual([
+    "failing",
+  ]);
 });
 
 test.each([

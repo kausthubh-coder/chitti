@@ -1,27 +1,36 @@
 import { expect, test } from "bun:test";
-import type { Chitti } from "../app.ts";
-import type { Executor, Integration, OAuthProbe } from "./executor.ts";
+import { openEventLog } from "../events/eventLog.ts";
+import type { Connection, Executor, Integration, ServerSignIn } from "./executor.ts";
 import { addAccount, addServer, connectionsView } from "./view.ts";
 
 const ORIGIN = "https://chitti.example";
 const CALLBACK = `${ORIGIN}/api/connections/callback`;
 
-function setup(probes: Record<string, OAuthProbe | null> = {}) {
+function setup(probes: Record<string, ServerSignIn> = {}, connections: Connection[] = []) {
   const calls: unknown[][] = [];
+  const log = openEventLog(":memory:");
   const integrations: Integration[] = [{ slug: "gmail", name: "Gmail", description: "", kind: "openapi" }];
   const executor: Executor = {
     consoleUrl: null,
     integrations: async () => integrations,
-    connections: async () => [],
+    connections: async () => connections,
     tools: async () => [],
     call: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
-    probe: async (url) => {
+    probe: async () => null,
+    probeServer: async (url) => {
       calls.push(["probe", url]);
       return probes[url] ?? null;
     },
+    removeAccount: async () => {},
+    removeServer: async () => {},
+    checkHealth: async (...args) => {
+      calls.push(["checkHealth", ...args]);
+      return { status: "unknown" };
+    },
+    replaceToken: async () => ({ error: "Unexpected reconnect" }),
     addServer: async (slug, name, url, auth) => {
       calls.push(["addServer", slug, name, url, auth]);
-      integrations.push({ slug, name, description: "", kind: "mcp" });
+      integrations.push({ slug, name, description: "", kind: "mcp", displayUrl: url });
     },
     addAccount: async (integration, name, redirectUri) => {
       calls.push(["addAccount", integration, name, redirectUri]);
@@ -34,8 +43,22 @@ function setup(probes: Record<string, OAuthProbe | null> = {}) {
     completeAccount: async () => ({ error: "not in tests" }),
     resume: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
   };
-  const chitti = { executor, logins: null, kriyanAuth: null } as unknown as Chitti;
-  return { chitti, calls };
+  const chitti = {
+    executor,
+    log,
+    logins: null,
+    kriyanAuth: null,
+    githubTokens: {
+      save: async () => {},
+      remove: () => {},
+      read: async () => null,
+    },
+    githubIdentity: async () => null,
+    dispatch: () => {
+      throw new Error("Unexpected command");
+    },
+  };
+  return { chitti, calls, log };
 }
 
 test("Connect on an app Executor doesn't have yet adds its MCP server, then opens the app's own sign-in", async () => {
@@ -75,19 +98,17 @@ test("GitHub connects with a pasted token and never adds the server without one"
 });
 
 test("a pasted MCP address connects when the server lets Chitti register itself, and is refused when it doesn't", async () => {
-  const signIn: OAuthProbe = {
-    authorizationUrl: "https://acme.dev/authorize",
-    tokenUrl: "https://acme.dev/token",
-    registrationEndpoint: "https://acme.dev/register",
-  };
-  const { chitti, calls } = setup({ "https://mcp.acme.dev/mcp": signIn });
-  expect(await addServer(chitti, { url: "https://mcp.acme.dev/mcp" }, ORIGIN)).toEqual({
+  const { chitti, calls } = setup({
+    "https://mcp.acme.dev/mcp": { name: "Acme", signIn: "oauth" },
+    "https://mcp.closed.dev/mcp": { name: "Closed", signIn: "token" },
+  });
+  expect(await addServer(chitti, { url: "https://mcp.acme.dev/mcp", auth: "oauth" }, ORIGIN)).toEqual({
     url: "https://signin.example/acme",
   });
-  expect(await addServer(chitti, { url: "https://mcp.closed.dev/mcp" }, ORIGIN)).toEqual({
-    error: "That server doesn't let apps sign in on their own. Add it in Executor with a token or an OAuth app.",
+  expect(await addServer(chitti, { url: "https://mcp.closed.dev/mcp", auth: "oauth" }, ORIGIN)).toEqual({
+    error: "That server doesn't let apps sign in on their own. Add it with a token.",
   });
-  expect(await addServer(chitti, { url: "https://mcp.stripe.com" }, ORIGIN)).toEqual({
+  expect(await addServer(chitti, { url: "https://mcp.stripe.com", auth: "oauth" }, ORIGIN)).toEqual({
     url: "https://signin.example/stripe",
   });
   expect(calls).toEqual([
@@ -98,7 +119,25 @@ test("a pasted MCP address connects when the server lets Chitti register itself,
     ["addServer", "stripe", "Stripe", "https://mcp.stripe.com", "oauth"],
     ["addAccount", "stripe", "main", CALLBACK],
   ]);
-  expect(await addServer(chitti, { url: "http://mcp.acme.dev/mcp" }, ORIGIN)).toEqual({
+  expect(await addServer(chitti, { url: "http://mcp.acme.dev/mcp", auth: "oauth" }, ORIGIN)).toEqual({
     error: "Paste the server's https address, like https://mcp.example.com/mcp.",
   });
+});
+
+test("a health event appears immediately while Connections reuses its Executor checks", async () => {
+  const { chitti, calls, log } = setup({}, [
+    { owner: "org", name: "school", integration: "gmail", identityLabel: "student@example.test", lastHealth: null },
+  ]);
+  const accounts = async () => (await connectionsView(chitti)).apps.find((app) => app.key === "gmail")?.accounts;
+  const account = { name: "school", identity: "student@example.test", signIn: "oauth" } as const;
+  try {
+    expect(await accounts()).toEqual([{ ...account, health: "working", problem: null, checkedAt: null }]);
+    const at = Date.parse("2026-12-06T17:00:00Z");
+    const problem = "Gmail stopped accepting the sign-in on Dec 6";
+    log.append({ type: "account.health", app: "gmail", account: "school", record: { health: "signin", problem, at } });
+    expect(await accounts()).toEqual([{ ...account, health: "signin", problem, checkedAt: at }]);
+    expect(calls).toEqual([["checkHealth", "gmail", "school", 6 * 3600_000]]);
+  } finally {
+    log.close();
+  }
 });

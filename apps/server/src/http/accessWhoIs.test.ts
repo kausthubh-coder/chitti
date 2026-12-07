@@ -1089,6 +1089,8 @@ test("API writes reject foreign origins and unmarked uploads or non-JSON bodies 
       "/api/bots/infra/files?name=fixture.txt",
       "/api/connections/accounts",
       "/api/connections/servers",
+      "/api/connections/probe",
+      "/api/connections/accounts/vercel/main/check",
       "/api/tidy",
       "/api/kriyan/connect",
     ]) {
@@ -1150,23 +1152,30 @@ test("the web Composer upload and bodyless call-connected POST pass the write gu
   expect(await connected.json()).toEqual({ ok: false });
 });
 
-test("public OAuth callbacks consume authenticated state once and redirect without the device cookie", async () => {
+test("public OAuth reconnects an existing account and consumes state once without the device cookie", async () => {
   const home = mkdtempSync(join(tmpdir(), "chitti-callback-"));
   running.push(() => rmSync(home, { recursive: true, force: true }));
   const completed: [string, string][] = [];
-  const redirects: string[] = [];
+  const starts: [string, string, string][] = [];
   const integrations = [{ slug: "vercel", name: "Vercel", description: "", kind: "mcp" as const }];
   const executor: Executor = {
     consoleUrl: null,
     integrations: async () => integrations,
-    connections: async () => [],
+    connections: async () => [
+      { owner: "org", integration: "vercel", name: "main", identityLabel: null, lastHealth: null },
+    ],
     tools: async () => [],
     call: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
+    removeAccount: async () => {},
+    removeServer: async () => {},
+    checkHealth: async () => ({ status: "unknown" }),
+    probeServer: async () => null,
+    replaceToken: async () => ({ error: "Unexpected reconnect" }),
     probe: async () => null,
     addServer: async () => {},
     addToken: async () => ({ connected: true }),
-    addAccount: async (_integration, _name, redirect) => {
-      redirects.push(redirect);
+    addAccount: async (integration, name, redirect) => {
+      starts.push([integration, name, redirect]);
       return { url: `https://account.example.test/authorize?state=${crypto.randomUUID()}` };
     },
     completeAccount: async (state, code) => {
@@ -1206,7 +1215,7 @@ test("public OAuth callbacks consume authenticated state once and redirect witho
   const { origin: _origin, ...ingress } = app.headers;
   ingress["sec-fetch-site"] = "cross-site";
   const connect = async (start: string) => {
-    const response = await app.write(start, { app: "vercel", name: "main" }, headers);
+    const response = await app.write(start, { app: "vercel", name: "main", reconnect: true }, headers);
     expect(response.status).toBe(200);
     return new URL((await response.json()).url).searchParams.get("state")!;
   };
@@ -1231,7 +1240,16 @@ test("public OAuth callbacks consume authenticated state once and redirect witho
     expect((await callback(path, issued)).status).toBe(403);
   }
   expect(completed.map(([, code]) => code)).toEqual(["fixture-code"]);
-  expect(redirects).toEqual([`${origin}/api/connections/callback`]);
+  expect(
+    app.chitti.log
+      .since(0)
+      .flatMap((event) =>
+        event.type === "account.health"
+          ? [{ app: event.app, account: event.account, health: event.record.health, problem: event.record.problem }]
+          : [],
+      ),
+  ).toEqual([{ app: "vercel", account: "main", health: "working", problem: null }]);
+  expect(starts).toEqual([["vercel", "main", `${origin}/api/connections/callback`]]);
   expect(exchanged).toEqual(["fixture-code"]);
   const late = await connect("/api/connections/accounts");
   setSystemTime(new Date(Date.now() + 600_001));
@@ -1247,7 +1265,11 @@ test("public OAuth callbacks consume authenticated state once and redirect witho
 
   const access = await boot({ integrations: { executor } });
   const withDevice = await access.publicHeaders();
-  const started = await access.write("/api/connections/accounts", { app: "vercel", name: "main" }, withDevice);
+  const started = await access.write(
+    "/api/connections/accounts",
+    { app: "vercel", name: "main", reconnect: true },
+    withDevice,
+  );
   expect(started.status).toBe(200);
   const state = new URL((await started.json()).url).searchParams.get("state")!;
   const path = `/api/connections/callback?${new URLSearchParams({ state, code: "fixture-code" })}`;
