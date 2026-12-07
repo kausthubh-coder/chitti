@@ -406,7 +406,11 @@ export const CardWaiter = z.discriminatedUnion("kind", [
     turnId: z.string().nullable(),
   }),
   z.object({ kind: z.literal("message") }),
-  z.object({ kind: z.literal("routine-webhook"), request: RoutineWebhookApproval }),
+  z.object({
+    kind: z.literal("routine-webhook"),
+    target: z.object({ botId: z.string(), createdSeq: z.number().optional() }).optional(),
+    request: RoutineWebhookApproval,
+  }),
   z.object({ kind: z.literal("phone"), requestId: z.string(), actionKey: z.string().optional() }),
   z.object({ kind: z.literal("none") }),
 ]);
@@ -456,7 +460,11 @@ export const ApprovalRecord = z.object({
 });
 export type ApprovalRecord = z.infer<typeof ApprovalRecord>;
 
-export const ApprovalHistory = z.object({ records: z.array(ApprovalRecord), next: z.number().int().nullable() });
+export const ApprovalHistory = z.object({
+  records: z.array(ApprovalRecord),
+  next: z.number().int().nullable(),
+  weekly: z.object({ approved: z.number().int().nonnegative(), denied: z.number().int().nonnegative() }).optional(),
+});
 export type ApprovalHistory = z.infer<typeof ApprovalHistory>;
 
 export type CardState = {
@@ -715,7 +723,7 @@ export const WebhookTrigger = z.object({
   id: z.uuid(),
   provider: WebhookProvider,
   github: GitHubHook.optional(),
-  provisioning: z.literal(true).optional(),
+  provisioning: z.union([z.literal(true), GitHubHook.omit({ hookId: true })]).optional(),
 });
 export const WebhookSetup = z.object({ provider: WebhookProvider });
 export const WebhookDetails = z.object({ url: z.url(), secret: z.string() });

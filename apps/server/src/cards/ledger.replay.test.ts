@@ -451,7 +451,7 @@ test("RetryReleasesTurn: a rejected answer releases leases, lets later chat thro
   ]);
 });
 
-test("AnswerReachesWaiter: Astra continues an answer after Claude accepts it and stops", async () => {
+test("HandlesAnswerOnce: an accepted answer stays consumed when Claude fails", async () => {
   const claude = new RejectAnswer("claude", true);
   const codex = new FakeHarness("codex", 5, 0);
   const astra = spyOn(codex, "run");
@@ -459,14 +459,11 @@ test("AnswerReachesWaiter: Astra continues an answer after Claude accepts it and
   post(app, "fallback", question);
   pick(app, "fallback");
   await idle(app);
-  expect(claude.answers).toHaveLength(1);
-  expect(codex.heard.filter((text) => text.includes("picked B: Second."))).toEqual([
-    expect.stringContaining("Claude stopped during this request."),
-  ]);
-  expect(astra.mock.calls.map(([request]) => [request.model, request.answerId])).toEqual([
-    ["gpt-6-astra", "card:fallback"],
-  ]);
-  expect(app.log.state().bots.school!.items).not.toContainEqual(expect.objectContaining({ kind: "error" }));
+  expect(claude.answers.map((answer) => answer.answerId)).toEqual(["card:fallback"]);
+  expect(astra).not.toHaveBeenCalled();
+  expect(app.log.state().bots.school!.items).toContainEqual(
+    expect.objectContaining({ kind: "error", text: expect.stringContaining("received your card answer") }),
+  );
   expect(app.log.state().bots.school!.queue).toBeUndefined();
 });
 

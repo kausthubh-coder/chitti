@@ -1,6 +1,6 @@
 import { toolFor } from "@chitti/core/cards.logic";
 import { cardProblem, hasFields } from "@chitti/core/dynamicCard.logic";
-import { type Card, type CardAnswer, DynamicCard } from "@chitti/core/protocol";
+import { type Card, type CardAnswer, type CardWaiter, DynamicCard } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
@@ -82,6 +82,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
     signal: AbortSignal,
     until: Until | null = null,
     id = newId(),
+    waiter?: Extract<CardWaiter, { kind: "routine-webhook" }>,
   ): Promise<CardAnswer | null> {
     if (signal.aborted || !log.state().bots[botId]) return null;
     const at = Date.now();
@@ -129,7 +130,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         botId,
         id,
         card,
-        { kind: "tool", tool: toolFor(card), turnId: log.state().bots[botId]?.turn?.id ?? null },
+        waiter ?? { kind: "tool", tool: toolFor(card), turnId: log.state().bots[botId]?.turn?.id ?? null },
         at,
       );
     });

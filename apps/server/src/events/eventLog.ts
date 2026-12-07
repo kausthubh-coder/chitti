@@ -13,6 +13,7 @@ export type EventLog = ReturnType<typeof openEventLog>;
 
 type Row = { seq: number; at: number; payload: string };
 type ApprovalRow = Omit<ApprovalRecord, "card" | "together"> & { card: string; together: number | null };
+const WEEK = 7 * 24 * 60 * 60_000;
 
 export function openEventLog(path: string, now: () => number = Date.now) {
   const db = new Database(path, { create: true, strict: true });
@@ -32,6 +33,8 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     ON events(bot_id, json_extract(payload, '$.item.id'))
     WHERE type = 'item.added' AND json_extract(payload, '$.item.card.type') = 'approval'`);
   db.run(`CREATE INDEX IF NOT EXISTS card_closes ON events(seq)
+    WHERE type IN ('card.closed', 'card.answered')`);
+  db.run(`CREATE INDEX IF NOT EXISTS card_close_times ON events(at)
     WHERE type IN ('card.closed', 'card.answered')`);
   db.run(`CREATE INDEX IF NOT EXISTS webhook_deliveries
     ON events(json_extract(payload, '$.webhookId'), json_extract(payload, '$.deliveryHash'))
@@ -119,7 +122,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   const itemSeq = db.prepare<{ seq: number }, [string, string]>(
     "SELECT seq FROM events WHERE bot_id = ? AND type = 'item.added' AND json_extract(payload, '$.item.id') = ? ORDER BY seq DESC LIMIT 1",
   );
-  const approvalHistory = db.prepare<ApprovalRow, [number, number]>(`
+  const approvalDecisions = `
     SELECT closed.seq, closed.bot_id AS botId, json_extract(closed.payload, '$.itemId') AS itemId,
       json_extract(posted.payload, '$.item.card') AS card,
       json_extract(posted.payload, '$.item.at') AS askedAt, closed.at AS decidedAt,
@@ -139,12 +142,19 @@ export function openEventLog(path: string, now: () => number = Date.now) {
         AND seq > created.seq AND seq < closed.seq
       ORDER BY seq DESC LIMIT 1
     )
-    WHERE closed.seq < ? AND closed.type IN ('card.closed', 'card.answered') AND (
+    WHERE closed.type IN ('card.closed', 'card.answered') AND (
       (closed.type = 'card.closed' AND json_extract(closed.payload, '$.close.status') = 'answered'
         AND json_extract(closed.payload, '$.close.answer.type') IN ('approve', 'decline'))
       OR (closed.type = 'card.answered' AND json_extract(closed.payload, '$.answer.type') IN ('approve', 'decline'))
     )
-    ORDER BY closed.seq DESC LIMIT ?
+  `;
+  const approvalHistory = db.prepare<ApprovalRow, [number, number]>(`
+    SELECT * FROM (${approvalDecisions}) WHERE seq < ? ORDER BY seq DESC LIMIT ?
+  `);
+  const weeklyApprovals = db.prepare<NonNullable<ApprovalHistory["weekly"]>, [number]>(`
+    SELECT COUNT(*) FILTER (WHERE result = 'approved') AS approved,
+      COUNT(*) FILTER (WHERE result = 'denied') AS denied
+    FROM (${approvalDecisions}) WHERE decidedAt > ?
   `);
 
   db.run("CREATE TABLE IF NOT EXISTS notice_ledger (slot INTEGER PRIMARY KEY CHECK (slot = 1), id TEXT NOT NULL)");
@@ -223,7 +233,11 @@ export function openEventLog(path: string, now: () => number = Date.now) {
         card: JSON.parse(card) as ApprovalCard,
         ...(together === null ? {} : { together }),
       }));
-      return { records, next: rows.length > limit ? (records.at(-1)?.seq ?? null) : null };
+      return {
+        records,
+        next: rows.length > limit ? (records.at(-1)?.seq ?? null) : null,
+        ...(before === undefined ? { weekly: weeklyApprovals.get(now() - WEEK)! } : {}),
+      };
     },
     ofTypes: (types: EventBody["type"][], fromAt: number) => byTypeSince.all(JSON.stringify(types), fromAt).map(decode),
     webhookSeen: (id: string, delivery: string, body: string) =>

@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { GitHubLogin, GitHubRepo, PullRequestAction, type Signal, type WebhookProvider } from "@chitti/core/protocol";
+import { githubWebhookTarget } from "@chitti/core/signals.logic";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import type { KeySource } from "../logins/passkeys.ts";
@@ -141,7 +142,8 @@ export function createWebhooks(log: EventLog, signals: Signals, key: KeySource) 
       if (!github) hmac.update(`${timestamp}.`);
       const expected = hmac.update(body).digest();
       const valid = timingSafeEqual(expected, Buffer.from(signature.slice(7), "hex"));
-      if (!valid || !routine || log.state().routines[routine.id]?.webhook?.id !== id) return refused();
+      const webhook = routine && log.state().routines[routine.id]?.webhook;
+      if (!valid || !routine || webhook?.id !== id || webhook.provisioning === true) return refused();
 
       const now = Date.now();
       if (!github && Math.abs(Math.floor(now / 1000) - Number(timestamp)) > TIMESTAMP_WINDOW_SECONDS) return refused();
@@ -162,7 +164,7 @@ export function createWebhooks(log: EventLog, signals: Signals, key: KeySource) 
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) return refused();
       const metadata = githubMetadata(event, payload);
       if (github && (event === "ping" ? !pingDelivery.safeParse(payload).success : !metadata)) return refused();
-      const managed = routine.webhook?.github;
+      const managed = githubWebhookTarget(webhook);
       if (
         managed &&
         metadata &&
