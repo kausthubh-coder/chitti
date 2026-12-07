@@ -1,5 +1,5 @@
 import { type ChittiClient, type ClientSocket, createClient } from "@chitti/core/client";
-import { noticeData } from "@chitti/core/protocol";
+import { noticeData, type RestView } from "@chitti/core/protocol";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
@@ -138,42 +138,67 @@ export function useNow(everyMs = 30_000) {
   return now;
 }
 
-let apiVersion = 0;
-const apiListeners = new Set<() => void>();
+const restViews: Partial<Record<string, RestView>> = {
+  "/api/approvals": "approvals",
+  "/api/connections": "connections",
+  "/api/sign-ins": "signIns",
+  "/api/usage": "usage",
+  "/api/devices": "devices",
+};
 
-export function refreshApi() {
-  apiVersion++;
-  for (const l of apiListeners) l();
+async function readJson<T>(request: (path: string) => Promise<Response>, path: string): Promise<T | null> {
+  const response = await request(path);
+  return response.ok ? (response.json() as Promise<T>) : null;
 }
 
-export function useApi<T>(path: string, everyMs = 30_000) {
-  const [data, setData] = useState<T | null>(null);
-  useClient();
+export function useApiResult<T>(
+  path: string,
+  everyMs = 30_000,
+  load: (request: (path: string) => Promise<Response>, path: string) => Promise<T | null> = readJson,
+) {
+  const client = useClient();
   const base = getServer();
-  const version = useSyncExternalStore(
-    (n) => {
-      apiListeners.add(n);
-      return () => apiListeners.delete(n);
-    },
-    () => apiVersion,
-  );
+  const view = restViews[path];
+  const version = useSyncExternalStore(client.subscribe, () => {
+    if (!view) return 0;
+    const { views, hasState } = client.getSnapshot();
+    return hasState ? views[view] + 1 : 0;
+  });
+  const [result, setResult] = useState<{ base: string; value: T | null } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
     void version;
-    let alive = true;
-    const load = () =>
-      fetchFrom(base, path)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: T) => alive && setData(d))
-        .catch(() => {});
+    void attempt;
     if (!base) return;
-    load();
-    const t = setInterval(load, everyMs);
-    return () => {
-      alive = false;
-      clearInterval(t);
+    const request = new AbortController();
+    const refresh = () => {
+      setLoading(true);
+      setFailed(false);
+      return load((url) => fetchFrom(base, url, { signal: request.signal }), path)
+        .then((value) => {
+          if (!request.signal.aborted) setResult({ base, value });
+        })
+        .catch(() => {
+          if (!request.signal.aborted) setFailed(true);
+        })
+        .finally(() => {
+          if (!request.signal.aborted) setLoading(false);
+        });
     };
-  }, [path, everyMs, base, version]);
-  return data;
+    void refresh();
+    const timer = view ? undefined : setInterval(refresh, everyMs);
+    return () => {
+      request.abort();
+      clearInterval(timer);
+    };
+  }, [path, everyMs, base, view, version, load, attempt]);
+  return { data: result?.base === base ? result.value : null, failed, loading, retry: () => setAttempt((n) => n + 1) };
+}
+
+export function useApi<T>(path: string, everyMs?: number) {
+  return useApiResult<T>(path, everyMs).data;
 }
 
 export async function postPrivate(path: string, body: unknown, failed: string): Promise<string | null> {

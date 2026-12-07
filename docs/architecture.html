@@ -1079,6 +1079,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h3 id="s16-2"><span class="n">16.2</span>Card alerts and live status</h3>
 <p>The Mac reads the open cards in the ledger and decides each notice's key, log seq and operation. It skips the initial card alert and the hour reminder when that chat is visible. Live status still shows who needs you.</p>
 <p>FCM and the socket carry the same numbered notice. Android remembers the newest seq for each key in that server ledger across app restarts. A close cancels a card even if it arrives before the show or reminder. A swipe also keeps the alert and its reminder off the phone.</p>
+<p>The app socket names the REST views that changed. An open screen fetches its view again, and reconnects refresh every open view. Approval history keeps the number of rows the user opened. Usage writes emit at most one update every five seconds, and the clients move the reset clock locally.</p>
 <p>On hello, the socket sends the current cards and live status with the current log seq. Android applies the sync silently and removes anything closed by that seq. An older live update cannot restore a stale status.</p>
 <p class="meta"><code>NoticeOutbox.tla</code> checks <code>ClosedAlertNeverShows</code>, <code>LiveShowsNow</code>, <code>OneBuzzPerAlert</code>, <code>NoBuzzWhileWatching</code> and <code>SwipedStaysGone</code>.</p>
 <p class="change"><b>Change it:</b> <code>packages/core/src/notices.logic.ts</code>, <code>push/push.ts</code> and Android's <code>ChittiInbox.kt</code>.</p>

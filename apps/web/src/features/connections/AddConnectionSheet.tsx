@@ -6,14 +6,7 @@ import { createPortal } from "react-dom";
 import { Brand } from "../../ui/Brand";
 import { Bubble, Pane } from "../../ui/bubbles";
 import { BotPicker, HealthPill, TokenField } from "./AccountsSection";
-import {
-  addAccount,
-  addServerWith,
-  type ConnectResult,
-  probeServer,
-  refreshConnections,
-  signInTab,
-} from "./useConnections";
+import { addAccount, addServerWith, type ConnectResult, probeServer, signInTab } from "./useConnections";
 
 type Target = { kind: "app"; app: ConnectionApp } | { kind: "server"; url: string; probe: ServerProbe };
 type Step =
@@ -197,7 +190,6 @@ function FormStep({
     setBusy(false);
     setToken("");
     if (result.connected) {
-      refreshConnections();
       onConnected(alias);
     } else if (result.url) onStarted(alias);
     else setError(result.error ?? "That didn't work. Try again.");
@@ -331,11 +323,6 @@ export function AddConnectionSheet({ view, onClose }: { view: ConnectionsView | 
     const account = apps.find((a) => a.key === key)?.accounts.find((a) => a.name === step.account);
     if (account?.health === "working") setStep({ name: "done", key, account: step.account });
   }, [apps, step]);
-  useEffect(() => {
-    if (step.name !== "waiting") return;
-    const t = setInterval(refreshConnections, 4_000);
-    return () => clearInterval(t);
-  }, [step.name]);
   const doneApp = step.name === "done" ? apps.find((a) => a.key === step.key) : undefined;
   const title =
     step.name === "pick"

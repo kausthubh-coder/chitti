@@ -33,7 +33,7 @@ import {
   useConnectionsView,
 } from "../../features/connections/connectionsApi";
 import { feel } from "../../lib/haptics";
-import { getClient, refreshApi, useChitti } from "../../lib/store";
+import { getClient, useChitti } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
@@ -57,7 +57,6 @@ function NewToken({ row, onDone }: { row: AccountRow; onDone: () => void }) {
     setBusy(false);
     setToken("");
     if (result.connected) {
-      refreshApi();
       onDone();
     } else setError(result.error ?? "That didn't work. Try again.");
   };
@@ -117,13 +116,11 @@ function AccountDetail({
     const result = await checkAccount(app.key, account.name);
     setChecking(false);
     if ("error" in result) setNote(result.error);
-    refreshApi();
   };
   const remove = async () => {
     const failed = await removeAccount(app.key, account.name);
     setConfirming(false);
     if (failed) setNote(failed);
-    else refreshApi();
   };
   return (
     <View style={{ paddingHorizontal: 16, paddingBottom: 14, backgroundColor: c.hover, gap: 4 }}>

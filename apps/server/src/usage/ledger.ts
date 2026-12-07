@@ -8,7 +8,7 @@ export type Ledger = ReturnType<typeof openLedger>;
 
 type Row = { rowid: number; at: number; used_percent: number; resets_at: number | null; last_seen: number | null };
 
-export function openLedger(path: string) {
+export function openLedger(path: string, changed?: () => void) {
   const db = new Database(path, { create: true, strict: true });
   db.run("PRAGMA journal_mode = WAL");
   db.run(`CREATE TABLE IF NOT EXISTS samples (
@@ -76,6 +76,7 @@ export function openLedger(path: string) {
     },
     saveAvailability(harness: HarnessName, limits: Limits | null, until: number | null) {
       writeAvailability.run(harness, limits ? JSON.stringify(limits) : null, until);
+      changed?.();
     },
     record(limits: Limits) {
       for (const w of limits.windows) {
@@ -86,6 +87,7 @@ export function openLedger(path: string) {
         }
         insert.run(limits.at, limits.harness, w.id, w.label, w.usedPercent, w.resetsAt, limits.at);
       }
+      if (limits.windows.length) changed?.();
     },
     samples(harness: HarnessName, window: string, from = 0): Sample[] {
       return since
@@ -94,6 +96,7 @@ export function openLedger(path: string) {
     },
     addTimings(report: TimingReport, route: TimingRoute, now = Date.now()) {
       addTimings(report, route, now);
+      changed?.();
     },
     timings: (now: number) => summarizeTimings(recentTimings.all(now - 7 * DAY_MS, now), now),
     close: () => db.close(),

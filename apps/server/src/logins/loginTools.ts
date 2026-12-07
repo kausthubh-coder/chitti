@@ -83,6 +83,7 @@ export function loginTools(deps: {
   browserHealth?: ScreenTools["browserHealth"];
   vault: Vault;
   passkeys: PasskeyStore;
+  loginSaved?: () => void;
   log: EventLog;
   cards: Cards;
   answer: (botId: string, itemId: string, answer: CardAnswer) => void;
@@ -441,6 +442,7 @@ export function loginTools(deps: {
         const saved = await deps.vault.save(task.host, input);
         if (saved.created) {
           result = "saved";
+          deps.loginSaved?.();
           deps.log.append({
             type: "rule.set",
             app: `login:${saved.id}`,

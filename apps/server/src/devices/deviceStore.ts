@@ -7,6 +7,7 @@ const CODE_MS = 10 * 60_000;
 const ATTEMPTS_PER_CODE = 8;
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const SESSION_MS = SESSION_SECONDS * 1_000;
+const DEVICE_ACTIVITY_MS = 60_000;
 const COOKIE = "__Host-chitti_device";
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
@@ -80,8 +81,9 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
   );
   const enrollmentAttempts = new Map<string, { count: number; expiresAt: number }>();
   const updateSession = db.query("UPDATE device_sessions SET expiresAt = ? WHERE hash = ?");
-  const missing = { deviceId: null, expiresAt: 0, cookie: null, removed: false };
+  const missing = { deviceId: null, expiresAt: 0, cookie: null, removed: false, activityChanged: false };
   const updateLastUsed = db.query("UPDATE devices SET lastUsedAt = ? WHERE id = ?");
+  const recordActivity = db.query("UPDATE devices SET lastUsedAt = ? WHERE id = ? AND lastUsedAt <= ?");
   const insertSession = db.query("INSERT INTO device_sessions (hash, deviceId, expiresAt) VALUES (?, ?, ?)");
   const expireSessions = db.query("DELETE FROM device_sessions WHERE expiresAt <= ?");
 
@@ -212,34 +214,47 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
         .run(newCounter, at, device.id, rpId, device.counter);
       return changes ? startSession(device.id, at).token : null;
     }).immediate,
-    session: db.transaction((cookie: string, nativeToken: string | null, email: string | null) => {
-      const kind: DeviceKind = nativeToken === null ? "web" : "android";
-      const token = nativeToken ?? /(?:^|;\s*)__Host-chitti_device=([A-Za-z0-9_-]{43})(?:;|$)/.exec(cookie)?.[1];
-      if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return missing;
-      const hash = digest(token);
-      const at = now();
-      const session = db
-        .query<
-          { deviceId: string; expiresAt: number; removedAt: number | null },
-          [string, string, string | null, string | null, DeviceKind]
-        >(
-          `SELECT s.deviceId, s.expiresAt, d.removedAt FROM device_sessions s JOIN devices d ON d.id = s.deviceId
+    session: db.transaction(
+      (cookie: string, nativeToken: string | null, email: string | null, trackActivity = true) => {
+        const kind: DeviceKind = nativeToken === null ? "web" : "android";
+        const token = nativeToken ?? /(?:^|;\s*)__Host-chitti_device=([A-Za-z0-9_-]{43})(?:;|$)/.exec(cookie)?.[1];
+        if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return missing;
+        const hash = digest(token);
+        const at = now();
+        const session = db
+          .query<
+            { deviceId: string; expiresAt: number; removedAt: number | null },
+            [string, string, string | null, string | null, DeviceKind]
+          >(
+            `SELECT s.deviceId, s.expiresAt, d.removedAt FROM device_sessions s JOIN devices d ON d.id = s.deviceId
            WHERE s.hash = ? AND d.rp = ? AND (? IS NULL OR d.email = ?) AND d.kind = ?`,
-        )
-        .get(hash, rpId, email, email, kind);
-      if (!session) return missing;
-      if (session.removedAt !== null) return { ...missing, removed: true };
-      if (session.expiresAt <= at) return missing;
-      const expiresAt = at + SESSION_MS;
-      updateSession.run(expiresAt, hash);
-      updateLastUsed.run(at, session.deviceId);
-      return {
-        deviceId: session.deviceId,
-        expiresAt,
-        cookie: kind === "web" ? deviceCookie(token) : null,
-        removed: false,
-      };
-    }),
+          )
+          .get(hash, rpId, email, email, kind);
+        if (!session) return missing;
+        if (session.removedAt !== null) return { ...missing, removed: true };
+        if (session.expiresAt <= at) return missing;
+        const expiresAt = at + SESSION_MS;
+        updateSession.run(expiresAt, hash);
+        const activityChanged =
+          trackActivity && recordActivity.run(at, session.deviceId, at - DEVICE_ACTIVITY_MS).changes > 0;
+        return {
+          activityChanged,
+          deviceId: session.deviceId,
+          expiresAt,
+          cookie: kind === "web" ? deviceCookie(token) : null,
+          removed: false,
+        };
+      },
+    ),
+    rename(id: string, name: string, email?: string) {
+      return (
+        db
+          .query(
+            "UPDATE devices SET name = ? WHERE id = ? AND rp = ? AND removedAt IS NULL AND (? IS NULL OR email = ?)",
+          )
+          .run(name, id, rpId, email ?? null, email ?? null).changes > 0
+      );
+    },
     remove: db.transaction((id: string, email?: string) => {
       const at = now();
       const removed = db

@@ -4,6 +4,7 @@ import { loadConfig } from "./config.ts";
 import { executorFromSecrets } from "./connections/executor.ts";
 import { watchAccounts } from "./connections/health.ts";
 import { labExecutor } from "./connections/labExecutor.ts";
+import { invalidateConnections } from "./connections/view.ts";
 import { openDeviceStore } from "./devices/deviceStore.ts";
 import { askClaude, ClaudeHarness } from "./harness/claude/claudeHarness.ts";
 import { CodexHarness } from "./harness/codex/codexHarness.ts";
@@ -83,7 +84,15 @@ const sampleLimits = () => chitti.runner.refreshLimits().catch(() => {});
 sampleLimits();
 const sampler = setInterval(sampleLimits, 120_000);
 const t3Poller = setInterval(() => chitti.t3?.poll(), 60_000);
-const stopAccountWatch = executor ? watchAccounts(chitti.log, executor, () => crypto.randomUUID(), report) : () => {};
+const stopAccountWatch = executor
+  ? watchAccounts(
+      chitti.log,
+      executor,
+      () => crypto.randomUUID(),
+      report,
+      () => invalidateConnections(chitti.connectionServices),
+    )
+  : () => {};
 const scheduler = createScheduler({
   log: chitti.log,
   home: config.home,

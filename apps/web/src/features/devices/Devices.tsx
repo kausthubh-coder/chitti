@@ -4,6 +4,7 @@ import { Monitor, Plus, Smartphone } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { client, useChitti, useNow } from "../../lib/store";
+import { useRestView } from "../../lib/useRestView";
 import "./devices.css";
 import { countdownLabel } from "@chitti/core/enrollment.logic";
 import { type DeviceRow, deviceRows, usedLabel } from "./devices.logic";
@@ -16,32 +17,17 @@ const addedLabel = (at: number) =>
 type Enrollment = z.infer<typeof DeviceEnrollmentCode> & { qr: string };
 type Loaded = z.infer<typeof WebDevicesResponse> & { publicLink: boolean };
 
-function useEnrolledDevices() {
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    if (attempt < 0) return;
-    const request = new AbortController();
-    setFailed(false);
-    fetch("/api/devices", { signal: request.signal, cache: "no-store" })
-      .then(async (response) => {
-        if (response.status === 404) return setLoaded({ canEnroll: false, devices: [], publicLink: false });
-        if (!response.ok) throw new Error();
-        setLoaded({ ...WebDevicesResponse.parse(await response.json()), publicLink: true });
-      })
-      .catch(() => {
-        if (!request.signal.aborted) setFailed(true);
-      });
-    return () => request.abort();
-  }, [attempt]);
-  return { loaded, setLoaded, failed, retry: () => setAttempt((n) => n + 1) };
+async function loadDevices(request: (path: string) => Promise<Response>, path: string): Promise<Loaded> {
+  const response = await request(path);
+  if (response.status === 404) return { canEnroll: false, devices: [], publicLink: false };
+  if (!response.ok) throw new Error();
+  return { ...WebDevicesResponse.parse(await response.json()), publicLink: true };
 }
 
 export function Devices() {
   const { state } = useChitti();
   const now = useNow();
-  const { loaded, setLoaded, failed, retry } = useEnrolledDevices();
+  const { data: loaded, failed, retry } = useRestView("devices", "/api/devices", loadDevices);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -54,7 +40,6 @@ export function Devices() {
     try {
       if (row.enrolled) {
         await deviceRequest(`/api/devices/${row.id}`, "DELETE");
-        setLoaded((current) => current && { ...current, devices: current.devices.filter(({ id }) => id !== row.id) });
       }
       if (state.devices[row.id]) client.send({ type: "device.remove", deviceId: row.id });
       setConfirming(null);

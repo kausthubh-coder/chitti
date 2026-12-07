@@ -14,7 +14,7 @@ import { router } from "expo-router";
 import { KeyRound, Plus } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
-import { getClient, postPrivate, refreshApi, useApi, useChitti, useNow } from "../lib/store";
+import { getClient, postPrivate, useApi, useChitti, useNow } from "../lib/store";
 import { TYPE, useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
 import { Brand } from "../ui/Brand";
@@ -151,7 +151,6 @@ function SessionDetail({ session }: { session: SignIns["sessions"][number] }) {
     );
     setBusy(null);
     if (failed) setError(failed);
-    else refreshApi();
   };
   return (
     <>
@@ -201,7 +200,6 @@ function PasskeyDetail({ site, passkeys }: { site: string; passkeys: SignIns["pa
     );
     setBusy(null);
     if (failed) setError(failed);
-    else refreshApi();
   };
   return (
     <>

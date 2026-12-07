@@ -108,6 +108,10 @@ export function createBrowsers(opts: {
       await adopted;
       return entries.get(botId)?.chrome ?? null;
     },
+    async activeBots() {
+      await adopted;
+      return [...entries.keys()];
+    },
     async cookies(botId: string) {
       await adopted;
       const chrome = entries.get(botId)?.chrome;

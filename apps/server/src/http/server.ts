@@ -26,6 +26,7 @@ import {
   PhoneSignals,
   ProbeServerRequest,
   type Receipt,
+  RenameDeviceRequest,
   SecretSubmission,
   type ServerMessage,
   SignOutRequest,
@@ -123,7 +124,10 @@ export function startHttp(opts: {
   const devices = publicIngress?.devices;
   const auth = devices ? deviceAuth(devices) : null;
   const nativeAuth = devices
-    ? nativeDeviceAuth(devices, (id) => closeDeviceSockets(id, 4401, "Session replaced"))
+    ? nativeDeviceAuth(devices, (id) => {
+        closeDeviceSockets(id, 4401, "Session replaced");
+        chitti.viewsChanged("devices");
+      })
     : null;
   const rateLimit = deviceRateLimit();
   const invalidEnrollmentLimit = deviceRateLimit();
@@ -316,7 +320,10 @@ export function startHttp(opts: {
       const failed = chitti.kriyanAuth
         ? await chitti.kriyanAuth.complete(p.get("state"), p.get("code"), p.get("error"))
         : "kriyan isn't set up here";
-      if (!failed) chitti.signedInElsewhere("/oauth/authorize");
+      if (!failed) {
+        chitti.viewsChanged("connections");
+        chitti.signedInElsewhere("/oauth/authorize");
+      }
       return new Response(
         resultPage(
           failed ? "Not connected" : "Kriyan is connected",
@@ -371,14 +378,23 @@ export function startHttp(opts: {
       }
     }
     const device = /^\/api\/devices\/([0-9a-f-]{36})$/.exec(url.pathname);
-    if (devices && device && req.method === "DELETE") {
+    if (devices && device && (req.method === "DELETE" || req.method === "PATCH")) {
       const form = await privateForm(req, publicSession?.origin);
       if (form instanceof Response) return form;
       const id = device[1]!;
+      if (req.method === "PATCH") {
+        const input = RenameDeviceRequest.safeParse(form);
+        if (!input.success) return Response.json({ error: "Enter a device name." }, { status: 400, headers: NO_STORE });
+        if (!devices.rename(id, input.data.name, publicSession?.email))
+          return new Response(null, { status: 404, headers: NO_STORE });
+        chitti.viewsChanged("devices");
+        return new Response(null, { status: 204, headers: NO_STORE });
+      }
       const removed = devices.remove(id, publicSession?.email);
       if (!removed) return new Response(null, { status: 404, headers: NO_STORE });
       closeDeviceSockets(id);
-      if (removed.kind === "android") unregisterPhone(id);
+      if (removed.kind === "android" && chitti.log.state().devices[id]) unregisterPhone(id);
+      else chitti.viewsChanged("devices");
       return new Response(null, { status: 204, headers: NO_STORE });
     }
     const deviceSession = publicSession ?? privateDevice;
@@ -511,6 +527,7 @@ export function startHttp(opts: {
       if (!input.success)
         return Response.json({ ok: false, error: "Pick a bot and a site." }, { status: 400, headers: NO_STORE });
       const result = await signOut(chitti, input.data);
+      if (result.ok && result.removed) chitti.viewsChanged("signIns");
       return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
     }
     if (url.pathname === "/api/sign-ins/forget-passkey" && req.method === "POST") {
@@ -683,7 +700,8 @@ export function startHttp(opts: {
       );
       return signInRedirect(done, CONNECTIONS_CALLBACK);
     }
-    if (url.pathname === "/api/connections") return Response.json(await connectionsView(chitti.connectionServices));
+    if (url.pathname === "/api/connections")
+      return Response.json(await connectionsView(chitti.connectionServices), { headers: NO_STORE });
     if (url.pathname === CONNECTIONS_CALLBACK && req.method === "GET") {
       const p = url.searchParams;
       const done = await completeAccount(chitti.connectionServices, p.get("state"), p.get("code"), p.get("error"));
@@ -785,7 +803,10 @@ export function startHttp(opts: {
     if (req.headers.has("authorization") || !hasJsonContentType(req))
       return new Response("Forbidden", { status: 403, headers: NO_STORE });
     const form = await readForm(req);
-    return form instanceof Response ? form : nativeAuth!.respond(path, email, form, limit);
+    if (form instanceof Response) return form;
+    const result = nativeAuth!.respond(path, email, form, limit);
+    if (result.ok && path === nativeAuth!.enrollmentPath) chitti.viewsChanged("devices");
+    return result;
   }
 
   return Bun.serve<SocketData>({
@@ -805,6 +826,7 @@ export function startHttp(opts: {
       const publicHost = devices !== undefined && hostname === devices.rpId;
       const asserted = req.headers.has(ACCESS_ASSERTION);
       const nativeToken = req.headers.get(NATIVE_DEVICE_HEADER);
+      const trackDeviceActivity = url.pathname !== "/api/devices" || req.method !== "GET";
       const webhook = req.method === "POST" ? WEBHOOK_PATH.exec(url.pathname) : null;
       if (webhook && (marked || publicHost)) return chitti.webhooks.deliver(req, webhook[1]!);
       if (!marked && !publicHost && !asserted) {
@@ -824,8 +846,9 @@ export function startHttp(opts: {
             return nativeSignIn(req, url.pathname, null, { ip, invalid: (response) => response });
           }
           if (nativeToken === null) return route(req, server, url, identity);
-          const session = devices?.session("", nativeToken, null);
+          const session = devices?.session("", nativeToken, null, trackDeviceActivity);
           if (!session?.deviceId) return rejectedDeviceSession(session?.removed ?? false);
+          if (session.activityChanged) chitti.viewsChanged("devices");
           const expiresAt = Math.min(session.expiresAt, Date.now() + MAX_PUBLIC_SOCKET_MS);
           const response = await route(req, server, url, identity, undefined, {
             deviceId: session.deviceId,
@@ -881,6 +904,7 @@ export function startHttp(opts: {
         if (url.pathname === CONNECTIONS_CALLBACK) {
           await completeAccount(chitti.connectionServices, state, code, error);
         } else if (chitti.kriyanAuth && !(await chitti.kriyanAuth.complete(state, code, error))) {
+          chitti.viewsChanged("connections");
           chitti.signedInElsewhere("/oauth/authorize");
         }
         return new Response(null, {
@@ -905,12 +929,15 @@ export function startHttp(opts: {
         if (nativeRequest) return nativeSignIn(req, url.pathname, email, limit);
         if (!hasJsonContentType(req)) return forbidden();
         const form = await privateForm(req, origin);
-        return form instanceof Response ? form : auth.respond(url.pathname, email, form, limit);
+        if (form instanceof Response) return form;
+        const result = await auth.respond(url.pathname, email, form, limit);
+        if (result.ok && result.headers.has("set-cookie")) chitti.viewsChanged("devices");
+        return result;
       }
       const now = Date.now();
       const authorizationExpiresAt = Math.min(access ? access.exp * 1_000 : Infinity, now + MAX_PUBLIC_SOCKET_MS);
       if (socket && authorizationExpiresAt <= now) return forbidden();
-      const session = devices.session(req.headers.get("cookie") ?? "", nativeToken, email);
+      const session = devices.session(req.headers.get("cookie") ?? "", nativeToken, email, trackDeviceActivity);
       if (!session.deviceId) {
         if (nativeToken !== null) return rejectedDeviceSession(session.removed);
         if (
@@ -929,6 +956,7 @@ export function startHttp(opts: {
         }
         return new Response("Sign in to Chitti.", { status: 401, headers: NO_STORE });
       }
+      if (session.activityChanged) chitti.viewsChanged("devices");
       const response = await route(req, server, url, undefined, {
         deviceId: session.deviceId,
         cookie: session.cookie,

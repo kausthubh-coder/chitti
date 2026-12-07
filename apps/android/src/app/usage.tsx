@@ -1,4 +1,5 @@
 import type { TimingSummary } from "@chitti/core/timings.logic";
+import { usageWindowPace } from "@chitti/core/usage.logic";
 import { View } from "react-native";
 import { WaitTimings } from "../features/usage/WaitTimings";
 import { useApi, useChitti, useNow } from "../lib/store";
@@ -6,7 +7,7 @@ import { useTheme } from "../lib/theme";
 import { Section, T } from "../ui/kit";
 import { Page } from "../ui/Page";
 
-type Window = { id: string; label: string; usedPercent: number; resetsAt: number | null; pace: number | null };
+type Window = { id: string; label: string; usedPercent: number; resetsAt: number | null };
 type View_ = {
   codex: {
     windows: Window[];
@@ -30,6 +31,7 @@ const reset = (at: number | null, now: number) =>
 
 function Track({ name, w, now }: { name: string; w: Window; now: number }) {
   const { c } = useTheme();
+  const pace = usageWindowPace(w.resetsAt, w.label, now);
   return (
     <View style={{ gap: 8 }}>
       <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
@@ -44,11 +46,11 @@ function Track({ name, w, now }: { name: string; w: Window; now: number }) {
         <View
           style={{ width: `${Math.min(100, w.usedPercent)}%`, height: 4, borderRadius: 2, backgroundColor: c.ink }}
         />
-        {w.pace !== null ? (
+        {pace !== null ? (
           <View
             style={{
               position: "absolute",
-              left: `${Math.round(w.pace * 100)}%`,
+              left: `${Math.round(pace * 100)}%`,
               top: -4,
               bottom: -4,
               width: 2,
@@ -66,7 +68,7 @@ export default function Usage() {
   const { c, dark } = useTheme();
   const { state } = useChitti();
   const now = useNow();
-  const v = useApi<View_>("/api/usage", 60_000);
+  const v = useApi<View_>("/api/usage");
   const main = v?.codex.windows[0];
   const share = v?.codex.share;
   const used = main?.usedPercent ?? 0;

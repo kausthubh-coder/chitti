@@ -6,7 +6,7 @@ import type {
   SignInKind,
   VaultLogin,
 } from "@chitti/core/protocol";
-import { useEffect, useState } from "react";
+import { useRestView } from "../../lib/useRestView";
 
 export type { ConnectionsView, ConnectResult, VaultLogin };
 
@@ -73,59 +73,9 @@ export type SignInsView = {
   passkeys: { site: string; rpId: string; credentialId: string }[];
 };
 
-const SIGN_INS_CHANGED = "chitti:sign-ins";
+export const useSignIns = () => useRestView<SignInsView>("signIns", "/api/sign-ins").data;
 
-export const refreshSignIns = () => window.dispatchEvent(new Event(SIGN_INS_CHANGED));
-
-export function useSignIns() {
-  const [view, setView] = useState<SignInsView | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const load = () =>
-      fetch("/api/sign-ins", { cache: "no-store" })
-        .then((r) => r.json())
-        .then((v: SignInsView) => alive && setView(v))
-        .catch(() => {});
-    load();
-    const t = setInterval(load, 30_000);
-    window.addEventListener("focus", load);
-    window.addEventListener(SIGN_INS_CHANGED, load);
-    return () => {
-      alive = false;
-      clearInterval(t);
-      window.removeEventListener("focus", load);
-      window.removeEventListener(SIGN_INS_CHANGED, load);
-    };
-  }, []);
-  return view;
-}
-
-const CHANGED = "chitti:connections";
-
-export const refreshConnections = () => window.dispatchEvent(new Event(CHANGED));
-
-export function useConnections() {
-  const [view, setView] = useState<ConnectionsView | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const load = () =>
-      fetch("/api/connections")
-        .then((r) => r.json())
-        .then((v: ConnectionsView) => alive && setView(v))
-        .catch(() => {});
-    load();
-    const t = setInterval(load, 30_000);
-    window.addEventListener("focus", load);
-    window.addEventListener(CHANGED, load);
-    return () => {
-      alive = false;
-      clearInterval(t);
-      window.removeEventListener("focus", load);
-      window.removeEventListener(CHANGED, load);
-    };
-  }, []);
-  return view;
-}
+export const useConnections = () => useRestView<ConnectionsView>("connections", "/api/connections").data;
 
 export const reconnectAccount = (app: string, name: string, token?: string) =>
   post("/api/connections/accounts", { app, name, token, reconnect: true });

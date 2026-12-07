@@ -46,6 +46,10 @@ export function keychainKey(service = "chitti-passkeys", account = "dabot"): Key
 }
 
 export function passkeyStore(file: string, key: KeySource) {
+  const listeners = new Set<() => void>();
+  const changed = () => {
+    for (const listener of listeners) listener();
+  };
   async function load(): Promise<Record<string, StoredCredential[]>> {
     if (!existsSync(file)) return {};
     const raw = readFileSync(file);
@@ -66,6 +70,7 @@ export function passkeyStore(file: string, key: KeySource) {
     const list = (all[cred.rpId] ?? []).filter((c) => c.credentialId !== cred.credentialId);
     all[cred.rpId] = [...list, cred];
     await save(all);
+    changed();
   }
   async function refresh(cred: StoredCredential) {
     const all = await load();
@@ -77,6 +82,10 @@ export function passkeyStore(file: string, key: KeySource) {
   return {
     load,
     remember,
+    onChanged(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     async forget(rpId: string, credentialId: string) {
       const all = await load();
       const list = all[rpId] ?? [];
@@ -85,6 +94,7 @@ export function passkeyStore(file: string, key: KeySource) {
       if (kept.length) all[rpId] = kept;
       else delete all[rpId];
       await save(all);
+      changed();
       return true;
     },
     async sites() {

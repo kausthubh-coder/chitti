@@ -39,7 +39,32 @@ export function compactCatchup(events: ChittiEvent[]): ChittiEvent[] {
 }
 
 export function viewsChangedBy(event: ChittiEvent): RestView[] {
-  if (event.type === "card.answered" || event.type === "card.closed" || event.type === "bot.deleted")
-    return ["approvals"];
-  return [];
+  switch (event.type) {
+    case "card.answered":
+      return event.answer.type === "approve" || event.answer.type === "decline" ? ["approvals"] : [];
+    case "card.closed":
+      return event.close.status === "answered" &&
+        (event.close.answer?.type === "approve" || event.close.answer?.type === "decline")
+        ? ["approvals"]
+        : [];
+    case "bot.deleted":
+      return ["approvals", "connections", "signIns"];
+    case "account.health":
+    case "account.removed":
+    case "rule.set":
+    case "bot.created":
+      return ["connections"];
+    case "bot.updated":
+      return event.patch.apps === undefined ? [] : ["connections"];
+    case "device.registered":
+    case "device.removed":
+      return ["devices"];
+    case "turn.started":
+    case "turn.ended":
+    case "work.started":
+    case "work.ended":
+      return ["usage"];
+    default:
+      return [];
+  }
 }

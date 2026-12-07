@@ -1420,6 +1420,8 @@ export const WebDevices = z.object({ canEnroll: z.boolean(), devices: z.array(We
 export const DeviceEnrollmentCode = z.object({ code: z.string(), expiresAt: z.number(), url: z.url() });
 export const DeviceEnrollment = z.object({ code: z.string().max(64), name: z.string().trim().min(1).max(60) });
 
+export const RenameDeviceRequest = DeviceEnrollment.pick({ name: true });
+
 export const NativeDeviceEnrol = DeviceEnrollment.extend({ publicKey: z.base64().max(256) });
 export const NativeDeviceEnrolled = z.object({ deviceId: z.uuid() });
 export const NativeDeviceChallengeRequest = NativeDeviceEnrolled;
