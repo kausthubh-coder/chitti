@@ -89,6 +89,10 @@ export function JobSheet({ botId, phone, onClose }: { botId: string; phone: bool
   const job = jobOf(state, botId);
   const s = state.bots[botId];
   useEffect(() => {
+    client.onChat(botId);
+    return () => client.onChat(null);
+  }, [botId]);
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
