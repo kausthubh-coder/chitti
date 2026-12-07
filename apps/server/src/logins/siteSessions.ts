@@ -1,7 +1,7 @@
 import type { Browsers } from "../screen/browsers.ts";
 import { isSessionCookie, signedInSites } from "./sessions.logic.ts";
 
-const CHROME_SAMPLE_MS = 2_000;
+const CHROME_SAMPLE_MS = 10_000;
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 export function watchSiteSessions(browsers: Browsers, hasBot: (botId: string) => boolean, changed: () => void) {
