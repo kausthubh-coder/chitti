@@ -797,6 +797,8 @@ export const RoutineRunCause = z.object({
   type: z.enum(["schedule", "email", "phone", "webhook"]),
   sourceId: z.string(),
 });
+const RunFailure = z.object({ itemId: z.string(), quiet: z.boolean() });
+
 export const RoutineRunStatus = z.enum(["done", "failed", "skipped"]);
 export type RoutineRunStatus = z.infer<typeof RoutineRunStatus>;
 
@@ -958,6 +960,7 @@ export const EventBody = z.discriminatedUnion("type", [
     botId: z.string(),
     turnId: z.string(),
     status: z.enum(["completed", "interrupted", "failed"]),
+    failure: RunFailure.optional(),
     tokens: z.number().optional(),
   }),
   z.object({ type: z.literal("turn.stopped"), botId: z.string(), turnId: z.string() }),
@@ -1022,6 +1025,7 @@ export const EventBody = z.discriminatedUnion("type", [
     id: z.string(),
     botId: z.string(),
     status: RoutineRunStatus,
+    failure: RunFailure.optional(),
     reason: z.string(),
   }),
   z.object({
@@ -1118,6 +1122,7 @@ export const EventBody = z.discriminatedUnion("type", [
     botId: z.string(),
     workId: z.string(),
     status: z.enum(["completed", "interrupted", "failed"]),
+    failure: RunFailure.optional(),
     tokens: z.number().optional(),
   }),
   z.object({ type: z.literal("meeting.changed"), botId: z.string(), meeting: ActiveMeeting.nullable() }),

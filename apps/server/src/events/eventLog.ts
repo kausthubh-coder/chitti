@@ -77,7 +77,10 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   const alertEvents = db.prepare<Row, [number, number]>(`SELECT seq, at, payload FROM events
     WHERE seq > ? AND seq <= ? AND (
       type IN ('card.closed', 'card.answered')
-      OR (type = 'routine.run.ended' AND json_extract(payload, '$.status') = 'failed')
+      OR (json_extract(payload, '$.status') = 'failed' AND (
+        type = 'routine.run.ended'
+        OR (type IN ('turn.ended', 'work.ended') AND json_type(payload, '$.failure') = 'object')
+      ))
       OR (type = 'item.added' AND json_array_length(payload, '$.item.supersedes') > 0)
     )
     ORDER BY seq`);

@@ -98,7 +98,9 @@ export function startPush(
         for (const event of log.alertEvents(cursor, next)) {
           const sent = (
             await Promise.all(
-              durableNotices(event, log.state()).map((notice) => sendTo(phone, noticeData(withLedger(notice)))),
+              durableNotices(event, log.state(), presence.watching).map((notice) =>
+                sendTo(phone, noticeData(withLedger(notice))),
+              ),
             )
           ).every((result) => result !== "failed");
           if (!active()) return;

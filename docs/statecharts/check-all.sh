@@ -37,6 +37,7 @@ run handoff Handoff.tla Handoff.cfg view.ts
 run reconnect Reconnect.tla Reconnect.cfg view.ts
 run away-push AwayPush.tla AwayPush.cfg view.ts
 run notice NoticeOutbox.tla NoticeOutbox.cfg view.ts
+run notice FailedRunNotice.tla FailedRunNotice.cfg ""
 
 echo "reports: $out"
 exit "$failed"

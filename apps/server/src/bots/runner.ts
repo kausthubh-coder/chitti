@@ -63,6 +63,7 @@ export type RunnerDeps = {
   newId: () => string;
   live: (live: Live | { botId: string; itemId: string; text: null }) => void;
   report?: (line: string) => void;
+  watching?: (botId: string) => boolean;
   onLimits?: (limits: Limits) => void;
   availability?: Pick<Ledger, "availability" | "saveAvailability">;
   compactAfterMs?: number;
@@ -107,6 +108,7 @@ type Busy = {
   shown: boolean;
   routineRunIds: Set<string>;
   routineOutcome?: RunOutcome;
+  failureItemId?: string;
   signalTurn?: SignalTurn;
   stopped?: boolean;
 };
@@ -554,7 +556,14 @@ export function createRunner(deps: RunnerDeps) {
   function endRoutineRuns(botId: string, b: Busy, result = b.routineOutcome) {
     if (!b.routineRunIds.size) return;
     const outcome = result ?? { status: "skipped", reason: "The bot was interrupted." };
-    log.append(...[...b.routineRunIds].map((id) => ({ type: "routine.run.ended" as const, id, botId, ...outcome })));
+    const failure =
+      outcome.status === "failed" && b.failureItemId
+        ? { itemId: b.failureItemId, quiet: deps.watching?.(botId) ?? false }
+        : undefined;
+    log.append(
+      ...[...b.routineRunIds].map((id) => ({ type: "routine.run.ended" as const, id, botId, ...outcome, failure })),
+    );
+    if (failure) b.failureItemId = undefined;
     b.routineRunIds.clear();
     b.routineOutcome = undefined;
     b.signalTurn = undefined;
@@ -583,10 +592,19 @@ export function createRunner(deps: RunnerDeps) {
     endRoutineRuns(botId, b);
     busy.delete(botId);
     if (!paused.has(botId)) deps.leases.releaseAll(botId);
-    log.append({ type: "turn.ended", botId, turnId: b.turnId, status: b.status, tokens: b.tokens });
+    const failure =
+      b.status === "failed" && b.failureItemId && !b.stopped
+        ? { itemId: b.failureItemId, quiet: deps.watching?.(botId) ?? false }
+        : undefined;
+    log.append({ type: "turn.ended", botId, turnId: b.turnId, status: b.status, tokens: b.tokens, failure });
   }
 
-  function stepTrail(botId: string, by: "manager" | "worker", routineRunIds: readonly string[] = []): Trail {
+  function stepTrail(
+    botId: string,
+    by: "manager" | "worker",
+    routineRunIds: readonly string[] = [],
+    firstId?: string,
+  ): Trail {
     let current: { id: string; steps: Step[] } | null = null;
     const opened: { id: string; steps: Step[] }[] = [];
     return {
@@ -597,7 +615,7 @@ export function createRunner(deps: RunnerDeps) {
           log.append({ type: "steps.updated", botId, itemId: current.id, steps: [...current.steps], open: true });
           return;
         }
-        current = { id: deps.newId(), steps: [step] };
+        current = { id: (opened.length === 0 ? firstId : undefined) ?? deps.newId(), steps: [step] };
         opened.push(current);
         log.append({
           type: "item.added",
@@ -938,13 +956,14 @@ export function createRunner(deps: RunnerDeps) {
     signalTurn?.putBack(false, false);
     signalTurn?.done();
     if (pendingAnswer && !answerAccepted) return;
+    b.failureItemId = deps.newId();
     deps.report?.(`${botId}: ${harness} manager stopped (${result.error ?? "unknown error"})`);
     show(botId, b);
     log.append({
       type: "item.added",
       item: {
         kind: "error",
-        id: deps.newId(),
+        id: b.failureItemId,
         botId,
         at: Date.now(),
         text: answerAccepted
@@ -1055,14 +1074,15 @@ export function createRunner(deps: RunnerDeps) {
 
   function startWorker(botId: string, b: Busy, name: string, kind: WorkerKind, task: string) {
     const routineRunIds = [...(b.manager?.routineRunIds ?? [])];
+    const id = deps.newId();
     const worker: Worker = {
-      id: deps.newId(),
+      id,
       name,
       kind,
       task,
       session: threadOf(botId, name),
       controller: new AbortController(),
-      trail: stepTrail(botId, "worker", routineRunIds),
+      trail: stepTrail(botId, "worker", routineRunIds, id),
       quiet: false,
     };
     b.workers.set(name, worker);
@@ -1211,7 +1231,11 @@ export function createRunner(deps: RunnerDeps) {
     if (usage && worker.name === MAIN_WORKER && log.state().bots[botId]?.sessions.codex)
       log.append({ type: "session.usage", botId, harness: "codex", ...usage });
     b.tokens += tokens;
-    log.append({ type: "work.ended", botId, workId: worker.id, status: result.status, tokens });
+    const failure =
+      result.status === "failed" && !worker.controller.signal.aborted && !b.stopped
+        ? { itemId: worker.id, quiet: deps.watching?.(botId) ?? false }
+        : undefined;
+    log.append({ type: "work.ended", botId, workId: worker.id, status: result.status, tokens, failure });
 
     const head = `${workerTag(worker.name)} On "${clip(worker.task, 160)}":`;
     const { status } = result;

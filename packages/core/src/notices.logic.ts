@@ -1,4 +1,5 @@
 import { attentionOf, cardHasAlert } from "./attention.logic.ts";
+import { nameOf } from "./bots.logic.ts";
 import {
   activityData,
   activityFor,
@@ -35,7 +36,7 @@ export function latestNotices(state: AppState, ledgerId: string): NoticesMessage
   };
 }
 
-export function durableNotices(event: ChittiEvent, state: AppState): Notice[] {
+export function durableNotices(event: ChittiEvent, state: AppState, watching: Watching): Notice[] {
   const closed =
     event.type === "card.closed" || event.type === "card.answered"
       ? [{ botId: event.botId, id: event.itemId }]
@@ -56,23 +57,34 @@ export function durableNotices(event: ChittiEvent, state: AppState): Notice[] {
       },
     ];
   });
-  if (event.type === "routine.run.ended" && event.status === "failed")
+  if (
+    (event.type === "routine.run.ended" ||
+      ((event.type === "turn.ended" || event.type === "work.ended") && event.failure)) &&
+    event.status === "failed" &&
+    state.bots[event.botId]
+  ) {
+    const routine = event.type === "routine.run.ended";
+    const id = routine ? event.id : event.type === "turn.ended" ? `turn:${event.turnId}` : `work:${event.workId}`;
+    const name = nameOf(state, event.botId);
+    const chat = `/b/${encodeURIComponent(event.botId)}`;
     result.push({
-      key: `routine:${event.id}`,
+      key: `routine:${id}`,
       seq: event.seq,
       op: "show",
       kind: "alert",
-      loud: true,
+      loud: !event.failure?.quiet && !watching(event.botId),
       data: {
         chitti_kind: "routine-failed",
         updated_at: String(event.at),
         bot_id: event.botId,
-        item_id: event.id,
-        title: "Routine failed",
-        body: "Open Chitti to see what happened.",
-        path: `/b/${event.botId}`,
+        bot_name: name,
+        item_id: id,
+        title: `${name}'s ${routine ? "routine" : "run"} failed`,
+        body: "Tap to see what happened.",
+        path: event.failure ? `${chat}?item=${encodeURIComponent(event.failure.itemId)}` : chat,
       },
     });
+  }
   return result;
 }
 
@@ -98,7 +110,7 @@ export function notices(
   watching: Watching,
   finished: (FinishedTurn & { seq: number }) | null,
 ): Notice[] {
-  const result = durableNotices(event, next);
+  const result = durableNotices(event, next, watching);
   const stamp = { updated_at: String(event.at) };
   if (prev.bots !== next.bots || prev.cards !== next.cards) {
     const before = new Map(attentionOf(prev).map((entry) => [entry.key, entry]));

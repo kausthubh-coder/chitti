@@ -190,7 +190,9 @@ export function createChitti(options: AppOptions) {
   applyLeftoverSuggestions(log, newId);
   const tidy = createTidy(log, options.ask ?? (async () => '{"changes":[]}'), newId);
   const takeNotes = createNoteTaker(log, options.ask ?? (async () => '{"facts":[]}'), newId);
+  const presence = createPresence();
   const runner = createRunner({
+    watching: presence.watching,
     log,
     leases,
     harnesses: options.harnesses,
@@ -629,7 +631,7 @@ export function createChitti(options: AppOptions) {
     watchBrowser: browserStreams.watch,
     gateway,
     phone,
-    presence: createPresence(),
+    presence,
     signals,
     webhooks,
     routineWebhooks,
