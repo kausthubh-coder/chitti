@@ -2,11 +2,12 @@ import { test as bunTest, expect, setSystemTime } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { approvalGroups } from "@chitti/core/approvalGroup.logic";
 import type { AppState, Card, CardAnswer, CardValues, ChatItemOf, Command, ServerMessage } from "@chitti/core/protocol";
 import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.logic";
 import { attachmentUpload } from "../../android/src/features/chat/upload.logic.ts";
 import { type AppOptions, createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
-import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN } from "./cards/cards.ts";
+import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN, UNANSWERED } from "./cards/cards.ts";
 import { type Connection, httpExecutor, type Integration } from "./connections/executor.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
@@ -2738,16 +2739,17 @@ test("a connection waits for approval and sends OAuth only to the user's browser
 
 function connectionsApp(
   route: (request: Request, url: URL) => Response | Promise<Response>,
-  list: { integrations: Integration[]; connections: Connection[] },
+  list: { integrations: Integration[]; connections: Connection[] | (() => Promise<Connection[]>) },
 ) {
   const upstream = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch(request) {
+    async fetch(request) {
       const url = new URL(request.url);
       if (url.pathname === "/api/integrations") return Response.json(list.integrations);
       if (url.pathname === "/api/tools") return Response.json([]);
-      if (url.pathname === "/api/connections" && request.method === "GET") return Response.json(list.connections);
+      if (url.pathname === "/api/connections" && request.method === "GET")
+        return Response.json(typeof list.connections === "function" ? await list.connections() : list.connections);
       return route(request, url);
     },
   });
@@ -2766,6 +2768,121 @@ function connectionsApp(
       ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
     });
   return { ...app, request };
+}
+
+for (const { approval, delay } of [
+  { approval: "Send", delay: "draft re-read" },
+  { approval: "Allow all", delay: "draft re-read" },
+  { approval: "Send", delay: "Executor account lookup" },
+]) {
+  test(`Stop cancels an approved Gmail draft during ${delay} after ${approval}`, async () => {
+    const grouped = approval === "Allow all";
+    const raw = Buffer.from("To: reader@example.test\r\nSubject: Update\r\n\r\nThe latest draft.").toString(
+      "base64url",
+    );
+    const { promise: waiting, resolve: startWait } = Promise.withResolvers<void>();
+    const { promise: release, resolve: finishWait } = Promise.withResolvers<void>();
+    const calls: string[] = [];
+    const { port, chitti } = connectionsApp(
+      async (req, url) => {
+        if (url.pathname !== "/api/executions") return new Response(null, { status: 404 });
+        const { code } = (await req.json()) as { code: string };
+        const draft = code.includes('"first"') ? "first" : "last";
+        const method = code.includes('"get"') ? "get" : "send";
+        const call = `${draft}:${method}`;
+        const reread = calls.includes(call);
+        calls.push(call);
+        if (delay === "draft re-read" && call === "last:get" && reread) {
+          startWait();
+          await release;
+        }
+        const result = method === "get" ? { id: draft, message: { raw } } : { id: "sent" };
+        return Response.json({ status: "completed", text: JSON.stringify(result), structured: { result } });
+      },
+      {
+        integrations: [{ slug: "gmail", name: "Gmail", kind: "openapi", description: "" }],
+        async connections() {
+          if (delay === "Executor account lookup" && calls.filter((call) => call === "last:get").length === 2) {
+            startWait();
+            await release;
+          }
+          return [
+            {
+              owner: "org",
+              name: "school",
+              integration: "gmail",
+              identityLabel: "sender@example.test",
+              lastHealth: null,
+            },
+          ];
+        },
+      },
+    );
+    const botId = "inbox";
+    const c = await client(port);
+    const tool = "tools.gmail.org.school.gmail.users.drafts.send";
+    const { url, token } = chitti.gateway.endpoint(botId);
+    const sendDraft = async (id: string) => {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "use_account", arguments: { tool, why: `Send ${id}`, arguments: { body: { id } } } },
+        }),
+      });
+      return (await response.json()).result;
+    };
+    try {
+      expect((await dispatchOverHttp(port, { type: "bot.create", id: botId, about: "", apps: ["gmail"] })).ok).toBe(
+        true,
+      );
+      const first = grouped ? sendDraft("first") : null;
+      const last = sendDraft("last");
+      const count = grouped ? 2 : 1;
+      await c.until((state) => Object.values(state.cards).filter((card) => card.status === "open").length === count);
+      const state = c.state();
+      const group = approvalGroups(state, botId)[0];
+      const itemId = openCard(state.bots[botId]!)!.id;
+      const command = grouped
+        ? {
+            type: "card.answerGroup",
+            botId,
+            key: group!.key,
+            itemIds: group!.cards.map((card) => card.id),
+            answer: "approve",
+          }
+        : { type: "card.answer", botId, itemId, answer: { type: "approve" } };
+      expect((await dispatchOverHttp(port, command)).ok).toBe(true);
+      await Promise.race([
+        waiting,
+        last.then(() => {
+          throw new Error(`The tool finished before the ${delay}`);
+        }),
+      ]);
+      if (first) {
+        expect(await first).toEqual({ content: [{ type: "text", text: '{"id":"sent"}' }], isError: false });
+      }
+      expect((await dispatchOverHttp(port, { type: "turn.stop", botId })).ok).toBe(true);
+      finishWait();
+      const result = await last;
+      expect(calls.filter((call) => call.endsWith(":send"))).toEqual(grouped ? ["first:send"] : []);
+      expect(result).toEqual({ content: [{ type: "text", text: UNANSWERED }], isError: false });
+      expect(chitti.log.state().activity.map((use) => ({ tool: use.tool, outcome: use.outcome }))).toEqual(
+        grouped
+          ? [
+              { tool, outcome: "approved" },
+              { tool, outcome: "declined" },
+            ]
+          : [{ tool, outcome: "declined" }],
+      );
+    } finally {
+      finishWait();
+      c.close();
+    }
+  });
 }
 
 for (const surface of ["connections API", "manager tool"]) {

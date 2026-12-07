@@ -1,6 +1,7 @@
 import { canUse } from "@chitti/core/access.logic";
 import { botName } from "@chitti/core/bots.logic";
 import type { CardState, ChittiEvent, Command, EventBody } from "@chitti/core/protocol";
+import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import { closeCard, postCard } from "../cards/ledger.ts";
 import type { Executor } from "../connections/executor.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -13,6 +14,7 @@ type Provisioning = Extract<EventBody, { type: "routine.webhook.provisioning" }>
 
 export function webhookRoutines(deps: {
   log: EventLog;
+  approvalSignal: Cards["approvalSignal"];
   webhooks: Webhooks;
   origin: string;
   publicIngress: boolean;
@@ -60,21 +62,25 @@ export function webhookRoutines(deps: {
       card.close.via === "notification"
     )
       return;
-    resumeProvisioning({
-      type: "routine.webhook.provisioning",
-      approvalId: card.id,
-      botId: card.botId,
-      request: card.waiter.request,
-    });
+    resumeProvisioning(
+      {
+        type: "routine.webhook.provisioning",
+        approvalId: card.id,
+        botId: card.botId,
+        request: card.waiter.request,
+      },
+      false,
+      deps.approvalSignal(card.botId),
+    );
   }
 
-  function resumeProvisioning(job: Provisioning, recorded = false) {
-    void provision(job, recorded).then((result) => {
+  function resumeProvisioning(job: Provisioning, recorded: boolean, signal?: AbortSignal) {
+    void provision(job, recorded, signal).then((result) => {
       if (result) deps.tell(job.botId, result);
     });
   }
 
-  async function provision(job: Provisioning, recorded = false) {
+  async function provision(job: Provisioning, recorded = false, signal?: AbortSignal) {
     const { approvalId, botId } = job;
     const { routineId, webhookId, title, prompt, repo, account, events, url } = job.request;
     const bot = log.state().bots[botId]?.bot;
@@ -82,7 +88,12 @@ export function webhookRoutines(deps: {
     const begin = `${key}:begun`;
     const recovering = !!log.receipt(begin);
     if ((!bot && !recovering) || closed || pending.has(key) || log.receipt(key)) return;
+    if (signal?.aborted) return UNANSWERED;
     pending.add(key);
+    let started = false;
+    const cancel = () => {
+      if (!closed) log.commit(key, () => [{ type: "routine.removed", routineId }]);
+    };
     try {
       const allowed = !!bot && canUse(bot.apps, "github", account);
       const cancelled = recovering && (!log.state().routines[routineId] || !allowed);
@@ -106,10 +117,21 @@ export function webhookRoutines(deps: {
           },
         ]);
       else if (!recorded) log.append(job);
+      signal?.addEventListener("abort", cancel, { once: true });
       const target = { repo, account, events };
       const secret = cancelled ? null : await webhooks.secretFor(webhookId);
       if (closed) return;
-      const result = await deps.github.create(target, url, secret, recovering).catch(() => null);
+      const result = await deps.github
+        .create(target, url, secret, recovering, () => {
+          signal?.throwIfAborted();
+          started = true;
+          signal?.removeEventListener("abort", cancel);
+        })
+        .catch(() => null);
+      if (signal?.aborted && !started) {
+        cancel();
+        return UNANSWERED;
+      }
       if (closed) return;
       if (!result) {
         deps.report?.("GitHub webhook setup will retry.");
@@ -141,10 +163,15 @@ export function webhookRoutines(deps: {
       return "GitHub webhook added.";
     } catch {
       if (!closed) {
+        if (signal?.aborted && !started) {
+          cancel();
+          return UNANSWERED;
+        }
         log.commit(key, () => [{ type: "routine.removed", routineId }]);
         return "GitHub webhook failed: the account or webhook secret is unavailable.";
       }
     } finally {
+      signal?.removeEventListener("abort", cancel);
       pending.delete(key);
     }
   }
@@ -195,7 +222,7 @@ export function webhookRoutines(deps: {
         title: managed
           ? `Let ${botName(bot)} add a webhook to ${managed.repo} for ${events.join(", ")}?`
           : `Add a ${github ? "GitHub" : "generic"} webhook to ${botName(bot)}’s routine "${command.title}"?`,
-        async apply(caller: string) {
+        async apply(caller: string, signal: AbortSignal) {
           const routineId = newId();
           const webhookId = newId();
           const url = origin + webhookPath(webhookId);
@@ -203,12 +230,16 @@ export function webhookRoutines(deps: {
           const prompt = command.prompt.trim();
           if (managed)
             return (
-              (await provision({
-                type: "routine.webhook.provisioning",
-                approvalId,
-                botId: bot.id,
-                request: { routineId, webhookId, title, prompt, url, ...managed },
-              })) ?? "GitHub webhook failed: setup was interrupted."
+              (await provision(
+                {
+                  type: "routine.webhook.provisioning",
+                  approvalId,
+                  botId: bot.id,
+                  request: { routineId, webhookId, title, prompt, url, ...managed },
+                },
+                false,
+                signal,
+              )) ?? "GitHub webhook failed: setup was interrupted."
             );
           log.append({
             type: "routine.added",

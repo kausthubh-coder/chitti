@@ -91,7 +91,7 @@ export interface Executor {
   integrations(): Promise<Integration[]>;
   connections(): Promise<Connection[]>;
   tools(integration?: string): Promise<ExecutorTool[]>;
-  call(path: string, args: unknown): Promise<CallResult>;
+  call(path: string, args: unknown, signal?: AbortSignal): Promise<CallResult>;
   probe(url: string): Promise<OAuthProbe | null>;
   addServer(slug: string, name: string, url: string, auth: ServerAuth): Promise<void>;
   addAccount(integration: string, name: string, redirectUri: string): Promise<AddAccountResult>;
@@ -266,7 +266,7 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
         return active === account ? [{ ...tool, address: path.join(".") }] : [];
       });
     },
-    async call(toolPath, args) {
+    async call(toolPath, args, signal) {
       const path = toolPath.split(".");
       const [integration, owner, name] = path;
       if (owner === "org" && integration && name) {
@@ -275,6 +275,7 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
         if (versions[0]) path[2] = versions[0].name;
       }
       const code = `let call = tools; for (const p of ${JSON.stringify(path)}) call = call[p]; return await call(${JSON.stringify(args ?? {})});`;
+      signal?.throwIfAborted();
       return toResult(await api("/executions", { method: "POST", body: JSON.stringify({ code }) }), path[0] ?? "");
     },
     probe,

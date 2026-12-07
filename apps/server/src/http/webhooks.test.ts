@@ -7,6 +7,7 @@ import { alertFor } from "@chitti/core/notify.logic";
 import { RoutineRuns, WebhookDetails, type WebhookProvider } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { FakeVoice } from "../calls/fakeVoice.ts";
+import { UNANSWERED } from "../cards/cards.ts";
 import { openDeviceStore } from "../devices/deviceStore.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import type { HarnessEvent, TurnRequest, TurnResult } from "../harness/harness.ts";
@@ -644,6 +645,46 @@ test("a manual webhook gives the bot its URL and lets the owner claim its secret
   const visible = JSON.stringify({ events: app.chitti.log.since(0), state: app.chitti.log.state(), tool: result });
   expect(visible.includes(secret)).toBe(false);
   expect((await app.post(path, {})).status).toBe(404);
+});
+
+test("Stop cancels an approved GitHub webhook while its account is being loaded", async () => {
+  const calls: string[] = [];
+  const fetcher = (async (_url: string, init: RequestInit) => {
+    calls.push(init.method ?? "GET");
+    return Response.json({ id: 19 }, { status: 201 });
+  }) as typeof fetch;
+  const app = await setup(new FakeHarness("claude", 5), false, fetcher).boot();
+  await app.command({ type: "bot.update", botId: "infra", patch: { apps: ["github/main"] } });
+  const token = randomBytes(32).toString("hex");
+  await app.chitti.githubTokens.save("main", token);
+  const { card, result } = await proposeWebhook(app);
+  const loading = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  app.chitti.githubTokens.read = async () => {
+    loading.resolve();
+    await release.promise;
+    return token;
+  };
+  try {
+    const approved = await app.command({
+      type: "card.answer",
+      botId: "infra",
+      itemId: card.id,
+      answer: { type: "approve" },
+    });
+    expect(await approved.json()).toMatchObject({ ok: true });
+    await loading.promise;
+    expect(await (await app.command({ type: "turn.stop", botId: "infra" })).json()).toMatchObject({ ok: true });
+    release.resolve();
+    const reply = JSON.parse(await result).result;
+    expect(calls).toEqual([]);
+    expect(reply).toEqual({ content: [{ type: "text", text: UNANSWERED }], isError: false });
+    expect(Object.values(app.chitti.log.state().routines).some((routine) => routine.title === botWebhook.title)).toBe(
+      false,
+    );
+  } finally {
+    release.resolve();
+  }
 });
 
 async function waitFor(check: () => boolean, description: string) {

@@ -478,6 +478,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Provider failures return a tool error and appear as failed in account activity. Chitti tells the bot when an account needs signing in again.</li>
 <li>A card shows the thing itself when it can: the email (from, to, subject, body) or the pull request (repo, branches, lines, checks).</li>
 <li>IF you approve a Gmail draft, THEN Chitti reads it again and refuses the send if anything changed since you saw it, Bcc included.</li>
+<li>Stop cancels approved account calls and settings changes that are still waiting to run. After Allow all, each account call checks for Stop before it starts. Approval history still records your decision.</li>
 <li>A composed card has up to 12 blocks: text, facts, table, stats, bars, image, links, and answer blocks (choice, text, number, date, rating, toggle). Blocks are data, never HTML.</li>
 <li>IF a composed card has no answer blocks, THEN it just sits in the chat: no status, alert or buttons.</li>
 <li>A card closes when its reason ends: your answer, the 25-minute timeout, Stop, a question you answered by typing, a tile whose turn ended, a newer card that asks the same thing, or a restart. Its phone alert goes with it.</li>

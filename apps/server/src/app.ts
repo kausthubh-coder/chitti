@@ -269,6 +269,7 @@ export function createChitti(options: AppOptions) {
   const github = githubHooks(githubTokens, options.githubFetch);
   const routineWebhooks = webhookRoutines({
     log,
+    approvalSignal: cards.approvalSignal,
     webhooks,
     origin: options.webhookOrigin ?? options.publicUrl ?? options.toolsBaseUrl,
     publicIngress: !!options.webhookOrigin,
@@ -602,6 +603,7 @@ export function createChitti(options: AppOptions) {
         break;
       }
       case "turn.stop":
+        cards.stopApprovals(command.botId);
         handoffs.stopped(command.botId);
         runner.stop(command.botId);
         meetings.stop(command.botId);
