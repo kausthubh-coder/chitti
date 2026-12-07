@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -425,6 +425,44 @@ test("reauthorization marks an account as needing sign-in and successful calls r
   }
   expect(health()).toEqual([needsSignIn, { app: "gmail", account: "school", health: "working" }]);
   expect(await listFor()).toBe("- gmail/personal: Gmail\n- gmail/school: Gmail");
+});
+
+test("a successful call after a newer failing health check shows the account working again", async () => {
+  const executor = executorFixture((req) => {
+    switch (new URL(req.url).pathname) {
+      case "/api/integrations":
+        return Response.json([{ slug: "gmail", name: "Gmail" }]);
+      case "/api/connections":
+        return Response.json([
+          {
+            owner: "org",
+            name: "school",
+            integration: "gmail",
+            identityLabel: null,
+            lastHealth: { status: "healthy" },
+          },
+        ]);
+      case "/api/executions":
+        return completed({ ok: true }, false, "Profile loaded.");
+      default:
+        return new Response(null, { status: 404 });
+    }
+  });
+  const { call, log } = setup(["gmail"], executor);
+  const workingAt = () => log.since(0).flatMap((event) => (event.type === "account.health" ? [event.record.at] : []));
+  const start = Date.UTC(2026, 11, 7, 15);
+  try {
+    setSystemTime(start);
+    await call(`${S}.getProfile`);
+    setSystemTime(start + 30_000);
+    await call(`${S}.getProfile`);
+    expect(workingAt()).toEqual([start]);
+    setSystemTime(start + 10 * 60_000);
+    await call(`${S}.getProfile`);
+    expect(workingAt()).toEqual([start, start + 10 * 60_000]);
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("other structured provider failures reach the bot as a short error", async () => {

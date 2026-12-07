@@ -12,6 +12,7 @@ import { accountProblem, mergeHealth } from "./health.logic.ts";
 
 const MAX_RESULT = 12_000;
 const DECLINED = "Kausthubh said no. Don't do it.";
+const WORKING_REFRESH_MS = 60_000;
 const CHANGED_DRAFT = "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.";
 
 export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | null, newId: () => string) {
@@ -27,8 +28,9 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
   }
 
   function markHealth({ app, account }: ToolAddress, health: AccountHealth) {
-    if (health === "working" && log.state().accountHealth[`${app}/${account}`]?.health === "working") return;
     const at = Date.now();
+    const previous = log.state().accountHealth[`${app}/${account}`];
+    if (health === "working" && previous?.health === "working" && at - previous.at < WORKING_REFRESH_MS) return;
     const label = CATALOG.find((entry) => entry.key === app)?.name ?? app;
     log.append({
       type: "account.health",
