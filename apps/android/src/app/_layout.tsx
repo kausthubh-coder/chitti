@@ -23,6 +23,7 @@ import { AssistantCall } from "../features/call/AssistantCall";
 import { CallOverlay } from "../features/call/CallViews";
 import { ConnectToChitti } from "../features/devices/ConnectToChitti";
 import { setupNotifications } from "../features/notifications/notifications";
+import { useScreenPip } from "../features/screen/useScreenPip";
 import { feel } from "../lib/haptics";
 import { getServer, needsDeviceLogin, serverChosen, useClient } from "../lib/store";
 import { GlassContext, type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
@@ -32,6 +33,7 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 function Shell() {
   const { c, dark } = useTheme();
   const client = useClient();
+  const pip = useScreenPip();
   const needsLogin = needsDeviceLogin();
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(c.bg).catch(() => {});
@@ -97,7 +99,7 @@ function Shell() {
         <Stack.Screen name="call" options={{ animation: "fade_from_bottom" }} />
       </Stack>
       <AssistantCall needsLogin={false} />
-      <CallOverlay />
+      {pip?.active ? null : <CallOverlay />}
     </>
   );
 }

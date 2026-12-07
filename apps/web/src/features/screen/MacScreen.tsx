@@ -1,14 +1,24 @@
+import type { Size, Zoom } from "@chitti/core/screen.logic";
 import type RFB from "@novnc/novnc";
 import { useEffect, useRef, useState } from "react";
 
 type Credential = { method: "account" | "vnc"; username: string; password: string };
 const SECURITY_VNC = 2;
 
-export type MacScreenHandle = { rfb: RFB | null };
-
-export function MacScreen({ control, handle }: { control: boolean; handle?: React.MutableRefObject<RFB | null> }) {
+export function MacScreen({
+  control,
+  handle,
+  viewport,
+  onSize,
+  zoom,
+}: {
+  control: boolean;
+  handle: React.RefObject<RFB | null>;
+  viewport: React.RefObject<HTMLDivElement | null>;
+  onSize: (size: Size) => void;
+  zoom: Zoom;
+}) {
   const holder = useRef<HTMLDivElement>(null);
-  const rfb = useRef<RFB | null>(null);
   const [phase, setPhase] = useState<"connecting" | "connected" | "failed">("connecting");
   const [message, setMessage] = useState("");
   const controlling = useRef(control);
@@ -53,26 +63,55 @@ export function MacScreen({ control, handle }: { control: boolean; handle?: Reac
         "securityfailure",
         () => alive && setMessage("Screen Sharing turned down the saved sign-in."),
       );
-      rfb.current = client;
-      if (handle) handle.current = client;
+      handle.current = client;
     })();
     return () => {
       alive = false;
-      rfb.current?.disconnect();
-      rfb.current = null;
-      if (handle) handle.current = null;
+      handle.current?.disconnect();
+      handle.current = null;
     };
   }, [handle]);
 
   useEffect(() => {
-    if (!rfb.current) return;
-    rfb.current.viewOnly = !control;
-    if (control) rfb.current.focus();
-  }, [control]);
+    const client = handle.current;
+    if (!client) return;
+    client.viewOnly = !control;
+    if (control) client.focus();
+  }, [control, handle]);
 
+  useEffect(() => {
+    const el = holder.current;
+    if (!el || phase !== "connected") return;
+    const canvas = el.querySelector("canvas");
+    if (!canvas) return;
+    const measure = () => onSize({ width: canvas.width, height: canvas.height });
+    measure();
+    const observer = new MutationObserver(measure);
+    observer.observe(canvas, { attributes: true, attributeFilter: ["width", "height"] });
+
+    const keepPinchLocal = (event: Event) => {
+      if ((event as CustomEvent<{ type: string }>).detail?.type === "pinch") event.stopPropagation();
+    };
+    const gestures = ["gesturestart", "gesturemove", "gestureend"];
+    for (const type of gestures) el.addEventListener(type, keepPinchLocal, true);
+    return () => {
+      observer.disconnect();
+      for (const type of gestures) el.removeEventListener(type, keepPinchLocal, true);
+    };
+  }, [phase, onSize]);
+
+  const size = `${zoom.scale * 100}%`;
   return (
-    <div className={`macscreen ${phase}${control ? " control" : ""}`}>
-      <div ref={holder} className="vnc" />
+    <div ref={viewport} className={`macscreen ${phase}${control ? " control" : ""}`}>
+      <div
+        ref={holder}
+        className="vnc"
+        style={{
+          width: size,
+          height: size,
+          transform: `translate(calc(-50% + ${zoom.x}px), calc(-50% + ${zoom.y}px))`,
+        }}
+      />
       {phase !== "connected" ? (
         <div className="screenmsg">{phase === "connecting" ? "Connecting to the Mac…" : message}</div>
       ) : null}

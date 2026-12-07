@@ -15,11 +15,11 @@ import {
   zoomAt,
 } from "@chitti/core/screen.logic";
 import { summarize } from "@chitti/core/state.logic";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { ArrowLeft, ChevronDown, CornerDownLeft, Hand, Keyboard, MessageCircle, Undo2, X } from "lucide-react-native";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { BackHandler, Image, Modal, Pressable, TextInput, useWindowDimensions, View } from "react-native";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { BackHandler, Dimensions, Image, Modal, Pressable, TextInput, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -30,6 +30,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { feel } from "../../lib/haptics";
 import { afterPaint } from "../../lib/paint";
 import { useChitti } from "../../lib/store";
@@ -38,6 +39,7 @@ import { Avatar } from "../../ui/Avatar";
 import { Button, Fab, T } from "../../ui/kit";
 import { type ScreenView, screens } from "./screenStore";
 import { type LiveFrame, useBrowserStream } from "./useBrowserStream";
+import { useScreenPip } from "./useScreenPip";
 
 const STAGE = "#0d0c0b";
 const VEIL = "rgba(28,26,24,0.78)";
@@ -94,8 +96,20 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const since = isDriving ? state.takeOvers[resource]?.since : undefined;
   const held = useClock(since);
   const [sharp, setSharp] = useState(false);
-  const width = Math.min(1440, Math.round(window.width * 2 * (sharp ? 2 : 1)));
-  const stream = useBrowserStream(bot.id, width, true, isDriving ? lease.epoch : undefined);
+  const focused = useIsFocused();
+  const systemPip = useScreenPip();
+  const inPip = systemPip?.active ?? false;
+  const requestWidth = Math.min(1440, Math.round(Dimensions.get("screen").width * 2 * (sharp ? 2 : 1)));
+  const width = useRef(requestWidth);
+  if (!inPip) width.current = requestWidth;
+  const latestJpeg = useRef<string | null>(null);
+  const stream = useBrowserStream(bot.id, width.current, true, isDriving ? lease.epoch : undefined, {
+    visible: systemPip?.visible,
+    onFrame: (jpeg) => {
+      latestJpeg.current = jpeg;
+      if (inPip) void ChittiNotifications?.drawScreenPip(jpeg);
+    },
+  });
   const ratio = stream.frame ? stream.frame.width / stream.frame.height : 16 / 10;
   const pip = { width: PIP_WIDTH, height: PIP_WIDTH / ratio };
   const pipTop = composerTop - pip.height - 12;
@@ -151,6 +165,28 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const keys = useRef<TextInput>(null);
   const [tabsOpen, setTabsOpen] = useState(false);
   const shown = view.error ?? note;
+  const frameWidth = stream.frame?.width ?? 0;
+  const frameHeight = stream.frame?.height ?? 0;
+  useEffect(() => {
+    if (focused) void ChittiNotifications?.setScreenPip(frameWidth, frameHeight);
+  }, [focused, frameWidth, frameHeight]);
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        void ChittiNotifications?.setScreenPip(0, 0);
+      },
+      [],
+    ),
+  );
+  useEffect(() => {
+    if (!inPip) return;
+    if (latestJpeg.current) void ChittiNotifications?.drawScreenPip(latestJpeg.current);
+    setTabsOpen(false);
+    setSharp(false);
+    screens.show(true);
+  }, [inPip]);
+
+  if (inPip) return null;
 
   return (
     <Animated.View
@@ -570,11 +606,15 @@ function Stage({
     },
     [scale, x, y, onSharp],
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!full) apply(FIT);
   }, [full, apply]);
   const pageStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: x.value }, { translateY: y.value }, { scale: scale.value }],
+    transform: [
+      { translateX: full ? x.value : 0 },
+      { translateY: full ? y.value : 0 },
+      { scale: full ? scale.value : 1 },
+    ],
   }));
 
   const pinch = Gesture.Pinch()
@@ -702,13 +742,13 @@ function Stage({
           style={{ position: "absolute", left: 0, right: 0, top: inset.top, bottom: inset.bottom }}
           accessibilityLabel={driving ? `${name}'s page, tap to drive` : `${name}'s page`}
         >
-          {frame && fit.width ? (
+          {frame && (!full || fit.width > 0) ? (
             <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
               <Animated.View
                 style={[
                   {
-                    width: fit.width,
-                    height: fit.height,
+                    width: full ? fit.width : "100%",
+                    height: full ? fit.height : "100%",
                     borderRadius: full ? 10 : 0,
                     overflow: "hidden",
                     borderWidth: driving && full ? 2 : 0,
@@ -721,6 +761,7 @@ function Stage({
                   source={{ uri: frame.src }}
                   onLoad={() => afterPaint(frame.drawn)}
                   style={{ width: "100%", height: "100%" }}
+                  resizeMode={full ? "cover" : "contain"}
                   fadeDuration={0}
                 />
                 {full && !driving && zoomed === 1 ? (
