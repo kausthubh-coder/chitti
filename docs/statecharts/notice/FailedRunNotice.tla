@@ -21,7 +21,7 @@ WatchOrLeave ==
 Finish ==
   /\ outcome = "running"
   /\ outcome' \in {"failed", "stopped"}
-  /\ quiet' = watching /\ origin # "routine-without-detail"
+  /\ quiet' = (watching /\ origin # "routine-without-detail")
   /\ loudCopies' = IF outcome' = "failed" /\ ~watching THEN 1 ELSE 0
   /\ silentCopies' = IF outcome' = "failed" /\ watching THEN 1 ELSE 0
   /\ UNCHANGED <<watching, origin, sent, confirmed, heard, buzzes>>
