@@ -103,6 +103,30 @@ async function withBot(port: number, botId = "school") {
   return c;
 }
 
+test("assistant voice shares scrubbed screen context and stays quiet when it connects", async () => {
+  const { port, voice } = boot();
+  await withBot(port);
+  const reply = await post(port, "/api/calls", {
+    botId: "school",
+    sdp: OFFER,
+    assistant: {
+      context: {
+        package: "com.android.chrome",
+        title: "Problem Set 5",
+        text: "Deadline: December 12\nVerification code: 623714",
+      },
+    },
+  });
+  expect(reply.status).toBe(200);
+  const prompt = voice?.started[0]?.prompt;
+  expect(prompt).toContain("Problem Set 5");
+  expect(prompt).toContain("Verification code: [removed]");
+  expect(prompt).not.toContain("623714");
+  const connected = await post(port, `/api/calls/${reply.body.callId}/connected`, {});
+  expect(connected.body).toEqual({ ok: true });
+  expect(voice?.spoken).toEqual([]);
+});
+
 test("he calls a bot: the voice gets the bot's context, captions stream, and the transcript lands in the chat", async () => {
   const { port, voice } = boot();
   const c = await withBot(port);

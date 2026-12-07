@@ -2,6 +2,7 @@ package dev.kausthubh.chitti.notifications
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
@@ -36,9 +37,8 @@ class ChittiAssistLaunchActivity : Activity() {
   }
 
   private fun openChitti() {
-    val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return finish()
     if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) return finish()
-    startActivity(launch)
+    startActivity(Intent(this, ChittiAssistantActivity::class.java))
     finish()
   }
 }

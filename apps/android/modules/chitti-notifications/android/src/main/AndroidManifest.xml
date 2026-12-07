@@ -91,6 +91,14 @@
       <meta-data android:name="android.speech" android:resource="@xml/chitti_recognition" />
     </service>
     <activity
+      android:name=".ChittiAssistantActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:taskAffinity="dev.kausthubh.chitti.assist"
+      android:theme="@style/ChittiAssistantTheme"
+      android:windowSoftInputMode="adjustResize"
+      android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" />
+    <activity
       android:name=".ChittiAssistLaunchActivity"
       android:exported="false"
       android:excludeFromRecents="true"

@@ -2,7 +2,7 @@
   "name": "@chitti/android",
   "private": true,
   "version": "0.1.0",
-  "main": "expo-router/entry",
+  "main": "./entry.ts",
   "scripts": {
     "start": "expo start --dev-client",
     "android": "expo run:android",

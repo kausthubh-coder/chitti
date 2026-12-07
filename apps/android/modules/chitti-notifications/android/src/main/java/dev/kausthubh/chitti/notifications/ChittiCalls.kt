@@ -52,6 +52,7 @@ object ChittiCalls {
   private var peer: PeerConnection? = null
   private var mic: AudioTrack? = null
   private var source: org.webrtc.AudioSource? = null
+  private var assistantCall = false
   private var told = false
   private var generation = 0
   private val audioLock = Any()
@@ -61,15 +62,17 @@ object ChittiCalls {
   private const val TAG = "ChittiCalls"
 
   private fun set(next: State) {
-    ChittiTones.changed(state.phase, next.phase)
+    if (!assistantCall) ChittiTones.changed(state.phase, next.phase)
+    if (next.phase == "idle" || next.phase == "error") assistantCall = false
     if (next.phase != state.phase) Log.i(TAG, "call ${next.callId ?: "-"} with ${next.botId ?: "-"}: ${state.phase} -> ${next.phase}${next.error?.let { " ($it)" } ?: ""}")
     state = next
     listener?.invoke(next)
   }
 
-  fun start(context: Context, botId: String) {
+  fun start(context: Context, botId: String, assistant: JSONObject? = null) {
     if (state.phase == "connecting" || state.phase == "live") return
-    connect(context.applicationContext, botId, null)
+    assistantCall = assistant != null
+    connect(context.applicationContext, botId, null, assistant)
   }
 
   fun answer(context: Context, botId: String, callId: String) {
@@ -161,7 +164,7 @@ object ChittiCalls {
     return made
   }
 
-  private fun connect(context: Context, botId: String, callId: String?) {
+  private fun connect(context: Context, botId: String, callId: String?, assistant: JSONObject? = null) {
     generation += 1
     val mine = generation
     set(IDLE.copy(phase = "connecting", botId = botId, callId = callId))
@@ -231,12 +234,18 @@ object ChittiCalls {
         gathered.await(1500, TimeUnit.MILLISECONDS)
         val sdp = pc.localDescription?.description ?: offer.description
         val reply = if (callId == null) {
-          post(context, "/api/calls", JSONObject().put("botId", botId).put("sdp", sdp))
+          post(context, "/api/calls", JSONObject().put("botId", botId).put("sdp", sdp).apply {
+            if (assistant != null) put("assistant", assistant)
+          })
         } else {
           post(context, "/api/calls/$callId/answer", JSONObject().put("sdp", sdp))
         }
         Log.i(TAG, "call setup for $botId answered: ${reply?.optBoolean("ok")} ${reply?.optString("error") ?: ""}")
-        if (mine != generation) return@execute
+        if (mine != generation) {
+          val started = reply?.takeIf { it.optBoolean("ok") }?.optString("callId")
+          if (!started.isNullOrBlank()) command(context, "call.end", botId, started)
+          return@execute
+        }
         if (reply == null || !reply.optBoolean("ok")) throw IllegalStateException(reply?.optString("error") ?: "Can't reach the Mac.")
         set(state.copy(callId = reply.getString("callId")))
         await<Unit> { obs ->

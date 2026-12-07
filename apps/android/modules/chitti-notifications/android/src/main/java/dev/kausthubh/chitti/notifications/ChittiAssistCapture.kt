@@ -60,6 +60,10 @@ internal object ChittiAssistCapture {
     pending = false
   }
 
+  @Synchronized
+  fun backdrop(id: String): Bitmap? =
+    latest?.takeIf { it.id == id && !expired(it) }?.screenshot
+
   fun takeScreenshot(id: String): String? {
     val bitmap = synchronized(this) {
       val capture = latest ?: return null

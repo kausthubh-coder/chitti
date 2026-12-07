@@ -25,18 +25,10 @@ object ChittiFaces {
     "M12.6 2c5.2.3 9.6 4.6 9.4 10.4-.2 5.6-4.6 9.8-10.3 9.6C6 21.8 1.8 17.6 2 11.8 2.2 6 6.9 1.7 12.6 2z",
     "M11.4 2.2c6-.6 10.9 3.6 10.6 9.6-.3 6-4.6 10.4-10.5 10.2C5.8 21.8 2 17.8 2 12.2 2 6.9 5.9 2.8 11.4 2.2z",
   )
-  private val COLORS = mapOf(
-    "blue" to "#348DCF",
-    "teal" to "#289F9F",
-    "orange" to "#DF8623",
-    "purple" to "#8E62BC",
-    "green" to "#48A260",
-    "pink" to "#C35C9B",
-  )
   private val PUPIL = Color.parseColor("#17140F")
   private val BADGE = Color.parseColor("#2B3330")
 
-  fun color(name: String?): Int = Color.parseColor(COLORS[name] ?: COLORS.getValue("blue"))
+  fun color(name: String?): Int = Color.parseColor(botFaceColors[name] ?: botFaceColors.getValue("blue"))
 
   private fun draw(canvas: Canvas, face: Face, left: Float, top: Float, size: Float) {
     val scale = size / 24f

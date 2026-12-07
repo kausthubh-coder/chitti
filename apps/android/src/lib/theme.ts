@@ -62,4 +62,4 @@ export function useTheme(): Theme {
   return { c: dark ? tokens.dark : tokens.light, dark };
 }
 
-export const BOT_COLORS = ["blue", "teal", "orange", "purple", "green", "pink"] as const;
+export const BOT_COLORS = ["blue", "teal", "orange", "purple", "green", "pink", "olive"] as const;

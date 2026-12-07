@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { prepareAssistContext } from "./assist.logic";
+import { assistDeadline, prepareAssistContext } from "./assist.logic";
 
 const screen = { package: "com.android.chrome", url: null, title: null, text: "", structuredData: null };
 
@@ -48,4 +48,21 @@ test("URLs share the page path and discard credentials, queries and fragments", 
     url: "https://moodle.school.edu/",
     text: "Read https://moodle.school.edu/",
   });
+});
+
+test("a timed page deadline lands at the displayed local time and rolls into the next year", () => {
+  expect(assistDeadline("Dec 12, 11:59 PM", new Date(2026, 11, 13))).toEqual({
+    start: new Date(2027, 11, 12, 23, 59).getTime(),
+    end: new Date(2027, 11, 13).getTime(),
+    allDay: false,
+  });
+});
+
+test("an all-day deadline stays on its local date and an invalid date cannot make a calendar event", () => {
+  expect(assistDeadline("2026-12-12")).toEqual({
+    start: new Date(2026, 11, 12).getTime(),
+    end: new Date(2026, 11, 13).getTime(),
+    allDay: true,
+  });
+  expect(assistDeadline("February 30, 2027")).toBeUndefined();
 });

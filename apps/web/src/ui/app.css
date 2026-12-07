@@ -1655,6 +1655,9 @@ html {
 .cx :is(.callscreen, .callstrip, .incall).bot-pink {
   --c: var(--pink);
 }
+.cx :is(.callscreen, .callstrip, .incall).bot-olive {
+  --c: var(--olive);
+}
 .cx .callscreen .grow {
   flex: 1;
 }

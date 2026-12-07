@@ -524,7 +524,7 @@ export function startHttp(opts: {
         return Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
       const offer = CallOffer.safeParse(await req.json().catch(() => null));
       if (!offer.success) return Response.json({ ok: false, error: "bad call offer" }, { status: 400 });
-      const reply = await chitti.call(offer.data.botId, offer.data.sdp);
+      const reply = await chitti.call(offer.data.botId, offer.data.sdp, offer.data.assistant);
       return Response.json(reply, { status: reply.ok ? 200 : 409 });
     }
     const callAction = /^\/api\/calls\/([0-9a-f-]{8,64})\/(answer|connected)$/.exec(url.pathname);
