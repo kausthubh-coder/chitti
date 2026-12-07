@@ -12,6 +12,10 @@ The models in `docs/statecharts/` are a ship gate: every rule passes TLC, and ev
 
 A diff that changes behavior in a file the table names needs its model updated in the same PR. Behavior means a new way to queue, take, drop, close, retry, restart, resume, pause, notify or approve. A refactor that keeps behavior needs only the run below. A new flow with real concurrency (timers, restarts, retries, two writers) and no model gets one; a simple flow gets none.
 
+## Audit against current code
+
+Use the README table as the checklist. For each model, trace its actions through the code paths that produce and consume them. Record each mismatch with the file and line. Check when decisions are made, what survives a restart, and what a retry recomputes or deduplicates. A passing TLC run only checks the modeled actions.
+
 ## Update a model
 
 1. Load the `statechart` skill.

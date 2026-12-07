@@ -118,8 +118,9 @@ RunFinishes ==
   /\ running' = FALSE /\ ended' = "done"
   /\ UNCHANGED <<goodPosts, badPosts, seen, pending, cap, taken, started, acted, notices, unsignedAccepted, tookOver, restarted, setup>>
 
+\* runner.ts can exhaust its manager attempts before the harness accepts a call.
 RunFails ==
-  /\ running /\ taken
+  /\ running
   /\ running' = FALSE /\ ended' = "failed"
   /\ notices' = IF NotifyFailure THEN notices + 1 ELSE notices
   /\ UNCHANGED <<goodPosts, badPosts, seen, pending, cap, taken, started, acted, unsignedAccepted, tookOver, restarted, setup>>
@@ -158,8 +159,8 @@ Next ==
 UnsignedNeverQueued == ~unsignedAccepted
 \* The bot works on one delivery once, also when GitHub sends it again or Chitti restarts.
 DeliveryRunsOnce == acted <= 1
-\* A failed run buzzes his phone once.
-FailureBuzzesOnce == ended = "failed" => notices = 1
+\* One failure notice is projected for the run. FailedRunNotice checks delivery and sound.
+OneFailureNotice == ended = "failed" => notices = 1
 \* A run he stopped, or one a take-over or restart skipped, sends nothing.
 StopStaysQuiet == ended = "skipped" => notices = 0
 ApprovedSetupIsDurable == setup.approved => setup.job

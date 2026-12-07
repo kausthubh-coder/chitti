@@ -39,12 +39,12 @@ export const step = (action: string, from: any) =>
       GiveBack: "give back",
       YouCloseTakeOver: "close the screen without Give back",
       ChittiRestarts: "restart",
-      BotHears: "the bot hears the answer",
+      RecordAnswer: "Chitti records the answer as received",
       BotAsksAgain: "bot asks the same again",
       ManagerTakesQueuedAnswer: "the bot's turn picks up the answer",
       ManagerReceivesAnswer: "the model receives the answer",
       ManagerFailsOverBeforeAccept: "the first manager fails before taking the answer",
-      ManagerFailsOver: "usage runs out after the manager takes the answer",
+      ManagerFailsAfterAccept: "the manager received the answer but could not finish",
       Done: null,
     }) as Record<string, string | null>
   )[action] ?? null;

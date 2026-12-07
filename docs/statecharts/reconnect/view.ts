@@ -20,7 +20,12 @@ export const step = (action: string, from: any, to: any) =>
       SocketDrops: "the app closes or loses the network",
       YouComeBack: "you open or refocus the app",
       ServerSubscribes: "Chitti starts sending live events",
-      ServerHello: to.catching ? "Chitti sends what you missed" : "Chitti sends nothing [nothing missed]",
+      ServerHello:
+        to.inbox?.[1]?.[1] === "snapshot"
+          ? "Chitti sends the current chat"
+          : to.catching
+            ? "Chitti sends what you missed"
+            : "Chitti sends nothing [nothing missed]",
       AppShows: from.catching
         ? to.catching
           ? "the screen shows one missed event"

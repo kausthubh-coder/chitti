@@ -21,9 +21,10 @@ stateDiagram-v2
   s1 --> s2: the app closes or loses the network
   s1 --> s0: the screen shows a live event
   s2 --> s3: you open or refocus the app
-  s3 --> s0: Chitti sends nothing [nothing missed]
   s3 --> s2: the app closes or loses the network
-  s3 --> s4: Chitti sends what you missed
+  s3 --> s1: Chitti sends the current chat
+  s3 --> s4: Chitti sends the current chat or Chitti sends what you missed
+  s3 --> s0: Chitti sends nothing [nothing missed]
   s4 --> s2: the app closes or loses the network
   s4 --> s0: the screen jumps to now
   s4 --> s1: the screen jumps to now
