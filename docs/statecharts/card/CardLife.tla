@@ -310,7 +310,7 @@ BotHears ==
 
 \* The manager turn that took the answer runs out of usage on every harness it may use; runManager() puts the
 \* answer back at the front of the queue with answerAcceptedBy, and crewForAnswer() sends it to a backup manager
-\* or a fresh session. Once in the model.
+\* or a fresh session.
 ManagerFailsOver ==
   /\ delivery.holding /\ ~delivery.fresh
   /\ queued' = TRUE /\ told' = told - 1

@@ -245,8 +245,6 @@ ChittiRestarts ==
      /\ stopLogged' = FALSE /\ resuming' = {}
      /\ UNCHANGED <<stopped, made, dropped, subs, believe, outs>>
 
-\* Both subscriptions run out (once, to keep the run small). The runner doesn't know until a call fails or a
-\* limits sample says so.
 SubscriptionsRunOut ==
   /\ subs /\ outs < 1
   /\ subs' = FALSE /\ outs' = outs + 1
@@ -298,7 +296,6 @@ Next ==
 
 \* TLC explores up to two messages and two reports, with at most three items waiting.
 Small == made.m <= 2 /\ made.r <= 2 /\ Len(queue) <= 3
-\* The chart follows the usage limit only while nobody holds the Mac and no worker runs.
 ChartSmall == Small /\ (outs = 0 \/ (pausedFor = {} /\ ~otherHolds /\ worker = "none" /\ held = 0))
 \* The chart merges states that differ only in counts. It explores fewer states, so use it to draw, never to check.
 ChartView == <<manager, worker, queue # <<>>, held > 0, pausedFor, wake, youHold, otherHolds, cutOffUntold, stopped,
