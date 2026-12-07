@@ -3,7 +3,7 @@ import { z } from "zod";
 export const HarnessName = z.enum(["codex", "claude"]);
 export type HarnessName = z.infer<typeof HarnessName>;
 
-export const BotColor = z.enum(["blue", "teal", "orange", "purple", "green", "pink"]);
+export const BotColor = z.enum(["blue", "teal", "orange", "purple", "green", "pink", "olive"]);
 export type BotColor = z.infer<typeof BotColor>;
 
 export const BotId = z
@@ -1313,8 +1313,18 @@ export type Live = z.infer<typeof Live>;
 export const Caption = z.object({ botId: z.string(), callId: z.string(), role: CallSpeaker, text: z.string() });
 export type Caption = z.infer<typeof Caption>;
 
-export const CallOffer = z.object({ botId: BotId, sdp: z.string().min(10).max(20000) }).strict();
+export const CallOffer = z
+  .object({
+    botId: BotId,
+    sdp: z.string().min(10).max(20_000),
+    assistant: z.object({ context: AssistContext.nullable() }).optional(),
+  })
+  .strict();
 export type CallOffer = z.infer<typeof CallOffer>;
+
+export const CallConnected = z.object({
+  openingAudio: z.base64().max(1_280_000).optional(),
+});
 
 export const CallAnswer = z.object({ sdp: z.string().min(10).max(20000) }).strict();
 export type CallAnswer = z.infer<typeof CallAnswer>;

@@ -1,4 +1,5 @@
-import { type EventSubscription, requireOptionalNativeModule } from "expo-modules-core";
+import { type EventSubscription, requireNativeViewManager, requireOptionalNativeModule } from "expo-modules-core";
+import type { ViewProps } from "react-native";
 import type { AssistScreen } from "../../src/features/assist/assist.logic";
 
 export type NativeCallState = {
@@ -23,6 +24,17 @@ export type NativePhonePlugin = {
 };
 
 type Native = {
+  assistantCalendarPermission(): Promise<{ granted: boolean }>;
+  assistantCalendarAdd(title: string, start: number, end: number, allDay: boolean): Promise<string | null>;
+  assistantCalendarUndo(id: string, title: string): Promise<boolean>;
+  assistantCalendarOpen(id: string): Promise<boolean>;
+  assistantHasMicrophone(): boolean;
+  assistantStartsInText(): boolean;
+  assistantClose(botId: string | null): Promise<void>;
+  assistantSay(text: string): Promise<boolean>;
+  assistantSilence(): Promise<void>;
+  assistantVoice(botId: string | null, context: string | null): Promise<void>;
+  assistantFeedback(action: "open" | "tick" | "pick", strength: number): Promise<void>;
   startCall(botId: string, color: string, blob: number): void;
   answerCall(botId: string, callId: string): void;
   endCall(): void;
@@ -72,3 +84,8 @@ type Native = {
 };
 
 export const ChittiNotifications = requireOptionalNativeModule<Native>("ChittiNotifications");
+
+export const AssistantBackdrop = requireNativeViewManager<ViewProps & { captureId?: string; shapePath: string }>(
+  "ChittiNotifications",
+  "AssistantBackdrop",
+);

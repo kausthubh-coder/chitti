@@ -25,6 +25,9 @@
 .cx .meetstrip.bot-pink {
   --c: var(--pink);
 }
+.cx .meetstrip.bot-olive {
+  --c: var(--olive);
+}
 .cx .meetstrip {
   display: flex;
   align-items: center;

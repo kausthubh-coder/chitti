@@ -722,12 +722,12 @@ export function createChitti(options: AppOptions) {
     usage,
     tidy,
     takeNotes,
-    call: (botId: string, sdp: string) =>
-      log.state().bots[botId]?.bot.paused
+    call: (...args: Parameters<typeof calls.call>) =>
+      log.state().bots[args[0]]?.bot.paused
         ? Promise.resolve({ ok: false as const, error: "Resume this bot before calling it." })
-        : calls.call(botId, sdp),
+        : calls.call(...args),
     answerCall: (callId: string, sdp: string) => calls.answer(callId, sdp),
-    callConnected: (callId: string) => calls.connected(callId),
+    callConnected: (callId: string, openingAudio?: string) => calls.connected(callId, openingAudio),
     onCaption(listener: (caption: Caption) => void) {
       captionListeners.add(listener);
       return () => captionListeners.delete(listener);

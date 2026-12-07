@@ -84,7 +84,8 @@ private class ChittiVoiceSession(private val app: Context) : VoiceInteractionSes
     if (!showing) return
     val locked = keyguard.isKeyguardLocked
     ChittiAssistCapture.publish(screen.takeUnless { locked }, screenshot.takeUnless { locked })
-    startAssistantActivity(Intent(app, ChittiAssistLaunchActivity::class.java))
+    val activity = if (locked) ChittiAssistLaunchActivity::class.java else ChittiAssistantActivity::class.java
+    startAssistantActivity(Intent(app, activity))
     reset()
     hide()
   }

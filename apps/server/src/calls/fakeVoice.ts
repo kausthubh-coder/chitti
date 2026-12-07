@@ -4,6 +4,7 @@ export const FAKE_ANSWER = "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=chitti fake cal
 
 export class FakeVoice implements Voice {
   started: VoiceStart[] = [];
+  audio: { data: string; samplesPerChannel: number }[] = [];
   spoken: string[] = [];
   notes: string[] = [];
   stopped: string[] = [];
@@ -17,6 +18,10 @@ export class FakeVoice implements Voice {
     this.listeners.set(session, on);
     if (!start.thread.session) on({ type: "session", session });
     return { sdp: FAKE_ANSWER, session };
+  }
+
+  async appendAudio(_session: string, data: string, samplesPerChannel: number) {
+    this.audio.push({ data, samplesPerChannel });
   }
 
   async speak(_session: string, text: string) {

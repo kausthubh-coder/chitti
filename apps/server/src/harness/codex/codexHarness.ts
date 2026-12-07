@@ -233,6 +233,13 @@ export class CodexHarness implements Harness {
   voice(): Voice {
     return {
       start: (start, on) => this.startCall(start, on),
+      appendAudio: (session, data, samplesPerChannel) =>
+        this.rpc
+          .request("thread/realtime/appendAudio", {
+            threadId: session,
+            audio: { data, sampleRate: 24_000, numChannels: 1, samplesPerChannel },
+          })
+          .then(() => {}),
       speak: (session, text) =>
         this.rpc.request("thread/realtime/appendSpeech", { threadId: session, text }).then(() => {}),
       note: (session, text) =>

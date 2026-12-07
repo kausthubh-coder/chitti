@@ -32,6 +32,92 @@ class ChittiNotificationsModule : Module() {
 
     AsyncFunction("drawScreenPip") { jpeg: String -> screenPip.draw(jpeg) }
 
+    Function("assistantHasMicrophone") {
+      appContext.reactContext?.let {
+        androidx.core.content.ContextCompat.checkSelfPermission(it, android.Manifest.permission.RECORD_AUDIO) ==
+          android.content.pm.PackageManager.PERMISSION_GRANTED
+      } ?: false
+    }
+
+    Function("assistantStartsInText") {
+      val activity = appContext.currentActivity ?: return@Function true
+      val audio = activity.getSystemService(android.media.AudioManager::class.java)
+      val headphones = audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any {
+        it.type in setOf(
+          android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+          android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+          android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
+          android.media.AudioDeviceInfo.TYPE_HEARING_AID,
+        )
+      }
+      audio.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL && !headphones
+    }
+
+    AsyncFunction("assistantCalendarPermission") { promise: expo.modules.kotlin.Promise ->
+      expo.modules.interfaces.permissions.Permissions.askForPermissionsWithPermissionsManager(
+        appContext.permissions, promise,
+        android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR,
+      )
+    }
+
+    AsyncFunction("assistantCalendarAdd") { title: String, start: Double, end: Double, allDay: Boolean ->
+      val context = appContext.reactContext ?: return@AsyncFunction null
+      val args = org.json.JSONObject().put("title", title).put("start", start.toLong())
+        .put("end", end.toLong()).put("allDay", allDay)
+      val result = PhoneActions.run(context, "calendar", "add", args, "") as org.json.JSONObject
+      result.getString("id")
+    }
+
+    AsyncFunction("assistantCalendarUndo") { id: String, title: String ->
+      val context = appContext.reactContext ?: return@AsyncFunction false
+      val args = org.json.JSONObject().put("eventId", id).put("expectTitle", title)
+      val result = PhoneActions.run(context, "calendar", "delete", args, "") as org.json.JSONObject
+      result.getBoolean("deleted")
+    }
+
+    AsyncFunction("assistantCalendarOpen") { id: String ->
+      val activity = appContext.currentActivity as? ChittiAssistantActivity ?: return@AsyncFunction false
+      val eventId = id.toLongOrNull() ?: return@AsyncFunction false
+      val uri = android.content.ContentUris.withAppendedId(android.provider.CalendarContract.Events.CONTENT_URI, eventId)
+      try {
+        activity.startActivity(Intent(Intent.ACTION_VIEW, uri))
+        activity.finish()
+        true
+      } catch (_: ActivityNotFoundException) {
+        false
+      }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("assistantClose") { botId: String? ->
+      val activity = appContext.currentActivity as? ChittiAssistantActivity ?: return@AsyncFunction
+      if (botId == null) activity.finish() else activity.openChat(botId)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("assistantVoice") { botId: String?, context: String? ->
+      val activity = appContext.currentActivity as? ChittiAssistantActivity ?: return@AsyncFunction
+      if (botId == null) activity.speech.end(activity) else activity.speech.arm(activity, botId, context)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("assistantSay") { text: String, promise: expo.modules.kotlin.Promise ->
+      val activity = appContext.currentActivity as? ChittiAssistantActivity
+      if (activity == null) promise.resolve(false)
+      else activity.say(text) { spoken -> promise.resolve(spoken) }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("assistantSilence") {
+      (appContext.currentActivity as? ChittiAssistantActivity)?.silence()
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("assistantFeedback") { action: String, strength: Double ->
+      val activity = appContext.currentActivity as? ChittiAssistantActivity ?: return@AsyncFunction
+      activity.feedback.play(activity.window.decorView, action, strength.toFloat().coerceIn(0f, 1f))
+    }.runOnQueue(Queues.MAIN)
+
+    View(AssistantBackdrop::class) {
+      Prop("captureId") { view: AssistantBackdrop, id: String? -> view.capture(id) }
+      Prop("shapePath") { view: AssistantBackdrop, path: String -> view.shape(path) }
+    }
+
     Function("takeAssistRequest") {
       val activity = appContext.currentActivity ?: return@Function null
       if (activity.getSystemService(KeyguardManager::class.java).isKeyguardLocked) null else ChittiAssistCapture.take()

@@ -1,0 +1,76 @@
+import { AssistResult, BotId, type Command } from "@chitti/core/protocol";
+import {
+  Figtree_400Regular,
+  Figtree_500Medium,
+  Figtree_600SemiBold,
+  Figtree_700Bold,
+  useFonts,
+} from "@expo-google-fonts/figtree";
+import { randomUUID } from "expo-crypto";
+import * as SecureStore from "expo-secure-store";
+import { useEffect, useState } from "react";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { ChittiNotifications } from "../../../modules/chitti-notifications";
+import { fetchChitti, needsDeviceLogin } from "../../lib/store";
+import { type ThemeChoice, ThemeChoiceContext } from "../../lib/theme";
+import { AssistantSheet } from "./AssistantSheet";
+import { prepareAssistContext } from "./assist.logic";
+import { lastAssistantBot } from "./lastBot";
+
+export function AssistantRoot() {
+  const [loaded] = useFonts({ Figtree_400Regular, Figtree_500Medium, Figtree_600SemiBold, Figtree_700Bold });
+  const [choice] = useState(() => (SecureStore.getItem("chitti-theme") as ThemeChoice | null) ?? "light");
+  const [capture, setCapture] =
+    useState<NonNullable<ReturnType<NonNullable<typeof ChittiNotifications>["takeAssistRequest"]>>>();
+  const [result, setResult] = useState<AssistResult>();
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    const native = ChittiNotifications;
+    const request = native?.takeAssistRequest();
+    if (!request) {
+      setError("Open the assistant again to try this screen.");
+      return;
+    }
+    const context = prepareAssistContext(request.screen);
+    if (context && request.hasScreenshot) setCapture(request);
+    if (!context) native?.discardAssistRequest(request.id);
+    const abort = new AbortController();
+    const last = BotId.safeParse(lastAssistantBot());
+    const command: Command = { type: "assist.context", context, lastBotId: last.data };
+    if (needsDeviceLogin()) setError("Connect this phone in Chitti to use the assistant.");
+    else {
+      void (async () => {
+        try {
+          const response = await fetchChitti("/api/commands", {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-chitti": "1" },
+            body: JSON.stringify({ commandId: randomUUID(), command }),
+            signal: abort.signal,
+          });
+          if (!response.ok) throw Error();
+          const next = AssistResult.parse((await response.json()).assist);
+          if (!abort.signal.aborted) setResult(next);
+        } catch {
+          if (!abort.signal.aborted) setError("Couldn't reach Chitti.");
+        }
+      })();
+    }
+    return () => {
+      abort.abort();
+      native?.discardAssistRequest(request.id);
+    };
+  }, []);
+
+  if (!loaded) return null;
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <ThemeChoiceContext.Provider value={{ choice, setChoice: () => {} }}>
+          <AssistantSheet captureId={capture?.hasScreenshot ? capture.id : undefined} result={result} error={error} />
+        </ThemeChoiceContext.Provider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}

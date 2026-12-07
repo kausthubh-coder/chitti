@@ -32,6 +32,7 @@
   --purple: oklch(58% 0.14 305);
   --green: oklch(64% 0.13 150);
   --pink: oklch(62% 0.15 345);
+  --olive: oklch(66% 0.12 100);
   --answer: oklch(47% 0.13 150);
   --decline: oklch(52% 0.2 27);
 }
@@ -65,6 +66,7 @@
   --purple: oklch(72% 0.11 305);
   --green: oklch(76% 0.11 150);
   --pink: oklch(74% 0.12 345);
+  --olive: oklch(74% 0.1 100);
   --answer: oklch(50% 0.12 150);
   --decline: oklch(55% 0.18 27);
 }
@@ -97,6 +99,7 @@
   --color-purple: var(--purple);
   --color-green: var(--green);
   --color-pink: var(--pink);
+  --color-olive: var(--olive);
   --shadow-float: var(--float);
   --shadow-pop: var(--pop);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);

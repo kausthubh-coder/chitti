@@ -11,6 +11,7 @@ import {
   AddServerRequest,
   BrowserInput,
   CallAnswer,
+  CallConnected,
   CallOffer,
   type ChittiEvent,
   ClientMessage,
@@ -524,7 +525,7 @@ export function startHttp(opts: {
         return Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
       const offer = CallOffer.safeParse(await req.json().catch(() => null));
       if (!offer.success) return Response.json({ ok: false, error: "bad call offer" }, { status: 400 });
-      const reply = await chitti.call(offer.data.botId, offer.data.sdp);
+      const reply = await chitti.call(offer.data.botId, offer.data.sdp, offer.data.assistant);
       return Response.json(reply, { status: reply.ok ? 200 : 409 });
     }
     const callAction = /^\/api\/calls\/([0-9a-f-]{8,64})\/(answer|connected)$/.exec(url.pathname);
@@ -532,7 +533,11 @@ export function startHttp(opts: {
       if (!sameOrigin(req, publicSession?.origin))
         return Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
       const callId = callAction[1]!;
-      if (callAction[2] === "connected") return Response.json({ ok: await chitti.callConnected(callId) });
+      if (callAction[2] === "connected") {
+        const input = CallConnected.safeParse(await req.json().catch(() => ({})));
+        if (!input.success) return Response.json({ ok: false }, { status: 400 });
+        return Response.json({ ok: await chitti.callConnected(callId, input.data.openingAudio) });
+      }
       const answer = CallAnswer.safeParse(await req.json().catch(() => null));
       if (!answer.success) return Response.json({ ok: false, error: "bad call answer" }, { status: 400 });
       const reply = await chitti.answerCall(callId, answer.data.sdp);
