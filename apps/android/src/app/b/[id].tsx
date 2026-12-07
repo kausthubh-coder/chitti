@@ -30,7 +30,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { GlassBackdrop } from "../../../modules/chitti-glass";
-import { rememberAssistantBot } from "../../features/call/AssistantCall";
+import { rememberAssistantBot } from "../../features/assist/lastBot";
 import {
   CallFull,
   CallItem,

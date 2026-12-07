@@ -48,6 +48,8 @@ export function decide(
     return s;
   };
   switch (command.type) {
+    case "assist.context":
+      return [];
     case "bot.create": {
       if (command.id === TEAM) throw new Rejected("That name is reserved for Everyone memory.");
       oneCto(state, command.id, command.apps);

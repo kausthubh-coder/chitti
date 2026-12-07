@@ -23,7 +23,7 @@ class ChittiNotificationsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ChittiNotifications")
 
-    Events("onCallState", "onUpdateProgress", "onUpdateStatus", "onDeviceRemoved", "onAssist", "onScreenPipChanged")
+    Events("onCallState", "onUpdateProgress", "onUpdateStatus", "onDeviceRemoved", "onScreenPipChanged")
 
     AsyncFunction("setScreenPip") { width: Int, height: Int ->
       val activity = appContext.currentActivity as? ComponentActivity ?: return@AsyncFunction
@@ -32,14 +32,17 @@ class ChittiNotificationsModule : Module() {
 
     AsyncFunction("drawScreenPip") { jpeg: String -> screenPip.draw(jpeg) }
 
-    OnActivityEntersForeground {
-      if (ChittiAssistActivity.pending.get()) sendEvent("onAssist", emptyMap<String, Any>())
+    Function("takeAssistRequest") {
+      val activity = appContext.currentActivity ?: return@Function null
+      if (activity.getSystemService(KeyguardManager::class.java).isKeyguardLocked) null else ChittiAssistCapture.take()
     }
 
-    Function("takeAssistRequest") {
-      val activity = appContext.currentActivity
-      activity != null && ChittiAssistActivity.pending.getAndSet(false) &&
-        !activity.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+    Function("discardAssistRequest") { id: String -> ChittiAssistCapture.clear(id) }
+
+    AsyncFunction("takeAssistScreenshot") { id: String ->
+      val activity = appContext.currentActivity ?: return@AsyncFunction null
+      if (activity.getSystemService(KeyguardManager::class.java).isKeyguardLocked) null
+      else ChittiAssistCapture.takeScreenshot(id)
     }
 
     View(ChittiScreenView::class) {

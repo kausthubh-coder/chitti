@@ -1,4 +1,5 @@
 import { type EventSubscription, requireOptionalNativeModule } from "expo-modules-core";
+import type { AssistScreen } from "../../src/features/assist/assist.logic";
 
 export type NativeCallState = {
   phase: "idle" | "connecting" | "live" | "error";
@@ -31,8 +32,9 @@ type Native = {
   setScreenPip(width: number, height: number): Promise<void>;
   drawScreenPip(jpeg: string): Promise<void>;
   requestMicrophone(): Promise<{ granted: boolean; status: string }>;
-  takeAssistRequest(): boolean;
-  addListener(event: "onAssist", listener: () => void): EventSubscription;
+  takeAssistRequest(): { id: string; screen: AssistScreen | null; hasScreenshot: boolean } | null;
+  discardAssistRequest(id: string): void;
+  takeAssistScreenshot(id: string): Promise<string | null>;
   addListener(event: "onCallState", listener: (state: NativeCallState) => void): EventSubscription;
   addListener(event: "onScreenPipChanged", listener: (state: ScreenPipState) => void): EventSubscription;
   addListener(

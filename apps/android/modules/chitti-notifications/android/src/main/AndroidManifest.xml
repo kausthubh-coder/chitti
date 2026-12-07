@@ -27,6 +27,9 @@
   <uses-feature android:name="android.hardware.telephony" android:required="false" />
   <uses-feature android:name="android.hardware.location.gps" android:required="false" />
   <queries>
+    <intent>
+      <action android:name="android.speech.RecognitionService" />
+    </intent>
     <package android:name="com.duosecurity.duomobile" />
     <package android:name="com.azure.authenticator" />
     <intent>
@@ -68,20 +71,33 @@
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps the live status of the user's bots current while they work" />
     </service>
     <service android:name=".ChittiCallService" android:exported="false" android:foregroundServiceType="microphone" />
-    <activity
-      android:name=".ChittiAssistActivity"
+    <service
+      android:name=".ChittiVoiceService"
       android:exported="true"
-      android:permission="android.permission.START_ANY_ACTIVITY"
+      android:permission="android.permission.BIND_VOICE_INTERACTION">
+      <intent-filter>
+        <action android:name="android.service.voice.VoiceInteractionService" />
+      </intent-filter>
+      <meta-data android:name="android.voice_interaction" android:resource="@xml/chitti_voice_interaction" />
+    </service>
+    <service android:name=".ChittiVoiceSessionService" android:exported="false" />
+    <service
+      android:name=".ChittiRecognitionService"
+      android:exported="true"
+      android:permission="android.permission.BIND_SPEECH_RECOGNITION_SERVICE">
+      <intent-filter>
+        <action android:name="android.speech.RecognitionService" />
+      </intent-filter>
+      <meta-data android:name="android.speech" android:resource="@xml/chitti_recognition" />
+    </service>
+    <activity
+      android:name=".ChittiAssistLaunchActivity"
+      android:exported="false"
       android:excludeFromRecents="true"
       android:showWhenLocked="true"
       android:turnScreenOn="true"
       android:taskAffinity="dev.kausthubh.chitti.assist"
-      android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-      <intent-filter>
-        <action android:name="android.intent.action.ASSIST" />
-        <category android:name="android.intent.category.DEFAULT" />
-      </intent-filter>
-    </activity>
+      android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
     <activity
       android:name=".ChittiRingActivity"
       android:exported="false"

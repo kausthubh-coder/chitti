@@ -13,6 +13,7 @@ import {
   type WebDevice,
 } from "@chitti/core/protocol";
 import { applyEvent } from "@chitti/core/state.logic";
+import { assistContext } from "./assist/assist.logic.ts";
 import { botTools } from "./bots/botTools.ts";
 import {
   botFolder,
@@ -508,6 +509,7 @@ export function createChitti(options: AppOptions) {
   });
 
   function dispatch(commandId: string, command: Command, timings = false): Receipt {
+    if (command.type === "assist.context") return { commandId, ok: true, assist: assistContext(log.state(), command) };
     const stopsMeeting = command.type === "chat.send" && meetings.stopsFromChat(command.botId, command.text);
     const result = log.commit(commandId, (state) => {
       const now = Date.now();

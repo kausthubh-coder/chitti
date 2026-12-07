@@ -70,7 +70,7 @@ const PLACES: {
   {
     path: "assistant",
     label: "Digital assistant",
-    line: "Swipe from a corner to call your last bot",
+    line: "Swipe from a corner to open the assistant",
     Icon: AudioLines,
   },
 ];
