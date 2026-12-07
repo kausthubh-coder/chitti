@@ -3388,7 +3388,8 @@ test("an expired sign-in the watcher finds gets one reconnect card, and signing 
   expect(reconnect.status).toBe(303);
   expect(reconnect.headers.get("location")).toBe(`${googleAuth}?state=fixture-state`);
   expect(started).toEqual(["school"]);
-  await fetch(`http://127.0.0.1:${port}/api/connections/callback?state=fixture-state&code=fixture-code`);
+  const done = await fetch(`http://127.0.0.1:${port}/api/connections/callback?state=fixture-state&code=fixture-code`);
+  expect(await done.text()).toContain("jarvis and school can use it again.");
   expect(chitti.log.state().accountHealth["gmail/school"]?.health).toBe("working");
   expect(cards()).toEqual([{ botId: "jarvis", status: "withdrawn", title: "Sign in to Gmail (school) again" }]);
   await checkAccounts(chitti.log, executor, () => crypto.randomUUID(), 0);

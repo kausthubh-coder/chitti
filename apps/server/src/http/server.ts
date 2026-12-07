@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { connect, type Socket as TcpSocket } from "node:net";
 import { join, normalize } from "node:path";
+import { canUse } from "@chitti/core/access.logic";
+import { botName } from "@chitti/core/bots.logic";
 import { displayedAnswer } from "@chitti/core/cards.logic";
 import { latestNotices } from "@chitti/core/notices.logic";
 import { messageNotice } from "@chitti/core/notify.logic";
@@ -31,7 +33,7 @@ import {
 } from "@chitti/core/protocol";
 import type { Server, ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
-import { executorState } from "../connections/catalog.logic.ts";
+import { appKeyFor, executorState } from "../connections/catalog.logic.ts";
 import {
   addAccount,
   addLogin,
@@ -669,7 +671,14 @@ export function startHttp(opts: {
     if (url.pathname === CONNECTIONS_CALLBACK && req.method === "GET") {
       const p = url.searchParams;
       const done = await completeAccount(chitti.connectionServices, p.get("state"), p.get("code"), p.get("error"));
-      return new Response(accountPage(done), { headers: { "content-type": "text/html; charset=utf-8" } });
+      const users =
+        "error" in done
+          ? []
+          : Object.values(chitti.log.state().bots)
+              .filter(({ bot }) => canUse(bot.apps, appKeyFor(done.integration), done.name))
+              .map(({ bot }) => botName(bot))
+              .sort((a, b) => a.localeCompare(b));
+      return new Response(accountPage(done, users), { headers: { "content-type": "text/html; charset=utf-8" } });
     }
     if (url.pathname === "/api/connections/accounts" && req.method === "POST") {
       const request = AddAccountRequest.safeParse(await req.json().catch(() => null));
@@ -1133,11 +1142,17 @@ function resultPage(heading: string, text: string) {
   return page(`<h1>${html(heading)}</h1><p>${html(text)}</p>`, `<a href="/">Back to Chitti</a>`);
 }
 
-function accountPage(done: { error: string } | { integration: string; name: string; identity: string | null }) {
+function accountPage(
+  done: { error: string } | { integration: string; name: string; identity: string | null },
+  users: string[],
+) {
+  const next = users.length
+    ? `${html(new Intl.ListFormat("en", { type: "conjunction" }).format(users))} can use it again.`
+    : "Give a bot access to it on the Connections screen.";
   const message =
     "error" in done
       ? `<h1>Not connected</h1><p>${html(done.error)}</p>`
-      : `<h1>Connected</h1><p>${html(done.integration)} account <b>${html(done.name)}</b>${done.identity ? ` (${html(done.identity)})` : ""} is ready. Give a bot access to it on the Connections screen.</p>`;
+      : `<h1>Connected</h1><p>${html(done.integration)} account <b>${html(done.name)}</b>${done.identity ? ` (${html(done.identity)})` : ""} is ready. ${next}</p>`;
   return page(message);
 }
 
