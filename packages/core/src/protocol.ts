@@ -1026,6 +1026,7 @@ export const EventBody = z.discriminatedUnion("type", [
     turnId: z.string(),
     status: z.enum(["completed", "interrupted", "failed"]),
     failure: RunFailure.optional(),
+    failedRun: z.object({ itemId: z.string().optional(), reason: z.string() }).nullable().optional(),
     ranRoutine: z.literal(true).optional(),
     tokens: z.number().optional(),
   }),

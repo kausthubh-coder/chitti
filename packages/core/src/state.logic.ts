@@ -14,6 +14,7 @@ import type {
   ChatItem,
   ChatItemOf,
   ChittiEvent,
+  EventBody,
   FailedRun,
   Handoff,
   NoteHandoff,
@@ -454,28 +455,15 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       const ended = { ...next, bots: { ...state.bots, [event.botId]: reduceBot(bot, event) } };
       if (event.status === "completed" && !event.ranRoutine)
         return clearFailedRuns(ended, (failure) => failure.kind === "turn" && failure.botId === event.botId);
-      if (event.status !== "failed" || (event.ranRoutine && !event.failure)) return ended;
-      const itemId = event.failure?.itemId;
-      const startedAt = bot.turn.startedAt;
-      const item = itemId
-        ? bot.items.find((item) => item.id === itemId)
-        : bot.items.findLast((item) => item.kind === "error" && item.at >= startedAt);
-      if (
-        !itemId &&
-        (item?.kind !== "error" ||
-          bot.turn.stopped ||
-          Object.values(ended.failedRuns ?? {}).some(
-            (run) => run.kind === "routine" && run.botId === event.botId && run.at >= startedAt,
-          ))
-      )
-        return ended;
+      const run = event.failedRun === undefined ? failedTurnRun(state, event) : event.failedRun;
+      if (!run) return ended;
       return withFailedRun(ended, {
         id: `turn:${event.turnId}`,
         kind: "turn",
         botId: event.botId,
         at: event.at,
-        itemId: itemId ?? item?.id,
-        reason: item?.kind === "error" ? item.text : "The bot couldn't finish this turn.",
+        itemId: run.itemId,
+        reason: run.reason,
       });
     }
     case "work.ended": {
@@ -506,6 +494,38 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return { ...next, bots: { ...state.bots, [botId]: reduceBot(current, event) } };
     }
   }
+}
+
+type TurnEnded = Extract<EventBody, { type: "turn.ended" }>;
+
+export function failedTurnRun(state: AppState, event: TurnEnded): { itemId?: string; reason: string } | null {
+  const bot = state.bots[event.botId];
+  if (!bot?.turn || bot.turn.id !== event.turnId) return null;
+  if (event.status !== "failed" || (event.ranRoutine && !event.failure)) return null;
+  const itemId = event.failure?.itemId;
+  const startedAt = bot.turn.startedAt;
+  const item = itemId
+    ? bot.items.find((item) => item.id === itemId)
+    : bot.items.findLast((item) => item.kind === "error" && item.at >= startedAt);
+  if (
+    !itemId &&
+    (item?.kind !== "error" ||
+      bot.turn.stopped ||
+      Object.values(state.failedRuns ?? {}).some(
+        (run) => run.kind === "routine" && run.botId === event.botId && run.at >= startedAt,
+      ))
+  )
+    return null;
+  const found = itemId ?? item?.id;
+  return {
+    ...(found ? { itemId: found } : {}),
+    reason: item?.kind === "error" ? item.text : "The bot couldn't finish this turn.",
+  };
+}
+
+export function withTurnOutcome(state: AppState, body: EventBody): EventBody {
+  if (body.type !== "turn.ended" || body.status !== "failed" || body.failedRun !== undefined) return body;
+  return { ...body, failedRun: failedTurnRun(state, body) };
 }
 
 function withFailedRun(state: AppState, run: FailedRun): AppState {

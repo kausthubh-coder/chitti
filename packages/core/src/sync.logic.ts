@@ -4,7 +4,6 @@ import type { AppState, BotState, ChatItem, ChittiEvent, RestView } from "./prot
 const LATEST_KINDS = ["bot", "user", "steps", "error", "card", "note", "call"] as const;
 
 function staysInSummary(s: BotState, item: ChatItem) {
-  if (s.turn && item.at >= s.turn.startedAt) return true;
   if (item.kind === "card") return item.answer === null;
   if (item.kind === "call") return item.id === s.call?.id;
   if (item.kind === "steps") return item.open;
