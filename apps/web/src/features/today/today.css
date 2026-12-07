@@ -567,9 +567,10 @@
 .cx.phone .tlist {
   padding: 4px 16px;
 }
-.cx.phone .titem .msg.card .acts .btn {
-  height: 36px;
-  padding: 0 16px;
+.cx.phone .titem.row .btn,
+.cx.phone .jbody .btn,
+.cx.phone .jhead .btn {
+  height: 44px;
 }
 .cx.phone .tcalm {
   background: none;
