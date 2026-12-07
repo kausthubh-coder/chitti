@@ -16,17 +16,19 @@ import {
   type PullRequestFacts,
   WebhookSecret,
 } from "@chitti/core/protocol";
+import { holderLine, screenHolder } from "@chitti/core/today.logic";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
-import { ExternalLink, GitMerge, Hand, Mail, Maximize2, Shield, Smartphone, Video } from "lucide-react-native";
+import { ExternalLink, GitMerge, Hand, Mail, Maximize2, Monitor, Shield, Smartphone, Video } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Clipboard, Linking, Pressable, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { fetchChitti, getClient, useChitti } from "../../lib/store";
 import { CardSurface, FONTS, useBubbles, useTheme } from "../../lib/theme";
+import { Avatar } from "../../ui/Avatar";
 import { ChittiImage } from "../../ui/ChittiImage";
-import { Button, T, useMessageBody } from "../../ui/kit";
+import { Button, T, useCardFrame } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { BrowserPreview } from "../screen/BrowserPreview";
 import { screens } from "../screen/screenStore";
@@ -68,11 +70,13 @@ export function LiveScreen({
   onPress,
   botId,
   screen = "tab",
+  holder,
 }: {
   label: string;
   onPress: () => void;
   botId?: string;
   screen?: "tab" | "desktop";
+  holder?: { text: string; dot: string } | null;
 }) {
   const { c } = useTheme();
   const [tick, setTick] = useState(0);
@@ -116,6 +120,27 @@ export function LiveScreen({
           Live
         </T>
       </View>
+      {holder ? (
+        <View
+          style={{
+            position: "absolute",
+            right: 10,
+            top: 10,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            height: 24,
+            paddingHorizontal: 9,
+            borderRadius: 12,
+            backgroundColor: "rgba(20,18,16,0.78)",
+          }}
+        >
+          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: holder.dot }} />
+          <T v="cap" color="#f7f6f3" lines={1}>
+            {holder.text}
+          </T>
+        </View>
+      ) : null}
       <View
         style={{
           position: "absolute",
@@ -151,7 +176,7 @@ export function Card(props: CardProps) {
 
 function CardBody({ item, working, wide = false }: CardProps) {
   const { c } = useTheme();
-  const body = useMessageBody(false);
+  const frame = useCardFrame();
   const { busy, error, answer } = useAnswer(item);
   const { state } = useChitti();
   const card = item.card;
@@ -167,10 +192,8 @@ function CardBody({ item, working, wide = false }: CardProps) {
   const box = {
     alignSelf: "flex-start" as const,
     width: wide ? ("100%" as const) : ("92%" as const),
-    padding: 14,
     gap: 12,
-    borderRadius: 22,
-    ...body,
+    ...frame,
   };
   const err = error ? (
     <T v="meta" color={c.need}>
@@ -321,24 +344,69 @@ function CardBody({ item, working, wide = false }: CardProps) {
     else if (mode === "take") void screens.take(item.botId, item.id);
     else screens.watch(item.botId, item.id);
   };
+  const bot = state.bots[item.botId]?.bot;
+  const holder = screenHolder(state, item.botId, card.screen);
+  const holderDot = !holder ? c.ok : holder.kind === "you" ? c.need : holder.kind === "bot" ? c.ok : c.ink3;
+  const approvedIt = (
+    <Button
+      small
+      title="I approved it"
+      disabled={Boolean(busy)}
+      onPress={() => answer("ok", { type: "handled", how: "approved-elsewhere", heldMs: 0 })}
+    />
+  );
   return (
     <View style={box}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Hand size={15} color={c.need} strokeWidth={1.75} />
-        <T v="cap" color={c.need}>
-          Needs you
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        {bot ? <Avatar bot={bot} status="need" size={22} dot={false} /> : <Hand size={15} color={c.need} />}
+        <T v="cap" style={{ fontFamily: FONTS.semibold, fontSize: 14 }} lines={1}>
+          {nameOf(state, item.botId)}
+        </T>
+        <T v="cap" color={c.ink2} style={{ fontSize: 14, flexShrink: 1 }} lines={1}>
+          · {card.target ?? (card.screen === "desktop" ? "Mac" : "Chrome")}
         </T>
       </View>
-      <LiveScreen botId={item.botId} screen={card.screen} label="Open" onPress={() => openScreen("watch")} />
+      <LiveScreen
+        botId={item.botId}
+        screen={card.screen}
+        label="Open"
+        onPress={() => openScreen("watch")}
+        holder={holder ? { text: holderLine(state, holder), dot: holderDot } : null}
+      />
       <T color={c.ink2}>{card.reason}</T>
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <Button primary title="Take over" onPress={() => openScreen("take")} />
-        {card.link ? <Button title={card.link.label} onPress={() => Linking.openURL(card.link!.url)} /> : null}
-        <Button
-          title="I approved it"
-          disabled={Boolean(busy)}
-          onPress={() => answer("ok", { type: "handled", how: "approved-elsewhere", heldMs: 0 })}
-        />
+      <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+        {holder?.kind === "you" ? (
+          <>
+            {card.screen === "tab" ? (
+              <Button small primary title="Give back" onPress={() => void screens.give(false, item.botId)} />
+            ) : null}
+            <Button small title="Open screen" onPress={() => openScreen("watch")} />
+          </>
+        ) : holder?.kind === "other" ? (
+          <>
+            <Button
+              small
+              title="Watch"
+              icon={<Monitor size={15} color={c.ink} strokeWidth={1.75} />}
+              onPress={() => openScreen("watch")}
+            />
+            <Button small quiet title="Take over anyway" onPress={() => openScreen("take")} />
+          </>
+        ) : (
+          <>
+            <Button
+              small
+              primary
+              title="Take over"
+              icon={<Hand size={15} color={c.onInk} strokeWidth={1.75} />}
+              onPress={() => openScreen("take")}
+            />
+            {card.link ? (
+              <Button small title={card.link.label} onPress={() => Linking.openURL(card.link!.url)} />
+            ) : null}
+            {approvedIt}
+          </>
+        )}
       </View>
       {err}
     </View>

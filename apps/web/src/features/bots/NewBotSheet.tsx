@@ -1,8 +1,9 @@
+import { APP_NAMES } from "@chitti/core/brands";
 import { BotId, BotTemplate } from "@chitti/core/protocol";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
-import { APP_NAMES, Brand } from "../../ui/Brand";
+import { Brand } from "../../ui/Brand";
 import { Bubble, Pane } from "../../ui/bubbles";
 
 const PICKS = ["gmail", "drive", "chrome", "cal", "github", "notion"];

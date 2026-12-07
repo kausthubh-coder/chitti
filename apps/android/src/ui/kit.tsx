@@ -1,9 +1,9 @@
 import { TOKENS } from "@chitti/core/tokens.gen";
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View, type ViewStyle } from "react-native";
 import Animated from "react-native-reanimated";
 import { feel } from "../lib/haptics";
-import { TYPE, useBubbles, useTheme } from "../lib/theme";
+import { CardInset, TYPE, useBubbles, useTheme } from "../lib/theme";
 import { GlassSheen, LiquidFill, useGlassPress } from "./Glass";
 
 const GlassPressable = Animated.createAnimatedComponent(Pressable);
@@ -47,6 +47,12 @@ export function useMessageBody(mine: boolean): ViewStyle {
       ? `inset 0 0 0 0.5px rgba(255,255,255,0.1), inset 0 1.5px 1px -0.5px rgba(255,255,255,0.14), ${drop}`
       : `inset 0 0 0 0.5px rgba(0,0,0,0.07), inset 0 1.5px 1px -0.5px rgba(255,255,255,0.95), ${drop}`,
   };
+}
+
+export function useCardFrame(): ViewStyle {
+  const body = useMessageBody(false);
+  const inset = useContext(CardInset);
+  return inset ? {} : { padding: 14, borderRadius: 22, ...body };
 }
 
 export function useFloat(): ViewStyle {
@@ -119,6 +125,8 @@ export function Button({
   style,
   accessibilityLabel,
   tall = false,
+  small = false,
+  quiet = false,
   haptic = true,
 }: {
   title: string;
@@ -129,12 +137,14 @@ export function Button({
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
   tall?: boolean;
+  small?: boolean;
+  quiet?: boolean;
   haptic?: boolean;
 }) {
   const { c } = useTheme();
   const squish = useGlassPress([1.03, 1.05]);
   const bubble = useBubbles();
-  const radius = tall ? 26 : 22;
+  const radius = tall ? 26 : small ? 17 : 22;
   return (
     <GlassPressable
       onPress={() => {
@@ -148,15 +158,15 @@ export function Button({
       accessibilityLabel={accessibilityLabel ?? title}
       style={[
         {
-          minHeight: tall ? 52 : 44,
-          paddingHorizontal: 18,
+          minHeight: tall ? 52 : small ? 34 : 44,
+          paddingHorizontal: small ? (quiet ? 10 : 14) : 18,
           borderRadius: radius,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "center",
           gap: 6,
-          backgroundColor: primary ? c.ink : c.bubble2,
-          borderWidth: primary || bubble ? 0 : 1,
+          backgroundColor: primary ? c.ink : quiet ? "transparent" : c.bubble2,
+          borderWidth: primary || quiet || bubble ? 0 : 1,
           borderColor: c.line2,
           opacity: disabled ? 0.4 : 1,
         },
@@ -165,10 +175,10 @@ export function Button({
       ]}
     >
       {icon}
-      <T v="label" color={primary ? c.onInk : c.ink} style={{ fontSize: 15 }}>
+      <T v="label" color={primary ? c.onInk : quiet ? c.ink2 : c.ink} style={{ fontSize: small ? 14 : 15 }}>
         {title}
       </T>
-      <GlassSheen radius={radius} press={squish.press} solid={primary} />
+      {quiet ? null : <GlassSheen radius={radius} press={squish.press} solid={primary} />}
     </GlassPressable>
   );
 }

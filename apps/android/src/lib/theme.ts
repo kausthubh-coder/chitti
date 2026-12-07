@@ -48,6 +48,8 @@ export function useBubbles() {
 
 export const CardSurface = createContext(false);
 
+export const CardInset = createContext(false);
+
 const CARD_TOKENS = {
   light: { ...TOKENS.light, bubble: TOKENS.light.bubble2, bubble2: TOKENS.light.bubble },
   dark: { ...TOKENS.dark, bubble: TOKENS.dark.bubble2, bubble2: TOKENS.dark.bubble },

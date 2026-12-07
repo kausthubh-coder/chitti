@@ -1,21 +1,7 @@
-import { BRANDS } from "@chitti/core/brands";
+import { APP_NAMES, BRANDS } from "@chitti/core/brands";
 import { pluginOfApp } from "@chitti/core/phone.logic";
 import { chittiPluginOfApp } from "@chitti/core/plugins.logic";
 import { ArrowLeftRight, Code2, Smartphone } from "lucide-react";
-
-export const APP_NAMES: Record<string, string> = {
-  gmail: "Gmail",
-  drive: "Drive",
-  cal: "Calendar",
-  github: "GitHub",
-  cf: "Cloudflare",
-  notion: "Notion",
-  linear: "Linear",
-  discord: "Discord",
-  chrome: "Chrome",
-  moodle: "Moodle",
-  op: "1Password",
-};
 
 export function Brand({ name, small = false }: { name: string; small?: boolean }) {
   const mark = BRANDS[name];

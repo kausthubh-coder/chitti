@@ -1,6 +1,7 @@
 import { canUse } from "./access.logic.ts";
 import { cardHasAlert } from "./attention.logic.ts";
 import { nameOf } from "./bots.logic.ts";
+import { APP_NAMES } from "./brands.ts";
 import { andList, cardAsked } from "./chat.logic.ts";
 import { asksToReconnect } from "./dynamicCard.logic.ts";
 import {
@@ -349,4 +350,10 @@ export function accountLine(state: AppState, account: TodayAccount): string {
   const said = account.record.problem?.trim() ?? "";
   const problem = said ? `${/[.!?]$/.test(said) ? said : `${said}.`} ` : "";
   return `${problem}${who} Since ${clock(account.record.at)}.`;
+}
+
+export function accountProblemTitle(account: Pick<TodayAccount, "app" | "account" | "record">): string {
+  const app = APP_NAMES[account.app] ?? `${account.app.charAt(0).toUpperCase()}${account.app.slice(1)}`;
+  const name = account.account === "main" ? app : `${app} · ${account.account}`;
+  return account.record.health === "signin" ? `${name} needs sign-in` : `${name} is failing`;
 }

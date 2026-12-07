@@ -3,6 +3,7 @@ import type { Bot, Card, ChittiEvent, EventBody } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 import {
   accountLine,
+  accountProblemTitle,
   calmLine,
   holderLine,
   jobOf,
@@ -245,4 +246,32 @@ test("a calm day names who is still working", () => {
   const state = replay(busyDay());
   expect(calmLine(state, todayOf(state).working)).toBe("research is on one thing. The rest are done for now.");
   expect(calmLine(state, [])).toBe("Your bots are done for now.");
+});
+
+test("an account row names the app, the account and what's wrong", () => {
+  const record = { health: "signin" as const, problem: null, at: T0 };
+  expect(accountProblemTitle({ app: "gmail", account: "school", record })).toBe("Gmail · school needs sign-in");
+  expect(accountProblemTitle({ app: "zoom", account: "main", record: { ...record, health: "failing" } })).toBe(
+    "Zoom is failing",
+  );
+});
+
+test("an account problem without a full stop still reads as its own sentence", () => {
+  const state = replay([
+    [T0, { type: "bot.created", bot: makeBot("inbox", ["cal"]) }],
+    [
+      T0,
+      {
+        type: "account.health",
+        app: "cal",
+        account: "main",
+        record: { health: "signin", problem: "Google Calendar stopped accepting the sign-in on Dec 5", at: T0 },
+      },
+    ],
+  ]);
+  const account = todayOf(state).fix[0];
+  expect(account?.kind).toBe("account");
+  expect(accountLine(state, account as never)).toStartWith(
+    "Google Calendar stopped accepting the sign-in on Dec 5. inbox can't use it until you sign in again.",
+  );
 });

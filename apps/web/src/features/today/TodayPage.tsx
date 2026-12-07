@@ -3,6 +3,7 @@ import type { AppState } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import {
   accountLine,
+  accountProblemTitle,
   calmLine,
   clock,
   dayLabel,
@@ -22,7 +23,7 @@ import { useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
-import { APP_NAMES, Brand } from "../../ui/Brand";
+import { Brand } from "../../ui/Brand";
 import { Bubble } from "../../ui/bubbles";
 import { Card } from "../chat/Cards";
 import { JobSheet } from "./JobSheet";
@@ -133,15 +134,11 @@ function FailedEntry({ entry }: { entry: TodayFailedRun }) {
 
 function AccountEntry({ entry }: { entry: TodayAccount }) {
   const { state } = useChitti();
-  const app = APP_NAMES[entry.app] ?? `${entry.app.charAt(0).toUpperCase()}${entry.app.slice(1)}`;
-  const title = entry.account === "main" ? app : `${app} · ${entry.account}`;
   return (
     <div className="titem row">
       <Brand name={entry.app} />
       <div className="grow">
-        <b className="tt">
-          {title} {entry.record.health === "signin" ? "needs sign-in" : "is failing"}
-        </b>
+        <b className="tt">{accountProblemTitle(entry)}</b>
         <p className="tl">{accountLine(state, entry)}</p>
         <div className="acts">
           <a

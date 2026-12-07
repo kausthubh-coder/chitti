@@ -281,7 +281,7 @@ export default function Details() {
             onPress={async () => {
               feel.warn();
               const r = await getClient().send({ type: "bot.delete", botId: id });
-              if (r.ok) router.replace("/");
+              if (r.ok) router.replace("/bots");
             }}
           />
           <Button title="Keep it" onPress={() => setConfirming(false)} />
