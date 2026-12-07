@@ -1094,6 +1094,7 @@ export const EventBody = z.discriminatedUnion("type", [
     app: z.string(),
     account: z.string(),
     record: AccountHealthRecord,
+    reconnectNotified: z.literal(true).optional(),
   }),
   z.object({ type: z.literal("account.removed"), app: z.string(), account: z.string() }),
   z.object({ type: z.literal("device.registered"), device: Device }),
@@ -1524,6 +1525,7 @@ export type AppState = {
   rules: Record<string, RuleAction>;
   activity: ToolUse[];
   accountHealth: Record<string, AccountHealthRecord>;
+  reconnectNotices?: Record<string, true>;
   devices: Record<string, Device>;
   plugins: Partial<Record<PluginId, boolean>>;
   handoffs: Record<string, Handoff>;

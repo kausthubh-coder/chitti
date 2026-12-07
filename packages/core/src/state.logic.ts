@@ -264,13 +264,24 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return { ...next, devices: without(state.devices, event.deviceId) };
     case "tool.used":
       return { ...next, activity: [...state.activity, event.use].slice(-ACTIVITY_KEPT) };
-    case "account.health":
+    case "account.health": {
+      const key = `${event.app}/${event.account}`;
       return {
         ...next,
-        accountHealth: { ...state.accountHealth, [`${event.app}/${event.account}`]: event.record },
+        accountHealth: { ...state.accountHealth, [key]: event.record },
+        reconnectNotices: event.reconnectNotified
+          ? { ...state.reconnectNotices, [key]: true }
+          : without(state.reconnectNotices ?? {}, key),
       };
-    case "account.removed":
-      return { ...next, accountHealth: without(state.accountHealth, `${event.app}/${event.account}`) };
+    }
+    case "account.removed": {
+      const key = `${event.app}/${event.account}`;
+      return {
+        ...next,
+        accountHealth: without(state.accountHealth, key),
+        reconnectNotices: without(state.reconnectNotices ?? {}, key),
+      };
+    }
     case "item.added": {
       const item = event.item;
       const bot = state.bots[item.botId];

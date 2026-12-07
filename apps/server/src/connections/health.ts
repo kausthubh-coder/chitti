@@ -1,5 +1,5 @@
-import type { AccountHealthRecord } from "@chitti/core/protocol";
-import { closeCard, postCard } from "../cards/ledger.ts";
+import type { AccountHealthRecord, AppState, EventBody } from "@chitti/core/protocol";
+import { cardPosted, decideClose } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { appKeyFor, CATALOG } from "./catalog.logic.ts";
 import type { Executor } from "./executor.ts";
@@ -15,18 +15,34 @@ export function recordHealth(
   record: AccountHealthRecord,
   botId?: string,
 ) {
-  const previous = log.state().accountHealth[`${app}/${account}`];
-  log.append({ type: "account.health", app, account, record });
-  const open = openReconnectCards(log.state(), app, account);
-  if (record.health === "working") {
-    for (const card of open)
-      closeCard(log, card.id, { status: "withdrawn", why: "elsewhere", by: "you", via: "chitti" });
-    return;
+  const state = log.state();
+  const events: EventBody[] = [];
+  let reconnectNotified = record.health !== "working" && state.reconnectNotices?.[`${app}/${account}`] === true;
+  if (record.health === "working") events.push(...reconnectCloses(state, app, account));
+  if (record.health === "signin" && !reconnectNotified) {
+    const label = CATALOG.find((entry) => entry.key === app)?.name ?? app;
+    const notice = reconnectCard(state, app, account, label, record.problem, botId);
+    if (notice) {
+      events.push(cardPosted(state, notice.botId, newId(), notice.card, { kind: "none" }));
+      reconnectNotified = true;
+    }
   }
-  if (record.health !== "signin" || previous?.health === "signin" || open.length) return;
-  const label = CATALOG.find((entry) => entry.key === app)?.name ?? app;
-  const notice = reconnectCard(log.state(), app, account, label, record.problem, botId);
-  if (notice) postCard(log, notice.botId, newId(), notice.card, { kind: "none" });
+  log.append(
+    {
+      type: "account.health",
+      app,
+      account,
+      record,
+      ...(reconnectNotified ? { reconnectNotified: true as const } : {}),
+    },
+    ...events,
+  );
+}
+
+export function reconnectCloses(state: AppState, app: string, account: string): EventBody[] {
+  return openReconnectCards(state, app, account).flatMap(({ id }) =>
+    decideClose(state, id, { status: "withdrawn", why: "elsewhere", by: "chitti", via: "chitti" }, `elsewhere:${id}`),
+  );
 }
 
 export async function checkAccounts(log: EventLog, executor: Executor, newId: () => string, ifStaleMs: number) {

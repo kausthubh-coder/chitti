@@ -778,8 +778,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ol class="steps">
 <li>Every 30 minutes Chitti asks Executor to check each account (<code>watchAccounts</code> in <code>connections/health.ts</code>). The check refreshes the access token, so a dead sign-in shows up within 30 minutes, not when a bot next needs it.</li>
 <li>Every health change, from a bot call, the watcher, Check or a finished sign-in, goes through <code>recordHealth</code> and lands in the event log as <code>account.health</code>.</li>
-<li>When an account first needs sign-in, Chitti posts one card in the chat of a bot that uses it. The card names every bot that uses it and has a Reconnect link (<code>/api/connections/reconnect/&lt;app&gt;/&lt;account&gt;</code>). The phone gets it as a notification.</li>
-<li>The next Working record closes the card. Bots read health live from <code>account_tools</code>, so they see the account back right away.</li>
+<li>When an account needs sign-in, Chitti saves its health and posts one card in the same transaction. The card names the bots that use the account and opens sign-in from Reconnect (<code>/api/connections/reconnect/&lt;app&gt;/&lt;account&gt;</code>). The numbered notice outbox alerts the phone if you are away from that chat. A sync after restart restores the card silently.</li>
+<li>Not now dismisses the card for the rest of the outage. A successful sign-in or account removal closes it in the same transaction as the account update. Bots read the latest health from <code>account_tools</code>.</li>
 </ol>
 <div class="wrap"><table>
 <thead><tr><th scope="col">On the Connections screen</th><th scope="col">Chitti does</th></tr></thead>

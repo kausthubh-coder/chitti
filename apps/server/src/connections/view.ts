@@ -21,7 +21,7 @@ import {
   serverKey,
 } from "./catalog.logic.ts";
 import type { Connection, Executor } from "./executor.ts";
-import { recordHealth } from "./health.ts";
+import { reconnectCloses, recordHealth } from "./health.ts";
 
 type ConnectionServices = Pick<
   Chitti,
@@ -406,7 +406,10 @@ export async function removeAccount(chitti: ConnectionServices, key: string, nam
         });
         if (!result.ok) return { error: "Chitti couldn't remove a bot's access. Try again.", status: 500 };
       }
-      chitti.log.append({ type: "account.removed", app: key, account: name });
+      chitti.log.append(
+        { type: "account.removed", app: key, account: name },
+        ...reconnectCloses(chitti.log.state(), key, name),
+      );
       if (
         integration?.kind === "mcp" &&
         !CATALOG.some((entry) => entry.key === key) &&
