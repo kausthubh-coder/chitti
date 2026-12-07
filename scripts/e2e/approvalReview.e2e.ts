@@ -103,6 +103,7 @@ async function proveFollowup(kind: "group" | "weekly" | "contrast") {
         assert.deepEqual(await totals.allTextContents(), ["26 approved this week", "26 denied"]);
         await screenshot("weekly-history");
         await older.click();
+        await page.getByText("Draft 0", { exact: true }).waitFor();
         await older.waitFor({ state: "detached" });
         assert.equal(await page.locator(".appr").count(), 52);
         assert.deepEqual(await totals.allTextContents(), ["26 approved this week", "26 denied"]);

@@ -194,7 +194,7 @@ async function startSignIn(
   const result = await executor.addAccount(integration, name, `${origin}/api/connections/callback`);
   if (!("url" in result)) return result;
   const state = new URL(result.url).searchParams.get("state");
-  if (!state) return { error: "The provider didn't return a sign-in state." };
+  if (!state) return result;
   const now = Date.now();
   const pending = signIns.get(chitti) ?? new Map<string, PendingSignIn>();
   for (const [key, attempt] of pending) if (attempt.expiresAt <= now) pending.delete(key);
