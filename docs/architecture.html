@@ -628,7 +628,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li><code>service.mjs deploy</code> waits up to 30 minutes for no bot to be mid-turn. <code>--now</code> skips the wait.</li>
 <li>On start, the server ends open turns and worker jobs as interrupted.</li>
 <li>It closes blocked and sign-in cards, and calls left ringing or live.</li>
-<li>Each bot it cut off gets the note "Chitti restarted for an update; picking up where it left off." and a message telling it to check where things stand and carry on.</li>
+<li>Chitti records interrupted routines as skipped. A bot cut off during a routine gets the restart note and continues its chat if you wrote during the turn and your message is no longer queued. Cut-off turns outside routines get the note and a message to check where things stand and carry on. Stopped turns stay stopped.</li>
 <li>Each bot with messages waiting starts on them.</li>
 <li>Then it follows up open handoffs, but only for asked bots that are still idle. A bot it just started gets its follow-up when that turn ends.</li>
 </ol>
