@@ -1,7 +1,7 @@
 # CardLife
 
 ## CardLife-stages-1-2.cfg and CardLife.cfg
-TLC reached 55,886 states in each run. Every rule holds in both. `CardLife.cfg` also checks NoFalseFailure.
+TLC reached 77,054 states in each run. Every rule holds in both. `CardLife.cfg` also checks NoFalseFailure. Both configs turn off `FailoverChecksHistory`.
 
 ## Rules that hold
 NoDeadCards, SendsOnlyWhatYouSaw, SendsOnlyOnApproval, OnlyNewestCopyAsks, OneCloseEvent, WaiterIsReal, AnswerReachesWaiter, HandlesAnswerOnce, RetryReleasesTurn, ExhaustedRetriesAreReported, DistinctActionsStayOpen, TypedAnswerCloses, NoFalseFailure, InFlightAnswerIsDurable, TakeOverPausesWaiter, LegacyClientClearsCard, ClosedAlertIsRetried, PermissionRevokedCloses, NoDeadlock

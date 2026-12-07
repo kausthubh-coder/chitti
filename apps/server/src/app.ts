@@ -269,7 +269,6 @@ export function createChitti(options: AppOptions) {
   const github = githubHooks(githubTokens, options.githubFetch);
   const routineWebhooks = webhookRoutines({
     log,
-    approvalSignal: cards.approvalSignal,
     webhooks,
     origin: options.webhookOrigin ?? options.publicUrl ?? options.toolsBaseUrl,
     publicIngress: !!options.webhookOrigin,

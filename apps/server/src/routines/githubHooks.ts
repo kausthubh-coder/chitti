@@ -34,25 +34,19 @@ export function githubHooks(tokens: ReturnType<typeof githubTokenVault>, fetcher
       const parsed = z.object({ login: z.string() }).safeParse(await response.json());
       return parsed.success ? parsed.data.login : null;
     },
-    async create(
-      hook: Omit<GitHubHook, "hookId">,
-      url: string,
-      secret: string | null,
-      recovering: boolean,
-      beforeCreate?: () => void,
-    ) {
+    async find(hook: Omit<GitHubHook, "hookId">, url: string) {
       const path = `/repos/${hook.repo}/hooks`;
-      if (recovering) {
-        for (let page = 1; ; page++) {
-          const response = await request(hook.account, `${path}?per_page=100&page=${page}`, {});
-          if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}.`);
-          const existing = hookList.parse(await response.json());
-          const prior = existing.find((entry) => entry.config.url === url);
-          if (prior) return { hookId: prior.id } as const;
-          if (existing.length < 100) break;
-        }
+      for (let page = 1; ; page++) {
+        const response = await request(hook.account, `${path}?per_page=100&page=${page}`, {});
+        if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}.`);
+        const existing = hookList.parse(await response.json());
+        const prior = existing.find((entry) => entry.config.url === url);
+        if (prior) return prior.id;
+        if (existing.length < 100) return null;
       }
-      if (!secret) return { hookId: null } as const;
+    },
+    async create(hook: Omit<GitHubHook, "hookId">, url: string, secret: string, beforeCreate: () => void) {
+      const path = `/repos/${hook.repo}/hooks`;
       const response = await request(
         hook.account,
         path,
@@ -68,8 +62,12 @@ export function githubHooks(tokens: ReturnType<typeof githubTokenVault>, fetcher
         beforeCreate,
       );
       if (response.status >= 500) throw new Error(`GitHub returned HTTP ${response.status}.`);
-      if (!response.ok) return { error: `GitHub returned HTTP ${response.status}.` } as const;
-      return { hookId: hookResponse.parse(await response.json()).id } as const;
+      if (response.status === 422) {
+        const validation = await response.text().catch(() => "");
+        return { ok: false, status: 422, conflict: /already[ _]+exists/i.test(validation) } as const;
+      }
+      if (!response.ok) return { ok: false, status: response.status } as const;
+      return { ok: true, hookId: hookResponse.parse(await response.json()).id } as const;
     },
     async remove(hook: GitHubHook) {
       const response = await request(hook.account, `/repos/${hook.repo}/hooks/${hook.hookId}`, { method: "DELETE" });

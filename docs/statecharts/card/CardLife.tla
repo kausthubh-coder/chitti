@@ -15,9 +15,9 @@ CONSTANT StableAnswerIds, FailoverChecksHistory
 \*         (a restart loses it). hold: the take-over holding this card, from takeover.started in the log.
 \* queued: the answer sits in the bot's durable queue (queue.changed in the same commit as card.closed).
 \* reply: what the phone shows after he answers from a notification; "lost" means the HTTP response was lost.
-\* delivery.holding: the manager turn that took the answer is still running. delivery.fresh: the answer was queued
-\* again for a backup manager after the first one ran out of usage (#152); that session never saw its ID, so only
-\* the retry note ("check chat_history, don't repeat actions") stops it acting again: FailoverChecksHistory.
+\* delivery.holding means runner.ts has removed the accepted answer from the durable queue.
+\* delivery.fresh records a switch after acceptance. The switch leaves the answer consumed.
+\* A crash before the acceptance event is recorded can still replay the stable answer ID.
 VARIABLES kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply, flight, callTried, paused, legacyOpen, legacySynced, alertShown, pushThrough, revoked, callItemInChat, delivery, reask
 
 vars == <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply, flight, callTried, paused, legacyOpen, legacySynced, alertShown, pushThrough, revoked, callItemInChat, delivery, reask>>
@@ -27,7 +27,7 @@ Closed == {"answered", "expired", "superseded", "withdrawn"}
 MaxAnswerRetries == 2
 
 EmptyDelivery == [running |-> FALSE, waiting |-> FALSE, retries |-> 0, reported |-> FALSE,
-                  accepted |-> FALSE, receipts |-> 0, actions |-> 0, holding |-> FALSE, fresh |-> FALSE]
+                  accepted |-> FALSE, receipts |-> 0, actions |-> 0, holding |-> FALSE, fresh |-> FALSE, switched |-> FALSE]
 
 Init ==
   /\ kind = "none" /\ status = "none" /\ waiter = "none" /\ live = FALSE /\ hold = "no"
@@ -308,15 +308,20 @@ BotHears ==
   /\ delivery' = [delivery EXCEPT !.running = FALSE, !.accepted = FALSE, !.holding = (flight = "manager")]
   /\ UNCHANGED reask
 
-\* The manager turn that took the answer runs out of usage on every harness it may use; runManager() puts the
-\* answer back at the front of the queue with answerAcceptedBy, and crewForAnswer() sends it to a backup manager
-\* or a fresh session.
+\* runManager() records the usage limit and leaves an accepted answer out of the queue.
 ManagerFailsOver ==
   /\ delivery.holding /\ ~delivery.fresh
-  /\ queued' = TRUE /\ told' = told - 1
   /\ delivery' = [delivery EXCEPT !.holding = FALSE, !.fresh = TRUE]
-  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
+  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
   /\ UNCHANGED <<flight, callTried, paused, legacyOpen, legacySynced, alertShown, pushThrough, revoked, callItemInChat, reask>>
+
+\* A failed session that never accepted the answer leaves it queued for another manager.
+ManagerFailsOverBeforeAccept ==
+  /\ queued /\ flight = "manager" /\ ~delivery.accepted /\ ~delivery.switched
+  /\ flight' = "none"
+  /\ delivery' = [delivery EXCEPT !.running = FALSE, !.switched = TRUE]
+  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
+  /\ UNCHANGED <<callTried, paused, legacyOpen, legacySynced, alertShown, pushThrough, revoked, callItemInChat, reask>>
 
 ManagerFinishesTurn ==
   /\ delivery.holding
@@ -370,7 +375,7 @@ Next ==
   \/ YouTypeInstead \/ TimesOut \/ LoginPermissionRevoked \/ YouPressStop
   \/ TakeOverFromCard \/ TakeOverFromDesktopCard \/ TakeOverFromScreenButton \/ GiveBack \/ YouCloseTakeOver
   \/ ChittiRestarts \/ ManagerTakesQueuedAnswer \/ CallTakesQueuedAnswer \/ CallItemRollsOff \/ CallRefusesQueuedAnswer \/ BotHears
-  \/ ManagerReceivesAnswer \/ ManagerFailsBeforeAccept \/ RetryIsReady \/ ManagerFailsOver \/ ManagerFinishesTurn
+  \/ ManagerReceivesAnswer \/ ManagerFailsBeforeAccept \/ RetryIsReady \/ ManagerFailsOver \/ ManagerFailsOverBeforeAccept \/ ManagerFinishesTurn
   \/ LegacyClientCatchesUp \/ PushSendsClose \/ PushConfirmsClose \/ Done
 
 Delivered == told + (IF queued THEN 1 ELSE 0)

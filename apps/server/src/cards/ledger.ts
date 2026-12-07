@@ -53,6 +53,19 @@ export function decideClose(state: AppState, itemId: string, details: Close, com
   const close = { ...details, commandId };
   const route = routeClose(card, close);
   const events: EventBody[] = [{ type: "card.closed", botId: card.botId, itemId, close }];
+  if (
+    card.waiter.kind === "routine-webhook" &&
+    close.status === "answered" &&
+    close.answer?.type === "approve" &&
+    close.via !== "call" &&
+    close.via !== "notification"
+  )
+    events.push({
+      type: "routine.webhook.provisioning",
+      approvalId: card.id,
+      botId: card.botId,
+      request: card.waiter.request,
+    });
   if (route.kind === "queue") {
     const bot = state.bots[card.botId];
     events.push({
@@ -117,7 +130,9 @@ export function restartCards(log: EventLog) {
     heldMs: Math.max(0, now - takeOver.since),
   }));
   const lost = Object.values(state.cards).filter(
-    (card) => card.status === "open" && (card.waiter.kind === "tool" || card.heldBy !== null),
+    (card) =>
+      card.status === "open" &&
+      (card.waiter.kind === "tool" || card.waiter.kind === "routine-webhook" || card.heldBy !== null),
   );
   if (takeOvers.length || lost.length) {
     const id = `restart-cards:${state.seq}`;

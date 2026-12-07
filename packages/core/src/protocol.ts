@@ -714,7 +714,7 @@ export const WebhookTrigger = z.object({
   id: z.uuid(),
   provider: WebhookProvider,
   github: GitHubHook.optional(),
-  provisioning: z.literal(true).optional(),
+  provisioning: z.union([z.literal(true), GitHubHook.omit({ hookId: true })]).optional(),
 });
 export const WebhookSetup = z.object({ provider: WebhookProvider });
 export const WebhookDetails = z.object({ url: z.url(), secret: z.string() });

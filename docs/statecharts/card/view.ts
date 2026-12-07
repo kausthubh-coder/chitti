@@ -43,7 +43,8 @@ export const step = (action: string, from: any) =>
       BotAsksAgain: "bot asks the same again",
       ManagerTakesQueuedAnswer: "the bot's turn picks up the answer",
       ManagerReceivesAnswer: "the model receives the answer",
-      ManagerFailsOver: "usage runs out, a backup manager gets the answer again",
+      ManagerFailsOverBeforeAccept: "the first manager fails before taking the answer",
+      ManagerFailsOver: "usage runs out after the manager takes the answer",
       Done: null,
     }) as Record<string, string | null>
   )[action] ?? null;

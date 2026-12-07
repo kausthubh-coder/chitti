@@ -1,7 +1,7 @@
 import { canUse } from "@chitti/core/access.logic";
 import { botName } from "@chitti/core/bots.logic";
-import type { CardState, ChittiEvent, Command, EventBody } from "@chitti/core/protocol";
-import { type Cards, UNANSWERED } from "../cards/cards.ts";
+import type { ChittiEvent, Command, EventBody } from "@chitti/core/protocol";
+import { UNANSWERED } from "../cards/cards.ts";
 import { closeCard, postCard } from "../cards/ledger.ts";
 import type { Executor } from "../connections/executor.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -14,7 +14,6 @@ type Provisioning = Extract<EventBody, { type: "routine.webhook.provisioning" }>
 
 export function webhookRoutines(deps: {
   log: EventLog;
-  approvalSignal: Cards["approvalSignal"];
   webhooks: Webhooks;
   origin: string;
   publicIngress: boolean;
@@ -54,53 +53,60 @@ export function webhookRoutines(deps: {
     void attempt.finally(() => removals.delete(attempt));
   }
 
-  function approved(card: CardState) {
-    if (
-      card.waiter.kind !== "routine-webhook" ||
-      card.close?.answer?.type !== "approve" ||
-      card.close.via === "call" ||
-      card.close.via === "notification"
-    )
-      return;
-    resumeProvisioning(
-      {
-        type: "routine.webhook.provisioning",
-        approvalId: card.id,
-        botId: card.botId,
-        request: card.waiter.request,
-      },
-      false,
-      deps.approvalSignal(card.botId),
-    );
-  }
-
-  function resumeProvisioning(job: Provisioning, recorded: boolean, signal?: AbortSignal) {
-    void provision(job, recorded, signal).then((result) => {
+  function resumeProvisioning(job: Provisioning, recorded: boolean, jobSeq?: number) {
+    void provision(job, recorded, undefined, jobSeq).then((result) => {
       if (result) deps.tell(job.botId, result);
     });
   }
 
-  async function provision(job: Provisioning, recorded = false, signal?: AbortSignal) {
+  async function provision(job: Provisioning, recorded: boolean, signal?: AbortSignal, jobSeq?: number) {
     const { approvalId, botId } = job;
     const { routineId, webhookId, title, prompt, repo, account, events, url } = job.request;
-    const bot = log.state().bots[botId]?.bot;
+    const target = { repo, account, events };
     const key = `github-hook-approval:${approvalId}`;
     const begin = `${key}:begun`;
+    const rechecked = `${key}:rechecked`;
+    const conflict = `${key}:conflict`;
+    const rejected = `${key}:rejected`;
     const recovering = !!log.receipt(begin);
-    if ((!bot && !recovering) || closed || pending.has(key) || log.receipt(key)) return;
-    if (signal?.aborted) return UNANSWERED;
+    if (closed || pending.has(key) || log.receipt(key)) return;
     pending.add(key);
     let started = false;
+    const allowed = () => {
+      const bot = log.state().bots[botId];
+      return (
+        !!bot && (jobSeq === undefined || (bot.createdSeq ?? 0) < jobSeq) && canUse(bot.bot.apps, "github", account)
+      );
+    };
     const cancel = () => {
       if (!closed) log.commit(key, () => [{ type: "routine.removed", routineId }]);
     };
+    const retry = () => {
+      if (closed) return;
+      deps.report?.("GitHub webhook setup will retry.");
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        resumeProvisioning(job, true, jobSeq);
+      }, 60_000);
+      timers.add(timer);
+      if (!recovering) return "GitHub webhook failed: GitHub did not confirm the request.";
+    };
+    const fail = (status: number) => {
+      cancel();
+      return `GitHub webhook failed: GitHub returned HTTP ${status}.`;
+    };
     try {
-      const allowed = !!bot && canUse(bot.apps, "github", account);
-      const cancelled = recovering && (!log.state().routines[routineId] || !allowed);
-      if (!recovering && !allowed) throw new Error("The bot no longer has this GitHub account.");
-      if (!recovering)
+      if (signal?.aborted) {
+        cancel();
+        return UNANSWERED;
+      }
+      if (!recovering) {
+        if (!allowed()) {
+          cancel();
+          return "GitHub webhook failed: the bot no longer has this GitHub account.";
+        }
         log.commit(begin, () => [
-          job,
+          ...(!recorded ? [job] : []),
           {
             type: "routine.added",
             routine: {
@@ -109,51 +115,59 @@ export function webhookRoutines(deps: {
               title,
               prompt,
               schedule: { kind: "webhook" },
-              webhook: { id: webhookId, provider: "github", provisioning: true },
+              webhook: { id: webhookId, provider: "github", provisioning: target },
               createdAt: Date.now(),
               lastRunAt: null,
               enabled: true,
             },
           },
         ]);
-      else if (!recorded) log.append(job);
+      } else {
+        const webhook = log.state().routines[routineId]?.webhook;
+        if (webhook?.id === webhookId && webhook.provisioning === true)
+          log.append({ type: "routine.webhook.set", routineId, webhook: { ...webhook, provisioning: target } });
+      }
       signal?.addEventListener("abort", cancel, { once: true });
-      const target = { repo, account, events };
-      const secret = cancelled ? null : await webhooks.secretFor(webhookId);
-      if (closed) return;
-      const result = await deps.github
-        .create(target, url, secret, recovering, () => {
+      let hookId: number | null = null;
+      if (recovering) {
+        hookId = await deps.github.find(target, url);
+        if (closed) return;
+        if (!hookId) {
+          if (log.receipt(conflict)) return retry();
+          if (log.receipt(rejected)) return fail(422);
+          if (!log.receipt(rechecked)) {
+            log.commit(rechecked, () => []);
+            return retry();
+          }
+        }
+      }
+      if (!hookId && allowed() && log.state().routines[routineId]?.webhook?.id === webhookId) {
+        const secret = await webhooks.secretFor(webhookId);
+        if (closed) return;
+        if (signal?.aborted) return UNANSWERED;
+        const result = await deps.github.create(target, url, secret, () => {
+          if (closed || !allowed() || log.state().routines[routineId]?.webhook?.id !== webhookId)
+            throw new Error("GitHub webhook setup was cancelled.");
           signal?.throwIfAborted();
           started = true;
           signal?.removeEventListener("abort", cancel);
-        })
-        .catch(() => null);
-      if (signal?.aborted && !started) {
+        });
+        if (closed) return;
+        if (result.ok) hookId = result.hookId;
+        else if (result.status === 422) {
+          const mayExist = recovering || result.conflict;
+          log.commit(mayExist ? conflict : rejected, () => []);
+          hookId = await deps.github.find(target, url);
+          if (closed) return;
+          if (!hookId) return mayExist ? retry() : fail(422);
+        } else return fail(result.status);
+      }
+      if (!hookId) {
         cancel();
-        return UNANSWERED;
-      }
-      if (closed) return;
-      if (!result) {
-        deps.report?.("GitHub webhook setup will retry.");
-        const timer = setTimeout(() => {
-          timers.delete(timer);
-          resumeProvisioning(job, true);
-        }, 60_000);
-        timers.add(timer);
-        if (!recovering) return "GitHub webhook failed: GitHub did not confirm the request.";
         return;
       }
-      if ("error" in result) {
-        log.commit(key, () => [{ type: "routine.removed", routineId }]);
-        return `GitHub webhook failed: ${result.error}`;
-      }
-      if (!result.hookId) {
-        log.commit(key, () => (log.state().routines[routineId] ? [{ type: "routine.removed", routineId }] : []));
-        return;
-      }
-      const github = { ...target, hookId: result.hookId };
-      const routine = log.state().routines[routineId];
-      if (cancelled || !routine || routine.webhook?.id !== webhookId) {
+      const github = { ...target, hookId };
+      if (!allowed() || log.state().routines[routineId]?.webhook?.id !== webhookId) {
         log.commit(key, () => [{ type: "routine.removed", routineId, github }]);
         return;
       }
@@ -162,14 +176,8 @@ export function webhookRoutines(deps: {
       ]);
       return "GitHub webhook added.";
     } catch {
-      if (!closed) {
-        if (signal?.aborted && !started) {
-          cancel();
-          return UNANSWERED;
-        }
-        log.commit(key, () => [{ type: "routine.removed", routineId }]);
-        return "GitHub webhook failed: the account or webhook secret is unavailable.";
-      }
+      if (signal?.aborted && !started) return UNANSWERED;
+      return retry();
     } finally {
       signal?.removeEventListener("abort", cancel);
       pending.delete(key);
@@ -177,21 +185,35 @@ export function webhookRoutines(deps: {
   }
 
   const unsubscribe = log.subscribe((event) => {
-    if (event.type === "card.closed") {
-      const card = log.state().cards[event.itemId];
-      if (card) approved(card);
-    }
     if (event.type === "routine.removed") remove(event);
   });
 
   return {
     start() {
+      const recorded = new Set<string>();
       for (const event of log.ofTypes(["routine.webhook.provisioning"], 0))
         if (event.type === "routine.webhook.provisioning") {
           const { seq: _seq, at: _at, ...job } = event;
-          resumeProvisioning(job, true);
+          recorded.add(job.approvalId);
+          resumeProvisioning(job, true, event.seq);
         }
-      for (const card of Object.values(log.state().cards)) approved(card);
+      for (const card of Object.values(log.state().cards))
+        if (
+          !recorded.has(card.id) &&
+          card.waiter.kind === "routine-webhook" &&
+          card.close?.answer?.type === "approve" &&
+          card.close.via !== "call" &&
+          card.close.via !== "notification"
+        )
+          resumeProvisioning(
+            {
+              type: "routine.webhook.provisioning",
+              approvalId: card.id,
+              botId: card.botId,
+              request: card.waiter.request,
+            },
+            false,
+          );
       for (const event of log.ofTypes(["routine.removed"], 0)) if (event.type === "routine.removed") remove(event);
     },
     async prepare(command: Extract<Command, { type: "routine.add" }>) {
@@ -217,27 +239,26 @@ export function webhookRoutines(deps: {
       const approvalId = newId();
       const events = [...new Set(github?.events)];
       const managed = github && account ? { repo: github.repo, account, events } : null;
+      const routineId = newId();
+      const webhookId = newId();
+      const url = origin + webhookPath(webhookId);
+      const title = command.title.trim();
+      const prompt = command.prompt.trim();
+      const waiter = managed
+        ? { kind: "routine-webhook" as const, request: { routineId, webhookId, title, prompt, url, ...managed } }
+        : undefined;
       return {
         approvalId,
+        waiter,
         title: managed
           ? `Let ${botName(bot)} add a webhook to ${managed.repo} for ${events.join(", ")}?`
           : `Add a ${github ? "GitHub" : "generic"} webhook to ${botName(bot)}’s routine "${command.title}"?`,
         async apply(caller: string, signal: AbortSignal) {
-          const routineId = newId();
-          const webhookId = newId();
-          const url = origin + webhookPath(webhookId);
-          const title = command.title.trim();
-          const prompt = command.prompt.trim();
-          if (managed)
+          if (waiter)
             return (
               (await provision(
-                {
-                  type: "routine.webhook.provisioning",
-                  approvalId,
-                  botId: bot.id,
-                  request: { routineId, webhookId, title, prompt, url, ...managed },
-                },
-                false,
+                { type: "routine.webhook.provisioning", approvalId, botId: bot.id, request: waiter.request },
+                true,
                 signal,
               )) ?? "GitHub webhook failed: setup was interrupted."
             );

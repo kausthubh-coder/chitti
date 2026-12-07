@@ -152,7 +152,7 @@ export function createRunner(deps: RunnerDeps) {
     limits[harness] = saved.limits;
     if (saved.until !== null) unavailableUntil[harness] = saved.until;
   }
-  const crew = (now = Date.now(), installed = available) => selectCrew(limits, unavailableUntil, installed, now);
+  const crew = (now = Date.now()) => selectCrew(limits, unavailableUntil, available, now);
   const paused = new Map<string, Pause>();
   const sideThreads = new Map<string, Map<string, string>>();
   const holdTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -283,17 +283,6 @@ export function createRunner(deps: RunnerDeps) {
       : (log.state().bots[botId]?.sessions.claude?.session ?? null);
   }
 
-  function crewForAnswer(botId: string, answer: QueuedMessage | undefined, now: number) {
-    if (!answer?.answerAcceptedBy && !answer?.answerHarness) return { ...crew(now), freshSession: false };
-    const eligible = available.filter(
-      (harness) =>
-        !answer.answerAcceptedBy?.some(
-          (entry) => entry.harness === harness && entry.session === managerSession(botId, harness),
-        ) && !(answer.answerHarness && harness === "claude"),
-    );
-    return eligible.length ? { ...crew(now, eligible), freshSession: false } : { ...crew(now), freshSession: true };
-  }
-
   function drain(botId: string) {
     if (closed || deliveringOnCall.has(botId)) return;
     clearTimeout(answerRetries.get(botId));
@@ -306,7 +295,10 @@ export function createRunner(deps: RunnerDeps) {
     const b = busy.get(botId);
     const pending = queued(botId);
     const waiting = pending.filter(
-      (message) => !message.routineRunIds || message.routineRunIds.some((id) => b?.routineRunIds.has(id)),
+      (message) =>
+        !message.answerHarness &&
+        !message.answerAcceptedBy?.length &&
+        (!message.routineRunIds || message.routineRunIds.some((id) => b?.routineRunIds.has(id))),
     );
     if (waiting.length !== pending.length) setQueue(botId, waiting);
     const now = Date.now();
@@ -318,7 +310,7 @@ export function createRunner(deps: RunnerDeps) {
       (message) =>
         (!message.routine || message.routineRunIds || (!b?.workers.size && !retryingSignal)) &&
         (message.answerRetry?.at ?? 0) <= now &&
-        (message.call || crewForAnswer(botId, message, now).manager),
+        (message.call || selected.manager),
     );
     const next = isPaused || ready < 0 ? undefined : waiting[ready];
     const answerId = next?.answerId;
@@ -356,7 +348,7 @@ export function createRunner(deps: RunnerDeps) {
         const retryAt = waiting.reduce(
           (earliest, message) => {
             const delayed = message.answerRetry?.at ?? 0;
-            const at = delayed > now ? delayed : (crewForAnswer(botId, message, now).retryAt ?? Infinity);
+            const at = delayed > now ? delayed : (selected.retryAt ?? Infinity);
             return Math.min(earliest, at);
           },
           signal ? (selected.retryAt ?? Infinity) : Infinity,
@@ -679,7 +671,7 @@ export function createRunner(deps: RunnerDeps) {
     const nowAtStart = Date.now();
     const startedAt = performance.now();
     const pendingAnswer = answerId ? queued(botId).find((entry) => entry.answerId === answerId) : undefined;
-    const selected = crewForAnswer(botId, pendingAnswer, nowAtStart);
+    const selected = crew(nowAtStart);
     const releaseReservation = () => {
       const b = busy.get(botId);
       if (reserved && b?.manager === reserved) b.manager = null;
@@ -703,7 +695,7 @@ export function createRunner(deps: RunnerDeps) {
       return "deferred";
     }
     const harness = selected.manager === "astra" ? "codex" : "claude";
-    const session = fresh || selected.freshSession ? null : managerSession(botId, harness);
+    const session = fresh ? null : managerSession(botId, harness);
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const earlier = s.items.filter((i) => i.id !== itemId);
     const source = itemId ? s.items.findLast((item) => item.id === itemId && item.kind === "user") : null;
@@ -792,8 +784,8 @@ export function createRunner(deps: RunnerDeps) {
         text:
           text +
           note +
-          (retrying || selected.freshSession
-            ? `\n${harness === "codex" && (pendingAnswer?.answerHarness || pendingAnswer?.answerAcceptedBy?.some((entry) => entry.harness === "claude")) ? "Claude stopped during this request." : "The previous attempt may have started this request."} Check chat_history and the current state before continuing. Do not repeat actions that already succeeded.`
+          (retrying
+            ? "\nThe previous attempt may have started this request. Check chat_history and the current state before continuing. Do not repeat actions that already succeeded."
             : ""),
         ...(harness === "codex" ? { model: "gpt-6-astra" } : {}),
         images,
@@ -927,18 +919,13 @@ export function createRunner(deps: RunnerDeps) {
       if (limited) markLimited(harness);
       else setUnavailableUntil(harness, Date.now() + BLOCKED_RETRY_MS);
       deps.report?.(`${botId}: ${harness} manager unavailable (${result.error ?? "unknown error"})`);
-      if (pendingAnswer) {
-        const waiting = queued(botId).filter((entry) => entry.answerId !== answerId);
-        const answer = { ...pendingAnswer, resume: true as const };
-        if (answerAccepted) {
-          answer.answerAcceptedBy = [
-            ...(answer.answerAcceptedBy ?? []),
-            { harness, session: manager.session ?? (result.session || null) },
-          ];
+      if (!answerAccepted) {
+        if (pendingAnswer) {
+          const waiting = queued(botId).filter((entry) => entry.answerId !== answerId);
+          setQueue(botId, [{ ...pendingAnswer, resume: true }, ...waiting]);
         }
-        setQueue(botId, [answer, ...waiting]);
+        return retry(false, true);
       }
-      return retry(false, true);
     }
     if (routineRunIds.length)
       b.routineOutcome = {
@@ -960,7 +947,9 @@ export function createRunner(deps: RunnerDeps) {
         id: deps.newId(),
         botId,
         at: Date.now(),
-        text: `${nameOf(log.state(), botId)} couldn't finish this turn. Send your message again to retry.`,
+        text: answerAccepted
+          ? `${nameOf(log.state(), botId)} received your card answer but couldn't finish the turn. Check the chat before continuing.`
+          : `${nameOf(log.state(), botId)} couldn't finish this turn. Send your message again to retry.`,
       },
     });
   }

@@ -301,8 +301,11 @@ export function managerTools(deps: {
             approvalSignal,
             null,
             webhook?.approvalId,
+            webhook?.waiter,
           );
-          if (!answer || approvalSignal.aborted) return UNANSWERED;
+          if (!answer) return UNANSWERED;
+          if (approvalSignal.aborted)
+            return webhook?.waiter && answer.type === "approve" ? webhook.apply(botId, approvalSignal) : UNANSWERED;
           if (answer.type !== "approve") return "Kausthubh declined the change.";
           const latest = log.state();
           if (!latest.bots[botId] || latest.bots[botId].createdSeq !== state.bots[botId]?.createdSeq)
