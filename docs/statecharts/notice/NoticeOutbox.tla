@@ -1,67 +1,80 @@
 ---- MODULE NoticeOutbox ----
-\* The numbered notice outbox (docs/design/card-ledger.md, stages 5 and 6): one card that needs him and the phone's
-\* live notification. The server alone decides notices: notices(prev, next, event, presence) turns each event into
-\* {key, seq, op}, where seq is the event's log seq. Every notice goes out twice, over FCM and over the app's
-\* WebSocket, and either copy can arrive in any order, twice, or never. The phone (ChittiInbox generalised to
-\* every key, SharedPreferences) keeps the newest seq per key and acts only on a newer notice. When the socket
-\* reconnects, hello hands back the latest notice per key, and the phone applies it without sound.
-\* card: the card's ledger status. watching: he has this bot's chat open on some device (presence), and
-\* watchedAtPost is what the server saw when it decided the card's alert.
-\* fcm, sock: notices in flight. newest: the newest seq the phone acted on, per key.
-\* trayCard: the card's alert in his notification shade. trayLive: what the live notification says.
-\* heardClose and heardCalm record that a close (or the calm live state) reached the phone, by either
-\* transport or a sync. They are not read by the phone; the rules use them.
+\* One card and the live notification on one server ledger. Card shows are ephemeral.
+\* push.ts persists the close in the event log and debounces live status before sending it.
+\* ChittiInbox.kt stores the per-key seq, the card sync watermark, and the user's dismissal.
 EXTENDS Naturals
 
-VARIABLES card, watching, watchedAtPost, outbox, fcm, sock, newest, trayCard, trayLive, buzzes,
-  heardClose, heardCalm, swiped
+VARIABLES card, watching, phoneChat, watchedAtPost, outbox, fcm, sock, newest, trayCard, trayLive, buzzes,
+  heardClose, heardCalm, swiped, asOf, liveWaiting, replayed, snapshot
 
-vars == <<card, watching, watchedAtPost, outbox, fcm, sock, newest, trayCard, trayLive, buzzes,
-  heardClose, heardCalm, swiped>>
+vars == <<card, watching, phoneChat, watchedAtPost, outbox, fcm, sock, newest, trayCard, trayLive, buzzes,
+  heardClose, heardCalm, swiped, asOf, liveWaiting, replayed, snapshot>>
 
 N(k, s, o) == [key |-> k, seq |-> s, op |-> o]
 Keys == {"card", "live"}
 
 Init ==
-  /\ card = "none" /\ watching = FALSE /\ watchedAtPost = FALSE
+  /\ card = "none" /\ watching = FALSE /\ phoneChat = FALSE /\ watchedAtPost = FALSE
   /\ outbox = {} /\ fcm = {} /\ sock = {}
   /\ newest = [k \in Keys |-> 0] /\ trayCard = "none" /\ trayLive = "none" /\ buzzes = 0
   /\ heardClose = FALSE /\ heardCalm = FALSE /\ swiped = FALSE
+  /\ asOf = 0 /\ liveWaiting = 0 /\ replayed = FALSE /\ snapshot = 0
 
-Send(ns) == outbox' = outbox \cup ns /\ fcm' = fcm \cup ns /\ sock' = sock \cup ns
+Send(ns) == fcm' = fcm \cup ns /\ sock' = sock \cup ns
 
 \* item.added of a card that needs him, at seq 1. The alert is skipped when he is watching that chat;
 \* the live notification still says the bot needs him.
 BotPostsCard ==
   /\ card = "none"
   /\ card' = "open" /\ watchedAtPost' = watching
-  /\ Send((IF watching THEN {} ELSE {N("card", 1, "show")}) \cup {N("live", 1, "need")})
-  /\ UNCHANGED <<watching, newest, trayCard, trayLive, buzzes, heardClose, heardCalm, swiped>>
+  /\ Send(IF watching THEN {} ELSE {N("card", 1, "show")})
+  /\ liveWaiting' = 1 /\ UNCHANGED outbox
+  /\ UNCHANGED <<watching, phoneChat, newest, trayCard, trayLive, buzzes, heardClose, heardCalm, swiped, asOf, replayed, snapshot>>
 
-\* card.closed at seq 2, whatever closed it. The close goes out even if no alert was shown.
+\* card.closed at seq 3, whatever closed it. The close goes out even if no alert was shown.
 CardCloses ==
   /\ card = "open"
   /\ card' = "closed"
-  /\ Send({N("card", 2, "close"), N("live", 2, "calm")})
-  /\ UNCHANGED <<watching, watchedAtPost, newest, trayCard, trayLive, buzzes, heardClose, heardCalm, swiped>>
+  /\ Send({N("card", 3, "close")})
+  /\ outbox' = {N("card", 3, "close")} /\ liveWaiting' = 3
+  /\ UNCHANGED <<watching, phoneChat, watchedAtPost, newest, trayCard, trayLive, buzzes, heardClose, heardCalm, swiped, asOf, replayed, snapshot>>
+
+PublishLive ==
+  /\ liveWaiting > 0
+  /\ Send({N("live", liveWaiting, IF liveWaiting = 1 THEN "need" ELSE "calm")})
+  /\ liveWaiting' = 0
+  /\ UNCHANGED <<card, watching, phoneChat, watchedAtPost, outbox, newest, trayCard, trayLive, buzzes,
+                 heardClose, heardCalm, swiped, asOf, replayed, snapshot>>
+
+ReplayClose ==
+  /\ outbox # {} /\ ~replayed
+  /\ fcm' = fcm \cup outbox /\ replayed' = TRUE
+  /\ UNCHANGED <<card, watching, phoneChat, watchedAtPost, outbox, sock, newest, trayCard, trayLive, buzzes,
+                 heardClose, heardCalm, swiped, asOf, liveWaiting, snapshot>>
 
 YouOpenTheChat ==
   /\ ~watching /\ watching' = TRUE
-  /\ UNCHANGED <<card, watchedAtPost, outbox, fcm, sock, newest, trayCard, trayLive, buzzes, heardClose, heardCalm, swiped>>
+  /\ UNCHANGED <<card, phoneChat, watchedAtPost, outbox, fcm, sock, newest, trayCard, trayLive, buzzes, heardClose, heardCalm, swiped, asOf, liveWaiting, replayed, snapshot>>
 
 YouLeaveTheChat ==
   /\ watching /\ watching' = FALSE
-  /\ UNCHANGED <<card, watchedAtPost, outbox, fcm, sock, newest, trayCard, trayLive, buzzes, heardClose, heardCalm, swiped>>
+  /\ UNCHANGED <<card, phoneChat, watchedAtPost, outbox, fcm, sock, newest, trayCard, trayLive, buzzes, heardClose, heardCalm, swiped, asOf, liveWaiting, replayed, snapshot>>
 
-\* The phone acts on a notice only when its seq is newer than the newest it acted on for that key.
-Fresh(n) == n.seq > newest[n.key]
+PhoneChatChanges ==
+  /\ phoneChat' = ~phoneChat
+  /\ UNCHANGED <<card, watching, watchedAtPost, outbox, fcm, sock, newest, trayCard, trayLive,
+                 buzzes, heardClose, heardCalm, swiped, asOf, liveWaiting, replayed, snapshot>>
+
+\* ChittiInbox.kt compares both the per-key seq and the card sync watermark.
+\* ChittiNotifications.kt separately checks whether the phone is showing the bot's chat.
+Fresh(n) == n.seq > newest[n.key] /\ (n.key # "card" \/ n.seq > asOf)
 
 Apply(n, loud) ==
   IF Fresh(n)
     THEN /\ newest' = [newest EXCEPT ![n.key] = n.seq]
          /\ IF n.key = "card"
-              THEN /\ trayCard' = IF n.op = "show" THEN "alert" ELSE "none"
-                   /\ buzzes' = IF n.op = "show" /\ loud THEN buzzes + 1 ELSE buzzes
+              THEN /\ trayCard' = IF n.op = "show" /\ ~swiped /\ ~phoneChat THEN "alert" ELSE "none"
+                   /\ buzzes' = IF n.op = "show" /\ loud /\ ~swiped /\ ~phoneChat THEN buzzes + 1 ELSE buzzes
                    /\ UNCHANGED trayLive
               ELSE /\ trayLive' = n.op
                    /\ UNCHANGED <<trayCard, buzzes>>
@@ -75,43 +88,55 @@ FcmArrives ==
   \E n \in fcm :
     /\ fcm' = fcm \ {n}
     /\ Apply(n, TRUE) /\ Heard({n})
-    /\ UNCHANGED <<card, watching, watchedAtPost, outbox, sock, swiped>>
+    /\ UNCHANGED <<card, watching, phoneChat, watchedAtPost, outbox, sock, swiped, asOf, liveWaiting, replayed, snapshot>>
 
 SocketArrives ==
   \E n \in sock :
     /\ sock' = sock \ {n}
     /\ Apply(n, TRUE) /\ Heard({n})
-    /\ UNCHANGED <<card, watching, watchedAtPost, outbox, fcm, swiped>>
+    /\ UNCHANGED <<card, watching, phoneChat, watchedAtPost, outbox, fcm, swiped, asOf, liveWaiting, replayed, snapshot>>
 
 FcmDrops ==
   \E n \in fcm :
     /\ fcm' = fcm \ {n}
-    /\ UNCHANGED <<card, watching, watchedAtPost, outbox, sock, newest, trayCard, trayLive, buzzes, heardClose, heardCalm, swiped>>
+    /\ UNCHANGED <<card, watching, phoneChat, watchedAtPost, outbox, sock, newest, trayCard, trayLive, buzzes, heardClose, heardCalm, swiped, asOf, liveWaiting, replayed, snapshot>>
 
 \* The socket drops: everything in flight on it is lost.
 SocketDrops ==
   /\ sock # {}
   /\ sock' = {}
-  /\ UNCHANGED <<card, watching, watchedAtPost, outbox, fcm, newest, trayCard, trayLive, buzzes, heardClose, heardCalm, swiped>>
+  /\ UNCHANGED <<card, watching, phoneChat, watchedAtPost, outbox, fcm, newest, trayCard, trayLive, buzzes, heardClose, heardCalm, swiped, asOf, liveWaiting, replayed, snapshot>>
 
-\* latestNotices uses the current card and live view. An absent card at asOf 2
-\* closes the key and fences older deliveries, even if the phone had never shown it.
+\* hello captures the projection before Android receives it. A close can arrive by FCM first.
+QueueSnapshot ==
+  /\ snapshot = 0 /\ card # "none"
+  /\ snapshot' \in IF card = "open" THEN {1, 2} ELSE {3}
+  /\ UNCHANGED <<card, watching, phoneChat, watchedAtPost, outbox, fcm, sock, newest,
+                 trayCard, trayLive, buzzes, heardClose, heardCalm, swiped, asOf, liveWaiting, replayed>>
+
+\* The inbox forgets absent card keys. Its saved asOf fences old card notices.
 PhoneSyncs ==
-  /\ card # "none"
-  /\ LET asOf == IF card = "open" THEN 1 ELSE 2
-         nc == N("card", asOf, IF card = "open" THEN "show" ELSE "close")
-         nl == N("live", asOf, IF card = "open" THEN "need" ELSE "calm")
-     IN /\ newest' = [k \in Keys |-> IF k = "card" THEN IF nc.seq > newest["card"] THEN nc.seq ELSE newest["card"]
-                                     ELSE IF nl.seq > newest["live"] THEN nl.seq ELSE newest["live"]]
-        /\ trayCard' = IF nc.seq > newest["card"] THEN IF nc.op = "show" THEN "alert" ELSE "none" ELSE trayCard
-        /\ trayLive' = IF nl.seq > newest["live"] THEN nl.op ELSE trayLive
-        /\ Heard({nc, nl})
-  /\ UNCHANGED <<card, watching, watchedAtPost, outbox, fcm, sock, buzzes, swiped>>
+  /\ snapshot > 0
+  /\ snapshot' = 0
+  /\ IF snapshot < asOf
+       THEN UNCHANGED <<asOf, newest, trayCard, trayLive, heardClose, heardCalm>>
+       ELSE LET closed == snapshot = 3
+                nc == N("card", snapshot, IF closed THEN "close" ELSE "show")
+                nl == N("live", snapshot, IF closed THEN "calm" ELSE "need")
+                freshCard == nc.seq > newest["card"]
+            IN /\ asOf' = snapshot
+               /\ newest' = [card |-> IF closed THEN 0 ELSE IF freshCard THEN nc.seq ELSE newest["card"],
+                              live |-> IF nl.seq > newest["live"] THEN nl.seq ELSE newest["live"]]
+               /\ trayCard' = IF closed THEN "none"
+                               ELSE IF freshCard /\ ~swiped /\ ~phoneChat THEN "alert" ELSE trayCard
+               /\ trayLive' = IF nl.seq > newest["live"] THEN nl.op ELSE trayLive
+               /\ Heard({nc, nl})
+  /\ UNCHANGED <<card, watching, phoneChat, watchedAtPost, outbox, fcm, sock, buzzes, swiped, liveWaiting, replayed>>
 
 YouSwipeAway ==
   /\ trayCard = "alert"
   /\ trayCard' = "none" /\ swiped' = TRUE
-  /\ UNCHANGED <<card, watching, watchedAtPost, outbox, fcm, sock, newest, trayLive, buzzes, heardClose, heardCalm>>
+  /\ UNCHANGED <<card, watching, phoneChat, watchedAtPost, outbox, fcm, sock, newest, trayLive, buzzes, heardClose, heardCalm, asOf, liveWaiting, replayed, snapshot>>
 
 Done ==
   /\ card = "closed" /\ fcm = {} /\ sock = {}
@@ -119,7 +144,7 @@ Done ==
 
 Next ==
   \/ BotPostsCard \/ CardCloses \/ YouOpenTheChat \/ YouLeaveTheChat
-  \/ FcmArrives \/ SocketArrives \/ FcmDrops \/ SocketDrops \/ PhoneSyncs \/ YouSwipeAway \/ Done
+  \/ PhoneChatChanges \/ PublishLive \/ ReplayClose \/ FcmArrives \/ SocketArrives \/ FcmDrops \/ SocketDrops \/ QueueSnapshot \/ PhoneSyncs \/ YouSwipeAway \/ Done
 
 \* Once the close reached the phone, by any path, the card's alert is gone and never comes back.
 ClosedAlertNeverShows == heardClose => trayCard = "none"

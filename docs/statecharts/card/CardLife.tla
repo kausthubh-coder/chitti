@@ -15,8 +15,8 @@ CONSTANT StableAnswerIds, FailoverChecksHistory
 \*         (a restart loses it). hold: the take-over holding this card, from takeover.started in the log.
 \* queued: the answer sits in the bot's durable queue (queue.changed in the same commit as card.closed).
 \* reply: what the phone shows after he answers from a notification; "lost" means the HTTP response was lost.
-\* delivery.holding means runner.ts has removed the accepted answer from the durable queue.
-\* delivery.fresh records a switch after acceptance. The switch leaves the answer consumed.
+\* Provider receipt can precede runner.ts acceptAnswer(); acceptance removes the durable queue entry.
+\* delivery.failedAfterAccept records the terminal error after durable acceptance.
 \* A crash before the acceptance event is recorded can still replay the stable answer ID.
 VARIABLES kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply, flight, callTried, paused, legacyOpen, legacySynced, alertShown, pushThrough, revoked, callItemInChat, delivery, reask
 
@@ -27,7 +27,7 @@ Closed == {"answered", "expired", "superseded", "withdrawn"}
 MaxAnswerRetries == 2
 
 EmptyDelivery == [running |-> FALSE, waiting |-> FALSE, retries |-> 0, reported |-> FALSE,
-                  accepted |-> FALSE, receipts |-> 0, actions |-> 0, holding |-> FALSE, fresh |-> FALSE, switched |-> FALSE]
+                  accepted |-> FALSE, receipts |-> 0, actions |-> 0, holding |-> FALSE, failedAfterAccept |-> FALSE, switched |-> FALSE]
 
 Init ==
   /\ kind = "none" /\ status = "none" /\ waiter = "none" /\ live = FALSE /\ hold = "no"
@@ -276,7 +276,7 @@ ManagerReceivesAnswer ==
   /\ queued /\ flight = "manager" /\ ~delivery.accepted
   /\ delivery' = [delivery EXCEPT !.accepted = TRUE,
                     !.receipts = IF @ < 2 THEN @ + 1 ELSE @,
-                    !.actions = IF delivery.receipts = 0 \/ (delivery.fresh /\ ~FailoverChecksHistory) THEN @ + 1 ELSE @]
+                    !.actions = IF delivery.receipts = 0 \/ (delivery.failedAfterAccept /\ ~FailoverChecksHistory) THEN @ + 1 ELSE @]
   /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome,
                  approved, older, olderCloses, typed, reply, flight, callTried, paused, legacyOpen,
                  legacySynced, alertShown, pushThrough, revoked, callItemInChat, reask>>
@@ -300,7 +300,7 @@ RetryIsReady ==
                  approved, older, olderCloses, typed, reply, flight, callTried, paused, legacyOpen,
                  legacySynced, alertShown, pushThrough, revoked, callItemInChat, reask>>
 
-BotHears ==
+RecordAnswer ==
   /\ queued /\ (flight = "call" \/ (flight = "manager" /\ delivery.accepted))
   /\ queued' = FALSE /\ told' = told + 1 /\ flight' = "none"
   /\ UNCHANGED <<kind, status, waiter, live, hold, closes, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
@@ -308,10 +308,10 @@ BotHears ==
   /\ delivery' = [delivery EXCEPT !.running = FALSE, !.accepted = FALSE, !.holding = (flight = "manager")]
   /\ UNCHANGED reask
 
-\* runManager() records the usage limit and leaves an accepted answer out of the queue.
-ManagerFailsOver ==
-  /\ delivery.holding /\ ~delivery.fresh
-  /\ delivery' = [delivery EXCEPT !.holding = FALSE, !.fresh = TRUE]
+\* runManager() ends the accepted answer with an error. It does not start a backup turn.
+ManagerFailsAfterAccept ==
+  /\ delivery.holding /\ ~delivery.failedAfterAccept
+  /\ delivery' = [delivery EXCEPT !.holding = FALSE, !.failedAfterAccept = TRUE]
   /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
   /\ UNCHANGED <<flight, callTried, paused, legacyOpen, legacySynced, alertShown, pushThrough, revoked, callItemInChat, reask>>
 
@@ -374,8 +374,8 @@ Next ==
   \/ YouApprove \/ YouAnswer \/ YouDecline \/ PhoneAnswers \/ PhoneAnswersClosedCard \/ PhoneRetries
   \/ YouTypeInstead \/ TimesOut \/ LoginPermissionRevoked \/ YouPressStop
   \/ TakeOverFromCard \/ TakeOverFromDesktopCard \/ TakeOverFromScreenButton \/ GiveBack \/ YouCloseTakeOver
-  \/ ChittiRestarts \/ ManagerTakesQueuedAnswer \/ CallTakesQueuedAnswer \/ CallItemRollsOff \/ CallRefusesQueuedAnswer \/ BotHears
-  \/ ManagerReceivesAnswer \/ ManagerFailsBeforeAccept \/ RetryIsReady \/ ManagerFailsOver \/ ManagerFailsOverBeforeAccept \/ ManagerFinishesTurn
+  \/ ChittiRestarts \/ ManagerTakesQueuedAnswer \/ CallTakesQueuedAnswer \/ CallItemRollsOff \/ CallRefusesQueuedAnswer \/ RecordAnswer
+  \/ ManagerReceivesAnswer \/ ManagerFailsBeforeAccept \/ RetryIsReady \/ ManagerFailsAfterAccept \/ ManagerFailsOverBeforeAccept \/ ManagerFinishesTurn
   \/ LegacyClientCatchesUp \/ PushSendsClose \/ PushConfirmsClose \/ Done
 
 Delivered == told + (IF queued THEN 1 ELSE 0)
@@ -414,5 +414,5 @@ PermissionRevokedCloses == revoked => status = "withdrawn"
 ChartStates ==
   /\ kind # "phone" /\ flight # "call" /\ ~callTried /\ callItemInChat
   /\ ~legacySynced /\ alertShown /\ ~pushThrough /\ ~revoked
-  /\ delivery.retries = 0 /\ ~delivery.reported /\ ~delivery.fresh /\ ~delivery.switched
+  /\ delivery.retries = 0 /\ ~delivery.reported /\ ~delivery.failedAfterAccept /\ ~delivery.switched
 ====

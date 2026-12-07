@@ -40,12 +40,14 @@ YouComeBack ==
   /\ conn = "down" /\ conn' = "hello"
   /\ UNCHANGED <<log, inbox, view, seen, catching, before, target>>
 
-\* Missed events go out as one catchup message (or one snapshot); nothing missed sends nothing.
+\* hello sends a snapshot when there is no cursor or replay is unavailable. Otherwise
+\* it sends one catchup message, or nothing when the client is already current.
 Missed == IF Len(log) > seen THEN <<<<"catchup", seen + 1, Len(log)>>>> ELSE <<>>
 
 ServerHello ==
   /\ conn = "hello" /\ conn' = "up"
-  /\ inbox' = Missed
+  /\ inbox' \in IF seen = 0 THEN {<<<<"snapshot", 1, Len(log)>>>>}
+                 ELSE {Missed, <<<<"snapshot", 1, Len(log)>>>>}
   /\ catching' = (Len(log) > seen) /\ before' = view /\ target' = Len(log)
   /\ UNCHANGED <<log, view, seen>>
 
@@ -53,7 +55,8 @@ ServerHello ==
 AppShows ==
   /\ inbox # <<>>
   /\ LET m == Head(inbox)
-         shown == view \o SubSeq(log, m[2], m[3])
+         shown == IF m[1] = "snapshot" THEN SubSeq(log, 1, m[3])
+                  ELSE view \o SubSeq(log, m[2], m[3])
      IN /\ view' = shown /\ seen' = m[3] /\ inbox' = Tail(inbox)
         /\ catching' = (catching /\ m[3] < target)
   /\ UNCHANGED <<log, conn, before, target>>

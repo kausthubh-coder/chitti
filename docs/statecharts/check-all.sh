@@ -14,11 +14,12 @@ run() {
   local name="${config%.cfg}"
   local args=("$spec" --config "$config" --out "$out/$name")
   if [ -n "$view" ]; then args+=(--view "$view"); fi
-  (cd "$here/$folder" && "$tool" "${args[@]}" >"$out/$name.log" 2>&1)
+  local status=0
+  (cd "$here/$folder" && "$tool" "${args[@]}" >"$out/$name.log" 2>&1) || status=$?
   local report="$out/$name/report.md"
   local states
   states="$(grep -o -m1 'TLC reached [0-9,]* states' "$report" 2>/dev/null | grep -o '[0-9,]*' || true)"
-  if [ -f "$report" ] && ! grep -q -e '^## .* breaks$' -e '^## Rules not checked' "$report"; then
+  if [ "$status" -eq 0 ] && [ -n "$states" ] && ! grep -q -e '^## .* breaks$' -e '^## Rules not checked' "$report"; then
     printf '%-24s holds   %s states\n' "$name" "$states"
   else
     printf '%-24s FAILS   see %s\n' "$name" "$out/$name"
