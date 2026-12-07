@@ -9,6 +9,7 @@ import { attachmentUpload } from "../../android/src/features/chat/upload.logic.t
 import { type AppOptions, createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN, UNANSWERED } from "./cards/cards.ts";
 import { type Connection, httpExecutor, type Integration } from "./connections/executor.ts";
+import { checkAccounts, recordHealth } from "./connections/health.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import type { Harness, HarnessEvent, TurnRequest, TurnResult } from "./harness/harness.ts";
@@ -3315,4 +3316,137 @@ test("pasted server addresses retain their path and query, with tokens confined 
   const events = JSON.stringify(chitti.log.since(0));
   expect(events).not.toContain(secret);
   expect(events).not.toContain(rejected);
+});
+
+test("an expired sign-in the watcher finds gets one reconnect card, and signing in closes it", async () => {
+  const googleAuth = "https://accounts.google.com/o/oauth2/v2/auth";
+  let verdict = "expired";
+  const started: string[] = [];
+  const { port, chitti, request } = connectionsApp(
+    async (req, url) => {
+      if (url.pathname === "/api/connections/org/gmail/school" && req.method === "DELETE")
+        return Response.json({ ok: true });
+      if (url.pathname === "/api/connections/org/gmail/school/health")
+        return Response.json({ status: verdict, checkedAt: Date.now() });
+      if (url.pathname === "/api/oauth/clients")
+        return Response.json([
+          { owner: "org", slug: "gmail-api", grant: "authorization_code", authorizationUrl: googleAuth },
+        ]);
+      if (url.pathname === "/api/oauth/start") {
+        started.push((await req.json()).name);
+        return Response.json({ status: "pending", authorizationUrl: `${googleAuth}?state=fixture-state` });
+      }
+      if (url.pathname === "/api/oauth/complete") {
+        verdict = "healthy";
+        return Response.json({ integration: "gmail", name: "school", identityLabel: "kvnandim@ncsu.edu" });
+      }
+      return new Response(null, { status: 404 });
+    },
+    {
+      integrations: [
+        {
+          slug: "gmail",
+          name: "Gmail",
+          description: "",
+          kind: "openapi",
+          authMethods: [{ kind: "oauth", template: "oauth", oauth: { authorizationUrl: googleAuth } }],
+        },
+      ],
+      connections: [
+        { owner: "org", name: "school", integration: "gmail", identityLabel: "kvnandim@ncsu.edu", lastHealth: null },
+      ],
+    },
+  );
+  for (const [id, apps] of [
+    ["school", ["gmail/school"]],
+    ["jarvis", ["gmail"]],
+    ["infra", []],
+  ] as const)
+    chitti.log.append({
+      type: "bot.created",
+      bot: { id, color: "orange", blob: 0, about: "", task: "", apps: [...apps], skills: [], createdAt: 0 },
+    });
+  const executor = chitti.connectionServices.executor!;
+  const cards = () =>
+    Object.values(chitti.log.state().cards).map(({ botId, status, card }) => ({
+      botId,
+      status,
+      title: card.type === "dynamic" ? card.title : card.type,
+    }));
+  const healthCommits: string[][] = [];
+  const unsubscribe = chitti.log.subscribe((event) => {
+    if (event.type === "account.health") healthCommits.push(cards().map(({ status }) => status));
+  });
+  await checkAccounts(chitti.log, executor, () => crypto.randomUUID(), 0);
+  await checkAccounts(chitti.log, executor, () => crypto.randomUUID(), 0);
+  expect(chitti.log.state().accountHealth["gmail/school"]?.health).toBe("signin");
+  expect(cards()).toEqual([{ botId: "jarvis", status: "open", title: "Sign in to Gmail (school) again" }]);
+  const card = Object.values(chitti.log.state().cards)[0]!.card;
+  expect(card.type === "dynamic" && card.blocks[0]).toEqual({
+    type: "text",
+    text: expect.stringMatching(
+      /^Gmail stopped accepting the sign-in on \w+ \d+\. jarvis and school can't use it until you sign in again\.$/,
+    ),
+  });
+  const reconnect = await fetch(`http://127.0.0.1:${port}/api/connections/reconnect/gmail/school`, {
+    redirect: "manual",
+  });
+  expect(reconnect.status).toBe(303);
+  expect(reconnect.headers.get("location")).toBe(`${googleAuth}?state=fixture-state`);
+  expect(started).toEqual(["school"]);
+  const done = await fetch(`http://127.0.0.1:${port}/api/connections/callback?state=fixture-state&code=fixture-code`);
+  expect(await done.text()).toContain("jarvis and school can use it again.");
+  expect(chitti.log.state().accountHealth["gmail/school"]?.health).toBe("working");
+  expect(cards()).toEqual([{ botId: "jarvis", status: "withdrawn", title: "Sign in to Gmail (school) again" }]);
+  await checkAccounts(chitti.log, executor, () => crypto.randomUUID(), 0);
+  expect(cards()).toHaveLength(1);
+  unsubscribe();
+  expect(healthCommits).toEqual([["open"], ["withdrawn"]]);
+
+  verdict = "expired";
+  await checkAccounts(chitti.log, executor, () => crypto.randomUUID(), 0);
+  expect(cards().map(({ status }) => status)).toEqual(["withdrawn", "open"]);
+  expect((await request("/accounts/gmail/school", "DELETE")).status).toBe(200);
+  expect(cards().map(({ status }) => status)).toEqual(["withdrawn", "withdrawn"]);
+});
+
+test("a dismissed reconnect card stays dismissed after a failed health check and restart", async () => {
+  const { chitti, home, close } = bootWith({
+    codex: new FakeHarness("codex", 5),
+    claude: new FakeHarness("claude", 5),
+  });
+  chitti.log.append({
+    type: "bot.created",
+    bot: {
+      id: "inbox",
+      color: "orange",
+      blob: 0,
+      about: "",
+      task: "",
+      apps: ["gmail/school"],
+      skills: [],
+      createdAt: 0,
+    },
+  });
+  const newId = () => crypto.randomUUID();
+  recordHealth(chitti.log, newId, "gmail", "school", { health: "signin", problem: null, at: 1 });
+  const [card] = Object.values(chitti.log.state().cards);
+  expect(
+    chitti.dispatch(newId(), {
+      type: "card.answer",
+      botId: "inbox",
+      itemId: card!.id,
+      answer: { type: "dismissed" },
+    }).ok,
+  ).toBe(true);
+  recordHealth(chitti.log, newId, "gmail", "school", { health: "failing", problem: null, at: 2 });
+  await close();
+  const restarted = bootWith(
+    { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) },
+    undefined,
+    undefined,
+    home,
+  ).chitti;
+  recordHealth(restarted.log, newId, "gmail", "school", { health: "signin", problem: null, at: 3 });
+  expect(Object.values(restarted.log.state().cards).map(({ status }) => status)).toEqual(["answered"]);
 });

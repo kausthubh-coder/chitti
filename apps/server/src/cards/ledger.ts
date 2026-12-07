@@ -8,8 +8,19 @@ import { answerForModel } from "./answers.logic.ts";
 type Close = Omit<CardClose, "commandId">;
 
 export function postCard(log: EventLog, botId: string, id: string, card: Card, waiter: CardWaiter, at = Date.now()) {
-  const supersedes = supersededBy(log.state(), botId, card, waiter);
-  log.append({
+  log.append(cardPosted(log.state(), botId, id, card, waiter, at));
+}
+
+export function cardPosted(
+  state: AppState,
+  botId: string,
+  id: string,
+  card: Card,
+  waiter: CardWaiter,
+  at = Date.now(),
+): EventBody {
+  const supersedes = supersededBy(state, botId, card, waiter);
+  return {
     type: "item.added",
     item: {
       kind: "card",
@@ -22,7 +33,7 @@ export function postCard(log: EventLog, botId: string, id: string, card: Card, w
       ...(waiter.kind === "tool" ? { waits: true } : {}),
       ...(supersedes.length ? { supersedes } : {}),
     },
-  });
+  };
 }
 
 export function routeClose(card: CardState, close: CardClose) {

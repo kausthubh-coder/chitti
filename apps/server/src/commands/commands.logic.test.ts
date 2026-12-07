@@ -222,3 +222,71 @@ test("removing a stray phone takes it out of the devices, so phone requests go t
     "That device is gone.",
   );
 });
+
+test("Not now closes a reconnect card", () => {
+  const state = {
+    ...emptyState(),
+    seq: 2,
+    bots: {
+      inbox: {
+        bot: {
+          id: "inbox",
+          color: "orange" as const,
+          blob: 2,
+          about: "",
+          task: "",
+          apps: [],
+          skills: [],
+          createdAt: 0,
+        },
+        items: [],
+        turn: null,
+        harness: null,
+        sessions: {},
+      },
+    },
+  };
+  const posted = applyEvent(state, {
+    type: "item.added",
+    seq: 3,
+    at: 3,
+    item: {
+      kind: "card",
+      id: "c1",
+      botId: "inbox",
+      at: 3,
+      answer: null,
+      waiter: { kind: "none" },
+      card: {
+        type: "dynamic",
+        title: "Sign in to Gmail (school) again",
+        blocks: [
+          { type: "text", text: "Gmail stopped accepting the sign-in on Dec 7." },
+          { type: "links", links: [{ label: "Reconnect", url: "/api/connections/reconnect/gmail/school" }] },
+        ],
+        submit: "Send",
+        dismiss: "Not now",
+      },
+    },
+  });
+  const events = decide(
+    posted,
+    { type: "card.answer", botId: "inbox", itemId: "c1", answer: { type: "dismissed" } },
+    5,
+    () => "echo",
+    "dismiss-1",
+  );
+  expect(events[0]).toEqual({
+    type: "card.closed",
+    botId: "inbox",
+    itemId: "c1",
+    close: {
+      status: "answered",
+      why: "answer",
+      by: "you",
+      via: "web",
+      answer: { type: "dismissed" },
+      commandId: "dismiss-1",
+    },
+  });
+});

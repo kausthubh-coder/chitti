@@ -1,7 +1,7 @@
 import { groupAnswerTargets, mayAnswerGroupFrom } from "@chitti/core/approvalGroup.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { asksForTypedAnswer } from "@chitti/core/cards.logic";
-import { isTalk, myReaction, quoteOf } from "@chitti/core/chat.logic";
+import { isTalk, myReaction, needsHim, quoteOf } from "@chitti/core/chat.logic";
 import { answerProblem, hasFields, typedAnswers } from "@chitti/core/dynamicCard.logic";
 import { botMayUsePlugin } from "@chitti/core/plugins.logic";
 import {
@@ -175,7 +175,7 @@ export function decide(
             : c.type === "phone-access"
               ? a.type === "access" || a.type === "dismissed"
               : c.type === "dynamic"
-                ? hasFields(c) && (a.type === "values" || a.type === "dismissed")
+                ? (hasFields(c) && a.type === "values") || (needsHim(c) && a.type === "dismissed")
                 : a.type !== "secret" && a.type !== "login-permission" && a.type !== "access" && a.type !== "values";
       if (!valid) throw new Rejected("That answer does not belong to this card.");
       if (c.type === "dynamic" && a.type === "values") {

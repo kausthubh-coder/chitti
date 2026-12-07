@@ -689,3 +689,48 @@ test("a Bcc added to the draft while his card waits stops the send", async () =>
   );
   expect(calls).not.toContain("gmail.org.school.gmail.users.drafts.send");
 });
+
+test("a sign-in a bot finds expired sends him one reconnect card that closes when the account works again", async () => {
+  let expired = true;
+  const executor = executorFixture((req) => {
+    switch (new URL(req.url).pathname) {
+      case "/api/integrations":
+        return Response.json([{ slug: "gmail", name: "Gmail" }]);
+      case "/api/connections":
+        return Response.json([
+          { owner: "org", name: "school", integration: "gmail", identityLabel: null, lastHealth: null },
+        ]);
+      case "/api/executions":
+        return expired
+          ? completed({ ok: false, error: { code: "oauth_reauth_required" } })
+          : completed({ ok: true }, false, "Profile loaded.");
+      default:
+        return new Response(null, { status: 404 });
+    }
+  });
+  const { call, log } = setup(["gmail/school"], executor);
+  const reconnectCards = () =>
+    Object.values(log.state().cards).map(({ botId, status, card }) => ({
+      botId,
+      status,
+      title: card.type === "dynamic" ? card.title : card.type,
+      text: card.type === "dynamic" && card.blocks[0]?.type === "text" ? card.blocks[0].text : null,
+      links: card.type === "dynamic" && card.blocks[1]?.type === "links" ? card.blocks[1].links : null,
+    }));
+  setSystemTime(new Date("2026-12-07T17:00:00Z"));
+  for (const _ of [1, 2]) await call(`${S}.getProfile`);
+  const card = {
+    botId: "inbox",
+    title: "Sign in to Gmail (school) again",
+    text: "Gmail stopped accepting the sign-in on Dec 7. inbox can't use it until you sign in again.",
+    links: [{ label: "Reconnect", url: "/api/connections/reconnect/gmail/school" }],
+  };
+  expect(reconnectCards()).toEqual([{ ...card, status: "open" }]);
+  expired = false;
+  expect(await call(`${S}.getProfile`)).toEqual({
+    isError: false,
+    content: [{ type: "text", text: "Profile loaded." }],
+  });
+  expect(reconnectCards()).toEqual([{ ...card, status: "withdrawn" }]);
+  setSystemTime();
+});
