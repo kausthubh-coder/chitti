@@ -1,6 +1,7 @@
 export const title = "Signals: an email or notification wakes a bot";
 const waiting = (v: any) => v.pending.length + v.capped.length > 0;
 export const state = (v: any) => {
+  if (v.unanswered && v.turn === "idle" && !v.queuedMsg && !v.paused) return "His message left unanswered";
   if (v.turn === "trying") return "Bot is sent the signals";
   if (v.turn === "retrying") return "Try failed, signals back, retrying";
   if (v.turn === "running") return "Bot reads the signals";
@@ -70,12 +71,13 @@ export const step = (action: string, from: any, to: any) => {
     case "HourPasses":
       return "an hour passes";
     case "ChittiRestarts":
-      return state(to) === "Signals waiting a moment" || state(to) === "Bot answers his message" ? "Chitti restarts" : null;
+      return state(from) !== state(to) &&
+        !["Gmail not checked yet", "Bot stayed quiet, nothing posted", "Bot told him"].includes(state(to))
+        ? "Chitti restarts"
+        : null;
     case "YouTakeAccess":
     case "YouStopReading":
-      return state(to) === "Watching, nothing waiting"
-        ? "he takes away the bot's access, or sets reading to Ask or Never"
-        : null;
+      return "he takes away the bot's access, or sets reading to Ask or Never";
     case "YouTakeOver":
       return "he takes over";
     case "YouGiveBack":

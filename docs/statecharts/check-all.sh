@@ -1,0 +1,42 @@
+#!/bin/bash
+set -u
+here="$(cd "$(dirname "$0")" && pwd)"
+tool=""
+for candidate in "$HOME/.claude/skills/statechart/scripts/statechart" "$HOME/.agents/skills/statechart/scripts/statechart"; do
+  if [ -x "$candidate" ]; then tool="$candidate"; break; fi
+done
+if [ -z "$tool" ]; then echo "statechart skill not found in ~/.claude/skills or ~/.agents/skills" >&2; exit 2; fi
+out="$(mktemp -d "${TMPDIR:-/tmp}/chitti-models.XXXXXX")"
+failed=0
+
+run() {
+  local folder="$1" spec="$2" config="$3" view="$4"
+  local name="${config%.cfg}"
+  local args=("$spec" --config "$config" --out "$out/$name")
+  if [ -n "$view" ]; then args+=(--view "$view"); fi
+  (cd "$here/$folder" && "$tool" "${args[@]}" >"$out/$name.log" 2>&1)
+  local report="$out/$name/report.md"
+  local states
+  states="$(grep -o -m1 'TLC reached [0-9,]* states' "$report" 2>/dev/null | grep -o '[0-9,]*' || true)"
+  if [ -f "$report" ] && ! grep -q -e '^## .* breaks$' -e '^## Rules not checked' "$report"; then
+    printf '%-24s holds   %s states\n' "$name" "$states"
+  else
+    printf '%-24s FAILS   see %s\n' "$name" "$out/$name"
+    failed=1
+  fi
+}
+
+run bot BotAtWork.tla BotAtWork.cfg view.ts
+run card CardLife.tla CardLife-stages-1-2.cfg view.ts
+run card CardLife.tla CardLife.cfg view.ts
+run card CardGroup.tla CardGroup.cfg group-view.ts
+run signals Signals.tla Signals.cfg view.ts
+run signals Signals.tla Signals-live.cfg ""
+run signals WebhookRuns.tla WebhookRuns.cfg webhookView.ts
+run handoff Handoff.tla Handoff.cfg view.ts
+run reconnect Reconnect.tla Reconnect.cfg view.ts
+run away-push AwayPush.tla AwayPush.cfg view.ts
+run notice NoticeOutbox.tla NoticeOutbox.cfg view.ts
+
+echo "reports: $out"
+exit "$failed"

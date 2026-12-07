@@ -130,9 +130,20 @@ export function createChitti(options: AppOptions) {
   const cutOff: string[] = [];
   for (const s of Object.values(log.state().bots)) {
     ensureBotFolder(options.home, s.bot, options.sharedSkills);
-    if (s.turn) {
-      if (!s.turn.stopped && !routineHistory.interruptedBots.has(s.bot.id)) cutOff.push(s.bot.id);
-      log.append({ type: "turn.ended", botId: s.bot.id, turnId: s.turn.id, status: "interrupted" });
+    const { turn } = s;
+    if (turn) {
+      if (
+        !turn.stopped &&
+        (!routineHistory.interruptedBots.has(s.bot.id) ||
+          s.items.some(
+            (item) =>
+              item.kind === "user" &&
+              item.at >= turn.startedAt &&
+              !s.queue?.some((message) => message.itemId === item.id),
+          ))
+      )
+        cutOff.push(s.bot.id);
+      log.append({ type: "turn.ended", botId: s.bot.id, turnId: turn.id, status: "interrupted" });
     }
     const keptReports = (s.reports ?? []).filter(
       (report) =>

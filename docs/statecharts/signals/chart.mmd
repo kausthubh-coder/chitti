@@ -16,11 +16,10 @@ stateDiagram-v2
   s3: Handed to the bot, it finishes what it was doing
   s4: Bot is sent the signals
   s5: Try failed, signals back, retrying
-  s6: Bot answers his message
-  s7: Bot reads the signals
-  s8: Bot stayed quiet, nothing posted
-  s9: Bot told him
-  s10: Held: at the hourly limit
+  s6: Bot reads the signals
+  s7: Bot stayed quiet, nothing posted
+  s8: Bot told him
+  s9: Held: at the hourly limit
   [*] --> s0
   s0 --> s1: first Gmail check marks where to start
   s0 --> s2: an email or notification a routine watches for
@@ -29,22 +28,22 @@ stateDiagram-v2
   s3 --> s2: Chitti restarts
   s3 --> s4: the browser opens, the bot takes what it can still read
   s4 --> s5: the model call fails, the signals go back
-  s4 --> s6: Chitti restarts
-  s4 --> s7: the model gets them
+  s4 --> s6: the model gets them
   s5 --> s4: the retry takes what it can still read
-  s5 --> s6: Chitti restarts
-  s6 --> s9: the bot answers him
-  s7 --> s6: Chitti restarts
-  s7 --> s8: the bot answers [quiet]
-  s7 --> s9: the bot writes him a message
-  s6 --> s2: the bot answers him
-  s6 --> s10: the bot answers him
-  s7 --> s10: the turn ends with more waiting [at the hourly limit]
-  s9 --> s10: an email or notification a routine watches for [at the hourly limit]
-  s7 --> s2: the turn ends with more waiting
+  s4 --> s1: Chitti restarts
+  s6 --> s7: the bot answers [quiet]
+  s6 --> s8: the bot writes him a message
+  s5 --> s1: Chitti restarts
+  s6 --> s1: Chitti restarts
+  s4 --> s9: Chitti restarts
+  s1 --> s9: an email or notification a routine watches for [at the hourly limit]
+  s4 --> s2: Chitti restarts
+  s9 --> s2: an hour passes
+  s6 --> s9: Chitti restarts or the turn ends with more waiting [at the hourly limit]
+  s8 --> s9: an email or notification a routine watches for [at the hourly limit]
+  s6 --> s2: Chitti restarts or the turn ends with more waiting
+  s7 --> s2: an email or notification a routine watches for
   s8 --> s2: an email or notification a routine watches for
-  s10 --> s2: an hour passes
-  s9 --> s2: an email or notification a routine watches for
   class s0 tan
   class s1 tan
   class s2 orange
@@ -52,7 +51,6 @@ stateDiagram-v2
   class s4 teal
   class s5 teal
   class s6 teal
-  class s7 teal
+  class s7 tan
   class s8 tan
-  class s9 tan
-  class s10 orange
+  class s9 orange

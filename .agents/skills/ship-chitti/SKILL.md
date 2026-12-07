@@ -11,6 +11,7 @@ description: "Ship Chitti: merge the PR, deploy the server and web app to the Ma
    - `git status` is clean; `git fetch origin && git rebase origin/main` (never force-push a branch someone else uses).
    - `bun run check` passes.
    - Every changed feature was driven with `verify-chitti` and has evidence.
+   - When the diff touches code a model in `docs/statecharts/` names, `verify-models` passes on this commit.
    - `git log --oneline origin/main..HEAD` lists what goes out. Note which surfaces it touches: server, web, Android.
    - Rollback: the previous release is the commit `~/.chitti/release` names; `node scripts/service.mjs deploy <sha>` puts it back.
 2. **Land.** Push the branch, open or update the PR (`gh pr create --fill` or `gh pr view`), wait for CI with `gh pr checks --watch`, then `gh pr merge --squash`. Every change goes through a PR.
