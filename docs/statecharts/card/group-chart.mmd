@@ -1,0 +1,40 @@
+---
+title: "Grouped approvals"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: press handled
+    lg1: reviewed
+    lg2: ready
+  }
+  class lg0 teal
+  class lg1 orange
+  class lg2 tan
+  s0: Group in chat
+  s1: Full list reviewed
+  s2: Some reviewed items still qualify
+  s3: Eligible items allowed
+  s4: Eligible items denied
+  s5: Open chat to answer the group
+  s6: No reviewed items qualify
+  s7: No items answered
+  [*] --> s0
+  s0 --> s1: you review each item
+  s1 --> s2: a reviewed item closes or is taken over
+  s1 --> s3: you press Allow all
+  s1 --> s4: you press Deny all
+  s1 --> s5: attempt from notification or call
+  s2 --> s3: you press Allow all
+  s2 --> s4: you press Deny all
+  s2 --> s5: attempt from notification or call
+  s2 --> s6: a reviewed item closes or is taken over
+  s6 --> s5: attempt from notification or call
+  s6 --> s7: you press Allow all or Deny all
+  class s0 tan
+  class s1 orange
+  class s2 orange
+  class s3 teal
+  class s4 teal
+  class s5 teal
+  class s6 orange
+  class s7 teal

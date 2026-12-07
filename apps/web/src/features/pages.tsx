@@ -1,6 +1,7 @@
-import { Brain, Gauge, KeyRound, Plug, Zap } from "lucide-react";
+import { Brain, Gauge, KeyRound, Plug, ShieldCheck, Zap } from "lucide-react";
 import type { ComponentType } from "react";
 import type { Route } from "../lib/router";
+import { ApprovalsPage } from "./approvals/ApprovalsPage";
 import { ConnectionsPage } from "./connections/ConnectionsPage";
 import { PasswordsPage } from "./connections/PasswordsPage";
 import { MemoryPage } from "./memory/MemoryPage";
@@ -31,6 +32,13 @@ export const PAGES: {
     Page: PasswordsPage,
   },
   { name: "routines", label: "Routines", line: "Webhook triggers and run history", icon: Zap, Page: RoutinesPage },
+  {
+    name: "approvals",
+    label: "Approvals",
+    line: "What you approved or denied, and when",
+    icon: ShieldCheck,
+    Page: ApprovalsPage,
+  },
   { name: "memory", label: "Memory", line: "What your bots remember, with sources", icon: Brain, Page: MemoryPage },
   { name: "usage", label: "Usage limits", line: "Codex and Claude plan usage", icon: Gauge, Page: UsagePage },
 ];

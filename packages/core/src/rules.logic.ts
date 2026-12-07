@@ -80,6 +80,7 @@ function words(segment: string) {
 
 export function accountApprovalAction(tool: string): ApprovalCard["action"] {
   const method = tool.split(".").at(-1) ?? "";
+  if (method === "merge_pull_request") return "merge";
   const verbs = words(method);
   if (verbs.some((word) => PAYMENT_VERBS.has(word))) return "pay";
   if (verbs.includes("payment") && verbs.includes("intent") && verbs.some((word) => PAYMENT_INTENT_VERBS.has(word)))

@@ -1,3 +1,4 @@
+import { type ApprovalGroup, approvalGroups } from "@chitti/core/approvalGroup.logic";
 import { botName } from "@chitti/core/bots.logic";
 import {
   activity,
@@ -39,6 +40,7 @@ import {
   useCallHere,
 } from "../../features/call/CallViews";
 import { calls, onCall, useCall } from "../../features/call/callStore";
+import { ApprovalGroupCard, useGroupOutcome } from "../../features/chat/ApprovalGroup";
 import { Card } from "../../features/chat/Cards";
 import { Composer } from "../../features/chat/Composer";
 import { type BubbleRect, Message } from "../../features/chat/Message";
@@ -317,6 +319,7 @@ export default function Chat() {
   const { c } = useTheme();
   const screen = useWindowDimensions();
   const { state, live } = useChitti();
+  const groupOutcome = useGroupOutcome(id);
   const now = useNow(60_000);
   const insets = useSafeAreaInsets();
   const call = useCall();
@@ -408,6 +411,9 @@ export default function Chat() {
   const placed = placeItems(s.items, now);
   const sent = receipt(s);
   const from = Math.max(0, s.items.length - shown);
+  const grouped = new Map<string, { group: ApprovalGroup; anchor: boolean }>();
+  for (const group of approvalGroups(state, s.bot.id))
+    for (const card of group.cards) grouped.set(card.id, { group, anchor: card === group.cards.at(-1) });
   for (const [index, item] of s.items.entries()) {
     if (index < from) continue;
     const place = placed[index]!;
@@ -435,6 +441,18 @@ export default function Chat() {
           <View style={{ flex: 1, height: 1, backgroundColor: `${c.need}59` }} />
         </View>,
       );
+    const inGroup = grouped.get(item.id);
+    if (inGroup) {
+      if (inGroup.anchor)
+        out.push(
+          <ApprovalGroupCard
+            key={`group:${inGroup.group.key}:${inGroup.group.part}`}
+            group={inGroup.group}
+            botName={botName(s.bot)}
+          />,
+        );
+      continue;
+    }
     out.push(
       isTalk(item) ? (
         <View key={item.id} onLayout={(e) => positions.current.set(item.id, e.nativeEvent.layout.y)}>
@@ -456,6 +474,17 @@ export default function Chat() {
       ),
     );
   }
+  if (groupOutcome?.ids.some((cardId) => state.cards[cardId]?.status === "open"))
+    out.push(
+      <T
+        key="group-outcome"
+        v="meta"
+        color={c.ink3}
+        style={{ alignSelf: "center", textAlign: "center", paddingVertical: 6, paddingHorizontal: 12 }}
+      >
+        {groupOutcome.text}
+      </T>,
+    );
   const streaming = Object.values(live).filter((l) => l.botId === id);
   for (const l of streaming) out.push(<StreamedReply key={l.itemId} live={l} width={screen.width} />);
   const doing = activity(s, streaming.length > 0);

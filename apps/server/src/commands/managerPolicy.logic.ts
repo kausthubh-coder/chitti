@@ -46,6 +46,7 @@ const policies: {
       ? { refuse: "Only Kausthubh can answer his cards." }
       : "approval",
   "card.answer": () => ({ refuse: "Only Kausthubh can answer his cards." }),
+  "card.answerGroup": () => ({ refuse: "Only Kausthubh can answer his cards." }),
   "turn.stop": ({ botId }, state) =>
     Object.values(state.takeOvers).some(
       (takeOver) => takeOver.botIds.includes(botId) || takeOver.cards.some((id) => state.cards[id]?.botId === botId),

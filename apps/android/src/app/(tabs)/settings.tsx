@@ -1,7 +1,7 @@
 import { releasePage, updateView } from "@chitti/core/update.logic";
 import Constants from "expo-constants";
 import { router } from "expo-router";
-import { ChevronRight, Gauge, KeyRound, type LucideIcon, Smartphone } from "lucide-react-native";
+import { ChevronRight, Gauge, KeyRound, type LucideIcon, ShieldCheck, Smartphone } from "lucide-react-native";
 import { useContext } from "react";
 import { Linking, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -50,13 +50,14 @@ function AppVersion() {
 }
 
 const PLACES: {
-  path: "/phone" | "/passwords" | "/usage";
+  path: "/phone" | "/passwords" | "/approvals" | "/usage";
   label: string;
   line: string;
   Icon: LucideIcon;
 }[] = [
   { path: "/phone", label: "Phone", line: "Alarms, calendar, texts and more on this phone", Icon: Smartphone },
   { path: "/passwords", label: "Passwords", line: "Logins from the 1Password agent vault", Icon: KeyRound },
+  { path: "/approvals", label: "Approvals", line: "What you approved or denied, and when", Icon: ShieldCheck },
   { path: "/usage", label: "Usage limits", line: "Codex and Claude plan usage", Icon: Gauge },
 ];
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createClient } from "./client.ts";
+import { approvals, createClient } from "./client.ts";
 import { newAlerts } from "./notify.logic.ts";
 import { type AppState, type Bot, type ChittiEvent, ClientMessage, type EventBody } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
@@ -449,4 +449,12 @@ test("approval records the decision and both endpoints even when the card closes
   } finally {
     client.close();
   }
+});
+
+test("the approval history fetcher sends the cursor and parses the response", async () => {
+  const fetchHistory = async (path: string) => {
+    expect(path).toBe("/api/approvals?before=42");
+    return Response.json({ records: [], next: null, ignored: true });
+  };
+  expect(await approvals(42, fetchHistory)).toEqual({ records: [], next: null });
 });

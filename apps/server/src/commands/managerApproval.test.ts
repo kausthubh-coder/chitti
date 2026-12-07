@@ -240,3 +240,18 @@ test("editing a routine's prompt makes its bot's delete approval stale", async (
   await result;
   expect(app.state().routines[routine.id]?.prompt).toBe("File in Receipts");
 });
+
+test("a manager cannot answer a group even for cards in its own chat", async () => {
+  const app = boot();
+  const result = await app.propose({
+    command: {
+      type: "card.answerGroup",
+      botId: "helper",
+      key: '["helper","send","account:school"]',
+      itemIds: ["first", "second"],
+      answer: "approve",
+      via: "web",
+    },
+  });
+  expect(result.result.content).toEqual([{ type: "text", text: "Only Kausthubh can answer his cards." }]);
+});

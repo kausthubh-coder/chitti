@@ -61,6 +61,7 @@ export const EmailDraft = z.object({
   from: z.string().max(320).nullable(),
   to: z.array(z.string().max(320)).max(50),
   cc: z.array(z.string().max(320)).max(50),
+  bcc: z.array(z.string().max(320)).max(50).optional(),
   subject: z.string().max(400),
   body: z.string().max(12000),
 });
@@ -429,6 +430,7 @@ export const CloseReason = z.enum([
 export type CloseReason = z.infer<typeof CloseReason>;
 
 export const CloseSurface = z.enum(["web", "android", "notification", "call", "chitti"]);
+export type CloseSurface = z.infer<typeof CloseSurface>;
 export const CardClose = z.object({
   status: CardStatus.exclude(["open"]),
   why: CloseReason,
@@ -436,9 +438,26 @@ export const CardClose = z.object({
   via: CloseSurface,
   answer: CardAnswer.optional(),
   supersededBy: z.string().optional(),
+  together: z.number().int().positive().optional(),
   commandId: z.string().nullable(),
 });
 export type CardClose = z.infer<typeof CardClose>;
+
+export const ApprovalRecord = z.object({
+  seq: z.number().int(),
+  itemId: z.string(),
+  botId: z.string(),
+  card: ApprovalCard,
+  askedAt: z.number(),
+  decidedAt: z.number(),
+  result: z.enum(["approved", "denied"]),
+  via: CloseSurface,
+  together: z.number().int().positive().optional(),
+});
+export type ApprovalRecord = z.infer<typeof ApprovalRecord>;
+
+export const ApprovalHistory = z.object({ records: z.array(ApprovalRecord), next: z.number().int().nullable() });
+export type ApprovalHistory = z.infer<typeof ApprovalHistory>;
 
 export type CardState = {
   id: string;
@@ -1166,6 +1185,14 @@ export const Command = z.discriminatedUnion("type", [
     botId: z.string(),
     itemId: z.string(),
     answer: CardAnswer,
+    via: CloseSurface.optional(),
+  }),
+  z.object({
+    type: z.literal("card.answerGroup"),
+    botId: z.string(),
+    key: z.string(),
+    itemIds: z.array(z.string()).min(1).max(50),
+    answer: z.enum(["approve", "decline"]),
     via: CloseSurface.optional(),
   }),
   z.object({ type: z.literal("turn.stop"), botId: z.string() }),

@@ -360,7 +360,15 @@ function RowValue({ value }: { value: string }) {
   );
 }
 
-function ApprovalBody({ card }: { card: ApprovalCard }) {
+export function ApprovalBody({
+  card,
+  number,
+  heading = true,
+}: {
+  card: ApprovalCard;
+  number?: number;
+  heading?: boolean;
+}) {
   const { c } = useTheme();
   const about = card.about;
   const Icon = isMeetingApproval(card)
@@ -383,13 +391,37 @@ function ApprovalBody({ card }: { card: ApprovalCard }) {
     ));
   return (
     <>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Icon size={15} color={c.need} strokeWidth={1.75} />
-        <T v="cap" color={c.need}>
-          {approvalFlag(card)}
-        </T>
-      </View>
-      <T v="sub">{card.title}</T>
+      {!heading ? null : number === undefined ? (
+        <>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Icon size={15} color={c.need} strokeWidth={1.75} />
+            <T v="cap" color={c.need}>
+              {approvalFlag(card)}
+            </T>
+          </View>
+          <T v="sub">{card.title}</T>
+        </>
+      ) : (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <View
+            style={{
+              width: 24,
+              height: 24,
+              borderRadius: 8,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: c.bubble2,
+              borderWidth: 1,
+              borderColor: c.line,
+            }}
+          >
+            <T v="cap" color={c.ink3}>
+              {number}
+            </T>
+          </View>
+          <T style={{ flex: 1, fontFamily: FONTS.semibold }}>{card.title}</T>
+        </View>
+      )}
       {about?.kind === "email" ? (
         <View style={{ ...panel, overflow: "hidden" }}>
           <View style={{ padding: 14, gap: 6 }}>
@@ -397,6 +429,7 @@ function ApprovalBody({ card }: { card: ApprovalCard }) {
               ...(about.email.from ? [["From", about.email.from] as [string, string]] : []),
               ["To", about.email.to.join(", ")],
               ...(about.email.cc.length ? [["Cc", about.email.cc.join(", ")] as [string, string]] : []),
+              ...(about.email.bcc?.length ? [["Bcc", about.email.bcc.join(", ")] as [string, string]] : []),
             ])}
           </View>
           <ScrollView

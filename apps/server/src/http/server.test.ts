@@ -4,10 +4,18 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { constants, gunzipSync, inflateRawSync } from "node:zlib";
+import { approvalGroups } from "@chitti/core/approvalGroup.logic";
 import { createClient } from "@chitti/core/client";
-import type { ServerMessage } from "@chitti/core/protocol";
+import {
+  type ApprovalCard,
+  ApprovalHistory,
+  type CardClose,
+  type ChatItemOf,
+  type ServerMessage,
+} from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
+import { seedLab } from "../seed/lab.ts";
 import { reserveTestPort } from "../testFixtures.ts";
 import { REPLAY_LIMIT, startHttp } from "./server.ts";
 import { trustLocal, type WhoIs } from "./whoIs.ts";
@@ -301,4 +309,220 @@ test("an unauthenticated proxy cannot serve the app when public device sign-in i
   for (const path of ["/", "/api/me", "/api/health", "/mcp", "/assets/index-abc.js"])
     expect((await fetch(base + path, { headers })).status).toBe(403);
   expect((await fetch(`${base}/api/health`)).status).toBe(200);
+});
+
+const sendReply: ApprovalCard = {
+  type: "approval",
+  action: "send",
+  title: "Send the lab notes?",
+  rows: [["Account", "school"]],
+  confirm: "Send",
+  decline: "Don't send",
+};
+const approve: CardClose = {
+  status: "answered",
+  why: "answer",
+  by: "you",
+  via: "android",
+  answer: { type: "approve" },
+  commandId: "answer",
+};
+
+function approvalItem(id: string, botId = "writer", at = 100): ChatItemOf<"card"> {
+  return { kind: "card", id, botId, at, answer: null, card: sendReply, waiter: { kind: "message" } };
+}
+
+test("approval history keeps pruned and legacy decisions and pages past only recorded approval answers", async () => {
+  const { port, chitti } = boot();
+  const { log } = chitti;
+  for (const id of ["writer", "school"])
+    chitti.dispatch(`create-${id}`, { type: "bot.create", id, about: "", apps: [] });
+
+  const old = approvalItem("old");
+  const legacy = approvalItem("legacy", "school", 900);
+  const first = approvalItem("first", "writer", 691_200_010);
+  const second = approvalItem("second", "writer", 691_200_015);
+  const events = log.importHistory([
+    { at: 110, body: { type: "item.added", item: old } },
+    { at: 200, body: { type: "card.closed", botId: "writer", itemId: "old", close: approve } },
+    { at: 910, body: { type: "item.added", item: legacy } },
+    { at: 1000, body: { type: "card.answered", botId: "school", itemId: "legacy", answer: { type: "decline" } } },
+    { at: 691_200_010, body: { type: "item.added", item: first } },
+    { at: 691_200_015, body: { type: "item.added", item: second } },
+    {
+      at: 691_200_020,
+      body: { type: "card.closed", botId: "writer", itemId: "first", close: { ...approve, via: "web", together: 2 } },
+    },
+    {
+      at: 691_200_020,
+      body: { type: "card.closed", botId: "writer", itemId: "second", close: { ...approve, via: "web", together: 2 } },
+    },
+  ]);
+  const otherClosures = [
+    ["open", null],
+    ["expired", { ...approve, status: "expired", why: "timeout" }],
+    ["withdrawn", { ...approve, status: "withdrawn", why: "stopped" }],
+    ["handled", { ...approve, answer: { type: "handled", how: "took-over", heldMs: 25 } }],
+    ["question", approve],
+  ] as const;
+  for (const [id, close] of otherClosures) {
+    const item = approvalItem(id);
+    if (id === "question") item.card = { type: "question", prompt: "Which?", options: [{ key: "A", label: "A" }] };
+    log.append({ type: "item.added", item });
+    if (close) log.append({ type: "card.closed", botId: "writer", itemId: id, close });
+  }
+  const url = `http://127.0.0.1:${port}/api/approvals`;
+  expect(log.state().cards.old).toBeUndefined();
+  const page = await fetch(`${url}?limit=2`);
+  expect(page.status).toBe(200);
+  expect(page.headers.get("cache-control")).toBe("no-store");
+  expect(ApprovalHistory.parse(await page.json())).toEqual({
+    records: [
+      {
+        seq: events[7]!.seq,
+        botId: "writer",
+        itemId: "second",
+        card: sendReply,
+        askedAt: second.at,
+        decidedAt: 691_200_020,
+        result: "approved",
+        via: "web",
+        together: 2,
+      },
+      {
+        seq: events[6]!.seq,
+        botId: "writer",
+        itemId: "first",
+        card: sendReply,
+        askedAt: first.at,
+        decidedAt: 691_200_020,
+        result: "approved",
+        via: "web",
+        together: 2,
+      },
+    ],
+    next: events[6]!.seq,
+  });
+  const older = await fetch(`${url}?before=${events[6]!.seq}&limit=2`);
+  expect(ApprovalHistory.parse(await older.json())).toEqual({
+    records: [
+      {
+        seq: events[3]!.seq,
+        botId: "school",
+        itemId: "legacy",
+        card: sendReply,
+        askedAt: 900,
+        decidedAt: 1000,
+        result: "denied",
+        via: "web",
+      },
+      {
+        seq: events[1]!.seq,
+        botId: "writer",
+        itemId: "old",
+        card: sendReply,
+        askedAt: 100,
+        decidedAt: 200,
+        result: "approved",
+        via: "android",
+      },
+    ],
+    next: null,
+  });
+  expect(ApprovalHistory.parse(await (await fetch(`${url}?before=${events[1]!.seq}`)).json())).toEqual({
+    records: [],
+    next: null,
+  });
+});
+
+test("approval history requires the same identity as app state", async () => {
+  const { port } = boot(async () => null);
+  const base = `http://127.0.0.1:${port}`;
+  const [state, history] = await Promise.all([fetch(`${base}/api/state`), fetch(`${base}/api/approvals`)]);
+  expect([state.status, history.status]).toEqual([403, 403]);
+});
+
+test("approval history defaults to 50 records and caps a request at 100", async () => {
+  const { port, chitti } = boot();
+  chitti.dispatch("create-history", { type: "bot.create", id: "writer", about: "", apps: [] });
+  for (let i = 1; i <= 105; i++) {
+    const itemId = `page-${i}`;
+    chitti.log.append(
+      { type: "item.added", item: approvalItem(itemId) },
+      { type: "card.closed", botId: "writer", itemId, close: approve },
+    );
+  }
+  const url = `http://127.0.0.1:${port}/api/approvals`;
+  for (const [query, count] of [
+    ["", 50],
+    ["?limit=1000", 100],
+  ] as const) {
+    const response = await fetch(url + query);
+    expect(response.status).toBe(200);
+    const page = ApprovalHistory.parse(await response.json());
+    expect(page.records.map((record) => record.itemId)).toEqual(
+      Array.from({ length: count }, (_, i) => `page-${105 - i}`),
+    );
+    expect(page.next).toBe(page.records[count - 1]!.seq);
+  }
+});
+
+test("HTTP notification commands cannot answer a group and Android chat can answer it over WebSocket", async () => {
+  const { port, chitti } = boot();
+  chitti.dispatch("create-writer", { type: "bot.create", id: "writer", about: "", apps: [] });
+  chitti.dispatch("pause-writer", { type: "bot.update", botId: "writer", patch: { paused: true } });
+  chitti.log.append(
+    { type: "item.added", item: approvalItem("first") },
+    { type: "item.added", item: approvalItem("second") },
+  );
+  const command = {
+    type: "card.answerGroup",
+    botId: "writer",
+    key: '["writer","send","account:school"]',
+    itemIds: ["first", "second"],
+    answer: "approve",
+    via: "android",
+  } as const;
+  const commandId = "notif-batch";
+  const response = await fetch(`http://127.0.0.1:${port}/api/commands`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ commandId, command }),
+  });
+  expect(await response.json()).toEqual({ commandId, ok: false, error: "Answer these on the full card in the chat." });
+  expect(Object.values(chitti.log.state().cards).map((card) => card.status)).toEqual(["open", "open"]);
+  const client = createClient({ url: `ws://127.0.0.1:${port}/ws`, newId: () => "answer-in-chat" });
+  try {
+    expect(await client.send({ ...command, itemIds: [...command.itemIds] })).toEqual({
+      commandId: "answer-in-chat",
+      ok: true,
+    });
+    expect(
+      Object.values(chitti.log.state().cards).map((card) => [card.status, card.close?.via, card.close?.together]),
+    ).toEqual([
+      ["answered", "android", 2],
+      ["answered", "android", 2],
+    ]);
+  } finally {
+    client.close();
+  }
+});
+
+test("the lab seed has three same-account inbox drafts and four past decisions across two bots", async () => {
+  const { port, chitti } = boot();
+  seedLab(chitti.log);
+  const groups = approvalGroups(chitti.log.state(), "inbox");
+  expect(groups.map((group) => [group.key, group.cards.length])).toEqual([
+    ['["inbox","send","email:kaust@school.edu"]', 3],
+  ]);
+  const page = ApprovalHistory.parse(await (await fetch(`http://127.0.0.1:${port}/api/approvals`)).json());
+  expect(page.records.map((record) => [record.botId, record.result, record.together])).toEqual([
+    ["inbox", "approved", 2],
+    ["inbox", "approved", 2],
+    ["inbox", "denied", undefined],
+    ["errands", "approved", undefined],
+  ]);
+  const day = 86_400_000;
+  expect(page.records.map((record) => Math.round((Date.now() - record.decidedAt) / day))).toEqual([1, 1, 2, 3]);
+  expect(page.next).toBeNull();
 });

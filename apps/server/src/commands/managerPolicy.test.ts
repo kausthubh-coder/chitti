@@ -34,6 +34,10 @@ const examples: Examples = {
   "bot.delete": [{ type: "bot.delete", botId: "manager" }, "approval"],
   "chat.send": [{ type: "chat.send", botId: "other", text: "test" }, "approval"],
   "card.answer": [{ type: "card.answer", botId: "manager", itemId: "card", answer: { type: "approve" } }, "refused"],
+  "card.answerGroup": [
+    { type: "card.answerGroup", botId: "manager", key: "k", itemIds: ["a", "b"], answer: "approve" },
+    "refused",
+  ],
   "turn.stop": [{ type: "turn.stop", botId: "other" }, "approval"],
   "fact.add": [{ type: "fact.add", scope: "manager", text: "Fact" }, "free"],
   "fact.import": [{ type: "fact.import", facts: [state.facts.mine!] }, "free"],

@@ -33,12 +33,15 @@ export function emailFromRaw(raw: string): EmailDraft | null {
   if (!part) return null;
   const header = (name: string) => decodeWords(part.headers.get(name) ?? "");
   const to = addresses(header("to"));
-  if (!to.length) return null;
+  const cc = addresses(header("cc"));
+  const bcc = addresses(header("bcc"));
+  if (!to.length && !cc.length && !bcc.length) return null;
   const body = textOf(part) ?? "";
   return {
     from: header("from") || null,
     to,
-    cc: addresses(header("cc")),
+    cc,
+    ...(bcc.length ? { bcc } : {}),
     subject: header("subject"),
     body: body.length > MAX_BODY ? `${body.slice(0, MAX_BODY - 1)}…` : body,
   };

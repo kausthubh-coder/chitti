@@ -1,3 +1,4 @@
+import { type ApprovalGroup, approvalGroups } from "@chitti/core/approvalGroup.logic";
 import { botName } from "@chitti/core/bots.logic";
 import {
   activity,
@@ -24,6 +25,7 @@ import { CallFull, CallSaying, CallStrip, useCallHere, useCallSession } from "..
 import { calls } from "../call/callSession";
 import { MeetingStrip } from "../meeting/MeetingStrip";
 import { watch } from "../screen/screenStore";
+import { ApprovalGroupCard, useGroupOutcome } from "./ApprovalGroup";
 import { Card } from "./Cards";
 import { Composer } from "./Composer";
 import { Message, type Opened } from "./Message";
@@ -114,6 +116,11 @@ function ChatItems({
   onReply: (id: string) => void;
 }) {
   const now = useNow(60_000);
+  const { state } = useChitti();
+  const outcome = useGroupOutcome(s.bot.id);
+  const grouped = new Map<string, { group: ApprovalGroup; anchor: boolean }>();
+  for (const group of approvalGroups(state, s.bot.id))
+    for (const card of group.cards) grouped.set(card.id, { group, anchor: card === group.cards.at(-1) });
   const [opened, setOpened] = useState<Opened>(null);
   const close = useCallback(() => setOpened(null), []);
   const ids = new Set(s.items.map((i) => i.id));
@@ -140,6 +147,19 @@ function ChatItems({
         </div>,
       );
     }
+    const inGroup = grouped.get(item.id);
+    if (inGroup) {
+      if (inGroup.anchor)
+        out.push(
+          <ApprovalGroupCard
+            key={`group:${inGroup.group.key}:${inGroup.group.part}`}
+            group={inGroup.group}
+            botName={botName(s.bot)}
+          />,
+        );
+      above = item.id;
+      continue;
+    }
     out.push(
       isTalk(item) ? (
         <Message
@@ -161,6 +181,12 @@ function ChatItems({
     );
     above = item.id;
   }
+  if (outcome?.ids.some((id) => state.cards[id]?.status === "open"))
+    out.push(
+      <div key="group-outcome" className="note" role="status">
+        {outcome.text}
+      </div>,
+    );
   if (opened) out.push(<div key="scrim" className="tbscrim" onClick={close} aria-hidden="true" />);
   const streaming = Object.values(live).filter((l) => l.botId === s.bot.id);
   for (const l of streaming) out.push(<StreamedReply key={l.itemId} live={l} />);

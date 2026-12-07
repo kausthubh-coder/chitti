@@ -65,7 +65,7 @@ export function Palette({ onClose, onNewBot }: { onClose: () => void; onNewBot: 
         key: `page-${p.name}`,
         label: p.label,
         meta: "",
-        haystack: `${p.label} ${p.name === "usage" ? "limits plan tokens" : p.name === "memory" ? "facts remember" : p.name === "passwords" ? "logins vault 1password passkeys" : "accounts apps rules"} settings`,
+        haystack: `${p.label} ${p.name === "usage" ? "limits plan tokens" : p.name === "memory" ? "facts remember" : p.name === "approvals" ? "history approved denied allowed ok" : p.name === "passwords" ? "logins vault 1password passkeys" : "accounts apps rules"} settings`,
         run: () => navigate({ name: p.name }),
         icon: <p.icon className="i" />,
       });

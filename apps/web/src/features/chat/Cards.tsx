@@ -245,7 +245,6 @@ function Approval({
       : about?.kind === "email"
         ? Mail
         : Shield;
-  const facts = card.rows;
   return (
     <div className="msg card" ref={approvalRef}>
       <span className="flag">
@@ -253,6 +252,41 @@ function Approval({
         {approvalFlag(card)}
       </span>
       <p className="t">{card.title}</p>
+      <ApprovalBody card={card} />
+      <div className="acts">
+        <Bubble
+          type="button"
+          className="btn pri press"
+          disabled={Boolean(busy)}
+          onClick={() => answer("yes", { type: "approve" })}
+        >
+          {busy === "yes" ? "Approving…" : card.confirm}
+        </Bubble>
+        <Bubble
+          type="button"
+          className="btn press"
+          disabled={Boolean(busy)}
+          onClick={() => answer("no", { type: "decline" })}
+        >
+          {card.decline}
+        </Bubble>
+        {about?.kind === "pr" ? (
+          <a className="btn ghost press" href={about.pr.url} target="_blank" rel="noreferrer">
+            <ExternalLink className="i s" />
+            GitHub
+          </a>
+        ) : null}
+      </div>
+      {err}
+    </div>
+  );
+}
+
+export function ApprovalBody({ card }: { card: ApprovalCard }) {
+  const about = card.about;
+  const facts = card.rows;
+  return (
+    <>
       {about?.kind === "email" ? (
         <div className="rows email">
           <dl className="kv">
@@ -270,6 +304,12 @@ function Approval({
               <div className="kvr">
                 <dt>Cc</dt>
                 <dd>{about.email.cc.join(", ")}</dd>
+              </div>
+            ) : null}
+            {about.email.bcc?.length ? (
+              <div className="kvr">
+                <dt>Bcc</dt>
+                <dd>{about.email.bcc.join(", ")}</dd>
               </div>
             ) : null}
           </dl>
@@ -300,32 +340,7 @@ function Approval({
           {card.action === "send" ? <p className="plain">{card.preview}</p> : <Markdown text={card.preview} />}
         </div>
       ) : null}
-      <div className="acts">
-        <Bubble
-          type="button"
-          className="btn pri press"
-          disabled={Boolean(busy)}
-          onClick={() => answer("yes", { type: "approve" })}
-        >
-          {busy === "yes" ? "Approving…" : card.confirm}
-        </Bubble>
-        <Bubble
-          type="button"
-          className="btn press"
-          disabled={Boolean(busy)}
-          onClick={() => answer("no", { type: "decline" })}
-        >
-          {card.decline}
-        </Bubble>
-        {about?.kind === "pr" ? (
-          <a className="btn ghost press" href={about.pr.url} target="_blank" rel="noreferrer">
-            <ExternalLink className="i s" />
-            GitHub
-          </a>
-        ) : null}
-      </div>
-      {err}
-    </div>
+    </>
   );
 }
 
