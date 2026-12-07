@@ -3,7 +3,8 @@ import { useSyncExternalStore } from "react";
 import { ChittiNotifications, type NativeCallState } from "../../../modules/chitti-notifications";
 import { feel } from "../../lib/haptics";
 
-export type CallState = NativeCallState & { full: boolean };
+export type CallState = NativeCallState & { full: boolean; animateOpen: boolean };
+type CallOpenOptions = { animateOpen?: boolean };
 
 const IDLE: CallState = {
   phase: "idle",
@@ -13,12 +14,13 @@ const IDLE: CallState = {
   speaker: false,
   error: null,
   full: true,
+  animateOpen: true,
 };
 
 const NO_MIC =
   "Chitti needs your microphone for calls. Allow it in Settings, Apps, Chitti, Permissions, then try again.";
 
-let current: CallState = { ...(ChittiNotifications?.callState() ?? IDLE), full: true };
+let current: CallState = { ...IDLE, ...ChittiNotifications?.callState() };
 const listeners = new Set<() => void>();
 
 function publish(next: CallState) {
@@ -32,7 +34,11 @@ ChittiNotifications?.addListener("onCallState", (next) => {
     else if (next.error) feel.warn();
     else if (next.phase === "idle") feel.stop();
   }
-  publish({ ...next, full: onCall(current) && onCall(next) ? current.full : true });
+  publish({
+    ...next,
+    full: onCall(current) && onCall(next) ? current.full : true,
+    animateOpen: onCall(next) ? current.animateOpen : true,
+  });
 });
 
 export function useCall() {
@@ -58,11 +64,11 @@ async function mic(botId: string) {
 }
 
 export const calls = {
-  async start(bot: Bot) {
+  async start(bot: Bot, { animateOpen = true }: CallOpenOptions = {}) {
     if (!ChittiNotifications || onCall(current)) return false;
     if (!(await mic(bot.id))) return false;
     feel.commit();
-    publish({ ...current, full: true });
+    publish({ ...current, full: true, animateOpen });
     ChittiNotifications.startCall(bot.id, bot.color, bot.blob);
     return true;
   },
@@ -70,13 +76,13 @@ export const calls = {
     if (!ChittiNotifications) return false;
     if (!(await mic(botId))) return false;
     feel.commit();
-    publish({ ...current, full: true });
+    publish({ ...current, full: true, animateOpen: true });
     ChittiNotifications.answerCall(botId, callId);
     return true;
   },
   end: () => ChittiNotifications?.endCall(),
-  show: (full: boolean) => {
-    if (current.full !== full) publish({ ...current, full });
+  show: (full: boolean, { animateOpen = true }: CallOpenOptions = {}) => {
+    if (current.full !== full || current.animateOpen !== animateOpen) publish({ ...current, full, animateOpen });
   },
   dismiss: () => {
     if (current.phase === "error") publish(IDLE);

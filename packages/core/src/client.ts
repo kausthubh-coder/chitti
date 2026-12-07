@@ -23,6 +23,7 @@ export type ClientSnapshot = {
   live: Record<string, Live>;
   captions: Captions;
   status: ConnectionStatus;
+  hasState: boolean;
   via: "catchup" | "live";
 };
 
@@ -90,7 +91,14 @@ export function createClient(options: ClientOptions) {
   const open = options.socket ?? ((url: string) => new WebSocket(url) as unknown as ClientSocket);
   const newId = options.newId ?? randomId;
   const retryMs = options.retryMs ?? ((n: number) => Math.min(10_000, 400 * 2 ** n));
-  let snapshot: ClientSnapshot = { state: emptyState(), live: {}, captions: {}, status: "connecting", via: "catchup" };
+  let snapshot: ClientSnapshot = {
+    state: emptyState(),
+    live: {},
+    captions: {},
+    status: "connecting",
+    hasState: false,
+    via: "catchup",
+  };
   const listeners = new Set<() => void>();
   const pending = new Map<string, { command: Command; resolve: (r: Receipt) => void }>();
   let socket: ClientSocket | null = null;
@@ -187,7 +195,8 @@ export function createClient(options: ClientOptions) {
       const received = now();
       const message = JSON.parse(String(e.data)) as ServerMessage;
       if (message.type === "snapshot" || message.type === "catchup") {
-        if (message.type === "snapshot") set({ state: message.state, live: {}, captions: {}, via: "catchup" });
+        if (message.type === "snapshot")
+          set({ state: message.state, live: {}, captions: {}, hasState: true, via: "catchup" });
         else if (message.events.length) set({ ...withEvents(snapshot, message.events), via: "catchup" });
         timingReady = message.timings === true;
         const wait = sync;

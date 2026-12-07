@@ -69,6 +69,20 @@
     </service>
     <service android:name=".ChittiCallService" android:exported="false" android:foregroundServiceType="microphone" />
     <activity
+      android:name=".ChittiAssistActivity"
+      android:exported="true"
+      android:permission="android.permission.START_ANY_ACTIVITY"
+      android:excludeFromRecents="true"
+      android:showWhenLocked="true"
+      android:turnScreenOn="true"
+      android:taskAffinity="dev.kausthubh.chitti.assist"
+      android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+      <intent-filter>
+        <action android:name="android.intent.action.ASSIST" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+    </activity>
+    <activity
       android:name=".ChittiRingActivity"
       android:exported="false"
       android:excludeFromRecents="true"

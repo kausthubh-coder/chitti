@@ -69,6 +69,17 @@ test("a client with no server address stays offline and never opens a socket", (
   expect(client.getSnapshot().status).toBe("connecting");
 });
 
+test("an empty snapshot is ready to use once the server sends it", () => {
+  FakeSocket.all = [];
+  const client = createClient({ url: "ws://x/ws", socket: () => new FakeSocket() });
+  const socket = FakeSocket.all[0]!;
+  socket.open();
+  expect(client.getSnapshot().hasState).toBe(false);
+  socket.receive({ type: "snapshot", state: emptyState() });
+  expect(client.getSnapshot().hasState).toBe(true);
+  client.close();
+});
+
 const eventsFrom = (first: number, bodies: EventBody[]): ChittiEvent[] =>
   bodies.map((body, i) => ({ ...body, seq: first + i, at: 1000 + first + i }) as ChittiEvent);
 

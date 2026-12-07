@@ -1,5 +1,6 @@
 package dev.kausthubh.chitti.notifications
 
+import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
@@ -14,7 +15,17 @@ class ChittiNotificationsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ChittiNotifications")
 
-    Events("onCallState", "onUpdateProgress", "onUpdateStatus", "onDeviceRemoved")
+    Events("onCallState", "onUpdateProgress", "onUpdateStatus", "onDeviceRemoved", "onAssist")
+
+    OnActivityEntersForeground {
+      if (ChittiAssistActivity.pending.get()) sendEvent("onAssist", emptyMap<String, Any>())
+    }
+
+    Function("takeAssistRequest") {
+      val activity = appContext.currentActivity
+      activity != null && ChittiAssistActivity.pending.getAndSet(false) &&
+        !activity.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+    }
 
     View(ChittiScreenView::class) {
       Events("onClose", "onUnavailable")

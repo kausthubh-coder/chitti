@@ -237,11 +237,12 @@ export function CallFull({ s, stripTop }: { s: BotState; stripTop: number }) {
   const still = useReducedMotion();
   const item = callOf(s, call.callId);
   const status = useStatus(item);
-  const open = useSharedValue(still ? 1 : 0);
+  const animateOpen = !still && call.animateOpen;
+  const open = useSharedValue(animateOpen ? 0 : 1);
   const closing = useRef(false);
   useEffect(() => {
-    if (!still) open.value = withTiming(1, { duration: 480, easing: OPEN_EASE });
-  }, [open, still]);
+    open.value = animateOpen ? withTiming(1, { duration: 480, easing: OPEN_EASE }) : 1;
+  }, [animateOpen, open]);
   const minimize = useCallback(() => {
     if (closing.current) return;
     closing.current = true;

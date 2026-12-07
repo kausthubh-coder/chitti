@@ -27,6 +27,8 @@ type Native = {
   setCallSpeaker(speaker: boolean): void;
   callState(): NativeCallState;
   requestMicrophone(): Promise<{ granted: boolean; status: string }>;
+  takeAssistRequest(): boolean;
+  addListener(event: "onAssist", listener: () => void): EventSubscription;
   addListener(event: "onCallState", listener: (state: NativeCallState) => void): EventSubscription;
   addListener(
     event: "onUpdateProgress",
