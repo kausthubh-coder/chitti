@@ -11,6 +11,8 @@ export type NativeCallState = {
 
 export type EnrolResult = "connected" | "invalid" | "limited" | "unavailable" | "no-key";
 
+export type ScreenPipState = { visible: boolean; active: boolean };
+
 export type UpdateStatus = "prompt" | "needs-prompt" | "installed" | "cancelled" | "failed";
 
 export type NativePhonePlugin = {
@@ -26,10 +28,13 @@ type Native = {
   setCallMuted(muted: boolean): void;
   setCallSpeaker(speaker: boolean): void;
   callState(): NativeCallState;
+  setScreenPip(width: number, height: number): Promise<void>;
+  drawScreenPip(jpeg: string): Promise<void>;
   requestMicrophone(): Promise<{ granted: boolean; status: string }>;
   takeAssistRequest(): boolean;
   addListener(event: "onAssist", listener: () => void): EventSubscription;
   addListener(event: "onCallState", listener: (state: NativeCallState) => void): EventSubscription;
+  addListener(event: "onScreenPipChanged", listener: (state: ScreenPipState) => void): EventSubscription;
   addListener(
     event: "onUpdateProgress",
     listener: (progress: { received: number; total: number }) => void,

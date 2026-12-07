@@ -4,18 +4,33 @@ import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import androidx.activity.ComponentActivity
 import com.facebook.react.modules.network.NetworkingModule
 import com.facebook.react.modules.websocket.WebSocketModule
 import java.io.IOException
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class ChittiNotificationsModule : Module() {
+  private val screenPip = ChittiScreenPip { visible, active ->
+    sendEvent("onScreenPipChanged", mapOf("visible" to visible, "active" to active))
+  }
+
   override fun definition() = ModuleDefinition {
     Name("ChittiNotifications")
 
-    Events("onCallState", "onUpdateProgress", "onUpdateStatus", "onDeviceRemoved", "onAssist")
+    Events("onCallState", "onUpdateProgress", "onUpdateStatus", "onDeviceRemoved", "onAssist", "onScreenPipChanged")
+
+    AsyncFunction("setScreenPip") { width: Int, height: Int ->
+      val activity = appContext.currentActivity as? ComponentActivity ?: return@AsyncFunction
+      screenPip.configure(activity, width, height)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("drawScreenPip") { jpeg: String -> screenPip.draw(jpeg) }
 
     OnActivityEntersForeground {
       if (ChittiAssistActivity.pending.get()) sendEvent("onAssist", emptyMap<String, Any>())
@@ -55,6 +70,7 @@ class ChittiNotificationsModule : Module() {
     }
 
     OnDestroy {
+      Handler(Looper.getMainLooper()).post { screenPip.dispose() }
       ChittiDevice.onRemoved = null
       ChittiCalls.listener = null
       ChittiUpdater.progressListener = null

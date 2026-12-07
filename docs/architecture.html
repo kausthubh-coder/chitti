@@ -612,12 +612,13 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Chitti gives you the lease, stops the bot's manager and workers, and marks the bot paused.</li>
 <li>Your taps and keys go to the bot's Chrome as CDP input. Your messages to that bot wait until you give back.</li>
 <li>Tap Give back. The viewer stays open and says the bot has it again. The bot hears how long you had it, looks at the screen again and continues.</li>
-<li>Minimize puts the viewer in a small live tile over the chat. Tap it to open it again, or its X to close it.</li>
+<li>Minimize fits the whole browser page in a small live tile over the chat. Tap it to open the viewer at Fit, or its X to close it.</li>
+<li>On Android, the Home gesture keeps the browser viewer or its tile playing in a system picture-in-picture window. Expanding the window reopens the viewer.</li>
 </ol>
 <ul class="rules">
 <li>IF you close the viewer while you have the browser, THEN Chitti gives it back as "closed" and withdraws the card it was waiting on.</li>
 <li>IF two frames come less than 100 ms apart, THEN the stream holds the second and sends it once the gap passes, so the last change always shows.</li>
-<li>IF the screen is the Mac's desktop, THEN the Android app shows the same viewer as a web page, because the desktop comes over VNC.</li>
+<li>The Mac desktop comes over VNC. On web and in the Android WebView, it uses the same local zoom controls as the browser viewer. noVNC scales its canvas so clicks still reach the right place on the Mac.</li>
 </ul>
 <ul class="rules">
 <li>IF you take over again before the bot has picked back up, THEN it stays paused, and your messages wait for the next Give back.</li>

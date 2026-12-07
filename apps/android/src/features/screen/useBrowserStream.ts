@@ -18,8 +18,17 @@ export type LiveFrame = {
 
 type Tabs = Extract<BrowserMessage, { type: "tabs" }>["tabs"];
 
-export function useBrowserStream(botId: string, width: number, enabled: boolean, holdEpoch?: number) {
+export function useBrowserStream(
+  botId: string,
+  width: number,
+  enabled: boolean,
+  holdEpoch?: number,
+  viewer?: { visible?: boolean; onFrame: (jpeg: string) => void },
+) {
   const active = useRef<WebSocket | null>(null);
+  const onFrame = useRef(viewer?.onFrame);
+  onFrame.current = viewer?.onFrame;
+  const visible = viewer?.visible;
   const timing = useRef<ReturnType<typeof screenTimings> | null>(null);
   const [frame, setFrame] = useState<LiveFrame | null>(null);
   const [tabs, setTabs] = useState<Tabs>([]);
@@ -38,7 +47,7 @@ export function useBrowserStream(botId: string, width: number, enabled: boolean,
       old?.close();
     };
     const update = async () => {
-      if (stopped || !enabled || AppState.currentState !== "active") {
+      if (stopped || !enabled || !(visible ?? AppState.currentState === "active")) {
         disconnect();
         return;
       }
@@ -78,6 +87,7 @@ export function useBrowserStream(botId: string, width: number, enabled: boolean,
         if (active.current !== ws || !result.success) return;
         const data = result.data;
         if (data.type === "frame") {
+          onFrame.current?.(data.data);
           const number = measured.frameReceived();
           setMessage("");
           setFrame({
@@ -110,13 +120,13 @@ export function useBrowserStream(botId: string, width: number, enabled: boolean,
       };
     };
     void update();
-    const listener = AppState.addEventListener("change", () => void update());
+    const listener = visible === undefined ? AppState.addEventListener("change", () => void update()) : null;
     return () => {
       stopped = true;
-      listener.remove();
+      listener?.remove();
       disconnect();
     };
-  }, [botId, width, enabled, holdEpoch]);
+  }, [botId, width, enabled, holdEpoch, visible]);
   const input = useCallback((event: BrowserInput) => {
     if (active.current?.readyState !== WebSocket.OPEN) return;
     active.current.send(JSON.stringify({ ...event, timingId: timing.current?.inputSent() }));

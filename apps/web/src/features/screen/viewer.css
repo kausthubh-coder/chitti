@@ -94,6 +94,16 @@
   width: 100%;
   max-height: 100%;
 }
+.cx .viewer .macscreen .vnc {
+  inset: 50% auto auto 50%;
+  transition:
+    width 220ms var(--out),
+    height 220ms var(--out),
+    transform 220ms var(--out);
+}
+.cx .viewer.pip .macscreen .vnc {
+  transition: none;
+}
 .cx .viewer.driving .vstage .macscreen {
   box-shadow: 0 0 0 2px var(--need);
 }
