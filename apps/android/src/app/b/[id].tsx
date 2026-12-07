@@ -47,6 +47,8 @@ import { Composer } from "../../features/chat/Composer";
 import { type BubbleRect, Message } from "../../features/chat/Message";
 import { Tapback } from "../../features/chat/Tapback";
 import { MEET_STRIP_HEIGHT, MeetingStrip } from "../../features/meeting/MeetingStrip";
+import { ScreenViewer } from "../../features/screen/ScreenViewer";
+import { screens, useScreenView } from "../../features/screen/screenStore";
 import { feel } from "../../lib/haptics";
 import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
 import { getClient, setChatOnScreen, useChitti, useNow } from "../../lib/store";
@@ -325,6 +327,7 @@ export default function Chat() {
   const insets = useSafeAreaInsets();
   const call = useCall();
   const here = useCallHere(id);
+  const viewer = useScreenView();
   const inCall = here === "full" || here === "chat";
   const barSpace = here === "elsewhere" ? 52 : 0;
   const float = useFloat();
@@ -517,7 +520,10 @@ export default function Chat() {
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <BlurTarget value={blurTarget}>
-        <View style={{ flex: 1 }}>
+        <View
+          style={{ flex: 1 }}
+          importantForAccessibility={viewer?.botId === id && viewer.full ? "no-hide-descendants" : "auto"}
+        >
           <BlurTargetView ref={blurTarget} style={{ flex: 1, backgroundColor: c.bg }}>
             {seeThrough ? <BotGround color={c[s.bot.color]} background={c.bg} /> : null}
             <ScrollView
@@ -628,10 +634,7 @@ export default function Chat() {
                 <Phone size={20} color={c.ink} strokeWidth={1.75} />
               </Fab>
             )}
-            <Fab
-              label={`See ${botName(s.bot)}'s screen`}
-              onPress={() => router.push({ pathname: "/screen/[id]", params: { id, mode: "watch" } })}
-            >
+            <Fab label={`See ${botName(s.bot)}'s screen`} onPress={() => screens.watch(id)}>
               <Monitor size={20} color={c.ink} strokeWidth={1.75} />
             </Fab>
           </View>
@@ -687,6 +690,9 @@ export default function Chat() {
         </View>
       </BlurTarget>
       {here === "full" ? <CallFull s={s} stripTop={insets.top + STRIP_TOP} /> : null}
+      {viewer?.botId === id ? (
+        <ScreenViewer s={s} view={viewer} composerTop={screen.height - composerHeight - keyboard.height} />
+      ) : null}
     </View>
   );
 }

@@ -11,7 +11,7 @@ import { Dock, isTab } from "./features/phone/Dock";
 import { PhoneHome } from "./features/phone/PhoneHome";
 import { ScreenBoundary } from "./features/screen/ScreenBoundary";
 import { ScreenOnly } from "./features/screen/ScreenOnly";
-import { ScreenOverlay } from "./features/screen/TakeOver";
+import { ScreenOverlay } from "./features/screen/Viewer";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { Sidebar } from "./features/sidebar/Sidebar";
 import { useOrderedBots } from "./lib/bots";

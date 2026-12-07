@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { ScreenBoundary } from "./ScreenBoundary";
-import { closeWatch, takeOver, useScreenView, watch } from "./screenStore";
-import { ScreenOverlay } from "./TakeOver";
+import { takeOver, useScreenView, watch } from "./screenStore";
+import { ScreenOverlay } from "./Viewer";
 
 type Bridge = { postMessage(message: string): void };
 
@@ -11,9 +11,9 @@ export function ScreenOnly({ botId }: { botId: string }) {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const screen = params.get("screen") === "desktop" ? "desktop" : "tab";
-    if (params.get("mode") === "take") takeOver(botId, params.get("item"), screen, 0);
-    else watch(botId, screen, 0);
-    return () => closeWatch();
+    const item = params.get("item");
+    if (params.get("mode") === "take") takeOver(botId, item, screen, 0);
+    else watch(botId, screen, item, 0);
   }, [botId]);
   useEffect(() => {
     if (view) {
@@ -26,9 +26,9 @@ export function ScreenOnly({ botId }: { botId: string }) {
     else history.back();
   }, [view]);
   return (
-    <div className="cx phone screenonly">
+    <div className="cx phone screenonly" data-theme="dark">
       <ScreenBoundary>
-        <ScreenOverlay phone />
+        <ScreenOverlay phone standalone />
       </ScreenBoundary>
     </div>
   );

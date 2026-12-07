@@ -1193,85 +1193,11 @@
   color: var(--ink3);
   padding: 6px 12px 8px;
 }
-
-/* Take over */
-.cx .take {
-  position: absolute;
-  inset: 0;
-  z-index: 20;
-  background: oklch(9% 0.004 70);
-  display: flex;
-  flex-direction: column;
-  animation: cx-in 220ms var(--out);
-  color: oklch(94% 0.008 85);
-}
 @keyframes cx-in {
   from {
     opacity: 0;
     transform: scale(0.985);
   }
-}
-.cx .take .tbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 64px;
-  padding: 0 16px;
-  flex: none;
-}
-.cx .take .tbar b {
-  font: var(--t-label);
-}
-.cx .take .tbar .meta {
-  color: oklch(72% 0.01 75);
-}
-.cx .take .btn {
-  background: oklch(100% 0 0 / 0.08);
-  color: oklch(92% 0.01 80);
-  box-shadow: none;
-}
-.cx .take .btn.give {
-  background: oklch(96% 0.006 85);
-  color: oklch(16% 0.006 70);
-  height: 40px;
-  padding: 0 18px;
-  border-radius: 20px;
-}
-.cx .take .stagein {
-  flex: 1;
-  display: grid;
-  place-items: center;
-  padding: 0 24px;
-  min-height: 0;
-}
-.cx .take .stagein .mac {
-  width: min(100%, 1020px);
-  border-radius: 12px;
-  box-shadow: 0 0 0 2px var(--need);
-}
-.cx .take .tfoot {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 20px;
-  height: 52px;
-  padding: 0 16px;
-  font: var(--t-meta);
-  color: oklch(72% 0.01 75);
-  flex: none;
-}
-.cx .take .tfoot .lrow {
-  min-height: 0;
-  font: var(--t-meta);
-  gap: 6px;
-  color: oklch(80% 0.01 80);
-}
-.cx .take .rec {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--need);
-  animation: cx-pulse 1.4s infinite;
 }
 
 /* Pages: one calm column (kriyan), hairline panels (dashboard, Critly) */
@@ -2034,40 +1960,6 @@
 }
 .cx.phone .seg3 span {
   height: 32px;
-}
-.cx.phone .take .tbar {
-  height: auto;
-  padding: 14px 16px;
-  flex-wrap: wrap;
-}
-.cx.phone .take .stagein {
-  padding: 0;
-  overflow: hidden;
-  place-items: center start;
-}
-.cx.phone .take .stagein .mac {
-  border-radius: 0;
-  box-shadow: none;
-  width: 125%;
-  max-width: none;
-  margin-left: -12.5%;
-}
-.cx.phone .take .tfoot {
-  height: auto;
-  padding: 14px 16px 30px;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
-}
-.cx.phone .take .keys {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-.cx.phone .take .btn {
-  width: 100%;
-  height: 48px;
-  border-radius: 24px;
 }
 .cx.phone .sheet {
   left: 0;

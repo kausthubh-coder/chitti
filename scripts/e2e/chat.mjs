@@ -45,10 +45,10 @@ await duo.locator(".screen img.shot").waitFor({ timeout: 10000 });
 await duo.getByRole("button", { name: "Take over", exact: true }).click();
 const takeOver = page.getByRole("dialog", { name: "You have school's browser" });
 await takeOver.waitFor();
-await page.locator(".browser-view .livepage img").waitFor({ timeout: 15000 });
+await page.locator(".viewer .vpage img").waitFor({ timeout: 15000 });
 const target = await botPage.getByRole("button", { name: "Continue", exact: true }).boundingBox();
 const viewport = await botPage.evaluate(() => ({ width: innerWidth, height: innerHeight }));
-const image = await page.locator(".livepage img").boundingBox();
+const image = await page.locator(".viewer .vpage img").boundingBox();
 await page.mouse.click(
   image.x + ((target.x + target.width / 2) / viewport.width) * image.width,
   image.y + ((target.y + target.height / 2) / viewport.height) * image.height,
@@ -57,6 +57,7 @@ await botPage.getByRole("button", { name: "Click reached the browser", exact: tr
 await shot("1b-school-take-over");
 await takeOver.getByRole("button", { name: "Give back to school" }).click();
 await takeOver.waitFor({ state: "hidden" });
+await page.getByRole("dialog", { name: "school's browser" }).getByRole("button", { name: "Close" }).click();
 await duo.waitFor({ state: "hidden" });
 await page.waitForFunction(
   async () => {

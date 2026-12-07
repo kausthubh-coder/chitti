@@ -18,7 +18,7 @@ import {
 } from "@chitti/core/protocol";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
-import { ExternalLink, GitMerge, Hand, Mail, Shield, Smartphone, Video } from "lucide-react-native";
+import { ExternalLink, GitMerge, Hand, Mail, Maximize2, Shield, Smartphone, Video } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Clipboard, Linking, Pressable, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
@@ -29,6 +29,7 @@ import { ChittiImage } from "../../ui/ChittiImage";
 import { Button, T, useMessageBody } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { BrowserPreview } from "../screen/BrowserPreview";
+import { screens } from "../screen/screenStore";
 
 import { DynamicCardView } from "./DynamicCard";
 import { SignInCard } from "./SignInCard";
@@ -129,7 +130,7 @@ export function LiveScreen({
           backgroundColor: "rgba(20,18,16,0.82)",
         }}
       >
-        <Hand size={15} color="#f7f6f3" strokeWidth={1.75} />
+        <Maximize2 size={15} color="#f7f6f3" strokeWidth={1.75} />
         <T v="cap" color="#f7f6f3">
           {label}
         </T>
@@ -186,7 +187,12 @@ function CardBody({ item, working, wide = false }: CardProps) {
           screen={card.screen}
           label="Watch"
           onPress={() =>
-            router.push({ pathname: "/screen/[id]", params: { id: item.botId, mode: "watch", screen: card.screen } })
+            card.screen === "tab"
+              ? screens.watch(item.botId)
+              : router.push({
+                  pathname: "/screen/[id]",
+                  params: { id: item.botId, mode: "watch", screen: card.screen },
+                })
           }
         />
         <T color={c.ink2}>{card.note}</T>
@@ -309,11 +315,12 @@ function CardBody({ item, working, wide = false }: CardProps) {
         {err}
       </View>
     );
-  const take = () =>
-    router.push({
-      pathname: "/screen/[id]",
-      params: { id: item.botId, mode: "take", item: item.id, screen: card.screen },
-    });
+  const openScreen = (mode: "watch" | "take") => {
+    if (card.screen === "desktop")
+      router.push({ pathname: "/screen/[id]", params: { id: item.botId, mode, item: item.id, screen: card.screen } });
+    else if (mode === "take") void screens.take(item.botId, item.id);
+    else screens.watch(item.botId, item.id);
+  };
   return (
     <View style={box}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -322,10 +329,10 @@ function CardBody({ item, working, wide = false }: CardProps) {
           Needs you
         </T>
       </View>
-      <LiveScreen botId={item.botId} screen={card.screen} label="Take over" onPress={take} />
+      <LiveScreen botId={item.botId} screen={card.screen} label="Open" onPress={() => openScreen("watch")} />
       <T color={c.ink2}>{card.reason}</T>
       <View style={{ flexDirection: "row", gap: 8 }}>
-        <Button primary title="Take over" onPress={take} />
+        <Button primary title="Take over" onPress={() => openScreen("take")} />
         {card.link ? <Button title={card.link.label} onPress={() => Linking.openURL(card.link!.url)} /> : null}
         <Button
           title="I approved it"

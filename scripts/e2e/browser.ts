@@ -16,9 +16,12 @@ const fixture = Bun.serve({
   hostname: "127.0.0.1",
   fetch: (req) =>
     new URL(req.url).pathname === "/static"
-      ? new Response("<!doctype html><title>Static page</title><h1>Nothing moves here</h1>", {
-          headers: { "content-type": "text/html" },
-        })
+      ? new Response(
+          '<!doctype html><title>Static page</title><h1>Nothing moves here</h1><button id="hit" style="font-size:40px" onclick="this.textContent=\'Clicked\'">Continue</button>',
+          {
+            headers: { "content-type": "text/html" },
+          },
+        )
       : new Response(
           `<!doctype html><title>Browser input proof</title><style>body{font:20px system-ui;padding:40px}button,input{font:inherit;padding:16px}main{height:2000px}</style><main><h1>Browser input proof</h1><button id="hit" onclick="this.textContent='Clicked'">Continue</button><form id="form" onsubmit="event.preventDefault();this.dataset.sent='yes'"><input id="notes" aria-label="Notes"></form><a href="/next">Next</a><p id="tick"></p></main><script>setInterval(()=>document.querySelector('#tick').textContent=String(Date.now()),100)</script>`,
           { headers: { "content-type": "text/html" } },
@@ -178,6 +181,30 @@ try {
   assert(await rejoin(640), "first viewer of a static page gets a frame");
   assert(await rejoin(1440), "a viewer joining a static page after the last one left gets a frame");
   console.log("ok a viewer who joins a page that isn't changing still gets a picture right away");
+  command({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
+  const driver = new WebSocket(`ws://127.0.0.1:${server.port}/browser/school?width=1440`);
+  sockets.push(driver);
+  const framesAt: number[] = [];
+  driver.onmessage = (event) => {
+    if (JSON.parse(String(event.data)).type === "frame") framesAt.push(Date.now());
+  };
+  await until(() => framesAt.length > 0, "driver's first frame of the static page");
+  driver.send(JSON.stringify({ type: "hold", epoch: app.log.state().leases["browser:school"]!.epoch }));
+  await Bun.sleep(1500);
+  const staticPoint = await read<{ x: number; y: number }>(
+    `(()=>{const r=document.querySelector('#hit').getBoundingClientRect();return{x:(r.x+r.width/2)/innerWidth,y:(r.y+r.height/2)/innerHeight}})()`,
+  );
+  const clickedAt = Date.now();
+  driver.send(JSON.stringify({ type: "click", ...staticPoint }));
+  await until(async () => (await read("document.querySelector('#hit').textContent")) === "Clicked", "static click");
+  await Bun.sleep(800);
+  assert(
+    framesAt.filter((at) => at >= clickedAt).length >= 2,
+    `after a click on a still page the viewer gets the hover frame and the clicked frame, got ${framesAt.filter((at) => at >= clickedAt).length}`,
+  );
+  driver.close();
+  command({ type: "screen.give", botId: "school", heldMs: 1000, cancel: false });
+  console.log("ok a click on a page that then sits still shows its result, not the frame before it");
   const recovered = createBrowsers({ home });
   try {
     const recoveredChrome = await recovered.peek("school");

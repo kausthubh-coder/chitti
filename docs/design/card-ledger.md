@@ -388,7 +388,7 @@ None of this depends on Tailscale. It needs five things from whatever carries th
 | `packages/core/src/client.ts` | `send(command, commandId?)`; `notices` and `notice` messages | 3, 5 |
 | `apps/web/src/features/chat/Cards.tsx`, `DynamicCard.tsx`, `SignInCard.tsx` | answer with `cardAnswerId`; show `cardResultLine` | 3 |
 | `apps/android/src/features/chat/Cards.tsx`, `DynamicCard.tsx`, `SignInCard.tsx`, `app/approve/[bot]/[item].tsx` | same | 3 |
-| web and Android readers of `summarize()`/`openCard()` (`lib/bots.ts`, `ChatView.tsx`, `TakeOver.tsx`, `PageView.tsx`, `BotDetails.tsx`, `Palette.tsx`, `CallLayer.tsx`, `b/[id].tsx`, `details/[id].tsx`, `search.tsx`, `CallViews.tsx`) | read `botPhase` | 4 |
+| web and Android readers of `summarize()`/`openCard()` (`lib/bots.ts`, `ChatView.tsx`, `Viewer.tsx`, `PageView.tsx`, `BotDetails.tsx`, `Palette.tsx`, `CallLayer.tsx`, `b/[id].tsx`, `details/[id].tsx`, `search.tsx`, `CallViews.tsx`) | read `botPhase` | 4 |
 | `apps/web/src/App.tsx` and a new `features/attention/` | title count and the in-app banner | 4 |
 | `ChittiNotifications.kt`, `ChittiInbox.kt` | `cardAnswerId` for answers; newest seq per key for every kind | 3, 6 |
 | `apps/android/src/features/notifications/notifications.ts` | forwards notices, builds none | 6 |

@@ -1,0 +1,77 @@
+import { expect, test } from "bun:test";
+import type { BotState, ChatItem } from "./protocol.ts";
+import { clampZoom, FIT, fitSize, pagePoint, panBy, toggleZoom, viewerLine, zoomAt } from "./screen.logic.ts";
+
+const page = { width: 1280, height: 800 };
+const phone = { width: 400, height: 800 };
+const desk = { width: 1600, height: 800 };
+
+test("the page fits the viewer without cropping, keeping its shape", () => {
+  expect(fitSize(page, phone)).toEqual({ width: 400, height: 250 });
+  expect(fitSize(page, desk)).toEqual({ width: 1280, height: 800 });
+  expect(fitSize({ width: 0, height: 0 }, phone)).toEqual({ width: 0, height: 0 });
+});
+
+test("a tap at fit lands on the same spot of the page, and taps on the letterbox land nowhere", () => {
+  expect(pagePoint({ x: 200, y: 400 }, FIT, page, phone)).toEqual({ x: 0.5, y: 0.5 });
+  expect(pagePoint({ x: 0, y: 275 }, FIT, page, phone)).toEqual({ x: 0, y: 0 });
+  expect(pagePoint({ x: 100, y: 337.5 }, FIT, page, phone)).toEqual({ x: 0.25, y: 0.25 });
+  expect(pagePoint({ x: 200, y: 100 }, FIT, page, phone)).toBeNull();
+});
+
+test("zooming in on a point keeps that point under the finger", () => {
+  const box = { width: 400, height: 250 };
+  const at = { x: 100, y: 62.5 };
+  const zoomed = zoomAt(FIT, 2, at, page, box);
+  expect(zoomed).toEqual({ scale: 2, x: 100, y: 62.5 });
+  expect(pagePoint(at, zoomed, page, box)).toEqual({ x: 0.25, y: 0.25 });
+});
+
+test("double tap goes to 2x at the tap, and back to fit from any zoom", () => {
+  const twice = toggleZoom(FIT, { x: 300, y: 400 }, page, phone);
+  expect(twice).toEqual({ scale: 2, x: -100, y: 0 });
+  expect(toggleZoom(twice, { x: 10, y: 10 }, page, phone)).toEqual(FIT);
+  expect(toggleZoom({ scale: 3.2, x: 10, y: 0 }, { x: 10, y: 10 }, page, phone)).toEqual(FIT);
+});
+
+test("zoom stays between fit and 4x, and panning stops at the page's edges", () => {
+  expect(clampZoom({ scale: 0.5, x: 90, y: 40 }, page, phone)).toEqual(FIT);
+  expect(clampZoom({ scale: 9, x: 0, y: 0 }, page, phone).scale).toBe(4);
+  const zoomed = { scale: 2, x: 0, y: 0 };
+  expect(panBy(zoomed, 1000, 1000, page, phone)).toEqual({ scale: 2, x: 200, y: 0 });
+  expect(panBy({ scale: 4, x: 0, y: 0 }, -1000, -1000, page, phone)).toEqual({ scale: 4, x: -600, y: -100 });
+});
+
+const school = (items: ChatItem[], turn = true): BotState => ({
+  bot: { id: "school", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+  items,
+  turn: turn ? { id: "t1", harness: "claude", startedAt: 10 } : null,
+  harness: "claude",
+  sessions: {},
+  works: [],
+});
+
+test("the viewer says what the bot is doing, in its name, and never makes progress up", () => {
+  const asked: ChatItem = { kind: "user", id: "u1", botId: "school", at: 11, text: "Submit PS4" };
+  const browsing: ChatItem = {
+    kind: "steps",
+    id: "s1",
+    botId: "school",
+    at: 12,
+    open: true,
+    by: "worker",
+    steps: [{ kind: "browse", title: "Opened Moodle" }],
+  };
+  expect(viewerLine(school([asked, browsing]), false)).toBe("Browsing…");
+  expect(viewerLine(school([asked], false), false)).toBe("school isn't using it right now");
+  const blocked: ChatItem = {
+    kind: "card",
+    id: "c1",
+    botId: "school",
+    at: 13,
+    answer: null,
+    card: { type: "blocked", reason: "Moodle wants a Duo check.", screen: "tab", target: null },
+  };
+  expect(viewerLine(school([asked, blocked]), false)).toBe("Waiting for you · Moodle wants a Duo check.");
+  expect(viewerLine(school([asked, blocked]), true)).toBe("school is paused while you drive");
+});
