@@ -10,9 +10,11 @@ import {
   type HarnessName,
   type Live,
   type Receipt,
+  type RestView,
   type WebDevice,
 } from "@chitti/core/protocol";
 import { applyEvent } from "@chitti/core/state.logic";
+import { viewsChangedBy } from "@chitti/core/sync.logic";
 import { assistContext } from "./assist/assist.logic.ts";
 import { botTools } from "./bots/botTools.ts";
 import {
@@ -163,6 +165,14 @@ export function createChitti(options: AppOptions) {
   }
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
   const captionListeners = new Set<(caption: Caption) => void>();
+  const viewListeners = new Set<(views: RestView[]) => void>();
+  const viewsChanged = (...views: RestView[]) => {
+    for (const listener of viewListeners) listener(views);
+  };
+  log.subscribe((event) => {
+    const views = viewsChangedBy(event);
+    if (views.length) viewsChanged(...views);
+  });
   const browsers = createBrowsers({ home: options.home, headless: options.headlessChrome, report: options.report });
   const extension = options.browse ? chatgptExtension({ home: options.home, report: options.report }) : null;
   extension?.prefetch().catch((error) => options.report?.(String(error)));
@@ -758,6 +768,11 @@ export function createChitti(options: AppOptions) {
     onCaption(listener: (caption: Caption) => void) {
       captionListeners.add(listener);
       return () => captionListeners.delete(listener);
+    },
+    viewsChanged,
+    onViewsChanged(listener: (views: RestView[]) => void) {
+      viewListeners.add(listener);
+      return () => viewListeners.delete(listener);
     },
     onLive(listener: (live: Live | { botId: string; itemId: string; text: null }) => void) {
       liveListeners.add(listener);
