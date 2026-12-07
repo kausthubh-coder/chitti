@@ -77,6 +77,23 @@ export function decideClose(state: AppState, itemId: string, details: Close, com
     if (bot && (!target || bot.createdSeq === target.createdSeq))
       events.push({ type: "routine.webhook.provisioning", approvalId: card.id, botId, request });
   }
+  if (card.card.type === "approval" && card.card.manual && close.answer?.type === "approve") {
+    events.push(
+      cardPosted(
+        state,
+        card.botId,
+        `takeover:${card.id}`,
+        {
+          type: "blocked",
+          approvalId: card.id,
+          reason: `Review the live details and complete this action: ${card.card.title}`,
+          screen: card.card.screen ?? "tab",
+          target: null,
+        },
+        { kind: "message" },
+      ),
+    );
+  }
   if (route.kind === "queue") {
     const bot = state.bots[card.botId];
     events.push({

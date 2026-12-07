@@ -60,7 +60,7 @@ The manager sends each finding back to Sol with `work`, then audits again with a
 
 ## 6. Approve
 
-Call `request_approval` (action `submit`) and wait before each of these, one card per action: a git commit, a git push, starting a Jenkins build, uploading a file, saving an upload, finishing a quiz attempt, any final or graded submit. Rows: course, assignment, due time, attempts left, where it goes. `preview`: exactly what goes out (every answer, or the file list with sizes plus the commit message and diff summary) and the proof result. Past the due time, read the late policy and put the penalty in the card. If he says no, stop that action and ask what to change.
+Call `request_approval` (action `submit`) and wait before each of these, one card per action: a git commit, a git push, starting a Jenkins build, uploading a file, saving an upload, finishing a quiz attempt, any final or graded submit. Rows: course, assignment, due time, attempts left, where it goes. `preview`: exactly what goes out (every answer, or the file list with sizes plus the commit message and diff summary) and the proof result. Past the due time, read the late policy and put the penalty in the card. After approval, Chitti opens Take over so he can review and complete the final action. If he says no, stop that action and ask what to change.
 
 ## 7. Submit and record
 

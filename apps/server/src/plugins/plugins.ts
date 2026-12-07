@@ -1,6 +1,7 @@
 import { botMayUsePlugin, plugin, pluginApp, pluginOn, pluginRuleFor } from "@chitti/core/plugins.logic";
 import type { ApprovalCard, PluginId, ToolGroup } from "@chitti/core/protocol";
 import { type Cards, UNANSWERED } from "../cards/cards.ts";
+import { actionDigest, CHANGED, runApproved } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
 
 export type PluginGate = ReturnType<typeof pluginGate>;
@@ -17,7 +18,7 @@ export function pluginGate(log: EventLog, cards: Cards, newId: () => string) {
         use: { id: newId(), at: Date.now(), botId, app: pluginApp(id), tool, outcome: "allowed" },
       });
     },
-    async allowed(
+    async perform(
       id: PluginId,
       group: ToolGroup,
       botId: string,
@@ -25,7 +26,9 @@ export function pluginGate(log: EventLog, cards: Cards, newId: () => string) {
       ask: Pick<ApprovalCard, "title" | "rows" | "preview" | "about"> &
         Partial<Pick<ApprovalCard, "action" | "confirm">>,
       signal: AbortSignal,
-    ): Promise<string | null> {
+      payload: () => unknown | Promise<unknown>,
+      run: () => string | Promise<string>,
+    ): Promise<string> {
       const record = (outcome: "allowed" | "approved" | "declined" | "refused") =>
         log.append({
           type: "tool.used",
@@ -37,20 +40,28 @@ export function pluginGate(log: EventLog, cards: Cards, newId: () => string) {
         return `Kausthubh's rules don't allow "${plugin(id)?.groups[group] ?? group}". Tell him what you wanted to do instead.`;
       }
       if (rule === "ask") {
-        const answer = await cards.ask(
+        const approvalSignal = cards.approvalSignal(botId, signal);
+        const digest = async () => actionDigest({ plugin: id, tool, payload: await payload() });
+        const { id: approvalId, answer } = await cards.askApproval(
           botId,
           { type: "approval", action: "other", confirm: "Allow", decline: "Don't", ...ask },
-          signal,
+          await digest(),
+          approvalSignal,
         );
-        if (answer?.type !== "approve") {
+        if (answer?.type !== "approve" || approvalSignal.aborted) {
           record("declined");
-          return answer ? "Kausthubh said no. Don't do it." : UNANSWERED;
+          return answer && !approvalSignal.aborted ? "Kausthubh said no. Don't do it." : UNANSWERED;
         }
-        record("approved");
-        return null;
+        const actual = await digest();
+        if (approvalSignal.aborted) return UNANSWERED;
+        if (pluginRuleFor(log.state(), id, group) === "never") throw new Error(CHANGED);
+        return runApproved(log, botId, approvalId, actual, () => {
+          record("approved");
+          return run();
+        });
       }
       record("allowed");
-      return null;
+      return run();
     },
   };
 }

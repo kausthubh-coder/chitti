@@ -9,8 +9,9 @@ export const state = (v: any) => {
   if (v.status === "expired") return "Expired";
   if (v.status === "withdrawn") return "Withdrawn by Chitti";
   if (v.queued) return "Answered, waiting in the bot's queue";
+  if (v.outcome === "ready") return "Approved, checking the action";
   if (v.outcome === "sent") return "Sent";
-  if (v.outcome === "refused") return "Refused: draft changed";
+  if (v.outcome === "refused") return "Stopped before sending";
   return "Answered, the bot heard it";
 };
 export const group = (v: any) => (v.status === "open" ? "open" : v.status === "none" ? "start" : "closed");
@@ -23,7 +24,8 @@ export const step = (action: string, from: any) =>
       BotPostsPhoneApproval: "bot asks to use the phone",
       BotPostsLaterCard: "question, show_card, or request_approval",
       DraftChanges: "the draft changes",
-      YouApprove: from.draftChanged ? "approve [draft changed]" : "you answer",
+      YouApprove: "you approve",
+      DispatchApproved: from.draftChanged ? "the draft changed, so it stays unsent" : "the approved message goes out",
       YouAnswer: "you answer",
       YouDecline: "you answer",
       PhoneAnswers: "you answer",

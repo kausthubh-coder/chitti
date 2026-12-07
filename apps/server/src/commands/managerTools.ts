@@ -14,7 +14,9 @@ import {
 import { z } from "zod";
 import type { Cards } from "../cards/cards.ts";
 import { UNANSWERED } from "../cards/cards.ts";
+import { actionDigest, runApproved } from "../cards/execution.ts";
 import { CATALOG, serverKey } from "../connections/catalog.logic.ts";
+import type { EventLog } from "../events/eventLog.ts";
 import { scopesFor } from "../memory/memory.logic.ts";
 import type { webhookRoutines } from "../routines/webhookRoutines.ts";
 import { defineTool } from "../tools/gateway.ts";
@@ -195,7 +197,7 @@ function approvalTitle(command: Command, state: AppState) {
 const display = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
 
 export function managerTools(deps: {
-  log: { state(): AppState };
+  log: EventLog;
   cards: Cards;
   dispatch: (command: Command) => Receipt;
   prepareWebhook: ReturnType<typeof webhookRoutines>["prepare"];
@@ -267,6 +269,14 @@ export function managerTools(deps: {
           command?.type === "routine.add" && command.schedule.kind === "webhook"
             ? await deps.prepareWebhook(command)
             : undefined;
+        const execute = async () => {
+          if (approvalSignal.aborted) return UNANSWERED;
+          if (webhook) return webhook.apply(botId, approvalSignal);
+          if (connection) return deps.connect(botId, connection);
+          if (!command) return "Choose a command.";
+          const receipt = deps.dispatch(command);
+          return receipt.ok ? `Applied ${command.type}.` : receipt.error;
+        };
         if (policy === "approval") {
           const before = command ? current(command, state) : undefined;
           const target = command ? targetBotId(command, state) : undefined;
@@ -280,7 +290,13 @@ export function managerTools(deps: {
             },
           );
           if (summary !== undefined) rows.push(["Current", secretValue(summary) ? "[hidden]" : display(summary)]);
-          const answer = await cards.ask(
+          const digest = (snapshot: unknown) =>
+            actionDigest(
+              webhook?.waiter
+                ? { tool: "github_webhook", request: webhook.waiter.request }
+                : { tool: "chitti_settings", command, connection, webhook: webhook?.effect, snapshot },
+            );
+          const { id, answer } = await cards.askApproval(
             botId,
             {
               type: "approval",
@@ -298,10 +314,9 @@ export function managerTools(deps: {
               confirm: "Approve",
               decline: "Don't",
             },
+            digest(before),
             approvalSignal,
-            null,
-            webhook?.approvalId,
-            webhook?.waiter,
+            { id: webhook?.approvalId, waiter: webhook?.waiter },
           );
           if (!answer) return UNANSWERED;
           if (approvalSignal.aborted)
@@ -319,13 +334,10 @@ export function managerTools(deps: {
             )
               return "The setting changed while you waited. Read it again and ask about the new change.";
           }
+          if (webhook?.waiter) return execute();
+          return runApproved(log, botId, id, digest(command ? current(command, latest) : undefined), execute);
         }
-        if (approvalSignal.aborted) return UNANSWERED;
-        if (webhook) return webhook.apply(botId, approvalSignal);
-        if (connection) return deps.connect(botId, connection);
-        if (!command) return "Choose a command.";
-        const receipt = deps.dispatch(command);
-        return receipt.ok ? `Applied ${command.type}.` : receipt.error;
+        return execute();
       },
     }),
   ];

@@ -335,9 +335,13 @@ function CardBody({ item, working, wide = false }: CardProps) {
         <Button primary title="Take over" onPress={() => openScreen("take")} />
         {card.link ? <Button title={card.link.label} onPress={() => Linking.openURL(card.link!.url)} /> : null}
         <Button
-          title="I approved it"
+          title={card.approvalId ? "Cancel review" : "I approved it"}
           disabled={Boolean(busy)}
-          onPress={() => answer("ok", { type: "handled", how: "approved-elsewhere", heldMs: 0 })}
+          onPress={() =>
+            card.approvalId
+              ? answer("cancel", { type: "dismissed" })
+              : answer("ok", { type: "handled", how: "approved-elsewhere", heldMs: 0 })
+          }
         />
       </View>
       {err}

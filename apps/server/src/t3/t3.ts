@@ -113,7 +113,7 @@ export function createT3(
         "view",
         pr.url,
         "--json",
-        "title,headRefName,baseRefName,additions,deletions,changedFiles,statusCheckRollup",
+        "title,headRefName,headRefOid,baseRefName,additions,deletions,changedFiles,statusCheckRollup",
       ],
       { stdin: "ignore", stdout: "pipe", stderr: "ignore" },
     );
@@ -131,6 +131,19 @@ export function createT3(
   return {
     available: () => existsSync(options.bin) || !options.bin.includes("/"),
     pullRequest,
+    async merge(url: string, head: string) {
+      const proc = Bun.spawn([options.gh, "pr", "merge", url, "--match-head-commit", head, "--squash"], {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+      const timer = setTimeout(() => proc.kill(), GH_MS);
+      try {
+        return (await proc.exited) === 0;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     poll,
     async list(project: string) {
       return (await run(["thread", "list", "--project", projectPath(project)])) as RawThread[];

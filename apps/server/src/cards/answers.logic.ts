@@ -26,9 +26,17 @@ export function answerForModel(card: Card, answer: CardAnswer): string {
       ? "Kausthubh said no to that on his phone. Don't try it again; tell him briefly what you'll do instead."
       : "Kausthubh allowed it. Call the phone tool again.";
   const asked = card.type === "approval" ? ` "${card.title}"` : "";
-  if (answer.type === "approve") return `Kausthubh approved${asked}. Go ahead.`;
+  if (answer.type === "approve")
+    return card.type === "approval" && card.manual
+      ? `Kausthubh approved${asked}. Chitti opened Take over for him to review the page and perform the final action himself.`
+      : `Kausthubh approved${asked}. Go ahead.`;
   if (answer.type === "decline")
     return `Kausthubh said no${asked ? ` to${asked}` : ""}. Don't do it; tell him briefly what you'll do instead.`;
+  if (card.type === "blocked" && card.approvalId) {
+    if (answer.type === "dismissed") return "Kausthubh closed Take over. Leave the final action to him.";
+    if (answer.type === "handled")
+      return "Kausthubh gave the screen back. Check what happened on the page. Leave the final action to him.";
+  }
   if (answer.type === "handled")
     return answer.how === "took-over"
       ? `Kausthubh took over the screen for ${Math.round(answer.heldMs / 1000)} seconds and gave it back. Look at the screen again before you continue.`
@@ -47,6 +55,7 @@ export function answerItem(card: Card, answer: CardAnswer, botId: string, id: st
 const LINE_AFTER = new Set<ApprovalCard["action"]>(["pay", "submit", "send"]);
 
 function approvedLine(card: ApprovalCard): string {
+  if (card.manual) return "You approved a screen review";
   if (card.about?.kind === "email") return `You approved sending "${card.about.email.subject}"`;
   if (card.action === "pay") return `You approved ${card.confirm.replace(/^Pay\b\s*/i, "")}`.trim();
   return "You approved";

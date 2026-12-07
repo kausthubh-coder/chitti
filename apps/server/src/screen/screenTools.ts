@@ -47,17 +47,37 @@ export function createScreenTools(
     return check;
   }
 
+  function manualReviewPending(botId: string, surface: "browser" | "computer") {
+    const screen = surface === "browser" ? "tab" : "desktop";
+    return Object.values(log.state().cards).some(
+      ({ status, botId: owner, card }) =>
+        status === "open" &&
+        (screen === "desktop" || owner === botId) &&
+        ((card.type === "approval" &&
+          card.manual &&
+          (card.execution?.expiresAt ?? 0) > Date.now() &&
+          (card.screen ?? "tab") === screen) ||
+          (card.type === "blocked" && card.approvalId && card.screen === screen)),
+    );
+  }
+
   return {
     browserHealth,
     async guard(botId: string, surface: unknown, wait: boolean, signal: AbortSignal) {
       if (surface !== "browser" && surface !== "computer") return new Response("Unknown screen", { status: 400 });
       let permit: ReturnType<Leases["holdScreen"]> | undefined;
+      const checkReview = () => {
+        if (manualReviewPending(botId, surface))
+          throw new Error("This screen is waiting for Kausthubh to review and complete the action.");
+      };
       try {
+        checkReview();
         permit = leases.holdScreen(surface === "computer" ? APPS : browserResource(botId), botId, signal);
         if (surface === "browser") {
           const health = await browserHealth(botId, await chromeFor(botId), permit);
           if (health.status !== "ready") throw new Error(health.reason);
         }
+        checkReview();
         permit.check();
         if (!wait) {
           permit.close();
@@ -70,15 +90,23 @@ export function createScreenTools(
           new ReadableStream({
             start(stream) {
               const send = (value: object) => stream.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
-              const revoke = () => {
+              const revoke = (reason: string) => {
                 detach?.();
-                send({ error: (held.signal.reason as Error)?.message ?? "The screen lease ended." });
+                send({ error: reason });
                 stream.close();
                 held.close();
               };
-              detach = () => held.signal.removeEventListener("abort", revoke);
+              const onAbort = () => revoke((held.signal.reason as Error)?.message ?? "The screen lease ended.");
+              const unsubscribe = log.subscribe((event) => {
+                if (event.type === "item.added" && event.item.kind === "card" && manualReviewPending(botId, surface))
+                  revoke("This screen is waiting for Kausthubh to review and complete the action.");
+              });
+              detach = () => {
+                unsubscribe();
+                held.signal.removeEventListener("abort", onAbort);
+              };
               send({ ok: true });
-              held.signal.addEventListener("abort", revoke, { once: true });
+              held.signal.addEventListener("abort", onAbort, { once: true });
             },
             cancel() {
               detach?.();

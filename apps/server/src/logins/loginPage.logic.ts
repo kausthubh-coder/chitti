@@ -6,6 +6,7 @@ export type LoginPage = LoginFields & {
   phone: boolean;
   number?: string;
   sentTo?: string;
+  destinations?: { login: string | null; code: string | null };
 };
 
 const PHONE =
@@ -24,4 +25,48 @@ export function readLoginPage(fields: LoginFields, text: string): LoginPage {
     ...(number ? { number } : {}),
     ...(sentTo ? { sentTo } : {}),
   };
+}
+
+export function signInField(kind: "login" | "code"): HTMLInputElement | null {
+  const inputs = [...document.querySelectorAll("input")].filter(
+    (field) => field.getClientRects().length && !field.disabled && !field.readOnly,
+  );
+  const field =
+    kind === "code"
+      ? inputs.find(
+          (input) =>
+            input.autocomplete === "one-time-code" ||
+            /otp|verification.?code|passcode|sms.?code/i.test(`${input.name} ${input.id}`),
+        )
+      : (inputs.find((input) => input.type === "password") ??
+        inputs.find(
+          (input) => input.type === "email" || /user|loginfmt|j_username/i.test(`${input.name} ${input.id}`),
+        ));
+  return field ?? null;
+}
+
+export function signInDestination(field: HTMLInputElement | null): string | null {
+  if (!field) return null;
+  const form = field.form;
+  const submit = form
+    ? [...form.querySelectorAll<HTMLButtonElement>("button,input[type=submit]")].find(
+        (button) => button.type === "submit" && button.getClientRects().length && !button.disabled,
+      )
+    : [...document.querySelectorAll("button")].find(
+        (button) =>
+          button.getClientRects().length &&
+          !button.disabled &&
+          /^(next|continue|sign in|log in|verify|submit)$/i.test(button.textContent?.trim() ?? ""),
+      );
+  return JSON.stringify([
+    location.href,
+    form?.action,
+    form?.method,
+    field.name,
+    field.id,
+    field.type,
+    submit?.name,
+    submit?.getAttribute("formaction"),
+    submit?.getAttribute("formmethod"),
+  ]);
 }

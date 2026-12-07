@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CHANGED } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { PluginGate } from "../plugins/plugins.ts";
 import { defineTool } from "../tools/gateway.ts";
@@ -29,36 +30,38 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
       "List coding threads in T3 Code: a project's threads newest first, or with no project the threads you started and are still tracking.",
     input: z.object({ project: project.optional() }),
     async run({ project: p }, { botId, signal }) {
-      const refused = await gate.allowed(
+      return gate.perform(
         "t3",
         "read",
         botId,
         "t3_threads",
         { title: `Let ${botId} read T3 threads?`, rows: [["Project", p ?? "its own threads"]] },
         signal,
+        () => ({ project: p }),
+        async () => {
+          if (!p) {
+            const mine = Object.values(log.state().t3Threads).filter((t) => t.botId === botId);
+            return mine.length
+              ? mine.map((t) => `${threadLine(t)} (${t.project})`).join("\n")
+              : "You haven't started any T3 threads.";
+          }
+          const list = await client().list(p);
+          return list.length
+            ? list
+                .slice(0, 20)
+                .map((raw) =>
+                  threadLine({
+                    id: raw.threadId,
+                    title: raw.title,
+                    status: raw.status,
+                    waiting: (raw.pendingRequestCount ?? 0) > 0,
+                    pr: pullRequestOf(raw),
+                  }),
+                )
+                .join("\n")
+            : `No threads in ${p} yet.`;
+        },
       );
-      if (refused) return refused;
-      if (!p) {
-        const mine = Object.values(log.state().t3Threads).filter((t) => t.botId === botId);
-        return mine.length
-          ? mine.map((t) => `${threadLine(t)} (${t.project})`).join("\n")
-          : "You haven't started any T3 threads.";
-      }
-      const list = await client().list(p);
-      return list.length
-        ? list
-            .slice(0, 20)
-            .map((raw) =>
-              threadLine({
-                id: raw.threadId,
-                title: raw.title,
-                status: raw.status,
-                waiting: (raw.pendingRequestCount ?? 0) > 0,
-                pr: pullRequestOf(raw),
-              }),
-            )
-            .join("\n")
-        : `No threads in ${p} yet.`;
     },
   });
 
@@ -72,29 +75,31 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
       messages: z.number().int().min(1).max(10).optional().describe("How many latest messages (default 3)"),
     }),
     async run({ thread: id, messages }, { botId, signal }) {
-      const refused = await gate.allowed(
+      return gate.perform(
         "t3",
         "read",
         botId,
         "t3_thread",
         { title: `Let ${botId} read T3 thread ${id}?`, rows: [["Thread", id]] },
         signal,
+        () => ({ thread: id, messages }),
+        async () => {
+          const result = await client().show(id, messages ?? 3);
+          const t = result.thread;
+          const head = threadLine({
+            id: t.threadId,
+            title: t.title,
+            status: t.status,
+            waiting: (t.pendingRequestCount ?? 0) > 0,
+            pr: pullRequestOf(t),
+          });
+          const where = t.worktreePath ? `\nWorktree ${t.worktreePath} on ${t.branch ?? "?"}` : "";
+          const body = result.messages
+            .map((m) => `${m.role}: ${m.text.length > MESSAGE_CHARS ? `${m.text.slice(0, MESSAGE_CHARS)}…` : m.text}`)
+            .join("\n\n");
+          return `${head}\nModel ${t.providerInstanceId ?? "?"}/${t.model ?? "?"}${where}\n\n${body}`;
+        },
       );
-      if (refused) return refused;
-      const result = await client().show(id, messages ?? 3);
-      const t = result.thread;
-      const head = threadLine({
-        id: t.threadId,
-        title: t.title,
-        status: t.status,
-        waiting: (t.pendingRequestCount ?? 0) > 0,
-        pr: pullRequestOf(t),
-      });
-      const where = t.worktreePath ? `\nWorktree ${t.worktreePath} on ${t.branch ?? "?"}` : "";
-      const body = result.messages
-        .map((m) => `${m.role}: ${m.text.length > MESSAGE_CHARS ? `${m.text.slice(0, MESSAGE_CHARS)}…` : m.text}`)
-        .join("\n\n");
-      return `${head}\nModel ${t.providerInstanceId ?? "?"}/${t.model ?? "?"}${where}\n\n${body}`;
     },
   });
 
@@ -146,15 +151,27 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
     managerOnly: true,
     available,
     description:
-      "Ask a T3 Code thread to merge its pull request, after its checks pass and you've read its summary. This asks Kausthubh first unless he allowed merges.",
+      "Merge a T3 Code thread’s current pull request after its checks pass. Chitti binds approval to the commit and tells the thread when GitHub confirms the merge.",
     input: z.object({ thread: z.string().min(1).max(100) }),
     async run({ thread: id }, { botId, signal }) {
       const { thread: t } = await client().show(id, 0);
       const pr = pullRequestOf(t);
       if (!pr) return "That thread has no pull request yet.";
       if (pr.state !== "open") return `PR #${pr.number} is already ${pr.state}.`;
+      if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(pr.url))
+        return "Open the pull request in its host to review and merge it.";
       const facts = await client().pullRequest(pr);
-      const refused = await gate.allowed(
+      let checked = false;
+      const payload = async () => {
+        if (!checked) {
+          checked = true;
+          return { thread: id, pr, head: facts?.headOid, base: facts?.base, checks: facts?.checks };
+        }
+        const current = pullRequestOf((await client().show(id, 0)).thread);
+        const next = current && (await client().pullRequest(current));
+        return { thread: id, pr: current, head: next?.headOid, base: next?.base, checks: next?.checks };
+      };
+      return gate.perform(
         "t3",
         "send",
         botId,
@@ -177,14 +194,27 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
               confirm: `Merge #${pr.number}`,
             },
         signal,
+        payload,
+        async () => {
+          if (!facts?.headOid) return "Chitti couldn't verify the pull request commit. Review and merge it in GitHub.";
+          if (facts.checks.failed || facts.checks.pending)
+            return "The pull request checks aren't green. Ask again once they pass.";
+          if (!(await client().merge(pr.url, facts.headOid))) throw new Error(CHANGED);
+          const notified = await client()
+            .send(
+              botId,
+              id,
+              `Chitti merged PR #${pr.number} (${pr.url}) at commit ${facts.headOid}. Follow the repo's post-merge steps and report back.`,
+            )
+            .then(
+              () => true,
+              () => false,
+            );
+          return notified
+            ? `Merged PR #${pr.number}.`
+            : `Merged PR #${pr.number}. T3 Code did not accept the follow-up.`;
+        },
       );
-      if (refused) return refused;
-      await client().send(
-        botId,
-        id,
-        `Kausthubh approved merging PR #${pr.number} (${pr.url}). Check that CI is green, merge it with the repo's usual flow, and reply with the merge commit. If CI isn't green, don't merge; say what's failing.`,
-      );
-      return `Asked ${id} to merge PR #${pr.number}. You'll get a [T3] message when it's merged.`;
     },
   });
 

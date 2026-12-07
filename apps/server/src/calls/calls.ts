@@ -281,6 +281,7 @@ export function createCalls(deps: CallsDeps) {
     },
 
     cardShown(card: ChatItemOf<"card">) {
+      if (card.card.type === "blocked" && card.card.approvalId) return;
       const a = byBot(card.botId);
       const current = log.state().bots[card.botId]?.call;
       if (!a?.session || !deps.voice || current?.id !== a.callId || current.status !== "live") return;

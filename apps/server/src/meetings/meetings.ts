@@ -5,6 +5,7 @@ import { browserResource } from "@chitti/core/protocol";
 import { z } from "zod";
 import { botFolder } from "../bots/folders.ts";
 import type { Cards } from "../cards/cards.ts";
+import { actionDigest, claimApproval, EXPIRED } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { type Leases, ScreenUnavailable } from "../leases/leases.ts";
 import { defineTool } from "../tools/gateway.ts";
@@ -102,7 +103,11 @@ export function createMeetings(
 
   async function run(botId: string, room: URL, job: Job) {
     const signal = job.controller.signal;
-    const answer = await cards.ask(
+    const digest = (url: string) =>
+      actionDigest({ tool: "join_meet", room: url, guest: MEET_GUEST, camera: false, mic: false, captions: true });
+    const joinUrl = new URL(room);
+    joinUrl.searchParams.set("hl", "en");
+    const { id: approvalId, answer } = await cards.askApproval(
       botId,
       {
         type: "approval",
@@ -117,6 +122,7 @@ export function createMeetings(
         confirm: "Ask to join",
         decline: "Don't join",
       },
+      digest(joinUrl.href),
       signal,
     );
     if (answer?.type !== "approve" || signal.aborted || !log.state().bots[botId]) return;
@@ -139,8 +145,8 @@ export function createMeetings(
     try {
       status("joining");
       if (signal.aborted) return;
-      room.searchParams.set("hl", "en");
-      page = await opts.open(botId, room.href, check);
+      page = await opts.open(botId, joinUrl.href, check);
+      let claimed = false;
       let phase: "lobby" | "waiting" | "live" = "lobby";
       let deadline = now() + LOBBY_MS;
       let aloneSince: number | null = null;
@@ -156,6 +162,22 @@ export function createMeetings(
           break;
         }
         check();
+        if (phase === "lobby") {
+          const execution = log.state().cards[approvalId]?.card;
+          if (execution?.type !== "approval" || !execution.execution || execution.execution.expiresAt <= Date.now())
+            throw new Error(EXPIRED);
+          if (!claimed) {
+            const { previous } = claimApproval(
+              log,
+              botId,
+              approvalId,
+              digest(joinUrl.href),
+              (answer) => answer?.type === "approve",
+            );
+            if (previous) return;
+            claimed = true;
+          }
+        }
         const view = await page.step(phase);
         if (view.state === "denied") {
           reason = phase === "live" ? "I lost access to the meeting." : "Google Meet didn't let me join as a guest.";
@@ -166,6 +188,7 @@ export function createMeetings(
           break;
         }
         if (view.state === "requested") {
+          log.finishApproval(approvalId, "Asked to join Google Meet.", null);
           phase = "waiting";
           deadline = at + ADMISSION_MS;
         }

@@ -53,6 +53,19 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     at INTEGER NOT NULL
   )`);
 
+  db.run(`CREATE TABLE IF NOT EXISTS approval_runs (
+    item_id TEXT PRIMARY KEY,
+    request_digest TEXT,
+    result TEXT,
+    error TEXT
+  )`);
+  const startApproval = db.prepare("INSERT OR IGNORE INTO approval_runs (item_id, request_digest) VALUES (?, ?)");
+  const finishApproval = db.prepare("UPDATE approval_runs SET result = ?, error = ? WHERE item_id = ?");
+  const approvalRun = db.prepare<
+    { request_digest: string | null; result: string | null; error: string | null },
+    [string]
+  >("SELECT request_digest, result, error FROM approval_runs WHERE item_id = ?");
+
   db.transaction(() => {
     db.run(`CREATE TABLE IF NOT EXISTS alert_delivery (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -249,6 +262,12 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     subscribe(listener: (event: ChittiEvent, before: AppState, after: AppState) => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    approvalRun: (itemId: string) => approvalRun.get(itemId),
+    startApproval: (itemId: string, requestDigest?: string) =>
+      startApproval.run(itemId, requestDigest ?? null).changes === 1,
+    finishApproval: (itemId: string, result: string | null, error: string | null) => {
+      finishApproval.run(result, error, itemId);
     },
     receipt(commandId: string) {
       const r = findReceipt.get(commandId);

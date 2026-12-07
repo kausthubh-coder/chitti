@@ -1,13 +1,15 @@
 import { toolFor } from "@chitti/core/cards.logic";
 import { cardProblem, hasFields } from "@chitti/core/dynamicCard.logic";
-import { type Card, type CardAnswer, type CardWaiter, DynamicCard } from "@chitti/core/protocol";
+import { type ApprovalCard, type Card, type CardAnswer, type CardWaiter, DynamicCard } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { answerForModel } from "./answers.logic.ts";
+import { actionDigest } from "./execution.ts";
 import { closeCard, postCard } from "./ledger.ts";
 
 export const CARD_WAIT_MS = 25 * 60_000;
+export const DEFERRED_APPROVAL_MS = 24 * 60 * 60_000;
 
 export type Cards = ReturnType<typeof createCards>;
 
@@ -22,7 +24,7 @@ export const ASKED =
   "The card is up for him. His pick arrives later as a new message. Keep going with anything that doesn't depend on it; when nothing is left, end your turn without repeating the question in chat.";
 
 export const APPROVAL_ASKED =
-  "The approval card is up for him. Don't do this until a message says he approved it. Keep going with anything that doesn't depend on it; when nothing is left, end your turn without repeating the request in chat.";
+  "The approval card is up for him. Once he approves, Chitti opens Take over so he can review the page and complete the final action himself. Keep going with anything that doesn't depend on it.";
 
 export const CARD_ASKED =
   "The card is up for him. His answers arrive later as a new message. Keep going with anything that doesn't depend on them; when nothing is left, end your turn without repeating the card in chat. This card is not an approval: paying, buying, submitting or sending still needs request_approval.";
@@ -175,7 +177,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
   const requestApproval = defineTool({
     name: "request_approval",
     description:
-      "Required before any payment, purchase, renewal, booking with a charge, or submitting anything on his behalf (assignments, forms, applications, sending mail). Shows an approval card and a phone notification. Returns right away; his answer arrives later as a new message, and you act only if it says he approved.",
+      "Request review before a browser or desktop payment, purchase, submission or send. After he approves, Chitti opens Take over so he can review the live details and perform the final action. Connected accounts and phone tools ask for approval themselves.",
     input: z.object({
       action: z.enum(["pay", "submit", "send", "other"]),
       title: z.string().describe("The question on the card, e.g. 'Pay $12.20 to Cloudflare?'"),
@@ -202,19 +204,28 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         .describe(
           "For an email (action send): the sender, recipients, subject and exact words. The card shows it as the email he'll send; leave out preview.",
         ),
-      confirm: z.string().describe("Button text to approve, e.g. 'Pay $12.20' or 'Submit'"),
+      where: z
+        .enum(["tab", "desktop"])
+        .optional()
+        .describe("Where he can review and complete the action. Default: your browser tab."),
       decline: z.string().default("Not now"),
     }),
-    async run({ action, title, details, preview, email, confirm, decline }, ctx) {
-      show(ctx.botId, {
+    async run({ action, title, details, preview, email, decline, where }, ctx) {
+      const card: ApprovalCard = {
         type: "approval",
+        manual: true,
+        ...(where ? { screen: where } : {}),
         action,
         title,
         rows: details.map((d): [string, string] => [d.label, d.value]),
         ...(preview ? { preview } : {}),
         ...(email ? { about: { kind: "email" as const, email: { ...email, from: email.from ?? null } } } : {}),
-        confirm,
+        confirm: "Review on screen",
         decline,
+      };
+      show(ctx.botId, {
+        ...card,
+        execution: { digest: actionDigest(card), expiresAt: Date.now() + DEFERRED_APPROVAL_MS },
       });
       return APPROVAL_ASKED;
     },
@@ -254,6 +265,31 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
 
   return {
     ask,
+    async askApproval(
+      botId: string,
+      card: ApprovalCard,
+      digest: string,
+      signal: AbortSignal,
+      options?: { id?: string; waiter?: Extract<CardWaiter, { kind: "routine-webhook" }>; requestDigest?: string },
+    ) {
+      const id = options?.id ?? newId();
+      const answer = await ask(
+        botId,
+        {
+          ...card,
+          execution: {
+            digest,
+            expiresAt: Date.now() + waitMs,
+            ...(options?.requestDigest ? { requestDigest: options.requestDigest } : {}),
+          },
+        },
+        signal,
+        null,
+        id,
+        options?.waiter,
+      );
+      return { id, answer };
+    },
     approvalSignal(botId: string, requestSignal?: AbortSignal) {
       const bot = log.state().bots[botId];
       if (!bot || bot.turn?.stopped) return AbortSignal.abort();

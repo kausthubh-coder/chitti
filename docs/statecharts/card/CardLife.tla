@@ -85,7 +85,7 @@ BotPostsPhoneApproval ==
   /\ UNCHANGED <<delivery, reask>>
 
 DraftChanges ==
-  /\ kind = "gate" /\ status = "open" /\ live /\ ~draftChanged
+  /\ kind = "gate" /\ ((status = "open" /\ live) \/ outcome = "ready") /\ ~draftChanged
   /\ draftChanged' = TRUE
   /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, outcome, approved, older, olderCloses, typed, reply>>
   /\ UNCHANGED <<flight, callTried, paused, legacyOpen, legacySynced, alertShown, pushThrough, revoked, callItemInChat>>
@@ -94,9 +94,16 @@ DraftChanges ==
 \* His answer, from the web, the app or a notification action: card.answer with status "answered".
 Approve ==
   /\ Close("answered") /\ Route(TRUE) /\ live' = FALSE
-  /\ outcome' = IF waiter = "tool" /\ live THEN IF draftChanged THEN "refused" ELSE "sent" ELSE "told"
+  /\ outcome' = IF waiter = "tool" /\ live THEN "ready" ELSE "told"
   /\ approved' = TRUE
   /\ UNCHANGED <<flight, callTried, paused, legacyOpen, legacySynced, alertShown, pushThrough, revoked, callItemInChat>>
+
+DispatchApproved ==
+  /\ outcome = "ready"
+  /\ outcome' = IF draftChanged THEN "refused" ELSE "sent"
+  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, approved, older, olderCloses, typed, reply>>
+  /\ UNCHANGED <<flight, callTried, paused, legacyOpen, legacySynced, alertShown, pushThrough, revoked, callItemInChat>>
+  /\ UNCHANGED <<delivery, reask>>
 
 Answer ==
   /\ Close("answered") /\ Route(TRUE) /\ live' = FALSE
@@ -237,7 +244,8 @@ ChittiRestarts ==
   /\ IF status = "open" /\ (waiter = "tool" \/ hold # "no")
        THEN Close("withdrawn")
        ELSE UNCHANGED <<status, closes>>
-  /\ UNCHANGED <<kind, waiter, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
+  /\ outcome' = IF outcome = "ready" THEN "refused" ELSE outcome
+  /\ UNCHANGED <<kind, waiter, told, queued, draftChanged, approved, older, olderCloses, typed, reply>>
   /\ UNCHANGED <<callTried, legacyOpen, legacySynced, alertShown, pushThrough, revoked, callItemInChat>>
   /\ delivery' = [delivery EXCEPT !.running = FALSE, !.accepted = FALSE, !.holding = FALSE]
   /\ UNCHANGED reask
@@ -371,7 +379,7 @@ Done ==
 
 Next ==
   \/ BotPostsWaitingCard \/ BotAsksToSend \/ BotPostsLaterCard \/ BotPostsPhoneApproval \/ DraftChanges \/ BotAsksAgain
-  \/ YouApprove \/ YouAnswer \/ YouDecline \/ PhoneAnswers \/ PhoneAnswersClosedCard \/ PhoneRetries
+  \/ YouApprove \/ DispatchApproved \/ YouAnswer \/ YouDecline \/ PhoneAnswers \/ PhoneAnswersClosedCard \/ PhoneRetries
   \/ YouTypeInstead \/ TimesOut \/ LoginPermissionRevoked \/ YouPressStop
   \/ TakeOverFromCard \/ TakeOverFromDesktopCard \/ TakeOverFromScreenButton \/ GiveBack \/ YouCloseTakeOver
   \/ ChittiRestarts \/ ManagerTakesQueuedAnswer \/ CallTakesQueuedAnswer \/ CallItemRollsOff \/ CallRefusesQueuedAnswer \/ RecordAnswer

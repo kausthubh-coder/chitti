@@ -19,7 +19,7 @@ Never use a command-line tool signed in on this Mac (`vercel`, `supabase`, `wran
 
 - Name the project, environment and resource you're about to change. Development and preview first when you can.
 - Read the current value first, so your answer can say what it was.
-- Production data, deletes, DNS, billing and anything public: `request_approval` with the exact change, then do it.
+- Production data, deletes, DNS, billing and anything public: `request_approval` with the exact change, then wait for him to review and complete it through Take over. Connected-account tools can hold an exact action for approval when available.
 
 ## Secrets
 

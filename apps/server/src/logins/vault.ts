@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { NewLogin } from "@chitti/core/protocol";
 import type { Cdp } from "./cdp.ts";
 import { exactHost, hostOf } from "./hosts.logic.ts";
+import { signInDestination, signInField } from "./loginPage.logic.ts";
 import type { KeySource } from "./passkeys.ts";
 
 export type LoginItem = {
@@ -20,8 +21,8 @@ type Typed = { username: string; password: string } | { code: string };
 
 export interface Vault {
   list(fresh?: boolean): Promise<LoginItem[]>;
-  typeSaved(cdp: Cdp, host: string, id: string): Promise<void>;
-  typeOtp(cdp: Cdp, host: string, id: string): Promise<boolean>;
+  typeSaved(cdp: Cdp, host: string, id: string, destination?: string | null): Promise<void>;
+  typeOtp(cdp: Cdp, host: string, id: string, destination?: string | null): Promise<boolean>;
   save(host: string, entry: LoginEntry): Promise<{ id: string; created: boolean }>;
 }
 
@@ -123,19 +124,19 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
 
   return {
     list,
-    async typeSaved(cdp, host, id) {
+    async typeSaved(cdp, host, id, destination) {
       const item = JSON.parse(await op(["item", "get", id, "--vault", vault, "--format", "json", "--reveal"])) as {
         fields?: { purpose?: string; value?: string }[];
       };
       const username = item.fields?.find((f) => f.purpose === "USERNAME")?.value ?? "";
       const password = item.fields?.find((f) => f.purpose === "PASSWORD")?.value;
       if (!password) throw new Error("This saved login has no password.");
-      await typeCredentials(cdp, host, { username, password });
+      await typeCredentials(cdp, host, { username, password }, destination);
     },
-    async typeOtp(cdp, host, id) {
+    async typeOtp(cdp, host, id, destination) {
       const code = (await op(["item", "get", id, "--vault", vault, "--otp"]).catch(() => "")).trim();
       if (!/^\d{6,8}$/.test(code)) return false;
-      await typeCredentials(cdp, host, { code });
+      await typeCredentials(cdp, host, { code }, destination);
       return true;
     },
     save(host, entry) {
@@ -149,15 +150,12 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
   };
 }
 
-export async function typeCredentials(cdp: Cdp, host: string, secret: Typed) {
+export async function typeCredentials(cdp: Cdp, host: string, secret: Typed, destination?: string | null) {
   const kind = "code" in secret ? "code" : "login";
   const { result } = await cdp.send<{ result: { objectId?: string } }>("Runtime.evaluate", {
     expression: `(() => {
       if (location.hostname !== ${JSON.stringify(host)} || !(location.protocol === 'https:' || (['localhost','127.0.0.1','[::1]'].includes(location.hostname) || location.hostname.endsWith('.localhost')))) return null;
-      const visible = e => e.getClientRects().length && !e.disabled && !e.readOnly;
-      const inputs = [...document.querySelectorAll('input')].filter(visible);
-      const field = ${kind === "code" ? "inputs.find(e => e.autocomplete === 'one-time-code' || /otp|verification.?code|passcode|sms.?code/i.test(e.name + ' ' + e.id))" : "inputs.find(e => e.type === 'password') ?? inputs.find(e => e.type === 'email' || /user|loginfmt|j_username/i.test(e.name + ' ' + e.id))"};
-      return field ?? null;
+      return (${signInField.toString()})(${JSON.stringify(kind)});
     })()`,
   });
   if (!result.objectId) throw new Error("No supported sign-in field here. Use Take over.");
@@ -166,9 +164,11 @@ export async function typeCredentials(cdp: Cdp, host: string, secret: Typed) {
       "Runtime.callFunctionOn",
       {
         objectId: result.objectId,
-        functionDeclaration: `function(host, values) {
+        functionDeclaration: `function(host, values, expected) {
         const doc = this.ownerDocument;
         if (!this.isConnected || doc !== document || location.hostname !== host || this.getRootNode() !== document) return false;
+        const destination = ${signInDestination.toString()};
+        if (expected !== null && destination(this) !== expected) return false;
         const form = this.form;
         const safe = value => { const u = new URL(value, location.href); return u.hostname === host && (u.protocol === 'https:' || (['localhost','127.0.0.1','[::1]'].includes(host) || host.endsWith('.localhost'))); };
         if (form && (form.method.toLowerCase() !== "post" || !safe(form.action) || [...form.querySelectorAll('[formaction]')].some(e => !safe(e.formAction)))) return false;
@@ -180,12 +180,12 @@ export async function typeCredentials(cdp: Cdp, host: string, secret: Typed) {
           const user = inputs.find(e => e.type === 'email' || /user|loginfmt|j_username/i.test(e.name + ' ' + e.id)) ?? (pass ? inputs.slice(0, inputs.indexOf(pass)).reverse().find(e => e.type === 'text') : null);
           set(user, values.username); set(pass, values.password);
         }
-        if (location.hostname !== host || !this.isConnected) return false;
+        if (location.hostname !== host || !this.isConnected || (expected !== null && destination(this) !== expected)) return false;
         if (form) { const button = [...form.querySelectorAll('button,input[type="submit"]')].find(e => e.type === 'submit' && e.getClientRects().length && !e.disabled); form.requestSubmit(button ?? undefined); }
         else [...document.querySelectorAll('button')].find(e => e.getClientRects().length && !e.disabled && /^(next|continue|sign in|log in|verify|submit)$/i.test(e.textContent.trim()))?.click();
         return true;
       }`,
-        arguments: [{ value: host }, { value: secret }],
+        arguments: [{ value: host }, { value: secret }, { value: destination ?? null }],
         returnByValue: true,
       },
     );

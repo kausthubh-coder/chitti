@@ -1060,7 +1060,9 @@ test("an approval card doesn't hold the turn, and his yes reaches the bot naming
 
   c.send({ type: "card.answer", botId: "infra", itemId: card.id, answer: { type: "approve" } });
   await c.until((s) => idle("infra")(s) && s.bots.infra!.items.filter((i) => i.kind === "bot").length === 2);
-  expect(heard()[1]).toBe('Kausthubh approved "Pay $12.20 to Cloudflare?". Go ahead.');
+  expect(heard()[1]).toBe(
+    'Kausthubh approved "Pay $12.20 to Cloudflare?". Chitti opened Take over for him to review the page and perform the final action himself.',
+  );
   c.close();
 });
 
@@ -2199,7 +2201,7 @@ test("starting on an old log closes what already ended: a question he wrote past
   expect(summarize(school)).toMatchObject({ status: "done", line: "is ther no way to do the form agian ?" });
 });
 
-test("re-asking the same approval closes the older card, and approving the newest leaves nothing asking for him", async () => {
+test("re-asking the same approval closes the older card, and the new one opens a single Take over", async () => {
   const { port, heard } = boot();
   const c = await client(port);
   c.send({ type: "bot.create", id: "school", about: "", apps: [] });
@@ -2228,9 +2230,16 @@ test("re-asking the same approval closes the older card, and approving the newes
   const before = replies(c.state());
   c.send({ type: "card.answer", botId: "school", itemId: newer!.id, answer: { type: "approve" } });
   await c.until((s) => idle("school")(s) && replies(s) === before + 1);
+  expect(summarize(c.state().bots.school!).status).toBe("need");
+  const handoff = openCard(c.state().bots.school!)!;
+  expect(handoff.card).toMatchObject({ type: "blocked", approvalId: newer!.id, screen: "tab" });
+  c.send({ type: "screen.take", botId: "school", screen: "tab", itemId: handoff.id });
+  await c.until((s) => s.cards[handoff.id]?.heldBy != null);
+  c.send({ type: "screen.give", botId: "school", heldMs: 1000, cancel: false });
+  await c.until((s) => !s.bots.school!.paused && idle("school")(s) && replies(s) === before + 2);
   expect(summarize(c.state().bots.school!).status).toBe("done");
   expect(heard().filter((h) => h.includes("Ms. Marini") && h.startsWith("Kausthubh"))).toEqual([
-    'Kausthubh approved "Reply to Ms. Marini with your semester plan?". Go ahead.',
+    'Kausthubh approved "Reply to Ms. Marini with your semester plan?". Chitti opened Take over for him to review the page and perform the final action himself.',
   ]);
   c.close();
 });

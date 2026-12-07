@@ -294,7 +294,7 @@ test("on a call, a spoken yes settles a small approval and the answer goes to th
   await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card" && i.answer?.type === "approve"));
   await c.until(() => voice!.notes.length === 2);
   expect(voice!.notes[1]).toBe(
-    'Kausthubh approved "Send the extension email to Professor Lee?". Go ahead. If Sol needs to continue, hand it back to Sol now, then tell him in a few words.',
+    'Kausthubh approved "Send the extension email to Professor Lee?". Chitti opened Take over for him to review the page and perform the final action himself. If Sol needs to continue, hand it back to Sol now, then tell him in a few words.',
   );
   expect(harnesses.claude.heard).toEqual([]);
 });

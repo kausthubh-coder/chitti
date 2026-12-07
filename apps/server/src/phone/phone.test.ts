@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PhoneRequest } from "@chitti/core/protocol";
+import { closeCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { ACCESS_ASKED, createPhone, PHONE_APPROVAL_ASKED } from "./phone.ts";
 import { phoneTools } from "./phoneTools.ts";
@@ -104,6 +105,7 @@ test("a bot without access gets a card, and Always lets it through and remembers
   const card = lastCard();
   expect(card.card).toEqual({
     type: "phone-access",
+    execution: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), expiresAt: expect.any(Number) },
     plugin: "alarms",
     action: "set an alarm for Wed, Oct 28 at 6:30 AM (Gym)",
   });
@@ -128,13 +130,14 @@ test("Once allows the plugin for a while without saving it", async () => {
 });
 
 test("sending a text asks first and shows exactly what will be sent", async () => {
-  const { use, phone, phoneAnswers, told, lastCard, activity } = setup();
+  const { use, phone, phoneAnswers, told, lastCard, activity, log } = setup();
   expect(await use("phone_messages", { action: "send", to: "(919) 555-0142", text: "Running 10 late" })).toBe(
     PHONE_APPROVAL_ASKED,
   );
   const card = lastCard();
   expect(card.card).toEqual({
     type: "approval",
+    execution: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), expiresAt: expect.any(Number) },
     action: "send",
     title: "Let school text 9195550142?",
     rows: [
@@ -145,7 +148,9 @@ test("sending a text asks first and shows exactly what will be sent", async () =
     confirm: "Send",
     decline: "Don't",
   });
-  expect(phone.answered("school", card, { type: "approve" })).toBe(true);
+  const answer = { type: "approve" } as const;
+  closeCard(log, card.id, { status: "answered", why: "answer", by: "you", via: "web", answer });
+  expect(phone.answered("school", card, answer)).toBe(true);
   const sent = await phoneAnswers(() => ({ sent: true }));
   expect(sent.args).toEqual({ to: "9195550142", text: "Running 10 late" });
   await Bun.sleep(5);

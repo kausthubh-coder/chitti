@@ -13,8 +13,7 @@ import { trustLocal } from "../http/whoIs.ts";
 export const sender = "inbox@example.test";
 export const botId = "inbox";
 
-export function boot(executor?: Executor) {
-  const home = mkdtempSync(join(tmpdir(), "chitti-approval-review-"));
+export function boot(executor?: Executor, home = mkdtempSync(join(tmpdir(), "chitti-approval-review-"))) {
   const reservation = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
   const port = reservation.port;
   const base = `http://127.0.0.1:${port}`;
@@ -41,22 +40,20 @@ export function boot(executor?: Executor) {
     });
     return response.json();
   }
-  async function useAccount(tool: string, args: Record<string, unknown>) {
+  async function mcp(method: string, params: Record<string, unknown>) {
     const { url, token } = chitti.gateway.endpoint(botId);
     const response = await fetch(url, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "use_account",
-          arguments: { tool, arguments: args, why: "Review this change" },
-        },
-      }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     });
     return response.json();
+  }
+  async function useAccount(tool: string, args: Record<string, unknown>, requestId?: string) {
+    return mcp("tools/call", {
+      name: "use_account",
+      arguments: { tool, arguments: args, why: "Review this change", request_id: requestId },
+    });
   }
   function post(id: string, card: ApprovalCard) {
     postCard(chitti.log, botId, id, card, { kind: "message" });
@@ -64,18 +61,20 @@ export function boot(executor?: Executor) {
   return {
     chitti,
     base,
+    home,
     command,
     useAccount,
+    mcp,
     post,
     async startBot(apps: string[] = []) {
       const result = await command({ type: "bot.create", id: botId, about: "", apps });
       if (!result.ok) throw new Error(result.error);
       await command({ type: "bot.update", botId, patch: { paused: true } });
     },
-    async close() {
+    async close(keepHome = false) {
       await server.stop(true);
       await chitti.close();
-      rmSync(home, { recursive: true, force: true });
+      if (!keepHome) rmSync(home, { recursive: true, force: true });
     },
   };
 }

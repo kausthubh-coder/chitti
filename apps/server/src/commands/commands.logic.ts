@@ -17,6 +17,7 @@ import {
 } from "@chitti/core/protocol";
 import { isWatch, watchNeeds } from "@chitti/core/signals.logic";
 import { answerItem } from "../cards/answers.logic.ts";
+import { bindingOf, EXPIRED } from "../cards/execution.ts";
 import { decideClose, decideCloses } from "../cards/ledger.ts";
 import { nextEpoch, pausedByTakeOver } from "../leases/leases.logic.ts";
 import { isDuplicate, sensitiveFact } from "../memory/memory.logic.ts";
@@ -152,7 +153,16 @@ export function decide(
           throw new Rejected("That answer does not belong to this card.");
         throw new Rejected("That card is gone.");
       }
-      if (card.status !== "open") throw new Rejected("That card was already answered.");
+      if (card.status !== "open") {
+        if (
+          card.card.type === "approval" &&
+          card.card.execution &&
+          (command.answer.type === "approve" || command.answer.type === "decline") &&
+          card.close?.answer?.type === command.answer.type
+        )
+          return [];
+        throw new Rejected("That card was already answered.");
+      }
       const c = card.card;
       if (
         (command.via === "call" || command.via === "notification") &&
@@ -160,6 +170,15 @@ export function decide(
       )
         throw new Rejected("Answer this approval on the card.");
       const a = command.answer;
+      if (c.type === "blocked" && c.approvalId && a.type !== "dismissed")
+        throw new Rejected("Use Take over to complete the action on screen.");
+      if (
+        (a.type === "approve" ||
+          (a.type === "login-permission" && a.decision !== "no") ||
+          (a.type === "access" && a.decision !== "no")) &&
+        (bindingOf(c)?.expiresAt ?? Infinity) <= now
+      )
+        throw new Rejected(EXPIRED);
       if (
         c.type === "approval" &&
         c.reviewInChat &&
@@ -207,6 +226,8 @@ export function decide(
       if (!targets) throw new Rejected("These approvals no longer fit in one group. Review the chat and try again.");
       const { cards } = targets;
       if (!cards.length) throw new Rejected("Those approvals were already answered.");
+      if (command.answer === "approve" && cards.some(({ card }) => (bindingOf(card)?.expiresAt ?? Infinity) <= now))
+        throw new Rejected(EXPIRED);
       const answer = { type: command.answer };
       const closes = decideCloses(
         state,
@@ -236,7 +257,10 @@ export function decide(
         (card) =>
           card.botId === command.botId &&
           card.status === "open" &&
-          (card.waiter.kind === "tool" || card.heldBy !== null),
+          (card.waiter.kind === "tool" ||
+            card.heldBy !== null ||
+            (card.card.type === "approval" && card.card.manual) ||
+            (card.card.type === "blocked" && card.card.approvalId)),
       );
       const takeOvers: EventBody[] = [];
       for (const [resource, takeOver] of Object.entries(state.takeOvers)) {
