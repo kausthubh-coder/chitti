@@ -2,7 +2,7 @@ import { approvalBadge, approvalSummary } from "./approval.logic.ts";
 import { attentionOf } from "./attention.logic.ts";
 import { botName, nameOf, orderBots } from "./bots.logic.ts";
 import { activity, andList, needsFingerprint, needsHim } from "./chat.logic.ts";
-import { fieldsOf } from "./dynamicCard.logic.ts";
+import { fieldsOf, hasFields } from "./dynamicCard.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { looksSecret, phonePlugin } from "./phone.logic.ts";
 import type { AppState, BotColor, BotState, Card, CardAnswer, ChatItemOf, EventBody } from "./protocol.ts";
@@ -177,14 +177,21 @@ function cardAlert(s: BotState, item: AlertCard): CardView {
         actions: decide("access"),
       };
     case "dynamic":
-      return {
-        badge: "📝",
-        title: c.title,
-        body: fieldsOf(c)
-          .map((f) => f.label)
-          .join(" · "),
-        actions: [open("Answer", sheet), notNow],
-      };
+      return hasFields(c)
+        ? {
+            badge: "📝",
+            title: c.title,
+            body: fieldsOf(c)
+              .map((f) => f.label)
+              .join(" · "),
+            actions: [open("Answer", sheet), notNow],
+          }
+        : {
+            badge: "🔑",
+            title: c.title,
+            body: c.blocks.find((block) => block.type === "text")?.text ?? "",
+            actions: [open("Reconnect"), notNow],
+          };
     case "webhook-secret":
       return {
         badge: "🔐",

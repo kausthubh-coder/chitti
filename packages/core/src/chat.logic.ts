@@ -1,4 +1,4 @@
-import { answerLines, hasFields } from "./dynamicCard.logic.ts";
+import { answerLines, asksToReconnect, hasFields } from "./dynamicCard.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import {
   type BotState,
@@ -27,7 +27,7 @@ export function pickedText(card: Extract<Card, { type: "question" }>, key: strin
 
 export function needsHim(card: Card): boolean {
   if (card.type === "watch" || card.type === "webhook-secret") return false;
-  return card.type !== "dynamic" || hasFields(card);
+  return card.type !== "dynamic" || hasFields(card) || asksToReconnect(card);
 }
 
 export function cardAsked(card: Card): string {

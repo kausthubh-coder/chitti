@@ -1,6 +1,8 @@
+import { needsHim } from "@chitti/core/chat.logic";
 import {
   answerLines,
   answerProblem,
+  asksToReconnect,
   assetPath,
   barWidths,
   type CardDraft,
@@ -497,6 +499,8 @@ export function DynamicCardView({
     else answer("send", { type: "values", values });
   };
   const shownError = problem ?? error;
+  const reconnect = !hasFields(card) && asksToReconnect(card) && !answered;
+  const reconnectLinks = reconnect ? card.blocks.flatMap((block) => (block.type === "links" ? block.links : [])) : [];
   return (
     <View
       style={{
@@ -514,7 +518,7 @@ export function DynamicCardView({
           answered ? null : (
             <Field key={block.id} field={block} value={draft[block.id]} onChange={(v) => set(block.id, v)} />
           )
-        ) : (
+        ) : reconnect && block.type === "links" ? null : (
           <Display key={`block-${i}`} block={block} botId={item.botId} />
         ),
       )}
@@ -535,9 +539,19 @@ export function DynamicCardView({
           {shownError}
         </T>
       ) : null}
-      {hasFields(card) && !answered ? (
+      {needsHim(card) && !answered ? (
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-          <Button primary title={busy === "send" ? "Sending…" : card.submit} disabled={Boolean(busy)} onPress={send} />
+          {hasFields(card) ? (
+            <Button
+              primary
+              title={busy === "send" ? "Sending…" : card.submit}
+              disabled={Boolean(busy)}
+              onPress={send}
+            />
+          ) : null}
+          {reconnectLinks.map((link) => (
+            <Button key={link.url} primary title={link.label} onPress={() => Linking.openURL(absolute(link.url))} />
+          ))}
           <Button
             title={card.dismiss}
             disabled={Boolean(busy)}
