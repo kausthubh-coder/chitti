@@ -37,19 +37,19 @@ export const screens = {
     const receipt = await getClient().send({ type: "screen.take", botId, itemId, screen: "tab" });
     if (!receipt.ok && view?.botId === botId) set({ ...view, error: receipt.error });
   },
-  async give(cancel = false) {
+  async give(cancel = false, botId = view?.botId) {
     const current = view;
-    if (!current || !driving(current.botId)) return;
+    if (!botId || !driving(botId)) return;
     const state = getClient().getSnapshot().state;
-    const since = state.takeOvers[browserResource(current.botId)]?.since ?? Date.now();
+    const since = state.takeOvers[browserResource(botId)]?.since ?? Date.now();
     feel.commit();
     const receipt = await getClient().send({
       type: "screen.give",
-      botId: current.botId,
+      botId,
       heldMs: Math.max(0, Date.now() - since),
       cancel,
     });
-    if (!receipt.ok && view === current) set({ ...current, error: receipt.error });
+    if (!receipt.ok && current?.botId === botId && view === current) set({ ...current, error: receipt.error });
   },
   show(full: boolean) {
     if (view && view.full !== full) set({ ...view, full });

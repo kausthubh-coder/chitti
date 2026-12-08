@@ -109,14 +109,28 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
       decline: "Not now",
     });
 
+  const duoCard = id();
+  const payCard = id();
   const items: ChatItem[] = [
     user("school", ago(18), "Submit problem set 4 for Econ 201 on Moodle when it's ready. The PDF is in Drive."),
     steps("school", ago(17), "Searched Drive", "Read PS4_final.pdf"),
     bot("school", ago(16), "Found it. All 5 questions are answered, so I'm signing in to Moodle."),
-    solSteps("school", ago(8), "Opened Moodle in Chrome", "1Password filled your school login"),
+    {
+      kind: "steps",
+      id: id(),
+      botId: "school",
+      at: ago(8),
+      by: "worker",
+      open: true,
+      steps: [
+        { kind: "browse", title: "Used Chrome", host: "moodle.school.edu", at: ago(8) },
+        { kind: "tool", title: "Signed in with your school login", at: ago(7) },
+        { kind: "you", title: "Asked you for a Duo check", at: ago(6) },
+      ],
+    },
     {
       kind: "card",
-      id: id(),
+      id: duoCard,
       botId: "school",
       at: ago(6),
       card: { type: "blocked", reason: "Moodle wants a Duo check.", screen: "tab", target: "moodle.school.edu" },
@@ -127,7 +141,7 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
     bot("infra", ago(740), "It expires Thursday. A year costs $12.20 on the Visa in 1Password."),
     {
       kind: "card",
-      id: id(),
+      id: payCard,
       botId: "infra",
       at: ago(739),
       card: {
@@ -217,7 +231,18 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
       answer: null,
     },
     user("research", ago(100), 'Find me a laptop stand under $40 that fits a 14" MacBook.'),
-    solSteps("research", ago(90), "Searched Amazon and RTINGS", "Saved 4 picks so far"),
+    {
+      kind: "steps",
+      id: id(),
+      botId: "research",
+      at: ago(90),
+      by: "worker",
+      open: true,
+      steps: [
+        { kind: "search", title: "Searched Amazon and RTINGS", at: ago(90) },
+        { kind: "browse", title: "Used Chrome", host: "amazon.com", at: ago(2) },
+      ],
+    },
     {
       kind: "card",
       id: id(),
@@ -379,12 +404,19 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
     routine: { id: id(), botId, title, prompt, schedule, enabled: true, createdAt: now, lastRunAt: null },
   });
   const everyDay = [0, 1, 2, 3, 4, 5, 6];
-  const routines: EventBody[] = [
-    routine("school", "Check Moodle for new work", "Look for new assignments and due dates on Moodle.", {
+  const moodleCheck = routine(
+    "school",
+    "Check Moodle for new work",
+    "Look for new assignments and due dates on Moodle.",
+    {
       kind: "weekly",
       time: "16:00",
       days: [1, 2, 3, 4, 5],
-    }),
+    },
+  );
+  const moodleRoutine = moodleCheck.type === "routine.added" ? moodleCheck.routine.id : "";
+  const routines: EventBody[] = [
+    moodleCheck,
     routine("inbox", "Morning cleanup", "Archive newsletters and promos; ask before unsubscribing.", {
       kind: "weekly",
       time: "07:00",
@@ -442,12 +474,68 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
         use: { id: id(), botId, app, tool, outcome, at: ago(minutes) },
       }),
     ),
-    { type: "turn.started", botId: "research", turnId: "seed-turn", harness: "codex" },
+  ];
+  const running: { at: number; body: EventBody }[] = [
+    {
+      at: ago(400),
+      body: {
+        type: "routine.run.started",
+        id: "seed-run-moodle",
+        routineId: moodleRoutine,
+        botId: "school",
+        title: "Check Moodle for new work",
+        causes: [],
+      },
+    },
+    {
+      at: ago(399),
+      body: {
+        type: "routine.run.ended",
+        id: "seed-run-moodle",
+        botId: "school",
+        status: "failed",
+        reason: "Moodle's sign-in page didn't load.",
+      },
+    },
+    { at: ago(679), body: { type: "card.reminded", botId: "infra", itemId: payCard, remindedAt: ago(679) } },
+    {
+      at: ago(200),
+      body: {
+        type: "account.health",
+        app: "gmail",
+        account: "school",
+        record: { health: "signin", problem: "Google signed Chitti out.", at: ago(200) },
+      },
+    },
+    { at: ago(96), body: { type: "turn.started", botId: "research", turnId: "seed-turn", harness: "codex" } },
+    {
+      at: ago(95),
+      body: {
+        type: "work.started",
+        botId: "research",
+        workId: "seed-work-research",
+        task: 'Find a laptop stand under $40 that fits a 14" MacBook',
+        label: "Laptop stands",
+      },
+    },
+    { at: ago(18), body: { type: "turn.started", botId: "school", turnId: "seed-turn-school", harness: "codex" } },
+    {
+      at: ago(14),
+      body: {
+        type: "work.started",
+        botId: "school",
+        workId: "seed-work-school",
+        task: "Submit Econ 201 problem set 4 on Moodle",
+        label: "Problem set 4",
+      },
+    },
+    { at: ago(6), body: { type: "lease.changed", resource: "browser:school", holder: "school", epoch: 1 } },
   ];
   return [
     ...bots.map((bot) => ({ at: now, body: { type: "bot.created" as const, bot } })),
     ...history,
     ...live.map((body) => ({ at: now, body })),
+    ...running,
   ];
 }
 

@@ -23,7 +23,7 @@ import { getServer } from "../../lib/store";
 import { FONTS, TYPE, useTheme } from "../../lib/theme";
 import { ChittiImage } from "../../ui/ChittiImage";
 import { GlassSwitch } from "../../ui/Glass";
-import { Button, T, useMessageBody } from "../../ui/kit";
+import { Button, T, useCardFrame } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 
 const drafts = new Map<string, CardDraft>();
@@ -481,7 +481,7 @@ export function DynamicCardView({
   wide: boolean;
 }) {
   const { c } = useTheme();
-  const body = useMessageBody(false);
+  const frame = useCardFrame();
   const [draft, setDraft] = useState<CardDraft>(() => drafts.get(item.id) ?? {});
   const [problem, setProblem] = useState<string | null>(null);
   if (item.answer && item.answer.type !== "values") return null;
@@ -506,10 +506,8 @@ export function DynamicCardView({
       style={{
         alignSelf: "flex-start",
         width: wide ? "100%" : "96%",
-        padding: 14,
         gap: 12,
-        borderRadius: 22,
-        ...body,
+        ...frame,
       }}
     >
       <T v="sub">{card.title}</T>

@@ -6,7 +6,7 @@ import { useState } from "react";
 import { TextInput, View } from "react-native";
 import { fetchChitti, useChitti } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
-import { Button, T, useMessageBody } from "../../ui/kit";
+import { Button, T, useCardFrame } from "../../ui/kit";
 import { screens } from "../screen/screenStore";
 
 type CardItem = ChatItemOf<"card">;
@@ -90,16 +90,14 @@ export function SignInCard({
   wide: boolean;
 }) {
   const { c } = useTheme();
-  const body = useMessageBody(false);
+  const frame = useCardFrame();
   const { state } = useChitti();
   const card = item.card;
   const box = {
     alignSelf: "flex-start" as const,
     width: wide ? ("100%" as const) : ("92%" as const),
-    padding: 14,
     gap: 12,
-    borderRadius: 22,
-    ...body,
+    ...frame,
   };
   const take = () => void screens.take(item.botId, item.id);
   const err = error ? (

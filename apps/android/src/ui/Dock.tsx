@@ -1,13 +1,15 @@
+import { todayOf } from "@chitti/core/today.logic";
 import { Canvas, RoundedRect } from "@shopify/react-native-skia";
 import { router } from "expo-router";
-import { Brain, type LucideIcon, MessageCircle, Plug, Search, Settings } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Brain, type LucideIcon, MessageCircle, Plug, Search, Settings, Sun } from "lucide-react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useDerivedValue, useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { feel } from "../lib/haptics";
-import { useBubbles, useTheme } from "../lib/theme";
+import { useChitti } from "../lib/store";
+import { FONTS, useBubbles, useTheme } from "../lib/theme";
 import { ThumbShadow } from "./BubbleControls";
 import { Fab, useFloat } from "./kit";
 import { GLIDE, KNOB_PRESS } from "./lens";
@@ -18,7 +20,8 @@ export const DOCK_HEIGHT = 60;
 export const DOCK_SPACE = DOCK_HEIGHT + 28;
 
 const TABS: Record<string, { label: string; Icon: LucideIcon }> = {
-  index: { label: "Bots", Icon: MessageCircle },
+  index: { label: "Today", Icon: Sun },
+  bots: { label: "Bots", Icon: MessageCircle },
   connections: { label: "Connections", Icon: Plug },
   memory: { label: "Memory", Icon: Brain },
   settings: { label: "Settings", Icon: Settings },
@@ -36,6 +39,8 @@ export function Dock({ state, navigation }: DockProps) {
   const bubbles = useBubbles() && !!soapAssets();
   const still = useReducedMotion();
   const float = useFloat();
+  const { state: app } = useChitti();
+  const waiting = useMemo(() => todayOf(app).count, [app]);
   const [width, setWidth] = useState(0);
   const count = state.routes.length;
   const slot = width ? (width - INSET * 2) / count : 0;
@@ -132,7 +137,7 @@ export function Dock({ state, navigation }: DockProps) {
               <Pressable
                 key={route.key}
                 accessibilityRole="tab"
-                accessibilityLabel={tab.label}
+                accessibilityLabel={route.name === "index" && waiting ? `${tab.label}, ${waiting} waiting` : tab.label}
                 accessibilityState={{ selected: on }}
                 onPressIn={() => {
                   if (!still) press.value = withTiming(1, { duration: 120 });
@@ -150,6 +155,27 @@ export function Dock({ state, navigation }: DockProps) {
                 style={{ flex: 1, alignItems: "center", justifyContent: "center" }}
               >
                 <tab.Icon size={22} color={on ? c.ink : c.ink3} strokeWidth={on ? 2 : 1.75} />
+                {route.name === "index" && waiting ? (
+                  <View
+                    style={{
+                      position: "absolute",
+                      top: 2,
+                      left: "50%",
+                      marginLeft: 4,
+                      minWidth: 18,
+                      height: 18,
+                      paddingHorizontal: 5,
+                      borderRadius: 9,
+                      backgroundColor: c.need,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Text style={{ color: "#fff", fontFamily: FONTS.bold, fontSize: 11, lineHeight: 14 }}>
+                      {waiting}
+                    </Text>
+                  </View>
+                ) : null}
               </Pressable>
             );
           })}

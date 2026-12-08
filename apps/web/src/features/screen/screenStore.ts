@@ -55,8 +55,7 @@ export async function takeOver(
   if (!receipt.ok && view) set({ ...view, error: receipt.error });
 }
 
-export async function giveBack(cancel = false) {
-  const current = view;
+export async function giveBack(cancel = false, current: { botId: string; screen: "tab" | "desktop" } | null = view) {
   if (!current) return;
   const state = client.getSnapshot().state;
   const resource = screenResource(current.botId, current.screen);

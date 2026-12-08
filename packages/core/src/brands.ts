@@ -1,3 +1,18 @@
+export const APP_NAMES: Record<string, string> = {
+  gmail: "Gmail",
+  drive: "Drive",
+  cal: "Calendar",
+  github: "GitHub",
+  cf: "Cloudflare",
+  notion: "Notion",
+  linear: "Linear",
+  discord: "Discord",
+  chrome: "Chrome",
+  moodle: "Moodle",
+  op: "1Password",
+  posthog: "PostHog",
+};
+
 export const BRANDS: Record<string, readonly [color: string, path: string]> = {
   gmail: [
     "EA4335",

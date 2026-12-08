@@ -8,7 +8,7 @@ import { MemoryPage } from "./memory/MemoryPage";
 import { RoutinesPage } from "./routines/RoutinesPage";
 import { UsagePage } from "./usage/UsagePage";
 
-export type PageName = Exclude<Route["name"], "home" | "bot" | "screen" | "settings">;
+export type PageName = Exclude<Route["name"], "home" | "today" | "bot" | "screen" | "settings">;
 
 export const PAGES: {
   name: PageName;

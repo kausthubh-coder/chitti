@@ -194,6 +194,7 @@ export const BlockedCard = z.object({
   target: z.string().nullable(),
   link: z.object({ label: z.string().max(40), url: z.string().url() }).optional(),
 });
+export type BlockedCard = z.infer<typeof BlockedCard>;
 
 export const WatchCard = z.object({
   type: z.literal("watch"),

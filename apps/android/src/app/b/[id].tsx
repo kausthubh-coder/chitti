@@ -416,7 +416,7 @@ export default function Chat() {
     return (
       <View style={{ flex: 1, backgroundColor: c.bg, alignItems: "center", justifyContent: "center", gap: 12 }}>
         <T v="title">No bot named {id}</T>
-        <Pressable onPress={() => router.replace("/")}>
+        <Pressable onPress={() => router.replace("/bots")}>
           <T color={c.ink3}>Back to your bots</T>
         </Pressable>
       </View>
