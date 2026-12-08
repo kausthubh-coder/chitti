@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { approvalFlag, isMeetingApproval, meetLink, shortLink } from "./approval.logic.ts";
-import type { ApprovalCard } from "./protocol.ts";
+import { approvalFlag, approvalOrigin, isMeetingApproval, meetLink, shortLink } from "./approval.logic.ts";
+import type { ApprovalCard, Bot, Routine } from "./protocol.ts";
+import { applyEvent, emptyState } from "./state.logic.ts";
 
 const meetCard: ApprovalCard = {
   type: "approval",
@@ -42,4 +43,60 @@ test("a submit card for a Meet room asks to join", () => {
   expect(isMeetingApproval(form)).toBe(false);
   expect(approvalFlag(form)).toBe("Approve to submit");
   expect(approvalFlag({ ...meetCard, action: "pay" })).toBe("Approve to pay");
+});
+
+test("an approval says why its run started unless he started it in chat", () => {
+  const inbox: Bot = {
+    id: "inbox",
+    name: "Inbox",
+    color: "orange",
+    blob: 2,
+    about: "",
+    task: "",
+    apps: [],
+    skills: [],
+    createdAt: 1,
+  };
+  const routine: Routine = {
+    id: "r1",
+    botId: "inbox",
+    title: "Morning cleanup",
+    prompt: "Tidy the inbox",
+    schedule: { kind: "weekly", time: "08:00", days: [1] },
+    enabled: true,
+    createdAt: 1,
+    lastRunAt: null,
+  };
+  const state = [
+    { type: "bot.created" as const, bot: inbox },
+    { type: "routine.added" as const, routine },
+  ].reduce((s, body, index) => applyEvent(s, { ...body, seq: index + 1, at: index + 1 }), emptyState());
+  const lines = [
+    undefined,
+    { type: "chat" as const },
+    { type: "routine" as const, routineId: "r1", title: "Old title" },
+    { type: "routine" as const, routineId: "gone", title: "Weekly bills" },
+    { type: "routine" as const, routineId: "gone" },
+    { type: "signal" as const, kind: "gmail" as const, signalId: "s1" },
+    { type: "signal" as const, kind: "github" as const, signalId: "s2" },
+    { type: "signal" as const, kind: "webhook" as const, signalId: "s3" },
+    { type: "signal" as const, kind: "phone" as const, signalId: "s4" },
+    { type: "handoff" as const, fromBotId: "inbox" },
+    { type: "handoff" as const, fromBotId: "infra" },
+    { type: "card" as const, cardId: "c1" },
+  ].map((origin) => approvalOrigin(origin, state));
+  expect(lines).toEqual([
+    null,
+    null,
+    "Started by routine Morning cleanup",
+    "Started by routine Weekly bills",
+    "Started by a routine",
+    "From an email",
+    "From a GitHub webhook",
+    "From a webhook",
+    "From a phone notification",
+    "Asked by Inbox",
+    "Asked by infra",
+    "Follows your earlier answer",
+  ]);
 });

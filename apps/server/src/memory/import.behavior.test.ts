@@ -6,6 +6,7 @@ import { type ChittiClient, createClient } from "@chitti/core/client";
 import { canUndoMemoryImport } from "@chitti/core/memory.logic";
 import { type AppState, type Command, type Fact, MEMORY_IMPORT_BYTES, type Receipt, TEAM } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
+import { fakeAsk } from "../harness/fakeAsk.logic.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
@@ -393,3 +394,37 @@ test(
   20_000,
   bunTest.serial,
 );
+
+test("the fake harness reads pasted lines into facts, leaves out the password and pairs the changed phone", async () => {
+  const app = boot(fakeAsk);
+  await app.send({ type: "bot.create", id: "school", about: "Courses", apps: [] });
+  const [oldPhone] = savedImport(
+    await app.send({ type: "fact.import", facts: [fact("Phone: Pixel 7"), fact("Prefers black tea.")] }),
+  ).summary.addedIds;
+  const importId = draftId(
+    await app.send({
+      type: "memory.import.read",
+      kind: "text",
+      text: [
+        "# About me",
+        "- Phone: Pixel 9 Pro",
+        "- Prefers black tea.",
+        "- Wi-Fi password is fixture-wifi-secret",
+        "- The school advisor is Dr. Lin",
+        "- Walks in the evening",
+      ].join("\n"),
+    }),
+  );
+  const draft = (await app.state()).imports?.[importId];
+  if (draft?.status !== "draft") throw new Error("Expected a draft.");
+  expect(draft.items.map(({ text, scope, conflict }) => [text, scope, conflict?.existing.id])).toEqual([
+    ["Phone: Pixel 9 Pro", TEAM, oldPhone],
+    ["The school advisor is Dr. Lin", "school", undefined],
+    ["Walks in the evening", TEAM, undefined],
+  ]);
+  expect(draft.leftOut).toEqual([
+    { reason: "duplicate", text: "Prefers black tea.", scope: TEAM },
+    { reason: "secret", count: 1 },
+  ]);
+  expect(JSON.stringify(draft)).not.toContain("fixture-wifi-secret");
+});

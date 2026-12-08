@@ -1,7 +1,8 @@
 import { botName } from "@chitti/core/bots.logic";
-import { untilLabel } from "@chitti/core/memory.logic";
+import { importPreview, latestImportDraft, untilLabel } from "@chitti/core/memory.logic";
 import { type Fact, TEAM } from "@chitti/core/protocol";
-import { MoreHorizontal } from "lucide-react-native";
+import { router } from "expo-router";
+import { ChevronRight, Download, MoreHorizontal } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { getClient, useChitti, useNow } from "../../lib/store";
@@ -23,6 +24,8 @@ export default function Memory() {
   const [destination, setDestination] = useState(TEAM);
   const [error, setError] = useState<string | null>(null);
   const facts = Object.values(state.facts);
+  const waiting = latestImportDraft(state, now);
+  const waitingCount = waiting ? importPreview(state, waiting).saving : 0;
   const shown = facts
     .filter((f) => f.scope === scope)
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
@@ -42,6 +45,29 @@ export default function Memory() {
           tidied <T style={{ fontSize: 15 }}>3:00 AM</T>
         </T>
       </View>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.push({ pathname: "/import/[id]", params: { id: waiting?.id ?? "new" } })}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12,
+          padding: 14,
+          borderRadius: 16,
+          backgroundColor: c.bubble,
+        }}
+      >
+        <Download size={18} color={c.ink2} strokeWidth={1.75} />
+        <View style={{ flex: 1, gap: 1 }}>
+          <T v="label">{waiting ? "An import is waiting" : "Import facts"}</T>
+          <T v="meta" color={c.ink3}>
+            {waiting
+              ? `${waitingCount} ${waitingCount === 1 ? "fact" : "facts"} from ${waiting.source.name}. Nothing is saved yet.`
+              : "From another assistant, a notes file or pasted text."}
+          </T>
+        </View>
+        <ChevronRight size={18} color={c.ink3} strokeWidth={1.75} />
+      </Pressable>
       <View style={{ gap: 10 }}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
           {[TEAM, ...Object.keys(state.bots)].map((s) => {

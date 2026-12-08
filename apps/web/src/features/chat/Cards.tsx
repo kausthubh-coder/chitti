@@ -1,5 +1,6 @@
 import {
   approvalFlag,
+  approvalOrigin,
   checksSummary,
   isMeetingApproval,
   meetLink,
@@ -359,10 +360,13 @@ function Approval({
 }
 
 export function ApprovalBody({ card }: { card: ApprovalCard }) {
+  const { state } = useChitti();
   const about = card.about;
   const facts = card.rows;
+  const origin = approvalOrigin(card.origin, state);
   return (
     <>
+      {origin ? <p className="d small origin">{origin}</p> : null}
       {about?.kind === "email" ? (
         <div className="rows email">
           <dl className="kv">
