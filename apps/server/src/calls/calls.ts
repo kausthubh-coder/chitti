@@ -287,7 +287,7 @@ export function createCalls(deps: CallsDeps) {
     typed(botId: string, text: string) {
       const a = byBot(botId);
       if (!a?.session || !deps.voice) return false;
-      log.append({ type: "call.said", botId, callId: a.callId, role: "you", text: `(typed) ${text}` });
+      log.append({ type: "call.said", botId, callId: a.callId, role: "you", text: `(typed) ${text}`, typed: true });
       deps.voice.note(a.session, `He typed this in the chat during the call: ${text}`).catch(() => {});
       return true;
     },

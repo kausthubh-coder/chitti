@@ -7,17 +7,21 @@ const minutes = (ms: number) => {
 
 export function callTitle(item: ChatItemOf<"call">, name: string): string {
   const length = item.answeredAt && item.endedAt ? minutes(item.endedAt - item.answeredAt) : "0 s";
-  if (item.assistant) {
-    if (item.status === "live") return `Talking with ${name}`;
-    if (item.status === "failed") return "Voice stopped";
-    return `Voice · ${length}`;
-  }
   if (item.status === "ringing") return item.from === "bot" ? `${name} is calling` : "Calling…";
   if (item.status === "live") return "On a call";
   if (item.status === "missed") return "Missed call";
   if (item.status === "declined") return "Declined call";
   if (item.status === "failed") return "Call didn't connect";
   return `Call · ${length}`;
+}
+
+export function spokenItem(
+  call: Pick<ChatItemOf<"call">, "id" | "botId">,
+  index: number,
+  line: CallLine,
+): ChatItemOf<"user"> | ChatItemOf<"bot"> {
+  const said = { id: `${index}-${call.id}`, botId: call.botId, at: line.at, text: line.text, spoken: true as const };
+  return line.role === "you" ? { ...said, kind: "user" } : { ...said, kind: "bot", harness: "codex" };
 }
 
 export type CallPlace = "none" | "full" | "chat" | "elsewhere";

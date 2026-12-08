@@ -29,7 +29,7 @@ test("captions show the words being spoken now under the other side's last line"
   expect(captionLines([], {})).toEqual({ earlier: null, now: null });
 });
 
-test("assistant sessions read as voice, calls keep call words", () => {
+test("call rows say what happened to the call", () => {
   const item: ChatItemOf<"call"> = {
     kind: "call",
     id: "c1",
@@ -46,8 +46,5 @@ test("assistant sessions read as voice, calls keep call words", () => {
   };
   expect(callTitle(item, "School")).toBe("Call · 8 s");
   expect(callTitle({ ...item, status: "live" }, "School")).toBe("On a call");
-  expect(callTitle({ ...item, assistant: true }, "School")).toBe("Voice · 8 s");
-  expect(callTitle({ ...item, assistant: true, status: "live" }, "School")).toBe("Talking with School");
-  expect(callTitle({ ...item, assistant: true, status: "failed" }, "School")).toBe("Voice stopped");
   expect(callTitle({ ...item, status: "missed", from: "bot" }, "School")).toBe("Missed call");
 });

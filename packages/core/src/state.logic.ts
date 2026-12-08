@@ -1,4 +1,5 @@
 import { type BotStatus, botName, nameOf } from "./bots.logic.ts";
+import { spokenItem } from "./call.logic.ts";
 import { displayedAnswer, toolFor } from "./cards.logic.ts";
 import { andList, handoffOpen, isTalk, needsHim, openHandoffs, talkText } from "./chat.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
@@ -810,11 +811,16 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         ...mapCall(s, event.callId, (c) => ({ ...c, status: "live", answeredAt: event.at })),
         call: s.call?.id === event.callId ? { ...s.call, status: "live" } : s.call,
       };
-    case "call.said":
-      return mapCall(s, event.callId, (c) => ({
-        ...c,
-        lines: [...c.lines, { role: event.role, text: event.text, at: event.at }],
-      }));
+    case "call.said": {
+      const line = { role: event.role, text: event.text, at: event.at };
+      const said = mapCall(s, event.callId, (c) => ({ ...c, lines: [...c.lines, line] }));
+      const call = s.items.find((i) => i.id === event.callId);
+      if (call?.kind !== "call" || !call.assistant || event.typed) return said;
+      const items = [...said.items, spokenItem(call, call.lines.length, line)];
+      const kept = items.slice(-ITEMS_KEPT);
+      const record = said.items.find((i) => i.id === call.id);
+      return { ...said, items: record && !kept.includes(record) ? [record, ...kept.slice(1)] : kept };
+    }
     case "call.did":
       return mapCall(s, event.callId, (c) => ({ ...c, done: [...c.done, event.text] }));
     case "call.ended": {

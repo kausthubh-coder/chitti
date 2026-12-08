@@ -23,7 +23,7 @@ class ChittiNotificationsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ChittiNotifications")
 
-    Events("onCallState", "onUpdateProgress", "onUpdateStatus", "onDeviceRemoved", "onScreenPipChanged")
+    Events("onCallState", "onVoiceLevel", "onUpdateProgress", "onUpdateStatus", "onDeviceRemoved", "onScreenPipChanged")
 
     AsyncFunction("setScreenPip") { width: Int, height: Int ->
       val activity = appContext.currentActivity as? ComponentActivity ?: return@AsyncFunction
@@ -151,6 +151,7 @@ class ChittiNotificationsModule : Module() {
       WebSocketModule.setCustomClientBuilder { builder -> builder.followRedirects(false).followSslRedirects(false) }
       ChittiDevice.onRemoved = { server -> sendEvent("onDeviceRemoved", mapOf("server" to server)) }
       ChittiCalls.listener = { state -> sendEvent("onCallState", state.toMap()) }
+      ChittiCalls.levelListener = { you, bot -> sendEvent("onVoiceLevel", mapOf("you" to you, "bot" to bot)) }
       ChittiUpdater.progressListener = { received, total ->
         sendEvent("onUpdateProgress", mapOf("received" to received.toDouble(), "total" to total.toDouble()))
       }
@@ -162,6 +163,7 @@ class ChittiNotificationsModule : Module() {
       Handler(Looper.getMainLooper()).post { screenPip.dispose() }
       ChittiDevice.onRemoved = null
       ChittiCalls.listener = null
+      ChittiCalls.levelListener = null
       ChittiUpdater.progressListener = null
       ChittiUpdater.statusListener = null
       ChittiUpdater.currentActivity = null

@@ -74,7 +74,7 @@ export function contextItems(state: AppState, botId: string): ContextItem[] {
   for (const item of s.items.slice(-CONTEXT_ITEMS)) {
     if (item.kind === "user") chat.push({ role: "user", text: clip(item.text, 1200) });
     else if (item.kind === "bot") chat.push({ role: "assistant", text: clip(item.text, 1200) });
-    else if (item.kind === "call" && item.status === "ended")
+    else if (item.kind === "call" && item.status === "ended" && !item.assistant)
       chat.push({ role: "developer", text: clip(callNote(item), 1500) });
   }
   const recent = chat.length
@@ -141,12 +141,16 @@ export function onCallNote(card: Card, answerOnCard = false): string {
 }
 
 export function callNote(item: CallItem): string {
-  const who = item.from === "bot" ? "You called Kausthubh" : "Kausthubh called you";
+  const who = item.assistant
+    ? "Kausthubh talked to you through his phone's voice assistant"
+    : item.from === "bot"
+      ? "You called Kausthubh"
+      : "Kausthubh called you";
   const when = new Date(item.at).toISOString().slice(0, 16).replace("T", " ");
   const length = item.answeredAt && item.endedAt ? ` for ${duration(item.endedAt - item.answeredAt)}` : "";
   const lines = item.lines.map((l) => `${l.role === "you" ? "Kausthubh" : "You"}: ${l.text}`).join("\n");
   const done = item.done.length ? `\nSol did during the call:\n${item.done.map((d) => `- ${d}`).join("\n")}` : "";
-  return clip(`[Call] ${who} at ${when}${length}.`, 200).concat(
+  return clip(`[${item.assistant ? "Voice" : "Call"}] ${who} at ${when}${length}.`, 200).concat(
     `\nTranscript:\n${lines || "(nothing said)"}${done}`.slice(0, NOTE_CHARS),
   );
 }

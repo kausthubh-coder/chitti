@@ -183,6 +183,10 @@ test("an assistant session he never spoke in leaves nothing in the chat; one he 
       ],
     },
   ]);
+  expect(c.state().bots.school!.items.filter((i) => i.kind === "user" || i.kind === "bot")).toMatchObject([
+    { kind: "user", text: "What's seven times eight?", spoken: true },
+    { kind: "bot", text: "Fifty-six.", spoken: true },
+  ]);
 });
 
 test("he calls a bot: the voice gets the bot's context, captions stream, and the transcript lands in the chat", async () => {

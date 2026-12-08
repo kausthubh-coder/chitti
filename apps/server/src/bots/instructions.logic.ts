@@ -91,7 +91,7 @@ export function handoff(items: readonly ChatItem[]): string {
       if (item.kind === "user") return `Kausthubh: ${item.text}${attachedPaths(item.attachments)}`;
       if (item.kind === "bot") return `You: ${item.text}`;
       if (item.kind === "steps") return `(${item.steps.map((s) => s.title).join("; ")})`;
-      if (item.kind === "call") return item.lines.length ? callNote(item) : null;
+      if (item.kind === "call") return item.lines.length && !item.assistant ? callNote(item) : null;
       if (item.kind === "card") {
         return `(card: ${cardAsked(item.card)}, ${cardOutcome(item.card, item.answer)})`;
       }

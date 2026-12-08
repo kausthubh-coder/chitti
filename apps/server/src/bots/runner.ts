@@ -280,7 +280,7 @@ export function createRunner(deps: RunnerDeps) {
     const queue = waiting.filter((message) => message.answerId !== answerId);
     if (call?.typed !== undefined) {
       log.append(
-        { type: "call.said", botId, callId: call.id, role: "you", text: `(typed) ${call.typed}` },
+        { type: "call.said", botId, callId: call.id, role: "you", text: `(typed) ${call.typed}`, typed: true },
         { type: "queue.changed", botId, queue },
       );
     } else setQueue(botId, queue);

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
+import { spokenItem } from "@chitti/core/call.logic";
 import type { BotState, ChatItem } from "@chitti/core/protocol";
-import { findTalk, forModel, liveWithoutTags, withoutTags } from "./chat.logic.ts";
+import { findTalk, forModel, liveWithoutTags, tagOf, withoutTags } from "./chat.logic.ts";
 
 const bot = {
   id: "inbox",
@@ -106,4 +107,15 @@ test("a message is found by its short tag or by the full id the history tool sho
     expect(findTalk(s, tag)?.id).toBe(id);
   expect(findTalk(s, "1a2b")).toBeNull();
   expect(findTalk(s, "ffff0000")).toBeNull();
+});
+
+test("each spoken line of an assistant session has a tag the bot can reply to or react to", () => {
+  const callId = "724171f6-b313-48ac-8dea-1665a8880a9a";
+  const lines = ["What is seven times eight?", "Fifty-six.", "And nine times nine?", "Eighty-one."];
+  const s = state(
+    lines.map((text, index) =>
+      spokenItem({ id: callId, botId: "inbox" }, index, { role: index % 2 ? "bot" : "you", text, at: index }),
+    ),
+  );
+  expect(s.items.map((item) => findTalk(s, tagOf(item.id))?.text)).toEqual(lines);
 });

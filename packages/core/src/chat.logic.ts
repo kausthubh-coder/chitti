@@ -74,6 +74,7 @@ export function stampLabel(at: number, now: number): Stamp {
 export type Placement = { stamp: Stamp | null; first: boolean; last: boolean };
 
 function shows(item: ChatItem): boolean {
+  if (item.kind === "call") return !item.assistant;
   if (item.kind === "steps") return item.steps.some((step) => step.kind === "you");
   if (item.kind === "card") return item.answer === null || item.answer.type === "values";
   return true;
@@ -104,6 +105,7 @@ export function receipt(s: BotState): Receipt | null {
   for (let index = s.items.length - 1; index >= 0; index--) {
     const mine = s.items[index]!;
     if (mine.kind !== "user") continue;
+    if (mine.spoken) return null;
     const answered = s.items
       .slice(index + 1)
       .some((later) => later.kind === "bot" || later.kind === "steps" || later.kind === "card");
@@ -196,6 +198,8 @@ export const myReaction = (item: Talk) => item.reactions?.find((r) => r.by === H
 
 function showsAsNew(item: ChatItem) {
   if (item.kind === "user") return false;
+  if (item.kind === "bot") return !item.spoken;
+  if (item.kind === "call") return !item.assistant;
   if (item.kind === "steps") return item.steps.some((step) => step.kind === "you");
   if (item.kind === "card") {
     if (item.card.type === "watch") return false;
