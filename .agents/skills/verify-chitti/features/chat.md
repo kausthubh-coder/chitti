@@ -10,7 +10,7 @@
 - The manager writes chat replies and delegates real work with `work`. Worker steps appear on their own line. Chat uses the bot's name. See the subscription fallback check in [verify-chitti](../SKILL.md).
 - Tapbacks: hover a bubble for React and Reply (desktop), right-click or long-press for the tapback bar plus Reply and Copy; the badge sits on the bubble's corner. Replies show a quote above the bubble; tapping it scrolls to the original and flashes it.
 - Bots react and reply through the `react` and `reply` tools; the model sees `[msg <8 chars>]` tags and "Kausthubh reacted/replied ..." lines.
-- "New" divider where he stopped reading (localStorage `chitti-read:<bot>`), Jump to latest when scrolled up 400px, routine notes (`.note`).
+- "New" divider where he stopped reading (localStorage `chitti-read:<bot>`) and Jump to latest when scrolled up 400px. Open the bot's details to see its routines.
 
 ## How to get to it (user POV)
 
@@ -20,7 +20,7 @@ Click a bot in the sidebar (desktop) or the list (phone), type in "Ask <bot>".
 
 `page.getByLabel("Message money").fill("...")`, `page.keyboard.press("Enter")`, wait for `.msg:not(.me)` with the reply text. Real harnesses: a quick question ("What's 2+2?") gets an Opus answer with no Sol steps; a chore ("Open https://example.com in Chrome and tell me the page title") gets a short bot message, a worker steps line, then the result. `/api/state` shows `sessions.claude` (the manager, same id every turn) and `sessions.codex` (Sol's thread) per bot, and `work` while Sol runs; the event log has `work.started` / `work.ended`.
 
-`bun run e2e:messages <webUrl>` (lab seed) reacts, replies, makes errands react and reply through the fake harness, removes a reaction, wakes the bot with ❓, then screenshots the tapback, emoji grid, reply composer, + menu, jump button and routine note at 1440 and 390, light and dark, into `.verify/messages/`. `SKIP_JOURNEY=1` reruns only the screenshots.
+`bun run e2e:messages <webUrl>` reacts and replies in a fresh lab seed. Errands reacts and replies through the fake harness, and ❓ asks it to explain. The script captures the tapback, emoji grid, reply composer, Add menu with Attach screenshots or files, Jump to latest and inbox's Morning cleanup routine in bot details. It saves screenshots at 1440 and 390 in light and dark to `.verify/messages/`. `SKIP_JOURNEY=1` reruns the screenshots after the chat journey has populated errands.
 
 ## Gotchas
 

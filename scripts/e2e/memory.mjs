@@ -51,25 +51,34 @@ try {
 
       await page.goto(`${base}/b/school`);
       await page.getByRole("button", { name: "school: details", exact: true }).click();
-      const instructions = "Read the live course page before reporting a deadline. Keep each report short.";
-      await page.getByLabel("Instructions", { exact: true }).fill(`${instructions} ${prefix}.`);
+      const instructions = `Read the live course page before reporting a deadline. Verification ${runId}-${prefix}.`;
+      await page.getByLabel("Instructions", { exact: true }).fill(instructions);
       await page.getByRole("button", { name: "Save instructions", exact: true }).click();
       await page.getByRole("status").filter({ hasText: "Saved" }).waitFor();
       assert.equal(await page.locator(".pane textarea.about").count(), 0);
       assert.equal(await page.getByRole("button", { name: "Save instructions", exact: true }).count(), 0);
-      await page.getByRole("button", { name: "Choose skills", exact: true }).waitFor();
+      const addSkills = page.getByRole("button", { name: "Add skills", exact: true, expanded: false });
+      const searchSkills = page.getByRole("searchbox", { name: "Search skills", exact: true });
+      await addSkills.waitFor();
+      assert.equal(await searchSkills.count(), 0);
       await page.locator(".pane").evaluate((element) => {
         element.scrollTop = 0;
       });
       await page.screenshot({ path: join(out, `${prefix}-bot-instructions.png`) });
       const generated = readFileSync(join(readEnv().CHITTI_HOME, "bots", "school", "AGENTS.md"), "utf8");
-      assert.ok(generated.includes(`${instructions} ${prefix}.`));
+      assert.ok(generated.includes(instructions));
+      await addSkills.click();
+      await searchSkills.waitFor();
+      await page.getByRole("button", { name: "Done choosing skills", exact: true, expanded: true }).click();
+      await searchSkills.waitFor({ state: "detached" });
+      await addSkills.waitFor();
       console.log(
         `ok ${prefix}: instructions saved and read back from AGENTS.md; Save hidden once saved, About not in edit, skills picker closed`,
       );
 
-      await page.goto(`${base}/`);
-      await page.getByRole("button", { name: "New bot", exact: true }).first().click();
+      await page.goto(`${base}/today`);
+      if (width === 390) await page.getByRole("button", { name: "Bots", exact: true }).click();
+      await page.getByRole("button", { name: "New bot", exact: true }).click();
       await page.getByRole("combobox", { name: "Template", exact: true }).selectOption("study");
       const name = `memory-${runId}-${n}`;
       await page.getByPlaceholder("money", { exact: true }).fill(name);
