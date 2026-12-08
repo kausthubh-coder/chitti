@@ -72,12 +72,21 @@ test("an assistant session reads back as his and the bot's spoken lines, not a c
       { type: "call.started", botId: "infra", callId: "v1", from: "you", reason: null, assistant: true, at: at(10) },
       { type: "call.answered", botId: "infra", callId: "v1", at: at(10) },
       { type: "call.said", botId: "infra", callId: "v1", role: "you", text: "Is the domain renewed?", at: at(11) },
+      {
+        type: "call.said",
+        botId: "infra",
+        callId: "v1",
+        role: "you",
+        text: "(typed) and DNS?",
+        typed: true,
+        at: at(11),
+      },
       { type: "call.said", botId: "infra", callId: "v1", role: "bot", text: "Yes, for a year.", at: at(11) },
       { type: "call.ended", botId: "infra", callId: "v1", status: "ended", at: at(12) },
     ],
     "infra",
   );
   expect(historyPage(entries, {})).toBe(
-    "[v1-0] 2026-10-20 09:11 Kausthubh: Is the domain renewed?\n[v1-1] 2026-10-20 09:11 You: Yes, for a year.",
+    "[0-v1] 2026-10-20 09:11 Kausthubh: Is the domain renewed?\n[2-v1] 2026-10-20 09:11 You: Yes, for a year.",
   );
 });

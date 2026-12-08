@@ -816,7 +816,10 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       const said = mapCall(s, event.callId, (c) => ({ ...c, lines: [...c.lines, line] }));
       const call = s.items.find((i) => i.id === event.callId);
       if (call?.kind !== "call" || !call.assistant || event.typed) return said;
-      return { ...said, items: [...said.items, spokenItem(call, call.lines.length, line)].slice(-ITEMS_KEPT) };
+      const items = [...said.items, spokenItem(call, call.lines.length, line)];
+      const kept = items.slice(-ITEMS_KEPT);
+      const record = said.items.find((i) => i.id === call.id);
+      return { ...said, items: record && !kept.includes(record) ? [record, ...kept.slice(1)] : kept };
     }
     case "call.did":
       return mapCall(s, event.callId, (c) => ({ ...c, done: [...c.done, event.text] }));

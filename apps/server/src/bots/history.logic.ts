@@ -124,8 +124,8 @@ export function historyEntries(events: readonly (EventBody & { at?: number })[],
         found.answer = e.type === "card.closed" ? displayedAnswer(e.close) : e.answer;
     }
     const said = e.type === "call.said" ? voice.get(e.callId) : undefined;
+    if (e.type === "call.said" && said !== undefined) voice.set(e.callId, said + 1);
     if (e.type === "call.said" && said !== undefined && !e.typed) {
-      voice.set(e.callId, said + 1);
       const item = spokenItem({ id: e.callId, botId }, said, { role: e.role, text: e.text, at: e.at ?? 0 });
       byId.set(item.id, { item, answer: null });
     }

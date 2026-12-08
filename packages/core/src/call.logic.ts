@@ -20,7 +20,7 @@ export function spokenItem(
   index: number,
   line: CallLine,
 ): ChatItemOf<"user"> | ChatItemOf<"bot"> {
-  const said = { id: `${call.id}-${index}`, botId: call.botId, at: line.at, text: line.text, spoken: true as const };
+  const said = { id: `${index}-${call.id}`, botId: call.botId, at: line.at, text: line.text, spoken: true as const };
   return line.role === "you" ? { ...said, kind: "user" } : { ...said, kind: "bot", harness: "codex" };
 }
 

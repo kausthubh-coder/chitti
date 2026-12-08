@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { supersededBy } from "./cards.logic.ts";
 import { activity, firstUnread, handoffLine, placeItems, receipt } from "./chat.logic.ts";
 import type { Bot, Card, ChittiEvent, EventBody } from "./protocol.ts";
-import { applyEvent, emptyState, summarize } from "./state.logic.ts";
+import { applyEvent, emptyState, ITEMS_KEPT, summarize } from "./state.logic.ts";
 
 const bot: Bot = {
   id: "inbox",
@@ -616,8 +616,8 @@ test("what he and the bot say in an assistant session lands as spoken messages; 
   ];
   const voice = replay(session).bots.inbox!;
   expect(voice.items.filter((i) => i.kind !== "call")).toEqual([
-    { kind: "user", id: "v1-0", botId: "inbox", at: 4000, text: "What's seven times eight?", spoken: true },
-    { kind: "bot", id: "v1-1", botId: "inbox", at: 5000, text: "Fifty-six.", harness: "codex", spoken: true },
+    { kind: "user", id: "0-v1", botId: "inbox", at: 4000, text: "What's seven times eight?", spoken: true },
+    { kind: "bot", id: "1-v1", botId: "inbox", at: 5000, text: "Fifty-six.", harness: "codex", spoken: true },
   ]);
   expect(placeItems(voice.items, 10_000).map((p) => [p.first, p.last])).toEqual([
     [false, false],
@@ -629,4 +629,23 @@ test("what he and the bot say in an assistant session lands as spoken messages; 
 
   const call = replay(session.map((e) => (e.type === "call.started" ? { ...e, assistant: undefined } : e))).bots.inbox!;
   expect(call.items.map((i) => i.kind)).toEqual(["call"]);
+});
+
+test("a long assistant session keeps its own record while old messages roll off", () => {
+  const lines: EventBody[] = Array.from({ length: ITEMS_KEPT + 20 }, (_, i) => ({
+    type: "call.said",
+    botId: "inbox",
+    callId: "v1",
+    role: i % 2 ? "bot" : "you",
+    text: `line ${i}`,
+  }));
+  const s = replay([
+    { type: "bot.created", bot },
+    { type: "call.started", botId: "inbox", callId: "v1", from: "you", reason: null, assistant: true },
+    { type: "call.answered", botId: "inbox", callId: "v1" },
+    ...lines,
+  ]).bots.inbox!;
+  expect(s.items).toHaveLength(ITEMS_KEPT);
+  expect(s.items[0]).toMatchObject({ kind: "call", id: "v1", status: "live" });
+  expect(s.items.at(-1)).toMatchObject({ kind: "bot", text: `line ${ITEMS_KEPT + 19}`, spoken: true });
 });
