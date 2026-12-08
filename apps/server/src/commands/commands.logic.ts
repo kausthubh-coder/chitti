@@ -381,6 +381,9 @@ export function decide(
     case "device.remove":
       if (!state.devices[command.deviceId]) throw new Rejected("That device is gone.");
       return [{ type: "device.removed", deviceId: command.deviceId, reason: "removed" }];
+    case "device.approve":
+    case "device.deny":
+      throw new Rejected("Decide this device request from Settings.");
     case "plugin.set":
       return [{ type: "plugin.set", plugin: command.plugin, on: command.on }];
     case "rule.set":

@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync } from "node:fs";
+import type { DeviceRoute } from "@chitti/core/protocol";
 import type { WebAuthnCredential } from "@simplewebauthn/server";
 
 const CODE_MS = 10 * 60_000;
@@ -8,6 +9,7 @@ const ATTEMPTS_PER_CODE = 8;
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const SESSION_MS = SESSION_SECONDS * 1_000;
 const DEVICE_ACTIVITY_MS = 60_000;
+const PAIRING_MS = 120_000;
 const COOKIE = "__Host-chitti_device";
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
@@ -32,6 +34,15 @@ type DeviceRecord = {
   credentialId: string;
   publicKey: Uint8Array<ArrayBuffer>;
   counter: number;
+};
+type PendingPhone = {
+  requestId: string;
+  email: string;
+  name: string;
+  route: DeviceRoute;
+  match: string;
+  expiresAt: number;
+  publicKey: Uint8Array<ArrayBuffer>;
 };
 
 export function openDeviceStore(path: string, rpId: string, now = Date.now) {
@@ -73,11 +84,31 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
       deviceId TEXT NOT NULL,
       rp TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS pending_phones (
+      requestId TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      name TEXT NOT NULL,
+      route TEXT NOT NULL,
+      match TEXT NOT NULL,
+      expiresAt INTEGER NOT NULL,
+      publicKey BLOB NOT NULL
+    );
   `);
+  const columns = (table: string) =>
+    new Set(
+      db
+        .query<{ name: string }, []>(`PRAGMA table_info(${table})`)
+        .all()
+        .map(({ name }) => name),
+    );
+  const deviceColumns = columns("devices");
+  if (!deviceColumns.has("lastRoute")) db.exec("ALTER TABLE devices ADD COLUMN lastRoute TEXT");
+  if (!deviceColumns.has("lastRouteAt")) db.exec("ALTER TABLE devices ADD COLUMN lastRouteAt INTEGER");
+  if (!columns("device_codes").has("purpose")) db.exec("ALTER TABLE device_codes ADD COLUMN purpose TEXT");
 
   const event = db.query("INSERT INTO device_events (at, type, deviceId, rp) VALUES (?, ?, ?, ?)");
-  const codeExpiry = db.query<{ expiresAt: number }, [string, string, number]>(
-    "SELECT expiresAt FROM device_codes WHERE rp = ? AND hash = ? AND expiresAt > ?",
+  const codeExpiry = db.query<{ expiresAt: number }, [string, string, number, DeviceKind]>(
+    "SELECT expiresAt FROM device_codes WHERE rp = ? AND hash = ? AND expiresAt > ? AND (purpose IS NULL OR purpose = ?)",
   );
   const enrollmentAttempts = new Map<string, { count: number; expiresAt: number }>();
   const updateSession = db.query("UPDATE device_sessions SET expiresAt = ? WHERE hash = ?");
@@ -86,6 +117,28 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
   const recordActivity = db.query("UPDATE devices SET lastUsedAt = ? WHERE id = ? AND lastUsedAt <= ?");
   const insertSession = db.query("INSERT INTO device_sessions (hash, deviceId, expiresAt) VALUES (?, ?, ?)");
   const expireSessions = db.query("DELETE FROM device_sessions WHERE expiresAt <= ?");
+  const expirePhones = db.query("DELETE FROM pending_phones WHERE expiresAt <= ?");
+  const deniedPhones = new Map<string, { email: string; expiresAt: number }>();
+  const pendingPhone = db.query<PendingPhone, [string, number]>(
+    "SELECT * FROM pending_phones WHERE requestId = ? AND expiresAt > ?",
+  );
+  const purgePending = (at: number) => {
+    expirePhones.run(at);
+    for (const [id, denial] of deniedPhones) if (denial.expiresAt <= at) deniedPhones.delete(id);
+  };
+  purgePending(now());
+  const pendingTimer = setInterval(() => purgePending(now()), 1_000).unref();
+  const recordRoute = db.query(
+    "UPDATE devices SET lastRoute = ?, lastRouteAt = ? WHERE id = ? AND (? IS NOT lastRoute OR lastRouteAt <= ?)",
+  );
+  const insertDevice = db.query(
+    "INSERT INTO devices (id, rp, email, kind, credentialId, publicKey, counter, name, addedAt, lastUsedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(rp, credentialId) DO NOTHING",
+  );
+
+  function consumeCode(hash: string) {
+    db.query("DELETE FROM device_codes WHERE hash = ?").run(hash);
+    enrollmentAttempts.delete(hash);
+  }
 
   function startSession(id: string, at: number) {
     const token = randomBytes(32).toString("base64url");
@@ -103,36 +156,47 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
     credential: WebAuthnCredential,
     at: number,
   ) {
-    if (!codeExpiry.get(rpId, hash, at)) return null;
+    if (!codeExpiry.get(rpId, hash, at, kind)) return null;
     const id = randomUUID();
-    const { changes } = db
-      .query(
-        "INSERT INTO devices (id, rp, email, kind, credentialId, publicKey, counter, name, addedAt, lastUsedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(rp, credentialId) DO NOTHING",
-      )
-      .run(id, rpId, email, kind, credential.id, credential.publicKey, credential.counter, name, at, at);
+    const { changes } = insertDevice.run(
+      id,
+      rpId,
+      email,
+      kind,
+      credential.id,
+      credential.publicKey,
+      credential.counter,
+      name,
+      at,
+      at,
+    );
     if (!changes) return null;
-    db.query("DELETE FROM device_codes WHERE hash = ?").run(hash);
-    enrollmentAttempts.delete(hash);
+    consumeCode(hash);
     event.run(at, "device.enrolled", id, rpId);
     return id;
   }
 
   return {
     rpId,
-    issueCode: db.transaction(() => {
+    issueCode: db.transaction((purpose?: DeviceKind) => {
       const at = now();
       db.query("DELETE FROM device_codes WHERE expiresAt <= ?").run(at);
       for (const [hash, attempt] of enrollmentAttempts) if (attempt.expiresAt <= at) enrollmentAttempts.delete(hash);
       const chars = Array.from(randomBytes(16), (byte) => ALPHABET[byte & 31]).join("");
       const expiresAt = at + CODE_MS;
-      db.query("INSERT INTO device_codes VALUES (?, ?, ?)").run(digest(chars), rpId, expiresAt);
+      db.query("INSERT INTO device_codes (hash, rp, expiresAt, purpose) VALUES (?, ?, ?, ?)").run(
+        digest(chars),
+        rpId,
+        expiresAt,
+        purpose ?? null,
+      );
       return { code: chars.match(/.{4}/g)!.join("-"), expiresAt };
     }),
-    beginEnrollment(code: string) {
+    beginEnrollment(code: string, kind: DeviceKind = "web") {
       const normalized = code.toUpperCase().replace(/[\s-]/g, "");
       if (normalized.length !== 16) return null;
       const hash = digest(normalized);
-      const record = codeExpiry.get(rpId, hash, now());
+      const record = codeExpiry.get(rpId, hash, now(), kind);
       if (!record) return null;
       const count = enrollmentAttempts.get(hash)?.count ?? 0;
       if (count >= ATTEMPTS_PER_CODE) return { limited: true } as const;
@@ -142,15 +206,25 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
     list(email?: string, currentId?: string) {
       const devices = db
         .query<
-          { id: string; name: string; addedAt: number; lastUsedAt: number; email: string; kind: DeviceKind },
+          {
+            id: string;
+            name: string;
+            addedAt: number;
+            lastUsedAt: number;
+            email: string;
+            kind: DeviceKind;
+            lastRoute: DeviceRoute | null;
+            lastRouteAt: number | null;
+          },
           [string, string | null, string | null]
         >(
-          `SELECT id, name, addedAt, lastUsedAt, email, kind FROM devices
+          `SELECT id, name, addedAt, lastUsedAt, email, kind, lastRoute, lastRouteAt FROM devices
            WHERE rp = ? AND removedAt IS NULL AND (? IS NULL OR email = ?) ORDER BY addedAt DESC, id`,
         )
         .all(rpId, email ?? null, email ?? null);
-      return devices.map(({ email, kind, ...device }) => ({
+      return devices.map(({ email, kind, lastRoute, lastRouteAt, ...device }) => ({
         ...device,
+        ...(lastRoute && lastRouteAt !== null ? { lastRoute, lastRouteAt } : {}),
         current: device.id === currentId,
         route: kind === "android" ? ("android" as const) : email ? ("access" as const) : ("public" as const),
       }));
@@ -185,11 +259,86 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
     enroll: db.transaction((hash: string, email: string, name: string, credential: WebAuthnCredential) => {
       const at = now();
       const id = addDevice(hash, email, name, "web", credential, at);
+      if (id) recordRoute.run("cloudflare", at, id, "cloudflare", at);
       return id && startSession(id, at).token;
     }).immediate,
-    enrollNative: db.transaction((hash: string, email: string, name: string, publicKey: Uint8Array<ArrayBuffer>) =>
-      addDevice(hash, email, name, "android", { publicKey, id: digestPublicKey(publicKey), counter: 0 }, now()),
+    requestNative: db.transaction(
+      (hash: string, email: string, name: string, publicKey: Uint8Array<ArrayBuffer>, route: DeviceRoute) => {
+        const at = now();
+        if (!codeExpiry.get(rpId, hash, at, "android")) return null;
+        if (db.query("SELECT 1 FROM devices WHERE rp = ? AND credentialId = ?").get(rpId, digestPublicKey(publicKey)))
+          return null;
+        const requestId = randomUUID();
+        const expiresAt = at + PAIRING_MS;
+        const matchBytes = createHash("sha256").update(Buffer.from(hash, "hex")).update(publicKey).digest();
+        const match = String(matchBytes.readUInt32BE() % 1_000_000).padStart(6, "0");
+        db.query("INSERT INTO pending_phones VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+          requestId,
+          email,
+          name,
+          route,
+          match,
+          expiresAt,
+          publicKey,
+        );
+        consumeCode(hash);
+        return { requestId, expiresAt, route };
+      },
     ).immediate,
+    requests() {
+      return db
+        .query<Pick<PendingPhone, "requestId" | "name" | "route" | "match" | "expiresAt">, [number]>(
+          "SELECT requestId, name, route, match, expiresAt FROM pending_phones WHERE expiresAt > ? ORDER BY expiresAt, requestId",
+        )
+        .all(now());
+    },
+    pairingStatus(id: string, email: string | null) {
+      const at = now();
+      const request = pendingPhone.get(id, at);
+      if (request && (email === null || request.email === email)) return "pending";
+      if (
+        db
+          .query(
+            "SELECT 1 FROM devices WHERE id = ? AND rp = ? AND kind = 'android' AND removedAt IS NULL AND (? IS NULL OR email = ?)",
+          )
+          .get(id, rpId, email, email)
+      )
+        return "approved";
+      const denial = deniedPhones.get(id);
+      return denial && denial.expiresAt > at && (email === null || denial.email === email) ? "denied" : "expired";
+    },
+    decideNative: db.transaction((id: string, approve: boolean) => {
+      const at = now();
+      const request = pendingPhone.get(id, at);
+      if (!request) {
+        if (!approve) return (deniedPhones.get(id)?.expiresAt ?? 0) > at;
+        return (
+          db
+            .query("SELECT 1 FROM devices WHERE id = ? AND rp = ? AND kind = 'android' AND removedAt IS NULL")
+            .get(id, rpId) !== null
+        );
+      }
+      db.query("DELETE FROM pending_phones WHERE requestId = ?").run(id);
+      if (!approve) {
+        deniedPhones.set(id, { email: request.email, expiresAt: request.expiresAt + PAIRING_MS });
+        return true;
+      }
+      const { email, name, publicKey } = request;
+      const { changes } = insertDevice.run(
+        id,
+        rpId,
+        email,
+        "android",
+        digestPublicKey(publicKey),
+        publicKey,
+        0,
+        name,
+        at,
+        at,
+      );
+      if (changes) event.run(at, "device.enrolled", id, rpId);
+      return changes > 0;
+    }).immediate,
     nativeKey(id: string, email: string | null) {
       return (
         db
@@ -199,10 +348,11 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
           .get(id, rpId, email, email)?.publicKey ?? null
       );
     },
-    signInNative: db.transaction((id: string) => {
+    signInNative: db.transaction((id: string, route?: DeviceRoute) => {
       const at = now();
       db.query("DELETE FROM device_sessions WHERE deviceId = ?").run(id);
       updateLastUsed.run(at, id);
+      if (route) recordRoute.run(route, at, id, route, at);
       return startSession(id, at);
     }).immediate,
     signIn: db.transaction((device: DeviceRecord, newCounter: number) => {
@@ -215,7 +365,7 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
       return changes ? startSession(device.id, at).token : null;
     }).immediate,
     session: db.transaction(
-      (cookie: string, nativeToken: string | null, email: string | null, trackActivity = true) => {
+      (cookie: string, nativeToken: string | null, email: string | null, trackActivity = true, route?: DeviceRoute) => {
         const kind: DeviceKind = nativeToken === null ? "web" : "android";
         const token = nativeToken ?? /(?:^|;\s*)__Host-chitti_device=([A-Za-z0-9_-]{43})(?:;|$)/.exec(cookie)?.[1];
         if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return missing;
@@ -235,8 +385,11 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
         if (session.expiresAt <= at) return missing;
         const expiresAt = at + SESSION_MS;
         updateSession.run(expiresAt, hash);
+        const routeChanged =
+          route && recordRoute.run(route, at, session.deviceId, route, at - DEVICE_ACTIVITY_MS).changes > 0;
         const activityChanged =
-          trackActivity && recordActivity.run(at, session.deviceId, at - DEVICE_ACTIVITY_MS).changes > 0;
+          (trackActivity && recordActivity.run(at, session.deviceId, at - DEVICE_ACTIVITY_MS).changes > 0) ||
+          (trackActivity && routeChanged === true);
         return {
           activityChanged,
           deviceId: session.deviceId,
@@ -266,7 +419,10 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
       if (removed) event.run(at, "device.removed", id, rpId);
       return removed;
     }).immediate,
-    close: () => db.close(),
+    close() {
+      clearInterval(pendingTimer);
+      db.close();
+    },
   };
 }
 

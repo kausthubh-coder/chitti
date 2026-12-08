@@ -24,7 +24,17 @@ Each folder has the TLA+ model and config, `view.ts` (the chart's labels), and t
 
 The bot model counts every message and report: when it is made, when the manager hears it, while it waits, and when Stop drops it. Its 755,794 states are too many to draw, so `BotAtWork-chart.cfg` draws the chart with a TLC `VIEW` that merges states differing only in those counts. That run explores fewer states than the full one, so it is for drawing only and checks no rules. `BotAtWork.cfg` checks all of them.
 
-The reconnect model leaves out multiple cards and bots, streaming text, captions and reconnect timers. `NoticeOutbox` checks the phone's silent notice sync after chat catch-up.
+The reconnect model leaves out multiple cards and bots, streaming text, captions and reconnect timers. A route change in `client.changeConnection()` follows the same socket drop and hello path with the current cursor. `NoticeOutbox` checks the phone's silent notice sync after chat catch-up.
+
+[`DevicePairing`](pairing/DevicePairing.tla) checks a code as it becomes a pending request, then expires, is denied, or unlocks signed sign-in. TLC checks 10 states. `requestNative()` and `decideNative()` in `devices/deviceStore.ts` make the SQLite changes atomically. `nativeDeviceAuth.ts` can issue a challenge or session only after the key moves into the trusted table. The model follows one Android code and one phone. It leaves out cryptography, ingress authentication, polling and rate limits. The HTTP tests cover the pending access boundary, trusted approval, code reuse, denial, and expiry.
+
+| Rule | Edit in a scratch copy of `DevicePairing.tla` |
+| --- | --- |
+| CodeWorksOnce | Let `Redeem` run again while pending. |
+| OnlyApprovedPhonesSignIn | Let `SignIn` run while pending. |
+| PendingHasNoTrustedKey | Set `keyStored` during `Redeem`. |
+| ClosedRequestHasNoTrustedKey | Set `keyStored` during `Deny`. |
+| ExpiredRequestNotApproved | Let `Approve` run after `Expire`. |
 
 The signals model leaves out several bots and routines (each bot has its own pending list, so they don't interact), Gmail paging (a check reads every page before it moves the cursor; a test covers it), matching on the full text before Chitti clips and hides it (a test covers it), the 20-second batch window as a time (the timer stands for it), Gmail errors (a failed check doesn't move the cursor, so the next one sees the same mail), pausing or removing a routine (drops its waiting signals on purpose), and a take-over after the harness took a call (the resumed session has it). It treats taking the signals and sending them to the model as one step, because `text()` and the harness call run in the same synchronous stretch, and it allows only one failed model call (a failure on every try puts the signals back but keeps the run counted, so the hourly cap bounds them; a test covers it). The bug paths are replayed as tests in `apps/server/src/signals/signals.test.ts` and `signalTurn.test.ts` (the runner's retries and waits), named after their rules.
 

@@ -1,10 +1,11 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, setSystemTime, test } from "bun:test";
-import { generateKeyPairSync, randomBytes, sign as signChallenge } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, sign as signChallenge } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { NativeDevicePairing, NativeDevicePairingStatus, WebDevices } from "@chitti/core/protocol";
 import { customFetch, exportJWK, generateKeyPair, type JWK, type JWTPayload, SignJWT } from "jose";
 import { type AppOptions, createChitti } from "../app.ts";
 import type { Executor } from "../connections/executor.ts";
@@ -205,10 +206,12 @@ async function boot({
   useAccess = true,
   privateWhoIs = trustLocal,
   integrations,
+  hostName,
 }: {
   useAccess?: boolean;
   privateWhoIs?: WhoIs;
   integrations?: Pick<AppOptions, "executor" | "kriyan">;
+  hostName?: string;
 } = {}) {
   const key = await first;
   const { whoIs } = keysServer(key.jwk);
@@ -220,6 +223,7 @@ async function boot({
   const server = startHttp({
     port: 0,
     host: "127.0.0.1",
+    hostName,
     webDist: join(home, "web"),
     version: "test",
     chitti,
@@ -244,8 +248,8 @@ async function boot({
       headers: { "x-chitti": "1", "content-type": "application/json", ...headers },
       body: JSON.stringify(data),
     });
-  const issue = async () => {
-    const response = await write("/api/devices");
+  const issue = async (purpose?: "android") => {
+    const response = await write("/api/devices", { purpose });
     expect(response.status).toBe(201);
     expect(response.headers.get("cache-control")).toBe("no-store");
     return (await response.json()) as { code: string; expiresAt: number; url: string };
@@ -558,7 +562,16 @@ test("only one enrollment can redeem a code, including concurrent verifications"
   const name = results[0]!.ok ? "My phone" : "Second phone";
   expect(canEnroll).toBe(true);
   expect(devices).toEqual([
-    { id: devices[0].id, name, route: "public", addedAt: now, lastUsedAt: now, current: false },
+    {
+      id: devices[0].id,
+      name,
+      route: "public",
+      addedAt: now,
+      lastUsedAt: now,
+      lastRoute: "cloudflare",
+      lastRouteAt: now,
+      current: false,
+    },
   ]);
 });
 
@@ -688,7 +701,7 @@ test("invalid enrollment attempts are limited by the Worker IP", async () => {
 });
 
 async function nativeFixture() {
-  const app = await boot({ useAccess: false });
+  const app = await boot({ useAccess: false, privateWhoIs: trustTailnet, hostName: "Pairing test Mac" });
   const headers = { "x-chitti-public-origin": origin, "content-type": "application/json" };
   const post = (path: string, body: unknown, extraHeaders = {}) =>
     app.request(`/api/devices/native/${path}`, {
@@ -700,18 +713,32 @@ async function nativeFixture() {
   const publicKey = key.publicKey.export({ format: "der", type: "spki" }).toString("base64");
   const prove = (challenge: string) =>
     signChallenge("sha256", Buffer.from(challenge, "base64"), key.privateKey).toString("base64");
-  const enroll = async (code: string) => {
-    const response = await post("enrol", { code, name: "My Pixel", publicKey });
+  const redeem = async (code: string, key = publicKey) => {
+    const response = await post("enrol", { code, name: "My Pixel", publicKey: key });
     expect(response.status).toBe(200);
     expect(response.headers.get("set-cookie")).toBeNull();
-    return (await response.json()) as { deviceId: string };
+    const body = await response.json();
+    expect(body).not.toHaveProperty("match");
+    return NativeDevicePairing.parse(body);
+  };
+  const decide = async (requestId: string, type: "device.approve" | "device.deny", headers?: Record<string, string>) =>
+    app.write("/api/commands", { commandId: crypto.randomUUID(), command: { type, requestId } }, headers);
+  const enroll = async (code: string) => {
+    const request = await redeem(code);
+    expect(await (await decide(request.requestId, "device.approve")).json()).toMatchObject({ ok: true });
+    return request;
+  };
+  const status = async (requestId: string) => {
+    const response = await app.request(`/api/devices/native/pending/${requestId}`, { headers });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    return NativeDevicePairingStatus.parse(await response.json()).status;
   };
   const challenge = async (deviceId: string) => {
     const response = await post("challenge", { deviceId });
     expect(response.status).toBe(200);
     return (await response.json()) as { challenge: string; expiresAt: number };
   };
-  return { ...app, headers, post, publicKey, prove, enroll, challenge };
+  return { ...app, headers, post, publicKey, prove, redeem, decide, enroll, challenge, status };
 }
 
 async function nativeError(response: Response, error: string) {
@@ -801,6 +828,105 @@ test("native enrollment validates the P-256 SPKI and consumes the shared enrollm
     await native.post("enrol", { code: expired, name: "My Pixel", publicKey: native.publicKey }),
     "code_invalid",
   );
+});
+
+test("a pending phone is refused on sign-in, HTTP, commands and sockets until a trusted session approves it", async () => {
+  const app = await nativeFixture();
+  const issued = await app.issue("android");
+  expect((await app.registration(issued.code)).status).toBe(401);
+  const request = await app.redeem(issued.code);
+  const { requestId, deviceId } = request;
+  expect(request).toMatchObject({
+    host: "Pairing test Mac",
+    route: "cloudflare",
+    status: "pending",
+    requestId: deviceId,
+  });
+  expect(await app.status(requestId)).toBe("pending");
+  const listed = WebDevices.parse(await (await app.settings()).json());
+  expect(listed.devices).toEqual([]);
+  expect(listed.deviceRequests).toEqual([
+    {
+      requestId,
+      route: "cloudflare",
+      name: "My Pixel",
+      match: expect.stringMatching(/^\d{6}$/),
+      expiresAt: request.expiresAt,
+    },
+  ]);
+  await nativeError(await app.post("challenge", { deviceId }), "device_pending");
+  const proof = randomBytes(32).toString("base64");
+  await nativeError(
+    await app.post("session", { deviceId, challenge: proof, signature: app.prove(proof) }),
+    "device_pending",
+  );
+  const headers = { ...app.headers, "x-chitti-device": deviceId };
+  for (const path of ["/api/state", "/api/devices", "/api/device-connection", "/api/phone/requests"])
+    expect((await app.request(path, { headers })).status).toBe(401);
+  expect((await app.decide(requestId, "device.approve", headers)).status).toBe(401);
+  for (const path of ["/ws", "/browser/infra", "/vnc"])
+    expect(await upgrade(Number(app.server.url.port), path, { ...headers, host: publicHost })).toBe(
+      "HTTP/1.1 401 Unauthorized",
+    );
+  const publicBrowser = await app.publicHeaders();
+  expect(
+    WebDevices.parse(await (await app.request("/api/devices", { headers: publicBrowser })).json()).deviceRequests,
+  ).toBeUndefined();
+  expect(await (await app.decide(requestId, "device.approve", publicBrowser)).json()).toMatchObject({ ok: false });
+  expect(await app.status(requestId)).toBe("pending");
+
+  expect(await (await app.decide(requestId, "device.approve")).json()).toMatchObject({ ok: true });
+  expect(await app.status(requestId)).toBe("approved");
+  expect(WebDevices.parse(await (await app.settings()).json()).deviceRequests).toBeUndefined();
+  const { challenge } = await app.challenge(deviceId);
+  const auth = await app.post("session", { deviceId, challenge, signature: app.prove(challenge) });
+  expect(auth.status).toBe(200);
+  const { token } = await auth.json();
+  const state = await app.request("/api/state", { headers: { ...app.headers, "x-chitti-device": token } });
+  expect(state.status).toBe(200);
+  expect(await state.json()).toMatchObject({ hostName: "Pairing test Mac" });
+  const listRoute = async () =>
+    WebDevices.parse(await (await app.settings()).json()).devices.find(({ id }) => id === deviceId);
+  expect(await listRoute()).toMatchObject({ lastRoute: "cloudflare", lastRouteAt: expect.any(Number) });
+  const direct = await app.request("/api/device-connection", { headers: { "x-chitti-device": token } });
+  expect(await direct.json()).toEqual({ host: "Pairing test Mac", route: "tailscale" });
+  expect(await listRoute()).toMatchObject({ lastRoute: "tailscale", lastRouteAt: expect.any(Number) });
+});
+
+for (const final of ["denied", "expired"] as const) {
+  test(`a phone whose request is ${final} disappears, cannot sign in and cannot reuse the code`, async () => {
+    const app = await nativeFixture();
+    const { code } = await app.issue("android");
+    const request = await app.redeem(code);
+    if (final === "denied")
+      expect(await (await app.decide(request.requestId, "device.deny")).json()).toMatchObject({ ok: true });
+    else setSystemTime(new Date(request.expiresAt));
+    expect(await app.status(request.requestId)).toBe(final);
+    expect(await (await app.decide(request.requestId, "device.approve")).json()).toMatchObject({ ok: false });
+    expect(WebDevices.parse(await (await app.settings()).json())).toMatchObject({ devices: [] });
+    expect(WebDevices.parse(await (await app.settings()).json()).deviceRequests).toBeUndefined();
+    await nativeError(await app.post("challenge", { deviceId: request.deviceId }), "device_removed");
+    await nativeError(await app.post("enrol", { code, name: "My Pixel", publicKey: app.publicKey }), "code_invalid");
+  });
+}
+
+test("the approval number matches Android's P-256 fixture", async () => {
+  const app = await nativeFixture();
+  const code = "0123-4567-89ab-cdef";
+  const hash = createHash("sha256").update("0123456789ABCDEF").digest("hex");
+  using db = new Database(app.path);
+  db.run("INSERT INTO device_codes (hash, rp, expiresAt, purpose) VALUES (?, ?, ?, 'android')", [
+    hash,
+    publicHost,
+    Date.now() + 60_000,
+  ]);
+  const spki =
+    "3059301306072a8648ce3d020106082a8648ce3d03010703420004" +
+    "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296" +
+    "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5";
+  const { requestId } = await app.redeem(code, Buffer.from(spki, "hex").toString("base64"));
+  const requests = WebDevices.parse(await (await app.settings()).json()).deviceRequests;
+  expect(requests?.map(({ requestId, match }) => ({ requestId, match }))).toEqual([{ requestId, match: "912751" }]);
 });
 
 test("native sign-in rejects wrong, expired and spent challenges and bad signatures", async () => {
@@ -1386,6 +1512,8 @@ test("unrelated public traffic cannot stop a trusted session from issuing and re
     { "x-chitti-client-ip": ip },
   );
   expect(response.status).toBe(200);
+  const { requestId } = NativeDevicePairing.parse(await response.json());
+  expect(await (await app.decide(requestId, "device.approve")).json()).toMatchObject({ ok: true });
   const listed = (await (await app.settings()).json()).devices as { name: string }[];
   expect(listed.map((device) => device.name).sort()).toEqual(["Browser", "Pixel"]);
 });

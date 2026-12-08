@@ -24,7 +24,7 @@ import { ConnectToChitti } from "../features/devices/ConnectToChitti";
 import { setupNotifications } from "../features/notifications/notifications";
 import { useScreenPip } from "../features/screen/useScreenPip";
 import { feel } from "../lib/haptics";
-import { getServer, needsDeviceLogin, serverChosen, useClient } from "../lib/store";
+import { needsDeviceLogin, useClient, useMacRoute } from "../lib/store";
 import { GlassContext, type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -32,16 +32,17 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 function Shell() {
   const { c, dark } = useTheme();
   const client = useClient();
+  const { server } = useMacRoute();
   const pip = useScreenPip();
   const needsLogin = needsDeviceLogin();
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(c.bg).catch(() => {});
   }, [c.bg]);
   useEffect(() => {
-    if (!serverChosen() || needsLogin) return;
+    if (!server || needsLogin) return;
     const setup = new AbortController();
     let off: (() => void) | undefined;
-    setupNotifications(client, getServer(), setup.signal).then((cleanup) => {
+    setupNotifications(client, server, setup.signal).then((cleanup) => {
       if (setup.signal.aborted) cleanup?.();
       else off = cleanup;
     });
@@ -49,7 +50,7 @@ function Shell() {
       setup.abort();
       off?.();
     };
-  }, [client, needsLogin]);
+  }, [client, needsLogin, server]);
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       feel.toggle();

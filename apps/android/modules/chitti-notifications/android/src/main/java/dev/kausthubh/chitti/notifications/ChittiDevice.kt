@@ -106,7 +106,11 @@ object ChittiDevice {
     if (!storage(context).edit().putString(alias(server), value).commit()) throw IOException("Couldn't save device")
   }
 
-  fun deviceId(context: Context, server: String): String? = read(context, server)?.getString("deviceId")
+  fun deviceId(context: Context, server: String): String? =
+    read(context, server)?.takeUnless { it.optString("status") == "pending" }?.getString("deviceId")
+
+  fun pairing(context: Context, server: String): String? =
+    read(context, server)?.takeIf { it.optString("status") == "pending" }?.toString()
 
   private fun removedFlag(server: String) = "removed-" + alias(server)
 
@@ -114,6 +118,7 @@ object ChittiDevice {
 
   fun enrol(context: Context, server: String, code: String, name: String): String = synchronized(lock) {
     if (deviceId(context, server) != null && keys().containsAlias(alias(server))) return@synchronized "connected"
+    if (pairing(context, server) != null) return@synchronized "pending"
     val publicKey = try {
       keys().deleteEntry(alias(server))
       createKey(server)
@@ -122,17 +127,46 @@ object ChittiDevice {
       return@synchronized "no-key"
     }
     val body = JSONObject().put("code", code).put("name", name).put("publicKey", publicKey)
-    val (status, result) = authPost(server, "/enrol", body)
+    val (status, result) = authRequest(server, "/enrol", body)
     if (status == 429) return@synchronized "limited"
     if (status == 400 || (status == 401 && result.optString("error") == "code_invalid")) return@synchronized "invalid"
     if (status !in 200..299) throw IOException("Couldn't connect the device (HTTP $status)")
+    if (result.optString("status") == "pending") {
+      val match = pairingNumber(code, decode(publicKey))
+      write(context, server, result.put("match", match))
+      return@synchronized "pending"
+    }
     write(context, server, JSONObject().put("deviceId", result.getString("deviceId")))
     storage(context).edit().remove(removedFlag(server)).commit()
     "connected"
   }
 
+  fun pollPairing(context: Context, server: String): String = synchronized(lock) {
+    val stored = read(context, server) ?: return@synchronized "expired"
+    if (stored.optString("status") != "pending") return@synchronized "connected"
+    val id = stored.getString("requestId")
+    require(id.matches(Regex("[a-f0-9-]{36}")))
+    val (status, result) = authRequest(server, "/pending/$id", null)
+    if (status == 429) return@synchronized "pending"
+    if (status !in 200..299) throw IOException("Couldn't check device approval (HTTP $status)")
+    when (result.getString("status")) {
+      "approved" -> {
+        write(context, server, JSONObject().put("deviceId", stored.getString("deviceId")))
+        storage(context).edit().remove(removedFlag(server)).commit()
+        "connected"
+      }
+      "denied", "expired" -> {
+        storage(context).edit().remove(alias(server)).commit()
+        result.getString("status")
+      }
+      "pending" -> "pending"
+      else -> throw IOException("Couldn't read device approval")
+    }
+  }
+
   fun session(context: Context, enrollmentServer: String, rejected: String?, server: String): String? = synchronized(lock) {
     val stored = read(context, enrollmentServer) ?: return@synchronized null
+    if (stored.optString("status") == "pending") return@synchronized null
     val token = stored.optString("token")
     if (token.isNotEmpty() && token != rejected && stored.optLong("expiresAt") > System.currentTimeMillis() + 15_000)
       return@synchronized token
@@ -147,7 +181,7 @@ object ChittiDevice {
   }
 
   private fun renew(context: Context, enrollmentServer: String, server: String, path: String, body: JSONObject): JSONObject? {
-    val (status, reply) = authPost(server, path, body, if (server != enrollmentServer) "renew" else null)
+    val (status, reply) = authRequest(server, path, body, if (server != enrollmentServer) "renew" else null)
     if (status in 200..299) return reply
     if (status == 401 && reply.optString("error") == "device_removed") {
       if (!storage(context).edit().remove(alias(enrollmentServer)).putBoolean(removedFlag(enrollmentServer), true).commit())
@@ -158,12 +192,12 @@ object ChittiDevice {
     throw IOException("Couldn't renew the device session (HTTP $status)")
   }
 
-  private fun authPost(server: String, path: String, body: JSONObject, marker: String? = null): Pair<Int, JSONObject> {
+  private fun authRequest(server: String, path: String, body: JSONObject?, marker: String? = null): Pair<Int, JSONObject> {
     val origin = URI(server)
     require(origin.scheme == "https" && origin.host != null && origin.rawAuthority == origin.host +
       (if (origin.port == -1) "" else ":${origin.port}") && origin.rawPath.isEmpty() && origin.rawQuery == null &&
       origin.rawFragment == null)
-    val connection = request("$server/api/devices/native$path", "POST", body.toString().toByteArray(), 10_000, 10_000,
+    val connection = request("$server/api/devices/native$path", if (body == null) "GET" else "POST", body?.toString()?.toByteArray(), 10_000, 10_000,
       mapOf("content-type" to "application/json"), marker)
     return try {
       val status = connection.responseCode
