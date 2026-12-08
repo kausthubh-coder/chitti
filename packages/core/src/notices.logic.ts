@@ -28,7 +28,7 @@ export function latestNotices(state: AppState, ledgerId: string): NoticesMessage
           op: "show",
           kind: "alert",
           loud: false,
-          data: alertData(alertFor(state, botId, card)!),
+          data: alertData(alertFor(state, botId, card)!, card.card),
         }),
       ),
       { key: "live", seq: state.seq, op: "update", kind: "live", loud: false, data: liveData(state) },
@@ -90,16 +90,18 @@ export function durableNotices(event: ChittiEvent, state: AppState, watching: Wa
 
 export function reminderNotice(state: AppState, itemId: string, watching: Watching, now: number): Notice | null {
   const card = state.cards[itemId];
-  if (card?.status !== "open" || watching(card.botId)) return null;
+  if (card?.status !== "open") return null;
   const alert = alertFor(state, card.botId, card);
   if (!alert) return null;
+  const data = alertData(alert, card.card);
+  if (data.urgent !== "true" && watching(card.botId)) return null;
   return {
     key: `reminder:${itemId}`,
     seq: card.postedSeq,
     op: "show",
     kind: "alert",
     loud: true,
-    data: { ...alertData(alert), updated_at: String(now) },
+    data: { ...data, updated_at: String(now) },
   };
 }
 
@@ -117,11 +119,14 @@ export function notices(
     const after = attentionOf(next);
     for (const entry of after) {
       const old = before.get(entry.key);
-      if (!old && watching(entry.botId)) continue;
       if (old && prev.bots[entry.botId]?.bot === next.bots[entry.botId]?.bot && old.card.card === entry.card.card)
         continue;
-      const data = alertData(alertFor(next, entry.botId, entry.card)!);
-      if (old && JSON.stringify(alertData(alertFor(prev, old.botId, old.card)!)) === JSON.stringify(data)) continue;
+      const data = alertData(alertFor(next, entry.botId, entry.card)!, entry.card.card);
+      if (
+        old &&
+        JSON.stringify(alertData(alertFor(prev, old.botId, old.card)!, old.card.card)) === JSON.stringify(data)
+      )
+        continue;
       result.push({
         key: entry.key,
         seq: event.seq,
@@ -155,7 +160,7 @@ export function notices(
         data: { ...live, ...stamp },
       });
   }
-  if (finished && !watching(finished.botId))
+  if (finished)
     result.push({
       key: `message:${finished.botId}`,
       seq: finished.seq,

@@ -41,6 +41,7 @@ run handoff Handoff.tla Handoff.cfg view.ts
 run reconnect Reconnect.tla Reconnect.cfg view.ts
 run away-push AwayPush.tla AwayPush.cfg view.ts
 run notice NoticeOutbox.tla NoticeOutbox.cfg view.ts
+run notice NoticeGrace.tla NoticeGrace.cfg ""
 run notice FailedRunNotice.tla FailedRunNotice.cfg ""
 run notice CardReminder.tla CardReminder.cfg ""
 run notice AccountReconnect.tla AccountReconnect.cfg ""

@@ -47,6 +47,7 @@ function pushRig(now: () => number = Date.now) {
     },
     () => {},
     presence,
+    1,
   );
   const messages = () => sent.filter((d) => d.chitti_kind === "message");
   const alerts = () => sent.filter((d) => d.chitti_kind === "alert").map((d) => d.item_id);
@@ -140,7 +141,7 @@ test("OneBuzzPerTurn: a turn that leaves a card waiting on him buzzes once, for 
   rig.done();
 });
 
-test("a webhook setup card sends its own alert to the registered phones", () => {
+test("a webhook setup card sends its own alert to the registered phones", async () => {
   const rig = pushRig();
   onTestFinished(rig.done);
   rig.log.append({
@@ -163,6 +164,7 @@ test("a webhook setup card sends its own alert to the registered phones", () => 
       },
     },
   });
+  await Bun.sleep(10);
   expect(rig.alerts()).toEqual(["setup", "setup"]);
 });
 
@@ -279,6 +281,7 @@ test("NoBuzzWhileWatching: no buzz while any app has that bot's chat on screen; 
   rig.turn("t1");
   rig.said("m1", "Done.");
   rig.ended("t1");
+  await Bun.sleep(10);
   rig.presence.set(web, null);
   rig.turn("t2");
   rig.said("m2", "Done again.");
@@ -300,6 +303,7 @@ test("StaleWatchExpires: a laptop that sleeps with the chat open stops hiding fi
   rig.turn("t1");
   rig.said("m1", "Done.");
   rig.ended("t1");
+  await Bun.sleep(10);
   rig.presence.set(phone, null);
   clock += 2_000;
   rig.turn("t2");
@@ -372,6 +376,7 @@ test("NoRepeatAfterRestart: a restart never buzzes again for an old message; the
     },
     () => {},
     chitti.presence,
+    1,
   );
   const deadline = Date.now() + 5_000;
   while (chitti.log.state().bots.inbox!.turn && Date.now() < deadline) await Bun.sleep(20);
@@ -526,17 +531,24 @@ test("a card closing for any reason takes its alert off his phone; a browser til
     device: { id: "android-1234", name: "Pixel", platform: "android", pushToken: "tok", at: 0 },
   });
   const sent: Record<string, string>[] = [];
-  const push = startPush(log, {
-    project: "test",
-    send: async (_token, data) => {
-      sent.push(data);
-      return "sent";
+  const push = startPush(
+    log,
+    {
+      project: "test",
+      send: async (_token, data) => {
+        sent.push(data);
+        return "sent";
+      },
     },
-  });
+    undefined,
+    undefined,
+    1,
+  );
   const card = (id: string, card: Card) =>
     log.append({ type: "item.added", item: { kind: "card", id, botId: "school", at: 1, card, answer: null } });
   card("b1", { type: "blocked", reason: "Type your Cengage password.", screen: "tab", target: null });
   card("w1", { type: "watch", screen: "tab", target: null, note: "Browsing in its own Chrome" });
+  await Bun.sleep(10);
   log.append({ type: "card.answered", botId: "school", itemId: "b1", answer: { type: "dismissed" } });
   log.append({ type: "card.answered", botId: "school", itemId: "w1", answer: { type: "dismissed" } });
   await Bun.sleep(10);

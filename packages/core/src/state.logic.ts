@@ -61,6 +61,8 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
   if (event.seq <= state.seq) return state;
   const next = { ...state, seq: event.seq };
   switch (event.type) {
+    case "notice.resolved":
+      return next;
     case "fact.added":
       return {
         ...next,
