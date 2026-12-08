@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCards } from "../cards/cards.ts";
+import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { createLeases } from "../leases/leases.ts";
 import { chittiChrome } from "./chittiChrome.ts";
@@ -54,6 +55,11 @@ const chrome = chittiChrome({
 });
 const passkeys = passkeyStore(join(dir, "passkeys.enc"), async () => Buffer.alloc(32, 7));
 const log = openEventLog(join(dir, "events.sqlite"));
+log.append(
+  ...decide(log.state(), { type: "bot.create", id: "school", about: "", apps: [] }, Date.now(), () =>
+    crypto.randomUUID(),
+  ),
+);
 const {
   tools: [signIn],
 } = loginTools({

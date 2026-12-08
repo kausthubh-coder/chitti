@@ -8,14 +8,16 @@ import { signedInSites } from "./sessions.logic.ts";
 const site = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
-  fetch: () =>
-    new Response("<h1>signed in</h1>", {
+  fetch: (request) => {
+    if (new URL(request.url).pathname !== "/sign-in") return new Response(null, { status: 404 });
+    return new Response("<h1>signed in</h1>", {
       headers: [
         ["content-type", "text/html"],
         ["set-cookie", "app_session=e2e; HttpOnly; Path=/; Max-Age=864000"],
         ["set-cookie", "theme=dark; Path=/; Max-Age=864000"],
       ],
-    }),
+    });
+  },
 });
 const home = mkdtempSync(join(tmpdir(), "chitti-sessions-"));
 const browsers = createBrowsers({ home, headless: true });
@@ -26,7 +28,8 @@ const check = (ok: boolean, what: string) => {
 };
 
 const chrome = await browsers.chromeFor("school");
-await chrome.open(`http://localhost:${site.port}/`);
+const signIn = `http://localhost:${site.port}/sign-in`;
+await chrome.open(signIn);
 let names: string[] = [];
 for (let i = 0; i < 40 && !names.includes("app_session"); i++) {
   await Bun.sleep(100);
@@ -42,7 +45,7 @@ check(removed === 2, `Sign out removed both localhost cookies (${removed})`);
 const after = (await browsers.cookies("school")).map((c) => c.name);
 check(!after.includes("app_session") && !after.includes("theme"), `no localhost cookies left (${after})`);
 
-await chrome.open(`http://localhost:${site.port}/`);
+await chrome.open(signIn);
 await Bun.sleep(800);
 await browsers.close();
 const saved = signedInSites(savedCookies(join(home, "browsers", "school")), Date.now());

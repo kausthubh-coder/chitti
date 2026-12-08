@@ -144,8 +144,9 @@ for (const theme of ["light", "dark"])
     await shot(page, `${name}-reply-composer`);
     await page.getByRole("button", { name: "Cancel reply" }).click();
     await page.getByRole("button", { name: "Add", exact: true }).click();
-    await page.locator(".plusmenu").waitFor();
-    const width = await page.locator(".plusmenu").evaluate((el) => el.getBoundingClientRect().width);
+    const attach = page.getByRole("button", { name: /^Attach screenshots or files/ });
+    await attach.waitFor();
+    const width = await page.locator(".mpanel", { has: attach }).evaluate((el) => el.getBoundingClientRect().width);
     step(`${name}: + menu is ${Math.round(width)}px wide`);
     await shot(page, `${name}-plus-menu`);
     await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -156,8 +157,11 @@ for (const theme of ["light", "dark"])
     await page.getByRole("button", { name: "Jump to latest" }).waitFor({ state: "detached" });
     step(`${name}: long chat shows Jump to latest when scrolled up, and it scrolls back down`);
     await page.goto(`${base}/b/inbox`);
-    await page.locator(".note", { hasText: 'New routine "Morning cleanup"' }).waitFor();
-    await shot(page, `${name}-routine-note`);
+    await page.getByRole("button", { name: "inbox: details", exact: true }).click();
+    const routine = page.getByRole("button", { name: /^Morning cleanup\b/ });
+    await routine.scrollIntoViewIfNeeded();
+    await routine.waitFor();
+    await shot(page, `${name}-routine`);
     await ctx.close();
   }
 await browser.close();
