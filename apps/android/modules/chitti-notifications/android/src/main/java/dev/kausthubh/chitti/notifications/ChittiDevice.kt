@@ -164,6 +164,14 @@ object ChittiDevice {
     }
   }
 
+  fun cancelPairing(context: Context, server: String) = synchronized(lock) {
+    val stored = read(context, server)?.takeIf { it.optString("status") == "pending" } ?: return@synchronized
+    val id = stored.getString("requestId")
+    require(id.matches(Regex("[a-f0-9-]{36}")))
+    runCatching { authRequest(server, "/pending/$id", null, method = "DELETE") }
+    storage(context).edit().remove(alias(server)).commit()
+  }
+
   fun session(context: Context, enrollmentServer: String, rejected: String?, server: String): String? = synchronized(lock) {
     val stored = read(context, enrollmentServer) ?: return@synchronized null
     if (stored.optString("status") == "pending") return@synchronized null
@@ -192,12 +200,14 @@ object ChittiDevice {
     throw IOException("Couldn't renew the device session (HTTP $status)")
   }
 
-  private fun authRequest(server: String, path: String, body: JSONObject?, marker: String? = null): Pair<Int, JSONObject> {
+  private fun authRequest(
+    server: String, path: String, body: JSONObject?, marker: String? = null, method: String = if (body == null) "GET" else "POST",
+  ): Pair<Int, JSONObject> {
     val origin = URI(server)
     require(origin.scheme == "https" && origin.host != null && origin.rawAuthority == origin.host +
       (if (origin.port == -1) "" else ":${origin.port}") && origin.rawPath.isEmpty() && origin.rawQuery == null &&
       origin.rawFragment == null)
-    val connection = request("$server/api/devices/native$path", if (body == null) "GET" else "POST", body?.toString()?.toByteArray(), 10_000, 10_000,
+    val connection = request("$server/api/devices/native$path", method, body?.toString()?.toByteArray(), 10_000, 10_000,
       mapOf("content-type" to "application/json"), marker)
     return try {
       val status = connection.responseCode

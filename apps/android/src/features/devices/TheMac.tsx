@@ -1,45 +1,32 @@
-import type { ConnectionStatus } from "@chitti/core/client";
+import { phoneDevice } from "@chitti/core/phone.logic";
 import Constants from "expo-constants";
-import { ChevronDown, Globe, type LucideIcon, Network, Smartphone, SquarePen } from "lucide-react-native";
+import { ArrowRightLeft, ChevronDown, Globe, Network, Smartphone, SquarePen } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
-import { Pressable, Switch, TextInput, View } from "react-native";
+import { Pressable, TextInput, View } from "react-native";
 import appConfig from "../../../app.json";
 import { feel } from "../../lib/haptics";
 import { getServer, needsCodeFor, setAutomaticRoute, switchServer, useChitti, useMacRoute } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
+import { GlassSwitch } from "../../ui/Glass";
 import { Button, Divider, Panel, Section, T } from "../../ui/kit";
-import { hostOf, type MacRoute, macRoute } from "./connect.logic";
+import { notificationDeviceId } from "../notifications/notifications";
+import { hostOf, macRoute, routeName, switchLine } from "./connect.logic";
+import { MacMini } from "./Pairing";
 
 const { publicServer, tailscaleServer } = appConfig.expo.extra;
 
-const STATUS: Record<ConnectionStatus, string> = {
-  online: "Connected",
+type RouteState = "now" | "connecting" | "offline" | "ready" | "off" | "needs-code";
+
+const ASIDE: Record<RouteState, string> = {
+  now: "Now",
   connecting: "Connecting…",
   offline: "Offline",
+  ready: "Ready",
+  off: "Off",
+  "needs-code": "Needs a code",
 };
 
-function StatusDot({ status }: { status: ConnectionStatus }) {
-  const { c } = useTheme();
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-      <View
-        style={{
-          width: 8,
-          height: 8,
-          borderRadius: 4,
-          backgroundColor: status === "online" ? c.ok : "transparent",
-          borderWidth: status === "online" ? 0 : 1.5,
-          borderColor: c.ink3,
-        }}
-      />
-      <T v="meta" color={status === "online" ? c.ink2 : c.ink3}>
-        {STATUS[status]}
-      </T>
-    </View>
-  );
-}
-
-function Tile({ Icon }: { Icon: LucideIcon }) {
+function Tile({ children }: { children: ReactNode }) {
   const { c } = useTheme();
   return (
     <View
@@ -52,12 +39,12 @@ function Tile({ Icon }: { Icon: LucideIcon }) {
         justifyContent: "center",
       }}
     >
-      <Icon size={19} color={c.ink} strokeWidth={1.75} />
+      {children}
     </View>
   );
 }
 
-function Row({ Icon, title, line, aside }: { Icon: LucideIcon; title: string; line: string; aside?: ReactNode }) {
+function Row({ icon, title, line, aside }: { icon: ReactNode; title: string; line: string; aside?: ReactNode }) {
   const { c } = useTheme();
   return (
     <View
@@ -70,7 +57,7 @@ function Row({ Icon, title, line, aside }: { Icon: LucideIcon; title: string; li
         paddingVertical: 10,
       }}
     >
-      <Tile Icon={Icon} />
+      {icon ? <Tile>{icon}</Tile> : null}
       <View style={{ flex: 1 }}>
         <T v="label">{title}</T>
         <T v="meta" color={c.ink3} lines={2}>
@@ -82,35 +69,24 @@ function Row({ Icon, title, line, aside }: { Icon: LucideIcon; title: string; li
   );
 }
 
-function RouteRow({
-  route,
-  current,
-  status,
-  Icon,
-  title,
-  line,
-  onPick,
-}: {
-  route: MacRoute;
-  current: MacRoute;
-  status: ConnectionStatus;
-  Icon: LucideIcon;
-  title: string;
-  line: string;
-  onPick: () => void;
-}) {
+function Live({ text, on }: { text: string; on: boolean }) {
   const { c } = useTheme();
-  const on = route === current;
   return (
-    <Pressable
-      onPress={on ? undefined : onPick}
-      accessibilityRole="radio"
-      accessibilityState={{ checked: on }}
-      accessibilityLabel={`${title}, ${line}${on ? `, ${STATUS[status]}` : ""}`}
-      android_ripple={on ? undefined : { color: c.line2 }}
-    >
-      <Row Icon={Icon} title={title} line={line} aside={on ? <StatusDot status={status} /> : <SwitchPill />} />
-    </Pressable>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <View
+        style={{
+          width: 8,
+          height: 8,
+          borderRadius: 4,
+          backgroundColor: on ? c.ok : "transparent",
+          borderWidth: on ? 0 : 1.5,
+          borderColor: c.ink3,
+        }}
+      />
+      <T v="cap" color={on ? c.ink2 : c.ink3}>
+        {text}
+      </T>
+    </View>
   );
 }
 
@@ -131,6 +107,52 @@ function SwitchPill() {
         Switch
       </T>
     </View>
+  );
+}
+
+function RouteRow({
+  state,
+  pickable,
+  icon,
+  title,
+  line,
+  onPick,
+}: {
+  state: RouteState;
+  pickable: boolean;
+  icon: ReactNode;
+  title: string;
+  line: string;
+  onPick: () => void;
+}) {
+  const { c } = useTheme();
+  const current = state === "now" || state === "connecting" || state === "offline";
+  const aside =
+    pickable && !current ? (
+      <SwitchPill />
+    ) : current ? (
+      <Live text={ASIDE[state]} on={state === "now"} />
+    ) : (
+      <T v="cap" color={c.ink3}>
+        {ASIDE[state]}
+      </T>
+    );
+  const row = <Row icon={icon} title={title} line={line} aside={aside} />;
+  if (!pickable || current)
+    return (
+      <View accessible accessibilityLabel={`${title}, ${line}, ${ASIDE[state]}`}>
+        {row}
+      </View>
+    );
+  return (
+    <Pressable
+      onPress={onPick}
+      accessibilityRole="button"
+      accessibilityLabel={`Switch to ${title}, ${line}`}
+      android_ripple={{ color: c.line2 }}
+    >
+      {row}
+    </Pressable>
   );
 }
 
@@ -224,57 +246,152 @@ function CustomAddress() {
 }
 
 export function TheMac() {
+  const { c } = useTheme();
   const { status, state } = useChitti();
-  const { server: base, automatic, route, lastSwitch, detectedHost } = useMacRoute();
+  const { server: base, automatic, route, lastSwitch, detectedHost, reach } = useMacRoute();
   const server = base ?? "";
   const current = macRoute(server, publicServer, tailscaleServer);
+  const host = state.hostName ?? detectedHost ?? hostOf(server);
+  const via = route ? routeName(route) : hostOf(server);
+  const connection =
+    status === "online"
+      ? `Connected through ${via}`
+      : status === "connecting"
+        ? `Connecting through ${via}…`
+        : `Can't reach the Mac through ${via}`;
+  const live: RouteState = status === "online" ? "now" : status === "connecting" ? "connecting" : "offline";
+  const tailscaleState: RouteState = route === "tailscale" ? live : reach.tailscale === "down" ? "off" : "ready";
+  const cloudflareState: RouteState =
+    route === "cloudflare"
+      ? live
+      : needsCodeFor(publicServer)
+        ? "needs-code"
+        : reach.cloudflare === "down"
+          ? "off"
+          : "ready";
+  const tailscaleLine =
+    tailscaleState === "now"
+      ? "Using now · fastest when it's on"
+      : tailscaleState === "off"
+        ? "Can't reach the Mac from this network"
+        : "Fastest when it's on";
+  const cloudflareLine =
+    cloudflareState === "now"
+      ? "Using now · works anywhere"
+      : cloudflareState === "needs-code"
+        ? "Needs a code from Settings → Devices first"
+        : cloudflareState === "off"
+          ? "Can't reach the Mac right now"
+          : "Works anywhere · used when Tailscale can't reach";
+  const pickable = !automatic || !route;
   return (
     <Section title="The Mac">
-      {state.hostName || detectedHost ? <T>{state.hostName ?? detectedHost}</T> : null}
-      {status === "online" && route ? (
-        <T>Connected through {route === "tailscale" ? "Tailscale" : "Cloudflare"}</T>
-      ) : null}
-      {route ? (
-        <Switch accessibilityLabel="Pick the route on its own" value={automatic} onValueChange={setAutomaticRoute} />
-      ) : null}
-      {route && lastSwitch ? (
-        <T>
-          Switched from {lastSwitch.from === "tailscale" ? "Tailscale" : "Cloudflare"} at{" "}
-          {new Date(lastSwitch.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.
-        </T>
-      ) : null}
       <Panel>
+        <View
+          accessible
+          accessibilityLabel={`${host}, ${connection}`}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 14,
+            paddingHorizontal: 16,
+            paddingTop: 16,
+            paddingBottom: 14,
+          }}
+        >
+          <View
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 14,
+              backgroundColor: c.bubble,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <MacMini size={24} color={c.ink} />
+          </View>
+          <View style={{ flex: 1, gap: 4 }}>
+            <T v="sub" lines={2}>
+              {host}
+            </T>
+            <Live text={connection} on={status === "online"} />
+          </View>
+        </View>
+        <Divider />
         <RouteRow
-          route="public"
-          current={current}
-          status={status}
-          Icon={Globe}
-          title="Public link"
-          line={needsCodeFor(publicServer) ? "Needs a code first" : "Works anywhere"}
-          onPick={() => switchServer(publicServer)}
+          state={tailscaleState}
+          pickable={pickable}
+          icon={<Network size={19} color={c.ink} strokeWidth={1.75} />}
+          title="Tailscale"
+          line={tailscaleLine}
+          onPick={() => switchServer(tailscaleServer)}
         />
         <Divider />
         <RouteRow
-          route="tailscale"
-          current={current}
-          status={status}
-          Icon={Network}
-          title="Tailscale"
-          line="On your tailnet"
-          onPick={() => switchServer(tailscaleServer)}
+          state={cloudflareState}
+          pickable={pickable}
+          icon={<Globe size={19} color={c.ink} strokeWidth={1.75} />}
+          title="Cloudflare"
+          line={cloudflareLine}
+          onPick={() => switchServer(publicServer)}
         />
         {current === "custom" ? (
           <>
             <Divider />
             <RouteRow
-              route="custom"
-              current={current}
-              status={status}
-              Icon={SquarePen}
+              state={live}
+              pickable={false}
+              icon={<SquarePen size={19} color={c.ink} strokeWidth={1.75} />}
               title="Custom address"
               line={hostOf(server)}
               onPick={() => {}}
             />
+          </>
+        ) : null}
+        {route ? (
+          <>
+            <Divider />
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+                paddingHorizontal: 16,
+                paddingVertical: 12,
+              }}
+            >
+              <View style={{ flex: 1 }}>
+                <T v="label">Pick the route on its own</T>
+                <T v="meta" color={c.ink3}>
+                  Off means it stays on the one you pick
+                </T>
+              </View>
+              <GlassSwitch on={automatic} label="Pick the route on its own" onChange={setAutomaticRoute} />
+            </View>
+          </>
+        ) : null}
+        {route && lastSwitch ? (
+          <>
+            <Divider />
+            <View
+              accessibilityLiveRegion="polite"
+              style={{
+                flexDirection: "row",
+                gap: 10,
+                alignItems: "flex-start",
+                paddingHorizontal: 16,
+                paddingVertical: 12,
+              }}
+            >
+              <ArrowRightLeft size={16} color={c.ink3} strokeWidth={1.8} style={{ marginTop: 3 }} />
+              <T color={c.ink2} style={{ flex: 1, fontSize: 14, lineHeight: 20 }}>
+                {switchLine(
+                  lastSwitch,
+                  new Date(lastSwitch.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+                )}
+              </T>
+            </View>
           </>
         ) : null}
       </Panel>
@@ -284,17 +401,17 @@ export function TheMac() {
 }
 
 export function ThisPhone() {
-  useChitti();
+  const { state } = useChitti();
   const server = getServer();
-  const current = macRoute(server, publicServer, tailscaleServer);
-  const via = current === "public" ? "Cloudflare" : current === "tailscale" ? "Tailscale" : hostOf(server);
+  const phone = phoneDevice(state);
+  const getsRequests = Boolean(server) && phone?.id === notificationDeviceId(server);
   return (
     <Section title="This phone">
       <Panel>
         <Row
-          Icon={Smartphone}
+          icon={<Smartphone size={19} color={useTheme().c.ink} strokeWidth={1.75} />}
           title={Constants.deviceName ?? "Android phone"}
-          line={`Android app · ${via} · this phone`}
+          line={getsRequests ? "Android app · gets phone requests" : "Android app · this phone"}
         />
       </Panel>
     </Section>

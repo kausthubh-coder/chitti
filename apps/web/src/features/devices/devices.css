@@ -311,3 +311,136 @@ html:has(.cx.signin) {
   padding: 0 14px;
   border-radius: 18px;
 }
+.cx .devices > h3 {
+  justify-content: flex-start;
+}
+.cx .devices > h3 .dv-on {
+  margin-left: 8px;
+  padding-left: 0;
+  text-align: left;
+  font: var(--t-meta);
+  color: var(--ink3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cx .devices .panel > .dv-ask {
+  margin: 6px;
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+  padding: 18px 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 28px;
+  align-items: center;
+}
+.cx .dv-who b {
+  display: block;
+  font: 600 18px / 24px var(--font);
+  text-wrap: balance;
+}
+.cx .dv-who span {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink2);
+  text-wrap: pretty;
+}
+.cx .dv-num {
+  grid-row: span 2;
+  text-align: right;
+}
+.cx .dv-num span {
+  display: block;
+  font: 700 40px / 44px var(--font);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.cx .dv-num small {
+  display: block;
+  font: 500 13px / 18px var(--font);
+  color: var(--ink3);
+}
+.cx .dv-ask-acts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.cx .dv-ask-acts .btn {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 20px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.cx .dv-ask-acts .btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cx .dv-ask-acts .btn[aria-busy="true"] {
+  opacity: 1;
+  cursor: progress;
+}
+.cx .dv-ask-acts .meta {
+  margin-left: 6px;
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .dv-ask-note {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink2);
+}
+.cx .dv-ask-note .i {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  flex: none;
+  color: var(--need);
+}
+.cx .dv-code.android {
+  grid-template-columns: auto 1fr;
+  gap: 14px;
+}
+.cx.phone .devices .panel > .dv-ask {
+  grid-template-columns: 1fr;
+  padding: 16px;
+  gap: 12px;
+}
+.cx.phone .dv-num {
+  grid-row: auto;
+  text-align: left;
+}
+.cx.phone .dv-ask-acts {
+  margin-top: 0;
+}
+.cx.phone .dv-ask-acts .btn {
+  flex: 1;
+  height: 44px;
+  border-radius: 22px;
+}
+.cx.phone .dv-ask-acts .meta {
+  width: 100%;
+  margin-left: 0;
+}
+.cx.phone .dv-code.android {
+  grid-template-columns: 1fr;
+}
+.cx.phone .dv-ended {
+  flex-wrap: wrap;
+}
+.cx .dv-code > .ic {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--bubble);
+  display: grid;
+  place-items: center;
+}

@@ -15,7 +15,7 @@ import { ChittiNotifications, type EnrolResult, type PairingResult } from "../..
 import { notificationDeviceId } from "../features/notifications/notifications";
 import { serverOrigin } from "./deviceSession.logic";
 import { fetchFrom, openDeviceSocket } from "./deviceTransport";
-import { pickRoute, routeSwitch } from "./routePicker.logic";
+import { pickRoute, type RouteReach, routeSwitch } from "./routePicker.logic";
 import {
   automaticRoute,
   enrollmentServer,
@@ -29,7 +29,7 @@ import {
 
 const { publicServer, tailscaleServer } = appConfig.expo.extra;
 const routeServers = { tailscale: tailscaleServer, cloudflare: publicServer };
-const routeFor = (base: string | null) =>
+const routeFor = (base: string | null): DeviceRoute | null =>
   base === tailscaleServer ? "tailscale" : base === publicServer ? "cloudflare" : null;
 
 let server = savedServer();
@@ -136,12 +136,22 @@ export function switchServer(value: string) {
 let autoRoute = automaticRoute();
 let lastSwitch = savedRouteSwitch();
 let detectedHost: string | null = null;
+let reach: RouteReach = { tailscale: "unknown", cloudflare: "unknown" };
+let joined: { host: string; route: DeviceRoute } | null = null;
 let routeVersion = 0;
 let probing = false;
 let checkAgain = false;
 let redeeming = false;
 const routeListeners = new Set<() => void>();
-const readRoute = () => ({ automatic: autoRoute, server, route: routeFor(server), lastSwitch, detectedHost });
+const readRoute = () => ({
+  automatic: autoRoute,
+  server,
+  route: routeFor(server),
+  lastSwitch,
+  detectedHost,
+  reach,
+  joined,
+});
 let routeSnapshot = readRoute();
 
 function publishRoute() {
@@ -212,8 +222,21 @@ async function refreshRoute() {
   probing = true;
   const version = routeVersion;
   try {
-    const result = await pickRoute(probeRoute, Boolean(ChittiNotifications?.enrolledDevice(publicServer)));
-    if (!result || version !== routeVersion || redeeming || getDevicePairing()) return;
+    const probed: Partial<RouteReach> = {};
+    const result = await pickRoute(
+      async (route) => {
+        const answer = await probeRoute(route);
+        probed[route] = answer?.route === route ? "ok" : "down";
+        return answer;
+      },
+      Boolean(ChittiNotifications?.enrolledDevice(publicServer)),
+    );
+    if (version !== routeVersion) return;
+    if (Object.entries(probed).some(([route, value]) => reach[route as DeviceRoute] !== value)) {
+      reach = { ...reach, ...probed };
+      publishRoute();
+    }
+    if (!result || redeeming || getDevicePairing()) return;
     const next = routeServers[result.route];
     if (next !== server) {
       changeServer(next, false);
@@ -264,13 +287,30 @@ export async function pollDevicePairing(): Promise<PairingResult> {
   const base = server;
   const enrollment = base && enrollmentServer(base);
   if (!enrollment || !ChittiNotifications) return "unavailable";
+  const pairing = getDevicePairing();
   const result = await ChittiNotifications.pollDevicePairing(enrollment);
   if (result === "connected" && server === base) {
+    if (pairing) {
+      joined = { host: pairing.host, route: pairing.route };
+      publishRoute();
+    }
     ChittiNotifications.configure(base, "chitti", enrollment);
     resetConnection();
     void refreshRoute();
   }
   return result;
+}
+
+export async function cancelDevicePairing() {
+  const enrollment = server && enrollmentServer(server);
+  if (!enrollment || !ChittiNotifications) return;
+  await ChittiNotifications.cancelDevicePairing(enrollment);
+}
+
+export function finishJoining() {
+  if (!joined) return;
+  joined = null;
+  publishRoute();
 }
 
 NetInfo.addEventListener(() => void refreshRoute());

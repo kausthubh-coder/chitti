@@ -26,7 +26,7 @@ The bot model counts every message and report: when it is made, when the manager
 
 The reconnect model leaves out multiple cards and bots, streaming text, captions and reconnect timers. A route change in `client.changeConnection()` follows the same socket drop and hello path with the current cursor. `NoticeOutbox` checks the phone's silent notice sync after chat catch-up.
 
-[`DevicePairing`](pairing/DevicePairing.tla) checks a code as it becomes a pending request, then expires, is denied, or unlocks signed sign-in. TLC checks 10 states. `requestNative()` and `decideNative()` in `devices/deviceStore.ts` make the SQLite changes atomically. `nativeDeviceAuth.ts` can issue a challenge or session only after the key moves into the trusted table. The model follows one Android code and one phone. It leaves out cryptography, ingress authentication, polling and rate limits. The HTTP tests cover the pending access boundary, trusted approval, code reuse, denial, and expiry.
+[`DevicePairing`](pairing/DevicePairing.tla) checks a code as it becomes a pending request, then expires, is denied on the Mac, is cancelled on the phone, or unlocks signed sign-in. TLC checks 12 states. `requestNative()`, `cancelNative()` and `decideNative()` in `devices/deviceStore.ts` make the SQLite changes atomically. `nativeDeviceAuth.ts` can issue a challenge or session only after the key moves into the trusted table. The model follows one Android code and one phone. It leaves out cryptography, ingress authentication, polling and rate limits. The HTTP tests cover the pending access boundary, trusted approval, code reuse, denial, cancel, and expiry.
 
 | Rule | Edit in a scratch copy of `DevicePairing.tla` |
 | --- | --- |

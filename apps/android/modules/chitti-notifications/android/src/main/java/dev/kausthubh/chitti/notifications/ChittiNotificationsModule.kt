@@ -230,6 +230,12 @@ class ChittiNotificationsModule : Module() {
       ChittiDevice.pollPairing(context, server)
     }
 
+    AsyncFunction("cancelDevicePairing") { server: String ->
+      val context = appContext.reactContext ?: return@AsyncFunction null
+      ChittiDevice.cancelPairing(context, server)
+      null
+    }
+
     AsyncFunction("deviceSession") { enrollmentServer: String, rejected: String?, server: String ->
       val context = appContext.reactContext ?: return@AsyncFunction null
       ChittiDevice.session(context, enrollmentServer, rejected, server)

@@ -32,7 +32,7 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 function Shell() {
   const { c, dark } = useTheme();
   const client = useClient();
-  const { server } = useMacRoute();
+  const { server, joined } = useMacRoute();
   const pip = useScreenPip();
   const needsLogin = needsDeviceLogin();
   useEffect(() => {
@@ -72,7 +72,7 @@ function Shell() {
       link.remove();
     };
   }, [needsLogin]);
-  if (needsLogin)
+  if (needsLogin || joined)
     return (
       <>
         <StatusBar style={dark ? "light" : "dark"} />

@@ -1558,6 +1558,7 @@ export const DevicePairingRequest = z.object({
   route: DeviceRoute,
   match: z.string().regex(/^\d{6}$/),
   expiresAt: z.number(),
+  codeMadeAt: z.number(),
 });
 export const WebDevices = z.object({
   canEnroll: z.boolean(),
