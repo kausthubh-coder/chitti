@@ -564,7 +564,7 @@ export function startHttp(opts: {
       if (callAction[2] === "connected") {
         const input = CallConnected.safeParse(await req.json().catch(() => ({})));
         if (!input.success) return Response.json({ ok: false }, { status: 400 });
-        return Response.json({ ok: await chitti.callConnected(callId, input.data.openingAudio) });
+        return Response.json({ ok: await chitti.callConnected(callId) });
       }
       const answer = CallAnswer.safeParse(await req.json().catch(() => null));
       if (!answer.success) return Response.json({ ok: false, error: "bad call answer" }, { status: 400 });

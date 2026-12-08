@@ -1,4 +1,24 @@
-import type { CallLine, CallSpeaker } from "./protocol.ts";
+import type { CallLine, CallSpeaker, ChatItemOf } from "./protocol.ts";
+
+const minutes = (ms: number) => {
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s} s` : `${Math.round(s / 60)} min`;
+};
+
+export function callTitle(item: ChatItemOf<"call">, name: string): string {
+  const length = item.answeredAt && item.endedAt ? minutes(item.endedAt - item.answeredAt) : "0 s";
+  if (item.assistant) {
+    if (item.status === "live") return `Talking with ${name}`;
+    if (item.status === "failed") return "Voice stopped";
+    return `Voice · ${length}`;
+  }
+  if (item.status === "ringing") return item.from === "bot" ? `${name} is calling` : "Calling…";
+  if (item.status === "live") return "On a call";
+  if (item.status === "missed") return "Missed call";
+  if (item.status === "declined") return "Declined call";
+  if (item.status === "failed") return "Call didn't connect";
+  return `Call · ${length}`;
+}
 
 export type CallPlace = "none" | "full" | "chat" | "elsewhere";
 

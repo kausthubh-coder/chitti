@@ -968,6 +968,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     kind: z.literal("call"),
     from: CallSpeaker,
     reason: z.string().nullable(),
+    assistant: z.literal(true).optional(),
     status: CallStatus,
     answeredAt: z.number().nullable(),
     endedAt: z.number().nullable(),
@@ -1203,6 +1204,7 @@ export const EventBody = z.discriminatedUnion("type", [
     callId: z.string(),
     from: CallSpeaker,
     reason: z.string().nullable(),
+    assistant: z.literal(true).optional(),
   }),
   z.object({ type: z.literal("call.answered"), botId: z.string(), callId: z.string() }),
   z.object({
@@ -1392,9 +1394,7 @@ export const CallOffer = z
   .strict();
 export type CallOffer = z.infer<typeof CallOffer>;
 
-export const CallConnected = z.object({
-  openingAudio: z.base64().max(1_280_000).optional(),
-});
+export const CallConnected = z.object({});
 
 export const CallAnswer = z.object({ sdp: z.string().min(10).max(20000) }).strict();
 export type CallAnswer = z.infer<typeof CallAnswer>;

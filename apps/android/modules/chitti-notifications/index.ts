@@ -9,6 +9,7 @@ export type NativeCallState = {
   muted: boolean;
   speaker: boolean;
   error: string | null;
+  assistant: boolean;
 };
 
 export type EnrolResult = "connected" | "invalid" | "limited" | "unavailable" | "no-key";

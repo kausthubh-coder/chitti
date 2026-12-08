@@ -29,8 +29,8 @@ export type VoiceEvent =
   | { type: "closed"; error: string | null };
 
 export interface Voice {
+  prepare(thread: VoiceThread): Promise<string>;
   start(start: VoiceStart, on: (event: VoiceEvent) => void): Promise<{ sdp: string; session: string }>;
-  appendAudio(session: string, data: string, samplesPerChannel: number): Promise<void>;
   speak(session: string, text: string): Promise<void>;
   note(session: string, text: string): Promise<void>;
   stop(session: string): Promise<void>;

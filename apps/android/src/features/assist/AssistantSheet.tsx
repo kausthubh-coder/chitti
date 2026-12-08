@@ -362,7 +362,7 @@ export function AssistantSheet({
     : talking
       ? `${name} is talking`
       : call.phase === "connecting" && call.botId === bot?.id
-        ? "Connecting…"
+        ? name
         : picked
           ? `${name} · listening`
           : hasMic

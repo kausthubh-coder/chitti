@@ -791,6 +791,7 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         at: event.at,
         from: event.from,
         reason: event.reason,
+        ...(event.assistant ? { assistant: true as const } : {}),
         status: "ringing",
         answeredAt: null,
         endedAt: null,
@@ -816,11 +817,21 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       }));
     case "call.did":
       return mapCall(s, event.callId, (c) => ({ ...c, done: [...c.done, event.text] }));
-    case "call.ended":
+    case "call.ended": {
+      const ended = mapCall(s, event.callId, (c) => ({
+        ...c,
+        status: event.status,
+        endedAt: event.at,
+        endedSeq: event.seq,
+      }));
       return {
-        ...mapCall(s, event.callId, (c) => ({ ...c, status: event.status, endedAt: event.at, endedSeq: event.seq })),
+        ...ended,
+        items: ended.items.filter(
+          (i) => i.id !== event.callId || i.kind !== "call" || !i.assistant || i.lines.length > 0 || i.done.length > 0,
+        ),
         call: s.call?.id === event.callId ? null : s.call,
       };
+    }
     case "work.started":
       return {
         ...s,
@@ -873,8 +884,11 @@ export function openCard(s: BotState) {
 }
 
 export function summarize(s: BotState, card = openCard(s)): BotSummary {
-  if (s.call?.status === "live")
-    return { id: s.bot.id, name: botName(s.bot), status: "work", line: "On a call", statusAt: s.call.at };
+  if (s.call?.status === "live") {
+    const live = s.items.find((i) => i.id === s.call?.id);
+    const line = live?.kind === "call" && live.assistant ? "Talking with you" : "On a call";
+    return { id: s.bot.id, name: botName(s.bot), status: "work", line, statusAt: s.call.at };
+  }
   if (s.call?.status === "ringing") {
     const item = s.items.find((i) => i.id === s.call?.id);
     if (item?.kind === "call" && item.from === "bot")

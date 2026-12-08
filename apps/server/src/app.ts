@@ -589,7 +589,11 @@ export function createChitti(options: AppOptions) {
   });
 
   function dispatch(commandId: string, command: Command, timings = false): Receipt {
-    if (command.type === "assist.context") return { commandId, ok: true, assist: assistContext(log.state(), command) };
+    if (command.type === "assist.context") {
+      const assist = assistContext(log.state(), command);
+      if (assist.botId && !log.state().bots[assist.botId]?.bot.paused) void calls.prepare(assist.botId);
+      return { commandId, ok: true, assist };
+    }
     const stopsMeeting = command.type === "chat.send" && meetings.stopsFromChat(command.botId, command.text);
     const result = log.commit(commandId, (state) => {
       const now = Date.now();
@@ -806,7 +810,7 @@ export function createChitti(options: AppOptions) {
         ? Promise.resolve({ ok: false as const, error: "Resume this bot before calling it." })
         : calls.call(...args),
     answerCall: (callId: string, sdp: string) => calls.answer(callId, sdp),
-    callConnected: (callId: string, openingAudio?: string) => calls.connected(callId, openingAudio),
+    callConnected: (callId: string) => calls.connected(callId),
     onCaption(listener: (caption: Caption) => void) {
       captionListeners.add(listener);
       return () => captionListeners.delete(listener);
