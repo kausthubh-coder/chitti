@@ -6,7 +6,7 @@ import type { Card } from "@chitti/core/protocol";
 import { closeCard, postCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { createPresence } from "./presence.ts";
-import { ACTIVITY_DEBOUNCE_MS, startPush } from "./push.ts";
+import { ACTIVITY_DEBOUNCE_MS, NOTICE_GRACE_MS, startPush } from "./push.ts";
 
 const question: Card = {
   type: "question",
@@ -59,19 +59,24 @@ function phone() {
 }
 
 test("NoBuzzWhileWatching: the phone gets no card alert when the web is already on the chat", () => {
+  jest.useFakeTimers();
+  onTestFinished(() => jest.useRealTimers());
   const app = phone();
   app.presence.set({}, "inbox");
   app.post();
+  jest.advanceTimersByTime(NOTICE_GRACE_MS);
   expect(app.sent.filter((data) => data.chitti_kind === "alert")).toEqual([]);
 });
 
-test("ClosedAlertNeverShows: the card close carries a higher seq on the same key as the show", async () => {
+test("ClosedAlertNeverShows: closing a held card sends only the close", async () => {
+  jest.useFakeTimers();
+  onTestFinished(() => jest.useRealTimers());
   const app = phone();
-  const posted = app.post();
+  app.post();
   const closed = app.close();
-  await Bun.sleep(10);
-  expect(app.sent.map(({ key, seq, op }) => ({ key, seq, op }))).toEqual([
-    { key: "card:question", seq: String(posted), op: "show" },
+  jest.advanceTimersByTime(NOTICE_GRACE_MS);
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  expect(app.sent.filter(({ key }) => key === "card:question").map(({ key, seq, op }) => ({ key, seq, op }))).toEqual([
     { key: "card:question", seq: String(closed), op: "close" },
   ]);
 });

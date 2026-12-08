@@ -8,7 +8,8 @@
 \* Every notification the Mac sends goes to the phone twice, over FCM and over its WebSocket.
 \* items: each chat item the bot posts, a message or a card, with the server lifetime it was made in.
 \* watch: what push remembers about the running turn; it lives in memory, so a restart loses it.
-\* ended, sends and buzzes record what happened, with whether he was watching at that moment.
+\* ended records whether he was watching at the delivery deadline. The model folds the hold into TurnEnds.
+\* NoticeGrace checks the separate steps, including presence changes and restarts during the hold.
 \* web is "asleep" when the laptop sleeps with the chat open and no close reaches the Mac. webSeen is the Mac's
 \* fresh presence entry for the web chat; missed counts the 30-second renewals an asleep laptop has missed, and
 \* the entry expires after 75 seconds, so by the third missed renewal (PRESENCE_TTL_MS, PRESENCE_RENEW_MS).
@@ -96,7 +97,7 @@ YouWriteAfterStop ==
   /\ watch' = IF watch.on THEN [watch EXCEPT !.stopped = FALSE] ELSE watch
   /\ UNCHANGED <<last, turnNo, items, card, epoch>> /\ Screens /\ Quiet
 
-\* turn.ended. A stopped turn can still end "completed" when only a worker was left to abort.
+\* turn.ended and the subsequent grace deadline. A stopped turn can still end "completed" when only a worker was left to abort.
 TurnEnds ==
   /\ turn \in {"running", "stopped"}
   /\ \E status \in IF turn = "stopped" THEN {"completed", "interrupted"} ELSE {"completed"} :
@@ -252,8 +253,8 @@ Next ==
   \/ PhoneOpensChat \/ PhoneLeavesChat \/ PhoneAppDies \/ PhoneReboots
   \/ WebOpensChat \/ WebLeavesChat \/ LaptopSleeps \/ LaptopWakes \/ RenewalMissed
 
-\* A turn that ended normally with a new message while he had the chat open nowhere sends exactly one notification,
-\* unless it ended in the 75 seconds a sleeping laptop's last renewal still counts, or with its card still up.
+\* A normal turn with a new message and no open card sends exactly one notification if presence is clear
+\* when the hold ends and no sleeping laptop still has a valid presence entry.
 AwayHearsDone ==
   \A e \in ended : (e.how = "done" /\ e.msg # 0 /\ e.away /\ ~e.stale /\ ~e.cardOpen) => Count(sends, e.msg) = 1
 \* A turn that ends with its card still waiting on him buzzes once, for the card, not again for its message.

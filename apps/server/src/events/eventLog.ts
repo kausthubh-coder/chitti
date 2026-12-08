@@ -6,6 +6,7 @@ import type {
   AppState,
   ChittiEvent,
   EventBody,
+  Notice,
 } from "@chitti/core/protocol";
 import { applyEvent, emptyState, withTurnOutcome } from "@chitti/core/state.logic";
 
@@ -109,6 +110,21 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   const takeReminders = db.prepare<{ item_id: string; device_id: string }, [number]>(
     "DELETE FROM alert_reminders WHERE due_at <= ? RETURNING item_id, device_id",
   );
+  db.run(`CREATE TABLE IF NOT EXISTS held_notices (
+    key TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    due_at INTEGER NOT NULL,
+    notice TEXT NOT NULL,
+    PRIMARY KEY (key, seq)
+  )`);
+  db.run("CREATE INDEX IF NOT EXISTS held_notices_due ON held_notices(due_at)");
+  const holdNotice = db.prepare("INSERT OR IGNORE INTO held_notices VALUES (?, ?, ?, ?)");
+  const hasHeldNotice = db.prepare("SELECT 1 FROM held_notices WHERE key = ? LIMIT 1");
+  const nextHeld = db.prepare<{ due_at: number | null }, []>("SELECT MIN(due_at) AS due_at FROM held_notices");
+  const dueNotices = db.prepare<{ notice: string }, [number]>(
+    "SELECT notice FROM held_notices WHERE due_at <= ? ORDER BY due_at, seq",
+  );
+  const removeHeldNotice = db.prepare("DELETE FROM held_notices WHERE key = ? AND seq = ?");
 
   const insert = db.prepare<{ seq: number }, [string, string | null, number, string | null, string]>(
     "INSERT INTO events (type, bot_id, at, command_id, payload) VALUES (?, ?, ?, ?, ?) RETURNING seq",
@@ -241,6 +257,24 @@ export function openEventLog(path: string, now: () => number = Date.now) {
       confirmAlerts.run(deviceId, seq);
     },
     alertEvents: (after: number, through: number) => alertEvents.all(after, through).map(decode),
+    holdNotice: (notice: Notice, dueAt: number) => {
+      holdNotice.run(notice.key, notice.seq, dueAt, JSON.stringify(notice));
+    },
+    hasHeldNotice: (key: string) => Boolean(hasHeldNotice.get(key)),
+    nextHeldNotice: () => nextHeld.get()!.due_at,
+    dueNotices: (through: number) => dueNotices.all(through).map(({ notice }) => JSON.parse(notice) as Notice),
+    resolveHeldNotice(
+      { key, seq }: Notice,
+      outcome?: "released" | "suppressed",
+      reminder?: { itemId: string; devices: string[]; dueAt: number },
+    ) {
+      const events = db.transaction(() => {
+        if (!removeHeldNotice.run(key, seq).changes) return null;
+        if (reminder) for (const id of reminder.devices) scheduleReminder.run(reminder.itemId, id, reminder.dueAt);
+        return outcome ? write([{ type: "notice.resolved", key, noticeSeq: seq, outcome }], null) : [];
+      })();
+      return events ? (publish(events)[0]?.seq ?? seq) : null;
+    },
     scheduleAlertReminder: (itemId: string, deviceId: string, dueAt: number) => {
       scheduleReminder.run(itemId, deviceId, dueAt);
     },

@@ -304,7 +304,7 @@ export function activityFor(state: AppState): ActivityPayload {
   };
 }
 
-export function alertData(alert: AlertPayload): Record<string, string> {
+export function alertData(alert: AlertPayload, card?: Card): Record<string, string> {
   return {
     chitti_kind: "alert",
     alert_id: alert.id,
@@ -319,6 +319,7 @@ export function alertData(alert: AlertPayload): Record<string, string> {
     path: alert.path,
     actions: JSON.stringify(alert.actions),
     ...(alert.picture ? { picture: alert.picture } : {}),
+    ...(card?.type === "approval" && needsFingerprint(card) ? { urgent: "true" } : {}),
   };
 }
 

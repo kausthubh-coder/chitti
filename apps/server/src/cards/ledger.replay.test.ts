@@ -231,21 +231,31 @@ test("a web answer and a replacement clear the old alert and the phone's live vi
     type: "device.registered",
     device: { id: "test-pixel", name: "Test Pixel", platform: "android", pushToken: "fake", at: 0 },
   });
-  const push = startPush(app.log, {
-    project: "test",
-    send: async (_, data) => {
-      notices.push(data);
-      return "sent";
+  const push = startPush(
+    app.log,
+    {
+      project: "test",
+      send: async (_, data) => {
+        notices.push(data);
+        return "sent";
+      },
     },
-  });
+    undefined,
+    app.presence,
+    1,
+  );
   try {
     const ask = () => tool(app, "ask_question", { question: "Which?", options: ["First", "Second"] });
+    const waitForAlert = async (id: string) => {
+      for (let i = 0; i < 20 && !notices.some((data) => data.chitti_kind === "alert" && data.item_id === id); i++)
+        await Bun.sleep(5);
+    };
     await ask();
+    await waitForAlert(Object.values(app.log.state().cards)[0]!.id);
     await ask();
     const [older, latest] = Object.values(app.log.state().cards);
     expect(older?.close?.supersededBy).toBe(latest?.id);
-    for (let i = 0; i < 20 && !notices.some((data) => data.chitti_kind === "alert" && data.item_id === latest?.id); i++)
-      await Bun.sleep(5);
+    await waitForAlert(latest!.id);
     expect(
       app.dispatch("web-answer", {
         type: "card.answer",

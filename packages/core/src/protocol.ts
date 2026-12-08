@@ -1023,6 +1023,12 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("card.answered"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
   z.object({ type: z.literal("card.closed"), botId: z.string(), itemId: z.string(), close: CardClose }),
   z.object({ type: z.literal("card.reminded"), botId: z.string(), itemId: z.string(), remindedAt: z.number() }),
+  z.object({
+    type: z.literal("notice.resolved"),
+    key: z.string(),
+    noticeSeq: z.number().int(),
+    outcome: z.enum(["released", "suppressed"]),
+  }),
   z.object({ type: z.literal("turn.started"), botId: z.string(), turnId: z.string(), harness: HarnessName }),
   z.object({
     type: z.literal("turn.ended"),

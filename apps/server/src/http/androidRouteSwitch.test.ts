@@ -78,13 +78,19 @@ test("removing the enrolled phone stops its alerts after it switches to Tailscal
   enrolledId = id;
   const { token } = devices.signInNative(id);
   const alerts: string[] = [];
-  const push = startPush(chitti.log, {
-    project: "fixture",
-    async send(address, data) {
-      if (address === pushToken && data.chitti_kind === "alert") alerts.push(data.item_id!);
-      return "sent";
+  const push = startPush(
+    chitti.log,
+    {
+      project: "fixture",
+      async send(address, data) {
+        if (address === pushToken && data.chitti_kind === "alert") alerts.push(data.item_id!);
+        return "sent";
+      },
     },
-  });
+    undefined,
+    chitti.presence,
+    1,
+  );
   onTestFinished(push.stop);
   const server = startHttp({
     port: 0,
@@ -181,6 +187,7 @@ test("removing the enrolled phone stops its alerts after it switches to Tailscal
   }
 
   postSetup("before-removal");
+  await Bun.sleep(10);
   expect(alerts).toEqual(["before-removal"]);
   const removed = await fetch(new URL(`/api/devices/${id}`, server.url), {
     method: "DELETE",
@@ -194,5 +201,6 @@ test("removing the enrolled phone stops its alerts after it switches to Tailscal
   expect(rejected.status).toBe(401);
   expect(await rejected.json()).toEqual({ error: "device_removed" });
   postSetup("after-removal");
+  await Bun.sleep(10);
   expect(alerts).toEqual(["before-removal"]);
 });

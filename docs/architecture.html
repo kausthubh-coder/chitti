@@ -540,7 +540,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <p class="what">Your phone tells you when a bot finishes something and you aren't looking at its chat.</p>
 <ol class="steps">
 <li>A bot's turn ends normally, and that turn posted a chat message.</li>
-<li>The Mac checks whether any app has that bot's chat on screen. If one does, it sends nothing.</li>
+<li>The Mac holds the push for four seconds. If any device still has that bot's chat in the foreground at the deadline, the Mac records the notice as suppressed. Leaving the chat before the deadline allows the push.</li>
 <li>Otherwise it sends a push with only the bot's name and which message. It goes over FCM and over the phone's open connection.</li>
 <li>The phone asks the Mac for the words over Tailscale. It shows the bot's name and its last message.</li>
 <li>Opening that chat clears the notification.</li>
@@ -555,7 +555,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Each bot has one notification. A newer message replaces it. An older copy that arrives late is ignored.</li>
 <li>The web app and the phone tell the Mac which chat is on screen, and say it again every 30 seconds. Hiding the tab, leaving the chat or closing the app clears it.</li>
 <li>Each 30-second renewal checks again whether the tab or app is really visible. A missed "hidden" event corrects itself within one renewal.</li>
-<li>IF a laptop sleeps with the chat open, THEN the Mac stops counting it 75 seconds after its last word. A bot that finishes inside those 75 seconds is not announced.</li>
+<li>If a laptop sleeps with the chat open, the Mac stops counting it 75 seconds after its last presence report. Backgrounding Android clears its presence immediately.</li>
 <li>The phone does the fetch and the notification in a WorkManager job, so it survives Android killing the app.</li>
 <li>It looks like a text from the bot: the bot's face and name first, under Conversations, with Reply. What you type there goes to the bot as your message.</li>
 <li>It peeks at the top of the screen while you use the phone (the Messages channel is high importance).</li>
@@ -577,7 +577,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <div class="wrap"><table>
 <thead><tr><th scope="col">Status</th><th scope="col">Rule</th></tr></thead>
 <tbody>
-<tr><td><span class="st done">HOLDS</span></td><td>A turn that ends normally with a new message, while no app shows that chat, sends exactly one notification, unless a sleeping laptop still counts or its card is still up.</td></tr>
+<tr><td><span class="st done">HOLDS</span></td><td>A turn that ends normally with a new message sends exactly one notification if no app shows that chat at the deadline, unless a sleeping laptop still counts or its card is still up.</td></tr>
 <tr><td><span class="st done">HOLDS</span></td><td>A turn that ends with its card still waiting on you buzzes once, for the card.</td></tr>
 <tr><td><span class="st done">HOLDS</span></td><td>A laptop that sleeps on the chat stops counting as watching by its third missed renewal.</td></tr>
 <tr><td><span class="st done">HOLDS</span></td><td>Nothing is sent, and the phone shows nothing, while that chat is on screen on the phone or the web.</td></tr>
@@ -1081,10 +1081,10 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <p class="change"><b>Change it:</b> <code>packages/core/src/client.ts</code>, <code>packages/core/src/sync.logic.ts</code>, the hello and chat cases in <code>http/server.ts</code>, <code>latestNotices()</code> in <code>notices.logic.ts</code>, <code>scheduler/scheduler.ts</code>, <code>commands/managerTools.ts</code>, <code>scripts/service.mjs</code>.</p>
 
 <h3 id="s16-2"><span class="n">16.2</span>Card alerts and live status</h3>
-<p>The Mac reads the open cards in the ledger and decides each notice's key, log seq and operation. It skips the initial card alert and the hour reminder when that chat is visible. Live status still shows who needs you.</p>
+<p>The Mac holds ordinary card alerts for four seconds and checks which chats are visible at the deadline. When it suppresses a card, the ledger records that decision and schedules its usual hourly reminder. The reminder can alert if the card is still open and you're away. Pay and submit approvals and incoming calls push immediately. Live status still shows who needs you.</p>
 <p>FCM and the socket carry the same numbered notice. Android remembers the newest seq for each key in that server ledger across app restarts. A close cancels a card even if it arrives before the show or reminder. A swipe also keeps the alert and its reminder off the phone.</p>
 <p>The app socket names the REST views that changed. An open screen fetches its view again, and reconnects refresh every open view. Approval history keeps the number of rows the user opened. Usage writes emit at most one update every five seconds, and the clients move the reset clock locally.</p>
-<p>On hello, the socket sends the current cards and live status with the current log seq. Android applies the sync silently and removes anything closed by that seq. An older live update cannot restore a stale status.</p>
+<p>On hello, the socket sends the current cards and live status with the current log seq. Android applies the sync silently and removes anything closed by that seq. The Mac assigns a fresh number when it releases a held card, so a sync during the hold cannot swallow the alert.</p>
 <p class="meta"><code>NoticeOutbox.tla</code> checks <code>ClosedAlertNeverShows</code>, <code>LiveShowsNow</code>, <code>OneBuzzPerAlert</code>, <code>NoBuzzWhileWatching</code> and <code>SwipedStaysGone</code>.</p>
 <p class="change"><b>Change it:</b> <code>packages/core/src/notices.logic.ts</code>, <code>push/push.ts</code> and Android's <code>ChittiInbox.kt</code>.</p>
 

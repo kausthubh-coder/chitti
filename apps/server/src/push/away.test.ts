@@ -25,6 +25,7 @@ function boot(
     codex: new FakeHarness("codex", 5, 0),
     claude: new FakeHarness("claude", 5, 0),
   },
+  graceMs = 25,
 ) {
   const home = mkdtempSync(join(tmpdir(), "chitti-away-"));
   const reservation = reserveTestPort();
@@ -51,6 +52,7 @@ function boot(
     },
     () => {},
     chitti.presence,
+    graceMs,
   );
   running.push(async () => {
     push.stop();
@@ -60,9 +62,9 @@ function boot(
   return { port, chitti, pushed };
 }
 
-function app(port: number) {
+function app(port: number, visible?: () => boolean) {
   const told: Record<string, string>[] = [];
-  const client = createClient({ url: `ws://127.0.0.1:${port}/ws`, onNotify: (data) => told.push(data) });
+  const client = createClient({ url: `ws://127.0.0.1:${port}/ws`, visible, onNotify: (data) => told.push(data) });
   running.push(async () => client.close());
   const until = async (ok: (s: AppState) => boolean) => {
     const deadline = Date.now() + 5_000;
@@ -145,6 +147,62 @@ test("a message that looks like a code or password reaches the phone only as a n
   expect(JSON.stringify(body)).not.toContain("482913");
 });
 
+test.each(["web", "android"])(
+  "leaving the foreground chat during the grace period on %s releases the push",
+  async (platform) => {
+    const { port, pushed, chitti } = boot(undefined, 500);
+    let foreground = true;
+    const viewer = app(port, () => foreground);
+    await viewer.client.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+    await viewer.client.send({
+      type: "device.register",
+      device: { id: "android-1", name: "Pixel", platform: "android", pushToken: "tok" },
+    });
+    viewer.client.onChat("inbox");
+    await viewer.until(() => chitti.presence.watching("inbox"));
+    await viewer.client.send({ type: "chat.send", botId: "inbox", text: "Clear the promos" });
+    await viewer.until((s) => Boolean(lastBot(s, "inbox")) && !s.bots.inbox!.turn);
+    expect(pushed.filter((data) => data.chitti_kind === "message")).toEqual([]);
+    if (platform === "web") viewer.client.onChat(null);
+    else {
+      foreground = false;
+      viewer.client.onChat("inbox");
+    }
+    await viewer.until(() => !chitti.presence.watching("inbox"));
+    await viewer.until(() => viewer.told.some((data) => data.chitti_kind === "message"));
+    expect(pushed.filter((data) => data.chitti_kind === "message")).toEqual([
+      expect.objectContaining({
+        key: "message:inbox",
+        item_id: lastBot(viewer.client.getSnapshot().state, "inbox")!.id,
+        loud: "true",
+      }),
+    ]);
+  },
+);
+
+test.each([
+  ["pay", "approve: Pay the invoice"],
+  ["submit", "submit: Submit the homework | My completed homework"],
+])("a %s card alerts the phone while the chat is visible", async (action, text) => {
+  const { port, pushed, chitti } = boot(undefined, 500);
+  const viewer = app(port);
+  await viewer.client.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await viewer.client.send({
+    type: "device.register",
+    device: { id: "android-1", name: "Pixel", platform: "android", pushToken: "tok" },
+  });
+  viewer.client.onChat("inbox");
+  await viewer.until(() => chitti.presence.watching("inbox"));
+  await viewer.client.send({ type: "chat.send", botId: "inbox", text });
+  await viewer.until((s) =>
+    Object.values(s.cards).some(({ card }) => card.type === "approval" && card.action === action),
+  );
+  const card = Object.values(viewer.client.getSnapshot().state.cards)[0]!;
+  expect(pushed.filter((data) => data.chitti_kind === "alert")).toEqual([
+    expect.objectContaining({ key: `card:${card.id}`, seq: String(card.postedSeq), loud: "true", urgent: "true" }),
+  ]);
+});
+
 test("closing the chat's socket counts as leaving it", async () => {
   const { port, chitti } = boot();
   const web = app(port);
@@ -157,8 +215,8 @@ test("closing the chat's socket counts as leaving it", async () => {
   expect(chitti.presence.watching("inbox")).toBe(false);
 });
 
-test("OneBuzzPerAlert: Android's socket and FCM carry the same numbered card alert", async () => {
-  const { port, chitti, pushed } = boot();
+test("OneBuzzPerAlert: a phone that syncs during the hold can receive the same numbered alert on both transports", async () => {
+  const { port, chitti, pushed } = boot(undefined, 200);
   const received: Notice[] = [];
   const client = createClient({
     url: `ws://127.0.0.1:${port}/ws`,
@@ -182,18 +240,25 @@ test("OneBuzzPerAlert: Android's socket and FCM carry the same numbered card ale
     },
     { kind: "message" },
   );
+  const synced = Promise.withResolvers<NoticesMessage>();
+  const phone = createClient({ url: `ws://127.0.0.1:${port}/ws`, onNotices: synced.resolve });
+  running.push(async () => phone.close());
+  const snapshot = await synced.promise;
+  expect(snapshot.latest.find(({ key }) => key === "card:inbox-question")?.loud).toBe(false);
+  expect(pushed).toEqual([]);
   const deadline = Date.now() + 2000;
   while (!received.length && Date.now() < deadline) await Bun.sleep(10);
   expect(received).toEqual([
     {
       key: "card:inbox-question",
-      seq: chitti.log.state().cards["inbox-question"]!.postedSeq,
+      seq: expect.any(Number),
       op: "show",
       kind: "alert",
       loud: true,
       data: expect.objectContaining({ title: "Which folder?" }),
     },
   ]);
+  expect(received[0]!.seq).toBeGreaterThan(snapshot.asOf);
   expect(pushed).toEqual([noticeData(received[0]!)]);
 });
 

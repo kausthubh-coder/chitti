@@ -8,7 +8,7 @@ import { closeCard, postCard, restartCards } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import type { FcmSender } from "./fcm.ts";
 import { createPresence } from "./presence.ts";
-import { startPush } from "./push.ts";
+import { NOTICE_GRACE_MS, startPush } from "./push.ts";
 
 const HOUR = 60 * 60_000;
 const question: Card = {
@@ -97,6 +97,8 @@ function rig(deliver: FcmSender["send"] = async () => "sent") {
 
 async function letPushFinish() {
   await Promise.resolve();
+  jest.advanceTimersByTime(NOTICE_GRACE_MS);
+  await Promise.resolve();
   await Promise.resolve();
 }
 
@@ -104,9 +106,9 @@ test.each([question, review, blocked])(
   "an open $type card alerts once more at one hour with its original actions",
   async (card) => {
     const phone = rig();
-    const alertedAt = Date.now();
-    phone.post("card", card, alertedAt - 10_000);
+    phone.post("card", card, Date.now() - 10_000);
     await letPushFinish();
+    const alertedAt = Date.now();
     expect(phone.alerts).toHaveLength(1);
     const [first] = phone.alerts;
     if (card.type === "approval")
@@ -116,7 +118,15 @@ test.each([question, review, blocked])(
     jest.advanceTimersByTime(1);
     expect(phone.alerts).toEqual([
       first!,
-      { token: "pixel", data: { ...first!.data, key: "reminder:card", updated_at: String(alertedAt + HOUR) } },
+      {
+        token: "pixel",
+        data: {
+          ...first!.data,
+          key: "reminder:card",
+          seq: String(phone.log.state().cards.card!.postedSeq),
+          updated_at: String(alertedAt + HOUR),
+        },
+      },
     ]);
     jest.advanceTimersByTime(3 * HOUR);
     expect(phone.alerts).toHaveLength(2);
@@ -163,6 +173,39 @@ test("a restart picks up the overdue reminder once", async () => {
   phone.restart(0);
   jest.advanceTimersByTime(HOUR);
   expect(phone.alerts).toHaveLength(2);
+});
+
+test("a suppressed card leaves a recorded decision and an hourly reminder after restart", async () => {
+  const phone = rig();
+  phone.presence.set({}, "inbox");
+  phone.post("question", question);
+  await letPushFinish();
+  expect(phone.alerts).toEqual([]);
+  const postedSeq = phone.log.state().cards.question!.postedSeq;
+  expect(phone.log.since(postedSeq)).toContainEqual(
+    expect.objectContaining({
+      type: "notice.resolved",
+      key: "card:question",
+      noticeSeq: postedSeq,
+      outcome: "suppressed",
+    }),
+  );
+  phone.restart(HOUR);
+  jest.advanceTimersByTime(1);
+  expect(phone.alerts.map(({ data }) => data.key)).toEqual(["reminder:question"]);
+});
+
+test("a server restart keeps the held card and sends it once when the chat is away", async () => {
+  const phone = rig();
+  phone.post("question", question);
+  jest.advanceTimersByTime(NOTICE_GRACE_MS / 2);
+  expect(phone.alerts).toEqual([]);
+  phone.restart(0);
+  await letPushFinish();
+  expect(phone.alerts.map(({ data }) => data.key)).toEqual(["card:question"]);
+  phone.restart(0);
+  await letPushFinish();
+  expect(phone.alerts.map(({ data }) => data.key)).toEqual(["card:question"]);
 });
 
 test("the reminder goes to the devices FCM accepted the first alert for, including a rotated token", async () => {

@@ -173,7 +173,7 @@ object ChittiNotifications {
     val botId = data["bot_id"] ?: return
     val itemId = data["item_id"] ?: return
     val routine = notice.key.startsWith("routine:")
-    if (!routine && onChat(botId)) return
+    if (!routine && data["urgent"] != "true" && onChat(botId)) return
     shownAlerts[itemId] = data
     notify(context, ALERT_TAG, itemId.hashCode(), alertBuilder(context, data, null)
       .setSilent(!notice.loud)
