@@ -75,6 +75,38 @@ test("a client with no server address stays offline and never opens a socket", (
   expect(client.getSnapshot().status).toBe("connecting");
 });
 
+test("switching routes keeps the seen cursor and resends commands with the original receipt ID", async () => {
+  const addresses: string[] = [];
+  const sockets: FakeSocket[] = [];
+  const client = createClient({
+    url: "wss://tailnet.test/ws",
+    socket: (url) => {
+      addresses.push(url);
+      const socket = new FakeSocket();
+      sockets.push(socket);
+      return socket;
+    },
+    newId: () => "switch-command",
+  });
+  const first = sockets[0]!;
+  first.open();
+  first.receive({ type: "snapshot", state: { ...emptyState(), seq: 9 } });
+  const command = { type: "turn.stop", botId: "school" } as const;
+  const receipt = client.send(command);
+  client.changeConnection({ url: "wss://public.test/ws" });
+  expect(first.readyState).toBe(3);
+  expect(addresses).toEqual(["wss://tailnet.test/ws", "wss://public.test/ws"]);
+  const next = sockets[1]!;
+  next.open();
+  expect(next.sent.map((entry) => JSON.parse(entry))).toEqual([
+    { type: "hello", after: 9, catchup: true, cardLedger: true, chatsOnOpen: true },
+    { type: "command", commandId: "switch-command", command },
+  ]);
+  next.receive({ type: "receipt", receipt: { commandId: "switch-command", ok: true } });
+  expect(await receipt).toEqual({ commandId: "switch-command", ok: true });
+  client.close();
+});
+
 test("an empty snapshot is ready to use once the server sends it", () => {
   FakeSocket.all = [];
   const client = createClient({ url: "ws://x/ws", socket: () => new FakeSocket() });

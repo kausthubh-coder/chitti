@@ -40,6 +40,7 @@ run signals Signals.tla Signals-live.cfg ""
 run signals WebhookRuns.tla WebhookRuns.cfg webhookView.ts
 run handoff Handoff.tla Handoff.cfg view.ts
 run reconnect Reconnect.tla Reconnect.cfg view.ts
+run pairing DevicePairing.tla DevicePairing.cfg ""
 run away-push AwayPush.tla AwayPush.cfg view.ts
 run notice NoticeOutbox.tla NoticeOutbox.cfg view.ts
 run notice NoticeGrace.tla NoticeGrace.cfg ""

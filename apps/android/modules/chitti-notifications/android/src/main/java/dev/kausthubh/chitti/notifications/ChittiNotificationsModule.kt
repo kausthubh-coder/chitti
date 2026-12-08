@@ -221,6 +221,15 @@ class ChittiNotificationsModule : Module() {
       ChittiDevice.enrol(context, server, code, name)
     }
 
+    Function("devicePairing") { server: String ->
+      appContext.reactContext?.let { ChittiDevice.pairing(it, server) }
+    }
+
+    AsyncFunction("pollDevicePairing") { server: String ->
+      val context = appContext.reactContext ?: return@AsyncFunction "unavailable"
+      ChittiDevice.pollPairing(context, server)
+    }
+
     AsyncFunction("deviceSession") { enrollmentServer: String, rejected: String?, server: String ->
       val context = appContext.reactContext ?: return@AsyncFunction null
       ChittiDevice.session(context, enrollmentServer, rejected, server)

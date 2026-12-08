@@ -7,6 +7,8 @@ test("one device list joins passkey devices and Tailscale devices, newest first"
       id: "11111111-1111-4111-8111-111111111111",
       name: "Laptop",
       route: "public",
+      lastRoute: "cloudflare",
+      lastRouteAt: 50,
       addedAt: 10,
       lastUsedAt: 50,
       current: true,
@@ -15,6 +17,8 @@ test("one device list joins passkey devices and Tailscale devices, newest first"
       id: "22222222-2222-4222-8222-222222222222",
       name: "Pixel",
       route: "android",
+      lastRoute: "tailscale",
+      lastRouteAt: 90,
       addedAt: 20,
       lastUsedAt: 90,
       current: false,
@@ -22,14 +26,22 @@ test("one device list joins passkey devices and Tailscale devices, newest first"
   ] as const;
   const registered = [
     { id: "22222222-2222-4222-8222-222222222222", name: "Pixel", platform: "android", pushToken: null, at: 80 },
-    { id: "tailnet-tablet", name: "Tablet", platform: "web", pushToken: null, at: 70 },
+    {
+      id: "tailnet-tablet",
+      name: "Tablet",
+      platform: "web",
+      pushToken: null,
+      at: 70,
+      lastRoute: "tailscale",
+      lastRouteAt: 70,
+    },
   ] as const;
   expect(deviceRows(enrolled, registered, "22222222-2222-4222-8222-222222222222")).toEqual([
     {
       id: "22222222-2222-4222-8222-222222222222",
       name: "Pixel",
       kind: "android",
-      via: "Cloudflare",
+      via: "Tailscale",
       addedAt: 20,
       lastUsedAt: 90,
       getsPhoneRequests: true,

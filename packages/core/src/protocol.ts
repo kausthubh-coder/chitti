@@ -685,7 +685,15 @@ export const AddServerRequest = ProbeServerRequest.extend({
   name: AccountName.optional(),
 });
 
-export const Device = z.object({
+export const DeviceRoute = z.enum(["tailscale", "cloudflare"]);
+export type DeviceRoute = z.infer<typeof DeviceRoute>;
+
+const DeviceRouteActivity = z.object({
+  lastRoute: DeviceRoute.optional(),
+  lastRouteAt: z.number().optional(),
+});
+
+export const Device = DeviceRouteActivity.extend({
   id: z.string().min(8).max(80),
   name: z.string().max(80),
   platform: z.enum(["android", "web"]),
@@ -1490,6 +1498,8 @@ export const Command = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("device.register"), device: Device.omit({ at: true }) }),
   z.object({ type: z.literal("device.remove"), deviceId: z.string() }),
+  z.object({ type: z.literal("device.approve"), requestId: z.uuid() }),
+  z.object({ type: z.literal("device.deny"), requestId: z.uuid() }),
   z.object({ type: z.literal("chat.react"), botId: z.string(), itemId: z.string(), emoji: Emoji.nullable() }),
   z.object({ type: z.literal("call.end"), botId: z.string(), callId: z.string() }),
   z.object({ type: z.literal("call.decline"), botId: z.string(), callId: z.string() }),
@@ -1533,7 +1543,7 @@ export const DEVICE_SIGN_IN_PATH = "/device-sign-in";
 export const DEVICE_REMOVED_CODE = 4403;
 export const NATIVE_DEVICE_HEADER = "x-chitti-device";
 
-export const WebDevice = z.object({
+export const WebDevice = DeviceRouteActivity.extend({
   id: z.uuid(),
   name: z.string(),
   route: z.enum(["access", "public", "android"]),
@@ -1542,14 +1552,45 @@ export const WebDevice = z.object({
   current: z.boolean(),
 });
 export type WebDevice = z.infer<typeof WebDevice>;
-export const WebDevices = z.object({ canEnroll: z.boolean(), devices: z.array(WebDevice) });
-export const DeviceEnrollmentCode = z.object({ code: z.string(), expiresAt: z.number(), url: z.url() });
+export const DevicePairingRequest = z.object({
+  requestId: z.uuid(),
+  name: z.string(),
+  route: DeviceRoute,
+  match: z.string().regex(/^\d{6}$/),
+  expiresAt: z.number(),
+});
+export const WebDevices = z.object({
+  canEnroll: z.boolean(),
+  devices: z.array(WebDevice),
+  host: z.string().optional(),
+  deviceRequests: z.array(DevicePairingRequest).optional(),
+});
+export const DeviceEnrollmentCode = z.object({
+  code: z.string(),
+  expiresAt: z.number(),
+  url: z.url(),
+  host: z.string().optional(),
+});
+export const DeviceEnrollmentCodeRequest = z.object({ purpose: z.enum(["android", "web"]).optional() });
 export const DeviceEnrollment = z.object({ code: z.string().max(64), name: z.string().trim().min(1).max(60) });
 
 export const RenameDeviceRequest = DeviceEnrollment.pick({ name: true });
 
 export const NativeDeviceEnrol = DeviceEnrollment.extend({ publicKey: z.base64().max(256) });
 export const NativeDeviceEnrolled = z.object({ deviceId: z.uuid() });
+export const NativeDevicePairing = NativeDeviceEnrolled.extend({
+  status: z.literal("pending"),
+  requestId: z.uuid(),
+  host: z.string(),
+  route: DeviceRoute,
+  expiresAt: z.number(),
+});
+export const NativeDevicePairingStatus = z.object({
+  status: z.enum(["pending", "approved", "denied", "expired"]),
+});
+export const AndroidDevicePairing = NativeDevicePairing.extend({ match: DevicePairingRequest.shape.match });
+export type AndroidDevicePairing = z.infer<typeof AndroidDevicePairing>;
+export const DeviceConnection = z.object({ host: z.string(), route: DeviceRoute.nullable() });
 export const NativeDeviceChallengeRequest = NativeDeviceEnrolled;
 export const NativeDeviceChallenge = z.object({ challenge: z.base64().length(44), expiresAt: z.number() });
 export const NativeDeviceSessionRequest = NativeDeviceChallengeRequest.extend({
@@ -1557,7 +1598,14 @@ export const NativeDeviceSessionRequest = NativeDeviceChallengeRequest.extend({
   signature: z.base64().max(128),
 });
 export const NativeDeviceAuthError = z.object({
-  error: z.enum(["code_invalid", "challenge_invalid", "device_removed", "signature_invalid", "session_expired"]),
+  error: z.enum([
+    "code_invalid",
+    "challenge_invalid",
+    "device_pending",
+    "device_removed",
+    "signature_invalid",
+    "session_expired",
+  ]),
 });
 export type NativeDeviceAuthError = z.infer<typeof NativeDeviceAuthError>;
 export const NativeDeviceSession = z.object({ token: z.base64url().length(43), expiresAt: z.number() });
@@ -1736,6 +1784,7 @@ export type SessionState = {
 
 export type AppState = {
   seq: number;
+  hostName?: string;
   bots: Record<string, BotState>;
   facts: Record<string, Fact>;
   imports?: Record<string, ({ status: "draft" } & MemoryImportDraft) | ({ status: "saved" } & MemoryImportSaved)>;

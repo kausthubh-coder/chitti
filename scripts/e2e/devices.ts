@@ -446,15 +446,46 @@ async function driveNative() {
         { once: true },
       );
     });
+  let pairingBrowser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
-    const issued = await fetch(new URL("/api/devices", server.url), write({}));
-    assert.equal(issued.status, 201);
-    const { code } = DeviceEnrollmentCode.parse(await issued.json());
+    pairingBrowser = await chromium.launch({ channel: "chrome", headless: true });
+    const settingsUrl = new URL("/settings", server.url).href;
+    const settings = await pairingBrowser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });
+    await settings.goto(settingsUrl);
+    const issued = settings.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/devices" && response.status() === 201,
+    );
+    await settings.getByRole("button", { name: "Add an Android phone" }).click();
+    const { code } = DeviceEnrollmentCode.parse(await (await issued).json());
     const key = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
     const publicKey = key.publicKey.export({ type: "spki", format: "der" }).toString("base64");
     const enrolled = await auth("enrol", { code, name: "Android proof", publicKey });
     assert.equal(enrolled.status, 200);
     const { deviceId } = NativeDeviceEnrolled.parse(await enrolled.json());
+    assert.equal((await auth("challenge", { deviceId })).status, 401);
+    const pending = () => app(`/api/devices/native/pending/${deviceId}`).then((response) => response.json());
+    assert.deepEqual(await pending(), { status: "pending" });
+    for (const { width, height, theme } of scenarios) {
+      const view =
+        width === 1440 && theme === "light"
+          ? settings
+          : await pairingBrowser.newPage({ viewport: { width, height }, colorScheme: theme });
+      if (view !== settings) {
+        await view.addInitScript(() => localStorage.setItem("chitti-theme", "system"));
+        await view.goto(settingsUrl);
+      }
+      await view.getByText("Android proof wants to join").waitFor();
+      assert.equal(await view.locator("html").getAttribute("data-theme"), theme);
+      await view.screenshot({
+        path: join(report, `android-${width}-${theme}-pending.png`),
+        mask: [view.getByText(/Compare \d{6} with your phone/)],
+        maskColor: "#77746f",
+      });
+      if (view !== settings) await view.close();
+    }
+    await settings.getByRole("button", { name: "Approve", exact: true }).click();
+    await settings.getByRole("button", { name: "Remove Android proof" }).waitFor();
+    assert.deepEqual(await pending(), { status: "approved" });
     const renew = async () => {
       const issued = await auth("challenge", { deviceId });
       assert.equal(issued.status, 200);
@@ -578,6 +609,7 @@ async function driveNative() {
       "Fake turns were still running at teardown",
     );
   } finally {
+    await pairingBrowser?.close();
     proxy.close();
     await server.stop(true);
     await chitti.close();

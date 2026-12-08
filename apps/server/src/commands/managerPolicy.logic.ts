@@ -98,6 +98,8 @@ const policies: {
   "screen.give": privateScreen,
   "device.register": privateDevice,
   "device.remove": privateDevice,
+  "device.approve": privateDevice,
+  "device.deny": privateDevice,
   "chat.react": approval,
   "call.end": approval,
   "call.decline": approval,

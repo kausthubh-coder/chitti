@@ -68,13 +68,15 @@ test("removing the enrolled phone stops its alerts after it switches to Tailscal
   const enrollment = devices.beginEnrollment(devices.issueCode().code);
   if (!enrollment || enrollment.limited) throw new Error("Fixture enrollment expired");
   const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  const id = devices.enrollNative(
+  const pending = devices.requestNative(
     enrollment.hash,
     "",
     "Fixture Pixel",
     publicKey.export({ format: "der", type: "spki" }),
+    "cloudflare",
   );
-  if (!id) throw new Error("Fixture enrollment failed");
+  if (!pending || !devices.decideNative(pending.requestId, true)) throw new Error("Fixture enrollment failed");
+  const id = pending.requestId;
   enrolledId = id;
   const { token } = devices.signInNative(id);
   const alerts: string[] = [];

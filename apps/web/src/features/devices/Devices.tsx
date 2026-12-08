@@ -14,7 +14,7 @@ const thisYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeri
 const otherYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 const addedLabel = (at: number) =>
   (new Date(at).getFullYear() === new Date().getFullYear() ? thisYear : otherYear).format(at);
-type Enrollment = z.infer<typeof DeviceEnrollmentCode> & { qr: string };
+type Enrollment = z.infer<typeof DeviceEnrollmentCode> & { qr: string; purpose?: "android" };
 type Loaded = z.infer<typeof WebDevicesResponse> & { publicLink: boolean };
 
 async function loadDevices(request: (path: string) => Promise<Response>, path: string): Promise<Loaded> {
@@ -26,13 +26,20 @@ async function loadDevices(request: (path: string) => Promise<Response>, path: s
 
 export function Devices() {
   const { state } = useChitti();
-  const now = useNow();
+  const now = useNow(1000);
   const { data: loaded, failed, retry } = useRestView("devices", "/api/devices", loadDevices);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [error, setError] = useState("");
   const phoneId = phoneDevice(state)?.id ?? null;
   const rows = deviceRows(loaded?.devices ?? [], Object.values(state.devices), phoneId);
+  const requests = loaded?.deviceRequests?.filter(({ expiresAt }) => expiresAt > now) ?? [];
+
+  async function decide(requestId: string, type: "device.approve" | "device.deny") {
+    setError("");
+    const result = await client.send({ type, requestId });
+    if (!result.ok) setError(result.error ?? "Couldn't decide that request. Try again.");
+  }
 
   async function remove(row: DeviceRow) {
     setRemoving(row.id);
@@ -53,7 +60,24 @@ export function Devices() {
   return (
     <section className="sec devices" aria-labelledby="devices-title">
       <h3 id="devices-title">Devices</h3>
+      {loaded?.host ? <p>{loaded.host}</p> : null}
       <div className="panel" aria-busy={!loaded && !failed}>
+        {requests.map(({ requestId, name, match, expiresAt }) => (
+          <div key={requestId} className="pr place">
+            <span className="grow">
+              <b>{name} wants to join</b>
+              <span>
+                Compare {match} with your phone. Expires in {countdownLabel(expiresAt, now)}.
+              </span>
+            </span>
+            <button type="button" onClick={() => void decide(requestId, "device.approve")}>
+              Approve
+            </button>
+            <button type="button" onClick={() => void decide(requestId, "device.deny")}>
+              Deny
+            </button>
+          </div>
+        ))}
         {rows.map((row) =>
           confirming === row.id ? (
             <fieldset key={row.id} className="pr place dv-confirm" aria-label={`Remove ${row.name}?`}>
@@ -113,7 +137,7 @@ export function Devices() {
             </div>
           ),
         )}
-        {loaded?.canEnroll ? <AddDevice empty={rows.length === 0} /> : null}
+        {loaded?.canEnroll && requests.length === 0 ? <AddDevice empty={rows.length === 0} /> : null}
         {!loaded && !failed ? (
           <div className="pr place dv-wait">
             <span className="ic" />
@@ -160,7 +184,7 @@ export function Devices() {
 
 function AddDevice({ empty }: { empty: boolean }) {
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
-  const [expired, setExpired] = useState(false);
+  const [expired, setExpired] = useState<"android" | "web" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const now = useNow(1000);
@@ -170,22 +194,26 @@ function AddDevice({ empty }: { empty: boolean }) {
   useEffect(() => {
     if (enrollment && enrollment.expiresAt <= now) {
       setEnrollment(null);
-      setExpired(true);
+      setExpired(enrollment.purpose ?? "web");
     }
   }, [enrollment, now]);
 
-  async function issue() {
+  async function issue(purpose?: "android") {
     setBusy(true);
     setError("");
-    setExpired(false);
+    setExpired(null);
     try {
-      const issued = DeviceEnrollmentCode.parse(await deviceRequest("/api/devices", "POST"));
-      const qr = await import("qrcode")
-        .then(({ toDataURL }) =>
-          toDataURL(issued.url, { margin: 2, width: 352, color: { dark: "#17140f", light: "#ffffff" } }),
-        )
-        .catch(() => "");
-      setEnrollment({ ...issued, qr });
+      const issued = DeviceEnrollmentCode.parse(
+        await deviceRequest("/api/devices", "POST", { purpose: purpose ?? "web" }),
+      );
+      const qr = purpose
+        ? ""
+        : await import("qrcode")
+            .then(({ toDataURL }) =>
+              toDataURL(issued.url, { margin: 2, width: 352, color: { dark: "#17140f", light: "#ffffff" } }),
+            )
+            .catch(() => "");
+      setEnrollment({ ...issued, qr, purpose });
       requestAnimationFrame(() => card.current?.focus());
     } catch {
       setError("Couldn't make a code. Try again.");
@@ -196,7 +224,7 @@ function AddDevice({ empty }: { empty: boolean }) {
 
   function close() {
     setEnrollment(null);
-    setExpired(false);
+    setExpired(null);
   }
 
   if (live) {
@@ -212,10 +240,13 @@ function AddDevice({ empty }: { empty: boolean }) {
         </div>
         <div className="dv-steps">
           <b id="dv-code-title">Add a device</b>
-          <p>
-            Scan the QR code with the new phone. Or open <span className="dv-host">{host}</span> on it and enter this
-            code:
-          </p>
+          {live.purpose ? (
+            <p>Enter this code in the Chitti Android app.</p>
+          ) : (
+            <p>
+              Scan the QR code in a browser, or open <span className="dv-host">{host}</span> and enter this code.
+            </p>
+          )}
           <code className="dv-value">{live.code}</code>
           <p className="dv-timer" aria-live="off">
             Works once · expires in <span className="tnum">{countdownLabel(live.expiresAt, now)}</span>
@@ -244,7 +275,12 @@ function AddDevice({ empty }: { empty: boolean }) {
           <button type="button" className="btn ghost sm" onClick={close}>
             Cancel
           </button>
-          <button type="button" className="btn sm" disabled={busy} onClick={() => void issue()}>
+          <button
+            type="button"
+            className="btn sm"
+            disabled={busy}
+            onClick={() => void issue(expired === "android" ? "android" : undefined)}
+          >
             New code
           </button>
         </span>
@@ -253,26 +289,28 @@ function AddDevice({ empty }: { empty: boolean }) {
   }
 
   return (
-    <button
-      type="button"
-      className="pr place dv-add"
-      disabled={busy}
-      aria-label="Add a device"
-      aria-describedby="dv-add-line"
-      onClick={() => void issue()}
-    >
-      <span className="ic add">
-        <Plus className="i" />
-      </span>
-      <span className="grow">
-        <b>{busy ? "Making a code…" : "Add a device"}</b>
-        <span id="dv-add-line">
-          {error ||
-            (empty
-              ? "Use Chitti on your phone without the Tailscale app."
-              : "Show a code to sign in a phone or computer.")}
+    <>
+      <button
+        type="button"
+        className="pr place dv-add"
+        disabled={busy}
+        aria-label="Add a device"
+        aria-describedby="dv-add-line"
+        onClick={() => void issue()}
+      >
+        <span className="ic add">
+          <Plus className="i" />
         </span>
-      </span>
-    </button>
+        <span className="grow">
+          <b>{busy ? "Making a code…" : "Add a device"}</b>
+          <span id="dv-add-line">
+            {error || (empty ? "Open Chitti in a browser without Tailscale." : "Show a code to sign in a browser.")}
+          </span>
+        </span>
+      </button>
+      <button type="button" disabled={busy} onClick={() => void issue("android")}>
+        Add an Android phone
+      </button>
+    </>
   );
 }

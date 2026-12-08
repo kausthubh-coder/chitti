@@ -5,10 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
 import { KeyboardAvoidingView, useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import appConfig from "../../../app.json";
 import { feel } from "../../lib/haptics";
-import { enrolPhone, phoneWasRemoved, switchServer } from "../../lib/store";
+import { enrolPhone, getDevicePairing, phoneWasRemoved, pollDevicePairing, switchServer } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { BlobFace } from "../../ui/Avatar";
 import { Button, T } from "../../ui/kit";
@@ -75,7 +75,31 @@ export function ConnectToChitti() {
   const [focused, setFocused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<ConnectProblem | null>(null);
+  const [pairing, setPairing] = useState(getDevicePairing);
   const wait = useSecondsUntil(problem?.retryAt);
+  const remaining = useSecondsUntil(pairing?.expiresAt);
+
+  useEffect(() => {
+    if (!pairing) return;
+    let closed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      const result = await pollDevicePairing().catch(() => "pending" as const);
+      if (closed || result === "connected") return;
+      if (result !== "pending") {
+        setPairing(null);
+        setBusy(false);
+        setProblem(connectProblem(result, Date.now()));
+        return;
+      }
+      timer = setTimeout(poll, 3_500);
+    }
+    timer = setTimeout(poll, 3_500);
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+    };
+  }, [pairing]);
 
   async function connect() {
     if (busy || wait) return;
@@ -97,6 +121,12 @@ export function ConnectToChitti() {
       feel.success();
       return;
     }
+    if (outcome === "pending") {
+      setCode("");
+      setPairing(getDevicePairing());
+      setBusy(false);
+      return;
+    }
     setBusy(false);
     const next = connectProblem(outcome, Date.now());
     setProblem(next);
@@ -106,6 +136,21 @@ export function ConnectToChitti() {
   const codeError = problem?.on === "code" ? problem.text : null;
   const formError = problem?.on === "form" ? problem.text : null;
   const border = codeError ? c.need : focused ? c.ink : c.line2;
+
+  if (pairing)
+    return (
+      <SafeAreaView>
+        <T v="head">Approve this phone on your Mac</T>
+        <T>
+          {pairing.host} · {pairing.route === "tailscale" ? "Tailscale" : "Cloudflare"}
+        </T>
+        <T>Open Settings → Devices and approve if the number matches.</T>
+        <T v="head">
+          {pairing.match.slice(0, 3)} {pairing.match.slice(3)}
+        </T>
+        <T>{remaining ? `Waiting for approval · ${remaining}` : "Checking the request…"}</T>
+      </SafeAreaView>
+    );
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -141,7 +186,7 @@ export function ConnectToChitti() {
             <TextInput
               ref={field}
               accessibilityLabel="Code"
-              accessibilityHint="Find it in Settings, Devices, Add a device, on a signed-in device"
+              accessibilityHint="Find it in Settings, Devices, Add an Android phone, on a signed-in device"
               value={code}
               onChangeText={(typed) => {
                 setCode(formatEnrollmentCode(typed));
@@ -178,7 +223,7 @@ export function ConnectToChitti() {
               }}
             />
             <T v="meta" color={codeError ? c.need : c.ink3}>
-              {codeError ?? "Find it in Settings → Devices → Add a device."}
+              {codeError ?? "Find it in Settings → Devices → Add an Android phone."}
             </T>
           </View>
           {formError ? (

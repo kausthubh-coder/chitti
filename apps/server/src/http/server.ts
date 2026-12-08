@@ -19,6 +19,8 @@ import {
   Command,
   DEVICE_REMOVED_CODE,
   DEVICE_SIGN_IN_PATH,
+  DeviceEnrollmentCodeRequest,
+  type DeviceRoute,
   ForgetPasskeyRequest,
   NATIVE_DEVICE_HEADER,
   NewLogin,
@@ -88,6 +90,11 @@ type SocketData = (ChittiData | VncData | BrowserData) & {
 };
 type Socket = ServerWebSocket<SocketData>;
 type Identity = NonNullable<Awaited<ReturnType<WhoIs>>>;
+const canEnrollDevice = (route?: TimingRoute) => route === "tailscale" || route === "local";
+const deviceRoute = (route?: TimingRoute): DeviceRoute | undefined => {
+  if (route === "tailscale") return "tailscale";
+  if (route === "public" || route === "access") return "cloudflare";
+};
 type PublicSession = {
   identity: Identity;
   origin: string;
@@ -117,21 +124,26 @@ export function startHttp(opts: {
   host: string;
   webDist: string;
   version: string;
+  hostName?: string;
   chitti: Chitti;
   whoIs: WhoIs;
   publicIngress?: { devices: DeviceStore; access: AccessWhoIs | null } | null;
 }) {
   const { chitti, publicIngress } = opts;
+  const host = opts.hostName ?? "Chitti";
+  const appState = () =>
+    currentMemoryImports({ ...chitti.log.state(), ...(opts.hostName ? { hostName: host } : {}) }, Date.now());
   const devices = publicIngress?.devices;
   const auth = devices ? deviceAuth(devices) : null;
   const nativeAuth = devices
-    ? nativeDeviceAuth(devices, (id) => {
+    ? nativeDeviceAuth(devices, host, (id) => {
         closeDeviceSockets(id, 4401, "Session replaced");
         chitti.viewsChanged("devices");
       })
     : null;
   const rateLimit = deviceRateLimit();
   const invalidEnrollmentLimit = deviceRateLimit();
+  const pairingPollLimit = deviceRateLimit();
   const deviceSockets = new Map<string, Set<Socket>>();
 
   function closeDeviceSockets(id: string, code = DEVICE_REMOVED_CODE, reason = "Device removed") {
@@ -177,19 +189,35 @@ export function startHttp(opts: {
   function dispatchFromClient(
     commandId: string,
     command: Command,
-    timings = false,
-    nativeDeviceId?: string,
+    timings: boolean,
+    nativeDeviceId: string | undefined,
+    route: TimingRoute | undefined,
   ): Receipt | Promise<Receipt> {
     if (command.type === "card.answer" && command.answer.type === "secret")
       return { commandId, ok: false, error: "A sign-in card is answered through its private form." };
     if (nativeDeviceId && !devices?.has(nativeDeviceId)) return { commandId, ok: false, error: "device_removed" };
     if (command.type === "memory.import.read") return chitti.readMemoryImport(commandId, command);
+    if (command.type === "device.approve" || command.type === "device.deny") {
+      if (!canEnrollDevice(route)) return { commandId, ok: false, error: "Open Devices through Tailscale to decide." };
+      if (!devices?.decideNative(command.requestId, command.type === "device.approve"))
+        return { commandId, ok: false, error: "That device request is gone." };
+      chitti.viewsChanged("devices");
+      return { commandId, ok: true };
+    }
     if (
       command.type === "device.register" &&
       ((nativeDeviceId && (command.device.id !== nativeDeviceId || command.device.platform !== "android")) ||
         devices?.wasRemovedNative(command.device.id))
     )
       return { commandId, ok: false, error: "Register push using the enrolled Android device ID." };
+    if (command.type === "device.register") {
+      const { id, name, platform, pushToken, plugins } = command.device;
+      const via = deviceRoute(route);
+      command = {
+        type: "device.register",
+        device: { id, name, platform, pushToken, plugins, ...(via ? { lastRoute: via, lastRouteAt: Date.now() } : {}) },
+      };
+    }
     return chitti.dispatch(
       commandId,
       (command.type === "card.answer" || command.type === "card.answerGroup") && commandId.startsWith("notif-")
@@ -221,7 +249,7 @@ export function startHttp(opts: {
       if (ws.data.ready && !(ws.data.timings && parsed.timings)) return;
       ws.data.timings = parsed.timings === true;
       const capability = parsed.timings ? { timings: true as const } : {};
-      const state = currentMemoryImports(chitti.log.state(), Date.now());
+      const state = appState();
       const missed =
         parsed.catchup && parsed.after > 0 && parsed.after <= state.seq && state.seq - parsed.after <= REPLAY_LIMIT
           ? chitti.log.since(parsed.after)
@@ -257,7 +285,7 @@ export function startHttp(opts: {
             event.item.kind === "card" &&
             event.item.supersedes?.length
           ) {
-            const state = currentMemoryImports(chitti.log.state(), Date.now());
+            const state = appState();
             last = state.seq;
             send(ws, { type: "snapshot", state, ...capability });
             return;
@@ -290,7 +318,13 @@ export function startHttp(opts: {
       if (ws.data.timings) chitti.ledger.addTimings(parsed, ws.data.route);
       return;
     }
-    const receipt = dispatchFromClient(parsed.commandId, parsed.command, ws.data.timings, ws.data.nativeDeviceId);
+    const receipt = dispatchFromClient(
+      parsed.commandId,
+      parsed.command,
+      ws.data.timings,
+      ws.data.nativeDeviceId,
+      ws.data.route,
+    );
     if (receipt instanceof Promise) {
       void receipt.then((result) => {
         if (ws.readyState === 1) send(ws, { type: "receipt", receipt: result });
@@ -363,12 +397,15 @@ export function startHttp(opts: {
     )
       return forbiddenApi();
     if (devices && url.pathname === "/api/devices") {
-      const canEnroll = identity?.route === "tailscale" || identity?.route === "local";
+      const canEnroll = canEnrollDevice(identity?.route);
+      const deviceRequests = canEnroll ? devices.requests() : [];
       if (req.method === "GET")
         return Response.json(
           {
             canEnroll,
             devices: devices.list(publicSession?.email, publicSession?.deviceId ?? privateDevice?.deviceId),
+            ...(opts.hostName ? { host } : {}),
+            ...(deviceRequests.length ? { deviceRequests } : {}),
           },
           { headers: NO_STORE },
         );
@@ -376,9 +413,12 @@ export function startHttp(opts: {
         if (!canEnroll) return new Response("Forbidden", { status: 403, headers: NO_STORE });
         const form = await privateForm(req);
         if (form instanceof Response) return form;
-        const { code, expiresAt } = devices.issueCode();
+        const input = DeviceEnrollmentCodeRequest.safeParse(form);
+        if (!input.success)
+          return Response.json({ error: "Choose a device type." }, { status: 400, headers: NO_STORE });
+        const { code, expiresAt } = devices.issueCode(input.data.purpose);
         return Response.json(
-          { code, expiresAt, url: `https://${devices.rpId}${DEVICE_SIGN_IN_PATH}#code=${code}` },
+          { code, expiresAt, host, url: `https://${devices.rpId}${DEVICE_SIGN_IN_PATH}#code=${code}` },
           {
             status: 201,
             headers: NO_STORE,
@@ -463,7 +503,9 @@ export function startHttp(opts: {
         return undefined;
       return new Response("expected a websocket", { status: 400 });
     }
-    if (url.pathname === "/api/state") return Response.json(currentMemoryImports(chitti.log.state(), Date.now()));
+    if (url.pathname === "/api/state") return Response.json(appState());
+    if (url.pathname === "/api/device-connection" && req.method === "GET")
+      return Response.json({ host, route: deviceRoute(identity?.route) ?? null }, { headers: NO_STORE });
     if (url.pathname === "/api/approvals" && req.method === "GET") {
       const cursor = url.searchParams.get("before");
       const before = cursor === null ? undefined : Number(cursor);
@@ -621,7 +663,7 @@ export function startHttp(opts: {
         return Response.json({ ok: false, error: "bad command" }, { status: 400 });
       if (command.data.type === "memory.import.read") server.timeout(req, 0);
       return Response.json(
-        await dispatchFromClient(body.commandId, command.data, false, nativeDeviceId),
+        await dispatchFromClient(body.commandId, command.data, false, nativeDeviceId, identity?.route),
         command.data.type === "assist.context" || command.data.type.startsWith("memory.import.")
           ? { headers: NO_STORE }
           : undefined,
@@ -811,12 +853,18 @@ export function startHttp(opts: {
     return serveWeb(opts.webDist, url.pathname, req.headers.get("accept-encoding") ?? "");
   }
 
-  async function nativeSignIn(req: Request, path: string, email: string | null, limit: DeviceRequestLimit) {
+  async function nativeSignIn(
+    req: Request,
+    path: string,
+    email: string | null,
+    limit: DeviceRequestLimit,
+    route?: DeviceRoute,
+  ) {
     if (req.headers.has("authorization") || !hasJsonContentType(req))
       return new Response("Forbidden", { status: 403, headers: NO_STORE });
     const form = await readForm(req);
     if (form instanceof Response) return form;
-    const result = nativeAuth!.respond(path, email, form, limit);
+    const result = nativeAuth!.respond(path, email, form, limit, route);
     if (result.ok && path === nativeAuth!.enrollmentPath) chitti.viewsChanged("devices");
     return result;
   }
@@ -855,10 +903,16 @@ export function startHttp(opts: {
             const ip = deviceIp(null, peer?.address ?? "");
             const retry = rateLimit(ip);
             if (retry !== null) return authenticationRateLimited(retry);
-            return nativeSignIn(req, url.pathname, null, { ip, invalid: (response) => response });
+            return nativeSignIn(
+              req,
+              url.pathname,
+              null,
+              { ip, invalid: (response) => response },
+              deviceRoute(identity.route),
+            );
           }
           if (nativeToken === null) return route(req, server, url, identity);
-          const session = devices?.session("", nativeToken, null, trackDeviceActivity);
+          const session = devices?.session("", nativeToken, null, trackDeviceActivity, deviceRoute(identity.route));
           if (!session?.deviceId) return rejectedDeviceSession(session?.removed ?? false);
           if (session.activityChanged) chitti.viewsChanged("devices");
           const expiresAt = Math.min(session.expiresAt, Date.now() + MAX_PUBLIC_SOCKET_MS);
@@ -903,6 +957,14 @@ export function startHttp(opts: {
       if (safeRead && (url.pathname === DEVICE_SIGN_IN_PATH || url.pathname.startsWith("/device-assets/")))
         return serveDeviceSignIn(opts.webDist, url.pathname);
       const email = access?.user.toLowerCase() ?? "";
+      const pairing = nativeAuth.pendingPath.exec(url.pathname);
+      if (pairing) {
+        if (req.method !== "GET") return new Response(null, { status: 405, headers: NO_STORE });
+        const fromWorker = marked && peer?.address === "127.0.0.1" && !req.headers.has(TAILSCALE_LOGIN);
+        const ip = deviceIp(fromWorker ? req.headers.get("x-chitti-client-ip") : null, peer?.address ?? "");
+        const retry = pairingPollLimit(ip);
+        return retry === null ? nativeAuth.pairing(pairing[1]!, email) : authenticationRateLimited(retry);
+      }
       if (req.method === "GET" && (url.pathname === CONNECTIONS_CALLBACK || url.pathname === KRIYAN_CALLBACK)) {
         const state = url.searchParams.get("state");
         if (!state) return forbidden();
@@ -938,7 +1000,7 @@ export function startHttp(opts: {
             return retry === null ? response : authenticationRateLimited(retry);
           },
         };
-        if (nativeRequest) return nativeSignIn(req, url.pathname, email, limit);
+        if (nativeRequest) return nativeSignIn(req, url.pathname, email, limit, "cloudflare");
         if (!hasJsonContentType(req)) return forbidden();
         const form = await privateForm(req, origin);
         if (form instanceof Response) return form;
@@ -949,7 +1011,13 @@ export function startHttp(opts: {
       const now = Date.now();
       const authorizationExpiresAt = Math.min(access ? access.exp * 1_000 : Infinity, now + MAX_PUBLIC_SOCKET_MS);
       if (socket && authorizationExpiresAt <= now) return forbidden();
-      const session = devices.session(req.headers.get("cookie") ?? "", nativeToken, email, trackDeviceActivity);
+      const session = devices.session(
+        req.headers.get("cookie") ?? "",
+        nativeToken,
+        email,
+        trackDeviceActivity,
+        "cloudflare",
+      );
       if (!session.deviceId) {
         if (nativeToken !== null) return rejectedDeviceSession(session.removed);
         if (

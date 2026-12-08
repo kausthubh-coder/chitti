@@ -1,17 +1,20 @@
-import type { Device, WebDevice } from "@chitti/core/protocol";
+import type { Device, DeviceRoute, WebDevice } from "@chitti/core/protocol";
 import type { z } from "zod";
 
 export type DeviceRow = {
   id: string;
   name: string;
   kind: "android" | "web";
-  via: "Tailscale" | "Cloudflare";
+  via: "Tailscale" | "Cloudflare" | null;
   addedAt: number | null;
   lastUsedAt: number;
   getsPhoneRequests: boolean;
   enrolled: boolean;
   current: boolean;
 };
+
+const routeLabel = (route?: DeviceRoute) =>
+  route === "tailscale" ? "Tailscale" : route === "cloudflare" ? "Cloudflare" : null;
 
 export function deviceRows(
   enrolled: readonly z.infer<typeof WebDevice>[],
@@ -25,7 +28,7 @@ export function deviceRows(
         id: device.id,
         name: device.name,
         kind: device.route === "android" ? "android" : "web",
-        via: "Cloudflare",
+        via: routeLabel(device.lastRoute),
         addedAt: device.addedAt,
         lastUsedAt: device.lastUsedAt,
         getsPhoneRequests: device.id === phoneId,
@@ -40,7 +43,7 @@ export function deviceRows(
           id: device.id,
           name: device.name,
           kind: device.platform,
-          via: "Tailscale",
+          via: routeLabel(device.lastRoute),
           addedAt: null,
           lastUsedAt: device.at,
           getsPhoneRequests: device.id === phoneId,

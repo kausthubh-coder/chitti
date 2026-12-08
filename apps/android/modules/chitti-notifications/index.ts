@@ -12,7 +12,8 @@ export type NativeCallState = {
   assistant: boolean;
 };
 
-export type EnrolResult = "connected" | "invalid" | "limited" | "unavailable" | "no-key";
+export type EnrolResult = "connected" | "pending" | "invalid" | "limited" | "unavailable" | "no-key";
+export type PairingResult = "connected" | "pending" | "denied" | "expired" | "unavailable";
 
 export type ScreenPipState = { visible: boolean; active: boolean };
 
@@ -61,6 +62,8 @@ type Native = {
   enrolledDevice(server: string): string | null;
   deviceRemoved(server: string): boolean;
   enrolDevice(server: string, code: string, name: string): Promise<EnrolResult>;
+  devicePairing(server: string): string | null;
+  pollDevicePairing(server: string): Promise<PairingResult>;
   deviceSession(enrollmentServer: string, rejected: string | null, server: string): Promise<string | null>;
   receiveNotice(data: Record<string, string>): void;
   syncNotices(ledgerId: string, asOf: number, latest: Record<string, string>[]): void;

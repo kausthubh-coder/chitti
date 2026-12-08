@@ -1,7 +1,7 @@
 import { ENROLLMENT_CODE_LENGTH } from "@chitti/core/enrollment.logic";
 import type { EnrolResult } from "../../../modules/chitti-notifications";
 
-export type ConnectOutcome = EnrolResult | "offline";
+export type ConnectOutcome = EnrolResult | "offline" | "denied" | "expired";
 
 export type ConnectProblem = { on: "code" | "form"; text: string; retryAt?: number };
 
@@ -15,7 +15,12 @@ export function codeProblem(code: string): ConnectProblem | null {
 export function connectProblem(outcome: ConnectOutcome, now: number): ConnectProblem | null {
   switch (outcome) {
     case "connected":
+    case "pending":
       return null;
+    case "denied":
+      return { on: "form", text: "That request was denied. Get a new code in Settings → Devices." };
+    case "expired":
+      return { on: "form", text: "That request expired. Get a new code in Settings → Devices." };
     case "invalid":
       return {
         on: "code",

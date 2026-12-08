@@ -104,6 +104,7 @@ export function randomId() {
 }
 
 export function createClient(options: ClientOptions) {
+  let connection: Pick<ClientOptions, "url" | "openSocket" | "noticeDeviceId"> = options;
   const open = options.socket ?? ((url: string) => new WebSocket(url) as unknown as ClientSocket);
   const newId = options.newId ?? randomId;
   const retryMs = options.retryMs ?? ((n: number) => Math.min(10_000, 400 * 2 ** n));
@@ -174,7 +175,7 @@ export function createClient(options: ClientOptions) {
         cardLedger: true,
         chatsOnOpen: true,
         ...(chat ? { open: chat } : {}),
-        ...(options.onNotices ? { notices: { deviceId: options.noticeDeviceId } } : {}),
+        ...(options.onNotices ? { notices: { deviceId: connection.noticeDeviceId } } : {}),
         ...(options.timing ? { timings: true } : {}),
       }),
     );
@@ -186,21 +187,25 @@ export function createClient(options: ClientOptions) {
   }
 
   function connect() {
-    if (stopped || opening || !options.url) return;
+    if (stopped || opening || !connection.url) return;
     if (sync) sync.connecting ??= now();
-    if (!options.openSocket) {
-      attach(open(options.url));
+    if (!connection.openSocket) {
+      attach(open(connection.url));
       return;
     }
     const pending = new AbortController();
     opening = pending;
-    options.openSocket(options.url, pending.signal).then(
+    connection.openSocket(connection.url, pending.signal).then(
       (ws) => {
+        if (opening !== pending || stopped) {
+          ws.close();
+          return;
+        }
         opening = null;
-        if (stopped) ws.close();
-        else attach(ws);
+        attach(ws);
       },
       () => {
+        if (opening !== pending) return;
         opening = null;
         if (!stopped) retry();
       },
@@ -329,6 +334,23 @@ export function createClient(options: ClientOptions) {
       if (socket || opening || stopped) return;
       if (timer) clearTimeout(timer);
       attempt = 0;
+      connect();
+    },
+    changeConnection(next: Pick<ClientOptions, "url" | "openSocket" | "noticeDeviceId">) {
+      if (stopped) return;
+      connection = next;
+      if (timer) clearTimeout(timer);
+      opening?.abort();
+      opening = null;
+      const previous = socket;
+      socket = null;
+      if (previous) {
+        previous.onopen = null;
+        previous.close();
+      }
+      attempt = 0;
+      timingReady = false;
+      set({ status: "connecting", live: {}, captions: {} });
       connect();
     },
     close() {

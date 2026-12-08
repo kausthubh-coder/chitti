@@ -2,10 +2,10 @@ import type { ConnectionStatus } from "@chitti/core/client";
 import Constants from "expo-constants";
 import { ChevronDown, Globe, type LucideIcon, Network, Smartphone, SquarePen } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Pressable, Switch, TextInput, View } from "react-native";
 import appConfig from "../../../app.json";
 import { feel } from "../../lib/haptics";
-import { getServer, needsCodeFor, switchServer, useChitti } from "../../lib/store";
+import { getServer, needsCodeFor, setAutomaticRoute, switchServer, useChitti, useMacRoute } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { Button, Divider, Panel, Section, T } from "../../ui/kit";
 import { hostOf, type MacRoute, macRoute } from "./connect.logic";
@@ -224,11 +224,25 @@ function CustomAddress() {
 }
 
 export function TheMac() {
-  const { status } = useChitti();
-  const server = getServer();
+  const { status, state } = useChitti();
+  const { server: base, automatic, route, lastSwitch, detectedHost } = useMacRoute();
+  const server = base ?? "";
   const current = macRoute(server, publicServer, tailscaleServer);
   return (
     <Section title="The Mac">
+      {state.hostName || detectedHost ? <T>{state.hostName ?? detectedHost}</T> : null}
+      {status === "online" && route ? (
+        <T>Connected through {route === "tailscale" ? "Tailscale" : "Cloudflare"}</T>
+      ) : null}
+      {route ? (
+        <Switch accessibilityLabel="Pick the route on its own" value={automatic} onValueChange={setAutomaticRoute} />
+      ) : null}
+      {route && lastSwitch ? (
+        <T>
+          Switched from {lastSwitch.from === "tailscale" ? "Tailscale" : "Cloudflare"} at{" "}
+          {new Date(lastSwitch.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.
+        </T>
+      ) : null}
       <Panel>
         <RouteRow
           route="public"

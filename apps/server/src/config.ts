@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { T3Options } from "./t3/t3.ts";
@@ -5,6 +6,7 @@ import type { T3Options } from "./t3/t3.ts";
 export type Config = {
   port: number;
   host: string;
+  hostName: string;
   home: string;
   webDist: string;
   version: string;
@@ -47,6 +49,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   return {
     port,
     host,
+    hostName:
+      env.CHITTI_HOST_NAME?.trim() ||
+      (process.platform === "darwin" &&
+        spawnSync("/usr/sbin/scutil", ["--get", "ComputerName"], { encoding: "utf8", timeout: 1000 }).stdout?.trim()) ||
+      "Chitti",
     home,
     trustLocal,
     publicOrigin,

@@ -8,7 +8,7 @@ import {
   ApprovalHistory,
   ConnectionsView,
   DeviceEnrollmentCode,
-  NativeDeviceEnrolled,
+  NativeDevicePairing,
   WebDevices,
 } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
@@ -170,7 +170,7 @@ test("Usage pushes when an app records a wait and coalesces subsequent writes", 
   });
 }, 8_000);
 
-test("Devices pushes after enrollment, rename, and removal through the device routes", async () => {
+test("Devices pushes after redemption, approval, rename and removal", async () => {
   const { request, post, listen } = boot();
   const app = await listen();
   const code = DeviceEnrollmentCode.parse(await (await post("/api/devices", {})).json()).code;
@@ -180,9 +180,15 @@ test("Devices pushes after enrollment, rename, and removal through the device ro
     { code, name: "My Pixel", publicKey: publicKey.export({ format: "der", type: "spki" }).toString("base64") },
     { "x-chitti-public-origin": publicOrigin },
   );
-  const { deviceId } = NativeDeviceEnrolled.parse(await enrolled.json());
+  const { deviceId, requestId } = NativeDevicePairing.parse(await enrolled.json());
   expect(await app.nextChanged()).toEqual({ type: "changed", views: ["devices"] });
-  const listed = async () => WebDevices.parse(await (await request("/api/devices")).json()).devices;
+  const view = async () => WebDevices.parse(await (await request("/api/devices")).json());
+  const listed = async () => (await view()).devices;
+  expect(await listed()).toEqual([]);
+  expect((await view()).deviceRequests?.map((device) => device.requestId)).toEqual([requestId]);
+  app.send({ type: "command", commandId: crypto.randomUUID(), command: { type: "device.approve", requestId } });
+  expect(await app.nextChanged()).toEqual({ type: "changed", views: ["devices"] });
+  expect((await view()).deviceRequests).toBeUndefined();
   expect((await listed()).map((device) => device.id)).toEqual([deviceId]);
   const renamed = await request(`/api/devices/${deviceId}`, {
     method: "PATCH",
