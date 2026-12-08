@@ -8,7 +8,9 @@ import type {
   EventBody,
   Notice,
 } from "@chitti/core/protocol";
+import { CHAT_ORIGIN } from "@chitti/core/protocol";
 import { applyEvent, emptyState, withTurnOutcome } from "@chitti/core/state.logic";
+import { toolOrigin } from "../tools/runContext.ts";
 
 export type EventLog = ReturnType<typeof openEventLog>;
 
@@ -202,7 +204,22 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     const resolving = bodies.some((body) => body.type === "turn.ended" && body.status === "failed");
     let before = state;
     return bodies.map((written, i) => {
-      const body = resolving ? withTurnOutcome(before, written) : written;
+      const body =
+        written.type === "tool.used"
+          ? {
+              ...written,
+              use: {
+                ...written.use,
+                origin:
+                  written.use.origin ??
+                  toolOrigin(written.use.botId) ??
+                  before.bots[written.use.botId]?.turn?.origin ??
+                  CHAT_ORIGIN,
+              },
+            }
+          : resolving
+            ? withTurnOutcome(before, written)
+            : written;
       const at = stamps?.[i] ?? now();
       const botId =
         body.type === "bot.created"

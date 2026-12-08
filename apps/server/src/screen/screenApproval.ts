@@ -98,7 +98,7 @@ export function screenApprovalTool(
     async run({ approval_id: id }, { botId, signal }) {
       const item = log.state().cards[id];
       if (!item || item.botId !== botId || item.card.type !== "approval") throw new Error(CHANGED);
-      const { execution, screenAction, ...card } = item.card;
+      const { execution, screenAction, origin: _, ...card } = item.card;
       if (!execution || !screenAction) throw new Error("Ask for approval with the exact screen action.");
       if (log.approvalRun(id)) throw new Error(USED);
       if (execution.expiresAt <= Date.now()) throw new Error(EXPIRED);

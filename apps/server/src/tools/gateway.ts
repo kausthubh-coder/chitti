@@ -1,13 +1,15 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { CHAT_ORIGIN, type RunOrigin } from "@chitti/core/protocol";
 import { z } from "zod";
+import { toolRun } from "./runContext.ts";
 
 export type ToolRole = "manager" | "worker" | "thread";
 
 export const THREAD_CALLER = "t3:";
 
-export type ToolContext = { botId: string; signal: AbortSignal };
+export type ToolContext = { botId: string; signal: AbortSignal; origin?: RunOrigin };
 
 export type Tool<S extends z.ZodType = z.ZodType> = {
   name: string;
@@ -30,7 +32,14 @@ export function createToolGateway(
   tools: Tool[],
   threadToken: string | null = null,
   threadToolListMetadata?: () => Record<string, unknown> | undefined,
-  screenGuard?: (botId: string, surface: unknown, wait: boolean, signal: AbortSignal) => Promise<Response>,
+  screenGuard?: (
+    botId: string,
+    surface: unknown,
+    wait: boolean,
+    signal: AbortSignal,
+    origin: RunOrigin,
+  ) => Promise<Response>,
+  originOf: (botId: string) => RunOrigin = () => CHAT_ORIGIN,
 ) {
   const byName = new Map(tools.map((t) => [t.name, t]));
   const tokens = new Map<string, { botId: string; role: ToolRole }>();
@@ -49,7 +58,13 @@ export function createToolGateway(
     return { url: `${baseUrl}/mcp`, token };
   }
 
-  async function answer(message: RpcMessage, botId: string, role: ToolRole, signal: AbortSignal): Promise<unknown> {
+  async function answer(
+    message: RpcMessage,
+    botId: string,
+    role: ToolRole,
+    signal: AbortSignal,
+    origin: RunOrigin,
+  ): Promise<unknown> {
     switch (message.method) {
       case "initialize":
         return {
@@ -88,7 +103,7 @@ export function createToolGateway(
             isError: true,
           };
         try {
-          const text = await tool.run(parsed.data, { botId, signal });
+          const text = await tool.run(parsed.data, { botId, signal, origin });
           return { content: [{ type: "text", text }], isError: false };
         } catch (error) {
           return {
@@ -119,8 +134,18 @@ export function createToolGateway(
   async function serve(req: Request, caller: { botId: string; role: ToolRole }): Promise<Response> {
     if (req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
     const body = (await req.json()) as RpcMessage | RpcMessage[];
+    const origin = originOf(caller.botId);
+    return toolRun.run({ botId: caller.botId, origin }, () => respond(body, caller, req.signal, origin));
+  }
+
+  async function respond(
+    body: RpcMessage | RpcMessage[],
+    caller: { botId: string; role: ToolRole },
+    signal: AbortSignal,
+    origin: RunOrigin,
+  ): Promise<Response> {
     if (!Array.isArray(body) && body.method === "screen/guard" && caller.role !== "thread" && screenGuard)
-      return screenGuard(caller.botId, body.params?.surface, body.params?.wait === true, req.signal);
+      return screenGuard(caller.botId, body.params?.surface, body.params?.wait === true, signal, origin);
     const batch = Array.isArray(body) ? body : [body];
     const replies = [];
     for (const message of batch) {
@@ -129,7 +154,7 @@ export function createToolGateway(
         replies.push({
           jsonrpc: "2.0",
           id: message.id,
-          result: await answer(message, caller.botId, caller.role, req.signal),
+          result: await answer(message, caller.botId, caller.role, signal, origin),
         });
       } catch (error) {
         const e = error as Error & { code?: number };

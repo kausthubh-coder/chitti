@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
-import type { PullRequestFacts, T3Thread } from "@chitti/core/protocol";
+import type { PullRequestFacts, RunOrigin, T3Thread } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import {
   lastJson,
@@ -22,7 +22,11 @@ const GH_MS = 20_000;
 
 export function createT3(
   options: T3Options,
-  deps: { log: EventLog; tell: (botId: string, text: string) => void; report?: (line: string) => void },
+  deps: {
+    log: EventLog;
+    tell: (botId: string, text: string, origin: RunOrigin) => void;
+    report?: (line: string) => void;
+  },
 ) {
   const { log } = deps;
 
@@ -90,7 +94,7 @@ export function createT3(
     const before = record(next);
     const reply = messages.findLast((m) => m.role === "assistant")?.text ?? null;
     const news = threadNews(before, next, reply);
-    if (news) deps.tell(tracked.botId, news);
+    if (news) deps.tell(tracked.botId, news, { type: "handoff", fromBotId: `t3:${tracked.id}` });
   }
 
   let polling = false;

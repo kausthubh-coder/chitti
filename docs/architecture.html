@@ -475,6 +475,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ul class="rules">
 <li>Payments and submissions always wait for an approval card. A composed card is never an approval.</li>
 <li>Account calls that send, post, pay, submit or run general-purpose code always ask. If Executor pauses for confirmation, the card ties the response to that execution ID and its arguments.</li>
+<li>A turn records what started it: chat, a card answer, a routine, an incoming signal, or another bot's handoff. A signal batch records its first signal on the turn and keeps the full list in <code>signals.ran</code>. Approval cards and <code>tool.used</code> events carry the requesting turn's origin.</li>
+<li>Routine, signal and handoff turns ask before a tool pays, submits, sends, uses a phone plugin or takes a Mac apps lease. Connected-account reads and drafts follow their existing rules. <code>rules.logic.ts</code> applies this check to the saved rule before the gateway dispatches.</li>
 <li>Provider failures return a tool error and appear as failed in account activity. Chitti tells the bot when an account needs signing in again.</li>
 <li>A card shows the thing itself when it can: the email (from, to, subject, body) or the pull request (repo, branches, lines, checks).</li>
 <li>Each approval records an expiry and a digest of the action. Chitti checks the actual request and claims the card once before dispatch. Retrying an account request with the same request ID returns its saved result. If the provider never confirmed the outcome, Chitti asks the bot to check before retrying.</li>

@@ -17,8 +17,8 @@ export function callTools(calls: () => Calls) {
           "The first sentence you'll say when he picks up, shown on his ringing screen, e.g. 'PS4 is due at 11:59 and it still needs your OK. Got a sec?'",
         ),
     }),
-    async run({ reason }, { botId }) {
-      return calls().ring(botId, reason);
+    async run({ reason }, { botId, origin }) {
+      return calls().ring(botId, reason, origin);
     },
   });
   return [callMe];

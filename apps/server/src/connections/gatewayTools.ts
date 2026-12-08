@@ -1,6 +1,19 @@
 import { canUse } from "@chitti/core/access.logic";
-import type { AccountHealth, ApprovalCard, ToolUse } from "@chitti/core/protocol";
-import { accountApprovalAction, GROUP_LABELS, isPlainRead, ruleFor, toolGroup } from "@chitti/core/rules.logic";
+import {
+  type AccountHealth,
+  type ApprovalCard,
+  CHAT_ORIGIN,
+  type RunOrigin,
+  type ToolUse,
+} from "@chitti/core/protocol";
+import {
+  accountApprovalAction,
+  GROUP_LABELS,
+  isPlainRead,
+  ruleFor,
+  ruleForOrigin,
+  toolGroup,
+} from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, approvalResult, bindingOf, CHANGED, EXPIRED, runApproved } from "../cards/execution.ts";
@@ -32,9 +45,20 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
   const record = (use: Omit<ToolUse, "id" | "at">) =>
     log.append({ type: "tool.used", use: { ...use, id: newId(), at: Date.now() } });
 
-  function accountRule(address: ToolAddress, tool: string, group: ReturnType<typeof toolGroup>, custom: boolean) {
+  function accountRule(
+    address: ToolAddress,
+    tool: string,
+    group: ReturnType<typeof toolGroup>,
+    custom: boolean,
+    origin: RunOrigin,
+  ) {
     const state = log.state();
-    const rule = ruleFor(state, address.app, group, custom);
+    const action = accountApprovalAction(tool);
+    const rule = ruleForOrigin(
+      origin,
+      ruleFor(state, address.app, group, custom),
+      action === "other" && group === "send" ? "send" : action,
+    );
     if (custom && group === "read" && !isPlainRead(tool) && rule !== "never")
       return { group: "write" as const, rule: ruleFor(state, address.app, "write", true) };
     return { group, rule };
@@ -82,7 +106,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     input: z.object({
       app: z.string().optional().describe("An app ('gmail') or one account ('gmail/school') from the list"),
     }),
-    async run({ app }, { botId }) {
+    async run({ app }, { botId, origin = CHAT_ORIGIN }) {
       if (!executor) return "Chitti isn't connected to Executor on this Mac, so no accounts are available.";
       const botApps = log.state().bots[botId]?.bot.apps ?? [];
       if (!app) {
@@ -119,6 +143,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
             t.address,
             toolGroup(t.address),
             custom.get(address.integration) ?? true,
+            origin,
           );
           return `- ${t.address}${rule === "allow" ? "" : rule === "ask" ? " (asks Kausthubh first)" : " (not allowed)"}: ${(t.description ?? "").slice(0, 160)}`;
         })
@@ -146,9 +171,9 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         .max(200)
         .describe("One line for him if this needs his OK, e.g. 'Send the reply to Professor Lee'"),
     }),
-    async run({ tool, arguments: args, why, request_id }, { botId, signal }) {
+    async run({ tool, arguments: args, why, request_id }, { botId, signal, origin = CHAT_ORIGIN }) {
       const requestDigest = actionDigest({ tool, args });
-      if (!request_id) return callAccount(tool, args, why, botId, signal);
+      if (!request_id) return callAccount(tool, args, why, botId, signal, origin);
       const id = `account-approval-${actionDigest([botId, log.state().bots[botId]?.createdSeq, request_id])}`;
       const running = inFlight.get(id);
       if (running) {
@@ -168,7 +193,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         if (item.close?.answer?.type === "decline") return DECLINED;
         return UNANSWERED;
       }
-      const result = callAccount(tool, args, why, botId, signal, { id, requestDigest });
+      const result = callAccount(tool, args, why, botId, signal, origin, { id, requestDigest });
       inFlight.set(id, { digest: requestDigest, result });
       try {
         return await result;
@@ -184,6 +209,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     why: string,
     botId: string,
     signal: AbortSignal,
+    origin: RunOrigin,
     request?: { id: string; requestDigest: string },
   ): Promise<string> {
     if (!executor) return "Chitti isn't connected to Executor on this Mac.";
@@ -211,6 +237,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       tool,
       usualGroup,
       needsIntegration && (!integration || isCustomMcp(integration)),
+      origin,
     );
     if (rule === "never") {
       record({ botId, app, tool, outcome: "refused" });
@@ -343,8 +370,8 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       if (
         !canUse(current.bots[botId]?.bot.apps ?? [], app, account) ||
         actualIdentity !== shownIdentity ||
-        accountRule(address!, tool, usualGroup, needsIntegration && (!integration || isCustomMcp(integration))).rule ===
-          "never"
+        accountRule(address!, tool, usualGroup, needsIntegration && (!integration || isCustomMcp(integration)), origin)
+          .rule === "never"
       ) {
         throw new Error(CHANGED);
       }

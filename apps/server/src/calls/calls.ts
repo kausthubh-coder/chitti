@@ -9,6 +9,7 @@ import type {
   QueuedMessage,
   Step,
 } from "@chitti/core/protocol";
+import { CHAT_ORIGIN, type RunOrigin } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import {
   assistantPrompt,
@@ -31,7 +32,7 @@ export type CallsDeps = {
   thread: (botId: string) => Promise<VoiceThread>;
   trail: (botId: string) => { add: (step: Step) => void; close: () => void };
   caption: (caption: Caption) => void;
-  tellManager: (botId: string, text: string) => void;
+  tellManager: (botId: string, text: string, origin: RunOrigin) => void;
   answerCard: (botId: string, itemId: string, answer: CardAnswer) => void;
   report?: (line: string) => void;
   ringMs?: number;
@@ -43,6 +44,7 @@ type Active = {
   botId: string;
   from: CallSpeaker;
   reason: string | null;
+  origin: RunOrigin;
   assistant?: CallOffer["assistant"];
   session: string | null;
   pendingYes: string | null;
@@ -90,6 +92,7 @@ export function createCalls(deps: CallsDeps) {
       deps.tellManager(
         a.botId,
         `[Call] ${status === "missed" ? "He didn't pick up" : "He declined"} your call${a.reason ? ` about: ${a.reason}` : ""}. Text him what you needed instead, the way a coworker follows up after a missed call: one or two short messages.`,
+        a.origin,
       );
   }
 
@@ -181,13 +184,20 @@ export function createCalls(deps: CallsDeps) {
     }
   }
 
-  function begin(botId: string, from: CallSpeaker, reason: string | null, assistant?: CallOffer["assistant"]): Active {
+  function begin(
+    botId: string,
+    from: CallSpeaker,
+    reason: string | null,
+    assistant?: CallOffer["assistant"],
+    origin: RunOrigin = CHAT_ORIGIN,
+  ): Active {
     const a: Active = {
       callId: deps.newId(),
       botId,
       from,
       reason,
       assistant,
+      origin,
       session: null,
       pendingYes: null,
       ring: null,
@@ -242,12 +252,12 @@ export function createCalls(deps: CallsDeps) {
       return connect(a, sdp);
     },
 
-    ring(botId: string, reason: string): string {
+    ring(botId: string, reason: string, origin?: RunOrigin): string {
       if (!deps.voice) return "Calls aren't set up on this Mac. Text him instead.";
       const busy = live();
       if (busy && busy.botId === botId) return "You're already on a call with him.";
       if (byBot(botId)) return "Your call is already ringing.";
-      const a = begin(botId, "bot", reason);
+      const a = begin(botId, "bot", reason, undefined, origin);
       a.ring = setTimeout(() => finish(a, "missed"), deps.ringMs ?? RING_MS);
       return busy
         ? `Ringing him now, but he's on a call with ${busy.botId}, so he may not pick up. If he doesn't, you'll get a message so you can text him.`

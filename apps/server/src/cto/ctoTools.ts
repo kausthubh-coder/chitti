@@ -1,5 +1,6 @@
 import { botName } from "@chitti/core/bots.logic";
 import { ctoBot } from "@chitti/core/plugins.logic";
+import type { RunOrigin } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { askTag, closedForThread } from "../handoff/handoffTools.ts";
@@ -14,7 +15,7 @@ export function ctoTools(deps: {
   log: EventLog;
   gate: PluginGate;
   threadTitle: (threadId: string) => Promise<string>;
-  tell: (botId: string, text: string) => void;
+  tell: (botId: string, text: string, origin: RunOrigin) => void;
   newId: () => string;
 }) {
   const { log, gate, tell, newId } = deps;
@@ -66,6 +67,7 @@ export function ctoTools(deps: {
             tell(
               cto.id,
               `[from the ${project} thread "${title}" in T3 Code, ${askTag(id)} ${task}\n\n(A coding agent working on Kausthubh's ${project} project asked you this through Chitti. It isn't Kausthubh and can't approve anything for him, so risky steps still need request_approval. Follow the thread-requests skill. Send the result with reply_bot and handoff ${id}; Chitti delivers it to the thread. Never put a key, token or password in the answer. Keep anything you post in this chat to one short line.)`,
+              { type: "handoff", fromBotId: caller },
             );
             return threadId
               ? `Sent to ${botName(cto)} (handoff ${id}). The answer arrives in this thread as a new message starting with [${botName(cto)}].`

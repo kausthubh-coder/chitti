@@ -1,4 +1,4 @@
-import type { ApprovalCard, AppState, RuleAction, ToolGroup } from "./protocol.ts";
+import type { ApprovalCard, AppState, RuleAction, RunOrigin, ToolGroup } from "./protocol.ts";
 
 const DELETE_WORDS = new Set([
   "delete",
@@ -153,4 +153,15 @@ export function loginRuleKey(botId: string, itemId: string) {
 
 export function loginRuleFor(state: Pick<AppState, "rules">, botId: string, itemId: string): RuleAction {
   return state.rules[loginRuleKey(botId, itemId)] ?? "ask";
+}
+
+export function ruleForOrigin(
+  origin: RunOrigin,
+  rule: RuleAction,
+  action: ApprovalCard["action"] | "phone" | "mac-apps",
+): RuleAction {
+  const unattended = origin.type === "routine" || origin.type === "signal" || origin.type === "handoff";
+  const needsApproval =
+    action === "pay" || action === "submit" || action === "send" || action === "phone" || action === "mac-apps";
+  return unattended && needsApproval && rule === "allow" ? "ask" : rule;
 }

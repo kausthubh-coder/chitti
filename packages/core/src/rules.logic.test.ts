@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ruleFor, toolGroup } from "./rules.logic.ts";
+import { ruleFor, ruleForOrigin, toolGroup } from "./rules.logic.ts";
 
 test("tools sort into read, write, send and delete by what they do", () => {
   expect(toolGroup("gmail.users.messages.list")).toBe("read");
@@ -69,3 +69,19 @@ test("named read tools can run without approval", () => {
     expect(ruleFor({ rules: {} }, "app", toolGroup(tool))).toBe("allow");
   }
 });
+
+test.each([
+  [{ type: "chat" }, "allow", "send", "allow"],
+  [{ type: "card", cardId: "card" }, "allow", "pay", "allow"],
+  [{ type: "routine", routineId: "daily" }, "allow", "pay", "ask"],
+  [{ type: "signal", kind: "gmail", signalId: "mail" }, "allow", "send", "ask"],
+  [{ type: "handoff", fromBotId: "school" }, "allow", "submit", "ask"],
+  [{ type: "signal", kind: "phone", signalId: "notice" }, "allow", "phone", "ask"],
+  [{ type: "signal", kind: "webhook", signalId: "hook" }, "allow", "mac-apps", "ask"],
+  [{ type: "routine", routineId: "daily" }, "allow", "other", "allow"],
+  [{ type: "routine", routineId: "daily" }, "ask", "other", "ask"],
+  [{ type: "routine", routineId: "daily" }, "never", "send", "never"],
+] satisfies [...Parameters<typeof ruleForOrigin>, ReturnType<typeof ruleForOrigin>][])(
+  "run origin applies its approval floor to %j, %s, %s",
+  (origin, rule, action, expected) => expect(ruleForOrigin(origin, rule, action)).toBe(expected),
+);

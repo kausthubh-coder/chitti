@@ -5,12 +5,14 @@ import { ctoAvailability } from "@chitti/core/plugins.logic";
 import {
   browserResource,
   type Caption,
+  CHAT_ORIGIN,
   type Command,
   type EventBody,
   type HarnessName,
   type Live,
   type Receipt,
   type RestView,
+  type RunOrigin,
   type WebDevice,
 } from "@chitti/core/protocol";
 import { applyEvent } from "@chitti/core/state.logic";
@@ -87,6 +89,7 @@ import { createWebhooks } from "./signals/webhooks.ts";
 import { createT3, type T3Options } from "./t3/t3.ts";
 import { t3Tools } from "./t3/t3Tools.ts";
 import { createToolGateway, threadToken } from "./tools/gateway.ts";
+import { toolOrigin } from "./tools/runContext.ts";
 import { openLedger } from "./usage/ledger.ts";
 import { watchT3Usage } from "./usage/t3.ts";
 import { usageView } from "./usage/usageView.ts";
@@ -135,7 +138,7 @@ export function createChitti(options: AppOptions) {
   const closeRoutineScheduleView = openRoutineScheduleView(log);
   const newId = () => randomUUID();
   restartCards(log);
-  const cutOff: string[] = [];
+  const cutOff: { botId: string; origin: RunOrigin }[] = [];
   for (const s of Object.values(log.state().bots)) {
     ensureBotFolder(options.home, s.bot, options.sharedSkills);
     const { turn } = s;
@@ -150,12 +153,18 @@ export function createChitti(options: AppOptions) {
               !s.queue?.some((message) => message.itemId === item.id),
           ))
       )
-        cutOff.push(s.bot.id);
-      log.append({ type: "turn.ended", botId: s.bot.id, turnId: turn.id, status: "interrupted" });
+        cutOff.push({ botId: s.bot.id, origin: turn.origin ?? CHAT_ORIGIN });
+      log.append({
+        type: "turn.ended",
+        botId: s.bot.id,
+        turnId: turn.id,
+        status: "interrupted",
+        origin: turn.origin ?? CHAT_ORIGIN,
+      });
     }
     const keptReports = (s.reports ?? []).filter(
       (report) =>
-        typeof report === "string" || !report.routineRunIds.some((id) => routineHistory.interruptedRuns.has(id)),
+        typeof report === "string" || !report.routineRunIds?.some((id) => routineHistory.interruptedRuns.has(id)),
     );
     if (keptReports.length !== (s.reports?.length ?? 0))
       log.append({ type: "reports.changed", botId: s.bot.id, reports: keptReports });
@@ -280,7 +289,7 @@ export function createChitti(options: AppOptions) {
     leases,
     newId,
     tellManager: (botId, text) => {
-      void runner.send(botId, text);
+      void runner.send(botId, text, null, [], false, undefined, toolOrigin(botId));
     },
     report: options.report,
     async open(botId, url, check) {
@@ -332,7 +341,7 @@ export function createChitti(options: AppOptions) {
     executor: options.executor ?? null,
     report: options.report,
     newId,
-    tell: (botId, text) => runner.send(botId, text),
+    tell: (botId, text, origin) => runner.send(botId, text, null, [], false, undefined, origin),
   });
   const gmail = createGmailWatch({
     log,
@@ -351,7 +360,7 @@ export function createChitti(options: AppOptions) {
     caption: (caption) => {
       for (const listener of captionListeners) listener(caption);
     },
-    tellManager: (botId, text) => runner.send(botId, text),
+    tellManager: (botId, text, origin) => runner.send(botId, text, null, [], false, undefined, origin),
     answerCard: (botId, itemId, answer) =>
       dispatch(`call-answer:${itemId}`, { type: "card.answer", botId, itemId, answer, via: "call" }),
     report: options.report,
@@ -370,7 +379,7 @@ export function createChitti(options: AppOptions) {
   const phone = createPhone({
     log,
     newId,
-    tellBot: (botId, text) => runner.send(botId, text),
+    tellBot: (botId, text, origin) => runner.send(botId, text, null, [], false, undefined, origin),
     grant: (botId, app) => {
       const bot = log.state().bots[botId]?.bot;
       if (bot && !bot.apps.includes(app))
@@ -396,8 +405,8 @@ export function createChitti(options: AppOptions) {
       })
     : null;
   const gate = pluginGate(log, cards, newId);
-  const tellBot = (botId: string, text: string) => {
-    runner.send(botId, text);
+  const tellBot = (botId: string, text: string, origin?: RunOrigin) => {
+    runner.send(botId, text, null, [], false, undefined, origin);
   };
   const t3 = options.t3 ? createT3(options.t3, { log, tell: tellBot, report: options.report }) : null;
   const deliverToThread = async (threadId: string, text: string) => {
@@ -517,6 +526,7 @@ export function createChitti(options: AppOptions) {
       return reason ? { askCtoUnavailable: reason } : undefined;
     },
     screenTools.guard,
+    runner.origin,
   );
 
   const browserStreams = createBrowserStreams({
@@ -623,6 +633,7 @@ export function createChitti(options: AppOptions) {
               join(botFolder(options.home, command.botId), path),
             ),
             answerId: `typed:${itemId}`,
+            origin: { type: "card", cardId: events.find((event) => event.type === "card.closed")!.itemId },
             ...(bot.call?.status === "live" && !installedSkillInvocation(botFolder(options.home, bot.bot.id), typed)
               ? { call: { id: bot.call.id, itemId, typed } }
               : {}),
@@ -697,12 +708,12 @@ export function createChitti(options: AppOptions) {
     return { commandId, ok: true };
   }
 
-  for (const botId of cutOff) {
+  for (const { botId, origin } of cutOff) {
     log.append({
       type: "item.added",
       item: { id: newId(), botId, at: Date.now(), kind: "note", text: RESTARTED_NOTE },
     });
-    void runner.send(botId, RESUME_AFTER_RESTART);
+    void runner.send(botId, RESUME_AFTER_RESTART, null, [], false, undefined, origin);
   }
   for (const s of Object.values(log.state().bots)) if (s.queue?.length || s.reports?.length) runner.pickUp(s.bot.id);
   handoffs.restarted(Object.keys(log.state().bots).filter((botId) => runner.isRunning(botId)));
