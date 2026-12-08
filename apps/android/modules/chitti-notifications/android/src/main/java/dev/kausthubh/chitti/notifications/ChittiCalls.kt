@@ -95,6 +95,12 @@ object ChittiCalls {
     worker.execute { runCatching { ensureFactory(context.applicationContext) } }
   }
 
+  private const val READ_ALOUD_WORD_LEVEL = 0.6
+
+  fun readAloudWord() {
+    levelListener?.invoke(0.0, READ_ALOUD_WORD_LEVEL)
+  }
+
   private fun levelChanged() {
     if (!state.assistant || state.phase != "live") return
     val now = SystemClock.elapsedRealtime()

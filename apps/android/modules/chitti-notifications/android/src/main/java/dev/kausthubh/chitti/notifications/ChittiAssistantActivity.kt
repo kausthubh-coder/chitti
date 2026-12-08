@@ -70,6 +70,9 @@ class ChittiAssistantActivity : ReactActivity() {
     }.apply {
       setOnUtteranceProgressListener(object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String) {}
+        override fun onRangeStart(utteranceId: String, start: Int, end: Int, frame: Int) {
+          if (utteranceId == utterance.toString()) ChittiCalls.readAloudWord()
+        }
         override fun onDone(utteranceId: String) = complete(utteranceId, true)
         @Suppress("OVERRIDE_DEPRECATION")
         override fun onError(utteranceId: String) = complete(utteranceId, false)

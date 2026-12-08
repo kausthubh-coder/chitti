@@ -41,7 +41,7 @@ import { useCall } from "../call/callStore";
 import { assistDeadline, assistSource } from "./assist.logic";
 import { lastAssistantBot, rememberAssistantBot } from "./lastBot";
 import { useAssistantWheel } from "./useAssistantWheel";
-import { BAR_REST, barHeight, followLevel, LEVEL_STALE_MS } from "./voiceBars.logic";
+import { BAR_REST, barHeight, followLevel, LEVEL_STALE_MS, talkingUntil } from "./voiceBars.logic";
 import { cradlePath, WHEEL_LIMIT, wheelSlot } from "./wheel.logic";
 
 const Native = ChittiNotifications;
@@ -76,6 +76,28 @@ function WaveIcon({ color }: { color: string }) {
 function VoiceBar({ bar, envelopes, color }: { bar: number; envelopes: SharedValue<number[]>; color: string }) {
   const height = useAnimatedStyle(() => ({ height: barHeight(bar, envelopes.value[bar] ?? 0) }));
   return <Animated.View style={[{ width: 3, borderRadius: 2, backgroundColor: color }, height]} />;
+}
+
+function useBotTalking() {
+  const [talking, setTalking] = useState(false);
+  useEffect(() => {
+    let until = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sub = Native?.addListener("onVoiceLevel", ({ bot }) => {
+      const now = Date.now();
+      const next = talkingUntil(until, bot, now);
+      if (next === until) return;
+      until = next;
+      setTalking(true);
+      clearTimeout(timer);
+      timer = setTimeout(() => setTalking(false), until - now);
+    });
+    return () => {
+      sub?.remove();
+      clearTimeout(timer);
+    };
+  }, []);
+  return talking;
 }
 
 function VoiceBars({ color }: { color: string }) {
@@ -173,7 +195,8 @@ export function AssistantSheet({
   const spokenInput =
     said?.role === "you" ? said.text : liveCaption?.earlier?.role === "you" ? liveCaption.earlier.text : undefined;
   const requestText = localCaption?.you ?? turn?.text ?? spokenInput;
-  const talking = speaking || Boolean(callItem && captions[callItem.id]?.bot);
+  const botTalking = useBotTalking();
+  const talking = speaking || botTalking;
   const wheel = useAssistantWheel(ordered.length, selected, (index) => {
     const next = ordered[index];
     if (!next) return;
@@ -454,7 +477,7 @@ export function AssistantSheet({
               <Path
                 d={shape}
                 fill={c.bg}
-                fillOpacity={captureId ? 0.82 : 0.96}
+                fillOpacity={captureId ? 0.82 : 1}
                 stroke={dark ? "#ffffff16" : "#00000014"}
               />
             </Svg>

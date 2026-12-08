@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { BAR_PEAK, BAR_REST, barHeight, followLevel } from "./voiceBars.logic.ts";
+import { BAR_PEAK, BAR_REST, barHeight, followLevel, TALKING_HOLD_MS, talkingUntil } from "./voiceBars.logic.ts";
 
 function run(levels: number[], frames: number, bar = 2, from = 0) {
   let envelope = from;
@@ -41,4 +41,17 @@ test("outer bars trail the middle so the row ripples instead of moving as one bl
 test("a loud voice fills each bar to its peak and never past it", () => {
   expect(BAR_PEAK.map((_, bar) => barHeight(bar, 1.4))).toEqual([...BAR_PEAK]);
   expect(barHeight(2, 0.5)).toBe(14);
+});
+
+test("the bot counts as talking while its audio is loud, through short gaps between words, and stops soon after it goes quiet", () => {
+  let until = 0;
+  const talking = (now: number) => now < until;
+  until = talkingUntil(until, 0.6, 1000);
+  expect(talking(1000)).toBe(true);
+  until = talkingUntil(until, 0.02, 1300);
+  expect(talking(1300)).toBe(true);
+  until = talkingUntil(until, 0.5, 1500);
+  until = talkingUntil(until, 0.01, 1800);
+  expect(talking(1500 + TALKING_HOLD_MS - 1)).toBe(true);
+  expect(talking(1500 + TALKING_HOLD_MS)).toBe(false);
 });
