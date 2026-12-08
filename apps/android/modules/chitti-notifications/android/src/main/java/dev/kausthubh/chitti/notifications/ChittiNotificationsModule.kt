@@ -96,7 +96,7 @@ class ChittiNotificationsModule : Module() {
     AsyncFunction("assistantVoice") { botId: String?, context: String? ->
       val activity = appContext.currentActivity as? ChittiAssistantActivity ?: return@AsyncFunction
       if (botId == null) activity.speech.end(activity) else activity.speech.arm(activity, botId, context)
-    }.runOnQueue(Queues.MAIN)
+    }
 
     AsyncFunction("assistantSay") { text: String, promise: expo.modules.kotlin.Promise ->
       val activity = appContext.currentActivity as? ChittiAssistantActivity

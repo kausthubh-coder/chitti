@@ -8,8 +8,8 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
-import android.util.Base64
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import org.webrtc.AudioTrack
@@ -36,9 +36,18 @@ object ChittiCalls {
     val muted: Boolean,
     val speaker: Boolean,
     val error: String?,
+    val assistant: Boolean = false,
   ) {
     fun toMap(): Map<String, Any?> =
-      mapOf("phase" to phase, "botId" to botId, "callId" to callId, "muted" to muted, "speaker" to speaker, "error" to error)
+      mapOf(
+        "phase" to phase,
+        "botId" to botId,
+        "callId" to callId,
+        "muted" to muted,
+        "speaker" to speaker,
+        "error" to error,
+        "assistant" to assistant,
+      )
   }
 
   private val IDLE = State("idle", null, null, false, false, null)
@@ -55,12 +64,22 @@ object ChittiCalls {
   private var source: org.webrtc.AudioSource? = null
   private var assistantCall = false
   private var told = false
-  private var generation = 0
+  @Volatile private var generation = 0
   private val audioLock = Any()
   @Volatile private var following: AudioDeviceCallback? = null
   private var scoRequested = false
 
   private const val TAG = "ChittiCalls"
+  internal const val TIMING = "ChittiVoice"
+  private var startedAt = 0L
+
+  private fun timing(step: String) {
+    if (assistantCall) Log.i(TIMING, "$step +${SystemClock.elapsedRealtime() - startedAt}ms")
+  }
+
+  fun prewarm(context: Context) {
+    worker.execute { runCatching { ensureFactory(context.applicationContext) } }
+  }
 
   private fun set(next: State) {
     if (!assistantCall) ChittiTones.changed(state.phase, next.phase)
@@ -70,10 +89,11 @@ object ChittiCalls {
     listener?.invoke(next)
   }
 
-  internal fun start(context: Context, botId: String, assistant: JSONObject? = null, openingAudio: AssistantAudioBuffer? = null) {
+  internal fun start(context: Context, botId: String, assistant: JSONObject? = null) {
     if (state.phase == "connecting" || state.phase == "live") return
     assistantCall = assistant != null
-    connect(context.applicationContext, botId, null, assistant, openingAudio)
+    startedAt = SystemClock.elapsedRealtime()
+    connect(context.applicationContext, botId, null, assistant)
   }
 
   fun answer(context: Context, botId: String, callId: String) {
@@ -92,10 +112,14 @@ object ChittiCalls {
     if (botId != null && callId != null) worker.execute { command(context.applicationContext, "call.end", botId, callId) }
   }
 
-  fun endedRemotely(context: Context, callId: String) {
+  fun endedRemotely(context: Context, callId: String, failed: Boolean) {
     if (state.callId != callId) return
+    val current = state
     teardown(context.applicationContext)
-    set(IDLE)
+    set(
+      if (failed) IDLE.copy(phase = "error", botId = current.botId, error = "Voice stopped on the Mac. Try again.", assistant = current.assistant)
+      else IDLE,
+    )
   }
 
   fun setMuted(muted: Boolean) {
@@ -159,6 +183,10 @@ object ChittiCalls {
     val adm = JavaAudioDeviceModule.builder(context)
       .setUseHardwareAcousticEchoCanceler(true)
       .setUseHardwareNoiseSuppressor(true)
+      .setAudioRecordStateCallback(object : JavaAudioDeviceModule.AudioRecordStateCallback {
+        override fun onWebRtcAudioRecordStart() = timing("mic open")
+        override fun onWebRtcAudioRecordStop() {}
+      })
       .createAudioDeviceModule()
     val made = PeerConnectionFactory.builder().setAudioDeviceModule(adm).createPeerConnectionFactory()
     factory = made
@@ -170,28 +198,31 @@ object ChittiCalls {
     botId: String,
     callId: String?,
     assistant: JSONObject? = null,
-    openingAudio: AssistantAudioBuffer? = null,
   ) {
     generation += 1
     val mine = generation
-    set(IDLE.copy(phase = "connecting", botId = botId, callId = callId))
-    try {
-      ContextCompat.startForegroundService(
-        context,
-        Intent(context, ChittiCallService::class.java).putExtra("bot_id", botId),
-      )
-    } catch (_: Exception) {
+    set(IDLE.copy(phase = "connecting", botId = botId, callId = callId, assistant = assistant != null))
+    if (assistant == null) {
+      try {
+        ContextCompat.startForegroundService(
+          context,
+          Intent(context, ChittiCallService::class.java).putExtra("bot_id", botId),
+        )
+      } catch (_: Exception) {
+      }
     }
     worker.execute {
       try {
-        synchronized(audioLock) {
-          if (mine != generation) return@execute
-          context.getSystemService(AudioManager::class.java)?.mode = AudioManager.MODE_IN_COMMUNICATION
-          route(context, state.speaker)
-          follow(context)
-        }
+        Thread {
+          synchronized(audioLock) {
+            if (mine != generation) return@Thread
+            context.getSystemService(AudioManager::class.java)?.mode = AudioManager.MODE_IN_COMMUNICATION
+            route(context, state.speaker)
+            follow(context)
+          }
+        }.start()
         val f = ensureFactory(context)
-        val gathered = CountDownLatch(1)
+        timing("factory ready")
         val config = PeerConnection.RTCConfiguration(emptyList()).apply {
           sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
         }
@@ -199,9 +230,7 @@ object ChittiCalls {
           override fun onSignalingChange(s: PeerConnection.SignalingState?) {}
           override fun onIceConnectionChange(s: PeerConnection.IceConnectionState?) {}
           override fun onIceConnectionReceivingChange(b: Boolean) {}
-          override fun onIceGatheringChange(s: PeerConnection.IceGatheringState?) {
-            if (s == PeerConnection.IceGatheringState.COMPLETE) gathered.countDown()
-          }
+          override fun onIceGatheringChange(s: PeerConnection.IceGatheringState?) {}
           override fun onIceCandidate(c: IceCandidate?) {}
           override fun onIceCandidatesRemoved(c: Array<out IceCandidate>?) {}
           override fun onAddStream(s: MediaStream?) {}
@@ -214,21 +243,13 @@ object ChittiCalls {
             if (mine != generation) return
             when (s) {
               PeerConnection.PeerConnectionState.CONNECTED -> {
+                timing("session ready")
                 set(state.copy(phase = "live"))
                 val id = state.callId
                 if (!told && id != null) {
                   told = true
                   Thread {
-                    val payload = JSONObject()
-                    openingAudio?.take()?.takeIf { it.isNotEmpty() }?.let {
-                      payload.put("openingAudio", Base64.encodeToString(it, Base64.NO_WRAP))
-                    }
-                    val reply = post(context, "/api/calls/$id/connected", payload)
-                    if (mine != generation) return@Thread
-                    if (openingAudio != null) {
-                      if (reply?.optBoolean("ok") == true) mic?.setEnabled(!state.muted)
-                      else fail(context, mine, "Couldn't send the start of your message.")
-                    }
+                    val reply = post(context, "/api/calls/$id/connected", JSONObject())
                     Log.i(TAG, "told the Mac call $id is connected: ${reply?.optBoolean("ok")}")
                   }.start()
                 }
@@ -243,13 +264,12 @@ object ChittiCalls {
         source = src
         val track = f.createAudioTrack("chitti-mic", src)
         mic = track
-        if (openingAudio != null) track.setEnabled(false)
         pc.addTrack(track, listOf("chitti"))
         pc.createDataChannel("oai-events", DataChannel.Init())
         val offer = await<SessionDescription> { obs -> pc.createOffer(obs, MediaConstraints()) }
         await<Unit> { obs -> pc.setLocalDescription(obs, offer) }
-        gathered.await(1500, TimeUnit.MILLISECONDS)
         val sdp = pc.localDescription?.description ?: offer.description
+        timing("offer sent")
         val reply = if (callId == null) {
           post(context, "/api/calls", JSONObject().put("botId", botId).put("sdp", sdp).apply {
             if (assistant != null) put("assistant", assistant)
@@ -257,6 +277,7 @@ object ChittiCalls {
         } else {
           post(context, "/api/calls/$callId/answer", JSONObject().put("sdp", sdp))
         }
+        timing("mac answered")
         Log.i(TAG, "call setup for $botId answered: ${reply?.optBoolean("ok")} ${reply?.optString("error") ?: ""}")
         if (mine != generation) {
           val started = reply?.takeIf { it.optBoolean("ok") }?.optString("callId")
@@ -269,7 +290,6 @@ object ChittiCalls {
           pc.setRemoteDescription(obs, SessionDescription(SessionDescription.Type.ANSWER, reply.getString("sdp")))
         }
       } catch (error: Exception) {
-        openingAudio?.discard()
         fail(context, mine, error.message ?: "The call didn't connect.")
       }
     }
@@ -279,7 +299,7 @@ object ChittiCalls {
     if (mine != generation) return
     val current = state
     teardown(context)
-    set(IDLE.copy(phase = "error", botId = current.botId, error = message))
+    set(IDLE.copy(phase = "error", botId = current.botId, error = message, assistant = current.assistant))
     val botId = current.botId
     val callId = current.callId
     if (botId != null && callId != null) worker.execute { command(context, "call.end", botId, callId) }

@@ -143,7 +143,7 @@ object ChittiNotifications {
       data["chitti_kind"] == "call-answered" || data["chitti_kind"] == "call-ended" -> data["call_id"]?.let {
         ChittiRing.cancel(context, it)
         if (data["chitti_kind"] == "call-ended") {
-          ChittiCalls.endedRemotely(context, it)
+          ChittiCalls.endedRemotely(context, it, data["status"] == "failed")
           if (data["status"] == "missed") ChittiRing.showMissed(context, data)
         }
       }

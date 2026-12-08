@@ -13,6 +13,7 @@ const IDLE: CallState = {
   muted: false,
   speaker: false,
   error: null,
+  assistant: false,
   full: true,
   animateOpen: true,
 };
@@ -29,7 +30,7 @@ function publish(next: CallState) {
 }
 
 ChittiNotifications?.addListener("onCallState", (next) => {
-  if (next.phase !== current.phase) {
+  if (next.phase !== current.phase && !next.assistant) {
     if (next.phase === "live") feel.success();
     else if (next.error) feel.warn();
     else if (next.phase === "idle") feel.stop();
@@ -52,7 +53,7 @@ export function useCall() {
 }
 
 export function onCall(s: NativeCallState) {
-  return s.phase === "connecting" || s.phase === "live";
+  return (s.phase === "connecting" || s.phase === "live") && !s.assistant;
 }
 
 async function mic(botId: string) {

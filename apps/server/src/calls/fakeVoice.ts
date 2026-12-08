@@ -1,10 +1,10 @@
-import type { Voice, VoiceEvent, VoiceStart } from "./voice.ts";
+import type { Voice, VoiceEvent, VoiceStart, VoiceThread } from "./voice.ts";
 
 export const FAKE_ANSWER = "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=chitti fake call\r\n";
 
 export class FakeVoice implements Voice {
+  prepared: VoiceThread[] = [];
   started: VoiceStart[] = [];
-  audio: { data: string; samplesPerChannel: number }[] = [];
   spoken: string[] = [];
   notes: string[] = [];
   stopped: string[] = [];
@@ -20,8 +20,9 @@ export class FakeVoice implements Voice {
     return { sdp: FAKE_ANSWER, session };
   }
 
-  async appendAudio(_session: string, data: string, samplesPerChannel: number) {
-    this.audio.push({ data, samplesPerChannel });
+  async prepare(thread: VoiceThread) {
+    this.prepared.push(thread);
+    return thread.session ?? `fake-thread-prepared-${this.prepared.length}`;
   }
 
   async speak(_session: string, text: string) {

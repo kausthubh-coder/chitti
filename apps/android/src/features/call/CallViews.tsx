@@ -1,5 +1,5 @@
 import { botName, nameOf } from "@chitti/core/bots.logic";
-import { callPlace, captionLines } from "@chitti/core/call.logic";
+import { callPlace, callTitle, captionLines } from "@chitti/core/call.logic";
 import type { BotState, ChatItemOf } from "@chitti/core/protocol";
 import { openCard } from "@chitti/core/state.logic";
 import { router, useFocusEffect, usePathname } from "expo-router";
@@ -702,7 +702,7 @@ export function CallOverlay() {
         </Pressable>
       ) : null}
       {ringing?.item ? <Ringing s={ringing.s} item={ringing.item} /> : null}
-      {call.phase === "error" && call.error ? (
+      {call.phase === "error" && call.error && !call.assistant ? (
         <View
           style={{
             position: "absolute",
@@ -724,11 +724,6 @@ export function CallOverlay() {
   );
 }
 
-const minutes = (ms: number) => {
-  const s = Math.round(ms / 1000);
-  return s < 60 ? `${s} s` : `${Math.round(s / 60)} min`;
-};
-
 export function CallItem({ item }: { item: Call }) {
   const { c } = useTheme();
   const [open, setOpen] = useState(false);
@@ -738,20 +733,7 @@ export function CallItem({ item }: { item: Call }) {
   const name = nameOf(state, item.botId);
   const missed = item.status === "missed" || item.status === "declined" || item.status === "failed";
   const time = new Date(item.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const title =
-    item.status === "ringing"
-      ? item.from === "bot"
-        ? `${name} is calling`
-        : "Calling…"
-      : item.status === "live"
-        ? "On a call"
-        : item.status === "missed"
-          ? "Missed call"
-          : item.status === "declined"
-            ? "Declined call"
-            : item.status === "failed"
-              ? "Call didn't connect"
-              : `Call · ${item.answeredAt && item.endedAt ? minutes(item.endedAt - item.answeredAt) : "0 s"}`;
+  const title = callTitle(item, name);
   const tone = missed ? c.decline : c.answer;
   return (
     <View

@@ -122,13 +122,67 @@ test("assistant voice shares scrubbed screen context and stays quiet when it con
   expect(prompt).toContain("Problem Set 5");
   expect(prompt).toContain("Verification code: [removed]");
   expect(prompt).not.toContain("623714");
+  expect(prompt).toContain("This is not a phone call: don't greet him");
+  expect(prompt).not.toContain("short hello");
   const connectedPath = `/api/calls/${reply.body.callId}/connected`;
-  const openingAudio = Buffer.from([0, 128, 255, 127]).toString("base64");
-  const connected = await post(port, connectedPath, { openingAudio });
-  expect(connected.body).toEqual({ ok: true });
-  expect((await post(port, connectedPath, { openingAudio })).body).toEqual({ ok: true });
-  expect(voice?.audio).toEqual([{ data: openingAudio, samplesPerChannel: 2 }]);
+  expect((await post(port, connectedPath, {})).body).toEqual({ ok: true });
   expect(voice?.spoken).toEqual([]);
+});
+
+test("a phone from before 0.13.16 still gets a live assistant session when it sends opening audio", async () => {
+  const { port, chitti, voice } = boot();
+  await withBot(port);
+  const reply = await post(port, "/api/calls", { botId: "school", sdp: OFFER, assistant: { context: null } });
+  const openingAudio = Buffer.from([0, 128, 255, 127]).toString("base64");
+  expect((await post(port, `/api/calls/${reply.body.callId}/connected`, { openingAudio })).body).toEqual({ ok: true });
+  expect(voice?.spoken).toEqual([]);
+  expect(chitti.log.state().bots.school!.call).toMatchObject({ id: reply.body.callId, status: "live" });
+});
+
+test("opening the assistant warms the routed bot's voice thread before the phone sends its offer", async () => {
+  const { port, voice } = boot();
+  const c = await withBot(port);
+  const assist = await post(port, "/api/commands", {
+    commandId: "assist-warm",
+    command: { type: "assist.context", context: null, lastBotId: "school" },
+  });
+  expect(assist.body).toMatchObject({ ok: true, assist: { botId: "school" } });
+  await c.until((s) => Boolean(s.bots.school!.sessions.codex?.session));
+  expect(voice!.prepared.map((t) => t.cwd)).toEqual([expect.stringContaining("school")]);
+  const session = c.state().bots.school!.sessions.codex!.session;
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER, assistant: { context: null } });
+  expect(voice!.started[0]!.thread.session).toBe(session);
+});
+
+test("an assistant session he never spoke in leaves nothing in the chat; one he spoke in keeps its transcript", async () => {
+  const { port, voice } = boot();
+  const c = await withBot(port);
+  const quiet = await post(port, "/api/calls", { botId: "school", sdp: OFFER, assistant: { context: null } });
+  await c.until((s) => s.bots.school!.call?.status === "live");
+  expect(summarize(c.state().bots.school!).line).toBe("Talking with you");
+  c.send({ type: "call.end", botId: "school", callId: quiet.body.callId });
+  await c.until((s) => !s.bots.school!.call);
+  expect(c.state().bots.school!.items.filter((i) => i.kind === "call")).toEqual([]);
+
+  const spoken = await post(port, "/api/calls", { botId: "school", sdp: OFFER, assistant: { context: null } });
+  await c.until((s) => s.bots.school!.call?.status === "live");
+  const session = c.state().bots.school!.sessions.codex!.session;
+  voice!.emit(session, { type: "said", role: "you", text: "What's seven times eight?" });
+  voice!.emit(session, { type: "said", role: "bot", text: "Fifty-six." });
+  c.send({ type: "call.end", botId: "school", callId: spoken.body.callId });
+  await c.until((s) => !s.bots.school!.call);
+  const calls = c.state().bots.school!.items.filter((i) => i.kind === "call");
+  expect(calls).toMatchObject([
+    {
+      id: spoken.body.callId,
+      assistant: true,
+      status: "ended",
+      lines: [
+        { role: "you", text: "What's seven times eight?" },
+        { role: "bot", text: "Fifty-six." },
+      ],
+    },
+  ]);
 });
 
 test("he calls a bot: the voice gets the bot's context, captions stream, and the transcript lands in the chat", async () => {
