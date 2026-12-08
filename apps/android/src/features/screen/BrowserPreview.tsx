@@ -1,7 +1,9 @@
 import { useFocusEffect } from "expo-router";
+import { Monitor } from "lucide-react-native";
 import { useCallback, useRef, useState } from "react";
 import { Dimensions, Image, View } from "react-native";
 import { afterPaint } from "../../lib/paint";
+import { useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
 import { useScreenView } from "./screenStore";
 import { useBrowserStream } from "./useBrowserStream";
@@ -10,6 +12,7 @@ export function BrowserPreview({ botId }: { botId: string }) {
   const container = useRef<View>(null);
   const [visible, setVisible] = useState(false);
   const viewer = useScreenView();
+  const { c } = useTheme();
   useFocusEffect(
     useCallback(() => {
       const measure = () =>
@@ -27,7 +30,7 @@ export function BrowserPreview({ botId }: { botId: string }) {
       };
     }, []),
   );
-  const { frame } = useBrowserStream(botId, 640, visible && viewer?.botId !== botId);
+  const { frame, message } = useBrowserStream(botId, 640, visible && viewer?.botId !== botId);
   return (
     <View ref={container} style={{ width: "100%", aspectRatio: 16 / 10 }}>
       {frame ? (
@@ -39,8 +42,11 @@ export function BrowserPreview({ botId }: { botId: string }) {
           fadeDuration={0}
         />
       ) : (
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-          <T>Waiting for the browser</T>
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 8, padding: 12 }}>
+          <Monitor size={20} color={c.ink3} />
+          <T color={c.ink3} style={{ textAlign: "center" }}>
+            {message || "Connecting to the browser…"}
+          </T>
         </View>
       )}
     </View>

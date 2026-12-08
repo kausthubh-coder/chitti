@@ -106,12 +106,10 @@ export function LiveScreen({
   );
 }
 
-export function Card({ item, working, compact = false }: { item: CardItem; working: boolean; compact?: boolean }) {
+export function Card({ item, working }: { item: CardItem; working: boolean }) {
   const { busy, error, answer } = useAnswer(item);
   const { state } = useChitti();
-  const onTakeOver = () => takeOver(item.botId, item.id, item.card.type === "blocked" ? item.card.screen : "tab");
   const onWatch = () => watch(item.botId, item.card.type === "watch" ? item.card.screen : "tab");
-  const onOpenBlocked = () => watch(item.botId, item.card.type === "blocked" ? item.card.screen : "tab", item.id);
   const c = item.card;
   const approvalRef = useVisibleTiming(c.type === "approval" && !item.answer, () => client.approvalShown(item.id));
   useEffect(() => {
@@ -188,43 +186,15 @@ export function Card({ item, working, compact = false }: { item: CardItem; worki
         {err}
       </div>
     );
-  return (
-    <TakeOverCard
-      item={item}
-      card={c}
-      busy={busy}
-      answer={answer}
-      err={err}
-      onOpen={onOpenBlocked}
-      onTakeOver={onTakeOver}
-      compact={compact}
-    />
-  );
+  return <TakeOverCard item={item} card={c} />;
 }
 
-function TakeOverCard({
-  item,
-  card,
-  busy,
-  answer,
-  err,
-  onOpen,
-  onTakeOver,
-  compact = false,
-}: {
-  item: CardItem;
-  card: BlockedCard;
-  busy: string | null;
-  answer: (key: string, value: CardAnswer) => void;
-  err: ReactNode;
-  onOpen: () => void;
-  onTakeOver: () => void;
-  compact?: boolean;
-}) {
+export function TakeOverActions({ item, card }: { item: CardItem; card: BlockedCard }) {
+  const { busy, error, answer } = useAnswer(item);
   const { state } = useChitti();
-  const bot = state.bots[item.botId]?.bot;
   const holder = screenHolder(state, item.botId, card.screen);
-  const site = card.target ?? (card.screen === "desktop" ? "Mac" : null);
+  const onOpen = () => watch(item.botId, card.screen, item.id);
+  const onTakeOver = () => takeOver(item.botId, item.id, card.screen);
   const handled = (
     <Bubble
       type="button"
@@ -275,6 +245,20 @@ function TakeOverCard({
       </>
     );
   return (
+    <>
+      <div className="acts">{acts}</div>
+      {error ? <p className="err">{error}</p> : null}
+    </>
+  );
+}
+
+function TakeOverCard({ item, card }: { item: CardItem; card: BlockedCard }) {
+  const { state } = useChitti();
+  const bot = state.bots[item.botId]?.bot;
+  const holder = screenHolder(state, item.botId, card.screen);
+  const site = card.target ?? (card.screen === "desktop" ? "Mac" : null);
+  const onOpen = () => watch(item.botId, card.screen, item.id);
+  return (
     <div className="msg card tko">
       <span className="tko-h">
         {bot ? <Avatar bot={bot} status="need" size={22} dot={false} /> : null}
@@ -296,13 +280,10 @@ function TakeOverCard({
           ) : null
         }
       />
-      {compact ? null : (
-        <p className="d">
-          {holder?.kind === "you" ? `${nameOf(state, item.botId)} is paused until you give it back.` : card.reason}
-        </p>
-      )}
-      <div className="acts">{acts}</div>
-      {err}
+      <p className="d">
+        {holder?.kind === "you" ? `${nameOf(state, item.botId)} is paused until you give it back.` : card.reason}
+      </p>
+      <TakeOverActions item={item} card={card} />
     </div>
   );
 }

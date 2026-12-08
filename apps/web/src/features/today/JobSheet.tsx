@@ -1,8 +1,8 @@
 import { nameOf } from "@chitti/core/bots.logic";
-import { activity, cardAsked } from "@chitti/core/chat.logic";
-import type { Step } from "@chitti/core/protocol";
+import { cardAsked } from "@chitti/core/chat.logic";
+import type { ChatItemOf, Step } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
-import { clock, holderLine, jobOf, minutesLabel, screenHolder } from "@chitti/core/today.logic";
+import { clock, holderLine, jobOf, jobStatus, minutesLabel, screenHolder } from "@chitti/core/today.logic";
 import {
   Brain,
   Clock,
@@ -16,13 +16,12 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Bubble } from "../../ui/bubbles";
-import { Card } from "../chat/Cards";
-import { takeOver } from "../screen/screenStore";
+import { Card, TakeOverActions } from "../chat/Cards";
 
 const STEP_ICON: Record<Step["kind"], LucideIcon> = {
   command: SquareTerminal,
@@ -34,50 +33,28 @@ const STEP_ICON: Record<Step["kind"], LucideIcon> = {
   you: Hand,
 };
 
-function WaitingBox({ botId, itemId }: { botId: string; itemId: string }) {
+function WaitingBox({ item }: { item: ChatItemOf<"card"> }) {
   const { state } = useChitti();
-  const [error, setError] = useState<string | null>(null);
-  const card = state.cards[itemId];
-  if (!card) return null;
-  const blocked = card.card.type === "blocked" ? card.card : null;
-  const holder = blocked ? screenHolder(state, botId, blocked.screen) : null;
+  const blocked = item.card.type === "blocked" ? item.card : null;
+  const holder = blocked ? screenHolder(state, item.botId, blocked.screen) : null;
   const where = [blocked?.target ? `On ${blocked.target}` : null, holder ? holderLine(state, holder) : null]
     .filter(Boolean)
     .join(" · ");
-  const handled = async () => {
-    setError(null);
-    const receipt = await client.send({
-      type: "card.answer",
-      botId,
-      itemId,
-      answer: { type: "handled", how: "approved-elsewhere", heldMs: 0 },
-    });
-    if (!receipt.ok) setError(receipt.error);
-  };
   return (
     <div className="jwait">
       <Hand className="i s" />
       <div className="grow">
-        <b>Waiting on you: {cardAsked(card.card)}</b>
+        <b>Waiting on you: {cardAsked(item.card)}</b>
         {where ? <span className="meta">{where}</span> : null}
-        <div className="acts">
-          {blocked ? (
-            <>
-              <Bubble type="button" className="btn pri press" onClick={() => takeOver(botId, itemId, blocked.screen)}>
-                <Hand className="i s" />
-                Take over
-              </Bubble>
-              <Bubble type="button" className="btn press" onClick={handled}>
-                I approved it
-              </Bubble>
-            </>
-          ) : (
-            <Bubble type="button" className="btn press" onClick={() => navigate({ name: "bot", botId })}>
+        {blocked ? (
+          <TakeOverActions item={item} card={blocked} />
+        ) : (
+          <div className="acts">
+            <Bubble type="button" className="btn press" onClick={() => navigate({ name: "bot", botId: item.botId })}>
               Answer in chat
             </Bubble>
-          )}
-        </div>
-        {error ? <p className="err">{error}</p> : null}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -100,12 +77,14 @@ export function JobSheet({ botId, phone, onClose }: { botId: string; phone: bool
   if (!job || !s) return null;
   const name = nameOf(state, botId);
   const waiting = Boolean(job.card);
-  const doing = waiting
-    ? "waiting on you"
-    : (activity(
-        s,
-        Object.values(live).some((l) => l.botId === botId),
-      ) ?? "done");
+  const doing = jobStatus(
+    s,
+    waiting,
+    Object.values(live).some((l) => l.botId === botId),
+  );
+  const item: ChatItemOf<"card"> | null = job.card
+    ? { kind: "card", id: job.card.id, botId, card: job.card.card, at: job.card.postedAt ?? 0, answer: null }
+    : null;
   const lastWork = job.steps.findLastIndex((step) => step.kind !== "you");
   const panel = (
     <div className={phone ? "jsheet" : "jpanel"} role="dialog" aria-label={`${name}'s job`}>
@@ -138,25 +117,14 @@ export function JobSheet({ botId, phone, onClose }: { botId: string; phone: bool
             Started {clock(job.startedAt)} · running {minutesLabel(now - job.startedAt)}
           </span>
         ) : null}
-        {job.card ? (
+        {item ? (
           phone ? (
             <>
               <h4 className="jl">Waiting on you</h4>
-              <Card
-                item={{
-                  kind: "card",
-                  id: job.card.id,
-                  botId,
-                  card: job.card.card,
-                  at: job.card.postedAt ?? 0,
-                  answer: null,
-                }}
-                working
-                compact
-              />
+              <Card item={item} working />
             </>
           ) : (
-            <WaitingBox botId={botId} itemId={job.card.id} />
+            <WaitingBox item={item} />
           )
         ) : null}
         {job.steps.length ? (

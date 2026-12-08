@@ -64,6 +64,12 @@ try {
   await page.goto(`${base}/today`);
   await page.waitForFunction(() => document.querySelector(".tko .held")?.textContent === "You have the screen");
   await page.screenshot({ path: join(out, "you-have-the-screen.png") });
+  await page.locator(".twork", { hasText: "school" }).click();
+  const panel = page.locator(".jpanel");
+  await panel.getByRole("button", { name: "Give back" }).waitFor();
+  assert.equal(await panel.getByRole("button", { name: "I approved it" }).count(), 0);
+  await page.keyboard.press("Escape");
+  console.log("ok     the job panel offers Give back while he has the screen");
   await tko.getByRole("button", { name: "Give back" }).click();
   await until((s) => s.leases["browser:school"]?.holder !== "you");
   console.log("ok     Take over, then Give back from Today");

@@ -1,6 +1,6 @@
 import { nameOf } from "@chitti/core/bots.logic";
 import type { ChatItemOf, Step } from "@chitti/core/protocol";
-import { clock, type JobStep, jobOf, minutesLabel } from "@chitti/core/today.logic";
+import { clock, type JobStep, jobOf, jobStatus, minutesLabel } from "@chitti/core/today.logic";
 import { router, useLocalSearchParams } from "expo-router";
 import {
   Brain,
@@ -37,15 +37,15 @@ const STEP_ICONS: Record<Step["kind"], LucideIcon> = {
 export default function JobSheet() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { c } = useTheme();
-  const { state } = useChitti();
+  const { state, live } = useChitti();
   const now = useNow();
   useEffect(() => {
     setJobOnScreen(id);
     return () => setJobOnScreen(null);
   }, [id]);
   const job = jobOf(state, id);
-  const bot = state.bots[id]?.bot;
-  if (!job || !bot)
+  const s = state.bots[id];
+  if (!job || !s)
     return (
       <Sheet>
         <T>This bot isn't here anymore.</T>
@@ -53,7 +53,12 @@ export default function JobSheet() {
     );
   const name = nameOf(state, id);
   const waiting = Boolean(job.card);
-  const working = Boolean(state.bots[id]?.turn);
+  const working = Boolean(s.turn);
+  const doing = jobStatus(
+    s,
+    waiting,
+    Object.values(live).some((l) => l.botId === id),
+  );
   const lastDone = job.steps.findLastIndex((step) => step.kind !== "you");
   const item: ChatItemOf<"card"> | null = job.card
     ? {
@@ -67,12 +72,12 @@ export default function JobSheet() {
     : null;
   return (
     <Sheet>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <Avatar bot={bot} status={waiting ? "need" : working ? "work" : "done"} size={40} dot={false} />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingTop: 8 }}>
+        <Avatar bot={s.bot} status={waiting ? "need" : working ? "work" : "done"} size={40} dot={false} />
         <View style={{ flex: 1 }}>
           <T style={{ fontFamily: FONTS.semibold, fontSize: 17, lineHeight: 22 }}>{name}</T>
           <T color={waiting ? c.need : c.ink3} style={{ fontSize: 14, lineHeight: 18 }}>
-            {waiting ? "waiting on you" : working ? "working" : "done for now"}
+            {doing}
           </T>
         </View>
         <Button
@@ -201,7 +206,7 @@ function StepRow({ step, last }: { step: JobStep; last: boolean }) {
       </T>
       {step.at !== null ? (
         <T v="meta" color={c.ink3} style={{ fontSize: 12, lineHeight: 20 }}>
-          {clock(step.at).replace(/ [AP]M$/, "")}
+          {clock(step.at)}
         </T>
       ) : null}
     </View>

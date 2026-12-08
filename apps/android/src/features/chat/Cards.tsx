@@ -20,12 +20,12 @@ import { holderLine, screenHolder } from "@chitti/core/today.logic";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router } from "expo-router";
 import { ExternalLink, GitMerge, Hand, Mail, Maximize2, Monitor, Shield, Smartphone, Video } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Clipboard, Linking, Pressable, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { fetchChitti, getClient, useChitti } from "../../lib/store";
-import { CardSurface, FONTS, useBubbles, useTheme } from "../../lib/theme";
+import { CardInset, CardSurface, FONTS, useBubbles, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { ChittiImage } from "../../ui/ChittiImage";
 import { Button, T, useCardFrame } from "../../ui/kit";
@@ -79,6 +79,7 @@ export function LiveScreen({
   holder?: { text: string; dot: string } | null;
 }) {
   const { c } = useTheme();
+  const inset = useContext(CardInset);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => setTick((n) => n + 1), 2000);
@@ -89,7 +90,7 @@ export function LiveScreen({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`Live screen: ${label.toLowerCase()}`}
-      style={{ borderRadius: 14, overflow: "hidden", backgroundColor: c.sunken }}
+      style={{ borderRadius: 14, overflow: "hidden", backgroundColor: inset ? c.bubble : c.sunken }}
     >
       {screen === "tab" && botId ? (
         <BrowserPreview botId={botId} />

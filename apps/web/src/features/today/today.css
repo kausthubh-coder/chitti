@@ -126,7 +126,6 @@
 .cx .titem.bare {
   padding: 0;
   background: none;
-  max-width: 560px;
 }
 .cx .titem.row {
   display: flex;
@@ -578,4 +577,8 @@
 }
 .cx.phone .today .tgroup:first-of-type .tsec {
   margin-top: 26px;
+}
+.cx .titem .screen,
+.cx .titem .screen .noscreen {
+  background: var(--bubble-2);
 }

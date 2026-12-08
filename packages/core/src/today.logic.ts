@@ -2,7 +2,7 @@ import { canUse } from "./access.logic.ts";
 import { cardHasAlert } from "./attention.logic.ts";
 import { nameOf } from "./bots.logic.ts";
 import { APP_NAMES } from "./brands.ts";
-import { andList, cardAsked } from "./chat.logic.ts";
+import { activity, andList, cardAsked } from "./chat.logic.ts";
 import { asksToReconnect } from "./dynamicCard.logic.ts";
 import {
   type AccountHealthRecord,
@@ -325,6 +325,10 @@ export type Job = {
   card: CardState | null;
   asks: Handoff[];
 };
+
+export function jobStatus(s: BotState, waiting: boolean, typing: boolean): string {
+  return waiting ? "waiting on you" : (activity(s, typing) ?? "done for now");
+}
 
 export function jobOf(state: AppState, botId: string): Job | null {
   const s = state.bots[botId];

@@ -7,6 +7,7 @@ import {
   calmLine,
   holderLine,
   jobOf,
+  jobStatus,
   screenHolder,
   todayOf,
   upcomingLabel,
@@ -240,6 +241,18 @@ test("the job sheet lists the job's steps and the bots it asked", () => {
     { kind: "browse", text: "Used Chrome on rtings.com", at: T0 + 20 * MIN },
   ]);
   expect(job?.asks.map((h) => h.task)).toEqual(["Is Thursday free?"]);
+});
+
+test("the job sheet says what the bot is doing in the chat's words", () => {
+  const state = replay(busyDay());
+  const school = state.bots.school;
+  const research = state.bots.research;
+  const infra = state.bots.infra;
+  if (!school || !research || !infra) throw new Error("missing bot");
+  expect(jobStatus(school, true, false)).toBe("waiting on you");
+  expect(jobStatus(research, false, false)).toBe("browsing…");
+  expect(jobStatus(research, false, true)).toBe("typing…");
+  expect(jobStatus(infra, false, false)).toBe("done for now");
 });
 
 test("a calm day names who is still working", () => {
