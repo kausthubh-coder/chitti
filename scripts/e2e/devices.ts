@@ -470,11 +470,16 @@ async function driveNative() {
         width === 1440 && theme === "light"
           ? settings
           : await pairingBrowser.newPage({ viewport: { width, height }, colorScheme: theme });
-      if (view !== settings) await view.goto(settingsUrl);
+      if (view !== settings) {
+        await view.addInitScript(() => localStorage.setItem("chitti-theme", "system"));
+        await view.goto(settingsUrl);
+      }
       await view.getByText("Android proof wants to join").waitFor();
+      assert.equal(await view.locator("html").getAttribute("data-theme"), theme);
       await view.screenshot({
         path: join(report, `android-${width}-${theme}-pending.png`),
         mask: [view.getByText(/Compare \d{6} with your phone/)],
+        maskColor: "#77746f",
       });
       if (view !== settings) await view.close();
     }
