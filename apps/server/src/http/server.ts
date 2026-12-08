@@ -4,6 +4,7 @@ import { join, normalize } from "node:path";
 import { canUse } from "@chitti/core/access.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { displayedAnswer } from "@chitti/core/cards.logic";
+import { currentMemoryImports } from "@chitti/core/memory.logic";
 import { latestNotices } from "@chitti/core/notices.logic";
 import { messageNotice } from "@chitti/core/notify.logic";
 import {
@@ -173,10 +174,16 @@ export function startHttp(opts: {
 
   for (const { id } of devices?.removedNativeIds() ?? []) unregisterPhone(id);
 
-  function dispatchFromClient(commandId: string, command: Command, timings = false, nativeDeviceId?: string): Receipt {
+  function dispatchFromClient(
+    commandId: string,
+    command: Command,
+    timings = false,
+    nativeDeviceId?: string,
+  ): Receipt | Promise<Receipt> {
     if (command.type === "card.answer" && command.answer.type === "secret")
       return { commandId, ok: false, error: "A sign-in card is answered through its private form." };
     if (nativeDeviceId && !devices?.has(nativeDeviceId)) return { commandId, ok: false, error: "device_removed" };
+    if (command.type === "memory.import.read") return chitti.readMemoryImport(commandId, command);
     if (
       command.type === "device.register" &&
       ((nativeDeviceId && (command.device.id !== nativeDeviceId || command.device.platform !== "android")) ||
@@ -214,7 +221,7 @@ export function startHttp(opts: {
       if (ws.data.ready && !(ws.data.timings && parsed.timings)) return;
       ws.data.timings = parsed.timings === true;
       const capability = parsed.timings ? { timings: true as const } : {};
-      const state = chitti.log.state();
+      const state = currentMemoryImports(chitti.log.state(), Date.now());
       const missed =
         parsed.catchup && parsed.after > 0 && parsed.after <= state.seq && state.seq - parsed.after <= REPLAY_LIMIT
           ? chitti.log.since(parsed.after)
@@ -250,7 +257,7 @@ export function startHttp(opts: {
             event.item.kind === "card" &&
             event.item.supersedes?.length
           ) {
-            const state = chitti.log.state();
+            const state = currentMemoryImports(chitti.log.state(), Date.now());
             last = state.seq;
             send(ws, { type: "snapshot", state, ...capability });
             return;
@@ -283,10 +290,12 @@ export function startHttp(opts: {
       if (ws.data.timings) chitti.ledger.addTimings(parsed, ws.data.route);
       return;
     }
-    send(ws, {
-      type: "receipt",
-      receipt: dispatchFromClient(parsed.commandId, parsed.command, ws.data.timings, ws.data.nativeDeviceId),
-    });
+    const receipt = dispatchFromClient(parsed.commandId, parsed.command, ws.data.timings, ws.data.nativeDeviceId);
+    if (receipt instanceof Promise) {
+      void receipt.then((result) => {
+        if (ws.readyState === 1) send(ws, { type: "receipt", receipt: result });
+      });
+    } else send(ws, { type: "receipt", receipt });
   }
 
   const tailnetOnly = () => new Response("Chitti only answers to you on the tailnet.", { status: 403 });
@@ -454,7 +463,7 @@ export function startHttp(opts: {
         return undefined;
       return new Response("expected a websocket", { status: 400 });
     }
-    if (url.pathname === "/api/state") return Response.json(chitti.log.state());
+    if (url.pathname === "/api/state") return Response.json(currentMemoryImports(chitti.log.state(), Date.now()));
     if (url.pathname === "/api/approvals" && req.method === "GET") {
       const cursor = url.searchParams.get("before");
       const before = cursor === null ? undefined : Number(cursor);
@@ -608,11 +617,14 @@ export function startHttp(opts: {
     if (url.pathname === "/api/commands" && req.method === "POST") {
       const body = (await req.json()) as { commandId?: string; command?: unknown };
       const command = Command.safeParse(body.command);
-      if (!command.success || !body.commandId)
+      if (!command.success || typeof body.commandId !== "string" || !body.commandId)
         return Response.json({ ok: false, error: "bad command" }, { status: 400 });
+      if (command.data.type === "memory.import.read") server.timeout(req, 0);
       return Response.json(
-        dispatchFromClient(body.commandId, command.data, false, nativeDeviceId),
-        command.data.type === "assist.context" ? { headers: NO_STORE } : undefined,
+        await dispatchFromClient(body.commandId, command.data, false, nativeDeviceId),
+        command.data.type === "assist.context" || command.data.type.startsWith("memory.import.")
+          ? { headers: NO_STORE }
+          : undefined,
       );
     }
     if (url.pathname === PHONE_REQUESTS && req.method === "GET") {

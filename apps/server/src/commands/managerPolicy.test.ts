@@ -43,6 +43,9 @@ const examples: Examples = {
   "run.dismiss": [{ type: "run.dismiss", runId: "failed-run" }, "refused"],
   "fact.add": [{ type: "fact.add", scope: "manager", text: "Fact" }, "free"],
   "fact.import": [{ type: "fact.import", facts: [state.facts.mine!] }, "free"],
+  "memory.import.read": [{ type: "memory.import.read", kind: "text", text: "Prefers tea." }, "refused"],
+  "memory.import.commit": [{ type: "memory.import.commit", importId: "draft" }, "refused"],
+  "memory.import.undo": [{ type: "memory.import.undo", importId: "draft" }, "refused"],
   "fact.update": [{ type: "fact.update", factId: "mine", patch: { text: "New" } }, "free"],
   "fact.remove": [{ type: "fact.remove", factId: "mine" }, "free"],
   "routine.add": [

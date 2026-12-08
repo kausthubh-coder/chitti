@@ -136,6 +136,9 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     "SELECT ok, error, seq FROM receipts WHERE command_id = ?",
   );
   const since = db.prepare<Row, [number]>("SELECT seq, at, payload FROM events WHERE seq > ? ORDER BY seq");
+  const lastCommandEvent = db.prepare<Row, [string]>(
+    "SELECT seq, at, payload FROM events WHERE command_id = ? ORDER BY seq DESC LIMIT 1",
+  );
   const byTypeSince = db.prepare<Row, [string, number]>(
     "SELECT seq, at, payload FROM events WHERE type IN (SELECT value FROM json_each(?)) AND at >= ? ORDER BY seq",
   );
@@ -328,6 +331,10 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     receipt(commandId: string) {
       const r = findReceipt.get(commandId);
       return r ? { ok: r.ok === 1, error: r.error } : null;
+    },
+    commandEvent(commandId: string) {
+      const row = lastCommandEvent.get(commandId);
+      return row ? decode(row) : undefined;
     },
     commit(commandId: string, decide: (state: AppState) => EventBody[]) {
       const prior = findReceipt.get(commandId);

@@ -726,6 +726,80 @@ export const Fact = z.object({
 });
 export type Fact = z.infer<typeof Fact>;
 
+export const MEMORY_IMPORT_BYTES = 1024 * 1024;
+export const MEMORY_IMPORT_FACTS = 500;
+
+const MemoryImportSource = z.object({
+  kind: z.enum(["assistant", "file", "text"]),
+  name: z.string().min(1).max(80),
+});
+export type MemoryImportSource = z.infer<typeof MemoryImportSource>;
+
+export const MemoryImportLeftOut = z.union([
+  z.object({ reason: z.literal("secret"), count: z.number().int().positive() }),
+  z.object({
+    reason: z.enum(["duplicate", "scope-gone", "conflict-changed"]),
+    text: Fact.shape.text,
+    scope: Fact.shape.scope,
+  }),
+  z.object({ reason: z.literal("empty"), scope: Fact.shape.scope }),
+  z.object({
+    reason: z.enum(["existing-newer", "same-date"]),
+    text: Fact.shape.text,
+    scope: Fact.shape.scope,
+    existing: Fact,
+  }),
+]);
+export type MemoryImportLeftOut = z.infer<typeof MemoryImportLeftOut>;
+
+const MemoryImportItem = Fact.pick({ text: true, scope: true, until: true }).extend({
+  id: z.string(),
+  sourceAt: Fact.shape.at.optional(),
+  conflict: z
+    .object({
+      existing: Fact,
+      existingSeq: z.number(),
+      newer: z.enum(["imported", "existing", "same-date"]),
+    })
+    .optional(),
+});
+export type MemoryImportItem = z.infer<typeof MemoryImportItem>;
+
+const MemoryImportDraft = z.object({
+  id: z.string(),
+  source: MemoryImportSource,
+  readAt: z.number(),
+  expiresAt: z.number(),
+  items: z.array(MemoryImportItem),
+  leftOut: z.array(MemoryImportLeftOut),
+});
+export type MemoryImportDraft = z.infer<typeof MemoryImportDraft>;
+
+const MemoryImportSummary = z.object({
+  byScope: z.record(z.string(), z.number()),
+  addedIds: z.array(z.string()),
+  replaced: z.array(z.object({ before: Fact, after: Fact })),
+  leftOut: z.array(MemoryImportLeftOut),
+});
+export type MemoryImportSummary = z.infer<typeof MemoryImportSummary>;
+
+const MemoryImportSaved = MemoryImportDraft.pick({ id: true, source: true, expiresAt: true }).extend({
+  summary: MemoryImportSummary,
+});
+export type MemoryImportSaved = z.infer<typeof MemoryImportSaved> & { seq: number };
+
+const MemoryImportReceipt = z.union([
+  z.object({ status: z.literal("draft"), importId: z.string() }),
+  z.object({
+    status: z.literal("saved"),
+    importId: z.string().optional(),
+    summary: MemoryImportSummary,
+    undoUntil: z.number().optional(),
+  }),
+  z.object({ status: z.literal("undone"), importId: z.string() }),
+]);
+type MemoryImportReceipt = z.infer<typeof MemoryImportReceipt>;
+
 const Weekly = z.object({
   kind: z.literal("weekly"),
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -1092,6 +1166,10 @@ export const EventBody = z.discriminatedUnion("type", [
     patch: Fact.pick({ text: true, pinned: true, scope: true, source: true, at: true, until: true }).partial(),
   }),
   z.object({ type: z.literal("fact.removed"), factId: z.string() }),
+  z.object({ type: z.literal("memory.import.read"), draft: MemoryImportDraft }),
+  z.object({ type: z.literal("memory.import.saved"), saved: MemoryImportSaved }),
+  z.object({ type: z.literal("memory.import.undone"), importId: z.string() }),
+  z.object({ type: z.literal("memory.import.recorded"), summary: MemoryImportSummary }),
   z.object({ type: z.literal("memory.noted"), botId: z.string(), through: z.number() }),
   z.object({ type: z.literal("tidy.proposed"), proposal: TidyProposal }),
   z.object({ type: z.literal("tidy.resolved"), proposalId: z.string(), accepted: z.boolean() }),
@@ -1358,10 +1436,18 @@ export const Command = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("fact.import"),
     facts: z
-      .array(Fact.omit({ id: true }))
+      .array(Fact.omit({ id: true }).extend({ text: z.string().max(500), replaces: z.string().optional() }))
       .min(1)
-      .max(500),
+      .max(MEMORY_IMPORT_FACTS),
   }),
+  z.object({
+    type: z.literal("memory.import.read"),
+    kind: MemoryImportSource.shape.kind,
+    name: z.string().max(255).optional(),
+    text: z.string().min(1).max(MEMORY_IMPORT_BYTES),
+  }),
+  z.object({ type: z.literal("memory.import.commit"), importId: z.string() }),
+  z.object({ type: z.literal("memory.import.undo"), importId: z.string() }),
   z.object({
     type: z.literal("fact.update"),
     factId: z.string(),
@@ -1593,7 +1679,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
 export type Receipt =
-  | { commandId: string; ok: true; itemId?: string; assist?: AssistResult }
+  | { commandId: string; ok: true; itemId?: string; assist?: AssistResult; memoryImport?: MemoryImportReceipt }
   | { commandId: string; ok: false; error: string };
 
 export type ServerMessage =
@@ -1652,6 +1738,7 @@ export type AppState = {
   seq: number;
   bots: Record<string, BotState>;
   facts: Record<string, Fact>;
+  imports?: Record<string, ({ status: "draft" } & MemoryImportDraft) | ({ status: "saved" } & MemoryImportSaved)>;
   memoryChanges: Record<string, { seq: number; scopes: string[] }>;
   tidy: Record<string, TidyProposal>;
   notedAt: Record<string, number>;
