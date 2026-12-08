@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Command } from "@chitti/core/protocol";
+import { CHAT_ORIGIN, type Command } from "@chitti/core/protocol";
 import type { ServerWebSocket } from "bun";
 import { createCards } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
@@ -101,7 +101,14 @@ function fixture(probeDelayMs = 0) {
     version: async () => ({ webSocketDebuggerUrl: socketUrl("browser") }),
   } as unknown as ChittiChrome;
   const screen = createScreenTools(log, leases, cards, async () => chrome);
-  gateway = createToolGateway(base, [], null, undefined, screen.guard);
+  gateway = createToolGateway(
+    base,
+    [],
+    null,
+    undefined,
+    screen.guard,
+    (id) => log.state().bots[id]?.turn?.origin ?? CHAT_ORIGIN,
+  );
 
   async function guard(botId = "school", wait = false, surface = "browser") {
     const { url, token } = gateway.endpoint(botId, "worker");
@@ -161,6 +168,7 @@ function fixture(probeDelayMs = 0) {
 
   return {
     command,
+    log,
     guard,
     tool,
     navigate,
@@ -346,4 +354,25 @@ test("Codex can discover the tool list without sending server/discover into the 
   expect(await child.exited).toBe(0);
   expect(lines.find((line) => line.id === 2)?.error).toEqual({ code: -32601, message: "Method not found" });
   expect(lines.find((line) => line.id === 3)?.result).toEqual({ tools: [{ name: "js" }] });
+});
+
+test("unattended native MCP calls reach the Mac only after approval", async () => {
+  const f = fixture();
+  const origin = { type: "handoff", fromBotId: "infra" } as const;
+  try {
+    f.log.append({ type: "turn.started", botId: "school", harness: "codex", turnId: "handoff-turn", origin });
+    const attempt = f.tool("school");
+    for (let i = 0; !f.card() && i < 100; i++) await Bun.sleep(10);
+    const card = f.card();
+    expect(card).toMatchObject({ card: { type: "approval", origin, title: "Let school use the Mac's apps?" } });
+    expect(f.log.state().leases).toEqual({});
+    expect(f.acting()).toBe(0);
+    expect(f.command({ type: "card.answer", botId: "school", itemId: card!.id, answer: { type: "approve" } }).ok).toBe(
+      true,
+    );
+    expect(await attempt).toMatchObject({ content: [{ text: "Clicked" }], isError: false });
+    expect(f.acting()).toBe(1);
+  } finally {
+    f.close();
+  }
 });

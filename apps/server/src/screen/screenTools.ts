@@ -1,5 +1,7 @@
-import { APPS, browserResource } from "@chitti/core/protocol";
+import { APPS, browserResource, CHAT_ORIGIN, type RunOrigin } from "@chitti/core/protocol";
+import { ruleForOrigin } from "@chitti/core/rules.logic";
 import type { Cards } from "../cards/cards.ts";
+import { actionDigest } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Leases } from "../leases/leases.ts";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
@@ -48,10 +50,30 @@ export function createScreenTools(
 
   return {
     browserHealth,
-    async guard(botId: string, surface: unknown, wait: boolean, signal: AbortSignal) {
+    async guard(botId: string, surface: unknown, wait: boolean, signal: AbortSignal, origin: RunOrigin = CHAT_ORIGIN) {
       if (surface !== "browser" && surface !== "computer") return new Response("Unknown screen", { status: 400 });
       let permit: ReturnType<Leases["holdScreen"]> | undefined;
       try {
+        if (surface === "computer" && ruleForOrigin(origin, "allow", "mac-apps") === "ask") {
+          const approvalSignal = cards.approvalSignal(botId, signal);
+          const { answer } = await cards.askApproval(
+            botId,
+            {
+              type: "approval",
+              action: "other",
+              origin,
+              title: `Let ${botId} use the Mac's apps?`,
+              rows: [["Screen", "Mac apps"]],
+              confirm: "Allow",
+              decline: "Don't",
+            },
+            actionDigest({ resource: APPS, botId, origin }),
+            approvalSignal,
+          );
+          if (answer?.type !== "approve" || approvalSignal.aborted)
+            return Response.json({ error: "Using the Mac's apps needs Kausthubh's approval." }, { status: 409 });
+          signal = approvalSignal;
+        }
         permit = leases.holdScreen(surface === "computer" ? APPS : browserResource(botId), botId, signal);
         if (surface === "browser") {
           const health = await browserHealth(botId, await chromeFor(botId), permit);

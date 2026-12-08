@@ -171,9 +171,25 @@ export const ScreenApproval = z.discriminatedUnion("kind", [
 ]);
 export type ScreenApproval = z.infer<typeof ScreenApproval>;
 
+export const RunOrigin = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("chat") }),
+  z.object({ type: z.literal("routine"), routineId: z.string(), title: z.string().optional() }),
+  z.object({
+    type: z.literal("signal"),
+    kind: z.enum(["gmail", "webhook", "phone", "github"]),
+    signalId: z.string(),
+    from: z.string().optional(),
+  }),
+  z.object({ type: z.literal("handoff"), fromBotId: z.string() }),
+  z.object({ type: z.literal("card"), cardId: z.string() }),
+]);
+export type RunOrigin = z.infer<typeof RunOrigin>;
+export const CHAT_ORIGIN = { type: "chat" } as const satisfies RunOrigin;
+
 export const ApprovalCard = z.object({
   type: z.literal("approval"),
   action: z.enum(["pay", "submit", "send", "merge", "other"]),
+  origin: RunOrigin.optional(),
   title: z.string(),
   rows: z.array(z.tuple([z.string(), z.string()])),
   preview: z.string().max(12000).optional(),
@@ -235,6 +251,7 @@ export const LoginPermissionCard = z.object({
 export const PhoneAccessCard = z.object({
   execution: ApprovalBinding.optional(),
   type: z.literal("phone-access"),
+  origin: RunOrigin.optional(),
   plugin: z.string(),
   action: z.string(),
   reason: z.string().optional(),
@@ -578,6 +595,7 @@ export const ToolUse = z.object({
   app: z.string(),
   tool: z.string(),
   outcome: z.enum(["allowed", "approved", "declined", "refused", "failed"]),
+  origin: RunOrigin.optional(),
   at: z.number(),
 });
 export type ToolUse = z.infer<typeof ToolUse>;
@@ -983,10 +1001,14 @@ export const ChatItem = z.discriminatedUnion("kind", [
 export type ChatItem = z.infer<typeof ChatItem>;
 export type ChatItemOf<K extends ChatItem["kind"]> = Extract<ChatItem, { kind: K }>;
 
-const WorkerReport = z.union([z.string(), z.object({ text: z.string(), routineRunIds: z.array(z.string()).min(1) })]);
+const WorkerReport = z.union([
+  z.string(),
+  z.object({ text: z.string(), routineRunIds: z.array(z.string()).min(1).optional(), origin: RunOrigin.optional() }),
+]);
 export type WorkerReport = z.infer<typeof WorkerReport>;
 
 export const QueuedMessage = z.object({
+  origin: RunOrigin.optional(),
   text: z.string(),
   itemId: z.string().nullable(),
   images: z.array(z.string()),
@@ -1029,9 +1051,16 @@ export const EventBody = z.discriminatedUnion("type", [
     noticeSeq: z.number().int(),
     outcome: z.enum(["released", "suppressed"]),
   }),
-  z.object({ type: z.literal("turn.started"), botId: z.string(), turnId: z.string(), harness: HarnessName }),
+  z.object({
+    type: z.literal("turn.started"),
+    botId: z.string(),
+    turnId: z.string(),
+    harness: HarnessName,
+    origin: RunOrigin.optional(),
+  }),
   z.object({
     type: z.literal("turn.ended"),
+    origin: RunOrigin.optional(),
     botId: z.string(),
     turnId: z.string(),
     status: z.enum(["completed", "interrupted", "failed"]),
@@ -1040,7 +1069,7 @@ export const EventBody = z.discriminatedUnion("type", [
     ranRoutine: z.literal(true).optional(),
     tokens: z.number().optional(),
   }),
-  z.object({ type: z.literal("turn.stopped"), botId: z.string(), turnId: z.string() }),
+  z.object({ type: z.literal("turn.stopped"), botId: z.string(), turnId: z.string(), origin: RunOrigin.optional() }),
   z.object({ type: z.literal("run.dismissed"), runId: z.string() }),
   z.object({
     type: z.literal("session.started"),
@@ -1585,7 +1614,7 @@ export type BotState = {
   bot: Bot;
   createdSeq?: number;
   items: ChatItem[];
-  turn: { id: string; harness: HarnessName; startedAt: number; stopped?: true } | null;
+  turn: { id: string; origin?: RunOrigin; harness: HarnessName; startedAt: number; stopped?: true } | null;
   harness: HarnessName | null;
   sessions: Partial<Record<HarnessName, SessionState>>;
   works?: WorkState[];

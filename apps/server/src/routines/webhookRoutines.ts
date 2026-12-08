@@ -1,6 +1,6 @@
 import { canUse } from "@chitti/core/access.logic";
 import { botName } from "@chitti/core/bots.logic";
-import type { ChittiEvent, Command, EventBody } from "@chitti/core/protocol";
+import type { ChittiEvent, Command, EventBody, RunOrigin } from "@chitti/core/protocol";
 import { UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, bindingOf, CHANGED, EXPIRED } from "../cards/execution.ts";
 import { closeCard, postCard } from "../cards/ledger.ts";
@@ -21,7 +21,7 @@ export function webhookRoutines(deps: {
   tokens: ReturnType<typeof githubTokenVault>;
   github: ReturnType<typeof githubHooks>;
   executor: Executor | null;
-  tell: (botId: string, text: string) => unknown;
+  tell: (botId: string, text: string, origin: RunOrigin) => unknown;
   report?: (line: string) => void;
   newId: () => string;
 }) {
@@ -56,7 +56,7 @@ export function webhookRoutines(deps: {
 
   function resumeProvisioning(job: Provisioning, recorded: boolean, jobSeq?: number) {
     void provision(job, recorded, undefined, jobSeq).then((result) => {
-      if (result) deps.tell(job.botId, result);
+      if (result) deps.tell(job.botId, result, { type: "card", cardId: job.approvalId });
     });
   }
 

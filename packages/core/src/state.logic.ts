@@ -20,6 +20,7 @@ import type {
   Handoff,
   NoteHandoff,
 } from "./protocol.ts";
+import { CHAT_ORIGIN } from "./protocol.ts";
 import {
   alreadySeen,
   keepRoutines,
@@ -741,7 +742,7 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
     case "turn.started":
       return {
         ...s,
-        turn: { id: event.turnId, harness: event.harness, startedAt: event.at },
+        turn: { id: event.turnId, origin: event.origin ?? CHAT_ORIGIN, harness: event.harness, startedAt: event.at },
         harness: event.harness,
         heardAt: event.at,
       };

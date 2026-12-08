@@ -1,9 +1,19 @@
 import { test as bunTest, expect, setSystemTime } from "bun:test";
+import { createHmac } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { approvalGroups } from "@chitti/core/approvalGroup.logic";
-import type { AppState, Card, CardAnswer, CardValues, ChatItemOf, Command, ServerMessage } from "@chitti/core/protocol";
+import type {
+  AppState,
+  Card,
+  CardAnswer,
+  CardValues,
+  ChatItemOf,
+  Command,
+  PhoneRequest,
+  ServerMessage,
+} from "@chitti/core/protocol";
 import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.logic";
 import { attachmentUpload } from "../../android/src/features/chat/upload.logic.ts";
 import { type AppOptions, createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
@@ -3699,4 +3709,219 @@ test("a dismissed reconnect card stays dismissed after a failed health check and
   ).chitti;
   recordHealth(restarted.log, newId, "gmail", "school", { health: "signin", problem: null, at: 3 });
   expect(Object.values(restarted.log.state().cards).map(({ status }) => status)).toEqual(["answered"]);
+});
+
+const ORIGIN_SMS = 'phone: phone_messages {"action":"send","to":"+15555550123","text":"Origin test"}';
+
+async function originPhone(port: number, apps = ["phone.messages", "gmail/school"]) {
+  for (const command of [
+    { type: "bot.create", id: "inbox", about: "", apps },
+    {
+      type: "device.register",
+      device: { id: "pixel-123456", name: "Pixel", platform: "android", pushToken: null, plugins: ["messages"] },
+    },
+    { type: "rule.set", app: "phone.messages", group: "send", action: "allow" },
+  ])
+    expect(await dispatchOverHttp(port, command)).toMatchObject({ ok: true });
+}
+
+test("a Gmail signal needs approval for the same text message that chat can send", async () => {
+  const { port, chitti } = bootWith(
+    { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) },
+    undefined,
+    undefined,
+    undefined,
+    { signalBatchMs: 0 },
+  );
+  await originPhone(port);
+  const c = await client(port);
+  const pull = async () =>
+    (
+      await fetch(`http://127.0.0.1:${port}/api/phone/requests?device=pixel-123456`, { headers: { "x-chitti": "1" } })
+    ).json();
+  const complete = async (id: string) =>
+    (
+      await fetch(`http://127.0.0.1:${port}/api/phone/results`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id, ok: true, data: {} }),
+      })
+    ).json();
+
+  expect(await dispatchOverHttp(port, { type: "chat.send", botId: "inbox", text: ORIGIN_SMS })).toMatchObject({
+    ok: true,
+  });
+  let requests: PhoneRequest[] = [];
+  for (let i = 0; !requests.length && i < 100; i++) {
+    await Bun.sleep(10);
+    requests = await pull();
+  }
+  expect(requests).toEqual([
+    {
+      id: expect.any(String),
+      botId: "inbox",
+      plugin: "messages",
+      action: "send",
+      args: { to: "+15555550123", text: "Origin test" },
+    },
+  ]);
+  expect(await complete(requests[0]!.id)).toEqual({ ok: true });
+  await c.until((s) => !s.bots.inbox!.turn && s.activity.some((use) => use.tool === "messages.send"));
+  expect(c.state().activity.find((use) => use.tool === "messages.send")).toMatchObject({
+    outcome: "allowed",
+    origin: { type: "chat" },
+  });
+  expect(Object.values(c.state().cards)).toEqual([]);
+
+  expect(
+    await dispatchOverHttp(port, {
+      type: "routine.add",
+      botId: "inbox",
+      title: "Email alert",
+      prompt: `Notify me.\n${ORIGIN_SMS}`,
+      schedule: { kind: "gmail", account: "school", words: [] },
+    }),
+  ).toMatchObject({ ok: true });
+  const from = "sender@example.test";
+  expect(
+    chitti.signals.receive({
+      source: "gmail",
+      id: "inbox-mail-01",
+      account: "school",
+      from,
+      title: "Campus alert",
+      snippet: "",
+      at: Date.now(),
+    }),
+  ).toBe("matched");
+  const origin = { type: "signal", kind: "gmail", signalId: "inbox-mail-01", from };
+  await c.until((s) => Object.values(s.cards).some((card) => card.card.type === "approval"));
+  const card = Object.values(c.state().cards).find((card) => card.card.type === "approval")!;
+  expect(card.card).toMatchObject({ action: "send", origin, preview: "Origin test" });
+  expect(await pull()).toEqual([]);
+  expect(
+    await dispatchOverHttp(port, {
+      type: "card.answer",
+      botId: "inbox",
+      itemId: card.id,
+      answer: { type: "approve" },
+    }),
+  ).toMatchObject({ ok: true });
+  const approved = (await pull()) as PhoneRequest[];
+  expect(approved).toEqual([{ ...requests[0]!, id: card.id }]);
+  expect(await complete(approved[0]!.id)).toEqual({ ok: true });
+  await c.until((s) => s.activity.some((use) => use.outcome === "approved" && use.tool === "messages.send"));
+  expect(c.state().activity.find((use) => use.outcome === "approved")).toMatchObject({ origin });
+  c.close();
+});
+
+test("a signed webhook send posts an approval with its signal origin", async () => {
+  const { port, chitti } = bootWith(
+    { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) },
+    undefined,
+    undefined,
+    undefined,
+    { signalBatchMs: 0 },
+  );
+  await originPhone(port);
+  const c = await client(port);
+  expect(
+    await dispatchOverHttp(port, {
+      type: "routine.add",
+      botId: "inbox",
+      title: "Webhook alert",
+      prompt: `Notify me.\n${ORIGIN_SMS}`,
+      schedule: { kind: "webhook" },
+    }),
+  ).toMatchObject({ ok: true });
+  const routineId = Object.keys(chitti.log.state().routines)[0]!;
+  const base = `http://127.0.0.1:${port}`;
+  const setup = await fetch(`${base}/api/routines/${routineId}/webhook`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-chitti": "1" },
+    body: JSON.stringify({ provider: "generic" }),
+  });
+  expect(setup.status).toBe(201);
+  const { url, secret } = (await setup.json()) as { url: string; secret: string };
+  const body = JSON.stringify({ topic: "test alert" });
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+  const signature = createHmac("sha256", secret).update(`${timestamp}.`).update(body).digest("hex");
+  const delivery = await fetch(url, {
+    method: "POST",
+    headers: { "x-chitti-timestamp": timestamp, "x-chitti-signature-256": `sha256=${signature}` },
+    body,
+  });
+  expect(delivery.status).toBe(202);
+  await c.until((s) => Object.values(s.cards).some((card) => card.card.type === "approval"));
+  const state = (await (await fetch(`${base}/api/state`)).json()) as AppState;
+  const matched = chitti.log.ofTypes(["signal.matched"], 0).find((event) => event.type === "signal.matched");
+  if (!matched) throw new Error("Webhook produced no signal");
+  const origin = { type: "signal", kind: "webhook", signalId: matched.signal.id };
+  expect(Object.values(state.cards)).toMatchObject([
+    { status: "open", card: { type: "approval", action: "send", origin, preview: "Origin test" } },
+  ]);
+  expect(
+    await (await fetch(`${base}/api/phone/requests?device=pixel-123456`, { headers: { "x-chitti": "1" } })).json(),
+  ).toEqual([]);
+  await c.until((s) => s.bots.inbox!.turn === null && s.bots.inbox!.items.some((item) => item.kind === "bot"));
+  expect(chitti.log.ofTypes(["turn.started", "turn.ended"], 0)).toMatchObject([{ origin }, { origin }]);
+  c.close();
+});
+
+test("a routine reads its Gmail account without an approval", async () => {
+  const calls: string[] = [];
+  const executor = httpExecutor("http://127.0.0.1:1", "fixture", null);
+  executor.call = async (path) => {
+    calls.push(path);
+    return { status: "completed", text: "Inbox read", isError: false, executionId: null };
+  };
+  const { chitti, port } = bootWith(
+    { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) },
+    undefined,
+    undefined,
+    undefined,
+    { executor },
+  );
+  expect(
+    await dispatchOverHttp(port, { type: "bot.create", id: "inbox", about: "", apps: ["gmail/school"] }),
+  ).toMatchObject({ ok: true });
+  expect(
+    await dispatchOverHttp(port, {
+      type: "routine.add",
+      botId: "inbox",
+      title: "Morning cleanup",
+      prompt:
+        'Read the inbox.\nuse_account: {"tool":"tools.gmail.org.school.gmail.users.messages.list","why":"Read the inbox"}',
+      schedule: { kind: "weekly", time: "07:00", days: [1] },
+    }),
+  ).toMatchObject({ ok: true });
+  const c = await client(port);
+  const routineId = Object.keys(chitti.log.state().routines)[0]!;
+  expect(await dispatchOverHttp(port, { type: "routine.run", routineId })).toMatchObject({ ok: true });
+  await c.until((s) => !s.bots.inbox?.turn && s.bots.inbox?.items.some((item) => item.kind === "bot") === true);
+  expect(calls).toEqual(["gmail.org.school.gmail.users.messages.list"]);
+  expect(Object.values(c.state().cards)).toEqual([]);
+  expect(c.state().activity).toMatchObject([
+    { origin: { type: "routine", routineId, title: "Morning cleanup" }, outcome: "allowed" },
+  ]);
+  c.close();
+});
+
+test("a turn written before origins replays as chat", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "chitti-legacy-origin-")), "events.sqlite");
+  const legacy = openEventLog(path);
+  legacy.append(
+    {
+      type: "bot.created",
+      bot: { id: "inbox", about: "", task: "", color: "blue", blob: 0, createdAt: 0, apps: [], skills: [] },
+    },
+    { type: "turn.started", botId: "inbox", turnId: "legacy", harness: "claude" },
+  );
+  legacy.close();
+  const reopened = openEventLog(path);
+  try {
+    expect(reopened.state().bots.inbox!.turn).toMatchObject({ id: "legacy", origin: { type: "chat" } });
+  } finally {
+    reopened.close();
+  }
 });

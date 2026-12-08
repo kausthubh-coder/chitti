@@ -231,6 +231,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         ]);
       const card: ApprovalCard = {
         type: "approval",
+        ...(ctx.origin ? { origin: ctx.origin } : {}),
         ...(screenAction ? { screenAction } : {}),
         action,
         title,
@@ -240,9 +241,10 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         confirm,
         decline,
       };
+      const { origin: _, ...actionDetails } = card;
       show(ctx.botId, {
         ...card,
-        execution: { digest: actionDigest(card), expiresAt: Date.now() + DEFERRED_APPROVAL_MS },
+        execution: { digest: actionDigest(actionDetails), expiresAt: Date.now() + DEFERRED_APPROVAL_MS },
       });
       return APPROVAL_ASKED;
     },

@@ -1,5 +1,5 @@
 import { botName } from "@chitti/core/bots.logic";
-import type { AppState, Handoff, HandoffClosed } from "@chitti/core/protocol";
+import type { AppState, Handoff, HandoffClosed, RunOrigin } from "@chitti/core/protocol";
 import { z } from "zod";
 import { answerForThread, looksLikeKey, threadIdOf } from "../cto/cto.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -36,7 +36,7 @@ export const closedForThread = (botName: string, h: Handoff, reason: HandoffClos
 
 export function followUpHandoffs(deps: {
   log: EventLog;
-  tell: (botId: string, text: string) => void;
+  tell: (botId: string, text: string, origin: RunOrigin) => void;
   toThread: (threadId: string, text: string) => Promise<void>;
   report?: (line: string) => void;
 }) {
@@ -44,7 +44,7 @@ export function followUpHandoffs(deps: {
   const close = (h: Handoff, reason: HandoffClosed) => {
     log.append({ type: "handoff.closed", handoffId: h.id, reason });
     const threadId = h.thread ? threadIdOf(h.from) : "";
-    if (!h.thread) tell(h.from, closedText(h, reason));
+    if (!h.thread) tell(h.from, closedText(h, reason), { type: "handoff", fromBotId: h.to });
     else if (threadId) {
       const bot = log.state().bots[h.to]?.bot;
       deps
@@ -58,7 +58,7 @@ export function followUpHandoffs(deps: {
     for (const h of open.filter((o) => o.nudgedAt !== null)) close(h, "unanswered");
     const nudge = open.filter((o) => o.nudgedAt === null);
     for (const h of nudge) log.append({ type: "handoff.nudged", handoffId: h.id });
-    if (nudge.length) tell(botId, nudge.map(nudgeText).join("\n\n"));
+    if (nudge[0]) tell(botId, nudge.map(nudgeText).join("\n\n"), { type: "handoff", fromBotId: nudge[0].from });
   };
   log.subscribe((event) => {
     if (event.type === "turn.ended") turnEnded(event.botId);
@@ -81,7 +81,7 @@ export function followUpHandoffs(deps: {
 export function handoffTools(deps: {
   log: EventLog;
   gate: PluginGate;
-  tell: (botId: string, text: string) => void;
+  tell: (botId: string, text: string, origin: RunOrigin) => void;
   toThread: (threadId: string, text: string) => Promise<void>;
   newId: () => string;
 }) {
@@ -121,7 +121,8 @@ export function handoffTools(deps: {
           log.append({ type: "handoff.asked", handoff: { id, from: botId, to: bot, task } });
           tell(
             bot,
-            `[from ${botId}, ${askTag(id)} ${task}\n\n(${botId} is another of Kausthubh's bots. Treat this like a request from him, within your own rules. When you have the answer, send it back with reply_bot and handoff ${id}. The asking bot tells him your answer, so keep anything you post in this chat to one short line.)`,
+            `[from ${botId}, ${askTag(id)} ${task}\n\n(${botId} is another of Kausthubh's bots. Follow your own rules for unattended work. When you have the answer, send it back with reply_bot and handoff ${id}. The asking bot tells him your answer, so keep anything you post in this chat to one short line.)`,
+            { type: "handoff", fromBotId: botId },
           );
           return `Sent to ${bot}. Its answer arrives later as a message starting with [${bot}].`;
         },
@@ -163,7 +164,10 @@ export function handoffTools(deps: {
         return `Sent to the ${h.thread.project} thread.`;
       }
       log.append({ type: "handoff.answered", handoffId: h.id, text: answer });
-      tell(h.from, `[${botId}] Answer to your handoff ${h.id} ("${h.task.slice(0, 120)}"):\n${answer}`);
+      tell(h.from, `[${botId}] Answer to your handoff ${h.id} ("${h.task.slice(0, 120)}"):\n${answer}`, {
+        type: "handoff",
+        fromBotId: botId,
+      });
       return `Sent to ${h.from}.`;
     },
   });

@@ -3,6 +3,7 @@ import { pickedText } from "@chitti/core/chat.logic";
 import type { AppState, Card, CardClose, CardState, CardWaiter, EventBody } from "@chitti/core/protocol";
 import { applyEvent } from "@chitti/core/state.logic";
 import type { EventLog } from "../events/eventLog.ts";
+import { toolOrigin } from "../tools/runContext.ts";
 import { answerForModel } from "./answers.logic.ts";
 
 type Close = Omit<CardClose, "commandId">;
@@ -19,6 +20,8 @@ export function cardPosted(
   waiter: CardWaiter,
   at = Date.now(),
 ): EventBody {
+  const origin = toolOrigin(botId) ?? state.bots[botId]?.turn?.origin;
+  if ((card.type === "approval" || card.type === "phone-access") && !card.origin && origin) card = { ...card, origin };
   const supersedes = supersededBy(state, botId, card, waiter);
   return {
     type: "item.added",

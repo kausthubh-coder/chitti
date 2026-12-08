@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { phoneFor } from "@chitti/core/phone.logic";
-import type { EventBody, PendingSignal, PhoneNotification, RoutineRun, Signal } from "@chitti/core/protocol";
+import type { EventBody, PendingSignal, PhoneNotification, RoutineRun, RunOrigin, Signal } from "@chitti/core/protocol";
 import {
   alreadySeen,
   nextSignalTurn,
@@ -68,6 +68,7 @@ export function createSignals(deps: SignalsDeps) {
     } | null = null;
     const runs = new Map<string, { id: string; causes: RoutineRun["causes"] }>();
     let finished = false;
+    let origin: RunOrigin | null = null;
     return {
       text(retrying) {
         const state = log.state();
@@ -75,6 +76,18 @@ export function createSignals(deps: SignalsDeps) {
         if (finished || !s || s.paused || s.bot.paused || s.turn?.stopped || (!retrying && s.turn)) return null;
         const signals = s.signals;
         if (!signals?.pending.length) return null;
+        const first = signals.pending[0]!.signal;
+        origin ??= {
+          type: "signal",
+          kind:
+            first.source === "phone.notification"
+              ? "phone"
+              : first.source === "webhook" && first.github
+                ? "github"
+                : first.source,
+          signalId: first.id,
+          ...(first.source === "gmail" ? { from: first.from } : {}),
+        };
         const routineIds = signalRoutines(state.routines, signals.pending);
         taken = {
           entries: signals.pending,
@@ -137,6 +150,7 @@ export function createSignals(deps: SignalsDeps) {
         log.append(...events);
         return signalTurnText(state.routines, signals.pending, signals.capped);
       },
+      origin: () => origin,
       label() {
         const titles = (taken?.routineIds ?? []).flatMap((id) => {
           const r = log.state().routines[id];

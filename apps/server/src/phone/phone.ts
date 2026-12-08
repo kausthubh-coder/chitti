@@ -7,7 +7,17 @@ import {
   phonePlugin,
   phoneRuleFor,
 } from "@chitti/core/phone.logic";
-import type { Card, CardAnswer, ChatItemOf, PhoneRequest, PhoneResult, ToolUse } from "@chitti/core/protocol";
+import {
+  type Card,
+  type CardAnswer,
+  CHAT_ORIGIN,
+  type ChatItemOf,
+  type PhoneRequest,
+  type PhoneResult,
+  type RunOrigin,
+  type ToolUse,
+} from "@chitti/core/protocol";
+import { ruleForOrigin } from "@chitti/core/rules.logic";
 import { DEFERRED_APPROVAL_MS } from "../cards/cards.ts";
 import { actionDigest, bindingOf, claimApproval, EXPIRED } from "../cards/execution.ts";
 import { closeCard, postCard } from "../cards/ledger.ts";
@@ -22,12 +32,19 @@ export const ACCESS_ASKED =
 export const PHONE_APPROVAL_ASKED =
   "His rules say to ask first, so he has an approval card. If he approves, Chitti does it and tells you the result in a new message; don't call it again. Keep going with anything that doesn't depend on it.";
 
-type Held = { botId: string; plugin: PhonePlugin; action: string; args: Record<string, unknown>; why: string | null };
+type Held = {
+  botId: string;
+  plugin: PhonePlugin;
+  action: string;
+  args: Record<string, unknown>;
+  why: string | null;
+  origin?: RunOrigin;
+};
 
 export type PhoneDeps = {
   log: EventLog;
   newId: () => string;
-  tellBot: (botId: string, text: string) => void;
+  tellBot: (botId: string, text: string, origin?: RunOrigin) => void;
   grant: (botId: string, app: string) => void;
   waitMs?: number;
   now?: () => number;
@@ -59,10 +76,10 @@ export function createPhone(deps: PhoneDeps) {
     }
   });
 
-  const record = (botId: string, plugin: string, action: string, outcome: ToolUse["outcome"]) =>
+  const record = (botId: string, plugin: string, action: string, outcome: ToolUse["outcome"], origin?: RunOrigin) =>
     log.append({
       type: "tool.used",
-      use: { id: newId(), botId, app: phoneApp(plugin), tool: `${plugin}.${action}`, outcome, at: now() },
+      use: { id: newId(), botId, app: phoneApp(plugin), tool: `${plugin}.${action}`, outcome, at: now(), origin },
     });
 
   function ask(h: Held, card: Card) {
@@ -85,6 +102,7 @@ export function createPhone(deps: PhoneDeps) {
     return {
       type: "approval",
       action: h.plugin.actions[h.action] === "send" ? "send" : "other",
+      ...(h.origin ? { origin: h.origin } : {}),
       title: `Let ${h.botId} ${what}?`,
       rows: [
         ["Phone", h.plugin.name],
@@ -119,18 +137,18 @@ export function createPhone(deps: PhoneDeps) {
     approvalId?: string,
   ): Promise<string> {
     if (!permitted(h.botId, h.plugin, h.action)) {
-      record(h.botId, h.plugin.id, h.action, "refused");
+      record(h.botId, h.plugin.id, h.action, "refused", h.origin);
       return `Kausthubh's access or rules changed, so Chitti didn't ${describe(h.plugin.id, h.action, h.args)}.`;
     }
     const { inMinutes, ...rest } = h.args;
     const args = typeof inMinutes === "number" ? { ...rest, at: now() + inMinutes * 60_000 } : h.args;
     if (typeof args.at === "number" && args.at < now()) {
-      record(h.botId, h.plugin.id, h.action, "refused");
+      record(h.botId, h.plugin.id, h.action, "refused", h.origin);
       return `That time passed while it waited for his OK, so Chitti didn't ${describe(h.plugin.id, h.action, h.args)}.`;
     }
     const device = phoneFor(log.state(), h.plugin.id);
     if (!device) {
-      record(h.botId, h.plugin.id, h.action, "failed");
+      record(h.botId, h.plugin.id, h.action, "failed", h.origin);
       return `${h.plugin.name} is off on his phone now.`;
     }
     if (approvalId) {
@@ -172,27 +190,27 @@ export function createPhone(deps: PhoneDeps) {
     const refusal = refusals.get(request.id);
     if (refusal) {
       refusals.delete(request.id);
-      record(h.botId, h.plugin.id, h.action, "refused");
+      record(h.botId, h.plugin.id, h.action, "refused", h.origin);
       return refusal;
     }
     if (!result) {
-      record(h.botId, h.plugin.id, h.action, "failed");
+      record(h.botId, h.plugin.id, h.action, "failed", h.origin);
       return h.plugin.actions[h.action] === "read"
         ? "His phone didn't answer in time. It may be off or offline. Don't retry right away; tell him if it matters."
         : `His phone didn't confirm in time, so it may or may not have done it (${describe(h.plugin.id, h.action, h.args)}). Don't retry; check first or ask him.`;
     }
     if (!result.ok) {
-      record(h.botId, h.plugin.id, h.action, "failed");
+      record(h.botId, h.plugin.id, h.action, "failed", h.origin);
       if (result.reason === "permission" || result.reason === "off")
         return `${h.plugin.name} needs his OK on the phone: ${result.error} He can fix it in Chitti on his phone under Settings, Phone.`;
       return `His phone couldn't do it: ${result.error}`;
     }
     try {
       const text = phoneText(h.plugin.id, h.action, result.data, now(), args);
-      record(h.botId, h.plugin.id, h.action, outcome);
+      record(h.botId, h.plugin.id, h.action, outcome, h.origin);
       return text;
     } catch {
-      record(h.botId, h.plugin.id, h.action, "failed");
+      record(h.botId, h.plugin.id, h.action, "failed", h.origin);
       return "His phone answered with something Chitti couldn't read. The Chitti app on his phone may need an update.";
     }
   }
@@ -203,6 +221,7 @@ export function createPhone(deps: PhoneDeps) {
     input: Record<string, unknown> & { action: string },
     why: string | null,
     signal: AbortSignal,
+    origin?: RunOrigin,
   ): Promise<string> {
     const plugin = phonePlugin(pluginId);
     if (!plugin) return `There's no phone plugin named ${pluginId}.`;
@@ -218,16 +237,16 @@ export function createPhone(deps: PhoneDeps) {
     const state = log.state();
     const bot = state.bots[botId]?.bot;
     if (!bot) return "No such bot.";
-    const rule = phoneRuleFor(state, plugin.id, group);
+    const rule = ruleForOrigin(origin ?? CHAT_ORIGIN, phoneRuleFor(state, plugin.id, group), "phone");
     if (rule === "never") {
-      record(botId, plugin.id, input.action, "refused");
+      record(botId, plugin.id, input.action, "refused", origin);
       return `Kausthubh's rules don't allow bots to ${describe(plugin.id, input.action, args)}. Tell him what you wanted instead.`;
     }
     if (!phoneDevice(state))
       return "Kausthubh hasn't set up the Chitti app on his phone, so phone tools don't work yet.";
     if (!phoneFor(state, plugin.id))
       return `${plugin.name} is turned off on his phone. If you need it, tell him he can turn it on in the Chitti app: Settings, then Phone.`;
-    const h: Held = { botId, plugin, action: input.action, args, why };
+    const h: Held = { botId, plugin, action: input.action, args, why, origin };
     const allowedOnce = (once.get(`${botId}:${plugin.id}`) ?? 0) > now();
     if (!botMayUsePhone(bot.apps, plugin.id) && !allowedOnce) {
       ask(h, {
@@ -249,19 +268,24 @@ export function createPhone(deps: PhoneDeps) {
     execute(h, "approved", undefined, approvalId).then(
       (text) => {
         log.finishApproval(approvalId, text, null);
-        deps.tellBot(h.botId, `${intro} ${text}`);
+        deps.tellBot(h.botId, `${intro} ${text}`, h.origin);
       },
       (error) => {
         const reason = error instanceof Error ? error.message : String(error);
         log.finishApproval(approvalId, null, reason);
-        deps.tellBot(h.botId, `${intro} ${reason}`);
+        deps.tellBot(h.botId, `${intro} ${reason}`, h.origin);
       },
     );
   }
 
   function proceed(h: Held, decision: "once" | "always", approvalId: string) {
     const what = describe(h.plugin.id, h.action, h.args);
-    if (phoneRuleFor(log.state(), h.plugin.id, h.plugin.actions[h.action]!) === "ask") {
+    const rule = ruleForOrigin(
+      h.origin ?? CHAT_ORIGIN,
+      phoneRuleFor(log.state(), h.plugin.id, h.plugin.actions[h.action]!),
+      "phone",
+    );
+    if (rule === "ask") {
       ask(h, approvalCard(h));
       return;
     }
@@ -311,6 +335,10 @@ export function createPhone(deps: PhoneDeps) {
   ): boolean {
     const h = held.get(requestId);
     if (!h) {
+      const origin =
+        item.card.type === "approval" || item.card.type === "phone-access"
+          ? (item.card.origin ?? { type: "card", cardId: item.id })
+          : undefined;
       const plugin = item.card.type === "phone-access" ? phonePlugin(item.card.plugin) : null;
       if (!plugin || answer.type !== "access") {
         if (item.card.type !== "approval") return false;
@@ -319,18 +347,20 @@ export function createPhone(deps: PhoneDeps) {
           answer.type === "approve"
             ? "[Phone] Chitti restarted before it could finish this request. It didn't do it. Ask again if it still matters."
             : "[Phone] Kausthubh declined that phone request. Don't do it.",
+          origin,
         );
         return true;
       }
       if (answer.decision === "no") {
         settle(botId, plugin, "no");
-        deps.tellBot(botId, "[Phone] Kausthubh said no to that on his phone. Don't try it again.");
+        deps.tellBot(botId, "[Phone] Kausthubh said no to that on his phone. Don't try it again.", origin);
         return true;
       }
       allow(botId, plugin, answer.decision);
       deps.tellBot(
         botId,
         `[Phone] Kausthubh let you use ${plugin.name}${answer.decision === "once" ? " for the next 10 minutes" : ""}. Chitti restarted before it could do what you asked, so call the phone tool again now.`,
+        origin,
       );
       return true;
     }
@@ -345,15 +375,16 @@ export function createPhone(deps: PhoneDeps) {
       later(h, `[Phone] Kausthubh approved: ${what}.`, item.id);
       return true;
     }
-    record(h.botId, h.plugin.id, h.action, "declined");
+    record(h.botId, h.plugin.id, h.action, "declined", h.origin);
     if (answer.type === "access")
       for (const [, sibling] of settle(h.botId, h.plugin, "no"))
-        record(sibling.botId, sibling.plugin.id, sibling.action, "declined");
+        record(sibling.botId, sibling.plugin.id, sibling.action, "declined", sibling.origin);
     deps.tellBot(
       h.botId,
       answer.type === "dismissed"
         ? `[Phone] Kausthubh closed the card asking to ${what}. Don't do it; ask him in chat if it still matters.`
         : `[Phone] Kausthubh said no to letting you ${what}. Don't try again; tell him briefly what you'll do instead.`,
+      h.origin,
     );
     return true;
   }
