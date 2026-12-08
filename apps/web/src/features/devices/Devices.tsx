@@ -1,13 +1,17 @@
 import { phoneDevice } from "@chitti/core/phone.logic";
-import { DeviceEnrollmentCode, WebDevices as WebDevicesResponse } from "@chitti/core/protocol";
-import { Monitor, Plus, Smartphone } from "lucide-react";
+import {
+  DeviceEnrollmentCode,
+  type DevicePairingRequest,
+  WebDevices as WebDevicesResponse,
+} from "@chitti/core/protocol";
+import { CircleAlert, Monitor, Plus, Smartphone } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { client, useChitti, useNow } from "../../lib/store";
 import { useRestView } from "../../lib/useRestView";
 import "./devices.css";
 import { countdownLabel } from "@chitti/core/enrollment.logic";
-import { type DeviceRow, deviceRows, usedLabel } from "./devices.logic";
+import { type DeviceRow, deviceLine, deviceRows, endedRequests, type PairingEnd } from "./devices.logic";
 import { deviceRequest } from "./request";
 
 const thisYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
@@ -16,6 +20,8 @@ const addedLabel = (at: number) =>
   (new Date(at).getFullYear() === new Date().getFullYear() ? thisYear : otherYear).format(at);
 type Enrollment = z.infer<typeof DeviceEnrollmentCode> & { qr: string; purpose?: "android" };
 type Loaded = z.infer<typeof WebDevicesResponse> & { publicLink: boolean };
+type Request = z.infer<typeof DevicePairingRequest>;
+const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
 
 async function loadDevices(request: (path: string) => Promise<Response>, path: string): Promise<Loaded> {
   const response = await request(path);
@@ -25,20 +31,36 @@ async function loadDevices(request: (path: string) => Promise<Response>, path: s
 }
 
 export function Devices() {
-  const { state } = useChitti();
+  const { state, status } = useChitti();
   const now = useNow(1000);
   const { data: loaded, failed, retry } = useRestView("devices", "/api/devices", loadDevices);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [seen, setSeen] = useState<Record<string, Request>>({});
+  const [denied, setDenied] = useState<string[]>([]);
+  const [dismissed, setDismissed] = useState<string[]>([]);
   const phoneId = phoneDevice(state)?.id ?? null;
   const rows = deviceRows(loaded?.devices ?? [], Object.values(state.devices), phoneId);
   const requests = loaded?.deviceRequests?.filter(({ expiresAt }) => expiresAt > now) ?? [];
+  const ended = endedRequests(
+    Object.values(seen),
+    requests.map(({ requestId }) => requestId),
+    rows.map(({ id }) => id),
+    denied,
+    now,
+  ).filter(({ request }) => !dismissed.includes(request.requestId));
 
-  async function decide(requestId: string, type: "device.approve" | "device.deny") {
-    setError("");
-    const result = await client.send({ type, requestId });
-    if (!result.ok) setError(result.error ?? "Couldn't decide that request. Try again.");
+  useEffect(() => {
+    if (!loaded?.deviceRequests?.some(({ requestId }) => !seen[requestId])) return;
+    setSeen((known) => ({
+      ...known,
+      ...Object.fromEntries(loaded.deviceRequests!.map((request) => [request.requestId, request])),
+    }));
+  }, [loaded, seen]);
+
+  function dismiss(requestId: string) {
+    setDismissed((ids) => [...ids, requestId]);
   }
 
   async function remove(row: DeviceRow) {
@@ -59,24 +81,19 @@ export function Devices() {
 
   return (
     <section className="sec devices" aria-labelledby="devices-title">
-      <h3 id="devices-title">Devices</h3>
-      {loaded?.host ? <p>{loaded.host}</p> : null}
+      <h3 id="devices-title">Devices{loaded?.host ? <span className="dv-on">on {loaded.host}</span> : null}</h3>
       <div className="panel" aria-busy={!loaded && !failed}>
-        {requests.map(({ requestId, name, match, expiresAt }) => (
-          <div key={requestId} className="pr place">
-            <span className="grow">
-              <b>{name} wants to join</b>
-              <span>
-                Compare {match} with your phone. Expires in {countdownLabel(expiresAt, now)}.
-              </span>
-            </span>
-            <button type="button" onClick={() => void decide(requestId, "device.approve")}>
-              Approve
-            </button>
-            <button type="button" onClick={() => void decide(requestId, "device.deny")}>
-              Deny
-            </button>
-          </div>
+        {requests.map((request) => (
+          <JoinRequest
+            key={request.requestId}
+            request={request}
+            now={now}
+            online={status === "online"}
+            onDenied={() => setDenied((ids) => [...ids, request.requestId])}
+          />
+        ))}
+        {ended.map((end) => (
+          <EndedRequest key={end.request.requestId} end={end} onDone={() => dismiss(end.request.requestId)} />
         ))}
         {rows.map((row) =>
           confirming === row.id ? (
@@ -111,16 +128,7 @@ export function Devices() {
               </span>
               <span className="grow">
                 <b>{row.name}</b>
-                <span>
-                  {[
-                    row.kind === "android" ? "Android app" : "Web",
-                    row.via,
-                    usedLabel(row.lastUsedAt, now),
-                    row.getsPhoneRequests ? "gets phone requests" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
+                <span>{deviceLine(row, now)}</span>
                 {row.addedAt ? <span>Added {addedLabel(row.addedAt)}</span> : null}
               </span>
               <button
@@ -182,6 +190,108 @@ export function Devices() {
   );
 }
 
+function JoinRequest({
+  request,
+  now,
+  online,
+  onDenied,
+}: {
+  request: Request;
+  now: number;
+  online: boolean;
+  onDenied: () => void;
+}) {
+  const [deciding, setDeciding] = useState<"device.approve" | "device.deny" | null>(null);
+  const [error, setError] = useState("");
+  const { requestId, name, route, match, expiresAt, codeMadeAt } = request;
+  const titleId = `dv-ask-${requestId}`;
+
+  async function decide(type: "device.approve" | "device.deny") {
+    setDeciding(type);
+    setError("");
+    const result = await client.send({ type, requestId });
+    setDeciding(null);
+    if (!result.ok) setError(result.error ?? "Couldn't decide that request. Try again.");
+    else if (type === "device.deny") onDenied();
+  }
+
+  return (
+    <section className="dv-ask" aria-labelledby={titleId}>
+      <div className="dv-who">
+        <b id={titleId}>{name} wants to join</b>
+        <span>
+          Android app · came in through {route === "tailscale" ? "Tailscale" : "Cloudflare"} · used the code you made at{" "}
+          {clock.format(codeMadeAt)}
+        </span>
+      </div>
+      <div className="dv-num">
+        <span className="tnum">
+          {match.slice(0, 3)} {match.slice(3)}
+        </span>
+        <small>matches the phone?</small>
+      </div>
+      <div className="dv-ask-acts">
+        <button
+          type="button"
+          className="btn pri"
+          disabled={!online || deciding !== null}
+          aria-busy={deciding === "device.approve"}
+          onClick={() => void decide("device.approve")}
+        >
+          {deciding === "device.approve" ? "Approving…" : "Approve"}
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={!online || deciding !== null}
+          aria-busy={deciding === "device.deny"}
+          onClick={() => void decide("device.deny")}
+        >
+          {deciding === "device.deny" ? "Denying…" : "Deny"}
+        </button>
+        <span className="meta" aria-live="off">
+          Expires in <span className="tnum">{countdownLabel(expiresAt, now)}</span>
+        </span>
+      </div>
+      {!online || error ? (
+        <p className="dv-ask-note" role={error ? "alert" : undefined}>
+          <CircleAlert className="i" aria-hidden="true" />
+          {error || "Chitti isn't connected right now. Approve or deny once it's back."}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+const ENDED: Record<PairingEnd["reason"], (name: string) => { title: string; line: string }> = {
+  denied: (name) => ({
+    title: `${name} was denied`,
+    line: "It can't join with that code. Make a new one to try again.",
+  }),
+  expired: (name) => ({
+    title: `${name}'s request expired`,
+    line: "Nobody approved it within 2 minutes. Make a new code when the phone is in your hand.",
+  }),
+};
+
+function EndedRequest({ end, onDone }: { end: PairingEnd; onDone: () => void }) {
+  const copy = ENDED[end.reason](end.request.name);
+  return (
+    <div className="pr place dv-ended" role="status">
+      <span className="ic">
+        <Smartphone className="i" />
+      </span>
+      <span className="grow">
+        <b>{copy.title}</b>
+        <span>{copy.line}</span>
+      </span>
+      <button type="button" className="btn sm" onClick={onDone}>
+        Done
+      </button>
+    </div>
+  );
+}
+
 function AddDevice({ empty }: { empty: boolean }) {
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [expired, setExpired] = useState<"android" | "web" | null>(null);
@@ -230,18 +340,27 @@ function AddDevice({ empty }: { empty: boolean }) {
   if (live) {
     const host = new URL(live.url).host;
     return (
-      <section className="dv-code" ref={card} tabIndex={-1} aria-labelledby="dv-code-title">
-        <div className="dv-qr">
-          {live.qr ? (
+      <section
+        className={live.purpose ? "dv-code android" : "dv-code"}
+        ref={card}
+        tabIndex={-1}
+        aria-labelledby="dv-code-title"
+      >
+        {live.qr ? (
+          <div className="dv-qr">
             <a href={live.url} target="_blank" rel="noreferrer" aria-label="Open enrollment link">
               <img src={live.qr} width="176" height="176" alt="Scan to add a device" />
             </a>
-          ) : null}
-        </div>
+          </div>
+        ) : live.purpose ? (
+          <span className="ic">
+            <Smartphone className="i" />
+          </span>
+        ) : null}
         <div className="dv-steps">
-          <b id="dv-code-title">Add a device</b>
+          <b id="dv-code-title">{live.purpose ? "Add an Android phone" : "Add a device"}</b>
           {live.purpose ? (
-            <p>Enter this code in the Chitti Android app.</p>
+            <p>Enter this code in the Chitti app. The phone then shows a number to approve here.</p>
           ) : (
             <p>
               Scan the QR code in a browser, or open <span className="dv-host">{host}</span> and enter this code.
@@ -308,8 +427,21 @@ function AddDevice({ empty }: { empty: boolean }) {
           </span>
         </span>
       </button>
-      <button type="button" disabled={busy} onClick={() => void issue("android")}>
-        Add an Android phone
+      <button
+        type="button"
+        className="pr place dv-add"
+        disabled={busy}
+        aria-label="Add an Android phone"
+        aria-describedby="dv-add-android-line"
+        onClick={() => void issue("android")}
+      >
+        <span className="ic add">
+          <Smartphone className="i" />
+        </span>
+        <span className="grow">
+          <b>Add an Android phone</b>
+          <span id="dv-add-android-line">Show a code to type in the Chitti app.</span>
+        </span>
       </button>
     </>
   );

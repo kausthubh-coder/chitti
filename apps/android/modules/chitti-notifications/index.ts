@@ -64,6 +64,7 @@ type Native = {
   enrolDevice(server: string, code: string, name: string): Promise<EnrolResult>;
   devicePairing(server: string): string | null;
   pollDevicePairing(server: string): Promise<PairingResult>;
+  cancelDevicePairing(server: string): Promise<null>;
   deviceSession(enrollmentServer: string, rejected: string | null, server: string): Promise<string | null>;
   receiveNotice(data: Record<string, string>): void;
   syncNotices(ledgerId: string, asOf: number, latest: Record<string, string>[]): void;

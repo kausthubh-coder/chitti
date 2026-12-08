@@ -42,12 +42,22 @@ type PendingPhone = {
   route: DeviceRoute;
   match: string;
   expiresAt: number;
+  codeMadeAt: number;
   publicKey: Uint8Array<ArrayBuffer>;
 };
 
 export function openDeviceStore(path: string, rpId: string, now = Date.now) {
   const db = new Database(path, { create: true, strict: true });
   chmodSync(path, 0o600);
+  const columns = (table: string) =>
+    new Set(
+      db
+        .query<{ name: string }, []>(`PRAGMA table_info(${table})`)
+        .all()
+        .map(({ name }) => name),
+    );
+  const pendingColumns = columns("pending_phones");
+  if (pendingColumns.size > 0 && !pendingColumns.has("codeMadeAt")) db.exec("DROP TABLE pending_phones");
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = NORMAL;
@@ -91,16 +101,10 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
       route TEXT NOT NULL,
       match TEXT NOT NULL,
       expiresAt INTEGER NOT NULL,
+      codeMadeAt INTEGER NOT NULL,
       publicKey BLOB NOT NULL
     );
   `);
-  const columns = (table: string) =>
-    new Set(
-      db
-        .query<{ name: string }, []>(`PRAGMA table_info(${table})`)
-        .all()
-        .map(({ name }) => name),
-    );
   const deviceColumns = columns("devices");
   if (!deviceColumns.has("lastRoute")) db.exec("ALTER TABLE devices ADD COLUMN lastRoute TEXT");
   if (!deviceColumns.has("lastRouteAt")) db.exec("ALTER TABLE devices ADD COLUMN lastRouteAt INTEGER");
@@ -265,30 +269,25 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
     requestNative: db.transaction(
       (hash: string, email: string, name: string, publicKey: Uint8Array<ArrayBuffer>, route: DeviceRoute) => {
         const at = now();
-        if (!codeExpiry.get(rpId, hash, at, "android")) return null;
+        const code = codeExpiry.get(rpId, hash, at, "android");
+        if (!code) return null;
         if (db.query("SELECT 1 FROM devices WHERE rp = ? AND credentialId = ?").get(rpId, digestPublicKey(publicKey)))
           return null;
         const requestId = randomUUID();
         const expiresAt = at + PAIRING_MS;
         const matchBytes = createHash("sha256").update(Buffer.from(hash, "hex")).update(publicKey).digest();
         const match = String(matchBytes.readUInt32BE() % 1_000_000).padStart(6, "0");
-        db.query("INSERT INTO pending_phones VALUES (?, ?, ?, ?, ?, ?, ?)").run(
-          requestId,
-          email,
-          name,
-          route,
-          match,
-          expiresAt,
-          publicKey,
-        );
+        db.query(
+          "INSERT INTO pending_phones (requestId, email, name, route, match, expiresAt, codeMadeAt, publicKey) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        ).run(requestId, email, name, route, match, expiresAt, code.expiresAt - CODE_MS, publicKey);
         consumeCode(hash);
         return { requestId, expiresAt, route };
       },
     ).immediate,
     requests() {
       return db
-        .query<Pick<PendingPhone, "requestId" | "name" | "route" | "match" | "expiresAt">, [number]>(
-          "SELECT requestId, name, route, match, expiresAt FROM pending_phones WHERE expiresAt > ? ORDER BY expiresAt, requestId",
+        .query<Pick<PendingPhone, "requestId" | "name" | "route" | "match" | "expiresAt" | "codeMadeAt">, [number]>(
+          "SELECT requestId, name, route, match, expiresAt, codeMadeAt FROM pending_phones WHERE expiresAt > ? ORDER BY expiresAt, requestId",
         )
         .all(now());
     },
@@ -307,6 +306,14 @@ export function openDeviceStore(path: string, rpId: string, now = Date.now) {
       const denial = deniedPhones.get(id);
       return denial && denial.expiresAt > at && (email === null || denial.email === email) ? "denied" : "expired";
     },
+    cancelNative: db.transaction((id: string, email: string) => {
+      const at = now();
+      const request = pendingPhone.get(id, at);
+      if (!request || request.email !== email) return false;
+      db.query("DELETE FROM pending_phones WHERE requestId = ?").run(id);
+      deniedPhones.set(id, { email, expiresAt: request.expiresAt + PAIRING_MS });
+      return true;
+    }).immediate,
     decideNative: db.transaction((id: string, approve: boolean) => {
       const at = now();
       const request = pendingPhone.get(id, at);

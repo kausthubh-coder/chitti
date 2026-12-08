@@ -852,6 +852,7 @@ test("a pending phone is refused on sign-in, HTTP, commands and sockets until a 
       name: "My Pixel",
       match: expect.stringMatching(/^\d{6}$/),
       expiresAt: request.expiresAt,
+      codeMadeAt: issued.expiresAt - 10 * 60_000,
     },
   ]);
   await nativeError(await app.post("challenge", { deviceId }), "device_pending");
@@ -909,6 +910,25 @@ for (const final of ["denied", "expired"] as const) {
     await nativeError(await app.post("enrol", { code, name: "My Pixel", publicKey: app.publicKey }), "code_invalid");
   });
 }
+
+test("the phone can cancel its own pending request, and the code stays spent", async () => {
+  const app = await nativeFixture();
+  const { code } = await app.issue("android");
+  const request = await app.redeem(code);
+  const cancel = (headers: Record<string, string>) =>
+    app.request(`/api/devices/native/pending/${request.requestId}`, { method: "DELETE", headers });
+  const browser = await cancel({ ...app.headers, origin: "https://elsewhere.example" });
+  expect(browser.status).toBe(403);
+  expect(await app.status(request.requestId)).toBe("pending");
+  const cancelled = await cancel(app.headers);
+  expect(cancelled.headers.get("cache-control")).toBe("no-store");
+  expect(NativeDevicePairingStatus.parse(await cancelled.json()).status).toBe("denied");
+  expect(await app.status(request.requestId)).toBe("denied");
+  expect(WebDevices.parse(await (await app.settings()).json()).deviceRequests).toBeUndefined();
+  expect(await (await app.decide(request.requestId, "device.approve")).json()).toMatchObject({ ok: false });
+  await nativeError(await app.post("challenge", { deviceId: request.deviceId }), "device_removed");
+  await nativeError(await app.post("enrol", { code, name: "My Pixel", publicKey: app.publicKey }), "code_invalid");
+});
 
 test("the approval number matches Android's P-256 fixture", async () => {
   const app = await nativeFixture();

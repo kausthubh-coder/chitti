@@ -1,5 +1,14 @@
 import { expect, test } from "bun:test";
-import { codeProblem, connectProblem, hostOf, macRoute, RETRY_AFTER_LIMIT_MS } from "./connect.logic";
+import { routeSwitch } from "../../lib/routePicker.logic";
+import {
+  codeProblem,
+  connectProblem,
+  hostOf,
+  macRoute,
+  matchLabel,
+  RETRY_AFTER_LIMIT_MS,
+  switchLine,
+} from "./connect.logic";
 
 test("a code must be complete before the phone sends it", () => {
   expect(codeProblem("AB12-CD34-EF56")).toEqual({ on: "code", text: "Enter all 16 characters of the code." });
@@ -36,4 +45,22 @@ test("the Mac section names the address the app uses", () => {
   expect(macRoute("http://192.168.1.20:4870", publicServer, tailscaleServer)).toBe("custom");
   expect(hostOf(tailscaleServer)).toBe("chitti.tail0000.ts.net");
   expect(hostOf("http://192.168.1.20:4870")).toBe("192.168.1.20:4870");
+});
+
+test("the pairing number reads as two groups of three", () => {
+  expect(matchLabel("482913")).toBe("482 913");
+  expect(matchLabel("007100")).toBe("007 100");
+});
+
+test("the last route switch says when and why in one line", () => {
+  const dropped = routeSwitch("tailscale", "cloudflare", 0, false)!;
+  expect(switchLine(dropped, "10:31 AM")).toBe(
+    "Switched from Tailscale at 10:31 AM. It moves back when Tailscale answers again.",
+  );
+  expect(switchLine(routeSwitch("cloudflare", "tailscale", 0, false)!, "10:58 AM")).toBe(
+    "Moved back to Tailscale at 10:58 AM, when it answered again.",
+  );
+  expect(switchLine(routeSwitch("tailscale", "cloudflare", 0, true)!, "9:02 PM")).toBe(
+    "You switched to Cloudflare at 9:02 PM.",
+  );
 });

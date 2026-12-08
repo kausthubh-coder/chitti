@@ -476,11 +476,11 @@ async function driveNative() {
       }
       await view.getByText("Android proof wants to join").waitFor();
       assert.equal(await view.locator("html").getAttribute("data-theme"), theme);
-      await view.screenshot({
-        path: join(report, `android-${width}-${theme}-pending.png`),
-        mask: [view.getByText(/Compare \d{6} with your phone/)],
-        maskColor: "#77746f",
-      });
+      await view
+        .locator(".dv-num")
+        .getByText(/^\d{3} \d{3}$/)
+        .waitFor();
+      await view.screenshot({ path: join(report, `android-${width}-${theme}-pending.png`) });
       if (view !== settings) await view.close();
     }
     await settings.getByRole("button", { name: "Approve", exact: true }).click();

@@ -1,7 +1,9 @@
 import { ENROLLMENT_CODE_LENGTH } from "@chitti/core/enrollment.logic";
+import type { DeviceRoute } from "@chitti/core/protocol";
 import type { EnrolResult } from "../../../modules/chitti-notifications";
+import type { RouteSwitch } from "../../lib/routePicker.logic";
 
-export type ConnectOutcome = EnrolResult | "offline" | "denied" | "expired";
+export type ConnectOutcome = EnrolResult | "offline";
 
 export type ConnectProblem = { on: "code" | "form"; text: string; retryAt?: number };
 
@@ -17,10 +19,6 @@ export function connectProblem(outcome: ConnectOutcome, now: number): ConnectPro
     case "connected":
     case "pending":
       return null;
-    case "denied":
-      return { on: "form", text: "That request was denied. Get a new code in Settings → Devices." };
-    case "expired":
-      return { on: "form", text: "That request expired. Get a new code in Settings → Devices." };
     case "invalid":
       return {
         on: "code",
@@ -58,4 +56,14 @@ export function hostOf(server: string) {
   } catch {
     return server;
   }
+}
+
+export const routeName = (route: DeviceRoute) => (route === "tailscale" ? "Tailscale" : "Cloudflare");
+
+export const matchLabel = (match: string) => `${match.slice(0, 3)} ${match.slice(3)}`;
+
+export function switchLine(change: RouteSwitch, time: string) {
+  if (change.reason === "manual") return `You switched to ${routeName(change.to)} at ${time}.`;
+  if (change.reason === "tailscale-available") return `Moved back to Tailscale at ${time}, when it answered again.`;
+  return `Switched from ${routeName(change.from)} at ${time}. It moves back when Tailscale answers again.`;
 }

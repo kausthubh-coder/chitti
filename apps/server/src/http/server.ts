@@ -949,7 +949,8 @@ export function startHttp(opts: {
       const browserOrigin = req.headers.get("origin");
       const safeRead = req.method === "GET" || req.method === "HEAD";
       const socket = url.pathname === "/ws" || url.pathname === "/vnc" || url.pathname.startsWith("/browser/");
-      const nativeRequest = nativeAuth.paths.has(url.pathname);
+      const pairing = nativeAuth.pendingPath.exec(url.pathname);
+      const nativeRequest = nativeAuth.paths.has(url.pathname) || (pairing !== null && req.method === "DELETE");
       if (browserOrigin !== null && browserOrigin !== origin) return forbidden();
       if (url.pathname.startsWith("/api/") && !apiOriginAllowed(req, url.pathname, origin)) return forbiddenApi();
       if (browserOrigin === null && (!safeRead || socket) && !nativeRequest && nativeToken === null) return forbidden();
@@ -957,13 +958,17 @@ export function startHttp(opts: {
       if (safeRead && (url.pathname === DEVICE_SIGN_IN_PATH || url.pathname.startsWith("/device-assets/")))
         return serveDeviceSignIn(opts.webDist, url.pathname);
       const email = access?.user.toLowerCase() ?? "";
-      const pairing = nativeAuth.pendingPath.exec(url.pathname);
       if (pairing) {
-        if (req.method !== "GET") return new Response(null, { status: 405, headers: NO_STORE });
+        if (req.method !== "GET" && req.method !== "DELETE")
+          return new Response(null, { status: 405, headers: NO_STORE });
         const fromWorker = marked && peer?.address === "127.0.0.1" && !req.headers.has(TAILSCALE_LOGIN);
         const ip = deviceIp(fromWorker ? req.headers.get("x-chitti-client-ip") : null, peer?.address ?? "");
         const retry = pairingPollLimit(ip);
-        return retry === null ? nativeAuth.pairing(pairing[1]!, email) : authenticationRateLimited(retry);
+        if (retry !== null) return authenticationRateLimited(retry);
+        if (req.method === "GET") return nativeAuth.pairing(pairing[1]!, email);
+        const cancelled = devices.cancelNative(pairing[1]!, email);
+        if (cancelled) chitti.viewsChanged("devices");
+        return Response.json({ status: devices.pairingStatus(pairing[1]!, email) }, { headers: NO_STORE });
       }
       if (req.method === "GET" && (url.pathname === CONNECTIONS_CALLBACK || url.pathname === KRIYAN_CALLBACK)) {
         const state = url.searchParams.get("state");

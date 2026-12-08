@@ -1,4 +1,4 @@
-import type { Device, DeviceRoute, WebDevice } from "@chitti/core/protocol";
+import type { Device, DevicePairingRequest, DeviceRoute, WebDevice } from "@chitti/core/protocol";
 import type { z } from "zod";
 
 export type DeviceRow = {
@@ -62,4 +62,33 @@ export function usedLabel(at: number, now: number) {
   if (hours < 24 && new Date(at).toDateString() === new Date(now).toDateString()) return `used ${hours} h ago`;
   if (now - at < 6 * 86_400_000) return `used ${new Date(at).toLocaleDateString("en-US", { weekday: "short" })}`;
   return `used ${new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+}
+
+export function deviceLine(row: DeviceRow, now: number) {
+  return [
+    row.kind === "android" ? "Android app" : "Web",
+    row.via ? `through ${row.via}` : "",
+    usedLabel(row.lastUsedAt, now),
+    row.current ? "this browser" : "",
+    row.getsPhoneRequests ? "gets phone requests" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export type PairingEnd = { reason: "denied" | "expired"; request: z.infer<typeof DevicePairingRequest> };
+
+export function endedRequests(
+  seen: readonly z.infer<typeof DevicePairingRequest>[],
+  live: readonly string[],
+  devices: readonly string[],
+  denied: readonly string[],
+  now: number,
+): PairingEnd[] {
+  return seen.flatMap((request): PairingEnd[] => {
+    if (live.includes(request.requestId) || devices.includes(request.requestId)) return [];
+    if (denied.includes(request.requestId)) return [{ reason: "denied", request }];
+    if (request.expiresAt <= now) return [{ reason: "expired", request }];
+    return [];
+  });
 }

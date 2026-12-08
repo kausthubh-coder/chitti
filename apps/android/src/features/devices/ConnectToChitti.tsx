@@ -5,15 +5,25 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
 import { KeyboardAvoidingView, useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import appConfig from "../../../app.json";
 import { feel } from "../../lib/haptics";
-import { enrolPhone, getDevicePairing, phoneWasRemoved, pollDevicePairing, switchServer } from "../../lib/store";
+import {
+  cancelDevicePairing,
+  enrolPhone,
+  finishJoining,
+  getDevicePairing,
+  phoneWasRemoved,
+  pollDevicePairing,
+  switchServer,
+  useMacRoute,
+} from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { BlobFace } from "../../ui/Avatar";
 import { Button, T } from "../../ui/kit";
 import { ChittiMark } from "../../ui/Logo";
 import { type ConnectOutcome, type ConnectProblem, codeProblem, connectProblem } from "./connect.logic";
+import { Joined, type PairingEnd, PairingEnded, WaitingForApproval } from "./Pairing";
 
 const { tailscaleServer } = appConfig.expo.extra;
 
@@ -76,6 +86,10 @@ export function ConnectToChitti() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<ConnectProblem | null>(null);
   const [pairing, setPairing] = useState(getDevicePairing);
+  const [reachable, setReachable] = useState(true);
+  const [cancelling, setCancelling] = useState(false);
+  const [ended, setEnded] = useState<PairingEnd | null>(null);
+  const { joined } = useMacRoute();
   const wait = useSecondsUntil(problem?.retryAt);
   const remaining = useSecondsUntil(pairing?.expiresAt);
 
@@ -84,9 +98,16 @@ export function ConnectToChitti() {
     let closed = false;
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
-      const result = await pollDevicePairing().catch(() => "pending" as const);
+      const result = await pollDevicePairing().catch(() => "offline" as const);
       if (closed || result === "connected") return;
-      if (result !== "pending") {
+      setReachable(result !== "offline");
+      if (result === "denied" || result === "expired") {
+        if (pairing) setEnded({ reason: result, host: pairing.host, route: pairing.route });
+        setPairing(null);
+        setBusy(false);
+        return;
+      }
+      if (result === "unavailable") {
         setPairing(null);
         setBusy(false);
         setProblem(connectProblem(result, Date.now()));
@@ -137,20 +158,29 @@ export function ConnectToChitti() {
   const formError = problem?.on === "form" ? problem.text : null;
   const border = codeError ? c.need : focused ? c.ink : c.line2;
 
+  async function cancel() {
+    setCancelling(true);
+    await cancelDevicePairing().catch(() => {});
+    setCancelling(false);
+    setPairing(null);
+    setReachable(true);
+  }
+
+  if (joined) return <Joined host={joined.host} route={joined.route} onOpen={finishJoining} />;
+
   if (pairing)
     return (
-      <SafeAreaView>
-        <T v="head">Approve this phone on your Mac</T>
-        <T>
-          {pairing.host} · {pairing.route === "tailscale" ? "Tailscale" : "Cloudflare"}
-        </T>
-        <T>Open Settings → Devices and approve if the number matches.</T>
-        <T v="head">
-          {pairing.match.slice(0, 3)} {pairing.match.slice(3)}
-        </T>
-        <T>{remaining ? `Waiting for approval · ${remaining}` : "Checking the request…"}</T>
-      </SafeAreaView>
+      <WaitingForApproval
+        pairing={pairing}
+        phone={Constants.deviceName ?? "Android phone"}
+        remaining={remaining}
+        reachable={reachable}
+        cancelling={cancelling}
+        onCancel={() => void cancel()}
+      />
     );
+
+  if (ended) return <PairingEnded end={ended} onRetry={() => setEnded(null)} />;
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>

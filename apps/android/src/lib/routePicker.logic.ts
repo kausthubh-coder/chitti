@@ -8,6 +8,8 @@ export type RouteSwitch = {
   reason: "tailscale-unreachable" | "tailscale-available" | "manual";
 };
 
+export type RouteReach = Record<DeviceRoute, "unknown" | "ok" | "down">;
+
 export async function pickRoute(
   probe: (route: DeviceRoute) => Promise<z.infer<typeof DeviceConnection> | null>,
   canUsePublic: boolean,

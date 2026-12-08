@@ -37,6 +37,11 @@ Deny ==
   /\ phase' = "denied"
   /\ UNCHANGED <<clock, redemptions, approved, keyStored, hasSession>>
 
+Cancel ==
+  /\ phase = "pending"
+  /\ phase' = "cancelled"
+  /\ UNCHANGED <<clock, redemptions, approved, keyStored, hasSession>>
+
 Approve ==
   /\ phase = "pending"
   /\ clock < Lifetime
@@ -51,15 +56,15 @@ SignIn ==
   /\ UNCHANGED <<phase, clock, redemptions, approved, keyStored>>
 
 Done ==
-  /\ phase \in {"denied", "expired"} \/ hasSession
+  /\ phase \in {"denied", "expired", "cancelled"} \/ hasSession
   /\ UNCHANGED vars
 
-Next == Redeem \/ Wait \/ Expire \/ Deny \/ Approve \/ SignIn \/ Done
+Next == Redeem \/ Wait \/ Expire \/ Deny \/ Cancel \/ Approve \/ SignIn \/ Done
 Spec == Init /\ [][Next]_vars
 
 CodeWorksOnce == redemptions <= 1
 OnlyApprovedPhonesSignIn == hasSession => approved
 PendingHasNoTrustedKey == phase = "pending" => ~keyStored
-ClosedRequestHasNoTrustedKey == phase \in {"denied", "expired"} => ~keyStored
+ClosedRequestHasNoTrustedKey == phase \in {"denied", "expired", "cancelled"} => ~keyStored
 ExpiredRequestNotApproved == approved => clock < Lifetime
 ====
