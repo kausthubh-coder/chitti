@@ -1,6 +1,7 @@
 import { asksForTypedAnswer } from "@chitti/core/cards.logic";
 import type { AppState, Command } from "@chitti/core/protocol";
 import { TEAM } from "@chitti/core/protocol";
+import { isImportFactSafe } from "../memory/import.logic.ts";
 import { aiUseRule, sensitiveFact } from "../memory/memory.logic.ts";
 
 type Policy = "free" | "approval" | { refuse: string };
@@ -8,6 +9,7 @@ type Policy = "free" | "approval" | { refuse: string };
 const approval = () => "approval" as const;
 const privateDevice = () => ({ refuse: "Only Kausthubh can change which devices are registered." });
 const privateScreen = () => ({ refuse: "Only Kausthubh can take or give back his screen." });
+const privateImport = () => ({ refuse: "Only Kausthubh can review and undo memory imports." });
 
 function routinePolicy(owner: string | undefined, botId: string): Policy {
   if (!owner) return { refuse: "That routine is gone." };
@@ -59,12 +61,17 @@ const policies: {
   "fact.import": ({ facts }, _, botId) => {
     let result: Policy = "free";
     for (const fact of facts) {
+      if (fact.replaces) return privateImport();
+      if (!isImportFactSafe(fact)) return { refuse: "Memory can't hold passwords, codes or card numbers." };
       const policy = memoryPolicy(botId, fact.scope, [fact.text, fact.source], fact.pinned);
       if (typeof policy === "object") return policy;
       if (policy === "approval") result = policy;
     }
     return result;
   },
+  "memory.import.read": privateImport,
+  "memory.import.commit": privateImport,
+  "memory.import.undo": privateImport,
   "fact.update": ({ factId, patch }, state, botId) => {
     const fact = state.facts[factId];
     if (!fact) return { refuse: "That fact is gone." };

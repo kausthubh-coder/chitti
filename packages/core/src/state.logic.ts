@@ -3,6 +3,7 @@ import { spokenItem } from "./call.logic.ts";
 import { displayedAnswer, toolFor } from "./cards.logic.ts";
 import { andList, handoffOpen, isTalk, needsHim, openHandoffs, talkText } from "./chat.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
+import { currentMemoryImports } from "./memory.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
 import type {
   AppState,
@@ -34,6 +35,7 @@ export const emptyState = (): AppState => ({
   seq: 0,
   bots: {},
   facts: {},
+  imports: {},
   memoryChanges: {},
   tidy: {},
   notedAt: {},
@@ -59,7 +61,7 @@ export const ITEMS_KEPT = 300;
 
 export function applyEvent(state: AppState, event: ChittiEvent): AppState {
   if (event.seq <= state.seq) return state;
-  const next = { ...state, seq: event.seq };
+  const next = { ...currentMemoryImports(state, event.at), seq: event.seq };
   switch (event.type) {
     case "notice.resolved":
       return next;
@@ -95,6 +97,17 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
           }
         : next;
     }
+    case "memory.import.read":
+      return { ...next, imports: { ...next.imports, [event.draft.id]: { ...event.draft, status: "draft" } } };
+    case "memory.import.saved":
+      return {
+        ...next,
+        imports: { ...next.imports, [event.saved.id]: { ...event.saved, status: "saved", seq: event.seq } },
+      };
+    case "memory.import.undone":
+      return { ...next, imports: without(next.imports ?? {}, event.importId) };
+    case "memory.import.recorded":
+      return next;
     case "tidy.proposed":
       return { ...next, tidy: { ...state.tidy, [event.proposal.id]: event.proposal } };
     case "memory.noted":

@@ -20,6 +20,7 @@ import { answerItem } from "../cards/answers.logic.ts";
 import { bindingOf, EXPIRED } from "../cards/execution.ts";
 import { decideClose, decideCloses } from "../cards/ledger.ts";
 import { nextEpoch, pausedByTakeOver } from "../leases/leases.logic.ts";
+import { planDraftCommit, planLegacyImport, undoImport } from "../memory/import.logic.ts";
 import { isDuplicate, sensitiveFact } from "../memory/memory.logic.ts";
 import { pagePath } from "../pages/pages.logic.ts";
 
@@ -297,20 +298,18 @@ export function decide(
           },
         },
       ];
-    case "fact.import": {
-      const imported = { ...state, facts: { ...state.facts } };
-      const events: EventBody[] = [];
-      for (const fact of command.facts) {
-        if (fact.scope !== TEAM) bot(fact.scope);
-        if (sensitiveFact(fact.text) || !fact.text.trim())
-          throw new Rejected("Facts cannot be empty or hold codes, passwords or card numbers.");
-        if (isDuplicate(imported, fact.scope, fact.text)) continue;
-        const saved = { ...fact, id: newId(), text: fact.text.trim() };
-        imported.facts[saved.id] = saved;
-        events.push({ type: "fact.added", fact: saved });
-      }
-      return events;
+    case "fact.import":
+      return planLegacyImport(state, command.facts, newId).events;
+    case "memory.import.read":
+      throw new Rejected("Read the source before saving an import.");
+    case "memory.import.commit": {
+      const draft = state.imports?.[command.importId];
+      if (draft?.status !== "draft" || draft.expiresAt <= now)
+        throw new Rejected("This import draft is no longer available.");
+      return planDraftCommit(state, draft, now, newId);
     }
+    case "memory.import.undo":
+      return undoImport(state, command.importId, now);
     case "fact.update": {
       const fact = state.facts[command.factId];
       if (!fact) throw new Rejected("That fact is gone.");

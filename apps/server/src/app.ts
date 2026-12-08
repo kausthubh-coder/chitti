@@ -50,6 +50,8 @@ import { watchSiteSessions } from "./logins/siteSessions.ts";
 import { githubTokenVault, localWebhookKey, type Vault } from "./logins/vault.ts";
 import { createMeetings } from "./meetings/meetings.ts";
 import { openGuestMeet } from "./meetings/meetPage.ts";
+import { planLegacyImport } from "./memory/import.logic.ts";
+import { createMemoryImports, importReceipt } from "./memory/imports.ts";
 import { memoryTools } from "./memory/memoryTools.ts";
 import { createNoteTaker } from "./memory/notes.ts";
 import { type Ask, applyLeftoverSuggestions, createTidy } from "./memory/tidy.ts";
@@ -234,6 +236,7 @@ export function createChitti(options: AppOptions) {
   applyLeftoverSuggestions(log, newId);
   const tidy = createTidy(log, options.ask ?? (async () => '{"changes":[]}'), newId);
   const takeNotes = createNoteTaker(log, options.ask ?? (async () => '{"facts":[]}'), newId);
+  const memoryImports = createMemoryImports(log, options.ask ?? (async () => '{"facts":[]}'), newId);
   const presence = createPresence();
   const runner = createRunner({
     watching: presence.watching,
@@ -597,6 +600,10 @@ export function createChitti(options: AppOptions) {
     const stopsMeeting = command.type === "chat.send" && meetings.stopsFromChat(command.botId, command.text);
     const result = log.commit(commandId, (state) => {
       const now = Date.now();
+      if (command.type === "fact.import") {
+        const { events, summary } = planLegacyImport(state, command.facts, newId);
+        return [...events, { type: "memory.import.recorded", summary }];
+      }
       const events = decide(state, command, now, newId, commandId);
       if (command.type !== "chat.send" || stopsMeeting || !events.some((event) => event.type === "card.closed"))
         return events;
@@ -632,6 +639,12 @@ export function createChitti(options: AppOptions) {
       return [...events, queued];
     });
     if (!result.ok) return { commandId, ok: false, error: result.error };
+    if (
+      command.type === "fact.import" ||
+      command.type === "memory.import.commit" ||
+      command.type === "memory.import.undo"
+    )
+      return importReceipt(commandId, result.events.at(-1) ?? log.commandEvent(commandId));
     if (!result.events.length && command.type !== "turn.stop") return { commandId, ok: true };
     switch (command.type) {
       case "bot.update": {
@@ -805,6 +818,7 @@ export function createChitti(options: AppOptions) {
     usage,
     tidy,
     takeNotes,
+    readMemoryImport: memoryImports.read,
     call: (...args: Parameters<typeof calls.call>) =>
       log.state().bots[args[0]]?.bot.paused
         ? Promise.resolve({ ok: false as const, error: "Resume this bot before calling it." })
@@ -824,6 +838,7 @@ export function createChitti(options: AppOptions) {
       return () => liveListeners.delete(listener);
     },
     async close() {
+      memoryImports.close();
       if (gmailTimer) clearInterval(gmailTimer);
       signals.close();
       routineHistory.close();

@@ -832,8 +832,9 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>A fact can end on a date (<code>until</code>). After that day it leaves the prompt, but <code>recall</code> still finds it.</li>
 <li>Memory refuses codes, passwords, card numbers, duplicates, and rules about using AI.</li>
 <li>You can edit, pin or move facts on the Memory page. The log keeps every old version.</li>
+<li>A memory import reads pasted text, notes or an assistant export after removing likely secrets. Both clients can open the same draft for three days. Saving adds facts one by one and replaces an older conflicting fact under the same ID. The summary lists omissions. Undo restores the old facts and removes the additions if the saved facts have stayed unchanged.</li>
 </ul>
-<p class="change"><b>Change it:</b> <code>memory/memory.logic.ts</code>, <code>memory/notes.ts</code>, <code>memory/tidy.ts</code>, <code>memory/memoryTools.ts</code>, the Memory page.</p>
+<p class="change"><b>Change it:</b> <code>memory/memory.logic.ts</code>, <code>memory/notes.ts</code>, <code>memory/tidy.ts</code>, <code>memory/imports.ts</code>, <code>memory/memoryTools.ts</code>, the Memory page.</p>
 
 <!-- 12 -->
 <h2 id="s12"><span class="n">12</span>Calls</h2>
