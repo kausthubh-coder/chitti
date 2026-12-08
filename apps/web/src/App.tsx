@@ -5,6 +5,7 @@ import { BotDetails } from "./features/bots/BotDetails";
 import { NewBotSheet } from "./features/bots/NewBotSheet";
 import { CallLayer } from "./features/call/CallLayer";
 import { ChatView } from "./features/chat/ChatView";
+import { MemoryImport } from "./features/memory/MemoryImport";
 import { PAGES } from "./features/pages";
 import { PageView } from "./features/pageview/PageView";
 import { Palette } from "./features/palette/Palette";
@@ -97,6 +98,13 @@ function Main() {
           <ChatView key={botId} botId={botId} phone infoOpen={info} onInfo={() => setInfo((v) => !v)} />
         ) : route.name === "today" ? (
           <TodayPage phone />
+        ) : route.name === "memory" && route.importId ? (
+          <div className="pscreen">
+            <div className="sbar-space" />
+            <div className="scroll">
+              <MemoryImport importId={route.importId} phone />
+            </div>
+          </div>
         ) : page ? (
           <div className={`pscreen${isTab(route.name) ? " tabbed" : ""}`}>
             <div className="sbar-space" />
@@ -115,7 +123,9 @@ function Main() {
         ) : (
           <PhoneHome onNewBot={openNew} />
         )}
-        {isTab(route.name) ? <Dock active={route.name} count={waiting} onSearch={() => setSheet("search")} /> : null}
+        {isTab(route.name) && !(route.name === "memory" && route.importId) ? (
+          <Dock active={route.name} count={waiting} onSearch={() => setSheet("search")} />
+        ) : null}
         {botId && info ? (
           <div className="psheet">
             <BotDetails key={`details-${botId}`} botId={botId} onClose={() => setInfo(false)} />
@@ -138,6 +148,12 @@ function Main() {
         <ChatView key={botId} botId={botId} phone={false} infoOpen={info} onInfo={() => setInfo((v) => !v)} />
       ) : route.name === "today" ? (
         <TodayPage phone={false} />
+      ) : route.name === "memory" && route.importId ? (
+        <div className="col">
+          <div className="scroll">
+            <MemoryImport importId={route.importId} phone={false} />
+          </div>
+        </div>
       ) : page ? (
         <div className="col">
           <div className="scroll">

@@ -1,9 +1,10 @@
 import { botName, nameOf } from "@chitti/core/bots.logic";
-import { untilLabel } from "@chitti/core/memory.logic";
+import { importPreview, latestImportDraft, untilLabel } from "@chitti/core/memory.logic";
 import { type Fact, TEAM } from "@chitti/core/protocol";
 import { Menu } from "bubli";
-import { Check, MoreHorizontal, Pencil, Pin, Plus, Trash2, X } from "lucide-react";
+import { Check, Download, MoreHorizontal, Pencil, Pin, Plus, Trash2, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
+import { navigate } from "../../lib/router";
 import { client, useChitti, useNow } from "../../lib/store";
 
 const WEEK = 7 * 86_400_000;
@@ -117,6 +118,8 @@ export function MemoryPage({ phone }: { phone: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const facts = Object.values(state.facts);
   const bots = Object.values(state.bots).map((s) => s.bot);
+  const waiting = latestImportDraft(state, now);
+  const waitingCount = waiting ? importPreview(state, waiting).saving : 0;
   const shown = facts
     .filter((f) => f.scope === scope)
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
@@ -155,6 +158,28 @@ export function MemoryPage({ phone }: { phone: boolean }) {
           </span>
         </div>
       </div>
+
+      {waiting ? (
+        <button type="button" className="mi-waiting" onClick={() => navigate({ name: "memory", importId: waiting.id })}>
+          <Download className="i s" />
+          <span>
+            <b>An import is waiting</b>
+            <span>
+              {waitingCount} {waitingCount === 1 ? "fact" : "facts"} from {waiting.source.name}. Nothing is saved yet.
+            </span>
+          </span>
+          <em>Review</em>
+        </button>
+      ) : (
+        <button type="button" className="mi-waiting" onClick={() => navigate({ name: "memory", importId: "new" })}>
+          <Download className="i s" />
+          <span>
+            <b>Import facts</b>
+            <span>From another assistant, a notes file or pasted text.</span>
+          </span>
+          <em>Import</em>
+        </button>
+      )}
 
       <div className="sec">
         <div className="scopes" role="tablist" aria-label="Whose memory">

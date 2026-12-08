@@ -8,7 +8,7 @@ export type Route =
   | { name: "routines" }
   | { name: "connections" }
   | { name: "passwords" }
-  | { name: "memory" }
+  | { name: "memory"; importId?: string }
   | { name: "usage" }
   | { name: "approvals" }
   | { name: "screen"; botId: string };
@@ -26,6 +26,9 @@ export function parse(pathname: string): Route {
   if (pathname === "/connections") return { name: "connections" };
   if (pathname === "/passwords") return { name: "passwords" };
   if (pathname === "/memory") return { name: "memory" };
+  if (pathname === "/memory/import") return { name: "memory", importId: "new" };
+  const memoryImport = /^\/memory\/import\/([\w-]+)\/?$/.exec(pathname);
+  if (memoryImport) return { name: "memory", importId: memoryImport[1]! };
   if (pathname === "/usage") return { name: "usage" };
   if (pathname === "/approvals") return { name: "approvals" };
   return { name: "home" };
@@ -36,7 +39,9 @@ export const pathOf = (route: Route) =>
     ? "/"
     : route.name === "bot"
       ? `/b/${route.botId}${route.page ? `/page/${encodeURI(route.page)}` : ""}`
-      : `/${route.name}`;
+      : route.name === "memory" && route.importId
+        ? `/memory/import${route.importId === "new" ? "" : `/${route.importId}`}`
+        : `/${route.name}`;
 
 const listeners = new Set<() => void>();
 addEventListener("popstate", () => {

@@ -1,4 +1,5 @@
-import type { ApprovalCard, PullRequestFacts } from "./protocol.ts";
+import { nameOf } from "./bots.logic.ts";
+import type { ApprovalCard, AppState, PullRequestFacts, RunOrigin } from "./protocol.ts";
 
 export function meetLink(value: string): { href: string; code: string } | null {
   const match = /^https:\/\/meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})\/?(?:\?.*)?$/i.exec(value.trim());
@@ -57,4 +58,29 @@ export function approvalBadge(card: ApprovalCard): string {
   if (card.action === "merge") return "🔀";
   if (card.action === "send") return "✉️";
   return card.action === "submit" ? "📤" : "✅";
+}
+
+const SIGNAL_LINES: Record<Extract<RunOrigin, { type: "signal" }>["kind"], string> = {
+  gmail: "From an email",
+  github: "From a GitHub webhook",
+  webhook: "From a webhook",
+  phone: "From a phone notification",
+};
+
+export function approvalOrigin(origin: RunOrigin | undefined, state: AppState): string | null {
+  if (!origin) return null;
+  switch (origin.type) {
+    case "chat":
+      return null;
+    case "routine": {
+      const title = state.routines[origin.routineId]?.title ?? origin.title;
+      return title ? `Started by routine ${title}` : "Started by a routine";
+    }
+    case "signal":
+      return SIGNAL_LINES[origin.kind];
+    case "handoff":
+      return `Asked by ${nameOf(state, origin.fromBotId)}`;
+    case "card":
+      return "Follows your earlier answer";
+  }
 }

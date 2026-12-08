@@ -136,7 +136,6 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
       card: { type: "blocked", reason: "Moodle wants a Duo check.", screen: "tab", target: "moodle.school.edu" },
       answer: null,
     },
-    user("infra", ago(750), "Renew kausthubh.dev before it lapses."),
     steps("infra", ago(746), "Checked Cloudflare Registrar"),
     bot("infra", ago(740), "It expires Thursday. A year costs $12.20 on the Visa in 1Password."),
     {
@@ -147,6 +146,7 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
       card: {
         type: "approval",
         action: "pay",
+        origin: { type: "routine", routineId: "seed-renewals", title: "Renewals" },
         title: "Pay $12.20 to renew kausthubh.dev?",
         rows: [
           ["For", "kausthubh.dev, 1 year"],
@@ -326,6 +326,7 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
       approval("errands", days(3) - 600_000, {
         type: "approval",
         action: "other",
+        origin: { type: "signal", kind: "gmail", signalId: "seed-dentist-mail" },
         title: "Add your dentist cleaning to Calendar?",
         rows: [
           ["Calendar", "Personal"],
@@ -399,9 +400,15 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
     fact("infra", "Domains renew through Cloudflare Registrar.", "Cloudflare", days(6)),
     fact("research", "Under $40 unless told otherwise.", "you said it", days(0)),
   ];
-  const routine = (botId: string, title: string, prompt: string, schedule: Routine["schedule"]): EventBody => ({
+  const routine = (
+    botId: string,
+    title: string,
+    prompt: string,
+    schedule: Routine["schedule"],
+    routineId = id(),
+  ): EventBody => ({
     type: "routine.added",
-    routine: { id: id(), botId, title, prompt, schedule, enabled: true, createdAt: now, lastRunAt: null },
+    routine: { id: routineId, botId, title, prompt, schedule, enabled: true, createdAt: now, lastRunAt: null },
   });
   const everyDay = [0, 1, 2, 3, 4, 5, 6];
   const moodleCheck = routine(
@@ -422,11 +429,13 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
       time: "07:00",
       days: everyDay,
     }),
-    routine("infra", "Renewals", "Check domains and subscriptions that renew this month.", {
-      kind: "monthly",
-      time: "09:00",
-      day: 1,
-    }),
+    routine(
+      "infra",
+      "Renewals",
+      "Check domains and subscriptions that renew this month.",
+      { kind: "monthly", time: "09:00", day: 1 },
+      "seed-renewals",
+    ),
     routine("school", "WebAssign mail", "Check what changed on WebAssign and tell him if a due date moved.", {
       kind: "gmail",
       account: "school",

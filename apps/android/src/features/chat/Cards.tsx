@@ -1,5 +1,6 @@
 import {
   approvalFlag,
+  approvalOrigin,
   checksSummary,
   isMeetingApproval,
   meetLink,
@@ -446,6 +447,8 @@ export function ApprovalBody({
   heading?: boolean;
 }) {
   const { c } = useTheme();
+  const { state } = useChitti();
+  const origin = approvalOrigin(card.origin, state);
   const about = card.about;
   const Icon = isMeetingApproval(card)
     ? Video
@@ -498,6 +501,11 @@ export function ApprovalBody({
           <T style={{ flex: 1, fontFamily: FONTS.semibold }}>{card.title}</T>
         </View>
       )}
+      {origin ? (
+        <T v="meta" color={c.ink3}>
+          {origin}
+        </T>
+      ) : null}
       {about?.kind === "email" ? (
         <View style={{ ...panel, overflow: "hidden" }}>
           <View style={{ padding: 14, gap: 6 }}>

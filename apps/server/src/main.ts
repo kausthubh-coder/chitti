@@ -9,6 +9,7 @@ import { openDeviceStore } from "./devices/deviceStore.ts";
 import { askClaude, ClaudeHarness } from "./harness/claude/claudeHarness.ts";
 import { CodexHarness } from "./harness/codex/codexHarness.ts";
 import { prepareCodexHome } from "./harness/codex/codexHome.ts";
+import { fakeAsk } from "./harness/fakeAsk.logic.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import { startHttp } from "./http/server.ts";
 import { cloudflareAccessWhoIs, tailscaleWhoIs, trustLocal } from "./http/whoIs.ts";
@@ -52,7 +53,7 @@ const chitti = createChitti({
   },
   browse: config.harness === "real",
   kriyan: config.seed === "lab" ? null : { client: kriyanMcp(kriyanSignIn.token), auth: kriyanSignIn },
-  ask: config.harness === "fake" ? undefined : (prompt) => askClaude(prompt, config.home),
+  ask: config.harness === "fake" ? fakeAsk : (prompt) => askClaude(prompt, config.home),
   watchGmail: config.seed !== "lab",
   webhookOrigin: config.publicOrigin ?? undefined,
   webhookKey: config.publicOrigin ? keychainKey("chitti-routine-webhooks") : undefined,

@@ -475,7 +475,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ul class="rules">
 <li>Payments and submissions always wait for an approval card. A composed card is never an approval.</li>
 <li>Account calls that send, post, pay, submit or run general-purpose code always ask. If Executor pauses for confirmation, the card ties the response to that execution ID and its arguments.</li>
-<li>A turn records what started it: chat, a card answer, a routine, an incoming signal, or another bot's handoff. A signal batch records its first signal on the turn and keeps the full list in <code>signals.ran</code>. Approval cards and <code>tool.used</code> events carry the requesting turn's origin.</li>
+<li>A turn records what started it: chat, a card answer, a routine, an incoming signal, or another bot's handoff. A signal batch records its first signal on the turn and keeps the full list in <code>signals.ran</code>. Approval cards and <code>tool.used</code> events carry the requesting turn's origin. An approval card started by anything but chat shows one quiet line under its title, such as "Started by routine Renewals" or "From an email".</li>
 <li>Routine, signal and handoff turns ask before a tool pays, submits, sends, uses a phone plugin or takes a Mac apps lease. Connected-account reads and drafts follow their existing rules. <code>rules.logic.ts</code> applies this check to the saved rule before the gateway dispatches.</li>
 <li>Provider failures return a tool error and appear as failed in account activity. Chitti tells the bot when an account needs signing in again.</li>
 <li>A card shows the thing itself when it can: the email (from, to, subject, body) or the pull request (repo, branches, lines, checks).</li>
@@ -835,6 +835,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Memory refuses codes, passwords, card numbers, duplicates, and rules about using AI.</li>
 <li>You can edit, pin or move facts on the Memory page. The log keeps every old version.</li>
 <li>A memory import reads pasted text, notes or an assistant export after removing likely secrets. Both clients can open the same draft for three days. Saving adds facts one by one and replaces an older conflicting fact under the same ID. The summary lists omissions. Undo restores the old facts and removes the additions if the saved facts have stayed unchanged.</li>
+<li>The import screen (Memory, then Import facts) only previews and saves. It groups the facts by where they go, shows each replacement as "Replaces: ...", and lists what was left out. Nothing in it edits a fact; he tells the bot instead. With fake harnesses the reader puts one fact on each line and matches conflicts by the words before "is" or a colon.</li>
 </ul>
 <p class="change"><b>Change it:</b> <code>memory/memory.logic.ts</code>, <code>memory/notes.ts</code>, <code>memory/tidy.ts</code>, <code>memory/imports.ts</code>, <code>memory/memoryTools.ts</code>, the Memory page.</p>
 
