@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { supersededBy } from "./cards.logic.ts";
-import { activity, handoffLine } from "./chat.logic.ts";
+import { activity, firstUnread, handoffLine, placeItems, receipt } from "./chat.logic.ts";
 import type { Bot, Card, ChittiEvent, EventBody } from "./protocol.ts";
 import { applyEvent, emptyState, summarize } from "./state.logic.ts";
 
@@ -602,4 +602,31 @@ test("a bot working on another bot's question says who it's helping", () => {
     { type: "turn.started", botId: "school", turnId: "t1", harness: "claude" },
   ]);
   expect(summarize(helping.bots.school!)).toMatchObject({ status: "work", line: "Helping errands…" });
+});
+
+test("what he and the bot say in an assistant session lands as spoken messages; calls stay calls", () => {
+  const session: EventBody[] = [
+    { type: "bot.created", bot },
+    { type: "call.started", botId: "inbox", callId: "v1", from: "you", reason: null, assistant: true },
+    { type: "call.answered", botId: "inbox", callId: "v1" },
+    { type: "call.said", botId: "inbox", callId: "v1", role: "you", text: "What's seven times eight?" },
+    { type: "call.said", botId: "inbox", callId: "v1", role: "bot", text: "Fifty-six." },
+    { type: "call.said", botId: "inbox", callId: "v1", role: "you", text: "(typed) thanks", typed: true },
+    { type: "call.ended", botId: "inbox", callId: "v1", status: "ended" },
+  ];
+  const voice = replay(session).bots.inbox!;
+  expect(voice.items.filter((i) => i.kind !== "call")).toEqual([
+    { kind: "user", id: "v1-0", botId: "inbox", at: 4000, text: "What's seven times eight?", spoken: true },
+    { kind: "bot", id: "v1-1", botId: "inbox", at: 5000, text: "Fifty-six.", harness: "codex", spoken: true },
+  ]);
+  expect(placeItems(voice.items, 10_000).map((p) => [p.first, p.last])).toEqual([
+    [false, false],
+    [true, true],
+    [true, true],
+  ]);
+  expect(receipt(voice)).toBeNull();
+  expect(firstUnread(voice.items, 1)).toBeNull();
+
+  const call = replay(session.map((e) => (e.type === "call.started" ? { ...e, assistant: undefined } : e))).bots.inbox!;
+  expect(call.items.map((i) => i.kind)).toEqual(["call"]);
 });

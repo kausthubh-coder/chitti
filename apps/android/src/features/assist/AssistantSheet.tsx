@@ -26,6 +26,12 @@ import {
   TextInput,
   View,
 } from "react-native";
+import Animated, {
+  type SharedValue,
+  useAnimatedStyle,
+  useFrameCallback,
+  useSharedValue,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Defs, Ellipse, FeGaussianBlur, Filter, Mask, Path, Rect } from "react-native-svg";
 import { AssistantBackdrop, ChittiNotifications } from "../../../modules/chitti-notifications";
@@ -35,6 +41,7 @@ import { useCall } from "../call/callStore";
 import { assistDeadline, assistSource } from "./assist.logic";
 import { lastAssistantBot, rememberAssistantBot } from "./lastBot";
 import { useAssistantWheel } from "./useAssistantWheel";
+import { BAR_REST, barHeight, followLevel, LEVEL_STALE_MS } from "./voiceBars.logic";
 import { cradlePath, WHEEL_LIMIT, wheelSlot } from "./wheel.logic";
 
 const Native = ChittiNotifications;
@@ -56,11 +63,42 @@ function Face({ size, color }: { size: number; color: string }) {
   );
 }
 
-function Wave({ color, talking = false }: { color: string; talking?: boolean }) {
+function WaveIcon({ color }: { color: string }) {
   return (
     <View style={styles.wave}>
-      {(talking ? [9, 16, 12, 18, 7] : [6, 13, 18, 10, 5]).map((height, index) => (
+      {[6, 13, 18, 10, 5].map((height, index) => (
         <View key={index} style={{ height, width: 3, borderRadius: 2, backgroundColor: color }} />
+      ))}
+    </View>
+  );
+}
+
+function VoiceBar({ bar, envelopes, color }: { bar: number; envelopes: SharedValue<number[]>; color: string }) {
+  const height = useAnimatedStyle(() => ({ height: barHeight(bar, envelopes.value[bar] ?? 0) }));
+  return <Animated.View style={[{ width: 3, borderRadius: 2, backgroundColor: color }, height]} />;
+}
+
+function VoiceBars({ color }: { color: string }) {
+  const level = useSharedValue(0);
+  const age = useSharedValue(LEVEL_STALE_MS);
+  const envelopes = useSharedValue(BAR_REST.map(() => 0));
+  useEffect(() => {
+    const sub = Native?.addListener("onVoiceLevel", ({ you, bot }) => {
+      level.value = Math.max(you, bot);
+      age.value = 0;
+    });
+    return () => sub?.remove();
+  }, [level, age]);
+  useFrameCallback((frame) => {
+    const dt = Math.min(frame.timeSincePreviousFrame ?? 16, 64);
+    age.value += dt;
+    const target = age.value < LEVEL_STALE_MS ? level.value : 0;
+    envelopes.value = envelopes.value.map((envelope, bar) => followLevel(envelope, target, dt, bar));
+  });
+  return (
+    <View style={styles.wave}>
+      {BAR_REST.map((_, bar) => (
+        <VoiceBar key={bar} bar={bar} envelopes={envelopes} color={color} />
       ))}
     </View>
   );
@@ -564,7 +602,7 @@ export function AssistantSheet({
             />
           ) : (
             <>
-              {!wheel.open ? <Wave color={talking ? color : c.ink} talking={talking} /> : null}
+              {!wheel.open ? <VoiceBars color={talking ? color : c.ink} /> : null}
               <Text style={[styles.barText, { color: c.ink2 }]} numberOfLines={1}>
                 {status}
               </Text>
@@ -583,7 +621,7 @@ export function AssistantSheet({
             {typing && draft.trim() ? (
               <ArrowUp size={19} color={c.onInk} />
             ) : typing ? (
-              <Wave color={c.ink} />
+              <WaveIcon color={c.ink} />
             ) : (
               <KeyboardIcon size={19} color={c.ink} strokeWidth={1.75} />
             )}

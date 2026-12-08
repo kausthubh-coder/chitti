@@ -930,6 +930,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     kind: z.literal("user"),
     text: z.string(),
     attachments: z.array(Attachment).optional(),
+    spoken: z.literal(true).optional(),
     ...Talk,
   }),
   z.object({
@@ -939,6 +940,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     harness: HarnessName.nullable(),
     routine: z.string().optional(),
     routines: z.array(z.string()).optional(),
+    spoken: z.literal(true).optional(),
     ...Talk,
   }),
   z.object({
@@ -1214,6 +1216,7 @@ export const EventBody = z.discriminatedUnion("type", [
     callId: z.string(),
     role: CallSpeaker,
     text: z.string(),
+    typed: z.literal(true).optional(),
   }),
   z.object({ type: z.literal("call.did"), botId: z.string(), callId: z.string(), text: z.string() }),
   z.object({

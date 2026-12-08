@@ -9,7 +9,7 @@ import {
   type Talk,
 } from "@chitti/core/chat.logic";
 import { type Attachment, HUMAN, type Quote } from "@chitti/core/protocol";
-import { Copy, FileText, Plus, Repeat, Reply, SmilePlus } from "lucide-react";
+import { Copy, FileText, Mic, Plus, Repeat, Reply, SmilePlus } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
 import { Film, Pane } from "../../ui/bubbles";
@@ -35,6 +35,15 @@ function Reactions({ groups, onOpen }: { groups: ReturnType<typeof reactionGroup
         </span>
       ))}
     </button>
+  );
+}
+
+function Said() {
+  return (
+    <span className="said" title="Said out loud">
+      <Mic className="i" aria-hidden="true" />
+      <span className="sr">Said out loud</span>
+    </span>
   );
 }
 
@@ -257,6 +266,7 @@ export function Message({
       ) : null}
       {media && !mediaOnly ? media : null}
       <div className="mline" ref={line}>
+        {item.spoken && mine ? <Said /> : null}
         <article
           className={`msg${mine ? " me" : ""}${mediaOnly ? " media" : ""}`}
           onPointerDown={onPointerDown}
@@ -280,6 +290,7 @@ export function Message({
           {mediaOnly ? null : mine ? item.text : <Markdown text={item.text} botId={item.botId} />}
           {groups.length ? <Reactions groups={groups} onOpen={() => openHere(false)} /> : null}
         </article>
+        {item.spoken && !mine ? <Said /> : null}
         <div className="macts">
           <button type="button" onClick={() => openHere(false)} aria-label="React" title="React">
             <SmilePlus className="i s" />

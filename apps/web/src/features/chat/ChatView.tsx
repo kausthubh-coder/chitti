@@ -91,7 +91,7 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
     case "card":
       return <Card item={item} working={working} />;
     case "call":
-      return <CallItem item={item} />;
+      return item.assistant ? null : <CallItem item={item} />;
   }
 }
 

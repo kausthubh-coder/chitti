@@ -13,6 +13,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import org.webrtc.AudioTrack
+import org.webrtc.AudioTrackSink
 import org.webrtc.DataChannel
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
@@ -23,6 +24,7 @@ import org.webrtc.RtpReceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.audio.JavaAudioDeviceModule
+import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -57,6 +59,18 @@ object ChittiCalls {
 
   @Volatile var listener: ((State) -> Unit)? = null
 
+  @Volatile var levelListener: ((you: Double, bot: Double) -> Unit)? = null
+  @Volatile private var heardLevel = 0.0
+  @Volatile private var spokenLevel = 0.0
+  @Volatile private var levelSentAt = 0L
+  private const val LEVEL_EVERY_MS = 33L
+  private val botLevel = AudioTrackSink { data, bitsPerSample, _, _, _, _ ->
+    if (bitsPerSample == 16) {
+      spokenLevel = VoiceLevel.ofPcm16(data)
+      levelChanged()
+    }
+  }
+
   private val worker = Executors.newSingleThreadExecutor()
   private var factory: PeerConnectionFactory? = null
   private var peer: PeerConnection? = null
@@ -79,6 +93,14 @@ object ChittiCalls {
 
   fun prewarm(context: Context) {
     worker.execute { runCatching { ensureFactory(context.applicationContext) } }
+  }
+
+  private fun levelChanged() {
+    if (!state.assistant || state.phase != "live") return
+    val now = SystemClock.elapsedRealtime()
+    if (now - levelSentAt < LEVEL_EVERY_MS) return
+    levelSentAt = now
+    levelListener?.invoke(heardLevel, spokenLevel)
   }
 
   private fun set(next: State) {
@@ -183,6 +205,12 @@ object ChittiCalls {
     val adm = JavaAudioDeviceModule.builder(context)
       .setUseHardwareAcousticEchoCanceler(true)
       .setUseHardwareNoiseSuppressor(true)
+      .setSamplesReadyCallback { samples ->
+        if (samples.audioFormat == android.media.AudioFormat.ENCODING_PCM_16BIT) {
+          heardLevel = VoiceLevel.ofPcm16(ByteBuffer.wrap(samples.data))
+          levelChanged()
+        }
+      }
       .setAudioRecordStateCallback(object : JavaAudioDeviceModule.AudioRecordStateCallback {
         override fun onWebRtcAudioRecordStart() = timing("mic open")
         override fun onWebRtcAudioRecordStop() {}
@@ -237,7 +265,9 @@ object ChittiCalls {
           override fun onRemoveStream(s: MediaStream?) {}
           override fun onDataChannel(d: DataChannel?) {}
           override fun onRenegotiationNeeded() {}
-          override fun onAddTrack(r: RtpReceiver?, s: Array<out MediaStream>?) {}
+          override fun onAddTrack(r: RtpReceiver?, s: Array<out MediaStream>?) {
+            (r?.track() as? AudioTrack)?.addSink(botLevel)
+          }
           override fun onConnectionChange(s: PeerConnection.PeerConnectionState?) {
             Log.i(TAG, "peer $s (generation $mine, now $generation)")
             if (mine != generation) return
@@ -308,6 +338,8 @@ object ChittiCalls {
   private fun teardown(context: Context) {
     generation += 1
     told = false
+    heardLevel = 0.0
+    spokenLevel = 0.0
     val pc = peer
     peer = null
     val track = mic

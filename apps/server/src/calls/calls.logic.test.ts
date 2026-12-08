@@ -95,3 +95,24 @@ test("Opus gets only calls that ended since its last turn, with who said what", 
   expect(note).toContain("Sol did during the call:\n- Checked Moodle.");
   expect(callsSince(state, "school", 7)).toBe("");
 });
+
+test("an assistant session reaches the voice once as chat messages and Opus as a voice transcript", () => {
+  const state = play([
+    school,
+    { type: "call.started", botId: "school", callId: "v1", from: "you", reason: null, assistant: true },
+    { type: "call.answered", botId: "school", callId: "v1" },
+    { type: "call.said", botId: "school", callId: "v1", role: "you", text: "What's seven times eight?" },
+    { type: "call.said", botId: "school", callId: "v1", role: "bot", text: "Fifty-six." },
+    { type: "call.ended", botId: "school", callId: "v1", status: "ended" },
+  ]);
+  expect(contextItems(state, "school")).toEqual([
+    { role: "developer", text: "The latest messages in this bot's chat with him follow." },
+    { role: "user", text: "What's seven times eight?" },
+    { role: "assistant", text: "Fifty-six." },
+  ]);
+  const note = callsSince(state, "school", 0);
+  expect(note).toContain(
+    "[Voice] Kausthubh talked to you through his phone's voice assistant at 2026-10-26 07:33 for 3 s.",
+  );
+  expect(note).toContain("Kausthubh: What's seven times eight?\nYou: Fifty-six.");
+});

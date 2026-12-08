@@ -267,7 +267,7 @@ const Item = memo(function Item({ item, working }: { item: Exclude<ChatItem, Tal
     case "card":
       return <Card item={item} working={working} />;
     case "call":
-      return <CallItem item={item} />;
+      return item.assistant ? null : <CallItem item={item} />;
   }
 });
 

@@ -1,3 +1,4 @@
+import { spokenItem } from "@chitti/core/call.logic";
 import { displayedAnswer } from "@chitti/core/cards.logic";
 import { cardAsked, cardOutcome } from "@chitti/core/chat.logic";
 import type { CardAnswer, ChatItem, EventBody } from "@chitti/core/protocol";
@@ -85,8 +86,10 @@ export const HISTORY_EVENTS = [
 
 export function historyEntries(events: readonly (EventBody & { at?: number })[], botId: string): HistoryEntry[] {
   const byId = new Map<string, HistoryEntry>();
+  const voice = new Map<string, number>();
   for (const e of events) {
-    if (e.type === "call.started" && e.botId === botId) {
+    if (e.type === "call.started" && e.botId === botId && e.assistant) voice.set(e.callId, 0);
+    else if (e.type === "call.started" && e.botId === botId) {
       const at = e.at ?? 0;
       byId.set(e.callId, {
         item: {
@@ -119,6 +122,12 @@ export function historyEntries(events: readonly (EventBody & { at?: number })[],
       const found = byId.get(e.itemId);
       if (found?.item.kind === "card" && !found.answer)
         found.answer = e.type === "card.closed" ? displayedAnswer(e.close) : e.answer;
+    }
+    const said = e.type === "call.said" ? voice.get(e.callId) : undefined;
+    if (e.type === "call.said" && said !== undefined && !e.typed) {
+      voice.set(e.callId, said + 1);
+      const item = spokenItem({ id: e.callId, botId }, said, { role: e.role, text: e.text, at: e.at ?? 0 });
+      byId.set(item.id, { item, answer: null });
     }
     if (e.type === "call.said" || e.type === "call.did" || e.type === "call.answered" || e.type === "call.ended") {
       const found = byId.get(e.callId);

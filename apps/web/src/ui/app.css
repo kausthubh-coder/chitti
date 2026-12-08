@@ -1025,6 +1025,18 @@ html {
   gap: 6px;
   max-width: 82%;
 }
+.cx .said {
+  align-self: flex-end;
+  display: grid;
+  place-items: center;
+  margin-bottom: 7px;
+  color: var(--ink3);
+  flex: none;
+}
+.cx .said svg.i {
+  width: 12px;
+  height: 12px;
+}
 .cx .mrow.me .macts {
   left: auto;
   right: calc(100% + 4px);

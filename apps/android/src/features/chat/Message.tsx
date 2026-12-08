@@ -1,6 +1,6 @@
 import { type Receipt, reactionGroups, replyLabel, routineLabel, type Talk } from "@chitti/core/chat.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
-import { Repeat, Reply } from "lucide-react-native";
+import { Mic, Repeat, Reply } from "lucide-react-native";
 import { memo, useEffect, useRef } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -245,28 +245,33 @@ export const Message = memo(function Message({
               onPress={() => item.replyTo && onQuote(item.replyTo.id)}
             />
           ) : null}
-          <View
-            ref={bubble}
-            collapsable={false}
-            accessible
-            accessibilityLabel={`${mine ? "You" : item.botId}: ${item.text}`}
-            accessibilityHint="Hold to react, swipe right to reply"
-            accessibilityActions={[
-              { name: "longpress", label: "React" },
-              { name: "activate", label: "Reply" },
-            ]}
-            onAccessibilityAction={(e) => (e.nativeEvent.actionName === "longpress" ? hold() : reply())}
-            style={{ maxWidth: Math.min(screen.width * 0.72, 280), opacity: hidden ? 0 : 1 }}
-          >
-            <Bubble item={item} tail={last} />
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                { position: "absolute", inset: -3, borderRadius: 21, borderWidth: 2, borderColor: c.ink3 },
-                outline,
+          <View style={{ flexDirection: mine ? "row-reverse" : "row", alignItems: "flex-end", gap: 5 }}>
+            <View
+              ref={bubble}
+              collapsable={false}
+              accessible
+              accessibilityLabel={`${mine ? "You" : item.botId}${item.spoken ? " said" : ""}: ${item.text}`}
+              accessibilityHint="Hold to react, swipe right to reply"
+              accessibilityActions={[
+                { name: "longpress", label: "React" },
+                { name: "activate", label: "Reply" },
               ]}
-            />
-            {groups.length ? <Badge groups={groups} mine={mine} /> : null}
+              onAccessibilityAction={(e) => (e.nativeEvent.actionName === "longpress" ? hold() : reply())}
+              style={{ maxWidth: Math.min(screen.width * 0.72, 280), opacity: hidden ? 0 : 1 }}
+            >
+              <Bubble item={item} tail={last} />
+              <Animated.View
+                pointerEvents="none"
+                style={[
+                  { position: "absolute", inset: -3, borderRadius: 21, borderWidth: 2, borderColor: c.ink3 },
+                  outline,
+                ]}
+              />
+              {groups.length ? <Badge groups={groups} mine={mine} /> : null}
+            </View>
+            {item.spoken ? (
+              <Mic size={12} color={c.ink3} strokeWidth={2} style={{ marginBottom: 8 }} accessible={false} />
+            ) : null}
           </View>
           {receipt ? (
             <T v="msgMeta" color={c.ink3} style={{ marginTop: 3, marginHorizontal: 4 }}>
