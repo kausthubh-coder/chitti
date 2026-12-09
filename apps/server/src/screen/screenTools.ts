@@ -16,12 +16,12 @@ export function createScreenTools(
   chromeFor: (botId: string) => Promise<ChittiChrome>,
 ) {
   const recovery = createBrowserRecovery(log);
-  const blocked = new Map<string, { reason: string; answered: AbortController }>();
+  const blocked = new Map<string, { reason: string; targetId?: string; answered: AbortController }>();
   const checks = new Map<string, ReturnType<typeof recovery.check>>();
-  const reportBlocked = (botId: string, reason: string) => {
+  const reportBlocked = (botId: string, reason: string, targetId?: string) => {
     if (blocked.has(botId)) return;
     const answered = new AbortController();
-    blocked.set(botId, { reason, answered });
+    blocked.set(botId, { reason, targetId, answered });
     void cards
       .ask(
         botId,
@@ -37,10 +37,10 @@ export function createScreenTools(
     botId: string,
     chrome: ChittiChrome,
     permit: ReturnType<Leases["holdScreen"]>,
-    stuck: { reason: string; answered: AbortController },
+    stuck: { reason: string; targetId?: string; answered: AbortController },
     targetId?: string,
   ) {
-    if (!(await recovery.responds(botId, chrome, permit.signal, targetId)))
+    if (stuck.targetId !== targetId || !(await recovery.responds(botId, chrome, permit.signal, targetId)))
       return { status: "blocked" as const, reason: stuck.reason };
     if (blocked.get(botId) === stuck) blocked.delete(botId);
     stuck.answered.abort();
@@ -61,7 +61,7 @@ export function createScreenTools(
       stuck
         ? recheck(botId, chrome, permit, stuck, targetId)
         : recovery.check(botId, chrome, permit.signal, permit.check, targetId).then((health) => {
-            if (health.status === "blocked") reportBlocked(botId, health.reason!);
+            if (health.status === "blocked") reportBlocked(botId, health.reason!, targetId);
             return health;
           })
     ).finally(() => checks.delete(key));

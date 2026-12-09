@@ -108,12 +108,12 @@ Steps == Acquire \/ TakeOver \/ GiveBack \/ Release \/ Dispatch \/ ObserveWrite 
 
 Next == (Steps /\ UNCHANGED answers) \/ ChromeAnswersAgain \/ Recheck
 
-Spec == Init /\ [][Next]_vars /\ WF_vars(Recheck)
+Spec == Init /\ [][Next]_vars /\ WF_vars(Next) /\ SF_vars(Recheck)
 BotInputRequiresLease == acted => CanAct
 RecoveryRequiresLease == navigated => CanAct
 NoNavigationAfterWrite == afterWrite => ~navigated
 TakeOverRevokesPermit == holder = "you" => ~permit
-BlockedEndsWhenChromeAnswers == (phase = "blocked" /\ answers /\ CanAct) ~> (phase # "blocked" \/ ~CanAct)
+BlockedEndsWhenChromeAnswers == []<>CanAct => ((phase = "blocked" /\ answers) ~> phase # "blocked")
 
 ApprovedInputRequiresLeaseAndOrigin == approvalOrigin # "none" => (CanAct /\ approvalOrigin = "approvedSite")
 

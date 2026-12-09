@@ -263,19 +263,19 @@ export function createBrowserRecovery(log: EventLog) {
         ? pages.find((page) => page.id === targetId)
         : (pages.find((page) => tabs.get(page.id)?.crashed) ?? pages[0]);
       if (!target) return !targetId;
-      const previous = tabs.get(target.id);
       const fresh = await attach(target, stepSignal);
-      if (previous) {
-        fresh.wrote ||= previous.wrote;
-        fresh.document ??= previous.document;
-      }
       try {
         await probe(fresh, stepSignal);
       } catch (error) {
         fresh.cdp.close();
         throw error;
       }
-      previous?.cdp.close();
+      const old = tabs.get(target.id);
+      if (old) {
+        fresh.wrote ||= old.wrote;
+        fresh.document ??= old.document;
+        old.cdp.close();
+      }
       tabs.set(target.id, fresh);
       return true;
     } catch {
