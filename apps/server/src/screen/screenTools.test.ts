@@ -175,6 +175,38 @@ function fixture(probeDelayMs = 0) {
     }
   }
 
+  function submitSignIn() {
+    frozen = true;
+    for (const socket of sockets) {
+      socket.send(JSON.stringify({ method: "Page.frameStartedLoading", params: { frameId: target } }));
+      socket.send(
+        JSON.stringify({
+          method: "Network.requestWillBeSent",
+          params: {
+            type: "Document",
+            frameId: target,
+            loaderId: "sign-in",
+            request: { method: "POST", url: "https://shib.fixture.test/idp/profile/SAML2/Redirect/SSO" },
+          },
+        }),
+      );
+    }
+  }
+
+  function finishSignIn() {
+    page = "https://moodle.fixture.test/my/";
+    frozen = false;
+    for (const socket of sockets) {
+      socket.send(
+        JSON.stringify({
+          method: "Page.frameNavigated",
+          params: { frame: { id: target, loaderId: "moodle", url: page } },
+        }),
+      );
+      socket.send(JSON.stringify({ method: "Page.frameStoppedLoading", params: { frameId: target } }));
+    }
+  }
+
   return {
     command,
     log,
@@ -182,6 +214,8 @@ function fixture(probeDelayMs = 0) {
     checkTab,
     tool,
     navigate,
+    submitSignIn,
+    finishSignIn,
     actions,
     acting: () => acting,
     hangConnection: () => {
@@ -332,6 +366,23 @@ test("a frozen tab with a pending POST keeps its page and asks for Take over", a
     f.close();
   }
 }, 10_000);
+
+test("a tab still loading after a sign-in form is waited for, not declared frozen", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.submitSignIn();
+    const guarded = f.guard();
+    await Bun.sleep(4000);
+    f.finishSignIn();
+    expect(await (await guarded).json()).toEqual({ ok: true });
+    expect(f.actions).toEqual([]);
+    expect(f.events()).toEqual([]);
+    expect(f.card()).toBeUndefined();
+  } finally {
+    f.close();
+  }
+}, 15_000);
 
 test("a blocked tab is checked again on every call and its card closes once Chrome answers", async () => {
   const f = fixture();

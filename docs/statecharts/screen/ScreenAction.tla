@@ -62,7 +62,13 @@ ObserveWrite ==
 DetectFailure ==
   /\ CanAct
   /\ phase = "ready"
-  /\ phase' = "reattach"
+  /\ phase' \in {"loading", "reattach"}
+  /\ UNCHANGED <<holder, permit, afterWrite, acted, navigated, approvalOrigin>>
+
+FinishLoading ==
+  /\ CanAct
+  /\ phase = "loading"
+  /\ phase' \in {"ready", "reattach"}
   /\ UNCHANGED <<holder, permit, afterWrite, acted, navigated, approvalOrigin>>
 
 Reattach ==
@@ -108,7 +114,7 @@ Recheck(askedTab) ==
 
 AnyRecheck == \E askedTab \in Tabs : Recheck(askedTab)
 
-Steps == Acquire \/ TakeOver \/ GiveBack \/ Release \/ Dispatch \/ ObserveWrite \/ DetectFailure \/ Reattach \/ Reload \/ Reopen
+Steps == Acquire \/ TakeOver \/ GiveBack \/ Release \/ Dispatch \/ ObserveWrite \/ DetectFailure \/ FinishLoading \/ Reattach \/ Reload \/ Reopen
         \/ (\E origin \in {"approvedSite", "otherSite"} : ApprovedDispatch(origin))
 
 Next == (Steps /\ UNCHANGED <<answers, calls>>) \/ (ChromeAnswersAgain /\ UNCHANGED calls) \/ AnyRecheck
