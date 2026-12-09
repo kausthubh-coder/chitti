@@ -19,6 +19,7 @@ import {
   type LucideIcon,
   Play,
   Presentation,
+  Type,
 } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 import { navigate, pathOf } from "../../lib/router";
@@ -35,6 +36,7 @@ export const KIND_ICON: Record<FileKind, LucideIcon> = {
   doc: FileText,
   sheet: FileSpreadsheet,
   text: FileText,
+  font: Type,
   archive: FileArchive,
 };
 
@@ -78,7 +80,7 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
   if (type.kind === "image")
     return (
       <a className="fc shot" href={href} onClick={open} aria-label={name} title={name}>
-        <img src={fileUrl(botId, path)} alt={name} loading="lazy" />
+        <img src={type.convert ? thumbUrl(botId, path) : fileUrl(botId, path)} alt={name} loading="lazy" />
       </a>
     );
   if (type.kind === "video")
@@ -96,7 +98,7 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
       </a>
     );
   const Icon = KIND_ICON[type.kind];
-  const showThumb = thumbnailed(type.kind) && !thumbFailed;
+  const showThumb = thumbnailed(type) && !thumbFailed;
   return (
     <div className={`fc ${showThumb ? "doc" : "row"} k-${type.kind}`}>
       {showThumb ? (

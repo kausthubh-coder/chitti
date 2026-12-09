@@ -1,5 +1,5 @@
 import { nameOf } from "@chitti/core/bots.logic";
-import { fileName, fileType, fileUrl, formatBytes, thumbUrl } from "@chitti/core/files.logic";
+import { fileName, fileType, fileUrl, formatBytes, previewable, previewUrl, thumbUrl } from "@chitti/core/files.logic";
 import { router, useLocalSearchParams } from "expo-router";
 import { Download, X } from "lucide-react-native";
 import { useEffect, useState } from "react";
@@ -91,15 +91,14 @@ function Body({ bot, path, missing, bottom }: { bot: string; path: string; missi
   if (type.kind === "image")
     return (
       <ChittiImage
-        path={fileUrl(bot, path)}
+        path={type.convert ? previewUrl(bot, path) : fileUrl(bot, path)}
         resizeMode="contain"
         accessibilityLabel={fileName(path)}
         style={{ flex: 1, marginBottom: bottom }}
       />
     );
   if (type.kind === "pdf") return <Solo bot={bot} path={path} thumb note="Opens in your phone's PDF viewer." open />;
-  if (type.kind === "archive") return <Solo bot={bot} path={path} note="Download it to open it." />;
-  const view = type.kind === "slides" || type.kind === "doc" || type.kind === "sheet" ? "preview" : "file";
+  const view = previewable(type) ? "preview" : "file";
   return <Web bot={bot} path={path} view={view} dark={type.kind === "video"} bottom={bottom} />;
 }
 
@@ -164,7 +163,7 @@ function Web({
           <ActivityIndicator color={dark ? "#fff" : c.ink3} />
           {view === "preview" ? (
             <T v="meta" color={c.ink3}>
-              Making a preview…
+              {fileType(path)?.kind === "archive" ? "Reading the archive…" : "Making a preview…"}
             </T>
           ) : null}
         </View>

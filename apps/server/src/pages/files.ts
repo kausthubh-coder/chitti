@@ -6,7 +6,7 @@ import type { FileInfo, FileLink } from "@chitti/core/protocol";
 import { z } from "zod";
 import { botFolder } from "../bots/folders.ts";
 import { ancestors, botFilePath, lockedUntil, PAGE_POLICY, pagePath, type Reserved } from "./pages.logic.ts";
-import { filePreview } from "./previews.ts";
+import { filePreview, previewFormat } from "./previews.ts";
 
 export const FileLinkRequest = z.object({
   path: z.string().refine((path) => !/\p{Surrogate}/u.test(path)),
@@ -95,8 +95,8 @@ export function createFiles(home: string, hasBot: (botId: string) => boolean) {
           path,
           size: file.size,
           modifiedAt: file.mtimeMs,
-          preview: previewable(type.kind),
-          thumb: thumbnailed(type.kind),
+          preview: previewable(type),
+          thumb: thumbnailed(type),
         },
       };
     } catch {
@@ -118,7 +118,7 @@ export function createFiles(home: string, hasBot: (botId: string) => boolean) {
     if (view === "file-info") return Response.json(info, { headers: FILE_HEADERS });
     if (view === "preview" || view === "thumb") {
       if (!info[view]) return notFound();
-      const generated = await filePreview(home, botId, source, info, type.kind, view);
+      const generated = await filePreview(home, botId, source, info, type, view);
       if (!generated)
         return new Response(
           `Quick Look couldn't make a ${view === "preview" ? "preview" : "thumbnail"} for this file.`,
@@ -128,14 +128,16 @@ export function createFiles(home: string, hasBot: (botId: string) => boolean) {
           },
         );
       const headers = new Headers(FILE_HEADERS);
-      if (view === "preview") {
-        headers.set("content-type", "text/html; charset=utf-8");
-        headers.set("content-security-policy", PAGE_POLICY);
-        if (download) headers.set("content-disposition", disposition(`${fileName(info.path)}.html`));
-      } else {
+      const format = previewFormat(type, view);
+      if (view === "thumb") {
         headers.set("content-type", "image/png");
         headers.set("cache-control", THUMB_CACHE);
-      }
+      } else if (format === "html") {
+        headers.set("content-type", "text/html; charset=utf-8");
+        headers.set("content-security-policy", PAGE_POLICY);
+      } else headers.set("content-type", format === "jpg" ? "image/jpeg" : "image/png");
+      if (view === "preview" && download)
+        headers.set("content-disposition", disposition(`${fileName(info.path)}.${format}`));
       const body = Bun.file(generated);
       return fileResponse(req, body, body.size, headers);
     }
