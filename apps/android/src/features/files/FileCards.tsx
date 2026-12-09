@@ -173,9 +173,13 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
       {showThumb ? (
         <ChittiImage
           path={thumbUrl(botId, path)}
-          resizeMode={type.kind === "slides" ? "contain" : "cover"}
+          resizeMode="cover"
           onError={() => setThumbFailed(true)}
-          style={{ width: WIDTH, height: WIDTH / 1.6, backgroundColor: c.sunken }}
+          style={{
+            width: WIDTH,
+            height: type.kind === "slides" ? (WIDTH * 9) / 16 : WIDTH / 1.6,
+            backgroundColor: c.sunken,
+          }}
         />
       ) : null}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 10, paddingRight: 4 }}>

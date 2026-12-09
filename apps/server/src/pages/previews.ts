@@ -38,7 +38,11 @@ async function inlinePreview(bundle: string, kind: FileKind): Promise<string | n
     return data ? `url(${data})` : match;
   });
   const width = kind === "slides" ? html.match(/name="viewport"[^>]*content="width=(\d+)/i)?.[1] : undefined;
-  const css = width ? `body { zoom: min(1, calc(100vw / ${width}px)); }` : "img { max-width: 100%; height: auto; }";
+  const css = width
+    ? `body { zoom: min(1, calc(100vw / ${width}px)); } div.slide, div.loading-slide { margin-left: auto !important; margin-right: auto !important; }`
+    : kind === "doc"
+      ? "body { zoom: min(1, calc(100vw / 640px)); } body > div:first-of-type { margin-left: auto !important; margin-right: auto !important; } img { max-width: 100%; height: auto; }"
+      : "img { max-width: 100%; height: auto; }";
   const viewport = '<meta name="viewport" content="width=device-width, initial-scale=1">';
   return new HTMLRewriter()
     .on('meta[name="viewport"]', {

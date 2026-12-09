@@ -80,20 +80,24 @@
   background: var(--bubble);
 }
 .cx .fc .thumb {
+  position: relative;
   display: block;
+  overflow: hidden;
   aspect-ratio: 16 / 10;
   background: var(--sunken);
   box-shadow: 0 1px 0 var(--line);
 }
 .cx .fc .thumb img {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: top center;
 }
-.cx .fc.k-slides .thumb img {
-  object-fit: contain;
+.cx .fc.k-slides .thumb {
+  aspect-ratio: 16 / 9;
 }
 .cx .fc .line {
   display: flex;
