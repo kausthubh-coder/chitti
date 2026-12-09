@@ -5,9 +5,9 @@ import { BotDetails } from "./features/bots/BotDetails";
 import { NewBotSheet } from "./features/bots/NewBotSheet";
 import { CallLayer } from "./features/call/CallLayer";
 import { ChatView } from "./features/chat/ChatView";
+import { FileView } from "./features/files/FileView";
 import { MemoryImport } from "./features/memory/MemoryImport";
 import { PAGES } from "./features/pages";
-import { PageView } from "./features/pageview/PageView";
 import { Palette } from "./features/palette/Palette";
 import { Dock, isTab } from "./features/phone/Dock";
 import { PhoneHome } from "./features/phone/PhoneHome";
@@ -85,7 +85,7 @@ function Main() {
     ) : null;
   const offline = status === "offline" ? <div className="offline">Can't reach the Mac. Retrying…</div> : null;
   const botId = route.name === "bot" ? route.botId : null;
-  const lesson = route.name === "bot" && route.page ? <PageView botId={route.botId} page={route.page} /> : null;
+  const lesson = route.name === "bot" && route.page ? <FileView botId={route.botId} path={route.page} /> : null;
   const page =
     route.name === "settings"
       ? { label: "Settings", Page: SettingsPage, back: { name: "home" } as const }

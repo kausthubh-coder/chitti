@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fileType, fileUrl, filesIn, formatBytes, previewable, thumbnailed } from "./files.logic.ts";
+import { filesIn, fileType, fileUrl, formatBytes, previewable, thumbnailed } from "./files.logic.ts";
 import { pageOf } from "./markdown.logic.ts";
 
 test("a file's type comes from its extension, case-insensitively", () => {
