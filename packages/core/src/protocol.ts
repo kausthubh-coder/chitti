@@ -1029,6 +1029,18 @@ const Talk = { replyTo: Quote.optional(), reactions: z.array(Reaction).optional(
 export const Attachment = z.object({ path: z.string().min(1).max(400) });
 export type Attachment = z.infer<typeof Attachment>;
 
+export const FileInfo = z.object({
+  path: z.string(),
+  size: z.number().int().nonnegative(),
+  modifiedAt: z.number(),
+  preview: z.boolean(),
+  thumb: z.boolean(),
+});
+export type FileInfo = z.infer<typeof FileInfo>;
+
+export const FileLink = z.object({ url: z.string() });
+export type FileLink = z.infer<typeof FileLink>;
+
 export const ChatItem = z.discriminatedUnion("kind", [
   z.object({
     ...ItemBase,

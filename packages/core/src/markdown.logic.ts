@@ -42,8 +42,16 @@ export function inline(text: string): Inline[] {
 }
 
 export function pageOf(href: string): string | null {
-  const path = /^page:([\w\-./ %]+)$/.exec(href)?.[1];
-  return path && !path.split("/").some((p) => p === ".." || p.startsWith(".")) ? path : null;
+  const raw = /^page:([\w\-./ %]+)$/.exec(href)?.[1];
+  if (!raw) return null;
+  let path: string;
+  try {
+    path = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  const parts = path.split("/");
+  return parts.some((p) => !p || p === ".." || p.startsWith(".")) ? null : path;
 }
 
 const BULLET = /^\s*[-*•]\s+(.*)$/;
