@@ -3031,3 +3031,128 @@ html[data-theme="dark"] .cx .appr .res.approved {
 .cx.phone .acct .prrow > .connect {
   margin-right: 12px;
 }
+
+.cx .voiceitem {
+  align-self: flex-start;
+  width: min(86%, 380px);
+  border-radius: 20px;
+  background: var(--bubble);
+  font: var(--t-body);
+  font-size: 14px;
+  overflow: hidden;
+  scroll-margin-bottom: calc(var(--composer, 86px) + 34px);
+}
+.cx .voiceitem .h {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 14px 6px;
+  text-align: left;
+  border-radius: 20px 20px 0 0;
+}
+.cx .voiceitem .h:hover {
+  background: var(--hover);
+}
+.cx .voiceitem .h:focus-visible {
+  outline: 2px solid var(--ink3);
+  outline-offset: -2px;
+}
+.cx .voiceitem .t {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.cx .voiceitem .t b {
+  font: var(--t-sub);
+  font-size: 15px;
+}
+.cx .voiceitem .t small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink3);
+  font-size: 12.5px;
+}
+.cx .voiceitem .t small svg.i {
+  width: 12px;
+  height: 12px;
+}
+.cx .voiceitem .chev {
+  color: var(--ink3);
+  transition: transform 0.2s ease;
+}
+.cx .voiceitem.open .chev {
+  transform: rotate(180deg);
+}
+.cx .voiceitem .last {
+  display: grid;
+  gap: 2px;
+  padding: 2px 14px 12px 54px;
+}
+.cx .voiceitem .last p {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.cx .voiceitem .ask {
+  color: var(--ink);
+}
+.cx .voiceitem .ans {
+  color: var(--ink3);
+}
+.cx .voiceitem .lines {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 10px 10px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--bubble-2);
+}
+.cx .voiceitem .lines li {
+  align-self: flex-start;
+  max-width: 85%;
+  padding: 5px 10px;
+  border-radius: 12px;
+  background: var(--bubble);
+  overflow-wrap: anywhere;
+}
+.cx .voiceitem .lines li.me {
+  align-self: flex-end;
+  background: var(--me);
+  color: var(--on-me);
+}
+.cx .voiceitem .did {
+  margin: 0 14px 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--ink2);
+  display: grid;
+  gap: 3px;
+}
+.cx .voiceitem .did span {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.cx .voiceitem .did svg {
+  color: var(--ok);
+  flex: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cx .voiceitem.live .t small svg.i {
+    animation: cx-voice 1.2s ease-in-out infinite alternate;
+  }
+}
+@keyframes cx-voice {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}

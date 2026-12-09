@@ -1,6 +1,6 @@
 import { type Receipt, reactionGroups, replyLabel, routineLabel, type Talk } from "@chitti/core/chat.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
-import { Mic, Repeat, Reply } from "lucide-react-native";
+import { Repeat, Reply } from "lucide-react-native";
 import { memo, useEffect, useRef } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -250,7 +250,7 @@ export const Message = memo(function Message({
               ref={bubble}
               collapsable={false}
               accessible
-              accessibilityLabel={`${mine ? "You" : item.botId}${item.spoken ? " said" : ""}: ${item.text}`}
+              accessibilityLabel={`${mine ? "You" : item.botId}: ${item.text}`}
               accessibilityHint="Hold to react, swipe right to reply"
               accessibilityActions={[
                 { name: "longpress", label: "React" },
@@ -269,9 +269,6 @@ export const Message = memo(function Message({
               />
               {groups.length ? <Badge groups={groups} mine={mine} /> : null}
             </View>
-            {item.spoken ? (
-              <Mic size={12} color={c.ink3} strokeWidth={2} style={{ marginBottom: 8 }} accessible={false} />
-            ) : null}
           </View>
           {receipt ? (
             <T v="msgMeta" color={c.ink3} style={{ marginTop: 3, marginHorizontal: 4 }}>

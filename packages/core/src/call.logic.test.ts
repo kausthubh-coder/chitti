@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { callPlace, callTitle, captionLines } from "./call.logic.ts";
+import { callPlace, callTitle, captionLines, voiceSession } from "./call.logic.ts";
 import type { ChatItemOf } from "./protocol.ts";
 
 test("a call fills the screen in its own chat, sits in the chat when minimized, and is a bar anywhere else", () => {
@@ -47,4 +47,50 @@ test("call rows say what happened to the call", () => {
   expect(callTitle(item, "School")).toBe("Call · 8 s");
   expect(callTitle({ ...item, status: "live" }, "School")).toBe("On a call");
   expect(callTitle({ ...item, status: "missed", from: "bot" }, "School")).toBe("Missed call");
+});
+
+test("a voice session shows his last ask and the answer after it, skips typed lines, and is nothing until he speaks", () => {
+  const session: ChatItemOf<"call"> = {
+    kind: "call",
+    id: "v1",
+    botId: "jarvis",
+    at: 1000,
+    from: "you",
+    reason: null,
+    assistant: true,
+    status: "live",
+    answeredAt: 1000,
+    endedAt: null,
+    endedSeq: null,
+    lines: [],
+    done: [],
+  };
+  expect(voiceSession(session)).toBeNull();
+  expect(voiceSession({ ...session, lines: [{ role: "you", text: "(typed) hi", at: 1100, typed: true }] })).toBeNull();
+  const talking = {
+    ...session,
+    lines: [
+      { role: "you" as const, text: "Email Sahas", at: 1100 },
+      { role: "bot" as const, text: "What should it say?", at: 1200 },
+      { role: "you" as const, text: "(typed) hello", at: 1250, typed: true as const },
+      { role: "you" as const, text: "It's Saher, not Sahas", at: 1300 },
+    ],
+  };
+  expect(voiceSession(talking)).toEqual({
+    lines: [talking.lines[0]!, talking.lines[1]!, talking.lines[3]!],
+    live: true,
+    asked: "It's Saher, not Sahas",
+    answer: null,
+  });
+  const answered = {
+    ...talking,
+    status: "ended" as const,
+    lines: [...talking.lines, { role: "bot" as const, text: "Got it, Saher.", at: 1400 }],
+  };
+  expect(voiceSession(answered)).toMatchObject({
+    live: false,
+    asked: "It's Saher, not Sahas",
+    answer: "Got it, Saher.",
+  });
+  expect(voiceSession({ ...answered, assistant: undefined })).toBeNull();
 });

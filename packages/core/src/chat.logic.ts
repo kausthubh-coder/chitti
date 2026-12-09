@@ -1,3 +1,4 @@
+import { voiceSession } from "./call.logic.ts";
 import { answerLines, asksToReconnect, hasFields } from "./dynamicCard.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import {
@@ -74,7 +75,8 @@ export function stampLabel(at: number, now: number): Stamp {
 export type Placement = { stamp: Stamp | null; first: boolean; last: boolean };
 
 function shows(item: ChatItem): boolean {
-  if (item.kind === "call") return !item.assistant;
+  if (item.kind === "call") return !item.assistant || voiceSession(item) !== null;
+  if (isTalk(item)) return !item.spoken;
   if (item.kind === "steps") return item.steps.some((step) => step.kind === "you");
   if (item.kind === "card") return item.answer === null || item.answer.type === "values";
   return true;

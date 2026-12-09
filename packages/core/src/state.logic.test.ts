@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { voiceSession } from "./call.logic.ts";
 import { supersededBy } from "./cards.logic.ts";
 import { activity, firstUnread, handoffLine, placeItems, receipt } from "./chat.logic.ts";
 import type { Bot, Card, ChittiEvent, EventBody } from "./protocol.ts";
@@ -604,7 +605,7 @@ test("a bot working on another bot's question says who it's helping", () => {
   expect(summarize(helping.bots.school!)).toMatchObject({ status: "work", line: "Helping errands…" });
 });
 
-test("what he and the bot say in an assistant session lands as spoken messages; calls stay calls", () => {
+test("what he and the bot say in an assistant session shows as one voice card; calls stay calls", () => {
   const session: EventBody[] = [
     { type: "bot.created", bot },
     { type: "call.started", botId: "inbox", callId: "v1", from: "you", reason: null, assistant: true },
@@ -619,11 +620,22 @@ test("what he and the bot say in an assistant session lands as spoken messages; 
     { kind: "user", id: "0-v1", botId: "inbox", at: 4000, text: "What's seven times eight?", spoken: true },
     { kind: "bot", id: "1-v1", botId: "inbox", at: 5000, text: "Fifty-six.", harness: "codex", spoken: true },
   ]);
-  expect(placeItems(voice.items, 10_000).map((p) => [p.first, p.last])).toEqual([
-    [false, false],
-    [true, true],
-    [true, true],
+  expect(placeItems(voice.items, 10_000).map((p) => [Boolean(p.stamp), p.first, p.last])).toEqual([
+    [true, false, false],
+    [false, false, false],
+    [false, false, false],
   ]);
+  const record = voice.items.find((i) => i.kind === "call");
+  if (record?.kind !== "call") throw new Error("no voice record");
+  expect(voiceSession(record)).toEqual({
+    lines: [
+      { role: "you", text: "What's seven times eight?", at: 4000 },
+      { role: "bot", text: "Fifty-six.", at: 5000 },
+    ],
+    live: false,
+    asked: "What's seven times eight?",
+    answer: "Fifty-six.",
+  });
   expect(receipt(voice)).toBeNull();
   expect(firstUnread(voice.items, 1)).toBeNull();
 

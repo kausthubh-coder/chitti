@@ -828,7 +828,12 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         call: s.call?.id === event.callId ? { ...s.call, status: "live" } : s.call,
       };
     case "call.said": {
-      const line = { role: event.role, text: event.text, at: event.at };
+      const line = {
+        role: event.role,
+        text: event.text,
+        at: event.at,
+        ...(event.typed ? { typed: true as const } : {}),
+      };
       const said = mapCall(s, event.callId, (c) => ({ ...c, lines: [...c.lines, line] }));
       const call = s.items.find((i) => i.id === event.callId);
       if (call?.kind !== "call" || !call.assistant || event.typed) return said;
