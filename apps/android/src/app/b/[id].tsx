@@ -9,6 +9,7 @@ import {
   receipt,
   stepsLine,
   type Talk,
+  watchTileShows,
 } from "@chitti/core/chat.logic";
 import type { ChatItem, Live, NoteHandoff } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
@@ -511,10 +512,10 @@ export default function Chat() {
             });
           }}
         >
-          <Item item={item} working={Boolean(s.turn && item.at >= s.turn.startedAt)} />
+          <Item item={item} working={watchTileShows(s, item)} />
         </View>
       ) : (
-        <Item key={item.id} item={item} working={Boolean(s.turn && item.at >= s.turn.startedAt)} />
+        <Item key={item.id} item={item} working={watchTileShows(s, item)} />
       ),
     );
   }

@@ -9,6 +9,7 @@ import {
   replyLabel,
   stampLabel,
   stepsLine,
+  watchTileShows,
 } from "./chat.logic.ts";
 import type { BotState, ChatItem, ChatItemOf } from "./protocol.ts";
 
@@ -185,6 +186,29 @@ test("the chat preview says browsing only while the live browser tile is still o
   };
   expect(activity(working([tile]), false)).toBe("browsing…");
   expect(activity(working([{ ...tile, answer: { type: "dismissed" } }]), false)).toBe("thinking…");
+});
+
+test("the live browser tile hides while a blocked card shows the same screen", () => {
+  const tile: ChatItem = {
+    kind: "card",
+    id: "w1",
+    botId: "school",
+    at: 11,
+    answer: null,
+    card: { type: "watch", screen: "tab", target: null, note: "Browsing in its own Chrome" },
+  };
+  const stuck = { type: "blocked", reason: "Chrome stopped responding.", screen: "tab", target: null } as const;
+  const blocked: ChatItem = { kind: "card", id: "b1", botId: "school", at: 12, answer: null, card: stuck };
+  const desktop: ChatItem = { ...blocked, id: "b2", card: { ...stuck, screen: "desktop" } };
+  expect(watchTileShows(working([tile]), tile)).toBe(true);
+  expect(watchTileShows(working([tile, blocked]), tile)).toBe(false);
+  expect(
+    watchTileShows(working([tile, { ...blocked, answer: { type: "handled", how: "took-over", heldMs: 5 } }]), tile),
+  ).toBe(true);
+  expect(watchTileShows(working([tile, desktop]), tile)).toBe(true);
+  expect(watchTileShows(working([{ ...blocked, at: 5 }, tile]), tile)).toBe(true);
+  expect(watchTileShows({ ...working([tile]), turn: null }, tile)).toBe(false);
+  expect(watchTileShows(working([{ ...tile, at: 9 }]), { ...tile, at: 9 })).toBe(false);
 });
 
 const at = (text: string) => new Date(text).getTime();
