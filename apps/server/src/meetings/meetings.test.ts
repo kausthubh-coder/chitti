@@ -3,10 +3,13 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { activity } from "@chitti/core/chat.logic";
+import { fileUrl } from "@chitti/core/files.logic";
 import { browserResource, type Command } from "@chitti/core/protocol";
 import { parseHTML } from "linkedom";
 import { createChitti } from "../app.ts";
 import type { Harness, TurnRequest } from "../harness/harness.ts";
+import { startHttp } from "../http/server.ts";
+import { trustLocal } from "../http/whoIs.ts";
 import { readMeet } from "./meetPage.ts";
 
 const url = "https://meet.google.com/abc-defg-hij";
@@ -181,7 +184,19 @@ test("a chat request waits for card approval, then the manager posts notes and l
     expect(text()).toMatch(/^Priya said to ship Friday\. Dev will send the checklist\. \[Transcript\]/),
   );
   const file = text()?.match(/page:(meetings\/[\w-]+\.txt)/)?.[1];
-  expect(await (await c.app.page(botId, file!)).text()).toBe(transcript);
+  expect(file).toBeDefined();
+  const server = startHttp({
+    port: 0,
+    host: "127.0.0.1",
+    webDist: "",
+    version: "test",
+    chitti: c.app,
+    whoIs: trustLocal,
+  });
+  onTestFinished(() => server.stop(true));
+  const response = await fetch(new URL(fileUrl(botId, file!), server.url));
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe(transcript);
   expect(c.closed()).toBe(1);
   expect(activity(c.bot(), false)).not.toBe("In meeting");
   expect(c.lease()).toBeUndefined();

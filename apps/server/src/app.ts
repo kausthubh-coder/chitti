@@ -57,15 +57,8 @@ import { createMemoryImports, importReceipt } from "./memory/imports.ts";
 import { memoryTools } from "./memory/memoryTools.ts";
 import { createNoteTaker } from "./memory/notes.ts";
 import { type Ask, applyLeftoverSuggestions, createTidy } from "./memory/tidy.ts";
-import {
-  ancestors,
-  lockedUntil,
-  PAGE_POLICY,
-  pagePath,
-  pageType,
-  type Reserved,
-  uploadPath,
-} from "./pages/pages.logic.ts";
+import { createFiles } from "./pages/files.ts";
+import { uploadPath } from "./pages/pages.logic.ts";
 import { createPhone } from "./phone/phone.ts";
 import { phoneTools } from "./phone/phoneTools.ts";
 import type { Kriyan, KriyanAuth } from "./planner/kriyan.ts";
@@ -781,29 +774,7 @@ export function createChitti(options: AppOptions) {
         cdp.close();
       }
     },
-    async page(botId: string, raw: string): Promise<Response> {
-      const bot = log.state().bots[botId]?.bot;
-      const path = pagePath(raw);
-      const type = path ? pageType(path) : null;
-      if (!bot || !path || !type) return new Response("not found", { status: 404 });
-      const dir = botFolder(options.home, botId);
-      const reserved: Reserved[] = [];
-      for (const folder of ancestors(path)) {
-        const opens = Bun.file(join(dir, folder, "OPENS"));
-        if (await opens.exists()) reserved.push({ path: `${folder}/`, from: (await opens.text()).trim() });
-      }
-      const until = lockedUntil(path, reserved, new Date());
-      if (until)
-        return new Response(`This is a reserved practice form. It opens on ${until}.`, {
-          status: 403,
-          headers: { "content-type": "text/plain; charset=utf-8" },
-        });
-      const file = Bun.file(join(dir, path));
-      if (!(await file.exists())) return new Response("not found", { status: 404 });
-      return new Response(file, {
-        headers: { "content-type": type, "content-security-policy": PAGE_POLICY, "cache-control": "no-cache" },
-      });
-    },
+    files: createFiles(options.home, (botId) => Boolean(log.state().bots[botId]?.bot)),
     runner,
     leases,
     ...connectionServices,

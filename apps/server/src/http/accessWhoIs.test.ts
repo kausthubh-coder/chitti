@@ -1,11 +1,17 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { createHash, generateKeyPairSync, randomBytes, sign as signChallenge } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { NativeDevicePairing, NativeDevicePairingStatus, WebDevices } from "@chitti/core/protocol";
+import { dirname, join } from "node:path";
+import {
+  FileLink,
+  NATIVE_DEVICE_HEADER,
+  NativeDevicePairing,
+  NativeDevicePairingStatus,
+  WebDevices,
+} from "@chitti/core/protocol";
 import { customFetch, exportJWK, generateKeyPair, type JWK, type JWTPayload, SignJWT } from "jose";
 import { type AppOptions, createChitti } from "../app.ts";
 import type { Executor } from "../connections/executor.ts";
@@ -745,6 +751,80 @@ async function nativeError(response: Response, error: string) {
   expect(response.status).toBe(401);
   expect(await response.json()).toEqual({ error });
 }
+
+test("a public Android session can link a page and its assets for 15 minutes", async () => {
+  const app = await nativeFixture();
+  const { deviceId } = await app.enroll((await app.issue("android")).code);
+  const { challenge } = await app.challenge(deviceId);
+  const signedIn = await app.post("session", { deviceId, challenge, signature: app.prove(challenge) });
+  expect(signedIn.status).toBe(200);
+  const { token } = (await signedIn.json()) as { token: string };
+  const publicHeaders = { "x-chitti-public-origin": origin };
+  const nativeHeaders = { ...publicHeaders, [NATIVE_DEVICE_HEADER]: token };
+  const folder = join(dirname(app.path), "bots", "infra");
+  const html = '<link rel="stylesheet" href="style.css"><h1>Report</h1>';
+  await Bun.write(join(folder, "reports", "December report.html"), html);
+  await Bun.write(join(folder, "reports", "style.css"), "h1 { color: teal }");
+  await Bun.write(join(folder, "reports", "media", "caption.txt"), "December figures");
+  await Bun.write(join(folder, "reports", "locked", "index.html"), "Reserved");
+  await Bun.write(join(folder, "reports", "locked", "OPENS"), "2999-01-01\n");
+  await Bun.write(join(folder, "reports", ".hidden.txt"), "Hidden");
+  await Bun.write(join(folder, "outside.txt"), "Outside of reports");
+  symlinkSync(join(folder, "outside.txt"), join(folder, "reports", "outside.txt"));
+  const base = "/api/bots/infra";
+  const input = { path: "reports/December report.html", view: "file" };
+  const page = `${base}/page/reports/December%20report.html`;
+  expect((await app.request(page, { headers: publicHeaders })).status).toBe(401);
+  expect((await app.write(`${base}/file-link`, input, { ...publicHeaders, origin })).status).toBe(401);
+  expect(
+    (await app.write(`${base}/file-link`, input, { ...nativeHeaders, origin: "https://elsewhere.example" })).status,
+  ).toBe(403);
+  expect(
+    (
+      await app.request(`${base}/file-link`, {
+        method: "POST",
+        headers: { ...nativeHeaders, "content-type": "application/json" },
+        body: JSON.stringify(input),
+      })
+    ).status,
+  ).toBe(403);
+
+  const mintedAt = Date.now();
+  setSystemTime(new Date(mintedAt));
+  const minted = await app.write(`${base}/file-link`, input, nativeHeaders);
+  expect(minted.status).toBe(200);
+  expect(minted.headers.get("cache-control")).toBe("no-store");
+  const { url } = FileLink.parse(await minted.json());
+  expect(url).toMatch(/^\/api\/file-links\/[A-Za-z0-9_-]{43}\/December%20report\.html$/);
+  const opened = await app.request(url, { headers: publicHeaders });
+  expect(opened.status).toBe(200);
+  expect(opened.headers.get("content-security-policy")).toStartWith("sandbox ");
+  expect(opened.headers.get("referrer-policy")).toBe("no-referrer");
+  expect(await opened.text()).toBe(html);
+  const download = await app.request(`${url}?download=1`, { headers: publicHeaders });
+  expect(download.headers.get("content-disposition")).toBe(
+    `attachment; filename="December report.html"; filename*=UTF-8''December%20report.html`,
+  );
+  const fromPage = (asset: string) =>
+    app.request(new URL(asset, new URL(url, app.server.url)).pathname, {
+      headers: { ...publicHeaders, "sec-fetch-site": "cross-site" },
+    });
+  const css = await fromPage("style.css");
+  expect(css.status).toBe(200);
+  expect(css.headers.get("content-type")).toBe("text/css; charset=utf-8");
+  expect(await css.text()).toBe("h1 { color: teal }");
+  expect(await (await fromPage("media/caption.txt")).text()).toBe("December figures");
+  expect((await fromPage("locked/index.html")).status).toBe(403);
+  expect((await fromPage("..%2Foutside.txt")).status).toBe(404);
+  expect((await fromPage("outside.txt")).status).toBe(404);
+  expect((await fromPage(".hidden.txt")).status).toBe(404);
+  expect((await app.request(`/api/file-links/${"A".repeat(43)}/style.css`, { headers: publicHeaders })).status).toBe(
+    404,
+  );
+  setSystemTime(new Date(mintedAt + 15 * 60_000));
+  expect((await app.request(url, { headers: publicHeaders })).status).toBe(404);
+  expect((await fromPage("style.css")).status).toBe(404);
+});
 
 test("a public Android notification answer passes the device guard and catches up with its card close", async () => {
   const native = await nativeFixture();

@@ -1,7 +1,9 @@
+import { fileType } from "@chitti/core/files.logic";
 import { blocks, type Inline, pageOf } from "@chitti/core/markdown.logic";
 import { FileText } from "lucide-react-native";
 import { createContext, useContext } from "react";
 import { Linking, Pressable, ScrollView, Text, type TextStyle, View } from "react-native";
+import { openFile } from "../features/files/files";
 import { getServer } from "../lib/store";
 import { FONTS, MSG_FONTS, TYPE, useTheme } from "../lib/theme";
 
@@ -12,7 +14,7 @@ function open(href: string, botId: string | null) {
   const page = pageOf(href);
   if (href.startsWith("/")) return Linking.openURL(`${getServer().replace(/\/$/, "")}${href}`);
   if (!page) return Linking.openURL(href);
-  if (botId) Linking.openURL(`${getServer().replace(/\/$/, "")}/api/bots/${botId}/page/${encodeURI(page)}`);
+  if (botId) openFile(botId, page);
 }
 
 function Inlines({ parts, color }: { parts: Inline[]; color: string }) {
@@ -190,7 +192,8 @@ function Blocks({ text, color }: { text: string; color: string }) {
             </View>
           );
         const only = b.lines.length === 1 && b.lines[0]?.length === 1 ? b.lines[0][0] : null;
-        if (only?.t === "link" && pageOf(only.href)) return <PageChip key={i} text={only.v} href={only.href} />;
+        if (only?.t === "link" && fileType(pageOf(only.href) ?? "")?.kind === "page")
+          return <PageChip key={i} text={only.v} href={only.href} />;
         return (
           <Text key={i} style={[body, { color }]}>
             <Lines lines={b.lines} color={color} />

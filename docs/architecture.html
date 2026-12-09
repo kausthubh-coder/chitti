@@ -455,6 +455,17 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 </ul>
 <p class="change"><b>Change it:</b> <code>chat/chat.logic.ts</code> (tags, <code>WAKING_REACTIONS</code>), <code>chat/chatTools.ts</code>, <code>packages/core/src/chat.logic.ts</code> (status words, time headers, receipts), web <code>features/chat/</code>, Android <code>features/chat/</code>.</p>
 
+<h3 id="s6-files">Files in chat</h3>
+<ul class="rules">
+<li>A bot links a file in its folder with <code>page:</code> and writes spaces as <code>%20</code>.</li>
+<li>A file link on its own line appears as a card with Open, Preview when available, and Download.</li>
+<li>Chitti serves supported files from the bot folder and checks the same path and <code>OPENS</code> rules for originals, previews, thumbnails, and metadata.</li>
+<li>Downloads keep the file name, and video and audio players can request byte ranges to seek.</li>
+<li>Quick Look makes document previews and thumbnails on the Mac. Chitti caches them under its data folder.</li>
+<li>Android can open a 15-minute link without sending device headers from the viewer. A file link covers its folder, and a preview link covers one preview.</li>
+</ul>
+<p class="change"><b>Change it:</b> <code>apps/server/src/pages/</code> and <code>packages/core/src/files.logic.ts</code>.</p>
+
 <!-- 7 -->
 <h2 id="s7"><span class="n">7</span>Cards</h2>
 <p class="what">A card is how a bot asks you for something. Some cards hold the bot's turn; others let it move on.</p>

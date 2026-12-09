@@ -1,0 +1,368 @@
+.cx .files {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: min(82%, 300px);
+  margin-top: 4px;
+}
+.cx .files.me {
+  align-items: flex-end;
+  margin: 0 0 4px;
+}
+.cx .fc {
+  position: relative;
+  max-width: 100%;
+  border-radius: 18px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.cx .fc.shot {
+  display: block;
+  overflow: hidden;
+  background: var(--bubble);
+}
+.cx .fc.shot img,
+.cx .fc.shot .blank {
+  display: block;
+  width: 240px;
+  max-width: 100%;
+  height: auto;
+  max-height: 320px;
+  object-fit: cover;
+}
+.cx .fc.vid img,
+.cx .fc.vid .blank {
+  aspect-ratio: 16 / 9;
+  height: auto;
+  background: oklch(18% 0.005 70);
+}
+.cx .fc.vid .play {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: rgb(0 0 0 / 0.45);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: transform 160ms var(--out);
+}
+.cx .fc.vid .play .i {
+  width: 20px;
+  height: 20px;
+  margin-left: 2px;
+  fill: currentColor;
+}
+.cx .fc.vid:hover .play {
+  transform: scale(1.06);
+}
+.cx .fc.vid .tag {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 7px;
+  border-radius: 8px;
+  font: var(--t-cap);
+  color: #fff;
+  background: rgb(0 0 0 / 0.45);
+}
+.cx .fc.doc,
+.cx .fc.row {
+  display: flex;
+  flex-direction: column;
+  width: 280px;
+  overflow: hidden;
+  background: var(--bubble);
+}
+.cx .fc .thumb {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  background: var(--sunken);
+  box-shadow: 0 1px 0 var(--line);
+}
+.cx .fc .thumb img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+.cx .fc.k-slides .thumb {
+  aspect-ratio: 16 / 9;
+}
+.cx .fc .line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 8px 10px 10px;
+  min-width: 0;
+}
+.cx .fc .badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--ink3);
+  background: var(--bubble-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.cx .fc.k-slides .badge {
+  color: var(--orange);
+}
+.cx .fc.k-doc .badge {
+  color: var(--blue);
+}
+.cx .fc.k-sheet .badge {
+  color: var(--green);
+}
+.cx .fc.k-pdf .badge {
+  color: var(--pink);
+}
+.cx .fc.k-audio .badge {
+  color: var(--purple);
+}
+.cx .fc .txt {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.cx .fc .txt b,
+.cx .fc .open {
+  font: var(--t-label);
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cx .fc .open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.cx .fc .open:focus-visible {
+  outline: none;
+}
+.cx .fc:has(.open:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.cx .fc.doc:hover,
+.cx .fc.row:hover {
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+.cx .fc .meta {
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .fc .get {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--ink2);
+}
+.cx .fc .get:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.cx .fc.gone {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  opacity: 0.7;
+}
+
+.cx .fileview {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  animation: cx-in 220ms var(--out);
+}
+.cx .fileview .pvbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 60px;
+  padding: 0 12px 0 16px;
+  flex: none;
+  box-shadow: 0 1px 0 var(--line);
+}
+.cx .fileview .pvt {
+  display: grid;
+  min-width: 0;
+  margin-left: 4px;
+}
+.cx .fileview .pvt b {
+  font: var(--t-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .fileview .pvt .meta {
+  font: var(--t-meta);
+  color: var(--ink3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .fileview .pvbar .btn {
+  width: 40px;
+  padding: 0;
+  justify-content: center;
+  flex: none;
+}
+.cx .fileview .pvbody {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  background: var(--sunken);
+}
+.cx .fileview .pvframe {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: white;
+}
+.cx .fileview .pvbody.dark {
+  background: oklch(12% 0.004 70);
+}
+.cx .fileview .stage {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow: auto;
+}
+.cx .fileview .stage img,
+.cx .fileview .stage video {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 6px;
+}
+.cx .fileview .stage > button {
+  all: unset;
+  display: contents;
+}
+.cx .fileview .stage img {
+  cursor: zoom-in;
+  box-shadow: var(--float);
+}
+.cx .fileview .stage.full {
+  place-items: start center;
+}
+.cx .fileview .stage.full img {
+  max-width: none;
+  max-height: none;
+  cursor: zoom-out;
+}
+.cx .fileview .stage video {
+  width: 100%;
+  background: black;
+}
+.cx .fileview .solo {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: 340px;
+  text-align: center;
+}
+.cx .fileview .solo .badge {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  color: var(--ink3);
+  background: var(--bubble-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.cx .fileview .solo .badge .i {
+  width: 28px;
+  height: 28px;
+}
+.cx .fileview .solo b {
+  font: var(--t-label);
+  overflow-wrap: anywhere;
+}
+.cx .fileview .solo p {
+  margin: 0;
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .fileview .solo img {
+  max-width: 100%;
+  border-radius: 8px;
+  box-shadow: var(--float);
+  cursor: default;
+}
+.cx .fileview .solo audio {
+  width: 300px;
+  max-width: 100%;
+}
+.cx .fileview .textfile {
+  flex: 1;
+  overflow: auto;
+  padding: 24px;
+}
+.cx .fileview .textfile > .md,
+.cx .fileview .textfile > pre {
+  max-width: 760px;
+  margin: 0 auto;
+}
+.cx .fileview .textfile > pre {
+  font:
+    13px / 1.55 ui-monospace,
+    "JetBrains Mono",
+    monospace;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cx .fileview .loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: var(--t-meta);
+  color: var(--ink3);
+  pointer-events: none;
+}
+.cx.phone .fileview .pvbar {
+  padding-top: env(safe-area-inset-top);
+  height: calc(56px + env(safe-area-inset-top));
+}
+.cx.phone .fileview .stage {
+  padding: 0;
+}
+.cx.phone .fileview .stage img {
+  border-radius: 0;
+  box-shadow: none;
+}

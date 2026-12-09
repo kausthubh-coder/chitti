@@ -13,12 +13,15 @@ import {
   optionLetter,
   valuesFromDraft,
 } from "@chitti/core/dynamicCard.logic";
+import { pageOf } from "@chitti/core/markdown.logic";
 import type { CardAnswer, CardBlock, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
 import { Toggle } from "bubli";
 import { Check } from "lucide-react";
 import { useState } from "react";
+import { pathOf } from "../../lib/router";
 import { Bubble, Film } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
+import { openFile } from "../files/FileCards";
 
 const drafts = new Map<string, CardDraft>();
 
@@ -98,10 +101,18 @@ function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId
     }
     case "image": {
       const src = assetPath(botId, block.url);
+      const page = pageOf(block.url);
       if (!src) return null;
+      const img = <img src={src} alt={block.alt} loading="lazy" referrerPolicy="no-referrer" />;
       return (
         <figure className="dyn-image">
-          <img src={src} alt={block.alt} loading="lazy" referrerPolicy="no-referrer" />
+          {page ? (
+            <a href={pathOf({ name: "bot", botId, page })} onClick={(e) => openFile(e, botId, page)}>
+              {img}
+            </a>
+          ) : (
+            img
+          )}
           {block.caption ? <figcaption>{block.caption}</figcaption> : null}
         </figure>
       );
@@ -111,6 +122,19 @@ function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId
         <div className="acts">
           {block.links.map((link) => {
             const href = assetPath(botId, link.url);
+            const page = pageOf(link.url);
+            if (page)
+              return (
+                <a
+                  key={link.url}
+                  className="btn press"
+                  href={pathOf({ name: "bot", botId, page })}
+                  onClick={(e) => openFile(e, botId, page)}
+                >
+                  <Film />
+                  {link.label}
+                </a>
+              );
             return href ? (
               <a key={link.url} className="btn press" href={href} target="_blank" rel="noreferrer">
                 <Film />

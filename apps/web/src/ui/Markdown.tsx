@@ -1,3 +1,4 @@
+import { fileType } from "@chitti/core/files.logic";
 import { blocks, type Inline, pageOf } from "@chitti/core/markdown.logic";
 import { FileText } from "lucide-react";
 import { createContext, Fragment, useContext } from "react";
@@ -64,11 +65,16 @@ function Inlines({ parts }: { parts: Inline[] }) {
   });
 }
 
+const isPage = (href: string) => {
+  const page = pageOf(href);
+  return page !== null && fileType(page)?.kind === "page";
+};
+
 function Lines({ lines }: { lines: Inline[][] }) {
   return lines.map((line, j) => (
     <Fragment key={j}>
       {j > 0 ? <br /> : null}
-      {line.length === 1 && line[0]?.t === "link" && pageOf(line[0].href) ? (
+      {line.length === 1 && line[0]?.t === "link" && isPage(line[0].href) ? (
         <Link text={line[0].v} href={line[0].href} chip />
       ) : (
         <Inlines parts={line} />

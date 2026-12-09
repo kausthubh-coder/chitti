@@ -14,6 +14,7 @@ import {
   optionLetter,
   valuesFromDraft,
 } from "@chitti/core/dynamicCard.logic";
+import { pageOf } from "@chitti/core/markdown.logic";
 import type { CardAnswer, CardBlock, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react-native";
 import { useState } from "react";
@@ -25,6 +26,7 @@ import { ChittiImage } from "../../ui/ChittiImage";
 import { GlassSwitch } from "../../ui/Glass";
 import { Button, T, useCardFrame } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
+import { openFile } from "../files/files";
 
 const drafts = new Map<string, CardDraft>();
 
@@ -147,12 +149,20 @@ function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId
       if (!path) return null;
       return (
         <View style={{ gap: 6 }}>
-          <ChittiImage
-            path={path}
-            accessibilityLabel={block.alt}
-            resizeMode="cover"
-            style={{ width: "100%", aspectRatio: 16 / 10, borderRadius: 14, backgroundColor: c.bubble2 }}
-          />
+          <Pressable
+            disabled={!pageOf(block.url)}
+            onPress={() => {
+              const page = pageOf(block.url);
+              if (page) openFile(botId, page);
+            }}
+          >
+            <ChittiImage
+              path={path}
+              accessibilityLabel={block.alt}
+              resizeMode="cover"
+              style={{ width: "100%", aspectRatio: 16 / 10, borderRadius: 14, backgroundColor: c.bubble2 }}
+            />
+          </Pressable>
           {block.caption ? (
             <T v="meta" color={c.ink3}>
               {block.caption}
@@ -166,6 +176,8 @@ function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {block.links.map((link) => {
             const path = assetPath(botId, link.url);
+            const page = pageOf(link.url);
+            if (page) return <Button key={link.url} title={link.label} onPress={() => openFile(botId, page)} />;
             return path ? (
               <Button key={link.url} title={link.label} onPress={() => Linking.openURL(absolute(path))} />
             ) : null;

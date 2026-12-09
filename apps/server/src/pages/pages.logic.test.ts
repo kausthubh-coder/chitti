@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ancestors, lockedUntil, pagePath, pageType, uploadPath } from "./pages.logic.ts";
+import { ancestors, lockedUntil, pagePath, uploadPath } from "./pages.logic.ts";
 
 test("page paths stay inside the bot folder and skip hidden folders", () => {
   expect(pagePath("lessons/hashing.html")).toBe("lessons/hashing.html");
@@ -7,8 +7,6 @@ test("page paths stay inside the bot folder and skip hidden folders", () => {
   expect(pagePath("../secrets/x.html")).toBeNull();
   expect(pagePath(".agents/skills/x/SKILL.md")).toBeNull();
   expect(pagePath("%E0%A4%A")).toBeNull();
-  expect(pageType("a/b.HTML")).toBe("text/html; charset=utf-8");
-  expect(pageType("notes.exe")).toBeNull();
 });
 
 test("a reserved practice form stays locked until its day, then opens", () => {

@@ -8,12 +8,14 @@ import {
   TAPBACKS,
   type Talk,
 } from "@chitti/core/chat.logic";
-import { type Attachment, HUMAN, type Quote } from "@chitti/core/protocol";
-import { Copy, FileText, Plus, Repeat, Reply, SmilePlus } from "lucide-react";
+import { filesIn } from "@chitti/core/files.logic";
+import { HUMAN, type Quote } from "@chitti/core/protocol";
+import { Copy, Plus, Repeat, Reply, SmilePlus } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
 import { Film, Pane } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
+import { FileCards } from "../files/FileCards";
 
 const LONG_PRESS_MS = 420;
 
@@ -62,29 +64,6 @@ export function QuoteLine({ quote, by, present }: { quote: Quote; by: string; pr
         <span>{quote.text}</span>
       </span>
     </button>
-  );
-}
-
-const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
-
-function Attachments({ botId, attachments }: { botId: string; attachments: Attachment[] }) {
-  return (
-    <div className="atts">
-      {attachments.map((a) => {
-        const url = `/api/bots/${botId}/page/${a.path.split("/").map(encodeURIComponent).join("/")}`;
-        const name = a.path.split("/").at(-1) ?? a.path;
-        return IMAGE.test(a.path) ? (
-          <a key={a.path} className="shot" href={url} target="_blank" rel="noreferrer">
-            <img src={url} alt={name} width={240} height={160} />
-          </a>
-        ) : (
-          <a key={a.path} className="doc" href={url} target="_blank" rel="noreferrer">
-            <FileText className="i s" />
-            <span>{name}</span>
-          </a>
-        );
-      })}
-    </div>
   );
 }
 
@@ -208,8 +187,9 @@ export function Message({
   const groups = reactionGroups(item.reactions);
   const media =
     item.kind === "user" && item.attachments?.length ? (
-      <Attachments botId={item.botId} attachments={item.attachments} />
+      <FileCards botId={item.botId} paths={item.attachments.map((a) => a.path)} mine />
     ) : null;
+  const files = item.kind === "bot" ? filesIn(item.text) : [];
   const mediaOnly = media !== null && !item.text.trim();
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
   const pressed = useRef(false);
@@ -290,6 +270,7 @@ export function Message({
         </div>
         {open ? <Tapback item={item} menu={opened.menu} below={below} onReply={onReply} onClose={onClose} /> : null}
       </div>
+      {files.length ? <FileCards botId={item.botId} paths={files} /> : null}
       {receipt ? <p className="receipt">{receipt}</p> : null}
     </div>
   );

@@ -1,38 +1,20 @@
 export type Reserved = { path: string; from: string };
 
-const TYPES: Record<string, string> = {
-  html: "text/html; charset=utf-8",
-  css: "text/css; charset=utf-8",
-  js: "text/javascript; charset=utf-8",
-  json: "application/json; charset=utf-8",
-  svg: "image/svg+xml",
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  gif: "image/gif",
-  webp: "image/webp",
-  pdf: "application/pdf",
-  md: "text/plain; charset=utf-8",
-  txt: "text/plain; charset=utf-8",
-};
-
 export const PAGE_POLICY =
   "sandbox allow-scripts allow-forms allow-popups allow-modals; default-src 'self' data: blob: https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'none'; form-action 'none'";
 
 export function pagePath(raw: string): string | null {
-  let decoded: string;
   try {
-    decoded = decodeURIComponent(raw);
+    return botFilePath(decodeURIComponent(raw));
   } catch {
     return null;
   }
+}
+
+export function botFilePath(decoded: string): string | null {
   const parts = decoded.split("/").filter(Boolean);
   if (!parts.length || parts.some((p) => p === ".." || p.startsWith("."))) return null;
   return parts.join("/");
-}
-
-export function pageType(path: string): string | null {
-  return TYPES[path.split(".").pop()?.toLowerCase() ?? ""] ?? null;
 }
 
 export function localDay(now: Date): string {
