@@ -1,4 +1,5 @@
 import { type Receipt, reactionGroups, replyLabel, routineLabel, type Talk } from "@chitti/core/chat.logic";
+import { filesIn } from "@chitti/core/files.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
 import { Repeat, Reply } from "lucide-react-native";
 import { memo, useEffect, useRef } from "react";
@@ -17,9 +18,9 @@ import Svg, { Path } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
 import { feel } from "../../lib/haptics";
 import { useTheme } from "../../lib/theme";
-import { ChittiImage } from "../../ui/ChittiImage";
 import { T, useMessageBody } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
+import { FileCards } from "../files/FileCards";
 
 const REPLY_AT = 56;
 const REPLY_MAX = 76;
@@ -36,25 +37,8 @@ export function Bubble({ item, tail = false }: { item: Talk; tail?: boolean }) {
   const attachments = item.kind === "user" ? (item.attachments ?? []) : [];
   const hasText = item.text.trim().length > 0;
   const media = attachments.length ? (
-    <View style={{ alignItems: mine ? "flex-end" : "flex-start", gap: 4, marginBottom: hasText ? 4 : 0 }}>
-      {attachments.map((a) =>
-        /\.(png|jpe?g|gif|webp)$/i.test(a.path) ? (
-          <ChittiImage
-            key={a.path}
-            path={`/api/bots/${item.botId}/page/${a.path.split("/").map(encodeURIComponent).join("/")}`}
-            accessibilityLabel={a.path.split("/").at(-1)}
-            resizeMode="cover"
-            style={{ width: 240, height: 180, maxWidth: "100%", borderRadius: 18, backgroundColor: c.bubble }}
-          />
-        ) : (
-          <View
-            key={a.path}
-            style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18, backgroundColor: c.bubble }}
-          >
-            <T v="msgMeta">📎 {a.path.split("/").at(-1)}</T>
-          </View>
-        ),
-      )}
+    <View style={{ marginBottom: hasText ? 4 : 0 }}>
+      <FileCards botId={item.botId} paths={attachments.map((a) => a.path)} mine={mine} />
     </View>
   ) : null;
   if (!hasText) return media;
@@ -270,6 +254,7 @@ export const Message = memo(function Message({
               {groups.length ? <Badge groups={groups} mine={mine} /> : null}
             </View>
           </View>
+          {item.kind === "bot" ? <FileCards botId={item.botId} paths={filesIn(item.text)} /> : null}
           {receipt ? (
             <T v="msgMeta" color={c.ink3} style={{ marginTop: 3, marginHorizontal: 4 }}>
               {receipt}
