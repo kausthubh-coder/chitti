@@ -98,7 +98,7 @@ export function createBrowserRecovery(log: EventLog) {
     const crashed = pages?.find((page) => tabs.get(page.id)?.crashed);
     const target = targetId
       ? (pages?.find((page) => page.id === targetId) ?? tabs.get(targetId)?.target)
-      : (crashed ?? pages?.[0] ?? tabs.values().next().value?.target);
+      : (crashed ?? pages?.[0] ?? (pages ? undefined : tabs.values().next().value?.target));
     if (pages && !target && !targetId) return { status: "ready" };
     const previous = target && tabs.get(target.id);
     let current = previous;
@@ -262,7 +262,7 @@ export function createBrowserRecovery(log: EventLog) {
       const target = targetId
         ? pages.find((page) => page.id === targetId)
         : (pages.find((page) => tabs.get(page.id)?.crashed) ?? pages[0]);
-      if (!target) return !targetId;
+      if (!target) return true;
       const fresh = await attach(target, stepSignal);
       try {
         await probe(fresh, stepSignal);

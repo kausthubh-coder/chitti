@@ -695,7 +695,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Your clicks and keys reach the page only while you hold that bot's browser lease.</li>
 <li>Chitti checks the browser lease before forwarding a bot's tool call. The same lease covers sign-in typing and opening a planner sign-in tab. If someone holds the screen, the tool names them and stops.</li>
 <li>When a tab stops answering, Chitti tries a fresh CDP connection, a reload, then a new tab at the same URL. Each attempt appears in the chat's activity. When Chitti has seen a write request or can't verify how the page loaded, it leaves the page in place and asks for Take over if reattaching fails.</li>
-<li>While that card waits, each browser call checks Chrome again without touching the page. When Chrome answers, Chitti closes the card and tells the bot to look at the page again.</li>
+<li>While that card waits, each browser call checks the tab that froze again, whichever tab the call is about, without touching the page. When that tab answers or is gone, Chitti closes the card and tells the bot to look at the page again.</li>
 <li>After recovery the bot looks at the page again. Chitti never repeats the interrupted click, typing or navigation on its behalf.</li>
 </ol>
 <div class="shots">
