@@ -1015,7 +1015,12 @@ export type CallStatus = z.infer<typeof CallStatus>;
 export const CallSpeaker = z.enum(["you", "bot"]);
 export type CallSpeaker = z.infer<typeof CallSpeaker>;
 
-export const CallLine = z.object({ role: CallSpeaker, text: z.string(), at: z.number() });
+export const CallLine = z.object({
+  role: CallSpeaker,
+  text: z.string(),
+  at: z.number(),
+  typed: z.literal(true).optional(),
+});
 export type CallLine = z.infer<typeof CallLine>;
 
 const ItemBase = { id: z.string(), botId: z.string(), at: z.number() };

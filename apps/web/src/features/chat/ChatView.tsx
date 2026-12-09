@@ -23,6 +23,7 @@ import { Markdown } from "../../ui/Markdown";
 import { CallItem } from "../call/CallItem";
 import { CallFull, CallSaying, CallStrip, useCallHere, useCallSession } from "../call/CallLayer";
 import { calls } from "../call/callSession";
+import { VoiceItem } from "../call/VoiceItem";
 import { MeetingStrip } from "../meeting/MeetingStrip";
 import { watch } from "../screen/screenStore";
 import { ApprovalGroupCard, useGroupOutcome } from "./ApprovalGroup";
@@ -91,7 +92,7 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
     case "card":
       return <Card item={item} working={working} />;
     case "call":
-      return item.assistant ? null : <CallItem item={item} />;
+      return item.assistant ? <VoiceItem item={item} /> : <CallItem item={item} />;
   }
 }
 
@@ -137,6 +138,7 @@ function ChatItems({
   const sent = receipt(s);
   let above: string | null = null;
   for (const [index, item] of s.items.entries()) {
+    if (isTalk(item) && item.spoken) continue;
     const place = placed[index]!;
     if (place.stamp) {
       above = null;

@@ -41,6 +41,7 @@ import {
   useCallHere,
 } from "../../features/call/CallViews";
 import { calls, onCall, useCall } from "../../features/call/callStore";
+import { VoiceItem } from "../../features/call/VoiceItem";
 import { ApprovalGroupCard, useGroupOutcome } from "../../features/chat/ApprovalGroup";
 import { Card } from "../../features/chat/Cards";
 import { Composer } from "../../features/chat/Composer";
@@ -267,7 +268,7 @@ const Item = memo(function Item({ item, working }: { item: Exclude<ChatItem, Tal
     case "card":
       return <Card item={item} working={working} />;
     case "call":
-      return item.assistant ? null : <CallItem item={item} />;
+      return item.assistant ? <VoiceItem item={item} /> : <CallItem item={item} />;
   }
 });
 
@@ -435,6 +436,7 @@ export default function Chat() {
     for (const card of group.cards) grouped.set(card.id, { group, anchor: card === group.cards.at(-1) });
   for (const [index, item] of s.items.entries()) {
     if (index < from) continue;
+    if (isTalk(item) && item.spoken) continue;
     const place = placed[index]!;
     if (place.stamp)
       out.push(

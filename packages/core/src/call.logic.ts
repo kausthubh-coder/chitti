@@ -24,6 +24,26 @@ export function spokenItem(
   return line.role === "you" ? { ...said, kind: "user" } : { ...said, kind: "bot", harness: "codex" };
 }
 
+export type VoiceSession = {
+  lines: CallLine[];
+  live: boolean;
+  asked: string | null;
+  answer: string | null;
+};
+
+export function voiceSession(item: ChatItemOf<"call">): VoiceSession | null {
+  if (!item.assistant) return null;
+  const lines = item.lines.filter((l) => !l.typed);
+  const lastAsk = lines.findLastIndex((l) => l.role === "you");
+  if (lastAsk < 0) return null;
+  return {
+    lines,
+    live: item.status === "ringing" || item.status === "live",
+    asked: lines[lastAsk]!.text,
+    answer: lines.findLast((l, i) => i > lastAsk && l.role === "bot")?.text ?? null,
+  };
+}
+
 export type CallPlace = "none" | "full" | "chat" | "elsewhere";
 
 export function callPlace(
