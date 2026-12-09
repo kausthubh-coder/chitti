@@ -43,7 +43,8 @@ async function inlinePreview(bundle: string, kind: FileKind): Promise<string | n
     : kind === "doc"
       ? "body { zoom: min(1, calc(100vw / 640px)); } body > div:first-of-type { margin-left: auto !important; margin-right: auto !important; } img { max-width: 100%; height: auto; }"
       : "img { max-width: 100%; height: auto; }";
-  const viewport = '<meta name="viewport" content="width=device-width, initial-scale=1">';
+  const pageWidth = width ?? (kind === "doc" ? "640" : "device-width");
+  const viewport = `<meta name="viewport" content="width=${pageWidth}">`;
   return new HTMLRewriter()
     .on('meta[name="viewport"]', {
       element(element) {
