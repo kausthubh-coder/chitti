@@ -2,7 +2,7 @@ import { type Talk, talkText } from "@chitti/core/chat.logic";
 import type { Attachment } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
 import { ArrowUp, FileText, Mic, Paperclip, Plus, Square, X } from "lucide-react";
-import { type ClipboardEvent, type KeyboardEvent, type Ref, useEffect, useRef, useState } from "react";
+import { type ClipboardEvent, type KeyboardEvent, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
 import { Bubble, Film, Grow } from "../../ui/bubbles";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
@@ -90,12 +90,12 @@ export function Composer({
   const file = useRef<HTMLInputElement>(null);
   const recognition = useRef<Recognition | null>(null);
 
-  const resize = () => {
+  useLayoutEffect(() => {
     const el = area.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
-  };
+    el.style.height = text ? `${Math.min(el.scrollHeight, 200)}px` : "";
+  }, [text]);
 
   useEffect(() => {
     if (matchMedia("(pointer: fine)").matches) area.current?.focus();
@@ -109,7 +109,6 @@ export function Composer({
     setText(value);
     setActiveSkill(0);
     drafts.set(botId, value);
-    requestAnimationFrame(resize);
   };
 
   const keep = (next: Pending[]) => {

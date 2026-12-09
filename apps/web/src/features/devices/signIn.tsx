@@ -208,7 +208,7 @@ function SignIn() {
               <input
                 id="enroll-code"
                 ref={codeField}
-                className="field code"
+                className="si-input code"
                 value={code}
                 onChange={(event) => {
                   setCode(formatEnrollmentCode(event.target.value));
@@ -241,7 +241,7 @@ function SignIn() {
               <input
                 id="enroll-name"
                 ref={nameField}
-                className="field"
+                className="si-input"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 placeholder={phone ? "My phone" : "My laptop"}
