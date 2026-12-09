@@ -55,6 +55,7 @@ import type { DeviceStore } from "../devices/deviceStore.ts";
 import { nativeDeviceAuth } from "../devices/nativeDeviceAuth.ts";
 import { authenticationRateLimited, type DeviceRequestLimit, deviceIp, deviceRateLimit } from "../devices/rateLimit.ts";
 import { forgetPasskey, signInsView, signOut } from "../logins/sitesView.ts";
+import { FileLinkRequest, type FileView, THUMB_CACHE } from "../pages/files.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 import { WEBHOOK_PATH } from "../signals/webhooks.ts";
 import { TAILSCALE_LOGIN } from "./whoIs.logic.ts";
@@ -66,6 +67,10 @@ const CONNECTIONS_CALLBACK = "/api/connections/callback";
 const KRIYAN_CALLBACK = "/api/kriyan/callback";
 const PHONE_REQUESTS = "/api/phone/requests";
 const UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/;
+const BOT_FILE_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/(page|file-info|preview|thumb)\/(.+)$/;
+const MINT_FILE_LINK_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/file-link$/;
+const FILE_LINK_PREFIX = "/api/file-links/";
+const FILE_LINK_PATH = /^\/api\/file-links\/([A-Za-z0-9_-]{43})\/(.+)$/;
 const OAUTH_STATE_MS = 10 * 60_000;
 
 type ChittiData = {
@@ -333,6 +338,13 @@ export function startHttp(opts: {
   }
 
   const tailnetOnly = () => new Response("Chitti only answers to you on the tailnet.", { status: 403 });
+  function redeemFileLink(req: Request, url: URL) {
+    const link = FILE_LINK_PATH.exec(url.pathname);
+    return link
+      ? chitti.files.redeem(req, link[1]!, link[2]!, url.searchParams.get("download") === "1")
+      : new Response("not found", { status: 404, headers: NO_STORE });
+  }
+
   async function route(
     req: Request,
     server: Server<SocketData>,
@@ -554,8 +566,24 @@ export function startHttp(opts: {
           )
         : Response.json({ error: "no such message" }, { status: 404, headers: NO_STORE });
     }
-    const botPage = /^\/api\/bots\/([a-z][a-z0-9-]*)\/page\/(.+)$/.exec(url.pathname);
-    if (botPage && req.method === "GET") return chitti.page(botPage[1]!, botPage[2]!);
+    const botFile = BOT_FILE_PATH.exec(url.pathname);
+    if (botFile && (req.method === "GET" || req.method === "HEAD"))
+      return chitti.files.read(
+        req,
+        botFile[1]!,
+        botFile[3]!,
+        botFile[2] as FileView,
+        url.searchParams.get("download") === "1",
+      );
+    const mintFileLink = MINT_FILE_LINK_PATH.exec(url.pathname);
+    if (mintFileLink && req.method === "POST") {
+      const form = await privateForm(req, publicSession?.origin);
+      if (form instanceof Response) return form;
+      const input = FileLinkRequest.safeParse(form);
+      if (!input.success)
+        return Response.json({ error: "Choose a file and view." }, { status: 400, headers: NO_STORE });
+      return chitti.files.link(mintFileLink[1]!, input.data);
+    }
     const upload = UPLOAD_PATH.exec(url.pathname);
     if (upload && req.method === "POST") {
       const saved = await chitti.saveFile(upload[1]!, url.searchParams.get("name") ?? "file", await req.arrayBuffer());
@@ -887,12 +915,15 @@ export function startHttp(opts: {
       const asserted = req.headers.has(ACCESS_ASSERTION);
       const nativeToken = req.headers.get(NATIVE_DEVICE_HEADER);
       const trackDeviceActivity = url.pathname !== "/api/devices" || req.method !== "GET";
+      const safeRead = req.method === "GET" || req.method === "HEAD";
+      const fileLink = safeRead && url.pathname.startsWith(FILE_LINK_PREFIX);
       const webhook = req.method === "POST" ? WEBHOOK_PATH.exec(url.pathname) : null;
       if (webhook && (marked || publicHost)) return chitti.webhooks.deliver(req, webhook[1]!);
       if (!marked && !publicHost && !asserted) {
         const identity = await opts.whoIs(req, peer);
         if (identity && (!publicIngress || identity.route === "tailscale" || identity.route === "local")) {
           if (webhook) return chitti.webhooks.deliver(req, webhook[1]!);
+          if (fileLink) return redeemFileLink(req, url);
           if (
             nativeToken === "renew" &&
             nativeAuth?.paths.has(url.pathname) &&
@@ -920,7 +951,8 @@ export function startHttp(opts: {
             deviceId: session.deviceId,
             expiresAt,
           });
-          response?.headers.set("cache-control", "no-store");
+          if (response && response.headers.get("cache-control") !== THUMB_CACHE)
+            response.headers.set("cache-control", "no-store");
           return response;
         }
         const directLocal =
@@ -945,9 +977,9 @@ export function startHttp(opts: {
         return forbidden();
       const access = publicIngress.access ? await publicIngress.access(req, peer) : null;
       if (publicIngress.access && !access) return forbidden();
+      if (fileLink) return redeemFileLink(req, url);
 
       const browserOrigin = req.headers.get("origin");
-      const safeRead = req.method === "GET" || req.method === "HEAD";
       const socket = url.pathname === "/ws" || url.pathname === "/vnc" || url.pathname.startsWith("/browser/");
       const pairing = nativeAuth.pendingPath.exec(url.pathname);
       const nativeRequest = nativeAuth.paths.has(url.pathname) || (pairing !== null && req.method === "DELETE");
@@ -1052,7 +1084,7 @@ export function startHttp(opts: {
         expiresAt: Math.min(session.expiresAt, authorizationExpiresAt),
       });
       if (response) {
-        response.headers.set("cache-control", "no-store");
+        if (response.headers.get("cache-control") !== THUMB_CACHE) response.headers.set("cache-control", "no-store");
         if (session.cookie) response.headers.append("set-cookie", session.cookie);
       }
       return response;

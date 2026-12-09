@@ -1,6 +1,6 @@
 import { test as bunTest, expect, setSystemTime } from "bun:test";
 import { createHmac } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { approvalGroups } from "@chitti/core/approvalGroup.logic";
@@ -1366,6 +1366,144 @@ test("files uploaded into a bot's folder open as sandboxed pages, and a reserved
   expect((await fetch(`${base}/page/.agents/x.html`)).status).toBe(404);
   a.close();
 });
+
+test("chat serves original files with their own headers and byte ranges", async () => {
+  const { home, port } = boot();
+  expect(
+    await dispatchOverHttp(port, { type: "bot.create", id: "study", about: "Exam prep.", apps: [] }),
+  ).toMatchObject({
+    ok: true,
+  });
+  const dir = join(home, "bots", "study", "course");
+  mkdirSync(dir);
+  const deck = Bun.file(new URL("./pages/fixtures/preview.pptx", import.meta.url));
+  const deckPath = join(dir, "Final slides.pptx");
+  await Bun.write(deckPath, deck);
+  const video = Uint8Array.of(0, 10, 20, 30, 40, 50);
+  await Bun.write(join(dir, "café.mp4"), video);
+  await Bun.write(join(dir, "notes.exe"), "unknown");
+  await Bun.write(join(dir, ".hidden.txt"), "hidden");
+  await Bun.write(join(home, "outside.txt"), "outside");
+  symlinkSync(join(home, "outside.txt"), join(dir, "outside.txt"));
+  await Bun.write(join(dir, "report.pdf"), "%PDF-1.7");
+  await Bun.write(join(dir, "diagram.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const base = `http://127.0.0.1:${port}/api/bots/study`;
+  const slides = await fetch(`${base}/page/course/Final%20slides.pptx`);
+  expect(slides.status).toBe(200);
+  expect(slides.headers.get("content-type")).toBe(
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  );
+  expect(slides.headers.get("content-disposition")).toBe(
+    `attachment; filename="Final slides.pptx"; filename*=UTF-8''Final%20slides.pptx`,
+  );
+  expect(slides.headers.get("content-security-policy")).toBeNull();
+  expect(slides.headers.get("accept-ranges")).toBe("bytes");
+  expect(slides.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(Buffer.from(await slides.arrayBuffer())).toEqual(Buffer.from(await deck.arrayBuffer()));
+
+  const videoUrl = `${base}/page/course/caf%C3%A9.mp4`;
+  const clip = await fetch(videoUrl, { headers: { range: "bytes=1-3" } });
+  expect(clip.status).toBe(206);
+  expect(clip.headers.get("content-type")).toBe("video/mp4");
+  expect(clip.headers.get("content-security-policy")).toBeNull();
+  expect(clip.headers.get("accept-ranges")).toBe("bytes");
+  expect(clip.headers.get("content-range")).toBe("bytes 1-3/6");
+  expect(clip.headers.get("content-length")).toBe("3");
+  expect(await clip.bytes()).toEqual(Uint8Array.of(10, 20, 30));
+  const download = await fetch(`${videoUrl}?download=1`, { headers: { range: "bytes=-2" } });
+  expect(download.status).toBe(206);
+  expect(download.headers.get("content-disposition")).toBe(
+    `attachment; filename="caf_.mp4"; filename*=UTF-8''caf%C3%A9.mp4`,
+  );
+  expect(await download.bytes()).toEqual(Uint8Array.of(40, 50));
+  const unsatisfiable = await fetch(videoUrl, { headers: { range: "bytes=6-" } });
+  expect(unsatisfiable.status).toBe(416);
+  expect(unsatisfiable.headers.get("content-range")).toBe("bytes */6");
+  const head = await fetch(videoUrl, { method: "HEAD" });
+  expect(head.status).toBe(200);
+  expect(head.headers.get("content-length")).toBe("6");
+  expect(await head.text()).toBe("");
+  const rangedHead = await fetch(videoUrl, { method: "HEAD", headers: { range: "bytes=4-" } });
+  expect(rangedHead.status).toBe(206);
+  expect(rangedHead.headers.get("content-range")).toBe("bytes 4-5/6");
+  expect(await rangedHead.text()).toBe("");
+
+  const pdf = await fetch(`${base}/page/course/report.pdf`);
+  expect(pdf.headers.get("content-security-policy")).toBeNull();
+  expect(pdf.headers.get("content-disposition")).toBe("inline");
+  const svg = await fetch(`${base}/page/course/diagram.svg`);
+  expect(svg.headers.get("content-security-policy")).toStartWith("sandbox ");
+  for (const name of ["notes.exe", ".hidden.txt", "..%2Fcourse%2Freport.pdf", "outside.txt"]) {
+    expect((await fetch(`${base}/page/course/${name}`)).status).toBe(404);
+    expect((await fetch(`${base}/file-info/course/${name}`)).status).toBe(404);
+  }
+
+  const info = await fetch(`${base}/file-info/course/Final%20slides.pptx`);
+  expect(info.status).toBe(200);
+  expect(info.headers.get("cache-control")).toBe("no-store");
+  const stat = statSync(deckPath);
+  expect(await info.json()).toEqual({
+    path: "course/Final slides.pptx",
+    size: stat.size,
+    modifiedAt: stat.mtimeMs,
+    preview: true,
+    thumb: true,
+  });
+});
+
+test(
+  "a PowerPoint opens as self-contained HTML and has a PNG thumbnail",
+  async () => {
+    const { home, port } = boot();
+    expect(
+      await dispatchOverHttp(port, { type: "bot.create", id: "study", about: "Exam prep.", apps: [] }),
+    ).toMatchObject({
+      ok: true,
+    });
+    const deck = Bun.file(new URL("./pages/fixtures/preview.pptx", import.meta.url));
+    await Bun.write(join(home, "bots", "study", "Slides.pptx"), deck);
+    await Bun.write(join(home, "bots", "study", "Other.pptx"), deck);
+    await Bun.write(join(home, "bots", "study", "Broken.pptx"), "No presentation here.");
+    const base = `http://127.0.0.1:${port}/api/bots/study`;
+    const [preview, thumb] = await Promise.all([
+      fetch(`${base}/preview/Slides.pptx`),
+      fetch(`${base}/thumb/Slides.pptx`),
+    ]);
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(preview.headers.get("content-security-policy")).toStartWith("sandbox ");
+    const html = await preview.text();
+    expect(html).toContain("Files in chat");
+    expect(html).toContain('src="data:image/jpeg;base64,');
+    expect(html).not.toContain('src="Attachment');
+    expect(html).toContain('content="width=device-width, initial-scale=1"');
+    expect(await (await fetch(`${base}/preview/Slides.pptx`)).text()).toBe(html);
+    expect(thumb.status).toBe(200);
+    expect(thumb.headers.get("content-type")).toBe("image/png");
+    expect(thumb.headers.get("cache-control")).toBe("private, max-age=300");
+    const png = await thumb.bytes();
+    expect(png.slice(0, 8)).toEqual(Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10));
+    expect(new DataView(png.buffer, png.byteOffset, png.byteLength).getUint32(16)).toBe(640);
+
+    const link = await fetch(`${base}/file-link`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-chitti": "1" },
+      body: JSON.stringify({ path: "Slides.pptx", view: "preview" }),
+    });
+    expect(link.status).toBe(200);
+    const { url } = (await link.json()) as { url: string };
+    const previewLink = new URL(url, `http://127.0.0.1:${port}`);
+    expect(await (await fetch(previewLink)).text()).toBe(html);
+    expect((await fetch(new URL("Other.pptx", previewLink))).status).toBe(404);
+
+    const invalid = await fetch(`${base}/preview/Broken.pptx`);
+    expect(invalid.status).toBe(422);
+    expect(invalid.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(await invalid.text()).toBe("Quick Look couldn't make a preview for this file.");
+  },
+  45_000,
+  bunTest.if(Bun.which("qlmanage") !== null),
+);
 
 test("a photo the Android app attaches is saved in the bot's folder", async () => {
   const { port } = boot();
