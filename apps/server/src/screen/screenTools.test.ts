@@ -32,6 +32,8 @@ function fixture(probeDelayMs = 0) {
   const actions: string[] = [];
   let target = "original";
   let page = "about:blank";
+  let errorPage = false;
+  let reloadShowsErrorPage = false;
   let crashed = false;
   let frozen = false;
   let gateway: ReturnType<typeof createToolGateway>;
@@ -66,7 +68,12 @@ function fixture(probeDelayMs = 0) {
             return;
           }
           if (probeDelayMs > 0) await Bun.sleep(probeDelayMs);
-          result = { result: { value: true } };
+          const location = { href: errorPage ? "chrome-error://chromewebdata/" : page };
+          const value = new Function("document", "location", `return (${params.expression})`)(
+            { isConnected: true },
+            location,
+          );
+          result = { result: { type: typeof value, value } };
         }
         if (method === "Page.reload") {
           actions.push("reload");
@@ -75,6 +82,7 @@ function fixture(probeDelayMs = 0) {
             return;
           }
           frozen = false;
+          errorPage = reloadShowsErrorPage;
         }
         if (method === "Target.closeTarget") {
           actions.push(`close ${params.targetId}`);
@@ -85,6 +93,7 @@ function fixture(probeDelayMs = 0) {
           actions.push(`open ${params.url}`);
           target = "replacement";
           crashed = false;
+          errorPage = false;
           result = { targetId: target };
         }
         ws.send(JSON.stringify({ id, result }));
@@ -234,6 +243,13 @@ function fixture(probeDelayMs = 0) {
     closeTab: () => {
       target = "";
     },
+    showErrorPage: (url: string) => {
+      page = url;
+      errorPage = true;
+    },
+    reloadOntoErrorPage: () => {
+      reloadShowsErrorPage = true;
+    },
     events: () => log.state().activity.map(({ tool, outcome }) => [tool, outcome]),
     card: () => log.state().bots.school?.items.findLast((item) => item.kind === "card"),
     close() {
@@ -366,6 +382,65 @@ test("a frozen tab with a pending POST keeps its page and asks for Take over", a
     f.close();
   }
 }, 10_000);
+
+test("a tab showing Chrome's error page answers, so the browser is not called frozen", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.showErrorPage("file:///Users/dabot/Downloads/Greenhollow%20-%20CSC%20281%20Final%20Presentation.pptx");
+    expect(await (await f.guard()).json()).toEqual({ ok: true });
+    expect(f.actions).toEqual([]);
+    expect(f.events()).toEqual([]);
+    expect(f.card()).toBeUndefined();
+  } finally {
+    f.close();
+  }
+});
+
+test("a blocked card closes when the frozen tab comes back on Chrome's error page", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.navigate("GET");
+    f.navigate("POST");
+    f.freeze();
+    expect(((await (await f.guard()).json()) as { error: string }).error).toContain("form submission in progress");
+    const card = f.card()!;
+
+    f.unfreeze();
+    f.showErrorPage("https://moodle.fixture.test/mod/assign/view.php?id=1");
+    expect(await (await f.guard()).json()).toEqual({
+      error: "Chrome is answering again. Look at the page before acting.",
+    });
+    expect(f.log.state().cards[card.id]?.status).toBe("withdrawn");
+    expect((await f.guard()).ok).toBe(true);
+    expect(f.actions).toEqual([]);
+  } finally {
+    f.close();
+  }
+}, 15_000);
+
+test("a reload that lands on Chrome's error page does not count as recovered", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.navigate("GET");
+    f.freeze();
+    f.reloadOntoErrorPage();
+    expect(await (await f.guard()).json()).toEqual({
+      error: "Chitti reopened the tab. Look at the page again before acting.",
+    });
+    expect(f.actions).toEqual(["reload", "close original", "open http://fixture.test/page"]);
+    expect(f.events()).toEqual([
+      ["Reattaching Chrome", "failed"],
+      ["Reloading the tab", "failed"],
+      ["Reopening the tab", "allowed"],
+    ]);
+    expect(f.card()).toBeUndefined();
+  } finally {
+    f.close();
+  }
+}, 15_000);
 
 test("a tab still loading after a sign-in form is waited for, not declared frozen", async () => {
   const f = fixture();

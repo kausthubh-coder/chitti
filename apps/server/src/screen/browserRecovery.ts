@@ -4,6 +4,7 @@ import type { ChittiChrome, Target } from "../logins/chittiChrome.ts";
 
 const CDP_STEP_MS = 3000;
 const LOADING_GRACE_MS = 20_000;
+const CHROME_ERROR_PAGE = "chrome-error://chromewebdata/";
 
 type Tab = {
   target: Target;
@@ -81,13 +82,19 @@ export function createBrowserRecovery(log: EventLog) {
 
   async function probe(tab: Tab, signal: AbortSignal) {
     if (tab.crashed || tab.closed) throw new Error("Chrome detached from the tab");
-    const reply = await tab.cdp.send<{ result?: { value?: boolean } }>(
+    const reply = await tab.cdp.send<{ result?: { value?: string } }>(
       "Runtime.evaluate",
-      { expression: "document.isConnected && location.href !== 'chrome-error://chromewebdata/'", returnByValue: true },
+      { expression: "document.isConnected ? location.href : ''", returnByValue: true },
       undefined,
       signal,
     );
-    if (tab.crashed || reply.result?.value !== true) throw new Error("Chrome did not return a live page");
+    const href = reply.result?.value;
+    if (tab.crashed || !href) throw new Error("Chrome did not return a live page");
+    return href;
+  }
+
+  async function probeRestored(tab: Tab, signal: AbortSignal) {
+    if ((await probe(tab, signal)) === CHROME_ERROR_PAGE) throw new Error("Chrome showed its error page");
   }
 
   function stopsLoading(tab: Tab, signal: AbortSignal) {
@@ -210,7 +217,7 @@ export function createBrowserRecovery(log: EventLog) {
           reattached.wrote ||= failedTab.wrote;
           reattached.document ??= failedTab.document;
         }
-        await probe(reattached, stepSignal);
+        await probeRestored(reattached, stepSignal);
       });
       if (reconnected) {
         replace(reattached!);
@@ -245,7 +252,7 @@ export function createBrowserRecovery(log: EventLog) {
             undefined,
             stepSignal,
           );
-          await probe(reattached, stepSignal);
+          await probeRestored(reattached, stepSignal);
         })
       ) {
         replace(reattached!);
@@ -278,7 +285,7 @@ export function createBrowserRecovery(log: EventLog) {
             if (!reopened) throw new Error("Chrome did not reopen the tab");
             const restored = await attach(reopened, stepSignal);
             try {
-              await probe(restored, stepSignal);
+              await probeRestored(restored, stepSignal);
               assertLease();
               replace(restored);
             } catch (error) {
