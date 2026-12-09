@@ -1476,7 +1476,7 @@ test(
     expect(html).toContain("Files in chat");
     expect(html).toContain('src="data:image/jpeg;base64,');
     expect(html).not.toContain('src="Attachment');
-    expect(html).toContain('content="width=device-width, initial-scale=1"');
+    expect(html).toContain('content="width=736"');
     expect(await (await fetch(`${base}/preview/Slides.pptx`)).text()).toBe(html);
     expect(thumb.status).toBe(200);
     expect(thumb.headers.get("content-type")).toBe("image/png");
