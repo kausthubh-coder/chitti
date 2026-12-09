@@ -38,9 +38,8 @@ export function createScreenTools(
     chrome: ChittiChrome,
     permit: ReturnType<Leases["holdScreen"]>,
     stuck: { reason: string; targetId?: string; answered: AbortController },
-    targetId?: string,
   ) {
-    if (stuck.targetId !== targetId || !(await recovery.responds(botId, chrome, permit.signal, targetId)))
+    if (!(await recovery.responds(botId, chrome, permit.signal, stuck.targetId)))
       return { status: "blocked" as const, reason: stuck.reason };
     if (blocked.get(botId) === stuck) blocked.delete(botId);
     stuck.answered.abort();
@@ -59,7 +58,7 @@ export function createScreenTools(
     const stuck = blocked.get(botId);
     const check = (
       stuck
-        ? recheck(botId, chrome, permit, stuck, targetId)
+        ? recheck(botId, chrome, permit, stuck)
         : recovery.check(botId, chrome, permit.signal, permit.check, targetId).then((health) => {
             if (health.status === "blocked") reportBlocked(botId, health.reason!, targetId);
             return health;

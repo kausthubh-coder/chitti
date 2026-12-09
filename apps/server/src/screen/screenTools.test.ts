@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_ORIGIN, type Command } from "@chitti/core/protocol";
+import { browserResource, CHAT_ORIGIN, type Command } from "@chitti/core/protocol";
 import type { ServerWebSocket } from "bun";
 import { createCards } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
@@ -147,6 +147,15 @@ function fixture(probeDelayMs = 0) {
     return JSON.parse(out).result;
   }
 
+  async function checkTab(targetId: string) {
+    const permit = leases.holdScreen(browserResource("school"), "school", new AbortController().signal);
+    try {
+      return await screen.browserHealth("school", chrome, permit, targetId);
+    } finally {
+      permit.close();
+    }
+  }
+
   function navigate(method: "GET" | "POST") {
     page = "http://fixture.test/page";
     for (const socket of sockets) {
@@ -170,6 +179,7 @@ function fixture(probeDelayMs = 0) {
     command,
     log,
     guard,
+    checkTab,
     tool,
     navigate,
     actions,
@@ -186,6 +196,9 @@ function fixture(probeDelayMs = 0) {
     },
     unfreeze: () => {
       frozen = false;
+    },
+    closeTab: () => {
+      target = "";
     },
     events: () => log.state().activity.map(({ tool, outcome }) => [tool, outcome]),
     card: () => log.state().bots.school?.items.findLast((item) => item.kind === "card"),
@@ -349,6 +362,52 @@ test("a blocked tab is checked again on every call and its card closes once Chro
     expect((await f.guard()).ok).toBe(true);
     expect(f.actions).toEqual([]);
     expect(f.events()).toEqual([["Reattaching Chrome", "failed"]]);
+  } finally {
+    f.close();
+  }
+}, 15_000);
+
+test("a tab blocked during sign-in is checked again when the bot next asks for the browser", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.navigate("GET");
+    f.navigate("POST");
+    f.freeze();
+    const blocked = await f.checkTab("original");
+    expect(blocked.status).toBe("blocked");
+    const card = f.card()!;
+    expect(f.log.state().cards[card.id]?.status).toBe("open");
+
+    f.unfreeze();
+    expect(await (await f.guard()).json()).toEqual({
+      error: "Chrome is answering again. Look at the page before acting.",
+    });
+    expect(f.log.state().cards[card.id]?.status).toBe("withdrawn");
+    expect((await f.guard()).ok).toBe(true);
+    expect(f.actions).toEqual([]);
+  } finally {
+    f.close();
+  }
+}, 15_000);
+
+test("a block on a tab Chrome no longer lists lifts on the next call", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.navigate("GET");
+    f.navigate("POST");
+    f.freeze();
+    expect((await f.checkTab("original")).status).toBe("blocked");
+    const card = f.card()!;
+
+    f.closeTab();
+    expect(await (await f.guard()).json()).toEqual({
+      error: "Chrome is answering again. Look at the page before acting.",
+    });
+    expect(f.log.state().cards[card.id]?.status).toBe("withdrawn");
+    expect((await f.guard()).ok).toBe(true);
+    expect(f.actions).toEqual([]);
   } finally {
     f.close();
   }
