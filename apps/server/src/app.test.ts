@@ -1505,6 +1505,70 @@ test(
   bunTest.if(Bun.which("qlmanage") !== null),
 );
 
+test(
+  "code reads as text, and photos, documents, fonts and archives browsers can't open get a preview",
+  async () => {
+    const { home, port } = boot();
+    expect(
+      await dispatchOverHttp(port, { type: "bot.create", id: "study", about: "Exam prep.", apps: [] }),
+    ).toMatchObject({ ok: true });
+    const dir = join(home, "bots", "study");
+    const icon = new URL("../../web/public/icons/favicon-32.png", import.meta.url).pathname;
+    expect(
+      Bun.spawnSync(["/usr/bin/sips", "-s", "format", "tiff", icon, "--out", join(dir, "scan.tiff")]).exitCode,
+    ).toBe(0);
+    await Bun.write(join(dir, "deploy.py"), "print('<b>hi</b>')\n");
+    await Bun.write(join(dir, "letter.rtf"), "{\\rtf1\\ansi Dear <Professor> Lee}");
+    await Bun.write(join(dir, "Arial.ttf"), Bun.file("/System/Library/Fonts/Supplemental/Arial.ttf"));
+    await Bun.write(join(dir, "deck.zip"), Bun.file(new URL("./pages/fixtures/preview.pptx", import.meta.url)));
+    const base = `http://127.0.0.1:${port}/api/bots/study`;
+
+    const code = await fetch(`${base}/page/deploy.py`);
+    expect(code.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(code.headers.get("content-disposition")).toBe("inline");
+    expect(code.headers.get("content-security-policy")).toStartWith("sandbox ");
+    expect(await code.text()).toBe("print('<b>hi</b>')\n");
+    expect(await (await fetch(`${base}/file-info/deploy.py`)).json()).toMatchObject({ preview: false, thumb: false });
+
+    expect(await (await fetch(`${base}/file-info/scan.tiff`)).json()).toMatchObject({ preview: true, thumb: true });
+    const photo = await fetch(`${base}/preview/scan.tiff`);
+    expect(photo.status).toBe(200);
+    expect(photo.headers.get("content-type")).toBe("image/png");
+    expect(photo.headers.get("content-security-policy")).toBeNull();
+    const png = await photo.bytes();
+    expect(png.slice(0, 8)).toEqual(Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10));
+    expect(new DataView(png.buffer, png.byteOffset, png.byteLength).getUint32(16)).toBe(32);
+    expect((await fetch(`${base}/page/scan.tiff`)).headers.get("content-disposition")).toStartWith("attachment;");
+    expect(
+      Bun.spawnSync(["/usr/bin/sips", "-s", "format", "heic", icon, "--out", join(dir, "IMG_0042.HEIC")]).exitCode,
+    ).toBe(0);
+    const heic = await fetch(`${base}/preview/IMG_0042.HEIC`);
+    expect(heic.headers.get("content-type")).toBe("image/jpeg");
+    expect((await heic.bytes()).slice(0, 3)).toEqual(Uint8Array.of(0xff, 0xd8, 0xff));
+
+    const letter = await fetch(`${base}/preview/letter.rtf`);
+    expect(letter.status).toBe(200);
+    expect(letter.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(letter.headers.get("content-security-policy")).toStartWith("sandbox ");
+    expect(await letter.text()).toContain("Dear &lt;Professor&gt; Lee");
+
+    const font = await fetch(`${base}/preview/Arial.ttf`);
+    expect(font.status).toBe(200);
+    const sample = await font.text();
+    expect(sample).toContain("src: url(data:font/ttf;base64,");
+    expect(sample).toContain("The quick brown fox jumps over the lazy dog");
+
+    const archive = await fetch(`${base}/preview/deck.zip`);
+    expect(archive.status).toBe(200);
+    const listing = await archive.text();
+    expect(listing).toContain("files in deck.zip");
+    expect(listing).toContain("<td>ppt/presentation.xml</td>");
+    expect(await (await fetch(`${base}/file-info/deck.zip`)).json()).toMatchObject({ preview: true, thumb: false });
+  },
+  45_000,
+  bunTest.if(Bun.which("qlmanage") !== null),
+);
+
 test("a photo the Android app attaches is saved in the bot's folder", async () => {
   const { port } = boot();
   const a = await client(port);

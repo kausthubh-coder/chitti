@@ -20,6 +20,7 @@ import {
   type LucideIcon,
   Play,
   Presentation,
+  Type,
 } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
@@ -38,6 +39,7 @@ export const KIND_ICON: Record<FileKind, LucideIcon> = {
   doc: FileText,
   sheet: FileSpreadsheet,
   text: FileText,
+  font: Type,
   archive: FileArchive,
 };
 
@@ -105,7 +107,7 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
         style={({ pressed }) => ({ borderRadius: 18, overflow: "hidden", opacity: pressed ? 0.85 : 1 })}
       >
         <ChittiImage
-          path={type.kind === "image" ? fileUrl(botId, path) : thumbUrl(botId, path)}
+          path={type.kind === "image" && !type.convert ? fileUrl(botId, path) : thumbUrl(botId, path)}
           resizeMode="cover"
           style={{ width: 240, height: type.kind === "video" ? 135 : 180, backgroundColor: c.bubble }}
         />
@@ -156,7 +158,7 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
         ) : null}
       </Pressable>
     );
-  const showThumb = thumbnailed(type.kind) && !thumbFailed;
+  const showThumb = thumbnailed(type) && !thumbFailed;
   return (
     <Pressable
       onPress={open}

@@ -461,7 +461,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>A file link on its own line appears as a card with Open, Preview when available, and Download.</li>
 <li>Chitti serves supported files from the bot folder and checks the same path and <code>OPENS</code> rules for originals, previews, thumbnails, and metadata.</li>
 <li>Downloads keep the file name, and video and audio players can request byte ranges to seek.</li>
-<li>Quick Look makes document previews and thumbnails on the Mac. Chitti caches them under its data folder.</li>
+<li>Previews are made on the Mac: Quick Look for Office and iWork files and thumbnails, <code>textutil</code> when Quick Look can't read a document (RTF, OpenDocument), <code>sips</code> for photos browsers can't draw (HEIC as JPEG, TIFF and PSD as PNG), <code>bsdtar</code> for the list of files in an archive, and a sample page for fonts. Code and text files open as plain text. Chitti caches previews under its data folder.</li>
 <li>Android can open a 15-minute link without sending device headers from the viewer. A file link covers its folder, and a preview link covers one preview.</li>
 </ul>
 <p class="change"><b>Change it:</b> <code>apps/server/src/pages/</code> and <code>packages/core/src/files.logic.ts</code>.</p>

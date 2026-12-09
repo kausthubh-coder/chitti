@@ -14,12 +14,43 @@ test("a file's type comes from its extension, case-insensitively", () => {
   expect(fileType("secrets.env")).toBeNull();
 });
 
+const typeOf = (path: string) => {
+  const type = fileType(path);
+  if (!type) throw new Error(`no type for ${path}`);
+  return type;
+};
+
 test("office files get a converted preview, videos and pdfs only a thumbnail", () => {
-  expect(previewable("slides")).toBe(true);
-  expect(previewable("pdf")).toBe(false);
-  expect(thumbnailed("pdf")).toBe(true);
-  expect(thumbnailed("video")).toBe(true);
-  expect(thumbnailed("image")).toBe(false);
+  expect(previewable(typeOf("deck.pptx"))).toBe(true);
+  expect(previewable(typeOf("report.pdf"))).toBe(false);
+  expect(thumbnailed(typeOf("report.pdf"))).toBe(true);
+  expect(thumbnailed(typeOf("clip.mp4"))).toBe(true);
+  expect(thumbnailed(typeOf("shot.png"))).toBe(false);
+});
+
+test("code, photos browsers can't draw, fonts and archives all open in the viewer", () => {
+  expect(fileType("bots/infra/deploy.py")).toEqual({
+    kind: "text",
+    mime: "text/plain; charset=utf-8",
+    label: "Python",
+  });
+  expect(fileType("specs/Handoff.tla")?.label).toBe("TLA+");
+  expect(fileType("src/App.tsx")?.kind).toBe("text");
+  expect(fileType("photos/IMG_0042.HEIC")).toEqual({
+    kind: "image",
+    mime: "image/heic",
+    label: "HEIC photo",
+    convert: true,
+  });
+  expect(previewable(typeOf("IMG_0042.heic"))).toBe(true);
+  expect(thumbnailed(typeOf("IMG_0042.heic"))).toBe(true);
+  expect(previewable(typeOf("Inter.woff2"))).toBe(true);
+  expect(thumbnailed(typeOf("Inter.ttf"))).toBe(true);
+  expect(previewable(typeOf("letter.odt"))).toBe(true);
+  expect(previewable(typeOf("backup.tar.gz"))).toBe(true);
+  expect(thumbnailed(typeOf("backup.7z"))).toBe(false);
+  expect(fileType("song.flac")?.kind).toBe("audio");
+  expect(fileType("setup.exe")).toBeNull();
 });
 
 test("sizes read the way Finder shows them", () => {

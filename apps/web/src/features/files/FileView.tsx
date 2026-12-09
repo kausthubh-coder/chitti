@@ -90,7 +90,7 @@ function Body({ botId, path, missing }: { botId: string; path: string; missing: 
               onClick={() => setFull((v) => !v)}
               aria-label={full ? "Fit to screen" : "Actual size"}
             >
-              <img src={src} alt={fileName(path)} />
+              <img src={type.convert ? previewUrl(botId, path) : src} alt={fileName(path)} />
             </button>
           </div>
         </div>
@@ -130,9 +130,13 @@ function Body({ botId, path, missing }: { botId: string; path: string; missing: 
     case "slides":
     case "doc":
     case "sheet":
+    case "font":
+    case "archive":
       return (
         <div className="pvbody">
-          {loaded ? null : <p className="loading">Making a preview…</p>}
+          {loaded ? null : (
+            <p className="loading">{type.kind === "archive" ? "Reading the archive…" : "Making a preview…"}</p>
+          )}
           <iframe
             className="pvframe"
             src={previewUrl(botId, path)}
@@ -144,8 +148,6 @@ function Body({ botId, path, missing }: { botId: string; path: string; missing: 
       );
     case "text":
       return <TextFile src={src} markdown={/\.md$/i.test(path)} />;
-    case "archive":
-      return <Solo botId={botId} path={path} note="Download it to open it on your computer." />;
   }
 }
 
