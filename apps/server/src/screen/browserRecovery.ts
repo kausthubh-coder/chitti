@@ -253,8 +253,39 @@ export function createBrowserRecovery(log: EventLog) {
     }
   }
 
+  async function responds(botId: string, chrome: ChittiChrome, signal: AbortSignal, targetId?: string) {
+    const tabs = connections.get(botId) ?? new Map<string, Tab>();
+    connections.set(botId, tabs);
+    const stepSignal = AbortSignal.any([signal, AbortSignal.timeout(CDP_STEP_MS)]);
+    try {
+      const pages = await chrome.targets(stepSignal);
+      const target = targetId
+        ? pages.find((page) => page.id === targetId)
+        : (pages.find((page) => tabs.get(page.id)?.crashed) ?? pages[0]);
+      if (!target) return !targetId;
+      const fresh = await attach(target, stepSignal);
+      try {
+        await probe(fresh, stepSignal);
+      } catch (error) {
+        fresh.cdp.close();
+        throw error;
+      }
+      const old = tabs.get(target.id);
+      if (old) {
+        fresh.wrote ||= old.wrote;
+        fresh.document ??= old.document;
+        old.cdp.close();
+      }
+      tabs.set(target.id, fresh);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   return {
     check,
+    responds,
     close() {
       for (const tabs of connections.values()) for (const tab of tabs.values()) tab.cdp.close();
       connections.clear();

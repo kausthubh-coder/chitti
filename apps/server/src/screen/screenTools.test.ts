@@ -184,6 +184,9 @@ function fixture(probeDelayMs = 0) {
     freeze: () => {
       frozen = true;
     },
+    unfreeze: () => {
+      frozen = false;
+    },
     events: () => log.state().activity.map(({ tool, outcome }) => [tool, outcome]),
     card: () => log.state().bots.school?.items.findLast((item) => item.kind === "card"),
     close() {
@@ -316,6 +319,40 @@ test("a frozen tab with a pending POST keeps its page and asks for Take over", a
     f.close();
   }
 }, 10_000);
+
+test("a blocked tab is checked again on every call and its card closes once Chrome answers", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.navigate("GET");
+    f.navigate("POST");
+    f.freeze();
+    const { error } = (await (await f.guard()).json()) as { error: string };
+    expect(error).toContain("form submission in progress");
+    const card = f.card()!;
+    expect(f.log.state().cards[card.id]?.status).toBe("open");
+
+    expect(await (await f.guard()).json()).toEqual({ error });
+    expect(f.actions).toEqual([]);
+    expect(f.events()).toEqual([["Reattaching Chrome", "failed"]]);
+    expect(f.log.state().cards[card.id]?.status).toBe("open");
+    expect(f.log.state().bots.school?.items.filter((item) => item.kind === "card")).toHaveLength(1);
+
+    f.unfreeze();
+    expect(await (await f.guard()).json()).toEqual({
+      error: "Chrome is answering again. Look at the page before acting.",
+    });
+    expect(f.log.state().cards[card.id]).toMatchObject({
+      status: "withdrawn",
+      close: { status: "withdrawn", why: "cut-off", by: "chitti" },
+    });
+    expect((await f.guard()).ok).toBe(true);
+    expect(f.actions).toEqual([]);
+    expect(f.events()).toEqual([["Reattaching Chrome", "failed"]]);
+  } finally {
+    f.close();
+  }
+}, 15_000);
 
 test("Codex can discover the tool list without sending server/discover into the backend handshake", async () => {
   const backend = `

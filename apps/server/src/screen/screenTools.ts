@@ -16,15 +16,36 @@ export function createScreenTools(
   chromeFor: (botId: string) => Promise<ChittiChrome>,
 ) {
   const recovery = createBrowserRecovery(log);
-  const blocked = new Map<string, string>();
+  const blocked = new Map<string, { reason: string; targetId?: string; answered: AbortController }>();
   const checks = new Map<string, ReturnType<typeof recovery.check>>();
-  const reportBlocked = (botId: string, reason: string) => {
+  const reportBlocked = (botId: string, reason: string, targetId?: string) => {
     if (blocked.has(botId)) return;
-    blocked.set(botId, reason);
+    const answered = new AbortController();
+    blocked.set(botId, { reason, targetId, answered });
     void cards
-      .ask(botId, { type: "blocked", reason, screen: "tab", target: null }, cards.approvalSignal(botId))
-      .finally(() => blocked.delete(botId));
+      .ask(
+        botId,
+        { type: "blocked", reason, screen: "tab", target: null },
+        AbortSignal.any([cards.approvalSignal(botId), answered.signal]),
+      )
+      .finally(() => {
+        if (blocked.get(botId)?.answered === answered) blocked.delete(botId);
+      });
   };
+
+  async function recheck(
+    botId: string,
+    chrome: ChittiChrome,
+    permit: ReturnType<Leases["holdScreen"]>,
+    stuck: { reason: string; targetId?: string; answered: AbortController },
+    targetId?: string,
+  ) {
+    if (stuck.targetId !== targetId || !(await recovery.responds(botId, chrome, permit.signal, targetId)))
+      return { status: "blocked" as const, reason: stuck.reason };
+    if (blocked.get(botId) === stuck) blocked.delete(botId);
+    stuck.answered.abort();
+    return { status: "recovered" as const, reason: "Chrome is answering again. Look at the page before acting." };
+  }
 
   async function browserHealth(
     botId: string,
@@ -32,18 +53,18 @@ export function createScreenTools(
     permit: ReturnType<Leases["holdScreen"]>,
     targetId?: string,
   ) {
-    const reason = blocked.get(botId);
-    if (reason) return { status: "blocked" as const, reason };
     const key = `${botId}:${targetId ?? ""}`;
     const pending = checks.get(key);
     if (pending) return pending;
-    const check = recovery
-      .check(botId, chrome, permit.signal, permit.check, targetId)
-      .then((health) => {
-        if (health.status === "blocked") reportBlocked(botId, health.reason!);
-        return health;
-      })
-      .finally(() => checks.delete(key));
+    const stuck = blocked.get(botId);
+    const check = (
+      stuck
+        ? recheck(botId, chrome, permit, stuck, targetId)
+        : recovery.check(botId, chrome, permit.signal, permit.check, targetId).then((health) => {
+            if (health.status === "blocked") reportBlocked(botId, health.reason!, targetId);
+            return health;
+          })
+    ).finally(() => checks.delete(key));
     checks.set(key, check);
     return check;
   }

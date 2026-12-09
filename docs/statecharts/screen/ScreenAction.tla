@@ -1,8 +1,8 @@
 ---- MODULE ScreenAction ----
 EXTENDS Naturals
 
-VARIABLES holder, permit, afterWrite, phase, acted, navigated, approvalOrigin
-vars == <<holder, permit, afterWrite, phase, acted, navigated, approvalOrigin>>
+VARIABLES holder, permit, afterWrite, phase, acted, navigated, approvalOrigin, answers
+vars == <<holder, permit, afterWrite, phase, acted, navigated, approvalOrigin, answers>>
 
 Init ==
   /\ holder \in {"free", "other"}
@@ -12,6 +12,7 @@ Init ==
   /\ acted = FALSE
   /\ navigated = FALSE
   /\ approvalOrigin = "none"
+  /\ answers = FALSE
 
 Acquire ==
   /\ holder = "free"
@@ -90,14 +91,29 @@ ApprovedDispatch(origin) ==
   /\ acted' = TRUE /\ approvalOrigin' = origin
   /\ UNCHANGED <<holder, permit, afterWrite, phase, navigated>>
 
-Next == Acquire \/ TakeOver \/ GiveBack \/ Release \/ Dispatch \/ ObserveWrite \/ DetectFailure \/ Reattach \/ Reload \/ Reopen
+ChromeAnswersAgain ==
+  /\ ~answers
+  /\ answers' = TRUE
+  /\ UNCHANGED <<holder, permit, afterWrite, phase, acted, navigated, approvalOrigin>>
+
+Recheck ==
+  /\ CanAct
+  /\ phase = "blocked"
+  /\ answers
+  /\ phase' = "recovered"
+  /\ UNCHANGED <<holder, permit, afterWrite, acted, navigated, approvalOrigin, answers>>
+
+Steps == Acquire \/ TakeOver \/ GiveBack \/ Release \/ Dispatch \/ ObserveWrite \/ DetectFailure \/ Reattach \/ Reload \/ Reopen
         \/ (\E origin \in {"approvedSite", "otherSite"} : ApprovedDispatch(origin))
 
-Spec == Init /\ [][Next]_vars
+Next == (Steps /\ UNCHANGED answers) \/ ChromeAnswersAgain \/ Recheck
+
+Spec == Init /\ [][Next]_vars /\ WF_vars(Next) /\ SF_vars(Recheck)
 BotInputRequiresLease == acted => CanAct
 RecoveryRequiresLease == navigated => CanAct
 NoNavigationAfterWrite == afterWrite => ~navigated
 TakeOverRevokesPermit == holder = "you" => ~permit
+BlockedEndsWhenChromeAnswers == []<>CanAct => ((phase = "blocked" /\ answers) ~> phase # "blocked")
 
 ApprovedInputRequiresLeaseAndOrigin == approvalOrigin # "none" => (CanAct /\ approvalOrigin = "approvedSite")
 
