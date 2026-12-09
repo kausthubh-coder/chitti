@@ -259,6 +259,21 @@ export function handoffLine(h: NoteHandoff, name: string): { lead: string; tail:
 export const andList = (list: readonly string[]) =>
   list.length <= 1 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
 
+export function watchTileShows(s: BotState, item: ChatItem): boolean {
+  if (!s.turn || item.at < s.turn.startedAt) return false;
+  if (item.kind !== "card" || item.card.type !== "watch") return true;
+  const screen = item.card.screen;
+  const since = s.turn.startedAt;
+  return !s.items.some(
+    (other) =>
+      other.kind === "card" &&
+      other.card.type === "blocked" &&
+      other.card.screen === screen &&
+      !other.answer &&
+      other.at >= since,
+  );
+}
+
 export function activity(s: BotState, typing: boolean): string | null {
   if (s.meeting?.status === "live") return "In meeting";
   if (s.bot.paused) return "paused";

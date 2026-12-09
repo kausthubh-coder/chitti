@@ -9,6 +9,7 @@ import {
   receipt,
   stepsLine,
   type Talk,
+  watchTileShows,
 } from "@chitti/core/chat.logic";
 import type { BotState, ChatItem, Live, NoteHandoff } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
@@ -193,7 +194,7 @@ function ChatItems({
           onReply={() => onReply(item.id)}
         />
       ) : (
-        <Item key={item.id} item={item} working={Boolean(s.turn && item.at >= s.turn.startedAt)} />
+        <Item key={item.id} item={item} working={watchTileShows(s, item)} />
       ),
     );
     above = item.id;
