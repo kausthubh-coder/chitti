@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_ORIGIN, type Command } from "@chitti/core/protocol";
+import { browserResource, CHAT_ORIGIN, type Command } from "@chitti/core/protocol";
 import type { ServerWebSocket } from "bun";
 import { createCards } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
@@ -147,6 +147,15 @@ function fixture(probeDelayMs = 0) {
     return JSON.parse(out).result;
   }
 
+  async function checkTab(targetId: string) {
+    const permit = leases.holdScreen(browserResource("school"), "school", new AbortController().signal);
+    try {
+      return await screen.browserHealth("school", chrome, permit, targetId);
+    } finally {
+      permit.close();
+    }
+  }
+
   function navigate(method: "GET" | "POST") {
     page = "http://fixture.test/page";
     for (const socket of sockets) {
@@ -166,12 +175,47 @@ function fixture(probeDelayMs = 0) {
     }
   }
 
+  function submitSignIn() {
+    frozen = true;
+    for (const socket of sockets) {
+      socket.send(JSON.stringify({ method: "Page.frameStartedLoading", params: { frameId: target } }));
+      socket.send(
+        JSON.stringify({
+          method: "Network.requestWillBeSent",
+          params: {
+            type: "Document",
+            frameId: target,
+            loaderId: "sign-in",
+            request: { method: "POST", url: "https://shib.fixture.test/idp/profile/SAML2/Redirect/SSO" },
+          },
+        }),
+      );
+    }
+  }
+
+  function finishSignIn() {
+    page = "https://moodle.fixture.test/my/";
+    frozen = false;
+    for (const socket of sockets) {
+      socket.send(
+        JSON.stringify({
+          method: "Page.frameNavigated",
+          params: { frame: { id: target, loaderId: "moodle", url: page } },
+        }),
+      );
+      socket.send(JSON.stringify({ method: "Page.frameStoppedLoading", params: { frameId: target } }));
+    }
+  }
+
   return {
     command,
     log,
     guard,
+    checkTab,
     tool,
     navigate,
+    submitSignIn,
+    finishSignIn,
     actions,
     acting: () => acting,
     hangConnection: () => {
@@ -186,6 +230,9 @@ function fixture(probeDelayMs = 0) {
     },
     unfreeze: () => {
       frozen = false;
+    },
+    closeTab: () => {
+      target = "";
     },
     events: () => log.state().activity.map(({ tool, outcome }) => [tool, outcome]),
     card: () => log.state().bots.school?.items.findLast((item) => item.kind === "card"),
@@ -320,6 +367,23 @@ test("a frozen tab with a pending POST keeps its page and asks for Take over", a
   }
 }, 10_000);
 
+test("a tab still loading after a sign-in form is waited for, not declared frozen", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.submitSignIn();
+    const guarded = f.guard();
+    await Bun.sleep(4000);
+    f.finishSignIn();
+    expect(await (await guarded).json()).toEqual({ ok: true });
+    expect(f.actions).toEqual([]);
+    expect(f.events()).toEqual([]);
+    expect(f.card()).toBeUndefined();
+  } finally {
+    f.close();
+  }
+}, 15_000);
+
 test("a blocked tab is checked again on every call and its card closes once Chrome answers", async () => {
   const f = fixture();
   try {
@@ -349,6 +413,52 @@ test("a blocked tab is checked again on every call and its card closes once Chro
     expect((await f.guard()).ok).toBe(true);
     expect(f.actions).toEqual([]);
     expect(f.events()).toEqual([["Reattaching Chrome", "failed"]]);
+  } finally {
+    f.close();
+  }
+}, 15_000);
+
+test("a tab blocked during sign-in is checked again when the bot next asks for the browser", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.navigate("GET");
+    f.navigate("POST");
+    f.freeze();
+    const blocked = await f.checkTab("original");
+    expect(blocked.status).toBe("blocked");
+    const card = f.card()!;
+    expect(f.log.state().cards[card.id]?.status).toBe("open");
+
+    f.unfreeze();
+    expect(await (await f.guard()).json()).toEqual({
+      error: "Chrome is answering again. Look at the page before acting.",
+    });
+    expect(f.log.state().cards[card.id]?.status).toBe("withdrawn");
+    expect((await f.guard()).ok).toBe(true);
+    expect(f.actions).toEqual([]);
+  } finally {
+    f.close();
+  }
+}, 15_000);
+
+test("a block on a tab Chrome no longer lists lifts on the next call", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.navigate("GET");
+    f.navigate("POST");
+    f.freeze();
+    expect((await f.checkTab("original")).status).toBe("blocked");
+    const card = f.card()!;
+
+    f.closeTab();
+    expect(await (await f.guard()).json()).toEqual({
+      error: "Chrome is answering again. Look at the page before acting.",
+    });
+    expect(f.log.state().cards[card.id]?.status).toBe("withdrawn");
+    expect((await f.guard()).ok).toBe(true);
+    expect(f.actions).toEqual([]);
   } finally {
     f.close();
   }

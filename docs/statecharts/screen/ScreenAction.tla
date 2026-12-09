@@ -1,8 +1,10 @@
 ---- MODULE ScreenAction ----
 EXTENDS Naturals
 
-VARIABLES holder, permit, afterWrite, phase, acted, navigated, approvalOrigin, answers
-vars == <<holder, permit, afterWrite, phase, acted, navigated, approvalOrigin, answers>>
+VARIABLES holder, permit, afterWrite, phase, acted, navigated, approvalOrigin, answers, calls
+vars == <<holder, permit, afterWrite, phase, acted, navigated, approvalOrigin, answers, calls>>
+
+Tabs == {"blockedTab", "otherTab"}
 
 Init ==
   /\ holder \in {"free", "other"}
@@ -13,6 +15,7 @@ Init ==
   /\ navigated = FALSE
   /\ approvalOrigin = "none"
   /\ answers = FALSE
+  /\ calls = 0
 
 Acquire ==
   /\ holder = "free"
@@ -59,7 +62,13 @@ ObserveWrite ==
 DetectFailure ==
   /\ CanAct
   /\ phase = "ready"
-  /\ phase' = "reattach"
+  /\ phase' \in {"loading", "reattach"}
+  /\ UNCHANGED <<holder, permit, afterWrite, acted, navigated, approvalOrigin>>
+
+FinishLoading ==
+  /\ CanAct
+  /\ phase = "loading"
+  /\ phase' \in {"ready", "reattach"}
   /\ UNCHANGED <<holder, permit, afterWrite, acted, navigated, approvalOrigin>>
 
 Reattach ==
@@ -96,19 +105,21 @@ ChromeAnswersAgain ==
   /\ answers' = TRUE
   /\ UNCHANGED <<holder, permit, afterWrite, phase, acted, navigated, approvalOrigin>>
 
-Recheck ==
+Recheck(askedTab) ==
   /\ CanAct
   /\ phase = "blocked"
-  /\ answers
-  /\ phase' = "recovered"
+  /\ calls' = 1 - calls
+  /\ phase' = IF answers THEN "recovered" ELSE "blocked"
   /\ UNCHANGED <<holder, permit, afterWrite, acted, navigated, approvalOrigin, answers>>
 
-Steps == Acquire \/ TakeOver \/ GiveBack \/ Release \/ Dispatch \/ ObserveWrite \/ DetectFailure \/ Reattach \/ Reload \/ Reopen
+AnyRecheck == \E askedTab \in Tabs : Recheck(askedTab)
+
+Steps == Acquire \/ TakeOver \/ GiveBack \/ Release \/ Dispatch \/ ObserveWrite \/ DetectFailure \/ FinishLoading \/ Reattach \/ Reload \/ Reopen
         \/ (\E origin \in {"approvedSite", "otherSite"} : ApprovedDispatch(origin))
 
-Next == (Steps /\ UNCHANGED answers) \/ ChromeAnswersAgain \/ Recheck
+Next == (Steps /\ UNCHANGED <<answers, calls>>) \/ (ChromeAnswersAgain /\ UNCHANGED calls) \/ AnyRecheck
 
-Spec == Init /\ [][Next]_vars /\ WF_vars(Next) /\ SF_vars(Recheck)
+Spec == Init /\ [][Next]_vars /\ WF_vars(Next) /\ SF_vars(AnyRecheck)
 BotInputRequiresLease == acted => CanAct
 RecoveryRequiresLease == navigated => CanAct
 NoNavigationAfterWrite == afterWrite => ~navigated

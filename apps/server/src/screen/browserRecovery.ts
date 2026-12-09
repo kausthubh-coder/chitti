@@ -3,6 +3,7 @@ import { Cdp } from "../logins/cdp.ts";
 import type { ChittiChrome, Target } from "../logins/chittiChrome.ts";
 
 const CDP_STEP_MS = 3000;
+const LOADING_GRACE_MS = 20_000;
 
 type Tab = {
   target: Target;
@@ -11,6 +12,7 @@ type Tab = {
   crashed: boolean;
   wrote: boolean;
   document: { url: string; loaderId: string } | null;
+  loadingSince: number | null;
 };
 
 type Health = { status: "ready" | "recovered" | "blocked"; reason?: string };
@@ -42,7 +44,7 @@ export function createBrowserRecovery(log: EventLog) {
 
   async function attach(target: Target, signal: AbortSignal): Promise<Tab> {
     const cdp = new Cdp(target.webSocketDebuggerUrl, signal);
-    const tab: Tab = { target, cdp, closed: false, crashed: false, wrote: false, document: null };
+    const tab: Tab = { target, cdp, closed: false, crashed: false, wrote: false, document: null, loadingSince: null };
     cdp.on("Inspector.targetCrashed", () => {
       tab.crashed = true;
     });
@@ -54,6 +56,12 @@ export function createBrowserRecovery(log: EventLog) {
       const { method, url } = request as { method: string; url: string };
       if (method !== "GET" && method !== "HEAD") tab.wrote = true;
       if (type === "Document" && method === "GET") navigation = { loaderId, url };
+    });
+    cdp.on("Page.frameStartedLoading", ({ frameId }) => {
+      if (frameId === tab.target.id) tab.loadingSince ??= Date.now();
+    });
+    cdp.on("Page.frameStoppedLoading", ({ frameId }) => {
+      if (frameId === tab.target.id) tab.loadingSince = null;
     });
     cdp.on("Page.frameNavigated", ({ frame }) => {
       const { parentId, loaderId, url } = frame as { parentId?: string; loaderId: string; url: string };
@@ -82,6 +90,29 @@ export function createBrowserRecovery(log: EventLog) {
     if (tab.crashed || reply.result?.value !== true) throw new Error("Chrome did not return a live page");
   }
 
+  function stopsLoading(tab: Tab, signal: AbortSignal) {
+    const until = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(Math.max(0, (tab.loadingSince ?? 0) + LOADING_GRACE_MS - Date.now())),
+    ]);
+    return new Promise<void>((resolve) => {
+      const offs: (() => void)[] = [];
+      const done = () => {
+        for (const off of offs) off();
+        until.removeEventListener("abort", done);
+        resolve();
+      };
+      offs.push(
+        tab.cdp.on("Page.frameStoppedLoading", ({ frameId }) => {
+          if (frameId === tab.target.id) done();
+        }),
+        tab.cdp.on("Inspector.targetCrashed", done),
+        tab.cdp.on("Inspector.detached", done),
+      );
+      until.addEventListener("abort", done, { once: true });
+    });
+  }
+
   async function check(
     botId: string,
     chrome: ChittiChrome,
@@ -98,7 +129,7 @@ export function createBrowserRecovery(log: EventLog) {
     const crashed = pages?.find((page) => tabs.get(page.id)?.crashed);
     const target = targetId
       ? (pages?.find((page) => page.id === targetId) ?? tabs.get(targetId)?.target)
-      : (crashed ?? pages?.[0] ?? tabs.values().next().value?.target);
+      : (crashed ?? pages?.[0] ?? (pages ? undefined : tabs.values().next().value?.target));
     if (pages && !target && !targetId) return { status: "ready" };
     const previous = target && tabs.get(target.id);
     let current = previous;
@@ -132,6 +163,23 @@ export function createBrowserRecovery(log: EventLog) {
       return { status: "ready" };
     } catch {
       assertLease();
+    }
+    const loading = current;
+    while (
+      !signal.aborted &&
+      loading?.loadingSince != null &&
+      !loading.crashed &&
+      !loading.closed &&
+      Date.now() - loading.loadingSince < LOADING_GRACE_MS
+    ) {
+      await stopsLoading(loading, signal);
+      assertLease();
+      try {
+        await probe(loading, bounded());
+        return { status: "ready" };
+      } catch {
+        assertLease();
+      }
     }
     const tried: string[] = [];
     async function attempt(name: string, action: (stepSignal: AbortSignal) => Promise<void>) {
@@ -262,7 +310,7 @@ export function createBrowserRecovery(log: EventLog) {
       const target = targetId
         ? pages.find((page) => page.id === targetId)
         : (pages.find((page) => tabs.get(page.id)?.crashed) ?? pages[0]);
-      if (!target) return !targetId;
+      if (!target) return true;
       const fresh = await attach(target, stepSignal);
       try {
         await probe(fresh, stepSignal);
