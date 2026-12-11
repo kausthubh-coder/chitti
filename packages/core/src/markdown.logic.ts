@@ -151,6 +151,16 @@ function plain(parts: Inline[]): string {
   return parts.map((p) => (p.t === "b" || p.t === "i" || p.t === "s" ? plain(p.c) : p.v)).join("");
 }
 
+export function columnWidths(
+  table: { head: Inline[][]; rows: Inline[][][] },
+  size: { perChar: number; padding: number; min: number; max: number },
+): number[] {
+  return table.head.map((_, column) => {
+    const chars = Math.max(...[table.head, ...table.rows].map((row) => plain(row[column] ?? []).length));
+    return Math.min(size.max, Math.max(size.min, Math.ceil(chars * size.perChar + size.padding)));
+  });
+}
+
 export function plainLine(text: string): string {
   const line = text.split("\n").find((l) => l.trim()) ?? "";
   return plain(inline(line.replace(/^\s*(#{1,6}|>|[-*•]|\d+[.)])\s+/, ""))).trim();

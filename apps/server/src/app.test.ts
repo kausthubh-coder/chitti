@@ -2513,6 +2513,41 @@ function finishesWhenStopped(text: string): Heard {
   };
 }
 
+function writesAroundATool(): Heard {
+  return {
+    name: "claude",
+    heard: [],
+    async run(_request, emit) {
+      emit({ type: "session", session: "m1" });
+      emit({ type: "text", itemId: "a", text: "Checking Moodle.", done: false });
+      emit({ type: "text", itemId: "a", text: "Checking Moodle.", done: true });
+      emit({ type: "step", itemId: "s", step: { kind: "think", title: "Looked at grades" } });
+      emit({ type: "text", itemId: "b", text: "CSC 230 is at 56%.", done: false });
+      emit({ type: "text", itemId: "b", text: "CSC 230 is at 56%.", done: true });
+      return { session: "m1", status: "completed", error: null };
+    },
+    steer: async () => false,
+    limits: async () => null,
+    close: async () => {},
+  };
+}
+
+test("one manager turn posts one message: text written before and after a tool call lands in one bubble after the steps", async () => {
+  const { port } = bootWith({ codex: new FakeHarness("codex", 5), claude: writesAroundATool() });
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "what are my grades" });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot"));
+  await c.until((s) => !s.bots.school!.turn);
+  const items = c.state().bots.school!.items;
+  expect(items.map((i) => i.kind)).toEqual(["user", "steps", "bot"]);
+  expect(items.filter((i) => i.kind === "bot").map((i) => (i.kind === "bot" ? i.text : ""))).toEqual([
+    "Checking Moodle.\n\nCSC 230 is at 56%.",
+  ]);
+  c.close();
+}, 20_000);
+
 async function botsWithHandoff(c: Awaited<ReturnType<typeof client>>, ...ids: string[]) {
   for (const id of ids) c.send({ type: "bot.create", id, about: "", apps: ["plugin.handoff"] });
   await c.until((s) => ids.every((id) => s.bots[id]));
