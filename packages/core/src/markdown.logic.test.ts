@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { blocks, inline, pageOf, plainLine } from "./markdown.logic.ts";
+import { blocks, columnWidths, inline, pageOf, plainLine } from "./markdown.logic.ts";
 
 test("bot replies keep paragraphs, line breaks, lists and links", () => {
   expect(blocks("Dear Professor Lee, thanks.\n\nBest,\nKausthubh")).toEqual([
@@ -96,4 +96,15 @@ test("a preview line shows the words, not the Markdown", () => {
   );
   expect(plainLine("\n## Top picks\n- second")).toBe("Top picks");
   expect(plainLine("- **Boxer**, `5mm` rope")).toBe("Boxer, 5mm rope");
+});
+
+test("every row of a table gets the same column widths, sized by the longest cell and capped", () => {
+  const [table] = blocks(
+    "| Keyboard | Price |\n|---|---|\n| [NuPhy Node75 Blush Max](https://a.com) | $84.96 |\n| Keychron K2 Silent Red, Mac keycaps in the box | $84.99 |",
+  );
+  if (table?.t !== "table") throw new Error("expected a table");
+  expect(columnWidths(table, { perChar: 8, padding: 12, min: 72, max: 220 })).toEqual([220, 72]);
+  const [short] = blocks("| A | Price |\n|---|---|\n| x | $12345678 |");
+  if (short?.t !== "table") throw new Error("expected a table");
+  expect(columnWidths(short, { perChar: 8, padding: 12, min: 72, max: 220 })).toEqual([72, 84]);
 });

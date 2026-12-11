@@ -1,5 +1,5 @@
 import { fileType } from "@chitti/core/files.logic";
-import { blocks, type Inline, pageOf } from "@chitti/core/markdown.logic";
+import { blocks, columnWidths, type Inline, pageOf } from "@chitti/core/markdown.logic";
 import { FileText } from "lucide-react-native";
 import { createContext, useContext } from "react";
 import { Linking, Pressable, ScrollView, Text, type TextStyle, View } from "react-native";
@@ -148,7 +148,8 @@ function Blocks({ text, color }: { text: string; color: string }) {
               </Text>
             </View>
           );
-        if (b.t === "table")
+        if (b.t === "table") {
+          const widths = columnWidths(b, { perChar: 8, padding: 12, min: 72, max: 160 });
           return (
             <ScrollView key={i} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
               <View>
@@ -163,8 +164,7 @@ function Blocks({ text, color }: { text: string; color: string }) {
                             color: r === 0 ? c.ink3 : color,
                             fontSize: 14.5,
                             lineHeight: 20,
-                            minWidth: 90,
-                            maxWidth: 220,
+                            width: widths[j],
                             paddingVertical: 7,
                             paddingRight: 12,
                             textAlign: b.align[j] === "right" ? "right" : b.align[j] === "center" ? "center" : "left",
@@ -180,6 +180,7 @@ function Blocks({ text, color }: { text: string; color: string }) {
               </View>
             </ScrollView>
           );
+        }
         if (b.t === "ul" || b.t === "ol")
           return (
             <View key={i} style={{ gap: 4 }}>

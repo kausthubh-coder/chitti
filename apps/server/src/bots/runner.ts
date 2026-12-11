@@ -82,7 +82,6 @@ const MAX_ANSWER_RETRIES = 2;
 type Trail = {
   add: (step: Step, pendingBrowserId?: string) => void;
   browserFinished: (itemId: string) => void;
-  split: () => void;
   close: () => void;
 };
 
@@ -728,9 +727,6 @@ export function createRunner(deps: RunnerDeps) {
         pending.get(itemId)?.();
         pending.delete(itemId);
       },
-      split() {
-        current = null;
-      },
       close() {
         pending.clear();
         for (const done of opened) {
@@ -888,17 +884,10 @@ export function createRunner(deps: RunnerDeps) {
       answerAccepted = true;
       acknowledgeAnswer(botId, answerId);
     };
-    let labelNext = true;
     const trail = stepTrail(botId, "manager", routineRunIds);
-    const liveIds = new Map<string, string>();
-    const itemFor = (raw: string) => {
-      let id = liveIds.get(raw);
-      if (!id) {
-        id = deps.newId();
-        liveIds.set(raw, id);
-      }
-      return id;
-    };
+    const messageId = deps.newId();
+    const said: string[] = [];
+    const saying = (writing: string) => [...said, writing].filter((part) => part.trim()).join("\n\n");
     let context: Context | null = null;
     let firstTextAt: number | null = null;
     let firstStream: { id: string; timing: ReplyTiming } | null = null;
@@ -942,32 +931,28 @@ export function createRunner(deps: RunnerDeps) {
           }
           case "text": {
             if (reply && !event.done && event.text.trim()) firstTextAt ??= performance.now();
-            const id = itemFor(event.itemId);
             if (!event.done) {
               const text = liveWithoutTags(event.text);
               if (mayBecomeQuiet(text)) return;
               show(botId, b);
               if (reply && text.trim() && firstTextAt !== null && !firstStream) {
                 const measured = reply.firstStream(harnessAt, firstTextAt);
-                if (measured) firstStream = { id, timing: measured };
+                if (measured) firstStream = { id: messageId, timing: measured };
               }
-              deps.live({ botId, itemId: id, text, ...(id === firstStream?.id ? { timing: firstStream.timing } : {}) });
+              deps.live({
+                botId,
+                itemId: messageId,
+                text: saying(text),
+                ...(firstStream ? { timing: firstStream.timing } : {}),
+              });
               return;
             }
-            trail.split();
-            if (isQuiet(withoutTags(event.text))) {
-              deps.live({ botId, itemId: id, text: null });
-              return;
+            const text = withoutTags(event.text);
+            if (!isQuiet(text)) {
+              show(botId, b);
+              said.push(text);
             }
-            show(botId, b);
-            const labelled = labelNext && !manager.heardHim ? (label ?? {}) : {};
-            labelNext = false;
-            recordRoutineStep(botId, routineRunIds, withoutTags(event.text));
-            log.append({
-              type: "item.added",
-              item: { kind: "bot", id, botId, at: Date.now(), text: withoutTags(event.text), harness, ...labelled },
-            });
-            deps.live({ botId, itemId: id, text: null });
+            deps.live({ botId, itemId: messageId, text: said.length ? saying("") : null });
             return;
           }
           case "step":
@@ -997,7 +982,23 @@ export function createRunner(deps: RunnerDeps) {
     b.status = b.stopped ? "interrupted" : result.status;
     if (result.status !== "failed" && result.session) seen.set(result.session, now);
     if (harness === "claude" && result.status !== "failed") compactWhenIdle(botId);
-    for (const [, id] of liveIds) deps.live({ botId, itemId: id, text: null });
+    if (said.length && !closed) {
+      const message = said.join("\n\n");
+      recordRoutineStep(botId, routineRunIds, message);
+      log.append({
+        type: "item.added",
+        item: {
+          kind: "bot",
+          id: messageId,
+          botId,
+          at: Date.now(),
+          text: message,
+          harness,
+          ...(manager.heardHim ? {} : (label ?? {})),
+        },
+      });
+    }
+    deps.live({ botId, itemId: messageId, text: null });
     trail.close();
     const usage = context as Context | null;
     if (usage && harness === "claude" && log.state().bots[botId]?.sessions[harness])

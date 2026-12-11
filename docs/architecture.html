@@ -310,7 +310,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li><code>runner.send()</code> starts a manager turn. IF the manager is already mid-turn, THEN it steers your message into that turn instead.</li>
 <li>The runner builds the prompt: shared text, manager role, memory block. It adds a recap only for a brand-new session.</li>
 <li>Opus calls <code>work</code>. The runner starts Sol in the background and logs <code>work.started</code>.</li>
-<li>Opus says "Opening it now." and ends its turn. Its words stream to the apps.</li>
+<li>Opus reacts 👍 to your message and ends its turn.</li>
 <li>Sol resumes its Codex thread with the worker prompt, Chitti's tools and the bot's Chrome. The header says "working…".</li>
 <li>Sol finishes. The runner wraps its last message as <code>[Sol] On "&lt;task&gt;": &lt;report&gt;</code>.</li>
 <li>The runner sends the report to Opus as a new message. Opus writes the reply.</li>
@@ -319,6 +319,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ul class="rules">
 <li>Images you attach go into the model's turn: image blocks for Claude, local images for Codex. A worker gets only the file paths.</li>
 <li>During a call with that bot, your typed text goes to the call instead.</li>
+<li>One manager turn is one message. All the text Opus writes in a turn streams into one bubble and is saved once, when the turn ends.</li>
 <li>You never see the <code>[msg …]</code> tags. The runner strips them from a bot's words, while they stream and when they are saved.</li>
 </ul>
 
