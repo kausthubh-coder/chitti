@@ -149,7 +149,7 @@ function Blocks({ text, color }: { text: string; color: string }) {
             </View>
           );
         if (b.t === "table") {
-          const widths = columnWidths(b, { perChar: 8, padding: 12, min: 72, max: 160 });
+          const widths = columnWidths(b, { perChar: 9, padding: 12, min: 72, max: 160 });
           return (
             <ScrollView key={i} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
               <View>
