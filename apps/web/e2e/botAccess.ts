@@ -46,6 +46,12 @@ const app = createChitti({
   },
 });
 seedLab(app.log);
+app.browsers.diagnostics.record("school", {
+  at: Date.now(),
+  phase: "recovery",
+  outcome: "blocked-after-write",
+  durationMs: 320,
+});
 app.log.append({
   type: "device.registered",
   device: {
@@ -110,6 +116,11 @@ try {
         assert.equal(school().about, "Follow my courses and ask before submitting work.");
       }
       await shot("details");
+      await button("Chrome recovery history").click();
+      await pane.getByText(/Do not submit again/).waitFor();
+      await pane.getByText("recovery · blocked after write").scrollIntoViewIfNeeded();
+      await shot("chrome-history");
+      await button("Chrome recovery history").click();
       await button(/^Memory/).click();
       await button(/^Memory sources/).click();
       await button("inbox Off").click();

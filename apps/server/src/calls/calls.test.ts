@@ -635,3 +635,21 @@ test("a late relay cannot repeat an earlier assignment after a private request o
   expect(await start.coordinate("Read the test plan", first)).toBe(false);
   expect(harnesses.claude.heard.map((line) => line.split("\n").at(-1))).toEqual(["Read the test plan"]);
 });
+
+test("a spoken follow-up carries the current call's recent context without private values", async () => {
+  const { port, voice, chitti, harnesses } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  voice!.emit(session, { type: "said", role: "you", text: "password: sample-private-value" });
+  voice!.emit(session, { type: "said", role: "you", text: "I'm talking about the Atlas project." });
+  voice!.emit(session, { type: "said", role: "bot", text: "Should I check its latest build?" });
+  voice!.emit(session, { type: "said", role: "you", text: "Yes, check that one.", handoff: {} });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot") && !s.bots.school!.turn);
+  const brief = harnesses.claude.heard[0]!;
+  expect(brief).toContain("Atlas project");
+  expect(brief).toContain("latest build");
+  expect(brief).not.toContain("sample-private-value");
+  expect(brief.split("\n").at(-1)).toBe("Yes, check that one.");
+  expect(harnesses.claude.heard).toHaveLength(1);
+});

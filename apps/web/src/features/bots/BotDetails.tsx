@@ -1,8 +1,9 @@
 import { botMemory } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
+import { BrowserHistory } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { Brain, ChevronRight, Pencil, Pin, Trash2, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
@@ -184,6 +185,58 @@ function MemorySources({ memory }: { memory: ReturnType<typeof botMemory> }) {
   );
 }
 
+function ChromeHistory({ botId }: { botId: string }) {
+  const [open, setOpen] = useState(false);
+  const [history, setHistory] = useState<BrowserHistory | "failed" | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    setHistory(null);
+    fetch(`/api/browsers/${botId}/diagnostics`, { signal: controller.signal })
+      .then((response) => response.json())
+      .then((data) => {
+        if (!controller.signal.aborted) setHistory(BrowserHistory.parse(data));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setHistory("failed");
+      });
+    return () => controller.abort();
+  }, [botId, open]);
+  return (
+    <div>
+      <button type="button" className="btn ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Chrome recovery history{" "}
+        <ChevronRight className="i s" style={{ transform: open ? "rotate(90deg)" : undefined }} />
+      </button>
+      {open && (
+        <div className="chrome-history">
+          {!history ? (
+            "Checking Chrome history…"
+          ) : history === "failed" ? (
+            "Couldn’t load Chrome history. Reopen to retry."
+          ) : history.length === 0 ? (
+            "No Chrome recovery attempts recorded."
+          ) : (
+            <>
+              <p>{history[0]?.guidance}</p>
+              {history.map((step, i) => (
+                <div key={`${step.at}-${i}`}>
+                  <b>
+                    {step.phase} · {step.outcome.replaceAll("-", " ")}
+                  </b>
+                  <small>
+                    {new Date(step.at).toLocaleString()} · {step.durationMs} ms
+                  </small>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function BotDetails({ botId, onClose }: { botId: string; onClose: () => void }) {
   const { state } = useChitti();
   const s = state.bots[botId];
@@ -354,6 +407,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
       </div>
       <Skills botId={botId} chosen={s.bot.skills} />
       <Routines botId={botId} />
+      <ChromeHistory key={botId} botId={botId} />
       <div className="danger">
         {confirming ? (
           <div className="acts">

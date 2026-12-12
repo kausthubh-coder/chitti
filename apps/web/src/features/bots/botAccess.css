@@ -113,3 +113,21 @@
   width: 100%;
   min-width: 0;
 }
+.cx .chrome-history {
+  max-height: 280px;
+  overflow: auto;
+  font: var(--t-sub);
+}
+.cx .chrome-history p {
+  margin: 8px 0 12px;
+}
+.cx .chrome-history > div {
+  display: grid;
+  padding: 10px 0;
+  gap: 4px;
+  border-top: 1px solid var(--line);
+}
+.cx .chrome-history small {
+  font: var(--t-cap);
+  color: var(--ink2);
+}

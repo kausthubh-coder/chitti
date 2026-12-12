@@ -95,6 +95,7 @@ export type AppOptions = {
   toolsBaseUrl: string;
   publicUrl?: string | null;
   harnesses: Partial<Record<HarnessName, Harness>>;
+  manager?: "opus" | "astra";
   voice?: Voice | null;
   callRingMs?: number;
   callWrapUpMs?: number;
@@ -235,6 +236,7 @@ export function createChitti(options: AppOptions) {
     cards,
     async (botId) => (await browsers.peek(botId)) ?? browsers.chromeFor(botId),
     options.report,
+    browsers.diagnostics,
   );
   for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
   applyLeftoverSuggestions(log, newId);
@@ -243,6 +245,7 @@ export function createChitti(options: AppOptions) {
   const memoryImports = createMemoryImports(log, options.ask ?? (async () => '{"facts":[]}'), newId);
   const presence = createPresence();
   const runner = createRunner({
+    manager: options.manager,
     watching: presence.watching,
     async browserHost(botId) {
       const chrome = await browsers.peek(botId);
@@ -540,6 +543,7 @@ export function createChitti(options: AppOptions) {
     if (event.type === "bot.deleted") {
       gateway.revoke(event.botId);
       calls.forget(event.botId);
+      browsers.diagnostics.forget(event.botId);
       runner.forget(event.botId);
     }
     if (event.type === "bot.created" || event.type === "bot.updated") {

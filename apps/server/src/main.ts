@@ -29,7 +29,7 @@ if (codexHome && !codexHome.computerUse)
 const codex = codexHome ? new CodexHarness(report, undefined, codexHome) : null;
 const harnesses =
   codex && codexHome
-    ? { codex, claude: new ClaudeHarness(report, codexHome.cuaRepl) }
+    ? { codex, claude: new ClaudeHarness(report, codexHome.cuaRepl, config.claudeProfiles) }
     : { codex: new FakeHarness("codex", 400), claude: new FakeHarness("claude", 400) };
 const kriyanSignIn = kriyanAuth({ file: join(config.home, "kriyan-oauth.json") });
 const devices = config.publicOrigin
@@ -41,6 +41,7 @@ const chitti = createChitti({
   toolsBaseUrl: `http://127.0.0.1:${config.port}`,
   publicUrl: config.publicUrl,
   harnesses,
+  manager: config.manager,
   voice: codex?.voice() ?? null,
   sharedSkills: config.sharedSkills,
   executor,

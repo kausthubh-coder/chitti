@@ -1,38 +1,10 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BotId } from "@chitti/core/protocol";
+import { BotId, BrowserDiagnostic } from "@chitti/core/protocol";
 import { z } from "zod";
 
 const LIMIT = 50;
-const sample = z.object({
-  at: z.number().int().nonnegative(),
-  phase: z.enum([
-    "list",
-    "monitor",
-    "attach",
-    "probe",
-    "loading",
-    "reattach",
-    "reload",
-    "reopen",
-    "recovery",
-    "recheck",
-  ]),
-  durationMs: z.number().int().nonnegative(),
-  outcome: z.enum([
-    "crashed",
-    "timeout",
-    "failed",
-    "responsive",
-    "recovered",
-    "blocked",
-    "blocked-after-write",
-    "unsafe-to-reload",
-    "tab-gone",
-  ]),
-});
-const records = z.array(sample).max(LIMIT);
-export type BrowserDiagnostic = z.infer<typeof sample>;
+const records = z.array(BrowserDiagnostic).max(LIMIT);
 export type BrowserDiagnostics = ReturnType<typeof createBrowserDiagnostics>;
 
 function guidance({ phase, outcome }: BrowserDiagnostic) {
@@ -61,7 +33,7 @@ export function createBrowserDiagnostics(home: string, report?: (line: string) =
     record(botId: string, entry: BrowserDiagnostic) {
       try {
         const file = join(directory, `${BotId.parse(botId)}.json`);
-        const next = [sample.parse(entry), ...read(file).slice(0, LIMIT - 1)];
+        const next = [BrowserDiagnostic.parse(entry), ...read(file).slice(0, LIMIT - 1)];
         mkdirSync(directory, { recursive: true, mode: 0o700 });
         const temp = `${file}.tmp`;
         rmSync(temp, { force: true });
@@ -69,6 +41,13 @@ export function createBrowserDiagnostics(home: string, report?: (line: string) =
         renameSync(temp, file);
       } catch {
         report?.("Chrome diagnostic history could not be saved.");
+      }
+    },
+    forget(botId: string) {
+      try {
+        rmSync(join(directory, `${BotId.parse(botId)}.json`), { force: true });
+      } catch {
+        report?.("Chrome diagnostic history could not be cleared.");
       }
     },
     history(botId: string) {

@@ -1,7 +1,8 @@
+import type { BrowserDiagnostic } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import { Cdp } from "../logins/cdp.ts";
 import type { ChittiChrome, Target } from "../logins/chittiChrome.ts";
-import type { BrowserDiagnostic, BrowserDiagnostics } from "./browserDiagnostics.ts";
+import type { BrowserDiagnostics } from "./browserDiagnostics.ts";
 
 const CDP_STEP_MS = 3000;
 const LOADING_GRACE_MS = 20_000;

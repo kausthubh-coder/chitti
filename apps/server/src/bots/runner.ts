@@ -925,7 +925,10 @@ export function createRunner(deps: RunnerDeps) {
       },
       (event) => {
         accepted = true;
-        if (event.type === "accepted" || event.type === "text" || event.type === "step" || event.type === "context")
+        if (
+          event.type === "accepted" ||
+          (!answerId && (event.type === "text" || event.type === "step" || event.type === "context"))
+        )
           startedWork = true;
         switch (event.type) {
           case "accepted":
@@ -989,7 +992,7 @@ export function createRunner(deps: RunnerDeps) {
       error: error instanceof Error ? error.message : String(error),
     }));
 
-    if (result.status === "completed" || (startedWork && result.status === "failed")) acceptAnswer();
+    if (result.status === "completed") acceptAnswer();
     b.manager = null;
     b.status = b.stopped ? "interrupted" : result.status;
     if (result.status !== "failed" && result.session) seen.set(result.session, now);
@@ -1511,7 +1514,7 @@ export function createRunner(deps: RunnerDeps) {
     return {
       session: null,
       cwd,
-      instructions: `You relay Kausthubh's live voice requests to the manager of the Chitti bot "${botId}". For each <realtime_delegation>, call coordinate once with a self-contained assignment, including project, constraints and any changes to ongoing work. Pass through requests to stop or redirect. Never perform the assignment yourself. Acknowledge receipt briefly in plain spoken words. Only the manager can confirm progress, permissions or success. Never claim work started or finished based solely on receipt.`,
+      instructions: `You relay Kausthubh's live voice requests to the manager of the Chitti bot "${botId}". For each <realtime_delegation>, call coordinate once with a self-contained assignment, including project, constraints and any changes to ongoing work. Pass through requests to stop or redirect. Never perform the assignment yourself. Return only a brief receipt to the voice coordinator. Leave spoken acknowledgement to the coordinator. Never repeat an earlier answer. Only the manager can confirm progress, permissions or success. Never claim work started or finished based solely on receipt.`,
     };
   }
 
