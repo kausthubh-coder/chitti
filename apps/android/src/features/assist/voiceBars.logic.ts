@@ -1,3 +1,5 @@
+import type { NativeCallState } from "../../../modules/chitti-notifications";
+
 export const BAR_REST = [4, 6, 8, 5, 4] as const;
 export const BAR_PEAK = [11, 16, 20, 14, 9] as const;
 const ATTACK_MS = [60, 45, 30, 50, 70] as const;
@@ -43,7 +45,7 @@ export function voiceActivity(
 export function voiceStatus(state: VoiceActivity, name: string, picked: boolean) {
   switch (state) {
     case "starting":
-      return "Starting voice…";
+      return voiceStartup("idle", false).label;
     case "ready":
       return picked ? `${name} · listening` : "Listening";
     case "hearing":
@@ -55,4 +57,11 @@ export function voiceStatus(state: VoiceActivity, name: string, picked: boolean)
 
 export function waveTarget(you: number, bot: number) {
   return Math.sqrt(Math.min(1, Math.max(0, Math.max(you, bot) - 0.035) * 1.3));
+}
+
+export function voiceStartup(phase: NativeCallState["phase"], delayed: boolean) {
+  if (phase === "error" || (delayed && phase === "idle")) return { label: "Try voice again", retry: true };
+  if (delayed && phase === "live") return { label: "Waiting for mic…", retry: false };
+  if (delayed) return { label: "Still connecting…", retry: false };
+  return { label: "Starting voice…", retry: false };
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { voiceActivity, voiceStatus, waveTarget } from "./voiceBars.logic";
+import { voiceActivity, voiceStartup, voiceStatus, waveTarget } from "./voiceBars.logic";
 
 test("permission alone never claims the mic is listening", () => {
   expect(voiceStatus(voiceActivity(false, 0, 0, "starting", 0, 0).state, "school", false)).toBe("Starting voice…");
@@ -20,4 +20,12 @@ test("the pill follows live mic, response and interruption and releases in silen
   expect(waveTarget(0, 0.025)).toBe(0);
   expect(waveTarget(0.3, 0)).toBeGreaterThan(0.5);
   expect(waveTarget(0, 1)).toBe(1);
+});
+
+test("an unavailable session offers a retry without restarting a live or connecting mic", () => {
+  expect(voiceStartup("idle", false)).toEqual({ label: "Starting voice…", retry: false });
+  expect(voiceStartup("connecting", true)).toEqual({ label: "Still connecting…", retry: false });
+  expect(voiceStartup("live", true)).toEqual({ label: "Waiting for mic…", retry: false });
+  expect(voiceStartup("error", false)).toEqual({ label: "Try voice again", retry: true });
+  expect(voiceStartup("idle", true)).toEqual({ label: "Try voice again", retry: true });
 });

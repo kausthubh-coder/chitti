@@ -63,6 +63,7 @@ object ChittiCalls {
   @Volatile private var meter = VoiceMeter()
 
   private val worker = Executors.newSingleThreadExecutor()
+  private val hangups = Executors.newSingleThreadExecutor()
   private var factory: PeerConnectionFactory? = null
   private var peer: PeerConnection? = null
   private var mic: AudioTrack? = null
@@ -129,7 +130,7 @@ object ChittiCalls {
     set(IDLE)
     val botId = current.botId
     val callId = current.callId
-    if (botId != null && callId != null) worker.execute { command(context.applicationContext, "call.end", botId, callId) }
+    if (botId != null && callId != null) notifyEnded(context.applicationContext, botId, callId)
   }
 
   fun endedRemotely(context: Context, callId: String, failed: Boolean) {
@@ -237,6 +238,7 @@ object ChittiCalls {
       }
     }
     worker.execute {
+      if (mine != generation) return@execute
       try {
         Thread {
           synchronized(audioLock) {
@@ -247,6 +249,7 @@ object ChittiCalls {
           }
         }.start()
         val f = ensureFactory(context)
+        if (mine != generation) return@execute
         timing("factory ready")
         val config = PeerConnection.RTCConfiguration(emptyList()).apply {
           sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
@@ -303,6 +306,7 @@ object ChittiCalls {
         val offer = await<SessionDescription> { obs -> pc.createOffer(obs, MediaConstraints()) }
         await<Unit> { obs -> pc.setLocalDescription(obs, offer) }
         val sdp = pc.localDescription?.description ?: offer.description
+        if (mine != generation) return@execute
         timing("offer sent")
         val reply = if (callId == null) {
           post(context, "/api/calls", JSONObject().put("botId", botId).put("sdp", sdp).apply {
@@ -315,7 +319,7 @@ object ChittiCalls {
         Log.i(TAG, "call setup for $botId answered: ${reply?.optBoolean("ok")} ${reply?.optString("error") ?: ""}")
         if (mine != generation) {
           val started = reply?.takeIf { it.optBoolean("ok") }?.optString("callId")
-          if (!started.isNullOrBlank()) command(context, "call.end", botId, started)
+          if (!started.isNullOrBlank()) notifyEnded(context, botId, started)
           return@execute
         }
         if (reply == null || !reply.optBoolean("ok")) throw IllegalStateException(reply?.optString("error") ?: "Can't reach the Mac.")
@@ -336,27 +340,28 @@ object ChittiCalls {
     set(IDLE.copy(phase = "error", botId = current.botId, error = message, assistant = current.assistant))
     val botId = current.botId
     val callId = current.callId
-    if (botId != null && callId != null) worker.execute { command(context, "call.end", botId, callId) }
+    if (botId != null && callId != null) notifyEnded(context, botId, callId)
+  }
+
+  private fun notifyEnded(context: Context, botId: String, callId: String) {
+    hangups.execute { command(context, "call.end", botId, callId) }
   }
 
   private fun teardown(context: Context) {
     generation += 1
     told = false
     meter = VoiceMeter()
-    val pc = peer
-    peer = null
-    val track = mic
-    mic = null
-    val src = source
-    source = null
     worker.execute {
-      try {
-        pc?.close()
-        pc?.dispose()
-        track?.dispose()
-        src?.dispose()
-      } catch (_: Exception) {
-      }
+      val pc = peer
+      peer = null
+      val track = mic
+      mic = null
+      val src = source
+      source = null
+      runCatching { pc?.close() }
+      runCatching { pc?.dispose() }
+      runCatching { track?.dispose() }
+      runCatching { src?.dispose() }
     }
     synchronized(audioLock) {
       context.getSystemService(AudioManager::class.java)?.let {
@@ -401,10 +406,14 @@ object ChittiCalls {
     val server = ChittiNotifications.server(context) ?: return null
     return try {
       val connection = ChittiDevice.connect(context, "${server.trimEnd('/')}$path", "POST", body, readTimeout = 45_000)
-      val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
-      val text = stream?.bufferedReader()?.readText() ?: ""
-      connection.disconnect()
-      if (text.isBlank()) JSONObject().put("ok", false).put("error", "The Mac answered ${connection.responseCode}.") else JSONObject(text)
+      try {
+        val status = connection.responseCode
+        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (text.isBlank()) JSONObject().put("ok", false).put("error", "The Mac answered $status.") else JSONObject(text)
+      } finally {
+        connection.disconnect()
+      }
     } catch (error: Exception) {
       null
     }

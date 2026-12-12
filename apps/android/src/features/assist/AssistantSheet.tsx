@@ -48,6 +48,7 @@ import {
   LEVEL_STALE_MS,
   type VoiceActivity,
   voiceActivity,
+  voiceStartup,
   voiceStatus,
   waveTarget,
 } from "./voiceBars.logic";
@@ -249,6 +250,15 @@ export function AssistantSheet({
     call.muted,
     wheel.reduceMotion,
   );
+  const [delayed, setDelayed] = useState(false);
+  const waiting = id && activity === "starting" && !call.muted ? id : null;
+  useEffect(() => {
+    setDelayed(false);
+    if (!waiting) return;
+    const timer = setTimeout(() => setDelayed(true), 5000);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+  const startup = waiting ? voiceStartup(myCall ? call.phase : "idle", delayed) : null;
   const accent = activity === "hearing" ? c.ok : activity === "speaking" ? color : c.ink2;
   useEffect(() => {
     void Native?.assistantVoice(id ?? null, voiceContext);
@@ -461,11 +471,11 @@ export function AssistantSheet({
           ? bots.length
             ? "Reopen to choose a bot"
             : "Add a bot to use voice"
-          : error || (myCall && call.error)
+          : error
             ? "Voice unavailable"
             : call.muted && myCall
               ? "Microphone off"
-              : voiceStatus(activity, name, Boolean(picked));
+              : (startup?.label ?? voiceStatus(activity, name, Boolean(picked)));
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding">
@@ -679,13 +689,27 @@ export function AssistantSheet({
                   ))}
                 </View>
               ) : null}
-              <Text
-                accessibilityLiveRegion="polite"
-                style={[styles.barText, { color: activity === "starting" ? c.ink2 : c.ink }]}
-                numberOfLines={1}
-              >
-                {status}
-              </Text>
+              {id && startup?.retry ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Try voice again"
+                  style={{ flex: 1, minHeight: 44, justifyContent: "center" }}
+                  onPress={() => {
+                    setDelayed(false);
+                    void Native?.assistantVoice(id, voiceContext);
+                  }}
+                >
+                  <Text style={[styles.semibold, { color: c.blue }]}>{startup.label}</Text>
+                </Pressable>
+              ) : (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={[styles.barText, { color: activity === "starting" ? c.ink2 : c.ink }]}
+                  numberOfLines={1}
+                >
+                  {status}
+                </Text>
+              )}
             </>
           )}
           <Pressable

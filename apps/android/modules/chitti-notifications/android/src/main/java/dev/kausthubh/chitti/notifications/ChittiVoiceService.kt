@@ -16,6 +16,11 @@ import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
 
 class ChittiVoiceService : VoiceInteractionService() {
+  override fun onReady() {
+    super.onReady()
+    ChittiCalls.prewarm(this)
+  }
+
   override fun onLaunchVoiceAssistFromKeyguard() = showSession(null, 0)
 }
 
