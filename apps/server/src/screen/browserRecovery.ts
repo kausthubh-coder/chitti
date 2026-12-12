@@ -16,10 +16,29 @@ type Tab = {
   loadingSince: number | null;
 };
 
-type Health = { status: "ready" | "recovered" | "blocked"; reason?: string };
+type Health = { status: "ready" | "recovered" | "blocked"; reason?: string; targetId?: string };
 
-export function createBrowserRecovery(log: EventLog) {
+const steps = { reattach: "Reattaching Chrome", reload: "Reloading the tab", reopen: "Reopening the tab" };
+
+export function createBrowserRecovery(log: EventLog, report = (line: string) => console.error(`[chitti] ${line}`)) {
   const connections = new Map<string, Map<string, Tab>>();
+
+  function diagnostic(
+    botId: string,
+    stage: keyof typeof steps | "list" | "attach" | "probe" | "loading" | "recovery" | "recheck",
+    outcome:
+      | "crashed"
+      | "timeout"
+      | "failed"
+      | "responsive"
+      | "recovered"
+      | "blocked"
+      | "blocked-after-write"
+      | "unsafe-to-reload"
+      | "tab-gone",
+  ) {
+    report(`${new Date().toISOString()} chrome bot=${botId} stage=${stage} outcome=${outcome}`);
+  }
 
   function record(botId: string, step: string, ok: boolean) {
     const at = Date.now();
@@ -170,6 +189,8 @@ export function createBrowserRecovery(log: EventLog) {
       return { status: "ready" };
     } catch {
       assertLease();
+      const stage = !pages || !target ? "list" : current ? "probe" : "attach";
+      diagnostic(botId, stage, current?.crashed ? "crashed" : initial.aborted ? "timeout" : "failed");
     }
     const loading = current;
     while (
@@ -183,22 +204,27 @@ export function createBrowserRecovery(log: EventLog) {
       assertLease();
       try {
         await probe(loading, bounded());
+        diagnostic(botId, "loading", "responsive");
         return { status: "ready" };
       } catch {
         assertLease();
       }
     }
     const tried: string[] = [];
-    async function attempt(name: string, action: (stepSignal: AbortSignal) => Promise<void>) {
+    async function attempt(stage: keyof typeof steps, action: (stepSignal: AbortSignal) => Promise<void>) {
       assertLease();
+      const name = steps[stage];
+      const stepSignal = bounded();
       tried.push(name);
       try {
-        await action(bounded());
+        await action(stepSignal);
         assertLease();
+        diagnostic(botId, stage, "recovered");
         record(botId, name, true);
         return true;
       } catch {
         assertLease();
+        diagnostic(botId, stage, stepSignal.aborted ? "timeout" : "failed");
         record(botId, name, false);
         return false;
       }
@@ -206,12 +232,14 @@ export function createBrowserRecovery(log: EventLog) {
 
     const failedTab = current;
     let refreshed = target;
+    let blockedTargetId = targetId ?? target?.id;
     let reattached: Tab | undefined;
     try {
-      const reconnected = await attempt("Reattaching Chrome", async (stepSignal) => {
+      const reconnected = await attempt("reattach", async (stepSignal) => {
         const refreshedPages = await list(stepSignal);
         refreshed = target ? (refreshedPages.find((page) => page.id === target.id) ?? target) : refreshedPages[0];
         if (!refreshed) throw new Error("Chrome did not list the tab");
+        blockedTargetId ??= refreshed.id;
         reattached = await attach(refreshed, stepSignal);
         if (failedTab) {
           reattached.wrote ||= failedTab.wrote;
@@ -232,15 +260,22 @@ export function createBrowserRecovery(log: EventLog) {
         !failedTab.wrote &&
         !reattached?.wrote &&
         (url === "about:blank" || (url && /^https?:\/\//i.test(url) && failedTab.document?.url === url.split("#")[0]));
-      if (!canNavigate())
+      if (!canNavigate()) {
+        diagnostic(
+          botId,
+          "recovery",
+          failedTab?.wrote || reattached?.wrote ? "blocked-after-write" : "unsafe-to-reload",
+        );
         return {
           status: "blocked",
+          targetId: blockedTargetId,
           reason:
             "Chrome stopped responding. Chitti tried reattaching. The tab may have a form submission in progress, so it left the page in place.",
         };
+      }
 
       if (
-        await attempt("Reloading the tab", async (stepSignal) => {
+        await attempt("reload", async (stepSignal) => {
           if (!canNavigate() || !refreshed) throw new Error("The tab cannot be reloaded");
           reattached ??= await attach(refreshed, stepSignal);
           if (!canNavigate()) throw new Error("A request is in progress");
@@ -261,7 +296,7 @@ export function createBrowserRecovery(log: EventLog) {
       }
 
       if (
-        await attempt("Reopening the tab", async (stepSignal) => {
+        await attempt("reopen", async (stepSignal) => {
           if (!canNavigate() || !refreshed || !url) throw new Error("The tab cannot be reopened safely");
           const { webSocketDebuggerUrl } = await chrome.version(stepSignal);
           const browser = new Cdp(webSocketDebuggerUrl, stepSignal, assertLease);
@@ -281,6 +316,7 @@ export function createBrowserRecovery(log: EventLog) {
               undefined,
               stepSignal,
             );
+            blockedTargetId = targetId;
             const reopened = (await list(stepSignal)).find((page) => page.id === targetId);
             if (!reopened) throw new Error("Chrome did not reopen the tab");
             const restored = await attach(reopened, stepSignal);
@@ -299,8 +335,10 @@ export function createBrowserRecovery(log: EventLog) {
       )
         return { status: "recovered", reason: "Chitti reopened the tab. Look at the page again before acting." };
 
+      diagnostic(botId, "recovery", "blocked");
       return {
         status: "blocked",
+        targetId: blockedTargetId,
         reason: `Chrome stopped responding. Chitti tried ${tried.map((step) => step.toLowerCase()).join(", ")}.`,
       };
     } finally {
@@ -317,7 +355,10 @@ export function createBrowserRecovery(log: EventLog) {
       const target = targetId
         ? pages.find((page) => page.id === targetId)
         : (pages.find((page) => tabs.get(page.id)?.crashed) ?? pages[0]);
-      if (!target) return true;
+      if (!target) {
+        diagnostic(botId, "recheck", "tab-gone");
+        return true;
+      }
       const fresh = await attach(target, stepSignal);
       try {
         await probe(fresh, stepSignal);
@@ -332,8 +373,10 @@ export function createBrowserRecovery(log: EventLog) {
         old.cdp.close();
       }
       tabs.set(target.id, fresh);
+      diagnostic(botId, "recheck", "responsive");
       return true;
     } catch {
+      if (!signal.aborted) diagnostic(botId, "recheck", stepSignal.aborted ? "timeout" : "failed");
       return false;
     }
   }

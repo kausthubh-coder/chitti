@@ -36,6 +36,7 @@ function fixture(probeDelayMs = 0) {
   let reloadShowsErrorPage = false;
   let crashed = false;
   let frozen = false;
+  let otherTabFirst = false;
   let gateway: ReturnType<typeof createToolGateway>;
   let acting = 0;
   const server = Bun.serve({
@@ -62,7 +63,7 @@ function fixture(probeDelayMs = 0) {
         const { id, method, params } = JSON.parse(String(message));
         let result: unknown = {};
         if (method === "Runtime.evaluate") {
-          if (frozen || ws.data.hung) return;
+          if ((frozen && ws.data.target !== "other") || ws.data.hung) return;
           if (crashed) {
             ws.send(JSON.stringify({ id, error: { message: "Target crashed" } }));
             return;
@@ -102,14 +103,19 @@ function fixture(probeDelayMs = 0) {
   });
   const socketUrl = (id: string) => `ws://127.0.0.1:${server.port}/${id}`;
   const base = `http://127.0.0.1:${server.port}`;
+  const tab = (id: string) => ({ id, url: page, type: "page", title: "Test tab", webSocketDebuggerUrl: socketUrl(id) });
   const chrome = {
-    targets: async () =>
-      target
-        ? [{ id: target, url: page, type: "page", title: "Test tab", webSocketDebuggerUrl: socketUrl(target) }]
-        : [],
+    targets: async () => [...(otherTabFirst ? [tab("other")] : []), ...(target ? [tab(target)] : [])],
     version: async () => ({ webSocketDebuggerUrl: socketUrl("browser") }),
   } as unknown as ChittiChrome;
-  const screen = createScreenTools(log, leases, cards, async () => chrome);
+  const diagnostics: string[] = [];
+  const screen = createScreenTools(
+    log,
+    leases,
+    cards,
+    async () => chrome,
+    (line) => diagnostics.push(line),
+  );
   gateway = createToolGateway(
     base,
     [],
@@ -226,6 +232,7 @@ function fixture(probeDelayMs = 0) {
     submitSignIn,
     finishSignIn,
     actions,
+    diagnostics,
     acting: () => acting,
     hangConnection: () => {
       for (const socket of sockets) socket.data.hung = true;
@@ -239,6 +246,9 @@ function fixture(probeDelayMs = 0) {
     },
     unfreeze: () => {
       frozen = false;
+    },
+    focusOtherTab: () => {
+      otherTabFirst = true;
     },
     closeTab: () => {
       target = "";
@@ -488,6 +498,38 @@ test("a blocked tab is checked again on every call and its card closes once Chro
     expect((await f.guard()).ok).toBe(true);
     expect(f.actions).toEqual([]);
     expect(f.events()).toEqual([["Reattaching Chrome", "failed"]]);
+  } finally {
+    f.close();
+  }
+}, 15_000);
+
+test("a healthy tab listed first cannot clear Take over for a frozen submission in another tab", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.navigate("GET");
+    f.navigate("POST");
+    f.freeze();
+    const { error } = (await (await f.guard()).json()) as { error: string };
+    expect(error).toContain("form submission in progress");
+    const card = f.card()!;
+
+    f.focusOtherTab();
+    expect(await (await f.guard()).json()).toEqual({ error });
+    expect(f.log.state().cards[card.id]?.status).toBe("open");
+    f.unfreeze();
+    expect(await (await f.guard()).json()).toEqual({
+      error: "Chrome is answering again. Look at the page before acting.",
+    });
+    expect(f.log.state().cards[card.id]?.status).toBe("withdrawn");
+    expect(f.actions).toEqual([]);
+    expect(f.diagnostics.map((line) => line.replace(/^\S+ /, ""))).toEqual([
+      "chrome bot=school stage=probe outcome=timeout",
+      "chrome bot=school stage=reattach outcome=timeout",
+      "chrome bot=school stage=recovery outcome=blocked-after-write",
+      "chrome bot=school stage=recheck outcome=timeout",
+      "chrome bot=school stage=recheck outcome=responsive",
+    ]);
   } finally {
     f.close();
   }
