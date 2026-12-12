@@ -212,6 +212,50 @@ test("cross-bot reads and approval summaries leave private instructions, facts a
   }
 });
 
+test("a manager needs approval to read a source and loses read access after revocation", async () => {
+  const app = boot();
+  const text = "The conference is in Denver.";
+  app.send({ type: "fact.add", scope: "target", text });
+  const command = { type: "bot.update", botId: "helper", patch: { memoryFrom: ["target"] } };
+  const read = async () => (await app.propose({ read: "memory" })).result.content[0].text;
+  for (const answer of ["decline", "approve"] as const) {
+    const pending = app.propose({ command });
+    const item = await app.card();
+    if (item.card.type !== "approval") throw new Error("Expected an approval card");
+    expect(item.card.title).toBe("Change helper’s memory sources?");
+    expect(item.card.rows).toContainEqual(["Read after approval", "target"]);
+    expect(JSON.stringify(item.card)).not.toContain(text);
+    expect(app.state().bots.helper!.bot.memoryFrom).toBeUndefined();
+    app.answer(item.id, answer);
+    await pending;
+    if (answer === "decline") expect(await read()).not.toContain(text);
+  }
+  expect(await read()).toContain(text);
+  const factId = Object.keys(app.state().facts)[0]!;
+  const result = await app.propose({ command: { type: "fact.remove", factId } });
+  expect(result.result.content[0].text).toContain("only change your own");
+  app.send({ type: "bot.update", botId: "helper", patch: { memoryFrom: [] } });
+  expect(await read()).not.toContain(text);
+  expect(app.state().facts[factId]!.text).toBe(text);
+});
+
+test("an approval cannot grant access to a recreated source with the same id", async () => {
+  const app = boot();
+  for (const command of [
+    { type: "bot.update", botId: "helper", patch: { memoryFrom: ["target"] } },
+    { type: "bot.create", id: "study", about: "", apps: [], memoryFrom: ["target"] },
+  ]) {
+    const pending = app.propose({ command });
+    const item = await app.card();
+    app.send({ type: "bot.delete", botId: "target" });
+    app.send({ type: "bot.create", id: "target", about: "", apps: [] });
+    app.answer(item.id, "approve");
+    expect((await pending).result.content[0].text).toContain("changed while you waited");
+    expect(app.state().bots.helper!.bot.memoryFrom).toBeUndefined();
+    expect(app.state().bots.study).toBeUndefined();
+  }
+});
+
 test("a manager cannot pause itself and strand its only way to resume", async () => {
   const app = boot();
   const pending = app.propose({ command: { type: "bot.update", botId: "helper", patch: { paused: true } } });

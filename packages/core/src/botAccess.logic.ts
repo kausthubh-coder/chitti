@@ -300,18 +300,56 @@ export function accessCommand(botId: string, row: AccessRow, action?: RuleAction
   return { type: "rule.set", botId, app: `login:${change.id}`, group: "read", action };
 }
 
+export function memoryGuard(state: AppState, botId: string, memoryFrom: string[]) {
+  const reader = state.bots[botId];
+  const before = reader?.bot.memoryFrom ?? [];
+  return {
+    readerSeq: reader?.createdSeq ?? 0,
+    before,
+    sourceSeqs: [...new Set([...before, ...memoryFrom])].map((id) => state.bots[id]?.createdSeq ?? 0),
+  };
+}
+
 export function botMemory(state: AppState, bot: Bot) {
   const all = Object.values(state.facts);
   const own = all.filter((f) => f.scope === bot.id).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
   const shared = all.filter((f) => f.scope === TEAM).length;
-  const sources = bot.memoryFrom?.map((id) => nameOf(state, id)) ?? [];
-  const readers = Object.values(state.bots)
-    .filter((s) => s.bot.memoryFrom?.includes(bot.id))
-    .map((s) => botName(s.bot));
+  const others = Object.values(state.bots).filter((s) => s.bot.id !== bot.id);
+  const reader = botName(bot);
+  const readers = others.filter((s) => s.bot.memoryFrom?.includes(bot.id)).map((s) => botName(s.bot));
+  const current = [...new Set(bot.memoryFrom ?? [])];
+  const choices = others.map(({ bot: source }) => {
+    const name = botName(source);
+    const on = current.includes(source.id);
+    const memoryFrom = on ? current.filter((id) => id !== source.id) : [...current, source.id];
+    const command: Command = {
+      type: "bot.update",
+      botId: bot.id,
+      patch: { memoryFrom },
+      memoryGuard: memoryGuard(state, bot.id, memoryFrom),
+    };
+    return {
+      id: source.id,
+      key: JSON.stringify([reader, name, command]),
+      name,
+      on,
+      command,
+      action: on ? "Stop reading" : "Allow reading",
+      impact: on
+        ? `${reader} will lose access to ${name}’s facts. Past chats and anything already read will stay.`
+        : `${reader} can read all of ${name}’s past and future facts. It can’t edit them or follow ${name}’s links to other bots.`,
+    };
+  });
+  const sources = choices.filter((choice) => choice.on).map((choice) => choice.name);
   return {
     own,
-    summary: `${own.length} of its own · ${shared} shared`,
-    sources: sources.length ? `Also reads facts from ${sources.join(", ")}.` : "",
-    readers: readers.length ? `Also visible to ${readers.join(", ")}.` : "",
+    choices,
+    summary: `${own.length} of its own · ${shared} shared · ${sources.length} other ${sources.length === 1 ? "bot" : "bots"}`,
+    sources: sources.length
+      ? `Also reads facts from ${sources.join(", ")}.`
+      : "Reads only its own facts and Everyone’s.",
+    readers: readers.length
+      ? `${readers.join(", ")} can also read ${reader}’s facts.`
+      : `No other bot can read ${reader}’s facts.`,
   };
 }

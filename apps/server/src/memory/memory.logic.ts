@@ -102,7 +102,10 @@ export function memoryNote(
 ): string {
   const scopes = scopesFor(state, botId);
   const changed = Object.entries(state.memoryChanges)
-    .filter(([, change]) => change.seq > sinceEventId && change.scopes.some((scope) => scopes.has(scope)))
+    .filter(
+      ([, change]) =>
+        change.seq > sinceEventId && change.scopes.some((scope) => scopes.has(scope) || scope === `reader:${botId}`),
+    )
     .sort((a, b) => b[1].seq - a[1].seq)
     .map(([factId]) => factId);
   const ended = Object.values(state.facts)

@@ -1421,6 +1421,13 @@ export const Command = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("bot.update"),
     botId: z.string(),
+    memoryGuard: z
+      .object({
+        readerSeq: z.number(),
+        before: z.array(BotId),
+        sourceSeqs: z.array(z.number()),
+      })
+      .optional(),
     patch: Bot.pick({
       name: true,
       about: true,
@@ -1429,7 +1436,9 @@ export const Command = z.discriminatedUnion("type", [
       skills: true,
       color: true,
       paused: true,
-    }).partial(),
+    })
+      .extend({ memoryFrom: z.array(BotId) })
+      .partial(),
   }),
   z.object({ type: z.literal("bot.delete"), botId: z.string() }),
   z.object({

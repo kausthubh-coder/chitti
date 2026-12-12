@@ -443,11 +443,19 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
           },
         },
       };
-    case "bot.deleted":
+    case "bot.deleted": {
+      const bots = without(state.bots, event.botId);
+      const formerReaders: string[] = [];
+      for (const [id, reader] of Object.entries(bots)) {
+        if (!reader.bot.memoryFrom?.includes(event.botId)) continue;
+        const memoryFrom = reader.bot.memoryFrom.filter((source) => source !== event.botId);
+        bots[id] = { ...reader, bot: { ...reader.bot, memoryFrom } };
+        formerReaders.push(`reader:${id}`);
+      }
       return clearFailedRuns(
         {
           ...next,
-          bots: without(state.bots, event.botId),
+          bots,
           rules: Object.fromEntries(
             Object.entries(state.rules).filter(([key]) => !key.startsWith(`${event.botId}:login:`)),
           ),
@@ -457,7 +465,10 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
           cards: Object.fromEntries(Object.entries(state.cards ?? {}).filter(([, card]) => card.botId !== event.botId)),
           memoryChanges: Object.values(state.facts)
             .filter((fact) => fact.scope === event.botId)
-            .reduce((changes, fact) => memoryChanged(changes, event.seq, fact.id, fact.scope), state.memoryChanges),
+            .reduce(
+              (changes, fact) => memoryChanged(changes, event.seq, fact.id, fact.scope, ...formerReaders),
+              state.memoryChanges,
+            ),
           facts: Object.fromEntries(Object.entries(state.facts).filter(([, f]) => f.scope !== event.botId)),
           routines: Object.fromEntries(Object.entries(state.routines).filter(([, r]) => r.botId !== event.botId)),
           activeRoutineRuns: Object.fromEntries(
@@ -466,6 +477,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         },
         (failure) => failure.botId === event.botId,
       );
+    }
     case "bot.updated": {
       const s = state.bots[event.botId];
       if (!s) return next;

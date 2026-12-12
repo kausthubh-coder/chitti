@@ -75,13 +75,14 @@ const errors: string[] = [];
 try {
   for (const width of [390, 1440])
     for (const theme of ["light", "dark"] as const) {
-      const page = await browser.newPage({
+      const context = await browser.newContext({
         viewport: { width, height: width === 390 ? 844 : 900 },
         colorScheme: theme,
       });
+      const page = await context.newPage();
       page.on("pageerror", (e) => errors.push(e.message));
       page.setDefaultTimeout(5000);
-      await page.addInitScript((t) => localStorage.setItem("chitti-theme", t), theme);
+      await context.addInitScript((t) => localStorage.setItem("chitti-theme", t), theme);
       if (process.argv.includes("--critly")) {
         for (const id of ["inbox", "school"]) {
           await page.goto(`${base}/b/${id}`);
@@ -109,6 +110,40 @@ try {
         assert.equal(school().about, "Follow my courses and ask before submitting work.");
       }
       await shot("details");
+      await button(/^Memory/).click();
+      await button(/^Memory sources/).click();
+      await button("inbox Off").click();
+      await pane.getByText(/school can read all of inbox’s past and future facts/).waitFor();
+      await button("Allow reading").evaluate((b) => b.scrollIntoView({ block: "center" }));
+      await shot("memory-grant");
+      await button("Cancel").click();
+      assert.deepEqual(school().memoryFrom ?? [], []);
+      await button("inbox Off").click();
+      await button("Allow reading").click();
+      await button("inbox Reading").waitFor();
+      assert.deepEqual(school().memoryFrom, ["inbox"]);
+      const inboxPage = await context.newPage();
+      inboxPage.on("pageerror", (e) => errors.push(e.message));
+      inboxPage.setDefaultTimeout(5000);
+      await inboxPage.goto(`${base}/b/inbox`);
+      await inboxPage.getByRole("button", { name: "inbox: details", exact: true }).click();
+      const inbox = inboxPage.getByRole("complementary", { name: "inbox details" });
+      await inbox.getByRole("button", { name: /^Memory/ }).click();
+      await inbox.getByText("school can also read inbox’s facts.").waitFor();
+      await button("inbox Reading").click();
+      await pane.getByText(/school will lose access to inbox’s facts/).waitFor();
+      await button("Stop reading").evaluate((b) => b.scrollIntoView({ block: "center" }));
+      await shot("memory-revoke");
+      assert.deepEqual(school().memoryFrom, ["inbox"]);
+      await button("Stop reading").click();
+      await button("inbox Off").waitFor();
+      await inbox.getByText("No other bot can read inbox’s facts.").waitFor();
+      await inboxPage.close();
+      assert.deepEqual(school().memoryFrom, []);
+      assert.deepEqual(app.log.state().bots.inbox!.bot, before.bots.inbox!.bot);
+      await button(/^Memory/)
+        .first()
+        .click();
       await button(/^Accounts/).click();
       await button(/^Gmail · school/).click();
       await pane.getByText(/stop watching.*WebAssign mail/).waitFor();
@@ -176,7 +211,9 @@ try {
           ),
         );
         await shot("memory");
-        await button(/^Memory/).click();
+        await button(/^Memory/)
+          .first()
+          .click();
         await pane.getByLabel("Instructions", { exact: true }).fill("Check the course calendar first.");
         await button("Save instructions").click();
         await pane.getByRole("status").filter({ hasText: "Saved" }).waitFor();
@@ -193,7 +230,7 @@ try {
           "ok account scope, plugin, phone, login rules, memory, instructions, skills and unchanged global settings",
         );
       }
-      await page.close();
+      await context.close();
       console.log("ok", width, theme);
     }
   assert.deepEqual(errors, []);

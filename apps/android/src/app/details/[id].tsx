@@ -33,6 +33,101 @@ import { TYPE, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Button, T } from "../../ui/kit";
 
+function MemorySources({ memory }: { memory: ReturnType<typeof botMemory> }) {
+  const { status } = useChitti();
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const online = status === "online";
+  const save = async (choice: (typeof memory.choices)[number]) => {
+    if (!online || busy) return;
+    setBusy(true);
+    const receipt = await getClient().send(choice.command);
+    setBusy(false);
+    setError(receipt.ok ? null : receipt.error);
+    setSelected(null);
+  };
+  const toggle = () => {
+    setOpen(!open);
+    setSelected(null);
+    setError(null);
+  };
+  const { c } = useTheme();
+  return (
+    <View style={{ gap: 6 }}>
+      <T v="meta">{memory.readers}</T>
+      {memory.choices.length ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          onPress={toggle}
+          style={{ flexDirection: "row", alignItems: "center", minHeight: 52, gap: 8 }}
+        >
+          <View style={{ flex: 1 }}>
+            <T v="label">Memory sources</T>
+            <T v="meta" color={c.ink2}>
+              {memory.sources}
+            </T>
+          </View>
+          <ChevronRight size={17} color={c.ink3} style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }} />
+        </Pressable>
+      ) : (
+        <T v="meta">{memory.sources}</T>
+      )}
+      {open
+        ? memory.choices.map((choice) => {
+            const active = choice.key === selected;
+            return (
+              <View key={choice.id} style={{ borderTopWidth: 1, borderColor: c.line }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: active, disabled: busy }}
+                  disabled={busy}
+                  style={{ flexDirection: "row", alignItems: "center", minHeight: 48, gap: 8 }}
+                  onPress={() => {
+                    setError(null);
+                    setSelected(active ? null : choice.key);
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <T v="label">{choice.name}</T>
+                  </View>
+                  <T v="meta" color={c.ink2}>
+                    {choice.on ? "Reading" : "Off"}
+                  </T>
+                  <ChevronRight
+                    size={17}
+                    color={c.ink3}
+                    style={{ transform: [{ rotate: active ? "90deg" : "0deg" }] }}
+                  />
+                </Pressable>
+                {active ? (
+                  <View style={{ gap: 10, padding: 14, borderRadius: 16, backgroundColor: c.bubble }}>
+                    <T v="meta">{choice.impact}</T>
+                    {online ? (
+                      <Button title={choice.action} primary={!choice.on} disabled={busy} onPress={() => save(choice)} />
+                    ) : (
+                      <T v="meta" color={c.need}>
+                        Reconnect to change access.
+                      </T>
+                    )}
+                    <Button title="Cancel" quiet disabled={busy} onPress={() => setSelected(null)} />
+                  </View>
+                ) : null}
+              </View>
+            );
+          })
+        : null}
+      {error ? (
+        <View accessibilityLiveRegion="polite">
+          <T color={c.need}>{error}</T>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 export default function Details() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { c } = useTheme();
@@ -216,8 +311,7 @@ export default function Details() {
         </Pressable>
         {showMemory ? (
           <View style={{ gap: 10 }}>
-            {memory.sources ? <T v="meta">{memory.sources}</T> : null}
-            {memory.readers ? <T v="meta">{memory.readers}</T> : null}
+            <MemorySources memory={memory} />
             <TextInput
               value={fact}
               accessibilityLabel="New fact"

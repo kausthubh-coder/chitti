@@ -98,6 +98,92 @@ function About({ botId, current }: { botId: string; current: string }) {
   );
 }
 
+function MemorySources({ memory }: { memory: ReturnType<typeof botMemory> }) {
+  const { status } = useChitti();
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const online = status === "online";
+  const save = async (choice: (typeof memory.choices)[number]) => {
+    if (!online || busy) return;
+    setBusy(true);
+    const receipt = await client.send(choice.command);
+    setBusy(false);
+    setError(receipt.ok ? null : receipt.error);
+    setSelected(null);
+  };
+  const toggle = () => {
+    setOpen(!open);
+    setSelected(null);
+    setError(null);
+  };
+  return (
+    <div>
+      <p>{memory.readers}</p>
+      {memory.choices.length ? (
+        <button type="button" className="access-toggle" aria-expanded={open} onClick={toggle}>
+          <span className="grow">
+            <b>Memory sources</b>
+            {memory.sources}
+          </span>
+          <ChevronRight className="i s" aria-hidden />
+        </button>
+      ) : (
+        <p>{memory.sources}</p>
+      )}
+      {open
+        ? memory.choices.map((choice) => {
+            const active = choice.key === selected;
+            return (
+              <div key={choice.id} className="access-item">
+                <button
+                  type="button"
+                  className="access-toggle"
+                  aria-expanded={active}
+                  disabled={busy}
+                  onClick={() => {
+                    setError(null);
+                    setSelected(active ? null : choice.key);
+                  }}
+                >
+                  <b className="grow">{choice.name}</b>
+                  {choice.on ? "Reading" : "Off"}
+                  <ChevronRight className="i s" aria-hidden />
+                </button>
+                {active ? (
+                  <div className="access-detail">
+                    <p>{choice.impact}</p>
+                    {online ? (
+                      <Bubble
+                        type="button"
+                        className={`btn ${choice.on ? "remove" : "pri"}`}
+                        disabled={busy}
+                        onClick={() => save(choice)}
+                      >
+                        {choice.action}
+                      </Bubble>
+                    ) : (
+                      <p role="alert">Reconnect to change access.</p>
+                    )}
+                    <button type="button" className="btn ghost" disabled={busy} onClick={() => setSelected(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })
+        : null}
+      {error ? (
+        <p role="alert" className="err">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function BotDetails({ botId, onClose }: { botId: string; onClose: () => void }) {
   const { state } = useChitti();
   const s = state.bots[botId];
@@ -207,8 +293,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
         </button>
         {showMemory ? (
           <div className="facts">
-            {memory.sources ? <p>{memory.sources}</p> : null}
-            {memory.readers ? <p>{memory.readers}</p> : null}
+            <MemorySources memory={memory} />
             <input
               className="in"
               value={fact}

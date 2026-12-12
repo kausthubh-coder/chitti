@@ -202,3 +202,47 @@ test("memory identifies other readers without mixing their facts into this bot's
   expect(study.own).toEqual([state.facts.study!]);
   expect(study.sources).toContain("school");
 });
+
+test("a memory change keeps other sources and never offers the reader itself", () => {
+  let state = stateWithBot();
+  for (const [id, name] of [
+    ["study", "Study notes"],
+    ["inbox", "Mail"],
+  ] as const)
+    state = applyEvent(state, {
+      type: "bot.created",
+      bot: { ...bot, id, name },
+      seq: state.seq + 1,
+      at: 2,
+    });
+  const reader = { ...bot, memoryFrom: ["study"] };
+  state = applyEvent(state, {
+    type: "bot.updated",
+    botId: bot.id,
+    patch: { memoryFrom: reader.memoryFrom },
+    seq: 4,
+    at: 3,
+  });
+  const memory = botMemory(state, reader);
+  expect(memory.choices.map(({ name, on }) => [name, on])).toEqual([
+    ["Study notes", true],
+    ["Mail", false],
+  ]);
+  expect(memory.choices[1]?.command).toEqual({
+    type: "bot.update",
+    botId: bot.id,
+    patch: { memoryFrom: ["study", "inbox"] },
+    memoryGuard: { readerSeq: 1, before: ["study"], sourceSeqs: [2, 3] },
+  });
+  expect(memory.choices[0]?.command.patch.memoryFrom).toEqual([]);
+  expect(state.bots.school!.bot.memoryFrom).toEqual(["study"]);
+  state = applyEvent(state, {
+    type: "bot.updated",
+    botId: bot.id,
+    patch: memory.choices[1]!.command.patch,
+    seq: 5,
+    at: 4,
+  });
+  const revoke = botMemory(state, state.bots.school!.bot).choices[0]!;
+  expect(revoke.command.patch.memoryFrom).toEqual(["inbox"]);
+});
