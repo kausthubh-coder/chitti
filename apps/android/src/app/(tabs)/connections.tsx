@@ -20,7 +20,7 @@ import {
 import type { ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
 import { router } from "expo-router";
-import { ArrowLeftRight, Code2, Plus, RotateCw, ServerCog } from "lucide-react-native";
+import { Activity, ArrowLeftRight, Code2, Plus, RotateCw, ServerCog } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { type Bot, BotChips, HealthDot } from "../../features/connections/AccountBits";
@@ -263,7 +263,7 @@ function AccountItem({
   );
 }
 
-const PLUGIN_ICONS = { handoff: ArrowLeftRight, t3: Code2, cto: ServerCog };
+const PLUGIN_ICONS = { handoff: ArrowLeftRight, t3: Code2, cto: ServerCog, health: Activity };
 
 function PluginsSection({ bots }: { bots: Bot[] }) {
   const { c } = useTheme();

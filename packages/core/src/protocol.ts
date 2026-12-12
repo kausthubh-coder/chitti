@@ -546,7 +546,7 @@ export type ToolGroup = z.infer<typeof ToolGroup>;
 export const RuleAction = z.enum(["allow", "ask", "never"]);
 export type RuleAction = z.infer<typeof RuleAction>;
 
-export const PluginId = z.enum(["handoff", "t3", "cto"]);
+export const PluginId = z.enum(["handoff", "t3", "cto", "health"]);
 export type PluginId = z.infer<typeof PluginId>;
 
 export const HandoffClosed = z.enum(["unanswered", "stopped"]);

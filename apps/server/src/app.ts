@@ -44,6 +44,7 @@ import { ctoTools } from "./cto/ctoTools.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import { followUpHandoffs, handoffTools } from "./handoff/handoffTools.ts";
 import type { Harness } from "./harness/harness.ts";
+import { serviceHealthTool } from "./health/serviceHealth.ts";
 import { createLeases } from "./leases/leases.ts";
 import { hostOf, matchesHost } from "./logins/hosts.logic.ts";
 import { loginTools } from "./logins/loginTools.ts";
@@ -442,6 +443,7 @@ export function createChitti(options: AppOptions) {
     options.toolsBaseUrl,
     [
       ...handoffTools({ log, gate, tell: tellBot, toThread: deliverToThread, newId }),
+      serviceHealthTool(options.home, gate),
       ...t3Tools({ log, gate, t3: () => t3 }),
       ...ctoTools({
         log,

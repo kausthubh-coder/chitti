@@ -23,6 +23,7 @@ import {
 } from "@chitti/core/plugins.logic";
 import { Toggle } from "bubli";
 import {
+  Activity,
   AlarmClock,
   ArrowLeftRight,
   BatteryMedium,
@@ -172,7 +173,12 @@ function PhoneSection() {
   );
 }
 
-const PLUGIN_ICONS: Record<string, LucideIcon> = { handoff: ArrowLeftRight, t3: Code2, cto: ServerCog };
+const PLUGIN_ICONS: Record<string, LucideIcon> = {
+  handoff: ArrowLeftRight,
+  t3: Code2,
+  cto: ServerCog,
+  health: Activity,
+};
 
 function PluginDetail({ plugin }: { plugin: ChittiPlugin }) {
   const { state } = useChitti();

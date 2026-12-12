@@ -163,6 +163,7 @@ function plugins(state: AppState, bot: Bot): AccessRow[] {
       action: pluginRuleFor(state, p.id, group),
     }));
     let impact = "New requests from coding threads will stop.";
+    if (p.id === "health") impact = "The bot can no longer check service health. Its routines stay scheduled.";
     if (p.id === "t3") {
       rules.unshift({ label: "Start and message threads", action: "allow" });
       const tracked = Object.values(state.t3Threads).filter(

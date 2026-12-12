@@ -34,6 +34,14 @@ export const PLUGINS: ChittiPlugin[] = [
     groups: { write: "Take requests from coding threads" },
     defaults: { write: "allow" },
   },
+  {
+    id: "health",
+    name: "Service health",
+    about: "Check whether the services you listed in health.json respond.",
+    example: "infra checks the API after a configuration change",
+    groups: { read: "Check service health" },
+    defaults: { read: "allow" },
+  },
 ];
 
 export const pluginApp = (id: PluginId) => `plugin.${id}`;
