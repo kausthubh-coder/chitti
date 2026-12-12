@@ -121,6 +121,11 @@ try {
       await pane.getByText("recovery · blocked after write").scrollIntoViewIfNeeded();
       await shot("chrome-history");
       await button("Chrome recovery history").click();
+      await page.route("**/api/browsers/school/diagnostics", (route) => route.fulfill({ status: 403 }), { times: 1 });
+      await button("Chrome recovery history").click();
+      await pane.getByText(/Open Chitti over Tailscale/).waitFor();
+      assert.equal(await pane.getByText(/Do not submit again/).count(), 0);
+      await button("Chrome recovery history").click();
       await button(/^Memory/).click();
       await button(/^Memory sources/).click();
       await button("inbox Off").click();

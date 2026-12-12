@@ -1207,7 +1207,7 @@ function privateIngressRoute(path: string) {
     path === "/api/health" ||
     path === "/api/kriyan/connect" ||
     path === KRIYAN_CALLBACK ||
-    /^\/api\/browsers\/[^/]+\/cdp(?:\/|$)/.test(path)
+    /^\/api\/browsers\/[^/]+\/(?:cdp|diagnostics)(?:\/|$)/.test(path)
   );
 }
 

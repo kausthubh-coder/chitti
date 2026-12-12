@@ -1617,3 +1617,20 @@ test("unrelated public traffic cannot stop a trusted session from issuing and re
   const listed = (await (await app.settings()).json()).devices as { name: string }[];
   expect(listed.map((device) => device.name).sort()).toEqual(["Browser", "Pixel"]);
 });
+
+test("Chrome recovery history requires a private connection even on a signed-in public device", async () => {
+  const path = "/api/browsers/infra/diagnostics";
+  for (const useAccess of [true, false]) {
+    const app = await boot({ useAccess, privateWhoIs: trustTailnet });
+    const headers = await app.publicHeaders();
+    expect((await app.request("/api/state", { headers })).status).toBe(200);
+    for (const target of [path, "/api/browsers/missing/diagnostics"]) {
+      const blocked = await app.request(target, { headers });
+      expect(blocked.status).toBe(403);
+      expect(blocked.headers.get("cache-control")).toBe("no-store");
+    }
+    expect((await app.request(path)).status).toBe(200);
+  }
+  const anonymous = await boot({ privateWhoIs: async () => null });
+  expect((await anonymous.request(path)).status).toBe(403);
+});

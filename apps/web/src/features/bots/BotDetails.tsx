@@ -187,15 +187,20 @@ function MemorySources({ memory }: { memory: ReturnType<typeof botMemory> }) {
 
 function ChromeHistory({ botId }: { botId: string }) {
   const [open, setOpen] = useState(false);
-  const [history, setHistory] = useState<BrowserHistory | "failed" | null>(null);
+  const [history, setHistory] = useState<BrowserHistory | "private" | "failed" | null>(null);
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
     setHistory(null);
     fetch(`/api/browsers/${botId}/diagnostics`, { signal: controller.signal })
-      .then((response) => response.json())
-      .then((data) => {
-        if (!controller.signal.aborted) setHistory(BrowserHistory.parse(data));
+      .then(async (response) => {
+        if (response.status === 403) {
+          if (!controller.signal.aborted) setHistory("private");
+          return;
+        }
+        if (!response.ok) throw new Error("Chrome history unavailable");
+        const data = BrowserHistory.parse(await response.json());
+        if (!controller.signal.aborted) setHistory(data);
       })
       .catch(() => {
         if (!controller.signal.aborted) setHistory("failed");
@@ -212,6 +217,8 @@ function ChromeHistory({ botId }: { botId: string }) {
         <div className="chrome-history">
           {!history ? (
             "Checking Chrome history…"
+          ) : history === "private" ? (
+            "Open Chitti over Tailscale or on the Mac to see Chrome recovery history."
           ) : history === "failed" ? (
             "Couldn’t load Chrome history. Reopen to retry."
           ) : history.length === 0 ? (
