@@ -7,11 +7,13 @@ export type VoiceThread = {
   instructions: string;
 };
 
+export type VoiceHandoff = { receipt?: Promise<boolean>; awaitingTranscript?: boolean };
+
 export type VoiceStart = {
   thread: VoiceThread;
   sdp: string;
   prompt: string;
-  coordinate: (task: string) => Promise<boolean>;
+  coordinate: (task: string, handoff?: VoiceHandoff) => Promise<boolean>;
   context: ContextItem[];
   voice: CallVoice;
   callId: string;
@@ -20,7 +22,7 @@ export type VoiceStart = {
 export type VoiceEvent =
   | { type: "session"; session: string }
   | { type: "caption"; role: CallSpeaker; text: string }
-  | { type: "said"; role: CallSpeaker; text: string }
+  | { type: "said"; role: CallSpeaker; text: string; handoff?: VoiceHandoff }
   | { type: "step"; step: Step }
   | { type: "worked"; text: string }
   | { type: "closed"; error: string | null };

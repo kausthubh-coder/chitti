@@ -7,6 +7,7 @@ import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, codexItemStep } from "../steps
 import { COMPUTER_USE_SERVER } from "./codexHome.logic.ts";
 import type { CodexHome } from "./codexHome.ts";
 import { CodexRpc, type Notification, type ServerRequest } from "./codexRpc.ts";
+import { LiveHandoffs } from "./liveHandoffs.ts";
 
 export const CODEX_MODEL = "gpt-6.1-sol";
 export const CODEX_EFFORT = "xhigh";
@@ -26,6 +27,7 @@ type ActiveTurn = {
 type CallListener = {
   on: (event: VoiceEvent) => void;
   coordinate: VoiceStart["coordinate"];
+  handoffs: LiveHandoffs;
   answered: ((sdp: string) => void) | null;
   failed: ((message: string) => void) | null;
   final: string;
@@ -126,7 +128,7 @@ export class CodexHarness implements Harness {
     const computer = cuaRepl && computerServer(cuaRepl);
     const config = {
       "features.apps": false,
-      model_reasoning_effort: CODEX_EFFORT,
+      model_reasoning_effort: model.endsWith("-astra") ? "high" : CODEX_EFFORT,
       [`mcp_servers.${CHITTI_TOOL_SERVER}`]: {
         url: request.tools.url,
         http_headers: { Authorization: `Bearer ${request.tools.token}` },
@@ -286,6 +288,7 @@ export class CodexHarness implements Harness {
     const call: CallListener = {
       on,
       coordinate: start.coordinate,
+      handoffs: new LiveHandoffs(),
       answered: null,
       failed: null,
       final: "",
@@ -351,16 +354,26 @@ export class CodexHarness implements Harness {
       case "thread/realtime/transcript/delta":
         call.on({ type: "caption", role: speaker(params.role), text: String(params.delta ?? "") });
         return;
-      case "thread/realtime/transcript/done":
-        call.on({ type: "said", role: speaker(params.role), text: String(params.text ?? "") });
+      case "thread/realtime/itemAdded": {
+        const item = params.item as Record<string, unknown> | null;
+        if (item?.type === "handoff_request") call.handoffs.requested(item);
         return;
+      }
+      case "thread/realtime/transcript/done": {
+        const role = speaker(params.role);
+        const text = String(params.text ?? "");
+        call.on({ type: "said", role, text, handoff: role === "you" ? call.handoffs.transcript(text) : undefined });
+        return;
+      }
     }
   }
 
   private onCallTurn(call: CallListener, method: string, params: Record<string, unknown>) {
     const item = params.item as Record<string, unknown> | undefined;
+    const turnId = (params.turn as { id?: string } | undefined)?.id;
     switch (method) {
       case "turn/started":
+        if (turnId) call.handoffs.started(turnId);
         call.final = "";
         return;
       case "item/completed": {
@@ -375,7 +388,8 @@ export class CodexHarness implements Harness {
         return;
       }
       case "turn/completed":
-        call.on({ type: "worked", text: call.final });
+        call.on({ type: "worked", text: call.handoffs.forTurn(turnId)?.receipt ? "" : call.final });
+        if (turnId) call.handoffs.finished(turnId);
         call.final = "";
         return;
     }
@@ -402,14 +416,14 @@ export class CodexHarness implements Harness {
         typeof task === "string" &&
         !!task.trim() &&
         task.length <= 12000 &&
-        (await call.coordinate(task.trim()));
+        (await call.coordinate(task.trim(), call.handoffs.forTurn(request.params.turnId)));
       return {
         success,
         contentItems: [
           {
             type: "inputText",
             text: success
-              ? "Received by the manager. Updates will follow in chat and on the call."
+              ? "Accepted. Don't describe the handoff. If he has heard an acknowledgement already, wait for the actual result."
               : "Request not accepted. Tell him it didn't go through.",
           },
         ],

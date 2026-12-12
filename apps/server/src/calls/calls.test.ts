@@ -587,3 +587,51 @@ test("a caller interrupting goodbye can finish speaking before progress is relay
   expect(voice!.notes).toHaveLength(1);
   expect(voice!.notes[0]).toContain('["Build passed.","Tests passed."]');
 });
+
+test("Live hands a natural request to the manager before the relay returns, even across a follow-up", async () => {
+  const { port, voice, chitti, harnesses } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  const start = voice!.started[0]!;
+  const first = {};
+  const second = {};
+  const check = "What is due for math tomorrow?";
+  const extra = "Check physics too, please.";
+  voice!.emit(session, { type: "said", role: "you", text: check, handoff: first });
+  await c.until(
+    (s) => s.bots.school!.items.some((i) => i.kind === "bot" && i.text.includes(check)) && !s.bots.school!.turn,
+  );
+  voice!.emit(session, { type: "said", role: "you", text: extra, handoff: second });
+  expect(await start.coordinate("Check math.", first)).toBe(true);
+  expect(await start.coordinate("Check physics.", second)).toBe(true);
+  await c.until(
+    (s) => s.bots.school!.items.some((i) => i.kind === "bot" && i.text.includes(extra)) && !s.bots.school!.turn,
+  );
+  expect(harnesses.claude.heard.map((line) => line.split("\n").at(-1))).toEqual([check, extra]);
+  expect(callOf(c.state(), "school").done).toHaveLength(2);
+});
+
+test("a late relay cannot repeat an earlier assignment after a private request or hangup", async () => {
+  const { port, voice, chitti, harnesses } = boot();
+  const c = await withBot(port);
+  const call = await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  const start = voice!.started[0]!;
+  const first = { awaitingTranscript: true };
+  const second = {};
+  expect(await start.coordinate("Read the test plan", first)).toBe(true);
+  voice!.emit(session, { type: "said", role: "you", text: "Read the test plan", handoff: first });
+  voice!.emit(session, {
+    type: "said",
+    role: "you",
+    text: "Check using password: sample-private-value",
+    handoff: second,
+  });
+  expect(await start.coordinate("Do it", second)).toBe(false);
+  expect(await start.coordinate("Read the test plan", first)).toBe(true);
+  c.send({ type: "call.end", botId: "school", callId: call.body.callId });
+  await c.until((s) => !s.bots.school!.call && !s.bots.school!.turn);
+  expect(await start.coordinate("Read the test plan", first)).toBe(false);
+  expect(harnesses.claude.heard.map((line) => line.split("\n").at(-1))).toEqual(["Read the test plan"]);
+});

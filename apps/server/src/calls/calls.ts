@@ -25,7 +25,7 @@ import {
   voiceFor,
   WRAP_UP_MS,
 } from "./calls.logic.ts";
-import type { Voice, VoiceEvent, VoiceThread } from "./voice.ts";
+import type { Voice, VoiceEvent, VoiceHandoff, VoiceThread } from "./voice.ts";
 
 export type CallsDeps = {
   log: EventLog;
@@ -126,6 +126,25 @@ export function createCalls(deps: CallsDeps) {
     return true;
   }
 
+  function dispatchVoice(a: Active, task: string, handoff?: VoiceHandoff) {
+    if (!active.has(a.callId)) return Promise.resolve(false);
+    if (handoff?.receipt) return handoff.receipt;
+    const receipt = coordinate(a, task)
+      .then((accepted) => {
+        if (accepted && active.has(a.callId))
+          log.append({ type: "call.did", botId: a.botId, callId: a.callId, text: "Sent the task to the manager." });
+        return accepted;
+      })
+      .catch(() => {
+        deps.report?.(`Voice task for ${a.botId} could not be delivered.`);
+        if (a.session && active.has(a.callId))
+          deps.voice?.note(a.session, "This request failed to reach the manager. Tell him.").catch(() => {});
+        return false;
+      });
+    if (handoff) handoff.receipt = receipt;
+    return receipt;
+  }
+
   function relayUpdates(a: Active) {
     if (!a.session || !deps.voice || a.caption.you || !a.updates.length) return;
     const updates = a.updates.splice(0);
@@ -162,29 +181,14 @@ export function createCalls(deps: CallsDeps) {
           if (a.wrapUp) clearTimeout(a.wrapUp);
           a.wrapUp = null;
           a.direct = null;
-          const direct = voiceAssignment(text);
+          const direct = voiceAssignment(text) ?? (event.handoff && !a.pendingYes ? text : null);
           if (direct) {
             a.pendingYes = null;
-            a.direct = coordinate(a, direct)
-              .then((accepted) => {
-                if (accepted && active.has(a.callId))
-                  log.append({
-                    type: "call.did",
-                    botId: a.botId,
-                    callId: a.callId,
-                    text: "Sent the task to the manager.",
-                  });
-                return accepted;
-              })
-              .catch(() => {
-                deps.report?.(`Voice task for ${a.botId} could not be delivered.`);
-                if (a.session && active.has(a.callId))
-                  deps.voice?.note(a.session, "This request failed to reach the manager. Tell him.").catch(() => {});
-                return false;
-              });
+            a.direct = dispatchVoice(a, direct, event.handoff);
           } else if (a.pendingYes) {
             const answer = heard(text);
             if (answer) {
+              if (event.handoff) event.handoff.receipt = Promise.resolve(false);
               const itemId = a.pendingYes;
               a.pendingYes = null;
               deps.answerCard(a.botId, itemId, { type: answer === "yes" ? "approve" : "decline" });
@@ -236,7 +240,12 @@ export function createCalls(deps: CallsDeps) {
           prompt: a.assistant
             ? assistantPrompt(s.bot, stripAssistContext(a.assistant.context))
             : callPrompt(s.bot, a.from, a.reason),
-          coordinate: (task) => (active.has(a.callId) ? (a.direct ?? coordinate(a, task)) : Promise.resolve(false)),
+          coordinate: (task, handoff) => {
+            if (!active.has(a.callId)) return Promise.resolve(false);
+            if (handoff?.receipt) return handoff.receipt;
+            if (a.direct && !handoff?.awaitingTranscript) return a.direct;
+            return dispatchVoice(a, task, handoff);
+          },
           context: contextItems(log.state(), a.botId),
           voice: voiceFor(a.botId),
           callId: a.callId,
