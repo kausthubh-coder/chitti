@@ -15,12 +15,12 @@ Init ==
 Transcript ==
   /\ live /\ ~received
   /\ received' = TRUE
-  /\ sends' = IF direct THEN 1 ELSE 0
+  /\ sends' = IF direct THEN 1 ELSE sends
   /\ UNCHANGED <<live, direct, finished, inChat, staleSpeech, speaking, held, relayed, interrupted>>
 
 Coordinate ==
-  /\ live /\ received /\ (direct \/ sends = 0)
-  /\ sends' = IF direct THEN sends ELSE sends + 1
+  /\ live /\ (direct \/ received)
+  /\ sends' = IF sends = 0 THEN 1 ELSE sends
   /\ UNCHANGED <<live, direct, received, finished, inChat, staleSpeech, speaking, held, relayed, interrupted>>
 
 HangUp ==
@@ -52,6 +52,7 @@ Reply ==
 Next == Transcript \/ Coordinate \/ HangUp \/ CallerStarts \/ CallerPauses \/ Reply \/ UNCHANGED vars
 Spec == Init /\ [][Next]_vars
 
+SingleDelivery == sends <= 1
 DirectRequestSentOnce == direct /\ received => sends = 1
 ResultStaysInChat == finished => inChat
 NoSpeechAfterHangup == ~staleSpeech

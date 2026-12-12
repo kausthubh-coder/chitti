@@ -6,9 +6,13 @@
 - A bot calls you: its manager uses `call_me`; an open web app shows a full-screen ring (phone) or a toast (desktop) with the reason, Decline, Answer and "Text me instead". Android rings through FCM (`chitti_kind: call`).
 - Chat items: "Call · 4 min" with what Sol did, Transcript and Call back; "Missed call", "Declined call", "Call didn't connect".
 - During a call, typing in that bot's chat goes to the call (shown as `(typed)` in the transcript). Small `send`/`other` approvals settle by saying yes or no; pay and submit still need the card.
-- After a call, Opus gets the transcript with the next message ("Calls since your last turn"). A missed or declined bot call makes the manager text instead.
+- After a call, the manager gets the transcript with the next message ("Calls since your last turn"). A missed or declined bot call makes the manager text instead.
+
+To check repeated assignments, use a disposable bot folder. Ask for a count of files directly in the bot folder, end the call, add one harmless file and ask again. Confirm a single assignment receipt and one manager response per call. Check that the spoken result reflects the changed count.
 
 ## Android
+
+- Open the assistant after a cold start and immediately after hanging up. Verify that silence only shows Listening after a real mic sample. Delay setup and check Still connecting. Simulate a setup failure, tap Try voice again and confirm only one new session starts.
 
 - Calls run natively in `modules/chitti-notifications` (`ChittiCalls.kt`): WebRTC (`io.getstream:stream-webrtc-android`), the mic, the call setup with the Mac (`/api/calls`, `/answer`, `/connected`), mute and speaker. A `microphone` foreground service (`ChittiCallService`) keeps the call alive with the screen off and shows Android's ongoing-call notification with Hang up.
 - A `call` push rings through the "Calls" channel (ringtone, CallStyle with Decline and Answer, full-screen intent). The full-screen intent opens `ChittiRingActivity`, a native ring screen that shows over the lock screen. Answer starts the call natively, then opens the app's `/call` route, which opens that bot's chat with the call full screen. `call-answered` and `call-ended` pushes stop the ring; `call-ended` also ends a call the app still holds. `call-ended` carries `status`; a missed bot call also carries a title, the reason and a path, and the phone posts "Missed call from <bot>" on the "Missed calls" channel (skipped when that bot's chat is open). Tapping it opens the chat. A declined call posts nothing.
