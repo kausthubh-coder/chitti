@@ -1,0 +1,115 @@
+.cx .bot-access,
+.cx .bot-memory {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cx .bot-access h4 {
+  min-height: 0;
+  font: var(--t-sub);
+  color: var(--ink);
+}
+.cx .bot-access > .meta {
+  margin-bottom: 10px;
+}
+.cx .access-group + .access-group,
+.cx .access-item,
+.cx .memory-fact {
+  border-top: 1px solid var(--line);
+}
+.cx .access-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 9px 8px;
+  min-height: 48px;
+  border-radius: 12px;
+  text-align: left;
+  color: var(--ink2);
+  font: var(--t-meta);
+  font-size: 13px;
+}
+.cx .access-toggle:hover,
+.cx .access-group > .access-toggle[aria-expanded="true"] {
+  background: var(--hover);
+}
+.cx .access-toggle > .i:last-child {
+  color: var(--ink3);
+}
+.cx .access-toggle[aria-expanded="true"] > .i:last-child {
+  transform: rotate(90deg);
+}
+.cx .access-toggle b {
+  display: block;
+  font: var(--t-label);
+  color: var(--ink);
+}
+.cx .access-toggle .grow {
+  min-width: 0;
+}
+.cx .access-toggle .grow span {
+  display: block;
+}
+.cx .access-toggle .restriction,
+.cx .access-detail .remove {
+  color: var(--need);
+}
+.cx .access-list,
+.cx .access-detail,
+.cx .bot-memory .facts {
+  display: grid;
+  gap: 10px;
+  padding-block: 10px;
+  font: var(--t-meta);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink2);
+}
+.cx .access-item .access-toggle {
+  gap: 8px;
+}
+.cx .access-item .access-toggle b {
+  font-size: 14px;
+}
+.cx .access-detail {
+  background: var(--bubble);
+  border-radius: 16px;
+  padding: 14px;
+  color: var(--ink);
+}
+.cx .access-rule,
+.cx .memory-fact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 5px;
+}
+.cx .access-rule span {
+  color: var(--ink2);
+}
+.cx .access-detail .impact {
+  border-top: 1px solid var(--line2);
+  padding-top: 10px;
+}
+.cx .access-detail .btn,
+.cx .access-link {
+  min-height: 44px;
+}
+.cx .access-detail .remove {
+  background: var(--field);
+}
+.cx .memory-fact {
+  font: var(--t-body);
+  font-size: 14px;
+  color: var(--ink);
+}
+.cx .memory-fact .meta {
+  display: block;
+}
+.cx .bot-memory .in,
+.cx .access-list .in {
+  width: 100%;
+  min-width: 0;
+}

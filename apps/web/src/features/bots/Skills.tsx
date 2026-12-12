@@ -152,6 +152,7 @@ export function Skills({ botId, chosen }: { botId: string; chosen: string[] }) {
           </button>
         ) : null}
       </h4>
+      <p className="meta">Adding a skill leaves access unchanged.</p>
       {picking && all ? (
         <Picker all={all} chosen={chosen} onToggle={toggle} onDone={() => setPicking(false)} />
       ) : !all ? (
