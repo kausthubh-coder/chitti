@@ -39,13 +39,15 @@ export function toThread(raw: RawThread, botId: string, project: string): T3Thre
     title: raw.title,
     project,
     status: raw.status,
-    waiting: (raw.pendingRequestCount ?? 0) > 0,
+    waiting: raw.status === "waiting" || (raw.pendingRequestCount ?? 0) > 0,
     pr: pullRequestOf(raw),
     updatedAt: raw.updatedAt,
   };
 }
 
-export const stillActive = (t: T3Thread) => t.status === "running" || t.waiting || t.pr?.state === "open";
+const inProgress = (t: T3Thread) =>
+  t.waiting || ["preparing", "queued", "starting", "running", "waiting"].includes(t.status);
+export const stillActive = (t: T3Thread) => inProgress(t) || t.pr?.state === "open";
 
 export function threadLine(t: Pick<T3Thread, "id" | "title" | "status" | "waiting" | "pr">): string {
   const state = t.waiting ? "waiting for an answer" : t.status;
@@ -58,14 +60,14 @@ export function threadNews(before: T3Thread | undefined, after: T3Thread, lastRe
   const reply = lastReply ? `\nIts last message:\n${lastReply.slice(0, 3000)}` : "";
   if (after.waiting && !before?.waiting)
     return `[T3] ${name} is waiting for an answer that only Kausthubh can give in T3 Code. Tell him what it's asking.${reply}`;
-  if (after.pr && after.pr.state !== before?.pr?.state) {
+  if (after.pr && (after.pr.state !== before?.pr?.state || after.pr.url !== before?.pr?.url)) {
     if (after.pr.state === "merged") return `[T3] ${name}: PR #${after.pr.number} is merged. ${after.pr.url}`;
     if (after.pr.state === "closed") return `[T3] ${name}: PR #${after.pr.number} was closed without merging.`;
-    if (!before?.pr && after.status !== "running")
+    if (!inProgress(after))
       return `[T3] ${name} opened PR #${after.pr.number} and finished its turn (${after.status}). ${after.pr.url}${reply}`;
-    if (!before?.pr) return `[T3] ${name} opened PR #${after.pr.number}: ${after.pr.url}. It's still working.`;
+    return `[T3] ${name} opened PR #${after.pr.number}: ${after.pr.url}. It's still working.`;
   }
-  if (before?.status === "running" && after.status !== "running")
+  if (before && inProgress(before) && !inProgress(after))
     return `[T3] ${name} finished its turn: ${after.status}.${after.pr ? ` PR #${after.pr.number} is ${after.pr.state}: ${after.pr.url}.` : ""}${reply}`;
   return null;
 }

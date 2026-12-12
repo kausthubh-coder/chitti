@@ -7,11 +7,12 @@ import type { EventLog } from "../events/eventLog.ts";
 export type PluginGate = ReturnType<typeof pluginGate>;
 
 export function pluginGate(log: EventLog, cards: Cards, newId: () => string) {
+  const available = (id: PluginId) => (botId: string) => {
+    const state = log.state();
+    return pluginOn(state, id) && botMayUsePlugin(state.bots[botId]?.bot.apps ?? [], id);
+  };
   return {
-    available: (id: PluginId) => (botId: string) => {
-      const state = log.state();
-      return pluginOn(state, id) && botMayUsePlugin(state.bots[botId]?.bot.apps ?? [], id);
-    },
+    available,
     used(id: PluginId, botId: string, tool: string) {
       log.append({
         type: "tool.used",
@@ -34,8 +35,23 @@ export function pluginGate(log: EventLog, cards: Cards, newId: () => string) {
           type: "tool.used",
           use: { id: newId(), at: Date.now(), botId, app: pluginApp(id), tool, outcome },
         });
+      const owner = log.state().bots[botId]?.createdSeq;
       const rule = pluginRuleFor(log.state(), id, group);
-      if (rule === "never") {
+      const stillAllowed = () => {
+        const current = pluginRuleFor(log.state(), id, group);
+        return (
+          log.state().bots[botId]?.createdSeq === owner &&
+          available(id)(botId) &&
+          (current === "allow" || (rule === "ask" && current === "ask"))
+        );
+      };
+      const execute = async () => {
+        const result = await run();
+        if (group === "read" && !stillAllowed())
+          throw new Error("Access changed during the read. The result was withheld.");
+        return result;
+      };
+      if (!available(id)(botId) || rule === "never") {
         record("refused");
         return `Kausthubh's rules don't allow "${plugin(id)?.groups[group] ?? group}". Tell him what you wanted to do instead.`;
       }
@@ -54,14 +70,17 @@ export function pluginGate(log: EventLog, cards: Cards, newId: () => string) {
         }
         const actual = await digest();
         if (approvalSignal.aborted) return UNANSWERED;
-        if (pluginRuleFor(log.state(), id, group) === "never") throw new Error(CHANGED);
+        if (!stillAllowed()) {
+          record("refused");
+          throw new Error(CHANGED);
+        }
         return runApproved(log, botId, approvalId, actual, () => {
           record("approved");
-          return run();
+          return execute();
         });
       }
       record("allowed");
-      return run();
+      return execute();
     },
   };
 }

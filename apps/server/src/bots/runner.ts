@@ -31,6 +31,7 @@ import {
   limitEndsAt,
   OUTAGE_ERROR,
   selectCrew,
+  selectWorker,
   type UnavailableUntil,
 } from "./crew.logic.ts";
 import { botFolder, ensureBotFolder, installedSkillInvocation } from "./folders.ts";
@@ -47,9 +48,9 @@ import {
 import {
   freeWorker,
   MAIN_WORKER,
-  MAX_WORKERS,
   WORKER_HARNESS,
   type WorkerKind,
+  type WorkType,
   workerKind,
   workerLabel,
   workerTag,
@@ -135,7 +136,14 @@ export type SignalTurn = {
 
 export type Message = string | SignalTurn;
 
-export type WorkRequest = { task: string; label?: string; worker?: string; model?: WorkerKind };
+export type WorkRequest = {
+  task: string;
+  label?: string;
+  worker?: string;
+  model?: WorkerKind;
+  workType?: WorkType;
+  independent?: boolean;
+};
 
 type Context = { usedTokens: number; windowTokens: number | null };
 
@@ -1149,7 +1157,10 @@ export function createRunner(deps: RunnerDeps) {
   }
 
   function threadOf(botId: string, name: string): string | null {
-    if (name === MAIN_WORKER) return log.state().bots[botId]?.sessions.codex?.session ?? null;
+    if (name === MAIN_WORKER) {
+      const current = log.state().bots[botId]?.sessions.codex;
+      return current?.voice ? null : (current?.session ?? null);
+    }
     return sideThreads.get(botId)?.get(name) ?? null;
   }
 
@@ -1167,19 +1178,20 @@ export function createRunner(deps: RunnerDeps) {
       running.trail.add({ kind: "think", title: `Passed on: ${clip(task)}` });
       return `Passed to ${workerLabel(named)} while it works. Its report still comes to you when it's done.`;
     }
-    const requested = named ? workerKind(named) : (request.model ?? "sol");
-    if (!requested)
-      return `There's no worker named "${named}". Workers are sol, sol-2, sol-3, opus, opus-2 and opus-3.`;
+    const requested = named ? workerKind(named) : request.model;
+    if (requested === null) return `There's no worker named "${named}". Use the name returned by work.`;
     if (request.model && request.model !== requested)
-      return `${named} is a ${requested} worker; leave out model, or leave out worker to start a new ${request.model} one.`;
+      return `${named} is a ${requested} worker. Leave out model to follow up with it.`;
     const selected = crew();
-    const kind = selected.workers.includes(requested) ? requested : selected.workers[0];
+    const kind = selectWorker(selected.workers, requested, request.workType, limits, Date.now());
     if (!kind) return unavailable(selected.retryAt);
+    if (named && kind !== requested)
+      return `${workerLabel(named)} is unavailable. To change workers, give the full remaining brief without a worker name.`;
     const busyNames = [...(b0?.workers.keys() ?? [])];
-    const name = (kind === requested && named) || freeWorker(kind, busyNames);
-    if (!name || busyNames.length >= MAX_WORKERS) {
+    const name = named || freeWorker(kind, busyNames, request.independent);
+    if (!name) {
       const list = busyNames.map((n) => `${n} (${clip(b0!.workers.get(n)!.task, 60)})`).join(", ");
-      return `You already have ${MAX_WORKERS} workers running: ${list}. Wait for a report, pass an update to one with worker, or stop one with stop_work.`;
+      return `You already have ${busyNames.length} workers running: ${list}. If this is independent, retry with independent=true. Otherwise steer a worker or wait for its report.`;
     }
     const b = b0 ?? enter(botId, selected.manager === "astra" ? "codex" : "claude", CHAT_ORIGIN);
     startWorker(botId, b, name, kind, task, request.label);
@@ -1332,6 +1344,7 @@ export function createRunner(deps: RunnerDeps) {
     const result: TurnResult = await harnesses[harness]!.run(
       {
         session: worker.session,
+        ...(worker.kind === "astra" ? { model: "gpt-6-astra" } : {}),
         cwd,
         instructions,
         text: worker.task + note,
@@ -1478,17 +1491,14 @@ export function createRunner(deps: RunnerDeps) {
     }, 0);
   }
 
-  async function workerThread(botId: string): Promise<VoiceThread> {
+  function voiceThread(botId: string): VoiceThread {
     const s = log.state().bots[botId];
     if (!s) throw new Error(`There's no bot named ${botId}.`);
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
-    const browser = deps.browser ? await deps.browser(botId).catch(() => null) : null;
     return {
-      session: s.sessions.codex?.session ?? null,
+      session: null,
       cwd,
-      instructions: workerInstructions(s.bot, cwd) + memoryBlock(log.state(), botId),
-      tools: deps.tools(botId, "worker"),
-      browser,
+      instructions: `You relay Kausthubh's live voice requests to the manager of the Chitti bot "${botId}". For each <realtime_delegation>, call coordinate once with a self-contained assignment, including project, constraints and any changes to ongoing work. Pass through requests to stop or redirect. Never perform the assignment yourself. Acknowledge receipt briefly in plain spoken words. Only the manager can confirm progress, permissions or success. Never claim work started or finished based solely on receipt.`,
     };
   }
 
@@ -1500,12 +1510,18 @@ export function createRunner(deps: RunnerDeps) {
     },
     work,
     stopWork,
-    workerThread,
+    voiceThread,
+    engineeringModel: () => selectWorker(crew().workers, undefined, "engineering", limits, Date.now()),
     trail: (botId: string) => stepTrail(botId, "worker"),
     pauseForHuman(botId: string, resource = DESKTOP) {
       waitForMac(botId, "you", resource, busy.has(botId) && !log.state().bots[botId]?.turn?.stopped);
       deps.leases.releaseAll(botId);
       abortAll(botId);
+    },
+    forget(botId: string) {
+      astraSessions.delete(botId);
+      sideThreads.delete(botId);
+      this.pause(botId);
     },
     pause(botId: string) {
       abortAll(botId);

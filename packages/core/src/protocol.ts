@@ -1176,6 +1176,7 @@ export const EventBody = z.discriminatedUnion("type", [
     harness: HarnessName,
     session: z.string(),
     reason: z.enum(["first", "switch", "rotate", "lost"]),
+    voice: z.literal(true).optional(),
   }),
   z.object({
     type: z.literal("session.usage"),
@@ -1793,6 +1794,7 @@ export type WorkState = {
 };
 
 export type SessionState = {
+  voice?: true;
   session: string;
   startedAt: number;
   lastTurnAt: number;

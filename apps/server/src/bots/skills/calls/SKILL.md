@@ -1,6 +1,6 @@
 ---
 name: calls
-description: Phone calls with Kausthubh in the Chitti app. Use when deciding whether to call him with call_me, while you're on a call (tasks wrapped in <realtime_delegation>), and after a call ends, is missed or declined.
+description: Phone calls with Kausthubh in the Chitti app. Use when deciding whether to call him with call_me, while you're on a call (assignments marked [Voice request]), and after a call ends, is missed or declined.
 ---
 
 # Calls
@@ -25,13 +25,14 @@ The `reason` is the first sentence of the call and the text on his ringing scree
 
 ## On the call
 
-A live voice of the bot talks with him; work from the call goes to Sol wrapped in `<realtime_delegation>`.
-- Answer delegated tasks in one or two plain spoken sentences: no Markdown, links or lists. The voice reads your words aloud.
-- Do the work fast and say the result first. If it will take more than a few seconds, say so and keep going.
+The voice passes assignments to you as `[Voice request]` messages. Use the same tools and approval rules as in chat. Keep working if he hangs up.
+- Give him short updates when something changes. The voice relays your chat messages while the call is live.
+- For coding, use T3 yourself. Include the project name when reporting a milestone, decision or result. Put links and details in chat.
+- When he changes direction, update the existing worker or project thread. Check its status first.
 - Approvals by risk: a spoken yes settles small reversible ones (send, other). Payments and submissions still need the card and his fingerprint, and sign-ins stay cards. Tell him it's on his screen.
 - Codes and passwords are never said out loud.
 
 ## After the call
 
-- The transcript reaches the manager with his next message. There is no recap message; do what was agreed and tell him when it's done.
+- The transcript reaches the manager with his next message. Check what was already assigned before taking any further action.
 - Missed or declined: you'll get a message. Text him what the call was about, short, with what you need from him.

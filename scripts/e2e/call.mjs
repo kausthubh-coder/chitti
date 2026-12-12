@@ -120,11 +120,20 @@ log("bot answered q1:", (await lines()).lines.map((l) => `${l.role}: ${l.text}`)
 await page.screenshot({ path: `${dir}answer-${width}-${dark ? "dark" : "light"}.png` });
 
 if (process.env.DELEGATE) {
+  const before = await lines();
   await said(2, () => true, 5_000);
-  const deadline = Date.now() + 180_000;
+  const deadline = Date.now() + 120_000;
   let call = await lines();
   let shot = false;
-  while (Date.now() < deadline && !call.done.length) {
+  const reported = () =>
+    call.lines
+      .slice(before.lines.length)
+      .some(
+        (line) =>
+          line.role === "bot" &&
+          /(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:regular |top.level )?files?\b/i.test(line.text),
+      );
+  while (Date.now() < deadline && !reported()) {
     await page.waitForTimeout(1000);
     if (!shot && (await page.locator(".doingnow").count())) {
       shot = true;
@@ -133,9 +142,9 @@ if (process.env.DELEGATE) {
     }
     call = await lines();
   }
-  log("Sol did:", call.done.join(" | "));
-  await page.waitForTimeout(8000);
-  log("transcript:", (await lines()).lines.map((l) => `${l.role}: ${l.text}`).join(" | "));
+  log("Handoff:", call.done.join(" | "));
+  log("transcript:", call.lines.map((l) => `${l.role}: ${l.text}`).join(" | "));
+  if (!reported() || call.done.length <= before.done.length) process.exitCode = 1;
 }
 
 await dialog.getByRole("button", { name: "End call" }).click();
@@ -146,4 +155,4 @@ log("ended:", item.status, `${item.lines.length} lines`, item.done);
 await page.locator(".callitem").last().getByRole("button", { name: "Transcript" }).click();
 await page.screenshot({ path: `${dir}after-${width}-${dark ? "dark" : "light"}.png` });
 await browser.close();
-log("ok");
+log(process.exitCode ? "failed" : "ok");

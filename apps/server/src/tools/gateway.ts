@@ -165,7 +165,15 @@ export function createToolGateway(
     return Response.json(Array.isArray(body) ? replies : replies[0]);
   }
 
-  return { endpoint, handle, handleThread, tools: () => tools.map((t) => t.name) };
+  function revoke(botId: string) {
+    for (const [token, caller] of tokens) {
+      if (caller.botId !== botId) continue;
+      tokens.delete(token);
+      tokenOf.delete(`${caller.role}:${botId}`);
+    }
+  }
+
+  return { endpoint, revoke, handle, handleThread, tools: () => tools.map((t) => t.name) };
 }
 
 export function threadToken(home: string) {

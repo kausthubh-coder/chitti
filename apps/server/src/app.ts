@@ -233,6 +233,7 @@ export function createChitti(options: AppOptions) {
     leases,
     cards,
     async (botId) => (await browsers.peek(botId)) ?? browsers.chromeFor(botId),
+    options.report,
   );
   for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
   applyLeftoverSuggestions(log, newId);
@@ -351,7 +352,7 @@ export function createChitti(options: AppOptions) {
     log,
     voice: options.voice ?? null,
     newId,
-    thread: (botId) => runner.workerThread(botId),
+    thread: runner.voiceThread,
     trail: (botId) => runner.trail(botId),
     caption: (caption) => {
       for (const listener of captionListeners) listener(caption);
@@ -404,7 +405,9 @@ export function createChitti(options: AppOptions) {
   const tellBot = (botId: string, text: string, origin?: RunOrigin) => {
     runner.send(botId, text, null, [], false, undefined, origin);
   };
-  const t3 = options.t3 ? createT3(options.t3, { log, tell: tellBot, report: options.report }) : null;
+  const t3 = options.t3
+    ? createT3(options.t3, { log, tell: tellBot, report: options.report, engineeringModel: runner.engineeringModel })
+    : null;
   const deliverToThread = async (threadId: string, text: string) => {
     if (!t3) throw new Error("T3 Code isn't set up on this Mac");
     await t3.deliver(threadId, text);
@@ -532,10 +535,17 @@ export function createChitti(options: AppOptions) {
   });
 
   log.subscribe((event) => {
+    if (event.type === "bot.deleted") {
+      gateway.revoke(event.botId);
+      calls.forget(event.botId);
+      runner.forget(event.botId);
+    }
     if (event.type === "bot.created" || event.type === "bot.updated") {
       const bot = log.state().bots[event.type === "bot.created" ? event.bot.id : event.botId]?.bot;
       if (bot) ensureBotFolder(options.home, bot, options.sharedSkills);
     }
+    if (event.type === "item.added" && event.item.kind === "bot" && !event.item.spoken)
+      calls.managerUpdate(event.item.botId, event.item.text);
     if (event.type === "item.added" && event.item.kind === "card" && !event.item.answer) calls.cardShown(event.item);
     if (event.type === "turn.started") browsers.setBusy(event.botId, true);
     if (event.type === "turn.ended") {

@@ -4,7 +4,7 @@ import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { HISTORY_EVENTS, historyEntries, historyPage } from "./history.logic.ts";
 import type { WorkRequest } from "./runner.ts";
-import { MAX_WORKERS, WORKER_KINDS } from "./workers.logic.ts";
+import { WORK_TYPES, WORKER_KINDS } from "./workers.logic.ts";
 
 export type WorkDesk = {
   work(botId: string, request: WorkRequest): Promise<string>;
@@ -14,7 +14,7 @@ export type WorkDesk = {
 const WorkerName = z
   .string()
   .max(16)
-  .describe("A worker's name from an earlier work result: sol, sol-2, sol-3, opus, opus-2 or opus-3");
+  .describe("A worker's name from an earlier work result: for example sol, opus-2 or astra");
 
 export function botTools(log: EventLog, desk: WorkDesk) {
   const chatHistory = defineTool({
@@ -38,7 +38,8 @@ export function botTools(log: EventLog, desk: WorkDesk) {
   const work = defineTool({
     name: "work",
     managerOnly: true,
-    description: `Hand a task to one of your workers. Each has this bot's folder, Chrome, the chitti tools and the bot's skills. model sol (the default) is GPT-6.1 Sol: best for hands-on work on websites and Mac apps, sign-ins, forms and research across many pages. model opus is another Opus session: best for work that is mostly thinking and writing, like drafting, checking another worker's result, planning, or reading long documents or code. Up to ${MAX_WORKERS} can run at once, but use one unless the job splits into independent parts that each take real time; a quick lookup stays with one worker. It returns right away with the worker's name; each report arrives later as a message starting with that worker's tag, like [Sol] or [Sol 2]. Pass worker with a running worker's name to give it an update, or with an idle one's name to give it a follow-up in the same thread.`,
+    description:
+      "Delegate with a self-contained brief. Set workType so Chitti can pick a worker using live usage. Returns its name now and a report later. Use worker to steer a running task or follow up in the same session. Only split independent work. Keep shared forms, accounts and desktop actions on one worker.",
     input: z.object({
       task: z
         .string()
@@ -47,7 +48,22 @@ export function botTools(log: EventLog, desk: WorkDesk) {
         .describe(
           "A brief like you'd give a coworker: what's wanted, what you already know, what done looks like, and what needs his approval first",
         ),
-      model: z.enum(WORKER_KINDS).optional().describe("sol (default) for hands-on work, opus for thinking and writing"),
+      workType: z
+        .enum(WORK_TYPES)
+        .optional()
+        .describe(
+          "computer for Chrome or Mac apps, execution for bounded steps, design, engineering or judgment for thinking and writing",
+        ),
+      independent: z
+        .boolean()
+        .optional()
+        .describe(
+          "True for work that can run independently of all current assignments, with no shared edits, accounts or desktop actions",
+        ),
+      model: z
+        .enum(WORKER_KINDS)
+        .optional()
+        .describe("Optional preference. Omit for automatic routing by workType and usage."),
       label: WorkLabel.optional().describe("A 2–3 word title Kausthubh can see while the job runs, e.g. Laptop stands"),
       worker: WorkerName.optional(),
     }),

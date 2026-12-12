@@ -661,3 +661,29 @@ test("a long assistant session keeps its own record while old messages roll off"
   expect(s.items[0]).toMatchObject({ kind: "call", id: "v1", status: "live" });
   expect(s.items.at(-1)).toMatchObject({ kind: "bot", text: `line ${ITEMS_KEPT + 19}`, spoken: true });
 });
+
+test("a bot recreated under the same name inherits neither login grants nor tracked projects", () => {
+  const state = replay([
+    { type: "bot.created", bot },
+    { type: "rule.set", botId: "inbox", app: "login:fixture", group: "read", action: "allow" },
+    { type: "rule.set", botId: "inbox2", app: "login:fixture", group: "read", action: "never" },
+    { type: "rule.set", app: "inbox", group: "send", action: "never" },
+    {
+      type: "t3.thread",
+      thread: {
+        id: "thread-1",
+        botId: "inbox",
+        project: "atlas",
+        title: "Read the project",
+        status: "running",
+        waiting: false,
+        pr: null,
+        updatedAt: "2026-12-12T00:00:00Z",
+      },
+    },
+    { type: "bot.deleted", botId: "inbox" },
+    { type: "bot.created", bot },
+  ]);
+  expect(state.rules).toEqual({ "inbox2:login:fixture:read": "never", "inbox:send": "never" });
+  expect(state.t3Threads).toEqual({});
+});

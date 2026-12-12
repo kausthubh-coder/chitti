@@ -4162,3 +4162,59 @@ test("a turn written before origins replays as chat", () => {
     reopened.close();
   }
 });
+
+test("the manager can give independent work to more than three workers, address the tenth and stop everyone", async () => {
+  const { port, chitti } = boot(0, 2000);
+  await dispatchOverHttp(port, { type: "bot.create", id: "engineering", apps: [], about: "" });
+  const { url, token } = chitti.gateway.endpoint("engineering", "manager");
+  const delegate = async (n: number) => {
+    const res = await chitti.gateway.handle(
+      new Request(url, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: n,
+          method: "tools/call",
+          params: {
+            name: "work",
+            arguments: { task: `Check project ${n}`, workType: "engineering", independent: true, model: "astra" },
+          },
+        }),
+      }),
+    );
+    return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
+  };
+  try {
+    for (let i = 1; i <= 10; i++) expect(await delegate(i)).toContain(`worker "astra${i === 1 ? "" : `-${i}`}"`);
+    expect(chitti.log.state().bots.engineering!.works).toHaveLength(10);
+    expect(chitti.runner.stopWork("engineering", "astra-10")).toBe("Stopped Astra worker 10.");
+  } finally {
+    chitti.runner.stopWork("engineering");
+  }
+  await fallbackWaitFor(() => !chitti.log.state().bots.engineering!.turn);
+  expect(
+    chitti.log.ofTypes(["work.ended"], 0).filter((e) => e.type === "work.ended" && e.status === "interrupted"),
+  ).toHaveLength(10);
+});
+
+test("deleting a bot invalidates both MCP endpoints even if its name is reused", async () => {
+  const { chitti, port } = boot();
+  const c = await client(port);
+  const create = async () => {
+    c.send({ type: "bot.create", id: "project", about: "", apps: [] });
+    await c.until((s) => Boolean(s.bots.project));
+  };
+  await create();
+  const endpoints = (["manager", "worker"] as const).map((role) => chitti.gateway.endpoint("project", role));
+  c.send({ type: "bot.delete", botId: "project" });
+  await c.until((s) => !s.bots.project);
+  await create();
+  for (const { url, token } of endpoints) {
+    const res = await chitti.gateway.handle(
+      new Request(url, { method: "POST", headers: { authorization: `Bearer ${token}` } }),
+    );
+    expect(res.status).toBe(401);
+  }
+  c.close();
+});

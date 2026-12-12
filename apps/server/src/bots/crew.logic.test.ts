@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test";
 import type { HarnessName } from "@chitti/core/protocol";
 import type { Limits } from "../harness/harness.ts";
-import { BLOCKED_RETRY_MS, type LimitsByHarness, selectCrew, type UnavailableUntil } from "./crew.logic.ts";
+import {
+  BLOCKED_RETRY_MS,
+  type LimitsByHarness,
+  selectCrew,
+  selectWorker,
+  type UnavailableUntil,
+} from "./crew.logic.ts";
 
 const now = 1_000_000_000;
 const installed = ["claude", "codex"] as const;
@@ -97,4 +103,21 @@ const cases: {
 
 test.each(cases)("$name", ({ limits = {}, cooldown = {}, installed: harnesses = installed, at = now, expected }) => {
   expect(selectCrew(limits, cooldown, harnesses, at)).toEqual(expected);
+});
+
+test("judgment stays off Sol, with live headroom and explicit preferences deciding between Opus and Astra", () => {
+  const both = ["sol", "opus"] as const;
+  const high = { ...full("claude", claudeReset), blocked: false };
+  expect(selectWorker(both, undefined, "design", {}, now)).toBe("opus");
+  expect(selectWorker(both, "sol", "design", {}, now)).toBe("opus");
+  expect(selectWorker(both, undefined, "engineering", { claude: high }, now)).toBe("astra");
+  expect(selectWorker(both, "opus", "judgment", { claude: high }, now)).toBe("opus");
+  expect(selectWorker(both, undefined, "engineering", { claude: high }, claudeReset)).toBe("opus");
+  expect(selectWorker(["sol"], "opus", "design", {}, now)).toBe("astra");
+  expect(selectWorker(["sol"], undefined, "judgment", {}, now)).toBe("astra");
+  expect(
+    selectWorker(both, undefined, "execution", { codex: { ...full("codex", codexReset), blocked: false } }, now),
+  ).toBe("opus");
+  expect(selectWorker(both, undefined, "computer", {}, now)).toBe("sol");
+  expect(selectWorker([], undefined, "engineering", {}, now)).toBeNull();
 });

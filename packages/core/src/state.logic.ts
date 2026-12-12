@@ -448,6 +448,12 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         {
           ...next,
           bots: without(state.bots, event.botId),
+          rules: Object.fromEntries(
+            Object.entries(state.rules).filter(([key]) => !key.startsWith(`${event.botId}:login:`)),
+          ),
+          t3Threads: Object.fromEntries(
+            Object.entries(state.t3Threads ?? {}).filter(([, thread]) => thread.botId !== event.botId),
+          ),
           cards: Object.fromEntries(Object.entries(state.cards ?? {}).filter(([, card]) => card.botId !== event.botId)),
           memoryChanges: Object.values(state.facts)
             .filter((fact) => fact.scope === event.botId)
@@ -780,6 +786,7 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
           ...s.sessions,
           [event.harness]: {
             session: event.session,
+            ...(event.voice ? { voice: true as const } : {}),
             startedAt: event.at,
             lastTurnAt: event.at,
             usedTokens: 0,

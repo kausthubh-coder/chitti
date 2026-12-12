@@ -318,3 +318,103 @@ test("a Never rule on reading stops both read tools before T3 runs", async () =>
   expect(await Bun.file(join(dir, "calls.log")).exists()).toBe(false);
   log.close();
 });
+
+test("queued and starting threads stay tracked until the real result, even with several threads in one project", async () => {
+  const { tools, ctx, told, log, state, setState, t3 } = setup();
+  for (const part of ["server", "browser", "android"]) {
+    expect(
+      await tools.t3_start!.run({ project: "kriyan", task: `Check the ${part} changes`, worktree: "main" }, ctx),
+    ).toStartWith("Started thread");
+  }
+  const s = state();
+  for (const status of ["preparing", "queued", "starting", "running", "completed"]) {
+    s.threads["mcp:t1"].status = status;
+    if (status === "completed") s.messages["mcp:t1"].push({ role: "assistant", text: "The server passed." });
+    setState(s);
+    await t3.poll();
+    if (status !== "completed") expect(told).toEqual([]);
+  }
+  await t3.poll();
+  expect(told).toEqual([
+    {
+      botId: "cto",
+      text: '[T3] T3 thread "Check the server changes" (mcp:t1) in kriyan finished its turn: completed.\nIts last message:\nThe server passed.',
+    },
+  ]);
+  log.close();
+});
+
+test("a bot that lost the T3 plugin gets no more thread messages or background reads", async () => {
+  const { tools, ctx, told, log, state, setState, t3, calls } = setup();
+  await tools.t3_start!.run({ project: "kriyan", task: "Check the project" }, ctx);
+  const s = state();
+  s.threads["mcp:t1"].status = "completed";
+  s.messages["mcp:t1"].push({ role: "assistant", text: "Private project update" });
+  setState(s);
+  log.append({ type: "bot.updated", botId: "cto", patch: { apps: [] } });
+  await t3.poll();
+  expect(told).toEqual([]);
+  expect(calls()).toHaveLength(1);
+  log.close();
+});
+
+test("revoking a plugin while a card is open prevents dispatch after approval", async () => {
+  const { tools, ctx, log, cardAfter, dir } = setup();
+  log.append({ type: "rule.set", app: "plugin.t3", group: "read", action: "ask" });
+  const reading = tools.t3_threads!.run({ project: "kriyan" }, ctx);
+  const card = await cardAfter(0);
+  log.append({ type: "plugin.set", plugin: "t3", on: false });
+  closeCard(log, card.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
+  await expect(reading).rejects.toThrow("The details changed after approval.");
+  expect(await Bun.file(join(dir, "calls.log")).exists()).toBe(false);
+  log.close();
+});
+
+test("automatic engineering starts Astra with high reasoning and never attaches work to a replacement bot", async () => {
+  const { dir, log, calls } = setup();
+  const t3 = createT3(
+    { bin: join(dir, "t3"), gh: join(dir, "gh"), baseDir: null, projects: join(dir, "dev"), model: "auto" },
+    { log, tell: () => {}, engineeringModel: () => "astra" },
+  );
+  const start = t3.start("cto", { project: "kriyan", task: "Read the README" });
+  log.append({ type: "bot.deleted", botId: "cto" });
+  log.append({ type: "bot.created", bot: cto });
+  await start;
+  expect(calls()[0]?.args).toEqual([
+    "thread",
+    "start",
+    "--json",
+    "--provider",
+    "codex",
+    "--model",
+    "gpt-6.3-astra",
+    "--option",
+    "reasoningEffort=high",
+    join(dir, "dev", "kriyan"),
+    "-",
+  ]);
+  expect(log.state().t3Threads).toEqual({});
+  log.close();
+});
+
+test("T3 withholds results if the bot loses read access during the command", async () => {
+  const { tools, ctx, log } = setup();
+  const reading = tools.t3_threads!.run({ project: "kriyan" }, ctx);
+  log.append({ type: "rule.set", app: "plugin.t3", group: "read", action: "never" });
+  await expect(reading).rejects.toThrow("Access changed during the read. The result was withheld.");
+  log.close();
+});
+
+test("another bot cannot steer or merge a tracked project and project paths cannot escape the workspace", async () => {
+  const { tools, ctx, log, calls } = setup();
+  log.append({ type: "bot.created", bot: { ...cto, id: "engineer" } });
+  await tools.t3_start!.run({ project: "kriyan", task: "Check the project" }, ctx);
+  const other = { ...ctx, botId: "engineer" };
+  expect(await tools.t3_send!.run({ thread: "mcp:t1", message: "Continue" }, other)).toContain("belongs to cto");
+  expect(await tools.t3_merge!.run({ thread: "mcp:t1" }, other)).toContain("belongs to cto");
+  await expect(tools.t3_start!.run({ project: "..", task: "Check the parent directory" }, ctx)).rejects.toThrow(
+    "under the configured projects directory",
+  );
+  expect(calls()).toHaveLength(1);
+  log.close();
+});

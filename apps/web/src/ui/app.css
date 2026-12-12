@@ -660,6 +660,8 @@ html {
 .cx.phone .scroll > .page {
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 32px);
 }
+.cx .msg.card.group .d.small,
+.cx .msg.card .plain,
 .cx .ph1 p {
   max-width: 52ch;
 }

@@ -1,5 +1,6 @@
-import { existsSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { botMayUsePlugin, pluginOn, pluginRuleFor } from "@chitti/core/plugins.logic";
 import type { PullRequestFacts, RunOrigin, T3Thread } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import {
@@ -26,6 +27,7 @@ export function createT3(
     log: EventLog;
     tell: (botId: string, text: string, origin: RunOrigin) => void;
     report?: (line: string) => void;
+    engineeringModel?: () => "opus" | "astra" | "sol" | null;
   },
 ) {
   const { log } = deps;
@@ -62,6 +64,9 @@ export function createT3(
   function projectPath(project: string): string {
     const path = isAbsolute(project) ? project : resolve(join(options.projects, project));
     if (!existsSync(path)) throw new Error(`No project folder at ${path}.`);
+    const within = relative(realpathSync(options.projects), realpathSync(path));
+    if (!within || within === ".." || within.startsWith(`..${sep}`) || !statSync(path).isDirectory())
+      throw new Error("Choose a project folder under the configured projects directory.");
     return path;
   }
 
@@ -88,8 +93,20 @@ export function createT3(
     return before;
   }
 
+  function canTrack(tracked: T3Thread) {
+    const state = log.state();
+    return (
+      state.t3Threads[tracked.id] === tracked &&
+      pluginOn(state, "t3") &&
+      botMayUsePlugin(state.bots[tracked.botId]?.bot.apps ?? [], "t3") &&
+      pluginRuleFor(state, "t3", "read") === "allow"
+    );
+  }
+
   async function check(tracked: T3Thread) {
+    if (!canTrack(tracked)) return;
     const { thread, messages } = await show(tracked.id, 1);
+    if (!canTrack(tracked)) return;
     const next = toThread(thread, tracked.botId, tracked.project);
     const before = record(next);
     const reply = messages.findLast((m) => m.role === "assistant")?.text ?? null;
@@ -157,8 +174,14 @@ export function createT3(
       botId: string,
       input: { project: string; task: string; worktree?: string; branch?: string; title?: string },
     ) {
+      const owner = log.state().bots[botId]?.createdSeq;
       const path = projectPath(input.project);
-      const model = options.model?.split("/");
+      const automatic = options.model === "auto" ? deps.engineeringModel?.() : null;
+      if (options.model === "auto" && !automatic)
+        throw new Error("Both model subscriptions are unavailable. No thread was started.");
+      const model = (
+        automatic ? (automatic === "astra" ? "codex/gpt-6.3-astra" : "claudeAgent/claude-opus-5-5") : options.model
+      )?.split("/");
       const started = (await run(
         [
           "thread",
@@ -167,12 +190,14 @@ export function createT3(
           ...(input.branch ? ["--branch", input.branch] : []),
           ...(input.title ? ["--title", input.title] : []),
           ...(model?.length === 2 ? ["--provider", model[0]!, "--model", model[1]!] : []),
+          ...(automatic ? ["--option", automatic === "astra" ? "reasoningEffort=high" : "effort=high"] : []),
           path,
           "-",
         ],
         input.task,
       )) as { threadId?: string };
       if (!started.threadId) throw new Error("T3 Code started a thread but didn't say its id.");
+      if (owner === undefined || log.state().bots[botId]?.createdSeq !== owner) return started.threadId;
       record({
         id: started.threadId,
         botId,
@@ -192,9 +217,11 @@ export function createT3(
       await run(["thread", "send", threadId, "-"], message);
     },
     async send(botId: string, threadId: string, message: string) {
+      const owner = log.state().bots[botId]?.createdSeq;
       await run(["thread", "send", threadId, "-"], message);
-      const known = log.state().t3Threads[threadId];
       const { thread } = await show(threadId, 0);
+      if (owner === undefined || log.state().bots[botId]?.createdSeq !== owner) return;
+      const known = log.state().t3Threads[threadId];
       record({
         ...toThread(thread, known?.botId ?? botId, known?.project ?? thread.worktreePath ?? ""),
         status: "running",
