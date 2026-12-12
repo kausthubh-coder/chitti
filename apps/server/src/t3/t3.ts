@@ -115,12 +115,17 @@ export function createT3(
   }
 
   let polling = false;
-  async function poll() {
+  let nextSweep = Date.now() + 60_000;
+  async function poll(now?: number) {
     if (polling) return;
     polling = true;
+    const liveCallsOnly = now !== undefined && now < nextSweep;
+    if (!liveCallsOnly) nextSweep = (now ?? Date.now()) + 60_000;
     try {
-      for (const tracked of Object.values(log.state().t3Threads).filter(stillActive))
+      for (const tracked of Object.values(log.state().t3Threads).filter(stillActive)) {
+        if (liveCallsOnly && log.state().bots[tracked.botId]?.call?.status !== "live") continue;
         await check(tracked).catch((error) => deps.report?.(`T3 check of ${tracked.id} failed: ${error}`));
+      }
     } finally {
       polling = false;
     }

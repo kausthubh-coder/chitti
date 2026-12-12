@@ -555,3 +555,35 @@ test("after a voice handoff a spoken approval reaches the manager once with the 
   expect(harnesses.claude.heard.filter((t) => t.includes(`approval_id ${card.id}`))).toHaveLength(1);
   expect(voice!.notes.some((t) => t.startsWith("Kausthubh approved"))).toBe(false);
 });
+
+test("a natural assignment reaches the manager once even when the voice relay also calls coordinate", async () => {
+  const { port, voice, chitti, harnesses } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  const text = "Can you have a worker check the build and tell me the result?";
+  voice!.emit(session, { type: "said", role: "you", text });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot" && i.text.includes("check the build")));
+  expect(await voice!.started[0]!.coordinate("Check the build")).toBe(true);
+  expect(harnesses.claude.heard.map((line) => line.split("\n").at(-1))).toEqual([text]);
+});
+
+test("a caller interrupting goodbye can finish speaking before progress is relayed", async () => {
+  const { port, voice, chitti } = boot();
+  await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  voice!.emit(session, { type: "said", role: "bot", text: "Bye!" });
+  voice!.emit(session, { type: "caption", role: "you", text: "One more" });
+  for (const text of ["Build passed.", "Build passed.", "Tests passed."])
+    chitti.log.append({
+      type: "item.added",
+      item: { kind: "bot", botId: "school", id: crypto.randomUUID(), at: Date.now(), text, harness: "claude" },
+    });
+  await Bun.sleep(80);
+  expect(voice!.stopped).toEqual([]);
+  expect(voice!.notes).toEqual([]);
+  voice!.emit(session, { type: "said", role: "you", text: "One more thing." });
+  expect(voice!.notes).toHaveLength(1);
+  expect(voice!.notes[0]).toContain('["Build passed.","Tests passed."]');
+});

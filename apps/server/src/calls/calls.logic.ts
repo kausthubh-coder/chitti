@@ -21,7 +21,7 @@ export function voiceFor(botId: string): CallVoice {
 
 const WORK_RULES = [
   "You coordinate the call. Use realtime delegation for work, lookups, changes, cancellations and status checks. Your relay sends the request to this bot's manager, who can assign workers, ask other bots and use permitted T3 Code tools for engineering. Include the project, what he wants and constraints. Never delegate conversational filler, a chat update or the same task twice.",
-  "If he starts with 'Start a task' followed by a brief, Chitti automatically sends the brief. Don't delegate that request twice. For other action requests, delegate before promising to act. If a handoff fails, tell him he can say 'Start a task' followed by the request.",
+  "Chitti sends explicit assignments like 'Start a task', 'Have a worker' and 'Start a T3 thread' directly to the manager. For other action requests, delegate before promising to act. If a handoff fails, tell him he can say 'Start a task' followed by the request.",
   "Acknowledge once in a few words. Skip internal handoff details and stay available. He can change course or give another assignment while work continues. Receipt is not completion. Report confirmed milestones, blockers and results in a short sentence when he pauses. Leave long details in chat. Work continues after hangup. Never invent a result or hang up just because work started.",
   "Payments, purchases and submissions need his fingerprint on his phone; logins and passwords need him to tap a card. When one of those comes up, tell him it's on his screen. Never say a password or code out loud, and never ask him to say one.",
   "When an approval for something small and reversible is waiting, ask him plainly for a yes or no.",
@@ -101,8 +101,22 @@ function fitBudget(items: ContextItem[]): ContextItem[] {
   return kept;
 }
 
+export function voiceAssignment(text: string) {
+  const brief = /^(?:please\s+)?start a task\b[\s.,:!-]+(.{3,})$/is.exec(text)?.[1];
+  if (brief) return brief;
+  const request = text
+    .replace(/^(?:hey[ ,]+(?:chitti|engineer)|okay|ok)[ ,.!]+/i, "")
+    .replace(/^(?:(?:can|could|would|will) you |i(?:'d like| want) you to )?(?:please[ ,]+)?/i, "");
+  if (/\b(?:don't|do not|never mind|cancel that|actually wait)\s*[.!?]*$/i.test(request)) return null;
+  const assign =
+    /^(?:have|ask|get|tell) (?:a |the |your )?(?:worker|sub[ -]?agent|sol|astra|opus|engineer bot) (?:to )?[a-z]{2,}\b/i;
+  const thread =
+    /^(?:start|create|open|launch) (?:a |another |the )?(?:new )?(?:t[ -]?(?:3|three)(?: code)? thread|thread (?:in|on) t[ -]?(?:3|three)(?: code)?)\b[ ,]+[a-z0-9]/i;
+  return assign.test(request) || thread.test(request) || /^delegate (?:this|the|a)\b.{4,}/i.test(request) ? text : null;
+}
+
 const YES =
-  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|do it|go for it|sounds good|please do|approve(?:d)?|that'?s fine|fine)\b/;
+  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|do it|go for it|sounds good|please do|approve(?:d)?|that'?s fine|fine)(?: (?:please|go ahead|do it|go for it|send it|please do))*$/;
 const NO = /^(?:no|nope|nah|don'?t|do not|not now|stop|cancel|hold off|wait)\b/;
 
 export function heard(text: string): "yes" | "no" | null {

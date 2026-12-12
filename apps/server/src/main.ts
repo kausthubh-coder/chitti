@@ -84,7 +84,7 @@ chitti.phone.onWake(push.wakePhone);
 const sampleLimits = () => chitti.runner.refreshLimits().catch(() => {});
 sampleLimits();
 const sampler = setInterval(sampleLimits, 120_000);
-const t3Poller = setInterval(() => chitti.t3?.poll(), 60_000);
+const t3Poller = setInterval(() => void chitti.t3?.poll(Date.now()), 5_000);
 const stopAccountWatch = executor
   ? watchAccounts(
       chitti.log,

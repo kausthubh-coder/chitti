@@ -6,7 +6,7 @@ Keep one conversation with the engineer. Give the server bot its own accounts. L
 
 > Start a task. In Atlas, check why the staging build failed. Read the latest T3 thread first. Keep production untouched and tell me if you need access.
 
-The opening phrase sends the final transcript to the manager. Ordinary requests use Live’s delegation decision. Keep talking or hang up. The manager’s messages stay in chat. The call can announce a result and leave the details there.
+The opening phrase sends the final transcript to the manager. Explicit requests to have a worker do something or start a T3 thread also go directly to the manager. Other requests use Live’s delegation decision. Keep talking or hang up. The manager’s messages stay in chat. The call can announce a result and leave the details there.
 
 A disposable Atlas project exercised this path with a read-only question. The manager started one Astra thread, the thread read the README, and the call named the correct mascot, an otter. A separate call delegated a file count and spoke the result. These exercises used synthesized speech through Chrome. An earlier conversational request received an acknowledgment without dispatch. The explicit phrase covers that failure when transcribed correctly. Audio quality in a moving car and long calls interrupted by mobile network changes remain untested.
 
@@ -21,7 +21,7 @@ The implementation follows the installed Codex app-server’s realtime v3 schema
 | What does it remember? | Keep private facts local to a bot. Show the source, date and edit history. Make promotion to Everyone explicit, with undo. Display which facts entered the current request. | [OpenMausBot’s memory design](https://github.com/milind-soni/OpenMausBot/blob/main/docs/memory.md) describes topic recall and an undo journal. |
 | How does a bot learn a routine? | Let it propose a skill after a successful run. Review the instructions, required tools, stops and example result together. Assigning a skill should grant no new account access. | [OpenBot’s skill workflow](https://github.com/CopilotKit/OpenBot/blob/main/docs/how-openbot-works.md) lets a person teach and review reusable procedures. |
 
-These settings are proposals. The current change covers enforcement and the existing call and worker skills. It leaves the layout alone.
+Web and Android now group accounts, plugins, logins and phone tools in the bot’s settings. They show shared restrictions and what removing access will affect. Memory shows sources, dates and readers. A change history, memory attribution per answer and automatic skill proposals remain ideas for later.
 
 ## Engineer and server bot
 

@@ -418,3 +418,22 @@ test("another bot cannot steer or merge a tracked project and project paths cann
   expect(calls()).toHaveLength(1);
   log.close();
 });
+
+test("the extra voice checks follow only a bot currently on the line", async () => {
+  const { log, t3, tools, ctx, calls } = setup();
+  await tools.t3_start!.run({ project: "kriyan", task: "Check the build", worktree: "main" }, ctx);
+  const before = calls().length;
+  await t3.poll(Date.now());
+  expect(calls()).toHaveLength(before);
+  const call = { botId: "cto", callId: "live-1" };
+  log.append({ type: "call.started", ...call, from: "you", reason: null });
+  log.append({ type: "call.answered", ...call });
+  await t3.poll(Date.now());
+  expect(calls()).toHaveLength(before + 1);
+  log.append({ type: "call.ended", ...call, status: "ended" });
+  await t3.poll(Date.now());
+  expect(calls()).toHaveLength(before + 1);
+  await t3.poll(Date.now() + 61_000);
+  expect(calls()).toHaveLength(before + 2);
+  log.close();
+});
