@@ -11,6 +11,7 @@ import { withScreenLease } from "../harness/browserUse.logic.ts";
 import { createLeases } from "../leases/leases.ts";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
 import { createToolGateway } from "../tools/gateway.ts";
+import { createBrowserDiagnostics } from "./browserDiagnostics.ts";
 import { createScreenTools } from "./screenTools.ts";
 
 type DebugSocket = ServerWebSocket<{ target: string; hung: boolean }>;
@@ -37,6 +38,8 @@ function fixture(probeDelayMs = 0) {
   let crashed = false;
   let frozen = false;
   let otherTabFirst = false;
+  let stallMonitor = false;
+  const probed = Promise.withResolvers<void>();
   let gateway: ReturnType<typeof createToolGateway>;
   let acting = 0;
   const server = Bun.serve({
@@ -61,8 +64,10 @@ function fixture(probeDelayMs = 0) {
       },
       async message(ws: DebugSocket, message) {
         const { id, method, params } = JSON.parse(String(message));
+        if (stallMonitor && ws.data.target === "original" && method === "Inspector.enable") return;
         let result: unknown = {};
         if (method === "Runtime.evaluate") {
+          probed.resolve();
           if ((frozen && ws.data.target !== "other") || ws.data.hung) return;
           if (crashed) {
             ws.send(JSON.stringify({ id, error: { message: "Target crashed" } }));
@@ -115,6 +120,7 @@ function fixture(probeDelayMs = 0) {
     cards,
     async () => chrome,
     (line) => diagnostics.push(line),
+    createBrowserDiagnostics(home),
   );
   gateway = createToolGateway(
     base,
@@ -233,6 +239,8 @@ function fixture(probeDelayMs = 0) {
     finishSignIn,
     actions,
     diagnostics,
+    home,
+    probed: probed.promise,
     acting: () => acting,
     hangConnection: () => {
       for (const socket of sockets) socket.data.hung = true;
@@ -246,6 +254,9 @@ function fixture(probeDelayMs = 0) {
     },
     unfreeze: () => {
       frozen = false;
+    },
+    stallOriginalAttachment: () => {
+      stallMonitor = true;
     },
     focusOtherTab: () => {
       otherTabFirst = true;
@@ -321,6 +332,51 @@ test("Take over revokes a bot's browser permit and refuses its next action", asy
     });
     expect(f.acting()).toBe(0);
     expect(f.actions).toEqual([]);
+  } finally {
+    f.close();
+  }
+});
+
+test("a stuck background tab cannot force recovery of the healthy foreground tab", async () => {
+  const f = fixture();
+  try {
+    f.focusOtherTab();
+    f.stallOriginalAttachment();
+    const start = Date.now();
+    expect(await (await f.guard()).json()).toEqual({ ok: true });
+    expect(f.events()).toEqual([]);
+    expect(f.actions).toEqual([]);
+    const history = createBrowserDiagnostics(f.home).history("school");
+    expect(history).toEqual([
+      {
+        at: expect.any(Number),
+        phase: "monitor",
+        outcome: "timeout",
+        durationMs: expect.any(Number),
+        guidance: "Check the background tab before using it. Leave the current tab open.",
+      },
+    ]);
+    expect(history[0]!.at).toBeGreaterThanOrEqual(start);
+    expect(history[0]!.durationMs).toBeGreaterThan(0);
+    expect(f.card()).toBeUndefined();
+  } finally {
+    f.close();
+  }
+}, 8_000);
+
+test("Take over cancels the guard while a background monitor is stuck", async () => {
+  const f = fixture();
+  try {
+    f.focusOtherTab();
+    f.stallOriginalAttachment();
+    const pending = f.guard();
+    await f.probed;
+    expect(f.command({ type: "screen.take", botId: "school", screen: "tab", itemId: null }).ok).toBe(true);
+    expect(await (await pending).json()).toEqual({ error: "Kausthubh has the screen." });
+    expect(f.events()).toEqual([]);
+    expect(f.actions).toEqual([]);
+    expect(f.diagnostics).toEqual([]);
+    expect(f.card()).toBeUndefined();
   } finally {
     f.close();
   }
@@ -523,6 +579,16 @@ test("a healthy tab listed first cannot clear Take over for a frozen submission 
     });
     expect(f.log.state().cards[card.id]?.status).toBe("withdrawn");
     expect(f.actions).toEqual([]);
+    const history = createBrowserDiagnostics(f.home).history("school");
+    expect(history.map(({ phase, outcome }) => [phase, outcome])).toEqual([
+      ["recheck", "responsive"],
+      ["recheck", "timeout"],
+      ["recovery", "blocked-after-write"],
+      ["reattach", "timeout"],
+      ["probe", "timeout"],
+    ]);
+    expect(history[2]!.guidance).toContain("Do not submit again");
+    expect(JSON.stringify(history)).not.toMatch(/fixture|original|Test tab|https?:/);
     expect(f.diagnostics.map((line) => line.replace(/^\S+ /, ""))).toEqual([
       "chrome bot=school stage=probe outcome=timeout",
       "chrome bot=school stage=reattach outcome=timeout",

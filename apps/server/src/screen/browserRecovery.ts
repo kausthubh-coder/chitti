@@ -1,6 +1,7 @@
 import type { EventLog } from "../events/eventLog.ts";
 import { Cdp } from "../logins/cdp.ts";
 import type { ChittiChrome, Target } from "../logins/chittiChrome.ts";
+import type { BrowserDiagnostic, BrowserDiagnostics } from "./browserDiagnostics.ts";
 
 const CDP_STEP_MS = 3000;
 const LOADING_GRACE_MS = 20_000;
@@ -20,24 +21,22 @@ type Health = { status: "ready" | "recovered" | "blocked"; reason?: string; targ
 
 const steps = { reattach: "Reattaching Chrome", reload: "Reloading the tab", reopen: "Reopening the tab" };
 
-export function createBrowserRecovery(log: EventLog, report = (line: string) => console.error(`[chitti] ${line}`)) {
+export function createBrowserRecovery(
+  log: EventLog,
+  report = (line: string) => console.error(`[chitti] ${line}`),
+  diagnostics?: BrowserDiagnostics,
+) {
   const connections = new Map<string, Map<string, Tab>>();
 
   function diagnostic(
     botId: string,
-    stage: keyof typeof steps | "list" | "attach" | "probe" | "loading" | "recovery" | "recheck",
-    outcome:
-      | "crashed"
-      | "timeout"
-      | "failed"
-      | "responsive"
-      | "recovered"
-      | "blocked"
-      | "blocked-after-write"
-      | "unsafe-to-reload"
-      | "tab-gone",
+    stage: BrowserDiagnostic["phase"],
+    outcome: BrowserDiagnostic["outcome"],
+    started: number,
   ) {
-    report(`${new Date().toISOString()} chrome bot=${botId} stage=${stage} outcome=${outcome}`);
+    const at = Date.now();
+    diagnostics?.record(botId, { at, phase: stage, outcome, durationMs: Math.round(performance.now() - started) });
+    report(`${new Date(at).toISOString()} chrome bot=${botId} stage=${stage} outcome=${outcome}`);
   }
 
   function record(botId: string, step: string, ok: boolean) {
@@ -150,6 +149,7 @@ export function createBrowserRecovery(log: EventLog, report = (line: string) => 
     connections.set(botId, tabs);
     const list = (stepSignal: AbortSignal) => chrome.targets(stepSignal);
     const bounded = () => AbortSignal.any([signal, AbortSignal.timeout(CDP_STEP_MS)]);
+    const started = performance.now();
     const initial = bounded();
     const pages = await list(initial).catch(() => null);
     const crashed = pages?.find((page) => tabs.get(page.id)?.crashed);
@@ -171,27 +171,47 @@ export function createBrowserRecovery(log: EventLog, report = (line: string) => 
         tab.cdp.close();
         tabs.delete(id);
       }
-      await Promise.all(
-        pages
-          .filter((page) => page.id !== target?.id && !tabs.has(page.id))
-          .map(async (page) => {
-            const monitored = await attach(page, initial).catch(() => null);
-            if (monitored) tabs.set(page.id, monitored);
-          }),
-      );
     }
 
-    try {
-      if (!target || !pages) throw new Error("Chrome did not list the tab");
-      if (previous) previous.target = target;
-      else replace(await attach(target, initial));
-      await probe(current!, initial);
-      return { status: "ready" };
-    } catch {
-      assertLease();
-      const stage = !pages || !target ? "list" : current ? "probe" : "attach";
-      diagnostic(botId, stage, current?.crashed ? "crashed" : initial.aborted ? "timeout" : "failed");
+    async function monitorBackground() {
+      const background = pages?.filter((page) => page.id !== target?.id && !tabs.has(page.id)) ?? [];
+      const since = performance.now();
+      const results = await Promise.all(
+        background.map(async (page) => {
+          const monitored = await attach(page, initial).catch(() => null);
+          if (monitored) tabs.set(page.id, monitored);
+          return monitored;
+        }),
+      );
+      if (!signal.aborted && results.includes(null))
+        diagnostic(botId, "monitor", initial.aborted ? "timeout" : "failed", since);
     }
+
+    async function checkTarget() {
+      let since = started;
+      try {
+        if (!target || !pages) throw new Error("Chrome did not list the tab");
+        since = performance.now();
+        if (previous) previous.target = target;
+        else replace(await attach(target, initial));
+        since = performance.now();
+        await probe(current!, initial);
+        return true;
+      } catch {
+        assertLease();
+        const stage = !pages || !target ? "list" : current ? "probe" : "attach";
+        diagnostic(botId, stage, current?.crashed ? "crashed" : initial.aborted ? "timeout" : "failed", since);
+        return false;
+      }
+    }
+
+    const [ready] = await Promise.all([checkTarget(), monitorBackground()]);
+    assertLease();
+    if (ready) {
+      if (current?.cdp.connected && !current.closed && !current.crashed) return { status: "ready" };
+      diagnostic(botId, "probe", current?.crashed ? "crashed" : "failed", started);
+    }
+    const loadingStarted = performance.now();
     const loading = current;
     while (
       !signal.aborted &&
@@ -204,7 +224,7 @@ export function createBrowserRecovery(log: EventLog, report = (line: string) => 
       assertLease();
       try {
         await probe(loading, bounded());
-        diagnostic(botId, "loading", "responsive");
+        diagnostic(botId, "loading", "responsive", loadingStarted);
         return { status: "ready" };
       } catch {
         assertLease();
@@ -213,18 +233,19 @@ export function createBrowserRecovery(log: EventLog, report = (line: string) => 
     const tried: string[] = [];
     async function attempt(stage: keyof typeof steps, action: (stepSignal: AbortSignal) => Promise<void>) {
       assertLease();
+      const since = performance.now();
       const name = steps[stage];
       const stepSignal = bounded();
       tried.push(name);
       try {
         await action(stepSignal);
         assertLease();
-        diagnostic(botId, stage, "recovered");
+        diagnostic(botId, stage, "recovered", since);
         record(botId, name, true);
         return true;
       } catch {
         assertLease();
-        diagnostic(botId, stage, stepSignal.aborted ? "timeout" : "failed");
+        diagnostic(botId, stage, stepSignal.aborted ? "timeout" : "failed", since);
         record(botId, name, false);
         return false;
       }
@@ -265,6 +286,7 @@ export function createBrowserRecovery(log: EventLog, report = (line: string) => 
           botId,
           "recovery",
           failedTab?.wrote || reattached?.wrote ? "blocked-after-write" : "unsafe-to-reload",
+          started,
         );
         return {
           status: "blocked",
@@ -335,7 +357,7 @@ export function createBrowserRecovery(log: EventLog, report = (line: string) => 
       )
         return { status: "recovered", reason: "Chitti reopened the tab. Look at the page again before acting." };
 
-      diagnostic(botId, "recovery", "blocked");
+      diagnostic(botId, "recovery", "blocked", started);
       return {
         status: "blocked",
         targetId: blockedTargetId,
@@ -349,6 +371,7 @@ export function createBrowserRecovery(log: EventLog, report = (line: string) => 
   async function responds(botId: string, chrome: ChittiChrome, signal: AbortSignal, targetId?: string) {
     const tabs = connections.get(botId) ?? new Map<string, Tab>();
     connections.set(botId, tabs);
+    const started = performance.now();
     const stepSignal = AbortSignal.any([signal, AbortSignal.timeout(CDP_STEP_MS)]);
     try {
       const pages = await chrome.targets(stepSignal);
@@ -356,7 +379,7 @@ export function createBrowserRecovery(log: EventLog, report = (line: string) => 
         ? pages.find((page) => page.id === targetId)
         : (pages.find((page) => tabs.get(page.id)?.crashed) ?? pages[0]);
       if (!target) {
-        diagnostic(botId, "recheck", "tab-gone");
+        diagnostic(botId, "recheck", "tab-gone", started);
         return true;
       }
       const fresh = await attach(target, stepSignal);
@@ -373,10 +396,10 @@ export function createBrowserRecovery(log: EventLog, report = (line: string) => 
         old.cdp.close();
       }
       tabs.set(target.id, fresh);
-      diagnostic(botId, "recheck", "responsive");
+      diagnostic(botId, "recheck", "responsive", started);
       return true;
     } catch {
-      if (!signal.aborted) diagnostic(botId, "recheck", stepSignal.aborted ? "timeout" : "failed");
+      if (!signal.aborted) diagnostic(botId, "recheck", stepSignal.aborted ? "timeout" : "failed", started);
       return false;
     }
   }

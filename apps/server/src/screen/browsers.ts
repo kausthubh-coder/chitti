@@ -2,6 +2,7 @@ import { cp, lstat, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { type ChittiChrome, chittiChrome, profileHolder } from "../logins/chittiChrome.ts";
 import { clearLiveSite, clearSavedSite, liveCookies, savedCookies } from "../logins/cookies.ts";
+import { createBrowserDiagnostics } from "./browserDiagnostics.ts";
 import { BROWSER_IDLE_MS, browserProfile, closeIdleBrowser, SKIPPED_PROFILE_FILES } from "./browsers.logic.ts";
 
 export async function seedBrowserProfile(source: string, destination: string) {
@@ -97,6 +98,7 @@ export function createBrowsers(opts: {
   timer.unref();
 
   return {
+    diagnostics: createBrowserDiagnostics(opts.home, opts.report),
     async chromeFor(botId: string) {
       await adopted;
       const entry = await entryFor(botId);
