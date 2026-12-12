@@ -80,7 +80,7 @@ function setup(apps = ["gmail"], upstream?: Executor, waitMs?: number) {
   };
   const mcp = createToolGateway("http://localhost", tools);
   const { url, token } = mcp.endpoint("inbox");
-  const call = async (tool: string, signal?: AbortSignal, args: Record<string, unknown> = {}) => {
+  const call = async (tool: string, signal?: AbortSignal, args: Record<string, unknown> = {}, requestId?: string) => {
     const response = await mcp.handle(
       new Request(url, {
         method: "POST",
@@ -89,7 +89,10 @@ function setup(apps = ["gmail"], upstream?: Executor, waitMs?: number) {
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
-          params: { name: "use_account", arguments: { tool, why: "Use the account", arguments: args } },
+          params: {
+            name: "use_account",
+            arguments: { tool, why: "Use the account", arguments: args, request_id: requestId },
+          },
         }),
         signal,
       }),
@@ -769,4 +772,112 @@ test("changing the bytes of an attachment with the same name refuses a saved dra
   expect(await pending).toContain("The draft changed after Kausthubh saw it");
   expect(calls).not.toContain("gmail.org.school.gmail.users.drafts.send");
   log.close();
+});
+
+test("removing the school account while its draft waits prevents another read and send", async () => {
+  const { log, call, calls } = setup(["gmail/school", "gmail/personal"], undefined, 500);
+  const unsubscribe = log.subscribe((event) => {
+    if (event.type !== "item.added" || event.item.kind !== "card") return;
+    const { id } = event.item;
+    queueMicrotask(() => {
+      log.append({ type: "bot.updated", botId: "inbox", patch: { apps: ["gmail/personal"] } });
+      closeCard(log, id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
+    });
+  });
+  try {
+    const result = await call(`${S}.drafts.send`, undefined, { body: { id: "fixture-draft" } });
+    expect(calls).toEqual(["gmail.org.school.gmail.users.drafts.get"]);
+    expect(result.isError).toBe(true);
+    expect(log.state().activity.map((use) => use.outcome)).toEqual(["refused"]);
+  } finally {
+    unsubscribe();
+    log.close();
+  }
+});
+
+test("removing the school account during a read withholds the result from the bot", async () => {
+  const executor = executorFixture(() => {
+    log.append({ type: "bot.updated", botId: "inbox", patch: { apps: ["gmail/personal"] } });
+    return completed({ ok: true }, false, "School profile");
+  });
+  const { call, log } = setup(["gmail"], executor);
+  try {
+    const result = await call(`${S}.getProfile`);
+    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([
+      { type: "text", text: "You can't use gmail/school. Kausthubh can give you access on the Connections screen." },
+    ]);
+    expect(log.state().activity.map((use) => use.outcome)).toEqual(["refused"]);
+  } finally {
+    log.close();
+  }
+});
+
+test("a retry after revocation cannot retrieve an approved account result", async () => {
+  const { call, log, calls } = setup(["gmail"], undefined, 500);
+  const unsubscribe = log.subscribe((event) => {
+    if (event.type !== "item.added" || event.item.kind !== "card") return;
+    const { id } = event.item;
+    queueMicrotask(() =>
+      closeCard(log, id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } }),
+    );
+  });
+  try {
+    log.append({ type: "rule.set", app: "gmail", group: "read", action: "ask" });
+    const read = () => call(`${S}.messages.list`, undefined, {}, "mail-request");
+    const original = await read();
+    expect(original.content).toEqual([{ type: "text", text: "ran gmail.org.school.gmail.users.messages.list" }]);
+    expect(await read()).toEqual(original);
+    log.append({ type: "bot.updated", botId: "inbox", patch: { apps: ["gmail/personal"] } });
+    expect((await read()).content).toEqual([
+      { type: "text", text: "You can't use gmail/school. Kausthubh can give you access on the Connections screen." },
+    ]);
+    expect(calls).toEqual(["gmail.org.school.gmail.users.messages.list"]);
+  } finally {
+    unsubscribe();
+    log.close();
+  }
+});
+
+test("revocation during integration lookup prevents an otherwise allowed write", async () => {
+  const requests: string[] = [];
+  const executor = executorFixture((req) => {
+    const path = new URL(req.url).pathname;
+    requests.push(path);
+    if (path === "/api/integrations") {
+      log.append({ type: "bot.updated", botId: "inbox", patch: { apps: [] } });
+      return Response.json([{ slug: "gmail", name: "Gmail", kind: "openapi" }]);
+    }
+    return completed({ ok: true });
+  });
+  const { call, log } = setup(["gmail"], executor);
+  try {
+    const result = await call(`${S}.drafts.create`);
+    expect(requests).toEqual(["/api/integrations"]);
+    expect(result.isError).toBe(true);
+    expect(log.state().activity.map((use) => use.outcome)).toEqual(["refused"]);
+  } finally {
+    log.close();
+  }
+});
+
+test("a write completed during revocation stays recorded without returning account data", async () => {
+  const executor = executorFixture((req) => {
+    if (new URL(req.url).pathname === "/api/integrations")
+      return Response.json([{ slug: "gmail", name: "Gmail", kind: "openapi" }]);
+    log.append({ type: "bot.updated", botId: "inbox", patch: { apps: [] } });
+    return completed({ ok: true }, false, "Draft contents");
+  });
+  const { call, log } = setup(["gmail"], executor);
+  try {
+    expect(await call(`${S}.drafts.create`)).toEqual({
+      isError: true,
+      content: [
+        { type: "text", text: "The action completed, but you no longer have access to gmail/school. Don't repeat it." },
+      ],
+    });
+    expect(log.state().activity.map((use) => use.outcome)).toEqual(["allowed"]);
+  } finally {
+    log.close();
+  }
 });

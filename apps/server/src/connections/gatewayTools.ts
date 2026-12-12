@@ -108,7 +108,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     }),
     async run({ app }, { botId, origin = CHAT_ORIGIN }) {
       if (!executor) return "Chitti isn't connected to Executor on this Mac, so no accounts are available.";
-      const botApps = log.state().bots[botId]?.bot.apps ?? [];
+      const botApps = () => log.state().bots[botId]?.bot.apps ?? [];
       if (!app) {
         const [integrations, connections] = await Promise.all([executor.integrations(), executor.connections()]);
         const records = log.state().accountHealth;
@@ -117,7 +117,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
           .map((c) => {
             const key = appKeyFor(c.integration);
             const name = integrations.find((i) => i.slug === c.integration)?.name ?? key;
-            const allowed = canUse(botApps, key, c.name);
+            const allowed = canUse(botApps(), key, c.name);
             const { health } = mergeHealth(name, c.lastHealth, records[`${key}/${c.name}`]);
             const status =
               health === "signin" ? " (expired; needs signing in again)" : health === "failing" ? " (failing)" : "";
@@ -132,7 +132,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       const tools = available.flatMap((t) => {
         const address = parseToolAddress(t.address);
         if (!address || address.app !== appKey || (account && address.account !== account)) return [];
-        return canUse(botApps, address.app, address.account) ? [{ t, address }] : [];
+        return canUse(botApps(), address.app, address.account) ? [{ t, address }] : [];
       });
       if (!tools.length)
         return `You have no ${app} tools. Kausthubh can connect the account or give you access on the Connections screen.`;
@@ -150,6 +150,10 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         .join("\n");
     },
   });
+
+  function accessDenied({ app, account }: ToolAddress) {
+    return `You can't use ${app}/${account}. Kausthubh can give you access on the Connections screen.`;
+  }
 
   const use = defineTool({
     name: "use_account",
@@ -172,8 +176,16 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         .describe("One line for him if this needs his OK, e.g. 'Send the reply to Professor Lee'"),
     }),
     async run({ tool, arguments: args, why, request_id }, { botId, signal, origin = CHAT_ORIGIN }) {
+      if (!executor) return "Chitti isn't connected to Executor on this Mac.";
+      const address = parseToolAddress(tool);
+      if (!address) return `${tool} isn't a tool address. Use a full address from account_tools.`;
+      if (address.integration === ADMIN_INTEGRATION) return "Bots can't manage Executor itself.";
+      if (!canUse(log.state().bots[botId]?.bot.apps ?? [], address.app, address.account)) {
+        record({ botId, app: address.app, tool, outcome: "refused" });
+        return accessDenied(address);
+      }
       const requestDigest = actionDigest({ tool, args });
-      if (!request_id) return callAccount(tool, args, why, botId, signal, origin);
+      if (!request_id) return callAccount(address, tool, args, why, botId, signal, origin);
       const id = `account-approval-${actionDigest([botId, log.state().bots[botId]?.createdSeq, request_id])}`;
       const running = inFlight.get(id);
       if (running) {
@@ -193,7 +205,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         if (item.close?.answer?.type === "decline") return DECLINED;
         return UNANSWERED;
       }
-      const result = callAccount(tool, args, why, botId, signal, origin, { id, requestDigest });
+      const result = callAccount(address, tool, args, why, botId, signal, origin, { id, requestDigest });
       inFlight.set(id, { digest: requestDigest, result });
       try {
         return await result;
@@ -204,6 +216,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
   });
 
   async function callAccount(
+    address: ToolAddress,
     tool: string,
     args: Record<string, unknown>,
     why: string,
@@ -212,26 +225,34 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     origin: RunOrigin,
     request?: { id: string; requestDigest: string },
   ): Promise<string> {
-    if (!executor) return "Chitti isn't connected to Executor on this Mac.";
-    const parsed = parseToolAddress(tool);
-    if (!parsed) return `${tool} isn't a tool address. Use a full address from account_tools.`;
-    const address = parsed;
     const { app, account } = address;
-    if (address.integration === ADMIN_INTEGRATION) return "Bots can't manage Executor itself.";
     const approvalSignal = cards.approvalSignal(botId, signal);
-    const bot = log.state().bots[botId]?.bot;
-    if (!canUse(bot?.apps ?? [], app, account)) {
-      record({ botId, app, tool, outcome: "refused" });
-      return `You can't use ${app}/${account}. Kausthubh can give you access on the Connections screen.`;
-    }
+    const createdSeq = log.state().bots[botId]?.createdSeq;
     const usualGroup = toolGroup(tool, args);
+    let outcome: ToolUse["outcome"] = "allowed";
+    let recorded = false;
+    function recordOutcome(result: ToolUse["outcome"]) {
+      record({ botId, app, tool, outcome: result });
+      recorded = true;
+    }
+    function checkAccess(result?: CallResult) {
+      const current = log.state().bots[botId];
+      if (current?.createdSeq === createdSeq && canUse(current?.bot.apps ?? [], app, account)) return;
+      if (result?.status === "completed" && !result.isError && !result.providerError && usualGroup !== "read") {
+        recordOutcome(outcome);
+        throw new Error(`The action completed, but you no longer have access to ${app}/${account}. Don't repeat it.`);
+      }
+      recordOutcome("refused");
+      throw new Error(accessDenied(address));
+    }
     const needsIntegration =
       usualGroup === "send"
         ? log.state().rules[`${app}:send`] === "never"
         : usualGroup !== "read" || !isPlainRead(tool);
     const integration = needsIntegration
-      ? (await executor.integrations().catch(() => [])).find(({ slug }) => slug === address.integration)
+      ? (await executor!.integrations().catch(() => [])).find(({ slug }) => slug === address.integration)
       : undefined;
+    checkAccess();
     const { group, rule } = accountRule(
       address,
       tool,
@@ -240,18 +261,18 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       origin,
     );
     if (rule === "never") {
-      record({ botId, app, tool, outcome: "refused" });
+      recordOutcome("refused");
       return `Kausthubh's rules don't allow "${GROUP_LABELS[group]}" on ${app}. Tell him what you wanted to do instead.`;
     }
-    let outcome: ToolUse["outcome"] = "allowed";
     const sensitiveAction = accountApprovalAction(tool);
     const action = sensitiveAction === "other" && group === "send" ? "send" : sensitiveAction;
     const gmailSend = group === "send" && app === "gmail" ? gmailSendOf(address.method, args) : null;
     const savedDraft = gmailSend && "draftId" in gmailSend ? gmailSend : null;
     const mailbox = typeof args.userId === "string" ? args.userId : "me";
     const raw = gmailSend ? await rawOf(address, botId, gmailSend, mailbox) : null;
+    checkAccess();
     if (savedDraft && !raw) {
-      record({ botId, app, tool, outcome: "failed" });
+      recordOutcome("failed");
       throw new Error("Chitti couldn't read the Gmail draft, so it wasn't sent.");
     }
     const identity = rule === "ask" ? await identityOf(address) : null;
@@ -292,6 +313,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     };
     let approvalId: string | undefined;
     if (rule === "ask") {
+      checkAccess();
       const { id, answer } = await cards.askApproval(
         botId,
         cardFor(why || `Let ${botId} use ${tool}?`, "Allow", identity),
@@ -300,7 +322,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         request,
       );
       if (answer?.type !== "approve" || approvalSignal.aborted) {
-        record({ botId, app, tool, outcome: "declined" });
+        recordOutcome("declined");
         return !approvalSignal.aborted && answer ? DECLINED : UNANSWERED;
       }
       approvalId = id;
@@ -308,11 +330,13 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     }
 
     async function finish(result: CallResult): Promise<string> {
+      checkAccess(result);
       if (result.status === "paused") {
         const { executionId, approval } = result;
         if (!executionId) throw new Error("Executor paused without an approval ID.");
         if (!approval) throw new Error("Executor asked for input that this approval card can't collect.");
         const pausedIdentity = identity ?? (await identityOf(address));
+        checkAccess();
         const { id, answer } = await cards.askApproval(
           botId,
           cardFor(approval, "Approve", pausedIdentity),
@@ -322,23 +346,18 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         );
         approvalId ??= id;
         if (answer?.type === "decline") {
-          outcome = "declined";
-          record({ botId, app, tool, outcome });
+          recordOutcome("declined");
           await executor!.resume(executionId, "decline", address.integration).catch(() => {});
           throw new Error(DECLINED);
         }
         if (answer?.type !== "approve" || approvalSignal.aborted) throw new Error(UNANSWERED);
         const actual = await recheck(pausedIdentity);
         if (!actual) return CHANGED_DRAFT;
+        checkAccess();
         outcome = "approved";
         return runApproved(log, botId, id, digest(actual, pausedIdentity, executionId), async () =>
           finish(
-            await accountCall(
-              address!,
-              botId,
-              () => executor!.resume(executionId, "accept", address!.integration),
-              true,
-            ),
+            await accountCall(address, botId, () => executor!.resume(executionId, "accept", address.integration), true),
           ),
         );
       }
@@ -361,16 +380,16 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     }
 
     async function recheck(shownIdentity: string | null) {
+      checkAccess();
       const [actualIdentity, latest] = await Promise.all([
-        identityOf(address!),
-        savedDraft ? rawOf(address!, botId, savedDraft, mailbox) : raw,
+        identityOf(address),
+        savedDraft ? rawOf(address, botId, savedDraft, mailbox) : raw,
       ]);
       approvalSignal.throwIfAborted();
-      const current = log.state();
+      checkAccess();
       if (
-        !canUse(current.bots[botId]?.bot.apps ?? [], app, account) ||
         actualIdentity !== shownIdentity ||
-        accountRule(address!, tool, usualGroup, needsIntegration && (!integration || isCustomMcp(integration)), origin)
+        accountRule(address, tool, usualGroup, needsIntegration && (!integration || isCustomMcp(integration)), origin)
           .rule === "never"
       ) {
         throw new Error(CHANGED);
@@ -384,15 +403,16 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
 
     try {
       if (!approvalId)
-        return await finish(await accountCall(address, botId, () => executor.call(address.path, args), true));
+        return await finish(await accountCall(address, botId, () => executor!.call(address.path, args), true));
       const actual = await recheck(identity);
       if (!actual) return CHANGED_DRAFT;
+      checkAccess();
       return await runApproved(log, botId, approvalId, digest(actual, identity), async () =>
         finish(
           await accountCall(
             address,
             botId,
-            () => executor.call(address.path, actual, approvalSignal),
+            () => executor!.call(address.path, actual, approvalSignal),
             true,
             approvalSignal,
           ),
@@ -400,14 +420,13 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       );
     } catch (error) {
       if (approvalSignal.aborted && error === approvalSignal.reason) {
-        outcome = "declined";
-        record({ botId, app, tool, outcome });
+        recordOutcome("declined");
         return UNANSWERED;
       }
-      if ((outcome as ToolUse["outcome"]) !== "declined") outcome = "failed";
+      outcome = "failed";
       throw error;
     } finally {
-      if ((outcome as ToolUse["outcome"]) !== "declined") record({ botId, app, tool, outcome });
+      if (!recorded) recordOutcome(outcome);
     }
   }
 
