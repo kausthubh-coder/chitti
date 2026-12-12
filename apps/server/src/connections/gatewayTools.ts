@@ -25,6 +25,8 @@ import { ADMIN_INTEGRATION, type CallResult, type Executor } from "./executor.ts
 import { accountProblem, mergeHealth } from "./health.logic.ts";
 import { recordHealth } from "./health.ts";
 
+class AccountRevoked extends Error {}
+
 const MAX_RESULT = 12_000;
 const DECLINED = "Kausthubh said no. Don't do it.";
 const WORKING_REFRESH_MS = 60_000;
@@ -75,18 +77,31 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
   async function accountCall(
     address: ToolAddress,
     botId: string,
-    run: () => Promise<CallResult>,
+    run: (dispatchSignal: AbortSignal) => Promise<CallResult>,
     trackSuccess: boolean,
     signal?: AbortSignal,
   ) {
+    const access = new AbortController();
+    const dispatchSignal = signal ? AbortSignal.any([signal, access.signal]) : access.signal;
+    const unsubscribe = log.subscribe((event, _, state) => {
+      if (
+        (event.type === "bot.deleted" || event.type === "bot.updated") &&
+        event.botId === botId &&
+        !canUse(state.bots[botId]?.bot.apps ?? [], address.app, address.account)
+      )
+        access.abort(new AccountRevoked(accessDenied(address)));
+    });
     let response: CallResult;
     try {
-      response = await run();
+      response = await run(dispatchSignal);
     } catch (error) {
-      if (!signal?.aborted || error !== signal.reason) markHealth(address, "failing", botId);
+      if (!access.signal.aborted && (!signal?.aborted || error !== signal.reason))
+        markHealth(address, "failing", botId);
       throw error;
+    } finally {
+      unsubscribe();
     }
-    if (response.status === "completed") {
+    if (!access.signal.aborted && response.status === "completed") {
       if (response.providerError) {
         const { code } = response.providerError;
         markHealth(
@@ -269,8 +284,12 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     const gmailSend = group === "send" && app === "gmail" ? gmailSendOf(address.method, args) : null;
     const savedDraft = gmailSend && "draftId" in gmailSend ? gmailSend : null;
     const mailbox = typeof args.userId === "string" ? args.userId : "me";
-    const raw = gmailSend ? await rawOf(address, botId, gmailSend, mailbox) : null;
+    const raw = gmailSend ? await rawOf(address, botId, gmailSend, mailbox, approvalSignal) : null;
     checkAccess();
+    if (savedDraft && approvalSignal.aborted) {
+      recordOutcome("declined");
+      return UNANSWERED;
+    }
     if (savedDraft && !raw) {
       recordOutcome("failed");
       throw new Error("Chitti couldn't read the Gmail draft, so it wasn't sent.");
@@ -383,7 +402,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       checkAccess();
       const [actualIdentity, latest] = await Promise.all([
         identityOf(address),
-        savedDraft ? rawOf(address, botId, savedDraft, mailbox) : raw,
+        savedDraft ? rawOf(address, botId, savedDraft, mailbox, approvalSignal) : raw,
       ]);
       approvalSignal.throwIfAborted();
       checkAccess();
@@ -403,7 +422,15 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
 
     try {
       if (!approvalId)
-        return await finish(await accountCall(address, botId, () => executor!.call(address.path, args), true));
+        return await finish(
+          await accountCall(
+            address,
+            botId,
+            (dispatch) => executor!.call(address.path, args, dispatch),
+            true,
+            approvalSignal,
+          ),
+        );
       const actual = await recheck(identity);
       if (!actual) return CHANGED_DRAFT;
       checkAccess();
@@ -412,7 +439,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
           await accountCall(
             address,
             botId,
-            () => executor!.call(address.path, actual, approvalSignal),
+            (dispatch) => executor!.call(address.path, actual, dispatch),
             true,
             approvalSignal,
           ),
@@ -423,7 +450,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         recordOutcome("declined");
         return UNANSWERED;
       }
-      outcome = "failed";
+      outcome = error instanceof AccountRevoked ? "refused" : "failed";
       throw error;
     } finally {
       if (!recorded) recordOutcome(outcome);
@@ -436,19 +463,30 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     return { ...args, [field]: { ...body, message: { ...body.message, raw } } };
   }
 
-  async function rawOf(address: ToolAddress, botId: string, send: GmailSend, mailbox: string): Promise<string | null> {
+  async function rawOf(
+    address: ToolAddress,
+    botId: string,
+    send: GmailSend,
+    mailbox: string,
+    signal: AbortSignal,
+  ): Promise<string | null> {
     if ("raw" in send) return send.raw;
     if (!executor) return null;
     const result = await accountCall(
       address,
       botId,
-      () =>
-        executor.call(address.path.replace(/drafts\.send$/, "drafts.get"), {
-          userId: mailbox,
-          id: send.draftId,
-          format: "raw",
-        }),
+      (dispatch) =>
+        executor.call(
+          address.path.replace(/drafts\.send$/, "drafts.get"),
+          {
+            userId: mailbox,
+            id: send.draftId,
+            format: "raw",
+          },
+          dispatch,
+        ),
       false,
+      signal,
     ).catch(() => null);
     return result?.status === "completed" && !result.isError
       ? rawOfDraft(result.structuredResult ?? result.text)

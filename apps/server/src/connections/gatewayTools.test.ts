@@ -108,10 +108,10 @@ afterEach(async () => {
   for (const server of servers.splice(0)) await server.stop(true);
 });
 
-function executorFixture(fetch: (request: Request) => Response | Promise<Response>) {
+function executorFixture(fetch: (request: Request) => Response | Promise<Response>, timeoutMs?: number) {
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch });
   servers.push(server);
-  return httpExecutor(server.url.origin, "fixture-token", null);
+  return httpExecutor(server.url.origin, "fixture-token", null, timeoutMs);
 }
 
 function completed(result: unknown, isError = false, text = JSON.stringify(result)) {
@@ -796,13 +796,18 @@ test("removing the school account while its draft waits prevents another read an
 });
 
 test("removing the school account during a read withholds the result from the bot", async () => {
-  const executor = executorFixture(() => {
+  const executions: string[] = [];
+  const executor = executorFixture((req) => {
+    const path = new URL(req.url).pathname;
+    if (path === "/api/connections") return Response.json([]);
+    executions.push(`${req.method} ${path}`);
     log.append({ type: "bot.updated", botId: "inbox", patch: { apps: ["gmail/personal"] } });
     return completed({ ok: true }, false, "School profile");
   });
   const { call, log } = setup(["gmail"], executor);
   try {
     const result = await call(`${S}.getProfile`);
+    expect(executions).toEqual(["POST /api/executions"]);
     expect(result.isError).toBe(true);
     expect(result.content).toEqual([
       { type: "text", text: "You can't use gmail/school. Kausthubh can give you access on the Connections screen." },
@@ -862,9 +867,12 @@ test("revocation during integration lookup prevents an otherwise allowed write",
 });
 
 test("a write completed during revocation stays recorded without returning account data", async () => {
+  const executions: string[] = [];
   const executor = executorFixture((req) => {
-    if (new URL(req.url).pathname === "/api/integrations")
-      return Response.json([{ slug: "gmail", name: "Gmail", kind: "openapi" }]);
+    const path = new URL(req.url).pathname;
+    if (path === "/api/integrations") return Response.json([{ slug: "gmail", name: "Gmail", kind: "openapi" }]);
+    if (path === "/api/connections") return Response.json([]);
+    executions.push(`${req.method} ${path}`);
     log.append({ type: "bot.updated", botId: "inbox", patch: { apps: [] } });
     return completed({ ok: true }, false, "Draft contents");
   });
@@ -876,8 +884,98 @@ test("a write completed during revocation stays recorded without returning accou
         { type: "text", text: "The action completed, but you no longer have access to gmail/school. Don't repeat it." },
       ],
     });
+    expect(executions).toEqual(["POST /api/executions"]);
     expect(log.state().activity.map((use) => use.outcome)).toEqual(["allowed"]);
   } finally {
+    log.close();
+  }
+});
+
+test("revoking an account during Executor's final account lookup stops the write before dispatch", async () => {
+  const requests: string[] = [];
+  const executor = executorFixture((req) => {
+    const path = new URL(req.url).pathname;
+    requests.push(path);
+    if (path === "/api/integrations") return Response.json([{ slug: "gmail", name: "Gmail", kind: "openapi" }]);
+    if (path === "/api/connections") {
+      log.append({ type: "bot.updated", botId: "inbox", patch: { apps: ["gmail/personal"] } });
+      return Response.json([]);
+    }
+    return completed({ ok: true });
+  });
+  const { call, log } = setup(["gmail"], executor);
+  try {
+    const result = await call(`${S}.drafts.create`);
+    expect(requests).toEqual(["/api/integrations", "/api/connections"]);
+    expect(result.isError).toBe(true);
+    expect(log.state().activity.map((use) => use.outcome)).toEqual(["refused"]);
+    expect(log.state().accountHealth).toEqual({});
+  } finally {
+    log.close();
+  }
+});
+
+test("retrying an approved request after Executor times out returns the warning without sending twice", async () => {
+  let executions = 0;
+  const executor = executorFixture(async (req) => {
+    if (new URL(req.url).pathname === "/api/connections") return Response.json([]);
+    executions++;
+    await Bun.sleep(300);
+    return completed({ ok: true }, false, "Private fixture response");
+  }, 100);
+  const { call, log } = setup(["gmail"], executor, 500);
+  const unsubscribe = log.subscribe((event) => {
+    if (event.type !== "item.added" || event.item.kind !== "card") return;
+    const { id } = event.item;
+    queueMicrotask(() =>
+      closeCard(log, id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } }),
+    );
+  });
+  try {
+    const send = () => call(`${S}.messages.send`, undefined, {}, "send-once");
+    const result = await send();
+    expect(result).toEqual({
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: "Executor timed out after the request was sent. Check what happened before trying again.",
+        },
+      ],
+    });
+    expect(await send()).toEqual(result);
+    expect(executions).toBe(1);
+    expect(log.state().activity.map((use) => use.outcome)).toEqual(["failed"]);
+  } finally {
+    unsubscribe();
+    log.close();
+  }
+});
+
+test("Stop during a draft lookup cancels the pending read and never opens an approval", async () => {
+  const abort = new AbortController();
+  const requests: string[] = [];
+  const release = Promise.withResolvers<void>();
+  const executor = executorFixture(async (req) => {
+    const path = new URL(req.url).pathname;
+    requests.push(path);
+    if (path === "/api/connections") {
+      abort.abort();
+      await release.promise;
+      return Response.json([]);
+    }
+    return completed({ ok: true });
+  }, 1000);
+  const { run, log } = setup(["gmail"], executor);
+  try {
+    const result = await run(`${S}.drafts.send`, abort.signal, { body: { id: "draft" } });
+    expect(result).toBe(UNANSWERED);
+    expect(requests).toEqual(["/api/connections"]);
+    expect(log.state().cards).toEqual({});
+    expect(log.state().activity.map((use) => use.outcome)).toEqual(["declined"]);
+    expect(log.state().accountHealth).toEqual({});
+  } finally {
+    release.resolve();
     log.close();
   }
 });

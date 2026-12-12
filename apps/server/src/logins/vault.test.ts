@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { onePassword } from "./vault.ts";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { onePassword, runCommand } from "./vault.ts";
 
 test("vault creates a complete login through stdin and serializes fresh duplicate checks", async () => {
   let created: Record<string, unknown> | null = null;
@@ -104,4 +107,60 @@ test("the list carries each login's account name, and 1Password's dash placehold
     ["b", null],
     ["c", null],
   ]);
+});
+
+test("simultaneous vault listings share a single lookup", async () => {
+  const calls: string[] = [];
+  const vault = onePassword("agent", async (binary) => {
+    calls.push(binary);
+    return binary === "security" ? "fixture" : "[]";
+  });
+  expect(await Promise.all([vault.list(), vault.list()])).toEqual([[], []]);
+  expect(calls).toEqual(["security", "op"]);
+});
+
+test("a vault command that ignores termination cannot survive its timeout", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "chitti-op-timeout-"));
+  const marker = join(dir, "pid");
+  const fake = `
+    process.on("SIGTERM", () => {});
+    require("node:fs").writeFileSync(${JSON.stringify(marker)}, String(process.pid));
+    setInterval(() => {}, 1000);
+  `;
+  try {
+    await expect(runCommand(process.execPath, ["-e", fake], undefined, undefined, 500)).rejects.toThrow(
+      "The vault did not respond. Try again.",
+    );
+    const pid = Number(readFileSync(marker, "utf8"));
+    await Bun.sleep(100);
+    expect(() => process.kill(pid, 0)).toThrow();
+  } finally {
+    try {
+      const pid = Number(readFileSync(marker, "utf8"));
+      if (Number.isInteger(pid) && pid > 1) process.kill(pid, "SIGKILL");
+    } catch {}
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a slow vault listing cannot overwrite a newer forced refresh", async () => {
+  const started = Promise.withResolvers<void>();
+  const slow = Promise.withResolvers<string>();
+  let lists = 0;
+  const vault = onePassword("agent", async (binary) => {
+    if (binary === "security") return "fixture";
+    if (++lists === 1) {
+      started.resolve();
+      return slow.promise;
+    }
+    return JSON.stringify([{ id: "new", category: "LOGIN", title: "New" }]);
+  });
+  const old = vault.list();
+  await started.promise;
+  const fresh = await vault.list(true);
+  slow.resolve("[]");
+  await old;
+  expect(fresh.map((item) => item.id)).toEqual(["new"]);
+  expect(await vault.list()).toEqual(fresh);
+  expect(lists).toBe(2);
 });

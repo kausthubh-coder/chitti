@@ -137,3 +137,29 @@ test("a token replacement remains usable under the original name after a restart
     upstream.stop(true);
   }
 });
+
+test("a timed out account lookup never falls through to executing the action", async () => {
+  const requests: string[] = [];
+  const upstream = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const path = new URL(request.url).pathname;
+      requests.push(path);
+      if (path === "/api/connections") {
+        await Bun.sleep(250);
+        return Response.json([]);
+      }
+      return Response.json({ status: "completed", text: "created" });
+    },
+  });
+  try {
+    const executor = httpExecutor(upstream.url.origin, "fixture-adapter-key", null, 50);
+    await expect(executor.call("gmail.org.school.gmail.users.drafts.create", {})).rejects.toThrow(
+      "Executor took too long to look up the account. The action didn't run.",
+    );
+    expect(requests).toEqual(["/api/connections"]);
+  } finally {
+    upstream.stop(true);
+  }
+});
