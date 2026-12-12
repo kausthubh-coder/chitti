@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bot } from "@chitti/core/protocol";
+import { botSkillNames, ensureBotFolder } from "../bots/folders.ts";
 import { createCards } from "../cards/cards.ts";
 import { closeCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
@@ -21,24 +22,25 @@ const args = process.argv.slice(2);
 const stdin = args.at(-1) === "-" ? await new Response(Bun.stdin.stream()).text() : null;
 appendFileSync(join(dir, "calls.log"), JSON.stringify({ args, stdin }) + "\\n");
 console.log("[01:49:24.532] WARN (#20): Database migration history diverges from this build {");
-const out = (value) => { writeFileSync(statePath, JSON.stringify(state)); console.log(JSON.stringify(value)); };
+const out = (value) => { if (verb === "start" || verb === "send") writeFileSync(statePath, JSON.stringify(state)); console.log(JSON.stringify(value)); };
 const [group, verb] = args;
 const target = args.slice(2).find((a) => !a.startsWith("-"));
 if (group === "thread" && verb === "start") {
   const id = "mcp:t" + (Object.keys(state.threads).length + 1);
-  state.threads[id] = { threadId: id, title: stdin.split("\\n")[0], status: "running", pendingRequestCount: 0, pullRequests: [], linkedPullRequest: null, providerInstanceId: "claudeAgent", model: "claude-opus-5-5", worktreePath: null, branch: null, updatedAt: "2026-10-28T06:00:00.000Z" };
+  state.threads[id] = { threadId: id, project: args.at(-2), title: stdin.split("\\n")[0], status: "running", pendingRequestCount: 0, pullRequests: [], linkedPullRequest: null, providerInstanceId: "claudeAgent", model: "claude-opus-5-5", worktreePath: null, branch: null, updatedAt: "2026-10-28T06:00:00.000Z" };
   state.messages[id] = [{ role: "user", text: stdin }];
   out({ threadId: id, projectId: "p1", runId: "r1" });
 } else if (group === "thread" && verb === "show") {
   const thread = state.threads[target];
+  if (state.failShow === target) { console.log(JSON.stringify({thread, messages: []})); process.exit(1); }
   if (!thread) { console.error("Thread not found"); process.exit(1); }
   out({ thread, messages: state.messages[target].slice(-Number(args[args.indexOf("--messages") + 1] || 3)) });
 } else if (group === "thread" && verb === "send") {
   state.threads[target].status = "running";
   state.messages[target].push({ role: "user", text: stdin });
-  out({ threadId: target, runId: "r2" });
+  out({ threadId: target, runId: "r2", delivery: state.delivery });
 } else if (group === "thread" && verb === "list") {
-  out(Object.values(state.threads));
+  out(Object.values(state.threads).filter((t) => t.project === args[args.indexOf("--project") + 1]));
 } else { console.error("unknown command"); process.exit(2); }
 `;
 
@@ -435,5 +437,168 @@ test("the extra voice checks follow only a bot currently on the line", async () 
   expect(calls()).toHaveLength(before + 1);
   await t3.poll(Date.now() + 61_000);
   expect(calls()).toHaveLength(before + 2);
+  log.close();
+});
+
+test("a voice status check reads each owned job live, isolates stale reads and leaves notifications for the watcher", async () => {
+  const { tools, ctx, log, dir, state, setState, t3, told, calls } = setup();
+  mkdirSync(join(dir, "dev", "atlas"));
+  await tools.t3_start!.run({ project: "kriyan", task: "Check the build" }, ctx);
+  await tools.t3_start!.run({ project: "atlas", task: "Check the build" }, ctx);
+  await tools.t3_start!.run({ project: "atlas", task: "Run integration tests" }, ctx);
+  log.append({ type: "bot.created", bot: { ...cto, id: "other" } });
+  await tools.t3_start!.run({ project: "atlas", task: "Unrelated job" }, { ...ctx, botId: "other" });
+  const s = state();
+  s.threads["mcp:t1"].title = "Fix lint";
+  s.threads["mcp:t1"].branch = "lint";
+  s.threads["mcp:t1"].updatedAt = "2026-12-12T18:20:00Z";
+  s.messages["mcp:t1"].push({ role: "assistant", text: "Lint passed. Checking types." });
+  s.threads["mcp:t2"].pendingRequestCount = 1;
+  s.messages["mcp:t2"].push({ role: "assistant", text: "Which release branch?" });
+  delete s.threads["mcp:t3"];
+  setState(s);
+  const report = await tools.t3_threads!.run({}, ctx);
+  expect(report).toContain("kriyan");
+  expect(report).toContain('mcp:t1 "Fix lint": running');
+  expect(report).toContain("2026-12-12T18:20:00Z");
+  expect(report).toContain("Lint passed. Checking types.");
+  expect(report).toContain("atlas");
+  expect(report).toContain('mcp:t2 "Check the build": waiting for an answer');
+  expect(report).toContain("Which release branch?");
+  expect(report).toContain("mcp:t3");
+  expect(report).toContain("stale");
+  expect(report).not.toContain("Unrelated job");
+  expect(calls().some((c) => c.args.includes("mcp:t4"))).toBe(false);
+  await t3.poll();
+  await t3.poll();
+  await t3.poll();
+  expect(told.filter((item) => item.text.includes("Which release branch?"))).toHaveLength(1);
+  expect(told.filter((item) => item.text.includes("mcp:t3") && item.text.includes("stale"))).toHaveLength(1);
+  expect(log.state().t3Threads["mcp:t1"]).toMatchObject({ title: "Fix lint", updatedAt: "2026-12-12T18:20:00Z" });
+  log.close();
+});
+
+test("the engineer skill and explicit Astra high launch are available through the T3 plugin", async () => {
+  const { dir, log, calls, tools, ctx } = setup();
+  expect(botSkillNames(ensureBotFolder(dir, cto))).toContain("engineer");
+  expect(botSkillNames(ensureBotFolder(dir, { ...cto, apps: [] }))).not.toContain("engineer");
+  const input = tools.t3_start!.input.parse({
+    project: "kriyan",
+    task: "Run the build",
+    model: "astra",
+    worktree: "main",
+    title: "Build",
+  });
+  await tools.t3_start!.run(input, ctx);
+  expect(calls()[0]).toEqual({
+    args: [
+      "thread",
+      "start",
+      "--json",
+      "--worktree",
+      "main",
+      "--title",
+      "Build",
+      "--provider",
+      "codex",
+      "--model",
+      "gpt-6.3-astra",
+      "--option",
+      "reasoningEffort=high",
+      join(dir, "dev", "kriyan"),
+      "-",
+    ],
+    stdin: "Run the build",
+  });
+  log.close();
+});
+
+test("the watcher distinguishes a stopped job from a failed read and never reports another run's reply", async () => {
+  const { tools, ctx, log, state, setState, t3, told } = setup();
+  await tools.t3_start!.run({ project: "kriyan", task: "Check the build" }, ctx);
+  const s = state();
+  const thread = s.threads["mcp:t1"];
+  thread.status = "failed";
+  thread.latestRunId = "new";
+  s.messages["mcp:t1"].push({ role: "assistant", text: "Previous success.", runId: "old" });
+  setState({ ...s, failShow: "mcp:t1" });
+  await t3.poll();
+  expect(told).toEqual([]);
+  expect(log.state().t3Threads["mcp:t1"]!.status).toBe("running");
+  expect(await tools.t3_threads!.run({}, ctx)).toContain("stale");
+  setState(s);
+  const report = await tools.t3_threads!.run({}, ctx);
+  expect(report).toContain("failed");
+  expect(report).not.toContain("Previous success");
+  await t3.poll();
+  await t3.poll();
+  expect(told).toEqual([
+    {
+      botId: "cto",
+      text: '[T3] T3 thread "Check the build" (mcp:t1) in kriyan stopped (failed). No current reply. Check the thread before retrying.',
+    },
+  ]);
+  log.close();
+});
+
+test("a correction checks the project and stays tracked if the status read fails after T3 queues it", async () => {
+  const { dir, log, state, setState, t3, told, tools, calls, ctx } = setup();
+  mkdirSync(join(dir, "dev", "atlas"));
+  await tools.t3_start!.run({ project: "kriyan", task: "Check the build" }, ctx);
+  const s = state();
+  s.threads["mcp:t1"].status = "completed";
+  s.delivery = "queued";
+  s.threads["mcp:t1"].latestRunId = "r1";
+  setState(s);
+  await t3.poll();
+  const correction = { thread: "mcp:t1", project: "kriyan", message: "Check the staging build too." };
+  await expect(tools.t3_send!.run({ ...correction, project: "atlas" }, ctx)).rejects.toThrow("Project mismatch");
+  setState({ ...s, failShow: "mcp:t1" });
+  expect(await tools.t3_send!.run(correction, ctx)).toContain("Queued on mcp:t1");
+  expect(log.state().t3Threads["mcp:t1"]!.status).toBe("queued");
+  expect(calls().filter((call) => call.args[1] === "send")).toEqual([
+    { args: ["thread", "send", "--json", "mcp:t1", "-"], stdin: correction.message },
+  ]);
+  setState(s);
+  await t3.poll();
+  expect(told).toHaveLength(1);
+  expect(log.state().t3Threads["mcp:t1"]!.status).toBe("queued");
+  s.messages["mcp:t1"].push({ role: "assistant", text: "Staging passed.", runId: "r2" });
+  s.threads["mcp:t1"].latestRunId = "r2";
+  setState(s);
+  await t3.poll();
+  expect(told.at(-1)?.text).toContain("Staging passed.");
+  log.close();
+});
+
+test("an untracked follow-up requires the exact project and records the verified owner", async () => {
+  const { dir, log, tools, ctx, calls } = setup();
+  mkdirSync(join(dir, "dev", "atlas"));
+  await tools.t3_start!.run({ project: "kriyan", task: "Check the build" }, ctx);
+  log.append({ type: "bot.deleted", botId: "cto" });
+  log.append({ type: "bot.created", bot: cto });
+  const message = { thread: "mcp:t1", message: "Check the beta build." };
+  expect(await tools.t3_send!.run(message, ctx)).toContain("Pass the project");
+  await expect(tools.t3_send!.run({ ...message, project: "atlas" }, ctx)).rejects.toThrow("Could not verify");
+  expect(await tools.t3_threads!.run({ project: "kriyan" }, ctx)).toContain("untracked");
+  await tools.t3_send!.run({ ...message, project: "kriyan" }, ctx);
+  expect(calls().filter((call) => call.args[1] === "send")).toHaveLength(1);
+  expect(log.state().t3Threads["mcp:t1"]).toMatchObject({ botId: "cto", project: "kriyan" });
+  log.close();
+});
+
+test("revoking read access with a status sweep in flight withholds the overview and watcher updates", async () => {
+  const { tools, ctx, log, t3, told, state, setState } = setup();
+  await tools.t3_start!.run({ project: "kriyan", task: "Check the build" }, ctx);
+  const s = state();
+  s.threads["mcp:t1"].status = "completed";
+  setState(s);
+  const reading = tools.t3_threads!.run({}, ctx);
+  const sweep = t3.poll();
+  log.append({ type: "rule.set", app: "plugin.t3", group: "read", action: "never" });
+  await expect(reading).rejects.toThrow("Access changed during the read. The result was withheld.");
+  await sweep;
+  expect(told).toEqual([]);
+  expect(log.state().t3Threads["mcp:t1"]!.status).toBe("running");
   log.close();
 });

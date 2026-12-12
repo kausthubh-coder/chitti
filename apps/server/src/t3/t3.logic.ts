@@ -1,29 +1,44 @@
 import type { PullRequestFacts, T3Thread } from "@chitti/core/protocol";
+import { z } from "zod";
+import { looksLikeKey } from "../cto/cto.logic.ts";
 
-export type RawPullRequest = { url: string; number: number; state?: string };
+const rawPullRequest = z.object({ url: z.string(), number: z.number(), state: z.string().nullish() });
+export const rawThread = z.object({
+  threadId: z.string().min(1),
+  title: z.string(),
+  status: z.string().min(1),
+  model: z.string().optional(),
+  providerInstanceId: z.string().optional(),
+  pendingRequestCount: z.number().optional(),
+  pullRequests: z.array(rawPullRequest).nullish(),
+  linkedPullRequest: rawPullRequest.nullish(),
+  worktreePath: z.string().nullish(),
+  branch: z.string().nullish(),
+  latestRunId: z.string().nullish(),
+  activeRunId: z.string().nullish(),
+  updatedAt: z.string().min(1),
+});
+type RawThread = z.infer<typeof rawThread>;
 
-export type RawThread = {
-  threadId: string;
-  title: string;
-  status: string;
-  model?: string;
-  providerInstanceId?: string;
-  pendingRequestCount?: number;
-  pullRequests?: RawPullRequest[];
-  linkedPullRequest?: RawPullRequest | null;
-  worktreePath?: string | null;
-  branch?: string | null;
-  updatedAt: string;
-};
+export const threadView = z.object({
+  thread: rawThread,
+  messages: z.array(z.object({ role: z.string(), text: z.string(), runId: z.string().nullish() })),
+});
 
-export type RawMessage = { role: string; text: string };
+export function currentReply({ thread, messages }: z.infer<typeof threadView>): string | null {
+  const last = messages.at(-1);
+  if (last?.role !== "assistant" || !last.text.trim()) return null;
+  const run = thread.activeRunId ?? thread.latestRunId;
+  if (run && last.runId && last.runId !== run) return null;
+  return looksLikeKey(last.text) ? "[private reply hidden]" : last.text.trim();
+}
 
 export function lastJson(stdout: string): unknown {
   const line = stdout
     .split("\n")
     .map((l) => l.trim())
     .findLast((l) => l.startsWith("{") || l.startsWith("["));
-  if (!line) throw new Error(`T3 printed no JSON: ${stdout.trim().split("\n").at(-1) ?? ""}`);
+  if (!line) throw new Error("T3 printed no JSON.");
   return JSON.parse(line);
 }
 
@@ -36,7 +51,7 @@ export function toThread(raw: RawThread, botId: string, project: string): T3Thre
   return {
     id: raw.threadId,
     botId,
-    title: raw.title,
+    title: looksLikeKey(raw.title) ? "[private title hidden]" : raw.title,
     project,
     status: raw.status,
     waiting: raw.status === "waiting" || (raw.pendingRequestCount ?? 0) > 0,
@@ -49,17 +64,23 @@ const inProgress = (t: T3Thread) =>
   t.waiting || ["preparing", "queued", "starting", "running", "waiting"].includes(t.status);
 export const stillActive = (t: T3Thread) => inProgress(t) || t.pr?.state === "open";
 
-export function threadLine(t: Pick<T3Thread, "id" | "title" | "status" | "waiting" | "pr">): string {
+export function threadLine(t: T3Thread, branch?: string | null): string {
   const state = t.waiting ? "waiting for an answer" : t.status;
   const pr = t.pr ? `, PR #${t.pr.number} ${t.pr.state} ${t.pr.url}` : "";
-  return `- ${t.id} "${t.title}": ${state}${pr}`;
+  return `- ${t.project} · ${t.id} "${t.title}": ${state}${pr}${branch ? `, branch ${branch}` : ""}, updated ${t.updatedAt}`;
 }
 
 export function threadNews(before: T3Thread | undefined, after: T3Thread, lastReply: string | null): string | null {
   const name = `T3 thread "${after.title}" (${after.id}) in ${after.project}`;
   const reply = lastReply ? `\nIts last message:\n${lastReply.slice(0, 3000)}` : "";
   if (after.waiting && !before?.waiting)
-    return `[T3] ${name} is waiting for an answer that only Kausthubh can give in T3 Code. Tell him what it's asking.${reply}`;
+    return `[T3] ${name} needs an answer in T3 Code.${reply || " The CLI did not include the question. Ask Kausthubh to open this thread."}`;
+  if (
+    before &&
+    before.status !== after.status &&
+    ["failed", "interrupted", "cancelled", "rolled_back"].includes(after.status)
+  )
+    return `[T3] ${name} stopped (${after.status}).${after.pr ? ` PR #${after.pr.number} is ${after.pr.state}: ${after.pr.url}.` : ""}${reply || " No current reply. Check the thread before retrying."}`;
   if (after.pr && (after.pr.state !== before?.pr?.state || after.pr.url !== before?.pr?.url)) {
     if (after.pr.state === "merged") return `[T3] ${name}: PR #${after.pr.number} is merged. ${after.pr.url}`;
     if (after.pr.state === "closed") return `[T3] ${name}: PR #${after.pr.number} was closed without merging.`;
