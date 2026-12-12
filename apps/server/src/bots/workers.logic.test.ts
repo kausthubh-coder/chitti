@@ -23,3 +23,10 @@ test("a new task goes to the first free worker of its kind, up to three running 
   expect(freeWorker("opus", ["sol", "sol-2", "opus"])).toBeNull();
   expect(freeWorker("sol", ["sol", "sol-2", "sol-3"])).toBeNull();
 });
+
+test("independent assignments have no worker count limit, while explicit dependencies wait", () => {
+  const running = Array.from({ length: 999 }, (_, i) => (i ? `astra-${i + 1}` : "astra"));
+  expect(freeWorker("astra", running, true)).toBe("astra-1000");
+  expect(workerKind("astra-1000")).toBe("astra");
+  expect(freeWorker("opus", ["sol"], false)).toBeNull();
+});

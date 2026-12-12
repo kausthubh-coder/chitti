@@ -12,7 +12,7 @@ export const MAIN_WORKER = "sol";
 
 export const WORKER_HARNESS: Record<WorkerKind, HarnessName> = { sol: "codex", opus: "claude", astra: "codex" };
 
-const WORKER_NAME = /^(sol|opus|astra)(?:-([2-9]|[1-9]\d+))?$/;
+export const WORKER_NAME = /^(sol|opus|astra)(?:-([2-9]|[1-9]\d+))?$/;
 
 export function workerKind(name: string): WorkerKind | null {
   const match = WORKER_NAME.exec(name);
@@ -28,8 +28,15 @@ export function workerLabel(name: string): string {
 
 export const workerTag = (name: string) => `[${workerLabel(name)}]`;
 
-export function freeWorker(kind: WorkerKind, running: readonly string[], independent = false): string | null {
-  if (!independent && running.length >= UNCLASSIFIED_WORKERS) return null;
+export function freeWorker(
+  kind: WorkerKind,
+  running: readonly string[],
+  independent?: boolean,
+  named: string | null = null,
+): string | null {
+  if (independent === false && running.length) return null;
+  if (independent === undefined && running.length >= UNCLASSIFIED_WORKERS) return null;
+  if (named) return named;
   const taken = new Set(running);
   for (let n = 1; ; n++) {
     const name = n === 1 ? kind : `${kind}-${n}`;

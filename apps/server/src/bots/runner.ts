@@ -57,6 +57,7 @@ import {
 } from "./workers.logic.ts";
 
 export type RunnerDeps = {
+  manager?: "opus" | "astra";
   log: EventLog;
   leases: Leases;
   harnesses: Partial<Record<HarnessName, Harness>>;
@@ -211,7 +212,7 @@ export function createRunner(deps: RunnerDeps) {
     limits[harness] = saved.limits;
     if (saved.until !== null) unavailableUntil[harness] = saved.until;
   }
-  const crew = (now = Date.now()) => selectCrew(limits, unavailableUntil, available, now);
+  const crew = (now = Date.now()) => selectCrew(limits, unavailableUntil, available, now, deps.manager);
   const paused = new Map<string, Pause>();
   const sideThreads = new Map<string, Map<string, string>>();
   const holdTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -886,6 +887,7 @@ export function createRunner(deps: RunnerDeps) {
     };
     b.manager = manager;
     let accepted = false;
+    let startedWork = false;
     let answerAccepted = false;
     const acceptAnswer = () => {
       if (!answerId || answerAccepted || closed) return;
@@ -914,7 +916,7 @@ export function createRunner(deps: RunnerDeps) {
           (retrying
             ? "\nThe previous attempt may have started this request. Check chat_history and the current state before continuing. Do not repeat actions that already succeeded."
             : ""),
-        ...(harness === "codex" ? { model: "gpt-6-astra" } : {}),
+        ...(harness === "codex" ? { model: "gpt-6-astra" } : session ? { profileHandoff: () => handoff(earlier) } : {}),
         images,
         ...(answerId ? { answerId } : {}),
         tools: deps.tools(botId, "manager"),
@@ -923,6 +925,8 @@ export function createRunner(deps: RunnerDeps) {
       },
       (event) => {
         accepted = true;
+        if (event.type === "accepted" || event.type === "text" || event.type === "step" || event.type === "context")
+          startedWork = true;
         switch (event.type) {
           case "accepted":
             acceptAnswer();
@@ -985,7 +989,7 @@ export function createRunner(deps: RunnerDeps) {
       error: error instanceof Error ? error.message : String(error),
     }));
 
-    if (result.status === "completed") acceptAnswer();
+    if (result.status === "completed" || (startedWork && result.status === "failed")) acceptAnswer();
     b.manager = null;
     b.status = b.stopped ? "interrupted" : result.status;
     if (result.status !== "failed" && result.session) seen.set(result.session, now);
@@ -1052,17 +1056,17 @@ export function createRunner(deps: RunnerDeps) {
     };
     const limited =
       Boolean(result.error && LIMIT_ERROR.test(result.error)) || limitEndsAt(limits[harness], Date.now()) !== null;
-    if (!limited && !answerAccepted && !fresh && session && lostSession(result.error)) {
+    if (!limited && !startedWork && !fresh && session && lostSession(result.error)) {
       deps.report?.(`${botId}: ${harness} session ${session} is gone (${result.error}); starting a new one`);
       return retry(true, retrying);
     }
     const temporary = Boolean(result.error && OUTAGE_ERROR.test(result.error));
-    const canSwitchFromClaude = harness === "claude" && selected.workers.includes("sol");
-    if (limited || temporary || canSwitchFromClaude) {
+    const canSwitch = selected.workers.includes(harness === "claude" ? "sol" : "opus");
+    if (limited || temporary || (!startedWork && canSwitch)) {
       if (limited) markLimited(harness);
       else setUnavailableUntil(harness, Date.now() + BLOCKED_RETRY_MS);
       deps.report?.(`${botId}: ${harness} manager unavailable (${result.error ?? "unknown error"})`);
-      if (!answerAccepted) {
+      if (!startedWork) {
         if (pendingAnswer) {
           const waiting = queued(botId).filter((entry) => entry.answerId !== answerId);
           setQueue(botId, [{ ...pendingAnswer, resume: true }, ...waiting]);
@@ -1188,20 +1192,28 @@ export function createRunner(deps: RunnerDeps) {
     if (named && kind !== requested)
       return `${workerLabel(named)} is unavailable. To change workers, give the full remaining brief without a worker name.`;
     const busyNames = [...(b0?.workers.keys() ?? [])];
-    const name = named || freeWorker(kind, busyNames, request.independent);
+    const name = freeWorker(kind, busyNames, request.independent, named);
     if (!name) {
       const list = busyNames.map((n) => `${n} (${clip(b0!.workers.get(n)!.task, 60)})`).join(", ");
       return `You already have ${busyNames.length} workers running: ${list}. If this is independent, retry with independent=true. Otherwise steer a worker or wait for its report.`;
     }
     const b = b0 ?? enter(botId, selected.manager === "astra" ? "codex" : "claude", CHAT_ORIGIN);
-    startWorker(botId, b, name, kind, task, request.label);
+    startWorker(botId, b, name, kind, task, Boolean(named), request.label);
     const others = busyNames.length
       ? ` ${busyNames.length === 1 ? `${workerLabel(busyNames[0]!)} is` : `${busyNames.map(workerLabel).join(" and ")} are`} still working too.`
       : "";
     return `${workerLabel(name)} is on it. Its report comes back to you as a message starting with ${workerTag(name)}; to pass it an update, call work with worker "${name}".${others} If the wait will be noticeable, tell Kausthubh it's underway in a few words; then end your turn without waiting.`;
   }
 
-  function startWorker(botId: string, b: Busy, name: string, kind: WorkerKind, task: string, label?: string) {
+  function startWorker(
+    botId: string,
+    b: Busy,
+    name: string,
+    kind: WorkerKind,
+    task: string,
+    followUp: boolean,
+    label?: string,
+  ) {
     const routineRunIds = [...(b.manager?.routineRunIds ?? [])];
     const id = deps.newId();
     const worker: Worker = {
@@ -1225,7 +1237,7 @@ export function createRunner(deps: RunnerDeps) {
       worker: name,
       harness: WORKER_HARNESS[kind],
     });
-    runWorker(botId, b, worker)
+    runWorker(botId, b, worker, followUp)
       .catch((error) => {
         deps.report?.(`${workerLabel(name)} for ${botId} crashed: ${error instanceof Error ? error.stack : error}`);
         return {
@@ -1329,7 +1341,7 @@ export function createRunner(deps: RunnerDeps) {
     sideThreads.set(botId, threads);
   }
 
-  async function runWorker(botId: string, b: Busy, worker: Worker): Promise<WorkerDone | null> {
+  async function runWorker(botId: string, b: Busy, worker: Worker, followUp: boolean): Promise<WorkerDone | null> {
     const s = log.state().bots[botId];
     if (!s) return null;
     const harness = WORKER_HARNESS[worker.kind];
@@ -1344,6 +1356,7 @@ export function createRunner(deps: RunnerDeps) {
     const result: TurnResult = await harnesses[harness]!.run(
       {
         session: worker.session,
+        ...(worker.kind === "opus" && !followUp ? { profileHandoff: () => "" } : {}),
         ...(worker.kind === "astra" ? { model: "gpt-6-astra" } : {}),
         cwd,
         instructions,

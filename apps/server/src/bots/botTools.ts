@@ -4,7 +4,7 @@ import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { HISTORY_EVENTS, historyEntries, historyPage } from "./history.logic.ts";
 import type { WorkRequest } from "./runner.ts";
-import { WORK_TYPES, WORKER_KINDS } from "./workers.logic.ts";
+import { WORK_TYPES, WORKER_KINDS, WORKER_NAME } from "./workers.logic.ts";
 
 export type WorkDesk = {
   work(botId: string, request: WorkRequest): Promise<string>;
@@ -13,7 +13,9 @@ export type WorkDesk = {
 
 const WorkerName = z
   .string()
-  .max(16)
+  .trim()
+  .toLowerCase()
+  .regex(WORKER_NAME)
   .describe("A worker's name from an earlier work result: for example sol, opus-2 or astra");
 
 export function botTools(log: EventLog, desk: WorkDesk) {
@@ -39,7 +41,7 @@ export function botTools(log: EventLog, desk: WorkDesk) {
     name: "work",
     managerOnly: true,
     description:
-      "Delegate with a self-contained brief. Set workType so Chitti can pick a worker using live usage. Returns its name now and a report later. Use worker to steer a running task or follow up in the same session. Only split independent work. Keep shared forms, accounts and desktop actions on one worker.",
+      "Delegate with a self-contained brief. Set workType so Chitti can pick a worker using live usage. Returns its name now and a report later. Use worker to steer a running task or follow up in the same session. Set independent=true for any number of separate assignments. Keep shared forms, accounts and desktop actions on one worker.",
     input: z.object({
       task: z
         .string()

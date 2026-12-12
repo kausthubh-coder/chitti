@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "./config.ts";
@@ -87,4 +88,31 @@ test("a dev data folder reads secrets from its own folder, and production keeps 
     join(homedir(), ".chitti", "secrets"),
   );
   expect(loadConfig({ PORT: "5000", CHITTI_HOME: dev, CHITTI_SECRETS: "/elsewhere" }).secretsDir).toBe("/elsewhere");
+});
+
+test("manager and subscription profiles are opt-in and must name separate existing directories", () => {
+  const dir = mkdtempSync(join(tmpdir(), "chitti-config-"));
+  try {
+    const primary = join(dir, "one");
+    const secondary = join(dir, "two");
+    mkdirSync(primary);
+    mkdirSync(secondary);
+    symlinkSync(primary, join(dir, "alias"), "junction");
+    const env = { PORT: "5000" };
+    expect(loadConfig(env)).toMatchObject({ manager: "opus", claudeProfiles: [] });
+    const first = { ...env, CHITTI_CLAUDE_CONFIG_DIR: primary };
+    expect(loadConfig(first).claudeProfiles).toEqual([realpathSync(primary)]);
+    expect(
+      loadConfig({ ...first, CHITTI_MANAGER: "astra", CHITTI_CLAUDE_FALLBACK_CONFIG_DIR: secondary }),
+    ).toMatchObject({
+      manager: "astra",
+      claudeProfiles: [realpathSync(primary), realpathSync(secondary)],
+    });
+    expect(() => loadConfig({ ...first, CHITTI_CLAUDE_FALLBACK_CONFIG_DIR: join(dir, "alias") })).toThrow("distinct");
+    expect(() => loadConfig({ ...env, CHITTI_CLAUDE_FALLBACK_CONFIG_DIR: secondary })).toThrow("requires");
+    expect(() => loadConfig({ ...env, CHITTI_CLAUDE_CONFIG_DIR: "relative" })).toThrow("absolute");
+    expect(() => loadConfig({ ...env, CHITTI_MANAGER: "sol" })).toThrow("CHITTI_MANAGER");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

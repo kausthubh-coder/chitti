@@ -121,3 +121,11 @@ test("judgment stays off Sol, with live headroom and explicit preferences decidi
   expect(selectWorker(both, undefined, "computer", {}, now)).toBe("sol");
   expect(selectWorker([], undefined, "engineering", {}, now)).toBeNull();
 });
+
+test("Astra-first only changes manager preference while both subscriptions are ready", () => {
+  const crew = selectCrew({}, {}, installed, now, "astra");
+  expect(crew).toEqual({ manager: "astra", workers: ["sol", "opus"], retryAt: null });
+  expect(selectWorker(crew.workers, undefined, "computer", {}, now)).toBe("sol");
+  expect(selectWorker(crew.workers, undefined, "execution", {}, now)).toBe("sol");
+  expect(selectCrew({ codex: full("codex", codexReset) }, {}, installed, now, "astra").manager).toBe("opus");
+});
