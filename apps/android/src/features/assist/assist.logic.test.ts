@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { assistDeadline, prepareAssistContext } from "./assist.logic";
+import { assistantTarget, assistDeadline, prepareAssistContext } from "./assist.logic";
 
 const screen = { package: "com.android.chrome", url: null, title: null, text: "", structuredData: null };
 
@@ -65,4 +65,14 @@ test("an all-day deadline stays on its local date and an invalid date cannot mak
     allDay: true,
   });
   expect(assistDeadline("February 30, 2027")).toBeUndefined();
+});
+
+test("incoming messages cannot retarget the assistant and removing a bot stops its session", () => {
+  const first = assistantTarget(["school", "inbox"], undefined, undefined, true);
+  expect(first).toBe("school");
+  expect(assistantTarget(["inbox", "school"], first, undefined, true)).toBe("school");
+  expect(assistantTarget(["inbox"], first, undefined, true)).toBeUndefined();
+  expect(assistantTarget(["inbox", "school"], undefined, "school", true)).toBe("school");
+  expect(assistantTarget([], "school", undefined, false)).toBe("school");
+  expect(assistantTarget([], undefined, "school", false)).toBeUndefined();
 });

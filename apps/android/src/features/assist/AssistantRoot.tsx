@@ -12,14 +12,14 @@ import { useEffect, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
-import { fetchChitti, needsDeviceLogin } from "../../lib/store";
+import { fetchChitti, getClient, needsDeviceLogin } from "../../lib/store";
 import { type ThemeChoice, ThemeChoiceContext } from "../../lib/theme";
 import { AssistantSheet } from "./AssistantSheet";
 import { prepareAssistContext } from "./assist.logic";
 import { lastAssistantBot } from "./lastBot";
 
 export function AssistantRoot() {
-  const [loaded] = useFonts({ Figtree_400Regular, Figtree_500Medium, Figtree_600SemiBold, Figtree_700Bold });
+  useFonts({ Figtree_400Regular, Figtree_500Medium, Figtree_600SemiBold, Figtree_700Bold });
   const [choice] = useState(() => (SecureStore.getItem("chitti-theme") as ThemeChoice | null) ?? "light");
   const [capture, setCapture] =
     useState<NonNullable<ReturnType<NonNullable<typeof ChittiNotifications>["takeAssistRequest"]>>>();
@@ -41,6 +41,7 @@ export function AssistantRoot() {
     const command: Command = { type: "assist.context", context, lastBotId: last.data };
     if (needsDeviceLogin()) setError("Connect this phone in Chitti to use the assistant.");
     else {
+      if (!context) setResult({ botId: null, context: null, cards: [] });
       void (async () => {
         try {
           const response = await fetchChitti("/api/commands", {
@@ -53,7 +54,8 @@ export function AssistantRoot() {
           const next = AssistResult.parse((await response.json()).assist);
           if (!abort.signal.aborted) setResult(next);
         } catch {
-          if (!abort.signal.aborted) setError("Couldn't reach Chitti.");
+          if (!abort.signal.aborted && (context || !getClient().getSnapshot().hasState))
+            setError("Couldn't reach Chitti.");
         }
       })();
     }
@@ -63,7 +65,6 @@ export function AssistantRoot() {
     };
   }, []);
 
-  if (!loaded) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>

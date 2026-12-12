@@ -1,6 +1,16 @@
 import { assistUrl, stripAssistContext } from "@chitti/core/assist.logic";
 import type { AssistContext } from "@chitti/core/protocol";
 
+export function assistantTarget(
+  ids: string[],
+  selected: string | undefined,
+  last: string | undefined,
+  hasState: boolean,
+) {
+  if (selected) return !hasState || ids.includes(selected) ? selected : undefined;
+  return last && ids.includes(last) ? last : ids[0];
+}
+
 export type AssistScreen = Pick<AssistContext, "package" | "text"> & {
   url: string | null;
   title: string | null;

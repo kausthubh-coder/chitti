@@ -37,11 +37,20 @@ import Svg, { Circle, Defs, Ellipse, FeGaussianBlur, Filter, Mask, Path, Rect } 
 import { AssistantBackdrop, ChittiNotifications } from "../../../modules/chitti-notifications";
 import { useChitti, useClient } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
-import { useCall } from "../call/callStore";
-import { assistDeadline, assistSource } from "./assist.logic";
+import { onCall, useCall } from "../call/callStore";
+import { assistantTarget, assistDeadline, assistSource } from "./assist.logic";
 import { lastAssistantBot, rememberAssistantBot } from "./lastBot";
 import { useAssistantWheel } from "./useAssistantWheel";
-import { BAR_REST, barHeight, followLevel, LEVEL_STALE_MS, talkingUntil } from "./voiceBars.logic";
+import {
+  BAR_REST,
+  barHeight,
+  followLevel,
+  LEVEL_STALE_MS,
+  type VoiceActivity,
+  voiceActivity,
+  voiceStatus,
+  waveTarget,
+} from "./voiceBars.logic";
 import { cradlePath, WHEEL_LIMIT, wheelSlot } from "./wheel.logic";
 
 const Native = ChittiNotifications;
@@ -74,56 +83,60 @@ function WaveIcon({ color }: { color: string }) {
 }
 
 function VoiceBar({ bar, envelopes, color }: { bar: number; envelopes: SharedValue<number[]>; color: string }) {
-  const height = useAnimatedStyle(() => ({ height: barHeight(bar, envelopes.value[bar] ?? 0) }));
-  return <Animated.View style={[{ width: 3, borderRadius: 2, backgroundColor: color }, height]} />;
+  const height = useAnimatedStyle(() => {
+    const amplitude = envelopes.value[bar] ?? 0;
+    return { height: barHeight(bar, amplitude) + amplitude * 10, opacity: 0.65 + amplitude * 0.35 };
+  });
+  return <Animated.View style={[{ width: 4, borderRadius: 2, backgroundColor: color }, height]} />;
 }
 
-function useBotTalking() {
-  const [talking, setTalking] = useState(false);
-  useEffect(() => {
-    let until = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const sub = Native?.addListener("onVoiceLevel", ({ bot }) => {
-      const now = Date.now();
-      const next = talkingUntil(until, bot, now);
-      if (next === until) return;
-      until = next;
-      setTalking(true);
-      clearTimeout(timer);
-      timer = setTimeout(() => setTalking(false), until - now);
-    });
-    return () => {
-      sub?.remove();
-      clearTimeout(timer);
-    };
-  }, []);
-  return talking;
-}
-
-function VoiceBars({ color }: { color: string }) {
+function useVoiceMeter(live: boolean, speaking: boolean, muted: boolean, reduced: boolean) {
+  const [activity, setActivity] = useState<VoiceActivity>("starting");
   const level = useSharedValue(0);
   const age = useSharedValue(LEVEL_STALE_MS);
   const envelopes = useSharedValue(BAR_REST.map(() => 0));
   useEffect(() => {
-    const sub = Native?.addListener("onVoiceLevel", ({ you, bot }) => {
-      level.value = Math.max(you, bot);
+    let previous: VoiceActivity = "starting";
+    let until = 0;
+    let stale: ReturnType<typeof setTimeout> | undefined;
+    level.value = 0;
+    age.value = LEVEL_STALE_MS;
+    setActivity("starting");
+    if (!live && !speaking) return;
+    const sub = Native?.addListener("onVoiceLevel", ({ you, bot, mic }) => {
+      const input = live && !muted && mic;
+      const next = voiceActivity(input, input ? you : 0, bot, previous, Date.now(), until);
+      until = next.until;
+      if (next.state !== previous) {
+        previous = next.state;
+        setActivity(previous);
+      }
+      level.value = waveTarget(input ? you : 0, bot);
       age.value = 0;
+      clearTimeout(stale);
+      stale = setTimeout(() => {
+        previous = "starting";
+        until = 0;
+        setActivity("starting");
+      }, 550);
     });
-    return () => sub?.remove();
-  }, [level, age]);
+    return () => {
+      sub?.remove();
+      clearTimeout(stale);
+    };
+  }, [level, age, live, speaking, muted]);
   useFrameCallback((frame) => {
     const dt = Math.min(frame.timeSincePreviousFrame ?? 16, 64);
+    if (age.value > LEVEL_STALE_MS && (envelopes.value[2] ?? 0) < 0.001) return;
     age.value += dt;
     const target = age.value < LEVEL_STALE_MS ? level.value : 0;
-    envelopes.value = envelopes.value.map((envelope, bar) => followLevel(envelope, target, dt, bar));
+    envelopes.value = envelopes.value.map((envelope, bar) => followLevel(envelope, reduced ? 0 : target, dt, bar));
   });
-  return (
-    <View style={styles.wave}>
-      {BAR_REST.map((_, bar) => (
-        <VoiceBar key={bar} bar={bar} envelopes={envelopes} color={color} />
-      ))}
-    </View>
-  );
+  const halo = useAnimatedStyle(() => ({
+    transform: [{ scale: 1 + (envelopes.value[2] ?? 0) * 0.16 }],
+    opacity: 0.4 + (envelopes.value[2] ?? 0) * 0.6,
+  }));
+  return { activity: speaking ? ("speaking" as const) : live ? activity : ("starting" as const), envelopes, halo };
 }
 
 type CalendarResult = { id: string; title: string; start: number; allDay: boolean };
@@ -139,7 +152,7 @@ export function AssistantSheet({
 }) {
   const { c, dark } = useTheme();
   const { bottom } = useSafeAreaInsets();
-  const { state, captions } = useChitti();
+  const { state, captions, hasState } = useChitti();
   const client = useClient();
   const call = useCall();
   const [picked, setPicked] = useState<string>();
@@ -158,7 +171,10 @@ export function AssistantSheet({
   const input = useRef<TextInput>(null);
   const wheelView = useRef<View>(null);
   const wheelOrigin = useRef({ x: 0, y: 0 });
-  const initialBot = result?.botId ?? lastAssistantBot();
+  const [lastBot] = useState(lastAssistantBot);
+  const [routed, setRouted] = useState<string>();
+  const target = picked ?? routed ?? result?.botId ?? undefined;
+  const initialBot = target ?? lastBot;
   const bots = Object.values(state.bots)
     .sort((a, b) => {
       if (a.bot.id === initialBot) return -1;
@@ -169,12 +185,21 @@ export function AssistantSheet({
     .map(({ bot }) => bot);
   const lockedBots = useRef<Bot[] | undefined>(undefined);
   const ordered = lockedBots.current ?? bots;
+  const voiceBot = assistantTarget(
+    bots.map((bot) => bot.id),
+    target,
+    lastBot,
+    hasState,
+  );
   const selected = Math.max(
     0,
-    ordered.findIndex((bot) => bot.id === (picked ?? initialBot)),
+    ordered.findIndex((bot) => bot.id === voiceBot),
   );
-  const bot = ordered[selected];
-  const name = botName(bot);
+  const bot = voiceBot ? state.bots[voiceBot]?.bot : undefined;
+  useEffect(() => {
+    if (result && voiceBot && !routed) setRouted(voiceBot);
+  }, [result, voiceBot, routed]);
+  const name = bot ? botName(bot) : (voiceBot ?? "Chitti");
   const context = shared ? result?.context : undefined;
   const source = assistSource(context);
   const voiceContext = context ? JSON.stringify(context) : null;
@@ -195,8 +220,6 @@ export function AssistantSheet({
   const spokenInput =
     said?.role === "you" ? said.text : liveCaption?.earlier?.role === "you" ? liveCaption.earlier.text : undefined;
   const requestText = localCaption?.you ?? turn?.text ?? spokenInput;
-  const botTalking = useBotTalking();
-  const talking = speaking || botTalking;
   const wheel = useAssistantWheel(ordered.length, selected, (index) => {
     const next = ordered[index];
     if (!next) return;
@@ -216,13 +239,23 @@ export function AssistantSheet({
     return () => sub.remove();
   }, []);
 
+  const inCall = onCall(call);
+  const id =
+    !inCall && !typing && !speaking && !wheel.open && foreground && hasMic && !error && result ? voiceBot : undefined;
+  const myCall = call.assistant && call.botId === voiceBot;
+  const { activity, envelopes, halo } = useVoiceMeter(
+    Boolean(id && myCall && call.phase === "live"),
+    speaking,
+    call.muted,
+    wheel.reduceMotion,
+  );
+  const accent = activity === "hearing" ? c.ok : activity === "speaking" ? color : c.ink2;
   useEffect(() => {
-    const id = !typing && !speaking && !wheel.open && foreground && hasMic && !error && result ? bot?.id : undefined;
     void Native?.assistantVoice(id ?? null, voiceContext);
     return () => {
       if (id) void Native?.assistantVoice(null, null);
     };
-  }, [bot?.id, typing, speaking, wheel.open, foreground, hasMic, error, result, voiceContext]);
+  }, [id, voiceContext]);
 
   useEffect(() => {
     if (!wheel.open && wheel.bloom === 0) lockedBots.current = undefined;
@@ -414,21 +447,25 @@ export function AssistantSheet({
   });
   const bloom = wheel.bloom;
   const showWheel = wheel.open || bloom > 0;
-  const showReply = Boolean(response && !showWheel);
+  const showReply = Boolean((response || spokenInput) && !showWheel);
   const textColor = { color: c.ink };
   const cardDate = calendar ? new Date(calendar.start) : undefined;
   const suggestionIcons = { calendar: CalendarPlus, drive: FileDown, remember: Brain };
   const status = wheel.open
     ? `Mic paused · let go for ${botName(middle)}`
-    : talking
-      ? `${name} is talking`
-      : call.phase === "connecting" && call.botId === bot?.id
-        ? name
-        : picked
-          ? `${name} · listening`
-          : hasMic
-            ? "Listening"
-            : "Enable microphone";
+    : !hasMic
+      ? "Enable microphone"
+      : inCall
+        ? "Call in progress"
+        : result && !voiceBot && hasState
+          ? bots.length
+            ? "Reopen to choose a bot"
+            : "Add a bot to use voice"
+          : error || (myCall && call.error)
+            ? "Voice unavailable"
+            : call.muted && myCall
+              ? "Microphone off"
+              : voiceStatus(activity, name, Boolean(picked));
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding">
@@ -492,9 +529,11 @@ export function AssistantSheet({
                   {requestText}
                 </Text>
               ) : null}
-              <ScrollView style={{ maxHeight: 138 }} keyboardShouldPersistTaps="handled">
-                <Text style={[styles.caption, textColor]}>{response}</Text>
-              </ScrollView>
+              {response ? (
+                <ScrollView style={{ maxHeight: 138 }} keyboardShouldPersistTaps="handled">
+                  <Text style={[styles.caption, textColor]}>{response}</Text>
+                </ScrollView>
+              ) : null}
             </View>
             {calendar && cardDate ? (
               <View style={[styles.result, { backgroundColor: c.bubble2, borderColor: c.line }]}>
@@ -610,7 +649,15 @@ export function AssistantSheet({
             {notice ?? error ?? "Couldn’t connect to voice."}
           </Text>
         ) : null}
-        <View style={[styles.bar, { backgroundColor: dark ? "#ffffff0d" : "#1816130d" }]}>
+        <View
+          style={[
+            styles.bar,
+            {
+              backgroundColor:
+                activity === "hearing" || activity === "speaking" ? `${accent}1C` : dark ? "#ffffff0d" : "#1816130d",
+            },
+          ]}
+        >
           {typing && !showWheel ? (
             <TextInput
               ref={input}
@@ -625,8 +672,18 @@ export function AssistantSheet({
             />
           ) : (
             <>
-              {!wheel.open ? <VoiceBars color={talking ? color : c.ink} /> : null}
-              <Text style={[styles.barText, { color: c.ink2 }]} numberOfLines={1}>
+              {!wheel.open ? (
+                <View style={styles.wave}>
+                  {BAR_REST.map((_, bar) => (
+                    <VoiceBar key={bar} bar={bar} envelopes={envelopes} color={accent} />
+                  ))}
+                </View>
+              ) : null}
+              <Text
+                accessibilityLiveRegion="polite"
+                style={[styles.barText, { color: activity === "starting" ? c.ink2 : c.ink }]}
+                numberOfLines={1}
+              >
                 {status}
               </Text>
             </>
@@ -666,9 +723,16 @@ export function AssistantSheet({
             faceGesture.onResponderGrant(event);
           }}
         >
-          <View
+          <Animated.View
             pointerEvents="none"
-            style={[styles.halo, { borderWidth: wheel.open ? 2 : 3, borderColor: wheel.open ? c.ink : `${color}66` }]}
+            style={[
+              styles.halo,
+              {
+                borderWidth: wheel.open ? 2 : 3,
+                borderColor: wheel.open ? c.ink : activity === "hearing" ? c.ok : color,
+              },
+              !wheel.open && halo,
+            ]}
           />
           <Face size={64} color={color} />
         </View>
@@ -813,7 +877,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   barText: { fontFamily: FONTS.regular, fontSize: 16, lineHeight: 20, includeFontPadding: false, flex: 1 },
-  wave: { flexDirection: "row", alignItems: "center", gap: 3, height: 20 },
+  wave: { flexDirection: "row", alignItems: "center", gap: 3, height: 32 },
   toggle: { width: 40, height: 40, borderRadius: 20, justifyContent: "center", alignItems: "center" },
   face: { position: "absolute", left: 0, bottom: 0, width: 64, height: 64 },
   halo: { position: "absolute", top: -3, bottom: -3, left: -3, right: -3, borderRadius: 36 },

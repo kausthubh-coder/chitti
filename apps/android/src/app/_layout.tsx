@@ -105,7 +105,7 @@ function Shell() {
 }
 
 export default function Layout() {
-  const [loaded] = useFonts({
+  const [loaded, fontError] = useFonts({
     Figtree_400Regular,
     Figtree_500Medium,
     Figtree_600SemiBold,
@@ -139,9 +139,9 @@ export default function Layout() {
     [bubbles],
   );
   useEffect(() => {
-    if (loaded) SplashScreen.hideAsync().catch(() => {});
-  }, [loaded]);
-  if (!loaded) return null;
+    if (loaded || fontError) SplashScreen.hideAsync().catch(() => {});
+  }, [loaded, fontError]);
+  if (!loaded && !fontError) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <KeyboardProvider>

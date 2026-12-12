@@ -21,3 +21,38 @@ export function barHeight(bar: number, envelope: number): number {
   const rest = BAR_REST[bar]!;
   return rest + (BAR_PEAK[bar]! - rest) * Math.min(1, Math.max(0, envelope));
 }
+
+export type VoiceActivity = "starting" | "ready" | "hearing" | "speaking";
+
+export const INPUT_HOLD_MS = 320;
+
+export function voiceActivity(
+  mic: boolean,
+  you: number,
+  bot: number,
+  previous: VoiceActivity,
+  now: number,
+  until: number,
+) {
+  if (mic && you >= TALKING_LEVEL && you > bot) return { state: "hearing" as const, until: now + INPUT_HOLD_MS };
+  if (bot >= TALKING_LEVEL) return { state: "speaking" as const, until: talkingUntil(until, bot, now) };
+  if (now < until && (previous === "speaking" || mic)) return { state: previous, until };
+  return { state: mic ? ("ready" as const) : ("starting" as const), until: 0 };
+}
+
+export function voiceStatus(state: VoiceActivity, name: string, picked: boolean) {
+  switch (state) {
+    case "starting":
+      return "Starting voice…";
+    case "ready":
+      return picked ? `${name} · listening` : "Listening";
+    case "hearing":
+      return "Hearing you";
+    case "speaking":
+      return `${name} is speaking`;
+  }
+}
+
+export function waveTarget(you: number, bot: number) {
+  return Math.sqrt(Math.min(1, Math.max(0, Math.max(you, bot) - 0.035) * 1.3));
+}

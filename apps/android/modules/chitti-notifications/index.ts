@@ -50,7 +50,10 @@ type Native = {
   discardAssistRequest(id: string): void;
   takeAssistScreenshot(id: string): Promise<string | null>;
   addListener(event: "onCallState", listener: (state: NativeCallState) => void): EventSubscription;
-  addListener(event: "onVoiceLevel", listener: (level: { you: number; bot: number }) => void): EventSubscription;
+  addListener(
+    event: "onVoiceLevel",
+    listener: (level: { you: number; bot: number; mic: boolean }) => void,
+  ): EventSubscription;
   addListener(event: "onScreenPipChanged", listener: (state: ScreenPipState) => void): EventSubscription;
   addListener(
     event: "onUpdateProgress",

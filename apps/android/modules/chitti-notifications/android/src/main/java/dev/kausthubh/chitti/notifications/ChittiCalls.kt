@@ -59,17 +59,8 @@ object ChittiCalls {
 
   @Volatile var listener: ((State) -> Unit)? = null
 
-  @Volatile var levelListener: ((you: Double, bot: Double) -> Unit)? = null
-  @Volatile private var heardLevel = 0.0
-  @Volatile private var spokenLevel = 0.0
-  @Volatile private var levelSentAt = 0L
-  private const val LEVEL_EVERY_MS = 33L
-  private val botLevel = AudioTrackSink { data, bitsPerSample, _, _, _, _ ->
-    if (bitsPerSample == 16) {
-      spokenLevel = VoiceLevel.ofPcm16(data)
-      levelChanged()
-    }
-  }
+  @Volatile internal var levelListener: ((VoiceMeter.Sample) -> Unit)? = null
+  @Volatile private var meter = VoiceMeter()
 
   private val worker = Executors.newSingleThreadExecutor()
   private var factory: PeerConnectionFactory? = null
@@ -98,15 +89,16 @@ object ChittiCalls {
   private const val READ_ALOUD_WORD_LEVEL = 0.6
 
   fun readAloudWord() {
-    levelListener?.invoke(0.0, READ_ALOUD_WORD_LEVEL)
+    levelListener?.invoke(VoiceMeter.Sample(0.0, READ_ALOUD_WORD_LEVEL, false))
   }
 
-  private fun levelChanged() {
-    if (!state.assistant || state.phase != "live") return
+  private fun measure(data: ByteBuffer, input: Boolean) {
+    val current = state
+    if (!current.assistant || current.phase != "live" || (input && current.muted)) return
+    val level = VoiceLevel.ofPcm16(data)
     val now = SystemClock.elapsedRealtime()
-    if (now - levelSentAt < LEVEL_EVERY_MS) return
-    levelSentAt = now
-    levelListener?.invoke(heardLevel, spokenLevel)
+    val sample = if (input) meter.update(now, you = level) else meter.update(now, bot = level)
+    if (sample != null && current === state) levelListener?.invoke(sample)
   }
 
   private fun set(next: State) {
@@ -213,8 +205,7 @@ object ChittiCalls {
       .setUseHardwareNoiseSuppressor(true)
       .setSamplesReadyCallback { samples ->
         if (samples.audioFormat == android.media.AudioFormat.ENCODING_PCM_16BIT) {
-          heardLevel = VoiceLevel.ofPcm16(ByteBuffer.wrap(samples.data))
-          levelChanged()
+          measure(ByteBuffer.wrap(samples.data), true)
         }
       }
       .setAudioRecordStateCallback(object : JavaAudioDeviceModule.AudioRecordStateCallback {
@@ -272,7 +263,11 @@ object ChittiCalls {
           override fun onDataChannel(d: DataChannel?) {}
           override fun onRenegotiationNeeded() {}
           override fun onAddTrack(r: RtpReceiver?, s: Array<out MediaStream>?) {
-            (r?.track() as? AudioTrack)?.addSink(botLevel)
+            if (assistant != null) {
+              (r?.track() as? AudioTrack)?.addSink(AudioTrackSink { data, bits, _, _, _, _ ->
+                if (mine == generation && bits == 16) measure(data, false)
+              })
+            }
           }
           override fun onConnectionChange(s: PeerConnection.PeerConnectionState?) {
             Log.i(TAG, "peer $s (generation $mine, now $generation)")
@@ -289,6 +284,9 @@ object ChittiCalls {
                     Log.i(TAG, "told the Mac call $id is connected: ${reply?.optBoolean("ok")}")
                   }.start()
                 }
+              }
+              PeerConnection.PeerConnectionState.DISCONNECTED -> {
+                if (state.assistant) set(state.copy(phase = "connecting"))
               }
               PeerConnection.PeerConnectionState.FAILED -> fail(context, mine, "The call dropped.")
               else -> {}
@@ -344,8 +342,7 @@ object ChittiCalls {
   private fun teardown(context: Context) {
     generation += 1
     told = false
-    heardLevel = 0.0
-    spokenLevel = 0.0
+    meter = VoiceMeter()
     val pc = peer
     peer = null
     val track = mic
