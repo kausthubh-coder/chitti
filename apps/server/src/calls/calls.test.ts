@@ -631,6 +631,11 @@ test("a late relay cannot repeat an earlier assignment after a private request o
   expect(await start.coordinate("Do it", second)).toBe(false);
   expect(await start.coordinate("Read the test plan", first)).toBe(true);
   c.send({ type: "call.end", botId: "school", callId: call.body.callId });
+  await c.until((s) =>
+    s.bots.school!.items.some(
+      (item) => item.kind === "call" && item.id === call.body.callId && item.status === "ended",
+    ),
+  );
   await c.until((s) => !s.bots.school!.call && !s.bots.school!.turn);
   expect(await start.coordinate("Read the test plan", first)).toBe(false);
   expect(harnesses.claude.heard.map((line) => line.split("\n").at(-1))).toEqual(["Read the test plan"]);

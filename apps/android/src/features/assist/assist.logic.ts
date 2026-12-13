@@ -75,6 +75,8 @@ export function assistSource(context: AssistContext | null | undefined) {
   if (!context) return undefined;
   const host = context.url?.match(/^https?:\/\/([^/:]+)/)?.[1];
   if (context.package === "com.moodle.moodlemobile" || /(?:^|\.)moodle(?:[.-]|$)/.test(host ?? "")) return "Moodle";
+  if (context.package === "com.google.android.apps.nexuslauncher" || context.package === "com.android.launcher3")
+    return "Home screen";
   if (context.package === "com.google.android.gm" || host === "mail.google.com") return "Gmail";
   return host;
 }

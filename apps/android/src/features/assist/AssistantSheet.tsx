@@ -26,12 +26,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import Animated, {
-  type SharedValue,
-  useAnimatedStyle,
-  useFrameCallback,
-  useSharedValue,
-} from "react-native-reanimated";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Defs, Ellipse, FeGaussianBlur, Filter, Mask, Path, Rect } from "react-native-svg";
 import { AssistantBackdrop, ChittiNotifications } from "../../../modules/chitti-notifications";
@@ -41,17 +36,8 @@ import { onCall, useCall } from "../call/callStore";
 import { assistantTarget, assistDeadline, assistSource } from "./assist.logic";
 import { lastAssistantBot, rememberAssistantBot } from "./lastBot";
 import { useAssistantWheel } from "./useAssistantWheel";
-import {
-  BAR_REST,
-  barHeight,
-  followLevel,
-  LEVEL_STALE_MS,
-  type VoiceActivity,
-  voiceActivity,
-  voiceStartup,
-  voiceStatus,
-  waveTarget,
-} from "./voiceBars.logic";
+import { useVoiceMeter, VoiceStrip } from "./VoiceStrip";
+import { voiceDisplay } from "./voiceBars.logic";
 import { cradlePath, WHEEL_LIMIT, wheelSlot } from "./wheel.logic";
 
 const Native = ChittiNotifications;
@@ -81,63 +67,6 @@ function WaveIcon({ color }: { color: string }) {
       ))}
     </View>
   );
-}
-
-function VoiceBar({ bar, envelopes, color }: { bar: number; envelopes: SharedValue<number[]>; color: string }) {
-  const height = useAnimatedStyle(() => {
-    const amplitude = envelopes.value[bar] ?? 0;
-    return { height: barHeight(bar, amplitude) + amplitude * 10, opacity: 0.65 + amplitude * 0.35 };
-  });
-  return <Animated.View style={[{ width: 4, borderRadius: 2, backgroundColor: color }, height]} />;
-}
-
-function useVoiceMeter(live: boolean, speaking: boolean, muted: boolean, reduced: boolean) {
-  const [activity, setActivity] = useState<VoiceActivity>("starting");
-  const level = useSharedValue(0);
-  const age = useSharedValue(LEVEL_STALE_MS);
-  const envelopes = useSharedValue(BAR_REST.map(() => 0));
-  useEffect(() => {
-    let previous: VoiceActivity = "starting";
-    let until = 0;
-    let stale: ReturnType<typeof setTimeout> | undefined;
-    level.value = 0;
-    age.value = LEVEL_STALE_MS;
-    setActivity("starting");
-    if (!live && !speaking) return;
-    const sub = Native?.addListener("onVoiceLevel", ({ you, bot, mic }) => {
-      const input = live && !muted && mic;
-      const next = voiceActivity(input, input ? you : 0, bot, previous, Date.now(), until);
-      until = next.until;
-      if (next.state !== previous) {
-        previous = next.state;
-        setActivity(previous);
-      }
-      level.value = waveTarget(input ? you : 0, bot);
-      age.value = 0;
-      clearTimeout(stale);
-      stale = setTimeout(() => {
-        previous = "starting";
-        until = 0;
-        setActivity("starting");
-      }, 550);
-    });
-    return () => {
-      sub?.remove();
-      clearTimeout(stale);
-    };
-  }, [level, age, live, speaking, muted]);
-  useFrameCallback((frame) => {
-    const dt = Math.min(frame.timeSincePreviousFrame ?? 16, 64);
-    if (age.value > LEVEL_STALE_MS && (envelopes.value[2] ?? 0) < 0.001) return;
-    age.value += dt;
-    const target = age.value < LEVEL_STALE_MS ? level.value : 0;
-    envelopes.value = envelopes.value.map((envelope, bar) => followLevel(envelope, reduced ? 0 : target, dt, bar));
-  });
-  const halo = useAnimatedStyle(() => ({
-    transform: [{ scale: 1 + (envelopes.value[2] ?? 0) * 0.16 }],
-    opacity: 0.4 + (envelopes.value[2] ?? 0) * 0.6,
-  }));
-  return { activity: speaking ? ("speaking" as const) : live ? activity : ("starting" as const), envelopes, halo };
 }
 
 type CalendarResult = { id: string; title: string; start: number; allDay: boolean };
@@ -244,22 +173,32 @@ export function AssistantSheet({
   const id =
     !inCall && !typing && !speaking && !wheel.open && foreground && hasMic && !error && result ? voiceBot : undefined;
   const myCall = call.assistant && call.botId === voiceBot;
-  const { activity, envelopes, halo } = useVoiceMeter(
+  const { activity, meter, halo, wash } = useVoiceMeter(
     Boolean(id && myCall && call.phase === "live"),
     speaking,
     call.muted,
     wheel.reduceMotion,
   );
-  const [delayed, setDelayed] = useState(false);
-  const waiting = id && activity === "starting" && !call.muted ? id : null;
+  const [delayedBot, setDelayedBot] = useState<string | null>(null);
+  const waiting = id && activity === "starting" && !(myCall && call.muted) ? id : null;
   useEffect(() => {
-    setDelayed(false);
-    if (!waiting) return;
-    const timer = setTimeout(() => setDelayed(true), 5000);
+    if (!waiting) {
+      setDelayedBot(null);
+      return;
+    }
+    if (delayedBot === waiting) return;
+    const timer = setTimeout(() => setDelayedBot(waiting), 5000);
     return () => clearTimeout(timer);
-  }, [waiting]);
-  const startup = waiting ? voiceStartup(myCall ? call.phase : "idle", delayed) : null;
-  const accent = activity === "hearing" ? c.ok : activity === "speaking" ? color : c.ink2;
+  }, [waiting, delayedBot]);
+  const display = voiceDisplay(activity, name, myCall ? call.phase : "idle", !!waiting && delayedBot === waiting);
+  const accent =
+    activity === "hearing" || activity === "ready"
+      ? c.ok
+      : activity === "speaking"
+        ? color
+        : display.mode === "micDelay" || display.mode === "networkDelay"
+          ? c.need
+          : c.ink2;
   useEffect(() => {
     void Native?.assistantVoice(id ?? null, voiceContext);
     return () => {
@@ -458,11 +397,13 @@ export function AssistantSheet({
   const bloom = wheel.bloom;
   const showWheel = wheel.open || bloom > 0;
   const showReply = Boolean((response || spokenInput) && !showWheel);
+  const showSuggestions = shared && Boolean(result?.cards.length);
+  const voiceFailed = !typing && !showWheel && !speaking && myCall && call.phase === "error";
   const textColor = { color: c.ink };
   const cardDate = calendar ? new Date(calendar.start) : undefined;
   const suggestionIcons = { calendar: CalendarPlus, drive: FileDown, remember: Brain };
-  const status = wheel.open
-    ? `Mic paused · let go for ${botName(middle)}`
+  const status = showWheel
+    ? "Mic paused"
     : !hasMic
       ? "Enable microphone"
       : inCall
@@ -475,7 +416,7 @@ export function AssistantSheet({
             ? "Voice unavailable"
             : call.muted && myCall
               ? "Microphone off"
-              : (startup?.label ?? voiceStatus(activity, name, Boolean(picked)));
+              : undefined;
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding">
@@ -593,7 +534,7 @@ export function AssistantSheet({
           </>
         ) : (
           <View
-            style={{ opacity: 1 - bloom, gap: 12 }}
+            style={{ opacity: 1 - bloom, gap: 12, paddingBottom: showSuggestions || showWheel ? 0 : 16 }}
             pointerEvents={showWheel ? "none" : "auto"}
             importantForAccessibility={showWheel ? "no-hide-descendants" : "auto"}
           >
@@ -616,45 +557,47 @@ export function AssistantSheet({
                 </Pressable>
               ) : null}
             </View>
-            <ScrollView
-              horizontal
-              fadingEdgeLength={45}
-              showsHorizontalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.chips}
-              style={{ marginHorizontal: -12 }}
-            >
-              {shared &&
-                result?.cards.map((card) => {
-                  const Icon = suggestionIcons[card.kind];
-                  const file =
-                    card.kind === "drive"
-                      ? card.detail.split(/[/?#]/).findLast((part) => /\.[a-z0-9]+$/i.test(part))
-                      : undefined;
-                  const label =
-                    card.kind === "calendar"
-                      ? "Add the deadline"
-                      : card.kind === "remember"
-                        ? "Remember the late rule"
-                        : file
-                          ? `Save ${file}`
-                          : card.label;
-                  return (
-                    <Pressable
-                      accessibilityRole="button"
-                      key={card.kind}
-                      onPress={() => void act(card)}
-                      style={[styles.chip, { backgroundColor: c.bubble2, borderColor: c.line2 }]}
-                    >
-                      <Icon size={16} color={c.blue} strokeWidth={1.75} />
-                      <Text style={[styles.chipText, textColor]}>{label}</Text>
-                    </Pressable>
-                  );
-                })}
-            </ScrollView>
+            {showSuggestions || showWheel ? (
+              <ScrollView
+                horizontal
+                fadingEdgeLength={45}
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={styles.chips}
+                style={{ marginHorizontal: -12 }}
+              >
+                {shared &&
+                  result?.cards.map((card) => {
+                    const Icon = suggestionIcons[card.kind];
+                    const file =
+                      card.kind === "drive"
+                        ? card.detail.split(/[/?#]/).findLast((part) => /\.[a-z0-9]+$/i.test(part))
+                        : undefined;
+                    const label =
+                      card.kind === "calendar"
+                        ? "Add the deadline"
+                        : card.kind === "remember"
+                          ? "Remember the late rule"
+                          : file
+                            ? `Save ${file}`
+                            : card.label;
+                    return (
+                      <Pressable
+                        accessibilityRole="button"
+                        key={card.kind}
+                        onPress={() => void act(card)}
+                        style={[styles.chip, { backgroundColor: c.bubble2, borderColor: c.line2 }]}
+                      >
+                        <Icon size={16} color={c.blue} strokeWidth={1.75} />
+                        <Text style={[styles.chipText, textColor]}>{label}</Text>
+                      </Pressable>
+                    );
+                  })}
+              </ScrollView>
+            ) : null}
           </View>
         )}
-        {!showWheel && (notice || error || (call.botId === bot?.id ? call.error : undefined)) ? (
+        {!showWheel && (notice || error || voiceFailed) ? (
           <Text style={[styles.prompt, { color: c.ink3, marginLeft: 4 }]}>
             {notice ?? error ?? "Couldn’t connect to voice."}
           </Text>
@@ -664,10 +607,17 @@ export function AssistantSheet({
             styles.bar,
             {
               backgroundColor:
-                activity === "hearing" || activity === "speaking" ? `${accent}1C` : dark ? "#ffffff0d" : "#1816130d",
+                !typing && !status && activity !== "starting"
+                  ? `${accent}${activity === "ready" ? "14" : "24"}`
+                  : dark
+                    ? "#ffffff0d"
+                    : "#1816130d",
             },
           ]}
         >
+          {!typing && !status && (
+            <Animated.View pointerEvents="none" style={[styles.wash, { backgroundColor: `${accent}1f` }, wash]} />
+          )}
           {typing && !showWheel ? (
             <TextInput
               ref={input}
@@ -680,56 +630,43 @@ export function AssistantSheet({
               onSubmitEditing={() => void send(draft)}
               returnKeyType="send"
             />
+          ) : status ? (
+            <Text accessibilityLiveRegion="polite" style={[styles.barText, { color: c.ink2 }]} numberOfLines={1}>
+              {status}
+            </Text>
           ) : (
-            <>
-              {!wheel.open ? (
-                <View style={styles.wave}>
-                  {BAR_REST.map((_, bar) => (
-                    <VoiceBar key={bar} bar={bar} envelopes={envelopes} color={accent} />
-                  ))}
-                </View>
-              ) : null}
-              {id && startup?.retry ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Try voice again"
-                  style={{ flex: 1, minHeight: 44, justifyContent: "center" }}
-                  onPress={() => {
-                    setDelayed(false);
-                    void Native?.assistantVoice(id, voiceContext);
-                  }}
-                >
-                  <Text style={[styles.semibold, { color: c.blue }]}>{startup.label}</Text>
-                </Pressable>
-              ) : (
-                <Text
-                  accessibilityLiveRegion="polite"
-                  style={[styles.barText, { color: activity === "starting" ? c.ink2 : c.ink }]}
-                  numberOfLines={1}
-                >
-                  {status}
-                </Text>
-              )}
-            </>
+            <VoiceStrip
+              display={display}
+              color={accent}
+              meter={meter}
+              retry={() => {
+                if (!id) return;
+                setDelayedBot(null);
+                void Native?.assistantVoice(id, voiceContext);
+              }}
+            />
           )}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={typing && draft.trim() ? "Send" : !typing && hasMic ? "Type instead" : "Speak instead"}
-            onPress={() => {
-              if (showWheel) return;
-              if (typing && draft.trim()) void send(draft);
-              else void toggleMode();
-            }}
-            style={[styles.toggle, { backgroundColor: typing && draft.trim() ? c.ink : c.bubble }]}
-          >
-            {typing && draft.trim() ? (
-              <ArrowUp size={19} color={c.onInk} />
-            ) : typing ? (
-              <WaveIcon color={c.ink} />
-            ) : (
-              <KeyboardIcon size={19} color={c.ink} strokeWidth={1.75} />
-            )}
-          </Pressable>
+          {!showWheel && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                typing && draft.trim() ? "Send" : !typing && hasMic ? "Type instead" : "Speak instead"
+              }
+              onPress={() => {
+                if (typing && draft.trim()) void send(draft);
+                else void toggleMode();
+              }}
+              style={[styles.toggle, { backgroundColor: typing && draft.trim() ? c.ink : c.bg }]}
+            >
+              {typing && draft.trim() ? (
+                <ArrowUp size={19} color={c.onInk} />
+              ) : typing ? (
+                <WaveIcon color={c.ink} />
+              ) : (
+                <KeyboardIcon size={19} color={c.ink} strokeWidth={1.75} />
+              )}
+            </Pressable>
+          )}
         </View>
         <View
           accessible
@@ -896,13 +833,15 @@ const styles = StyleSheet.create({
     borderRadius: 26,
     flexDirection: "row",
     alignItems: "center",
-    paddingLeft: 16,
-    paddingRight: 6,
+    paddingLeft: 14,
+    paddingRight: 4,
     gap: 10,
+    overflow: "hidden",
   },
+  wash: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, borderRadius: 26 },
   barText: { fontFamily: FONTS.regular, fontSize: 16, lineHeight: 20, includeFontPadding: false, flex: 1 },
   wave: { flexDirection: "row", alignItems: "center", gap: 3, height: 32 },
-  toggle: { width: 40, height: 40, borderRadius: 20, justifyContent: "center", alignItems: "center" },
+  toggle: { width: 44, height: 44, borderRadius: 22, justifyContent: "center", alignItems: "center" },
   face: { position: "absolute", left: 0, bottom: 0, width: 64, height: 64 },
   halo: { position: "absolute", top: -3, bottom: -3, left: -3, right: -3, borderRadius: 36 },
   botLabel: { fontFamily: FONTS.medium, fontSize: 13, lineHeight: 16, includeFontPadding: false, marginTop: 4 },
