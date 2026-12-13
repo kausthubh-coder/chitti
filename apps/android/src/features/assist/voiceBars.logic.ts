@@ -1,7 +1,5 @@
 import type { NativeCallState } from "../../../modules/chitti-notifications";
 
-export const BAR_REST = [4, 6, 8, 5, 4] as const;
-export const BAR_PEAK = [11, 16, 20, 14, 9] as const;
 const ATTACK_MS = [60, 45, 30, 50, 70] as const;
 const RELEASE_MS = [240, 200, 170, 210, 260] as const;
 export const LEVEL_STALE_MS = 250;
@@ -16,12 +14,6 @@ export function followLevel(current: number, target: number, dtMs: number, bar: 
   "worklet";
   const tau = target > current ? ATTACK_MS[bar]! : RELEASE_MS[bar]!;
   return current + (target - current) * (1 - Math.exp(-dtMs / tau));
-}
-
-export function barHeight(bar: number, envelope: number): number {
-  "worklet";
-  const rest = BAR_REST[bar]!;
-  return rest + (BAR_PEAK[bar]! - rest) * Math.min(1, Math.max(0, envelope));
 }
 
 export type VoiceActivity = "starting" | "ready" | "hearing" | "speaking";
@@ -64,4 +56,60 @@ export function voiceStartup(phase: NativeCallState["phase"], delayed: boolean) 
   if (delayed && phase === "live") return { label: "Waiting for mic…", retry: false };
   if (delayed) return { label: "Still connecting…", retry: false };
   return { label: "Starting voice…", retry: false };
+}
+
+export const WAVE_RADIUS = 10;
+
+export function waveHeights(samples: number[], dt: number, previous: number[]) {
+  "worklet";
+  return previous.map((height, distance) => {
+    const tap = Math.round((distance / WAVE_RADIUS) * 2);
+    return followLevel(height, samples[distance] ?? 0, dt, 2 + tap);
+  });
+}
+
+export const PILL_SIDE = 3;
+export const PILL_REST = 6;
+export const PILL_PEAK = 32;
+
+export function pillLevel(envelopes: number[], position: number, phase: number) {
+  "worklet";
+  const reach = Math.min(1, Math.abs(position) / PILL_SIDE);
+  const distance = reach * WAVE_RADIUS * 0.6;
+  const near = Math.floor(distance);
+  const blend = distance - near;
+  const level = (envelopes[near] ?? 0) * (1 - blend) + (envelopes[Math.min(near + 1, WAVE_RADIUS)] ?? 0) * blend;
+  const taper = 1 - 0.38 * reach * reach;
+  const sway = 0.8 + 0.2 * Math.sin(phase * 2.3 + position * 1.9);
+  return Math.min(1, level * taper * sway);
+}
+
+export function pillHeight(level: number) {
+  "worklet";
+  return PILL_REST + (PILL_PEAK - PILL_REST) * Math.min(1, Math.max(0, level));
+}
+
+export function pillSweep(sweep: number, position: number) {
+  "worklet";
+  const center = -PILL_SIDE - 1.5 + sweep * (2 * PILL_SIDE + 3);
+  return Math.max(0, 1 - Math.abs(center - position) / 1.6);
+}
+
+export function voiceDisplay(activity: VoiceActivity, name: string, phase: NativeCallState["phase"], delayed: boolean) {
+  if (activity === "starting") {
+    const startup = voiceStartup(phase, delayed);
+    if (startup.retry) return { mode: "retry", label: "Retry voice", description: startup.label } as const;
+    if (delayed)
+      return {
+        mode: phase === "live" ? "micDelay" : "networkDelay",
+        label: phase === "live" ? "Mic not ready" : "Slow connection",
+        description: startup.label,
+      } as const;
+    return { mode: "pending", label: name, description: startup.label } as const;
+  }
+  return {
+    mode: activity,
+    label: activity === "ready" ? "Listening" : activity === "hearing" ? "You" : name,
+    description: voiceStatus(activity, name, false),
+  } as const;
 }
