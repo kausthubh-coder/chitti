@@ -139,11 +139,13 @@ export class ClaudeHarness implements Harness {
     emit: (event: HarnessEvent) => void,
   ): Promise<TurnResult> {
     const session = request.session;
-    for (const profile of this.profiles) {
+    const owner = session && this.profiles.find((profile) => profile.owns(session));
+    const profiles = owner ? [owner, ...this.profiles.filter((profile) => profile !== owner)] : this.profiles;
+    for (const profile of profiles) {
       if (request.signal.aborted) return { session: session ?? "", status: "interrupted", error: null };
       if (limitEndsAt(profile.limits, Date.now()) !== null) continue;
       let attempt = request;
-      if (session && !profile.owns(session)) {
+      if (session && profile !== owner) {
         if (!request.profileHandoff) continue;
         attempt = { ...request, session: null, instructions: request.instructions + request.profileHandoff() };
       }

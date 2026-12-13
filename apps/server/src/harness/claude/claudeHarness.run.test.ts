@@ -346,3 +346,45 @@ test.serial("two immediate rejections deliver the original request to Astra just
   expect(app.requests[0]?.text).toStartWith("Check my draft");
   expect(app.bot().queue ?? []).toEqual([]);
 });
+
+test.serial("a recovered primary leaves the manager on its owning profile until that profile hits quota", async () => {
+  const app = profileRunner();
+  const now = Math.floor(Date.now() / 1000);
+  setSystemTime(now * 1000);
+  app.responses.push(quota(now + 60));
+  await app.send("Check the backup");
+  const session = app.bot().sessions.claude!.session;
+  setSystemTime((now + 61) * 1000);
+  await app.send("Check its schedule");
+  expect(app.options.map((o) => [o.env?.CLAUDE_CONFIG_DIR, o.resume])).toEqual([
+    [app.dirs[0], undefined],
+    [app.dirs[1], undefined],
+    [app.dirs[1], "fresh-session"],
+  ]);
+  expect(app.bot().sessions.claude!.session).toBe(session);
+  app.responses.push(quota(now + 300));
+  await app.send("Check the latest run");
+  expect(app.options.slice(3).map((o) => [o.env?.CLAUDE_CONFIG_DIR, o.resume])).toEqual([
+    [app.dirs[1], "fresh-session"],
+    [app.dirs[0], undefined],
+  ]);
+  expect(app.options[4]?.systemPrompt).toMatchObject({ append: expect.stringContaining("Check its schedule") });
+  expect(app.requests).toEqual([]);
+});
+
+test.serial("a fresh Claude harness resumes the fallback session without rebuilding context", async () => {
+  const app = profileRunner();
+  app.responses.push(quota(Math.floor(Date.now() / 1000) + 300));
+  await app.send("Check the backup");
+  const session = app.bot().sessions.claude!.session;
+  const resumed = request(session, new AbortController().signal);
+  onTestFinished(() => rmSync(resumed.cwd, { recursive: true, force: true }));
+  const restarted = new ClaudeHarness(undefined, null, app.dirs);
+  const handoff = mock(() => "recap");
+  const result = await restarted.run({ ...resumed, profileHandoff: handoff }, () => {});
+  expect(result).toMatchObject({ status: "completed", session });
+  expect(handoff).not.toHaveBeenCalled();
+  expect(app.options.slice(2).map((o) => [o.env?.CLAUDE_CONFIG_DIR, o.resume])).toEqual([
+    [app.dirs[1], "fresh-session"],
+  ]);
+});
