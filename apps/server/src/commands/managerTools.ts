@@ -1,4 +1,5 @@
-import { botName } from "@chitti/core/bots.logic";
+import { memoryGuard } from "@chitti/core/botAccess.logic";
+import { botName, nameOf } from "@chitti/core/bots.logic";
 import { PLUGINS } from "@chitti/core/plugins.logic";
 import {
   AddAccountRequest,
@@ -151,12 +152,18 @@ function approvalTitle(command: Command, state: AppState) {
   switch (command.type) {
     case "bot.create":
       return `Create bot ${command.id}?`;
-    case "bot.update":
+    case "bot.update": {
+      const labels: Record<string, string> = {
+        about: "description",
+        paused: "pause setting",
+        memoryFrom: "memory sources",
+      };
       return `Change ${name}’s ${
         Object.keys(command.patch)
-          .map((key) => (key === "about" ? "description" : key === "paused" ? "pause setting" : key))
+          .map((key) => labels[key] ?? key)
           .join(", ") || "settings"
       }?`;
+    }
     case "bot.delete":
       return `Delete ${name} and its routines and memories?`;
     case "plugin.set":
@@ -283,18 +290,38 @@ export function managerTools(deps: {
           const summary = command ? approvalSummary(command, state, botId, before) : undefined;
           const rows: ApprovalCard["rows"] = Object.entries(command ?? connection ?? {}).flatMap<[string, string]>(
             ([key, value]) => {
-              if (key === "type") return [];
+              if (key === "type" || key === "memoryGuard" || key === "memoryFrom") return [];
               if (key === "patch")
-                return Object.entries(value).map(([field, next]): [string, string] => [field, display(next)]);
+                return Object.entries(value)
+                  .filter(([field]) => field !== "memoryFrom")
+                  .map(([field, next]): [string, string] => [field, display(next)]);
               return [[key, display(value)]];
             },
           );
-          if (summary !== undefined) rows.push(["Current", secretValue(summary) ? "[hidden]" : display(summary)]);
-          const digest = (snapshot: unknown) =>
+          const sources =
+            command?.type === "bot.create"
+              ? command.memoryFrom
+              : command?.type === "bot.update"
+                ? command.patch.memoryFrom
+                : undefined;
+          const guard = (snapshot: AppState) =>
+            sources && target ? memoryGuard(snapshot, target, sources) : undefined;
+          if (sources && target) {
+            const names = (ids: string[]) => ids.map((id) => nameOf(state, id)).join(", ") || "None";
+            rows.push(
+              ["Reads now", names(state.bots[target]?.bot.memoryFrom ?? [])],
+              ["Read after approval", names(sources)],
+              ["Access", "All past and future facts from these bots. Previously read facts may remain in chat."],
+            );
+          }
+          const sourcesOnly = command?.type === "bot.update" && sources && Object.keys(command.patch).length === 1;
+          if (summary !== undefined && !sourcesOnly)
+            rows.push(["Current", secretValue(summary) ? "[hidden]" : display(summary)]);
+          const digest = (snapshot: unknown, memory = guard(state)) =>
             actionDigest(
               webhook?.waiter
                 ? { tool: "github_webhook", request: webhook.waiter.request }
-                : { tool: "chitti_settings", command, connection, webhook: webhook?.effect, snapshot },
+                : { tool: "chitti_settings", command, connection, webhook: webhook?.effect, snapshot, memory },
             );
           const { id, answer } = await cards.askApproval(
             botId,
@@ -330,12 +357,19 @@ export function managerTools(deps: {
             if (typeof latestPolicy === "object") return latestPolicy.refuse;
             if (
               (target && latest.bots[target]?.createdSeq !== state.bots[target]?.createdSeq) ||
+              JSON.stringify(guard(latest)) !== JSON.stringify(guard(state)) ||
               JSON.stringify(current(command, latest)) !== JSON.stringify(before)
             )
               return "The setting changed while you waited. Read it again and ask about the new change.";
           }
           if (webhook?.waiter) return execute();
-          return runApproved(log, botId, id, digest(command ? current(command, latest) : undefined), execute);
+          return runApproved(
+            log,
+            botId,
+            id,
+            digest(command ? current(command, latest) : undefined, guard(latest)),
+            execute,
+          );
         }
         return execute();
       },

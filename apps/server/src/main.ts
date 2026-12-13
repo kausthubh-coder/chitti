@@ -29,7 +29,7 @@ if (codexHome && !codexHome.computerUse)
 const codex = codexHome ? new CodexHarness(report, undefined, codexHome) : null;
 const harnesses =
   codex && codexHome
-    ? { codex, claude: new ClaudeHarness(report, codexHome.cuaRepl) }
+    ? { codex, claude: new ClaudeHarness(report, codexHome.cuaRepl, config.claudeProfiles) }
     : { codex: new FakeHarness("codex", 400), claude: new FakeHarness("claude", 400) };
 const kriyanSignIn = kriyanAuth({ file: join(config.home, "kriyan-oauth.json") });
 const devices = config.publicOrigin
@@ -41,6 +41,7 @@ const chitti = createChitti({
   toolsBaseUrl: `http://127.0.0.1:${config.port}`,
   publicUrl: config.publicUrl,
   harnesses,
+  manager: config.manager,
   voice: codex?.voice() ?? null,
   sharedSkills: config.sharedSkills,
   executor,
@@ -84,7 +85,7 @@ chitti.phone.onWake(push.wakePhone);
 const sampleLimits = () => chitti.runner.refreshLimits().catch(() => {});
 sampleLimits();
 const sampler = setInterval(sampleLimits, 120_000);
-const t3Poller = setInterval(() => chitti.t3?.poll(), 60_000);
+const t3Poller = setInterval(() => void chitti.t3?.poll(Date.now()), 5_000);
 const stopAccountWatch = executor
   ? watchAccounts(
       chitti.log,

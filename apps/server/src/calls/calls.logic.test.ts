@@ -1,7 +1,16 @@
 import { expect, test } from "bun:test";
 import type { AppState, ChittiEvent, EventBody } from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
-import { CONTEXT_CHARS, callsSince, contextItems, heard, soundsDone, VOICES, voiceFor } from "./calls.logic.ts";
+import {
+  CONTEXT_CHARS,
+  callsSince,
+  contextItems,
+  heard,
+  soundsDone,
+  VOICES,
+  voiceAssignment,
+  voiceFor,
+} from "./calls.logic.ts";
 
 function play(bodies: EventBody[]): AppState {
   let state = emptyState();
@@ -115,4 +124,24 @@ test("an assistant session reaches the voice once as chat messages and Opus as a
     "[Voice] Kausthubh talked to you through his phone's voice assistant at 2026-10-26 07:33 for 3 s.",
   );
   expect(note).toContain("Kausthubh: What's seven times eight?\nYou: Fifty-six.");
+});
+
+test("only explicit assignments get sent straight from the transcript", () => {
+  for (const request of [
+    "Could you ask Sol to check the files?",
+    "Hey Chitti, please start a T3 Code thread for the inbox project.",
+    "Open a new thread in T three Code for Chitti.",
+    "Please delegate this task now. Verify the tests.",
+  ])
+    expect(voiceAssignment(request)).toBe(request);
+  for (const question of [
+    "How do I ask a worker to check my mail?",
+    "Can you explain how to start a T3 thread?",
+    "Don't have a worker change this.",
+    "Have a worker check the build. Never mind.",
+    "Have you checked the build?",
+  ])
+    expect(voiceAssignment(question)).toBeNull();
+  expect(heard("Yes, but wait.")).toBeNull();
+  expect(heard("Okay, don't send it.")).toBeNull();
 });

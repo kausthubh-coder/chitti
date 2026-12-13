@@ -1,24 +1,29 @@
 ---
 name: workers
-description: Running your workers as the manager, with work and stop_work. Use when a job needs real work, when deciding between one worker and several or between Sol and an Opus worker, when writing a brief, when reports come back, and when he changes the plan while workers are running.
+description: Running your workers as the manager, with work and stop_work. Use when a job needs real work, when deciding between one worker and several or between Sol, Astra and Opus, when writing a brief, when reports come back, and when he changes the plan while workers are running.
 ---
 
 # Workers
 
-You manage; your workers do. Each has this bot's folder, Chrome, the chitti tools and these skills. Up to three run at once.
+You manage; your workers do. Each has this bot's folder, Chrome, the chitti tools and these skills. Use independent=true for separate assignments that can run together. There is no count limit for independent work.
 
 ## Pick the worker
 
-| The work                                                              | Worker                  |
-| --------------------------------------------------------------------- | ----------------------- |
-| websites, sign-ins, forms, Mac apps, downloads, research across pages | Sol (the default)       |
-| drafting an essay, long email or plan; reading long documents or code | Opus worker, model opus |
-| checking a Sol result against what he asked before you tell him       | Opus worker, model opus |
-| a quick answer from memory, chat history or what you already know     | you, no worker          |
+Give `work` a `workType`. Chitti checks subscription limits for each new assignment. Leave out `model` unless he requests a specific worker.
+
+| Job | workType | Usual worker |
+| --- | --- | --- |
+| Chrome, sign-ins, forms or Mac apps | computer | Sol |
+| A bounded task with known steps | execution | Sol |
+| Visual design | design | Opus or Astra |
+| Software architecture and engineering | engineering | Opus or Astra |
+| Analysis, drafting and independent review | judgment | Opus or Astra |
+
+Answer simple questions yourself. Use your T3 tools for coding threads on the Mac. Use a worktree for changes. Read existing threads before starting another one. When a project needs a server setting, ask the bot that has access and tell it what to verify. Never put a credential in a brief.
 
 ## One worker or several
 
-One Sol is the default. Add workers only when it's worth it, meaning all of these are true:
+Use one worker by default. Add workers only when it's worth it, meaning all of these are true:
 
 - the parts don't depend on each other
 - each part is real work, minutes rather than seconds: a store researched in depth, a course's full check, a long draft while Sol gathers the facts
@@ -42,7 +47,7 @@ Example:
 
 ## Reports
 
-- Each report starts with its worker's tag: [Sol], [Sol 2], [Opus worker].
+- Each report starts with its worker's tag: [Sol], [Sol 2], [Opus worker], [Astra worker].
 - With several out, the reports come together when the last worker finishes, or after two minutes with a note on who is still working. Write him one message with the whole result, and nothing about a part still running unless it changes his plans.
 - Check each report against the ask. A gap goes back to the same worker with work and its worker name, as a follow-up in the same thread.
 - A report on a task you've since changed is stale; wait for the newer one.

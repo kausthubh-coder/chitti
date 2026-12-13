@@ -1,5 +1,6 @@
+import { botMemory } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
-import { type SharedSkill, TEAM } from "@chitti/core/protocol";
+import type { SharedSkill } from "@chitti/core/protocol";
 import { describeTrigger } from "@chitti/core/schedule.logic";
 import { isWatch, watchStopReason } from "@chitti/core/signals.logic";
 import { summarize } from "@chitti/core/state.logic";
@@ -13,6 +14,8 @@ import {
   CirclePlay,
   Mail,
   Pause,
+  Pencil,
+  Pin,
   Play,
   Plus,
   Search,
@@ -22,13 +25,108 @@ import {
 } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
+import { BotAccess } from "../../features/connections/BotAccess";
 import { Sheet } from "../../features/sheet/Sheet";
 import { feel } from "../../lib/haptics";
 import { getClient, useApi, useChitti } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
-import { Brand } from "../../ui/Brand";
 import { Button, T } from "../../ui/kit";
+
+function MemorySources({ memory }: { memory: ReturnType<typeof botMemory> }) {
+  const { status } = useChitti();
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const online = status === "online";
+  const save = async (choice: (typeof memory.choices)[number]) => {
+    if (!online || busy) return;
+    setBusy(true);
+    const receipt = await getClient().send(choice.command);
+    setBusy(false);
+    setError(receipt.ok ? null : receipt.error);
+    setSelected(null);
+  };
+  const toggle = () => {
+    setOpen(!open);
+    setSelected(null);
+    setError(null);
+  };
+  const { c } = useTheme();
+  return (
+    <View style={{ gap: 6 }}>
+      <T v="meta">{memory.readers}</T>
+      {memory.choices.length ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          onPress={toggle}
+          style={{ flexDirection: "row", alignItems: "center", minHeight: 52, gap: 8 }}
+        >
+          <View style={{ flex: 1 }}>
+            <T v="label">Memory sources</T>
+            <T v="meta" color={c.ink2}>
+              {memory.sources}
+            </T>
+          </View>
+          <ChevronRight size={17} color={c.ink3} style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }} />
+        </Pressable>
+      ) : (
+        <T v="meta">{memory.sources}</T>
+      )}
+      {open
+        ? memory.choices.map((choice) => {
+            const active = choice.key === selected;
+            return (
+              <View key={choice.id} style={{ borderTopWidth: 1, borderColor: c.line }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: active, disabled: busy }}
+                  disabled={busy}
+                  style={{ flexDirection: "row", alignItems: "center", minHeight: 48, gap: 8 }}
+                  onPress={() => {
+                    setError(null);
+                    setSelected(active ? null : choice.key);
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <T v="label">{choice.name}</T>
+                  </View>
+                  <T v="meta" color={c.ink2}>
+                    {choice.on ? "Reading" : "Off"}
+                  </T>
+                  <ChevronRight
+                    size={17}
+                    color={c.ink3}
+                    style={{ transform: [{ rotate: active ? "90deg" : "0deg" }] }}
+                  />
+                </Pressable>
+                {active ? (
+                  <View style={{ gap: 10, padding: 14, borderRadius: 16, backgroundColor: c.bubble }}>
+                    <T v="meta">{choice.impact}</T>
+                    {online ? (
+                      <Button title={choice.action} primary={!choice.on} disabled={busy} onPress={() => save(choice)} />
+                    ) : (
+                      <T v="meta" color={c.need}>
+                        Reconnect to change access.
+                      </T>
+                    )}
+                    <Button title="Cancel" quiet disabled={busy} onPress={() => setSelected(null)} />
+                  </View>
+                ) : null}
+              </View>
+            );
+          })
+        : null}
+      {error ? (
+        <View accessibilityLiveRegion="polite">
+          <T color={c.need}>{error}</T>
+        </View>
+      ) : null}
+    </View>
+  );
+}
 
 export default function Details() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -39,19 +137,31 @@ export default function Details() {
   const [nameError, setNameError] = useState<string | null>(null);
   const [about, setAbout] = useState(s?.bot.about ?? "");
   const [instructions, setInstructions] = useState(s?.bot.instructions ?? "");
-  const [showAbout, setShowAbout] = useState(false);
+  const [showMemory, setShowMemory] = useState(false);
+  const [fact, setFact] = useState("");
+  const [memoryError, setMemoryError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   if (!s) return null;
   const routines = Object.values(state.routines).filter((r) => r.botId === id);
-  const facts = Object.values(state.facts);
-  const mine = facts.filter((f) => f.scope === id).length;
-  const shared = facts.filter((f) => f.scope === TEAM).length;
-  const rename = async () => {
-    if (name.trim() === (s.bot.name ?? "")) return;
-    const result = await getClient().send({ type: "bot.update", botId: id, patch: { name: name.trim() } });
-    setNameError(result.ok ? null : result.error);
-    if (result.ok) feel.commit();
+  const memory = botMemory(state, s.bot);
+  const edit = () => {
+    setName(s.bot.name ?? "");
+    setAbout(s.bot.about);
+    setNameError(null);
+    setEditing(true);
+  };
+  const saveProfile = async () => {
+    const patch = {
+      ...(name.trim() !== (s.bot.name ?? "") ? { name: name.trim() } : {}),
+      ...(about.trim() !== s.bot.about ? { about: about.trim() } : {}),
+    };
+    if (!Object.keys(patch).length) return setEditing(false);
+    const result = await getClient().send({ type: "bot.update", botId: id, patch });
+    if (!result.ok) return setNameError(result.error);
+    feel.commit();
+    setEditing(false);
   };
   return (
     <Sheet>
@@ -65,52 +175,47 @@ export default function Details() {
             </T>
           ) : null}
         </View>
-      </View>
-      <View style={{ gap: 8 }}>
-        <T v="cap" color={c.ink3}>
-          Name
-        </T>
-        <TextInput
-          value={name}
-          onChangeText={(v) => {
-            setName(v);
-            setNameError(null);
-          }}
-          onBlur={rename}
-          onSubmitEditing={rename}
-          returnKeyType="done"
-          maxLength={40}
-          placeholder={id}
-          placeholderTextColor={c.ink3}
-          accessibilityLabel="Name"
-          style={[
-            TYPE.body,
-            { minHeight: 48, borderRadius: 14, backgroundColor: c.bubble, paddingHorizontal: 14, color: c.ink },
-          ]}
-        />
-        <T v="meta" color={nameError ? c.need : c.ink3}>
-          {nameError ?? `Leave it empty to go back to ${id}.`}
-        </T>
-      </View>
-      <View style={{ gap: 6 }}>
         <Pressable
+          accessibilityLabel="Edit name and purpose"
           accessibilityRole="button"
-          accessibilityState={{ expanded: showAbout }}
-          onPress={() => setShowAbout(!showAbout)}
-          style={{ minHeight: 44, justifyContent: "center" }}
+          accessibilityState={{ expanded: editing }}
+          onPress={editing ? () => setEditing(false) : edit}
+          style={{ height: 48, width: 48, alignItems: "center", justifyContent: "center" }}
         >
-          <T v="cap" color={c.ink3}>
-            About {showAbout ? "−" : "+"}
-          </T>
+          <Pencil size={18} color={c.ink2} />
         </Pressable>
-        {showAbout ? (
+      </View>
+      {editing ? (
+        <View style={{ gap: 8 }}>
+          <T v="cap" color={c.ink2}>
+            Name
+          </T>
+          <TextInput
+            value={name}
+            onChangeText={(v) => {
+              setName(v);
+              setNameError(null);
+            }}
+            returnKeyType="done"
+            maxLength={40}
+            placeholder={id}
+            placeholderTextColor={c.ink3}
+            accessibilityLabel="Name"
+            style={[
+              TYPE.body,
+              { minHeight: 48, borderRadius: 14, backgroundColor: c.bubble, paddingHorizontal: 14, color: c.ink },
+            ]}
+          />
+          <T v="meta" color={nameError ? c.need : c.ink3}>
+            {nameError ?? `Leave it empty to go back to ${id}.`}
+          </T>
+          <T v="cap" color={c.ink2}>
+            Purpose
+          </T>
           <TextInput
             value={about}
             onChangeText={setAbout}
-            onBlur={() =>
-              about.trim() !== s.bot.about &&
-              getClient().send({ type: "bot.update", botId: id, patch: { about: about.trim() } })
-            }
+            maxLength={400}
             multiline
             style={[
               TYPE.body,
@@ -125,15 +230,27 @@ export default function Details() {
             ]}
             accessibilityLabel="What it's for"
           />
-        ) : null}
-      </View>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <Button primary title="Save profile" onPress={saveProfile} />
+            <Button title="Cancel" onPress={() => setEditing(false)} />
+          </View>
+        </View>
+      ) : (
+        <Pressable accessibilityRole="button" onPress={edit} style={{ minHeight: 44, justifyContent: "center" }}>
+          <T color={c.ink2}>{s.bot.about || "Add what it's for"}</T>
+        </Pressable>
+      )}
+      <BotAccess bot={s.bot} />
       <View style={{ gap: 8 }}>
         <T v="cap" color={c.ink3}>
           Instructions
         </T>
         <TextInput
           value={instructions}
-          onChangeText={setInstructions}
+          onChangeText={(v) => {
+            setInstructions(v);
+            setMessage(null);
+          }}
           multiline
           maxLength={12000}
           accessibilityLabel="Instructions"
@@ -151,20 +268,115 @@ export default function Details() {
             },
           ]}
         />
-        <Button
-          title="Save instructions"
-          disabled={instructions === (s.bot.instructions ?? "")}
-          onPress={async () => {
-            const result = await getClient().send({ type: "bot.update", botId: id, patch: { instructions } });
-            setMessage(result.ok ? "Saved" : result.error);
-          }}
-        />
+        {instructions !== (s.bot.instructions ?? "") ? (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <Button
+              primary
+              title="Save instructions"
+              onPress={async () => {
+                const result = await getClient().send({ type: "bot.update", botId: id, patch: { instructions } });
+                setMessage(result.ok ? "Saved for the next message." : result.error);
+              }}
+            />
+            <Button
+              title="Cancel"
+              onPress={() => {
+                setInstructions(s.bot.instructions ?? "");
+                setMessage(null);
+              }}
+            />
+          </View>
+        ) : null}
         {message ? (
           <T v="meta" color={c.ink2}>
             {message}
           </T>
         ) : null}
       </View>
+      <View style={{ gap: 8 }}>
+        <Pressable
+          onPress={() => setShowMemory(!showMemory)}
+          style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 52 }}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showMemory }}
+        >
+          <Brain size={18} color={c.ink2} />
+          <View style={{ flex: 1 }}>
+            <T v="label">Memory</T>
+            <T v="meta" color={c.ink2}>
+              {memory.summary}
+            </T>
+          </View>
+          <ChevronRight size={17} color={c.ink3} style={{ transform: [{ rotate: showMemory ? "90deg" : "0deg" }] }} />
+        </Pressable>
+        {showMemory ? (
+          <View style={{ gap: 10 }}>
+            <MemorySources memory={memory} />
+            <TextInput
+              value={fact}
+              accessibilityLabel="New fact"
+              maxLength={500}
+              placeholder={`Tell ${botName(s.bot)} something`}
+              onChangeText={setFact}
+              placeholderTextColor={c.ink3}
+              style={[
+                TYPE.body,
+                { minHeight: 48, borderRadius: 14, backgroundColor: c.bubble, paddingHorizontal: 14, color: c.ink },
+              ]}
+            />
+            {fact.trim() ? (
+              <Button
+                title="Add fact"
+                primary
+                onPress={async () => {
+                  const result = await getClient().send({ type: "fact.add", scope: id, text: fact.trim() });
+                  if (result.ok) setFact("");
+                  setMemoryError(result.ok ? null : result.error);
+                }}
+              />
+            ) : null}
+            {memoryError ? <T color={c.need}>{memoryError}</T> : null}
+            {memory.own.map((f) => (
+              <View
+                key={f.id}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  paddingTop: 8,
+                  borderTopWidth: 1,
+                  borderColor: c.line,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <T>{f.text}</T>
+                  <T v="meta" color={c.ink2}>
+                    {f.source} · {new Date(f.at).toLocaleDateString()}
+                  </T>
+                </View>
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={`Pin ${f.text}`}
+                  accessibilityState={{ checked: f.pinned }}
+                  style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}
+                  onPress={async () => {
+                    const result = await getClient().send({
+                      type: "fact.update",
+                      factId: f.id,
+                      patch: { pinned: !f.pinned },
+                    });
+                    setMemoryError(result.ok ? null : result.error);
+                  }}
+                >
+                  <Pin size={18} color={c.ink} fill={f.pinned ? c.ink : "none"} />
+                </Pressable>
+              </View>
+            ))}
+            <Button title="Manage all memory" quiet onPress={() => router.replace("/memory")} />
+          </View>
+        ) : null}
+      </View>
+      <BotSkills botId={s.bot.id} chosen={s.bot.skills} />
       <View style={{ gap: 4 }}>
         <T v="cap" color={c.ink3}>
           Routines
@@ -242,37 +454,6 @@ export default function Details() {
           </T>
         )}
       </View>
-      <View style={{ gap: 8 }}>
-        <T v="cap" color={c.ink3}>
-          Can use
-        </T>
-        <View style={{ flexDirection: "row", gap: 6 }}>
-          {s.bot.apps.length ? (
-            s.bot.apps.map((a) => <Brand key={a} name={a.split("/")[0] ?? a} size={28} />)
-          ) : (
-            <T v="meta" color={c.ink3}>
-              Nothing yet.
-            </T>
-          )}
-        </View>
-      </View>
-      <BotSkills botId={s.bot.id} chosen={s.bot.skills} />
-      <Pressable
-        onPress={() => router.replace("/memory")}
-        style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 52 }}
-        accessibilityRole="button"
-      >
-        <Brain size={17} color={c.ink2} strokeWidth={1.75} />
-        <View style={{ flex: 1 }}>
-          <T style={{ fontSize: 15 }}>
-            {mine} {mine === 1 ? "fact" : "facts"} of its own
-          </T>
-          <T v="meta" color={c.ink3}>
-            plus {shared} that every bot shares
-          </T>
-        </View>
-        <ChevronRight size={17} color={c.ink3} />
-      </Pressable>
       {confirming ? (
         <View style={{ flexDirection: "row", gap: 8 }}>
           <Button
@@ -583,6 +764,9 @@ function BotSkills({ botId, chosen }: { botId: string; chosen: string[] }) {
           )
         ) : null}
       </View>
+      <T v="meta" color={c.ink2}>
+        Adding a skill leaves access unchanged.
+      </T>
       {picking && all ? (
         <SkillPicker all={all} chosen={chosen} onToggle={toggle} />
       ) : !all ? (

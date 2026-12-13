@@ -110,3 +110,25 @@ test("Codex starts Astra managers and keeps the default worker on Sol", async ()
     "gpt-6.1-sol",
   ]);
 });
+
+test("Astra gets high reasoning on both new and resumed Chitti threads", async () => {
+  const root = mkdtempSync(join(tmpdir(), "chitti-astra-"));
+  dirs.push(root);
+  install(root, "test");
+  const harness = new CodexHarness(() => {}, [join(root, "bin", "codex"), "app-server"]);
+  harnesses.push(harness);
+  await turn(harness, null, "gpt-6.3-astra");
+  await turn(harness, "previous-thread", "gpt-6.3-astra");
+  const entries = readFileSync(join(root, "Caskroom", "codex", "test", "bin", "requests.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  expect(
+    entries
+      .filter(({ method }) => method === "thread/start" || method === "thread/resume")
+      .map(({ method, params }) => [method, params.model, params.config.model_reasoning_effort]),
+  ).toEqual([
+    ["thread/start", "gpt-6.3-astra", "high"],
+    ["thread/resume", "gpt-6.3-astra", "high"],
+  ]);
+});

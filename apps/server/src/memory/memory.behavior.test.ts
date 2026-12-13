@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { TEAM } from "@chitti/core/protocol";
+import { botMemory } from "@chitti/core/botAccess.logic";
+import { Command, TEAM } from "@chitti/core/protocol";
+import { applyEvent, emptyState } from "@chitti/core/state.logic";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { factsFor, memoryBlock, memoryNote, recall } from "./memory.logic.ts";
@@ -198,6 +200,71 @@ test("deleting a bot tells the bots that read its memory to drop those facts; Ev
   expect(() =>
     decide(log.state(), { type: "bot.create", id: "notes", about: "", apps: [], memoryFrom: ["school"] }, 2, id),
   ).toThrow("There's no bot");
+  log.close();
+});
+
+test("editing memory sources changes only direct reads and survives replay", () => {
+  const { log, add, run } = fixture();
+  const shared = add(TEAM, "Shared deadline");
+  const own = add("inbox", "Inbox deadline");
+  const school = add("school", "School deadline");
+  const study = add("study", "Study deadline");
+  const change = () =>
+    Command.parse(botMemory(log.state(), log.state().bots.inbox!.bot).choices.find((c) => c.id === "study")!.command);
+  run(change());
+  expect(log.state().bots.inbox!.bot.memoryFrom).toEqual(["study"]);
+  expect(recall(log.state(), "inbox", "deadline").map((f) => f.id)).toEqual([shared, own, study]);
+  expect(memoryBlock(log.state(), "inbox", DAY)).not.toContain("School deadline");
+  expect(log.since(0).reduce(applyEvent, emptyState())).toEqual(log.state());
+  const since = log.state().seq;
+  run(change());
+  run({ type: "fact.update", factId: study, patch: { text: "Revised deadline" } });
+  expect(recall(log.state(), "inbox", "deadline").map((f) => f.id)).toEqual([shared, own]);
+  expect(memoryNote(log.state(), "inbox", since, DAY)).toBe("");
+  expect(
+    factsFor(log.state(), "study")
+      .map((f) => f.id)
+      .sort(),
+  ).toEqual([shared, school, study].sort());
+  expect(log.since(0).reduce(applyEvent, emptyState())).toEqual(log.state());
+  log.close();
+});
+
+test("stale memory edits cannot restore a revoked source or attach a replacement bot", () => {
+  const { log, run, add } = fixture();
+  const change = (reader: string, source: string) =>
+    botMemory(log.state(), log.state().bots[reader]!.bot).choices.find((c) => c.id === source)!.command;
+  const stale = change("study", "inbox");
+  const oldRevoke = change("study", "school");
+  run(oldRevoke);
+  expect(() => run(stale)).toThrow("memory sources changed");
+  const oldSource = change("study", "school");
+  const oldReader = change("school", "inbox");
+  run(change("study", "school"));
+  run(change("inbox", "study"));
+  const removed = add("school", "Course tips");
+  const since = log.state().seq;
+  run({ type: "bot.delete", botId: "school" });
+  expect(memoryNote(log.state(), "study", since, DAY)).toContain(`[${removed}] Removed`);
+  expect(memoryNote(log.state(), "inbox", since, DAY)).toBe("");
+  run({ type: "bot.create", id: "school", about: "", apps: [] }, 1);
+  add("school", "New tips");
+  for (const command of [oldReader, oldSource]) expect(() => run(command)).toThrow("memory sources changed");
+  const replayed = log.since(0).reduce(applyEvent, emptyState());
+  expect(replayed).toEqual(log.state());
+  expect(replayed.bots.study!.bot.memoryFrom).toEqual([]);
+  expect(recall(replayed, "study", "tips")).toEqual([]);
+  run(change("study", "school"));
+  expect(() => run(oldRevoke)).toThrow("memory sources changed");
+  log.close();
+});
+
+test("invalid memory sources reject the whole edit", () => {
+  const { log, run } = fixture();
+  for (const memoryFrom of [["study"], [TEAM], ["gone"], ["school", "school"], ["constructor"]]) {
+    expect(() => run({ type: "bot.update", botId: "study", patch: { about: "Never saved", memoryFrom } })).toThrow();
+  }
+  expect(log.state().bots.study!.bot).toMatchObject({ about: "", memoryFrom: ["school"] });
   log.close();
 });
 

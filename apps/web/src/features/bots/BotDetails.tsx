@@ -1,14 +1,15 @@
+import { botMemory } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
-import { TEAM } from "@chitti/core/protocol";
+import { BrowserHistory } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
-import { Brain, ChevronRight, Pencil, Trash2, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { Brain, ChevronRight, Pencil, Pin, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
-import { Brand } from "../../ui/Brand";
 import { Bubble } from "../../ui/bubbles";
 import { Routines } from "../routines/Routines";
+import { BotAccess } from "./BotAccess";
 import { Skills } from "./Skills";
 
 function Rename({ botId, current, onDone }: { botId: string; current: string; onDone: () => void }) {
@@ -98,6 +99,151 @@ function About({ botId, current }: { botId: string; current: string }) {
   );
 }
 
+function MemorySources({ memory }: { memory: ReturnType<typeof botMemory> }) {
+  const { status } = useChitti();
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const online = status === "online";
+  const save = async (choice: (typeof memory.choices)[number]) => {
+    if (!online || busy) return;
+    setBusy(true);
+    const receipt = await client.send(choice.command);
+    setBusy(false);
+    setError(receipt.ok ? null : receipt.error);
+    setSelected(null);
+  };
+  const toggle = () => {
+    setOpen(!open);
+    setSelected(null);
+    setError(null);
+  };
+  return (
+    <div>
+      <p>{memory.readers}</p>
+      {memory.choices.length ? (
+        <button type="button" className="access-toggle" aria-expanded={open} onClick={toggle}>
+          <span className="grow">
+            <b>Memory sources</b>
+            {memory.sources}
+          </span>
+          <ChevronRight className="i s" aria-hidden />
+        </button>
+      ) : (
+        <p>{memory.sources}</p>
+      )}
+      {open
+        ? memory.choices.map((choice) => {
+            const active = choice.key === selected;
+            return (
+              <div key={choice.id} className="access-item">
+                <button
+                  type="button"
+                  className="access-toggle"
+                  aria-expanded={active}
+                  disabled={busy}
+                  onClick={() => {
+                    setError(null);
+                    setSelected(active ? null : choice.key);
+                  }}
+                >
+                  <b className="grow">{choice.name}</b>
+                  {choice.on ? "Reading" : "Off"}
+                  <ChevronRight className="i s" aria-hidden />
+                </button>
+                {active ? (
+                  <div className="access-detail">
+                    <p>{choice.impact}</p>
+                    {online ? (
+                      <Bubble
+                        type="button"
+                        className={`btn ${choice.on ? "remove" : "pri"}`}
+                        disabled={busy}
+                        onClick={() => save(choice)}
+                      >
+                        {choice.action}
+                      </Bubble>
+                    ) : (
+                      <p role="alert">Reconnect to change access.</p>
+                    )}
+                    <button type="button" className="btn ghost" disabled={busy} onClick={() => setSelected(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })
+        : null}
+      {error ? (
+        <p role="alert" className="err">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function ChromeHistory({ botId }: { botId: string }) {
+  const [open, setOpen] = useState(false);
+  const [history, setHistory] = useState<BrowserHistory | "private" | "failed" | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    setHistory(null);
+    fetch(`/api/browsers/${botId}/diagnostics`, { signal: controller.signal })
+      .then(async (response) => {
+        if (response.status === 403) {
+          if (!controller.signal.aborted) setHistory("private");
+          return;
+        }
+        if (!response.ok) throw new Error("Chrome history unavailable");
+        const data = BrowserHistory.parse(await response.json());
+        if (!controller.signal.aborted) setHistory(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setHistory("failed");
+      });
+    return () => controller.abort();
+  }, [botId, open]);
+  return (
+    <div>
+      <button type="button" className="btn ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Chrome recovery history{" "}
+        <ChevronRight className="i s" style={{ transform: open ? "rotate(90deg)" : undefined }} />
+      </button>
+      {open && (
+        <div className="chrome-history">
+          {!history ? (
+            "Checking Chrome history…"
+          ) : history === "private" ? (
+            "Open Chitti over Tailscale or on the Mac to see Chrome recovery history."
+          ) : history === "failed" ? (
+            "Couldn’t load Chrome history. Reopen to retry."
+          ) : history.length === 0 ? (
+            "No Chrome recovery attempts recorded."
+          ) : (
+            <>
+              <p>{history[0]?.guidance}</p>
+              {history.map((step, i) => (
+                <div key={`${step.at}-${i}`}>
+                  <b>
+                    {step.phase} · {step.outcome.replaceAll("-", " ")}
+                  </b>
+                  <small>
+                    {new Date(step.at).toLocaleString()} · {step.durationMs} ms
+                  </small>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function BotDetails({ botId, onClose }: { botId: string; onClose: () => void }) {
   const { state } = useChitti();
   const s = state.bots[botId];
@@ -105,12 +251,13 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [showMemory, setShowMemory] = useState(false);
+  const [fact, setFact] = useState("");
+  const [memoryError, setMemoryError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   if (!s) return null;
   const name = botName(s.bot);
-  const facts = Object.values(state.facts);
-  const mine = facts.filter((f) => f.scope === botId).length;
-  const shared = facts.filter((f) => f.scope === TEAM).length;
+  const memory = botMemory(state, s.bot);
   const savedInstructions = s.bot.instructions ?? "";
   const remove = async () => {
     const receipt = await client.send({ type: "bot.delete", botId });
@@ -140,6 +287,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
           <X className="i" />
         </button>
       </div>
+      <BotAccess bot={s.bot} />
       <div>
         <h4>Instructions</h4>
         <textarea
@@ -189,34 +337,84 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
           </p>
         ) : null}
       </div>
-      <Routines botId={botId} />
-      <div>
-        <h4>Can use</h4>
-        {s.bot.apps.length ? (
-          <div className="brands">
-            {s.bot.apps.map((k) => (
-              <Brand key={k} name={k.split("/")[0] ?? k} small />
+      <div className="bot-memory">
+        <button
+          type="button"
+          className="access-toggle"
+          aria-expanded={showMemory}
+          onClick={() => setShowMemory(!showMemory)}
+        >
+          <Brain className="i" aria-hidden />
+          <span className="grow">
+            <b>Memory</b>
+            {memory.summary}
+          </span>
+          <ChevronRight className="i s" aria-hidden />
+        </button>
+        {showMemory ? (
+          <div className="facts">
+            <MemorySources memory={memory} />
+            <input
+              className="in"
+              value={fact}
+              aria-label="New fact"
+              maxLength={500}
+              placeholder={`Tell ${name} something`}
+              onChange={(e) => setFact(e.target.value)}
+            />
+            {fact.trim() ? (
+              <Bubble
+                type="button"
+                className="btn pri"
+                onClick={async () => {
+                  const result = await client.send({ type: "fact.add", scope: botId, text: fact.trim() });
+                  if (result.ok) setFact("");
+                  setMemoryError(result.ok ? null : result.error);
+                }}
+              >
+                Add fact
+              </Bubble>
+            ) : null}
+            {memoryError ? (
+              <p role="alert" className="err">
+                {memoryError}
+              </p>
+            ) : null}
+            {memory.own.map((f) => (
+              <div key={f.id} className="memory-fact">
+                <span className="grow">
+                  {f.text}
+                  <span className="meta">
+                    {f.source} · {new Date(f.at).toLocaleDateString()}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="btn ico"
+                  aria-label={`Pin ${f.text}`}
+                  aria-pressed={f.pinned}
+                  onClick={async () => {
+                    const result = await client.send({
+                      type: "fact.update",
+                      factId: f.id,
+                      patch: { pinned: !f.pinned },
+                    });
+                    setMemoryError(result.ok ? null : result.error);
+                  }}
+                >
+                  <Pin className="i s" fill={f.pinned ? "currentColor" : "none"} />
+                </button>
+              </div>
             ))}
+            <button type="button" className="btn ghost" onClick={() => navigate({ name: "memory" })}>
+              Manage all memory <ChevronRight className="i s" />
+            </button>
           </div>
-        ) : (
-          <p className="meta">Nothing yet.</p>
-        )}
+        ) : null}
       </div>
       <Skills botId={botId} chosen={s.bot.skills} />
-      <div>
-        <h4>Remembers</h4>
-        <button type="button" className="lrow wide" onClick={() => navigate({ name: "memory" })}>
-          <Brain className="i s" />
-          <span className="grow">
-            {mine ? `${mine} ${mine === 1 ? "fact" : "facts"} of its own` : "Nothing of its own yet"}
-            <span>
-              plus {shared} that every bot shares
-              {s.bot.memoryFrom?.length ? `, and reads ${s.bot.memoryFrom.join(", ")}` : ""}
-            </span>
-          </span>
-          <ChevronRight className="i s" />
-        </button>
-      </div>
+      <Routines botId={botId} />
+      <ChromeHistory key={botId} botId={botId} />
       <div className="danger">
         {confirming ? (
           <div className="acts">

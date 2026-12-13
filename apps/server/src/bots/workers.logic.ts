@@ -1,16 +1,18 @@
 import type { HarnessName } from "@chitti/core/protocol";
 
-export const WORKER_KINDS = ["sol", "opus"] as const;
+export const WORKER_KINDS = ["sol", "opus", "astra"] as const;
 
 export type WorkerKind = (typeof WORKER_KINDS)[number];
 
-export const MAX_WORKERS = 3;
+export const WORK_TYPES = ["computer", "execution", "design", "engineering", "judgment"] as const;
+export type WorkType = (typeof WORK_TYPES)[number];
+const UNCLASSIFIED_WORKERS = 3;
 
 export const MAIN_WORKER = "sol";
 
-export const WORKER_HARNESS: Record<WorkerKind, HarnessName> = { sol: "codex", opus: "claude" };
+export const WORKER_HARNESS: Record<WorkerKind, HarnessName> = { sol: "codex", opus: "claude", astra: "codex" };
 
-const WORKER_NAME = /^(sol|opus)(?:-([2-9]))?$/;
+export const WORKER_NAME = /^(sol|opus|astra)(?:-([2-9]|[1-9]\d+))?$/;
 
 export function workerKind(name: string): WorkerKind | null {
   const match = WORKER_NAME.exec(name);
@@ -20,17 +22,24 @@ export function workerKind(name: string): WorkerKind | null {
 export function workerLabel(name: string): string {
   const match = WORKER_NAME.exec(name);
   if (!match) return name;
-  const base = match[1] === "sol" ? "Sol" : "Opus worker";
+  const base = match[1] === "sol" ? "Sol" : match[1] === "astra" ? "Astra worker" : "Opus worker";
   return match[2] ? `${base} ${match[2]}` : base;
 }
 
 export const workerTag = (name: string) => `[${workerLabel(name)}]`;
 
-export function freeWorker(kind: WorkerKind, running: readonly string[]): string | null {
-  if (running.length >= MAX_WORKERS) return null;
-  for (let n = 1; n <= MAX_WORKERS; n++) {
+export function freeWorker(
+  kind: WorkerKind,
+  running: readonly string[],
+  independent?: boolean,
+  named: string | null = null,
+): string | null {
+  if (independent === false && running.length) return null;
+  if (independent === undefined && running.length >= UNCLASSIFIED_WORKERS) return null;
+  if (named) return named;
+  const taken = new Set(running);
+  for (let n = 1; ; n++) {
     const name = n === 1 ? kind : `${kind}-${n}`;
-    if (!running.includes(name)) return name;
+    if (!taken.has(name)) return name;
   }
-  return null;
 }

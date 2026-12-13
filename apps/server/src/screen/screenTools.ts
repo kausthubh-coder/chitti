@@ -5,6 +5,7 @@ import { actionDigest } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Leases } from "../leases/leases.ts";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
+import type { BrowserDiagnostics } from "./browserDiagnostics.ts";
 import { createBrowserRecovery } from "./browserRecovery.ts";
 
 export type ScreenTools = ReturnType<typeof createScreenTools>;
@@ -14,8 +15,10 @@ export function createScreenTools(
   leases: Leases,
   cards: Cards,
   chromeFor: (botId: string) => Promise<ChittiChrome>,
+  report?: (line: string) => void,
+  diagnostics?: BrowserDiagnostics,
 ) {
-  const recovery = createBrowserRecovery(log);
+  const recovery = createBrowserRecovery(log, report, diagnostics);
   const blocked = new Map<string, { reason: string; targetId?: string; answered: AbortController }>();
   const checks = new Map<string, ReturnType<typeof recovery.check>>();
   const reportBlocked = (botId: string, reason: string, targetId?: string) => {
@@ -60,7 +63,7 @@ export function createScreenTools(
       stuck
         ? recheck(botId, chrome, permit, stuck)
         : recovery.check(botId, chrome, permit.signal, permit.check, targetId).then((health) => {
-            if (health.status === "blocked") reportBlocked(botId, health.reason!, targetId);
+            if (health.status === "blocked") reportBlocked(botId, health.reason!, health.targetId);
             return health;
           })
     ).finally(() => checks.delete(key));

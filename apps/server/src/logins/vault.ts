@@ -28,16 +28,16 @@ export interface Vault {
 
 export type OpCommand = (binary: string, args: string[], token?: string, input?: string) => Promise<string>;
 
-export function runCommand(binary: string, args: string[], token?: string, input?: string) {
+export function runCommand(binary: string, args: string[], token?: string, input?: string, timeoutMs = 20_000) {
   return new Promise<string>((resolve, reject) => {
     const p = spawn(binary, args, {
       env: { ...process.env, ...(token ? { OP_SERVICE_ACCOUNT_TOKEN: token, OP_CACHE: "false" } : {}) },
       stdio: ["pipe", "pipe", "ignore"],
     });
     const timeout = setTimeout(() => {
-      p.kill();
+      p.kill("SIGKILL");
       reject(new Error("The vault did not respond. Try again."));
-    }, 20_000);
+    }, timeoutMs);
     let out = "";
     p.stdout.on("data", (d) => {
       out += d;
@@ -66,10 +66,24 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
   };
   const op = async (args: string[], input?: string) => command("op", args, await token(), input);
   let cache: { at: number; items: LoginItem[] } | null = null;
+  let listing: Promise<LoginItem[]> | null = null;
   let saving = Promise.resolve();
 
   async function list(fresh = false) {
     if (!fresh && cache && Date.now() - cache.at < 300_000) return cache.items;
+    if (!fresh && listing) return listing;
+    const request = loadItems();
+    listing = request;
+    try {
+      const items = await request;
+      if (listing === request) cache = { at: Date.now(), items };
+      return items;
+    } finally {
+      if (listing === request) listing = null;
+    }
+  }
+
+  async function loadItems() {
     const raw = JSON.parse(await op(["item", "list", "--vault", vault, "--format", "json", "--cache=false"])) as {
       id: string;
       title: string;
@@ -77,7 +91,7 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
       additional_information?: string;
       urls?: { href: string }[];
     }[];
-    const items = raw.map((i) => {
+    return raw.map((i) => {
       const hosts = (i.urls ?? []).map((u) => hostOf(u.href)).filter((h): h is string => Boolean(h));
       return {
         id: i.id,
@@ -88,8 +102,6 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
         hosts,
       };
     });
-    cache = { at: Date.now(), items };
-    return items;
   }
 
   async function create(host: string, entry: LoginEntry) {
@@ -119,6 +131,7 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
       ),
     ) as { id: string };
     cache = null;
+    listing = null;
     return { id: item.id, created: true };
   }
 

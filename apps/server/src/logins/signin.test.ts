@@ -81,7 +81,16 @@ function setup(logins: FakeLogin[] = [], perBot = false) {
       return {};
     },
   };
-  const chrome = { pages: async () => [target], connect: async () => cdp } as unknown as ChittiChrome;
+  const chrome = {
+    pages: async () => [target],
+    connect: async (_target: unknown, _signal: AbortSignal, check: () => void) => ({
+      ...cdp,
+      send(...args: Parameters<typeof cdp.send>) {
+        check();
+        return cdp.send(...args);
+      },
+    }),
+  } as unknown as ChittiChrome;
   const elsewhere = {
     pages: async () => [],
     open: async () => {
@@ -89,10 +98,15 @@ function setup(logins: FakeLogin[] = [], perBot = false) {
     },
   } as unknown as ChittiChrome;
   const op = fakeOp(logins);
+  let onGet: (() => void) | undefined;
   const service = loginTools({
     leases: createLeases(log),
     chromeFor: async (botId: string) => (!perBot || botId === "inbox" ? chrome : elsewhere),
-    vault: onePassword("agent", op.command),
+    vault: onePassword("agent", async (...args) => {
+      const result = await op.command(...args);
+      if (args[1][1] === "get") onGet?.();
+      return result;
+    }),
     passkeys: { attach: async () => {}, sites: async () => [] } as unknown as PasskeyStore,
     log,
     cards,
@@ -122,6 +136,9 @@ function setup(logins: FakeLogin[] = [], perBot = false) {
     reveals,
     target,
     abort,
+    duringGet(callback: () => void) {
+      onGet = callback;
+    },
     setPage: (p: Page) => {
       page = p;
     },
@@ -376,4 +393,57 @@ test("sign_in refuses to type while Kausthubh has the browser", async () => {
   ).toBe(true);
   await expect(run()).rejects.toThrow("Kausthubh has the screen");
   expect(typed).toEqual([]);
+});
+
+test("Never overrides an older Allow card even when answered Always", async () => {
+  const f = setup([{ ...SAVED }]);
+  const waiting = f.run("inbox");
+  const card = await f.waitCard("inbox");
+  f.allow("inbox", "never");
+  f.answer("inbox", card.id, { type: "login-permission", decision: "always" });
+  const result = await waiting;
+  expect(f.reveals()).toBe(0);
+  expect(f.typed).toHaveLength(0);
+  expect(loginRuleFor(f.log.state(), "inbox", SAVED.id)).toBe("never");
+  expect(result).toBe("Login permission declined.");
+});
+
+test("changing Allow to Ask requires permission before the next sign-in step", async () => {
+  const f = setup([{ ...SAVED }]);
+  f.allow("school", "allow");
+  expect(await f.run()).toStartWith("typed:");
+  f.log.append({ type: "rule.set", botId: "school", app: `login:${SAVED.id}`, group: "read", action: "ask" });
+  f.setPage(TOTP_PAGE);
+  const waiting = f.run();
+  const card = await f.waitCard();
+  expect(f.typed).toHaveLength(1);
+  expect(card.card.type).toBe("login-permission");
+  f.answer("school", card.id, { type: "login-permission", decision: "no" });
+  expect(await waiting).toBe("Login permission declined.");
+});
+
+test.each([PASSWORD_PAGE, TOTP_PAGE])(
+  "Never during a vault read stops the form from being filled on $text",
+  async (page) => {
+    const f = setup([{ ...SAVED }]);
+    f.allow("school", "allow");
+    f.setPage(page);
+    f.duringGet(() => f.allow("school", "never"));
+    const result = await f.run();
+    expect(f.typed).toHaveLength(0);
+    expect(result).toBe("Login permission declined.");
+    expect(f.log.state().activity).toEqual([]);
+  },
+);
+
+test("changing another bot's permission preserves Once on this tab", async () => {
+  const f = setup([{ ...SAVED }]);
+  const waiting = f.run();
+  const card = await f.waitCard();
+  f.answer("school", card.id, { type: "login-permission", decision: "once" });
+  expect(await waiting).toStartWith("typed:");
+  f.allow("inbox", "never");
+  f.setPage(TOTP_PAGE);
+  expect(await f.run()).toStartWith("typed:");
+  expect(f.typed).toHaveLength(2);
 });

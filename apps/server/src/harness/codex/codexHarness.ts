@@ -7,6 +7,7 @@ import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, codexItemStep } from "../steps
 import { COMPUTER_USE_SERVER } from "./codexHome.logic.ts";
 import type { CodexHome } from "./codexHome.ts";
 import { CodexRpc, type Notification, type ServerRequest } from "./codexRpc.ts";
+import { LiveHandoffs } from "./liveHandoffs.ts";
 
 export const CODEX_MODEL = "gpt-6.1-sol";
 export const CODEX_EFFORT = "xhigh";
@@ -25,9 +26,10 @@ type ActiveTurn = {
 
 type CallListener = {
   on: (event: VoiceEvent) => void;
+  coordinate: VoiceStart["coordinate"];
+  handoffs: LiveHandoffs;
   answered: ((sdp: string) => void) | null;
   failed: ((message: string) => void) | null;
-  turnId: string | null;
   final: string;
 };
 
@@ -67,6 +69,8 @@ export function codexLimits(snapshot: RateSnapshot, at: number): Limits {
 export class CodexHarness implements Harness {
   readonly name = "codex" as const;
   private rpc: CodexRpc;
+  private catalog: Promise<Set<string>> | null = null;
+  private prepared = new Set<string>();
   private loaded = new Set<string>();
   private active = new Map<string, ActiveTurn>();
   private calls = new Map<string, CallListener>();
@@ -101,22 +105,30 @@ export class CodexHarness implements Harness {
     return this.skillsTrimmed;
   }
 
-  private async openThread(
-    request: VoiceThread & { model?: string },
-    started: (session: string) => void,
-  ): Promise<string> {
+  private async openThread(request: TurnRequest, started: (session: string) => void): Promise<string> {
     if (this.active.size === 0 && this.calls.size === 0 && (await this.rpc.restartIfUpgraded())) {
+      this.catalog = null;
       this.loaded.clear();
+      this.prepared.clear();
       this.skillsTrimmed = null;
     }
     await this.trimBundledSkills();
+    this.catalog ??= this.rpc
+      .request<{ data: { model: string }[] }>("model/list", {})
+      .then(({ data }) => new Set(data.map((m) => m.model)))
+      .catch(() => new Set<string>());
+    const models = await this.catalog;
+    const model =
+      request.model === "gpt-6-astra" && models.has("gpt-6.3-astra")
+        ? "gpt-6.3-astra"
+        : (request.model ?? (models.has("gpt-6.2-sol") ? "gpt-6.2-sol" : CODEX_MODEL));
     const cuaRepl = this.home?.cuaRepl;
     const pinned = request.browser && cuaRepl ? browserServer(cuaRepl, request.browser.socket) : null;
     const browser = pinned && { ...cuaRepl, ...withScreenLease(pinned, request.tools, "browser") };
     const computer = cuaRepl && computerServer(cuaRepl);
     const config = {
       "features.apps": false,
-      model_reasoning_effort: CODEX_EFFORT,
+      model_reasoning_effort: model.endsWith("-astra") ? "high" : CODEX_EFFORT,
       [`mcp_servers.${CHITTI_TOOL_SERVER}`]: {
         url: request.tools.url,
         http_headers: { Authorization: `Bearer ${request.tools.token}` },
@@ -139,7 +151,7 @@ export class CodexHarness implements Harness {
           threadId,
           excludeTurns: true,
           cwd: request.cwd,
-          model: request.model ?? CODEX_MODEL,
+          model,
           developerInstructions: request.instructions,
           config,
         });
@@ -150,7 +162,7 @@ export class CodexHarness implements Harness {
     }
     if (!threadId) {
       const opened = await this.rpc.request<{ thread: { id: string } }>("thread/start", {
-        model: request.model ?? CODEX_MODEL,
+        model,
         cwd: request.cwd,
         approvalPolicy: "never",
         sandbox: "danger-full-access",
@@ -184,30 +196,6 @@ export class CodexHarness implements Harness {
       if (turn?.turnId) this.rpc.request("turn/interrupt", { threadId: session, turnId: turn.turnId }).catch(() => {});
     };
     request.signal.addEventListener("abort", abort, { once: true });
-    const call = this.calls.get(session);
-    if (call?.turnId) {
-      const turnId = call.turnId;
-      call.turnId = null;
-      const turn = this.active.get(session);
-      if (turn) turn.turnId = turnId;
-      const steered = await this.rpc
-        .request("turn/steer", {
-          threadId: session,
-          expectedTurnId: turnId,
-          input: codexInput(answerInput(request), request.images),
-        })
-        .then(
-          () => true,
-          () => false,
-        );
-      if (!steered && turn) turn.turnId = null;
-      if (steered) {
-        if (request.answerId) emit({ type: "accepted" });
-        const result = await finished;
-        request.signal.removeEventListener("abort", abort);
-        return result;
-      }
-    }
     try {
       const started = await this.rpc.request<{ turn: { id: string } }>("turn/start", {
         threadId: session,
@@ -240,59 +228,103 @@ export class CodexHarness implements Harness {
     }
   }
 
+  private async openVoiceThread(thread: VoiceThread) {
+    await this.trimBundledSkills();
+    const result = await this.rpc.request<{ thread: { id: string } }>("thread/start", {
+      cwd: thread.cwd,
+      model: "gpt-6.2-sol",
+      ephemeral: true,
+      sandbox: "read-only",
+      environments: [],
+      approvalPolicy: "never",
+      developerInstructions: thread.instructions,
+      config: { "features.apps": false, model_reasoning_effort: "low" },
+      dynamicTools: [
+        {
+          type: "function",
+          name: "coordinate",
+          description:
+            "Send a spoken request or correction to this bot's manager. Returns on receipt. The manager delivers progress and results to the call and chat.",
+          inputSchema: {
+            type: "object",
+            properties: { task: { type: "string", minLength: 1, maxLength: 12000 } },
+            required: ["task"],
+            additionalProperties: false,
+          },
+          deferLoading: false,
+        },
+      ],
+    });
+    return result.thread.id;
+  }
+
   voice(): Voice {
     return {
-      prepare: (thread) => this.openThread(thread, () => {}),
+      prepare: async (thread) => {
+        const session = await this.openVoiceThread(thread);
+        this.prepared.add(session);
+        return session;
+      },
       start: (start, on) => this.startCall(start, on),
       speak: (session, text) =>
         this.rpc.request("thread/realtime/appendSpeech", { threadId: session, text }).then(() => {}),
       note: (session, text) =>
         this.rpc.request("thread/realtime/appendText", { threadId: session, text, role: "developer" }).then(() => {}),
-      stop: (session) => this.rpc.request("thread/realtime/stop", { threadId: session }).then(() => {}),
+      stop: async (session) => {
+        this.calls.delete(session);
+        try {
+          if (!this.prepared.delete(session)) await this.rpc.request("thread/realtime/stop", { threadId: session });
+        } finally {
+          await this.rpc.request("thread/unsubscribe", { threadId: session });
+        }
+      },
     };
   }
 
   private async startCall(start: VoiceStart, on: (event: VoiceEvent) => void) {
-    const session = await this.openThread(start.thread, (id) => on({ type: "session", session: id }));
-    const previous = this.calls.get(session);
-    if (previous) {
-      this.calls.delete(session);
-      previous.on({ type: "closed", error: "replaced by a new call" });
-      await this.rpc.request("thread/realtime/stop", { threadId: session }).catch(() => {});
-    }
-    const call: CallListener = { on, answered: null, failed: null, turnId: null, final: "" };
+    const ready = start.thread.session && this.prepared.delete(start.thread.session);
+    const session = ready ? start.thread.session! : await this.openVoiceThread(start.thread);
+    if (!ready) on({ type: "session", session });
+    const call: CallListener = {
+      on,
+      coordinate: start.coordinate,
+      handoffs: new LiveHandoffs(),
+      answered: null,
+      failed: null,
+      final: "",
+    };
     this.calls.set(session, call);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const answer = new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("Codex didn't answer the call in time")), CALL_SETUP_MS);
-      call.answered = (sdp) => {
-        clearTimeout(timer);
-        resolve(sdp);
-      };
-      call.failed = (message) => {
-        clearTimeout(timer);
-        reject(new Error(message));
-      };
+      timer = setTimeout(() => reject(new Error("Codex didn't answer the call in time")), CALL_SETUP_MS);
+      call.answered = resolve;
+      call.failed = (message) => reject(new Error(message));
     });
     try {
-      await this.rpc.request("thread/realtime/start", {
-        threadId: session,
-        outputModality: "audio",
-        version: "v3",
-        includeStartupContext: false,
-        transport: { type: "webrtc", sdp: start.sdp },
-        prompt: start.prompt,
-        initialItems: start.context,
-        voice: start.voice,
-        voiceSessionId: start.callId,
-        realtimeStartInstructions: start.workerNote,
-      });
-      const sdp = await answer;
+      const [sdp] = await Promise.all([
+        answer,
+        this.rpc.request("thread/realtime/start", {
+          threadId: session,
+          outputModality: "audio",
+          version: "v3",
+          delegationAckFiller: false,
+          includeStartupContext: false,
+          transport: { type: "webrtc", sdp: start.sdp },
+          prompt: start.prompt,
+          initialItems: start.context,
+          voice: start.voice,
+          voiceSessionId: start.callId,
+          realtimeStartInstructions: start.thread.instructions,
+        }),
+      ]);
       call.answered = null;
       call.failed = null;
       return { sdp, session };
     } catch (error) {
       this.calls.delete(session);
       throw error;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -312,23 +344,36 @@ export class CodexHarness implements Harness {
         return;
       }
       case "thread/realtime/closed":
+        if (call.failed) {
+          call.failed("Codex closed the call before it connected");
+          return;
+        }
         if (this.calls.get(threadId) === call) this.calls.delete(threadId);
         call.on({ type: "closed", error: null });
         return;
       case "thread/realtime/transcript/delta":
         call.on({ type: "caption", role: speaker(params.role), text: String(params.delta ?? "") });
         return;
-      case "thread/realtime/transcript/done":
-        call.on({ type: "said", role: speaker(params.role), text: String(params.text ?? "") });
+      case "thread/realtime/itemAdded": {
+        const item = params.item as Record<string, unknown> | null;
+        if (item?.type === "handoff_request") call.handoffs.requested(item);
         return;
+      }
+      case "thread/realtime/transcript/done": {
+        const role = speaker(params.role);
+        const text = String(params.text ?? "");
+        call.on({ type: "said", role, text, handoff: role === "you" ? call.handoffs.transcript(text) : undefined });
+        return;
+      }
     }
   }
 
   private onCallTurn(call: CallListener, method: string, params: Record<string, unknown>) {
     const item = params.item as Record<string, unknown> | undefined;
+    const turnId = (params.turn as { id?: string } | undefined)?.id;
     switch (method) {
       case "turn/started":
-        call.turnId = (params.turn as { id: string }).id;
+        if (turnId) call.handoffs.started(turnId);
         call.final = "";
         return;
       case "item/completed": {
@@ -343,8 +388,8 @@ export class CodexHarness implements Harness {
         return;
       }
       case "turn/completed":
-        call.turnId = null;
-        call.on({ type: "worked", text: call.final });
+        call.on({ type: "worked", text: call.handoffs.forTurn(turnId)?.receipt ? "" : call.final });
+        if (turnId) call.handoffs.finished(turnId);
         call.final = "";
         return;
     }
@@ -363,6 +408,27 @@ export class CodexHarness implements Harness {
   }
 
   private async answer(request: ServerRequest): Promise<unknown> {
+    if (request.method === "item/tool/call" && request.params.tool === "coordinate") {
+      const call = this.calls.get(String(request.params.threadId));
+      const task = (request.params.arguments as { task?: unknown } | null)?.task;
+      const success =
+        !!call &&
+        typeof task === "string" &&
+        !!task.trim() &&
+        task.length <= 12000 &&
+        (await call.coordinate(task.trim(), call.handoffs.forTurn(request.params.turnId)));
+      return {
+        success,
+        contentItems: [
+          {
+            type: "inputText",
+            text: success
+              ? "Accepted. Don't describe the handoff. If he has heard an acknowledgement already, wait for the actual result."
+              : "Request not accepted. Tell him it didn't go through.",
+          },
+        ],
+      };
+    }
     if (request.method.endsWith("/requestApproval")) {
       if (request.method === "item/permissions/requestApproval")
         return { permissions: request.params.permissions ?? {}, scope: "turn" };
@@ -378,10 +444,15 @@ export class CodexHarness implements Harness {
 
   private onNotification({ method, params }: Notification) {
     if (method === "chitti/exited") {
+      this.catalog = null;
       this.loaded.clear();
+      this.prepared.clear();
       this.skillsTrimmed = null;
       for (const turn of this.active.values()) turn.done("failed", "Codex stopped unexpectedly");
-      for (const call of this.calls.values()) call.on({ type: "closed", error: "Codex stopped unexpectedly" });
+      for (const call of this.calls.values()) {
+        if (call.failed) call.failed("Codex stopped unexpectedly");
+        else call.on({ type: "closed", error: "Codex stopped unexpectedly" });
+      }
       this.calls.clear();
       return;
     }

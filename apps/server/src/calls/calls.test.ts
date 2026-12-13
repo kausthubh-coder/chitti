@@ -448,3 +448,208 @@ for (const mode of ["evicted", "refused"] as const) {
     await c.until((state) => !state.bots.school?.turn);
   });
 }
+
+test("a voice assignment runs on the manager, reports back on the call and keeps working after hangup", async () => {
+  const { port, voice, harnesses, chitti } = boot();
+  const c = await withBot(port);
+  const reply = await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const start = voice!.started[0]!;
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  expect(await start.coordinate("work: Check the release notes")).toBe(true);
+  await c.until(
+    (s) =>
+      s.bots.school!.items.some((i) => i.kind === "bot" && i.text.includes("release notes")) && !s.bots.school!.turn,
+  );
+  expect(harnesses.claude.heard[0]).toContain("work: Check the release notes");
+  expect(harnesses.codex.heard).toHaveLength(1);
+  expect(chitti.log.state().bots.school!.sessions.codex!.session).not.toBe(session);
+  expect(voice!.notes.filter((n) => n.includes("release notes"))).toHaveLength(1);
+  expect(await start.coordinate("Check the open PR as well")).toBe(true);
+  c.send({ type: "call.end", botId: "school", callId: reply.body.callId });
+  await c.until(
+    (s) => !s.bots.school!.call && s.bots.school!.items.some((i) => i.kind === "bot" && i.text.includes("open PR")),
+  );
+  expect(voice!.notes.some((n) => n.includes("open PR"))).toBe(false);
+  expect(await start.coordinate("stale")).toBe(false);
+  expect(harnesses.claude.heard.some((t) => t.includes("stale"))).toBe(false);
+});
+
+test("live manager updates stay with their bot and keep private content out of audio", async () => {
+  const { port, voice, chitti } = boot();
+  await withBot(port);
+  await withBot(port, "infra");
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  for (const [botId, text] of [
+    ["infra", "Other project"],
+    ["school", "Sign-in code arrived"],
+    ["school", "The build passed."],
+  ] as const)
+    chitti.log.append({
+      type: "item.added",
+      item: { kind: "bot", botId, id: crypto.randomUUID(), at: Date.now(), text, harness: "claude" },
+    });
+  expect(voice!.notes).toHaveLength(2);
+  expect(voice!.notes[0]).not.toContain("Sign-in code");
+  expect(voice!.notes[1]).toContain("The build passed.");
+});
+
+test("Start a task reaches the manager even when Live only acknowledges, and a second handoff cannot repeat it", async () => {
+  const { port, voice, chitti, harnesses } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const start = voice!.started[0]!;
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  voice!.emit(session, { type: "said", role: "you", text: "Start a task. Check the web build." });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot" && i.text.includes("Check the web build.")));
+  expect(await start.coordinate("Check the web build.")).toBe(true);
+  voice!.emit(session, { type: "said", role: "you", text: "Also check Android." });
+  expect(await start.coordinate("Also check Android.")).toBe(true);
+  await c.until(
+    (s) =>
+      !s.bots.school!.turn &&
+      s.bots.school!.items.some((i) => i.kind === "bot" && i.text.includes("Also check Android.")),
+  );
+  expect(harnesses.claude.heard.map((line) => line.split("\n").at(-1))).toEqual([
+    "Check the web build.",
+    "Also check Android.",
+  ]);
+});
+
+test("a private value in a direct voice request stays out of chat history and the manager brief", async () => {
+  const { port, chitti, voice, harnesses } = boot();
+  await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  voice!.emit(session, {
+    type: "said",
+    role: "you",
+    text: "Start a task. Check the account using password: sample-private-value",
+  });
+  expect(await voice!.started[0]!.coordinate("Check the account")).toBe(false);
+  expect(harnesses.claude.heard).toHaveLength(0);
+  expect(JSON.stringify(chitti.log.ofTypes(["call.said"], 0))).not.toContain("sample-private-value");
+  expect(voice!.notes.at(-1)).toContain("private sign-in form");
+});
+
+test("after a voice handoff a spoken approval reaches the manager once with the original card ID", async () => {
+  const { port, voice, chitti, harnesses } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  expect(await voice!.started[0]!.coordinate("Prepare the extension request")).toBe(true);
+  await c.until((s) => !s.bots.school!.turn && s.bots.school!.items.some((i) => i.kind === "bot"));
+  await solAsks(port, chitti, "school", {
+    action: "send",
+    title: "Send the extension request?",
+    details: [],
+    screen_action: { kind: "tab", origin: "https://mail.example.test", control: "Send" },
+    confirm: "Send",
+    decline: "Not now",
+  });
+  const card = Object.values(chitti.log.state().cards).find((i) => i.botId === "school")!;
+  voice!.emit(session, { type: "said", role: "you", text: "Yes." });
+  await c.until(
+    (s) => s.bots.school!.items.some((i) => i.kind === "card" && i.answer?.type === "approve") && !s.bots.school!.turn,
+  );
+  await c.until((s) => s.bots.school!.items.filter((i) => i.kind === "bot").length === 2 && !s.bots.school!.turn);
+  expect(harnesses.claude.heard.filter((t) => t.includes(`approval_id ${card.id}`))).toHaveLength(1);
+  expect(voice!.notes.some((t) => t.startsWith("Kausthubh approved"))).toBe(false);
+});
+
+test("a natural assignment reaches the manager once even when the voice relay also calls coordinate", async () => {
+  const { port, voice, chitti, harnesses } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  const text = "Can you have a worker check the build and tell me the result?";
+  voice!.emit(session, { type: "said", role: "you", text });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot" && i.text.includes("check the build")));
+  expect(await voice!.started[0]!.coordinate("Check the build")).toBe(true);
+  expect(harnesses.claude.heard.map((line) => line.split("\n").at(-1))).toEqual([text]);
+});
+
+test("a caller interrupting goodbye can finish speaking before progress is relayed", async () => {
+  const { port, voice, chitti } = boot();
+  await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  voice!.emit(session, { type: "said", role: "bot", text: "Bye!" });
+  voice!.emit(session, { type: "caption", role: "you", text: "One more" });
+  for (const text of ["Build passed.", "Build passed.", "Tests passed."])
+    chitti.log.append({
+      type: "item.added",
+      item: { kind: "bot", botId: "school", id: crypto.randomUUID(), at: Date.now(), text, harness: "claude" },
+    });
+  await Bun.sleep(80);
+  expect(voice!.stopped).toEqual([]);
+  expect(voice!.notes).toEqual([]);
+  voice!.emit(session, { type: "said", role: "you", text: "One more thing." });
+  expect(voice!.notes).toHaveLength(1);
+  expect(voice!.notes[0]).toContain('["Build passed.","Tests passed."]');
+});
+
+test("Live hands a natural request to the manager before the relay returns, even across a follow-up", async () => {
+  const { port, voice, chitti, harnesses } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  const start = voice!.started[0]!;
+  const first = {};
+  const second = {};
+  const check = "What is due for math tomorrow?";
+  const extra = "Check physics too, please.";
+  voice!.emit(session, { type: "said", role: "you", text: check, handoff: first });
+  await c.until(
+    (s) => s.bots.school!.items.some((i) => i.kind === "bot" && i.text.includes(check)) && !s.bots.school!.turn,
+  );
+  voice!.emit(session, { type: "said", role: "you", text: extra, handoff: second });
+  expect(await start.coordinate("Check math.", first)).toBe(true);
+  expect(await start.coordinate("Check physics.", second)).toBe(true);
+  await c.until(
+    (s) => s.bots.school!.items.some((i) => i.kind === "bot" && i.text.includes(extra)) && !s.bots.school!.turn,
+  );
+  expect(harnesses.claude.heard.map((line) => line.split("\n").at(-1))).toEqual([check, extra]);
+  expect(callOf(c.state(), "school").done).toHaveLength(2);
+});
+
+test("a late relay cannot repeat an earlier assignment after a private request or hangup", async () => {
+  const { port, voice, chitti, harnesses } = boot();
+  const c = await withBot(port);
+  const call = await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  const start = voice!.started[0]!;
+  const first = { awaitingTranscript: true };
+  const second = {};
+  expect(await start.coordinate("Read the test plan", first)).toBe(true);
+  voice!.emit(session, { type: "said", role: "you", text: "Read the test plan", handoff: first });
+  voice!.emit(session, {
+    type: "said",
+    role: "you",
+    text: "Check using password: sample-private-value",
+    handoff: second,
+  });
+  expect(await start.coordinate("Do it", second)).toBe(false);
+  expect(await start.coordinate("Read the test plan", first)).toBe(true);
+  c.send({ type: "call.end", botId: "school", callId: call.body.callId });
+  await c.until((s) => !s.bots.school!.call && !s.bots.school!.turn);
+  expect(await start.coordinate("Read the test plan", first)).toBe(false);
+  expect(harnesses.claude.heard.map((line) => line.split("\n").at(-1))).toEqual(["Read the test plan"]);
+});
+
+test("a spoken follow-up carries the current call's recent context without private values", async () => {
+  const { port, voice, chitti, harnesses } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  voice!.emit(session, { type: "said", role: "you", text: "password: sample-private-value" });
+  voice!.emit(session, { type: "said", role: "you", text: "I'm talking about the Atlas project." });
+  voice!.emit(session, { type: "said", role: "bot", text: "Should I check its latest build?" });
+  voice!.emit(session, { type: "said", role: "you", text: "Yes, check that one.", handoff: {} });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot") && !s.bots.school!.turn);
+  const brief = harnesses.claude.heard[0]!;
+  expect(brief).toContain("Atlas project");
+  expect(brief).toContain("latest build");
+  expect(brief).not.toContain("sample-private-value");
+  expect(brief.split("\n").at(-1)).toBe("Yes, check that one.");
+  expect(harnesses.claude.heard).toHaveLength(1);
+});

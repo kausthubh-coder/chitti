@@ -1,13 +1,13 @@
 # Chitti
 
-A team of bots that live on Kausthubh's Mac mini. Each bot has one chat run by an Opus manager that hands real work to a GPT-6.1 Sol worker; together they drive the Mac's Chrome and apps, ask him through chat cards and phone notifications before paying or submitting, and remember facts with their sources. He uses it from the web app on his laptop and the Android app; Tailscale is the login. What he cares about most: bots that get chores done without babysitting, and an app that looks as good as the design lab. Bun workspaces, TypeScript strict: a Bun server with a SQLite event log, a Vite + React + Tailwind web app, an Expo Android app.
+A team of bots that live on Kausthubh's Mac mini. Each bot has one chat run by an Opus or Astra manager. It assigns work to Sol, Opus or Astra workers. Together they drive the Mac's Chrome and apps, ask him through chat cards and phone notifications before paying or submitting, and remember facts with their sources. He uses it from the web app on his laptop and the Android app; Tailscale is the login. What he cares about most: bots that get chores done without babysitting, and an app that looks as good as the design lab. Bun workspaces, TypeScript strict: a Bun server with a SQLite event log, a Vite + React + Tailwind web app, an Expo Android app.
 
 ## Words we use
 
 - **you**: the agent reading this file. **me**: Kausthubh, the developer. **user**: also Kausthubh, as the person using Chitti.
 - **bot**: a named helper (school, inbox, infra) with its own folder, chat, memory and rules.
-- **harness**: Codex (`codex app-server`) or Claude (Agent SDK). Each bot has one long-lived Claude session (the manager, Opus) and one Codex thread (the worker, Sol).
-- **manager / worker**: the manager writes every message he sees; it hands work to the worker with the `work` tool and gets a `[Sol]` report back.
+- **harness**: Codex (`codex app-server`) or Claude (Agent SDK). The manager and each worker have separate sessions. Claude sessions stay with the subscription profile that started them.
+- **manager / worker**: the manager writes every message he sees; it assigns independent tasks with the `work` tool and receives a report tagged with the worker’s name.
 - **card**: a chat item that needs him: blocked (live screen, Take over), approval (pay, submit), question (A to E).
 - **event log**: every change is an event in SQLite; read models and clients are built by replaying it.
 - **lease**: who may use a Chrome tab, a native app, a site account or the whole Mac right now.

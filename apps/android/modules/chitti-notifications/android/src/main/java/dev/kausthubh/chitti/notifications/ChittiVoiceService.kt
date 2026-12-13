@@ -16,6 +16,11 @@ import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
 
 class ChittiVoiceService : VoiceInteractionService() {
+  override fun onReady() {
+    super.onReady()
+    ChittiCalls.prewarm(this)
+  }
+
   override fun onLaunchVoiceAssistFromKeyguard() = showSession(null, 0)
 }
 
@@ -49,7 +54,7 @@ private class ChittiVoiceSession(private val app: Context) : VoiceInteractionSes
     waitingForAssist = showFlags and SHOW_WITH_ASSIST != 0 && disabled and SHOW_WITH_ASSIST == 0
     waitingForScreenshot = waitingForAssist &&
       showFlags and SHOW_WITH_SCREENSHOT != 0 && disabled and SHOW_WITH_SCREENSHOT == 0
-    if (waitingForAssist) handler.postDelayed(captureTimeout, 1200) else launch()
+    if (waitingForAssist) handler.postDelayed(captureTimeout, 300) else launch()
   }
 
   override fun onHandleAssist(state: AssistState) {
@@ -67,6 +72,7 @@ private class ChittiVoiceSession(private val app: Context) : VoiceInteractionSes
     screen = runCatching { collectAssistScreen(structure, content) }.getOrNull()
     waitingForAssist = false
     if (screen == null || !waitingForScreenshot) launch()
+    else handler.postDelayed(captureTimeout, 60)
   }
 
   override fun onHandleScreenshot(bitmap: Bitmap?) {

@@ -546,7 +546,7 @@ export type ToolGroup = z.infer<typeof ToolGroup>;
 export const RuleAction = z.enum(["allow", "ask", "never"]);
 export type RuleAction = z.infer<typeof RuleAction>;
 
-export const PluginId = z.enum(["handoff", "t3", "cto"]);
+export const PluginId = z.enum(["handoff", "t3", "cto", "health"]);
 export type PluginId = z.infer<typeof PluginId>;
 
 export const HandoffClosed = z.enum(["unanswered", "stopped"]);
@@ -1176,6 +1176,7 @@ export const EventBody = z.discriminatedUnion("type", [
     harness: HarnessName,
     session: z.string(),
     reason: z.enum(["first", "switch", "rotate", "lost"]),
+    voice: z.literal(true).optional(),
   }),
   z.object({
     type: z.literal("session.usage"),
@@ -1420,6 +1421,13 @@ export const Command = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("bot.update"),
     botId: z.string(),
+    memoryGuard: z
+      .object({
+        readerSeq: z.number(),
+        before: z.array(BotId),
+        sourceSeqs: z.array(z.number()),
+      })
+      .optional(),
     patch: Bot.pick({
       name: true,
       about: true,
@@ -1428,7 +1436,9 @@ export const Command = z.discriminatedUnion("type", [
       skills: true,
       color: true,
       paused: true,
-    }).partial(),
+    })
+      .extend({ memoryFrom: z.array(BotId) })
+      .partial(),
   }),
   z.object({ type: z.literal("bot.delete"), botId: z.string() }),
   z.object({
@@ -1793,6 +1803,7 @@ export type WorkState = {
 };
 
 export type SessionState = {
+  voice?: true;
   session: string;
   startedAt: number;
   lastTurnAt: number;
@@ -1832,6 +1843,37 @@ export type Lease = { holder: string; since: number; epoch: number };
 export const HUMAN = "you";
 export const DESKTOP = "desktop";
 export const APPS = "apps";
+
+export const BrowserDiagnostic = z.object({
+  at: z.number().int().nonnegative(),
+  phase: z.enum([
+    "list",
+    "monitor",
+    "attach",
+    "probe",
+    "loading",
+    "reattach",
+    "reload",
+    "reopen",
+    "recovery",
+    "recheck",
+  ]),
+  durationMs: z.number().int().nonnegative(),
+  outcome: z.enum([
+    "crashed",
+    "timeout",
+    "failed",
+    "responsive",
+    "recovered",
+    "blocked",
+    "blocked-after-write",
+    "unsafe-to-reload",
+    "tab-gone",
+  ]),
+});
+export type BrowserDiagnostic = z.infer<typeof BrowserDiagnostic>;
+export const BrowserHistory = z.array(BrowserDiagnostic.extend({ guidance: z.string() }));
+export type BrowserHistory = z.infer<typeof BrowserHistory>;
 
 export const BrowserInput = z
   .discriminatedUnion("type", [

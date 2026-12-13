@@ -138,12 +138,12 @@ export function executorFromSecrets(secretsDir: string): Executor | null {
   return httpExecutor(base, env.EXECUTOR_API_KEY, env.EXECUTOR_URL ?? null);
 }
 
-export function httpExecutor(base: string, key: string, consoleUrl: string | null): Executor {
+export function httpExecutor(base: string, key: string, consoleUrl: string | null, timeoutMs = 60_000): Executor {
   const api = async <T>(path: string, init: RequestInit = {}, gone?: string): Promise<T> => {
     const res = await fetch(`${base.replace(/\/$/, "")}/api${path}`, {
       ...init,
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json", ...(init.headers ?? {}) },
-      signal: init.signal ?? AbortSignal.timeout(60_000),
+      signal: init.signal ?? AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
       if (res.status === 410 && gone) throw new Error(gone);
@@ -183,6 +183,27 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
       ...(providerError ? { providerError } : {}),
     };
   };
+  async function execute(
+    path: string,
+    body: { code: string } | { action: string },
+    integration: string,
+    gone?: string,
+  ) {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    try {
+      const response = await api<ExecutionResponse>(
+        path,
+        { method: "POST", body: JSON.stringify(body), signal: timeout },
+        gone,
+      );
+      return toResult(response, integration);
+    } catch (error) {
+      if (timeout.aborted)
+        throw new Error("Executor timed out after the request was sent. Check what happened before trying again.");
+      throw error;
+    }
+  }
+
   const probe = (url: string) =>
     api<OAuthProbe>("/oauth/probe", { method: "POST", body: JSON.stringify({ url }) }).catch(() => null);
   const integrations = async () =>
@@ -190,9 +211,9 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
   const accountPath = (integration: string, name: string) =>
     `/connections/org/${encodeURIComponent(integration)}/${encodeURIComponent(name)}`;
   const serverPath = (slug: string) => `/mcp/servers/${encodeURIComponent(slug)}`;
-  const storedAccounts = () => api<StoredConnection[]>("/connections?owner=org");
-  const accountVersions = async (integration: string, alias: string) =>
-    (await storedAccounts())
+  const storedAccounts = (signal?: AbortSignal) => api<StoredConnection[]>("/connections?owner=org", { signal });
+  const accountVersions = async (integration: string, alias: string, signal?: AbortSignal) =>
+    (await storedAccounts(signal))
       .filter((c) => c.owner === "org" && c.integration === integration && accountAlias(c) === alias)
       .sort(accountOrder);
   const removeStoredAccount = async (integration: string, name: string) => {
@@ -271,12 +292,16 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
       const [integration, owner, name] = path;
       if (owner === "org" && integration && name) {
         if (name.startsWith(replacementPrefix)) throw new Error("Use the account name from account_tools.");
-        const versions = await accountVersions(integration, name).catch(() => []);
+        const timeout = AbortSignal.timeout(timeoutMs);
+        const lookup = signal ? AbortSignal.any([signal, timeout]) : timeout;
+        const versions = await accountVersions(integration, name, lookup).catch(() => []);
+        signal?.throwIfAborted();
+        if (timeout.aborted) throw new Error("Executor took too long to look up the account. The action didn't run.");
         if (versions[0]) path[2] = versions[0].name;
       }
       const code = `let call = tools; for (const p of ${JSON.stringify(path)}) call = call[p]; return await call(${JSON.stringify(args ?? {})});`;
       signal?.throwIfAborted();
-      return toResult(await api("/executions", { method: "POST", body: JSON.stringify({ code }) }), path[0] ?? "");
+      return execute("/executions", { code }, path[0] ?? "");
     },
     probe,
     async probeServer(url) {
@@ -437,13 +462,11 @@ export function httpExecutor(base: string, key: string, consoleUrl: string | nul
       }
     },
     async resume(executionId, action, integration) {
-      return toResult(
-        await api(
-          `/executions/${encodeURIComponent(executionId)}/resume`,
-          { method: "POST", body: JSON.stringify({ action }) },
-          "Executor's approval expired. Ask Kausthubh to try again.",
-        ),
+      return execute(
+        `/executions/${encodeURIComponent(executionId)}/resume`,
+        { action },
         integration,
+        "Executor's approval expired. Ask Kausthubh to try again.",
       );
     },
   };

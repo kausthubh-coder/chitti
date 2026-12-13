@@ -1,11 +1,12 @@
 ---- MODULE ApprovalExecution ----
 EXTENDS Naturals
 
-VARIABLES decision, expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches
+VARIABLES decision, expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, access, leaked
 
-vars == <<decision, expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches>>
+vars == <<decision, expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, access, leaked>>
 
 Init ==
+  /\ access = TRUE /\ leaked = FALSE
   /\ decision = "open" /\ expired = FALSE
   /\ receipt = "none" /\ live = FALSE /\ runs = 0
   /\ matching = TRUE /\ fresh = TRUE /\ reply = "none"
@@ -14,38 +15,44 @@ Init ==
 Decide ==
   /\ decision = "open" /\ ~expired
   /\ decision' \in {"approve", "decline"}
-  /\ UNCHANGED <<expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches>>
+  /\ UNCHANGED <<expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, access, leaked>>
 
 Expire ==
   /\ ~expired /\ expired' = TRUE
-  /\ UNCHANGED <<decision, receipt, live, runs, matching, fresh, reply, channel, leaseMatches>>
+  /\ UNCHANGED <<decision, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, access, leaked>>
+
+Revoke ==
+  /\ channel = "account" /\ access /\ access' = FALSE
+  /\ UNCHANGED <<decision, expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, leaked>>
 
 Dispatch(payload, owner) ==
+  /\ access
   /\ decision = "approve" /\ ~expired /\ receipt = "none"
   /\ payload = "shown"
   /\ (channel = "account" \/ owner = "bot")
   /\ receipt' = "started" /\ live' = TRUE /\ runs' = runs + 1
   /\ matching' = (payload = "shown") /\ fresh' = ~expired
   /\ leaseMatches' = (owner = "bot")
-  /\ UNCHANGED <<decision, expired, reply, channel>>
+  /\ UNCHANGED <<decision, expired, reply, channel, access, leaked>>
 
 SaveReceipt ==
   /\ live /\ receipt = "started"
   /\ receipt' \in {"succeeded", "failed"}
   /\ live' = FALSE
-  /\ UNCHANGED <<decision, expired, runs, matching, fresh, reply, channel, leaseMatches>>
+  /\ UNCHANGED <<decision, expired, runs, matching, fresh, reply, channel, leaseMatches, access, leaked>>
 
 Retry ==
   /\ receipt \in {"succeeded", "failed"}
-  /\ reply' = IF channel = "screen" THEN "used" ELSE receipt
-  /\ UNCHANGED <<decision, expired, receipt, live, runs, matching, fresh, channel, leaseMatches>>
+  /\ reply' = IF channel = "screen" THEN "used" ELSE IF access THEN receipt ELSE "none"
+  /\ leaked' = (leaked \/ (~access /\ reply' # "none"))
+  /\ UNCHANGED <<decision, expired, receipt, live, runs, matching, fresh, channel, leaseMatches, access>>
 
 Restart ==
   /\ live /\ live' = FALSE
-  /\ UNCHANGED <<decision, expired, receipt, runs, matching, fresh, reply, channel, leaseMatches>>
+  /\ UNCHANGED <<decision, expired, receipt, runs, matching, fresh, reply, channel, leaseMatches, access, leaked>>
 
 Next ==
-  \/ Decide \/ Expire \/ (\E payload \in {"shown", "changed"}, owner \in {"bot", "other"} : Dispatch(payload, owner))
+  \/ Decide \/ Expire \/ Revoke \/ (\E payload \in {"shown", "changed"}, owner \in {"bot", "other"} : Dispatch(payload, owner))
   \/ SaveReceipt
   \/ Retry
   \/ Restart
@@ -53,6 +60,7 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
+RevokedRetryWithholdsReceipt == ~leaked
 OnlyApprovedPayloadRuns == runs > 0 => (decision = "approve" /\ matching)
 NoExpiredActionRuns == runs > 0 => fresh
 AtMostOneDispatch == runs <= 1

@@ -60,7 +60,7 @@ function isCard(value: string) {
   return sum % 10 === 0;
 }
 
-function stripSecrets(value: string) {
+export function stripSecrets(value: string) {
   return value
     .replace(
       /(\b(?:pass(?:word|phrase)|api[-_ ]?key|access[-_ ]?token|secret)\b[ \t]*[:=][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi,

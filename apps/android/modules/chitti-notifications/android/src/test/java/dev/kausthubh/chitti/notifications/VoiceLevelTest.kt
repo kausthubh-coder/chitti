@@ -46,3 +46,31 @@ class VoiceLevelTest {
     assertEquals(0, buffer.position())
   }
 }
+
+class VoiceMeterTest {
+  @Test
+  fun resumingAfterAStallDropsThePreviousPeak() {
+    val meter = VoiceMeter()
+    meter.update(0, you = 0.0)
+    meter.update(20, bot = 1.0)
+    assertEquals(VoiceMeter.Sample(0.0, 0.0, true), meter.update(800, you = 0.0))
+  }
+
+  @Test
+  fun stoppedPlaybackDoesNotLatchWhileTheMicrophoneKeepsReportingSilence() {
+    val meter = VoiceMeter()
+    assertEquals(VoiceMeter.Sample(0.0, 0.6, false), meter.update(0, bot = 0.6))
+    assertEquals(VoiceMeter.Sample(0.0, 0.0, true), meter.update(40, you = 0.0))
+    assertEquals(VoiceMeter.Sample(0.0, 0.2, false), meter.update(250, bot = 0.2))
+  }
+
+  @Test
+  fun shortSyllablesBetweenFramesSurviveOnBothChannels() {
+    val meter = VoiceMeter()
+    meter.update(0, you = 0.0)
+    assertEquals(null, meter.update(10, you = 0.9))
+    assertEquals(null, meter.update(20, bot = 0.4))
+    assertEquals(null, meter.update(30, you = 0.1))
+    assertEquals(VoiceMeter.Sample(0.9, 0.4, true), meter.update(40, bot = 0.0))
+  }
+}

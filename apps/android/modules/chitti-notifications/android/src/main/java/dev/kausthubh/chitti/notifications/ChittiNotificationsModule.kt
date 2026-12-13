@@ -151,7 +151,9 @@ class ChittiNotificationsModule : Module() {
       WebSocketModule.setCustomClientBuilder { builder -> builder.followRedirects(false).followSslRedirects(false) }
       ChittiDevice.onRemoved = { server -> sendEvent("onDeviceRemoved", mapOf("server" to server)) }
       ChittiCalls.listener = { state -> sendEvent("onCallState", state.toMap()) }
-      ChittiCalls.levelListener = { you, bot -> sendEvent("onVoiceLevel", mapOf("you" to you, "bot" to bot)) }
+      ChittiCalls.levelListener = { level ->
+        sendEvent("onVoiceLevel", mapOf("you" to level.you, "bot" to level.bot, "mic" to level.mic))
+      }
       ChittiUpdater.progressListener = { received, total ->
         sendEvent("onUpdateProgress", mapOf("received" to received.toDouble(), "total" to total.toDouble()))
       }

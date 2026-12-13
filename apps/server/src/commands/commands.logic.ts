@@ -1,4 +1,5 @@
 import { groupAnswerTargets, mayAnswerGroupFrom } from "@chitti/core/approvalGroup.logic";
+import { memoryGuard } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { asksForTypedAnswer } from "@chitti/core/cards.logic";
 import { isTalk, myReaction, needsHim, quoteOf } from "@chitti/core/chat.logic";
@@ -46,8 +47,13 @@ export function decide(
 ): EventBody[] {
   const bot = (id: string) => {
     const s = state.bots[id];
-    if (!s) throw new Rejected(`There's no bot named ${id}.`);
+    if (!Object.hasOwn(state.bots, id) || !s) throw new Rejected(`There's no bot named ${id}.`);
     return s;
+  };
+  const checkSources = (botId: string, sources: string[]) => {
+    if (sources.includes(botId)) throw new Rejected("A bot already reads its own facts.");
+    if (new Set(sources).size !== sources.length) throw new Rejected("Choose each memory source only once.");
+    for (const source of sources) bot(source);
   };
   switch (command.type) {
     case "assist.context":
@@ -56,7 +62,7 @@ export function decide(
       if (command.id === TEAM) throw new Rejected("That name is reserved for Everyone memory.");
       oneCto(state, command.id, command.apps);
       if (state.bots[command.id]) throw new Rejected(`There's already a bot named ${command.id}.`);
-      for (const source of command.memoryFrom ?? []) bot(source);
+      checkSources(command.id, command.memoryFrom ?? []);
       const count = Object.keys(state.bots).length;
       const colors = BotColor.options;
       const used = new Set(Object.values(state.bots).map((b) => b.bot.color));
@@ -81,6 +87,15 @@ export function decide(
     }
     case "bot.update": {
       bot(command.botId);
+      if (command.patch.memoryFrom) {
+        checkSources(command.botId, command.patch.memoryFrom);
+        if (
+          command.memoryGuard &&
+          JSON.stringify(command.memoryGuard) !==
+            JSON.stringify(memoryGuard(state, command.botId, command.patch.memoryFrom))
+        )
+          throw new Rejected("The bots or memory sources changed. Review the sources and try again.");
+      }
       if (command.patch.apps) oneCto(state, command.botId, command.patch.apps);
       const name = command.patch.name?.trim();
       if (name === undefined) return [{ type: "bot.updated", botId: command.botId, patch: command.patch }];

@@ -31,6 +31,7 @@ import {
   limitEndsAt,
   OUTAGE_ERROR,
   selectCrew,
+  selectWorker,
   type UnavailableUntil,
 } from "./crew.logic.ts";
 import { botFolder, ensureBotFolder, installedSkillInvocation } from "./folders.ts";
@@ -47,15 +48,16 @@ import {
 import {
   freeWorker,
   MAIN_WORKER,
-  MAX_WORKERS,
   WORKER_HARNESS,
   type WorkerKind,
+  type WorkType,
   workerKind,
   workerLabel,
   workerTag,
 } from "./workers.logic.ts";
 
 export type RunnerDeps = {
+  manager?: "opus" | "astra";
   log: EventLog;
   leases: Leases;
   harnesses: Partial<Record<HarnessName, Harness>>;
@@ -135,7 +137,14 @@ export type SignalTurn = {
 
 export type Message = string | SignalTurn;
 
-export type WorkRequest = { task: string; label?: string; worker?: string; model?: WorkerKind };
+export type WorkRequest = {
+  task: string;
+  label?: string;
+  worker?: string;
+  model?: WorkerKind;
+  workType?: WorkType;
+  independent?: boolean;
+};
 
 type Context = { usedTokens: number; windowTokens: number | null };
 
@@ -203,7 +212,7 @@ export function createRunner(deps: RunnerDeps) {
     limits[harness] = saved.limits;
     if (saved.until !== null) unavailableUntil[harness] = saved.until;
   }
-  const crew = (now = Date.now()) => selectCrew(limits, unavailableUntil, available, now);
+  const crew = (now = Date.now()) => selectCrew(limits, unavailableUntil, available, now, deps.manager);
   const paused = new Map<string, Pause>();
   const sideThreads = new Map<string, Map<string, string>>();
   const holdTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -878,6 +887,7 @@ export function createRunner(deps: RunnerDeps) {
     };
     b.manager = manager;
     let accepted = false;
+    let startedWork = false;
     let answerAccepted = false;
     const acceptAnswer = () => {
       if (!answerId || answerAccepted || closed) return;
@@ -906,7 +916,7 @@ export function createRunner(deps: RunnerDeps) {
           (retrying
             ? "\nThe previous attempt may have started this request. Check chat_history and the current state before continuing. Do not repeat actions that already succeeded."
             : ""),
-        ...(harness === "codex" ? { model: "gpt-6-astra" } : {}),
+        ...(harness === "codex" ? { model: "gpt-6-astra" } : session ? { profileHandoff: () => handoff(earlier) } : {}),
         images,
         ...(answerId ? { answerId } : {}),
         tools: deps.tools(botId, "manager"),
@@ -915,6 +925,11 @@ export function createRunner(deps: RunnerDeps) {
       },
       (event) => {
         accepted = true;
+        if (
+          event.type === "accepted" ||
+          (!answerId && (event.type === "text" || event.type === "step" || event.type === "context"))
+        )
+          startedWork = true;
         switch (event.type) {
           case "accepted":
             acceptAnswer();
@@ -1044,17 +1059,17 @@ export function createRunner(deps: RunnerDeps) {
     };
     const limited =
       Boolean(result.error && LIMIT_ERROR.test(result.error)) || limitEndsAt(limits[harness], Date.now()) !== null;
-    if (!limited && !answerAccepted && !fresh && session && lostSession(result.error)) {
+    if (!limited && !startedWork && !fresh && session && lostSession(result.error)) {
       deps.report?.(`${botId}: ${harness} session ${session} is gone (${result.error}); starting a new one`);
       return retry(true, retrying);
     }
     const temporary = Boolean(result.error && OUTAGE_ERROR.test(result.error));
-    const canSwitchFromClaude = harness === "claude" && selected.workers.includes("sol");
-    if (limited || temporary || canSwitchFromClaude) {
+    const canSwitch = selected.workers.includes(harness === "claude" ? "sol" : "opus");
+    if (limited || temporary || (!startedWork && canSwitch)) {
       if (limited) markLimited(harness);
       else setUnavailableUntil(harness, Date.now() + BLOCKED_RETRY_MS);
       deps.report?.(`${botId}: ${harness} manager unavailable (${result.error ?? "unknown error"})`);
-      if (!answerAccepted) {
+      if (!startedWork) {
         if (pendingAnswer) {
           const waiting = queued(botId).filter((entry) => entry.answerId !== answerId);
           setQueue(botId, [{ ...pendingAnswer, resume: true }, ...waiting]);
@@ -1149,7 +1164,10 @@ export function createRunner(deps: RunnerDeps) {
   }
 
   function threadOf(botId: string, name: string): string | null {
-    if (name === MAIN_WORKER) return log.state().bots[botId]?.sessions.codex?.session ?? null;
+    if (name === MAIN_WORKER) {
+      const current = log.state().bots[botId]?.sessions.codex;
+      return current?.voice ? null : (current?.session ?? null);
+    }
     return sideThreads.get(botId)?.get(name) ?? null;
   }
 
@@ -1167,29 +1185,38 @@ export function createRunner(deps: RunnerDeps) {
       running.trail.add({ kind: "think", title: `Passed on: ${clip(task)}` });
       return `Passed to ${workerLabel(named)} while it works. Its report still comes to you when it's done.`;
     }
-    const requested = named ? workerKind(named) : (request.model ?? "sol");
-    if (!requested)
-      return `There's no worker named "${named}". Workers are sol, sol-2, sol-3, opus, opus-2 and opus-3.`;
+    const requested = named ? workerKind(named) : request.model;
+    if (requested === null) return `There's no worker named "${named}". Use the name returned by work.`;
     if (request.model && request.model !== requested)
-      return `${named} is a ${requested} worker; leave out model, or leave out worker to start a new ${request.model} one.`;
+      return `${named} is a ${requested} worker. Leave out model to follow up with it.`;
     const selected = crew();
-    const kind = selected.workers.includes(requested) ? requested : selected.workers[0];
+    const kind = selectWorker(selected.workers, requested, request.workType, limits, Date.now());
     if (!kind) return unavailable(selected.retryAt);
+    if (named && kind !== requested)
+      return `${workerLabel(named)} is unavailable. To change workers, give the full remaining brief without a worker name.`;
     const busyNames = [...(b0?.workers.keys() ?? [])];
-    const name = (kind === requested && named) || freeWorker(kind, busyNames);
-    if (!name || busyNames.length >= MAX_WORKERS) {
+    const name = freeWorker(kind, busyNames, request.independent, named);
+    if (!name) {
       const list = busyNames.map((n) => `${n} (${clip(b0!.workers.get(n)!.task, 60)})`).join(", ");
-      return `You already have ${MAX_WORKERS} workers running: ${list}. Wait for a report, pass an update to one with worker, or stop one with stop_work.`;
+      return `You already have ${busyNames.length} workers running: ${list}. If this is independent, retry with independent=true. Otherwise steer a worker or wait for its report.`;
     }
     const b = b0 ?? enter(botId, selected.manager === "astra" ? "codex" : "claude", CHAT_ORIGIN);
-    startWorker(botId, b, name, kind, task, request.label);
+    startWorker(botId, b, name, kind, task, Boolean(named), request.label);
     const others = busyNames.length
       ? ` ${busyNames.length === 1 ? `${workerLabel(busyNames[0]!)} is` : `${busyNames.map(workerLabel).join(" and ")} are`} still working too.`
       : "";
     return `${workerLabel(name)} is on it. Its report comes back to you as a message starting with ${workerTag(name)}; to pass it an update, call work with worker "${name}".${others} If the wait will be noticeable, tell Kausthubh it's underway in a few words; then end your turn without waiting.`;
   }
 
-  function startWorker(botId: string, b: Busy, name: string, kind: WorkerKind, task: string, label?: string) {
+  function startWorker(
+    botId: string,
+    b: Busy,
+    name: string,
+    kind: WorkerKind,
+    task: string,
+    followUp: boolean,
+    label?: string,
+  ) {
     const routineRunIds = [...(b.manager?.routineRunIds ?? [])];
     const id = deps.newId();
     const worker: Worker = {
@@ -1213,7 +1240,7 @@ export function createRunner(deps: RunnerDeps) {
       worker: name,
       harness: WORKER_HARNESS[kind],
     });
-    runWorker(botId, b, worker)
+    runWorker(botId, b, worker, followUp)
       .catch((error) => {
         deps.report?.(`${workerLabel(name)} for ${botId} crashed: ${error instanceof Error ? error.stack : error}`);
         return {
@@ -1317,7 +1344,7 @@ export function createRunner(deps: RunnerDeps) {
     sideThreads.set(botId, threads);
   }
 
-  async function runWorker(botId: string, b: Busy, worker: Worker): Promise<WorkerDone | null> {
+  async function runWorker(botId: string, b: Busy, worker: Worker, followUp: boolean): Promise<WorkerDone | null> {
     const s = log.state().bots[botId];
     if (!s) return null;
     const harness = WORKER_HARNESS[worker.kind];
@@ -1332,6 +1359,8 @@ export function createRunner(deps: RunnerDeps) {
     const result: TurnResult = await harnesses[harness]!.run(
       {
         session: worker.session,
+        ...(worker.kind === "opus" && !followUp ? { profileHandoff: () => "" } : {}),
+        ...(worker.kind === "astra" ? { model: "gpt-6-astra" } : {}),
         cwd,
         instructions,
         text: worker.task + note,
@@ -1478,17 +1507,14 @@ export function createRunner(deps: RunnerDeps) {
     }, 0);
   }
 
-  async function workerThread(botId: string): Promise<VoiceThread> {
+  function voiceThread(botId: string): VoiceThread {
     const s = log.state().bots[botId];
     if (!s) throw new Error(`There's no bot named ${botId}.`);
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
-    const browser = deps.browser ? await deps.browser(botId).catch(() => null) : null;
     return {
-      session: s.sessions.codex?.session ?? null,
+      session: null,
       cwd,
-      instructions: workerInstructions(s.bot, cwd) + memoryBlock(log.state(), botId),
-      tools: deps.tools(botId, "worker"),
-      browser,
+      instructions: `You relay Kausthubh's live voice requests to the manager of the Chitti bot "${botId}". For each <realtime_delegation>, call coordinate once with a self-contained assignment, including project, constraints and any changes to ongoing work. Pass through requests to stop or redirect. Never perform the assignment yourself. Return only a brief receipt to the voice coordinator. Leave spoken acknowledgement to the coordinator. Never repeat an earlier answer. Only the manager can confirm progress, permissions or success. Never claim work started or finished based solely on receipt.`,
     };
   }
 
@@ -1500,12 +1526,18 @@ export function createRunner(deps: RunnerDeps) {
     },
     work,
     stopWork,
-    workerThread,
+    voiceThread,
+    engineeringModel: () => selectWorker(crew().workers, undefined, "engineering", limits, Date.now()),
     trail: (botId: string) => stepTrail(botId, "worker"),
     pauseForHuman(botId: string, resource = DESKTOP) {
       waitForMac(botId, "you", resource, busy.has(botId) && !log.state().bots[botId]?.turn?.stopped);
       deps.leases.releaseAll(botId);
       abortAll(botId);
+    },
+    forget(botId: string) {
+      astraSessions.delete(botId);
+      sideThreads.delete(botId);
+      this.pause(botId);
     },
     pause(botId: string) {
       abortAll(botId);
