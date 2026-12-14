@@ -86,8 +86,9 @@ class ChittiCallService : Service() {
     val listener = AudioManager.OnAudioFocusChangeListener { change ->
       when (change) {
         AudioManager.AUDIOFOCUS_LOSS -> ChittiCalls.fail(applicationContext, mine, "Another app took over call audio.")
-        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> ChittiCalls.interrupt(mine, true)
-        AudioManager.AUDIOFOCUS_GAIN -> ChittiCalls.interrupt(mine, false)
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> ChittiCalls.interrupt(applicationContext, mine, true)
+        AudioManager.AUDIOFOCUS_GAIN -> ChittiCalls.interrupt(applicationContext, mine, false)
       }
     }
     val gain = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
@@ -98,6 +99,7 @@ class ChittiCallService : Service() {
         .build()
       val request = AudioFocusRequest.Builder(gain)
         .setAudioAttributes(attributes)
+        .setWillPauseWhenDucked(true)
         .setOnAudioFocusChangeListener(listener)
         .build()
       abandonFocus = { audio.abandonAudioFocusRequest(request) }
