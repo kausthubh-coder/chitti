@@ -9,6 +9,8 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
@@ -22,6 +24,7 @@ class ChittiCallService : Service() {
   }
 
   private var owner = -1
+  private var audioThread: HandlerThread? = null
   private var cpu: PowerManager.WakeLock? = null
   private var abandonFocus: (() -> Unit)? = null
 
@@ -39,8 +42,14 @@ class ChittiCallService : Service() {
       promote(mine, requireNotNull(intent?.getStringExtra("bot_id")))
       cpu = getSystemService(PowerManager::class.java)!!.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Chitti:call")
       cpu!!.acquire()
-      takeFocus(mine)
-      ChittiCalls.serviceReady(applicationContext, mine)
+      val callbacks = if (Build.VERSION.SDK_INT >= 26) {
+        val thread = HandlerThread("ChittiCallAudio")
+        audioThread = thread
+        thread.start()
+        Handler(thread.looper)
+      } else Handler(mainLooper)
+      takeFocus(mine, callbacks)
+      ChittiCalls.serviceReady(applicationContext, mine, callbacks)
     } catch (error: Exception) {
       ChittiCalls.fail(applicationContext, mine, error.message ?: "Can't start call audio.")
       stopSelf(startId)
@@ -81,7 +90,7 @@ class ChittiCallService : Service() {
   }
 
   @Suppress("DEPRECATION")
-  private fun takeFocus(mine: Int) {
+  private fun takeFocus(mine: Int, callbacks: Handler) {
     val audio = getSystemService(AudioManager::class.java)!!
     val listener = AudioManager.OnAudioFocusChangeListener { change ->
       when (change) {
@@ -100,7 +109,7 @@ class ChittiCallService : Service() {
       val request = AudioFocusRequest.Builder(gain)
         .setAudioAttributes(attributes)
         .setWillPauseWhenDucked(true)
-        .setOnAudioFocusChangeListener(listener)
+        .setOnAudioFocusChangeListener(listener, callbacks)
         .build()
       abandonFocus = { audio.abandonAudioFocusRequest(request) }
       audio.requestAudioFocus(request)
@@ -116,6 +125,8 @@ class ChittiCallService : Service() {
     cpu = null
     abandonFocus?.invoke()
     abandonFocus = null
+    audioThread?.quitSafely()
+    audioThread = null
   }
 
   override fun onDestroy() {

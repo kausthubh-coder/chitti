@@ -111,7 +111,7 @@ object ChittiCalls {
   }
 
   private fun set(next: State) {
-    if (!assistantCall) ChittiTones.changed(state.phase, next.phase)
+    if (!assistantCall && !interrupted) ChittiTones.changed(state.phase, next.phase)
     if (next.phase == "idle" || next.phase == "error") assistantCall = false
     if (next.phase != state.phase) Log.i(TAG, "call ${next.callId ?: "-"} with ${next.botId ?: "-"}: ${state.phase} -> ${next.phase}${next.error?.let { " ($it)" } ?: ""}")
     state = next
@@ -262,7 +262,7 @@ object ChittiCalls {
     val mine = generation
     set(IDLE.copy(phase = "connecting", botId = botId, callId = callId, assistant = assistant != null))
     if (assistant != null) {
-      openPeer(context, mine, botId, callId, assistant)
+      openPeer(context, mine, botId, callId, assistant, main)
       return
     }
     prewarm(context)
@@ -281,17 +281,21 @@ object ChittiCalls {
   internal fun awaitingService(mine: Int) = mine == generation && waitingForService
 
   @Synchronized
-  internal fun serviceReady(context: Context, mine: Int) {
+  internal fun serviceReady(context: Context, mine: Int, callbacks: Handler) {
     if (!awaitingService(mine)) return
     waitingForService = false
-    openPeer(context, mine, state.botId!!, state.callId, null)
+    openPeer(context, mine, state.botId!!, state.callId, null, callbacks)
   }
 
   @Synchronized
   internal fun interrupt(context: Context, mine: Int, paused: Boolean) {
     if (mine != generation || paused == interrupted) return
     silenceAudio(paused)
-    if (!paused) requestOpener(context, mine)
+    if (paused) ChittiTones.stop()
+    else if (!told) {
+      ChittiTones.changed("idle", state.phase)
+      requestOpener(context, mine)
+    }
   }
 
   private fun silenceAudio(paused: Boolean) {
@@ -305,7 +309,14 @@ object ChittiCalls {
     timeout = Runnable { fail(context, mine, "The call didn't connect.") }.also { main.postDelayed(it, ms) }
   }
 
-  private fun openPeer(context: Context, mine: Int, botId: String, callId: String?, assistant: JSONObject?) {
+  private fun openPeer(
+    context: Context,
+    mine: Int,
+    botId: String,
+    callId: String?,
+    assistant: JSONObject?,
+    callbacks: Handler,
+  ) {
     val peerConnected = connected
     worker.execute {
       if (mine != generation) return@execute
@@ -346,8 +357,7 @@ object ChittiCalls {
           override fun onConnectionChange(s: PeerConnection.PeerConnectionState?) {
             peerConnected.set(s == PeerConnection.PeerConnectionState.CONNECTED)
             Log.i(TAG, "peer $s (generation $mine, now $generation)")
-            if (s == PeerConnection.PeerConnectionState.CONNECTED) requestOpener(context, mine)
-            main.post { connectionChanged(context, mine, s) }
+            callbacks.post { connectionChanged(context, mine, s) }
           }
         }) ?: throw IllegalStateException("couldn't open a call")
         peer = pc
@@ -397,6 +407,7 @@ object ChittiCalls {
   }
 
   private fun requestOpener(context: Context, mine: Int) {
+    if (state.phase != "live" || interrupted || told) return
     Thread {
       val id = synchronized(this) {
         if (mine != generation || !connected.get() || interrupted || told) return@Thread
@@ -417,6 +428,7 @@ object ChittiCalls {
         timeout = null
         timing("session ready")
         set(state.copy(phase = "live"))
+        requestOpener(context, mine)
       }
       PeerConnection.PeerConnectionState.DISCONNECTED -> {
         if (state.assistant) set(state.copy(phase = "connecting"))

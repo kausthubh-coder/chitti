@@ -18,6 +18,10 @@ object ChittiTones {
     }
   }
 
+  fun stop() {
+    tones?.stopTone()
+  }
+
   fun changed(from: String, to: String) {
     if (from == to) return
     val tg = generator() ?: return
