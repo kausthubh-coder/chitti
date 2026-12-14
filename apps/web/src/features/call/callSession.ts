@@ -21,6 +21,7 @@ let mic: MediaStream | null = null;
 let audio: HTMLAudioElement | null = null;
 let meter: { ctx: AudioContext; analyser: AnalyserNode; data: Uint8Array<ArrayBuffer> } | null = null;
 let told = false;
+let answered = false;
 let generation = 0;
 let restoreAudio: (() => void) | null = null;
 
@@ -96,6 +97,7 @@ function cleanup() {
   meter?.ctx.close().catch(() => {});
   meter = null;
   told = false;
+  answered = false;
   document.removeEventListener("visibilitychange", resumeAudio);
   try {
     restoreAudio?.();
@@ -167,22 +169,22 @@ async function connect(botId: string, callId: string | null, post: (sdp: string)
     const reply = await post(peer.localDescription?.sdp ?? "");
     if (!reply.ok) throw new Error(reply.error);
     if (pc !== peer) {
-      if (!callId) client.send({ type: "call.end", botId, callId: reply.callId }).catch(() => {});
+      client.send({ type: "call.end", botId, callId: reply.callId }).catch(() => {});
       return;
     }
+    answered = true;
     set({ callId: reply.callId });
     await peer.setRemoteDescription({ type: "answer", sdp: reply.sdp });
   } catch (error) {
     if (generation !== mine) return;
-    const callIdNow = session.callId;
-    cleanup();
-    if (callIdNow) client.send({ type: "call.end", botId, callId: callIdNow }).catch(() => {});
+    hangUp();
     set({ ...IDLE, phase: "error", botId, error: friendly(error) });
   }
 }
 
 function hangUp() {
-  const { botId, callId } = session;
+  const botId = session.botId;
+  const callId = answered ? session.callId : null;
   cleanup();
   if (botId && callId) client.send({ type: "call.end", botId, callId }).catch(() => {});
 }

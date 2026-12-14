@@ -72,10 +72,11 @@ object ChittiCalls {
   private var told = false
   private val main by lazy { Handler(Looper.getMainLooper()) }
   private var waitingForService = false
-  private var sentOffer = false
+  private var answered = false
   private var timeout: Runnable? = null
-  @Volatile private var interrupted = false
-  private var playoutPaused = false
+  private var interrupted = false
+  private var connected = false
+  private var audioDevice: JavaAudioDeviceModule? = null
   @Volatile private var generation = 0
   private val audioLock = Any()
   @Volatile private var following: AudioDeviceCallback? = null
@@ -135,11 +136,10 @@ object ChittiCalls {
   @Synchronized
   fun end(context: Context, owner: Int? = null) {
     if (owner != null && generation != owner) return
-    val current = state
+    val botId = state.botId
+    val callId = state.callId.takeIf { answered }
     teardown(context.applicationContext)
     set(IDLE)
-    val botId = current.botId
-    val callId = current.callId
     if (botId != null && callId != null) notifyEnded(context.applicationContext, botId, callId)
   }
 
@@ -245,6 +245,7 @@ object ChittiCalls {
       })
       .createAudioDeviceModule()
     val made = PeerConnectionFactory.builder().setAudioDeviceModule(adm).createPeerConnectionFactory()
+    synchronized(this) { audioDevice = adm }
     factory = made
     return made
   }
@@ -286,14 +287,14 @@ object ChittiCalls {
   @Synchronized
   internal fun interrupt(context: Context, mine: Int, paused: Boolean) {
     if (mine != generation || paused == interrupted) return
+    silenceAudio(paused)
+    if (!paused) requestOpener(context, mine)
+  }
+
+  private fun silenceAudio(paused: Boolean) {
     interrupted = paused
-    worker.execute {
-      if (mine != generation) return@execute
-      playoutPaused = paused
-      peer?.setAudioRecording(!paused)
-      peer?.setAudioPlayout(!paused)
-      if (!paused) requestOpener(context, mine)
-    }
+    audioDevice?.setMicrophoneMute(paused)
+    audioDevice?.setSpeakerMute(paused)
   }
 
   private fun deadline(context: Context, mine: Int, ms: Long) {
@@ -353,10 +354,7 @@ object ChittiCalls {
         val offer = await<SessionDescription> { obs -> pc.createOffer(obs, MediaConstraints()) }
         await<Unit> { obs -> pc.setLocalDescription(obs, offer) }
         val sdp = pc.localDescription?.description ?: offer.description
-        synchronized(this) {
-          if (mine != generation) return@execute
-          sentOffer = true
-        }
+        if (mine != generation) return@execute
         timing("offer sent")
         val reply = if (callId == null) {
           post(context, "/api/calls", JSONObject().put("botId", botId).put("sdp", sdp).apply {
@@ -371,21 +369,19 @@ object ChittiCalls {
         val started = reply.getString("callId")
         synchronized(this) {
           if (mine != generation) {
-            if (callId == null) notifyEnded(context, botId, started)
+            notifyEnded(context, botId, started)
             return@execute
           }
+          answered = true
           set(state.copy(callId = started))
         }
         track.setEnabled(!state.muted)
-        if (interrupted) {
-          playoutPaused = true
-          pc.setAudioRecording(false)
-          pc.setAudioPlayout(false)
-        }
         await<Unit> { obs ->
           synchronized(this) {
-            if (mine == generation) pc.setRemoteDescription(obs, SessionDescription(SessionDescription.Type.ANSWER, reply.getString("sdp")))
-            else obs.onSetFailure("Call ended")
+            if (mine == generation) {
+              silenceAudio(interrupted)
+              pc.setRemoteDescription(obs, SessionDescription(SessionDescription.Type.ANSWER, reply.getString("sdp")))
+            } else obs.onSetFailure("Call ended")
           }
         }
       } catch (error: Exception) {
@@ -395,28 +391,29 @@ object ChittiCalls {
   }
 
   private fun requestOpener(context: Context, mine: Int) {
-    if (mine != generation || playoutPaused || peer?.connectionState() != PeerConnection.PeerConnectionState.CONNECTED) return
-    val id = synchronized(this) {
-      if (mine != generation || interrupted || told) return
-      val id = state.callId ?: return
-      told = true
-      id
-    }
+    if (!connected || interrupted || told) return
     Thread {
-      if (mine == generation) post(context, "/api/calls/$id/connected", JSONObject())
+      val id = synchronized(this) {
+        if (mine != generation || !connected || interrupted || told) return@Thread
+        val id = state.callId ?: return@Thread
+        told = true
+        id
+      }
+      post(context, "/api/calls/$id/connected", JSONObject())
     }.start()
   }
 
   @Synchronized
   private fun connectionChanged(context: Context, mine: Int, status: PeerConnection.PeerConnectionState?) {
     if (mine != generation) return
+    connected = status == PeerConnection.PeerConnectionState.CONNECTED
     when (status) {
       PeerConnection.PeerConnectionState.CONNECTED -> {
         timeout?.let { main.removeCallbacks(it) }
         timeout = null
         timing("session ready")
         set(state.copy(phase = "live"))
-        worker.execute { requestOpener(context, mine) }
+        requestOpener(context, mine)
       }
       PeerConnection.PeerConnectionState.DISCONNECTED -> {
         if (state.assistant) set(state.copy(phase = "connecting"))
@@ -432,7 +429,7 @@ object ChittiCalls {
   internal fun fail(context: Context, mine: Int, message: String) {
     if (mine != generation) return
     val current = state
-    val callId = current.callId.takeIf { sentOffer }
+    val callId = current.callId.takeIf { answered }
     teardown(context)
     set(IDLE.copy(phase = "error", botId = current.botId, error = message, assistant = current.assistant))
     val botId = current.botId
@@ -448,13 +445,13 @@ object ChittiCalls {
     timeout?.let { main.removeCallbacks(it) }
     timeout = null
     waitingForService = false
-    sentOffer = false
+    answered = false
+    connected = false
     interrupted = false
     told = false
     meter = VoiceMeter()
     worker.execute {
       audioOwner = -1
-      playoutPaused = false
       val pc = peer
       peer = null
       val track = mic
