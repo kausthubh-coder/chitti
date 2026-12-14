@@ -208,14 +208,15 @@ function Captions({ s, item }: { s: BotState; item: Call | null }) {
   const { c } = useTheme();
   const { captions } = useChitti();
   const scroll = useRef<ScrollView>(null);
+  const follow = () => requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }));
   const { earlier, now } = captionLines(item?.lines ?? [], item ? (captions[item.id] ?? {}) : {});
   return (
     <ScrollView
       style={{ flex: 1 }}
       contentContainerStyle={{ paddingHorizontal: 24, gap: 14, paddingBottom: 18 }}
       ref={scroll}
-      onLayout={() => scroll.current?.scrollToEnd({ animated: false })}
-      onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+      onLayout={follow}
+      onContentSizeChange={follow}
     >
       {[earlier, now].map((line, i) =>
         line ? (
