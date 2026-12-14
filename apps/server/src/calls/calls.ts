@@ -58,18 +58,12 @@ type Active = {
   caption: Partial<Record<CallSpeaker, string>>;
   updates: string[];
   lastUpdate?: string;
-  status?: { itemId: string; start: number; end: number };
+  workProgress?: "waiting" | "reported";
 };
 
 export type Calls = ReturnType<typeof createCalls>;
 
-const CALL_PROGRESS = [
-  "Checking the build.",
-  "The build is running.",
-  "The tests are running.",
-  "Checking the results.",
-  "Waiting for a reply.",
-];
+const WORK_STARTED = "Work has started.";
 
 function privateUpdate(text: string) {
   return (
@@ -135,9 +129,10 @@ export function createCalls(deps: CallsDeps) {
       return false;
     }
     a.managerHandlingWork = true;
+    if (!a.assistant) a.workProgress = "waiting";
     await deps.tellManager(
       a.botId,
-      `[Voice request] Kausthubh is on the line. Handle this as his request, including any change to ongoing work. Use the T3 plugin for coding projects when available. Keep approvals in place. Send short progress updates at milestones and the verified result in chat. The call relays your replies. For a matching milestone, one of these exact phrases in a separate message can reach him sooner. Use one only when accurate. ${CALL_PROGRESS.join(" ")} Continue after hangup.\n${task}`,
+      `[Voice request] Kausthubh is on the line. Handle this as his request, including any change to ongoing work. Use the T3 plugin for coding projects when available. Keep approvals in place. Send short progress updates at milestones and the verified result in chat. The call relays your replies. Continue after hangup.\n${task}`,
       a.origin,
     );
     return true;
@@ -437,25 +432,31 @@ export function createCalls(deps: CallsDeps) {
       return true;
     },
 
-    managerStatus(botId: string, itemId: string, blocks: readonly string[]) {
+    workerStarted(botId: string) {
       const a = liveManagerCall(botId);
-      if (!a || a.assistant || a.status?.itemId === itemId) return;
-      const block = blocks.at(-1);
-      const phrase = CALL_PROGRESS.find((entry) => entry === block?.trim());
-      if (!block || !phrase) return;
-      const text = blocks.join("\n\n");
-      if (privateUpdate(text)) return;
-      a.status = { itemId, start: text.length - block.length, end: text.length };
-      queueUpdate(a, phrase);
+      const turn = log.state().bots[botId]?.turn;
+      if (a?.workProgress !== "waiting" || !turn || turn.stopped) return;
+      a.workProgress = "reported";
+      queueUpdate(a, WORK_STARTED);
     },
 
-    managerUpdate(botId: string, itemId: string, text: string) {
+    turnEnded(botId: string) {
+      const a = byBot(botId);
+      if (a) a.workProgress = undefined;
+    },
+
+    managerUpdate(botId: string, text: string) {
       const a = liveManagerCall(botId);
       if (!a) return;
       let remaining = text;
-      if (a.status?.itemId === itemId) {
-        remaining = text.slice(0, a.status.start) + text.slice(a.status.end);
-        a.status = undefined;
+      if (a.workProgress === "reported") {
+        a.workProgress = undefined;
+        const blocks = text.split("\n\n");
+        const index = blocks.indexOf(WORK_STARTED);
+        if (index !== -1) {
+          blocks.splice(index, 1);
+          remaining = blocks.join("\n\n");
+        }
       }
       const update =
         privateUpdate(text) || (remaining !== text && privateUpdate(remaining))

@@ -281,7 +281,6 @@ export function createChitti(options: AppOptions) {
     compactAfterMs: options.compactAfterMs,
     holdReportsMs: options.holdReportsMs,
     answerRetryMs: options.answerRetryMs,
-    callStatus: (botId, itemId, blocks) => calls.managerStatus(botId, itemId, blocks),
     deliverOnCall: (botId, call, text) => calls.answerOnCall(botId, call, text),
   });
   const meetings = createMeetings({
@@ -552,10 +551,12 @@ export function createChitti(options: AppOptions) {
       if (bot) ensureBotFolder(options.home, bot, options.sharedSkills);
     }
     if (event.type === "item.added" && event.item.kind === "bot" && !event.item.spoken)
-      calls.managerUpdate(event.item.botId, event.item.id, event.item.text);
+      calls.managerUpdate(event.item.botId, event.item.text);
     if (event.type === "item.added" && event.item.kind === "card" && !event.item.answer) calls.cardShown(event.item);
+    if (event.type === "work.started") calls.workerStarted(event.botId);
     if (event.type === "turn.started") browsers.setBusy(event.botId, true);
     if (event.type === "turn.ended") {
+      calls.turnEnded(event.botId);
       browsers.setBusy(event.botId, false);
       closeWatchCards(log, event.botId, event.turnId);
     }

@@ -75,7 +75,6 @@ export type RunnerDeps = {
   compactAfterMs?: number;
   holdReportsMs?: number;
   answerRetryMs?: number;
-  callStatus?: (botId: string, itemId: string, blocks: readonly string[]) => void;
   deliverOnCall?: (botId: string, call: NonNullable<QueuedMessage["call"]>, text: string) => Promise<boolean>;
 };
 
@@ -897,7 +896,6 @@ export function createRunner(deps: RunnerDeps) {
     };
     const trail = stepTrail(botId, "manager", routineRunIds);
     const messageId = deps.newId();
-    const call = log.state().bots[botId]?.call;
     const said: string[] = [];
     const saying = (writing: string) => [...said, writing].filter((part) => part.trim()).join("\n\n");
     let context: Context | null = null;
@@ -968,13 +966,6 @@ export function createRunner(deps: RunnerDeps) {
             if (!isQuiet(text)) {
               show(botId, b);
               said.push(text);
-              if (
-                call?.status === "live" &&
-                log.state().bots[botId]?.call?.id === call.id &&
-                !closed &&
-                !manager.controller.signal.aborted
-              )
-                deps.callStatus?.(botId, messageId, said);
             }
             deps.live({ botId, itemId: messageId, text: said.length ? saying("") : null });
             return;
