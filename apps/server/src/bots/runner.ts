@@ -75,7 +75,7 @@ export type RunnerDeps = {
   compactAfterMs?: number;
   holdReportsMs?: number;
   answerRetryMs?: number;
-  callStatus?: (botId: string, itemId: string, text: string) => void;
+  callStatus?: (botId: string, itemId: string, blocks: readonly string[]) => void;
   deliverOnCall?: (botId: string, call: NonNullable<QueuedMessage["call"]>, text: string) => Promise<boolean>;
 };
 
@@ -969,13 +969,12 @@ export function createRunner(deps: RunnerDeps) {
               show(botId, b);
               said.push(text);
               if (
-                said.length === 1 &&
                 call?.status === "live" &&
                 log.state().bots[botId]?.call?.id === call.id &&
                 !closed &&
                 !manager.controller.signal.aborted
               )
-                deps.callStatus?.(botId, messageId, text);
+                deps.callStatus?.(botId, messageId, said);
             }
             deps.live({ botId, itemId: messageId, text: said.length ? saying("") : null });
             return;

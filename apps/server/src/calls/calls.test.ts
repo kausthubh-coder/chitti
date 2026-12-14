@@ -738,3 +738,64 @@ test("a private manager update split across blocks stays in chat", async () => {
   expect(voice!.notes).toHaveLength(1);
   expect(voice!.notes[0]).toEndWith('["A private update is in chat."]');
 });
+
+for (const speaking of [false, true]) {
+  test(`free-form text stays private when a later block labels it a passphrase (speaking=${speaking})`, async () => {
+    const { port, voice, harnesses, chitti } = boot();
+    const c = await withBot(port);
+    await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+    const session = chitti.log.state().bots.school!.sessions.codex!.session;
+    spyOn(harnesses.claude, "run").mockImplementationOnce(async (_, emit) => {
+      if (speaking) voice!.emit(session, { type: "caption", role: "you", text: "Also" });
+      emit({ type: "text", itemId: "a", text: "Lavender owls sail at dawn.", done: true });
+      emit({ type: "text", itemId: "b", text: "That is the passphrase.", done: true });
+      return { session: "manager", status: "completed", error: null };
+    });
+    voice!.emit(session, { type: "said", role: "you", text: "Start a task. Check the web build." });
+    await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot") && !s.bots.school!.turn);
+    if (speaking) {
+      expect(voice!.notes).toEqual([]);
+      voice!.emit(session, { type: "said", role: "you", text: "Thanks." });
+    }
+    expect(voice!.notes).toHaveLength(1);
+    expect(voice!.notes[0]).toEndWith('["A private update is in chat."]');
+  });
+}
+
+test("the first fixed progress phrase after a plan goes to voice early and only that block is omitted on save", async () => {
+  const { port, voice, harnesses, chitti } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  const plan = "I will check the logs.  Then I will build.";
+  const ready = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  spyOn(harnesses.claude, "run").mockImplementationOnce(async (_, emit) => {
+    emit({ type: "text", itemId: "a", text: plan, done: true });
+    emit({ type: "text", itemId: "b", text: "The build is running.", done: true });
+    emit({ type: "text", itemId: "c", text: "The tests are running.", done: true });
+    ready.resolve();
+    await finish.promise;
+    emit({ type: "text", itemId: "d", text: "The tests passed.", done: true });
+    return { session: "manager", status: "completed", error: null };
+  });
+  voice!.emit(session, { type: "said", role: "you", text: "Start a task. Check the web build." });
+  try {
+    await ready.promise;
+    expect(voice!.notes).toHaveLength(1);
+    expect(voice!.notes[0]).toEndWith('["The build is running."]');
+  } finally {
+    finish.resolve();
+  }
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot") && !s.bots.school!.turn);
+  expect(voice!.notes).toHaveLength(2);
+  expect(voice!.notes[1]).toEndWith(
+    '["I will check the logs. Then I will build. The tests are running. The tests passed."]',
+  );
+  expect(
+    c
+      .state()
+      .bots.school!.items.filter((i) => i.kind === "bot")
+      .map((i) => i.text),
+  ).toEqual([`${plan}\n\nThe build is running.\n\nThe tests are running.\n\nThe tests passed.`]);
+});

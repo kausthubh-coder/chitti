@@ -58,10 +58,26 @@ type Active = {
   caption: Partial<Record<CallSpeaker, string>>;
   updates: string[];
   lastUpdate?: string;
-  status?: { itemId: string; length: number };
+  status?: { itemId: string; start: number; end: number };
 };
 
 export type Calls = ReturnType<typeof createCalls>;
+
+const CALL_PROGRESS = [
+  "Checking the build.",
+  "The build is running.",
+  "The tests are running.",
+  "Checking the results.",
+  "Waiting for a reply.",
+];
+
+function privateUpdate(text: string) {
+  return (
+    looksSecret(text.replace(/\bT3 Code\b/gi, "T3")) ||
+    /private key|api[-_ ]?key/i.test(text) ||
+    stripSecrets(text) !== text
+  );
+}
 
 const NO_VOICE = "Calls need the real Codex harness on this Mac.";
 
@@ -121,7 +137,7 @@ export function createCalls(deps: CallsDeps) {
     a.managerHandlingWork = true;
     await deps.tellManager(
       a.botId,
-      `[Voice request] Kausthubh is on the line. Handle this as his request, including any change to ongoing work. Use the T3 plugin for coding projects when available. Keep approvals in place. Send short progress updates at milestones and the verified result in chat. The call relays your replies. Continue after hangup.\n${task}`,
+      `[Voice request] Kausthubh is on the line. Handle this as his request, including any change to ongoing work. Use the T3 plugin for coding projects when available. Keep approvals in place. Send short progress updates at milestones and the verified result in chat. The call relays your replies. For a matching milestone, one of these exact phrases in a separate message can reach him sooner. Use one only when accurate. ${CALL_PROGRESS.join(" ")} Continue after hangup.\n${task}`,
       a.origin,
     );
     return true;
@@ -144,6 +160,20 @@ export function createCalls(deps: CallsDeps) {
       });
     if (handoff) handoff.receipt = receipt;
     return receipt;
+  }
+
+  function liveManagerCall(botId: string) {
+    const a = byBot(botId);
+    const current = log.state().bots[botId]?.call;
+    return a?.session && deps.voice && current?.id === a.callId && current.status === "live" ? a : null;
+  }
+
+  function queueUpdate(a: Active, update: string) {
+    if (!update || update === a.lastUpdate) return;
+    a.lastUpdate = update;
+    a.updates.push(update);
+    if (a.updates.length > 3) a.updates.shift();
+    relayUpdates(a);
   }
 
   function relayUpdates(a: Active) {
@@ -407,33 +437,35 @@ export function createCalls(deps: CallsDeps) {
       return true;
     },
 
-    managerUpdate(botId: string, itemId: string, text: string, stage: "status" | "saved") {
-      const a = byBot(botId);
-      const current = log.state().bots[botId]?.call;
-      if (!a?.session || !deps.voice || current?.id !== a.callId || current.status !== "live") return;
-      const sensitive =
-        looksSecret(text.replace(/\bT3 Code\b/gi, "T3")) ||
-        /private key|api[-_ ]?key/i.test(text) ||
-        stripSecrets(text) !== text;
-      let update = sensitive
-        ? "A private update is in chat."
-        : text
-            .replace(/https?:\/\/\S+/g, "[link in chat]")
-            .replace(/\s+/g, " ")
-            .trim()
-            .slice(0, 1000);
-      if (stage === "status") {
-        if (a.assistant || sensitive || !/^[A-Za-z][A-Za-z ,’'-]{1,238}[.!]$/.test(text.trim())) return;
-        a.status = { itemId, length: update.length };
-      } else if (a.status?.itemId === itemId) {
-        if (!sensitive) update = update.slice(a.status.length).trim();
+    managerStatus(botId: string, itemId: string, blocks: readonly string[]) {
+      const a = liveManagerCall(botId);
+      if (!a || a.assistant || a.status?.itemId === itemId) return;
+      const block = blocks.at(-1);
+      const phrase = CALL_PROGRESS.find((entry) => entry === block?.trim());
+      if (!block || !phrase) return;
+      const text = blocks.join("\n\n");
+      if (privateUpdate(text)) return;
+      a.status = { itemId, start: text.length - block.length, end: text.length };
+      queueUpdate(a, phrase);
+    },
+
+    managerUpdate(botId: string, itemId: string, text: string) {
+      const a = liveManagerCall(botId);
+      if (!a) return;
+      let remaining = text;
+      if (a.status?.itemId === itemId) {
+        remaining = text.slice(0, a.status.start) + text.slice(a.status.end);
         a.status = undefined;
       }
-      if (!update || update === a.lastUpdate) return;
-      a.lastUpdate = update;
-      a.updates.push(update);
-      if (a.updates.length > 3) a.updates.shift();
-      relayUpdates(a);
+      const update =
+        privateUpdate(text) || (remaining !== text && privateUpdate(remaining))
+          ? "A private update is in chat."
+          : remaining
+              .replace(/https?:\/\/\S+/g, "[link in chat]")
+              .replace(/\s+/g, " ")
+              .trim()
+              .slice(0, 1000);
+      queueUpdate(a, update);
     },
 
     cardShown(card: ChatItemOf<"card">) {
