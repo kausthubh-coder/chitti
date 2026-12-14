@@ -94,7 +94,7 @@ class ChittiCallService : Service() {
     val audio = getSystemService(AudioManager::class.java)!!
     val listener = AudioManager.OnAudioFocusChangeListener { change ->
       when (change) {
-        AudioManager.AUDIOFOCUS_LOSS -> ChittiCalls.fail(applicationContext, mine, "Another app took over call audio.")
+        AudioManager.AUDIOFOCUS_LOSS -> ChittiCalls.fail(applicationContext, mine, "Another app took over call audio.", focusLost = true)
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> ChittiCalls.interrupt(applicationContext, mine, true, callbacks)
         AudioManager.AUDIOFOCUS_GAIN -> ChittiCalls.interrupt(applicationContext, mine, false, callbacks)
@@ -131,7 +131,7 @@ class ChittiCallService : Service() {
 
   override fun onDestroy() {
     release()
-    ChittiCalls.fail(applicationContext, owner, "Android stopped call audio.")
+    ChittiCalls.fail(applicationContext, owner, "Android stopped call audio.", focusLost = true)
     super.onDestroy()
   }
 }

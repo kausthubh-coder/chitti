@@ -111,7 +111,7 @@ object ChittiCalls {
   }
 
   private fun set(next: State) {
-    if (!assistantCall && !interrupted) ChittiTones.changed(state.phase, next.phase)
+    if (!assistantCall && !interrupted && next.phase == "live") ChittiTones.changed(state.phase, next.phase)
     if (next.phase == "idle" || next.phase == "error") assistantCall = false
     if (next.phase != state.phase) Log.i(TAG, "call ${next.callId ?: "-"} with ${next.botId ?: "-"}: ${state.phase} -> ${next.phase}${next.error?.let { " ($it)" } ?: ""}")
     state = next
@@ -284,6 +284,7 @@ object ChittiCalls {
   internal fun serviceReady(context: Context, mine: Int, callbacks: Handler) {
     if (!awaitingService(mine)) return
     waitingForService = false
+    if (!interrupted) ChittiTones.changed("idle", state.phase)
     openPeer(context, mine, state.botId!!, state.callId, null, callbacks)
   }
 
@@ -292,7 +293,7 @@ object ChittiCalls {
     if (mine != generation || paused == interrupted) return
     silenceAudio(paused)
     if (paused) ChittiTones.stop()
-    else if (!told) {
+    else if (!waitingForService && !told) {
       ChittiTones.changed("idle", state.phase)
       callbacks.post { requestOpener(context, mine) }
     }
@@ -442,11 +443,11 @@ object ChittiCalls {
   }
 
   @Synchronized
-  internal fun fail(context: Context, mine: Int, message: String) {
+  internal fun fail(context: Context, mine: Int, message: String, focusLost: Boolean = false) {
     if (mine != generation) return
     val current = state
     val callId = current.callId.takeIf { answered }
-    teardown(context)
+    teardown(context, focusLost)
     set(IDLE.copy(phase = "error", botId = current.botId, error = message, assistant = current.assistant))
     val botId = current.botId
     if (botId != null && callId != null) notifyEnded(context, botId, callId)
@@ -456,7 +457,9 @@ object ChittiCalls {
     hangups.execute { command(context, "call.end", botId, callId) }
   }
 
-  private fun teardown(context: Context) {
+  private fun teardown(context: Context, focusLost: Boolean = false) {
+    if (!assistantCall && !waitingForService && !interrupted && !focusLost) ChittiTones.changed(state.phase, "idle")
+    else ChittiTones.stop()
     generation += 1
     timeout?.let { main.removeCallbacks(it) }
     timeout = null
