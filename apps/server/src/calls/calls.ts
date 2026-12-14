@@ -58,6 +58,7 @@ type Active = {
   caption: Partial<Record<CallSpeaker, string>>;
   updates: string[];
   lastUpdate?: string;
+  status?: { itemId: string; length: number };
 };
 
 export type Calls = ReturnType<typeof createCalls>;
@@ -406,19 +407,28 @@ export function createCalls(deps: CallsDeps) {
       return true;
     },
 
-    managerUpdate(botId: string, text: string) {
+    managerUpdate(botId: string, itemId: string, text: string, stage: "status" | "saved") {
       const a = byBot(botId);
-      if (!a?.session || !deps.voice || log.state().bots[botId]?.call?.status !== "live") return;
-      const update =
+      const current = log.state().bots[botId]?.call;
+      if (!a?.session || !deps.voice || current?.id !== a.callId || current.status !== "live") return;
+      const sensitive =
         looksSecret(text.replace(/\bT3 Code\b/gi, "T3")) ||
         /private key|api[-_ ]?key/i.test(text) ||
-        stripSecrets(text) !== text
-          ? "A private update is in chat."
-          : text
-              .replace(/https?:\/\/\S+/g, "[link in chat]")
-              .replace(/\s+/g, " ")
-              .trim()
-              .slice(0, 1000);
+        stripSecrets(text) !== text;
+      let update = sensitive
+        ? "A private update is in chat."
+        : text
+            .replace(/https?:\/\/\S+/g, "[link in chat]")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 1000);
+      if (stage === "status") {
+        if (a.assistant || sensitive || !/^[A-Za-z][A-Za-z ,’'-]{1,238}[.!]$/.test(text.trim())) return;
+        a.status = { itemId, length: update.length };
+      } else if (a.status?.itemId === itemId) {
+        if (!sensitive) update = update.slice(a.status.length).trim();
+        a.status = undefined;
+      }
       if (!update || update === a.lastUpdate) return;
       a.lastUpdate = update;
       a.updates.push(update);

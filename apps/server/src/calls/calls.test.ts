@@ -683,3 +683,58 @@ test("a spoken follow-up carries the current call's recent context without priva
   expect(brief.split("\n").at(-1)).toBe("Yes, check that one.");
   expect(harnesses.claude.heard).toHaveLength(1);
 });
+
+test("a completed manager status reaches a live call before turn end and saves once with the result", async () => {
+  const { port, voice, harnesses, chitti } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  const ready = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  spyOn(harnesses.claude, "run").mockImplementationOnce(async (_, emit) => {
+    await Promise.resolve();
+    emit({ type: "text", itemId: "a", text: "Unfinished.", done: false });
+    emit({ type: "text", itemId: "a", text: "Checking the build.", done: true });
+    ready.resolve();
+    await finish.promise;
+    emit({ type: "text", itemId: "b", text: "The build passed.", done: true });
+    return { session: "manager", status: "completed", error: null };
+  });
+  voice!.emit(session, { type: "said", role: "you", text: "Start a task. Check the web build." });
+  voice!.emit(session, { type: "caption", role: "you", text: "Also" });
+  try {
+    await ready.promise;
+    expect(voice!.notes).toEqual([]);
+    voice!.emit(session, { type: "said", role: "you", text: "Thanks." });
+    expect(voice!.notes).toHaveLength(1);
+    expect(voice!.notes[0]).toEndWith('["Checking the build."]');
+    expect(chitti.log.state().bots.school!.items.some((i) => i.kind === "bot")).toBe(false);
+  } finally {
+    finish.resolve();
+  }
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot") && !s.bots.school!.turn);
+  expect(voice!.notes).toHaveLength(2);
+  expect(voice!.notes[1]).toEndWith('["The build passed."]');
+  expect(
+    c
+      .state()
+      .bots.school!.items.filter((i) => i.kind === "bot")
+      .map((i) => i.text),
+  ).toEqual(["Checking the build.\n\nThe build passed."]);
+});
+
+test("a private manager update split across blocks stays in chat", async () => {
+  const { port, voice, harnesses, chitti } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  spyOn(harnesses.claude, "run").mockImplementationOnce(async (_, emit) => {
+    emit({ type: "text", itemId: "a", text: "Reference 123.", done: true });
+    emit({ type: "text", itemId: "b", text: "Sign-in code arrived.", done: true });
+    return { session: "manager", status: "completed", error: null };
+  });
+  voice!.emit(session, { type: "said", role: "you", text: "Start a task. Check the web build." });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot") && !s.bots.school!.turn);
+  expect(voice!.notes).toHaveLength(1);
+  expect(voice!.notes[0]).toEndWith('["A private update is in chat."]');
+});
