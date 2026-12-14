@@ -1671,20 +1671,103 @@ html {
 .cx .doingnow {
   align-self: stretch;
   margin: 0 16px 12px;
+  background: color-mix(in oklab, var(--c) 6%, var(--field));
+  border: 1px solid var(--line);
+  border-radius: 19px;
+  color: var(--ink2);
+  font: var(--t-cap);
+  max-width: 100%;
+  flex: none;
+}
+.cx .doingnow button {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  border-radius: 16px;
-  background: var(--bubble);
-  font: var(--t-label);
-  font-size: 14px;
+  padding: 9px 13px;
+  text-align: left;
+  border-radius: inherit;
+  min-height: 48px;
 }
-.cx .doingnow .shimmer {
+.cx .doingnow .workmark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--c) 16%, transparent);
+  color: var(--ink);
+}
+.cx .doingnow .attention {
+  color: var(--need);
+}
+.cx .doingnow .done {
+  color: var(--answer);
+}
+.cx .doingnow .workname {
+  flex: 1;
   min-width: 0;
+}
+.cx .doingnow b {
+  display: block;
+  font: var(--t-label);
+  font-size: 15px;
+  color: var(--ink);
+}
+.cx .doingnow .workname > * {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.cx .doingnow .workcount {
+  border-radius: 14px;
+  padding: 3px 8px;
+  background: var(--select);
+}
+.cx .doingnow button[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+.cx .doingnow ul {
+  max-height: min(20dvh, 170px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 14px;
+  margin: 0;
+}
+.cx .doingnow li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 6px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.cx .doingnow li svg {
+  flex: none;
+  margin-top: 3px;
+}
+.cx .callbody:has(.doingnow) .captions {
+  overflow: auto;
+  align-content: start;
+  padding-bottom: 18px;
+}
+.cx .callbody:has(.doingnow):has(.callcard) .callstage {
+  display: none;
+}
+.cx .callbody:has(.doingnow) .callcard {
+  max-height: 28dvh;
+}
+.cx .callbody:has(.callcard) .doingnow ul {
+  max-height: 13dvh;
+}
+@media (max-height: 720px) {
+  .cx .callbody:has(.doingnow) .callstage {
+    display: none;
+  }
+  .cx .callbody:has(.doingnow) .callctl {
+    padding-bottom: 10px;
+  }
 }
 .cx .col .callscreen :is(.captions, .callctl) {
   max-width: 600px;
