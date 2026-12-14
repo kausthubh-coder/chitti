@@ -602,3 +602,199 @@ test("revoking read access with a status sweep in flight withholds the overview 
   expect(log.state().t3Threads["mcp:t1"]!.status).toBe("running");
   log.close();
 });
+
+test("a direct CLI launch has no bot owner and the watcher never adopts it", async () => {
+  const { dir, log, t3, calls } = setup();
+  const cli = Bun.spawn([join(dir, "t3"), "thread", "start", "--json", join(dir, "dev", "kriyan"), "-"], {
+    stdin: new Blob(["External task"]),
+    stdout: "pipe",
+  });
+  expect(await cli.exited).toBe(0);
+  expect(await new Response(cli.stdout).text()).toContain("mcp:t1");
+  await t3.poll();
+  expect(calls().map((c) => c.args[1])).toEqual(["start"]);
+  expect(log.state().t3Threads).toEqual({});
+  log.close();
+});
+
+test("live calls read only linked subagents and distinguish thread models, stale reads and recovery", async () => {
+  const { log, t3, tools, ctx, state, setState, calls } = setup();
+  const call = { botId: "cto", callId: "live-1" };
+  log.append({ type: "call.started", ...call, from: "you", reason: null }, { type: "call.answered", ...call });
+  await tools.t3_start!.run({ project: "kriyan", task: "Private task text" }, ctx);
+  const data = state();
+  const parent = data.threads["mcp:t1"];
+  parent.projectId = "p1";
+  parent.pendingBackgroundTasks = [
+    { kind: "subagent", taskId: "a", childThreadId: "child", description: "private brief" },
+    { kind: "subagent", taskId: "b", childThreadId: "wrong" },
+    { kind: "command", taskId: "c", childThreadId: "unrelated" },
+  ];
+  parent.blockedOnThreadWait = true;
+  for (const id of ["child", "wrong"]) {
+    data.threads[id] = {
+      ...parent,
+      threadId: id,
+      model: "gpt-6.2-sol",
+      parentThreadId: id === "child" ? "mcp:t1" : "other",
+      relationshipToParent: "subagent",
+    };
+    data.messages[id] = [];
+  }
+  setState(data);
+  await t3.poll();
+  const activity = () => log.state().t3Threads["mcp:t1"]!.activity;
+  expect(activity()).toMatchObject({
+    callId: call.callId,
+    model: "claude-opus-5-5",
+    waitingOnThread: true,
+    subagents: [{ id: "child", model: "gpt-6.2-sol", status: "running" }],
+  });
+  expect(JSON.stringify(activity())).not.toContain("private");
+  expect(
+    calls()
+      .slice(2)
+      .map((c) => c.args.slice(-2)),
+  ).toEqual([
+    ["--messages", "0"],
+    ["--messages", "0"],
+  ]);
+  setState({ ...data, failShow: "mcp:t1" });
+  await t3.poll();
+  expect(activity()?.stale).toBe(true);
+  delete parent.projectId;
+  delete data.threads.child.projectId;
+  setState(data);
+  await t3.poll();
+  expect(activity()?.subagents).toEqual([]);
+  parent.pendingBackgroundTasks = [];
+  parent.blockedOnThreadWait = false;
+  setState(data);
+  await t3.poll();
+  expect(activity()?.stale).toBeFalsy();
+  expect(activity()?.subagents).toEqual([]);
+  log.close();
+});
+
+test("a queued correction survives replay without showing the preceding active run's model or result", async () => {
+  const { dir, log, t3, state, setState } = setup();
+  const id = await t3.start("cto", { project: "kriyan", task: "Review the build" });
+  const data = state();
+  data.delivery = "queued";
+  const raw = data.threads[id];
+  raw.latestRunId = "r1";
+  raw.activeRunId = "r1";
+  setState(data);
+  await t3.send("cto", id, "Follow up");
+  log.close();
+  const reopened = openEventLog(join(dir, "e.sqlite"));
+  const watcher = createT3(
+    { bin: join(dir, "t3"), projects: join(dir, "dev"), baseDir: null, gh: "", model: null },
+    { log: reopened, tell: () => {} },
+  );
+  const call = { botId: "cto", callId: "next" };
+  reopened.append({ type: "call.started", ...call, from: "you", reason: null }, { type: "call.answered", ...call });
+  await watcher.poll();
+  expect(reopened.state().t3Threads[id]).toMatchObject({
+    status: "queued",
+    expectedRunId: "r2",
+    activity: { callId: "next" },
+  });
+  expect(reopened.state().t3Threads[id]?.activity?.model).toBeUndefined();
+  raw.activeRunId = null;
+  raw.status = "completed";
+  setState(data);
+  await watcher.poll();
+  expect(reopened.state().t3Threads[id]?.status).toBe("queued");
+  expect(reopened.state().t3Threads[id]?.activity?.stale).toBeFalsy();
+  raw.latestRunId = "r2";
+  raw.status = "completed";
+  setState(data);
+  await watcher.poll();
+  expect(reopened.state().t3Threads[id]).toMatchObject({
+    status: "completed",
+    activity: { callId: "next", model: "claude-opus-5-5" },
+  });
+  reopened.close();
+});
+
+test("a later run cannot confirm a missed queued turn", async () => {
+  const { log, t3, state, setState } = setup();
+  const call = { botId: "cto", callId: "live" };
+  log.append({ type: "call.started", ...call, from: "you", reason: null }, { type: "call.answered", ...call });
+  const id = await t3.start("cto", { project: "kriyan", task: "Review it" });
+  const data = state();
+  data.delivery = "queued";
+  const raw = data.threads[id];
+  raw.activeRunId = "r1";
+  setState(data);
+  await t3.send("cto", id, "Review it again");
+  raw.activeRunId = "r3";
+  raw.latestRunId = "r3";
+  raw.model = "later-model";
+  setState(data);
+  await t3.poll();
+  expect(log.state().t3Threads[id]?.activity?.stale).toBe(true);
+  expect(log.state().t3Threads[id]?.activity?.model).toBeUndefined();
+  log.close();
+});
+
+test("a T3 delegated child can have percent-encoded separators in its thread ID", async () => {
+  const { log, t3, state, setState } = setup();
+  const call = { botId: "cto", callId: "live" };
+  log.append({ type: "call.started", ...call, from: "you", reason: null }, { type: "call.answered", ...call });
+  const id = await t3.start("cto", { project: "kriyan", task: "Check the build" });
+  const data = state();
+  const child = "thread:delegated-task:command%3Amcp%3Afixture%3Adelegate-task%3Areview-1";
+  const parent = data.threads[id];
+  parent.projectId = "p1";
+  parent.pendingBackgroundTasks = [{ kind: "subagent", taskId: "task", childThreadId: child }];
+  data.threads[child] = {
+    ...parent,
+    threadId: child,
+    parentThreadId: id,
+    relationshipToParent: "subagent",
+    model: "gpt-6.2-sol",
+  };
+  data.messages[child] = [];
+  setState(data);
+  await t3.poll();
+  expect(log.state().t3Threads[id]?.activity?.subagents).toEqual([
+    { id: child, model: "gpt-6.2-sol", status: "running" },
+  ]);
+  log.close();
+});
+
+test("a queued correction keeps its identity after starting until its own result is confirmed", async () => {
+  const { log, t3, state, setState, told } = setup();
+  const call = { botId: "cto", callId: "live" };
+  log.append({ type: "call.started", ...call, from: "you", reason: null }, { type: "call.answered", ...call });
+  const id = await t3.start("cto", { project: "kriyan", task: "Review it" });
+  const data = state();
+  data.delivery = "queued";
+  const raw = data.threads[id];
+  raw.activeRunId = "r1";
+  setState(data);
+  await t3.send("cto", id, "Review it again");
+  raw.activeRunId = "r2";
+  setState(data);
+  await t3.poll();
+  expect(log.state().t3Threads[id]?.status).toBe("running");
+  raw.activeRunId = null;
+  raw.latestRunId = "r3";
+  raw.status = "completed";
+  raw.model = "later-model";
+  setState(data);
+  await t3.poll();
+  expect(log.state().t3Threads[id]?.activity?.stale).toBe(true);
+  expect(log.state().t3Threads[id]?.activity?.model).toBeUndefined();
+  expect(told).toEqual([]);
+  raw.latestRunId = "r2";
+  raw.model = "expected-model";
+  setState(data);
+  await t3.poll();
+  expect(log.state().t3Threads[id]?.activity?.model).toBe("expected-model");
+  expect(log.state().t3Threads[id]?.expectedRunId).toBeUndefined();
+  expect(told).toHaveLength(1);
+  log.close();
+});

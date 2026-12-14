@@ -17,7 +17,7 @@ import {
   Volume2,
 } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { BackHandler, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { BackHandler, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, {
   Easing,
   interpolate,
@@ -40,6 +40,7 @@ import { mixHex } from "../../ui/bubble.logic";
 import { GlassSheen, useGlassPress } from "../../ui/Glass";
 import { Fab, T } from "../../ui/kit";
 import { Card } from "../chat/Cards";
+import { CallActivity } from "./CallActivity";
 import { calls, onCall, useCall } from "./callStore";
 
 type Call = ChatItemOf<"call">;
@@ -206,9 +207,17 @@ function useStatus(item: Call | null) {
 function Captions({ s, item }: { s: BotState; item: Call | null }) {
   const { c } = useTheme();
   const { captions } = useChitti();
+  const scroll = useRef<ScrollView>(null);
+  const follow = () => requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }));
   const { earlier, now } = captionLines(item?.lines ?? [], item ? (captions[item.id] ?? {}) : {});
   return (
-    <View style={{ flex: 1, paddingHorizontal: 24, gap: 14 }}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={{ paddingHorizontal: 24, gap: 14, paddingBottom: 18 }}
+      ref={scroll}
+      onLayout={follow}
+      onContentSizeChange={follow}
+    >
       {[earlier, now].map((line, i) =>
         line ? (
           <View key={line.role} style={{ gap: 4 }}>
@@ -224,7 +233,7 @@ function Captions({ s, item }: { s: BotState; item: Call | null }) {
           </View>
         ) : null,
       )}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -283,9 +292,6 @@ export function CallFull({ s, stripTop }: { s: BotState; stripTop: number }) {
       { scale: interpolate(open.value, [0, 1], [0.96, 1]) },
     ],
   }));
-  const steps = item
-    ? s.items.findLast((i): i is ChatItemOf<"steps"> => i.kind === "steps" && i.open && i.at >= item.at)
-    : undefined;
   const card = openCard(s);
   const pending = card && item && card.at >= item.at ? card : null;
   return (
@@ -309,33 +315,21 @@ export function CallFull({ s, stripTop }: { s: BotState; stripTop: number }) {
             </View>
             <View style={{ width: 44 }} />
           </View>
-          <View style={{ alignItems: "center", paddingVertical: 18 }}>
-            <Talking s={s} talking={Boolean(item && captions[item.id]?.bot)} size={pending ? 84 : 120} />
-          </View>
-          <Captions s={s} item={item} />
-          {steps?.open ? (
-            <View
-              style={{
-                marginHorizontal: 16,
-                marginBottom: 12,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 10,
-                padding: 12,
-                borderRadius: 16,
-                backgroundColor: c.bubble,
-              }}
-            >
-              <Avatar bot={s.bot} status="work" size={26} dot={false} />
-              <T v="label" lines={1} style={{ flex: 1, fontSize: 14 }}>
-                {steps.steps.at(-1)?.title ?? "Working"}
-              </T>
+          {!pending && screen.height > 720 && (
+            <View style={{ alignItems: "center", paddingVertical: 18 }}>
+              <Talking s={s} talking={Boolean(item && captions[item.id]?.bot)} size={120} />
             </View>
+          )}
+          <Captions s={s} item={item} />
+          {item && call.phase === "live" ? (
+            <CallActivity key={item.id} call={item} compact={!!pending || screen.height <= 720} />
           ) : null}
           {pending ? (
-            <View style={{ marginHorizontal: 12, marginBottom: 12 }}>
+            <ScrollView
+              style={{ flexGrow: 0, maxHeight: screen.height * 0.28, marginHorizontal: 12, marginBottom: 12 }}
+            >
               <Card item={pending} working={false} />
-            </View>
+            </ScrollView>
           ) : null}
           <View style={{ flexDirection: "row", justifyContent: "space-around", paddingHorizontal: 18, paddingTop: 6 }}>
             <Control label="Mute" on={call.muted} onPress={() => calls.mute(!call.muted)}>

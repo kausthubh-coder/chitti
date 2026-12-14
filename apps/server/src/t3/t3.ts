@@ -5,6 +5,7 @@ import type { PullRequestFacts, RunOrigin, T3Thread } from "@chitti/core/protoco
 import type { EventLog } from "../events/eventLog.ts";
 import {
   currentReply,
+  inProgress,
   lastJson,
   pullRequestFacts,
   type RawPullRequestView,
@@ -24,7 +25,7 @@ const COMMAND_MS = 60_000;
 const GH_MS = 20_000;
 const STATUS_MS = 5_000;
 
-async function readThreads<T>(threads: T3Thread[], read: (thread: T3Thread) => Promise<T>) {
+async function readThreads<U, T>(threads: U[], read: (thread: U) => Promise<T>) {
   const results: T[] = [];
   const jobs = threads.entries();
   async function worker() {
@@ -45,7 +46,6 @@ export function createT3(
 ) {
   const { log } = deps;
   const sending = new Set<string>();
-  const expectedRun = new WeakMap<T3Thread, string>();
   const readFailures = new WeakMap<T3Thread, number>();
 
   function enabled(botId: string) {
@@ -101,18 +101,19 @@ export function createT3(
 
   async function progress(tracked: T3Thread) {
     const { thread, messages } = await show(tracked.id, 1, STATUS_MS);
+    const expected = tracked.expectedRunId;
+    const current = thread.activeRunId ?? thread.latestRunId;
+    if (expected && current !== expected) {
+      if (tracked.status === "queued" && current && current === tracked.queuedBehind)
+        return { thread: tracked, branch: thread.branch, reply: null, raw: null };
+      throw new Error("T3 cannot confirm the expected turn.");
+    }
     if (thread.status === "idle" && stillActive(tracked)) throw new Error("T3 has no turn to report yet.");
-    const expected = expectedRun.get(tracked);
-    if (
-      expected &&
-      thread.latestRunId !== undefined &&
-      thread.latestRunId !== expected &&
-      thread.activeRunId !== expected &&
-      Date.parse(thread.updatedAt) <= Date.parse(tracked.updatedAt)
-    )
-      throw new Error("T3 is still showing an older turn.");
+    const observed = toThread(thread, tracked.botId, tracked.project);
+    if (expected && inProgress(observed)) observed.expectedRunId = expected;
     return {
-      thread: toThread(thread, tracked.botId, tracked.project),
+      raw: thread,
+      thread: observed,
       branch: thread.branch,
       reply: currentReply({ thread, messages }),
     };
@@ -142,11 +143,26 @@ export function createT3(
     return lines.join("\n") || "You haven't started any T3 threads.";
   }
 
-  function record(thread: T3Thread, runId?: string) {
+  function liveCall(botId: string) {
+    const bot = log.state().bots[botId];
+    const call = bot?.call;
+    if (call?.status === "live" && bot?.items.some((i) => i.kind === "call" && i.id === call.id && !i.assistant))
+      return call.id;
+  }
+
+  function receipt(botId: string) {
+    const callId = liveCall(botId);
+    if (callId && enabled(botId) && pluginRuleFor(log.state(), "t3", "read") === "allow")
+      return { callId, checkedAt: Date.now() };
+  }
+
+  function record(thread: T3Thread) {
     const before = log.state().t3Threads[thread.id];
     if (
-      !runId &&
       before &&
+      before.expectedRunId === thread.expectedRunId &&
+      before.queuedBehind === thread.queuedBehind &&
+      JSON.stringify(before.activity) === JSON.stringify(thread.activity) &&
       before.title === thread.title &&
       before.updatedAt === thread.updatedAt &&
       before.status === thread.status &&
@@ -157,7 +173,6 @@ export function createT3(
     )
       return before;
     log.append({ type: "t3.thread", thread });
-    if (runId) expectedRun.set(thread, runId);
     return before;
   }
 
@@ -172,6 +187,7 @@ export function createT3(
 
   async function check(tracked: T3Thread) {
     if (!canTrack(tracked) || sending.has(tracked.id)) return;
+    const callId = liveCall(tracked.botId);
     const result = await progress(tracked).catch((error) => {
       deps.report?.(`T3 check of ${tracked.id} failed: ${error}`);
       return null;
@@ -180,6 +196,15 @@ export function createT3(
     const origin = { type: "handoff", fromBotId: `t3:${tracked.id}` } as const;
     if (!result) {
       const misses = (readFailures.get(tracked) ?? 0) + 1;
+      if (
+        callId &&
+        liveCall(tracked.botId) === callId &&
+        inProgress(tracked) &&
+        !(tracked.activity?.callId === callId && tracked.activity.stale)
+      ) {
+        tracked = { ...tracked, activity: { callId, checkedAt: Date.now(), stale: true } };
+        record(tracked);
+      }
       readFailures.set(tracked, misses);
       if (misses === 2)
         deps.tell(
@@ -190,7 +215,49 @@ export function createT3(
       return;
     }
     readFailures.delete(tracked);
-    const before = record(result.thread);
+    const thread: T3Thread = { ...result.thread };
+    if (!inProgress(tracked) && !inProgress(thread)) thread.activity = tracked.activity;
+    if (callId && liveCall(tracked.botId) === callId && inProgress(tracked)) {
+      const parent = result.raw;
+      const ids = new Set(
+        parent?.pendingBackgroundTasks?.flatMap((task) =>
+          parent.projectId &&
+          task.kind === "subagent" &&
+          task.childThreadId &&
+          /^[a-z0-9][a-z0-9:%._-]{0,511}$/i.test(task.childThreadId)
+            ? [task.childThreadId]
+            : [],
+        ),
+      );
+      const children = await readThreads([...ids], async (id) => {
+        if (!canTrack(tracked) || sending.has(tracked.id) || liveCall(tracked.botId) !== callId) return;
+        const child = (await show(id, 0, STATUS_MS).catch(() => null))?.thread;
+        if (
+          !child ||
+          child.parentThreadId !== tracked.id ||
+          child.relationshipToParent !== "subagent" ||
+          child.projectId !== parent?.projectId
+        )
+          return;
+        return { id, model: child.model, status: child.status };
+      });
+      if (!canTrack(tracked) || sending.has(tracked.id)) return;
+      if (liveCall(tracked.botId) === callId) {
+        const last = tracked.activity;
+        const checkedAt =
+          last?.callId === callId && !last.stale && Date.now() - last.checkedAt < 15000 && inProgress(thread)
+            ? last.checkedAt
+            : Date.now();
+        thread.activity = {
+          callId,
+          checkedAt,
+          model: parent?.model,
+          waitingOnThread: !!parent?.blockedOnThreadWait,
+          subagents: children.filter((c) => c !== undefined),
+        };
+      }
+    }
+    const before = record(thread);
     const news = threadNews(before, result.thread, result.reply);
     if (news) deps.tell(tracked.botId, news, origin);
   }
@@ -285,11 +352,13 @@ export function createT3(
       )) as { threadId?: string };
       if (!started?.threadId || typeof started.threadId !== "string" || log.state().t3Threads[started.threadId])
         throw new Error("T3 did not return a new thread id. Check the project before retrying.");
-      if (owner === undefined || log.state().bots[botId]?.createdSeq !== owner) return started.threadId;
+      if (!enabled(botId) || owner === undefined || log.state().bots[botId]?.createdSeq !== owner)
+        return started.threadId;
       record({
         id: started.threadId,
         botId,
-        title: input.title ?? input.task.split("\n")[0]!.slice(0, 80),
+        title: input.title ?? "Untitled thread",
+        activity: receipt(botId),
         project: input.project,
         status: "running",
         waiting: false,
@@ -337,18 +406,21 @@ export function createT3(
             ? await show(threadId, 0, STATUS_MS).catch(() => null)
             : null;
         if (log.state().bots[botId]?.createdSeq !== owner || !enabled(botId)) return queued;
-        if (view && pluginRuleFor(log.state(), "t3", "read") === "allow")
+        let queuedBehind: string | undefined;
+        if (view && pluginRuleFor(log.state(), "t3", "read") === "allow") {
           known = toThread(view.thread, botId, known?.project ?? view.thread.worktreePath ?? "");
+          if (queued && sent.runId) queuedBehind = view.thread.activeRunId ?? view.thread.latestRunId ?? undefined;
+        }
         if (known)
-          record(
-            {
-              ...known,
-              status: queued ? "queued" : "running",
-              waiting: false,
-              updatedAt: new Date().toISOString(),
-            },
-            sent.runId,
-          );
+          record({
+            ...known,
+            expectedRunId: sent.runId,
+            queuedBehind,
+            activity: receipt(botId),
+            status: queued ? "queued" : "running",
+            waiting: false,
+            updatedAt: new Date().toISOString(),
+          });
         return queued;
       } finally {
         sending.delete(threadId);
