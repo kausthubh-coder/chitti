@@ -226,6 +226,21 @@ async function drive(browser: Browser, engine: string, width: number, dark: bool
   check(true, `${tag}: End in the strip hangs up`);
   const items = app.log.state().bots.school!.items.filter((i) => i.kind === "call");
   check(items.at(-1)?.kind === "call" && items.at(-1)?.status === "ended", `${tag}: the server shows the call ended`);
+  if (width === 1440 && !dark) {
+    const grant = await page.evaluateHandle(() => {
+      const stream = new AudioContext().createMediaStreamDestination().stream;
+      let allow: () => void;
+      navigator.mediaDevices.getUserMedia = () => new Promise((resolve) => (allow = () => resolve(stream)));
+      return async () => {
+        allow();
+        await Promise.resolve();
+        return stream.getAudioTracks()[0]?.readyState;
+      };
+    });
+    await page.getByRole("button", { name: "Call school", exact: true }).click();
+    await full.getByRole("button", { name: "End call" }).click();
+    check((await grant.evaluate((allow) => allow())) === "ended", `${tag}: a late microphone grant stops after End`);
+  }
   const video = filmed ? await page.video()?.path() : null;
   await context.close();
   if (video) {

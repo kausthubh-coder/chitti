@@ -20,7 +20,7 @@ class ChittiActionReceiver : BroadcastReceiver() {
 
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action == ACTION_HANG_UP) {
-      ChittiCalls.end(context.applicationContext)
+      ChittiCalls.end(context.applicationContext, intent.getIntExtra(ChittiCallService.GENERATION, -1))
       return
     }
     if (intent.action == ACTION_DECLINE_CALL) {

@@ -10,7 +10,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import org.webrtc.AudioTrack
 import org.webrtc.AudioTrackSink
@@ -66,10 +65,15 @@ object ChittiCalls {
   private val hangups = Executors.newSingleThreadExecutor()
   private var factory: PeerConnectionFactory? = null
   private var peer: PeerConnection? = null
+  @Volatile private var audioOwner = -1
   private var mic: AudioTrack? = null
   private var source: org.webrtc.AudioSource? = null
   private var assistantCall = false
   private var told = false
+  private val main by lazy { Handler(Looper.getMainLooper()) }
+  private var waitingForService = false
+  private var timeout: Runnable? = null
+  @Volatile private var interrupted = false
   @Volatile private var generation = 0
   private val audioLock = Any()
   @Volatile private var following: AudioDeviceCallback? = null
@@ -110,6 +114,7 @@ object ChittiCalls {
     listener?.invoke(next)
   }
 
+  @Synchronized
   internal fun start(context: Context, botId: String, assistant: JSONObject? = null) {
     if (state.phase == "connecting" || state.phase == "live") return
     assistantCall = assistant != null
@@ -117,6 +122,7 @@ object ChittiCalls {
     connect(context.applicationContext, botId, null, assistant)
   }
 
+  @Synchronized
   fun answer(context: Context, botId: String, callId: String) {
     if (state.callId == callId && (state.phase == "connecting" || state.phase == "live")) return
     if (state.phase == "connecting" || state.phase == "live") end(context)
@@ -124,7 +130,9 @@ object ChittiCalls {
     connect(context.applicationContext, botId, callId)
   }
 
-  fun end(context: Context) {
+  @Synchronized
+  fun end(context: Context, owner: Int? = null) {
+    if (owner != null && generation != owner) return
     val current = state
     teardown(context.applicationContext)
     set(IDLE)
@@ -133,6 +141,7 @@ object ChittiCalls {
     if (botId != null && callId != null) notifyEnded(context.applicationContext, botId, callId)
   }
 
+  @Synchronized
   fun endedRemotely(context: Context, callId: String, failed: Boolean) {
     if (state.callId != callId) return
     val current = state
@@ -143,12 +152,17 @@ object ChittiCalls {
     )
   }
 
+  @Synchronized
   fun setMuted(muted: Boolean) {
-    mic?.setEnabled(!muted)
+    if (state.phase != "connecting" && state.phase != "live") return
     set(state.copy(muted = muted))
+    val mine = generation
+    worker.execute { if (generation == mine) mic?.setEnabled(!state.muted) }
   }
 
+  @Synchronized
   fun setSpeaker(context: Context, speaker: Boolean) {
+    if (state.phase != "connecting" && state.phase != "live") return
     set(state.copy(speaker = speaker))
     synchronized(audioLock) { if (following != null) route(context.applicationContext, speaker) }
   }
@@ -201,7 +215,21 @@ object ChittiCalls {
   private fun ensureFactory(context: Context): PeerConnectionFactory {
     factory?.let { return it }
     PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
+    fun audioError(message: String) {
+      val mine = audioOwner
+      main.post { fail(context, mine, message) }
+    }
     val adm = JavaAudioDeviceModule.builder(context)
+      .setAudioTrackErrorCallback(object : JavaAudioDeviceModule.AudioTrackErrorCallback {
+        override fun onWebRtcAudioTrackInitError(error: String) = audioError("Couldn't open call audio.")
+        override fun onWebRtcAudioTrackStartError(code: JavaAudioDeviceModule.AudioTrackStartErrorCode, error: String) = audioError("Couldn't play call audio.")
+        override fun onWebRtcAudioTrackError(error: String) = audioError("Call audio stopped.")
+      })
+      .setAudioRecordErrorCallback(object : JavaAudioDeviceModule.AudioRecordErrorCallback {
+        override fun onWebRtcAudioRecordInitError(error: String) = audioError("Couldn't open the microphone.")
+        override fun onWebRtcAudioRecordStartError(code: JavaAudioDeviceModule.AudioRecordStartErrorCode, error: String) = audioError("Couldn't start the microphone.")
+        override fun onWebRtcAudioRecordError(error: String) = audioError("The microphone stopped.")
+      })
       .setUseHardwareAcousticEchoCanceler(true)
       .setUseHardwareNoiseSuppressor(true)
       .setSamplesReadyCallback { samples ->
@@ -228,15 +256,48 @@ object ChittiCalls {
     generation += 1
     val mine = generation
     set(IDLE.copy(phase = "connecting", botId = botId, callId = callId, assistant = assistant != null))
-    if (assistant == null) {
-      try {
-        ContextCompat.startForegroundService(
-          context,
-          Intent(context, ChittiCallService::class.java).putExtra("bot_id", botId),
-        )
-      } catch (_: Exception) {
-      }
+    deadline(context, mine, 60_000)
+    if (assistant != null) {
+      openPeer(context, mine, botId, callId, assistant)
+      return
     }
+    waitingForService = true
+    try {
+      context.startService(
+        Intent(context, ChittiCallService::class.java).putExtra("bot_id", botId).putExtra(ChittiCallService.GENERATION, mine),
+      )
+    } catch (_: Exception) {
+      fail(context, mine, "Android couldn't start call audio. Open Chitti and try again.")
+    }
+  }
+
+  @Synchronized
+  internal fun awaitingService(mine: Int) = mine == generation && waitingForService
+
+  @Synchronized
+  internal fun serviceReady(context: Context, mine: Int) {
+    if (!awaitingService(mine)) return
+    waitingForService = false
+    openPeer(context, mine, state.botId!!, state.callId, null)
+  }
+
+  @Synchronized
+  internal fun interrupt(mine: Int, paused: Boolean) {
+    if (mine != generation || paused == interrupted) return
+    interrupted = paused
+    worker.execute {
+      if (mine != generation) return@execute
+      peer?.setAudioRecording(!paused)
+      peer?.setAudioPlayout(!paused)
+    }
+  }
+
+  private fun deadline(context: Context, mine: Int, ms: Long) {
+    timeout?.let { main.removeCallbacks(it) }
+    timeout = Runnable { fail(context, mine, "The call didn't connect.") }.also { main.postDelayed(it, ms) }
+  }
+
+  private fun openPeer(context: Context, mine: Int, botId: String, callId: String?, assistant: JSONObject?) {
     worker.execute {
       if (mine != generation) return@execute
       try {
@@ -250,6 +311,7 @@ object ChittiCalls {
         }.start()
         val f = ensureFactory(context)
         if (mine != generation) return@execute
+        audioOwner = mine
         timing("factory ready")
         val config = PeerConnection.RTCConfiguration(emptyList()).apply {
           sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
@@ -274,26 +336,7 @@ object ChittiCalls {
           }
           override fun onConnectionChange(s: PeerConnection.PeerConnectionState?) {
             Log.i(TAG, "peer $s (generation $mine, now $generation)")
-            if (mine != generation) return
-            when (s) {
-              PeerConnection.PeerConnectionState.CONNECTED -> {
-                timing("session ready")
-                set(state.copy(phase = "live"))
-                val id = state.callId
-                if (!told && id != null) {
-                  told = true
-                  Thread {
-                    val reply = post(context, "/api/calls/$id/connected", JSONObject())
-                    Log.i(TAG, "told the Mac call $id is connected: ${reply?.optBoolean("ok")}")
-                  }.start()
-                }
-              }
-              PeerConnection.PeerConnectionState.DISCONNECTED -> {
-                if (state.assistant) set(state.copy(phase = "connecting"))
-              }
-              PeerConnection.PeerConnectionState.FAILED -> fail(context, mine, "The call dropped.")
-              else -> {}
-            }
+            main.post { connectionChanged(context, mine, s) }
           }
         }) ?: throw IllegalStateException("couldn't open a call")
         peer = pc
@@ -317,15 +360,25 @@ object ChittiCalls {
         }
         timing("mac answered")
         Log.i(TAG, "call setup for $botId answered: ${reply?.optBoolean("ok")} ${reply?.optString("error") ?: ""}")
-        if (mine != generation) {
-          val started = reply?.takeIf { it.optBoolean("ok") }?.optString("callId")
-          if (!started.isNullOrBlank()) notifyEnded(context, botId, started)
-          return@execute
-        }
         if (reply == null || !reply.optBoolean("ok")) throw IllegalStateException(reply?.optString("error") ?: "Can't reach the Mac.")
-        set(state.copy(callId = reply.getString("callId")))
+        val started = reply.getString("callId")
+        synchronized(this) {
+          if (mine != generation) {
+            if (callId == null) notifyEnded(context, botId, started)
+            return@execute
+          }
+          set(state.copy(callId = started))
+        }
+        track.setEnabled(!state.muted)
+        if (interrupted) {
+          pc.setAudioRecording(false)
+          pc.setAudioPlayout(false)
+        }
         await<Unit> { obs ->
-          pc.setRemoteDescription(obs, SessionDescription(SessionDescription.Type.ANSWER, reply.getString("sdp")))
+          synchronized(this) {
+            if (mine == generation) pc.setRemoteDescription(obs, SessionDescription(SessionDescription.Type.ANSWER, reply.getString("sdp")))
+            else obs.onSetFailure("Call ended")
+          }
         }
       } catch (error: Exception) {
         fail(context, mine, error.message ?: "The call didn't connect.")
@@ -333,7 +386,35 @@ object ChittiCalls {
     }
   }
 
-  private fun fail(context: Context, mine: Int, message: String) {
+  @Synchronized
+  private fun connectionChanged(context: Context, mine: Int, status: PeerConnection.PeerConnectionState?) {
+    if (mine != generation) return
+    when (status) {
+      PeerConnection.PeerConnectionState.CONNECTED -> {
+        timeout?.let { main.removeCallbacks(it) }
+        timeout = null
+        timing("session ready")
+        set(state.copy(phase = "live"))
+        val id = state.callId
+        if (!told && id != null) {
+          told = true
+          Thread {
+            if (mine == generation) post(context, "/api/calls/$id/connected", JSONObject())
+          }.start()
+        }
+      }
+      PeerConnection.PeerConnectionState.DISCONNECTED -> {
+        if (state.assistant) set(state.copy(phase = "connecting"))
+        deadline(context, mine, 30_000)
+      }
+      PeerConnection.PeerConnectionState.CLOSED,
+      PeerConnection.PeerConnectionState.FAILED -> fail(context, mine, "The call dropped.")
+      else -> {}
+    }
+  }
+
+  @Synchronized
+  internal fun fail(context: Context, mine: Int, message: String) {
     if (mine != generation) return
     val current = state
     teardown(context)
@@ -349,9 +430,14 @@ object ChittiCalls {
 
   private fun teardown(context: Context) {
     generation += 1
+    timeout?.let { main.removeCallbacks(it) }
+    timeout = null
+    waitingForService = false
+    interrupted = false
     told = false
     meter = VoiceMeter()
     worker.execute {
+      audioOwner = -1
       val pc = peer
       peer = null
       val track = mic
@@ -363,7 +449,9 @@ object ChittiCalls {
       runCatching { track?.dispose() }
       runCatching { src?.dispose() }
     }
+    context.stopService(Intent(context, ChittiCallService::class.java))
     synchronized(audioLock) {
+      if (following == null) return
       context.getSystemService(AudioManager::class.java)?.let {
         following?.let { callback -> it.unregisterAudioDeviceCallback(callback) }
         following = null
@@ -371,7 +459,6 @@ object ChittiCalls {
         it.mode = AudioManager.MODE_NORMAL
       }
     }
-    context.stopService(Intent(context, ChittiCallService::class.java))
   }
 
   private fun <T> await(start: (SdpObserver) -> Unit): T {
