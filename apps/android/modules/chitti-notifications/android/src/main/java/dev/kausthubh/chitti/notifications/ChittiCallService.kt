@@ -1,6 +1,5 @@
 package dev.kausthubh.chitti.notifications
 
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
@@ -48,8 +47,9 @@ class ChittiCallService : Service() {
         thread.start()
         Handler(thread.looper)
       } else Handler(mainLooper)
-      takeFocus(mine, callbacks)
-      ChittiCalls.serviceReady(applicationContext, mine, callbacks)
+      val request = if (ChittiCalls.ownsFocus(mine)) focusRequest(mine, callbacks) else null
+      if (request != null && !request()) throw IllegalStateException("Call audio is busy. Try again.")
+      ChittiCalls.serviceReady(applicationContext, mine, callbacks, request)
     } catch (error: Exception) {
       ChittiCalls.fail(applicationContext, mine, error.message ?: "Can't start call audio.")
       stopSelf(startId)
@@ -59,11 +59,6 @@ class ChittiCallService : Service() {
 
   private fun promote(mine: Int, botId: String) {
     ChittiRing.channels(this)
-    val notifications = getSystemService(NotificationManager::class.java)!!
-    if (!notifications.areNotificationsEnabled() || (Build.VERSION.SDK_INT >= 26 &&
-        notifications.getNotificationChannel(ChittiRing.CHANNEL_ONGOING)?.importance == NotificationManager.IMPORTANCE_NONE)) {
-      throw IllegalStateException("Allow Chitti's ongoing call notification in Settings to make calls.")
-    }
     val hangUp = PendingIntent.getBroadcast(
       this,
       mine,
@@ -90,18 +85,18 @@ class ChittiCallService : Service() {
   }
 
   @Suppress("DEPRECATION")
-  private fun takeFocus(mine: Int, callbacks: Handler) {
+  private fun focusRequest(mine: Int, callbacks: Handler): () -> Boolean {
     val audio = getSystemService(AudioManager::class.java)!!
     val listener = AudioManager.OnAudioFocusChangeListener { change ->
       when (change) {
-        AudioManager.AUDIOFOCUS_LOSS -> ChittiCalls.fail(applicationContext, mine, "Another app took over call audio.", focusLost = true)
+        AudioManager.AUDIOFOCUS_LOSS -> ChittiCalls.interrupt(applicationContext, mine, true, callbacks, permanent = true)
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> ChittiCalls.interrupt(applicationContext, mine, true, callbacks)
         AudioManager.AUDIOFOCUS_GAIN -> ChittiCalls.interrupt(applicationContext, mine, false, callbacks)
       }
     }
     val gain = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
-    val result = if (Build.VERSION.SDK_INT >= 26) {
+    if (Build.VERSION.SDK_INT >= 26) {
       val attributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -112,12 +107,11 @@ class ChittiCallService : Service() {
         .setOnAudioFocusChangeListener(listener, callbacks)
         .build()
       abandonFocus = { audio.abandonAudioFocusRequest(request) }
-      audio.requestAudioFocus(request)
+      return { audio.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED }
     } else {
       abandonFocus = { audio.abandonAudioFocus(listener) }
-      audio.requestAudioFocus(listener, AudioManager.STREAM_VOICE_CALL, gain)
+      return { audio.requestAudioFocus(listener, AudioManager.STREAM_VOICE_CALL, gain) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED }
     }
-    if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) throw IllegalStateException("Call audio is busy. Try again.")
   }
 
   private fun release() {

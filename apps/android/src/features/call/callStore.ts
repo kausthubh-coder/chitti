@@ -82,6 +82,7 @@ export const calls = {
     return true;
   },
   end: () => ChittiNotifications?.endCall(),
+  resume: () => ChittiNotifications?.resumeCallAudio(),
   show: (full: boolean, { animateOpen = true }: CallOpenOptions = {}) => {
     if (current.full !== full || current.animateOpen !== animateOpen) publish({ ...current, full, animateOpen });
   },

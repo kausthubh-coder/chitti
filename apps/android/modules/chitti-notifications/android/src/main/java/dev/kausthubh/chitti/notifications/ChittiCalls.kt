@@ -31,6 +31,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 object ChittiCalls {
+  enum class Focus { SESSION, EXTERNAL }
+
   data class State(
     val phase: String,
     val botId: String?,
@@ -39,6 +41,7 @@ object ChittiCalls {
     val speaker: Boolean,
     val error: String?,
     val assistant: Boolean = false,
+    val resumeRequired: Boolean = false,
   ) {
     fun toMap(): Map<String, Any?> =
       mapOf(
@@ -49,6 +52,7 @@ object ChittiCalls {
         "speaker" to speaker,
         "error" to error,
         "assistant" to assistant,
+        "resumeRequired" to resumeRequired,
       )
   }
 
@@ -76,6 +80,8 @@ object ChittiCalls {
   private var answered = false
   private var timeout: Runnable? = null
   private var interrupted = false
+  private var focus = Focus.SESSION
+  private var resume: (() -> Unit)? = null
   private var connected = AtomicBoolean()
   private var audioDevice: JavaAudioDeviceModule? = null
   @Volatile private var generation = 0
@@ -111,7 +117,7 @@ object ChittiCalls {
   }
 
   private fun set(next: State) {
-    if (!assistantCall && !interrupted && next.phase == "live") ChittiTones.changed(state.phase, next.phase)
+    if (focus == Focus.SESSION && !assistantCall && !interrupted && next.phase == "live") ChittiTones.changed(state.phase, next.phase)
     if (next.phase == "idle" || next.phase == "error") assistantCall = false
     if (next.phase != state.phase) Log.i(TAG, "call ${next.callId ?: "-"} with ${next.botId ?: "-"}: ${state.phase} -> ${next.phase}${next.error?.let { " ($it)" } ?: ""}")
     state = next
@@ -119,17 +125,19 @@ object ChittiCalls {
   }
 
   @Synchronized
-  internal fun start(context: Context, botId: String, assistant: JSONObject? = null) {
+  internal fun start(context: Context, botId: String, assistant: JSONObject? = null, focus: Focus = Focus.SESSION) {
     if (state.phase == "connecting" || state.phase == "live") return
+    this.focus = focus
     assistantCall = assistant != null
     startedAt = SystemClock.elapsedRealtime()
     connect(context.applicationContext, botId, null, assistant)
   }
 
   @Synchronized
-  fun answer(context: Context, botId: String, callId: String) {
+  fun answer(context: Context, botId: String, callId: String, focus: Focus = Focus.SESSION) {
     if (state.callId == callId && (state.phase == "connecting" || state.phase == "live")) return
     if (state.phase == "connecting" || state.phase == "live") end(context)
+    this.focus = focus
     ChittiRing.cancel(context, callId)
     connect(context.applicationContext, botId, callId)
   }
@@ -281,16 +289,38 @@ object ChittiCalls {
   internal fun awaitingService(mine: Int) = mine == generation && waitingForService
 
   @Synchronized
-  internal fun serviceReady(context: Context, mine: Int, callbacks: Handler) {
+  internal fun ownsFocus(mine: Int) = awaitingService(mine) && focus == Focus.SESSION
+
+  @Synchronized
+  internal fun serviceReady(context: Context, mine: Int, callbacks: Handler, request: (() -> Boolean)?) {
     if (!awaitingService(mine)) return
     waitingForService = false
-    if (!interrupted) ChittiTones.changed("idle", state.phase)
+    if (request != null) {
+      resume = {
+        callbacks.post {
+          synchronized(this) {
+            if (mine == generation && state.resumeRequired && runCatching { request() }.getOrDefault(false)) {
+              set(state.copy(resumeRequired = false))
+              interrupt(context, mine, false, callbacks)
+            }
+          }
+        }
+      }
+      if (!interrupted) ChittiTones.changed("idle", state.phase)
+    }
     openPeer(context, mine, state.botId!!, state.callId, null, callbacks)
   }
 
   @Synchronized
-  internal fun interrupt(context: Context, mine: Int, paused: Boolean, callbacks: Handler) {
-    if (mine != generation || paused == interrupted) return
+  fun resumeAudio() {
+    if (state.resumeRequired) resume?.invoke()
+  }
+
+  @Synchronized
+  internal fun interrupt(context: Context, mine: Int, paused: Boolean, callbacks: Handler, permanent: Boolean = false) {
+    if (mine != generation || state.resumeRequired) return
+    if (permanent) set(state.copy(resumeRequired = true))
+    if (paused == interrupted) return
     silenceAudio(paused)
     if (paused) ChittiTones.stop()
     else if (!waitingForService && !told) {
@@ -458,7 +488,7 @@ object ChittiCalls {
   }
 
   private fun teardown(context: Context, focusLost: Boolean = false) {
-    if (!assistantCall && !waitingForService && !interrupted && !focusLost) ChittiTones.changed(state.phase, "idle")
+    if (focus == Focus.SESSION && !assistantCall && !waitingForService && !interrupted && !focusLost) ChittiTones.changed(state.phase, "idle")
     else ChittiTones.stop()
     generation += 1
     timeout?.let { main.removeCallbacks(it) }
@@ -467,6 +497,7 @@ object ChittiCalls {
     answered = false
     connected = AtomicBoolean()
     interrupted = false
+    resume = null
     told = false
     meter = VoiceMeter()
     worker.execute {

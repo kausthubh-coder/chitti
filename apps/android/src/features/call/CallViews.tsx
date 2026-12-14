@@ -199,6 +199,7 @@ function useCallClock(answeredAt: number | null) {
 function useStatus(item: Call | null) {
   const call = useCall();
   const time = useCallClock(item?.answeredAt ?? null);
+  if (call.resumeRequired) return "Audio paused";
   if (call.phase === "connecting" || !time) return "Connecting…";
   return time;
 }
@@ -313,6 +314,24 @@ export function CallFull({ s, stripTop }: { s: BotState; stripTop: number }) {
             <Talking s={s} talking={Boolean(item && captions[item.id]?.bot)} size={pending ? 84 : 120} />
           </View>
           <Captions s={s} item={item} />
+          {call.resumeRequired ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Resume call audio"
+              onPress={calls.resume}
+              style={{
+                alignSelf: "center",
+                backgroundColor: c.ink,
+                paddingHorizontal: 20,
+                paddingVertical: 12,
+                borderRadius: 24,
+              }}
+            >
+              <T v="label" color={c.onInk}>
+                Resume call audio
+              </T>
+            </Pressable>
+          ) : null}
           {steps?.open ? (
             <View
               style={{
