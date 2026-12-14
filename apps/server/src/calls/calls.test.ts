@@ -23,7 +23,7 @@ afterEach(async () => {
   }
 });
 
-function boot(voice: FakeVoice | null = new FakeVoice(), ringMs = 5_000) {
+function boot(voice: FakeVoice | null = new FakeVoice(), ringMs = 5_000, manager: "opus" | "astra" = "opus") {
   const home = mkdtempSync(join(tmpdir(), "chitti-calls-"));
   const reservation = reserveTestPort();
   const port = reservation.port;
@@ -33,6 +33,7 @@ function boot(voice: FakeVoice | null = new FakeVoice(), ringMs = 5_000) {
     toolsBaseUrl: `http://127.0.0.1:${port}`,
     harnesses,
     voice,
+    manager,
     callRingMs: ringMs,
     callWrapUpMs: 40,
   });
@@ -290,6 +291,31 @@ test("a bot calls him: the phone rings with its reason, and the opener is its fi
   expect(again).toEqual({ status: 409, body: { ok: false, error: "That call isn't ringing anymore." } });
 });
 
+test("only one device can answer while the first offer is still connecting", async () => {
+  const starting = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const voice = new FakeVoice();
+  const start = voice.start.bind(voice);
+  spyOn(voice, "start").mockImplementationOnce(async (...args) => {
+    starting.resolve();
+    await release.promise;
+    return start(...args);
+  });
+  const { port } = boot(voice);
+  const c = await withBot(port);
+  c.send({ type: "chat.send", botId: "school", text: "call me: Got a minute?" });
+  await c.until((s) => callOf(s, "school")?.status === "ringing");
+  const callId = callOf(c.state(), "school").id;
+  const path = `/api/calls/${callId}/answer`;
+  const first = post(port, path, { sdp: OFFER });
+  await starting.promise;
+  const second = await post(port, path, { sdp: OFFER });
+  release.resolve();
+  expect((await first).body).toEqual({ ok: true, callId, sdp: FAKE_ANSWER });
+  expect(second).toEqual({ status: 409, body: { ok: false, error: "That call isn't ringing anymore." } });
+  expect(voice.started).toHaveLength(1);
+});
+
 test("a missed call turns into a text from the manager", async () => {
   const { port, harnesses } = boot(new FakeVoice(), 60);
   const steer = spyOn(harnesses.claude, "steer");
@@ -461,6 +487,7 @@ test("a voice assignment runs on the manager, reports back on the call and keeps
       s.bots.school!.items.some((i) => i.kind === "bot" && i.text.includes("release notes")) && !s.bots.school!.turn,
   );
   expect(harnesses.claude.heard[0]).toContain("work: Check the release notes");
+  expect(voice!.notes[0]).toEndWith('["Work has started."]');
   expect(harnesses.codex.heard).toHaveLength(1);
   expect(chitti.log.state().bots.school!.sessions.codex!.session).not.toBe(session);
   expect(voice!.notes.filter((n) => n.includes("release notes"))).toHaveLength(1);
@@ -657,4 +684,299 @@ test("a spoken follow-up carries the current call's recent context without priva
   expect(brief).not.toContain("sample-private-value");
   expect(brief.split("\n").at(-1)).toBe("Yes, check that one.");
   expect(harnesses.claude.heard).toHaveLength(1);
+});
+
+test("worker start reaches a live call when the caller pauses and manager text saves once with the result", async () => {
+  const { port, voice, harnesses, chitti } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  const ready = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  spyOn(harnesses.claude, "run").mockImplementationOnce(async (_, emit) => {
+    await Promise.resolve();
+    emit({ type: "text", itemId: "a", text: "Unfinished.", done: false });
+    emit({ type: "text", itemId: "a", text: "Checking the build.", done: true });
+    chitti.log.append({ type: "work.started", botId: "school", workId: "w1", task: "Private task details" });
+    ready.resolve();
+    await finish.promise;
+    chitti.log.append({ type: "work.ended", botId: "school", workId: "w1", status: "completed" });
+    emit({ type: "text", itemId: "b", text: "The build passed.", done: true });
+    return { session: "manager", status: "completed", error: null };
+  });
+  voice!.emit(session, { type: "said", role: "you", text: "Start a task. Check the web build." });
+  voice!.emit(session, { type: "caption", role: "you", text: "Also" });
+  try {
+    await ready.promise;
+    expect(voice!.notes).toEqual([]);
+    voice!.emit(session, { type: "said", role: "you", text: "Thanks." });
+    expect(voice!.notes).toHaveLength(1);
+    expect(voice!.notes[0]).toEndWith('["Work has started."]');
+    expect(chitti.log.state().bots.school!.items.some((i) => i.kind === "bot")).toBe(false);
+  } finally {
+    finish.resolve();
+  }
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot") && !s.bots.school!.turn);
+  expect(voice!.notes).toHaveLength(2);
+  expect(voice!.notes[1]).toEndWith('["Checking the build. The build passed."]');
+  expect(
+    c
+      .state()
+      .bots.school!.items.filter((i) => i.kind === "bot")
+      .map((i) => i.text),
+  ).toEqual(["Checking the build.\n\nThe build passed."]);
+});
+
+test("a private manager update split across blocks stays in chat", async () => {
+  const { port, voice, harnesses, chitti } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  spyOn(harnesses.claude, "run").mockImplementationOnce(async (_, emit) => {
+    emit({ type: "text", itemId: "a", text: "Reference 123.", done: true });
+    emit({ type: "text", itemId: "b", text: "Sign-in code arrived.", done: true });
+    return { session: "manager", status: "completed", error: null };
+  });
+  voice!.emit(session, { type: "said", role: "you", text: "Start a task. Check the web build." });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot") && !s.bots.school!.turn);
+  expect(voice!.notes).toHaveLength(1);
+  expect(voice!.notes[0]).toEndWith('["A private update is in chat."]');
+});
+
+for (const phrase of ["Lavender owls sail at dawn.", "The build is running.", "Work has started."]) {
+  for (const speaking of [false, true]) {
+    test(`a later passphrase label protects "${phrase}" (speaking=${speaking})`, async () => {
+      const { port, voice, harnesses, chitti } = boot();
+      const c = await withBot(port);
+      await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+      const session = chitti.log.state().bots.school!.sessions.codex!.session;
+      spyOn(harnesses.claude, "run").mockImplementationOnce(async (_, emit) => {
+        if (speaking) voice!.emit(session, { type: "caption", role: "you", text: "Also" });
+        emit({ type: "text", itemId: "a", text: phrase, done: true });
+        emit({ type: "text", itemId: "b", text: "That is the passphrase.", done: true });
+        return { session: "manager", status: "completed", error: null };
+      });
+      voice!.emit(session, { type: "said", role: "you", text: "Start a task. Check the web build." });
+      await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot") && !s.bots.school!.turn);
+      if (speaking) {
+        expect(voice!.notes).toEqual([]);
+        voice!.emit(session, { type: "said", role: "you", text: "Thanks." });
+      }
+      expect(voice!.notes).toHaveLength(1);
+      expect(voice!.notes[0]).toEndWith('["A private update is in chat."]');
+    });
+  }
+}
+
+test("worker start after a plan reaches voice once and only the duplicate block is omitted on save", async () => {
+  const { port, voice, harnesses, chitti } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  const plan = "I will check the logs.  Then I will build.";
+  const ready = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  spyOn(harnesses.claude, "run").mockImplementationOnce(async (_, emit) => {
+    emit({ type: "text", itemId: "a", text: plan, done: true });
+    chitti.log.append({ type: "work.started", botId: "school", workId: "w2", task: "Private task details" });
+    emit({ type: "text", itemId: "b", text: "Work has started.", done: true });
+    emit({ type: "text", itemId: "c", text: "The tests are running.", done: true });
+    ready.resolve();
+    await finish.promise;
+    chitti.log.append({ type: "work.ended", botId: "school", workId: "w2", status: "completed" });
+    emit({ type: "text", itemId: "d", text: "The tests passed.", done: true });
+    return { session: "manager", status: "completed", error: null };
+  });
+  voice!.emit(session, { type: "said", role: "you", text: "Start a task. Check the web build." });
+  try {
+    await ready.promise;
+    expect(voice!.notes).toHaveLength(1);
+    expect(voice!.notes[0]).toEndWith('["Work has started."]');
+  } finally {
+    finish.resolve();
+  }
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot") && !s.bots.school!.turn);
+  expect(voice!.notes).toHaveLength(2);
+  expect(voice!.notes[1]).toEndWith(
+    '["I will check the logs. Then I will build. The tests are running. The tests passed."]',
+  );
+  expect(
+    c
+      .state()
+      .bots.school!.items.filter((i) => i.kind === "bot")
+      .map((i) => i.text),
+  ).toEqual([`${plan}\n\nWork has started.\n\nThe tests are running.\n\nThe tests passed.`]);
+});
+
+for (const routineWorker of [false, true]) {
+  test(`a queued voice request owns its worker notice across an earlier routine (routineWorker=${routineWorker})`, async () => {
+    const { port, voice, harnesses, chitti } = boot();
+    const c = await withBot(port);
+    const routineReady = Promise.withResolvers<void>();
+    const finishRoutine = Promise.withResolvers<void>();
+    const managerReady = Promise.withResolvers<void>();
+    const startVoiceWorker = Promise.withResolvers<void>();
+    const work = (id: string) => {
+      chitti.log.append({ type: "work.started", botId: "school", workId: id, task: "Private task" });
+      chitti.log.append({ type: "work.ended", botId: "school", workId: id, status: "completed" });
+    };
+    spyOn(harnesses.claude, "run")
+      .mockImplementationOnce(async () => {
+        routineReady.resolve();
+        await finishRoutine.promise;
+        if (routineWorker) work("routine-worker");
+        return { session: "routine", status: "completed", error: null };
+      })
+      .mockImplementationOnce(async (request) => {
+        if (request.text.includes("Check the web build.")) managerReady.resolve();
+        await startVoiceWorker.promise;
+        work("voice-worker");
+        return { session: "voice-manager", status: "completed", error: null };
+      });
+    c.send({
+      type: "routine.add",
+      botId: "school",
+      title: "Morning cleanup",
+      prompt: "Tidy notes.",
+      schedule: { kind: "weekly", time: "07:00", days: [0, 1, 2, 3, 4, 5, 6] },
+    });
+    await c.until((s) => Object.keys(s.routines).length === 1);
+    c.send({ type: "routine.run", routineId: Object.values(c.state().routines)[0]!.id });
+    try {
+      await routineReady.promise;
+      await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+      expect(await voice!.started[0]!.coordinate("Check the web build.")).toBe(true);
+      expect(chitti.log.state().bots.school!.queue?.some((m) => m.text.includes("Check the web build."))).toBe(true);
+      finishRoutine.resolve();
+      await managerReady.promise;
+      expect(voice!.notes).toEqual([]);
+    } finally {
+      finishRoutine.resolve();
+      startVoiceWorker.resolve();
+    }
+    await c.until(() =>
+      chitti.log.ofTypes(["work.started"], 0).some((e) => e.type === "work.started" && e.workId === "voice-worker"),
+    );
+    expect(voice!.notes).toHaveLength(1);
+    expect(voice!.notes[0]).toEndWith('["Work has started."]');
+  });
+}
+
+test("a worker starting after hangup cannot announce the old request on another call", async () => {
+  const { port, voice, harnesses, chitti } = boot();
+  const c = await withBot(port);
+  const first = await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const ready = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  spyOn(harnesses.claude, "run").mockImplementationOnce(async () => {
+    ready.resolve();
+    await release.promise;
+    chitti.log.append({ type: "work.started", botId: "school", workId: "old", task: "Private details" });
+    chitti.log.append({ type: "work.ended", botId: "school", workId: "old", status: "completed" });
+    return { session: "manager", status: "completed", error: null };
+  });
+  try {
+    expect(await voice!.started[0]!.coordinate("Check the web build.")).toBe(true);
+    await ready.promise;
+    c.send({ type: "call.end", botId: "school", callId: first.body.callId });
+    await c.until((s) => !s.bots.school!.call && Boolean(s.bots.school!.turn));
+    const second = await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+    expect(second.body.callId).not.toBe(first.body.callId);
+    await c.until((s) => s.bots.school!.call?.status === "live");
+  } finally {
+    release.resolve();
+  }
+  await c.until((s) => !s.bots.school!.turn);
+  expect(voice!.notes).toEqual([]);
+});
+
+for (const input of ["routine", "voice", "consumed voice"] as const) {
+  test(`fallback can announce only unconsumed work from the replayed input (${input})`, async () => {
+    const { port, voice, harnesses, chitti } = boot(new FakeVoice(), 5_000, "astra");
+    const c = await withBot(port);
+    await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+    const ready = Promise.withResolvers<void>();
+    const fail = Promise.withResolvers<void>();
+    const work = (id: string) => {
+      chitti.log.append({ type: "work.started", botId: "school", workId: id, task: "Private details" });
+      chitti.log.append({ type: "work.ended", botId: "school", workId: id, status: "completed" });
+    };
+    const steer = spyOn(harnesses.codex, "steer").mockResolvedValueOnce(true);
+    spyOn(harnesses.codex, "run").mockImplementationOnce(async (_, emit) => {
+      emit({ type: "session", session: "first" });
+      if (input === "consumed voice") work("first");
+      ready.resolve();
+      await fail.promise;
+      return { session: "first", status: "failed", error: "Temporary outage" };
+    });
+    let replay = "";
+    spyOn(harnesses.claude, "run").mockImplementationOnce(async (req) => {
+      replay = req.text;
+      work("fallback");
+      return { session: "fallback", status: "completed", error: null };
+    });
+    const call = voice!.started[0]!;
+    try {
+      if (input === "routine")
+        await chitti.runner.runRoutine(
+          "school",
+          { routineId: "cleanup", title: "Cleanup", causes: [] },
+          "Tidy the notes.",
+        );
+      else expect(await call.coordinate("Check the build.")).toBe(true);
+      await ready.promise;
+      if (input !== "voice") {
+        expect(await call.coordinate("Look up train times.")).toBe(true);
+        expect(steer.mock.calls[0]?.[1]).toContain("Look up train times.");
+      }
+      if (input === "consumed voice") {
+        expect(voice!.notes[0]).toEndWith('["Work has started."]');
+        chitti.log.append({
+          type: "item.added",
+          item: {
+            kind: "bot",
+            id: "unrelated",
+            botId: "school",
+            at: Date.now(),
+            text: "New information.",
+            harness: "codex",
+          },
+        });
+      }
+    } finally {
+      fail.resolve();
+    }
+    await c.until((s) => Boolean(replay) && !s.bots.school!.turn);
+    expect(replay).toContain(input === "routine" ? "Tidy the notes." : "Check the build.");
+    expect(replay).not.toContain("Look up train times.");
+    expect(voice!.notes.filter((n) => n.endsWith('["Work has started."]'))).toHaveLength(input === "routine" ? 0 : 1);
+  });
+}
+
+test("a manager accepting a mid-run voice request can announce its own worker", async () => {
+  const { port, voice, harnesses, chitti } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const ready = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  spyOn(harnesses.claude, "steer").mockResolvedValueOnce(true);
+  spyOn(harnesses.claude, "run").mockImplementationOnce(async (_, emit) => {
+    emit({ type: "session", session: "routine" });
+    ready.resolve();
+    await release.promise;
+    chitti.log.append({ type: "work.started", botId: "school", workId: "worker", task: "Private task" });
+    chitti.log.append({ type: "work.ended", botId: "school", workId: "worker", status: "completed" });
+    return { session: "routine", status: "completed", error: null };
+  });
+  try {
+    await chitti.runner.runRoutine("school", { routineId: "cleanup", title: "Cleanup", causes: [] }, "Tidy the notes.");
+    await ready.promise;
+    expect(await voice!.started[0]!.coordinate("Check the web build.")).toBe(true);
+    expect(voice!.notes).toEqual([]);
+  } finally {
+    release.resolve();
+  }
+  await c.until(() => !chitti.log.state().bots.school!.turn);
+  expect(voice!.notes).toHaveLength(1);
+  expect(voice!.notes[0]).toEndWith('["Work has started."]');
 });

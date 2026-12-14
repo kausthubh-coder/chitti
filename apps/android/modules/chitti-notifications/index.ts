@@ -10,6 +10,7 @@ export type NativeCallState = {
   speaker: boolean;
   error: string | null;
   assistant: boolean;
+  resumeRequired?: boolean;
 };
 
 export type EnrolResult = "connected" | "pending" | "invalid" | "limited" | "unavailable" | "no-key";
@@ -40,6 +41,7 @@ type Native = {
   startCall(botId: string, color: string, blob: number): void;
   answerCall(botId: string, callId: string): void;
   endCall(): void;
+  resumeCallAudio(): void;
   setCallMuted(muted: boolean): void;
   setCallSpeaker(speaker: boolean): void;
   callState(): NativeCallState;

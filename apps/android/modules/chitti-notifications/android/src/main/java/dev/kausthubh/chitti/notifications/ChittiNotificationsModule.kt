@@ -186,6 +186,8 @@ class ChittiNotificationsModule : Module() {
       appContext.reactContext?.let { ChittiCalls.end(it) }
     }
 
+    Function("resumeCallAudio") { ChittiCalls.resumeAudio() }
+
     Function("setCallMuted") { muted: Boolean ->
       ChittiCalls.setMuted(muted)
     }

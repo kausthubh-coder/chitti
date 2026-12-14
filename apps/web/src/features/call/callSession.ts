@@ -21,6 +21,9 @@ let mic: MediaStream | null = null;
 let audio: HTMLAudioElement | null = null;
 let meter: { ctx: AudioContext; analyser: AnalyserNode; data: Uint8Array<ArrayBuffer> } | null = null;
 let told = false;
+let answered = false;
+let generation = 0;
+let restoreAudio: (() => void) | null = null;
 
 function set(next: Partial<CallSession>) {
   session = { ...session, ...next };
@@ -48,11 +51,30 @@ function gathered(peer: RTCPeerConnection, ms: number) {
   });
 }
 
+function resumeAudio() {
+  if (audio?.paused) audio.play().catch(() => {});
+}
+
+function callAudio() {
+  const { audioSession } = navigator as Navigator & { audioSession?: { type: string } };
+  if (audioSession) {
+    const previous = audioSession.type;
+    try {
+      audioSession.type = "play-and-record";
+      restoreAudio = () => {
+        if (audioSession.type === "play-and-record") audioSession.type = previous;
+      };
+    } catch {}
+  }
+  document.addEventListener("visibilitychange", resumeAudio);
+}
+
 function listen(stream: MediaStream) {
   audio ??= new Audio();
   audio.autoplay = true;
   audio.srcObject = stream;
-  audio.play().catch(() => {});
+  resumeAudio();
+  meter?.ctx.close().catch(() => {});
   try {
     const ctx = new AudioContext();
     const analyser = ctx.createAnalyser();
@@ -65,14 +87,22 @@ function listen(stream: MediaStream) {
 }
 
 function cleanup() {
-  pc?.close();
+  generation++;
+  const old = pc;
   pc = null;
+  old?.close();
   for (const track of mic?.getTracks() ?? []) track.stop();
   mic = null;
   if (audio) audio.srcObject = null;
   meter?.ctx.close().catch(() => {});
   meter = null;
   told = false;
+  answered = false;
+  document.removeEventListener("visibilitychange", resumeAudio);
+  try {
+    restoreAudio?.();
+  } catch {}
+  restoreAudio = null;
 }
 
 function friendly(error: unknown) {
@@ -87,16 +117,35 @@ function friendly(error: unknown) {
 
 async function connect(botId: string, callId: string | null, post: (sdp: string) => Promise<CallReply>) {
   cleanup();
+  const mine = generation;
   set({ ...IDLE, phase: "connecting", botId, callId });
   try {
-    mic = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
+    if (generation !== mine) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+    mic = stream;
+    callAudio();
     const peer = new RTCPeerConnection();
     pc = peer;
-    for (const track of mic.getTracks()) peer.addTrack(track, mic);
+    for (const track of mic.getTracks()) {
+      track.enabled = !session.muted;
+      track.onended = () => {
+        if (pc === peer) calls.end();
+      };
+      peer.addTrack(track, mic);
+    }
     peer.createDataChannel("oai-events");
-    peer.ontrack = (e) => listen(e.streams[0] ?? new MediaStream([e.track]));
+    peer.ontrack = (e) => {
+      if (pc !== peer) return;
+      e.track.onunmute = () => {
+        if (pc === peer) resumeAudio();
+      };
+      listen(e.streams[0] ?? new MediaStream([e.track]));
+    };
     peer.onconnectionstatechange = () => {
       if (pc !== peer) return;
       if (peer.connectionState === "connected") {
@@ -116,21 +165,26 @@ async function connect(botId: string, callId: string | null, post: (sdp: string)
     };
     await peer.setLocalDescription(await peer.createOffer());
     await gathered(peer, 1500);
+    if (pc !== peer) return;
     const reply = await post(peer.localDescription?.sdp ?? "");
     if (!reply.ok) throw new Error(reply.error);
-    if (pc !== peer) return;
+    if (pc !== peer) {
+      client.send({ type: "call.end", botId, callId: reply.callId }).catch(() => {});
+      return;
+    }
+    answered = true;
     set({ callId: reply.callId });
     await peer.setRemoteDescription({ type: "answer", sdp: reply.sdp });
   } catch (error) {
-    const callIdNow = session.callId;
-    cleanup();
-    if (callIdNow) client.send({ type: "call.end", botId, callId: callIdNow }).catch(() => {});
+    if (generation !== mine) return;
+    hangUp();
     set({ ...IDLE, phase: "error", botId, error: friendly(error) });
   }
 }
 
 function hangUp() {
-  const { botId, callId } = session;
+  const botId = session.botId;
+  const callId = answered ? session.callId : null;
   cleanup();
   if (botId && callId) client.send({ type: "call.end", botId, callId }).catch(() => {});
 }

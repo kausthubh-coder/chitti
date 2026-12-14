@@ -1119,6 +1119,7 @@ const WorkerReport = z.union([
 export type WorkerReport = z.infer<typeof WorkerReport>;
 
 export const QueuedMessage = z.object({
+  voiceCallId: z.string().optional(),
   origin: RunOrigin.optional(),
   text: z.string(),
   itemId: z.string().nullable(),

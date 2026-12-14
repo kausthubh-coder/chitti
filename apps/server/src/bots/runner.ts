@@ -88,6 +88,9 @@ type Trail = {
 };
 
 type Manager = {
+  messageId?: string;
+  inputCallId?: string;
+  steeredCallId?: string;
   harness: HarnessName;
   session: string | null;
   controller: AbortController;
@@ -241,6 +244,7 @@ export function createRunner(deps: RunnerDeps) {
     workerReport = false,
     routine?: RunRequest,
     origin: RunOrigin = CHAT_ORIGIN,
+    voiceCallId?: string,
   ) {
     setQueue(botId, [
       ...queued(botId),
@@ -249,6 +253,7 @@ export function createRunner(deps: RunnerDeps) {
         itemId,
         images,
         ...(origin.type === "chat" ? {} : { origin }),
+        ...(voiceCallId ? { voiceCallId } : {}),
         ...(workerReport ? { workerReport: true as const } : {}),
         ...(routine ? { routine } : {}),
       },
@@ -283,6 +288,7 @@ export function createRunner(deps: RunnerDeps) {
     workerReport = false,
     routine?: RunRequest,
     origin: RunOrigin = CHAT_ORIGIN,
+    voiceCallId?: string,
   ) {
     const compaction = compacting.get(botId);
     if (compaction) {
@@ -292,12 +298,13 @@ export function createRunner(deps: RunnerDeps) {
     const active = busy.get(botId);
     const manager = active?.manager;
     if (paused.has(botId) || log.state().bots[botId]?.bot.paused || (routine && active)) {
-      if (typeof message === "string") queue(botId, message, itemId, images, workerReport, routine, origin);
+      if (typeof message === "string")
+        queue(botId, message, itemId, images, workerReport, routine, origin, voiceCallId);
       return;
     }
     if (typeof message !== "string" && active) return;
     if (typeof message === "string" && active && !canContinue(active, origin) && !(manager && origin.type === "chat")) {
-      queue(botId, message, itemId, images, workerReport, routine, origin);
+      queue(botId, message, itemId, images, workerReport, routine, origin, voiceCallId);
       drain(botId);
       return;
     }
@@ -317,21 +324,35 @@ export function createRunner(deps: RunnerDeps) {
         : false;
       if (steered) {
         manager.heardHim = true;
+        if (voiceCallId) manager.steeredCallId = voiceCallId;
         if (source?.kind === "user") manager.steeredUserMessage = true;
       }
       if (!steered && (!report || manager.reports.delete(report))) {
-        queue(botId, text, itemId, images, workerReport, routine, origin);
+        queue(botId, text, itemId, images, workerReport, routine, origin, voiceCallId);
         drain(botId);
       }
       return;
     }
     if (managerWaits.has(botId) || !crew().manager) {
-      if (typeof message === "string") queue(botId, message, itemId, images, workerReport, routine, origin);
+      if (typeof message === "string")
+        queue(botId, message, itemId, images, workerReport, routine, origin, voiceCallId);
       else deferredSignals.set(botId, message);
       drain(botId);
       return;
     }
-    startManager(botId, message, itemId, images, undefined, false, workerReport, routine, undefined, origin);
+    startManager(
+      botId,
+      message,
+      itemId,
+      images,
+      undefined,
+      false,
+      workerReport,
+      routine,
+      undefined,
+      origin,
+      voiceCallId,
+    );
   }
 
   function acknowledgeAnswer(botId: string, answerId: string, call?: QueuedMessage["call"]) {
@@ -470,6 +491,7 @@ export function createRunner(deps: RunnerDeps) {
         next.routine,
         next.routineRunIds,
         origin,
+        next.voiceCallId,
       );
     } else if (signal && !b?.workers.size) {
       deferredSignals.delete(botId);
@@ -535,6 +557,7 @@ export function createRunner(deps: RunnerDeps) {
     routine?: RunRequest,
     reportRunIds?: string[],
     origin: RunOrigin = CHAT_ORIGIN,
+    voiceCallId?: string,
   ) {
     const crashed = (error: unknown) =>
       deps.report?.(`turn for ${botId} crashed: ${error instanceof Error ? error.stack : error}`);
@@ -564,6 +587,7 @@ export function createRunner(deps: RunnerDeps) {
       routine,
       reportRunIds,
       origin,
+      voiceCallId,
     )
       .catch(crashed)
       .then((result) => {
@@ -799,6 +823,7 @@ export function createRunner(deps: RunnerDeps) {
     routine?: RunRequest,
     reportRunIds?: string[],
     origin: RunOrigin = CHAT_ORIGIN,
+    voiceCallId?: string,
   ): Promise<undefined | "deferred"> {
     const s = log.state().bots[botId];
     if (!s) return;
@@ -818,6 +843,7 @@ export function createRunner(deps: RunnerDeps) {
           {
             text: message,
             origin,
+            ...(voiceCallId ? { voiceCallId } : {}),
             itemId,
             images,
             ...(retrying ? { resume: true as const } : {}),
@@ -879,6 +905,7 @@ export function createRunner(deps: RunnerDeps) {
     if (b.shown && log.state().bots[botId]?.turn?.stopped)
       log.append({ type: "turn.started", botId, turnId: b.turnId, harness, origin: b.origin });
     const manager: Manager = {
+      inputCallId: voiceCallId,
       harness,
       session,
       controller: reserved?.controller ?? new AbortController(),
@@ -896,6 +923,7 @@ export function createRunner(deps: RunnerDeps) {
     };
     const trail = stepTrail(botId, "manager", routineRunIds);
     const messageId = deps.newId();
+    manager.messageId = messageId;
     const said: string[] = [];
     const saying = (writing: string) => [...said, writing].filter((part) => part.trim()).join("\n\n");
     let context: Context | null = null;
@@ -1055,6 +1083,7 @@ export function createRunner(deps: RunnerDeps) {
         routine,
         routineRunIds,
         b.origin,
+        manager.inputCallId,
       );
     };
     const limited =
@@ -1520,6 +1549,15 @@ export function createRunner(deps: RunnerDeps) {
 
   return {
     send,
+    takeWorkerNotice(botId: string) {
+      const manager = busy.get(botId)?.manager;
+      if (!manager?.messageId || manager.controller.signal.aborted) return null;
+      const callId = manager.steeredCallId ?? manager.inputCallId;
+      if (!callId) return null;
+      manager.inputCallId = undefined;
+      manager.steeredCallId = undefined;
+      return { callId, messageId: manager.messageId };
+    },
     origin: (botId: string) => busy.get(botId)?.origin ?? CHAT_ORIGIN,
     runRoutine(botId: string, routine: RunRequest, text: string) {
       return send(botId, text, null, [], false, routine, routineOrigin(routine));
