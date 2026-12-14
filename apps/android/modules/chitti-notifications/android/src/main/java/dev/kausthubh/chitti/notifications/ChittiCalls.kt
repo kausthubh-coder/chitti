@@ -288,13 +288,13 @@ object ChittiCalls {
   }
 
   @Synchronized
-  internal fun interrupt(context: Context, mine: Int, paused: Boolean) {
+  internal fun interrupt(context: Context, mine: Int, paused: Boolean, callbacks: Handler) {
     if (mine != generation || paused == interrupted) return
     silenceAudio(paused)
     if (paused) ChittiTones.stop()
     else if (!told) {
       ChittiTones.changed("idle", state.phase)
-      requestOpener(context, mine)
+      callbacks.post { requestOpener(context, mine) }
     }
   }
 
@@ -357,7 +357,7 @@ object ChittiCalls {
           override fun onConnectionChange(s: PeerConnection.PeerConnectionState?) {
             peerConnected.set(s == PeerConnection.PeerConnectionState.CONNECTED)
             Log.i(TAG, "peer $s (generation $mine, now $generation)")
-            callbacks.post { connectionChanged(context, mine, s) }
+            callbacks.post { connectionChanged(context, mine, s, callbacks) }
           }
         }) ?: throw IllegalStateException("couldn't open a call")
         peer = pc
@@ -406,8 +406,9 @@ object ChittiCalls {
     }
   }
 
+  @Synchronized
   private fun requestOpener(context: Context, mine: Int) {
-    if (state.phase != "live" || interrupted || told) return
+    if (mine != generation || state.phase != "live" || !connected.get() || interrupted || told) return
     Thread {
       val id = synchronized(this) {
         if (mine != generation || !connected.get() || interrupted || told) return@Thread
@@ -420,7 +421,7 @@ object ChittiCalls {
   }
 
   @Synchronized
-  private fun connectionChanged(context: Context, mine: Int, status: PeerConnection.PeerConnectionState?) {
+  private fun connectionChanged(context: Context, mine: Int, status: PeerConnection.PeerConnectionState?, callbacks: Handler) {
     if (mine != generation) return
     when (status) {
       PeerConnection.PeerConnectionState.CONNECTED -> {
@@ -428,7 +429,7 @@ object ChittiCalls {
         timeout = null
         timing("session ready")
         set(state.copy(phase = "live"))
-        requestOpener(context, mine)
+        callbacks.post { requestOpener(context, mine) }
       }
       PeerConnection.PeerConnectionState.DISCONNECTED -> {
         if (state.assistant) set(state.copy(phase = "connecting"))
