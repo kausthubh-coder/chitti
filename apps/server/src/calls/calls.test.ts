@@ -290,6 +290,31 @@ test("a bot calls him: the phone rings with its reason, and the opener is its fi
   expect(again).toEqual({ status: 409, body: { ok: false, error: "That call isn't ringing anymore." } });
 });
 
+test("only one device can answer while the first offer is still connecting", async () => {
+  const starting = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const voice = new FakeVoice();
+  const start = voice.start.bind(voice);
+  spyOn(voice, "start").mockImplementationOnce(async (...args) => {
+    starting.resolve();
+    await release.promise;
+    return start(...args);
+  });
+  const { port } = boot(voice);
+  const c = await withBot(port);
+  c.send({ type: "chat.send", botId: "school", text: "call me: Got a minute?" });
+  await c.until((s) => callOf(s, "school")?.status === "ringing");
+  const callId = callOf(c.state(), "school").id;
+  const path = `/api/calls/${callId}/answer`;
+  const first = post(port, path, { sdp: OFFER });
+  await starting.promise;
+  const second = await post(port, path, { sdp: OFFER });
+  release.resolve();
+  expect((await first).body).toEqual({ ok: true, callId, sdp: FAKE_ANSWER });
+  expect(second).toEqual({ status: 409, body: { ok: false, error: "That call isn't ringing anymore." } });
+  expect(voice.started).toHaveLength(1);
+});
+
 test("a missed call turns into a text from the manager", async () => {
   const { port, harnesses } = boot(new FakeVoice(), 60);
   const steer = spyOn(harnesses.claude, "steer");

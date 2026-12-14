@@ -28,6 +28,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 object ChittiCalls {
   data class State(
@@ -75,7 +76,7 @@ object ChittiCalls {
   private var answered = false
   private var timeout: Runnable? = null
   private var interrupted = false
-  private var connected = false
+  private var connected = AtomicBoolean()
   private var audioDevice: JavaAudioDeviceModule? = null
   @Volatile private var generation = 0
   private val audioLock = Any()
@@ -232,6 +233,7 @@ object ChittiCalls {
         override fun onWebRtcAudioRecordStartError(code: JavaAudioDeviceModule.AudioRecordStartErrorCode, error: String) = audioError("Couldn't start the microphone.")
         override fun onWebRtcAudioRecordError(error: String) = audioError("The microphone stopped.")
       })
+      .setUseLowLatency(true)
       .setUseHardwareAcousticEchoCanceler(true)
       .setUseHardwareNoiseSuppressor(true)
       .setSamplesReadyCallback { samples ->
@@ -263,6 +265,7 @@ object ChittiCalls {
       openPeer(context, mine, botId, callId, assistant)
       return
     }
+    prewarm(context)
     deadline(context, mine, 60_000)
     waitingForService = true
     try {
@@ -303,6 +306,7 @@ object ChittiCalls {
   }
 
   private fun openPeer(context: Context, mine: Int, botId: String, callId: String?, assistant: JSONObject?) {
+    val peerConnected = connected
     worker.execute {
       if (mine != generation) return@execute
       try {
@@ -340,7 +344,9 @@ object ChittiCalls {
             }
           }
           override fun onConnectionChange(s: PeerConnection.PeerConnectionState?) {
+            peerConnected.set(s == PeerConnection.PeerConnectionState.CONNECTED)
             Log.i(TAG, "peer $s (generation $mine, now $generation)")
+            if (s == PeerConnection.PeerConnectionState.CONNECTED) requestOpener(context, mine)
             main.post { connectionChanged(context, mine, s) }
           }
         }) ?: throw IllegalStateException("couldn't open a call")
@@ -391,10 +397,9 @@ object ChittiCalls {
   }
 
   private fun requestOpener(context: Context, mine: Int) {
-    if (!connected || interrupted || told) return
     Thread {
       val id = synchronized(this) {
-        if (mine != generation || !connected || interrupted || told) return@Thread
+        if (mine != generation || !connected.get() || interrupted || told) return@Thread
         val id = state.callId ?: return@Thread
         told = true
         id
@@ -406,14 +411,12 @@ object ChittiCalls {
   @Synchronized
   private fun connectionChanged(context: Context, mine: Int, status: PeerConnection.PeerConnectionState?) {
     if (mine != generation) return
-    connected = status == PeerConnection.PeerConnectionState.CONNECTED
     when (status) {
       PeerConnection.PeerConnectionState.CONNECTED -> {
         timeout?.let { main.removeCallbacks(it) }
         timeout = null
         timing("session ready")
         set(state.copy(phase = "live"))
-        requestOpener(context, mine)
       }
       PeerConnection.PeerConnectionState.DISCONNECTED -> {
         if (state.assistant) set(state.copy(phase = "connecting"))
@@ -446,7 +449,7 @@ object ChittiCalls {
     timeout = null
     waitingForService = false
     answered = false
-    connected = false
+    connected = AtomicBoolean()
     interrupted = false
     told = false
     meter = VoiceMeter()

@@ -370,8 +370,8 @@ export function createCalls(deps: CallsDeps) {
     async answer(callId: string, sdp: string): Promise<CallReply> {
       const a = active.get(callId);
       const current = a ? item(a.botId, callId) : null;
-      if (!a || current?.status !== "ringing") return { ok: false, error: "That call isn't ringing anymore." };
-      if (a.ring) clearTimeout(a.ring);
+      if (!a?.ring || current?.status !== "ringing") return { ok: false, error: "That call isn't ringing anymore." };
+      clearTimeout(a.ring);
       a.ring = null;
       hangUpOthers(callId);
       return connect(a, sdp);
