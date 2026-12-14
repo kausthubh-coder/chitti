@@ -89,7 +89,8 @@ type Trail = {
 
 type Manager = {
   messageId?: string;
-  voiceCallId?: string;
+  inputCallId?: string;
+  steeredCallId?: string;
   harness: HarnessName;
   session: string | null;
   controller: AbortController;
@@ -323,7 +324,7 @@ export function createRunner(deps: RunnerDeps) {
         : false;
       if (steered) {
         manager.heardHim = true;
-        if (voiceCallId) manager.voiceCallId = voiceCallId;
+        if (voiceCallId) manager.steeredCallId = voiceCallId;
         if (source?.kind === "user") manager.steeredUserMessage = true;
       }
       if (!steered && (!report || manager.reports.delete(report))) {
@@ -904,7 +905,7 @@ export function createRunner(deps: RunnerDeps) {
     if (b.shown && log.state().bots[botId]?.turn?.stopped)
       log.append({ type: "turn.started", botId, turnId: b.turnId, harness, origin: b.origin });
     const manager: Manager = {
-      voiceCallId,
+      inputCallId: voiceCallId,
       harness,
       session,
       controller: reserved?.controller ?? new AbortController(),
@@ -1082,7 +1083,7 @@ export function createRunner(deps: RunnerDeps) {
         routine,
         routineRunIds,
         b.origin,
-        manager.voiceCallId,
+        manager.inputCallId,
       );
     };
     const limited =
@@ -1550,9 +1551,11 @@ export function createRunner(deps: RunnerDeps) {
     send,
     takeWorkerNotice(botId: string) {
       const manager = busy.get(botId)?.manager;
-      if (!manager?.voiceCallId || !manager.messageId || manager.controller.signal.aborted) return null;
-      const callId = manager.voiceCallId;
-      manager.voiceCallId = undefined;
+      if (!manager?.messageId || manager.controller.signal.aborted) return null;
+      const callId = manager.steeredCallId ?? manager.inputCallId;
+      if (!callId) return null;
+      manager.inputCallId = undefined;
+      manager.steeredCallId = undefined;
       return { callId, messageId: manager.messageId };
     },
     origin: (botId: string) => busy.get(botId)?.origin ?? CHAT_ORIGIN,

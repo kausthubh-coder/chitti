@@ -23,7 +23,7 @@ afterEach(async () => {
   }
 });
 
-function boot(voice: FakeVoice | null = new FakeVoice(), ringMs = 5_000) {
+function boot(voice: FakeVoice | null = new FakeVoice(), ringMs = 5_000, manager: "opus" | "astra" = "opus") {
   const home = mkdtempSync(join(tmpdir(), "chitti-calls-"));
   const reservation = reserveTestPort();
   const port = reservation.port;
@@ -33,6 +33,7 @@ function boot(voice: FakeVoice | null = new FakeVoice(), ringMs = 5_000) {
     toolsBaseUrl: `http://127.0.0.1:${port}`,
     harnesses,
     voice,
+    manager,
     callRingMs: ringMs,
     callWrapUpMs: 40,
   });
@@ -887,4 +888,95 @@ test("a worker starting after hangup cannot announce the old request on another 
   }
   await c.until((s) => !s.bots.school!.turn);
   expect(voice!.notes).toEqual([]);
+});
+
+for (const input of ["routine", "voice", "consumed voice"] as const) {
+  test(`fallback can announce only unconsumed work from the replayed input (${input})`, async () => {
+    const { port, voice, harnesses, chitti } = boot(new FakeVoice(), 5_000, "astra");
+    const c = await withBot(port);
+    await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+    const ready = Promise.withResolvers<void>();
+    const fail = Promise.withResolvers<void>();
+    const work = (id: string) => {
+      chitti.log.append({ type: "work.started", botId: "school", workId: id, task: "Private details" });
+      chitti.log.append({ type: "work.ended", botId: "school", workId: id, status: "completed" });
+    };
+    const steer = spyOn(harnesses.codex, "steer").mockResolvedValueOnce(true);
+    spyOn(harnesses.codex, "run").mockImplementationOnce(async (_, emit) => {
+      emit({ type: "session", session: "first" });
+      if (input === "consumed voice") work("first");
+      ready.resolve();
+      await fail.promise;
+      return { session: "first", status: "failed", error: "Temporary outage" };
+    });
+    let replay = "";
+    spyOn(harnesses.claude, "run").mockImplementationOnce(async (req) => {
+      replay = req.text;
+      work("fallback");
+      return { session: "fallback", status: "completed", error: null };
+    });
+    const call = voice!.started[0]!;
+    try {
+      if (input === "routine")
+        await chitti.runner.runRoutine(
+          "school",
+          { routineId: "cleanup", title: "Cleanup", causes: [] },
+          "Tidy the notes.",
+        );
+      else expect(await call.coordinate("Check the build.")).toBe(true);
+      await ready.promise;
+      if (input !== "voice") {
+        expect(await call.coordinate("Look up train times.")).toBe(true);
+        expect(steer.mock.calls[0]?.[1]).toContain("Look up train times.");
+      }
+      if (input === "consumed voice") {
+        expect(voice!.notes[0]).toEndWith('["Work has started."]');
+        chitti.log.append({
+          type: "item.added",
+          item: {
+            kind: "bot",
+            id: "unrelated",
+            botId: "school",
+            at: Date.now(),
+            text: "New information.",
+            harness: "codex",
+          },
+        });
+      }
+    } finally {
+      fail.resolve();
+    }
+    await c.until((s) => Boolean(replay) && !s.bots.school!.turn);
+    expect(replay).toContain(input === "routine" ? "Tidy the notes." : "Check the build.");
+    expect(replay).not.toContain("Look up train times.");
+    expect(voice!.notes.filter((n) => n.endsWith('["Work has started."]'))).toHaveLength(input === "routine" ? 0 : 1);
+  });
+}
+
+test("a manager accepting a mid-run voice request can announce its own worker", async () => {
+  const { port, voice, harnesses, chitti } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const ready = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  spyOn(harnesses.claude, "steer").mockResolvedValueOnce(true);
+  spyOn(harnesses.claude, "run").mockImplementationOnce(async (_, emit) => {
+    emit({ type: "session", session: "routine" });
+    ready.resolve();
+    await release.promise;
+    chitti.log.append({ type: "work.started", botId: "school", workId: "worker", task: "Private task" });
+    chitti.log.append({ type: "work.ended", botId: "school", workId: "worker", status: "completed" });
+    return { session: "routine", status: "completed", error: null };
+  });
+  try {
+    await chitti.runner.runRoutine("school", { routineId: "cleanup", title: "Cleanup", causes: [] }, "Tidy the notes.");
+    await ready.promise;
+    expect(await voice!.started[0]!.coordinate("Check the web build.")).toBe(true);
+    expect(voice!.notes).toEqual([]);
+  } finally {
+    release.resolve();
+  }
+  await c.until(() => !chitti.log.state().bots.school!.turn);
+  expect(voice!.notes).toHaveLength(1);
+  expect(voice!.notes[0]).toEndWith('["Work has started."]');
 });
