@@ -696,6 +696,19 @@ function withCardClose(state: AppState, card: CardState, event: ChittiEvent, clo
   return withCardDisplay({ ...state, cards }, card, close);
 }
 
+function callResult(s: BotState, event: Extract<ChittiEvent, { type: "turn.ended" | "work.ended" }>) {
+  if (s.call?.status !== "live") return {};
+  const work = event.type === "work.ended" ? s.works?.find((w) => w.id === event.workId) : undefined;
+  const result = {
+    turnId: s.turn?.id,
+    id: event.type === "turn.ended" ? event.turnId : event.workId,
+    at: event.at,
+    status: s.turn?.stopped ? ("interrupted" as const) : event.status,
+    assignment: work?.assignment,
+  };
+  return { call: { ...s.call, results: [result, ...(s.call.results ?? [])].slice(0, 12) } };
+}
+
 function reduceBot(s: BotState, event: ChittiEvent): BotState {
   switch (event.type) {
     case "bot.updated": {
@@ -786,6 +799,7 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         ...rest,
         ...keepRoutine,
         turn: null,
+        ...callResult(s, event),
         sessions: session ? { ...s.sessions, [s.turn.harness]: { ...session, lastTurnAt: event.at } } : s.sessions,
       };
     }
@@ -886,6 +900,7 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
           {
             id: event.workId,
             task: event.task,
+            assignment: { worker: event.worker, label: event.label },
             label: (event.label ?? event.task.trim().split(/\s+/).slice(0, 3).join(" "))
               .replace(/\s+/g, " ")
               .slice(0, 48)
@@ -898,7 +913,7 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       };
     case "work.ended":
       return s.works?.some((w) => w.id === event.workId)
-        ? { ...s, works: s.works.filter((w) => w.id !== event.workId) }
+        ? { ...s, ...callResult(s, event), works: s.works.filter((w) => w.id !== event.workId) }
         : s;
     default:
       return s;

@@ -578,6 +578,18 @@ export const Handoff = z.object({
 export type Handoff = z.infer<typeof Handoff>;
 
 export const T3Thread = z.object({
+  expectedRunId: z.string().optional(),
+  queuedBehind: z.string().optional(),
+  activity: z
+    .object({
+      callId: z.string(),
+      checkedAt: z.number(),
+      stale: z.boolean().optional(),
+      model: z.string().optional(),
+      waitingOnThread: z.boolean().optional(),
+      subagents: z.array(z.object({ id: z.string(), model: z.string().optional(), status: z.string() })).optional(),
+    })
+    .optional(),
   id: z.string(),
   botId: z.string(),
   title: z.string(),
@@ -1789,12 +1801,24 @@ export type BotState = {
   reports?: WorkerReport[];
   routineRan?: { title: string; at: number };
   signals?: { pending: PendingSignal[]; capped: number; runs: number[] };
-  call?: { id: string; status: "ringing" | "live"; at: number } | null;
+  call?: {
+    id: string;
+    status: "ringing" | "live";
+    at: number;
+    results?: {
+      turnId?: string;
+      id: string;
+      at: number;
+      status: "completed" | "interrupted" | "failed";
+      assignment?: WorkState["assignment"];
+    }[];
+  } | null;
   meeting?: z.infer<typeof ActiveMeeting> | null;
   partial?: true;
 };
 
 export type WorkState = {
+  assignment?: { worker?: string; label?: string };
   id: string;
   task: string;
   label?: string;

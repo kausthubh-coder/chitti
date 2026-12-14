@@ -216,7 +216,7 @@ export function firstUnread(items: readonly ChatItem[], readAt: number): string 
   return first ? first.id : null;
 }
 
-const DOING: Record<Step["kind"], string> = {
+export const DOING: Record<Step["kind"], string> = {
   browse: "browsing",
   search: "searching",
   command: "running a command",

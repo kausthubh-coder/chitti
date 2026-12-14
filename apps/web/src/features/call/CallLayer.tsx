@@ -17,6 +17,7 @@ import { client, useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Bubble, Film } from "../../ui/bubbles";
 import { Card } from "../chat/Cards";
+import { CallActivity } from "./CallActivity";
 import { type CallSession, calls } from "./callSession";
 
 type Call = ChatItemOf<"call">;
@@ -113,8 +114,20 @@ function Wave() {
 function Captions({ call, captions }: { call: Call; captions: { you?: string; bot?: string } }) {
   const { state } = useChitti();
   const { earlier, now } = captionLines(call.lines, captions);
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !(now?.text || earlier?.text)) return;
+    const follow = () => {
+      el.scrollTop = el.scrollHeight;
+    };
+    follow();
+    const observer = new ResizeObserver(follow);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [now?.text, earlier?.text]);
   return (
-    <div className="captions">
+    <div className="captions" ref={ref}>
       {[earlier, now].map((line, i) =>
         line ? (
           <p key={line.role} className={`cline${i === 1 ? " now" : ""}`}>
@@ -123,17 +136,6 @@ function Captions({ call, captions }: { call: Call; captions: { you?: string; bo
           </p>
         ) : null,
       )}
-    </div>
-  );
-}
-
-function DoingNow({ s, call }: { s: BotState; call: Call }) {
-  const steps = s.items.findLast((i): i is ChatItemOf<"steps"> => i.kind === "steps" && i.open && i.at >= call.at);
-  if (!steps) return null;
-  return (
-    <div className="doingnow" role="status">
-      <Avatar bot={s.bot} status="work" size={26} dot={false} />
-      <span className="shimmer">{steps.steps.at(-1)?.title ?? "Working"}</span>
     </div>
   );
 }
@@ -271,7 +273,7 @@ export function CallFull({ s, phone }: { s: BotState; phone: boolean }) {
           <Talking s={s} size={pending ? 84 : 120} />
         </div>
         {call ? <Captions call={call} captions={captions[call.id] ?? {}} /> : <div className="captions" />}
-        {call ? <DoingNow s={s} call={call} /> : null}
+        {call && session.phase === "live" ? <CallActivity key={call.id} call={call} /> : null}
         {pending ? (
           <div className="callcard">
             <Card item={pending} working={false} />

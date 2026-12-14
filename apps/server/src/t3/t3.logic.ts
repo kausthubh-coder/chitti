@@ -8,6 +8,11 @@ export const rawThread = z.object({
   title: z.string(),
   status: z.string().min(1),
   model: z.string().optional(),
+  projectId: z.string().optional(),
+  parentThreadId: z.string().nullish(),
+  relationshipToParent: z.string().nullish(),
+  blockedOnThreadWait: z.boolean().nullish(),
+  pendingBackgroundTasks: z.array(z.object({ kind: z.string(), childThreadId: z.string().nullish() })).nullish(),
   providerInstanceId: z.string().optional(),
   pendingRequestCount: z.number().optional(),
   pullRequests: z.array(rawPullRequest).nullish(),
@@ -60,7 +65,7 @@ export function toThread(raw: RawThread, botId: string, project: string): T3Thre
   };
 }
 
-const inProgress = (t: T3Thread) =>
+export const inProgress = (t: T3Thread) =>
   t.waiting || ["preparing", "queued", "starting", "running", "waiting"].includes(t.status);
 export const stillActive = (t: T3Thread) => inProgress(t) || t.pr?.state === "open";
 
