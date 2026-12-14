@@ -34,7 +34,7 @@ export type CallsDeps = {
   thread: (botId: string) => VoiceThread;
   trail: (botId: string) => { add: (step: Step) => void; close: () => void };
   caption: (caption: Caption) => void;
-  tellManager: (botId: string, text: string, origin: RunOrigin) => Promise<void>;
+  tellManager: (botId: string, text: string, origin: RunOrigin, voiceCallId?: string) => Promise<void>;
   answerCard: (botId: string, itemId: string, answer: CardAnswer) => void;
   report?: (line: string) => void;
   ringMs?: number;
@@ -58,7 +58,7 @@ type Active = {
   caption: Partial<Record<CallSpeaker, string>>;
   updates: string[];
   lastUpdate?: string;
-  workProgress?: "waiting" | "reported";
+  workerNoticeFor?: string;
 };
 
 export type Calls = ReturnType<typeof createCalls>;
@@ -129,11 +129,11 @@ export function createCalls(deps: CallsDeps) {
       return false;
     }
     a.managerHandlingWork = true;
-    if (!a.assistant) a.workProgress = "waiting";
     await deps.tellManager(
       a.botId,
       `[Voice request] Kausthubh is on the line. Handle this as his request, including any change to ongoing work. Use the T3 plugin for coding projects when available. Keep approvals in place. Send short progress updates at milestones and the verified result in chat. The call relays your replies. Continue after hangup.\n${task}`,
       a.origin,
+      a.assistant ? undefined : a.callId,
     );
     return true;
   }
@@ -432,25 +432,19 @@ export function createCalls(deps: CallsDeps) {
       return true;
     },
 
-    workerStarted(botId: string) {
+    workerStarted(botId: string, callId: string, messageId: string) {
       const a = liveManagerCall(botId);
-      const turn = log.state().bots[botId]?.turn;
-      if (a?.workProgress !== "waiting" || !turn || turn.stopped) return;
-      a.workProgress = "reported";
+      if (!a || a.callId !== callId) return;
+      a.workerNoticeFor = messageId;
       queueUpdate(a, WORK_STARTED);
     },
 
-    turnEnded(botId: string) {
-      const a = byBot(botId);
-      if (a) a.workProgress = undefined;
-    },
-
-    managerUpdate(botId: string, text: string) {
+    managerUpdate(botId: string, itemId: string, text: string) {
       const a = liveManagerCall(botId);
       if (!a) return;
       let remaining = text;
-      if (a.workProgress === "reported") {
-        a.workProgress = undefined;
+      if (a.workerNoticeFor === itemId) {
+        a.workerNoticeFor = undefined;
         const blocks = text.split("\n\n");
         const index = blocks.indexOf(WORK_STARTED);
         if (index !== -1) {

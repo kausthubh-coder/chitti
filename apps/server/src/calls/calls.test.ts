@@ -806,3 +806,85 @@ test("worker start after a plan reaches voice once and only the duplicate block 
       .map((i) => i.text),
   ).toEqual([`${plan}\n\nWork has started.\n\nThe tests are running.\n\nThe tests passed.`]);
 });
+
+for (const routineWorker of [false, true]) {
+  test(`a queued voice request owns its worker notice across an earlier routine (routineWorker=${routineWorker})`, async () => {
+    const { port, voice, harnesses, chitti } = boot();
+    const c = await withBot(port);
+    const routineReady = Promise.withResolvers<void>();
+    const finishRoutine = Promise.withResolvers<void>();
+    const managerReady = Promise.withResolvers<void>();
+    const startVoiceWorker = Promise.withResolvers<void>();
+    const work = (id: string) => {
+      chitti.log.append({ type: "work.started", botId: "school", workId: id, task: "Private task" });
+      chitti.log.append({ type: "work.ended", botId: "school", workId: id, status: "completed" });
+    };
+    spyOn(harnesses.claude, "run")
+      .mockImplementationOnce(async () => {
+        routineReady.resolve();
+        await finishRoutine.promise;
+        if (routineWorker) work("routine-worker");
+        return { session: "routine", status: "completed", error: null };
+      })
+      .mockImplementationOnce(async (request) => {
+        if (request.text.includes("Check the web build.")) managerReady.resolve();
+        await startVoiceWorker.promise;
+        work("voice-worker");
+        return { session: "voice-manager", status: "completed", error: null };
+      });
+    c.send({
+      type: "routine.add",
+      botId: "school",
+      title: "Morning cleanup",
+      prompt: "Tidy notes.",
+      schedule: { kind: "weekly", time: "07:00", days: [0, 1, 2, 3, 4, 5, 6] },
+    });
+    await c.until((s) => Object.keys(s.routines).length === 1);
+    c.send({ type: "routine.run", routineId: Object.values(c.state().routines)[0]!.id });
+    try {
+      await routineReady.promise;
+      await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+      expect(await voice!.started[0]!.coordinate("Check the web build.")).toBe(true);
+      expect(chitti.log.state().bots.school!.queue?.some((m) => m.text.includes("Check the web build."))).toBe(true);
+      finishRoutine.resolve();
+      await managerReady.promise;
+      expect(voice!.notes).toEqual([]);
+    } finally {
+      finishRoutine.resolve();
+      startVoiceWorker.resolve();
+    }
+    await c.until(() =>
+      chitti.log.ofTypes(["work.started"], 0).some((e) => e.type === "work.started" && e.workId === "voice-worker"),
+    );
+    expect(voice!.notes).toHaveLength(1);
+    expect(voice!.notes[0]).toEndWith('["Work has started."]');
+  });
+}
+
+test("a worker starting after hangup cannot announce the old request on another call", async () => {
+  const { port, voice, harnesses, chitti } = boot();
+  const c = await withBot(port);
+  const first = await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const ready = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  spyOn(harnesses.claude, "run").mockImplementationOnce(async () => {
+    ready.resolve();
+    await release.promise;
+    chitti.log.append({ type: "work.started", botId: "school", workId: "old", task: "Private details" });
+    chitti.log.append({ type: "work.ended", botId: "school", workId: "old", status: "completed" });
+    return { session: "manager", status: "completed", error: null };
+  });
+  try {
+    expect(await voice!.started[0]!.coordinate("Check the web build.")).toBe(true);
+    await ready.promise;
+    c.send({ type: "call.end", botId: "school", callId: first.body.callId });
+    await c.until((s) => !s.bots.school!.call && Boolean(s.bots.school!.turn));
+    const second = await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+    expect(second.body.callId).not.toBe(first.body.callId);
+    await c.until((s) => s.bots.school!.call?.status === "live");
+  } finally {
+    release.resolve();
+  }
+  await c.until((s) => !s.bots.school!.turn);
+  expect(voice!.notes).toEqual([]);
+});

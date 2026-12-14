@@ -361,7 +361,8 @@ export function createChitti(options: AppOptions) {
     caption: (caption) => {
       for (const listener of captionListeners) listener(caption);
     },
-    tellManager: (botId, text, origin) => runner.send(botId, text, null, [], false, undefined, origin),
+    tellManager: (botId, text, origin, voiceCallId) =>
+      runner.send(botId, text, null, [], false, undefined, origin, voiceCallId),
     answerCard: (botId, itemId, answer) =>
       dispatch(`call-answer:${itemId}`, { type: "card.answer", botId, itemId, answer, via: "call" }),
     report: options.report,
@@ -551,12 +552,14 @@ export function createChitti(options: AppOptions) {
       if (bot) ensureBotFolder(options.home, bot, options.sharedSkills);
     }
     if (event.type === "item.added" && event.item.kind === "bot" && !event.item.spoken)
-      calls.managerUpdate(event.item.botId, event.item.text);
+      calls.managerUpdate(event.item.botId, event.item.id, event.item.text);
     if (event.type === "item.added" && event.item.kind === "card" && !event.item.answer) calls.cardShown(event.item);
-    if (event.type === "work.started") calls.workerStarted(event.botId);
+    if (event.type === "work.started") {
+      const notice = runner.takeWorkerNotice(event.botId);
+      if (notice) calls.workerStarted(event.botId, notice.callId, notice.messageId);
+    }
     if (event.type === "turn.started") browsers.setBusy(event.botId, true);
     if (event.type === "turn.ended") {
-      calls.turnEnded(event.botId);
       browsers.setBusy(event.botId, false);
       closeWatchCards(log, event.botId, event.turnId);
     }
