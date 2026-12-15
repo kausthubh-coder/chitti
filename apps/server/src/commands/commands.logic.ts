@@ -17,6 +17,7 @@ import {
   type Trigger,
 } from "@chitti/core/protocol";
 import { isWatch, watchNeeds } from "@chitti/core/signals.logic";
+import { scrubSpeech } from "../calls/calls.logic.ts";
 import { answerItem } from "../cards/answers.logic.ts";
 import { bindingOf, EXPIRED } from "../cards/execution.ts";
 import { decideClose, decideCloses } from "../cards/ledger.ts";
@@ -141,7 +142,7 @@ export function decide(
             id: newId(),
             botId: command.botId,
             at: now,
-            text: command.text.trim(),
+            text: s.call?.status === "live" ? scrubSpeech(command.text.trim()) : command.text.trim(),
             ...(attachments.length ? { attachments } : {}),
             ...(isTalk(original) ? { replyTo: quoteOf(original) } : {}),
           },

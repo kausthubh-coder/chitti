@@ -55,7 +55,7 @@ export function pluginGate(log: EventLog, cards: Cards, newId: () => string) {
         record("refused");
         return `Kausthubh's rules don't allow "${plugin(id)?.groups[group] ?? group}". Tell him what you wanted to do instead.`;
       }
-      if (rule === "ask") {
+      if (rule === "ask" || ask.action === "merge") {
         const approvalSignal = cards.approvalSignal(botId, signal);
         const digest = async () => actionDigest({ plugin: id, tool, payload: await payload() });
         const { id: approvalId, answer } = await cards.askApproval(

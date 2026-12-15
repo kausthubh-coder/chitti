@@ -92,7 +92,6 @@ export function decideClose(state: AppState, itemId: string, details: Close, com
           itemId: null,
           images: [],
           answerId: `card:${card.id}`,
-          ...(bot?.call?.status === "live" ? { call: { id: bot.call.id, itemId: card.id } } : {}),
         },
       ],
     });

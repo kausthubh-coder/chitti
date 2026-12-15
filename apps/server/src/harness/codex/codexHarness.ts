@@ -26,7 +26,6 @@ type ActiveTurn = {
 
 type CallListener = {
   on: (event: VoiceEvent) => void;
-  coordinate: VoiceStart["coordinate"];
   handoffs: LiveHandoffs;
   answered: ((sdp: string) => void) | null;
   failed: ((message: string) => void) | null;
@@ -128,7 +127,7 @@ export class CodexHarness implements Harness {
     const computer = cuaRepl && computerServer(cuaRepl);
     const config = {
       "features.apps": false,
-      model_reasoning_effort: model.endsWith("-astra") ? "high" : CODEX_EFFORT,
+      model_reasoning_effort: request.effort ?? (model.endsWith("-astra") ? "high" : CODEX_EFFORT),
       [`mcp_servers.${CHITTI_TOOL_SERVER}`]: {
         url: request.tools.url,
         http_headers: { Authorization: `Bearer ${request.tools.token}` },
@@ -199,7 +198,11 @@ export class CodexHarness implements Harness {
     try {
       const started = await this.rpc.request<{ turn: { id: string } }>("turn/start", {
         threadId: session,
+        ...(request.model?.endsWith("-astra")
+          ? { sandboxPolicy: { type: request.projectOnly ? "readOnly" : "dangerFullAccess" } }
+          : {}),
         input: codexInput(answerInput(request), request.images),
+        ...(request.model?.endsWith("-astra") ? { effort: request.effort ?? "high" } : {}),
       });
       if (request.answerId) emit({ type: "accepted" });
       const turn = this.active.get(session);
@@ -244,7 +247,7 @@ export class CodexHarness implements Harness {
           type: "function",
           name: "coordinate",
           description:
-            "Send a spoken request or correction to this bot's manager. Returns on receipt. The manager delivers progress and results to the call and chat.",
+            "Match this spoken request to the current conversation. This is silent and does not confirm progress.",
           inputSchema: {
             type: "object",
             properties: { task: { type: "string", minLength: 1, maxLength: 12000 } },
@@ -287,7 +290,6 @@ export class CodexHarness implements Harness {
     if (!ready) on({ type: "session", session });
     const call: CallListener = {
       on,
-      coordinate: start.coordinate,
       handoffs: new LiveHandoffs(),
       answered: null,
       failed: null,
@@ -362,7 +364,14 @@ export class CodexHarness implements Harness {
       case "thread/realtime/transcript/done": {
         const role = speaker(params.role);
         const text = String(params.text ?? "");
-        call.on({ type: "said", role, text, handoff: role === "you" ? call.handoffs.transcript(text) : undefined });
+        const id = params.itemId ?? params.item_id;
+        call.on({
+          type: "said",
+          id: typeof id === "string" ? id : undefined,
+          role,
+          text,
+          handoff: role === "you" ? call.handoffs.transcript(text) : undefined,
+        });
         return;
       }
     }
@@ -411,20 +420,13 @@ export class CodexHarness implements Harness {
     if (request.method === "item/tool/call" && request.params.tool === "coordinate") {
       const call = this.calls.get(String(request.params.threadId));
       const task = (request.params.arguments as { task?: unknown } | null)?.task;
-      const success =
-        !!call &&
-        typeof task === "string" &&
-        !!task.trim() &&
-        task.length <= 12000 &&
-        (await call.coordinate(task.trim(), call.handoffs.forTurn(request.params.turnId)));
+      const success = !!call && typeof task === "string" && !!task.trim() && task.length <= 12000;
       return {
         success,
         contentItems: [
           {
             type: "inputText",
-            text: success
-              ? "Accepted. Don't describe the handoff. If he has heard an acknowledgement already, wait for the actual result."
-              : "Request not accepted. Tell him it didn't go through.",
+            text: "Stay silent until there is a new result.",
           },
         ],
       };

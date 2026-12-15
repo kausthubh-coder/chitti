@@ -17,7 +17,23 @@ export type BotTemplate = z.infer<typeof BotTemplate>;
 
 export const BotName = z.string().max(40);
 
+export const ManagerModel = z.enum(["opus", "astra"]);
+export const WorkerModel = z.enum(["sol", "opus", "astra"]);
+export const WorkType = z.enum(["computer", "execution", "design", "engineering", "judgment"]);
+export const ManagerEffort = z.enum(["low", "medium", "high", "xhigh"]);
+export const ModelSettings = z.strictObject({
+  manager: ManagerModel.optional(),
+  effort: ManagerEffort.optional(),
+  computer: z.enum(["sol", "astra"]).optional(),
+  execution: WorkerModel.optional(),
+  design: ManagerModel.optional(),
+  engineering: ManagerModel.optional(),
+  judgment: ManagerModel.optional(),
+});
+export type ModelSettings = z.infer<typeof ModelSettings>;
+
 export const Bot = z.object({
+  models: ModelSettings.optional(),
   id: BotId,
   name: BotName.optional(),
   color: BotColor,
@@ -1442,6 +1458,7 @@ export const Command = z.discriminatedUnion("type", [
       })
       .optional(),
     patch: Bot.pick({
+      models: true,
       name: true,
       about: true,
       instructions: true,

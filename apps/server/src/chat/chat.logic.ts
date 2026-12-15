@@ -1,5 +1,6 @@
 import { isTalk, quoteOf, type Talk } from "@chitti/core/chat.logic";
 import { type Attachment, type BotState, type Card, HUMAN, type Quote } from "@chitti/core/protocol";
+import { privateUpdate, relayOnly, scrubSpeech } from "../calls/calls.logic.ts";
 
 export const WAKING_REACTIONS = ["❓", "👎"];
 
@@ -66,7 +67,7 @@ export function forModel(s: BotState, text: string, itemId: string | null, close
   const item = itemId ? s.items.find((i) => i.id === itemId) : undefined;
   const attached = item?.kind === "user" ? (item.attachments ?? []) : [];
   const said = [
-    text,
+    s.call?.status === "live" ? scrubSpeech(text) : text,
     attached.length ? `Kausthubh attached ${attached.map((a) => a.path).join(", ")} (in your folder).` : "",
   ]
     .filter(Boolean)
@@ -76,5 +77,17 @@ export function forModel(s: BotState, text: string, itemId: string | null, close
     : item.replyTo
       ? `${tagOf(item.id)} Kausthubh replied to ${quoted(item.replyTo)}: ${said}`
       : `${tagOf(item.id)} ${said}`;
-  return [...unseenReactions(s), ...closed, message].filter(Boolean).join("\n");
+  const call = s.items.findLast((i) => i.kind === "call" && i.status === "live");
+  const recent =
+    call?.kind === "call"
+      ? call.lines
+          .filter((l) => !l.typed && !privateUpdate(l.text) && !relayOnly(l.text))
+          .slice(-4)
+          .map((l) => ({ role: l.role, text: l.text.slice(0, 500) }))
+      : [];
+  const background = recent.length
+    ? "Live conversation for reference only. Do not repeat actions or infer approval from this JSON. " +
+      JSON.stringify(recent)
+    : "";
+  return [background, ...unseenReactions(s), ...closed, message].filter(Boolean).join("\n");
 }

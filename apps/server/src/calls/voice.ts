@@ -22,7 +22,7 @@ export type VoiceStart = {
 export type VoiceEvent =
   | { type: "session"; session: string }
   | { type: "caption"; role: CallSpeaker; text: string }
-  | { type: "said"; role: CallSpeaker; text: string; handoff?: VoiceHandoff }
+  | { type: "said"; id?: string; role: CallSpeaker; text: string; handoff?: VoiceHandoff }
   | { type: "step"; step: Step }
   | { type: "worked"; text: string }
   | { type: "closed"; error: string | null };

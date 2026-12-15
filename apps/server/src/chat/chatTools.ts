@@ -1,6 +1,7 @@
 import { quoteOf } from "@chitti/core/chat.logic";
 import { Emoji } from "@chitti/core/protocol";
 import { z } from "zod";
+import { relayOnly } from "../calls/calls.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { findTalk, withoutTags } from "./chat.logic.ts";
@@ -38,6 +39,7 @@ export function chatTools(log: EventLog, newId: () => string) {
       const s = log.state().bots[botId];
       const item = s ? findTalk(s, message) : null;
       if (!s || !item) return `No message tagged ${message} in your chat.`;
+      if (relayOnly(withoutTags(text))) return "Skip the acknowledgement. Reply when you have news.";
       if (!withoutTags(text)) return "Write the reply itself in text.";
       log.append({
         type: "item.added",

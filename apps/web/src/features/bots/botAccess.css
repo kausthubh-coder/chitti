@@ -131,3 +131,18 @@
   font: var(--t-cap);
   color: var(--ink2);
 }
+.cx .model-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font: var(--t-label);
+  color: var(--ink);
+}
+.cx .model-choice select.in {
+  width: 48%;
+  min-height: 44px;
+  padding-inline: 12px;
+  color: var(--ink);
+  background-color: var(--bubble);
+}

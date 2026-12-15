@@ -1,10 +1,10 @@
-import type { HarnessName } from "@chitti/core/protocol";
+import { type HarnessName, WorkType as WorkCategory, WorkerModel } from "@chitti/core/protocol";
 
-export const WORKER_KINDS = ["sol", "opus", "astra"] as const;
+export const WORKER_KINDS = WorkerModel.options;
 
 export type WorkerKind = (typeof WORKER_KINDS)[number];
 
-export const WORK_TYPES = ["computer", "execution", "design", "engineering", "judgment"] as const;
+export const WORK_TYPES = WorkCategory.options;
 export type WorkType = (typeof WORK_TYPES)[number];
 const UNCLASSIFIED_WORKERS = 3;
 

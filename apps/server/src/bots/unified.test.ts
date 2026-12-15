@@ -1,0 +1,454 @@
+import { expect, onTestFinished, spyOn, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Command, type ModelSettings } from "@chitti/core/protocol";
+import { createChitti } from "../app.ts";
+import { FakeVoice } from "../calls/fakeVoice.ts";
+import { FakeHarness } from "../harness/fakeHarness.ts";
+import { selectWorker } from "./crew.logic.ts";
+
+const botId = "jarvis";
+function fixture() {
+  const home = mkdtempSync(join(tmpdir(), "chitti-unified-"));
+  const projects = join(home, "projects");
+  for (const name of ["atlas", "orbit"]) mkdirSync(join(projects, name), { recursive: true });
+  const bin = join(home, "fixture");
+  const events = join(home, "operations");
+  writeFileSync(events, "");
+  writeFileSync(
+    bin,
+    `#!${process.execPath}
+import {appendFileSync,existsSync,writeFileSync} from "node:fs";
+const [, , ,op,...args]=process.argv;
+const dir=import.meta.dir;
+const input=args.at(-1)==="-" ? await Bun.stdin.text() : "";
+appendFileSync(dir+"/operations",op+" "+args.join(" ")+" "+input.replaceAll("\\n"," ")+"\\n");
+const thread={threadId:"task1",status:"running",title:"Fix Atlas search",updatedAt:"2026-12-01"};
+if(op==="start") writeFileSync(dir+"/created","");
+if(op==="list" && existsSync(dir+"/fail")) process.exit(1);
+console.log(JSON.stringify(op==="list" ? (existsSync(dir+"/created") ? [thread] : []) : op==="show" ? {thread,messages:[{role:"assistant",text:"Checking search"}]} : {threadId:"task1"}));
+`,
+    { mode: 0o755 },
+  );
+  const voice = new FakeVoice();
+  const claude = new FakeHarness("claude", 1);
+  const codex = new FakeHarness("codex", 1);
+  const boot = () =>
+    createChitti({
+      home,
+      toolsBaseUrl: "http://127.0.0.1:1",
+      voice,
+      harnesses: { claude, codex },
+      t3: { bin, projects, baseDir: null, model: "auto", gh: "" },
+    });
+  let app = boot();
+  const command = (cmd: Command, id = crypto.randomUUID()) => app.dispatch(id, Command.parse(cmd));
+  command({ type: "bot.create", id: botId, apps: [], about: "" });
+  const enable = () => {
+    command({ type: "plugin.set", plugin: "t3", on: true });
+    command({ type: "bot.update", botId, patch: { apps: ["plugin.t3"] } });
+  };
+  const chat = (text: string, id?: ReturnType<typeof crypto.randomUUID>) =>
+    command({ type: "chat.send", botId, text }, id);
+  const models = (models: ModelSettings) => command({ type: "bot.update", botId, patch: { models } });
+  async function tool(name: string, args: unknown, role: "worker" | "manager" = "manager") {
+    const endpoint = app.gateway.endpoint(botId, role);
+    const res = await app.gateway.handle(
+      new Request(endpoint.url, {
+        method: "POST",
+        headers: { authorization: `Bearer ${endpoint.token}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      }),
+    );
+    return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
+  }
+  async function idle() {
+    for (let i = 0; i < 500 && app.runner.isRunning(botId); i++) await Bun.sleep(5);
+    expect(app.runner.isRunning(botId)).toBe(false);
+  }
+  onTestFinished(async () => {
+    await app.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+  return {
+    home,
+    app,
+    chat,
+    models,
+    command,
+    enable,
+    voice,
+    claude,
+    codex,
+    tool,
+    idle,
+    operations: () => readFileSync(events, "utf8").trim(),
+    restart: async () => {
+      await app.close();
+      app = boot();
+      return app;
+    },
+  };
+}
+
+test("only the owner changes validated preferences, which survive replay and reset", async () => {
+  const f = fixture();
+  for (const models of [
+    { manager: "sol" },
+    { design: "sol" },
+    { engineering: "sol" },
+    { effort: "max" },
+    { unknown: "astra" },
+    { execution: "other" },
+  ])
+    expect(Command.safeParse({ type: "bot.update", botId, patch: { models } }).success).toBe(false);
+  const models = { manager: "astra", effort: "medium", engineering: "astra", execution: "opus" } as const;
+  expect(await f.tool("manage_chitti", { command: { type: "bot.update", botId, patch: { models } } })).toContain(
+    "Only Kausthubh",
+  );
+  expect(f.app.log.state().bots.jarvis!.bot.models).toBeUndefined();
+  expect(f.models(models).ok).toBe(true);
+  const app = await f.restart();
+  expect(app.log.state().bots.jarvis!.bot.models).toEqual(models);
+  expect(app.runner.engineeringModel(botId)).toBe("astra");
+  f.models({});
+  expect(app.runner.engineeringModel(botId)).toBe("opus");
+  expect((await f.restart()).log.state().bots.jarvis!.bot.models).toEqual({});
+});
+
+test("settings leave an active turn alone and resume both sessions with the intervening conversation", async () => {
+  const f = fixture();
+  const start = Promise.withResolvers<void>(),
+    finish = Promise.withResolvers<void>();
+  const claude = spyOn(f.claude, "run").mockImplementationOnce(async (_, emit) => {
+    emit({ type: "session", session: "one" });
+    start.resolve();
+    await finish.promise;
+    emit({ type: "text", itemId: "answer", text: "Monday at noon.", done: true });
+    return { session: "one", status: "completed", error: null };
+  });
+  const codex = spyOn(f.codex, "run");
+  f.chat("When is the meeting?");
+  await start.promise;
+  f.models({ manager: "astra", effort: "medium" });
+  expect(claude.mock.calls[0]![0].signal.aborted).toBe(false);
+  finish.resolve();
+  await f.idle();
+  f.chat("Who else is coming?");
+  await f.idle();
+  expect(codex.mock.calls[0]![0]).toMatchObject({ model: "gpt-6-astra", effort: "medium", session: null });
+  expect(codex.mock.calls[0]![0].instructions).toContain("Monday at noon.");
+  f.models({});
+  f.chat("What time again?");
+  await f.idle();
+  expect(claude.mock.calls[1]![0].session).toBe("one");
+  expect(claude.mock.calls[1]![0].text).toContain("Who else is coming?");
+});
+
+test("worker preferences respect explicit choices, capability, usage and outages", async () => {
+  const f = fixture();
+  f.models({ execution: "opus", design: "astra" });
+  expect(await f.app.runner.work(botId, { task: "Sort notes", workType: "execution" })).toStartWith("Opus worker");
+  expect(await f.app.runner.work(botId, { task: "Choose colors", workType: "design", independent: true })).toStartWith(
+    "Astra worker",
+  );
+  f.models({});
+  expect(f.app.log.state().bots.jarvis!.works?.map((w) => w.worker)).toEqual(["opus", "astra"]);
+  await f.idle();
+  const both = ["sol", "opus"] as const;
+  const high = {
+    claude: {
+      harness: "claude",
+      at: 0,
+      blocked: false,
+      windows: [{ id: "s", label: "s", usedPercent: 95, resetsAt: 55 }],
+    },
+  } as const;
+  expect(
+    selectWorker(
+      both,
+      undefined,
+      "design",
+      { claude: { ...high.claude, windows: [...high.claude.windows] } },
+      1,
+      "opus",
+    ),
+  ).toBe("astra");
+  expect(selectWorker(both, "opus", "design", {}, 1, "astra")).toBe("opus");
+  expect(selectWorker(["opus"], undefined, "engineering", {}, 1, "astra")).toBe("opus");
+  expect(selectWorker(both, undefined, "judgment", {}, 1, "sol")).toBe("opus");
+});
+
+test("spoken questions, follow-ups and chat share one session and ignore duplicate transcripts and relay text", async () => {
+  const f = fixture();
+  const runs = spyOn(f.claude, "run");
+  await f.app.call(botId, "offer");
+  const speak = (text: string, id: string) => f.voice.emit("fake-thread-1", { type: "said", role: "you", text, id });
+  speak("Hello", "hello");
+  speak("When is practice?", "one");
+  speak("When is practice?", "one");
+  await f.voice.started[0]!.coordinate("Check practice");
+  await f.idle();
+  f.voice.emit("fake-thread-1", { type: "said", role: "bot", text: "Passing that along." });
+  f.voice.emit("fake-thread-1", { type: "said", role: "bot", text: "On Friday." });
+  const id = crypto.randomUUID();
+  f.chat("What about swimming?", id);
+  f.chat("What about swimming?", id);
+  await f.idle();
+  speak("And next week?", "two");
+  await f.idle();
+  expect(runs.mock.calls).toHaveLength(3);
+  expect(runs.mock.calls.map(([r]) => r.session)).toEqual([null, "claude-session-1", "claude-session-1"]);
+  expect(runs.mock.calls[1]![0].text).toContain("On Friday.");
+  expect(runs.mock.calls[2]![0].text).toContain("What about swimming?");
+  expect(JSON.stringify(f.app.log.state().bots.jarvis!.items)).not.toContain("Passing that along");
+  expect(f.voice.started[0]!.prompt).not.toMatch(/manager|handoff|relay/i);
+});
+
+test("a chat change and its voice correction use only the verified project thread", async () => {
+  const f = fixture();
+  f.enable();
+  f.models({ engineering: "astra" });
+  const replies: string[] = [];
+  const task = { project: "atlas", task: "Fix Atlas search", worktree: "main" };
+  const update = { project: "atlas", thread: "task1", message: "Use the smaller icon instead." };
+  spyOn(f.claude, "run").mockImplementation(async (req, emit) => {
+    emit({ type: "session", session: "chat" });
+    if (req.text.includes("Fix Atlas search")) {
+      replies.push(await f.tool("work", { task: "Edit the files", workType: "execution" }));
+      replies.push(await f.tool("t3_start", task));
+      replies.push(await f.tool("t3_start", task));
+    } else {
+      replies.push(await f.tool("t3_send", update));
+      await f.tool("t3_thread", { thread: "task1" });
+      replies.push(await f.tool("t3_send", update));
+    }
+    return { status: "completed", session: "chat", error: null };
+  });
+  f.chat("Fix Atlas search");
+  await f.idle();
+  await f.app.call(botId, "offer");
+  f.voice.emit("fake-thread-1", { type: "said", role: "you", text: "Actually use the smaller icon instead." });
+  await f.idle();
+  expect(replies).toEqual([
+    expect.stringContaining("only available through T3"),
+    expect.stringContaining("Started thread"),
+    expect.stringContaining("already attempted"),
+    expect.stringContaining("Read the matching thread"),
+    expect.stringContaining("Sent to task1"),
+  ]);
+  expect(
+    f
+      .operations()
+      .split("\n")
+      .map((l) => l.split(" ")[0]),
+  ).toEqual(["list", "start", "list", "show", "send", "show"]);
+  expect(f.operations()).toContain("--model gpt-6.3-astra");
+  expect(f.operations()).toContain("Stop before merging");
+  expect(f.codex.heard).toEqual([]);
+});
+
+test("access, scope, read-only questions and failed discovery cannot launch work", async () => {
+  const f = fixture();
+  const task = { project: "atlas", task: "Fix search in Atlas", worktree: "main" };
+  expect(await f.tool("t3_start", task)).toContain("No tool");
+  f.enable();
+  expect(await f.tool("t3_start", task, "worker")).toContain("No tool");
+  const results: string[] = [];
+  spyOn(f.claude, "run").mockImplementation(async (req) => {
+    if (req.projectOnly) results.push(await f.tool("t3_start", task));
+    return { status: "completed", session: "chat", error: null };
+  });
+  for (const text of [
+    "How does Atlas search work?",
+    "What is the status of Atlas?",
+    "Fix Atlas and Orbit",
+    "Don't use T3 to fix Atlas",
+    "Buy groceries",
+  ]) {
+    f.chat(text);
+    await f.idle();
+  }
+  writeFileSync(join(f.home, "fail"), "");
+  f.chat("Fix Atlas search");
+  await f.idle();
+  f.command({ type: "rule.set", app: "plugin.t3", group: "read", action: "never" });
+  f.chat("Fix the Atlas repo bug");
+  await f.idle();
+  expect(results.map((r) => r.split(".")[0])).toEqual([
+    "This request is read-only",
+    "This request is read-only",
+    "Ask which project and task he means before making changes",
+    "Respect his instruction to avoid T3",
+    "I couldn’t check the project threads",
+    "Automatic project routing needs Read threads set to Allow",
+  ]);
+  expect(
+    f
+      .operations()
+      .split("\n")
+      .map((l) => l.split(" ")[0]),
+  ).toEqual(["list", "list", "list"]);
+});
+
+test("private speech never becomes a task or a saved value, and approvals go back to the conversation", async () => {
+  const f = fixture();
+  const runs = spyOn(f.claude, "run");
+  await f.app.call(botId, "offer");
+  const speak = (text: string) => f.voice.emit("fake-thread-1", { type: "said", role: "you", text });
+  speak("My password is placeholder");
+  expect(JSON.stringify(f.app.log.state().bots.jarvis!.items)).not.toContain("placeholder");
+  expect(runs.mock.calls).toHaveLength(0);
+  const ask = (title: string) =>
+    f.tool(
+      "request_approval",
+      {
+        action: "send",
+        title,
+        details: [{ label: "To", value: "Example" }],
+        confirm: "Send",
+        decline: "Cancel",
+        screen_action: { kind: "tab", origin: "https://mail.example.test", control: "Send" },
+      },
+      "worker",
+    );
+  await ask("Send the draft?");
+  speak("Yes.");
+  await f.idle();
+  expect(runs.mock.calls).toHaveLength(1);
+  expect(runs.mock.calls[0]![0].text).toContain("Send the draft?");
+  expect(f.voice.notes.join(" ")).not.toMatch(/perform_screen_approval|hand it back|placeholder/i);
+  await ask("Send the reminder?");
+  await ask("Send the invitation?");
+  speak("Yes, go ahead.");
+  await f.idle();
+  expect(Object.values(f.app.log.state().cards).filter((c) => c.status === "open")).toHaveLength(2);
+  expect(runs.mock.calls).toHaveLength(1);
+});
+
+test("a voice change survives hangup once, with release restrictions and no duplicate launch", async () => {
+  const f = fixture();
+  f.enable();
+  const start = Promise.withResolvers<void>(),
+    finish = Promise.withResolvers<void>();
+  const replies: string[] = [];
+  spyOn(f.claude, "run").mockImplementation(async (_, emit) => {
+    start.resolve();
+    await finish.promise;
+    const launch = (task: string) => f.tool("t3_start", { project: "atlas", worktree: "main", task });
+    replies.push(await launch("Add a status badge then deploy it."));
+    replies.push(await launch("Add a status badge. Never merge, deploy or push to main."));
+    emit({ type: "text", itemId: "news", text: "I started checking the badge.", done: true });
+    return { status: "completed", session: "chat", error: null };
+  });
+  await f.app.call(botId, "offer");
+  for (let i = 0; i < 2; i++)
+    f.voice.emit("fake-thread-1", { type: "said", role: "you", text: "Add a status badge to Atlas, don't deploy." });
+  await start.promise;
+  f.command({ type: "call.end", botId, callId: f.app.log.state().bots.jarvis!.call!.id });
+  finish.resolve();
+  await f.idle();
+  expect(replies).toEqual([expect.stringContaining("release actions"), expect.stringContaining("Started thread")]);
+  expect(f.operations().match(/^start /gm)).toHaveLength(1);
+  expect(f.app.log.state().bots.jarvis!.items.at(-1)).toMatchObject({
+    kind: "bot",
+    text: "I started checking the badge.",
+  });
+});
+
+test("a spoken stop blocks a pending chat launch before the tool runs", async () => {
+  const f = fixture();
+  f.enable();
+  await f.app.call(botId, "offer");
+  const start = Promise.withResolvers<void>(),
+    finish = Promise.withResolvers<void>();
+  const replies: string[] = [];
+  spyOn(f.claude, "run").mockImplementationOnce(async () => {
+    start.resolve();
+    await finish.promise;
+    replies.push(await f.tool("t3_start", { project: "atlas", worktree: "main", task: "Fix Atlas search" }));
+    return { status: "completed", session: "chat", error: null };
+  });
+  f.chat("Fix Atlas search");
+  await start.promise;
+  f.voice.emit("fake-thread-1", { type: "said", role: "you", text: "Stop." });
+  finish.resolve();
+  await f.idle();
+  expect(replies[0]).toContain("interrupted");
+  expect(f.operations()).not.toContain("start ");
+});
+
+test("an existing matching task cannot be started again or bypassed through another tool", async () => {
+  const f = fixture();
+  f.enable();
+  writeFileSync(join(f.home, "created"), "");
+  const replies: string[] = [];
+  spyOn(f.claude, "run").mockImplementation(async () => {
+    const task = { project: "atlas", task: "Check the search regression in Atlas", worktree: "main" };
+    replies.push(await f.tool("t3_start", task));
+    await f.tool("t3_thread", { thread: "task1" });
+    replies.push(await f.tool("t3_start", task));
+    replies.push(await f.tool("t3_start", { ...task, project: "orbit" }));
+    replies.push(await f.tool("manage_chitti", { command: { type: "plugin.set", plugin: "t3", on: false } }));
+    return { status: "completed", session: "chat", error: null };
+  });
+  f.chat("Fix Atlas search");
+  await f.idle();
+  expect(replies).toEqual([
+    expect.stringContaining("Read the relevant project thread"),
+    expect.stringContaining("already has a thread"),
+    expect.stringContaining("Project mismatch"),
+    expect.stringContaining("only available through T3"),
+  ]);
+  expect(
+    f
+      .operations()
+      .split("\n")
+      .map((l) => l.split(" ")[0]),
+  ).toEqual(["list", "show"]);
+});
+
+test("Jarvis tells the owner about missing access or CLI without self-enabling or assigning a local edit", async () => {
+  const f = fixture();
+  const prompts: string[] = [];
+  const denied: string[] = [];
+  spyOn(f.claude, "run").mockImplementation(async (req) => {
+    prompts.push(req.text);
+    denied.push(await f.tool("work", { task: "Edit the files", workType: "execution" }));
+    return { status: "completed", session: "chat", error: null };
+  });
+  f.chat("Fix Atlas search");
+  await f.idle();
+  expect(f.app.log.state().bots.jarvis!.bot.apps).toEqual([]);
+  f.enable();
+  rmSync(join(f.home, "fixture"));
+  f.chat("Fix Atlas search");
+  await f.idle();
+  expect(prompts[0]).toContain("enable T3 Code in Connections");
+  expect(prompts[1]).toContain("unavailable on this Mac");
+  expect(denied.filter((r) => r.includes("only available through T3"))).toHaveLength(2);
+  expect(f.operations()).toBe("");
+});
+
+test("stop on an existing project sends only a stop request to the checked thread", async () => {
+  const f = fixture();
+  f.enable();
+  const replies: string[] = [];
+  spyOn(f.claude, "run").mockImplementation(async (req) => {
+    if (req.text.includes("Fix Atlas search"))
+      replies.push(await f.tool("t3_start", { project: "atlas", worktree: "main", task: "Fix Atlas search" }));
+    else {
+      await f.tool("t3_thread", { thread: "task1" });
+      replies.push(await f.tool("t3_send", { thread: "task1", message: "Add a sidebar too." }));
+    }
+    return { status: "completed", session: "chat", error: null };
+  });
+  f.chat("Fix Atlas search");
+  await f.idle();
+  f.chat("Stop.");
+  await f.idle();
+  expect(replies[1]).toContain("Sent to task1");
+  expect(f.operations()).toContain("Stop the current task now.");
+  expect(f.operations()).not.toContain("sidebar");
+});

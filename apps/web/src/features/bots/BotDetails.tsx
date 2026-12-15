@@ -10,6 +10,7 @@ import { Avatar } from "../../ui/Avatar";
 import { Bubble } from "../../ui/bubbles";
 import { Routines } from "../routines/Routines";
 import { BotAccess } from "./BotAccess";
+import { Models } from "./Models";
 import { Skills } from "./Skills";
 
 function Rename({ botId, current, onDone }: { botId: string; current: string; onDone: () => void }) {
@@ -288,6 +289,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
         </button>
       </div>
       <BotAccess bot={s.bot} />
+      <Models key={botId} bot={s.bot} />
       <div>
         <h4>Instructions</h4>
         <textarea

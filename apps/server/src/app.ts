@@ -82,6 +82,7 @@ import { createScreenTools } from "./screen/screenTools.ts";
 import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
 import { createSignals } from "./signals/signals.ts";
 import { createWebhooks } from "./signals/webhooks.ts";
+import { projectRouting } from "./t3/projects.ts";
 import { createT3, type T3Options } from "./t3/t3.ts";
 import { t3Tools } from "./t3/t3Tools.ts";
 import { createToolGateway, threadToken } from "./tools/gateway.ts";
@@ -244,7 +245,10 @@ export function createChitti(options: AppOptions) {
   const takeNotes = createNoteTaker(log, options.ask ?? (async () => '{"facts":[]}'), newId);
   const memoryImports = createMemoryImports(log, options.ask ?? (async () => '{"facts":[]}'), newId);
   const presence = createPresence();
+  const gate = pluginGate(log, cards, newId);
+  const projects = projectRouting(log, gate, (): ReturnType<typeof createT3> | null => t3);
   const runner = createRunner({
+    projects,
     manager: options.manager,
     watching: presence.watching,
     async browserHost(botId) {
@@ -281,7 +285,6 @@ export function createChitti(options: AppOptions) {
     compactAfterMs: options.compactAfterMs,
     holdReportsMs: options.holdReportsMs,
     answerRetryMs: options.answerRetryMs,
-    deliverOnCall: (botId, call, text) => calls.answerOnCall(botId, call, text),
   });
   const meetings = createMeetings({
     home: options.home,
@@ -406,7 +409,6 @@ export function createChitti(options: AppOptions) {
         },
       })
     : null;
-  const gate = pluginGate(log, cards, newId);
   const tellBot = (botId: string, text: string, origin?: RunOrigin) => {
     runner.send(botId, text, null, [], false, undefined, origin);
   };
@@ -448,7 +450,7 @@ export function createChitti(options: AppOptions) {
     [
       ...handoffTools({ log, gate, tell: tellBot, toThread: deliverToThread, newId }),
       serviceHealthTool(options.home, gate),
-      ...t3Tools({ log, gate, t3: () => t3 }),
+      ...t3Tools({ log, gate, t3: () => t3, projects, current: runner.projectTurn }),
       ...ctoTools({
         log,
         gate,
@@ -532,6 +534,7 @@ export function createChitti(options: AppOptions) {
     },
     screenTools.guard,
     runner.origin,
+    (botId, tool) => projects.guard(runner.projectTurn(botId), tool),
   );
 
   const browserStreams = createBrowserStreams({
@@ -553,7 +556,10 @@ export function createChitti(options: AppOptions) {
     }
     if (event.type === "item.added" && event.item.kind === "bot" && !event.item.spoken)
       calls.managerUpdate(event.item.botId, event.item.id, event.item.text);
+    if (event.type === "item.added" && event.item.kind === "error")
+      calls.managerUpdate(event.item.botId, event.item.id, "I hit a problem. Please check the details in chat.");
     if (event.type === "item.added" && event.item.kind === "card" && !event.item.answer) calls.cardShown(event.item);
+    if (event.type === "card.closed") calls.cardClosed(event.botId, event.itemId);
     if (event.type === "work.started") {
       const notice = runner.takeWorkerNotice(event.botId);
       if (notice) calls.workerStarted(event.botId, notice.callId, notice.messageId);
@@ -655,9 +661,6 @@ export function createChitti(options: AppOptions) {
             ),
             answerId: `typed:${itemId}`,
             origin: { type: "card", cardId: events.find((event) => event.type === "card.closed")!.itemId },
-            ...(bot.call?.status === "live" && !installedSkillInvocation(botFolder(options.home, bot.bot.id), typed)
-              ? { call: { id: bot.call.id, itemId, typed } }
-              : {}),
           },
         ],
       };
@@ -694,13 +697,13 @@ export function createChitti(options: AppOptions) {
           if (timings && itemId) return { commandId, ok: true, itemId };
           break;
         }
-        if (result.events.some((event) => event.type === "queue.changed")) runner.pickUp(command.botId);
-        else if (
+        if (
           s &&
           calls.liveWith(command.botId) &&
           !installedSkillInvocation(botFolder(options.home, command.botId), command.text.trim())
         )
           calls.typed(command.botId, command.text.trim());
+        if (result.events.some((event) => event.type === "queue.changed")) runner.pickUp(command.botId);
         else if (s)
           runner.send(
             command.botId,

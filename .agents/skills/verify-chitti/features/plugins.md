@@ -15,6 +15,7 @@ Settings, then Connections, then Plugins near the bottom.
 ## Driving it
 
 - UI: lab seed (`CHITTI_SEED=lab CHITTI_T3=none bun run dev`), then `node scripts/e2e/plugins.mjs <webUrl>`. It turns T3 Code on, gives it to school, sets the merge rule, checks `/api/state` after each step, and saves screenshots at 390 and 1440, light and dark, under `.agents/reports/plugins/`. It can be rerun on the same data.
+- For isolated routing checks, run `bun test apps/server/src/bots/unified.test.ts`. It creates a disposable Jarvis and a fixture CLI. Verify access off, Read threads denied, one new worktree, a spoken correction on the same thread, ambiguous scope, stop and failed discovery. In bot details, save preferences, reload and reset to defaults.
 - Real T3 without touching his threads: start a throwaway T3 with `t3 serve --base-dir /tmp/<dir>/ --port <free port> --host 127.0.0.1` (note its PID), `git init` a tiny repo and `t3 project add <repo> --base-dir /tmp/<dir>`. Run Chitti with `CHITTI_T3_BASE_DIR=/tmp/<dir> CHITTI_PROJECTS=/tmp/<dir> CHITTI_T3_MODEL=claudeAgent/claude-haiku-5-5 bun run dev` on an empty `.chitti-dev/`.
 - Real handoff: create two bots, give one `plugin.handoff`, turn Handoffs on (`plugin.set` command), then ask the first to ask the second a question that needs no website. Read `/api/state`: `handoffs` has the answer, both chats have notes.
 

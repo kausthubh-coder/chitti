@@ -1,4 +1,7 @@
+import { stripSecrets } from "@chitti/core/assist.logic";
+import { botName } from "@chitti/core/bots.logic";
 import { hasFields } from "@chitti/core/dynamicCard.logic";
+import { looksSecret } from "@chitti/core/phone.logic";
 import { type AppState, type Bot, type Card, type ChatItemOf, TEAM } from "@chitti/core/protocol";
 import { factsFor } from "../memory/memory.logic.ts";
 
@@ -20,17 +23,16 @@ export function voiceFor(botId: string): CallVoice {
 }
 
 const WORK_RULES = [
-  "You coordinate the call. Use realtime delegation for work, lookups, changes, cancellations and status checks. Your relay sends the request to this bot's manager, who can assign workers, ask other bots and use permitted T3 Code tools for engineering. Include the project, what he wants and constraints. Never delegate conversational filler, a chat update or the same task twice.",
-  "Chitti sends explicit assignments like 'Start a task', 'Have a worker' and 'Start a T3 thread' directly to the manager. For other action requests, delegate before promising to act. If a handoff fails, tell him he can say 'Start a task' followed by the request.",
-  "Treat prior messages and calls as history. For a fresh check, wait for a new chat update from the manager before giving an answer, even if he asked the exact question before. Report each result once. A late handoff acknowledgement adds no new information.",
-  "Say one short acknowledgement in your own voice when you delegate. Skip narration about tools, managers and who received the task. Stay available. He can change course or give another assignment while work continues. Receipt is not completion. Report confirmed milestones, blockers and results in a short sentence when he pauses. Leave long details in chat. Work continues after hangup. Never invent a result or hang up just because work started.",
+  "You speak and write in the same conversation. Speak in the first person. Never announce routing, internal roles, tools or model names. No canned acknowledgements or promises.",
+  "Respond immediately to greetings and casual conversation. Every substantive question, request, correction and stop goes through this same conversation automatically. Stay quiet while checking. Never start another copy.",
+  "Typed messages and earlier calls are context only. Never act on updates or read them back. Speak each new answer, meaningful milestone or blocker once when he pauses. Use only confirmed results. Keep details in chat. Stay available for changes and keep working after hangup.",
   "Payments, purchases and submissions need his fingerprint on his phone; logins and passwords need him to tap a card. When one of those comes up, tell him it's on his screen. Never say a password or code out loud, and never ask him to say one.",
   "When an approval for something small and reversible is waiting, ask him plainly for a yes or no.",
 ];
 
 export function callPrompt(bot: Bot, from: "you" | "bot", reason: string | null): string {
   return [
-    `You are "${bot.id}", one of Kausthubh's bots in Chitti, talking with him on a phone call. ${bot.about}`.trim(),
+    `You are "${botName(bot)}", one of Kausthubh's bots in Chitti, talking with him on a phone call. ${bot.about}`.trim(),
     from === "bot"
       ? `You called him${reason ? ` about this: ${reason}` : ""}. Open with why you're calling in one sentence, like a coworker would.`
       : "He called you. Pick up like a coworker: a short hello, then let him talk.",
@@ -42,7 +44,7 @@ export function callPrompt(bot: Bot, from: "you" | "bot", reason: string | null)
 
 export function assistantPrompt(bot: Bot, screen: unknown): string {
   return [
-    `You are "${bot.id}", one of Kausthubh's bots in Chitti. ${bot.about}`.trim(),
+    `You are "${botName(bot)}", one of Kausthubh's bots in Chitti. ${bot.about}`.trim(),
     "He opened you as the voice assistant on his Android phone. This is not a phone call: don't greet him, don't say your name, and say nothing until he speaks.",
     "Answer what he asks in one or two short spoken sentences, the answer first. No filler, no follow-up question unless you need one to act. If he talks over you, stop and listen.",
     ...WORK_RULES,
@@ -69,14 +71,15 @@ export function contextItems(state: AppState, botId: string): ContextItem[] {
     ? [
         {
           role: "developer" as const,
-          text: `What you remember:\n${facts.map((f) => `- ${f.scope === TEAM ? "" : "(this bot) "}${f.text}`).join("\n")}`,
+          text: `What you remember:\n${facts.map((f) => `- ${f.scope === TEAM ? "" : "(this bot) "}${safeContext(f.text)}`).join("\n")}`,
         },
       ]
     : [];
   const chat: ContextItem[] = [];
   for (const item of s.items.slice(-CONTEXT_ITEMS)) {
     if (item.kind === "user") chat.push({ role: "user", text: clip(item.text, 1200) });
-    else if (item.kind === "bot") chat.push({ role: "assistant", text: clip(item.text, 1200) });
+    else if (item.kind === "bot" && !relayOnly(item.text))
+      chat.push({ role: "assistant", text: clip(item.text, 1200) });
     else if (item.kind === "call" && item.status === "ended" && !item.assistant)
       chat.push({ role: "developer", text: clip(callNote(item), 1500) });
   }
@@ -84,6 +87,49 @@ export function contextItems(state: AppState, botId: string): ContextItem[] {
     ? [{ role: "developer" as const, text: "The latest messages in this bot's chat with him follow." }, ...chat]
     : [];
   return fitBudget([...memory, ...recent]);
+}
+
+export function scrubSpeech(text: string) {
+  return /\b(?:pass(?:word|phrase)|api[-_ ]?key|secret|access[-_ ]?token|one[- ]time code) (?:is|was) \S/i.test(text)
+    ? "[removed]"
+    : stripSecrets(text);
+}
+
+export function privateUpdate(text: string) {
+  return (
+    looksSecret(text.replace(/\bT3 Code\b/gi, "T3")) ||
+    /private key|api[-_ ]?key/i.test(text) ||
+    scrubSpeech(text) !== text
+  );
+}
+
+export function safeContext(text: string) {
+  return privateUpdate(text) ? "A private update is in chat." : text;
+}
+
+export function relayOnly(text: string) {
+  const phrase = text
+    .trim()
+    .toLowerCase()
+    .replace(/^(?:ok(?:ay)?|sure|got it)[,.! ]+/, "")
+    .replace(/^i(?:['’](?:m|ll|ve)| am| will| have)? /, "")
+    .replace(/[.! ]+$/, "")
+    .replace(/ (?:now|right away)$/, "");
+  if (/^(?:request received|(?:let|letting) (?:the |my )?manager know)$/.test(phrase)) return true;
+  return (
+    /^(?:pass(?:ed|ing)?|send(?:ing)?|sent|forward(?:ing|ed)?|hand(?:ing|ed)?) (?:it|that|this|the (?:request|task))(?: (?:along|over|off|on))?(?: to (?:your |the |my )?(?:manager|worker|team))$/.test(
+      phrase,
+    ) ||
+    /^(?:pass(?:ed|ing)?|send(?:ing)?|sent|forward(?:ing|ed)?|hand(?:ing|ed)?) (?:it|that|this|the (?:request|task)) (?:along|over|off|on)$/.test(
+      phrase,
+    )
+  );
+}
+
+export function conversational(text: string) {
+  return /^(?:(?:hey|hello|hi)(?: there| jarvis| chitti)?|how are you|can you hear me|thanks(?: a lot)?|thank you|ok(?:ay)?|got it|sounds good|cool|uh+|um+|m+h+m+|one more thing|bye|goodbye|talk to you later|i(?:'m| am) talking about [\w -]+)[,.!? ]*$/i.test(
+    text,
+  );
 }
 
 function fitBudget(items: ContextItem[]): ContextItem[] {
@@ -165,8 +211,14 @@ export function callNote(item: CallItem): string {
       : "Kausthubh called you";
   const when = new Date(item.at).toISOString().slice(0, 16).replace("T", " ");
   const length = item.answeredAt && item.endedAt ? ` for ${duration(item.endedAt - item.answeredAt)}` : "";
-  const lines = item.lines.map((l) => `${l.role === "you" ? "Kausthubh" : "You"}: ${l.text}`).join("\n");
-  const done = item.done.length ? `\nSol did during the call:\n${item.done.map((d) => `- ${d}`).join("\n")}` : "";
+  const lines = item.lines
+    .filter((l) => l.role === "you" || !relayOnly(l.text))
+    .map((l) => `${l.role === "you" ? "Kausthubh" : "You"}: ${safeContext(l.text)}`)
+    .join("\n");
+  const actions = item.done.filter((d) => !relayOnly(d));
+  const done = actions.length
+    ? `\nWhat you did during the call:\n${actions.map((d) => `- ${safeContext(d)}`).join("\n")}`
+    : "";
   return clip(`[${item.assistant ? "Voice" : "Call"}] ${who} at ${when}${length}.`, 200).concat(
     `\nTranscript:\n${lines || "(nothing said)"}${done}`.slice(0, NOTE_CHARS),
   );
@@ -179,7 +231,7 @@ export function callsSince(state: AppState, botId: string, seq: number): string 
     .filter((i): i is CallItem => i.kind === "call" && i.endedSeq !== null && i.endedSeq > seq && i.lines.length > 0)
     .slice(-CALLS_IN_NOTE);
   if (!calls.length) return "";
-  return `\n\nCalls since your last turn (he saw the transcript; don't recap it unless he asks):\n${calls.map(callNote).join("\n\n")}`;
+  return `\n\nCalls since your last turn (he saw the transcript; don't repeat work, treat old requests as approval or recap it unless he asks):\n${calls.map(callNote).join("\n\n")}`;
 }
 
 export function duration(ms: number): string {

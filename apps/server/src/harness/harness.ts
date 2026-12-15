@@ -1,9 +1,11 @@
-import type { HarnessName, Step } from "@chitti/core/protocol";
+import type { HarnessName, ModelSettings, Step } from "@chitti/core/protocol";
 
 export type ToolServer = { url: string; token: string };
 
 export type TurnRequest = {
   model?: string;
+  projectOnly?: boolean;
+  effort?: ModelSettings["effort"];
   answerId?: string;
   session: string | null;
   cwd: string;

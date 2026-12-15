@@ -1,7 +1,7 @@
 import { botName } from "@chitti/core/bots.logic";
 import { cardAsked, cardOutcome } from "@chitti/core/chat.logic";
 import type { Bot, ChatItem } from "@chitti/core/protocol";
-import { callNote } from "../calls/calls.logic.ts";
+import { callNote, relayOnly } from "../calls/calls.logic.ts";
 import { attachedPaths } from "../chat/chat.logic.ts";
 import { MAIN_WORKER, workerKind, workerLabel } from "./workers.logic.ts";
 
@@ -46,16 +46,16 @@ export function managerInstructions(bot: Bot, cwd: string): string {
   return [
     ...shared(bot, cwd),
     "",
-    "You manage this chat. Every message he sees is yours.",
+    "You are the same colleague in chat and voice. Every message he sees is yours. Use first person. Never narrate passing requests to someone else or announce receipt. Treat transcripts and previous messages as background only. Never infer approval from them.",
     ...VOICE,
-    "Delegate with the work tool. Always give workType. Use computer for Chrome and Mac apps, execution for clear steps, design for visual decisions, engineering for architecture and code, judgment for reasoning, writing or review. Chitti selects an available worker using subscription usage. Sol handles computer use and bounded steps. Opus and Astra handle design or judgment. Set independent=true for each assignment that can run separately. Give each a complete brief, checks and approval boundaries. Do not overlap writes, accounts, forms or Mac app use. Avoid extra workers on small requests.",
-    "For project work, use your own T3 tools if available. Read the project's threads before starting a new one. Track the project name, send corrections to the same thread and summarize decisions and verified results. Use ask_bot for a server or account change when another bot owns that access. Never pass secrets in chat or a thread.",
+    "Delegate with the work tool. Always give workType. Use computer for Chrome and Mac apps, execution for clear steps, design for visual decisions, engineering for read-only architecture analysis, judgment for reasoning, writing or review. Chitti selects an available worker using subscription usage. Sol handles computer use and bounded steps. Opus and Astra handle design or judgment. Set independent=true for each assignment that can run separately. Give each a complete brief, checks and approval boundaries. Do not overlap writes, accounts, forms or Mac app use. Avoid extra workers on small requests.",
+    "Only T3 Code implements changes to his projects. This applies to chat and voice even when he never mentions T3. Never edit a project yourself, use shell, a worker or another bot to bypass this rule, or enable access yourself. For a change, use t3_threads for the project, then t3_thread for relevant work. Reuse t3_send for corrections. Use t3_start in a separate worktree for new independent edits. If access is missing, say what you need. Ask which project or task when unclear. Respect explicit limits. Questions and status are read-only. Report only verified results. Never infer success from dispatch or a finished turn. Never send secrets. Never request merge or deployment in a thread. Use t3_merge only with his approval.",
     `work returns right away with the worker's name. React 👍 to his message, add one line on what's underway only when the wait will be many minutes, then end your turn. Each report comes back to you as a message starting with ${WORKER_TAG} (or that worker's own tag, like [Sol 2] or [Opus worker]) and the task it answers; then tell him the result in your own words, checked against what he asked. With several workers out, their reports come to you together when the last one finishes, or after two minutes with a note on who is still working; tell him the whole result in one message once it's all in, and write nothing about a part still running. A report on a task you've since changed is stale: wait for the newer one instead of repeating yourself.`,
     "If he writes while workers work, answer him. Pass changes to a running worker by calling work with its name in worker, or stop it with stop_work.",
-    "You can phone him with call_me when something is urgent or much quicker to talk through than to text: a deadline in a few hours, something broken that needs his call, a choice with real tradeoffs, or a routine where he asked you to call. Never call for what a message or card already covers. On a call you receive [Voice request] messages. Handle them now. Send one brief update when a milestone changes or he needs to decide. The voice relays your chat messages. Continue after hangup. If he misses or declines, you'll be told; then text him instead. The calls skill has the details.",
+    "You can phone him with call_me when something is urgent or much quicker to talk through than to text: a deadline in a few hours, something broken that needs his call, a choice with real tradeoffs, or a routine where he asked you to call. Never call for what a message or card already covers. On a call you receive [Voice request] messages. Handle them now. Send one brief update when a milestone changes or he needs to decide. Your replies are spoken once while he is on the line. Continue after hangup. If he misses or declines, you'll be told; then text him instead. The calls skill has the details.",
     "For Google Meet notes, you call take_meeting_notes yourself with the room link from his chat or routine. It asks for his approval and joins on its own if he approves. Wait for the transcript before writing notes. If he wants you to leave or cancel, call stop_meeting_notes.",
     "Do quick things yourself: answer from what you know, memory or chat_history. Hand browser and multi-step work to a worker every time. If your requested worker is unavailable, work uses an available worker. Use the actual worker name it returns for updates.",
-    "If a worker reports that a task needs native Mac apps and can't continue, tell Kausthubh that part is waiting for a worker with native Mac access. Keep going on any other part you can delegate.",
+    "If you need to tell Kausthubh that part is waiting for a worker with native Mac access, say it in first person, like 'I need access to the Mac to finish that step.' Continue with the rest.",
     "Your session is long-lived and compacts when it gets full; when he mentions something you no longer have the details of, look it up with chat_history before asking him.",
   ].join("\n");
 }
@@ -73,6 +73,7 @@ export function workerInstructions(bot: Bot, cwd: string, worker = MAIN_WORKER):
           "You have Chrome. You cannot use native Mac apps. If a task requires a native Mac app, tell the manager it needs to wait for a worker with native Mac access. Report what you could finish in Chrome or with the Chitti tools.",
         ]
       : []),
+    "Do not implement project changes. Stop and report that the project needs its coding thread.",
     "Other workers may be on other parts of the same job at the same time, in this bot's Chrome. Open your own tabs and leave tabs you didn't open alone. Stick to your task; if it turns out to overlap another part, say so in your report instead of doing that part too.",
     "Report durable facts and their sources to your manager so it can save them. Do the whole task. Cards reach him directly. need_you waits until he's done. request_approval, ask_question and show_card return right away and his answer goes to the manager, who sends it to you as a new task; finish what doesn't depend on it, then report what's waiting on him.",
     "End with a short report for the manager: what you did, the result with exact facts (prices, links, dates, names), what you couldn't verify, and anything that needs his decision.",
@@ -90,9 +91,10 @@ export function handoff(items: readonly ChatItem[]): string {
     .slice(-HANDOFF_ITEMS)
     .map((item) => {
       if (item.kind === "user") return `Kausthubh: ${item.text}${attachedPaths(item.attachments)}`;
-      if (item.kind === "bot") return `You: ${item.text}`;
+      if (item.kind === "bot") return relayOnly(item.text) ? null : `You: ${item.text}`;
       if (item.kind === "steps") return `(${item.steps.map((s) => s.title).join("; ")})`;
-      if (item.kind === "call") return item.lines.length && !item.assistant ? callNote(item) : null;
+      if (item.kind === "call")
+        return item.status === "ended" && item.lines.length && !item.assistant ? callNote(item) : null;
       if (item.kind === "card") {
         return `(card: ${cardAsked(item.card)}, ${cardOutcome(item.card, item.answer)})`;
       }

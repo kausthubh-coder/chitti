@@ -40,6 +40,7 @@ export function createToolGateway(
     origin: RunOrigin,
   ) => Promise<Response>,
   originOf: (botId: string) => RunOrigin = () => CHAT_ORIGIN,
+  managerGuard?: (botId: string, tool: string) => string | undefined,
 ) {
   const byName = new Map(tools.map((t) => [t.name, t]));
   const tokens = new Map<string, { botId: string; role: ToolRole }>();
@@ -96,6 +97,8 @@ export function createToolGateway(
         const tool = byName.get(name);
         if (!tool || !offers(tool, botId, role))
           return { content: [{ type: "text", text: `No tool named ${name}.` }], isError: true };
+        const denied = role === "manager" && managerGuard?.(botId, name);
+        if (denied) return { content: [{ type: "text", text: denied }], isError: true };
         const parsed = tool.input.safeParse(message.params?.arguments ?? {});
         if (!parsed.success)
           return {
@@ -144,8 +147,11 @@ export function createToolGateway(
     signal: AbortSignal,
     origin: RunOrigin,
   ): Promise<Response> {
-    if (!Array.isArray(body) && body.method === "screen/guard" && caller.role !== "thread" && screenGuard)
+    if (!Array.isArray(body) && body.method === "screen/guard" && caller.role !== "thread" && screenGuard) {
+      const denied = caller.role === "manager" && managerGuard?.(caller.botId, "screen/guard");
+      if (denied) return Response.json({ error: denied }, { status: 403 });
       return screenGuard(caller.botId, body.params?.surface, body.params?.wait === true, signal, origin);
+    }
     const batch = Array.isArray(body) ? body : [body];
     const replies = [];
     for (const message of batch) {
