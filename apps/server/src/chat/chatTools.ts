@@ -12,7 +12,7 @@ const MessageTag = z
   .max(40)
   .describe("The tag at the start of his message, like [msg 1a2b3c4d], or just 1a2b3c4d");
 
-export function chatTools(log: EventLog, newId: () => string) {
+export function chatTools(log: EventLog, newId: () => string, privateTurn?: (botId: string) => boolean) {
   const react = defineTool({
     name: "react",
     managerOnly: true,
@@ -51,6 +51,7 @@ export function chatTools(log: EventLog, newId: () => string) {
           text: withoutTags(text),
           harness: s.turn?.harness ?? null,
           replyTo: quoteOf(item),
+          ...(item.privateToChat || privateTurn?.(botId) ? { privateToChat: true as const } : {}),
         },
       });
       return "Posted your reply.";

@@ -508,7 +508,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>IF Chitti restarts while an approval's tool call waits, THEN that card closes. Browser and desktop approval cards, questions and composed cards stay up.</li>
 <li>IF you approve a Gmail draft that changed after you saw it, THEN the send is refused.</li>
 <li>A question, composed card or <code>request_approval</code> replaces an older copy when the new card lands. An open card stays in the ledger even after it scrolls out of the chat history.</li>
-<li>A close records who closed the card and why. Chitti commits a pick or typed answer with its close and keeps it in the bot’s queue until the harness accepts it. If a live call cannot accept the answer, the manager gets it. A backup manager gets the answer only when the first manager never accepted it.</li>
+<li>A close records who closed the card and why. Chitti commits a pick or typed answer with its close and keeps it in the bot’s queue until the harness accepts it. The same manager receives the answer once, even during a call. Card choices and the resulting replies carry a private chat flag. Calls omit them from history and the phone hides reply text on its lock screen. A backup manager gets the answer only when the first manager never accepted it.</li>
 <li>Web and Android chat group eligible Send and Other approvals that share a bot, action and account. Approvals for a named screen control are reviewed individually.</li>
 <li>Allow all closes the cards you saw that are still eligible. Review adds new cards to the group. The server rejects requests with more than ten IDs or eligible cards from multiple groups. Each tool or bot gets its own answer from the same commit.</li>
 <li><code>GET /api/approvals</code> reads approvals and denials from the event log after closed cards leave the live state.</li>
@@ -535,7 +535,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ol class="steps">
 <li>Each open card sends an alert with the bot's face and buttons.</li>
 <li>Phone tools carry the task goal in <code>why</code>, as do manual checks and approvals. Sign-in uses <code>reason</code>. The private card shows it with the pending step. A contact lookup or conversation check marked <code>for_text</code> can explain that it prepares a text. Sending still follows the send rule. A retry of the same pending phone action replaces the earlier card even if the wording changes.</li>
-<li>For these prompts, calls and notifications use fixed phrases for the step. Names, numbers, sites, screenshots, free text and exact action details stay in chat. A new prompt clears the previous spoken yes or no. When two approvals could take a spoken answer, choose on the card.</li>
+<li>For these prompts, calls and notifications use fixed phrases for the step. Names, numbers, sites, screenshots, free text and exact action details stay in chat. A spoken yes or no applies to a single eligible prompt. A correction, typed message, second prompt or failed cue clears that choice. Use the card to decide after an interruption. Only the live call can submit a voice answer.</li>
 <li>A question's options are its buttons: all of them up to three, else the first two and More.</li>
 <li>For a texted code, the phone reads the code from your texts and offers "Use texted code". Nothing is typed until you tap it.</li>
 <li>Payments and submissions open the app for your fingerprint. Smaller approvals go through from the alert.</li>

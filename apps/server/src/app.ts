@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { needsHim } from "@chitti/core/chat.logic";
 import { ctoAvailability } from "@chitti/core/plugins.logic";
 import {
   browserResource,
@@ -35,7 +36,7 @@ import { leftHost } from "./cards/leaving.logic.ts";
 import { closeCard, closeWatchCards, postCard, restartCards, routeClose } from "./cards/ledger.ts";
 import { attachedImages, closedQuestions, forModel, WAKING_REACTIONS } from "./chat/chat.logic.ts";
 import { chatTools } from "./chat/chatTools.ts";
-import { decide } from "./commands/commands.logic.ts";
+import { decide, Rejected } from "./commands/commands.logic.ts";
 import { type ConnectionRequest, managerTools } from "./commands/managerTools.ts";
 import type { Executor } from "./connections/executor.ts";
 import { gatewayTools } from "./connections/gatewayTools.ts";
@@ -367,7 +368,7 @@ export function createChitti(options: AppOptions) {
     tellManager: (botId, text, origin, voiceCallId) =>
       runner.send(botId, text, null, [], false, undefined, origin, voiceCallId),
     answerCard: (botId, itemId, answer) =>
-      dispatch(`call-answer:${itemId}`, { type: "card.answer", botId, itemId, answer, via: "call" }),
+      dispatch(`call-answer:${itemId}`, { type: "card.answer", botId, itemId, answer, via: "call" }, false, "voice"),
     report: options.report,
     ringMs: options.callRingMs,
     wrapUpMs: options.callWrapUpMs,
@@ -422,7 +423,7 @@ export function createChitti(options: AppOptions) {
   const handoffs = followUpHandoffs({ log, tell: tellBot, toThread: deliverToThread, report: options.report });
   const connectionServices = {
     log,
-    dispatch,
+    dispatch: (id: string, command: Command, timings = false) => dispatch(id, command, timings),
     executor: options.executor ?? null,
     kriyanAuth: options.kriyan?.auth ?? null,
     logins: options.logins ?? null,
@@ -461,7 +462,7 @@ export function createChitti(options: AppOptions) {
       ...cards.tools,
       screenApprovalTool(log, leases, browsers.peek),
       ...botTools(log, runner),
-      ...chatTools(log, newId),
+      ...chatTools(log, newId, runner.privateTurn),
       ...memoryTools(log),
       ...managerTools({
         log,
@@ -555,10 +556,17 @@ export function createChitti(options: AppOptions) {
       if (bot) ensureBotFolder(options.home, bot, options.sharedSkills);
     }
     if (event.type === "item.added" && event.item.kind === "bot" && !event.item.spoken)
-      calls.managerUpdate(event.item.botId, event.item.id, event.item.text);
+      calls.managerUpdate(
+        event.item.botId,
+        event.item.id,
+        event.item.privateToChat ? "A private update is in chat." : event.item.text,
+      );
     if (event.type === "item.added" && event.item.kind === "error")
       calls.managerUpdate(event.item.botId, event.item.id, "I hit a problem. Please check the details in chat.");
-    if (event.type === "item.added" && event.item.kind === "card" && !event.item.answer) calls.cardShown(event.item);
+    if (event.type === "item.added" && event.item.kind === "card" && !event.item.answer) {
+      if (needsHim(event.item.card)) runner.markPrivateTurn(event.item.botId);
+      calls.cardShown(event.item);
+    }
     if (event.type === "card.closed") calls.cardClosed(event.botId, event.itemId);
     if (event.type === "work.started") {
       const notice = runner.takeWorkerNotice(event.botId);
@@ -621,7 +629,12 @@ export function createChitti(options: AppOptions) {
     );
   });
 
-  function dispatch(commandId: string, command: Command, timings = false): Receipt {
+  function dispatch(
+    commandId: string,
+    command: Command,
+    timings = false,
+    source: "client" | "voice" = "client",
+  ): Receipt {
     if (command.type === "assist.context") {
       const assist = assistContext(log.state(), command);
       if (assist.botId && !log.state().bots[assist.botId]?.bot.paused) void calls.prepare(assist.botId);
@@ -635,6 +648,8 @@ export function createChitti(options: AppOptions) {
         return [...events, { type: "memory.import.recorded", summary }];
       }
       const events = decide(state, command, now, newId, commandId);
+      if (command.type === "card.answer" && command.via === "call" && source !== "voice")
+        throw new Rejected("Please answer on the card in chat.");
       if (command.type !== "chat.send" || stopsMeeting || !events.some((event) => event.type === "card.closed"))
         return events;
       const added = events[0];
@@ -692,6 +707,7 @@ export function createChitti(options: AppOptions) {
         const added = result.events.find((e) => e.type === "item.added");
         const itemId = added?.type === "item.added" ? added.item.id : null;
         const s = log.state().bots[command.botId];
+        calls.interruptDecision(command.botId);
         if (stopsMeeting) {
           meetings.stop(command.botId);
           if (timings && itemId) return { commandId, ok: true, itemId };
@@ -702,7 +718,12 @@ export function createChitti(options: AppOptions) {
           calls.liveWith(command.botId) &&
           !installedSkillInvocation(botFolder(options.home, command.botId), command.text.trim())
         )
-          calls.typed(command.botId, command.text.trim());
+          calls.typed(
+            command.botId,
+            added?.type === "item.added" && added.item.kind === "user" && added.item.privateToChat
+              ? "A private reply is in chat."
+              : command.text.trim(),
+          );
         if (result.events.some((event) => event.type === "queue.changed")) runner.pickUp(command.botId);
         else if (s)
           runner.send(

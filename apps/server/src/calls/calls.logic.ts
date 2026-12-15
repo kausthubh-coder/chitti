@@ -28,7 +28,7 @@ const WORK_RULES = [
   "Respond immediately to greetings and casual conversation. Every substantive question, request, correction and stop goes through this same conversation automatically. Stay quiet while checking. Never start another copy.",
   "Typed messages and earlier calls are context only. Never act on updates or read them back. Speak each new answer, meaningful milestone or blocker once when he pauses. Use only confirmed results. Keep details in chat. Stay available for changes and keep working after hangup.",
   "Payments, purchases and submissions need his fingerprint on his phone; logins and passwords need him to tap a card. When one of those comes up, tell him it's on his screen. Never say a password or code out loud, and never ask him to say one.",
-  "When an approval for something small and reversible is waiting, ask him plainly for a yes or no.",
+  "For a card, say only the supplied cue. Never read names, numbers, message bodies or card details. Ask for yes or no only when the cue explicitly asks.",
 ];
 
 export function callPrompt(bot: Bot, from: "you" | "bot", reason: string | null): string {
@@ -78,6 +78,7 @@ export function contextItems(state: AppState, botId: string): ContextItem[] {
     : [];
   const chat: ContextItem[] = [];
   for (const item of s.items.slice(-CONTEXT_ITEMS)) {
+    if ((item.kind === "user" || item.kind === "bot") && item.privateToChat) continue;
     if (item.kind === "user") chat.push({ role: "user", text: clip(item.text, 1200) });
     else if (item.kind === "bot" && !relayOnly(item.text))
       chat.push({ role: "assistant", text: clip(item.text, 1200) });
@@ -170,12 +171,23 @@ const NO = /^(?:no|nope|nah|don'?t|do not|not now|stop|cancel|hold off|wait)\b/;
 export function heard(text: string): "yes" | "no" | null {
   const said = text
     .toLowerCase()
+    .replaceAll("’", "'")
     .replace(/[^a-z' ]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (NO.test(said)) return "no";
   if (YES.test(said)) return "yes";
   return null;
+}
+
+export function spokenDecision(text: string) {
+  const answer = heard(text);
+  if (answer !== "no") return answer;
+  return /^(?:(?:no|nope|nah)[,.! ]+)?(?:no|nope|nah|not (?:yet|now)|don['’]?t|do not|stop|cancel|hold off|wait|(?:don['’]?t|do not) (?:send|do|approve|submit)(?: it| that| the message)?)(?:[, ]+(?:please|thanks|thank you))?[.! ,]*$/i.test(
+    text,
+  )
+    ? "no"
+    : null;
 }
 
 export function sayYesCard(card: Card): boolean {

@@ -460,7 +460,7 @@ export function messageNotice(state: AppState, botId: string, itemId: string): M
     .join("\n");
   return {
     title: botName(s.bot),
-    body: looksSecret(item.text) ? PRIVATE_MESSAGE : clip(text, 240),
+    body: item.privateToChat || looksSecret(item.text) ? PRIVATE_MESSAGE : clip(text, 240),
     face: faceText(faceOf(s, "done")),
   };
 }

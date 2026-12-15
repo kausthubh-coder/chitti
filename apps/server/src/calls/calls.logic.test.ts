@@ -8,6 +8,7 @@ import {
   heard,
   onCallNote,
   soundsDone,
+  spokenDecision,
   VOICES,
   voiceAssignment,
   voiceFor,
@@ -44,6 +45,16 @@ test("a spoken yes or no is read from how he starts the sentence", () => {
   expect(heard("Wait, what's in it?")).toBe("no");
   expect(heard("What does it say?")).toBe(null);
   expect(heard("I guess yes")).toBe(null);
+});
+
+test("only a complete decision answers a card, leaving corrections and questions for the conversation", () => {
+  expect(spokenDecision("Yes, please.")).toBe("yes");
+  expect(spokenDecision("No, thanks.")).toBe("no");
+  expect(spokenDecision("Don’t send it.")).toBe("no");
+  expect(spokenDecision("No, not yet.")).toBe("no");
+  expect(spokenDecision("No, I mean Jaal.")).toBeNull();
+  expect(spokenDecision("Wait, what's in it?")).toBeNull();
+  expect(spokenDecision("Yes, but hold off.")).toBeNull();
 });
 
 test("the bot's goodbye is recognised only at the end of what it said", () => {

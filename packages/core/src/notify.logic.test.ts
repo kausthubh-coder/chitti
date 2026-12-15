@@ -455,6 +455,7 @@ test("the push says only which bot and which message; the phone reads the words 
     said("inbox", "m1", "**Cleared** 40 promos.\n\n- Kept the Amazon receipt"),
     said("inbox", "m2", "Your Moodle verification code is 482913."),
     said("inbox", "m3", "x".repeat(300)),
+    said("inbox", "m4", "I sent Rowan the Juniper guide.", { privateToChat: true }),
   ]);
   expect(messageData(s, { botId: "inbox", itemId: "m1" }, 42)).toEqual({
     chitti_kind: "message",
@@ -470,6 +471,7 @@ test("the push says only which bot and which message; the phone reads the words 
   });
   expect(messageNotice(s, "inbox", "m2")?.body).toBe(PRIVATE_MESSAGE);
   expect(messageNotice(s, "inbox", "m3")?.body).toBe(`${"x".repeat(239)}…`);
+  expect(messageNotice(s, "inbox", "m4")?.body).toBe(PRIVATE_MESSAGE);
   expect(messageNotice(s, "inbox", "missing")).toBeNull();
   expect(messageNotice(s, "nobody", "m1")).toBeNull();
 });

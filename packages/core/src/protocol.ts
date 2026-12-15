@@ -1064,7 +1064,11 @@ export const CallLine = z.object({
 export type CallLine = z.infer<typeof CallLine>;
 
 const ItemBase = { id: z.string(), botId: z.string(), at: z.number() };
-const Talk = { replyTo: Quote.optional(), reactions: z.array(Reaction).optional() };
+const Talk = {
+  privateToChat: z.literal(true).optional(),
+  replyTo: Quote.optional(),
+  reactions: z.array(Reaction).optional(),
+};
 
 export const Attachment = z.object({ path: z.string().min(1).max(400) });
 export type Attachment = z.infer<typeof Attachment>;

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { modelOptions } from "@chitti/core/modelSettings.logic";
+import { messageNotice, PRIVATE_MESSAGE } from "@chitti/core/notify.logic";
 import { Command, type ModelSettings } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { FakeVoice } from "../calls/fakeVoice.ts";
@@ -622,4 +623,147 @@ test("a project correction after dispatch cannot launch a second task or message
   ]);
   expect(f.operations().match(/^start /gm)).toHaveLength(1);
   expect(f.operations()).not.toContain("send ");
+});
+
+for (const channel of ["typed", "spoken"] as const) {
+  test(`NoStaleYes: a ${channel} correction interrupts a send and reaches the same manager once`, async () => {
+    const f = fixture();
+    const runs = spyOn(f.claude, "run");
+    await f.app.call(botId, "offer");
+    const say = (text: string, id: string) => f.voice.emit("fake-thread-1", { type: "said", role: "you", text, id });
+    f.chat("Which guide is ready?");
+    await f.idle();
+    await f.tool("request_approval", {
+      action: "send",
+      title: "Send the Juniper guide to Rowan?",
+      details: [{ label: "To", value: "Rowan" }],
+      preview: "The trail opens on Saturday.",
+      confirm: "Send",
+    });
+    const card = Object.values(f.app.log.state().cards)[0]!;
+    expect(card.status).toBe("open");
+    expect(f.voice.notes.at(-1)).toContain("Do you approve it?");
+    const correction = "Check the date first instead.";
+    if (channel === "typed") f.chat(correction);
+    else {
+      say(correction, "correction");
+      say(correction, "correction");
+    }
+    await f.idle();
+    say("Yes.", "late");
+    await f.idle();
+    expect(f.app.log.state().cards[card.id]?.status).toBe("open");
+    expect(runs.mock.calls.map(([r]) => r.session)).toEqual([null, "claude-session-1"]);
+    expect(runs.mock.calls[1]![0].text).toContain(correction);
+    expect(
+      f.command({ type: "card.answer", botId, itemId: card.id, answer: { type: "approve" }, via: "call" }).ok,
+    ).toBe(false);
+    expect(f.app.log.state().cards[card.id]?.status).toBe("open");
+    expect(f.command({ type: "card.answer", botId, itemId: card.id, answer: { type: "decline" }, via: "web" }).ok).toBe(
+      true,
+    );
+    await f.idle();
+    expect(runs.mock.calls[2]![0].text).toContain("Send the Juniper guide to Rowan?");
+    expect(runs.mock.calls[2]![0].session).toBe("claude-session-1");
+    expect(f.voice.notes.join(" ")).not.toMatch(/Juniper|Rowan|trail opens/);
+    expect(f.voice.notes.at(-1)).toContain("A private update is in chat.");
+    f.command({ type: "call.end", botId, callId: f.app.log.state().bots.jarvis!.call!.id });
+    await f.idle();
+    await f.app.call(botId, "offer");
+    expect(f.voice.started).toHaveLength(2);
+    expect(JSON.stringify(f.voice.started[1]!.context)).not.toMatch(/Juniper|Rowan|trail opens/);
+  });
+}
+
+test("a typed answer to a private question stays in the manager session across the next spoken follow-up", async () => {
+  const f = fixture();
+  const runs = spyOn(f.claude, "run");
+  await f.app.call(botId, "offer");
+  await f.tool("ask_question", { question: "Which trail guide should Rowan receive?", options: ["Juniper", "Birch"] });
+  const card = Object.values(f.app.log.state().cards)[0]!;
+  f.chat("The Juniper guide, please.");
+  await f.idle();
+  expect(f.app.log.state().cards[card.id]!.status).toBe("answered");
+  expect(runs.mock.calls[0]![0].text).toContain("Which trail guide should Rowan receive?");
+  expect(runs.mock.calls[0]![0].text).toContain("The Juniper guide, please.");
+  f.voice.emit("fake-thread-1", { type: "said", role: "you", text: "Is it ready?", id: "ready" });
+  await f.idle();
+  expect(runs.mock.calls.map(([r]) => r.session)).toEqual([null, "claude-session-1"]);
+  expect(runs.mock.calls[1]![0].text).toContain("Is it ready?");
+  expect(f.voice.notes.join(" ")).not.toMatch(/Rowan|Juniper|Birch|trail guide/);
+  f.command({ type: "call.end", botId, callId: f.app.log.state().bots.jarvis!.call!.id });
+  await f.idle();
+  await f.app.call(botId, "offer");
+  expect(f.voice.started).toHaveLength(2);
+  expect(JSON.stringify(f.voice.started[1]!.context)).not.toMatch(/Rowan|Juniper|Birch|trail guide/);
+});
+
+test("declining phone access keeps the recipient in the private reply and out of the call and notification", async () => {
+  const f = fixture();
+  await f.app.call(botId, "offer");
+  f.app.log.append({
+    type: "device.registered",
+    device: { id: "fixture", name: "Fixture", platform: "android", plugins: ["contacts"], pushToken: null, at: 1 },
+  });
+  await f.tool("phone_contacts", {
+    action: "search",
+    name: "Rowan",
+    why: "Text Rowan the Juniper guide.",
+    for_text: true,
+  });
+  const card = Object.values(f.app.log.state().cards)[0]!;
+  expect(card.card.type).toBe("phone-access");
+  expect(
+    f.command({ type: "card.answer", botId, itemId: card.id, answer: { type: "access", decision: "no" }, via: "web" })
+      .ok,
+  ).toBe(true);
+  await f.idle();
+  expect(f.claude.heard).toHaveLength(1);
+  expect(f.claude.heard[0]).toContain("look up Rowan");
+  const state = f.app.log.state();
+  const reply = state.bots.jarvis!.items.findLast((i) => i.kind === "bot")!;
+  expect(messageNotice(state, botId, reply.id)?.body).toBe(PRIVATE_MESSAGE);
+  expect(f.voice.notes.join(" ")).not.toMatch(/Juniper|Rowan/);
+  expect(f.voice.notes.at(-1)).toContain("A private update is in chat.");
+  expect(f.app.phone.pull("fixture")).toEqual([]);
+});
+
+test("NoStaleYes: speech before the cue is accepted cannot approve, and late delivery cannot rearm it", async () => {
+  const f = fixture();
+  const sent = Promise.withResolvers<void>();
+  await f.app.call(botId, "offer");
+  spyOn(f.voice, "note").mockImplementationOnce(() => sent.promise);
+  await f.tool("request_approval", { action: "send", title: "Send the Juniper guide?", details: [], confirm: "Send" });
+  const card = Object.values(f.app.log.state().cards)[0]!;
+  f.voice.emit("fake-thread-1", { type: "said", role: "you", text: "Yes", id: "too-soon" });
+  sent.resolve();
+  await Promise.resolve();
+  f.voice.emit("fake-thread-1", { type: "said", role: "you", text: "Yes", id: "too-late" });
+  await f.idle();
+  expect(f.app.log.state().cards[card.id]?.status).toBe("open");
+  expect(f.claude.heard).toEqual([]);
+});
+
+test("a correction starting with no cancels spoken eligibility without consuming the correction as a card answer", async () => {
+  const f = fixture();
+  await f.app.call(botId, "offer");
+  await f.tool("request_approval", { action: "send", title: "Send Rowan the guide?", details: [], confirm: "Send" });
+  const card = Object.values(f.app.log.state().cards)[0]!;
+  f.voice.emit("fake-thread-1", {
+    type: "said",
+    role: "you",
+    text: "No, I'm talking about Jaal.",
+    id: "other-project",
+  });
+  await f.idle();
+  f.voice.emit("fake-thread-1", { type: "said", role: "you", text: "Yes", id: "late-yes" });
+  await f.idle();
+  expect(f.app.log.state().cards[card.id]?.status).toBe("open");
+  expect(f.claude.heard).toHaveLength(1);
+  expect(f.claude.heard[0]).toContain("No, I'm talking about Jaal.");
+  expect(f.voice.notes.join(" ")).not.toContain("Rowan");
+  f.voice.emit("fake-thread-1", { type: "said", role: "you", text: "Wait, what's in it?", id: "question" });
+  await f.idle();
+  expect(f.claude.heard).toHaveLength(2);
+  expect(f.claude.heard[1]).toContain("Wait, what's in it?");
 });

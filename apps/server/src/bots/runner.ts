@@ -90,6 +90,7 @@ type Trail = {
 };
 
 type Manager = {
+  privateToChat?: boolean;
   project?: ProjectTurn;
   messageId?: string;
   inputCallId?: string;
@@ -346,6 +347,11 @@ export function createRunner(deps: RunnerDeps) {
         update += await deps.projects.prepare(botId, redirect);
         if (manager.project !== redirect) return;
       }
+      if (
+        canSteer &&
+        (text.startsWith("[Phone]") || origin.type === "card" || (source?.kind === "user" && source.privateToChat))
+      )
+        manager.privateToChat = true;
       const steered =
         canSteer && busy.get(botId)?.manager === manager && !manager.controller.signal.aborted
           ? await harnesses[manager.harness]!.steer(manager.session!, update, images).catch(() => false)
@@ -905,6 +911,12 @@ export function createRunner(deps: RunnerDeps) {
     if (b.shown && log.state().bots[botId]?.turn?.stopped)
       log.append({ type: "turn.started", botId, turnId: b.turnId, harness, origin: b.origin });
     const manager: Manager = {
+      privateToChat:
+        reserved?.privateToChat ||
+        !!answerId ||
+        origin.type === "card" ||
+        built.startsWith("[Phone]") ||
+        (source?.kind === "user" && source.privateToChat === true),
       inputCallId: voiceCallId,
       harness,
       session,
@@ -1048,6 +1060,7 @@ export function createRunner(deps: RunnerDeps) {
           botId,
           at: Date.now(),
           text: message,
+          ...(manager.privateToChat ? { privateToChat: true as const } : {}),
           harness,
           ...(manager.heardHim ? {} : (label ?? {})),
         },
@@ -1083,6 +1096,7 @@ export function createRunner(deps: RunnerDeps) {
         harness,
         session: null,
         controller: manager.controller,
+        privateToChat: manager.privateToChat,
         project: manager.project,
         reports: new Set(),
       };
@@ -1574,6 +1588,11 @@ export function createRunner(deps: RunnerDeps) {
 
   return {
     send,
+    markPrivateTurn(botId: string) {
+      const manager = busy.get(botId)?.manager;
+      if (manager) manager.privateToChat = true;
+    },
+    privateTurn: (botId: string) => busy.get(botId)?.manager?.privateToChat === true,
     projectTurn: (botId: string) => busy.get(botId)?.manager?.project,
     takeWorkerNotice(botId: string) {
       const manager = busy.get(botId)?.manager;

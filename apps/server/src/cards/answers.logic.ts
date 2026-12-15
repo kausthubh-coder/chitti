@@ -46,7 +46,7 @@ export function answerForModel(
 
 export function answerItem(card: Card, answer: CardAnswer, botId: string, id: string, at: number): ChatItem | null {
   if (answer.type === "option" && card.type === "question")
-    return { kind: "user", id, botId, at, text: pickedText(card, answer.key) };
+    return { kind: "user", id, botId, at, privateToChat: true, text: pickedText(card, answer.key) };
   if (card.type !== "approval" || !LINE_AFTER.has(card.action)) return null;
   const title = answer.type === "approve" ? approvedLine(card) : answer.type === "decline" ? "You said no" : null;
   return title ? { kind: "steps", id, botId, at, steps: [{ kind: "you", title }], open: false } : null;

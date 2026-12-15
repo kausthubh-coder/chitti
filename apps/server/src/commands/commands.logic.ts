@@ -143,6 +143,9 @@ export function decide(
             botId: command.botId,
             at: now,
             text: s.call?.status === "live" ? scrubSpeech(command.text.trim()) : command.text.trim(),
+            ...(questions.length || (isTalk(original) && original.privateToChat)
+              ? { privateToChat: true as const }
+              : {}),
             ...(attachments.length ? { attachments } : {}),
             ...(isTalk(original) ? { replyTo: quoteOf(original) } : {}),
           },

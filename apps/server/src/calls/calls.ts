@@ -9,7 +9,6 @@ import {
   callPrompt,
   contextItems,
   conversational,
-  heard,
   onCallNote,
   privateUpdate,
   RING_MS,
@@ -18,6 +17,7 @@ import {
   sayYesCard,
   scrubSpeech,
   soundsDone,
+  spokenDecision,
   voiceAssignment,
   voiceFor,
   WRAP_UP_MS,
@@ -46,7 +46,7 @@ type Active = {
   origin: RunOrigin;
   assistant?: CallOffer["assistant"];
   session: string | null;
-  pendingYes: string | null;
+  pendingYes: { id: string; accepted: boolean } | null;
   direct: Promise<boolean> | null;
   transcripts: Set<string>;
   lastFinal?: { role: CallSpeaker; text: string; at: number };
@@ -220,15 +220,15 @@ export function createCalls(deps: CallsDeps) {
         if (event.role === "you") {
           if (a.wrapUp) clearTimeout(a.wrapUp);
           a.wrapUp = null;
-          const itemId = a.pendingYes;
+          const itemId = a.pendingYes?.accepted ? a.pendingYes.id : null;
           a.pendingYes = null;
-          const answer = itemId && heard(text);
+          const answer = spokenDecision(text);
           if (answer && itemId) {
             a.direct = Promise.resolve(false);
             deps.answerCard(a.botId, itemId, { type: answer === "yes" ? "approve" : "decline" });
           } else if (
             conversational(text) ||
-            (heard(text) === "yes" &&
+            (answer === "yes" &&
               Object.values(log.state().cards).some(
                 (c) => c.botId === a.botId && c.status === "open" && c.card.type === "approval",
               ))
@@ -438,10 +438,14 @@ export function createCalls(deps: CallsDeps) {
       return a && current?.id === a.callId && current.status === "live" ? a.callId : null;
     },
 
+    interruptDecision(botId: string) {
+      const a = byBot(botId);
+      if (a) a.pendingYes = null;
+    },
+
     typed(botId: string, text: string) {
       const a = byBot(botId);
       if (!a?.session || !deps.voice) return false;
-      a.pendingYes = null;
       a.direct = Promise.resolve(true);
       const context = safeContext(text).replace(/https?:\/\/\S+/g, "[link in chat]");
       log.append({ type: "call.said", botId, callId: a.callId, role: "you", text: `(typed) ${context}`, typed: true });
@@ -507,15 +511,21 @@ export function createCalls(deps: CallsDeps) {
         queueUpdate(a, "A private card needs your attention in chat.");
         return;
       }
-      a.pendingYes = !requiresCard && sayYesCard(card.card) ? card.id : null;
-      deps.voice.note(a.session, note).catch(() => {
-        if (a.pendingYes === card.id) a.pendingYes = null;
-      });
+      const offer = !requiresCard && sayYesCard(card.card) ? { id: card.id, accepted: false } : null;
+      a.pendingYes = offer;
+      deps.voice.note(a.session, note).then(
+        () => {
+          if (offer && a.pendingYes === offer && !a.caption.you) offer.accepted = true;
+        },
+        () => {
+          if (a.pendingYes === offer) a.pendingYes = null;
+        },
+      );
     },
 
     cardClosed(botId: string, itemId: string) {
       const a = byBot(botId);
-      if (a?.pendingYes === itemId) a.pendingYes = null;
+      if (a?.pendingYes?.id === itemId) a.pendingYes = null;
     },
 
     close() {
