@@ -93,6 +93,7 @@ export default function SignIn() {
           <X size={22} color={c.ink3} />
         </Pressable>
       </View>
+      {card.reason ? <T color={c.ink2}>{card.reason}</T> : null}
       <View style={{ gap: 6 }}>
         <T v="cap" color={c.ink3}>
           Email or username

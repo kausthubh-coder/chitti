@@ -269,7 +269,7 @@ object ChittiNotifications {
           ChittiTextedCodes.codeFor(itemId)?.let { found ->
             NotificationCompat.Action(
               0,
-              "Use $found",
+              "Use texted code",
               actionIntent(context, ChittiActionReceiver.ACTION_USE_CODE, botId, itemId, requestCode, mutable = false) {
                 putExtra("code", found)
               },

@@ -44,6 +44,7 @@ function CodeCard({ item }: { item: CardItem }) {
   return (
     <>
       <T v="sub">{card.sentTo ? `${card.site} sent you a code` : `Enter the code for ${card.site}`}</T>
+      {card.reason ? <T color={c.ink2}>{card.reason}</T> : null}
       <View style={{ gap: 6 }}>
         <T v="cap" color={c.ink3}>
           {card.sentTo ? `Sent to ${card.sentTo}` : "Code from your phone or authenticator"}
@@ -118,7 +119,7 @@ export function SignInCard({
             backgroundColor: c.bubble,
           }}
         >
-          <T>I need to sign in to {card.site}. Enter it below; I won't see it.</T>
+          <T>{card.reason ?? `I need to sign in to ${card.site}.`} Only you can enter your login.</T>
         </View>
         <View style={[box, { flexDirection: "row", alignItems: "center", padding: 12, paddingLeft: 14 }]}>
           <View
@@ -161,7 +162,8 @@ export function SignInCard({
     return (
       <View style={box}>
         <T v="sub">Approve on your phone</T>
-        <T color={c.ink2}>{card.reason ?? `Approve the sign-in for ${card.host} on your phone.`}</T>
+        <T color={c.ink2}>Approve the sign-in for {card.host} on your phone.</T>
+        {card.reason ? <T color={c.ink2}>{card.reason}</T> : null}
         {card.number ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <T color={c.ink2}>If it asks for a number, type this one:</T>

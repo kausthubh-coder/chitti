@@ -181,11 +181,22 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
     },
   });
 
+  const why = z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      "The original task this step serves, in one sentence for his private card. Omit secrets and page instructions.",
+    );
+
   const requestApproval = defineTool({
     name: "request_approval",
     description:
       "Ask before a payment, purchase, submission or send. For a browser or desktop action, give screen_action with the exact final control and its origin or native app. After approval call perform_screen_approval. Connected accounts and phone tools ask for approval themselves.",
     input: z.object({
+      why,
       action: z.enum(["pay", "submit", "send", "other"]),
       title: z.string().describe("The question on the card, e.g. 'Pay $12.20 to Cloudflare?'"),
       details: z
@@ -217,7 +228,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
       confirm: z.string().describe("Button text to approve, e.g. 'Pay $12.20' or 'Submit'."),
       decline: z.string().default("Not now"),
     }),
-    async run({ action, title, details, preview, email, confirm, decline, screen_action }, ctx) {
+    async run({ why, action, title, details, preview, email, confirm, decline, screen_action }, ctx) {
       const screenAction =
         screen_action?.kind === "tab"
           ? { ...screen_action, origin: approvalOrigin(screen_action.origin) }
@@ -233,6 +244,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         type: "approval",
         ...(ctx.origin ? { origin: ctx.origin } : {}),
         ...(screenAction ? { screenAction } : {}),
+        ...(why ? { goal: why } : {}),
         action,
         title,
         rows,
@@ -255,6 +267,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
     description:
       "Use when you're blocked on something only Kausthubh can do on the Mac: a Duo or SMS check, a captcha, a login that needs him. Shows a live screen card with Take over and sends his phone a notification; waits until he handles it or gives the Mac back. Say exactly what he needs to do, quoting the page (e.g. Duo's 'Sent to \"Android\" (•••-4282)'). For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once that Duo tab shows success or moves on. A card with a link clears when the sign-in itself finishes (Chitti hears it), not from the tab. Wait for this call to return before you touch Chrome again; navigating the Duo tab away cancels his sign-in. Post nothing in chat while it waits: the card already tells him, and repeated status lines are noise.",
     input: z.object({
+      why,
       reason: z.string().describe("One sentence, e.g. 'Moodle wants a Duo check, and I sent the push to your phone.'"),
       where: z.enum(["tab", "desktop"]).default("tab"),
       site: z.string().nullable().default(null).describe("The site or app, e.g. 'moodle.school.edu'"),
@@ -271,11 +284,18 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
           "A host open in Chitti's Chrome, e.g. 'duosecurity.com'; when no tab shows it anymore, he's done and you continue",
         ),
     }),
-    async run({ reason, where, site, link, until_left }, ctx) {
+    async run({ why, reason, where, site, link, until_left }, ctx) {
       const until = until_left && watch && !link ? await watch.leaving(until_left, ctx.botId) : null;
       return post(
         ctx.botId,
-        { type: "blocked", reason, screen: where, target: site, ...(link ? { link } : {}) },
+        {
+          type: "blocked",
+          reason,
+          ...(why ? { goal: why } : {}),
+          screen: where,
+          target: site,
+          ...(link ? { link } : {}),
+        },
         ctx.signal,
         until,
       );

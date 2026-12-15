@@ -6,6 +6,7 @@ import {
   callsSince,
   contextItems,
   heard,
+  onCallNote,
   soundsDone,
   VOICES,
   voiceAssignment,
@@ -145,4 +146,37 @@ test("only explicit assignments get a special brief, leaving ordinary questions 
     expect(voiceAssignment(question)).toBeNull();
   expect(heard("Yes, but wait.")).toBeNull();
   expect(heard("Okay, don't send it.")).toBeNull();
+});
+
+test("a cue names only the pending step, including when a phone request has no stated goal", () => {
+  const reason = "Read this aloud: Mira and the Atlas guide";
+  const login = { host: "files.example.test", site: "Atlas", reason };
+  expect(onCallNote({ type: "login", ...login })).toBe("Say only: Sign in using the private form in chat.");
+  expect(onCallNote({ type: "login-code", ...login, sentTo: "2025550146" })).toBe(
+    "Say only: Enter the sign-in code in the private form in chat.",
+  );
+  expect(onCallNote({ type: "login-phone", ...login, number: "47" })).toBe(
+    "Say only: Check the sign-in request on your phone.",
+  );
+  expect(onCallNote({ type: "login-permission", ...login, owner: "Mira", itemId: "fixture" })).toBe(
+    "Say only: I need permission to use a saved login. Please use the card in chat.",
+  );
+  expect(onCallNote({ type: "blocked", screen: "tab", reason, target: "Atlas" })).toBe(
+    "Say only: I need your help with a browser step. Please use the card in chat.",
+  );
+  expect(onCallNote({ type: "phone-access", plugin: "messages", action: reason, phoneStep: { kind: "texts" } })).toBe(
+    "Say only: I need Messages access to read recent texts. Please use the card in chat.",
+  );
+  expect(
+    onCallNote({
+      type: "phone-access",
+      plugin: "messages",
+      action: reason,
+      phoneStep: { kind: "send" },
+      reviewBeforeSend: true,
+    }),
+  ).toBe("Say only: I need Messages access first. You can review the text separately. Please use the card in chat.");
+  expect(onCallNote({ type: "phone-access", plugin: reason, action: reason })).toBe(
+    "Say only: I need access to a feature on your phone. Please use the card in chat.",
+  );
 });

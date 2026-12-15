@@ -1,6 +1,7 @@
 import { stripSecrets } from "@chitti/core/assist.logic";
 import { botName } from "@chitti/core/bots.logic";
-import { hasFields } from "@chitti/core/dynamicCard.logic";
+import { cardCue } from "@chitti/core/cards.logic";
+import { needsFingerprint } from "@chitti/core/chat.logic";
 import { looksSecret } from "@chitti/core/phone.logic";
 import { type AppState, type Bot, type Card, type ChatItemOf, TEAM } from "@chitti/core/protocol";
 import { factsFor } from "../memory/memory.logic.ts";
@@ -187,20 +188,17 @@ export function sayYesCard(card: Card): boolean {
 }
 
 export function onCallNote(card: Card, answerOnCard = false): string {
-  if (card.type === "approval" && (card.reviewInChat || card.answerOnCard || answerOnCard))
-    return `"${card.title}" needs review in the chat. Tell him to open the card there.`;
-  if (card.type === "approval" && sayYesCard(card))
-    return `An approval is waiting on his screen: "${card.title}". Ask him for a plain yes or no; his answer settles it.`;
-  if (card.type === "approval")
-    return `"${card.title}" is waiting for his fingerprint on his phone. Tell him it's on his screen.`;
-  if (card.type === "question")
-    return `A question card is on his screen: "${card.prompt}" with options ${card.options.map((o) => `${o.key}. ${o.label}`).join("; ")}. He can answer by tapping it.`;
-  if (card.type === "watch") return "";
-  if (card.type === "dynamic")
-    return hasFields(card)
-      ? `A card is on his screen: "${card.title}". He fills it in there, and his answers come to you. Don't read it out.`
-      : `A card is on his screen: "${card.title}". Don't read it out.`;
-  return "Something needs him on his screen (a sign-in or a check on the Mac). Tell him to look at it; never ask for passwords or codes out loud.";
+  const cue = cardCue(card);
+  if (!cue) return "";
+  if (card.type === "approval") {
+    if (card.reviewInChat || card.answerOnCard || answerOnCard)
+      return `Say only: ${cue} Please open the card there to decide.`;
+    if (sayYesCard(card)) return `Say only: ${cue} Do you approve it? Answer yes or no.`;
+    if (needsFingerprint(card)) return `Say only: ${cue} Use your fingerprint on your phone to approve it.`;
+  }
+  if (card.type === "phone-access" || card.type === "blocked" || card.type === "login-permission")
+    return `Say only: ${cue} Please use the card in chat.`;
+  return `Say only: ${cue}`;
 }
 
 export function callNote(item: CallItem): string {

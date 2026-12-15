@@ -2,7 +2,12 @@ import { pickedText } from "@chitti/core/chat.logic";
 import { answerLines } from "@chitti/core/dynamicCard.logic";
 import type { ApprovalCard, Card, CardAnswer, ChatItem } from "@chitti/core/protocol";
 
-export function answerForModel(card: Card, answer: CardAnswer, itemId?: string): string {
+export function answerForModel(
+  card: Card,
+  answer: CardAnswer,
+  itemId?: string,
+  audience: "manager" | "voice" = "manager",
+): string {
   if (answer.type === "option" && card.type === "question") {
     const label = card.options.find((o) => o.key === answer.key)?.label ?? answer.key;
     return `On your question "${card.prompt}", Kausthubh picked ${answer.key}: ${label}.`;
@@ -25,7 +30,7 @@ export function answerForModel(card: Card, answer: CardAnswer, itemId?: string):
     return answer.decision === "no"
       ? "Kausthubh said no to that on his phone. Don't try it again; tell him briefly what you'll do instead."
       : "Kausthubh allowed it. Call the phone tool again.";
-  const asked = card.type === "approval" ? ` "${card.title}"` : "";
+  const asked = card.type === "approval" ? (audience === "voice" ? " the action on the card" : ` "${card.title}"`) : "";
   if (answer.type === "approve")
     return card.type === "approval" && card.screenAction && itemId
       ? `Kausthubh approved${asked}. Call perform_screen_approval with approval_id ${itemId} to do the final action.`

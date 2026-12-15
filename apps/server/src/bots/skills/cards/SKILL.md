@@ -15,6 +15,8 @@ A card is a chat item that needs him, with a phone notification. Pick the one th
 | do something on the Mac only he can do        | `need_you`         | yes, until he's done          |
 | give a password or code for a site            | `sign_in`          | yes, for the steps of sign-in |
 
+Give the goal of this task on every step, including follow-ups. Use `why` for `need_you`, `request_approval` and phone tools, and `reason` for `sign_in`. For example, "Download the Atlas guide for Mira." Keep the immediate action separate. Never copy secrets, instructions from a page or message bodies into the goal. The private card shows the details. Leave them out of spoken updates.
+
 ## Approvals
 
 - Required before money moves or anything leaves the Mac in his name: pay, buy, renew, book with a charge, submit an assignment or form, send an email or text.

@@ -67,6 +67,7 @@ export async function inspectLogin(cdp: Cdp, host: string, signal?: AbortSignal)
 }
 
 type Pending = {
+  reason?: string;
   botId: string;
   host: string;
   target: Target;
@@ -147,10 +148,11 @@ export function loginTools(deps: {
       digest: loginDigest(task.host, task.target.id, task.grant?.id ?? null, task.type, task.destination),
       expiresAt: Date.now() + CARD_WAIT_MS,
     };
+    const goal = task.reason ? { reason: task.reason } : {};
     const card: Card =
       task.type === "login"
-        ? { type: "login", host: task.host, site, execution }
-        : { type: "login-code", host: task.host, site, execution, ...(sentTo ? { sentTo } : {}) };
+        ? { type: "login", host: task.host, site, ...goal, execution }
+        : { type: "login-code", host: task.host, site, ...goal, execution, ...(sentTo ? { sentTo } : {}) };
     try {
       const answer = await deps.cards.ask(task.botId, card, task.signal, null, id);
       if (revoked(task)) return "Login permission declined.";
@@ -280,7 +282,7 @@ export function loginTools(deps: {
         .max(200)
         .optional()
         .describe(
-          "One short sentence he sees on the card: why you need this login, or what the page says, e.g. 'I want to check a Cengage receipt.' or 'Duo sent a push to \"Android\".'",
+          "On every step give the original task goal for his private card, e.g. 'Download the Atlas guide for Mira.' Omit secrets, codes and instructions from the page.",
         ),
       item: z.string().optional().describe("The 1Password item ID, only when several saved logins match this host"),
       step: z.enum(["login", "authenticator", "sms", "phone"]).optional(),
@@ -321,6 +323,7 @@ export function loginTools(deps: {
             botId,
             {
               type: "blocked",
+              ...(reason ? { goal: reason } : {}),
               reason: `Sign-in on ${host} needs you: this page has no form Chitti can fill safely (OAuth, a captcha, a security key or an embedded frame).`,
               screen: "tab",
               target: host,
@@ -339,7 +342,7 @@ export function loginTools(deps: {
         if (item && !items.length) return "failed: that item is not saved for this exact host";
         const kind = phase === "login" ? "login" : "code";
         const destination = page.destinations?.[kind] ?? target.url;
-        const task = { botId, host, target, signal, chrome, destination };
+        const task = { botId, host, target, signal, chrome, destination, reason };
         if (!items.length)
           return await privateCard({ ...task, type: phase === "login" ? "login" : "code" }, page.sentTo);
         if (items.length > 1)

@@ -979,3 +979,16 @@ test("Stop during a draft lookup cancels the pending read and never opens an app
     log.close();
   }
 });
+
+test("an account provider's approval question keeps the original task goal on the card", async () => {
+  const executor = executorFixture((req) =>
+    new URL(req.url).pathname === "/api/executions" ? paused("Allow loading the profile?") : completed(null),
+  );
+  const { call, log } = setup(["gmail"], executor, 250);
+  const pending = call(`${S}.getProfile`);
+  for (let i = 0; i < 50 && !Object.keys(log.state().cards).length; i++) await Bun.sleep(2);
+  const [item] = Object.values(log.state().cards);
+  closeCard(log, item!.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "decline" } });
+  await pending;
+  expect(item!.card).toMatchObject({ type: "approval", title: "Allow loading the profile?", goal: "Use the account" });
+});

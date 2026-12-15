@@ -276,3 +276,31 @@ test("taking over the screen ends the wait but keeps the card open, so Give back
     heldBy: "browser:school",
   });
 });
+
+test("a manual check and a send approval keep their own goals separate from the exact action", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
+  log.append({ type: "bot.created", bot: school });
+  const cards = createCards(log, () => crypto.randomUUID());
+  const stop = new AbortController();
+  const run = (name: string, args: unknown) => {
+    const tool = cards.tools.find((t) => t.name === name)!;
+    return tool.run(tool.input.parse(args), { botId: "school", signal: stop.signal });
+  };
+  const blocked = run("need_you", { reason: "Complete the browser check.", why: "Download the Atlas guide." });
+  await run("request_approval", {
+    action: "send",
+    title: "Send to Rowan?",
+    details: [],
+    preview: "Meet at noon.",
+    confirm: "Send",
+    why: "Confirm the Birch meeting.",
+  });
+  const shown = Object.values(log.state().cards).map(({ card }) => card);
+  stop.abort();
+  await blocked;
+  log.close();
+  expect(shown).toMatchObject([
+    { type: "blocked", reason: "Complete the browser check.", goal: "Download the Atlas guide." },
+    { type: "approval", title: "Send to Rowan?", preview: "Meet at noon.", goal: "Confirm the Birch meeting." },
+  ]);
+});

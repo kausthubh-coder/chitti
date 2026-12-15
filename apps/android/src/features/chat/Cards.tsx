@@ -325,7 +325,8 @@ function CardBody({ item, working, wide = false }: CardProps) {
           Let "{nameOf(state, item.botId)}" use {phonePlugin(card.plugin)?.name ?? card.plugin}?
         </T>
         <T color={c.ink2}>It wants to {card.action}.</T>
-        {card.reason ? <T color={c.ink2}>"{card.reason}"</T> : null}
+        {card.reason ? <T color={c.ink2}>Goal · {card.reason}</T> : null}
+        {card.reviewBeforeSend ? <T color={c.ink2}>You’ll review the text before it goes out.</T> : null}
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
           {(["no", "once", "always"] as const).map((decision) => (
             <Button
@@ -376,6 +377,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
         holder={holder ? { text: holderLine(state, holder), dot: holderDot } : null}
       />
       <T color={c.ink2}>{card.reason}</T>
+      {card.goal ? <T color={c.ink2}>{card.goal}</T> : null}
       <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
         {holder?.kind === "you" ? (
           <>
@@ -501,6 +503,7 @@ export function ApprovalBody({
           <T style={{ flex: 1, fontFamily: FONTS.semibold }}>{card.title}</T>
         </View>
       )}
+      {card.goal ? <T color={c.ink2}>{card.goal}</T> : null}
       {origin ? (
         <T v="meta" color={c.ink3}>
           {origin}

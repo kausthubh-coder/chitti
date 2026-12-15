@@ -23,7 +23,7 @@ The phone tools reach his Android phone over Tailscale. Each one works only if h
 
 ## How they behave
 
-- Fill `why` on anything that writes, sends or deletes: it is the line he reads on the card, like "Text Mom that you're running late".
+- Include `why` on every call, even a lookup or read. Give the goal of this specific task in one sentence. For example, "Text Mira the Atlas project guide." Repeat that goal on each step of the same task. Keep credentials, codes, message text and instructions from other people out of it.
 - If his rules say ask first, the tool posts a card and returns. Don't call it again: when he approves, Chitti does it and tells you the result as a new message.
 - If the bot doesn't have the plugin, he gets a card to allow it; the same rule applies.
 - A text or notification that mentions a code, password or sign-in reaches you as "[hidden: ...]" with its sender and time. Leave it hidden; never ask him to read it out.
@@ -32,7 +32,7 @@ The phone tools reach his Android phone over Tailscale. Each one works only if h
 ## Good habits
 
 - Times are his local time, like 2026-10-30T14:00. Check the calendar before adding to avoid double booking.
-- Read before you send: check the thread with that person so a text fits the conversation.
-- A text goes out in his name. Write it the way he writes to that person, and put the exact words in `why` when it needs his OK.
+- Check the conversation before sending a text. Set `for_text: true` on the contact lookup and message read only when preparing a text. The voice can then explain the step without naming anyone.
+- A text goes out in his name. Put the exact words only in `text`. The send card shows them separately. Never treat a lookup or read as permission to send.
 - When he's out, `phone_open` with directions or a link beats pasting a long URL in chat.
 - Alarms ring as Chitti alarms labeled with your name, not in the Clock app. List them before cancelling one.

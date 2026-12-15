@@ -534,8 +534,10 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h3 id="s7-3"><span class="n">7.3</span>Answering from the phone</h3>
 <ol class="steps">
 <li>Each open card sends an alert with the bot's face and buttons.</li>
+<li>Phone tools carry the task goal in <code>why</code>, as do manual checks and approvals. Sign-in uses <code>reason</code>. The private card shows it with the pending step. A contact lookup or conversation check marked <code>for_text</code> can explain that it prepares a text. Sending still follows the send rule. A retry of the same pending phone action replaces the earlier card even if the wording changes.</li>
+<li>For these prompts, calls and notifications use fixed phrases for the step. Names, numbers, sites, screenshots, free text and exact action details stay in chat. A new prompt clears the previous spoken yes or no. When two approvals could take a spoken answer, choose on the card.</li>
 <li>A question's options are its buttons: all of them up to three, else the first two and More.</li>
-<li>For a texted code, the phone reads the code from your texts and offers "Use 482913". Nothing is typed until you tap it.</li>
+<li>For a texted code, the phone reads the code from your texts and offers "Use texted code". Nothing is typed until you tap it.</li>
 <li>Payments and submissions open the app for your fingerprint. Smaller approvals go through from the alert.</li>
 <li>One live notification covers all bots. It shows who is working and leads with any card that needs you.</li>
 <li>When a card closes, the server asks the phone to remove its alert. After a restart, the server retries any close it had yet to confirm with FCM. Connected Android clients apply the close while older clients get an event or snapshot they understand.</li>

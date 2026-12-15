@@ -1,5 +1,6 @@
 import { cardAsked, needsHim } from "./chat.logic.ts";
 import { hasFields } from "./dynamicCard.logic.ts";
+import { phonePlugin } from "./phone.logic.ts";
 import type { AppState, Card, CardClose, CardWaiter } from "./protocol.ts";
 
 export function asksForTypedAnswer(card: Card): boolean {
@@ -12,6 +13,8 @@ export function toolFor(card: Card): Extract<CardWaiter, { kind: "tool" }>["tool
 }
 
 export function askKey(card: Card, waiter: CardWaiter): string | null {
+  if (waiter.kind === "phone" && waiter.actionKey && (card.type === "phone-access" || card.type === "approval"))
+    return JSON.stringify([card.type, waiter.actionKey, card.origin]);
   if ((waiter.kind !== "message" && !(waiter.kind === "phone" && card.type === "approval")) || !needsHim(card))
     return null;
   if (card.type !== "approval" && card.type !== "question" && card.type !== "dynamic") return null;
@@ -24,7 +27,7 @@ export function askKey(card: Card, waiter: CardWaiter): string | null {
       card.rows,
       card.preview,
       card.about,
-      waiter.kind === "phone" ? (waiter.actionKey ?? waiter.requestId) : null,
+      waiter.kind === "phone" ? waiter.requestId : null,
     ]);
   return `${card.type}:${title}`;
 }
@@ -39,4 +42,58 @@ export function supersededBy(state: AppState, botId: string, card: Card, waiter:
 
 export function displayedAnswer(close: CardClose) {
   return close.answer ?? { type: "dismissed" as const };
+}
+
+export function cardCue(card: Card): string {
+  switch (card.type) {
+    case "phone-access":
+    case "approval": {
+      const step = card.phoneStep;
+      const before = step?.forText ? " before texting" : "";
+      const access = card.type === "phone-access";
+      if (step?.kind === "contact" || (access && card.plugin === "contacts"))
+        return access
+          ? `I need Contacts access to look up a contact${before}.`
+          : `I need your approval to look up a contact${before}.`;
+      if (step?.kind === "conversation" || step?.kind === "texts") {
+        const what = step.kind === "conversation" ? "check a conversation" : "read recent texts";
+        return access ? `I need Messages access to ${what}${before}.` : `I need your approval to ${what}${before}.`;
+      }
+      if (access && card.reviewBeforeSend) return "I need Messages access first. You can review the text separately.";
+      if (step?.kind === "send")
+        return access ? "I need Messages access to send a text." : "Review the outgoing text in chat.";
+      if (access) return `I need access to ${phonePlugin(card.plugin)?.name ?? "a feature"} on your phone.`;
+      switch (card.action) {
+        case "send":
+          return card.about?.kind === "email"
+            ? "Review the outgoing email in chat."
+            : "Review the outgoing message in chat.";
+        case "pay":
+          return "Review the payment in chat.";
+        case "submit":
+          return "Review the submission in chat.";
+        case "merge":
+          return "Review the merge in chat.";
+      }
+      return "Review the proposed action in chat.";
+    }
+    case "login":
+      return "Sign in using the private form in chat.";
+    case "login-code":
+      return "Enter the sign-in code in the private form in chat.";
+    case "login-phone":
+      return "Check the sign-in request on your phone.";
+    case "login-permission":
+      return "I need permission to use a saved login.";
+    case "blocked":
+      return card.screen === "tab" ? "I need your help with a browser step." : "I need your help in a Mac app.";
+    case "question":
+      return "Choose an answer in chat.";
+    case "dynamic":
+      return "Check the card in chat.";
+    case "webhook-secret":
+      return "Open chat to finish webhook setup.";
+    case "watch":
+      return "";
+  }
 }

@@ -1,5 +1,6 @@
 import { stripAssistContext, stripSecrets } from "@chitti/core/assist.logic";
 import { botName } from "@chitti/core/bots.logic";
+import { needsHim } from "@chitti/core/chat.logic";
 import type { CallOffer, CallReply, CallSpeaker, Caption, CardAnswer, ChatItemOf, Step } from "@chitti/core/protocol";
 import { CHAT_ORIGIN, type RunOrigin } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
@@ -219,10 +220,10 @@ export function createCalls(deps: CallsDeps) {
         if (event.role === "you") {
           if (a.wrapUp) clearTimeout(a.wrapUp);
           a.wrapUp = null;
-          const answer = a.pendingYes && heard(text);
-          if (answer && a.pendingYes) {
-            const itemId = a.pendingYes;
-            a.pendingYes = null;
+          const itemId = a.pendingYes;
+          a.pendingYes = null;
+          const answer = itemId && heard(text);
+          if (answer && itemId) {
             a.direct = Promise.resolve(false);
             deps.answerCard(a.botId, itemId, { type: answer === "yes" ? "approve" : "decline" });
           } else if (
@@ -234,7 +235,6 @@ export function createCalls(deps: CallsDeps) {
           ) {
             a.direct = Promise.resolve(false);
           } else {
-            a.pendingYes = null;
             a.direct = dispatchVoice(a, voiceAssignment(text) ?? text, event.handoff);
           }
           if (event.handoff) event.handoff.receipt = a.direct;
@@ -492,7 +492,14 @@ export function createCalls(deps: CallsDeps) {
       const a = byBot(card.botId);
       const current = log.state().bots[card.botId]?.call;
       if (!a?.session || !deps.voice || current?.id !== a.callId || current.status !== "live") return;
-      const requiresCard = card.waiter?.kind === "routine-webhook";
+      const requiresCard =
+        card.waiter?.kind === "routine-webhook" ||
+        !!a.caption.you ||
+        (sayYesCard(card.card) &&
+          Object.values(log.state().cards).some(
+            (other) =>
+              other.botId === card.botId && other.id !== card.id && other.status === "open" && needsHim(other.card),
+          ));
       const note = onCallNote(card.card, requiresCard);
       if (!note) return;
       if (scrubSpeech(note) !== note) {
@@ -500,17 +507,10 @@ export function createCalls(deps: CallsDeps) {
         queueUpdate(a, "A private card needs your attention in chat.");
         return;
       }
-      a.pendingYes =
-        !requiresCard &&
-        sayYesCard(card.card) &&
-        Object.values(log.state().cards).filter(
-          (c) => c.botId === card.botId && c.status === "open" && c.card.type === "approval",
-        ).length === 1
-          ? card.id
-          : null;
-      deps.voice
-        .note(a.session, !a.pendingYes && sayYesCard(card.card) ? "Ask him to review the approval on screen." : note)
-        .catch(() => {});
+      a.pendingYes = !requiresCard && sayYesCard(card.card) ? card.id : null;
+      deps.voice.note(a.session, note).catch(() => {
+        if (a.pendingYes === card.id) a.pendingYes = null;
+      });
     },
 
     cardClosed(botId: string, itemId: string) {

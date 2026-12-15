@@ -91,12 +91,19 @@ export const CalendarInput = z.object({
     .describe("update/delete: the event's current title from events; the phone checks it matches"),
 });
 
+const forText = z
+  .boolean()
+  .optional()
+  .describe("Set true only when this lookup or read is preparation for texting someone.");
+
 export const ContactsInput = z.object({
+  for_text: forText,
   action: z.enum(["search"]),
   name: z.string().min(1).max(80).describe("A name or part of one"),
 });
 
 export const MessagesInput = z.object({
+  for_text: forText,
   action: z.enum(["read", "send"]),
   from: z.string().max(80).optional().describe("read: only texts with this number or contact name"),
   query: z.string().max(100).optional().describe("read: only texts containing these words"),
