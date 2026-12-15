@@ -88,7 +88,7 @@ test("the call starts with memory and the latest chat, newest kept when it's lon
   expect(contextItems(play([school]), "school")).toEqual([]);
 });
 
-test("Opus gets only calls that ended since its last turn, with who said what", () => {
+test("the conversation gets only newly ended calls with each speaker and completed action", () => {
   const state = play([
     school,
     { type: "call.started", botId: "school", callId: "c1", from: "you", reason: null },
@@ -101,7 +101,8 @@ test("Opus gets only calls that ended since its last turn, with who said what", 
   const note = callsSince(state, "school", 0);
   expect(note).toContain("[Call] Kausthubh called you at 2026-10-26 07:33 for 4 s.");
   expect(note).toContain("Kausthubh: Is PS4 in?\nYou: Yes, submitted at 9.");
-  expect(note).toContain("Sol did during the call:\n- Checked Moodle.");
+  expect(note).toContain("What you did during the call:\n- Checked Moodle.");
+  expect(note).not.toMatch(/\b(Sol|Opus|manager|handoff)\b/i);
   expect(callsSince(state, "school", 7)).toBe("");
 });
 
@@ -126,7 +127,7 @@ test("an assistant session reaches the voice once as chat messages and Opus as a
   expect(note).toContain("Kausthubh: What's seven times eight?\nYou: Fifty-six.");
 });
 
-test("only explicit assignments get sent straight from the transcript", () => {
+test("only explicit assignments get a special brief, leaving ordinary questions intact", () => {
   for (const request of [
     "Could you ask Sol to check the files?",
     "Hey Chitti, please start a T3 Code thread for the inbox project.",

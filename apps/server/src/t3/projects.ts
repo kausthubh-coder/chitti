@@ -13,6 +13,8 @@ const software =
   /\b(?:repo(?:sitory)?|codebase|pull request|worktree|branch|bug|crash|regression|endpoint|component|code changes?|unit tests?|failing tests?|source files?|typescript|frontend|backend|feature|android app|web app)\b|\.(?:tsx?|jsx?|kt|swift|py|rs)\b/i;
 const halt =
   /^(?:stop|cancel|hold off|pause|never mind)(?: (?:it|that|the (?:task|work|change)|working on [\w.-]+))?[.! ]*$/i;
+const scopeCorrection =
+  /^(?:(?:no|actually|sorry)[, ]+)?(?:i(?:['’]m| am) talking about|i mean(?:t)?|i was referring to) (?:the )?([\w.-]+?)(?: (?:project|repo|app))?[.! ]*$/i;
 const correction =
   /^(?:no[, ]|actually\b|instead\b|also\b|continue\b|keep going|try again|use .+ instead|(?:fix|change|make|remove|move|revert) (?:it|that|this|the same)\b)|\b(?:same (?:thread|project|task)|that (?:change|fix)|rather than|instead|still broken)\b/i;
 const status =
@@ -51,6 +53,7 @@ export type ProjectTurn = {
   readOnly: boolean;
   merge: boolean;
   blocked?: string;
+  pending?: boolean;
   listed: Map<string, Set<string>>;
   titles: Map<string, string>;
   request: string;
@@ -64,6 +67,7 @@ export function projectRouting(log: EventLog, gate: PluginGate, client: () => T3
   const focus = new Map<string, { owner: number; project: string; thread: string; request: string }>();
   function identify(botId: string, request: string) {
     const text = request.trim().replace(/^(?:hey[, ]+)?(?:jarvis[, ]+)?(?:please )?/i, "");
+    const scope = scopeCorrection.exec(text)?.[1];
     const last = focus.get(botId);
     const previous = last?.owner === log.state().bots[botId]?.createdSeq ? last : undefined;
     if (last && !previous) focus.delete(botId);
@@ -116,17 +120,25 @@ export function projectRouting(log: EventLog, gate: PluginGate, client: () => T3
       prohibited.test(text) ||
       (!nonProject &&
         (specific || project || (previous && followUp)) &&
-        (change.test(text) ||
+        (scope ||
+          change.test(text) ||
           followUp ||
           status.test(text) ||
           question.test(text) ||
           release.test(text) ||
           /\b(?:start|launch|code|tests?|running|broken)\b/i.test(text)));
-    return { relevant, project, followUp, ambiguous: named.length > 1, text };
+    return {
+      relevant: !!relevant,
+      project: scope ? named[0] : project,
+      followUp,
+      ambiguous: named.length > 1,
+      text,
+      scope,
+    };
   }
   const canRead = (botId: string) => available(botId) && pluginRuleFor(log.state(), "t3", "read") === "allow";
-  function begin(botId: string, request: string, signal: AbortSignal): ProjectTurn | undefined {
-    const { relevant, project, followUp, ambiguous, text } = identify(botId, request);
+  function begin(botId: string, route: ReturnType<typeof identify>, signal: AbortSignal): ProjectTurn | undefined {
+    const { relevant, project, followUp, ambiguous, text, scope } = route;
     if (ambiguous || (project && focus.get(botId)?.project !== project) || (followUp && !project)) focus.delete(botId);
     if (!relevant) {
       focus.delete(botId);
@@ -152,6 +164,7 @@ export function projectRouting(log: EventLog, gate: PluginGate, client: () => T3
     const repeated =
       !!active && active.project === project && active.request === normalize(text) && !!tracked && inProgress(tracked);
     const readOnly =
+      !!scope ||
       repeated ||
       question.test(text) ||
       noChange.test(action) ||
@@ -271,17 +284,35 @@ export function projectRouting(log: EventLog, gate: PluginGate, client: () => T3
     if (project && owner !== undefined && log.state().t3Threads[thread]?.botId === botId)
       focus.set(botId, { owner, project, thread, request });
   }
-  function redirect(turn: ProjectTurn, request: string) {
-    if (
-      /^(?:please )?(?:stop|wait|never mind|cancel|hold (?:on|off)|actually|no\b|don['’]?t|do not)\b/i.test(
-        request.trim(),
-      )
-    )
+  function redirect(
+    botId: string,
+    turn: ProjectTurn | undefined,
+    route: ReturnType<typeof identify>,
+    signal: AbortSignal,
+  ) {
+    const { scope, project, ambiguous, text } = route;
+    if (!turn) return scope && route.relevant ? begin(botId, route, signal) : undefined;
+    if (scope) {
+      const allowed = !turn.blocked && !turn.readOnly && !turn.claimed.size && !turn.halt;
+      turn.blocked = "The project changed. Do not act on the old target.";
+      if (!project || ambiguous || project.toLowerCase() !== scope.toLowerCase()) {
+        focus.delete(botId);
+        return { ...turn, blocked: "Ask which project he means. Do not start work." };
+      }
+      const next = begin(botId, route, signal);
+      if (!next) return { ...turn, blocked: "Confirm which project he means." };
+      next.readOnly = !allowed;
+      next.followUp = turn.followUp;
+      next.merge = false;
+      return next;
+    }
+    if (/^(?:please )?(?:stop|wait|never mind|cancel|hold (?:on|off)|actually|no\b|don['’]?t|do not)\b/i.test(text))
       turn.blocked = "He interrupted this request. Do not start work. Check the actual state before reporting a stop.";
   }
   function guard(turn: ProjectTurn | undefined, tool: string) {
     if (!turn || ["chat_history", "reply", "react", "ask_question", "show_card", "recall", "stop_work"].includes(tool))
       return;
+    if (turn.pending) return "Wait for the corrected project before taking any action.";
     if (tool.startsWith("t3_")) return turn.blocked;
     return "Project implementation is only available through T3 Code. Use project tools or ask for clarification.";
   }

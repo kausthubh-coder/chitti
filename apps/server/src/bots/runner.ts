@@ -326,18 +326,31 @@ export function createRunner(deps: RunnerDeps) {
       const source = itemId ? log.state().bots[botId]?.items.findLast((i) => i.id === itemId) : null;
       const request =
         source?.kind === "user" ? source.text : voiceCallId ? text.split("\nCurrent request:\n").at(-1) : undefined;
-      if (manager.project && request) deps.projects?.redirect(manager.project, request);
+      const route = request ? deps.projects?.identify(botId, request) : undefined;
+      const redirect =
+        request && route && deps.projects
+          ? deps.projects.redirect(botId, manager.project, route, manager.controller.signal)
+          : undefined;
       const canSteer =
-        !(request && (manager.project || deps.projects?.identify(botId, request).relevant)) &&
+        (redirect || !(request && (manager.project || route?.relevant))) &&
         !manager.controller.signal.aborted &&
         manager.session &&
         crew(botId).workers.includes(manager.harness === "codex" ? "sol" : "opus") &&
         !(source?.kind === "user" && installedSkillInvocation(botFolder(deps.home, botId), source.text));
       const report = workerReport && canSteer ? { text } : null;
       if (report) manager.reports.add(report);
-      const steered = canSteer
-        ? await harnesses[manager.harness]!.steer(manager.session!, text, images).catch(() => false)
-        : false;
+      let update = text;
+      if (canSteer && redirect && deps.projects) {
+        manager.project = redirect;
+        redirect.pending = true;
+        update += await deps.projects.prepare(botId, redirect);
+        if (manager.project !== redirect) return;
+      }
+      const steered =
+        canSteer && busy.get(botId)?.manager === manager && !manager.controller.signal.aborted
+          ? await harnesses[manager.harness]!.steer(manager.session!, update, images).catch(() => false)
+          : false;
+      if (redirect && steered) redirect.pending = false;
       if (steered) {
         manager.heardHim = true;
         if (voiceCallId) manager.steeredCallId = voiceCallId;
@@ -919,7 +932,10 @@ export function createRunner(deps: RunnerDeps) {
 
     const request =
       source?.kind === "user" ? source.text : voiceCallId ? built.split("\nCurrent request:\n").at(-1) : undefined;
-    if (request) manager.project = reserved?.project ?? deps.projects?.begin(botId, request, manager.controller.signal);
+    if (request && deps.projects)
+      manager.project =
+        reserved?.project ??
+        deps.projects.begin(botId, deps.projects.identify(botId, request), manager.controller.signal);
     const turnBrowser =
       !signalTurn && singleHarnessBrowser && !manager.project
         ? await singleHarnessBrowser(botId).catch(() => null)

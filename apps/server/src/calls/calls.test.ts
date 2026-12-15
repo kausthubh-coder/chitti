@@ -238,7 +238,7 @@ test("he calls a bot: the voice gets the bot's context, captions stream, and the
   expect(voice!.stopped).toEqual([session]);
 });
 
-test("Opus reads the call with his next message, and what he types during a call goes to the call instead", async () => {
+test("typed messages during a call reach the same manager once and voice receives silent context before the reply", async () => {
   const { port, voice, harnesses } = boot();
   const c = await withBot(port);
   c.send({ type: "chat.send", botId: "school", text: "hi" });
@@ -249,16 +249,24 @@ test("Opus reads the call with his next message, and what he types during a call
 
   c.send({ type: "chat.send", botId: "school", text: "here's the rubric link" });
   await c.until((s) => callOf(s, "school").lines.length === 1);
-  expect(voice!.notes).toEqual(["He typed this in the chat during the call: here's the rubric link"]);
-  expect(harnesses.claude.heard).toHaveLength(1);
+  await c.until((s) => harnesses.claude.heard.length === 2 && !s.bots.school!.turn);
+  expect(voice!.notes[0]).toBe(
+    'Silent context only. Do not answer, repeat or act on this typed message. "here\'s the rubric link"',
+  );
+  expect(voice!.notes.filter((note) => note.startsWith("Silent context"))).toHaveLength(1);
+  expect(harnesses.claude.heard[1]).toMatch(/^\[msg \w+\] here's the rubric link$/);
+  expect(callOf(c.state(), "school").lines).toEqual([
+    { role: "you", text: "(typed) here's the rubric link", typed: true, at: expect.any(Number) },
+  ]);
 
   voice!.emit(thread, { type: "said", role: "bot", text: "Got it, reading it now." });
   c.send({ type: "call.end", botId: "school", callId: reply.body.callId });
   await c.until((s) => callOf(s, "school").status === "ended");
 
   c.send({ type: "chat.send", botId: "school", text: "thanks" });
-  await c.until(() => harnesses.claude.heard.length === 2);
-  const heard = harnesses.claude.heard[1]!;
+  await c.until((s) => harnesses.claude.heard.length === 3 && !s.bots.school!.turn);
+  expect(harnesses.claude.heard).toHaveLength(3);
+  const heard = harnesses.claude.heard[2]!;
   expect(heard).toContain("Calls since your last turn");
   expect(heard).toContain("Kausthubh called you");
   expect(heard).toContain("Kausthubh: (typed) here's the rubric link");
@@ -355,7 +363,7 @@ async function solAsks(port: number, chitti: ReturnType<typeof boot>["chitti"], 
   return res.json();
 }
 
-test("on a call, a spoken yes settles a small approval and the answer goes to the call, not the manager", async () => {
+test("a spoken yes settles the small approval once and only the shared manager receives the execution ID", async () => {
   const { port, voice, harnesses, chitti } = boot();
   const c = await withBot(port);
   await post(port, "/api/calls", { botId: "school", sdp: OFFER });
@@ -379,10 +387,14 @@ test("on a call, a spoken yes settles a small approval and the answer goes to th
   await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card" && i.answer?.type === "approve"));
   await c.until(() => voice!.notes.length === 2);
   const item = c.state().bots.school!.items.find((i) => i.kind === "card" && i.answer?.type === "approve");
-  expect(voice!.notes[1]).toBe(
-    `Kausthubh approved "Send the extension email to Professor Lee?". Call perform_screen_approval with approval_id ${item?.id} to do the final action. If Sol needs to continue, hand it back to Sol now, then tell him in a few words.`,
-  );
-  expect(harnesses.claude.heard).toEqual([]);
+  await c.until((s) => !s.bots.school!.turn);
+  expect(item).toBeDefined();
+  expect(harnesses.claude.heard).toEqual([
+    `Kausthubh approved "Send the extension email to Professor Lee?". Call perform_screen_approval with approval_id ${item!.id} to do the final action.`,
+  ]);
+  expect(voice!.notes[1]).toEndWith('["A private update is in chat."]');
+  expect(voice!.notes.join(" ")).not.toContain(item!.id);
+  expect(voice!.notes.join(" ")).not.toMatch(/perform_screen_approval|hand it back|Sol\b/);
 });
 
 test("payments still need his fingerprint: a spoken yes doesn't settle them", async () => {
@@ -419,23 +431,25 @@ test("the bot hangs up by itself after it says goodbye and he stays quiet", asyn
   expect(voice!.stopped).toEqual([thread]);
 });
 
-test("without the real Codex harness, calls say so instead of ringing", async () => {
+test("unavailable calls fail before ringing and offer chat without naming a provider", async () => {
   const { port } = boot(null);
-  await withBot(port);
+  const c = await withBot(port);
   expect(await post(port, "/api/calls", { botId: "school", sdp: OFFER })).toEqual({
     status: 409,
-    body: { ok: false, error: "Calls need the real Codex harness on this Mac." },
+    body: { ok: false, error: "Voice calls aren’t available on this Mac. You can still message me." },
   });
+  expect(c.state().bots.school!.call).toBeFalsy();
+  expect(callOf(c.state(), "school")).toBeUndefined();
 });
 
 for (const mode of ["evicted", "refused"] as const) {
   test(`AnswerReachesWaiter (review): a live call answer is delivered when the call is ${mode}`, async () => {
     const voice = new FakeVoice();
+    let refusals = 0;
     if (mode === "refused") {
-      const note = voice.note.bind(voice);
-      voice.note = async (session, text) => {
-        if (text.startsWith("Kausthubh approved")) throw new Error("voice session unavailable");
-        await note(session, text);
+      voice.note = async () => {
+        refusals++;
+        throw new Error("voice session unavailable");
       };
     }
     const { port, chitti, harnesses } = boot(voice);
@@ -460,18 +474,12 @@ for (const mode of ["evicted", "refused"] as const) {
         answer: { type: "approve" },
       },
     });
-    for (
-      let i = 0;
-      i < 30 && ![...voice.notes, ...harnesses.claude.heard].some((text) => text.startsWith("Kausthubh approved"));
-      i++
-    )
-      await Bun.sleep(10);
-    const delivered = (lines: string[]) =>
-      lines.filter((text) => text.startsWith('Kausthubh approved "Send the draft?"'));
-    expect([delivered(voice.notes).length, delivered(harnesses.claude.heard).length]).toEqual(
-      mode === "evicted" ? [1, 0] : [0, 1],
-    );
-    await c.until((state) => !state.bots.school?.turn);
+    await c.until((state) => harnesses.claude.heard.length > 0 && !state.bots.school?.turn);
+    expect(harnesses.claude.heard).toEqual(['Kausthubh approved "Send the draft?". Go ahead.']);
+    expect(voice.notes.some((line) => line.startsWith("Kausthubh approved"))).toBe(false);
+    expect(chitti.log.state().cards[card.id]?.status).toBe("answered");
+    if (mode === "refused") expect(refusals).toBeGreaterThan(0);
+    else expect(callOf(c.state(), "school")).toBeUndefined();
   });
 }
 
@@ -615,7 +623,7 @@ test("a caller interrupting goodbye can finish speaking before progress is relay
   expect(voice!.notes[0]).toContain('["Build passed.","Tests passed."]');
 });
 
-test("Live hands a natural request to the manager before the relay returns, even across a follow-up", async () => {
+test("each natural voice request runs once before delayed tool receipts, without claiming completed work", async () => {
   const { port, voice, chitti, harnesses } = boot();
   const c = await withBot(port);
   await post(port, "/api/calls", { botId: "school", sdp: OFFER });
@@ -636,7 +644,12 @@ test("Live hands a natural request to the manager before the relay returns, even
     (s) => s.bots.school!.items.some((i) => i.kind === "bot" && i.text.includes(extra)) && !s.bots.school!.turn,
   );
   expect(harnesses.claude.heard.map((line) => line.split("\n").at(-1))).toEqual([check, extra]);
-  expect(callOf(c.state(), "school").done).toHaveLength(2);
+  expect(callOf(c.state(), "school").done).toEqual([]);
+  expect(callOf(c.state(), "school").lines.map((line) => line.text)).toEqual([check, extra]);
+  expect(voice!.notes).toHaveLength(2);
+  expect(voice!.notes[0]).toContain(check);
+  expect(voice!.notes[1]).toContain(extra);
+  expect(voice!.notes.join(" ")).not.toMatch(/passing that along|manager|handoff|request received/i);
 });
 
 test("a late relay cannot repeat an earlier assignment after a private request or hangup", async () => {
@@ -677,13 +690,14 @@ test("a spoken follow-up carries the current call's recent context without priva
   voice!.emit(session, { type: "said", role: "you", text: "I'm talking about the Atlas project." });
   voice!.emit(session, { type: "said", role: "bot", text: "Should I check its latest build?" });
   voice!.emit(session, { type: "said", role: "you", text: "Yes, check that one.", handoff: {} });
-  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot") && !s.bots.school!.turn);
-  const brief = harnesses.claude.heard[0]!;
+  await c.until((s) => harnesses.claude.heard.length >= 2 && !s.bots.school!.turn);
+  expect(harnesses.claude.heard).toHaveLength(2);
+  const [correction, brief] = harnesses.claude.heard;
+  expect(correction).toContain("Current request:\nI'm talking about the Atlas project.");
   expect(brief).toContain("Atlas project");
   expect(brief).toContain("latest build");
-  expect(brief).not.toContain("sample-private-value");
-  expect(brief.split("\n").at(-1)).toBe("Yes, check that one.");
-  expect(harnesses.claude.heard).toHaveLength(1);
+  expect(harnesses.claude.heard.join(" ")).not.toContain("sample-private-value");
+  expect(brief!.split("\n").at(-1)).toBe("Yes, check that one.");
 });
 
 test("worker start reaches a live call when the caller pauses and manager text saves once with the result", async () => {

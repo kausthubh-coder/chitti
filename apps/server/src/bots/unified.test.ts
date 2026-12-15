@@ -13,7 +13,7 @@ const botId = "jarvis";
 function fixture() {
   const home = mkdtempSync(join(tmpdir(), "chitti-unified-"));
   const projects = join(home, "projects");
-  for (const name of ["atlas", "orbit"]) mkdirSync(join(projects, name), { recursive: true });
+  for (const name of ["atlas", "orbit", "jaal"]) mkdirSync(join(projects, name), { recursive: true });
   const bin = join(home, "fixture");
   const events = join(home, "operations");
   writeFileSync(events, "");
@@ -513,5 +513,113 @@ test("a follow-up question stays read-only and an unrelated text request leaves 
     expect.stringContaining("read-only"),
     "ordinary",
   ]);
+  expect(f.operations()).not.toContain("send ");
+});
+
+test("a spoken project correction reaches the active manager once and blocks the old target", async () => {
+  const f = fixture();
+  f.enable();
+  await f.app.call(botId, "offer");
+  const ready = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const results: string[] = [];
+  const steer = spyOn(f.claude, "steer").mockResolvedValue(true);
+  const runs = spyOn(f.claude, "run").mockImplementationOnce(async (_, emit) => {
+    emit({ type: "session", session: "active" });
+    ready.resolve();
+    await finish.promise;
+    for (const project of ["atlas", "jaal"])
+      results.push(await f.tool("t3_start", { project, worktree: "main", task: "Fix the search box" }));
+    return { status: "completed", session: "active", error: null };
+  });
+  f.chat("Fix Atlas search");
+  await ready.promise;
+  try {
+    for (let i = 0; i < 2; i++)
+      f.voice.emit("fake-thread-1", { type: "said", role: "you", text: "I'm talking about Jaal", id: "correction" });
+    for (let i = 0; i < 150 && !steer.mock.calls.length; i++) await Bun.sleep(5);
+  } finally {
+    finish.resolve();
+  }
+  await f.idle();
+  expect(steer.mock.calls).toHaveLength(1);
+  expect(steer.mock.calls[0]![0]).toBe("active");
+  expect(steer.mock.calls[0]![1]).toContain("I'm talking about Jaal");
+  expect(runs.mock.calls).toHaveLength(1);
+  expect(results).toEqual([expect.stringContaining("Project mismatch"), expect.stringContaining("Started thread")]);
+  expect(
+    f
+      .operations()
+      .split("\n")
+      .map((l) => l.split(" ")[0]),
+  ).toEqual(["list", "list", "start"]);
+  expect(
+    f
+      .operations()
+      .split("\n")
+      .slice(1)
+      .every((l) => l.includes("/jaal")),
+  ).toBe(true);
+});
+
+test("scope corrections cannot turn a status check into implementation or redirect to an unknown project", async () => {
+  for (const target of ["Jaal", "Unknown"]) {
+    const f = fixture();
+    f.enable();
+    const ready = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const replies: string[] = [];
+    const steer = spyOn(f.claude, "steer").mockResolvedValue(true);
+    spyOn(f.claude, "run").mockImplementationOnce(async (_, emit) => {
+      emit({ type: "session", session: "status" });
+      ready.resolve();
+      await finish.promise;
+      replies.push(await f.tool("t3_start", { project: "jaal", worktree: "main", task: "Fix the search box" }));
+      return { status: "completed", session: "status", error: null };
+    });
+    f.chat("What's the status of Atlas?");
+    await ready.promise;
+    f.chat(`I meant ${target}`);
+    for (let i = 0; i < 150 && !steer.mock.calls.length; i++) await Bun.sleep(5);
+    finish.resolve();
+    await f.idle();
+    expect(steer.mock.calls).toHaveLength(1);
+    expect(replies[0]).toContain(target === "Jaal" ? "read-only" : "which project");
+    expect(f.operations()).not.toContain("start ");
+    expect(f.operations()).not.toContain("send ");
+  }
+});
+
+test("a project correction after dispatch cannot launch a second task or message an unrelated thread", async () => {
+  const f = fixture();
+  f.enable();
+  const ready = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const results: string[] = [];
+  const steer = spyOn(f.claude, "steer").mockResolvedValue(true);
+  spyOn(f.claude, "run").mockImplementationOnce(async (_, emit) => {
+    emit({ type: "session", session: "running" });
+    const task = { worktree: "main", task: "Fix the missing label" };
+    results.push(await f.tool("t3_start", { ...task, project: "atlas" }));
+    ready.resolve();
+    await finish.promise;
+    results.push(await f.tool("t3_start", { ...task, project: "jaal" }));
+    results.push(await f.tool("t3_send", { thread: "task1", project: "atlas", message: "Change the label" }));
+    return { status: "completed", session: "running", error: null };
+  });
+  f.chat("Fix the missing label in Atlas");
+  await ready.promise;
+  f.chat("I’m talking about Jaal.");
+  for (let i = 0; i < 150 && !steer.mock.calls.length; i++) await Bun.sleep(5);
+  finish.resolve();
+  await f.idle();
+  expect(steer.mock.calls).toHaveLength(1);
+  expect(steer.mock.calls[0]![1]).toContain("Read only");
+  expect(results).toEqual([
+    expect.stringContaining("Started thread"),
+    expect.stringContaining("read-only"),
+    expect.stringContaining("read-only"),
+  ]);
+  expect(f.operations().match(/^start /gm)).toHaveLength(1);
   expect(f.operations()).not.toContain("send ");
 });

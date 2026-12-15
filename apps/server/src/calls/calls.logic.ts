@@ -127,7 +127,7 @@ export function relayOnly(text: string) {
 }
 
 export function conversational(text: string) {
-  return /^(?:(?:hey|hello|hi)(?: there| jarvis| chitti)?|how are you|can you hear me|thanks(?: a lot)?|thank you|ok(?:ay)?|got it|sounds good|cool|uh+|um+|m+h+m+|one more thing|bye|goodbye|talk to you later|i(?:'m| am) talking about [\w -]+)[,.!? ]*$/i.test(
+  return /^(?:(?:hey|hello|hi)(?: there| jarvis| chitti)?|how are you|can you hear me|thanks(?: a lot)?|thank you|ok(?:ay)?|got it|sounds good|cool|uh+|um+|m+h+m+|one more thing|bye|goodbye|talk to you later)[,.!? ]*$/i.test(
     text,
   );
 }
