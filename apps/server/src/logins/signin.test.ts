@@ -161,8 +161,8 @@ test("a new login opens a private card, types and saves it, and only the word sa
   const card = await f.waitCard();
   expect(card.card).toMatchObject({ type: "login", host: "account.cengage.com", site: "cengage.com" });
   expect(alertFor(f.log.state(), "school")).toMatchObject({
-    title: "school needs your cengage.com password",
-    body: "You type it. school never sees it.",
+    title: "Sign in using the private form in chat.",
+    body: "Only you can enter your login.",
   });
   expect(await f.service.submit(entry("school", card.id))).toEqual({ ok: true });
   const said = await waiting;
@@ -446,4 +446,23 @@ test("changing another bot's permission preserves Once on this tab", async () =>
   f.setPage(TOTP_PAGE);
   expect(await f.run()).toStartWith("typed:");
   expect(f.typed).toHaveLength(2);
+});
+
+test("the sign-in goal stays with the private form, code or manual step that asked for it", async () => {
+  for (const [type, page] of [
+    ["login", PASSWORD_PAGE],
+    ["login-code", SMS_PAGE],
+    ["blocked", { fields: { password: false, username: false, code: false }, text: "Continue in a frame" }],
+  ] as const) {
+    const f = setup();
+    f.setPage(page);
+    const reason = "Get the Atlas guide for Mira.";
+    const waiting = f.run("school", { reason });
+    const card = await f.waitCard();
+    expect(card.card.type).toBe(type);
+    expect(JSON.stringify(card.card)).toContain(reason);
+    expect(JSON.stringify(alertFor(f.log.state(), "school"))).not.toContain("Mira");
+    f.abort.abort();
+    await waiting;
+  }
 });

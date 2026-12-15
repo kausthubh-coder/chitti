@@ -170,7 +170,8 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
           Let "{nameOf(state, item.botId)}" use {phonePlugin(c.plugin)?.name ?? c.plugin}?
         </p>
         <p className="d">It wants to {c.action}.</p>
-        {c.reason ? <p className="d">"{c.reason}"</p> : null}
+        {c.reason ? <p className="d">Goal · {c.reason}</p> : null}
+        {c.reviewBeforeSend ? <p className="d">You’ll review the text before it goes out.</p> : null}
         <div className="acts">
           {(["no", "once", "always"] as const).map((decision) => (
             <Bubble
@@ -284,6 +285,7 @@ function TakeOverCard({ item, card }: { item: CardItem; card: BlockedCard }) {
       <p className="d">
         {holder?.kind === "you" ? `${nameOf(state, item.botId)} is paused until you give it back.` : card.reason}
       </p>
+      {card.goal ? <p className="d">{card.goal}</p> : null}
       <TakeOverActions item={item} card={card} />
     </div>
   );
@@ -367,6 +369,7 @@ export function ApprovalBody({ card }: { card: ApprovalCard }) {
   return (
     <>
       {origin ? <p className="d small origin">{origin}</p> : null}
+      {card.goal ? <p className="d">{card.goal}</p> : null}
       {about?.kind === "email" ? (
         <div className="rows email">
           <dl className="kv">

@@ -1,4 +1,8 @@
-import { hasFields } from "@chitti/core/dynamicCard.logic";
+import { stripSecrets } from "@chitti/core/assist.logic";
+import { botName } from "@chitti/core/bots.logic";
+import { cardCue } from "@chitti/core/cards.logic";
+import { needsFingerprint } from "@chitti/core/chat.logic";
+import { looksSecret } from "@chitti/core/phone.logic";
 import { type AppState, type Bot, type Card, type ChatItemOf, TEAM } from "@chitti/core/protocol";
 import { factsFor } from "../memory/memory.logic.ts";
 
@@ -20,17 +24,16 @@ export function voiceFor(botId: string): CallVoice {
 }
 
 const WORK_RULES = [
-  "You coordinate the call. Use realtime delegation for work, lookups, changes, cancellations and status checks. Your relay sends the request to this bot's manager, who can assign workers, ask other bots and use permitted T3 Code tools for engineering. Include the project, what he wants and constraints. Never delegate conversational filler, a chat update or the same task twice.",
-  "Chitti sends explicit assignments like 'Start a task', 'Have a worker' and 'Start a T3 thread' directly to the manager. For other action requests, delegate before promising to act. If a handoff fails, tell him he can say 'Start a task' followed by the request.",
-  "Treat prior messages and calls as history. For a fresh check, wait for a new chat update from the manager before giving an answer, even if he asked the exact question before. Report each result once. A late handoff acknowledgement adds no new information.",
-  "Say one short acknowledgement in your own voice when you delegate. Skip narration about tools, managers and who received the task. Stay available. He can change course or give another assignment while work continues. Receipt is not completion. Report confirmed milestones, blockers and results in a short sentence when he pauses. Leave long details in chat. Work continues after hangup. Never invent a result or hang up just because work started.",
+  "You speak and write in the same conversation. Speak in the first person. Never announce routing, internal roles, tools or model names. No canned acknowledgements or promises.",
+  "Respond immediately to greetings and casual conversation. Every substantive question, request, correction and stop goes through this same conversation automatically. Stay quiet while checking. Never start another copy.",
+  "Typed messages and earlier calls are context only. Never act on updates or read them back. Speak each new answer, meaningful milestone or blocker once when he pauses. Use only confirmed results. Keep details in chat. Stay available for changes and keep working after hangup.",
   "Payments, purchases and submissions need his fingerprint on his phone; logins and passwords need him to tap a card. When one of those comes up, tell him it's on his screen. Never say a password or code out loud, and never ask him to say one.",
-  "When an approval for something small and reversible is waiting, ask him plainly for a yes or no.",
+  "For a card, say only the supplied cue. Never read names, numbers, message bodies or card details. Ask for yes or no only when the cue explicitly asks.",
 ];
 
 export function callPrompt(bot: Bot, from: "you" | "bot", reason: string | null): string {
   return [
-    `You are "${bot.id}", one of Kausthubh's bots in Chitti, talking with him on a phone call. ${bot.about}`.trim(),
+    `You are "${botName(bot)}", one of Kausthubh's bots in Chitti, talking with him on a phone call. ${bot.about}`.trim(),
     from === "bot"
       ? `You called him${reason ? ` about this: ${reason}` : ""}. Open with why you're calling in one sentence, like a coworker would.`
       : "He called you. Pick up like a coworker: a short hello, then let him talk.",
@@ -42,7 +45,7 @@ export function callPrompt(bot: Bot, from: "you" | "bot", reason: string | null)
 
 export function assistantPrompt(bot: Bot, screen: unknown): string {
   return [
-    `You are "${bot.id}", one of Kausthubh's bots in Chitti. ${bot.about}`.trim(),
+    `You are "${botName(bot)}", one of Kausthubh's bots in Chitti. ${bot.about}`.trim(),
     "He opened you as the voice assistant on his Android phone. This is not a phone call: don't greet him, don't say your name, and say nothing until he speaks.",
     "Answer what he asks in one or two short spoken sentences, the answer first. No filler, no follow-up question unless you need one to act. If he talks over you, stop and listen.",
     ...WORK_RULES,
@@ -69,14 +72,16 @@ export function contextItems(state: AppState, botId: string): ContextItem[] {
     ? [
         {
           role: "developer" as const,
-          text: `What you remember:\n${facts.map((f) => `- ${f.scope === TEAM ? "" : "(this bot) "}${f.text}`).join("\n")}`,
+          text: `What you remember:\n${facts.map((f) => `- ${f.scope === TEAM ? "" : "(this bot) "}${safeContext(f.text)}`).join("\n")}`,
         },
       ]
     : [];
   const chat: ContextItem[] = [];
   for (const item of s.items.slice(-CONTEXT_ITEMS)) {
+    if ((item.kind === "user" || item.kind === "bot") && item.privateToChat) continue;
     if (item.kind === "user") chat.push({ role: "user", text: clip(item.text, 1200) });
-    else if (item.kind === "bot") chat.push({ role: "assistant", text: clip(item.text, 1200) });
+    else if (item.kind === "bot" && !relayOnly(item.text))
+      chat.push({ role: "assistant", text: clip(item.text, 1200) });
     else if (item.kind === "call" && item.status === "ended" && !item.assistant)
       chat.push({ role: "developer", text: clip(callNote(item), 1500) });
   }
@@ -84,6 +89,49 @@ export function contextItems(state: AppState, botId: string): ContextItem[] {
     ? [{ role: "developer" as const, text: "The latest messages in this bot's chat with him follow." }, ...chat]
     : [];
   return fitBudget([...memory, ...recent]);
+}
+
+export function scrubSpeech(text: string) {
+  return /\b(?:pass(?:word|phrase)|api[-_ ]?key|secret|access[-_ ]?token|one[- ]time code) (?:is|was) \S/i.test(text)
+    ? "[removed]"
+    : stripSecrets(text);
+}
+
+export function privateUpdate(text: string) {
+  return (
+    looksSecret(text.replace(/\bT3 Code\b/gi, "T3")) ||
+    /private key|api[-_ ]?key/i.test(text) ||
+    scrubSpeech(text) !== text
+  );
+}
+
+export function safeContext(text: string) {
+  return privateUpdate(text) ? "A private update is in chat." : text;
+}
+
+export function relayOnly(text: string) {
+  const phrase = text
+    .trim()
+    .toLowerCase()
+    .replace(/^(?:ok(?:ay)?|sure|got it)[,.! ]+/, "")
+    .replace(/^i(?:['’](?:m|ll|ve)| am| will| have)? /, "")
+    .replace(/[.! ]+$/, "")
+    .replace(/ (?:now|right away)$/, "");
+  if (/^(?:request received|(?:let|letting) (?:the |my )?manager know)$/.test(phrase)) return true;
+  return (
+    /^(?:pass(?:ed|ing)?|send(?:ing)?|sent|forward(?:ing|ed)?|hand(?:ing|ed)?) (?:it|that|this|the (?:request|task))(?: (?:along|over|off|on))?(?: to (?:your |the |my )?(?:manager|worker|team))$/.test(
+      phrase,
+    ) ||
+    /^(?:pass(?:ed|ing)?|send(?:ing)?|sent|forward(?:ing|ed)?|hand(?:ing|ed)?) (?:it|that|this|the (?:request|task)) (?:along|over|off|on)$/.test(
+      phrase,
+    )
+  );
+}
+
+export function conversational(text: string) {
+  return /^(?:(?:hey|hello|hi)(?: there| jarvis| chitti)?|how are you|can you hear me|thanks(?: a lot)?|thank you|ok(?:ay)?|got it|sounds good|cool|uh+|um+|m+h+m+|one more thing|bye|goodbye|talk to you later)[,.!? ]*$/i.test(
+    text,
+  );
 }
 
 function fitBudget(items: ContextItem[]): ContextItem[] {
@@ -123,12 +171,23 @@ const NO = /^(?:no|nope|nah|don'?t|do not|not now|stop|cancel|hold off|wait)\b/;
 export function heard(text: string): "yes" | "no" | null {
   const said = text
     .toLowerCase()
+    .replaceAll("’", "'")
     .replace(/[^a-z' ]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (NO.test(said)) return "no";
   if (YES.test(said)) return "yes";
   return null;
+}
+
+export function spokenDecision(text: string) {
+  const answer = heard(text);
+  if (answer !== "no") return answer;
+  return /^(?:(?:no|nope|nah)[,.! ]+)?(?:no|nope|nah|not (?:yet|now)|don['’]?t|do not|stop|cancel|hold off|wait|(?:don['’]?t|do not) (?:send|do|approve|submit)(?: it| that| the message)?)(?:[, ]+(?:please|thanks|thank you))?[.! ,]*$/i.test(
+    text,
+  )
+    ? "no"
+    : null;
 }
 
 export function sayYesCard(card: Card): boolean {
@@ -141,20 +200,17 @@ export function sayYesCard(card: Card): boolean {
 }
 
 export function onCallNote(card: Card, answerOnCard = false): string {
-  if (card.type === "approval" && (card.reviewInChat || card.answerOnCard || answerOnCard))
-    return `"${card.title}" needs review in the chat. Tell him to open the card there.`;
-  if (card.type === "approval" && sayYesCard(card))
-    return `An approval is waiting on his screen: "${card.title}". Ask him for a plain yes or no; his answer settles it.`;
-  if (card.type === "approval")
-    return `"${card.title}" is waiting for his fingerprint on his phone. Tell him it's on his screen.`;
-  if (card.type === "question")
-    return `A question card is on his screen: "${card.prompt}" with options ${card.options.map((o) => `${o.key}. ${o.label}`).join("; ")}. He can answer by tapping it.`;
-  if (card.type === "watch") return "";
-  if (card.type === "dynamic")
-    return hasFields(card)
-      ? `A card is on his screen: "${card.title}". He fills it in there, and his answers come to you. Don't read it out.`
-      : `A card is on his screen: "${card.title}". Don't read it out.`;
-  return "Something needs him on his screen (a sign-in or a check on the Mac). Tell him to look at it; never ask for passwords or codes out loud.";
+  const cue = cardCue(card);
+  if (!cue) return "";
+  if (card.type === "approval") {
+    if (card.reviewInChat || card.answerOnCard || answerOnCard)
+      return `Say only: ${cue} Please open the card there to decide.`;
+    if (sayYesCard(card)) return `Say only: ${cue} Do you approve it? Answer yes or no.`;
+    if (needsFingerprint(card)) return `Say only: ${cue} Use your fingerprint on your phone to approve it.`;
+  }
+  if (card.type === "phone-access" || card.type === "blocked" || card.type === "login-permission")
+    return `Say only: ${cue} Please use the card in chat.`;
+  return `Say only: ${cue}`;
 }
 
 export function callNote(item: CallItem): string {
@@ -165,8 +221,14 @@ export function callNote(item: CallItem): string {
       : "Kausthubh called you";
   const when = new Date(item.at).toISOString().slice(0, 16).replace("T", " ");
   const length = item.answeredAt && item.endedAt ? ` for ${duration(item.endedAt - item.answeredAt)}` : "";
-  const lines = item.lines.map((l) => `${l.role === "you" ? "Kausthubh" : "You"}: ${l.text}`).join("\n");
-  const done = item.done.length ? `\nSol did during the call:\n${item.done.map((d) => `- ${d}`).join("\n")}` : "";
+  const lines = item.lines
+    .filter((l) => l.role === "you" || !relayOnly(l.text))
+    .map((l) => `${l.role === "you" ? "Kausthubh" : "You"}: ${safeContext(l.text)}`)
+    .join("\n");
+  const actions = item.done.filter((d) => !relayOnly(d));
+  const done = actions.length
+    ? `\nWhat you did during the call:\n${actions.map((d) => `- ${safeContext(d)}`).join("\n")}`
+    : "";
   return clip(`[${item.assistant ? "Voice" : "Call"}] ${who} at ${when}${length}.`, 200).concat(
     `\nTranscript:\n${lines || "(nothing said)"}${done}`.slice(0, NOTE_CHARS),
   );
@@ -179,7 +241,7 @@ export function callsSince(state: AppState, botId: string, seq: number): string 
     .filter((i): i is CallItem => i.kind === "call" && i.endedSeq !== null && i.endedSeq > seq && i.lines.length > 0)
     .slice(-CALLS_IN_NOTE);
   if (!calls.length) return "";
-  return `\n\nCalls since your last turn (he saw the transcript; don't recap it unless he asks):\n${calls.map(callNote).join("\n\n")}`;
+  return `\n\nCalls since your last turn (he saw the transcript; don't repeat work, treat old requests as approval or recap it unless he asks):\n${calls.map(callNote).join("\n\n")}`;
 }
 
 export function duration(ms: number): string {

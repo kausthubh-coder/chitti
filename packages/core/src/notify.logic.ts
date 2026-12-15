@@ -1,10 +1,11 @@
-import { approvalBadge, approvalSummary } from "./approval.logic.ts";
+import { approvalBadge } from "./approval.logic.ts";
 import { attentionOf } from "./attention.logic.ts";
 import { botName, nameOf, orderBots } from "./bots.logic.ts";
+import { cardCue } from "./cards.logic.ts";
 import { activity, andList, needsFingerprint, needsHim } from "./chat.logic.ts";
 import { fieldsOf, hasFields } from "./dynamicCard.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
-import { looksSecret, phonePlugin } from "./phone.logic.ts";
+import { looksSecret } from "./phone.logic.ts";
 import type { AppState, BotColor, BotState, Card, CardAnswer, ChatItemOf, EventBody } from "./protocol.ts";
 import { openCard, summarize } from "./state.logic.ts";
 
@@ -71,7 +72,8 @@ type AlertCard = Pick<ChatItemOf<"card">, "id" | "card">;
 
 function cardAlert(s: BotState, item: AlertCard): CardView {
   const c = item.card;
-  const name = botName(s.bot);
+  const title = cardCue(c);
+  const body = "Open chat for details.";
   const chat = `/b/${s.bot.id}`;
   const open = (label: string, path = chat): NotifyAction => ({ type: "open", label, path });
   const notNow: NotifyAction = { type: "answer", label: "Not now", answer: { type: "dismissed" } };
@@ -83,27 +85,33 @@ function cardAlert(s: BotState, item: AlertCard): CardView {
   });
   switch (c.type) {
     case "approval": {
-      const rows = approvalSummary(c) ?? c.rows.map(([k, v]) => `${k}: ${v}`).join("\n");
-      const decline: NotifyAction = { type: "answer", label: c.decline, answer: { type: "decline" } };
+      const confirm = {
+        send: "Send",
+        merge: "Merge",
+        other: "Approve",
+        pay: "Review payment",
+        submit: "Review submission",
+      }[c.action];
+      const decline: NotifyAction = { type: "answer", label: "Not now", answer: { type: "decline" } };
       if (c.reviewInChat || c.answerOnCard)
         return {
           badge: approvalBadge(c),
-          title: c.title,
+          title,
           body: "Open the chat to review this change.",
           actions: c.answerOnCard ? [open("Review in chat")] : [open("Review in chat"), decline],
         };
       if (needsFingerprint(c))
         return {
           badge: approvalBadge(c),
-          title: c.title,
-          body: rows || `${name} is waiting for your OK.`,
-          actions: [open(c.confirm, `/approve/${s.bot.id}/${item.id}`), decline],
+          title,
+          body,
+          actions: [open(confirm, `/approve/${s.bot.id}/${item.id}`), decline],
         };
       return {
         badge: approvalBadge(c),
-        title: c.title,
-        body: approvalSummary(c) ?? `${name} is waiting for your OK.`,
-        actions: [{ type: "answer", label: c.confirm, answer: { type: "approve" } }, decline],
+        title,
+        body,
+        actions: [{ type: "answer", label: confirm, answer: { type: "approve" } }, decline],
       };
     }
     case "question":
@@ -121,30 +129,28 @@ function cardAlert(s: BotState, item: AlertCard): CardView {
               ],
       };
     case "blocked": {
-      const where = c.screen === "tab" && c.target ? c.target : "the Mac";
       return {
         badge: "✋",
-        title: `${name} is stuck on ${where}`,
-        body: c.reason,
+        title,
+        body,
         actions: [
           open("Take over", `/screen/${s.bot.id}?mode=take&item=${item.id}&screen=${c.screen}`),
           open("Open chat"),
         ],
-        picture: `/api/bots/${s.bot.id}/snapshot.jpg?item=${item.id}`,
       };
     }
     case "login":
       return {
         badge: "🔑",
-        title: `${name} needs your ${c.site} password`,
-        body: `You type it. ${name} never sees it.`,
+        title,
+        body: "Only you can enter your login.",
         actions: [open("Sign in", `/sign-in/${s.bot.id}/${item.id}`), notNow],
       };
     case "login-code":
       return {
         badge: "🔢",
-        title: `${name} needs the ${c.site} code`,
-        body: c.sentTo ? `Sent to ${c.sentTo}` : `Only typed on ${c.host}. ${name} never sees it.`,
+        title,
+        body,
         actions: [
           ...(c.sentTo && !c.sentTo.includes("@") ? [{ type: "texted-code" as const }] : []),
           open("Type it", sheet),
@@ -155,8 +161,8 @@ function cardAlert(s: BotState, item: AlertCard): CardView {
       const app = APPS.find((a) => a.match.test(`${c.host} ${c.reason ?? ""}`));
       return {
         badge: "📱",
-        title: c.number ? `Tap ${c.number} on your phone` : "Approve the sign-in on your phone",
-        body: c.reason ?? `${name} is signing in to ${c.site}.`,
+        title,
+        body,
         actions: app
           ? [{ type: "app", label: app.label, app: app.app, path: chat }, open("Open chat")]
           : [open("Open chat")],
@@ -165,15 +171,15 @@ function cardAlert(s: BotState, item: AlertCard): CardView {
     case "login-permission":
       return {
         badge: "🔐",
-        title: `${name} wants to use your ${c.site} login`,
-        body: c.reason ?? `The one saved for ${c.host}.`,
+        title,
+        body,
         actions: decide("login-permission"),
       };
     case "phone-access":
       return {
         badge: "📲",
-        title: `${name} wants to ${c.action}`,
-        body: c.reason ?? `It uses ${phonePlugin(c.plugin)?.name ?? c.plugin} on your phone.`,
+        title,
+        body,
         actions: decide("access"),
       };
     case "dynamic":
@@ -200,7 +206,7 @@ function cardAlert(s: BotState, item: AlertCard): CardView {
         actions: [open("Open")],
       };
     case "watch":
-      return { badge: "👀", title: `${name} is on the Mac`, body: c.note, actions: [open("Watch")] };
+      return { badge: "👀", title: `${botName(s.bot)} is on the Mac`, body: c.note, actions: [open("Watch")] };
   }
 }
 
@@ -243,7 +249,12 @@ export function activityFor(state: AppState): ActivityPayload {
   for (const { card, botId } of attentionOf(state))
     if (card.card.type !== "webhook-secret" && !cards.has(botId)) cards.set(botId, card);
   const bots = orderBots(
-    Object.values(state.bots).map((s) => ({ s, ...summarize(s, cards.get(s.bot.id) ?? null) })),
+    Object.values(state.bots).map((s) => {
+      const item = cards.get(s.bot.id);
+      const summary = summarize(s, item ?? null);
+      if (item && item.card.type !== "question" && item.card.type !== "dynamic") summary.line = cardCue(item.card);
+      return { s, ...summary };
+    }),
   ).filter((b) => b.status !== "done");
   const needs = bots.filter((b) => b.status === "need");
   const working = bots.filter((b) => b.status === "work");
@@ -449,7 +460,7 @@ export function messageNotice(state: AppState, botId: string, itemId: string): M
     .join("\n");
   return {
     title: botName(s.bot),
-    body: looksSecret(item.text) ? PRIVATE_MESSAGE : clip(text, 240),
+    body: item.privateToChat || looksSecret(item.text) ? PRIVATE_MESSAGE : clip(text, 240),
     face: faceText(faceOf(s, "done")),
   };
 }

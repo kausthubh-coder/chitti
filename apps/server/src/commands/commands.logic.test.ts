@@ -116,7 +116,10 @@ test("answering a question echoes the choice as his message; a second answer is 
         },
       ],
     },
-    { type: "item.added", item: { kind: "user", id: "echo", botId: "inbox", at: 5, text: "B. LinkedIn" } },
+    {
+      type: "item.added",
+      item: { kind: "user", id: "echo", botId: "inbox", at: 5, privateToChat: true, text: "B. LinkedIn" },
+    },
   ]);
   const answered = events.reduce((s, e) => applyEvent(s, { ...e, seq: s.seq + 1, at: 5 }), posted);
   expect(() =>

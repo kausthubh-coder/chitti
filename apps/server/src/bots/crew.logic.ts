@@ -54,6 +54,7 @@ export function selectWorker(
   workType: WorkType | undefined,
   limits: LimitsByHarness,
   now: number,
+  preference?: WorkerKind,
 ): WorkerKind | null {
   const codex = workers.includes("sol");
   const claude = workers.includes("opus");
@@ -62,15 +63,22 @@ export function selectWorker(
   const bounded = !workType || workType === "computer" || workType === "execution";
   if (requested === "astra" || (requested === "sol" && bounded)) return requested;
   if (requested === "opus") return claude ? "opus" : "astra";
+  if (!requested && preference && (preference !== "sol" || bounded) && (preference !== "opus" || claude)) {
+    const preferred = preference === "opus" ? "claude" : "codex";
+    const other = preferred === "claude" ? "codex" : "claude";
+    if (!claude || pressure(preferred) < 90 || pressure(preferred) <= pressure(other)) return preference;
+    if (workType !== "computer") return other === "claude" ? "opus" : bounded ? "sol" : "astra";
+  }
   if (!workType || workType === "computer") return "sol";
   if (!claude) return workType === "execution" ? "sol" : "astra";
-  const pressure = (harness: HarnessName) =>
-    Math.max(
+  function pressure(harness: HarnessName) {
+    return Math.max(
       0,
       ...(limits[harness]?.windows ?? [])
         .filter((w) => w.resetsAt === null || w.resetsAt > now)
         .map((w) => w.usedPercent),
     );
+  }
   const opus = pressure("claude");
   const gpt = pressure("codex");
   if (workType === "execution") return gpt >= 90 && opus < gpt ? "opus" : "sol";

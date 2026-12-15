@@ -34,9 +34,11 @@ const policies: {
   "plugin.set": approval,
   "bot.create": approval,
   "bot.update": ({ botId, patch }, _, caller) =>
-    patch.paused === true && botId === caller
-      ? { refuse: "Ask another bot to pause you so it can resume you later." }
-      : "approval",
+    patch.models !== undefined
+      ? { refuse: "Only Kausthubh can change model settings." }
+      : patch.paused === true && botId === caller
+        ? { refuse: "Ask another bot to pause you so it can resume you later." }
+        : "approval",
   "bot.delete": approval,
   "chat.send": ({ botId }, state) =>
     Object.values(state.cards).some(

@@ -25,6 +25,7 @@ import {
 } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
+import { Models } from "../../features/bots/Models";
 import { BotAccess } from "../../features/connections/BotAccess";
 import { Sheet } from "../../features/sheet/Sheet";
 import { feel } from "../../lib/haptics";
@@ -241,6 +242,7 @@ export default function Details() {
         </Pressable>
       )}
       <BotAccess bot={s.bot} />
+      <Models key={id} bot={s.bot} />
       <View style={{ gap: 8 }}>
         <T v="cap" color={c.ink3}>
           Instructions

@@ -41,7 +41,7 @@ export function createT3(
     log: EventLog;
     tell: (botId: string, text: string, origin: RunOrigin) => void;
     report?: (line: string) => void;
-    engineeringModel?: () => "opus" | "astra" | "sol" | null;
+    engineeringModel?: (botId: string, requested?: "astra") => "opus" | "astra" | "sol" | null;
   },
 ) {
   const { log } = deps;
@@ -303,7 +303,9 @@ export function createT3(
   }
 
   return {
-    available: () => existsSync(options.bin) || !options.bin.includes("/"),
+    projects: options.projects,
+    projectPath: (project: string) => realpathSync(projectPath(project)),
+    available: () => !!Bun.which(options.bin),
     pullRequest,
     async merge(url: string, head: string) {
       const proc = Bun.spawn([options.gh, "pr", "merge", url, "--match-head-commit", head, "--squash"], {
@@ -329,10 +331,12 @@ export function createT3(
       const owner = log.state().bots[botId]?.createdSeq;
       if (!enabled(botId)) throw new Error("T3 Code is unavailable for this bot.");
       const path = projectPath(input.project);
-      const automatic = options.model === "auto" ? deps.engineeringModel?.() : null;
+      const automatic = options.model === "auto" ? deps.engineeringModel?.(botId, input.model) : null;
       if (options.model === "auto" && !automatic)
         throw new Error("Both model subscriptions are unavailable. No thread was started.");
-      const astra = input.model === "astra" || automatic === "astra" || options.model === "codex/gpt-6.3-astra";
+      const astra = automatic
+        ? automatic === "astra"
+        : input.model === "astra" || options.model === "codex/gpt-6.3-astra";
       const model = (astra ? "codex/gpt-6.3-astra" : automatic ? "claudeAgent/claude-opus-5-5" : options.model)?.split(
         "/",
       );

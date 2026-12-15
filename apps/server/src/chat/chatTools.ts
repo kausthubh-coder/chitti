@@ -1,6 +1,7 @@
 import { quoteOf } from "@chitti/core/chat.logic";
 import { Emoji } from "@chitti/core/protocol";
 import { z } from "zod";
+import { relayOnly } from "../calls/calls.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { findTalk, withoutTags } from "./chat.logic.ts";
@@ -11,7 +12,7 @@ const MessageTag = z
   .max(40)
   .describe("The tag at the start of his message, like [msg 1a2b3c4d], or just 1a2b3c4d");
 
-export function chatTools(log: EventLog, newId: () => string) {
+export function chatTools(log: EventLog, newId: () => string, privateTurn?: (botId: string) => boolean) {
   const react = defineTool({
     name: "react",
     managerOnly: true,
@@ -38,6 +39,7 @@ export function chatTools(log: EventLog, newId: () => string) {
       const s = log.state().bots[botId];
       const item = s ? findTalk(s, message) : null;
       if (!s || !item) return `No message tagged ${message} in your chat.`;
+      if (relayOnly(withoutTags(text))) return "Skip the acknowledgement. Reply when you have news.";
       if (!withoutTags(text)) return "Write the reply itself in text.";
       log.append({
         type: "item.added",
@@ -49,6 +51,7 @@ export function chatTools(log: EventLog, newId: () => string) {
           text: withoutTags(text),
           harness: s.turn?.harness ?? null,
           replyTo: quoteOf(item),
+          ...(item.privateToChat || privateTurn?.(botId) ? { privateToChat: true as const } : {}),
         },
       });
       return "Posted your reply.";

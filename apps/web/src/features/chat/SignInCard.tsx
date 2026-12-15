@@ -77,6 +77,7 @@ function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }
             <X className="i" />
           </button>
         </div>
+        {c.reason ? <p className="d">{c.reason}</p> : null}
         <label className="fl">
           <span>Email or username</span>
           <input
@@ -170,6 +171,7 @@ function CodeCard({ item }: { item: SignInItem }) {
   return (
     <form className="msg card signin-code" onSubmit={submit} aria-label={`Code for ${c.site}`}>
       <p className="t">{c.sentTo ? `${c.site} sent you a code` : `Enter the code for ${c.site}`}</p>
+      {c.reason ? <p className="d">{c.reason}</p> : null}
       <label className="fl">
         <span>{c.sentTo ? `Sent to ${c.sentTo}` : "Code from your phone or authenticator"}</span>
         <input
@@ -219,7 +221,7 @@ export function SignInCard({
   if (c.type === "login")
     return (
       <>
-        <div className="msg">I need to sign in to {c.site}. Enter it below; I won't see it.</div>
+        <div className="msg">{c.reason ?? `I need to sign in to ${c.site}.`} Only you can enter your login.</div>
         <div className="msg card signin-row">
           <span className="signin-ico" aria-hidden="true">
             <KeyRound className="i" />
@@ -240,7 +242,8 @@ export function SignInCard({
     return (
       <div className="msg card">
         <p className="t">Approve on your phone</p>
-        <p className="d">{c.reason ?? `Approve the sign-in for ${c.host} on your phone.`}</p>
+        <p className="d">Approve the sign-in for {c.host} on your phone.</p>
+        {c.reason ? <p className="d">{c.reason}</p> : null}
         {c.number ? (
           <p className="d">
             If it asks for a number, type this one: <span className="signin-num">{c.number}</span>

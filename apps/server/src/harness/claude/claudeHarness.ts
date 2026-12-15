@@ -197,7 +197,8 @@ export class ClaudeHarness implements Harness {
         prompt: inbox,
         options: {
           model: CLAUDE_MODEL,
-          effort: CLAUDE_EFFORT,
+          ...(request.projectOnly ? { tools: [] } : {}),
+          effort: request.effort ?? CLAUDE_EFFORT,
           cwd: request.cwd,
           ...(request.session ? { resume: request.session.slice(profile.prefix.length) } : {}),
           abortController,

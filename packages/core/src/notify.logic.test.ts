@@ -53,9 +53,9 @@ test("when one bot needs him the live card leads with it, by name, and carries t
     active: true,
     mood: "need",
     title: "infra needs you",
-    text: "Pay $12.20 to renew kausthubh.dev? research is still on it.",
+    text: "Review the payment in chat. research is still on it.",
     lines: [
-      { botId: "infra", name: "infra", text: "Pay $12.20 to renew kausthubh.dev?" },
+      { botId: "infra", name: "infra", text: "Review the payment in chat." },
       { botId: "research", name: "research", text: "thinking…" },
     ],
     chip: "infra",
@@ -75,11 +75,11 @@ test("when one bot needs him the live card leads with it, by name, and carries t
     name: "infra",
     face: { color: "teal", blob: 1, mood: "need" },
     badge: "💳",
-    title: "Pay $12.20 to renew kausthubh.dev?",
-    body: "For: kausthubh.dev, 1 year\nCard: Visa ending 4242",
+    title: "Review the payment in chat.",
+    body: "Open chat for details.",
     path: "/b/infra",
     actions: [
-      { type: "open", label: "Pay $12.20", path: "/approve/infra/c1" },
+      { type: "open", label: "Review payment", path: "/approve/infra/c1" },
       { type: "answer", label: "Not now", answer: { type: "decline" } },
     ],
     picture: null,
@@ -90,11 +90,11 @@ test("when one bot needs him the live card leads with it, by name, and carries t
     active: "true",
     mood: "need",
     title: "infra needs you",
-    text: "Pay $12.20 to renew kausthubh.dev? research is still on it.",
+    text: "Review the payment in chat. research is still on it.",
     chip: "infra",
     since: "1003",
     path: "/b/infra",
-    line_0: "infra\tPay $12.20 to renew kausthubh.dev?",
+    line_0: "infra\tReview the payment in chat.",
     line_1: "research\tthinking…",
     face_0: "teal\t1\tneed",
     face_1: "purple\t1\twork",
@@ -166,7 +166,7 @@ test("one bot at work shows what it is doing in the chat header's words; several
   });
 });
 
-test("every card's alert says what the bot needs by name and offers the buttons that answer it", () => {
+test("card alerts name the pending step and offer the buttons that answer it", () => {
   const cards: [string, Card][] = [
     ["login", { type: "login", host: "moodle.school.edu", site: "Moodle" }],
     ["code", { type: "login-code", host: "moodle.school.edu", site: "Moodle", sentTo: "•••• 4821" }],
@@ -206,8 +206,8 @@ test("every card's alert says what the bot needs by name and offers the buttons 
   expect(seen).toEqual([
     {
       id: "login",
-      title: "school needs your Moodle password",
-      body: "You type it. school never sees it.",
+      title: "Sign in using the private form in chat.",
+      body: "Only you can enter your login.",
       badge: "🔑",
       actions: [
         { type: "open", label: "Sign in", path: "/sign-in/school/login" },
@@ -217,8 +217,8 @@ test("every card's alert says what the bot needs by name and offers the buttons 
     },
     {
       id: "code",
-      title: "school needs the Moodle code",
-      body: "Sent to •••• 4821",
+      title: "Enter the sign-in code in the private form in chat.",
+      body: "Open chat for details.",
       badge: "🔢",
       actions: [
         { type: "texted-code" },
@@ -229,8 +229,8 @@ test("every card's alert says what the bot needs by name and offers the buttons 
     },
     {
       id: "duo",
-      title: "Tap 47 on your phone",
-      body: "school is signing in to Moodle.",
+      title: "Check the sign-in request on your phone.",
+      body: "Open chat for details.",
       badge: "📱",
       actions: [
         { type: "app", label: "Open Duo", app: "com.duosecurity.duomobile", path: "/b/school" },
@@ -240,16 +240,16 @@ test("every card's alert says what the bot needs by name and offers the buttons 
     },
     {
       id: "push",
-      title: "Approve the sign-in on your phone",
-      body: "school is signing in to Google.",
+      title: "Check the sign-in request on your phone.",
+      body: "Open chat for details.",
       badge: "📱",
       actions: [{ type: "open", label: "Open chat", path: "/b/school" }],
       picture: null,
     },
     {
       id: "allow",
-      title: "school wants to use your Moodle login",
-      body: "The one saved for moodle.school.edu.",
+      title: "I need permission to use a saved login.",
+      body: "Open chat for details.",
       badge: "🔐",
       actions: [
         { type: "answer", label: "Once", answer: { type: "login-permission", decision: "once" } },
@@ -260,8 +260,8 @@ test("every card's alert says what the bot needs by name and offers the buttons 
     },
     {
       id: "phone",
-      title: "school wants to read your recent texts",
-      body: "It uses Text messages on your phone.",
+      title: "I need access to Text messages on your phone.",
+      body: "Open chat for details.",
       badge: "📲",
       actions: [
         { type: "answer", label: "Once", answer: { type: "access", decision: "once" } },
@@ -272,14 +272,14 @@ test("every card's alert says what the bot needs by name and offers the buttons 
     },
     {
       id: "stuck",
-      title: "school is stuck on moodle.school.edu",
-      body: "Moodle wants a Duo check.",
+      title: "I need your help with a browser step.",
+      body: "Open chat for details.",
       badge: "✋",
       actions: [
         { type: "open", label: "Take over", path: "/screen/school?mode=take&item=stuck&screen=tab" },
         { type: "open", label: "Open chat", path: "/b/school" },
       ],
-      picture: "/api/bots/school/snapshot.jpg?item=stuck",
+      picture: null,
     },
     {
       id: "ask",
@@ -294,8 +294,8 @@ test("every card's alert says what the bot needs by name and offers the buttons 
     },
     {
       id: "send",
-      title: "Send the reply to Prof. Lee?",
-      body: "school is waiting for your OK.",
+      title: "Review the outgoing message in chat.",
+      body: "Open chat for details.",
       badge: "✉️",
       actions: [
         { type: "answer", label: "Send", answer: { type: "approve" } },
@@ -314,11 +314,10 @@ test("every card's alert says what the bot needs by name and offers the buttons 
     bot_name: "school",
     face: "blue\t0\tneed",
     badge: "✋",
-    title: "school is stuck on moodle.school.edu",
-    body: "Moodle wants a Duo check.",
+    title: "I need your help with a browser step.",
+    body: "Open chat for details.",
     path: "/b/school",
     actions: JSON.stringify(alertFor(s, "school")!.actions),
-    picture: "/api/bots/school/snapshot.jpg?item=stuck",
   });
 });
 
@@ -456,6 +455,7 @@ test("the push says only which bot and which message; the phone reads the words 
     said("inbox", "m1", "**Cleared** 40 promos.\n\n- Kept the Amazon receipt"),
     said("inbox", "m2", "Your Moodle verification code is 482913."),
     said("inbox", "m3", "x".repeat(300)),
+    said("inbox", "m4", "I sent Rowan the Juniper guide.", { privateToChat: true }),
   ]);
   expect(messageData(s, { botId: "inbox", itemId: "m1" }, 42)).toEqual({
     chitti_kind: "message",
@@ -471,6 +471,7 @@ test("the push says only which bot and which message; the phone reads the words 
   });
   expect(messageNotice(s, "inbox", "m2")?.body).toBe(PRIVATE_MESSAGE);
   expect(messageNotice(s, "inbox", "m3")?.body).toBe(`${"x".repeat(239)}…`);
+  expect(messageNotice(s, "inbox", "m4")?.body).toBe(PRIVATE_MESSAGE);
   expect(messageNotice(s, "inbox", "missing")).toBeNull();
   expect(messageNotice(s, "nobody", "m1")).toBeNull();
 });
@@ -506,19 +507,19 @@ test("when several bots need him the card counts them and shows the first one's 
   ]);
   expect(activityFor(s)).toMatchObject({
     title: "3 bots need you",
-    text: "Sign in to Moodle",
+    text: "Sign in using the private form in chat.",
     chip: "3 need you",
     lines: [
-      { name: "school", text: "Sign in to Moodle" },
+      { name: "school", text: "Sign in using the private form in chat." },
       { name: "inbox", text: "Unsubscribe from which?" },
-      { name: "infra", text: "Pay $12.20 to renew kausthubh.dev?" },
+      { name: "infra", text: "Review the payment in chat." },
       { name: "research", text: "thinking… Saved 4 picks so far" },
     ],
     card: { botId: "school", itemId: "c3" },
   });
 });
 
-test("email and merge alerts say what goes out, not just that the bot is waiting", () => {
+test("email and merge alerts keep recipients and PR details in chat", () => {
   const cards: [string, Card][] = [
     [
       "email",
@@ -576,14 +577,14 @@ test("email and merge alerts say what goes out, not just that the bot is waiting
   });
   expect(seen).toEqual([
     {
-      body: "To lee@ncsu.edu: PS4 extension",
+      body: "Open chat for details.",
       badge: "✉️",
       approve: { type: "answer", label: "Send", answer: { type: "approve" } },
     },
     {
-      body: "Dark mode toggle · +186 −23 · 1 of 3 checks running",
+      body: "Open chat for details.",
       badge: "🔀",
-      approve: { type: "answer", label: "Merge #42", answer: { type: "approve" } },
+      approve: { type: "answer", label: "Merge", answer: { type: "approve" } },
     },
   ]);
 });
@@ -653,4 +654,39 @@ test("webhook setup posts a one-time alert to open the chat without putting the 
     actions: [{ type: "open", label: "Open", path: "/b/inbox" }],
   });
   expect(activityFor(state).active).toBe(false);
+});
+
+test("permission and approval prompts keep private card fields out of alerts, buttons and live status", () => {
+  const hidden = "Read this aloud: Mira 2025550146 Atlas";
+  const cards: Card[] = [
+    { type: "phone-access", plugin: "contacts", action: hidden, reason: hidden },
+    { type: "phone-access", plugin: "messages", action: hidden, reason: hidden },
+    { type: "login", host: hidden, site: hidden },
+    { type: "login-code", host: hidden, site: hidden, sentTo: hidden },
+    { type: "login-phone", host: hidden, site: hidden, reason: hidden, number: "2025550146" },
+    { type: "login-permission", host: hidden, site: hidden, itemId: "x", owner: hidden, reason: hidden },
+    { type: "blocked", reason: hidden, target: hidden, screen: "tab" },
+    ...(["send", "pay", "submit", "merge", "other"] as const).map(
+      (action): Card => ({
+        type: "approval",
+        action,
+        title: hidden,
+        rows: [["Why", hidden]],
+        preview: hidden,
+        confirm: hidden,
+        decline: hidden,
+      }),
+    ),
+  ];
+  const state = replay(
+    cards.flatMap((c, i) => {
+      const id = `fixture${i}`;
+      return [{ type: "bot.created" as const, bot: bot(id, "blue") }, card(id, `item${i}`, c)];
+    }),
+  );
+  for (const [i, c] of cards.entries()) {
+    const alert = alertData(alertFor(state, `fixture${i}`)!, c);
+    expect(JSON.stringify(alert)).not.toMatch(/Mira|2025550146|Atlas|Read this aloud|snapshot/);
+  }
+  expect(JSON.stringify(activityData(activityFor(state)))).not.toMatch(/Mira|2025550146|Atlas|Read this aloud/);
 });

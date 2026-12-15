@@ -12,7 +12,7 @@ const icons = { busy: Activity, waiting: Clock3, attention: CircleAlert, done: C
 
 export function CallActivity({ call, compact }: { call: ChatItemOf<"call">; compact: boolean }) {
   const { state, status } = useChitti();
-  const rows = callActivity(state, call, status === "online", Date.now());
+  const rows = callActivity(state, call, status === "online", Date.now(), "call");
   const bot = state.bots[call.botId];
   const { c } = useTheme();
   return rows.length && bot ? <ActivityList rows={rows} color={c[bot.bot.color]} compact={compact} /> : null;

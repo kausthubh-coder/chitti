@@ -59,13 +59,20 @@ function worker(assignment: WorkState["assignment"]) {
   );
 }
 
-export function callActivity(state: AppState, call: ChatItemOf<"call">, online: boolean, now: number): Row[] {
+export function callActivity(
+  state: AppState,
+  call: ChatItemOf<"call">,
+  online: boolean,
+  now: number,
+  view: "diagnostic" | "call" = "diagnostic",
+): Row[] {
   const s = state.bots[call.botId];
   if (!s || call.assistant || call.status !== "live" || s.call?.id !== call.id || s.call.status !== "live") return [];
   if (!online)
     return [{ id: "offline", title: "Reconnecting", subtitle: "Activity may be out of date", tone: "attention" }];
   const rows: Row[] = [];
   const name = botName(s.bot);
+  const diagnostic = view === "diagnostic";
   const blocked = s.items.some(
     (i) => i.kind === "card" && i.answer === null && (i.card.type === "blocked" || i.card.type.startsWith("login")),
   );
@@ -98,7 +105,7 @@ export function callActivity(state: AppState, call: ChatItemOf<"call">, online: 
     rows.push({
       id: w.id,
       title: join(stopped ? "Stopped" : paused ? "Paused" : actionText(action), safe(w.assignment?.label)),
-      subtitle: worker(w.assignment),
+      subtitle: diagnostic ? worker(w.assignment) : name,
       tone: stopped ? "stopped" : paused ? "waiting" : "busy",
     });
   }
@@ -123,18 +130,24 @@ export function callActivity(state: AppState, call: ChatItemOf<"call">, online: 
       const children = stale || ended ? [] : (a.subagents ?? []);
       rows.push({
         id: `t3:${thread.id}`,
-        title: join(watching ? "Waiting on T3" : `T3 ${status.toLowerCase()}`, project),
-        subtitle: join(
-          shortId(thread.id),
-          !stale ? safe(a.model) : undefined,
-          children.length ? `${children.length} subagent${children.length === 1 ? "" : "s"}` : undefined,
-        ),
-        details: [
-          join(`Thread ${shortId(thread.id)}`, status),
-          ...children.map((child) =>
-            join(`T3 subagent ${shortId(child.id)}`, statusText(child.status), safe(child.model)),
-          ),
-        ],
+        title: diagnostic
+          ? join(watching ? "Waiting on T3" : `T3 ${status.toLowerCase()}`, project)
+          : join(status, project),
+        subtitle: diagnostic
+          ? join(
+              shortId(thread.id),
+              !stale ? safe(a.model) : undefined,
+              children.length ? `${children.length} subagent${children.length === 1 ? "" : "s"}` : undefined,
+            )
+          : name,
+        details: diagnostic
+          ? [
+              join(`Thread ${shortId(thread.id)}`, status),
+              ...children.map((child) =>
+                join(`T3 subagent ${shortId(child.id)}`, statusText(child.status), safe(child.model)),
+              ),
+            ]
+          : children.map((child, index) => join(`Task ${index + 1}`, statusText(child.status))),
         tone:
           stale || (thread.waiting && !waiting)
             ? "attention"
@@ -161,7 +174,7 @@ export function callActivity(state: AppState, call: ChatItemOf<"call">, online: 
     rows.push({
       id: result.id,
       title: join(statusText(result.status), safe(result.assignment?.label)),
-      subtitle: result.assignment ? worker(result.assignment) : name,
+      subtitle: diagnostic && result.assignment ? worker(result.assignment) : name,
       tone: result.status === "completed" ? "done" : "stopped",
     });
   }

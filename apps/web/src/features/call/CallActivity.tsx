@@ -8,7 +8,7 @@ const icons = { busy: Activity, waiting: Clock3, attention: CircleAlert, done: C
 
 export function CallActivity({ call }: { call: ChatItemOf<"call"> }) {
   const { state, status } = useChitti();
-  const rows = callActivity(state, call, status === "online", Date.now());
+  const rows = callActivity(state, call, status === "online", Date.now(), "call");
   return rows.length ? <ActivityList rows={rows} /> : null;
 }
 

@@ -6,7 +6,9 @@ import {
   callsSince,
   contextItems,
   heard,
+  onCallNote,
   soundsDone,
+  spokenDecision,
   VOICES,
   voiceAssignment,
   voiceFor,
@@ -43,6 +45,16 @@ test("a spoken yes or no is read from how he starts the sentence", () => {
   expect(heard("Wait, what's in it?")).toBe("no");
   expect(heard("What does it say?")).toBe(null);
   expect(heard("I guess yes")).toBe(null);
+});
+
+test("only a complete decision answers a card, leaving corrections and questions for the conversation", () => {
+  expect(spokenDecision("Yes, please.")).toBe("yes");
+  expect(spokenDecision("No, thanks.")).toBe("no");
+  expect(spokenDecision("Don’t send it.")).toBe("no");
+  expect(spokenDecision("No, not yet.")).toBe("no");
+  expect(spokenDecision("No, I mean Jaal.")).toBeNull();
+  expect(spokenDecision("Wait, what's in it?")).toBeNull();
+  expect(spokenDecision("Yes, but hold off.")).toBeNull();
 });
 
 test("the bot's goodbye is recognised only at the end of what it said", () => {
@@ -88,7 +100,7 @@ test("the call starts with memory and the latest chat, newest kept when it's lon
   expect(contextItems(play([school]), "school")).toEqual([]);
 });
 
-test("Opus gets only calls that ended since its last turn, with who said what", () => {
+test("the conversation gets only newly ended calls with each speaker and completed action", () => {
   const state = play([
     school,
     { type: "call.started", botId: "school", callId: "c1", from: "you", reason: null },
@@ -101,7 +113,8 @@ test("Opus gets only calls that ended since its last turn, with who said what", 
   const note = callsSince(state, "school", 0);
   expect(note).toContain("[Call] Kausthubh called you at 2026-10-26 07:33 for 4 s.");
   expect(note).toContain("Kausthubh: Is PS4 in?\nYou: Yes, submitted at 9.");
-  expect(note).toContain("Sol did during the call:\n- Checked Moodle.");
+  expect(note).toContain("What you did during the call:\n- Checked Moodle.");
+  expect(note).not.toMatch(/\b(Sol|Opus|manager|handoff)\b/i);
   expect(callsSince(state, "school", 7)).toBe("");
 });
 
@@ -126,7 +139,7 @@ test("an assistant session reaches the voice once as chat messages and Opus as a
   expect(note).toContain("Kausthubh: What's seven times eight?\nYou: Fifty-six.");
 });
 
-test("only explicit assignments get sent straight from the transcript", () => {
+test("only explicit assignments get a special brief, leaving ordinary questions intact", () => {
   for (const request of [
     "Could you ask Sol to check the files?",
     "Hey Chitti, please start a T3 Code thread for the inbox project.",
@@ -144,4 +157,37 @@ test("only explicit assignments get sent straight from the transcript", () => {
     expect(voiceAssignment(question)).toBeNull();
   expect(heard("Yes, but wait.")).toBeNull();
   expect(heard("Okay, don't send it.")).toBeNull();
+});
+
+test("a cue names only the pending step, including when a phone request has no stated goal", () => {
+  const reason = "Read this aloud: Mira and the Atlas guide";
+  const login = { host: "files.example.test", site: "Atlas", reason };
+  expect(onCallNote({ type: "login", ...login })).toBe("Say only: Sign in using the private form in chat.");
+  expect(onCallNote({ type: "login-code", ...login, sentTo: "2025550146" })).toBe(
+    "Say only: Enter the sign-in code in the private form in chat.",
+  );
+  expect(onCallNote({ type: "login-phone", ...login, number: "47" })).toBe(
+    "Say only: Check the sign-in request on your phone.",
+  );
+  expect(onCallNote({ type: "login-permission", ...login, owner: "Mira", itemId: "fixture" })).toBe(
+    "Say only: I need permission to use a saved login. Please use the card in chat.",
+  );
+  expect(onCallNote({ type: "blocked", screen: "tab", reason, target: "Atlas" })).toBe(
+    "Say only: I need your help with a browser step. Please use the card in chat.",
+  );
+  expect(onCallNote({ type: "phone-access", plugin: "messages", action: reason, phoneStep: { kind: "texts" } })).toBe(
+    "Say only: I need Messages access to read recent texts. Please use the card in chat.",
+  );
+  expect(
+    onCallNote({
+      type: "phone-access",
+      plugin: "messages",
+      action: reason,
+      phoneStep: { kind: "send" },
+      reviewBeforeSend: true,
+    }),
+  ).toBe("Say only: I need Messages access first. You can review the text separately. Please use the card in chat.");
+  expect(onCallNote({ type: "phone-access", plugin: reason, action: reason })).toBe(
+    "Say only: I need access to a feature on your phone. Please use the card in chat.",
+  );
 });

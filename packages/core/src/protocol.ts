@@ -17,7 +17,23 @@ export type BotTemplate = z.infer<typeof BotTemplate>;
 
 export const BotName = z.string().max(40);
 
+export const ManagerModel = z.enum(["opus", "astra"]);
+export const WorkerModel = z.enum(["sol", "opus", "astra"]);
+export const WorkType = z.enum(["computer", "execution", "design", "engineering", "judgment"]);
+export const ManagerEffort = z.enum(["low", "medium", "high", "xhigh"]);
+export const ModelSettings = z.strictObject({
+  manager: ManagerModel.optional(),
+  effort: ManagerEffort.optional(),
+  computer: z.enum(["sol", "astra"]).optional(),
+  execution: WorkerModel.optional(),
+  design: ManagerModel.optional(),
+  engineering: ManagerModel.optional(),
+  judgment: ManagerModel.optional(),
+});
+export type ModelSettings = z.infer<typeof ModelSettings>;
+
 export const Bot = z.object({
+  models: ModelSettings.optional(),
   id: BotId,
   name: BotName.optional(),
   color: BotColor,
@@ -186,7 +202,14 @@ export const RunOrigin = z.discriminatedUnion("type", [
 export type RunOrigin = z.infer<typeof RunOrigin>;
 export const CHAT_ORIGIN = { type: "chat" } as const satisfies RunOrigin;
 
+const PhoneStep = z.object({
+  kind: z.enum(["contact", "conversation", "texts", "send"]),
+  forText: z.literal(true).optional(),
+});
+
 export const ApprovalCard = z.object({
+  goal: z.string().optional(),
+  phoneStep: PhoneStep.optional(),
   type: z.literal("approval"),
   action: z.enum(["pay", "submit", "send", "merge", "other"]),
   origin: RunOrigin.optional(),
@@ -204,6 +227,7 @@ export const ApprovalCard = z.object({
 export type ApprovalCard = z.infer<typeof ApprovalCard>;
 
 export const BlockedCard = z.object({
+  goal: z.string().optional(),
   type: z.literal("blocked"),
   reason: z.string(),
   screen: z.enum(["tab", "desktop"]),
@@ -220,12 +244,14 @@ export const WatchCard = z.object({
 });
 
 export const LoginCard = z.object({
+  reason: z.string().optional(),
   type: z.literal("login"),
   host: z.string(),
   site: z.string(),
   execution: ApprovalBinding.optional(),
 });
 export const CodeCard = z.object({
+  reason: z.string().optional(),
   execution: ApprovalBinding.optional(),
   type: z.literal("login-code"),
   host: z.string(),
@@ -249,6 +275,8 @@ export const LoginPermissionCard = z.object({
   reason: z.string().optional(),
 });
 export const PhoneAccessCard = z.object({
+  reviewBeforeSend: z.literal(true).optional(),
+  phoneStep: PhoneStep.optional(),
   execution: ApprovalBinding.optional(),
   type: z.literal("phone-access"),
   origin: RunOrigin.optional(),
@@ -1036,7 +1064,11 @@ export const CallLine = z.object({
 export type CallLine = z.infer<typeof CallLine>;
 
 const ItemBase = { id: z.string(), botId: z.string(), at: z.number() };
-const Talk = { replyTo: Quote.optional(), reactions: z.array(Reaction).optional() };
+const Talk = {
+  privateToChat: z.literal(true).optional(),
+  replyTo: Quote.optional(),
+  reactions: z.array(Reaction).optional(),
+};
 
 export const Attachment = z.object({ path: z.string().min(1).max(400) });
 export type Attachment = z.infer<typeof Attachment>;
@@ -1442,6 +1474,7 @@ export const Command = z.discriminatedUnion("type", [
       })
       .optional(),
     patch: Bot.pick({
+      models: true,
       name: true,
       about: true,
       instructions: true,

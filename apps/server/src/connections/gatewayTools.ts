@@ -358,7 +358,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         checkAccess();
         const { id, answer } = await cards.askApproval(
           botId,
-          cardFor(approval, "Approve", pausedIdentity),
+          { ...cardFor(approval, "Approve", pausedIdentity), ...(why && why !== approval ? { goal: why } : {}) },
           digest(approvedArgs, pausedIdentity, executionId),
           approvalSignal,
           approvalId ? undefined : request,

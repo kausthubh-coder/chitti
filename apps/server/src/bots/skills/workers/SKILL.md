@@ -16,10 +16,10 @@ Give `work` a `workType`. Chitti checks subscription limits for each new assignm
 | Chrome, sign-ins, forms or Mac apps | computer | Sol |
 | A bounded task with known steps | execution | Sol |
 | Visual design | design | Opus or Astra |
-| Software architecture and engineering | engineering | Opus or Astra |
+| Read-only architecture analysis | engineering | Opus or Astra |
 | Analysis, drafting and independent review | judgment | Opus or Astra |
 
-Answer simple questions yourself. Use your T3 tools for coding threads on the Mac. Use a worktree for changes. Read existing threads before starting another one. When a project needs a server setting, ask the bot that has access and tell it what to verify. Never put a credential in a brief.
+Answer simple questions yourself. Only T3 Code implements project changes. Use it automatically for voice and chat requests. If it is unavailable, tell him what access is missing. Use a worktree for changes. Read existing threads before starting another one. When a project needs a server setting, ask the bot that has access and tell it what to verify. Never put a credential in a brief.
 
 ## One worker or several
 

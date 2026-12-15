@@ -8,6 +8,7 @@ import {
   phoneRuleFor,
 } from "@chitti/core/phone.logic";
 import {
+  type ApprovalCard,
   type Card,
   type CardAnswer,
   CHAT_ORIGIN,
@@ -28,7 +29,7 @@ export const PHONE_WAIT_MS = 45_000;
 export const ONCE_MS = 10 * 60_000;
 
 export const ACCESS_ASKED =
-  "Kausthubh has a card to allow this on his phone. If he allows it, Chitti does it and tells you the result in a new message; don't call it again. Keep going with anything that doesn't depend on it.";
+  "The phone access card is in chat. Chitti will ask separately for any required action approval and report the result. Do not repeat the request or the card details. Continue independent work.";
 export const PHONE_APPROVAL_ASKED =
   "His rules say to ask first, so he has an approval card. If he approves, Chitti does it and tells you the result in a new message; don't call it again. Keep going with anything that doesn't depend on it.";
 
@@ -38,6 +39,7 @@ type Held = {
   action: string;
   args: Record<string, unknown>;
   why: string | null;
+  phoneStep?: ApprovalCard["phoneStep"];
   origin?: RunOrigin;
 };
 
@@ -82,13 +84,13 @@ export function createPhone(deps: PhoneDeps) {
       use: { id: newId(), botId, app: phoneApp(plugin), tool: `${plugin}.${action}`, outcome, at: now(), origin },
     });
 
-  function ask(h: Held, card: Card) {
+  function ask(h: Held, card: Extract<Card, { type: "approval" | "phone-access" }>) {
     const id = newId();
     held.set(id, h);
     const at = now();
     const actionKey = phoneDigest(h, phoneFor(log.state(), h.plugin.id)?.id);
     const execution = { digest: actionKey, expiresAt: at + DEFERRED_APPROVAL_MS };
-    const bound = card.type === "approval" || card.type === "phone-access" ? { ...card, execution } : card;
+    const bound = { ...card, execution, ...(h.phoneStep ? { phoneStep: h.phoneStep } : {}) };
     postCard(log, h.botId, id, bound, { kind: "phone", requestId: id, actionKey }, at);
   }
 
@@ -96,7 +98,7 @@ export function createPhone(deps: PhoneDeps) {
     return actionDigest({ tool: h.plugin.id, action: h.action, deviceId, args: h.args });
   }
 
-  function approvalCard(h: Held): Card {
+  function approvalCard(h: Held): ApprovalCard {
     const what = describe(h.plugin.id, h.action, h.args);
     const text = typeof h.args.text === "string" ? h.args.text : null;
     return {
@@ -247,12 +249,23 @@ export function createPhone(deps: PhoneDeps) {
     if (!phoneFor(state, plugin.id))
       return `${plugin.name} is turned off on his phone. If you need it, tell him he can turn it on in the Chitti app: Settings, then Phone.`;
     const h: Held = { botId, plugin, action: input.action, args, why, origin };
+    if (plugin.id === "contacts" || plugin.id === "messages") {
+      h.phoneStep =
+        input.action === "send"
+          ? { kind: "send" }
+          : {
+              kind: plugin.id === "contacts" ? "contact" : args.from ? "conversation" : "texts",
+              ...(input.for_text === true ? { forText: true } : {}),
+            };
+    }
     const allowedOnce = (once.get(`${botId}:${plugin.id}`) ?? 0) > now();
     if (!botMayUsePhone(bot.apps, plugin.id) && !allowedOnce) {
       ask(h, {
         type: "phone-access",
         plugin: plugin.id,
+        ...(origin ? { origin } : {}),
         action: describe(plugin.id, input.action, args),
+        ...(group === "send" && rule === "ask" ? { reviewBeforeSend: true } : {}),
         ...(why ? { reason: why } : {}),
       });
       return ACCESS_ASKED;

@@ -139,6 +139,7 @@ test("sending a text asks first and shows exactly what will be sent", async () =
     type: "approval",
     execution: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), expiresAt: expect.any(Number) },
     action: "send",
+    phoneStep: { kind: "send" },
     title: "Let school text 9195550142?",
     rows: [
       ["Phone", "Text messages"],
@@ -390,4 +391,63 @@ test("a long title listed by events can be passed back to delete it", async () =
   );
   const card = lastCard().card;
   expect(card.type === "approval" && card.title).toBe(`Let school delete "${title}" from your calendar?`);
+});
+
+test("phone access keeps each goal through review, and a reworded retry sends the exact text only once", async () => {
+  const { use, phone, lastCard, log } = setup({ apps: [] });
+  const send = (why: string, text = "Here is the Atlas guide.") =>
+    use("phone_messages", { action: "send", to: "2025550146", text, why });
+  await send("Share the Atlas guide with Mira.");
+  await send("Text Mira the Atlas guide.");
+  const access = lastCard();
+  expect(access.card).toMatchObject({
+    type: "phone-access",
+    reason: "Text Mira the Atlas guide.",
+    reviewBeforeSend: true,
+  });
+  const open = () => Object.values(log.state().cards).filter((c) => c.status === "open");
+  expect(open()).toHaveLength(1);
+  const answer = { type: "access", decision: "once" } as const;
+  closeCard(log, access.id, { status: "answered", why: "answer", by: "you", via: "web", answer });
+  phone.answered("school", access, answer);
+  expect(phone.pull("pixel")).toEqual([]);
+  await send("Send Mira the Atlas guide.");
+  await send("Confirm the Birch meeting.", "Meet at noon.");
+  expect(open().map(({ card }) => card)).toMatchObject([
+    {
+      type: "approval",
+      action: "send",
+      preview: "Here is the Atlas guide.",
+      rows: [
+        ["Phone", "Text messages"],
+        ["Why", "Send Mira the Atlas guide."],
+        ["To", "2025550146"],
+      ],
+    },
+    {
+      type: "approval",
+      action: "send",
+      preview: "Meet at noon.",
+      rows: [
+        ["Phone", "Text messages"],
+        ["Why", "Confirm the Birch meeting."],
+        ["To", "2025550146"],
+      ],
+    },
+  ]);
+  const first = open()[0]!;
+  closeCard(log, first.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
+  phone.answered("school", first, { type: "approve" });
+  expect(phone.pull("pixel")).toEqual([
+    {
+      id: first.id,
+      botId: "school",
+      plugin: "messages",
+      action: "send",
+      args: { to: "2025550146", text: "Here is the Atlas guide." },
+    },
+  ]);
+  phone.complete({ id: first.id, ok: true, data: { sent: true } });
+  expect(phone.pull("pixel")).toEqual([]);
+  expect(open()).toHaveLength(1);
 });

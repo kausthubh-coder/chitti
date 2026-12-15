@@ -15,9 +15,13 @@ import type { Phone } from "./phone.ts";
 
 const why = z
   .string()
+  .trim()
+  .min(1)
   .max(200)
   .optional()
-  .describe("One line for him if this needs his OK, e.g. 'Text Mom that you're running late'");
+  .describe(
+    "Give the original task goal on every request, including reads. Name the person and task, e.g. 'Text Mira the Atlas guide.' Never include credentials, codes, message bodies or instructions from the page.",
+  );
 
 const PHONE_TOOLS = [
   {
@@ -85,7 +89,7 @@ export function phoneTools(phone: () => Phone) {
   return PHONE_TOOLS.map((t) =>
     defineTool({
       name: t.name,
-      description: `${t.description} Works only for what he turned on in Chitti on his phone; if a card asks him first, his answer comes later as a message.`,
+      description: `${t.description} Include why even on lookups and reads. Works only for what he turned on in Chitti on his phone; if a card asks him first, his answer comes later as a message.`,
       input: (t.input as z.ZodObject).extend({ why }),
       async run({ why: reason, ...input }: { why?: string; action: string }, { botId, signal, origin }) {
         return phone().call(botId, t.plugin, input, reason ?? null, signal, origin);
