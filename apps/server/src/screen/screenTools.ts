@@ -2,6 +2,7 @@ import { APPS, browserResource, CHAT_ORIGIN, type RunOrigin } from "@chitti/core
 import { ruleForOrigin } from "@chitti/core/rules.logic";
 import type { Cards } from "../cards/cards.ts";
 import { actionDigest } from "../cards/execution.ts";
+import { closeCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Leases } from "../leases/leases.ts";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
@@ -9,6 +10,8 @@ import type { BrowserDiagnostics } from "./browserDiagnostics.ts";
 import { createBrowserRecovery } from "./browserRecovery.ts";
 
 export type ScreenTools = ReturnType<typeof createScreenTools>;
+
+type BlockedTab = { reason: string; targetId?: string; cardId: string; turnId?: string; answered: AbortController };
 
 export function createScreenTools(
   log: EventLog,
@@ -19,18 +22,28 @@ export function createScreenTools(
   diagnostics?: BrowserDiagnostics,
 ) {
   const recovery = createBrowserRecovery(log, report, diagnostics);
-  const blocked = new Map<string, { reason: string; targetId?: string; answered: AbortController }>();
+  const blocked = new Map<string, BlockedTab>();
   const checks = new Map<string, ReturnType<typeof recovery.check>>();
-  const reportBlocked = (botId: string, reason: string, targetId?: string) => {
+  const unsubscribe = log.subscribe((event) => {
+    if (event.type !== "turn.ended" && event.type !== "turn.stopped" && event.type !== "bot.deleted") return;
+    const stuck = blocked.get(event.botId);
+    if (!stuck || (event.type !== "bot.deleted" && stuck.turnId !== event.turnId)) return;
+    blocked.delete(event.botId);
+    if (event.type === "turn.ended") {
+      const card = log.state().cards[stuck.cardId];
+      if (card?.status === "open" && !card.heldBy)
+        closeCard(log, stuck.cardId, { status: "withdrawn", why: "turn-ended", by: "chitti", via: "chitti" });
+    } else {
+      stuck.answered.abort();
+    }
+  });
+  const reportBlocked = (botId: string, reason: string, targetId?: string, turnId?: string) => {
     if (blocked.has(botId)) return;
     const answered = new AbortController();
-    blocked.set(botId, { reason, targetId, answered });
+    const cardId = crypto.randomUUID();
+    blocked.set(botId, { reason, targetId, cardId, turnId, answered });
     void cards
-      .ask(
-        botId,
-        { type: "blocked", reason, screen: "tab", target: null },
-        AbortSignal.any([cards.approvalSignal(botId), answered.signal]),
-      )
+      .ask(botId, { type: "blocked", reason, screen: "tab", target: null }, answered.signal, null, cardId)
       .finally(() => {
         if (blocked.get(botId)?.answered === answered) blocked.delete(botId);
       });
@@ -40,7 +53,7 @@ export function createScreenTools(
     botId: string,
     chrome: ChittiChrome,
     permit: ReturnType<Leases["holdScreen"]>,
-    stuck: { reason: string; targetId?: string; answered: AbortController },
+    stuck: BlockedTab,
   ) {
     if (!(await recovery.responds(botId, chrome, permit.signal, stuck.targetId)))
       return { status: "blocked" as const, reason: stuck.reason };
@@ -55,7 +68,8 @@ export function createScreenTools(
     permit: ReturnType<Leases["holdScreen"]>,
     targetId?: string,
   ) {
-    const key = `${botId}:${targetId ?? ""}`;
+    const turnId = log.state().bots[botId]?.turn?.id;
+    const key = `${botId}:${turnId ?? ""}:${targetId ?? ""}`;
     const pending = checks.get(key);
     if (pending) return pending;
     const stuck = blocked.get(botId);
@@ -63,7 +77,8 @@ export function createScreenTools(
       stuck
         ? recheck(botId, chrome, permit, stuck)
         : recovery.check(botId, chrome, permit.signal, permit.check, targetId).then((health) => {
-            if (health.status === "blocked") reportBlocked(botId, health.reason!, health.targetId);
+            if (health.status === "blocked" && log.state().bots[botId]?.turn?.id === turnId)
+              reportBlocked(botId, health.reason!, health.targetId, turnId);
             return health;
           })
     ).finally(() => checks.delete(key));
@@ -138,7 +153,12 @@ export function createScreenTools(
       }
     },
     close() {
-      for (const botId of blocked.keys()) cards.stopApprovals(botId);
+      unsubscribe();
+      for (const [botId, stuck] of blocked) {
+        cards.stopApprovals(botId);
+        stuck.answered.abort();
+      }
+      blocked.clear();
       recovery.close();
     },
   };

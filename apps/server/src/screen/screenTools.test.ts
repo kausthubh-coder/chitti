@@ -449,6 +449,40 @@ test("a frozen tab with a pending POST keeps its page and asks for Take over", a
   }
 }, 10_000);
 
+test("a completed turn withdraws the frozen tab's Take over card", async () => {
+  const f = fixture();
+  try {
+    f.log.append({ type: "turn.started", botId: "school", turnId: "first", harness: "codex" });
+    expect((await f.guard()).ok).toBe(true);
+    f.navigate("GET");
+    f.navigate("POST");
+    f.freeze();
+    const { error } = (await (await f.guard()).json()) as { error: string };
+    expect(error).toContain("form submission in progress");
+    const card = f.card()!;
+    expect(f.log.state().cards[card.id]).toMatchObject({ status: "open", card: { type: "blocked" } });
+
+    f.log.append({ type: "turn.ended", botId: "school", turnId: "first", status: "completed" });
+    expect(f.log.state().bots.school?.turn).toBeNull();
+    expect(f.log.state().cards[card.id]).toMatchObject({
+      status: "withdrawn",
+      close: { status: "withdrawn", why: "turn-ended", by: "chitti", via: "chitti" },
+    });
+
+    f.unfreeze();
+    f.log.append({ type: "turn.started", botId: "school", turnId: "next", harness: "codex" });
+    expect(await (await f.guard()).json()).toEqual({ ok: true });
+    expect(
+      f.log
+        .state()
+        .bots.school?.items.filter((item) => item.kind === "card")
+        .map((item) => item.id),
+    ).toEqual([card.id]);
+  } finally {
+    f.close();
+  }
+}, 10_000);
+
 test("a tab showing Chrome's error page answers, so the browser is not called frozen", async () => {
   const f = fixture();
   try {
