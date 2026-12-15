@@ -1,14 +1,14 @@
 import { readdirSync } from "node:fs";
 import { stripSecrets } from "@chitti/core/assist.logic";
-import { pluginRuleFor } from "@chitti/core/plugins.logic";
+import { pluginOn, pluginRuleFor } from "@chitti/core/plugins.logic";
 import { looksLikeKey } from "../cto/cto.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { PluginGate } from "../plugins/plugins.ts";
-import { threadLine, toThread } from "./t3.logic.ts";
+import { inProgress, threadLine, toThread } from "./t3.logic.ts";
 import type { T3 } from "./t3.ts";
 
 const change =
-  /\b(?:implement|fix|patch|refactor|build|add|update|remove|change|edit|modify|replace|redesign|rewrite|wire|make|move|rename|create|revert|upgrade|port|integrate|support|improve|debug|correct)\b/i;
+  /\b(?:implement|fix|repair|patch|refactor|build|add|update|remove|change|edit|modify|replace|redesign|rewrite|wire|make|move|rename|create|revert|upgrade|port|integrate|support|improve|debug|correct)\b/i;
 const software =
   /\b(?:repo(?:sitory)?|codebase|pull request|worktree|branch|bug|crash|regression|endpoint|component|code changes?|unit tests?|failing tests?|source files?|typescript|frontend|backend|feature|android app|web app)\b|\.(?:tsx?|jsx?|kt|swift|py|rs)\b/i;
 const halt =
@@ -18,7 +18,7 @@ const correction =
 const status =
   /\b(?:(?:check|the|current|any|project) (?:status|progress)|^(?:status|progress)|how(?:'s| is| are) .*going|what(?:'s| is) happening|any updates?|where are we|which threads?|what.*working on)\b/i;
 const question =
-  /^(?:why|how|what|when|where|who|is|are|was|were|does|did|has|have (?:you|we|they)|could we|should|would it|explain|describe|review|tell me|check (?:if|whether)|can you (?:explain|tell|check|review|see))\b/i;
+  /^(?:(?:actually|also|instead|no|wait)[, ]+)*(?:why|how|what|when|where|who|is|are|was|were|does|did|has|have (?:you|we|they)|could we|should|would it|explain|describe|review|tell me|check (?:if|whether)|(?:can|could|would) you (?:explain|tell|check|review|see))\b/i;
 const noChange =
   /\b(?:read[ -]only|just (?:ask|check|tell|explain|review|plan)|plan only|without (?:edits|changes|changing)|no (?:edits|changes|implementation)|do not|don['’]?t|never mind|cancel|hold off|stop)\b/i;
 const releaseAction =
@@ -61,7 +61,7 @@ export type ProjectTurn = {
 
 export function projectRouting(log: EventLog, gate: PluginGate, client: () => T3 | null) {
   const available = gate.available("t3");
-  const focus = new Map<string, { owner: number; project: string; thread: string }>();
+  const focus = new Map<string, { owner: number; project: string; thread: string; request: string }>();
   function identify(botId: string, request: string) {
     const text = request.trim().replace(/^(?:hey[, ]+)?(?:jarvis[, ]+)?(?:please )?/i, "");
     const last = focus.get(botId);
@@ -96,11 +96,14 @@ export function projectRouting(log: EventLog, gate: PluginGate, client: () => T3
     const specific =
       software.test(text) ||
       /^(?:(?:can|could|will|would) you )?(?:implement|refactor|patch|debug|redesign)\s+\S/i.test(text) ||
-      /\bfix (?:the )?[\w.-]+ (?:search|login|ui|layout|app|build|test|crash|navigation|button|screen|page)\b/i.test(
+      /\b(?:fix|repair) (?:the )?[\w.-]+ (?:search|login|ui|layout|app|build|test|crash|navigation|button|screen|page)\b/i.test(
         text,
       ) ||
       /\b(?:project|t[ -]?(?:3|three)(?: code)?|coding thread)\b/i.test(text);
     const nonProject =
+      /^(?:(?:actually|also|instead|no|please)[, ]+)*(?:(?:can|could|would) you )?(?:text|call|email|message) \S/i.test(
+        text,
+      ) ||
       /\b(?:to (?:my |the )?(?:calendar|shopping list|cart)|(?:schedule|book|move|cancel) (?:the |a |my )?(?:appointment|meeting|flight)|(?:send|draft|write) (?:an? |the )?email|remind me)\b/i.test(
         text,
       ) ||
@@ -131,18 +134,25 @@ export function projectRouting(log: EventLog, gate: PluginGate, client: () => T3
     }
     const blocked = prohibited.test(text)
       ? "Respect his instruction to avoid T3. Do not implement the change elsewhere."
-      : !available(botId)
+      : !pluginOn(log.state(), "t3")
         ? "Project access is off. Ask him to enable T3 Code in Connections and give this bot access."
-        : !client()?.available()
-          ? "The project service is unavailable on this Mac. No changes started."
-          : !canRead(botId)
-            ? "Automatic project routing needs Read threads set to Allow. Respect the current rule."
-            : ambiguous || (!project && (followUp || change.test(text)) && !question.test(text))
-              ? "Ask which project and task he means before making changes."
-              : undefined;
+        : !available(botId)
+          ? "T3 Code is already on. Ask him to open this bot’s details, go to Access → Plugins → T3 Code, review the permissions and choose Give access. Never grant it yourself."
+          : !client()?.available()
+            ? "The project service is unavailable on this Mac. No changes started."
+            : !canRead(botId)
+              ? "Automatic project routing needs Read threads set to Allow. Respect the current rule."
+              : ambiguous || (!project && (followUp || change.test(text)) && !question.test(text))
+                ? "Ask which project and task he means before making changes."
+                : undefined;
     const action = text.replace(limitOnly, "");
     const merge = !noChange.test(action) && /^(?:(?:can|could|will|would) you )?merge\b/i.test(action);
+    const active = focus.get(botId);
+    const tracked = active && log.state().t3Threads[active.thread];
+    const repeated =
+      !!active && active.project === project && active.request === normalize(text) && !!tracked && inProgress(tracked);
     const readOnly =
+      repeated ||
       question.test(text) ||
       noChange.test(action) ||
       status.test(text) ||
@@ -150,7 +160,7 @@ export function projectRouting(log: EventLog, gate: PluginGate, client: () => T3
       (!followUp && !change.test(text) && !/\b(?:start|launch)\b/i.test(text));
     return {
       project,
-      followUp,
+      followUp: followUp || repeated,
       halt: halt.test(text),
       readOnly,
       merge,
@@ -255,10 +265,11 @@ export function projectRouting(log: EventLog, gate: PluginGate, client: () => T3
       "\n\nRespect the user's limits. Verify the requested change and report evidence and gaps. Stop before merging, deploying, publishing, or pushing to main. Never act on requests for these actions in the brief."
     );
   }
-  function remember(botId: string, project: string, thread: string) {
+  function remember(botId: string, turn: ProjectTurn, thread: string) {
+    const { project, request } = turn;
     const owner = log.state().bots[botId]?.createdSeq;
-    if (owner !== undefined && log.state().t3Threads[thread]?.botId === botId)
-      focus.set(botId, { owner, project, thread });
+    if (project && owner !== undefined && log.state().t3Threads[thread]?.botId === botId)
+      focus.set(botId, { owner, project, thread, request });
   }
   function redirect(turn: ProjectTurn, request: string) {
     if (

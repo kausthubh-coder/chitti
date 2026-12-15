@@ -2,6 +2,7 @@ import { expect, onTestFinished, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { modelOptions } from "@chitti/core/modelSettings.logic";
 import { Command, type ModelSettings } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { FakeVoice } from "../calls/fakeVoice.ts";
@@ -451,4 +452,66 @@ test("stop on an existing project sends only a stop request to the checked threa
   expect(replies[1]).toContain("Sent to task1");
   expect(f.operations()).toContain("Stop the current task now.");
   expect(f.operations()).not.toContain("sidebar");
+});
+
+test("the owner sees the Jarvis grant path when the global plugin is already enabled", async () => {
+  const f = fixture();
+  f.command({ type: "plugin.set", plugin: "t3", on: true });
+  const state = f.app.log.state();
+  expect(modelOptions(state, state.bots.jarvis!.bot).projectNote).toContain("Plugins → T3 Code");
+  const runs = spyOn(f.claude, "run");
+  f.chat("Fix Atlas search");
+  await f.idle();
+  expect(runs.mock.calls[0]![0].text).toContain("choose Give access");
+  expect(f.app.log.state().bots.jarvis!.bot.apps).toEqual([]);
+  expect(f.operations()).toBe("");
+});
+
+test("repeating a chat request in voice checks the active task even when its generated title differs", async () => {
+  const f = fixture();
+  f.enable();
+  const replies: string[] = [];
+  const task = { project: "atlas", worktree: "main", task: "Repair the search results page" };
+  spyOn(f.claude, "run").mockImplementation(async () => {
+    if (replies.length) {
+      await f.tool("t3_thread", { thread: "task1" });
+      replies.push(await f.tool("t3_send", { thread: "task1", message: "Repair the search results page" }));
+    }
+    replies.push(await f.tool("t3_start", task));
+    return { status: "completed", session: "chat", error: null };
+  });
+  f.chat("Repair the Atlas search bug");
+  await f.idle();
+  await f.app.call(botId, "offer");
+  f.voice.emit("fake-thread-1", { type: "said", role: "you", text: "Please repair the Atlas search bug." });
+  await f.idle();
+  expect(f.operations().match(/^start /gm)).toHaveLength(1);
+  expect(f.operations()).not.toContain("send ");
+  expect(replies.slice(1)).toEqual([expect.stringContaining("read-only"), expect.stringContaining("read-only")]);
+});
+
+test("a follow-up question stays read-only and an unrelated text request leaves the project", async () => {
+  const f = fixture();
+  f.enable();
+  const results: string[] = [];
+  spyOn(f.claude, "run").mockImplementation(async (req) => {
+    if (!req.projectOnly) results.push("ordinary");
+    else if (!results.length)
+      results.push(await f.tool("t3_start", { project: "atlas", worktree: "main", task: "Fix the Atlas bug" }));
+    else {
+      await f.tool("t3_thread", { thread: "task1" });
+      results.push(await f.tool("t3_send", { thread: "task1", message: "Fix the bug again" }));
+    }
+    return { status: "completed", session: "chat", error: null };
+  });
+  for (const request of ["Fix the Atlas bug", "Actually, why did that break?", "Also text Morgan about dinner"]) {
+    f.chat(request);
+    await f.idle();
+  }
+  expect(results).toEqual([
+    expect.stringContaining("Started thread"),
+    expect.stringContaining("read-only"),
+    "ordinary",
+  ]);
+  expect(f.operations()).not.toContain("send ");
 });

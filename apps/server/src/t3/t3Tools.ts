@@ -140,7 +140,7 @@ export function t3Tools(deps: {
         input = { ...input, task: deps.projects.claim(botId, turn, input.project, input.task) };
       }
       const id = await client().start(botId, input);
-      if (turn) deps.projects?.remember(botId, input.project, id);
+      if (turn) deps.projects?.remember(botId, turn, id);
       gate.used("t3", botId, "t3_start");
       return `Started thread ${id} in ${input.project}. You'll get a [T3] message when it finishes, needs him, or opens a PR.`;
     },
@@ -174,7 +174,7 @@ export function t3Tools(deps: {
         message = deps.projects.claim(botId, turn, project, message, id);
       }
       const queued = await client().send(botId, id, message, project);
-      if (turn && project) deps.projects?.remember(botId, project, id);
+      if (turn) deps.projects?.remember(botId, turn, id);
       gate.used("t3", botId, "t3_send");
       if (queued) return `Queued on ${id} for the next turn. The current turn was not interrupted.`;
       return `Sent to ${id}. You'll get a [T3] message when it finishes its turn.`;
