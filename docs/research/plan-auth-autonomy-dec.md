@@ -14,6 +14,8 @@ Recommendation, in build order:
 
 Sign-ins stay where they are: in one bot's Chrome (a `research` bot already exists). He signs in once per site from his phone through a new "Sign in here" button that opens that site in the bot's Chrome with Take over. Other agents borrow the session by asking that bot for work, never by getting cookies or a debugging port.
 
+Added the same day, after he asked for account creation and sign-in to "be seamless", with better cards, and for bots to run them on their own. See "Accounts: create, sign in, and the cards". In short: he says "go through Wellfound" and the bot signs in or creates the account by itself. He sees one card per site only when a step really needs him: approving a new account, or a captcha, SMS code or Duo. Each card shows the whole sign-in so far, not just the current step.
+
 ## What Chitti does today
 
 ### Chrome and sessions
@@ -104,6 +106,69 @@ Only by asking the bot that holds it. Never hand out cookies, a profile copy or 
 
 One gap to close later: every bot Chrome listens on a localhost debugging port with `--remote-allow-origins=*` (`chittiChrome.ts:92-93`), and the port is written to `DevToolsActivePort` in the profile. Any process on the Mac running as `dabot`, including any T3 thread, can attach and read every cookie. Chrome's `--remote-debugging-pipe` would close it, but Chitti's adoption-after-restart depends on the port, and the ChatGPT extension's own channel is separate. Treat this as a hardening step after the job work, sized medium, and say so in the outreach repo's AGENTS.md meanwhile ("never attach to Chitti's Chrome").
 
+## Accounts: create, sign in, and the cards
+
+He wants to tell a bot the work ("go through Wellfound and save the startups that sponsor visas") and have it deal with the account on its own. If he has an account, it signs in. If he doesn't, it makes one. It shows him clear cards only when it needs him.
+
+### What happens today, step by step
+
+- **Existing account, saved password.** Works without him: `sign_in` types the 1Password login (`apps/server/src/logins/loginTools.ts:275`).
+- **Authenticator code.** Works without him: Chitti reads the 1Password one-time code.
+- **Emailed code.** The build brief says Chitti reads it through Executor's Gmail. The code doesn't: `sign_in` finds a code field and shows him a `login-code` card to type the code (`loginTools.ts:347`, `:380`, `packages/core/src/protocol.ts:254`). LinkedIn's sign-in PIN and most "check your email" sites stop here.
+- **Magic link.** No handling. The bot gets stuck or calls `need_you`.
+- **"Continue with Google".** It counts as an OAuth button, so `sign_in` shows a blocked card and he has to take over (`loginTools.ts:321-334`). The `research` and `potibo---cto` Chromes already hold a Google session, so most of the time this is just clicking his account on Google's chooser page.
+- **Captcha, SMS, Duo, Google prompt.** He has to do these. Each is its own card.
+- **New account.** No flow at all. There is no tool, no card and no password generator. The new-login card saves a login he types himself (`protocol.ts:285-297`), but nothing helps a bot sign up.
+- **Cards.** One sign-in can raise up to four separate cards in turn: permission, login, code, then blocked or "Approve on your phone". Each card shows only its own step, and each closes after 25 minutes. He can't see which account a bot is using, what Chitti already did, or what happens after he answers.
+
+### Make signing in to an existing account hands-free
+
+1. **Read emailed codes and magic links.** When `sign_in` lands on a code page that says the code went to email, Chitti watches the bot's Gmail account through Executor for up to 5 minutes. It only accepts a message sent after the request, from the site's own domain (the same Public Suffix List rule `sign_in` uses for hosts). It types the code itself, or opens the link in the same tab, and the bot gets only "typed" or "failed". The model never sees the email. If nothing arrives, he gets the code card as today. Size: medium. The Gmail watch in `apps/server/src/signals/gmail.ts` and the Executor account tools already exist.
+2. **"Continue with Google" for a known account.** Add a per-site setting, "Sign in with Google as <account>". When the bot reaches `accounts.google.com` from that site, Chitti clicks the matching account on Google's chooser. A first-time consent screen ("Wellfound wants to see your email") becomes an approval card the first time, and later sign-ins skip it. Microsoft gets the same treatment. Size: medium. Google changes its chooser page, so this needs a fallback to Take over.
+3. **One record per site account.** For each bot, Chitti keeps site, account (email or username), sign-in method (password, Google, passkey or emailed code), the 1Password item ID, and when it last worked. The Passwords page shows these records. The bot reads them, so it never has to guess which account to use. This extends the "signed in to" list Chitti already builds from cookies. Size: small.
+4. **Sign in before the long job starts.** At the start of a job, the bot checks each site the job needs (from step 3 and the cookie list) and signs in to every one before item 1. Anything that needs him then comes as one card up front ("Before I start: LinkedIn wants a captcha, X wants an SMS code"), not at 2 a.m. halfway through. Size: small once jobs exist.
+
+### Create accounts
+
+A new tool, `create_account(site)`, that a bot calls when step 3 has no account for the site and the site's sign-in page offers sign-up.
+
+1. If the site offers "Sign up with Google", the bot uses it. There's no new password, and the consent card covers it.
+2. Otherwise the bot fills the sign-up form from what Chitti knows about him: name, email, school, location and links, from the Everyone memory. Chitti generates the password with 1Password (`op item create --generate-password`). It saves the item tagged `chitti` before submitting, so a crash can't lose it, and types the password itself, as `sign_in` does.
+3. Creating an account is a submission, so it always waits for an approval card first. The card shows: site, the email it will use, the fields it filled (but not the password), whether it's Google sign-up or a new password, and the site's terms link. He taps Create or Not now.
+4. Chitti then reads the email verification code or link on its own, as in step 1 above.
+5. Onboarding questions ("What roles are you looking for?", "Open to relocation?") come from memory. The bot asks him only about fields memory doesn't cover, in one question card with all of them, not one card per field.
+6. When it's done, Chitti writes the site account record and posts one quiet line in chat: "Made a Wellfound account as <email>, saved to 1Password."
+
+Rules that stay. Bots never accept a paid plan, a trial that needs a card, or a recruiter-visible "open to work" switch without a separate approval. A site where he already has an account (Chitti finds the email in the site account records or the sign-in page says the account exists) gets a sign-in, never a second account. Size: medium to large, mostly the form filling and the card.
+
+One decision for him: which email new accounts use. The recommendation is his personal Gmail, because outreach replies and recruiter messages should reach him, and Chitti already reads that inbox through Executor.
+
+### Better cards
+
+Replace the separate permission, login, code, phone and blocked cards for one sign-in with **one sign-in card that updates in place**:
+
+- At the top: the site's icon and name, the account (email or username), and the goal from `reason` ("to check 200 Wellfound listings").
+- A short step list, filled in as it goes: "Password typed", "Code read from Gmail", then the one step that needs him now, highlighted ("Solve the captcha", with the live screen and Take over; or "Type the SMS code sent to •••-4282", with the field inline).
+- After he acts: "Back to research. Signing in…", then the card collapses to a one-line note "Signed in to Wellfound as <email>".
+- On the phone, the push says the site and the one thing needed ("Wellfound needs a captcha"). Opening it lands on the card with the screen already open.
+
+A job gets a **progress card** that stays in chat while it runs: "Checked 84 of 200, 12 sponsor visas, 2 couldn't load". It has a small table of the latest matches (the `show_card` blocks already support tables), Pause and Stop buttons, and, when parked, the reason and the button that fixes it. When the job ends, the card turns into the result: the table of matches with links and a link to the full results.
+
+These reuse the card ledger from `audit-state-cards-push-browser-dec.md` §3.1: one card ID for the whole sign-in or job, updated by events, closed once. The audit counted four of the last 80 PRs as fixes for stale or duplicate cards, so fewer cards per sign-in also means fewer of those bugs. Size: medium for the sign-in card, medium for the job card, both on web and Android.
+
+### Running on its own
+
+Together with jobs, this means:
+
+| Situation | Needs him? |
+| --- | --- |
+| Saved password, authenticator code, passkey | No |
+| Emailed code or magic link | No (after step 1) |
+| Google or Microsoft sign-in to an approved account | No (after step 2; first consent once) |
+| New account | One approval card, then nothing |
+| Captcha, SMS code, Duo, security key | Yes: one card, the job parks until he's done |
+| Paid plan, application, message to a person | Yes: approval card, as today |
+
 ## Autonomy: options
 
 ### A. Jobs in Chitti's event log (recommended)
@@ -180,16 +245,22 @@ From my knowledge, not rechecked on the web this session. `docs/research/researc
 
 | Step | What | Size | Depends on |
 | --- | --- | --- | --- |
-| 1 | "Sign in to a site" button per bot on the Passwords page, opening Take over on that site (web and Android) | small | none |
-| 2 | He signs in to Wellfound, LinkedIn and X in the `research` bot's Chrome; save the logins to 1Password when the site allows | his time, 15 minutes | 1 |
-| 3 | Session-expiry notice from `siteSessions` for watched sites | small | none |
-| 4 | Thread `ask_bot` on `/mcp/t3` with a per-bot "take requests from threads" rule | small | none |
-| 5 | `read_page` worker tool with per-site pace and daily cap | small to medium | none |
-| 6 | Jobs: events, batches, parking on cards and limits, `results.jsonl`, result card, TLA+ model of park and resume | large | 5 |
-| 7 | Thread job tools `start_job`, `job_status`, `job_results` | medium | 4, 6 |
-| 8 | Close the localhost debugging port exposure (`--remote-debugging-pipe` or a per-launch origin allowlist) | medium | none |
+| 1 | Site account records (site, account, method, 1Password item, last worked), shown on the Passwords page | small | none |
+| 2 | "Sign in to a site" button per bot on the Passwords page, opening Take over on that site (web and Android) | small | none |
+| 3 | He signs in to Wellfound, LinkedIn and X in the `research` bot's Chrome; save the logins to 1Password when the site allows | his time, 15 minutes | 2 |
+| 4 | Emailed codes and magic links read from Gmail by Chitti, not by the model | medium | none |
+| 5 | "Continue with Google" for an approved account, with a consent card the first time | medium | 1 |
+| 6 | One sign-in card that updates in place, web and Android, on the card ledger | medium | none |
+| 7 | Session-expiry notice from `siteSessions` for watched sites | small | 1 |
+| 8 | Thread `ask_bot` on `/mcp/t3` with a per-bot "take requests from threads" rule | small | none |
+| 9 | `read_page` worker tool with per-site pace and daily cap | small to medium | none |
+| 10 | Jobs: events, batches, sign in to every site up front, parking on cards and limits, `results.jsonl`, TLA+ model of park and resume | large | 9 |
+| 11 | Job progress and result card, web and Android | medium | 6, 10 |
+| 12 | `create_account`: Google sign-up first, else generated 1Password password, approval card, email verification, onboarding from memory | medium to large | 1, 4, 5, 6 |
+| 13 | Thread job tools `start_job`, `job_status`, `job_results` | medium | 8, 10 |
+| 14 | Close the localhost debugging port exposure (`--remote-debugging-pipe` or a per-launch origin allowlist) | medium | none |
 
-Steps 1 to 5 give the outreach threads short signed-in lookups within a few days. Steps 6 and 7 are the 200-listing job.
+Steps 1 to 9 make sign-ins mostly hands-free and give the outreach threads short signed-in lookups. Steps 10, 11 and 13 are the 200-listing job. Step 12 comes after the sign-in pieces it reuses. Before step 12 he signs up to new sites himself through step 2.
 
 ## Proving each step
 
@@ -198,6 +269,9 @@ Steps 1 to 5 give the outreach threads short signed-in lookups within a few days
 - Step 7: from a T3 thread in a throwaway T3 (`CHITTI_T3_BASE_DIR`), start a job, receive the finished message, page through `job_results`.
 
 ## What I couldn't check
+
+- Which Google account the `research` and `potibo---cto` Chromes are signed in to. I only read cookie names, not values.
+- How Wellfound, LinkedIn and X send sign-in codes today (email, SMS or app), which decides how much step 4 covers.
 
 - Whether Wellfound, LinkedIn and X accept a sign-in from Chitti's Chrome with `AutomationControlled` turned off, and how often they challenge it. That needs a real sign-in, which this task ruled out.
 - Which of these sites are in the 1Password `agent` vault. I didn't read the vault.
