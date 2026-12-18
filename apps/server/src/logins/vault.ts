@@ -19,6 +19,21 @@ export type LoginItem = {
 export type LoginEntry = Pick<NewLogin, "username" | "password" | "authenticator">;
 type Typed = { username: string; password: string } | { code: string };
 
+export class SignInFailure extends Error {
+  constructor(readonly reason: "vault" | "password" | "field" | "form" | "button") {
+    super(
+      {
+        vault: "The vault could not read the saved login. Check vault access before trying again.",
+        password: "This saved login has no password. Check the saved login in Passwords.",
+        field: "The sign-in field disappeared. Inspect the page before continuing.",
+        form: "The form changed or its destination was unsafe. Use Take over.",
+        button:
+          "The fields were filled but Chitti could not confirm a single enabled sign-in button. Check the page without filling it again.",
+      }[reason],
+    );
+  }
+}
+
 export interface Vault {
   list(fresh?: boolean): Promise<LoginItem[]>;
   typeSaved(cdp: Cdp, host: string, id: string, destination?: string | null): Promise<void>;
@@ -64,7 +79,14 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
     if (!value) throw new Error("The vault is unavailable.");
     return value;
   };
-  const op = async (args: string[], input?: string) => command("op", args, await token(), input);
+  const op = async (args: string[], input?: string) => {
+    const key = await token();
+    try {
+      return await command("op", args, key, input);
+    } catch {
+      throw new SignInFailure("vault");
+    }
+  };
   let cache: { at: number; items: LoginItem[] } | null = null;
   let listing: Promise<LoginItem[]> | null = null;
   let saving = Promise.resolve();
@@ -143,7 +165,7 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
       };
       const username = item.fields?.find((f) => f.purpose === "USERNAME")?.value ?? "";
       const password = item.fields?.find((f) => f.purpose === "PASSWORD")?.value;
-      if (!password) throw new Error("This saved login has no password.");
+      if (!password) throw new SignInFailure("password");
       await typeCredentials(cdp, host, { username, password }, destination);
     },
     async typeOtp(cdp, host, id, destination) {
@@ -171,9 +193,9 @@ export async function typeCredentials(cdp: Cdp, host: string, secret: Typed, des
       return (${signInField.toString()})(${JSON.stringify(kind)});
     })()`,
   });
-  if (!result.objectId) throw new Error("No supported sign-in field here. Use Take over.");
+  if (!result.objectId) throw new SignInFailure("field");
   try {
-    const filled = await cdp.send<{ result: { value?: boolean }; exceptionDetails?: unknown }>(
+    const filled = await cdp.send<{ result: { value?: boolean | "button" }; exceptionDetails?: unknown }>(
       "Runtime.callFunctionOn",
       {
         objectId: result.objectId,
@@ -184,26 +206,38 @@ export async function typeCredentials(cdp: Cdp, host: string, secret: Typed, des
         if (expected !== null && destination(this) !== expected) return false;
         const form = this.form;
         const safe = value => { const u = new URL(value, location.href); return u.hostname === host && (u.protocol === 'https:' || (['localhost','127.0.0.1','[::1]'].includes(host) || host.endsWith('.localhost'))); };
-        if (form && (form.method.toLowerCase() !== "post" || !safe(form.action) || [...form.querySelectorAll('[formaction]')].some(e => !safe(e.formAction)))) return false;
+        const safeForm = () => !form || (form.method.toLowerCase() === "post" && safe(form.action) && [...form.elements].every(e =>
+          (!e.hasAttribute('formaction') || safe(e.formAction)) && (!e.hasAttribute('formmethod') || e.formMethod.toLowerCase() === "post")));
+        if (!safeForm()) return false;
         const set = (el, value) => { if (!el || !value) return; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
         if ('code' in values) set(this, values.code);
         else {
           const inputs = [...(form ?? document).querySelectorAll('input')].filter(e => e.getClientRects().length && !e.disabled && !e.readOnly);
           const pass = inputs.find(e => e.type === 'password');
-          const user = inputs.find(e => e.type === 'email' || /user|loginfmt|j_username/i.test(e.name + ' ' + e.id)) ?? (pass ? inputs.slice(0, inputs.indexOf(pass)).reverse().find(e => e.type === 'text') : null);
+          const user = inputs.find(e => e.type === 'email' || e.autocomplete === 'username' || /user|loginfmt|j_username/i.test(e.name + ' ' + e.id)) ?? (pass ? inputs.slice(0, inputs.indexOf(pass)).reverse().find(e => e.type === 'text') : null);
           set(user, values.username); set(pass, values.password);
         }
-        if (location.hostname !== host || !this.isConnected || (expected !== null && destination(this) !== expected)) return false;
-        if (form) { const button = [...form.querySelectorAll('button,input[type="submit"]')].find(e => e.type === 'submit' && e.getClientRects().length && !e.disabled); form.requestSubmit(button ?? undefined); }
-        else [...document.querySelectorAll('button')].find(e => e.getClientRects().length && !e.disabled && /^(next|continue|sign in|log in|verify|submit)$/i.test(e.textContent.trim()))?.click();
+        const valid = () => location.hostname === host && this.isConnected && this.form === form && safeForm() && (expected === null || destination(this) === expected);
+        if(!valid()) return false;
+        const enabled = e => e.getClientRects().length && !e.matches(':disabled,[aria-disabled=true]') && !e.closest('[inert]');
+        if (form) {
+          const buttons = [...form.elements].filter(e => e.type === 'submit');
+          const button = buttons.find(e=>e.getClientRects().length);
+          if (buttons.length && (!button || !enabled(button))) return 'button';
+          form.requestSubmit(button);
+        } else {
+          const buttons = [...document.querySelectorAll('button,[role=button]')].filter(e => !e.form && !e.closest('form') && enabled(e) && /^(next|continue|sign in|log in|verify|submit)$/i.test(e.textContent.trim()));
+          if (buttons.length !== 1) return 'button';
+          buttons[0].click();
+        }
         return true;
       }`,
         arguments: [{ value: host }, { value: secret }, { value: destination ?? null }],
         returnByValue: true,
       },
     );
-    if (!filled.result.value || filled.exceptionDetails)
-      throw new Error("The form is not safe to fill. Use Take over.");
+    if (filled.result.value === "button") throw new SignInFailure("button");
+    if (filled.result.value !== true || filled.exceptionDetails) throw new SignInFailure("form");
   } finally {
     await cdp.send("Runtime.releaseObject", { objectId: result.objectId }).catch(() => {});
   }

@@ -63,6 +63,12 @@ const fixture = Bun.serve({
       return html("<h1>Approve sign in request</h1><p>Open your authenticator app and enter the number shown: 42</p>");
     if (url.pathname === "/done") return html("<h1>Signed in successfully</h1>");
     if (url.pathname === "/frame") return html(`<iframe src="http://127.0.0.1:${fixture.port}/"></iframe>`);
+    if (url.pathname === "/username")
+      return html(
+        `<input autocomplete="username"><button disabled onclick="if(document.querySelector('input').value)location.href='/password'">Next</button><script>document.querySelector("input").oninput=()=>document.querySelector("button").disabled=false</script>`,
+      );
+    if (url.pathname === "/password")
+      return html('<form method="post" action="/done"><input type="password"><button disabled>Log in</button></form>');
     if (url.pathname === "/unsafe")
       return html(
         '<form method="post" action="https://example.com"><input name="username" type="email"><input name="password" type="password"><button>Sign in</button></form>',
@@ -265,6 +271,23 @@ try {
   console.log("school sign_in (phone) returned:", phoneResult);
   check(phoneResult.includes("approved"), "phone card cleared itself when the page moved on");
 
+  const extra = await chrome.open(`${site}/username`);
+  await Bun.sleep(300);
+  const ambiguous = await signIn("school");
+  check(ambiguous.includes("Several tabs"), "multiple sign-in tabs require a specific destination");
+  await chrome.close(extra);
+  await navigate("/username");
+  const step = await signIn("school");
+  check(step.includes("password step is ready"), "a form-free username step advances to the password screen");
+  const disabled = await signIn("school");
+  check(
+    JSON.parse(disabled).result.content[0].text.startsWith("failed:") && disabled.includes("button"),
+    "a disabled submit button stays disabled and the bot hears that it did not submit",
+  );
+  check(
+    (await chrome.pages()).some((t) => t.url === `${site}/password`),
+    "the password form was not submitted",
+  );
   await navigate("/unsafe");
   const unsafe = await chrome.connect((await chrome.pages()).find((p) => p.url.startsWith(site))!);
   const refused = await typeCredentials(unsafe, host, { username, password }).then(

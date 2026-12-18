@@ -40,7 +40,10 @@ export function signInField(kind: "login" | "code"): HTMLInputElement | null {
         )
       : (inputs.find((input) => input.type === "password") ??
         inputs.find(
-          (input) => input.type === "email" || /user|loginfmt|j_username/i.test(`${input.name} ${input.id}`),
+          (input) =>
+            input.type === "email" ||
+            input.autocomplete === "username" ||
+            /user|loginfmt|j_username/i.test(`${input.name} ${input.id}`),
         ));
   return field ?? null;
 }
@@ -49,13 +52,16 @@ export function signInDestination(field: HTMLInputElement | null): string | null
   if (!field) return null;
   const form = field.form;
   const submit = form
-    ? [...form.querySelectorAll<HTMLButtonElement>("button,input[type=submit]")].find(
-        (button) => button.type === "submit" && button.getClientRects().length && !button.disabled,
+    ? Array.from(form.elements).find(
+        (button) =>
+          (button instanceof HTMLButtonElement || button instanceof HTMLInputElement) &&
+          button.type === "submit" &&
+          button.getClientRects().length,
       )
-    : [...document.querySelectorAll("button")].find(
+    : [...document.querySelectorAll<HTMLElement>("button,[role=button]")].find(
         (button) =>
           button.getClientRects().length &&
-          !button.disabled &&
+          !button.closest("form") &&
           /^(next|continue|sign in|log in|verify|submit)$/i.test(button.textContent?.trim() ?? ""),
       );
   return JSON.stringify([
@@ -65,7 +71,7 @@ export function signInDestination(field: HTMLInputElement | null): string | null
     field.name,
     field.id,
     field.type,
-    submit?.name,
+    submit?.getAttribute("name"),
     submit?.getAttribute("formaction"),
     submit?.getAttribute("formmethod"),
   ]);

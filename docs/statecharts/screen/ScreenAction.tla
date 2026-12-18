@@ -114,6 +114,14 @@ Recheck(askedTab) ==
   /\ phase' = IF answers THEN "recovered" ELSE "blocked"
   /\ UNCHANGED <<holder, permit, afterWrite, acted, navigated, approvalOrigin, answers, turnEnded>>
 
+OtherTab ==
+  /\ CanAct
+  /\ phase = "blocked"
+  /\ acted' = TRUE
+  /\ UNCHANGED <<holder, permit, afterWrite, phase, navigated, approvalOrigin, answers, calls, turnEnded>>
+
+OtherTabCanProceed == (CanAct /\ phase = "blocked") => ENABLED OtherTab
+
 AnyRecheck == \E askedTab \in Tabs : Recheck(askedTab)
 
 EndBlockedTurn ==
@@ -131,6 +139,7 @@ Steps == Acquire \/ TakeOver \/ GiveBack \/ Release \/ Dispatch \/ ObserveWrite 
 Next == \/ Steps /\ UNCHANGED <<answers, calls, turnEnded>>
         \/ ChromeAnswersAgain /\ UNCHANGED <<calls, turnEnded>>
         \/ AnyRecheck
+        \/ OtherTab
         \/ EndBlockedTurn
         \/ StartNextTurn
 

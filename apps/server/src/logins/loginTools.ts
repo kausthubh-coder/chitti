@@ -15,7 +15,7 @@ import type { ChittiChrome, Target } from "./chittiChrome.ts";
 import { exactHost, hostOf, signInHost, siteOf } from "./hosts.logic.ts";
 import { type LoginFields, type LoginPage, readLoginPage, signInDestination, signInField } from "./loginPage.logic.ts";
 import type { PasskeyStore } from "./passkeys.ts";
-import { typeCredentials, type Vault } from "./vault.ts";
+import { SignInFailure, typeCredentials, type Vault } from "./vault.ts";
 
 const ONCE_MS = 5 * 60_000;
 
@@ -27,12 +27,14 @@ export async function inspectLogin(cdp: Cdp, host: string, signal?: AbortSignal)
     try {
       const { result } = await cdp.send<{
         result: { value?: { fields: LoginFields; text: string; destinations?: LoginPage["destinations"] } };
-      }>("Runtime.evaluate", {
-        expression: `(() => {
+      }>(
+        "Runtime.evaluate",
+        {
+          expression: `(() => {
       if (document.readyState === 'loading' || location.hostname !== ${JSON.stringify(host)}) return null;
       const visible = (e) => e.getClientRects().length && !e.disabled && !e.readOnly;
       const inputs = [...document.querySelectorAll('input')].filter(visible);
-      const named = (e) => /user|loginfmt|j_username/i.test(e.name + ' ' + e.id);
+      const named = (e) => e.autocomplete==='username' || /user|loginfmt|j_username/i.test(e.name + ' ' + e.id);
       return {
         fields: {
           password: inputs.some(e => e.type === 'password'),
@@ -46,8 +48,11 @@ export async function inspectLogin(cdp: Cdp, host: string, signal?: AbortSignal)
         },
       };
     })()`,
-        returnByValue: true,
-      });
+          returnByValue: true,
+        },
+        undefined,
+        signal,
+      );
       if (result.value)
         return {
           ...readLoginPage(result.value.fields, result.value.text),
@@ -64,6 +69,23 @@ export async function inspectLogin(cdp: Cdp, host: string, signal?: AbortSignal)
     await Bun.sleep(100);
   }
   throw new Error("The sign-in page moved. Open sign-in again.");
+}
+
+async function observeSignIn(cdp: Cdp, host: string, previous: LoginPage, signal: AbortSignal) {
+  const until = AbortSignal.any([signal, AbortSignal.timeout(1600)]);
+  while (!until.aborted) {
+    const page = await inspectLogin(cdp, host, until).catch(() => null);
+    if (!page) break;
+    if (page.code && !previous.code)
+      return page.sms
+        ? "The page now requests an SMS code. Call sign_in again for the private card."
+        : "The page now requests a verification code. Call sign_in again.";
+    if (page.phone) return "The page now requests phone approval. Call sign_in again.";
+    if (page.password && !previous.password) return "The password step is ready. Call sign_in again on this tab.";
+    if (!page.login && !page.code) return "The sign-in form is gone. Verify the signed-in account before continuing.";
+    await Bun.sleep(120);
+  }
+  return "Sign-in is unconfirmed. Inspect the current page for a challenge, an error or a signed-in account. Do not resubmit the same form.";
 }
 
 type Pending = {
@@ -92,6 +114,7 @@ export function loginTools(deps: {
   chromeFor: (botId: string) => Promise<ChittiChrome>;
   leases: Leases;
   browserHealth?: ScreenTools["browserHealth"];
+  report?: (line: string) => void;
   vault: Vault;
   passkeys: PasskeyStore;
   loginSaved?: () => void;
@@ -299,11 +322,15 @@ export function loginTools(deps: {
       let cdp: Cdp | null = null;
       let chrome: ChittiChrome | undefined;
       let target: Target | undefined;
+      let stage: "browser" | "page" | "vault" | "permission" | "fill" = "browser";
       try {
         chrome = await deps.chromeFor(botId);
-        target =
-          (await chrome.pages()).find((t) => exactHost(hostOf(t.url) ?? "", host)) ??
-          (await chrome.open(URL.canParse(site) ? site : `https://${host}`, permit.check));
+        const matches = (await chrome.pages()).filter((t) => exactHost(hostOf(t.url) ?? "", host));
+        const address = URL.parse(site);
+        const exact = matches.filter((t) => t.url === address?.href);
+        if (matches.length > 1 && exact.length !== 1)
+          return "failed: Several tabs match this host. Pass the exact sign-in page address if it has no private parameters, or use Take over. No login was entered.";
+        target = exact[0] ?? matches[0] ?? (await chrome.open(address?.href ?? `https://${host}`, permit.check));
         if (deps.browserHealth) {
           const health = await deps.browserHealth(botId, chrome, permit, target.id);
           if (health.status !== "ready") return health.reason!;
@@ -313,6 +340,7 @@ export function loginTools(deps: {
           permit.check();
           if (revoked({ botId, host, grant })) throw new LoginRevoked();
         };
+        stage = "page";
         cdp = await chrome.connect(target, permit.signal, check);
         await deps.passkeys.attach(cdp, host);
         const page = await inspectLogin(cdp, host, permit.signal);
@@ -334,6 +362,7 @@ export function loginTools(deps: {
             ? "He handled it on the screen. Look at the page before you continue."
             : UNANSWERED;
         }
+        stage = "vault";
         const matching = (await deps.vault.list()).filter(
           (i) => i.category === "LOGIN" && i.hosts.some((h) => exactHost(h, host)),
         );
@@ -348,6 +377,7 @@ export function loginTools(deps: {
         if (items.length > 1)
           return `failed: several saved logins match ${host} (${items.map((i) => `${i.title}: ${i.id}`).join(", ")}); pass item with one ID`;
         const picked = items[0]!;
+        stage = "permission";
         const previous = grants.get(key);
         const sameSignIn =
           previous?.id === picked.id &&
@@ -373,6 +403,7 @@ export function loginTools(deps: {
         grant = sameSignIn ? previous : { botId, host, id: picked.id, at: Date.now(), targetId: target.id, next: null };
         if (!sameSignIn) grants.set(key, grant);
         check();
+        stage = "fill";
         if (phase === "sms" || phase === "authenticator") {
           if (phase === "sms" || !(await deps.vault.typeOtp(cdp, host, picked.id, page.destinations?.code))) {
             check();
@@ -385,16 +416,32 @@ export function loginTools(deps: {
           grant.next = page.password ? "code" : "password";
         }
         used(botId, host);
-        return "typed: Chitti typed the saved login and submitted. Look at the page; call sign_in again for a password page or second step.";
+        const next = await observeSignIn(cdp, host, page, permit.signal);
+        permit.check();
+        return `typed: ${next}`;
       } catch (error) {
         if (error instanceof LoginRevoked) return "Login permission declined.";
         if (error instanceof ScreenUnavailable) throw error;
         if (error instanceof Error && [CHANGED, EXPIRED].includes(error.message)) return error.message;
+        if (!permit.signal.aborted)
+          deps.report?.(
+            `${new Date().toISOString()} sign_in bot=${botId} stage=${stage} outcome=${error instanceof SignInFailure ? error.reason : "failed"}`,
+          );
         if (chrome && target && deps.browserHealth && !permit.signal.aborted) {
           const health = await deps.browserHealth(botId, chrome, permit, target.id);
           if (health.status !== "ready") return health.reason!;
         }
-        return "failed: sign-in could not finish. Look at the page, or use need_you for Take over; no credential was returned.";
+        if (error instanceof SignInFailure) return `failed: ${error.message}`;
+        return (
+          "failed: " +
+          {
+            browser: "Could not reach the sign-in tab. Check the browser before continuing.",
+            page: "Could not inspect this page. Check the host and wait for navigation to finish.",
+            vault: "Could not list saved logins. Check vault access.",
+            permission: "Could not confirm this login permission. Check whether the page changed.",
+            fill: "Could not confirm the sign-in action. Inspect the page before trying again. It may already have gone through.",
+          }[stage]
+        );
       } finally {
         cdp?.close();
         active.delete(key);

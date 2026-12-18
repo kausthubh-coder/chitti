@@ -7,6 +7,8 @@ description: Running your workers as the manager, with work and stop_work. Use w
 
 You manage; your workers do. Each has this bot's folder, Chrome, the chitti tools and these skills. Use independent=true for separate assignments that can run together. There is no count limit for independent work.
 
+For shared work, pass stable names in `resources`, for example `["account:example.com", "form:renewal"]` or `["desktop"]`. Leave secrets out. If Chitti names an owner, steer that worker or wait for its report. A failure can arrive while other workers continue. Check what succeeded before assigning the remaining steps.
+
 ## Pick the worker
 
 Give `work` a `workType`. Chitti checks subscription limits for each new assignment. Leave out `model` unless he requests a specific worker.

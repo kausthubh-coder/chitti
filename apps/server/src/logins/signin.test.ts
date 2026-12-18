@@ -466,3 +466,23 @@ test("the sign-in goal stays with the private form, code or manual step that ask
     await waiting;
   }
 });
+
+test("a missing saved password gives a specific safe next step", async () => {
+  const f = setup([{ ...SAVED, password: "" }]);
+  f.allow("school", "allow");
+  const result = await f.run();
+  expect(result).toContain("no password");
+  expect(result).not.toContain(SAVED.username);
+  expect(f.typed).toHaveLength(0);
+});
+
+test("saved login reports the next challenge without claiming success", async () => {
+  const f = setup([{ ...SAVED }]);
+  f.allow("school", "allow");
+  f.duringGet(() => f.setPage(SMS_PAGE));
+  const result = await f.run();
+  expect(result).toStartWith("typed:");
+  expect(result).toContain("SMS");
+  expect(result).not.toContain("4282");
+  expect(f.typed).toHaveLength(1);
+});
