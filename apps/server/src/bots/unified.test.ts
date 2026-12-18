@@ -767,3 +767,60 @@ test("a correction starting with no cancels spoken eligibility without consuming
   expect(f.claude.heard).toHaveLength(2);
   expect(f.claude.heard[1]).toContain("Wait, what's in it?");
 });
+
+test("worker claims prevent overlapping assignments and release after the report", async () => {
+  const f = fixture();
+  const finish = Promise.withResolvers<void>();
+  spyOn(f.codex, "run").mockImplementationOnce(async () => {
+    await finish.promise;
+    return { session: "first", status: "completed", error: null };
+  });
+  const first = {
+    task: "Check the application",
+    workType: "computer",
+    independent: true,
+    resources: ["Account:Example.com"],
+  };
+  try {
+    expect(await f.tool("work", first)).toStartWith("Sol is on it");
+    expect(await f.tool("work", first)).toContain("already");
+    expect(await f.tool("work", { ...first, task: "Update the form", resources: ["account:example.com"] })).toContain(
+      "sol",
+    );
+    expect(
+      await f.tool("work", { ...first, task: "Compare opening hours", resources: ["account:other.test"] }),
+    ).toStartWith("Sol 2");
+    expect(f.app.log.ofTypes(["work.started"], 0)).toHaveLength(2);
+  } finally {
+    finish.resolve();
+    await f.idle();
+  }
+  expect(await f.tool("work", first)).toStartWith("Sol is on it");
+  await f.idle();
+});
+
+test("a failed assignment reaches the manager while a separate worker keeps going", async () => {
+  const f = fixture();
+  const pending = Promise.withResolvers<void>();
+  const notice = Promise.withResolvers<string>();
+  spyOn(f.codex, "run")
+    .mockImplementationOnce(async () => {
+      await pending.promise;
+      return { status: "completed", session: "later", error: null };
+    })
+    .mockImplementationOnce(async () => ({ status: "failed", session: "now", error: "Page unavailable" }));
+  spyOn(f.claude, "run").mockImplementationOnce(async (req) => {
+    notice.resolve(req.text);
+    return { status: "completed", session: "manager", error: null };
+  });
+  try {
+    await f.tool("work", { task: "Read opening hours", model: "sol" });
+    await f.tool("work", { task: "Check the site", model: "sol", independent: true });
+    const report = await Promise.race([notice.promise, Bun.sleep(1500).then(() => "")]);
+    expect(report).toContain("Page unavailable");
+    expect(report).toContain("Still working: sol");
+  } finally {
+    pending.resolve();
+    await f.idle();
+  }
+});

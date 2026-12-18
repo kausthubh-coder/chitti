@@ -14,9 +14,15 @@ type Tab = {
   closed: boolean;
   crashed: boolean;
   wrote: boolean;
+  pings: Set<string>;
+  dialog: boolean;
   document: { url: string; loaderId: string } | null;
   loadingSince: number | null;
 };
+
+function mayHaveWritten(tab?: Tab) {
+  return tab && (tab.wrote || tab.pings.size > 0);
+}
 
 type Health = { status: "ready" | "recovered" | "blocked"; reason?: string; targetId?: string };
 
@@ -64,7 +70,17 @@ export function createBrowserRecovery(
 
   async function attach(target: Target, signal: AbortSignal): Promise<Tab> {
     const cdp = new Cdp(target.webSocketDebuggerUrl, signal);
-    const tab: Tab = { target, cdp, closed: false, crashed: false, wrote: false, document: null, loadingSince: null };
+    const tab: Tab = {
+      target,
+      cdp,
+      closed: false,
+      crashed: false,
+      wrote: false,
+      pings: new Set(),
+      dialog: false,
+      document: null,
+      loadingSince: null,
+    };
     cdp.on("Inspector.targetCrashed", () => {
       tab.crashed = true;
     });
@@ -72,9 +88,22 @@ export function createBrowserRecovery(
       tab.closed = true;
     });
     let navigation: { loaderId: unknown; url: string } | undefined;
-    cdp.on("Network.requestWillBeSent", ({ type, request, loaderId }) => {
+    cdp.on("Page.javascriptDialogOpening", () => {
+      tab.dialog = true;
+    });
+    cdp.on("Page.javascriptDialogClosed", () => {
+      tab.dialog = false;
+    });
+    cdp.on("Network.loadingFinished", ({ requestId }) => {
+      if (typeof requestId === "string") tab.pings.delete(requestId);
+    });
+    cdp.on("Network.requestWillBeSent", ({ type, request, loaderId, requestId }) => {
       const { method, url } = request as { method: string; url: string };
-      if (method !== "GET" && method !== "HEAD") tab.wrote = true;
+      if (method !== "GET" && method !== "HEAD" && type !== "Preflight") {
+        if ((type === "Ping" || type === "CSPViolationReport") && typeof requestId === "string")
+          tab.pings.add(requestId);
+        else tab.wrote = true;
+      }
       if (type === "Document" && method === "GET") navigation = { loaderId, url };
     });
     cdp.on("Page.frameStartedLoading", ({ frameId }) => {
@@ -264,7 +293,7 @@ export function createBrowserRecovery(
         blockedTargetId ??= refreshed.id;
         reattached = await attach(refreshed, stepSignal);
         if (failedTab) {
-          reattached.wrote ||= failedTab.wrote;
+          reattached.wrote ||= Boolean(mayHaveWritten(failedTab));
           reattached.document ??= failedTab.document;
         }
         await probeRestored(reattached, stepSignal);
@@ -279,21 +308,27 @@ export function createBrowserRecovery(
       const canNavigate = () =>
         failedTab?.cdp.connected &&
         !failedTab.closed &&
-        !failedTab.wrote &&
-        !reattached?.wrote &&
+        !failedTab.dialog &&
+        !reattached?.dialog &&
+        !mayHaveWritten(failedTab) &&
+        !mayHaveWritten(reattached) &&
         (url === "about:blank" || (url && /^https?:\/\//i.test(url) && failedTab.document?.url === url.split("#")[0]));
       if (!canNavigate()) {
         diagnostic(
           botId,
           "recovery",
-          failedTab?.wrote || reattached?.wrote ? "blocked-after-write" : "unsafe-to-reload",
+          mayHaveWritten(failedTab) || mayHaveWritten(reattached) ? "blocked-after-write" : "unsafe-to-reload",
           started,
         );
         return {
           status: "blocked",
           targetId: blockedTargetId,
           reason:
-            "Chrome stopped responding. Chitti tried reattaching. The tab may have a form submission in progress, so it left the page in place.",
+            failedTab?.dialog || reattached?.dialog
+              ? "A browser dialog is waiting. Check it in Chrome before continuing. Leave this tab open."
+              : mayHaveWritten(failedTab) || mayHaveWritten(reattached)
+                ? "Chrome stopped responding. The tab may have a form submission in progress. Leave it open and check the result before repeating anything."
+                : "This tab stopped responding. Chitti could not confirm it was safe to reload. Check the page before continuing.",
         };
       }
 
@@ -332,7 +367,7 @@ export function createBrowserRecovery(
               stepSignal,
             );
             if (!closed.success) throw new Error("Chrome did not close the tab");
-            if (failedTab?.wrote || reattached?.wrote) throw new Error("A request was in progress");
+            if (mayHaveWritten(failedTab) || mayHaveWritten(reattached)) throw new Error("A request was in progress");
             const { targetId } = await browser.send<{ targetId: string }>(
               "Target.createTarget",
               { url },
@@ -380,6 +415,10 @@ export function createBrowserRecovery(
         ? pages.find((page) => page.id === targetId)
         : (pages.find((page) => tabs.get(page.id)?.crashed) ?? pages[0]);
       if (!target) {
+        if (targetId) {
+          tabs.get(targetId)?.cdp.close();
+          tabs.delete(targetId);
+        }
         diagnostic(botId, "recheck", "tab-gone", started);
         return true;
       }
@@ -392,7 +431,7 @@ export function createBrowserRecovery(
       }
       const old = tabs.get(target.id);
       if (old) {
-        fresh.wrote ||= old.wrote;
+        fresh.wrote ||= Boolean(mayHaveWritten(old));
         fresh.document ??= old.document;
         old.cdp.close();
       }
@@ -408,6 +447,10 @@ export function createBrowserRecovery(
   return {
     check,
     responds,
+    forget(botId: string) {
+      for (const tab of connections.get(botId)?.values() ?? []) tab.cdp.close();
+      connections.delete(botId);
+    },
     close() {
       for (const tabs of connections.values()) for (const tab of tabs.values()) tab.cdp.close();
       connections.clear();

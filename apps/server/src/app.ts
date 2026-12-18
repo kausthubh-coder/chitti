@@ -401,6 +401,7 @@ export function createChitti(options: AppOptions) {
         chromeFor: browsers.chromeFor,
         leases,
         browserHealth: screenTools.browserHealth,
+        report: options.report,
         vault: options.logins.source,
         passkeys: options.logins.passkeys,
         log,

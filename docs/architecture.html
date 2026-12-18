@@ -332,7 +332,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ul class="rules">
 <li>The manager marks independent assignments with <code>independent=true</code>. They have no count limit. After three workers, a request without that flag gets a reminder to confirm independence.</li>
 <li>Sol handles Chrome, Mac apps and bounded steps. Opus or Astra handles design, engineering and judgment. For execution and reasoning tasks, Chitti favors the other subscription when the usual one reaches 90% usage and the other has more room.</li>
-<li>Parallel workers share the bot's Chrome, each in its own tabs.</li>
+<li>Parallel workers share the bot's Chrome. Each uses its own tabs. The manager names shared accounts, forms and edits in <code>work.resources</code>. The runner checks for duplicate briefs and overlapping claims within the bot before dispatch. Stopping a worker keeps its claims until it exits. A failure reaches the manager while unrelated workers continue.</li>
 <li><span class="if">IF</span> one worker finishes while others still run, <span class="if">THEN</span> its report waits. All reports reach the manager together when the last worker ends, or after 2 minutes with a "Still working" note (<code>HOLD_REPORTS_MS</code>).</li>
 <li>The manager sees running assignments, pending decisions and the last eight outcomes. Chitti records accepted changes as <code>work.updated</code> and saves a brief report on <code>work.ended</code>. A report still needs verification.</li>
 <li>Only <code>sol</code> keeps its thread in the event log. Other workers keep theirs in memory, so a restart starts them fresh.</li>
@@ -713,8 +713,9 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Chitti checks the browser lease before forwarding a bot's tool call. The same lease covers sign-in typing and opening a planner sign-in tab. If someone holds the screen, the tool names them and stops.</li>
 <li>While a page is still loading (a sign-in form post, a redirect, a heavy page), Chrome holds every page command until it finishes. When the tab Chitti watches is still loading, Chitti waits for it, up to 20 seconds from when it started, and asks again before trying any recovery.</li>
 <li>A tab on Chrome's own error page (no network, a missing <code>file://</code> file) still answers, so Chitti never calls Chrome frozen because of it. The bot sees the error page and can go elsewhere.</li>
+<li>After Give back, the first browser call checks Chrome over a fresh connection. A sign-in targeting another tab can proceed while Chitti checks a stalled tab in the background. General browser calls still wait for the original tab. After repeated timeouts, Chitti spaces out checks and tells the worker to finish independent work.</li>
 <li>A background tab timeout is recorded separately. The foreground permit stays valid. A blocked submission stays blocked until Chitti checks the original tab. Only local and Tailscale connections can read recovery history. Web bot details load the last 50 steps from <code>GET /api/browsers/&lt;bot&gt;/diagnostics</code>. The files in <code>browser-diagnostics/</code> hold timestamp, duration, phase and outcome. They exclude page data and are cleared on bot deletion.</li>
-<li>When a tab stops answering, Chitti tries a fresh CDP connection, a reload, then a new tab at the same URL. Each attempt appears in the chat's activity. A step that lands on Chrome's error page doesn't count as recovered. When Chitti has seen a write request or can't verify how the page loaded, it leaves the page in place and asks for Take over if reattaching fails.</li>
+<li>When a tab stops answering, Chitti tries a fresh CDP connection, a reload, then a new tab at the same URL. Each attempt appears in the chat's activity. A step that lands on Chrome's error page doesn't count as recovered. Completed pings and browser policy reports do not block recovery. When Chitti has seen another write, a pending ping, an open dialog or can't verify how the page loaded, it leaves the page in place and asks for Take over if reattaching fails.</li>
 <li>Each browser call checks the original blocked tab by ID, even if a healthy tab moves to the front. The card closes when the original answers or closes. The waiting card also closes when the bot's turn ends. Recovery logs show time, bot, stage and outcome. They omit URLs, page contents and request data.</li>
 <li>After recovery the bot looks at the page again. Chitti never repeats the interrupted click, typing or navigation on its behalf.</li>
 </ol>
@@ -755,7 +756,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <text x="380" y="448" text-anchor="middle" class="m" font-size="12">or "saved". The log stores only that word, never the secret.</text>
 </svg></div>
 <ol class="steps">
-<li>A bot calls <code>sign_in</code> with the sign-in page's exact host.</li>
+<li>A bot calls <code>sign_in</code> with the sign-in page's exact host. If several tabs match, Chitti needs a unique page address. It checks the destination and submit button again after filling. After a saved login it looks for the next challenge. The bot must verify the signed-in account before it continues.</li>
 <li>Chitti checks the exact host and current bot grant before typing. It rechecks after vault reads and between sign-in steps. Deleting the bot retires its MCP tokens and clears its login grants.</li>
 <li>IF there is no saved login, THEN you get a card that opens a private form. You type it there.</li>
 <li>The form posts to <code>/api/sign-in/secret</code>, never to <code>/api/commands</code>. Chitti types it and saves it to 1Password.</li>

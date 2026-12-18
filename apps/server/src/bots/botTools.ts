@@ -56,6 +56,13 @@ export function botTools(log: EventLog, desk: WorkDesk) {
         .describe(
           "computer for Chrome or Mac apps, execution for bounded steps, design, engineering or judgment for thinking and writing",
         ),
+      resources: z
+        .array(z.string().trim().min(1).max(120))
+        .max(16)
+        .optional()
+        .describe(
+          "Shared resources this assignment must control. Use stable names like account:example.com, form:travel or desktop. Omit for unrelated read-only work. Never include secrets.",
+        ),
       independent: z
         .boolean()
         .optional()

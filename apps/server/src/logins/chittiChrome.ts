@@ -180,20 +180,32 @@ export function chittiChrome(opts: { profileDir: string; binary?: string; headle
       return (await json<Target[]>("/json/list")).filter((t) => t.type === "page");
     },
     async activePage(pages: Target[]) {
-      for (const page of pages) {
-        const cdp = new Cdp(page.webSocketDebuggerUrl);
-        try {
-          const result = await cdp.send<{ result: { value: boolean } }>("Runtime.evaluate", {
-            expression: "document.visibilityState === 'visible'",
-            returnByValue: true,
-          });
-          if (result.result.value) return page;
-        } catch {
-        } finally {
-          cdp.close();
-        }
+      const done = new AbortController();
+      const signal = AbortSignal.any([done.signal, AbortSignal.timeout(1500)]);
+      try {
+        return await Promise.any(
+          pages.map(async (page) => {
+            const cdp = new Cdp(page.webSocketDebuggerUrl, signal);
+            try {
+              const result = await cdp.send<{ result: { value: boolean } }>(
+                "Runtime.evaluate",
+                {
+                  expression: "document.visibilityState === 'visible'",
+                  returnByValue: true,
+                },
+                undefined,
+                signal,
+              );
+              if (!result.result.value) throw new Error("Hidden tab");
+              return page;
+            } finally {
+              cdp.close();
+            }
+          }),
+        ).catch(() => null);
+      } finally {
+        done.abort();
       }
-      return null;
     },
     async pageFor(host: string): Promise<Target | null> {
       if (!(await running())) return null;

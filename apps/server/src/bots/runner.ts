@@ -113,6 +113,9 @@ type Worker = {
   controller: AbortController;
   trail: Trail;
   quiet: boolean;
+  steering?: boolean;
+  resources: Set<string>;
+  assignment: string;
 };
 
 type Busy = {
@@ -151,6 +154,7 @@ export type WorkRequest = {
   model?: WorkerKind;
   workType?: WorkType;
   independent?: boolean;
+  resources?: string[];
 };
 
 type Context = { usedTokens: number; windowTokens: number | null };
@@ -1249,11 +1253,30 @@ export function createRunner(deps: RunnerDeps) {
     )
       return "Project implementation is only available through T3 Code. Use t3_threads first. If access is off, tell him. Do not assign a local implementation.";
     const running = b0?.workers.get(named ?? "");
+    const resources = new Set(request.resources?.map((value) => value.trim().toLowerCase()).filter(Boolean));
+    for (const worker of b0?.workers.values() ?? []) {
+      if (worker === running) continue;
+      if (worker.assignment === task.trim() || [...resources].some((key) => worker.resources.has(key))) {
+        return `${worker.name} already has this assignment or a shared resource. No new work started. Send changes to that worker or wait for its report.`;
+      }
+    }
     if (named && running) {
+      if (running.controller.signal.aborted) return `${named} is stopping. Wait for it to finish before reassigning.`;
+      if (running.steering)
+        return `${named} is receiving an update. This update was not sent. Wait for the current update to finish.`;
+      running.steering = true;
+      const added = [...resources].filter((key) => !running.resources.has(key));
+      for (const key of added) running.resources.add(key);
       const steered = running.session
-        ? await harnesses[WORKER_HARNESS[running.kind]]!.steer(running.session, `Update from the manager: ${task}`, [])
+        ? await harnesses[WORKER_HARNESS[running.kind]]!.steer(
+            running.session,
+            `Update from the manager: ${task}`,
+            [],
+          ).catch(() => false)
         : false;
-      if (!steered || b0?.workers.get(named) !== running)
+      running.steering = false;
+      if (!steered) for (const key of added) running.resources.delete(key);
+      if (!steered || b0?.workers.get(named) !== running || running.controller.signal.aborted)
         return `${workerLabel(named)} is wrapping up its current task and couldn't take an update. Send it again after its report arrives.`;
       running.task += `\nUpdate: ${task}`;
       log.append({ type: "work.updated", botId, workId: running.id, update: task });
@@ -1276,7 +1299,7 @@ export function createRunner(deps: RunnerDeps) {
       return `You already have ${busyNames.length} workers running: ${list}. If this is independent, retry with independent=true. Otherwise steer a worker or wait for its report.`;
     }
     const b = b0 ?? enter(botId, selected.manager === "astra" ? "codex" : "claude", CHAT_ORIGIN);
-    startWorker(botId, b, name, kind, task, Boolean(named), request.label);
+    startWorker(botId, b, name, kind, task, Boolean(named), resources, request.label);
     const others = busyNames.length
       ? ` ${busyNames.length === 1 ? `${workerLabel(busyNames[0]!)} is` : `${busyNames.map(workerLabel).join(" and ")} are`} still working too.`
       : "";
@@ -1290,6 +1313,7 @@ export function createRunner(deps: RunnerDeps) {
     kind: WorkerKind,
     task: string,
     followUp: boolean,
+    resources: Set<string>,
     label?: string,
   ) {
     const routineRunIds = [...(b.manager?.routineRunIds ?? [])];
@@ -1303,6 +1327,8 @@ export function createRunner(deps: RunnerDeps) {
       controller: new AbortController(),
       trail: stepTrail(botId, "worker", routineRunIds, id),
       quiet: false,
+      resources,
+      assignment: task.trim(),
     };
     b.workers.set(name, worker);
     worker.trail.add({ kind: "tool", title: `Delegated: ${clip(task, 44)}` });
@@ -1336,8 +1362,16 @@ export function createRunner(deps: RunnerDeps) {
           setHeld(botId, [...held(botId), report]);
         }
         const still = [...b.workers.values()].some((w) => !w.quiet);
-        if (still && held(botId).length) holdReports(botId, b);
-        else if (!deliverReports(botId)) drain(botId);
+        if (still && held(botId).length && done?.status !== "failed") holdReports(botId, b);
+        else {
+          const note = still
+            ? `\n\nStill working: ${[...b.workers.values()]
+                .filter((w) => !w.quiet)
+                .map((w) => w.name)
+                .join(", ")}. Leave those assignments with their workers.`
+            : "";
+          if (!deliverReports(botId, note)) drain(botId);
+        }
       });
   }
 
@@ -1400,7 +1434,7 @@ export function createRunner(deps: RunnerDeps) {
     if (paused.has(botId) || !held(botId).length) return false;
     const reports = takeReports(botId);
     reports[reports.length - 1]!.text += note;
-    if (reports.some((report) => report.routineRunIds)) {
+    if (reports.length > 1 || reports.some((report) => report.routineRunIds)) {
       queueReports(botId, reports);
       drain(botId);
     } else send(botId, reports[0]!.text, null, [], true, undefined, reports[0]!.origin);
@@ -1431,48 +1465,50 @@ export function createRunner(deps: RunnerDeps) {
     let final = "";
     let context: Context | null = null;
     let tokens = 0;
-    const result: TurnResult = await harnesses[harness]!.run(
-      {
-        session: worker.session,
-        ...(worker.kind === "opus" && !followUp ? { profileHandoff: () => "" } : {}),
-        ...(worker.kind === "astra" ? { model: "gpt-6-astra" } : {}),
-        cwd,
-        instructions,
-        text: worker.task + note,
-        images: [],
-        tools: deps.tools(botId, "worker", worker.name),
-        browser,
-        signal: worker.controller.signal,
-      },
-      (event) => {
-        switch (event.type) {
-          case "session":
-            rememberThread(botId, worker, event.session);
-            return;
-          case "text":
-            if (event.done) final = event.text.trim();
-            return;
-          case "step":
-            claimScreen(botId, event.step);
-            worker.trail.add(event.step, event.browserPending ? event.itemId : undefined);
-            return;
-          case "browser.step.finished":
-            worker.trail.browserFinished(event.itemId);
-            return;
-          case "limits":
-            recordLimits(event.limits);
-            return;
-          case "context":
-            context = { usedTokens: event.usedTokens, windowTokens: event.windowTokens };
-            tokens += event.usedTokens;
-            return;
-        }
-      },
-    ).catch((error: unknown) => ({
-      session: worker.session ?? "",
-      status: worker.controller.signal.aborted ? ("interrupted" as const) : ("failed" as const),
-      error: error instanceof Error ? error.message : String(error),
-    }));
+    const result: TurnResult = worker.controller.signal.aborted
+      ? { session: worker.session ?? "", status: "interrupted", error: null }
+      : await harnesses[harness]!.run(
+          {
+            session: worker.session,
+            ...(worker.kind === "opus" && !followUp ? { profileHandoff: () => "" } : {}),
+            ...(worker.kind === "astra" ? { model: "gpt-6-astra" } : {}),
+            cwd,
+            instructions,
+            text: worker.task + note,
+            images: [],
+            tools: deps.tools(botId, "worker", worker.name),
+            browser,
+            signal: worker.controller.signal,
+          },
+          (event) => {
+            switch (event.type) {
+              case "session":
+                rememberThread(botId, worker, event.session);
+                return;
+              case "text":
+                if (event.done) final = event.text.trim();
+                return;
+              case "step":
+                claimScreen(botId, event.step);
+                worker.trail.add(event.step, event.browserPending ? event.itemId : undefined);
+                return;
+              case "browser.step.finished":
+                worker.trail.browserFinished(event.itemId);
+                return;
+              case "limits":
+                recordLimits(event.limits);
+                return;
+              case "context":
+                context = { usedTokens: event.usedTokens, windowTokens: event.windowTokens };
+                tokens += event.usedTokens;
+                return;
+            }
+          },
+        ).catch((error: unknown) => ({
+          session: worker.session ?? "",
+          status: worker.controller.signal.aborted ? ("interrupted" as const) : ("failed" as const),
+          error: error instanceof Error ? error.message : String(error),
+        }));
 
     worker.trail.close();
     if (result.status !== "failed" && result.session) seen.set(result.session, now);
@@ -1577,7 +1613,7 @@ export function createRunner(deps: RunnerDeps) {
           : pause.human === "mac"
             ? "Kausthubh had the Mac for a while and has given it back. Look at the screen again before you act, then continue where you left off."
             : "Kausthubh had your browser for a while and has given it back. Look at the page again before you act, then continue where you left off.";
-      if (reports.some((report) => report.routineRunIds)) {
+      if (reports.length > 1 || reports.some((report) => report.routineRunIds)) {
         const last = reports.at(-1)!;
         if (back) last.text += `\n\n${back}`;
         queueReports(botId, reports);

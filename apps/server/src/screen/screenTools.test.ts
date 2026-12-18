@@ -235,6 +235,14 @@ function fixture(probeDelayMs = 0) {
     checkTab,
     tool,
     navigate,
+    backgroundWrite(type: string, finished: boolean) {
+      for (const socket of sockets) {
+        const params = { type, requestId: "request", request: { method: "POST", url: page } };
+        socket.send(JSON.stringify({ method: "Network.requestWillBeSent", params }));
+        if (finished)
+          socket.send(JSON.stringify({ method: "Network.loadingFinished", params: { requestId: "request" } }));
+      }
+    },
     submitSignIn,
     finishSignIn,
     actions,
@@ -740,3 +748,73 @@ test("unattended native MCP calls reach the Mac only after approval", async () =
     f.close();
   }
 });
+
+test("a completed ping permits recovery after a fresh GET", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.navigate("GET");
+    f.backgroundWrite("Ping", true);
+    f.navigate("GET");
+    f.freeze();
+    expect((await f.checkTab("original")).status).toBe("recovered");
+    expect(f.actions).toEqual(["reload"]);
+    expect(f.card()).toBeUndefined();
+  } finally {
+    f.close();
+  }
+}, 12000);
+
+test("a blocked submission leaves a targeted healthy tab usable without dismissing the card", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.navigate("GET");
+    f.backgroundWrite("Fetch", true);
+    f.freeze();
+    expect((await f.checkTab("original")).status).toBe("blocked");
+    const card = f.card()!;
+    f.focusOtherTab();
+    expect((await f.checkTab("other")).status).toBe("ready");
+    expect(f.log.state().cards[card.id]?.status).toBe("open");
+    expect(f.diagnostics.some((line) => line.includes("stage=recheck"))).toBe(false);
+    expect((await f.checkTab("original")).status).toBe("blocked");
+    expect(f.diagnostics.some((line) => line.includes("stage=recheck outcome=timeout"))).toBe(true);
+    expect(f.actions).toEqual([]);
+  } finally {
+    f.close();
+  }
+}, 15000);
+
+test("Give back checks the live tab on a fresh connection before the next action", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.hangConnection();
+    expect(f.command({ type: "screen.take", botId: "school", screen: "tab", itemId: null }).ok).toBe(true);
+    expect(f.command({ type: "screen.give", botId: "school", heldMs: 1000, cancel: false }).ok).toBe(true);
+    expect(await (await f.guard()).json()).toEqual({ ok: true });
+    expect(f.diagnostics.some((line) => line.includes("stage=recheck outcome=responsive"))).toBe(true);
+    expect(f.actions).toEqual([]);
+  } finally {
+    f.close();
+  }
+});
+test("an unfinished ping stays protected and repeated rechecks back off", async () => {
+  const f = fixture();
+  try {
+    expect((await f.guard()).ok).toBe(true);
+    f.navigate("GET");
+    f.backgroundWrite("Ping", false);
+    f.freeze();
+    expect((await f.guard()).status).toBe(409);
+    expect((await f.guard()).status).toBe(409);
+    expect((await f.guard()).status).toBe(409);
+    const repeated = await (await f.guard()).text();
+    expect(repeated).toContain("Stop retrying");
+    expect(f.diagnostics.filter((line) => line.includes("stage=recheck"))).toHaveLength(2);
+    expect(f.actions).toEqual([]);
+  } finally {
+    f.close();
+  }
+}, 18000);
