@@ -10,6 +10,7 @@ export type TurnRequest = {
   session: string | null;
   cwd: string;
   instructions: string;
+  workContext?: string;
   text: string;
   images: string[];
   tools: ToolServer;

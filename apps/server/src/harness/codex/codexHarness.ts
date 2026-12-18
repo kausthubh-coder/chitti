@@ -201,7 +201,7 @@ export class CodexHarness implements Harness {
         ...(request.model?.endsWith("-astra")
           ? { sandboxPolicy: { type: request.projectOnly ? "readOnly" : "dangerFullAccess" } }
           : {}),
-        input: codexInput(answerInput(request), request.images),
+        input: codexInput(answerInput(request) + (request.workContext ?? ""), request.images),
         ...(request.model?.endsWith("-astra") ? { effort: request.effort ?? "high" } : {}),
       });
       if (request.answerId) emit({ type: "accepted" });

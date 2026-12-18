@@ -33,7 +33,7 @@ import { callTools } from "./calls/callTools.ts";
 import type { Voice } from "./calls/voice.ts";
 import { CARD_WAIT_MS, createCards } from "./cards/cards.ts";
 import { leftHost } from "./cards/leaving.logic.ts";
-import { closeCard, closeWatchCards, postCard, restartCards, routeClose } from "./cards/ledger.ts";
+import { assignmentLabel, closeCard, closeWatchCards, postCard, restartCards, routeClose } from "./cards/ledger.ts";
 import { attachedImages, closedQuestions, forModel, WAKING_REACTIONS } from "./chat/chat.logic.ts";
 import { chatTools } from "./chat/chatTools.ts";
 import { decide, Rejected } from "./commands/commands.logic.ts";
@@ -78,7 +78,7 @@ import { createBrowsers } from "./screen/browsers.ts";
 import { createBrowserUse } from "./screen/browserUse.ts";
 import { chatgptExtension } from "./screen/chatgptExtension.ts";
 import { snapshot } from "./screen/screen.ts";
-import { screenApprovalTool } from "./screen/screenApproval.ts";
+import { reviewTab, screenApprovalTool } from "./screen/screenApproval.ts";
 import { createScreenTools } from "./screen/screenTools.ts";
 import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
 import { createSignals } from "./signals/signals.ts";
@@ -211,7 +211,12 @@ export function createChitti(options: AppOptions) {
   const browserUse = extension
     ? createBrowserUse({ home: options.home, chromeFor: browsers.chromeFor, extension })
     : null;
+  const leases = createLeases(log);
   const cards = createCards(log, newId, CARD_WAIT_MS, {
+    review: async (botId, action, signal, shown) => {
+      if (!options.browse && !(await browsers.peek(botId))) return undefined;
+      return reviewTab(leases, browsers.peek, botId, action, signal, shown);
+    },
     leaving: async (host, botId) => {
       const chrome = await browsers.peek(botId);
       if (!chrome) return null;
@@ -231,7 +236,6 @@ export function createChitti(options: AppOptions) {
         );
     },
   });
-  const leases = createLeases(log);
   const screenTools = createScreenTools(
     log,
     leases,
@@ -263,7 +267,7 @@ export function createChitti(options: AppOptions) {
     log,
     leases,
     harnesses: options.harnesses,
-    tools: (botId, role) => gateway.endpoint(botId, role),
+    tools: (botId, role, worker) => gateway.endpoint(botId, role, worker),
     browser: browserUse
       ? (botId) =>
           browserUse.socketFor(botId).then(
@@ -661,7 +665,7 @@ export function createChitti(options: AppOptions) {
       const closed = events.flatMap((event) => {
         if (event.type !== "card.closed") return [];
         const card = state.cards[event.itemId];
-        return card ? [card.card] : [];
+        return card ? closedQuestions([card.card]).map((line) => assignmentLabel(card.waiter) + line) : [];
       });
       const queued: EventBody = {
         type: "queue.changed",
@@ -669,7 +673,7 @@ export function createChitti(options: AppOptions) {
         queue: [
           ...(bot.queue ?? []),
           {
-            text: forModel(bot, typed, itemId, closedQuestions(closed)),
+            text: forModel(bot, typed, itemId, closed),
             itemId,
             images: attachedImages(command.attachments).map((path) =>
               join(botFolder(options.home, command.botId), path),

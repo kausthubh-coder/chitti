@@ -39,6 +39,11 @@ export function cardPosted(
   };
 }
 
+export function assignmentLabel(waiter: CardWaiter) {
+  if (waiter.kind !== "message" || !waiter.worker || !waiter.workId) return "";
+  return `[Assignment ${waiter.workId}, revision ${waiter.revision ?? 0}, worker ${waiter.worker}] `;
+}
+
 export function routeClose(card: CardState, close: CardClose) {
   const answer = close.status === "answered" ? close.answer : undefined;
   if (!answer) return { kind: "none" } as const;
@@ -56,7 +61,10 @@ export function routeClose(card: CardState, close: CardClose) {
         return close.via === "chitti"
           ? ({ kind: "none" } as const)
           : ({ kind: "phone", requestId: card.id, answer } as const);
-      return { kind: "queue", text: answerForModel(card.card, answer, card.id) } as const;
+      return {
+        kind: "queue",
+        text: assignmentLabel(card.waiter) + answerForModel(card.card, answer, card.id),
+      } as const;
     }
   }
 }

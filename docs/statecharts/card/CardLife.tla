@@ -159,7 +159,7 @@ PhoneRetries ==
 \* He answers a question by typing in the chat. His message reaches the bot as a chat message, and the card
 \* closes as answered (reason "typed") in the same commit.
 YouTypeInstead ==
-  /\ status = "open" /\ kind = "later" /\ ~typed
+  /\ status = "open" /\ kind = "later" /\ ~typed /\ older # "open"
   /\ typed' = TRUE
   /\ Close("answered") /\ queued' = TRUE /\ outcome' = "told"
   /\ UNCHANGED <<kind, waiter, live, hold, told, draftChanged, approved, older, olderCloses, reply>>
@@ -327,7 +327,7 @@ ManagerFinishesTurn ==
 \* names the copy it replaces, and the reducer marks that copy superseded in the same event.
 BotAsksAgain ==
   /\ status = "open" /\ kind \in {"later", "phone"} /\ older = "none"
-  /\ reask' \in IF kind = "phone" THEN {"same", "different"} ELSE {"same"}
+  /\ reask' \in {"same", "different"}
   /\ IF reask' = "same"
        THEN older' = "superseded" /\ olderCloses' = olderCloses + 1
        ELSE older' = "open" /\ UNCHANGED olderCloses
@@ -396,6 +396,7 @@ ExhaustedRetriesAreReported ==
   /\ delivery.retries <= MaxAnswerRetries
   /\ delivery.reported => delivery.retries = MaxAnswerRetries /\ ~delivery.running /\ ~queued
 \* A question he answered by typing doesn't still ask.
+AmbiguousReplyKeepsChoices == reask = "different" => ~typed
 TypedAnswerCloses == typed => status # "open"
 \* An answer that went through never shows as failed on the phone, even after a retry or a race.
 NoFalseFailure == reply # "failed"

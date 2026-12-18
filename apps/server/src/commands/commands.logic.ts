@@ -152,7 +152,7 @@ export function decide(
         },
         ...decideCloses(
           state,
-          questions,
+          questions.length === 1 ? questions : [],
           () => ({ status: "answered", why: "typed", by: "you", via: "web" }),
           commandId,
           now,

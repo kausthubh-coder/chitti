@@ -168,6 +168,7 @@ export const ApprovalAbout = z.discriminatedUnion("kind", [
 export type ApprovalAbout = z.infer<typeof ApprovalAbout>;
 
 export const ApprovalBinding = z.object({
+  review: z.hash("sha256").optional(),
   digest: z.hash("sha256"),
   expiresAt: z.number().int(),
   requestDigest: z.hash("sha256").optional(),
@@ -488,7 +489,13 @@ export const CardWaiter = z.discriminatedUnion("kind", [
     tool: z.enum(["need_you", "sign_in", "approval"]),
     turnId: z.string().nullable(),
   }),
-  z.object({ kind: z.literal("message") }),
+  z.object({
+    kind: z.literal("message"),
+    workId: z.string().optional(),
+    worker: z.string().optional(),
+    revision: z.number().int().optional(),
+    decisionId: z.string().optional(),
+  }),
   z.object({
     kind: z.literal("routine-webhook"),
     target: z.object({ botId: z.string(), createdSeq: z.number().optional() }).optional(),
@@ -1364,6 +1371,7 @@ export const EventBody = z.discriminatedUnion("type", [
     worker: z.string().optional(),
     harness: HarnessName.optional(),
   }),
+  z.object({ type: z.literal("work.updated"), botId: z.string(), workId: z.string(), update: z.string() }),
   z.object({ type: z.literal("bot.paused"), botId: z.string(), reason: z.string() }),
   z.object({ type: z.literal("bot.resumed"), botId: z.string() }),
   z.object({ type: z.literal("queue.changed"), botId: z.string(), queue: z.array(QueuedMessage) }),
@@ -1378,6 +1386,7 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("reports.changed"), botId: z.string(), reports: z.array(WorkerReport) }),
   z.object({
     type: z.literal("work.ended"),
+    report: z.string().optional(),
     botId: z.string(),
     workId: z.string(),
     status: z.enum(["completed", "interrupted", "failed"]),
@@ -1826,6 +1835,7 @@ export type BotState = {
   harness: HarnessName | null;
   sessions: Partial<Record<HarnessName, SessionState>>;
   works?: WorkState[];
+  recentWork?: (WorkState & { status: "completed" | "interrupted" | "failed"; report?: string })[];
   heardAt?: number;
   paused?: string;
   queue?: QueuedMessage[];
@@ -1851,6 +1861,7 @@ export type BotState = {
 };
 
 export type WorkState = {
+  revision?: number;
   assignment?: { worker?: string; label?: string };
   id: string;
   task: string;
