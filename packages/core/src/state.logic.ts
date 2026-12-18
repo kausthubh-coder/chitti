@@ -911,10 +911,26 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
           },
         ],
       };
-    case "work.ended":
-      return s.works?.some((w) => w.id === event.workId)
-        ? { ...s, ...callResult(s, event), works: s.works.filter((w) => w.id !== event.workId) }
-        : s;
+    case "work.updated":
+      return {
+        ...s,
+        works: s.works?.map((w) =>
+          w.id === event.workId
+            ? { ...w, task: `${w.task}\nUpdate: ${event.update}`, revision: (w.revision ?? 0) + 1 }
+            : w,
+        ),
+      };
+    case "work.ended": {
+      const work = s.works?.find((w) => w.id === event.workId);
+      if (!work) return s;
+      const completed = { ...work, status: event.status, report: event.report };
+      return {
+        ...s,
+        ...callResult(s, event),
+        works: s.works?.filter((w) => w.id !== event.workId),
+        recentWork: [...(s.recentWork ?? []), completed].slice(-8),
+      };
+    }
     default:
       return s;
   }

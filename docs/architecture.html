@@ -334,6 +334,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Sol handles Chrome, Mac apps and bounded steps. Opus or Astra handles design, engineering and judgment. For execution and reasoning tasks, Chitti favors the other subscription when the usual one reaches 90% usage and the other has more room.</li>
 <li>Parallel workers share the bot's Chrome, each in its own tabs.</li>
 <li><span class="if">IF</span> one worker finishes while others still run, <span class="if">THEN</span> its report waits. All reports reach the manager together when the last worker ends, or after 2 minutes with a "Still working" note (<code>HOLD_REPORTS_MS</code>).</li>
+<li>The manager sees running assignments, pending decisions and the last eight outcomes. Chitti records accepted changes as <code>work.updated</code> and saves a brief report on <code>work.ended</code>. A report still needs verification.</li>
 <li>Only <code>sol</code> keeps its thread in the event log. Other workers keep theirs in memory, so a restart starts them fresh.</li>
 <li>Which worker to use is in the built-in <code>workers</code> skill.</li>
 </ul>
@@ -494,7 +495,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>A card shows the thing itself when it can: the email (from, to, subject, body) or the pull request (repo, branches, lines, checks).</li>
 <li>Each approval records an expiry and a digest of the action. Chitti checks the actual request and claims the card once before dispatch. Retrying an account request with the same request ID returns its saved result. If the provider never confirmed the outcome, Chitti asks the bot to check before retrying.</li>
 <li>Chitti rereads a Gmail draft after approval and sends the verified MIME content. A change to any recipient, body or attachment requires fresh approval.</li>
-<li>For a browser or desktop action, the bot runs the approved control after you approve. Chitti claims the approval once under the bot’s lease and checks the active tab origin or frontmost native app before clicking.</li>
+<li>For a browser or desktop action, the bot runs the approved control after you approve. Chitti claims the approval once under the bot’s lease and checks the active tab origin or frontmost native app before clicking. Chrome first checks visible field values and selected labels against the card. Before clicking, it compares the tab, document, visible text, control and form values with a digest it made when the card opened. The raw snapshot stays in the browser. Changed pages require fresh review. If Chrome cannot inspect the content, the bot asks you to take over.</li>
 <li>Stop cancels approved account calls and settings changes that are still waiting to run. After Allow all, each account call checks for Stop before it starts. Approval history still records your decision.</li>
 <li>A composed card has up to 12 blocks: text, facts, table, stats, bars, image, links, and answer blocks (choice, text, number, date, rating, toggle). Blocks are data, never HTML.</li>
 <li>IF a composed card has no answer blocks, THEN it just sits in the chat: no status, alert or buttons.</li>
@@ -507,7 +508,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>IF you press Stop during a take-over, THEN the cards that take-over held close.</li>
 <li>IF Chitti restarts while an approval's tool call waits, THEN that card closes. Browser and desktop approval cards, questions and composed cards stay up.</li>
 <li>IF you approve a Gmail draft that changed after you saw it, THEN the send is refused.</li>
-<li>A question, composed card or <code>request_approval</code> replaces an older copy when the new card lands. An open card stays in the ledger even after it scrolls out of the chat history.</li>
+<li>A worker’s question belongs to its assignment. Chitti identifies a revision by its decision ID, or matches the title and choices or blocks when no ID was given. A typed message closes a question only when exactly one is waiting. With multiple questions, tap the one you mean. An open card stays in the ledger even after it scrolls out of the chat history.</li>
 <li>A close records who closed the card and why. Chitti commits a pick or typed answer with its close and keeps it in the bot’s queue until the harness accepts it. The same manager receives the answer once, even during a call. Card choices and the resulting replies carry a private chat flag. Calls omit them from history and the phone hides reply text on its lock screen. A backup manager gets the answer only when the first manager never accepted it.</li>
 <li>Web and Android chat group eligible Send and Other approvals that share a bot, action and account. Approvals for a named screen control are reviewed individually.</li>
 <li>Allow all closes the cards you saw that are still eligible. Review adds new cards to the group. The server rejects requests with more than ten IDs or eligible cards from multiple groups. Each tool or bot gets its own answer from the same commit.</li>
@@ -849,6 +850,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ul class="rules">
 <li>A new session gets every fact the bot can read, pinned first then newest, up to 20k tokens (<code>MEMORY_PROMPT_TOKENS</code>). Older facts are found with <code>recall</code>.</li>
 <li>A running session gets only what changed since its last turn.</li>
+<li>Recall puts active matches first. The history option ranks all matches by relevance. Both modes flag expired facts.</li>
 <li>The note-taker runs 10 minutes after your last message to a bot. It saves facts from the chat at once, with no line in the chat.</li>
 <li>At 3 AM a tidy merges, rewrites and forgets facts within one scope. It never touches pinned facts.</li>
 <li>A fact can end on a date (<code>until</code>). After that day it leaves the prompt, but <code>recall</code> still finds it.</li>

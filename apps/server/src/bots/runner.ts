@@ -37,7 +37,7 @@ import {
   type UnavailableUntil,
 } from "./crew.logic.ts";
 import { botFolder, ensureBotFolder, installedSkillInvocation } from "./folders.ts";
-import { handoff, managerInstructions, workerInstructions } from "./instructions.logic.ts";
+import { assignmentContext, handoff, managerInstructions, workerInstructions } from "./instructions.logic.ts";
 import {
   catchUp,
   IDLE_COMPACT_MIN_TOKENS,
@@ -64,7 +64,7 @@ export type RunnerDeps = {
   log: EventLog;
   leases: Leases;
   harnesses: Partial<Record<HarnessName, Harness>>;
-  tools: (botId: string, role: ToolRole) => ToolServer;
+  tools: (botId: string, role: ToolRole, worker?: string) => ToolServer;
   browser?: (botId: string) => Promise<{ socket: string } | null>;
   browserHost?: (botId: string) => Promise<string | null>;
   home: string;
@@ -867,8 +867,12 @@ export function createRunner(deps: RunnerDeps) {
     const earlier = s.items.filter((i) => i.id !== itemId);
     const source = itemId ? s.items.findLast((item) => item.id === itemId && item.kind === "user") : null;
     const reply = timing ?? (source ? startReply(source.id, source.at, nowAtStart, startedAt) : null);
+    const assignments = assignmentContext(log.state(), botId);
     const instructions =
-      managerInstructions(s.bot, cwd) + memoryBlock(log.state(), botId) + (session ? "" : handoff(earlier));
+      managerInstructions(s.bot, cwd) +
+      memoryBlock(log.state(), botId) +
+      (session ? "" : handoff(earlier)) +
+      (session && harness === "codex" ? "" : assignments);
     const now = seenNow(log.state(), botId);
     const note = session
       ? catchUp(log.state(), botId, seen.get(session)) + (s.harness && s.harness !== harness ? handoff(earlier) : "")
@@ -959,6 +963,7 @@ export function createRunner(deps: RunnerDeps) {
         session,
         cwd,
         instructions,
+        ...(session && harness === "codex" && assignments ? { workContext: assignments } : {}),
         text:
           text +
           note +
@@ -1248,8 +1253,10 @@ export function createRunner(deps: RunnerDeps) {
       const steered = running.session
         ? await harnesses[WORKER_HARNESS[running.kind]]!.steer(running.session, `Update from the manager: ${task}`, [])
         : false;
-      if (!steered)
+      if (!steered || b0?.workers.get(named) !== running)
         return `${workerLabel(named)} is wrapping up its current task and couldn't take an update. Send it again after its report arrives.`;
+      running.task += `\nUpdate: ${task}`;
+      log.append({ type: "work.updated", botId, workId: running.id, update: task });
       running.trail.add({ kind: "think", title: `Passed on: ${clip(task)}` });
       return `Passed to ${workerLabel(named)} while it works. Its report still comes to you when it's done.`;
     }
@@ -1433,7 +1440,7 @@ export function createRunner(deps: RunnerDeps) {
         instructions,
         text: worker.task + note,
         images: [],
-        tools: deps.tools(botId, "worker"),
+        tools: deps.tools(botId, "worker", worker.name),
         browser,
         signal: worker.controller.signal,
       },
@@ -1477,7 +1484,15 @@ export function createRunner(deps: RunnerDeps) {
       result.status === "failed" && !worker.controller.signal.aborted && !b.stopped
         ? { itemId: worker.id, quiet: deps.watching?.(botId) ?? false }
         : undefined;
-    log.append({ type: "work.ended", botId, workId: worker.id, status: result.status, tokens, failure });
+    log.append({
+      type: "work.ended",
+      botId,
+      workId: worker.id,
+      status: result.status,
+      tokens,
+      failure,
+      ...(result.status === "completed" && final && !worker.quiet ? { report: clip(final, 1200) } : {}),
+    });
 
     const head = `${workerTag(worker.name)} On "${clip(worker.task, 160)}":`;
     const { status } = result;

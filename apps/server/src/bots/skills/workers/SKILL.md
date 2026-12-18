@@ -35,7 +35,7 @@ Keep it on one worker when the steps depend on each other, or touch the same acc
 
 ## The brief
 
-Each worker starts cold except for the bot's folder, memory and skills. Write the brief like a message to a coworker:
+Check current assignments first. A worker name can be reused, so match its assignment ID and revision before passing along a card answer. A worker may have no earlier context. Write the brief like a message to a coworker:
 - what's wanted and why
 - what you already know (links, dates, his preferences, what was tried)
 - what done looks like: what to report, how exact

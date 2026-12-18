@@ -25,13 +25,14 @@ Revoke ==
   /\ channel = "account" /\ access /\ access' = FALSE
   /\ UNCHANGED <<decision, expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, leaked>>
 
-Dispatch(payload, owner) ==
+Dispatch(payload, owner, review) ==
   /\ access
   /\ decision = "approve" /\ ~expired /\ receipt = "none"
   /\ payload = "shown"
+  /\ (channel = "account" \/ review = "current")
   /\ (channel = "account" \/ owner = "bot")
   /\ receipt' = "started" /\ live' = TRUE /\ runs' = runs + 1
-  /\ matching' = (payload = "shown") /\ fresh' = ~expired
+  /\ matching' = (payload = "shown" /\ (channel = "account" \/ review = "current")) /\ fresh' = ~expired
   /\ leaseMatches' = (owner = "bot")
   /\ UNCHANGED <<decision, expired, reply, channel, access, leaked>>
 
@@ -52,7 +53,7 @@ Restart ==
   /\ UNCHANGED <<decision, expired, receipt, runs, matching, fresh, reply, channel, leaseMatches, access, leaked>>
 
 Next ==
-  \/ Decide \/ Expire \/ Revoke \/ (\E payload \in {"shown", "changed"}, owner \in {"bot", "other"} : Dispatch(payload, owner))
+  \/ Decide \/ Expire \/ Revoke \/ (\E payload \in {"shown", "changed"}, owner \in {"bot", "other"}, review \in {"current", "changed", "missing"} : Dispatch(payload, owner, review))
   \/ SaveReceipt
   \/ Retry
   \/ Restart

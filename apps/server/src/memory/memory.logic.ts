@@ -126,7 +126,14 @@ export function memoryNote(
   return `\n\nNew in memory since last turn (these replace earlier versions of the same ids):\n${lines.join("\n")}`;
 }
 
-export function recall(state: AppState, botId: string, query: string, limit = 12): Fact[] {
+export function recall(
+  state: AppState,
+  botId: string,
+  query: string,
+  limit = 12,
+  history = false,
+  now = Date.now(),
+): Fact[] {
   const phrase = normal(query);
   const words = [...new Set(phrase.split(" ").filter(Boolean))];
   const scopes = scopesFor(state, botId);
@@ -142,7 +149,12 @@ export function recall(state: AppState, botId: string, query: string, limit = 12
       return { f, score: wordScore + (phrase && text.includes(phrase) ? 6 : 0) };
     })
     .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score || factOrder(a.f, b.f))
+    .sort(
+      (a, b) =>
+        (history ? 0 : Number(isCurrent(b.f, now)) - Number(isCurrent(a.f, now))) ||
+        b.score - a.score ||
+        factOrder(a.f, b.f),
+    )
     .slice(0, limit)
     .map(({ f }) => f);
 }

@@ -29,7 +29,14 @@ export function askKey(card: Card, waiter: CardWaiter): string | null {
       card.about,
       waiter.kind === "phone" ? waiter.requestId : null,
     ]);
-  return `${card.type}:${title}`;
+  if (waiter.kind !== "message") return null;
+  return JSON.stringify([
+    card.type,
+    waiter.workId,
+    waiter.decisionId
+      ? ["decision", waiter.decisionId]
+      : [title, card.type === "question" ? card.options : card.blocks],
+  ]);
 }
 
 export function supersededBy(state: AppState, botId: string, card: Card, waiter: CardWaiter): string[] {

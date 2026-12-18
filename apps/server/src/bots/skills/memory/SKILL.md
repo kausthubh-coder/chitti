@@ -9,7 +9,7 @@ Your prompt carries the facts you can read, each with its id, scope, source and 
 
 ## Before you ask him
 
-Look first: the facts in your prompt, then `recall` with a few key words, then `chat_history`. Ask him only when none of them has it.
+Look first: the facts in your prompt, then `recall` with a few key words, then `chat_history`. Ask him only when none of them has it. Use `history: true` for past events. An expired fact is historical evidence. Check the live source before acting on a changing detail.
 
 ## What to remember
 

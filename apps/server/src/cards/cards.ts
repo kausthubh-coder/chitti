@@ -11,6 +11,7 @@ import {
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
+import { toolRun } from "../tools/runContext.ts";
 import { answerForModel } from "./answers.logic.ts";
 import { actionDigest, approvalOrigin } from "./execution.ts";
 import { closeCard, postCard } from "./ledger.ts";
@@ -21,6 +22,12 @@ export const DEFERRED_APPROVAL_MS = 24 * 60 * 60_000;
 export type Cards = ReturnType<typeof createCards>;
 
 export type CardWatch = {
+  review?: (
+    botId: string,
+    action: Extract<ScreenApproval, { kind: "tab" }>,
+    signal: AbortSignal,
+    shown: string[],
+  ) => Promise<string | undefined>;
   leaving: (host: string, botId: string) => Promise<Until | null>;
   everyMs?: number;
 };
@@ -81,9 +88,28 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
     return answerForModel(card, answer);
   }
 
-  function show(botId: string, card: Card) {
-    postCard(log, botId, newId(), card, { kind: card.type === "dynamic" && !hasFields(card) ? "none" : "message" });
+  function show(botId: string, card: Card, decisionId?: string) {
+    const worker = toolRun.getStore()?.worker;
+    const work = worker && log.state().bots[botId]?.works?.find((w) => w.worker === worker);
+    const waiter: CardWaiter =
+      card.type === "dynamic" && !hasFields(card)
+        ? { kind: "none" }
+        : {
+            kind: "message",
+            ...(work ? { worker: work.worker, workId: work.id, revision: work.revision ?? 0 } : {}),
+            ...(decisionId ? { decisionId } : {}),
+          };
+    postCard(log, botId, newId(), card, waiter);
   }
+  const decision_id = z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe(
+      "Stable ID for this decision in this assignment. Reuse only to replace the same question. Use distinct IDs for independent choices.",
+    );
 
   async function ask(
     botId: string,
@@ -150,6 +176,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
     description:
       "Ask Kausthubh to pick one option, shown as a card with lettered choices (A to E). Use it whenever you need his decision. Returns right away; his pick arrives later as a new message.",
     input: z.object({
+      decision_id,
       question: z.string().describe("Short question, e.g. 'Unsubscribe from which?'"),
       options: z
         .array(z.string())
@@ -157,12 +184,16 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         .max(5)
         .describe("2 to 5 short options; include a 'keep things as they are' option when it makes sense"),
     }),
-    async run({ question, options }, ctx) {
-      show(ctx.botId, {
-        type: "question",
-        prompt: question,
-        options: options.map((label, i) => ({ key: "ABCDE"[i]!, label })),
-      });
+    async run({ question, options, decision_id }, ctx) {
+      show(
+        ctx.botId,
+        {
+          type: "question",
+          prompt: question,
+          options: options.map((label, i) => ({ key: "ABCDE"[i]!, label })),
+        },
+        decision_id,
+      );
       return ASKED;
     },
   });
@@ -171,12 +202,12 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
     name: "show_card",
     description:
       "Show Kausthubh a card you compose from blocks, to lay out results clearly or to collect several answers at once. Display blocks: text, facts, table, stats, bars, image, links. Answer blocks: choice, text_input, number_input, date_input, rating, toggle. With answer blocks he gets a phone notification and his answers arrive later as a new message; without them it just sits in the chat. For one simple pick use ask_question. Never for passwords or codes (sign_in), and never instead of request_approval.",
-    input: DynamicCard.omit({ type: true }),
-    async run(input, ctx) {
+    input: DynamicCard.omit({ type: true }).extend({ decision_id }),
+    async run({ decision_id, ...input }, ctx) {
       const card: DynamicCard = { type: "dynamic", ...input };
       const problem = cardProblem(card);
       if (problem) throw new Error(problem);
-      show(ctx.botId, card);
+      show(ctx.botId, card, decision_id);
       return hasFields(card) ? CARD_ASKED : CARD_SHOWN;
     },
   });
@@ -234,6 +265,15 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
           ? { ...screen_action, origin: approvalOrigin(screen_action.origin) }
           : screen_action;
       if (screenAction?.kind === "tab" && !screenAction.origin) throw new Error("Give the tab's HTTP or HTTPS origin.");
+      const review =
+        screenAction?.kind === "tab"
+          ? await watch?.review?.(ctx.botId, screenAction, ctx.signal, [
+              ...details.map((d) => d.value),
+              ...(preview ? [preview] : []),
+              ...(email ? [email.from ?? "", ...email.to, ...email.cc, email.subject, email.body] : []),
+            ])
+          : undefined;
+      ctx.signal.throwIfAborted();
       const rows = details.map((d): [string, string] => [d.label, d.value]);
       if (screenAction)
         rows.push(screenAction.kind === "tab" ? ["Origin", screenAction.origin] : ["App", screenAction.bundleId], [
@@ -256,7 +296,11 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
       const { origin: _, ...actionDetails } = card;
       show(ctx.botId, {
         ...card,
-        execution: { digest: actionDigest(actionDetails), expiresAt: Date.now() + DEFERRED_APPROVAL_MS },
+        execution: {
+          digest: actionDigest({ ...actionDetails, review }),
+          ...(review ? { review } : {}),
+          expiresAt: Date.now() + DEFERRED_APPROVAL_MS,
+        },
       });
       return APPROVAL_ASKED;
     },

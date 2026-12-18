@@ -78,6 +78,67 @@ try {
   const schoolTarget = await school.open(fixtureUrl);
   const schoolPage = await school.connect(schoolTarget);
   controllers.add(schoolPage);
+  const tool = async (name: string, args: object) => {
+    const { url, token } = app.gateway.endpoint("school", "worker");
+    const response = await app.gateway.handle(
+      new Request(url, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        body: JSON.stringify({ id: 1, method: "tools/call", params: { name, arguments: args } }),
+      }),
+    );
+    return (await response.json()).result;
+  };
+  await until(
+    async () =>
+      Boolean(
+        (
+          await schoolPage.send<{ result: { value: boolean } }>("Runtime.evaluate", {
+            expression: "!!document.querySelector('#notes')",
+          })
+        ).result.value,
+      ),
+    "review form",
+  );
+  await schoolPage.send("Runtime.evaluate", {
+    expression: "document.querySelector('#tick').setAttribute('role','timer')",
+  });
+  for (const change of ["mismatch", "edited", "navigated", "unchanged"]) {
+    await schoolPage.send("Runtime.evaluate", { expression: "document.querySelector('#notes').value='Blue'" });
+    const ask = await tool("request_approval", {
+      title: "Confirm Blue?",
+      action: "submit",
+      preview: change === "mismatch" ? "Green" : "Blue",
+      details: [],
+      confirm: "Confirm",
+      screen_action: { kind: "tab", origin: fixtureUrl, control: "Continue" },
+    });
+    if (change === "mismatch") {
+      assert.equal(ask.isError, true);
+      assert.match(ask.content[0].text, /visible field differs/);
+      assert.equal(Object.keys(app.log.state().cards).length, 0);
+      continue;
+    }
+    assert.equal(ask.isError, false, ask.content[0].text);
+    const card = Object.values(app.log.state().cards).at(-1)!;
+    assert(card.card.type === "approval" && card.card.execution?.review);
+    if (change === "edited")
+      await schoolPage.send("Runtime.evaluate", { expression: "document.querySelector('#notes').value='Green'" });
+    if (change === "navigated")
+      await schoolPage.send("Runtime.evaluate", { expression: "history.pushState({},'', '/other')" });
+    command({ type: "card.answer", botId: "school", itemId: card.id, answer: { type: "approve" } });
+    const click = await tool("perform_screen_approval", { approval_id: card.id });
+    assert.equal(click.isError, change !== "unchanged", click.content[0].text);
+    const label = await schoolPage.send<{ result: { value: string } }>("Runtime.evaluate", {
+      expression: "document.querySelector('#hit').textContent",
+    });
+    assert.equal(label.result.value, change === "unchanged" ? "Clicked" : "Continue");
+  }
+  await schoolPage.send("Runtime.evaluate", {
+    expression:
+      "history.replaceState({},'', '/');document.querySelector('#notes').value='';document.querySelector('#hit').textContent='Continue'",
+  });
+  console.log("ok Chrome declined changed values and same-site navigation and clicked only the unchanged page");
   const researchTarget = await research.open(fixtureUrl.replace("127.0.0.1", "localhost"));
   const researchPage = await research.connect(researchTarget);
   controllers.add(researchPage);

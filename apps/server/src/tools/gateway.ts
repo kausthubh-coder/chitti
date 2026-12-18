@@ -43,18 +43,24 @@ export function createToolGateway(
   managerGuard?: (botId: string, tool: string) => string | undefined,
 ) {
   const byName = new Map(tools.map((t) => [t.name, t]));
-  const tokens = new Map<string, { botId: string; role: ToolRole }>();
+  const tokens = new Map<string, { botId: string; role: ToolRole; worker?: string }>();
+  const primaryWorker = new Map<string, string>();
   const tokenOf = new Map<string, string>();
   const offers = (t: Tool, botId: string, role: ToolRole) =>
     (role === "thread" ? t.forThreads === true : !t.forThreads && (role === "manager" || !t.managerOnly)) &&
     (t.available?.(botId) ?? true);
 
-  function endpoint(botId: string, role: ToolRole = "manager") {
-    let token = tokenOf.get(`${role}:${botId}`);
+  function endpoint(botId: string, role: ToolRole = "manager", worker?: string) {
+    if (role === "worker") {
+      if (worker && !primaryWorker.has(botId)) primaryWorker.set(botId, worker);
+      worker ??= primaryWorker.get(botId);
+    }
+    const key = JSON.stringify([role, botId, worker]);
+    let token = tokenOf.get(key);
     if (!token) {
       token = randomBytes(24).toString("hex");
-      tokenOf.set(`${role}:${botId}`, token);
-      tokens.set(token, { botId, role });
+      tokenOf.set(key, token);
+      tokens.set(token, { botId, role, worker });
     }
     return { url: `${baseUrl}/mcp`, token };
   }
@@ -134,11 +140,13 @@ export function createToolGateway(
     return serve(req, { botId: `${THREAD_CALLER}${threadId}`, role: "thread" });
   }
 
-  async function serve(req: Request, caller: { botId: string; role: ToolRole }): Promise<Response> {
+  async function serve(req: Request, caller: { botId: string; role: ToolRole; worker?: string }): Promise<Response> {
     if (req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
     const body = (await req.json()) as RpcMessage | RpcMessage[];
     const origin = originOf(caller.botId);
-    return toolRun.run({ botId: caller.botId, origin }, () => respond(body, caller, req.signal, origin));
+    return toolRun.run({ botId: caller.botId, origin, worker: caller.worker }, () =>
+      respond(body, caller, req.signal, origin),
+    );
   }
 
   async function respond(
@@ -172,10 +180,11 @@ export function createToolGateway(
   }
 
   function revoke(botId: string) {
+    primaryWorker.delete(botId);
     for (const [token, caller] of tokens) {
       if (caller.botId !== botId) continue;
       tokens.delete(token);
-      tokenOf.delete(`${caller.role}:${botId}`);
+      tokenOf.delete(JSON.stringify([caller.role, botId, caller.worker]));
     }
   }
 
