@@ -336,7 +336,9 @@ export function screenApprovalTool(
       if (item.close?.answer?.type !== "approve") throw new Error("This action needs your approval.");
 
       const permit =
-        screenAction.kind === "tab" ? await leases.holdBrowser(botId, signal) : leases.holdScreen(APPS, botId, signal);
+        screenAction.kind === "tab"
+          ? await leases.holdBrowser(botId, signal)
+          : await leases.holdAction(APPS, botId, signal);
       let claimed = false;
       const claim = () => {
         permit.check();

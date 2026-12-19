@@ -16,7 +16,7 @@ export class ScreenUnavailable extends Error {
 
 export function createLeases(log: EventLog) {
   const waiters = new Map<string, Set<() => void>>();
-  const browserActions = new Map<string, Set<() => void>>();
+  const screenActions = new Map<string, Set<() => void>>();
   const scopes = new Map<string, { holder: string; count: number; owned: boolean }>();
 
   log.subscribe((event) => {
@@ -50,10 +50,13 @@ export function createLeases(log: EventLog) {
   return {
     acquire,
     checkScreen,
-    async holdBrowser(botId: string, signal: AbortSignal) {
-      const permit = this.holdScreen(browserResource(botId), botId, signal);
-      const queue = browserActions.get(botId) ?? new Set<() => void>();
-      browserActions.set(botId, queue);
+    holdBrowser(botId: string, signal: AbortSignal) {
+      return this.holdAction(browserResource(botId), botId, signal);
+    },
+    async holdAction(resource: string, botId: string, signal: AbortSignal) {
+      const permit = this.holdScreen(resource, botId, signal);
+      const queue = screenActions.get(resource) ?? new Set<() => void>();
+      screenActions.set(resource, queue);
       const next = Promise.withResolvers<void>();
       const ready = queue.size === 0;
       queue.add(next.resolve);
@@ -61,7 +64,7 @@ export function createLeases(log: EventLog) {
         const first = queue.values().next().value === next.resolve;
         if (!queue.delete(next.resolve)) return;
         permit.close();
-        if (!queue.size) browserActions.delete(botId);
+        if (!queue.size) screenActions.delete(resource);
         else if (first) queue.values().next().value?.();
       };
       if (!ready) {
@@ -70,7 +73,11 @@ export function createLeases(log: EventLog) {
         const timer = setTimeout(
           () =>
             next.reject(
-              new Error("Another worker is still using this browser. No action ran. Check the page before continuing."),
+              new Error(
+                resource === APPS
+                  ? "Another worker is still using Mac apps. No action ran. Check the app before continuing."
+                  : "Another worker is still using this browser. No action ran. Check the page before continuing.",
+              ),
             ),
           15_000,
         );

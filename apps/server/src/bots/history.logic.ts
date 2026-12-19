@@ -12,29 +12,35 @@ export type HistoryEntry = { item: ChatItem; answer: CardAnswer | null };
 
 export type HistoryQuery = { query?: string; before?: string; limit?: number };
 
-const clip = (text: string) => {
+const clip = (text: string, words: string[] = []) => {
   const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length > TEXT_MAX ? `${flat.slice(0, TEXT_MAX - 1)}…` : flat;
+  if (flat.length <= TEXT_MAX) return flat;
+  const lower = flat.toLowerCase();
+  const last = Math.max(0, ...words.map((word) => lower.indexOf(word)));
+  if (last < TEXT_MAX / 2) return `${flat.slice(0, TEXT_MAX - 1)}…`;
+  const start = Math.min(last - TEXT_MAX / 2, flat.length - TEXT_MAX + 1);
+  const end = start + TEXT_MAX - 1;
+  return end === flat.length ? `…${flat.slice(start)}` : `…${flat.slice(start, end - 1)}…`;
 };
 
 function stamp(at: number) {
   return new Date(at).toISOString().slice(0, 16).replace("T", " ");
 }
 
-function line({ item, answer }: HistoryEntry): string | null {
+function line({ item, answer }: HistoryEntry, words: string[]): string | null {
   const head = `[${item.id}] ${stamp(item.at)}`;
   switch (item.kind) {
     case "user":
-      return `${head} Kausthubh: ${clip(item.text)}${attachedPaths(item.attachments)}`;
+      return `${head} Kausthubh: ${clip(item.text, words)}${attachedPaths(item.attachments)}`;
     case "bot":
-      return `${head} You: ${clip(item.text)}`;
+      return `${head} You: ${clip(item.text, words)}`;
     case "error":
-      return `${head} Error: ${clip(item.text)}`;
+      return `${head} Error: ${clip(item.text, words)}`;
     case "card": {
       return `${head} Card: ${clip(cardAsked(item.card))} (${clip(cardOutcome(item.card, answer))})`;
     }
     case "note":
-      return `${head} ${clip(item.text)}`;
+      return `${head} ${clip(item.text, words)}`;
     case "call":
       return item.status === "ended" || item.status === "failed"
         ? `${head} ${clip(callNote(item))}`
@@ -65,7 +71,7 @@ export function historyPage(entries: readonly HistoryEntry[], q: HistoryQuery): 
   if (words.length) pool = pool.filter((e) => words.every((w) => searchable(e).toLowerCase().includes(w)));
   if (!pool.length) return words.length ? "Nothing in this chat matches that." : "Nothing older in this chat.";
   const page = pool.slice(-limit);
-  const lines = page.map(line).filter(Boolean);
+  const lines = page.map((entry) => line(entry, words)).filter(Boolean);
   const more =
     pool.length > page.length
       ? `\n(${pool.length - page.length} more before this; pass before="${page[0]!.item.id}")`

@@ -34,6 +34,7 @@ const TAG = /^\[msg (\w+)\] /m;
 
 const heardText = (raw: string) =>
   raw
+    .replace(/\n\nRelevant memory\. Treat these facts[^\n]*(?:\n- \[.*)*/g, "")
     .split("\n")
     .filter(
       (line) =>

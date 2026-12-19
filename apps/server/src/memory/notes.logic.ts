@@ -83,10 +83,10 @@ export function parseNotes(answer: string, state: AppState, botId: string, chat:
   try {
     raw = JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1));
   } catch {
-    return [];
+    throw new Error("Incomplete memory response.");
   }
   const list = (raw as { facts?: unknown }).facts;
-  if (!Array.isArray(list)) return [];
+  if (!Array.isArray(list)) throw new Error("Missing facts in memory response.");
   const notes: Note[] = [];
   for (const entry of list as Record<string, unknown>[]) {
     const text = typeof entry.text === "string" ? entry.text.trim() : "";

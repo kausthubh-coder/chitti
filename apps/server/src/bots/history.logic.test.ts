@@ -90,3 +90,10 @@ test("an assistant session reads back as his and the bot's spoken lines, not a c
     "[0-v1] 2026-10-20 09:11 Kausthubh: Is the domain renewed?\n[2-v1] 2026-10-20 09:11 You: Yes, for a year.",
   );
 });
+
+test("a search shows the requested detail even at the end of a pasted job description", () => {
+  const message = `${"Responsibilities and qualifications. ".repeat(80)}Use my systems resume for Redwood.`;
+  const match = historyPage(historyEntries([user("job", 0, message)], "infra"), { query: "Redwood resume" });
+  expect(match).toContain("Use my systems resume for Redwood.");
+  expect(match.length).toBeLessThan(650);
+});

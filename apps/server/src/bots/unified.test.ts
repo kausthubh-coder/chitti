@@ -824,3 +824,27 @@ test("a failed assignment reaches the manager while a separate worker keeps goin
     await f.idle();
   }
 });
+
+test("the manager and worker get relevant old preferences even after other courses fill the prompt", async () => {
+  const f = fixture();
+  const text = "Keep my GPA off LinkedIn.";
+  const add = (id: string, text: string, at: number, scope = botId, until?: number) =>
+    f.app.log.append({
+      type: "fact.added",
+      fact: { id, scope, text, source: "you said it in chat", pinned: false, at, until },
+    });
+  add("profile", text, 1);
+  add("other", "LinkedIn private rule", 2, "inbox");
+  add("ended", "LinkedIn expired rule", 3, botId, 4);
+  for (let i = 0; i < 220; i++) add(`course-${i}`, "Course reading ".repeat(26) + i, 5 + i);
+  f.chat("Update my LinkedIn headline");
+  await f.idle();
+  expect(f.claude.heard[0]).toContain(text);
+  f.chat("Draft a LinkedIn post");
+  await f.idle();
+  expect(f.claude.heard[1]).toContain(text);
+  await f.app.runner.work(botId, { task: "Review the LinkedIn profile", workType: "computer" });
+  await f.idle();
+  expect(f.codex.heard[0]).toContain(text);
+  for (const input of [...f.claude.heard, ...f.codex.heard]) expect(input).not.toMatch(/private rule|expired rule/);
+});
