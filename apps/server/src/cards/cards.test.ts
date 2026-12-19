@@ -434,3 +434,20 @@ test("a joined ask that is cut off returns on its own and leaves the shared card
   owner.abort();
   expect(await first).toBe(UNANSWERED);
 });
+
+test("different sign-in links or unknown sites don't share a browser handoff", async () => {
+  const { call, posted } = needYouFixture(1000);
+  const owner = new AbortController();
+  const asks = [
+    { reason: "Sign in", site: "accounts.example", link: { label: "Account A", url: "https://accounts.example/a" } },
+    { reason: "Sign in", site: "accounts.example", link: { label: "Account B", url: "https://accounts.example/b" } },
+    { reason: "Solve the captcha." },
+    { reason: "Confirm the new device." },
+  ].map((input) => call("jobs", input, owner.signal));
+  try {
+    expect(posted("jobs").map((item) => item.status)).toEqual(["open", "open", "open", "open"]);
+  } finally {
+    owner.abort();
+    await Promise.all(asks);
+  }
+});
