@@ -6,7 +6,7 @@ import type { Card } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { openEventLog } from "../events/eventLog.ts";
 import { answerItem } from "./answers.logic.ts";
-import { createCards, UNANSWERED, WENT_BACK } from "./cards.ts";
+import { createCards, STILL_UNANSWERED, UNANSWERED, WENT_BACK } from "./cards.ts";
 
 const pay = (confirm: string): Card => ({
   type: "approval",
@@ -303,4 +303,134 @@ test("a manual check and a send approval keep their own goals separate from the 
     { type: "blocked", reason: "Complete the browser check.", goal: "Download the Atlas guide." },
     { type: "approval", title: "Send to Rowan?", preview: "Meet at noon.", goal: "Confirm the Birch meeting." },
   ]);
+});
+
+function needYouFixture(waitMs: number, repeatMs?: number, watch: Parameters<typeof createCards>[3] = null) {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
+  log.append({ type: "bot.created", bot: school });
+  log.append({ type: "bot.created", bot: { ...school, id: "jobs" } });
+  const cards = createCards(log, () => crypto.randomUUID(), waitMs, watch, repeatMs);
+  const needYou = cards.tools.find((t) => t.name === "need_you")!;
+  const call = (botId: string, args: unknown, signal = new AbortController().signal) =>
+    needYou.run(needYou.input.parse(args), { botId, signal });
+  const posted = (botId: string) => Object.values(log.state().cards).filter((card) => card.botId === botId);
+  return { log, call, posted };
+}
+
+test("asking again for the same page seconds after its card timed out shows no second card", async () => {
+  const { call, posted } = needYouFixture(30);
+  expect(await call("jobs", { reason: "Finish the captcha on the Jobs page.", site: "jobs.example.com" })).toBe(
+    UNANSWERED,
+  );
+  expect(
+    await call("jobs", { reason: "Please solve the robot check so I can keep applying.", site: " Jobs.Example.com " }),
+  ).toBe(STILL_UNANSWERED);
+  expect(posted("jobs")).toMatchObject([{ status: "expired", close: { why: "timeout" } }]);
+});
+
+test("a timed-out card doesn't hold back a different page, the desktop, or another bot", async () => {
+  const { call, posted } = needYouFixture(30);
+  expect(await call("jobs", { reason: "Finish the captcha.", site: "jobs.example.com" })).toBe(UNANSWERED);
+  const otherSite = call("jobs", { reason: "Approve the Duo push.", site: "duosecurity.com" });
+  const desktop = call("jobs", {
+    reason: "Click Allow in System Settings.",
+    where: "desktop",
+    site: "jobs.example.com",
+  });
+  const otherBot = call("school", { reason: "Finish the captcha.", site: "jobs.example.com" });
+  await Bun.sleep(5);
+  expect(posted("jobs").map((card) => [card.card.type === "blocked" && card.card.target, card.status])).toEqual([
+    ["jobs.example.com", "expired"],
+    ["duosecurity.com", "open"],
+    ["jobs.example.com", "open"],
+  ]);
+  expect(posted("school").map((card) => card.status)).toEqual(["open"]);
+  expect(await Promise.all([otherSite, desktop, otherBot])).toEqual([UNANSWERED, UNANSWERED, UNANSWERED]);
+});
+
+test("once he writes to the bot after a timed-out card, the bot can ask for that page again", async () => {
+  const { log, call, posted } = needYouFixture(30);
+  expect(await call("jobs", { reason: "Finish the captcha.", site: "jobs.example.com" })).toBe(UNANSWERED);
+  log.append({ type: "item.added", item: { kind: "user", id: "m1", botId: "school", at: Date.now(), text: "hi" } });
+  expect(await call("jobs", { reason: "Finish the captcha.", site: "jobs.example.com" })).toBe(STILL_UNANSWERED);
+  log.append({
+    type: "item.added",
+    item: { kind: "user", id: "m2", botId: "jobs", at: Date.now(), text: "I'm back, try again" },
+  });
+  const again = call("jobs", { reason: "Finish the captcha.", site: "jobs.example.com" });
+  await Bun.sleep(5);
+  expect(posted("jobs").map((card) => card.status)).toEqual(["expired", "open"]);
+  expect(await again).toBe(UNANSWERED);
+});
+
+test("taking over the bot's screen after a timed-out card lets the bot ask again", async () => {
+  const { log, call, posted } = needYouFixture(30);
+  expect(await call("jobs", { reason: "Finish the captcha.", site: "jobs.example.com" })).toBe(UNANSWERED);
+  log.append({ type: "takeover.started", resource: "browser:jobs", epoch: 1, botIds: ["jobs"], cards: [] });
+  const again = call("jobs", { reason: "Finish the captcha.", site: "jobs.example.com" });
+  await Bun.sleep(5);
+  expect(posted("jobs").map((card) => card.status)).toEqual(["expired", "open"]);
+  expect(await again).toBe(UNANSWERED);
+});
+
+test("the hold on a timed-out page lasts only for its window", async () => {
+  const { call, posted } = needYouFixture(20, 60);
+  expect(await call("jobs", { reason: "Finish the captcha.", site: "jobs.example.com" })).toBe(UNANSWERED);
+  expect(await call("jobs", { reason: "Finish the captcha.", site: "jobs.example.com" })).toBe(STILL_UNANSWERED);
+  await Bun.sleep(70);
+  expect(await call("jobs", { reason: "Finish the captcha.", site: "jobs.example.com" })).toBe(UNANSWERED);
+  expect(posted("jobs").map((card) => card.status)).toEqual(["expired", "expired"]);
+});
+
+test("a card cut off with its tool call doesn't hold back the next ask", async () => {
+  const { call, posted } = needYouFixture(60_000);
+  const cut = new AbortController();
+  const first = call("jobs", { reason: "Finish the captcha.", site: "jobs.example.com" }, cut.signal);
+  await Bun.sleep(5);
+  cut.abort();
+  expect(await first).toBe(UNANSWERED);
+  const stop = new AbortController();
+  const again = call("jobs", { reason: "Finish the captcha.", site: "jobs.example.com" }, stop.signal);
+  await Bun.sleep(5);
+  expect(posted("jobs").map((card) => card.status)).toEqual(["withdrawn", "open"]);
+  stop.abort();
+  expect(await again).toBe(UNANSWERED);
+});
+
+test("two asks at once for the same page share one card and both hear when he handles it", async () => {
+  let done = false;
+  const { call, posted } = needYouFixture(60_000, undefined, {
+    leaving: async () => async () => done,
+    everyMs: 10,
+  });
+  const first = call("jobs", {
+    reason: "Approve the Duo push.",
+    site: "duosecurity.com",
+    until_left: "duosecurity.com",
+  });
+  const second = call("jobs", {
+    reason: "Duo is waiting on your phone.",
+    site: "duosecurity.com",
+    until_left: "duosecurity.com",
+  });
+  await Bun.sleep(30);
+  expect(posted("jobs").map((card) => card.status)).toEqual(["open"]);
+  done = true;
+  const handled = "Kausthubh says he handled it on his side (for example approved the Duo push). Continue.";
+  expect(await Promise.all([first, second])).toEqual([handled, handled]);
+  expect(posted("jobs")).toMatchObject([{ status: "answered", close: { why: "elsewhere" } }]);
+});
+
+test("a joined ask that is cut off returns on its own and leaves the shared card open", async () => {
+  const { call, posted } = needYouFixture(60_000);
+  const owner = new AbortController();
+  const first = call("jobs", { reason: "Finish the captcha.", site: "jobs.example.com" }, owner.signal);
+  const cut = new AbortController();
+  const second = call("jobs", { reason: "Finish the captcha.", site: "jobs.example.com" }, cut.signal);
+  await Bun.sleep(5);
+  cut.abort();
+  expect(await second).toBe(UNANSWERED);
+  expect(posted("jobs").map((card) => card.status)).toEqual(["open"]);
+  owner.abort();
+  expect(await first).toBe(UNANSWERED);
 });
