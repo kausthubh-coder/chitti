@@ -18,6 +18,7 @@ import { closeCard, postCard } from "./ledger.ts";
 
 export const CARD_WAIT_MS = 25 * 60_000;
 export const DEFERRED_APPROVAL_MS = 24 * 60 * 60_000;
+export const CARD_REPEAT_MS = 30 * 60_000;
 
 export type Cards = ReturnType<typeof createCards>;
 
@@ -48,12 +49,23 @@ export const CARD_SHOWN = "The card is in the chat. Don't repeat what it says; a
 export const UNANSWERED =
   "He didn't get to the card in time, so Chitti closed it. Stop here and tell him in one short line what you needed; he can ask you to try again.";
 
+export const STILL_UNANSWERED =
+  "He didn't get to your last card for this page, and he hasn't written or acted since it closed, so Chitti didn't show another. Stop here and tell him in one short line what you needed; he can ask you to try again.";
+
 export const WENT_BACK =
   "The page went back to the sign-in screen without finishing; it probably timed out before he got to it. Look at the page again. Try once more only if you can pick an option that just asks him to tap Yes on his phone; otherwise stop and say what happened.";
 
-export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WAIT_MS, watch: CardWatch | null = null) {
+export function createCards(
+  log: EventLog,
+  newId: () => string,
+  waitMs = CARD_WAIT_MS,
+  watch: CardWatch | null = null,
+  repeatMs = CARD_REPEAT_MS,
+) {
   const waiters = new Map<string, (answer: CardAnswer | null) => void>();
   const approvalControllers = new Map<string, AbortController>();
+  const blockedWaits = new Map<string, Promise<string>>();
+  const unansweredBlocked = new Map<string, Map<string, number>>();
 
   function stopApprovals(botId: string) {
     const controller = approvalControllers.get(botId);
@@ -65,6 +77,10 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
     if (event.type === "card.closed")
       waiters.get(event.itemId)?.(event.close.status === "answered" ? (event.close.answer ?? null) : null);
     if (event.type === "takeover.started") for (const id of event.cards) waiters.get(id)?.(null);
+    if (event.type === "item.added" && event.item.kind === "user") unansweredBlocked.delete(event.item.botId);
+    if (event.type === "card.closed" && event.close.by === "you") unansweredBlocked.delete(event.botId);
+    if (event.type === "takeover.started") for (const botId of event.botIds) unansweredBlocked.delete(botId);
+    if (event.type === "bot.deleted") unansweredBlocked.delete(event.botId);
     if (
       event.type === "turn.stopped" ||
       (event.type === "turn.ended" && event.status === "interrupted") ||
@@ -73,7 +89,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
       stopApprovals(event.botId);
   });
 
-  async function post(botId: string, card: Card, signal: AbortSignal, until: Until | null = null) {
+  async function post(botId: string, card: Card, signal: AbortSignal, until: Until | null, key: string) {
     let wentBack = false;
     const watched: Until | null = until
       ? async () => {
@@ -82,7 +98,16 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
           return now;
         }
       : null;
-    const answer = await ask(botId, card, signal, watched);
+    const id = newId();
+    const answer = await ask(botId, card, signal, watched, id);
+    const close = log.state().cards[id]?.close;
+    if (close?.status === "expired" && close.why === "timeout") {
+      const forBot = unansweredBlocked.get(botId) ?? new Map<string, number>();
+      const now = Date.now();
+      for (const [target, at] of forBot) if (now - at >= repeatMs) forBot.delete(target);
+      forBot.set(key, now);
+      unansweredBlocked.set(botId, forBot);
+    }
     if (wentBack) return WENT_BACK;
     if (!answer) return UNANSWERED;
     return answerForModel(card, answer);
@@ -309,7 +334,7 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
   const needYou = defineTool({
     name: "need_you",
     description:
-      "Use when you're blocked on something only Kausthubh can do on the Mac: a Duo or SMS check, a captcha, a login that needs him. Shows a live screen card with Take over and sends his phone a notification; waits until he handles it or gives the Mac back. Say exactly what he needs to do, quoting the page (e.g. Duo's 'Sent to \"Android\" (•••-4282)'). For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once that Duo tab shows success or moves on. A card with a link clears when the sign-in itself finishes (Chitti hears it), not from the tab. Wait for this call to return before you touch Chrome again; navigating the Duo tab away cancels his sign-in. Post nothing in chat while it waits: the card already tells him, and repeated status lines are noise.",
+      "Use when you're blocked on something only Kausthubh can do on the Mac: a Duo or SMS check, a captcha, a login that needs him. Shows a live screen card with Take over and sends his phone a notification; waits until he handles it or gives the Mac back. Say exactly what he needs to do, quoting the page (e.g. Duo's 'Sent to \"Android\" (•••-4282)'). For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once that Duo tab shows success or moves on. A card with a link clears when the sign-in itself finishes (Chitti hears it), not from the tab. Wait for this call to return before you touch Chrome again; navigating the Duo tab away cancels his sign-in. Post nothing in chat while it waits: the card already tells him, and repeated status lines are noise. If he didn't get to your last card for the same page, Chitti waits up to 30 minutes before showing another unless he writes or acts.",
     input: z.object({
       why,
       reason: z.string().describe("One sentence, e.g. 'Moodle wants a Duo check, and I sent the push to your phone.'"),
@@ -329,20 +354,42 @@ export function createCards(log: EventLog, newId: () => string, waitMs = CARD_WA
         ),
     }),
     async run({ why, reason, where, site, link, until_left }, ctx) {
-      const until = until_left && watch && !link ? await watch.leaving(until_left, ctx.botId) : null;
-      return post(
-        ctx.botId,
-        {
-          type: "blocked",
-          reason,
-          ...(why ? { goal: why } : {}),
-          screen: where,
-          target: site,
-          ...(link ? { link } : {}),
-        },
-        ctx.signal,
-        until,
-      );
+      const target = site?.trim().toLowerCase() || until_left?.trim().toLowerCase() || reason.trim();
+      const key = JSON.stringify([ctx.botId, where, target, link?.url, until_left?.trim().toLowerCase()]);
+      const timedOutAt = unansweredBlocked.get(ctx.botId)?.get(key);
+      if (timedOutAt !== undefined && Date.now() - timedOutAt < repeatMs) return STILL_UNANSWERED;
+      unansweredBlocked.get(ctx.botId)?.delete(key);
+      const open = blockedWaits.get(key);
+      if (open)
+        return new Promise<string>((resolve, reject) => {
+          if (ctx.signal.aborted) return resolve(UNANSWERED);
+          const abort = () => resolve(UNANSWERED);
+          ctx.signal.addEventListener("abort", abort, { once: true });
+          void open.then(resolve, reject).finally(() => ctx.signal.removeEventListener("abort", abort));
+        });
+      const waiting = (async () => {
+        const until = until_left && watch && !link ? await watch.leaving(until_left, ctx.botId) : null;
+        return post(
+          ctx.botId,
+          {
+            type: "blocked",
+            reason,
+            ...(why ? { goal: why } : {}),
+            screen: where,
+            target: site,
+            ...(link ? { link } : {}),
+          },
+          ctx.signal,
+          until,
+          key,
+        );
+      })();
+      blockedWaits.set(key, waiting);
+      try {
+        return await waiting;
+      } finally {
+        if (blockedWaits.get(key) === waiting) blockedWaits.delete(key);
+      }
     },
   });
 

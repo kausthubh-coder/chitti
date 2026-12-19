@@ -7,7 +7,6 @@ import { TextInput, View } from "react-native";
 import { fetchChitti, useChitti } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { Button, T, useCardFrame } from "../../ui/kit";
-import { screens } from "../screen/screenStore";
 
 type CardItem = ChatItemOf<"card">;
 
@@ -78,6 +77,7 @@ function CodeCard({ item }: { item: CardItem }) {
 }
 
 export function SignInCard({
+  take,
   item,
   busy,
   error,
@@ -85,6 +85,7 @@ export function SignInCard({
   wide,
 }: {
   item: CardItem;
+  take: () => void;
   busy: string | null;
   error: string | null;
   answer: (key: string, value: CardAnswer) => Promise<void>;
@@ -100,7 +101,6 @@ export function SignInCard({
     gap: 12,
     ...frame,
   };
-  const take = () => void screens.take(item.botId, item.id);
   const err = error ? (
     <T v="meta" color={c.need}>
       {error}

@@ -100,7 +100,7 @@ type Manager = {
   controller: AbortController;
   reports: Set<{ text: string }>;
   heardHim?: true;
-  steeredUserMessage?: true;
+  steeredItemIds?: string[];
   routineRunIds?: readonly string[];
 };
 
@@ -243,6 +243,8 @@ export function createRunner(deps: RunnerDeps) {
   const managerWaits = new Map<string, ManagerWait>();
   const deferredSignals = new Map<string, SignalTurn>();
   const signalsWithSteeredMessages = new WeakSet<SignalTurn>();
+  const cutOffMessages = new Map<string, string[]>();
+  const privateNextTurn = new Set<string>();
   let closed = false;
   const compacting = new Map<string, { controller: AbortController; done: Promise<void> }>();
 
@@ -289,6 +291,10 @@ export function createRunner(deps: RunnerDeps) {
   function setHeld(botId: string, reports: WorkerReport[]) {
     if (!log.state().bots[botId] || (!reports.length && !held(botId).length)) return;
     log.append({ type: "reports.changed", botId, reports });
+  }
+
+  function rememberCutOffMessages(botId: string, itemIds: string[]) {
+    cutOffMessages.set(botId, [...new Set([...(cutOffMessages.get(botId) ?? []), ...itemIds])]);
   }
 
   function finishedAnyway(botId: string, task: string) {
@@ -356,15 +362,21 @@ export function createRunner(deps: RunnerDeps) {
         (text.startsWith("[Phone]") || origin.type === "card" || (source?.kind === "user" && source.privateToChat))
       )
         manager.privateToChat = true;
-      const steered =
-        canSteer && busy.get(botId)?.manager === manager && !manager.controller.signal.aborted
+      const steeredInto = busy.get(botId);
+      const accepted =
+        canSteer && steeredInto?.manager === manager && !manager.controller.signal.aborted
           ? await harnesses[manager.harness]!.steer(manager.session!, update, images).catch(() => false)
           : false;
+      const steered = accepted && (!manager.controller.signal.aborted || steeredInto?.stopped === true);
+      if (accepted && !steered && source?.kind === "user" && paused.get(botId)?.wake) {
+        rememberCutOffMessages(botId, [source.id]);
+        return;
+      }
       if (redirect && steered) redirect.pending = false;
       if (steered) {
         manager.heardHim = true;
         if (voiceCallId) manager.steeredCallId = voiceCallId;
-        if (source?.kind === "user") manager.steeredUserMessage = true;
+        if (source?.kind === "user") manager.steeredItemIds = [...(manager.steeredItemIds ?? []), source.id];
       }
       if (!steered && (!report || manager.reports.delete(report))) {
         queue(botId, text, itemId, images, workerReport, routine, origin, voiceCallId);
@@ -583,9 +595,18 @@ export function createRunner(deps: RunnerDeps) {
     const told = tasks.length
       ? ` ${tasks.length === 1 ? "Your worker was" : "Your workers were"} stopped in the middle of ${tasks.map((t) => `"${clip(t, 200)}"`).join(" and ")}; hand ${tasks.length === 1 ? "it" : "them"} back with work if ${tasks.length === 1 ? "it still needs" : "they still need"} doing.`
       : "";
+    const missedIds = cutOffMessages.get(botId) ?? [];
+    cutOffMessages.delete(botId);
+    const missed = (log.state().bots[botId]?.items ?? []).flatMap((item) =>
+      item.kind === "user" && missedIds.includes(item.id) ? [item] : [],
+    );
+    if (missed.some((item) => item.privateToChat)) privateNextTurn.add(botId);
+    const wrote = missed.length
+      ? `\n\nWhile you were working, Kausthubh wrote ${missed.map((item) => `"${clip(item.text, 500)}"`).join(" and ")}. Your turn was cut off before you finished, so you may not have read it. Check chat_history and follow his latest instruction. Do not repeat actions that already went through.`
+      : "";
     runManager(
       botId,
-      message + told,
+      message + told + wrote,
       itemId,
       images,
       false,
@@ -918,13 +939,15 @@ export function createRunner(deps: RunnerDeps) {
       (routine ? [...b.routineRunIds] : (reportRunIds ?? []).filter((id) => b.routineRunIds.has(id)));
     if (b.shown && log.state().bots[botId]?.turn?.stopped)
       log.append({ type: "turn.started", botId, turnId: b.turnId, harness, origin: b.origin });
+    const privateCarry = privateNextTurn.delete(botId);
     const manager: Manager = {
       privateToChat:
         reserved?.privateToChat ||
         !!answerId ||
         origin.type === "card" ||
         built.startsWith("[Phone]") ||
-        (source?.kind === "user" && source.privateToChat === true),
+        (source?.kind === "user" && source.privateToChat === true) ||
+        privateCarry,
       inputCallId: voiceCallId,
       harness,
       session,
@@ -1099,7 +1122,7 @@ export function createRunner(deps: RunnerDeps) {
     manager.reports.clear();
     const retry = (newSession: boolean, continueRequest: boolean) => {
       recordRoutineStep(botId, routineRunIds, "Retrying the model call.");
-      if (signalTurn && manager.steeredUserMessage) signalsWithSteeredMessages.add(signalTurn);
+      if (signalTurn && manager.steeredItemIds?.length) signalsWithSteeredMessages.add(signalTurn);
       signalTurn?.putBack(true, true);
       const reservation: Manager = {
         harness,
@@ -1561,6 +1584,9 @@ export function createRunner(deps: RunnerDeps) {
   }
 
   function waitForMac(botId: string, holder: string, resource: string, wake = true) {
+    const manager = busy.get(botId)?.manager;
+    if (wake && manager?.steeredItemIds && !manager.controller.signal.aborted)
+      rememberCutOffMessages(botId, manager.steeredItemIds);
     const mac = resource === APPS || resource === DESKTOP;
     const blocker = holder === "you" && mac ? DESKTOP : resource;
     const pause = paused.get(botId) ?? {
@@ -1669,6 +1695,8 @@ export function createRunner(deps: RunnerDeps) {
       abortAll(botId);
     },
     forget(botId: string) {
+      cutOffMessages.delete(botId);
+      privateNextTurn.delete(botId);
       astraSessions.delete(botId);
       sideThreads.delete(botId);
       this.pause(botId);
@@ -1683,6 +1711,8 @@ export function createRunner(deps: RunnerDeps) {
       answerRetries.delete(botId);
       clearManagerWait(botId);
       deferredSignals.delete(botId);
+      cutOffMessages.delete(botId);
+      privateNextTurn.delete(botId);
       setQueue(botId, []);
       setHeld(botId, []);
       clearTimeout(holdTimers.get(botId));

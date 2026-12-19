@@ -709,8 +709,13 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Each turn gets a <code>chitti_chrome</code> tool pinned to that bot's Chrome only.</li>
 <li>The first time a bot uses Chrome in a turn, a live tile appears in the chat.</li>
 <li>Watching costs nothing until someone opens the tile.</li>
+<li>On Android, a Chrome card outside the bot's chat opens the bot and its viewer through <code>/screen/[id]</code>. Within the chat the same action opens the viewer in place.</li>
 <li>Your clicks and keys reach the page only while you hold that bot's browser lease.</li>
 <li>Chitti checks the browser lease before forwarding a bot's tool call. The same lease covers sign-in typing and opening a planner sign-in tab. If someone holds the screen, the tool names them and stops.</li>
+<li><code>holdBrowser</code> in <code>leases.ts</code> queues Chrome calls in arrival order per bot. The worker holds its place through the final page check. Review, approved clicks, planner navigation and sign-in use the same queue. A wait longer than 15 seconds ends without a click. Sign-in gives up its place while a card waits.</li>
+<li>Stop and Take over revoke queued calls. When you give Chrome back, the manager sees the corrections from its interrupted turn. Stop clears those reminders. Both the reminders and the queue live in memory.</li>
+<li>When two workers call <code>need_you</code> for the same screen and target, they wait on one card. Separate sign-in links stay separate. After a timeout Chitti suppresses another request for 30 minutes or until you write, answer or take over. Restart clears this timer.</li>
+<li>A failed review distinguishes missing controls, multiple matches, background tabs, unreadable page elements and unsafe form destinations. Chitti still checks the page again before an approved click.</li>
 <li>While a page is still loading (a sign-in form post, a redirect, a heavy page), Chrome holds every page command until it finishes. When the tab Chitti watches is still loading, Chitti waits for it, up to 20 seconds from when it started, and asks again before trying any recovery.</li>
 <li>A tab on Chrome's own error page (no network, a missing <code>file://</code> file) still answers, so Chitti never calls Chrome frozen because of it. The bot sees the error page and can go elsewhere.</li>
 <li>After Give back, the first browser call checks Chrome over a fresh connection. A sign-in targeting another tab can proceed while Chitti checks a stalled tab in the background. General browser calls still wait for the original tab. After repeated timeouts, Chitti spaces out checks and tells the worker to finish independent work.</li>

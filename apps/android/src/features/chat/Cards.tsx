@@ -19,7 +19,7 @@ import {
 } from "@chitti/core/protocol";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
 import * as LocalAuthentication from "expo-local-authentication";
-import { router } from "expo-router";
+import { router, usePathname } from "expo-router";
 import { ExternalLink, GitMerge, Hand, Mail, Maximize2, Monitor, Shield, Smartphone, Video } from "lucide-react-native";
 import { useContext, useEffect, useState } from "react";
 import { Clipboard, Linking, Pressable, ScrollView, View } from "react-native";
@@ -182,6 +182,16 @@ function CardBody({ item, working, wide = false }: CardProps) {
   const { busy, error, answer } = useAnswer(item);
   const { state } = useChitti();
   const card = item.card;
+  const path = usePathname();
+  const openScreen = (mode: "watch" | "take") => {
+    const screen = card.type === "blocked" || card.type === "watch" ? card.screen : "tab";
+    const id = item.botId;
+    const target = card.type === "watch" ? undefined : item.id;
+    if (screen === "desktop" || path !== `/b/${id}`) {
+      router.push({ pathname: "/screen/[id]", params: { id, mode, screen, ...(target ? { item: target } : {}) } });
+    } else if (mode === "take") void screens.take(id, target);
+    else screens.watch(id, target);
+  };
   const approval = useVisibleTiming(card.type === "approval" && !item.answer, () => getClient().approvalShown(item.id));
   useEffect(() => {
     if (card.type !== "approval" || item.answer) return;
@@ -207,19 +217,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
     if (!working) return null;
     return (
       <View style={box}>
-        <LiveScreen
-          botId={item.botId}
-          screen={card.screen}
-          label="Watch"
-          onPress={() =>
-            card.screen === "tab"
-              ? screens.watch(item.botId)
-              : router.push({
-                  pathname: "/screen/[id]",
-                  params: { id: item.botId, mode: "watch", screen: card.screen },
-                })
-          }
-        />
+        <LiveScreen botId={item.botId} screen={card.screen} label="Watch" onPress={() => openScreen("watch")} />
         <T color={c.ink2}>{card.note}</T>
       </View>
     );
@@ -233,7 +231,9 @@ function CardBody({ item, working, wide = false }: CardProps) {
     card.type === "login-phone" ||
     card.type === "login-permission"
   )
-    return <SignInCard item={item} busy={busy} error={error} answer={answer} wide={wide} />;
+    return (
+      <SignInCard item={item} take={() => openScreen("take")} busy={busy} error={error} answer={answer} wide={wide} />
+    );
   if (card.type === "question")
     return (
       <View style={box}>
@@ -341,12 +341,6 @@ function CardBody({ item, working, wide = false }: CardProps) {
         {err}
       </View>
     );
-  const openScreen = (mode: "watch" | "take") => {
-    if (card.screen === "desktop")
-      router.push({ pathname: "/screen/[id]", params: { id: item.botId, mode, item: item.id, screen: card.screen } });
-    else if (mode === "take") void screens.take(item.botId, item.id);
-    else screens.watch(item.botId, item.id);
-  };
   const bot = state.bots[item.botId]?.bot;
   const holder = screenHolder(state, item.botId, card.screen);
   const holderDot = !holder ? c.ok : holder.kind === "you" ? c.need : holder.kind === "bot" ? c.ok : c.ink3;

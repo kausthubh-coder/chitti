@@ -166,7 +166,10 @@ export function createScreenTools(
             return Response.json({ error: "Using the Mac's apps needs Kausthubh's approval." }, { status: 409 });
           signal = approvalSignal;
         }
-        permit = leases.holdScreen(surface === "computer" ? APPS : browserResource(botId), botId, signal);
+        permit =
+          surface === "browser" && wait
+            ? await leases.holdBrowser(botId, signal)
+            : leases.holdScreen(surface === "computer" ? APPS : browserResource(botId), botId, signal);
         if (surface === "browser") {
           const health = await browserHealth(botId, await chromeFor(botId), permit);
           if (health.status !== "ready") throw new Error(health.reason);
@@ -185,9 +188,9 @@ export function createScreenTools(
               const send = (value: object) => stream.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
               const revoke = (reason: string) => {
                 detach?.();
+                held.close();
                 send({ error: reason });
                 stream.close();
-                held.close();
               };
               const onAbort = () => revoke((held.signal.reason as Error)?.message ?? "The screen lease ended.");
               detach = () => held.signal.removeEventListener("abort", onAbort);

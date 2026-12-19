@@ -18,6 +18,7 @@ function fixture() {
   const sent: string[] = [];
   const pressed: [string, string][] = [];
   let url = `${origin}/quiz`;
+  let pageResult = "clicked";
   const chrome = {
     pages: async () => [{ id: "quiz", url }],
     async connect() {
@@ -28,7 +29,7 @@ function fixture() {
           if (method !== "Runtime.evaluate") throw new Error(method);
           expect(log.state().leases["browser:school"]?.holder).toBe("school");
           sent.push(url);
-          return { result: { value: "clicked" } };
+          return { result: { value: pageResult } };
         },
         close() {},
       };
@@ -81,6 +82,9 @@ function fixture() {
     pressed,
     navigate(next: string) {
       url = next;
+    },
+    pageSays(next: string) {
+      pageResult = next;
     },
     approve: (id: string) => command({ type: "card.answer", botId: "school", itemId: id, answer: { type: "approve" } }),
     act: (id: string, bot = "school") => call(bot, "perform_screen_approval", { approval_id: id }),
@@ -157,6 +161,36 @@ test("a native action runs once under the bot's desktop lease", async () => {
     expect(await f.act(item.id)).toEqual(error("This approval was already used. Ask again for another action."));
     expect(f.pressed).toEqual([["com.example.Mail", "Send"]]);
     expect(f.sent).toEqual([]);
+  } finally {
+    f.log.close();
+  }
+});
+
+test("a page that turns unreadable between review and click uses up the approval as changed, not as a maybe-click", async () => {
+  for (const reason of ["frame", "canvas", "secret", "file", "destination", "hidden", "insecure"]) {
+    const f = fixture();
+    try {
+      const item = await f.ask();
+      expect(f.approve(item.id).ok).toBe(true);
+      f.pageSays(reason);
+      expect(await f.act(item.id)).toEqual(error(changed));
+      expect(await f.act(item.id)).toEqual(error(changed));
+      expect(f.sent).toEqual([`${origin}/quiz`]);
+    } finally {
+      f.log.close();
+    }
+  }
+});
+
+test("two matching controls at click time use up the approval as a control problem", async () => {
+  const f = fixture();
+  try {
+    const item = await f.ask();
+    expect(f.approve(item.id).ok).toBe(true);
+    f.pageSays("ambiguous");
+    const control = error("The approved control is missing or ambiguous. Check the screen before trying again.");
+    expect(await f.act(item.id)).toEqual(control);
+    expect(await f.act(item.id)).toEqual(control);
   } finally {
     f.log.close();
   }

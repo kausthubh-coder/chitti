@@ -230,6 +230,7 @@ function fixture(probeDelayMs = 0) {
 
   return {
     command,
+    leases,
     log,
     guard,
     checkTab,
@@ -818,3 +819,63 @@ test("an unfinished ping stays protected and repeated rechecks back off", async 
     f.close();
   }
 }, 18000);
+
+test("workers share one Chrome action at a time through the result check, independent bots still run", async () => {
+  const f = fixture();
+  try {
+    const first = await f.guard("school", true);
+    expect(first.ok).toBe(true);
+    const second = f.guard("school", true);
+    const other = await f.guard("infra", true);
+    expect(other.ok).toBe(true);
+    expect(await (await f.guard("school")).json()).toEqual({ ok: true });
+    expect(await Promise.race([second.then(() => "overlap"), Bun.sleep(60).then(() => "waiting")])).toBe("waiting");
+    await first.body!.cancel();
+    const next = await second;
+    expect(next.ok).toBe(true);
+    await next.body!.cancel();
+    await other.body!.cancel();
+  } finally {
+    f.close();
+  }
+});
+
+test("Take over also cancels queued browser calls before they can run", async () => {
+  const f = fixture();
+  try {
+    const first = await f.guard("school", true);
+    const second = f.guard("school", true);
+    await Bun.sleep(50);
+    expect(f.command({ type: "screen.take", botId: "school", screen: "tab", itemId: null }).ok).toBe(true);
+    const response = await second;
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "Kausthubh has the screen." });
+    await first.body!.cancel();
+  } finally {
+    f.close();
+  }
+});
+
+test("a cancelled worker leaves its place to the next browser action, and Stop revokes both active and queued work", async () => {
+  const f = fixture();
+  try {
+    f.log.append({ type: "turn.started", botId: "school", turnId: "browsing", harness: "codex" });
+    const hold = (signal = new AbortController().signal) => f.leases.holdBrowser("school", signal);
+    const first = await hold();
+    const worker = new AbortController();
+    const second = hold(worker.signal);
+    const third = hold();
+    worker.abort(new Error("Cancelled worker"));
+    await expect(second).rejects.toThrow("Cancelled worker");
+    first.close();
+    const active = await third;
+    const waiting = hold();
+    f.log.append({ type: "turn.stopped", botId: "school", turnId: "browsing" });
+    expect(active.check).toThrow("This bot is stopped.");
+    await expect(waiting).rejects.toThrow("This bot is stopped.");
+    active.close();
+    expect(f.log.state().leases[browserResource("school")]).toBeUndefined();
+  } finally {
+    f.close();
+  }
+});

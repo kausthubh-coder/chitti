@@ -1,4 +1,4 @@
-import { APPS, browserResource, type ScreenApproval } from "@chitti/core/protocol";
+import { APPS, type ScreenApproval } from "@chitti/core/protocol";
 import { z } from "zod";
 import { actionDigest, approvalOrigin, CHANGED, claimApproval, EXPIRED } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -19,7 +19,8 @@ async function inspectControl(
   shown: string[],
 ) {
   const expiresAt = approval?.expiresAt ?? Infinity;
-  if (location.origin !== origin || document.visibilityState !== "visible") return "changed";
+  if (location.origin !== origin) return "changed";
+  if (document.visibilityState !== "visible") return "hidden";
   if (Date.now() >= expiresAt) return "expired";
   const matches = [
     ...document.querySelectorAll<HTMLElement>("button, input[type=submit], input[type=button], a[href], [role=button]"),
@@ -40,20 +41,20 @@ async function inspectControl(
     return label.replace(/\s+/g, " ").trim() === control;
   });
   const el = matches[0];
-  if (matches.length !== 1 || !el) return "control";
+  if (matches.length > 1) return "ambiguous";
+  if (!el) return "control";
   const form = el instanceof HTMLButtonElement || el instanceof HTMLInputElement ? el.form : null;
   const destination =
     el.getAttribute("formaction") ?? form?.getAttribute("action") ?? (el instanceof HTMLAnchorElement ? el.href : null);
-  if (destination && URL.parse(destination, document.baseURI)?.origin !== origin) return "changed";
-  if (
-    document.querySelector("input[type=password], input[autocomplete=one-time-code]") ||
-    [...document.querySelectorAll<HTMLInputElement>("input[type=file]")].some((field) => field.files?.length) ||
-    [...document.querySelectorAll("iframe,canvas")].some((node) => {
-      const { width, height } = node.getBoundingClientRect();
-      return width > 0 && height > 0 && node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
-    })
-  )
-    return "opaque";
+  if (destination && URL.parse(destination, document.baseURI)?.origin !== origin) return "destination";
+  if (document.querySelector("input[type=password], input[autocomplete=one-time-code]")) return "secret";
+  if ([...document.querySelectorAll<HTMLInputElement>("input[type=file]")].some((field) => field.files?.length))
+    return "file";
+  const unreadable = [...document.querySelectorAll("iframe,canvas")].find((node) => {
+    const { width, height } = node.getBoundingClientRect();
+    return width > 0 && height > 0 && node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  });
+  if (unreadable) return unreadable.tagName === "IFRAME" ? "frame" : "canvas";
   if (!approval) {
     const normalize = (value: string) => value.trim().replace(/\s+/g, " ");
     const values = shown.map(normalize);
@@ -118,7 +119,7 @@ async function inspectControl(
         node.getAttribute("aria-pressed"),
       ]),
     ]);
-  if (!crypto.subtle) return "opaque";
+  if (!crypto.subtle) return "insecure";
   const before = snapshot();
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(before));
   const review = Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, "0")).join("");
@@ -133,6 +134,47 @@ async function inspectControl(
 type ChromeFor = (botId: string) => Promise<ChittiChrome | null>;
 type TabAction = Extract<ScreenApproval, { kind: "tab" }>;
 const OPAQUE = "Chitti cannot verify this page. Use need_you to hand over the final action.";
+const REFUSED_AFTER_REVIEW = new Set([
+  "changed",
+  "hidden",
+  "destination",
+  "secret",
+  "file",
+  "frame",
+  "canvas",
+  "insecure",
+]);
+
+function reviewRefusal(value: string | undefined, control: string) {
+  const handOver = (why: string) =>
+    `Chitti cannot verify this page: ${why}. Use need_you to hand over the final action.`;
+  switch (value) {
+    case "unshown":
+      return "A visible field differs from the card. Review the page and put each exact value in its own detail. Use need_you if the values are sensitive.";
+    case "control":
+      return `No visible, enabled control is labeled exactly "${control}". Read the control's label on the screen and ask again with that exact text.`;
+    case "ambiguous":
+      return handOver(`more than one visible control is labeled exactly "${control}"`);
+    case "changed":
+      return "The active tab is not on the approval's origin. Open the page with the control and ask again.";
+    case "hidden":
+      return "The approved tab is in the background. Bring that tab to the front and ask again, or use need_you if it stays hidden.";
+    case "destination":
+      return handOver("the control sends the form to a different site than the approval's origin");
+    case "secret":
+      return handOver("it has a password or one-time code field");
+    case "file":
+      return handOver("it has a file chosen for upload");
+    case "frame":
+      return handOver("it shows an embedded frame Chitti cannot read");
+    case "canvas":
+      return handOver("it shows a canvas Chitti cannot read");
+    case "insecure":
+      return handOver("it is not a secure HTTPS page");
+    default:
+      return OPAQUE;
+  }
+}
 
 async function tabControl(
   chromeFor: ChromeFor,
@@ -193,15 +235,11 @@ export async function reviewTab(
   signal: AbortSignal,
   shown: string[],
 ) {
-  const permit = leases.holdScreen(browserResource(botId), botId, signal);
+  const permit = await leases.holdBrowser(botId, signal);
   try {
     const value = await tabControl(chromeFor, botId, action, permit, undefined, shown);
-    if (value === "unshown")
-      throw new Error(
-        "A visible field differs from the card. Review the page and put each exact value in its own detail. Use need_you if the values are sensitive.",
-      );
     permit.check();
-    if (!value || !/^[0-9a-f]{64}$/.test(value)) throw new Error(value === "control" ? CONTROL : OPAQUE);
+    if (!value || !/^[0-9a-f]{64}$/.test(value)) throw new Error(reviewRefusal(value, action.control));
     return value;
   } finally {
     permit.close();
@@ -272,7 +310,8 @@ export function screenApprovalTool(
       if (execution.expiresAt <= Date.now()) throw new Error(EXPIRED);
       if (item.close?.answer?.type !== "approve") throw new Error("This action needs your approval.");
 
-      const permit = leases.holdScreen(screenAction.kind === "tab" ? browserResource(botId) : APPS, botId, signal);
+      const permit =
+        screenAction.kind === "tab" ? await leases.holdBrowser(botId, signal) : leases.holdScreen(APPS, botId, signal);
       let claimed = false;
       const claim = () => {
         permit.check();
@@ -301,11 +340,11 @@ export function screenApprovalTool(
         }
         if (result !== "clicked")
           throw new Error(
-            result === "changed" || result === "opaque"
+            result && REFUSED_AFTER_REVIEW.has(result)
               ? CHANGED
               : result === "expired"
                 ? EXPIRED
-                : result === "control"
+                : result === "control" || result === "ambiguous"
                   ? CONTROL
                   : UNKNOWN,
           );

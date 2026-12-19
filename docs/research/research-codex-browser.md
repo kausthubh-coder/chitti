@@ -1,5 +1,13 @@
 # Chitti: Codex browser, computer use, credentials, and approvals
 
+## Sharing one Chrome between workers, 2026-12-18
+
+I traced the installed Codex 0.178.0 computer-use plugin through the bundled `@oai/cua-repl` launcher, Chitti's per-bot extension socket and `harness/screenMcp.ts`. Each wrapper queues its own calls. Two workers have separate wrappers and share the bot's lease. On revision `2432984`, two live HTTP guards both granted access before the first finished. This reproduces a race. It doesn't establish that the race caused any particular production failure.
+
+[DuskBot's browser lane](https://github.com/DuskBotAI/duskbot/blob/5e82b00286ebf505ecbca8ad4f132454d74b3bc3/server/browser-lane.ts) orders calls per browser through the result check. Chitti now keeps that order on the server, where both harnesses meet. The final health probe runs inside the current call's guard. Queuing the probe again would make it wait on itself. A single call may include several steps. Separate calls can still see a different active tab, so a worker needs to inspect the target again before a consequential click. Approval checks still bind the page, control and displayed values.
+
+On this Mac, a real Astra manager and worker read a fresh forecast on a loopback page. An Opus manager delegated two separate pages and returned both readings. Each fixture saw one click per requested forecast. These checks cover the installed extension and Chitti tool path. The approval suite uses disposable pages, so it cannot establish that a live third-party site will accept a submission.
+
 ## Proven on the Mac, 2026-10-27
 
 - A bare `codex app-server` with Chitti's Codex home drives Chrome through ChatGPT's extension. The runtime (`@oai/browser-desktop`) finds browsers as Unix sockets in `/tmp/codex-browser-use/`, one per extension host; `BROWSER_USE_BACKEND_PATHS` limits it to the listed sockets. Without it, a bot's `cua_repl` sees every Chrome with the extension, including his own.
