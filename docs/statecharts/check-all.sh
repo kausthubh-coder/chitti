@@ -32,6 +32,8 @@ run voice VoiceTask.tla VoiceTask.cfg ""
 run voice VoiceDecision.tla VoiceDecision.cfg ""
 run voice WorkerNotice.tla WorkerNotice.cfg ""
 run screen ScreenAction.tla ScreenAction.cfg ""
+run screen BrowserQueue.tla BrowserQueue.cfg ""
+run screen BrowserHandoff.tla BrowserHandoff.cfg ""
 run bot WorkerClaims.tla WorkerClaims.cfg ""
 
 run card CardLife.tla CardLife-stages-1-2.cfg view.ts

@@ -517,7 +517,7 @@ export function createChitti(options: AppOptions) {
             kriyan: options.kriyan.client,
             auth: options.kriyan.auth,
             openSignIn: async (url, { botId, signal }) => {
-              const permit = leases.holdScreen(browserResource(botId), botId, signal);
+              const permit = await leases.holdBrowser(botId, signal);
               try {
                 const chrome = await browsers.chromeFor(botId);
                 await chrome.open(url, permit.check);

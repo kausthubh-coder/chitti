@@ -1,4 +1,4 @@
-import { APPS, browserResource, type ScreenApproval } from "@chitti/core/protocol";
+import { APPS, type ScreenApproval } from "@chitti/core/protocol";
 import { z } from "zod";
 import { actionDigest, approvalOrigin, CHANGED, claimApproval, EXPIRED } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -235,7 +235,7 @@ export async function reviewTab(
   signal: AbortSignal,
   shown: string[],
 ) {
-  const permit = leases.holdScreen(browserResource(botId), botId, signal);
+  const permit = await leases.holdBrowser(botId, signal);
   try {
     const value = await tabControl(chromeFor, botId, action, permit, undefined, shown);
     permit.check();
@@ -310,7 +310,8 @@ export function screenApprovalTool(
       if (execution.expiresAt <= Date.now()) throw new Error(EXPIRED);
       if (item.close?.answer?.type !== "approve") throw new Error("This action needs your approval.");
 
-      const permit = leases.holdScreen(screenAction.kind === "tab" ? browserResource(botId) : APPS, botId, signal);
+      const permit =
+        screenAction.kind === "tab" ? await leases.holdBrowser(botId, signal) : leases.holdScreen(APPS, botId, signal);
       let claimed = false;
       const claim = () => {
         permit.check();

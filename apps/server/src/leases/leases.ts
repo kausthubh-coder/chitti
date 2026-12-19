@@ -16,6 +16,7 @@ export class ScreenUnavailable extends Error {
 
 export function createLeases(log: EventLog) {
   const waiters = new Map<string, Set<() => void>>();
+  const browserActions = new Map<string, Set<() => void>>();
   const scopes = new Map<string, { holder: string; count: number; owned: boolean }>();
 
   log.subscribe((event) => {
@@ -49,6 +50,43 @@ export function createLeases(log: EventLog) {
   return {
     acquire,
     checkScreen,
+    async holdBrowser(botId: string, signal: AbortSignal) {
+      const permit = this.holdScreen(browserResource(botId), botId, signal);
+      const queue = browserActions.get(botId) ?? new Set<() => void>();
+      browserActions.set(botId, queue);
+      const next = Promise.withResolvers<void>();
+      const ready = queue.size === 0;
+      queue.add(next.resolve);
+      const close = () => {
+        const first = queue.values().next().value === next.resolve;
+        if (!queue.delete(next.resolve)) return;
+        permit.close();
+        if (!queue.size) browserActions.delete(botId);
+        else if (first) queue.values().next().value?.();
+      };
+      if (!ready) {
+        const abort = () => next.reject(permit.signal.reason);
+        permit.signal.addEventListener("abort", abort, { once: true });
+        const timer = setTimeout(
+          () =>
+            next.reject(
+              new Error("Another worker is still using this browser. No action ran. Check the page before continuing."),
+            ),
+          15_000,
+        );
+        try {
+          await next.promise;
+          permit.check();
+        } catch (error) {
+          close();
+          throw error;
+        } finally {
+          clearTimeout(timer);
+          permit.signal.removeEventListener("abort", abort);
+        }
+      }
+      return { ...permit, close };
+    },
     holdScreen(resource: string, botId: string, signal: AbortSignal) {
       signal.throwIfAborted();
       const state = log.state();
@@ -76,6 +114,10 @@ export function createLeases(log: EventLog) {
         checkScreen(resource, botId);
       };
       const unsubscribe = log.subscribe((event) => {
+        if (event.type === "turn.stopped" && event.botId === botId) {
+          controller.abort(new Error("This bot is stopped."));
+          return;
+        }
         if (event.type !== "lease.changed") return;
         if (event.resource === browserResource(botId) && event.holder === HUMAN)
           controller.abort(new ScreenUnavailable(HUMAN));
@@ -95,7 +137,11 @@ export function createLeases(log: EventLog) {
           unsubscribe();
           if (--scope.count || scopes.get(resource) !== scope) return;
           scopes.delete(resource);
-          if (scope.owned && (resource !== APPS || !log.state().bots[botId]?.turn) && !controller.signal.aborted)
+          if (
+            scope.owned &&
+            (resource !== APPS || !log.state().bots[botId]?.turn) &&
+            !(controller.signal.reason instanceof ScreenUnavailable)
+          )
             release(resource, botId);
         },
       };

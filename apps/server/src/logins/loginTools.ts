@@ -319,11 +319,13 @@ export function loginTools(deps: {
       if (active.has(key)) return "A sign-in for this site is already waiting. Use its card.";
       const permit = deps.leases.holdScreen(browserResource(botId), botId, signal);
       active.add(key);
+      let action: Awaited<ReturnType<Leases["holdBrowser"]>> | undefined;
       let cdp: Cdp | null = null;
       let chrome: ChittiChrome | undefined;
       let target: Target | undefined;
       let stage: "browser" | "page" | "vault" | "permission" | "fill" = "browser";
       try {
+        action = await deps.leases.holdBrowser(botId, permit.signal);
         chrome = await deps.chromeFor(botId);
         const matches = (await chrome.pages()).filter((t) => exactHost(hostOf(t.url) ?? "", host));
         const address = URL.parse(site);
@@ -344,6 +346,7 @@ export function loginTools(deps: {
         cdp = await chrome.connect(target, permit.signal, check);
         await deps.passkeys.attach(cdp, host);
         const page = await inspectLogin(cdp, host, permit.signal);
+        action.close();
         const phase = step ?? (page.code ? (page.sms ? "sms" : "authenticator") : page.phone ? "phone" : "login");
         if (phase === "phone") return await approveOnPhone(chrome, target, host, page, reason, botId, signal);
         if (phase === "login" ? !page.login : !page.code) {
@@ -403,10 +406,13 @@ export function loginTools(deps: {
         grant = sameSignIn ? previous : { botId, host, id: picked.id, at: Date.now(), targetId: target.id, next: null };
         if (!sameSignIn) grants.set(key, grant);
         check();
+        action = await deps.leases.holdBrowser(botId, permit.signal);
+        check();
         stage = "fill";
         if (phase === "sms" || phase === "authenticator") {
           if (phase === "sms" || !(await deps.vault.typeOtp(cdp, host, picked.id, page.destinations?.code))) {
             check();
+            action.close();
             grant.next = "code";
             return await privateCard({ ...task, type: "code", grant }, page.sentTo);
           }
@@ -444,6 +450,7 @@ export function loginTools(deps: {
         );
       } finally {
         cdp?.close();
+        action?.close();
         active.delete(key);
         permit.close();
       }
@@ -485,7 +492,8 @@ export function loginTools(deps: {
     let cdp: Cdp | null = null;
     try {
       if (revoked(task)) throw new LoginRevoked();
-      permit = deps.leases.holdScreen(browserResource(task.botId), task.botId, task.signal);
+      permit = await deps.leases.holdBrowser(task.botId, task.signal);
+      if (revoked(task)) throw new LoginRevoked();
       const target = (await task.chrome.pages()).find(
         (t) => t.id === task.target.id && exactHost(hostOf(t.url) ?? "", task.host),
       );

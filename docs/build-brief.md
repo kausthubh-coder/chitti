@@ -67,6 +67,10 @@ Bots run as the same macOS user as Chitti and have full disk access. A bot with 
 
 Workers can name the accounts, forms and edits they need in `work.resources`. The runner rejects duplicate active assignments and overlapping claims within one bot. It keeps a stopped worker's claims until the worker exits. A failed worker reports immediately so the manager can change the plan while other work continues.
 
+Workers take turns driving one bot's Chrome. The next browser action waits for the current call and its page check. After 15 seconds in line, the waiting call returns without acting. Separate bots can browse in parallel. Sign-in releases its place while a person decides. Take over and Stop cancel waiting calls. Give back reminds the manager of corrections accepted during the interrupted turn and asks it to check what already happened. Stop drops the reminder.
+
+Matching `need_you` calls share a screen card. If it expires, Chitti suppresses a repeat for 30 minutes unless he writes, answers or takes over. This wait lasts only within the running server. Distinct sign-in links stay separate. A refused approval review tells the worker what prevented verification, without sending the field values. Payments and submissions still require approval.
+
 After Give back, Chitti checks Chrome on a fresh connection. A targeted sign-in can use a healthy tab while the blocked tab gets its own check. General browser commands still wait. Repeated failures slow further checks. Completed browser pings and policy reports no longer prevent safe recovery. A pending write, an unknown document method or an open dialog still prevents navigation. When several sign-in tabs share a host, Chitti needs a unique page address. A saved login reports the next step or asks the worker to verify the result.
 
 Chitti remembers the blocked Chrome tab even if another tab moves to the front. Recovery logs record time, bot, stage and outcome without page or request data. A stalled write stays behind Take over until the original tab responds or closes, or the bot's turn ends.
