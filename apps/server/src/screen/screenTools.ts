@@ -4,6 +4,7 @@ import type { Cards } from "../cards/cards.ts";
 import { actionDigest } from "../cards/execution.ts";
 import { closeCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
+import { ComputerPrompt } from "../harness/browserUse.logic.ts";
 import type { Leases } from "../leases/leases.ts";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
 import type { BrowserDiagnostics } from "./browserDiagnostics.ts";
@@ -29,8 +30,10 @@ export function createScreenTools(
   chromeFor: (botId: string) => Promise<ChittiChrome>,
   report?: (line: string) => void,
   diagnostics?: BrowserDiagnostics,
+  connectBrowser?: (botId: string) => Promise<string>,
 ) {
   const recovery = createBrowserRecovery(log, report, diagnostics);
+  const appDecisions = new Map<string, Map<string, boolean>>();
   const blocked = new Set<BlockedTab>();
   const handoffs = new Set<string>();
   const checks = new Map<string, ReturnType<typeof recovery.check>>();
@@ -40,6 +43,7 @@ export function createScreenTools(
       return;
     }
     if (event.type !== "turn.ended" && event.type !== "turn.stopped" && event.type !== "bot.deleted") return;
+    appDecisions.delete(event.botId);
     if (event.type === "bot.deleted") {
       handoffs.delete(browserResource(event.botId));
       recovery.forget(event.botId);
@@ -142,10 +146,61 @@ export function createScreenTools(
 
   return {
     browserHealth,
-    async guard(botId: string, surface: unknown, wait: boolean, signal: AbortSignal, origin: RunOrigin = CHAT_ORIGIN) {
+    async guard(
+      botId: string,
+      surface: unknown,
+      wait: boolean,
+      signal: AbortSignal,
+      origin: RunOrigin = CHAT_ORIGIN,
+      appPrompt?: unknown,
+    ) {
       if (surface !== "browser" && surface !== "computer") return new Response("Unknown screen", { status: 400 });
       let permit: ReturnType<Leases["holdScreen"]> | undefined;
       try {
+        if (appPrompt !== undefined) {
+          const prompt = ComputerPrompt.safeParse(appPrompt);
+          const turn = log.state().bots[botId]?.turn;
+          if (!prompt.success || !turn || turn.stopped || surface !== "computer" || wait)
+            throw new Error("Invalid Mac app request.");
+          leases.checkScreen(APPS, botId);
+          const {
+            tool_params: { app },
+            tool_params_display: [{ value: name }],
+            subtitle,
+            riskLevel,
+          } = prompt.data;
+          const key = actionDigest({ app, name, riskLevel, subtitle, turnId: turn.id, botId, origin });
+          const decisions = appDecisions.get(botId) ?? new Map<string, boolean>();
+          appDecisions.set(botId, decisions);
+          if (!decisions.has(key)) {
+            const approvalSignal = cards.approvalSignal(botId, signal);
+            const rows: [string, string][] = [
+              ["App", app],
+              ["Access", "Read and control this app for the current turn"],
+            ];
+            if (riskLevel) rows.push(["Risk", riskLevel]);
+            if (subtitle) rows.push(["Warning", subtitle]);
+            const { answer } = await cards.askApproval(
+              botId,
+              {
+                type: "approval",
+                action: "other",
+                origin,
+                title: `Let ${botId} use ${name} this turn?`,
+                rows,
+                confirm: "Allow this turn",
+                decline: "Don't",
+              },
+              key,
+              approvalSignal,
+            );
+            leases.checkScreen(APPS, botId);
+            if (approvalSignal.aborted || log.state().bots[botId]?.turn?.id !== turn.id)
+              throw new Error("The Mac request ended.");
+            decisions.set(key, answer?.type === "approve");
+          }
+          return Response.json({ ok: decisions.get(key) });
+        }
         if (surface === "computer" && ruleForOrigin(origin, "allow", "mac-apps") === "ask") {
           const approvalSignal = cards.approvalSignal(botId, signal);
           const { answer } = await cards.askApproval(
@@ -171,6 +226,10 @@ export function createScreenTools(
         if (surface === "browser") {
           const health = await browserHealth(botId, await chromeFor(botId), permit);
           if (health.status !== "ready") throw new Error(health.reason);
+          if (wait && connectBrowser) {
+            permit.check();
+            await connectBrowser(botId);
+          }
         }
         permit.check();
         if (!wait) {

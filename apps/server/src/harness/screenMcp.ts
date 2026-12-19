@@ -1,4 +1,4 @@
-import { acceptsBrowserUse } from "./browserUse.logic.ts";
+import { acceptsBrowserUse, ComputerPrompt } from "./browserUse.logic.ts";
 
 const [command, ...args] = process.argv.slice(2);
 if (!command) throw new Error("Missing screen MCP command");
@@ -47,10 +47,36 @@ function forward(line: string) {
   process.stdout.write(`${line}\n`);
 }
 
-let pending: { id: Message["id"]; resolve: (line: string) => void } | null = null;
-const replies = eachLine(server.stdout, (line) => {
+let pending: { signal: AbortSignal; id: Message["id"]; resolve: (line: string) => void } | null = null;
+const replies = eachLine(server.stdout, async (line) => {
   const message = parse(line);
-  if (claude && message?.method === "elicitation/create" && acceptsBrowserUse(message.params?._meta)) {
+  const meta = message?.params?._meta as { connector_id?: string } | undefined;
+  if (surface === "computer" && message?.method === "elicitation/create" && meta?.connector_id === "computer-use") {
+    const call = pending;
+    const prompt = ComputerPrompt.safeParse(message.params?._meta);
+    let allowed = false;
+    if (call && prompt.success) {
+      try {
+        const response = await lease(false, call.signal, prompt.data);
+        allowed = ((await response.json()) as { ok?: boolean }).ok === true && !call.signal.aborted;
+      } catch {}
+    }
+    if (!call?.signal.aborted)
+      send(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: { action: allowed ? "accept" : "decline", content: allowed ? {} : null },
+        }),
+      );
+    return;
+  }
+  if (
+    surface === "browser" &&
+    claude &&
+    message?.method === "elicitation/create" &&
+    acceptsBrowserUse(message.params?._meta)
+  ) {
     send(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { action: "accept", content: {} } }));
     return;
   }
@@ -58,12 +84,12 @@ const replies = eachLine(server.stdout, (line) => {
   else forward(line);
 });
 
-async function lease(wait: boolean, signal: AbortSignal) {
+async function lease(wait: boolean, signal: AbortSignal, appPrompt?: unknown) {
   if (!url || !token || !surface) throw new Error("The screen lease is unavailable.");
   const response = await fetch(url, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ method: "screen/guard", params: { surface, wait } }),
+    body: JSON.stringify({ method: "screen/guard", params: { surface, wait, appPrompt } }),
     signal,
   });
   if (!response.ok) {
@@ -105,7 +131,7 @@ async function act(message: Message, line: string) {
     if (!first?.ok) throw new Error("The screen lease ended before the action.");
     const result = Promise.race([
       new Promise<string>((resolve) => {
-        pending = { id: message.id, resolve };
+        pending = { signal: lifetime.signal, id: message.id, resolve };
       }),
       guardMessage(stream).then(() => {
         throw new Error("The screen lease ended.");
@@ -150,8 +176,10 @@ async function act(message: Message, line: string) {
       await lease(false, lifetime.signal).catch((failure: Error) => {
         reason = failure.message;
       });
-      reason += " The previous action may already have happened.";
     }
+    if (sent && pending)
+      reason +=
+        " The previous action may already have happened. Check the result before continuing. Do not repeat a send, payment or submission.";
     toolError(message.id, reason);
   } finally {
     clearTimeout(timer);

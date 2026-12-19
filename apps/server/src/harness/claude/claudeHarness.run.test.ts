@@ -388,3 +388,50 @@ test.serial("a fresh Claude harness resumes the fallback session without rebuild
     [app.dirs[1], "fresh-session"],
   ]);
 });
+
+test("a Claude worker gets leased Mac control even without Chrome and project work stays isolated", async () => {
+  const configs: Options["mcpServers"][] = [];
+  const harness = new ClaudeHarness(undefined, { command: "desktop-runtime", args: ["launch"] });
+  profileScript = (options) => {
+    configs.push(options.mcpServers);
+    return [
+      {
+        type: "assistant",
+        parent_tool_use_id: null,
+        message: { content: [{ type: "tool_use", name: "mcp__cua_repl__js", id: "calculator" }] },
+      },
+      { type: "result", subtype: "success", session_id: "session" },
+    ];
+  };
+  const job = request(null, new AbortController().signal);
+  const events: HarnessEvent[] = [];
+  try {
+    await harness.run({ ...job, computer: true }, (event) => events.push(event));
+    await harness.run({ ...job, computer: true, projectOnly: true }, () => {});
+    await harness.run(job, () => {});
+    expect(configs[0]?.cua_repl).toMatchObject({
+      type: "stdio",
+      command: process.execPath,
+      args: [expect.stringMatching(/screenMcp\.ts$/), "desktop-runtime", "launch"],
+      env: {
+        CHITTI_SCREEN_CLAUDE: "1",
+        CHITTI_SCREEN_SURFACE: "computer",
+        CUA_REPL_ENABLED_SURFACES: "computer",
+        CHITTI_SCREEN_URL: job.tools.url,
+      },
+    });
+    expect(configs.map((config) => Object.keys(config ?? {}))).toEqual([
+      ["chitti", "cua_repl"],
+      ["chitti"],
+      ["chitti"],
+    ]);
+    expect(events).toContainEqual({
+      type: "step",
+      itemId: "calculator",
+      step: { kind: "browse", title: "Used the Mac" },
+    });
+  } finally {
+    profileScript = undefined;
+    rmSync(job.cwd, { recursive: true, force: true });
+  }
+});

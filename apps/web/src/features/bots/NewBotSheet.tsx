@@ -62,6 +62,17 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
               rows={2}
             />
           </label>
+          <label className="fl">
+            <span>First request (optional)</span>
+            <textarea
+              className="in ta"
+              value={draft.firstRequest}
+              onChange={(e) => change({ firstRequest: e.target.value })}
+              placeholder="What should I do now?"
+              maxLength={20000}
+              rows={2}
+            />
+          </label>
           <div className="setup-name">
             <label className="fl">
               <span>Name</span>
@@ -167,7 +178,7 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
             Cancel
           </button>
           <Bubble type="submit" className="btn pri press" disabled={disabled}>
-            {id ? `Create ${id}` : "Create"}
+            {draft.firstRequest.trim() ? "Create and send" : id ? `Create ${id}` : "Create"}
           </Bubble>
         </div>
       </Pane>

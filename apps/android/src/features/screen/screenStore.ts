@@ -45,6 +45,7 @@ export const screens = {
     feel.commit();
     const receipt = await getClient().send({
       type: "screen.give",
+      takeoverSeq: state.takeOvers[browserResource(botId)]?.seq,
       botId,
       heldMs: Math.max(0, Date.now() - since),
       cancel,

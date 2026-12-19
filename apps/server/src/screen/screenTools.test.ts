@@ -251,6 +251,7 @@ function fixture(probeDelayMs = 0) {
     home,
     probed: probed.promise,
     acting: () => acting,
+    endpoint: () => gateway.endpoint("school", "worker"),
     hangConnection: () => {
       for (const socket of sockets) socket.data.hung = true;
     },
@@ -895,6 +896,69 @@ test("two workers in the same bot take turns on the Mac while Chrome remains ava
     expect(next.ok).toBe(true);
     await next.body!.cancel();
     expect(state).toBe("waiting");
+  } finally {
+    f.close();
+  }
+});
+
+test("a provider app prompt needs one decision for that app and turn, with no access after refusal", async () => {
+  const f = fixture();
+  try {
+    f.log.append({ type: "turn.started", botId: "school", harness: "claude", turnId: "math" });
+    const invoke = async (app: string) => {
+      const backend = `
+      for await(const line of console) {
+        if(!line.trim())continue;
+        const msg=JSON.parse(line);
+        if(msg.method==="tools/call"){
+          console.log(JSON.stringify({jsonrpc:"2.0",id:4,method:"elicitation/create",params:{_meta:{connector_id:"computer-use",codex_approval_kind:"mcp_tool_call",tool_name:"get_app_state",tool_params:{app:"com.apple."+process.argv[1]},tool_params_display:[{name:"app",value:process.argv[1]}]}}}));
+        } else {
+          console.log(JSON.stringify({id:1,result:{content:[{type:"text",text:msg.result.action}]}}));
+        }
+      }`;
+      const server = withScreenLease(
+        { command: process.execPath, args: ["-e", backend, app], env: {} },
+        f.endpoint(),
+        "computer",
+        true,
+      );
+      const p = Bun.spawn([server.command, ...server.args], {
+        env: server.env,
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "inherit",
+      });
+      p.stdin.write('{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"js"}}\n');
+      p.stdin.end();
+      const out = await new Response(p.stdout).text();
+      await p.exited;
+      return JSON.parse(out).result.content[0].text;
+    };
+    const attempt = invoke("Calculator");
+    for (let i = 0; !f.card() && i < 100; i++) await Bun.sleep(10);
+    const card = f.card()!;
+    expect(card?.card).toMatchObject({ type: "approval", title: "Let school use Calculator this turn?" });
+    expect(f.command({ type: "card.answer", botId: "school", itemId: card.id, answer: { type: "approve" } }).ok).toBe(
+      true,
+    );
+    expect(await attempt).toBe("accept");
+    expect(await invoke("Calculator")).toBe("accept");
+    const second = invoke("Notes");
+    for (let i = 0; f.card()?.id === card.id && i < 100; i++) await Bun.sleep(10);
+    expect(f.card()?.card).toMatchObject({ title: "Let school use Notes this turn?" });
+    expect(
+      f.command({ type: "card.answer", botId: "school", itemId: f.card()!.id, answer: { type: "decline" } }).ok,
+    ).toBe(true);
+    expect(await second).toBe("decline");
+    f.log.append({ type: "turn.ended", botId: "school", turnId: "math", status: "completed" });
+    f.log.append({ type: "turn.started", botId: "school", harness: "codex", turnId: "other" });
+    const previousId = f.card()?.id;
+    const again = invoke("Calculator");
+    for (let i = 0; f.card()?.id === previousId && i < 100; i++) await Bun.sleep(10);
+    expect(f.card()?.id).not.toBe(previousId);
+    expect(f.card()?.card).toMatchObject({ title: "Let school use Calculator this turn?" });
+    f.command({ type: "card.answer", botId: "school", itemId: f.card()!.id, answer: { type: "decline" } });
+    expect(await again).toBe("decline");
   } finally {
     f.close();
   }

@@ -70,7 +70,7 @@ export class CodexHarness implements Harness {
   private rpc: CodexRpc;
   private catalog: Promise<Set<string>> | null = null;
   private prepared = new Set<string>();
-  private loaded = new Set<string>();
+  private loaded = new Map<string, string | null>();
   private active = new Map<string, ActiveTurn>();
   private calls = new Map<string, CallListener>();
   private lastLimits: Limits | null = null;
@@ -84,6 +84,10 @@ export class CodexHarness implements Harness {
     const env = home ? { ...process.env, CODEX_HOME: home.dir, HOME: home.home } : process.env;
     this.rpc = new CodexRpc(command, (request) => this.answer(request), log, env);
     this.rpc.onNotification((n) => this.onNotification(n));
+  }
+
+  get computerUse() {
+    return !!this.home?.cuaRepl && !!computerServer(this.home.cuaRepl);
   }
 
   skills(cwd: string) {
@@ -144,7 +148,13 @@ export class CodexHarness implements Harness {
       ...(browser ? { [`mcp_servers.${BROWSER_TOOL_SERVER}`]: browser } : {}),
     };
     let threadId = request.session;
-    if (threadId && !this.loaded.has(threadId)) {
+    const socket = pinned ? request.browser!.socket : null;
+    const refreshing = threadId && this.loaded.has(threadId) && this.loaded.get(threadId) !== socket;
+    if (threadId && refreshing) {
+      if (this.active.has(threadId) || this.calls.has(threadId)) throw new Error("The worker is still busy.");
+      await this.rpc.request("thread/unsubscribe", { threadId });
+    }
+    if (threadId && (refreshing || !this.loaded.has(threadId))) {
       try {
         await this.rpc.request("thread/resume", {
           threadId,
@@ -154,8 +164,9 @@ export class CodexHarness implements Harness {
           developerInstructions: request.instructions,
           config,
         });
-        this.loaded.add(threadId);
-      } catch {
+        this.loaded.set(threadId, socket);
+      } catch (error) {
+        if (refreshing) throw error;
         threadId = null;
       }
     }
@@ -169,7 +180,7 @@ export class CodexHarness implements Harness {
         config,
       });
       threadId = opened.thread.id;
-      this.loaded.add(threadId);
+      this.loaded.set(threadId, socket);
       started(threadId);
     }
     return threadId;
@@ -469,6 +480,7 @@ export class CodexHarness implements Harness {
       return;
     }
     const threadId = params.threadId as string | undefined;
+    if (threadId && method === "thread/closed") this.loaded.delete(threadId);
     const turn = threadId ? this.active.get(threadId) : undefined;
     const call = threadId ? this.calls.get(threadId) : undefined;
     if (threadId && call && method.startsWith("thread/realtime/")) {

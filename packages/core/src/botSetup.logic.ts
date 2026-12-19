@@ -8,6 +8,7 @@ export const builtInAccess = "Each bot has its own Chrome profile. It can use Ma
 export const newBotDraft = {
   name: null as string | null,
   about: "",
+  firstRequest: "",
   template: "" as BotTemplate | "",
   selected: [] as string[],
   memoryFrom: [] as string[],
@@ -52,7 +53,8 @@ export function botSetup(state: AppState, view: ConnectionsView | null, draft: t
     "constructor",
     ...Object.values(state.bots).flatMap(({ bot }) => [bot.id, botName(bot).toLowerCase()]),
   ]);
-  const name = draft.name ?? suggestName(about, template, taken);
+  const firstRequest = draft.firstRequest.trim();
+  const name = draft.name ?? suggestName(about.trim() || firstRequest, template, taken);
   const id = name.trim().toLowerCase().replace(/\s+/g, "-");
   const rows = view && !view.executorError ? accountRows(view.apps) : [];
   const accounts = rows
@@ -91,6 +93,7 @@ export function botSetup(state: AppState, view: ConnectionsView | null, draft: t
           type: "bot.create",
           id,
           about,
+          ...(firstRequest ? { firstRequest } : {}),
           apps,
           ...(template ? { template } : {}),
           memoryFrom,

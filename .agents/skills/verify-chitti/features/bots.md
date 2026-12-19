@@ -15,6 +15,8 @@ On desktop, click New bot next to Search. On mobile web, open Bots from the dock
 
 `page.getByRole("button", { name: "New bot" }).first().click()`, `getByPlaceholder("money")`, `getByRole("button", { name: "Create money" })`, then `page.waitForURL(/\/b\/money$/)`.
 
+In the fake lab, enter just a first request such as "Draft a LinkedIn headline". Tap Create and send. Check that the new chat has one user message and a reply and the bot has no standing purpose or grants.
+
 In the fake lab, enable T3 Code in Connections. Enter "Review pull requests" in What it's for. Check that the name suggests `coder` in a fresh lab and nothing is selected. Choose T3 Code and Gmail personal, create the bot, then check `/api/state`. Its apps should be exactly `gmail/personal` and `plugin.t3`. Create another bot with just a purpose and check that its apps are empty.
 
 `node scripts/e2e/memory.mjs <webUrl>` saves instructions and checks the generated AGENTS.md, opens and closes the skills picker, then creates a Study template bot reading school memory at both widths and themes.

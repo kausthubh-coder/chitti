@@ -21,6 +21,7 @@ import { scrubSpeech } from "../calls/calls.logic.ts";
 import { answerItem } from "../cards/answers.logic.ts";
 import { bindingOf, EXPIRED } from "../cards/execution.ts";
 import { decideClose, decideCloses } from "../cards/ledger.ts";
+import { tagOf } from "../chat/chat.logic.ts";
 import { nextEpoch, pausedByTakeOver } from "../leases/leases.logic.ts";
 import { planDraftCommit, planLegacyImport, undoImport } from "../memory/import.logic.ts";
 import { isDuplicate, sensitiveFact } from "../memory/memory.logic.ts";
@@ -68,7 +69,7 @@ export function decide(
       const colors = BotColor.options;
       const used = new Set(Object.values(state.bots).map((b) => b.bot.color));
       const color = colors.find((c) => !used.has(c)) ?? colors[count % colors.length]!;
-      return [
+      const events: EventBody[] = [
         {
           type: "bot.created",
           bot: {
@@ -85,6 +86,16 @@ export function decide(
           },
         },
       ];
+      if (command.firstRequest) {
+        const itemId = newId();
+        const botId = command.id;
+        const text = command.firstRequest;
+        events.push(
+          { type: "item.added", item: { kind: "user", id: itemId, botId, at: now, text } },
+          { type: "queue.changed", botId, queue: [{ itemId, text: `${tagOf(itemId)} ${text}`, images: [] }] },
+        );
+      }
+      return events;
     }
     case "bot.update": {
       bot(command.botId);
@@ -452,6 +463,8 @@ export function decide(
       if (held?.holder !== HUMAN) throw new Rejected("You don't have this screen.");
       const give: EventBody[] = [{ type: "lease.changed", resource, holder: null, epoch: held.epoch }];
       const takeOver = state.takeOvers[resource];
+      if (command.takeoverSeq !== undefined && takeOver?.seq !== command.takeoverSeq)
+        throw new Rejected("That screen handoff has ended.");
       if (!takeOver) return give;
       const cards = takeOver.cards.flatMap((id) => {
         const card = state.cards[id];

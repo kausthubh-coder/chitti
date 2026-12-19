@@ -101,7 +101,7 @@ export default function NewBot() {
             <Button title="Cancel" onPress={() => router.back()} />
             <Button
               primary
-              title={id ? `Create ${id}` : "Create"}
+              title={draft.firstRequest.trim() ? "Create and send" : id ? `Create ${id}` : "Create"}
               disabled={disabled}
               onPress={create}
               style={{ flexShrink: 1 }}
@@ -125,6 +125,21 @@ export default function NewBot() {
           multiline
           style={[field, { minHeight: 84, paddingTop: 12, textAlignVertical: "top" }]}
           accessibilityLabel="What it's for"
+        />
+      </View>
+      <View style={{ gap: 6 }}>
+        <T v="cap" color={c.ink3}>
+          First request (optional)
+        </T>
+        <TextInput
+          value={draft.firstRequest}
+          onChangeText={(firstRequest) => change({ firstRequest })}
+          placeholder="What should I do now?"
+          placeholderTextColor={c.ink3}
+          maxLength={20000}
+          multiline
+          style={[field, { minHeight: 72, paddingTop: 12, textAlignVertical: "top" }]}
+          accessibilityLabel="First request"
         />
       </View>
       <View style={{ gap: 6 }}>

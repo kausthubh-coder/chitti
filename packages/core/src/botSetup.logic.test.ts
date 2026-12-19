@@ -131,3 +131,16 @@ test("blank and template bots need no connections, purpose or grants", () => {
     memoryFrom: [],
   });
 });
+
+test("a first request can name a bot without becoming its permanent purpose", () => {
+  const firstRequest = "Draft my LinkedIn headline";
+  const setup = botSetup(emptyState(), null, { ...newBotDraft, firstRequest });
+  expect(Command.parse(setup.command)).toEqual({
+    type: "bot.create",
+    id: "jobs",
+    about: "",
+    apps: [],
+    memoryFrom: [],
+    firstRequest,
+  });
+});

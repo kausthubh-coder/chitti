@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { LIMIT_ERROR, limitEndsAt } from "../../bots/crew.logic.ts";
-import { browserServer, withScreenLease } from "../browserUse.logic.ts";
+import { browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
+import { COMPUTER_USE_SERVER } from "../codex/codexHome.logic.ts";
 import type { Harness, HarnessEvent, Limits, TurnRequest, TurnResult } from "../harness.ts";
 import { answerInput } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, claudeToolStep } from "../steps.logic.ts";
@@ -134,6 +135,10 @@ export class ClaudeHarness implements Harness {
     this.profiles = directories.length ? directories.map((dir) => new ClaudeProfile(dir)) : [new ClaudeProfile()];
   }
 
+  get computerUse() {
+    return !!this.cuaRepl && !!computerServer(this.cuaRepl);
+  }
+
   async run(
     request: TurnRequest & { profileHandoff?: () => string },
     emit: (event: HarnessEvent) => void,
@@ -187,7 +192,11 @@ export class ClaudeHarness implements Harness {
     let rejected = false;
     let status: TurnResult["status"] = "failed";
     let error: string | null = null;
-    const pinned = request.browser && this.cuaRepl ? browserServer(this.cuaRepl, request.browser.socket) : null;
+    const computer = request.computer && !request.projectOnly && this.cuaRepl ? computerServer(this.cuaRepl) : null;
+    const pinned =
+      request.browser && !request.projectOnly && this.cuaRepl
+        ? browserServer(this.cuaRepl, request.browser.socket)
+        : null;
     const browser = pinned
       ? { type: "stdio" as const, ...withScreenLease(pinned, request.tools, "browser", true) }
       : null;
@@ -224,6 +233,14 @@ export class ClaudeHarness implements Harness {
               headers: { Authorization: `Bearer ${request.tools.token}` },
               timeout: 1_800_000,
             },
+            ...(computer
+              ? {
+                  [COMPUTER_USE_SERVER]: {
+                    type: "stdio" as const,
+                    ...withScreenLease(computer, request.tools, "computer", true),
+                  },
+                }
+              : {}),
             ...(browser ? { [BROWSER_TOOL_SERVER]: browser } : {}),
           },
           env: {

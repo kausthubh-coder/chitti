@@ -311,6 +311,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>The runner builds the prompt: shared text, manager role, memory block. It adds a recap only for a brand-new session.</li>
 <li>Opus calls <code>work</code>. The runner starts Sol in the background and logs <code>work.started</code>.</li>
 <li>Opus reacts 👍 to your message and ends its turn.</li>
+<li>When you enter a first request during setup, Chitti saves the bot, chat message and queued request in one transaction. The manager picks it up through the usual queue. The request stays out of the bot’s permanent instructions.</li>
 <li>Sol resumes its Codex thread with the worker prompt, Chitti's tools and the bot's Chrome. The header says "working…".</li>
 <li>Sol finishes. The runner wraps its last message as <code>[Sol] On "&lt;task&gt;": &lt;report&gt;</code>.</li>
 <li>The runner sends the report to Opus as a new message. Opus writes the reply.</li>
@@ -395,7 +396,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tbody>
 <tr><td>Chitti tools</td><td>All</td><td>All but the manager-only ones</td><td>Same as Sol</td></tr>
 <tr><td>Chrome</td><td>Only in a Claude-only checkout</td><td>Every task</td><td>Every task</td></tr>
-<tr><td>Mac apps</td><td>No</td><td>Yes (computer use)</td><td>No</td></tr>
+<tr><td>Mac apps</td><td>Codex when available</td><td>With the computer use plugin</td><td>With the same plugin</td></tr>
 <tr><td>Voice calls</td><td>Receives assignments and relays updates</td><td>Works independently of the call</td><td>Same as Codex</td></tr>
 <tr><td>Manager-only tools</td><td><code>work</code>, <code>stop_work</code>, <code>react</code>, <code>reply</code>, <code>call_me</code>, <code>ask_bot</code>, T3 tools</td><td>No</td><td>No</td></tr>
 </tbody></table></div>
@@ -705,7 +706,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <rect x="10" y="200" width="300" height="100" rx="12" class="nd"/><text x="160" y="226" text-anchor="middle" font-weight="600" font-size="14">Lease browser:school = you</text><text x="160" y="246" text-anchor="middle" class="m" font-size="12">school pauses; your messages to it wait</text><text x="160" y="264" text-anchor="middle" class="m" font-size="12">Give back: "look at the page again"</text><text x="160" y="282" text-anchor="middle" class="m" font-size="12">connection lost: given back after 10 s</text>
 </svg></div>
 <ol class="steps">
-<li>Before a turn that can browse, Chitti starts the bot's Chrome and loads ChatGPT's browser extension into it.</li>
+<li>Each browser worker starts with a path to its bot’s Chrome socket. Chrome starts when a tool needs it. For browser actions the screen guard checks the page and connects the extension before forwarding the call.</li>
+<li>If a Codex worker’s browser registration changes, Chitti unsubscribes the idle worker and resumes the same thread with the new tools.</li>
 <li>Each turn gets a <code>chitti_chrome</code> tool pinned to that bot's Chrome only.</li>
 <li>The first time a bot uses Chrome in a turn, a live tile appears in the chat.</li>
 <li>Watching costs nothing until someone opens the tile.</li>
@@ -713,6 +715,9 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Your clicks and keys reach the page only while you hold that bot's browser lease.</li>
 <li>Chitti checks the browser lease before forwarding a bot's tool call. The same lease covers sign-in typing and opening a planner sign-in tab. If someone holds the screen, the tool names them and stops.</li>
 <li>Workers share one connection attempt for a bot's Chrome process. If the extension host disappears, Chitti loads the extension once more before returning a socket. This never repeats a page action.</li>
+<li>When the desktop plugin asks to use a Mac app, Chitti shows its name, bundle ID and any provider warning. The answer covers that bot, turn, app and origin. A payment, send or submission still needs its own card.</li>
+<li>For profile edits, Chitti checks the focused native dialog and compares editable text and link targets with the approval card. A custom dialog still gets whole-page checks.</li>
+<li>Give back includes the event number from Take over. A delayed reply with an older number cannot release a new handoff.</li>
 <li>Native calls and approved Mac button presses take turns in a separate queue for Mac apps. Chrome remains available while they wait.</li>
 <li><code>holdBrowser</code> in <code>leases.ts</code> queues Chrome calls in arrival order per bot. The worker holds its place through the final page check. Review, approved clicks, planner navigation and sign-in use the same queue. A wait longer than 15 seconds ends without a click. Sign-in gives up its place while a card waits.</li>
 <li>Stop and Take over revoke queued calls. When you give Chrome back, the manager sees the corrections from its interrupted turn. Stop clears those reminders. Both the reminders and the queue live in memory.</li>

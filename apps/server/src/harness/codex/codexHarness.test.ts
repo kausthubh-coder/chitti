@@ -170,3 +170,49 @@ test("Astra gets high reasoning on both new and resumed Chitti threads", async (
     ["thread/resume", "gpt-6.3-astra", "high"],
   ]);
 });
+
+test("an idle worker picks up Chrome in the same session without replaying the assignment", async () => {
+  const root = mkdtempSync(join(tmpdir(), "chitti-late-chrome-"));
+  dirs.push(root);
+  install(root, "test");
+  const harness = new CodexHarness(() => {}, [join(root, "bin", "codex"), "app-server"], {
+    dir: root,
+    home: root,
+    computerUse: true,
+    cuaRepl: { command: "cua-runtime" },
+  });
+  harnesses.push(harness);
+  const first = await turn(harness, null);
+  for (const text of ["Inspect the open form", "Verify the draft"]) {
+    const next = await harness.run(
+      {
+        session: first.session,
+        cwd: root,
+        instructions: "",
+        text,
+        images: [],
+        tools: { url: "http://127.0.0.1:1/mcp", token: "t" },
+        browser: { socket: "/tmp/worker.sock" },
+        signal: new AbortController().signal,
+      },
+      () => {},
+    );
+    expect(next.session).toBe(first.session);
+  }
+  const calls = readFileSync(join(root, "Caskroom", "codex", "test", "bin", "requests.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  expect(calls.filter((c) => /^(thread|turn)\//.test(c.method)).map((c) => c.method)).toEqual([
+    "thread/start",
+    "turn/start",
+    "thread/unsubscribe",
+    "thread/resume",
+    "turn/start",
+    "turn/start",
+  ]);
+  expect(calls.find((c) => c.method === "thread/resume").params).toMatchObject({
+    threadId: first.session,
+    config: { "mcp_servers.chitti_chrome": { env: { BROWSER_USE_BACKEND_PATHS: "/tmp/worker.sock" } } },
+  });
+});
