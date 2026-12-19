@@ -95,3 +95,9 @@ test("another bot's routines and shared or pinned memory require approval", () =
     refuse: "You can only change your own or Everyone memory.",
   });
 });
+
+test("a manager cannot give a new bot its first request on the user's behalf", () => {
+  expect(
+    commandPolicy({ type: "bot.create", id: "jobs", about: "", apps: [], firstRequest: "Send mail" }, state, "manager"),
+  ).toEqual({ refuse: "Only Kausthubh can start a new bot with a first request." });
+});

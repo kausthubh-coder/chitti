@@ -152,20 +152,38 @@ function accounts(state: AppState, bot: Bot, view: ConnectionsView): AccessRow[]
   return rows;
 }
 
-function plugins(state: AppState, bot: Bot): AccessRow[] {
-  const cto = Object.values(state.bots).find((s) => s.bot.id !== bot.id && s.bot.apps.includes(pluginApp("cto")));
+export function pluginOptions(state: AppState, botId?: string) {
+  const cto = Object.values(state.bots).find((s) => s.bot.id !== botId && s.bot.apps.includes(pluginApp("cto")));
   return PLUGINS.map((p) => {
     const key = pluginApp(p.id);
-    const assigned = bot.apps.includes(key);
     const owner = p.id === "cto" && cto ? `${botName(cto.bot)} is already CTO. Remove it there first.` : null;
     const rules = pluginRuleGroups(p).map((group) => ({
       label: p.groups[group]!,
       action: pluginRuleFor(state, p.id, group),
     }));
+    if (p.id === "t3") rules.unshift({ label: "Start and message threads", action: "allow" });
+    return {
+      plugin: p,
+      key,
+      owner,
+      rules,
+      restriction:
+        owner ??
+        (!pluginOn(state, p.id)
+          ? "Off for all bots"
+          : rules.every((rule) => rule.action === "never")
+            ? "Blocked by shared rules"
+            : undefined),
+    };
+  });
+}
+
+function plugins(state: AppState, bot: Bot): AccessRow[] {
+  return pluginOptions(state, bot.id).map(({ plugin: p, key, owner, rules, restriction }) => {
+    const assigned = bot.apps.includes(key);
     let impact = "New requests from coding threads will stop.";
     if (p.id === "health") impact = "The bot can no longer check service health. Its routines stay scheduled.";
     if (p.id === "t3") {
-      rules.unshift({ label: "Start and message threads", action: "allow" });
       const tracked = Object.values(state.t3Threads).filter(
         (t) =>
           t.botId === bot.id &&
@@ -190,13 +208,7 @@ function plugins(state: AppState, bot: Bot): AccessRow[] {
       title: p.name,
       subtitle: pluginOn(state, p.id) ? "On in Chitti" : "Off in Chitti",
       grant: assigned ? "Assigned" : "Unassigned",
-      restriction:
-        owner ??
-        (!pluginOn(state, p.id)
-          ? "Off for all bots"
-          : rules.every((rule) => rule.action === "never")
-            ? "Blocked by shared rules"
-            : undefined),
+      restriction,
       detail: p.about,
       rules,
       change: owner ? null : changeApp(state, bot, key, impact),

@@ -1,5 +1,26 @@
 import { join } from "node:path";
+import { z } from "zod";
 import type { ToolServer } from "./harness.ts";
+
+export const ComputerPrompt = z.object({
+  connector_id: z.literal("computer-use"),
+  codex_approval_kind: z.literal("mcp_tool_call"),
+  tool_name: z.enum([
+    "get_app_state",
+    "click",
+    "drag",
+    "paste",
+    "press_key",
+    "scroll",
+    "select_text",
+    "set_value",
+    "type_text",
+  ]),
+  tool_params: z.strictObject({ app: z.string().regex(/^[a-zA-Z0-9._-]{1,255}$/) }),
+  tool_params_display: z.tuple([z.object({ name: z.literal("app"), value: z.string().trim().min(1).max(160) })]),
+  subtitle: z.string().max(1000).optional(),
+  riskLevel: z.string().max(60).optional(),
+});
 
 const ALLOWED_PROMPTS = new Set(["access_browser_origin", "upload_browser_files", "download_browser_files"]);
 

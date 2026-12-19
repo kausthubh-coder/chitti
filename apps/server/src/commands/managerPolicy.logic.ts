@@ -32,7 +32,8 @@ const policies: {
 } = {
   "assist.context": () => ({ refuse: "Only the Android assistant can share screen context." }),
   "plugin.set": approval,
-  "bot.create": approval,
+  "bot.create": ({ firstRequest }) =>
+    firstRequest ? { refuse: "Only Kausthubh can start a new bot with a first request." } : "approval",
   "bot.update": ({ botId, patch }, _, caller) =>
     patch.models !== undefined
       ? { refuse: "Only Kausthubh can change model settings." }

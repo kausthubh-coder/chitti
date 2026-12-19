@@ -1482,7 +1482,8 @@ export function createRunner(deps: RunnerDeps) {
     if (!s) return null;
     const harness = WORKER_HARNESS[worker.kind];
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
-    const instructions = workerInstructions(s.bot, cwd, worker.name) + memoryBlock(log.state(), botId);
+    const computer = harnesses[harness]?.computerUse === true;
+    const instructions = workerInstructions(s.bot, cwd, worker.name, computer) + memoryBlock(log.state(), botId);
     const now = seenNow(log.state(), botId);
     const note = worker.session ? catchUp(log.state(), botId, seen.get(worker.session)) : "";
     const browser = deps.browser ? await deps.browser(botId).catch(() => null) : null;
@@ -1501,6 +1502,7 @@ export function createRunner(deps: RunnerDeps) {
             text: worker.task + taskMemory(log.state(), botId, worker.task) + note,
             images: [],
             tools: deps.tools(botId, "worker", worker.name),
+            computer,
             browser,
             signal: worker.controller.signal,
           },

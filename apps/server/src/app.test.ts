@@ -4218,3 +4218,25 @@ test("deleting a bot invalidates both MCP endpoints even if its name is reused",
   }
   c.close();
 });
+
+test("creating a bot with an initial request delivers it once even if the receipt is lost", async () => {
+  const { port, chitti, heard } = boot();
+  const commandId = crypto.randomUUID();
+  const firstRequest = "Draft a LinkedIn headline. Do not publish it.";
+  const retry = () =>
+    fetch(`http://127.0.0.1:${port}/api/commands`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        commandId,
+        command: { type: "bot.create", id: "jobs", about: "Help find internships", firstRequest, apps: [] },
+      }),
+    }).then((r) => r.json());
+  expect(await retry()).toMatchObject({ ok: true });
+  expect(await retry()).toMatchObject({ ok: true });
+  await fallbackWaitFor(() => !chitti.log.state().bots.jobs!.turn);
+  const bot = chitti.log.state().bots.jobs!;
+  expect(bot.bot.about).toBe("Help find internships");
+  expect(bot.items.filter((i) => i.kind === "user").map((i) => i.text)).toEqual([firstRequest]);
+  expect(heard().filter((message) => message.endsWith(firstRequest))).toHaveLength(1);
+});

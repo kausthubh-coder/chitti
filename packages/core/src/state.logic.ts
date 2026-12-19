@@ -407,7 +407,13 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         cards,
         takeOvers: {
           ...state.takeOvers,
-          [event.resource]: { epoch: event.epoch, since: event.at, botIds: event.botIds, cards: event.cards },
+          [event.resource]: {
+            seq: event.seq,
+            epoch: event.epoch,
+            since: event.at,
+            botIds: event.botIds,
+            cards: event.cards,
+          },
         },
       };
     }

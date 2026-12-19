@@ -22,27 +22,34 @@ async function inspectControl(
   if (location.origin !== origin) return "changed";
   if (document.visibilityState !== "visible") return "hidden";
   if (Date.now() >= expiresAt) return "expired";
-  const matches = [
+  const modal = document.activeElement?.closest("dialog:modal");
+  if (!modal && document.querySelector("dialog:modal")) return "control";
+  const normalize = (value: string) => value.trim().replace(/\s+/g, " ");
+  const renderedText = (element: Element) =>
+    element instanceof HTMLElement ? element.innerText : (element.textContent ?? "");
+  const accessibleLabel = (el: HTMLElement) =>
+    normalize((el.ariaLabelledByElements ?? []).map(renderedText).join(" ")) ||
+    normalize(el.getAttribute("aria-label") ?? "");
+  const choiceLabel = (field: HTMLInputElement) =>
+    (field.labels?.[0] && normalize(renderedText(field.labels[0]))) || accessibleLabel(field);
+  const controlLabel = (el: HTMLElement) =>
+    accessibleLabel(el) || normalize(el instanceof HTMLInputElement ? el.value : renderedText(el));
+  const controls = () => [
     ...document.querySelectorAll<HTMLElement>("button, input[type=submit], input[type=button], a[href], [role=button]"),
-  ].filter((el) => {
-    if (!el.getClientRects().length || el.matches(":disabled, [aria-disabled=true]") || el.closest("[hidden], [inert]"))
+  ];
+  const matches = controls().filter((el) => {
+    if (modal && el.closest("dialog:modal") !== modal) return false;
+    if (el.matches(":disabled, [aria-disabled=true]") || el.closest("[hidden], [inert]")) return false;
+    if (
+      !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
+      getComputedStyle(el).pointerEvents === "none"
+    )
       return false;
-    const style = getComputedStyle(el);
-    if (style.visibility !== "visible" || style.pointerEvents === "none") return false;
-    const labelledBy = el
-      .getAttribute("aria-labelledby")
-      ?.split(/\s+/)
-      .map((id) => document.getElementById(id)?.textContent)
-      .join(" ");
-    const label =
-      el.getAttribute("aria-label") ||
-      labelledBy ||
-      (el instanceof HTMLInputElement ? el.value : (el.textContent ?? ""));
-    return label.replace(/\s+/g, " ").trim() === control;
+    return controlLabel(el) === control;
   });
   const el = matches[0];
   if (matches.length > 1) return "ambiguous";
-  if (!el) return "control";
+  if (!el || el.closest("[aria-hidden=true], [aria-disabled=true]")) return "control";
   const form = el instanceof HTMLButtonElement || el instanceof HTMLInputElement ? el.form : null;
   const destination =
     el.getAttribute("formaction") ?? form?.getAttribute("action") ?? (el instanceof HTMLAnchorElement ? el.href : null);
@@ -50,16 +57,19 @@ async function inspectControl(
   if (document.querySelector("input[type=password], input[autocomplete=one-time-code]")) return "secret";
   if ([...document.querySelectorAll<HTMLInputElement>("input[type=file]")].some((field) => field.files?.length))
     return "file";
-  const modal = el.closest("dialog:modal");
-  const activeModal = () => {
+  const customModal = '[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"]';
+  const dialog = modal ?? el.closest(customModal);
+  const activeDialog = () => {
     const rect = el.getBoundingClientRect();
     return (
-      modal?.contains(document.activeElement) &&
-      el.closest("dialog:modal") === modal &&
+      dialog?.contains(document.activeElement) &&
+      el.closest(modal ? "dialog:modal" : customModal) === dialog &&
       el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
     );
   };
-  if (modal && !activeModal()) return "control";
+  if (dialog && !activeDialog()) return "control";
+  if (!modal && [...document.querySelectorAll(customModal)].some((node) => node !== dialog && node.checkVisibility()))
+    return "control";
   const unreadable = [...document.querySelectorAll("iframe,canvas")].find((node) => {
     const { width, height, top, bottom, left, right } = node.getBoundingClientRect();
     if (modal && (!form || modal.contains(form)) && node instanceof HTMLIFrameElement && !modal.contains(node)) {
@@ -71,21 +81,41 @@ async function inspectControl(
     return width > 0 && height > 0 && node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   });
   if (unreadable) return unreadable.tagName === "IFRAME" ? "frame" : "canvas";
+  const fields = () => [
+    ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input,textarea,select"),
+  ];
+  const editors = () =>
+    [...document.querySelectorAll<HTMLElement>("[contenteditable]")].filter(
+      (node) => node.isContentEditable && !node.parentElement?.isContentEditable,
+    );
   if (!approval) {
-    const normalize = (value: string) => value.trim().replace(/\s+/g, " ");
     const values = shown.map(normalize);
     const covered = (value: string) =>
       !normalize(value) || values.some((line) => line === normalize(value) || line.endsWith(`: ${normalize(value)}`));
-    for (const field of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
-      "input,textarea,select",
-    )) {
+    for (const editor of editors()) {
+      if (modal && !modal.contains(editor) && !form?.contains(editor)) continue;
+      if (!editor.getClientRects().length && getComputedStyle(editor).display !== "contents") continue;
+      const text = renderedText(editor);
+      if (
+        editor.querySelector("img,video,audio,object,embed,svg") ||
+        text.replace(/\s/g, "") !== editor.textContent.replace(/\s/g, "")
+      )
+        return "embed";
+      if (!covered(text)) return "unshown-rich";
+      for (const link of editor.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+        if (!["http:", "https:"].includes(link.protocol)) return "embed";
+        if (!covered(link.href)) return "unshown-rich";
+      }
+    }
+    for (const field of fields()) {
       if (!field.getClientRects().length || field.disabled) continue;
-      if (form ? field.form !== form : modal && !modal.contains(field)) continue;
+      const inScope = (!form && !modal) || (form && field.form === form) || dialog?.contains(field);
+      if (!inScope) continue;
       if (field instanceof HTMLInputElement) {
         if (["button", "reset", "submit", "image", "file"].includes(field.type)) continue;
         if (field.type === "radio" || field.type === "checkbox") {
           if (!field.checked) continue;
-          const label = field.labels?.[0]?.textContent || field.getAttribute("aria-label");
+          const label = choiceLabel(field);
           if (!label || !covered(label)) return "unshown";
           continue;
         }
@@ -120,21 +150,32 @@ async function inspectControl(
       location.href,
       pageText(),
       el.outerHTML,
-      ...(modal
-        ? [activeModal(), [...document.querySelectorAll("input,textarea,select")].map((field) => modal.contains(field))]
-        : []),
+      controls().indexOf(el),
+      controlLabel(el),
+      modal ? "native" : dialog ? "custom" : null,
+      dialog && activeDialog(),
+      editors().map((editor) => [
+        dialog?.contains(editor),
+        form?.contains(editor),
+        !!editor.getClientRects().length,
+        editor.outerHTML,
+        renderedText(editor),
+        [...editor.querySelectorAll<HTMLAnchorElement>("a[href]")].map((link) => link.href),
+      ]),
       form?.action,
       form?.method,
-      [
-        ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
-          "input,textarea,select",
-        ),
-      ].map((field) => {
+      fields().map((field) => {
+        const scope = [
+          dialog?.contains(field),
+          form && field.form === form,
+          !!field.getClientRects().length,
+          field.disabled,
+        ];
         if (field instanceof HTMLSelectElement)
-          return [field.name, [...field.selectedOptions].map((o) => [o.value, o.text])];
+          return [scope, field.name, [...field.selectedOptions].map((o) => [o.value, o.text])];
         if (field instanceof HTMLInputElement)
-          return [field.name, field.type, field.value, field.checked, field.disabled];
-        return [field.name, field.value, field.disabled];
+          return [scope, field.name, field.type, field.value, field.checked, field.checked && choiceLabel(field)];
+        return [scope, field.name, field.value];
       }),
       [...document.querySelectorAll("[aria-checked],[aria-selected],[aria-pressed]")].map((node) => [
         node.getAttribute("aria-checked"),
@@ -172,6 +213,10 @@ function reviewRefusal(value: string | undefined, control: string) {
   const handOver = (why: string) =>
     `Chitti cannot verify this page: ${why}. Use need_you to hand over the final action.`;
   switch (value) {
+    case "embed":
+      return handOver("the editor contains media or text Chitti cannot verify");
+    case "unshown-rich":
+      return "The card is missing rich text or a link. Put the full public text and each link destination in separate details. Use need_you if they are sensitive.";
     case "unshown-textarea":
       return "The dialog has a text area missing from the card. Put its full public text in a separate detail, even if it appears inside a longer preview, then request approval again. Use need_you if it is sensitive.";
     case "unshown":

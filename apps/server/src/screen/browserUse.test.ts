@@ -53,3 +53,35 @@ test("a lost extension connection gets one shared repair without restarting Chro
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("a worker can start without Chrome and reach its own profile after the extension comes back", async () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-late-browser-"));
+  let launches = 0;
+  let ready = false;
+  const chrome = { pid: 4132 } as ChittiChrome;
+  const browser = createBrowserUse({
+    home,
+    chromeFor: async () => {
+      launches++;
+      return chrome;
+    },
+    extension: {
+      load: async () => {
+        if (!ready) throw new Error("extension unavailable");
+      },
+      hostSocket: async () => join(home, "jobs-host"),
+    } as unknown as ChatgptExtension,
+  });
+  try {
+    const socket = browser.socketPath("jobs");
+    expect(launches).toBe(0);
+    expect(() => browser.socketPath("../other")).toThrow("Invalid bot id");
+    await expect(browser.socketFor("jobs")).rejects.toThrow("extension unavailable");
+    ready = true;
+    expect(await browser.socketFor("jobs")).toBe(socket);
+    expect(readlinkSync(socket)).toBe(join(home, "jobs-host"));
+  } finally {
+    await browser.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

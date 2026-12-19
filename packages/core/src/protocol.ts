@@ -1465,6 +1465,7 @@ export const Command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("plugin.set"), plugin: PluginId, on: z.boolean() }),
   z.object({
     type: z.literal("bot.create"),
+    firstRequest: z.string().trim().min(1).max(20000).optional(),
     id: BotId,
     about: z.string().max(400),
     apps: z.array(z.string()).default([]),
@@ -1574,6 +1575,7 @@ export const Command = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("screen.give"),
+    takeoverSeq: z.number().int().positive().optional(),
     heldMs: z.number().int().min(0),
     cancel: z.boolean().default(false),
     botId: z.string().nullable().optional(),
@@ -1894,7 +1896,7 @@ export type AppState = {
   failedRuns?: Record<string, FailedRun>;
   leases: Record<string, Lease>;
   cards: Record<string, CardState>;
-  takeOvers: Record<string, { epoch: number; since: number; botIds: string[]; cards: string[] }>;
+  takeOvers: Record<string, { seq: number; epoch: number; since: number; botIds: string[]; cards: string[] }>;
   rules: Record<string, RuleAction>;
   activity: ToolUse[];
   accountHealth: Record<string, AccountHealthRecord>;

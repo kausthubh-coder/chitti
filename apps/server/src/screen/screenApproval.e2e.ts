@@ -24,6 +24,7 @@ async function review(
   body: string,
   options: {
     origin?: string;
+    shown?: string[];
     prepare?: (page: Page) => Promise<void>;
     exercise?: (page: Page, chrome: ChittiChrome) => Promise<string>;
   } = {},
@@ -58,7 +59,7 @@ async function review(
       botId,
       { kind: "tab", origin: pageOrigin, control: "Save" },
       new AbortController().signal,
-      ["About: Engineer and designer"],
+      options.shown ?? ["About: Engineer and designer"],
     ).then(
       (digest) => digest,
       (error: Error) => error.message,
@@ -68,7 +69,15 @@ async function review(
   }
 }
 
-async function approveSave(page: Page, chrome: ChittiChrome, mutate?: (page: Page) => Promise<void>) {
+async function approveSave(
+  page: Page,
+  chrome: ChittiChrome,
+  mutate?: (page: Page) => Promise<void>,
+  details = [
+    { label: "Link", value: "https://example.test/" },
+    { label: "Title", value: "Project" },
+  ],
+) {
   const cards = createCards(log, () => crypto.randomUUID(), undefined, {
     leaving: async () => null,
     review: (...args) => reviewTab(leases, async () => chrome, ...args),
@@ -81,15 +90,18 @@ async function approveSave(page: Page, chrome: ChittiChrome, mutate?: (page: Pag
       action: "submit",
       title: "Save profile?",
       confirm: "Save",
-      details: [
-        { label: "Link", value: "https://example.test/" },
-        { label: "Title", value: "Project" },
-      ],
+      details,
       screen_action: { kind: "tab", origin, control: "Save" },
     }),
     ctx,
   );
-  const itemId = Object.values(log.state().cards).at(-1)!.id;
+  const { id: itemId, card } = Object.values(log.state().cards).at(-1)!;
+  assert.equal(card.type, "approval");
+  assert.deepEqual(card.rows, [
+    ...details.map(({ label, value }) => [label, value]),
+    ["Origin", origin],
+    ["Control", "Save"],
+  ]);
   const click = () => perform.run({ approval_id: itemId }, ctx);
   await assert.rejects(click(), /needs your approval/);
   log.commit(crypto.randomUUID(), (state) =>
@@ -264,6 +276,145 @@ try {
     "",
   );
   console.log("ok: approved Save clicked once, and changes to the title or dialog fields prevented the click");
+
+  const editor = `<div role="textbox" aria-label="About" contenteditable="true"><p>Engineer and <strong>designer</strong></p><p>Building <a href="/projects">tools</a></p></div>`;
+  const profile = `<dialog><h2>Edit profile</h2><form><input value="Project">${editor}
+    <button type="button" aria-labelledby="save" aria-label="Old name" onclick="document.querySelector('output').textContent+='saved'">
+      <span id="save">Save<span hidden> changes</span></span>
+    </button></form><output></output></dialog>`;
+  const details = [
+    { label: "Title", value: "Project" },
+    { label: "About", value: "Engineer and designer\nBuilding tools" },
+    { label: "Portfolio", value: `${origin}/projects` },
+  ];
+  const shown = details.map(({ value }) => value);
+  const behind = `${ad}${background}<button onclick="document.querySelector('output').textContent+='wrong'">Save</button><button>Save</button>`;
+  const openProfile = async (page: Page) => {
+    await prepare(page);
+    assert.equal(await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).count(), 1);
+  };
+  assert.equal(
+    await review(behind + profile, {
+      prepare: openProfile,
+      exercise: (page, chrome) => approveSave(page, chrome, undefined, details),
+    }),
+    "saved",
+  );
+  assert.match(await review(behind + dialog, { prepare }), /^[0-9a-f]{64}$/);
+  assert.equal(
+    await review(behind + dialog.replace("Save", "Cancel"), { prepare }),
+    'No visible, enabled control is labeled exactly "Save". Read the control\'s label on the screen and ask again with that exact text.',
+  );
+  assert.equal(
+    await review(behind + dialog.replace("</dialog>", "<button>Save</button></dialog>"), { prepare }),
+    handOver('more than one visible control is labeled exactly "Save"'),
+  );
+  assert.match(
+    await review(behind + dialog.replace("Save", "Save<span hidden> draft</span>"), { prepare }),
+    /^[0-9a-f]{64}$/,
+  );
+  assert.equal(
+    await review(behind + profile.replace("<form>", '<form action="https://other.example.test/post">'), {
+      prepare,
+      shown,
+    }),
+    handOver("the control sends the form to a different site than the approval's origin"),
+  );
+  console.log("ok: only the focused native dialog can supply Save, and its accessible name matches Chrome");
+
+  for (const incomplete of [
+    [shown[0]!, shown[2]!],
+    shown.slice(0, 2),
+    [shown[0]!, "Engineer and designer", shown[2]!],
+  ]) {
+    assert.match(await review(profile, { prepare, shown: incomplete }), /rich text/);
+  }
+  assert.match(
+    await review(profile.replace("<form>", '<input value="Unlisted"><form>'), { prepare, shown }),
+    /visible field differs/,
+  );
+  assert.match(
+    await review(
+      profile.replace(
+        "<form>",
+        '<input type="checkbox" checked aria-labelledby="notify"><span id="notify">Notify network</span><form>',
+      ),
+      { prepare, shown: [...shown, "Notify network"] },
+    ),
+    /^[0-9a-f]{64}$/,
+  );
+  for (const extra of ["<img alt='Unreviewed'>", "<span hidden>Hidden</span>"]) {
+    assert.equal(
+      await review(profile.replace("</strong>", `</strong>${extra}`), { prepare, shown }),
+      handOver("the editor contains media or text Chitti cannot verify"),
+    );
+  }
+  assert.match(
+    await review('<div contenteditable style="display:contents">Unlisted</div><button>Save</button>'),
+    /rich text/,
+  );
+  for (const editable of ["true", "", "plaintext-only"]) {
+    assert.match(
+      await review(`<div contenteditable="${editable}"><b>Unlisted</b></div><button>Save</button>`),
+      /rich text/,
+    );
+  }
+  for (const mutate of [
+    (p: Page) =>
+      p.locator("strong").evaluate((node) => {
+        node.textContent = "builder";
+      }),
+    (p: Page) => p.locator("a").evaluate((node) => node.setAttribute("href", "/changed")),
+    (p: Page) => p.locator("strong").evaluate((node) => node.replaceWith(...node.childNodes)),
+  ]) {
+    assert.equal(
+      await review(behind + profile, {
+        prepare: openProfile,
+        exercise: (page, chrome) => approveSave(page, chrome, mutate, details),
+      }),
+      "",
+    );
+  }
+  console.log("ok: approval rows contain the complete rich text and link, and changing either cancels Save");
+
+  const custom =
+    '<div role="dialog" aria-modal="true"><textarea>Engineer and designer</textarea><button>Save</button></div>';
+  const focus = async (page: Page) => page.locator("textarea").focus();
+  const customProfile = profile
+    .replace("<dialog>", '<section role="dialog" aria-modal="true">')
+    .replace("</dialog>", "</section>");
+  assert.equal(
+    await review(`<main inert><button>Save</button></main>${customProfile}`, {
+      prepare: (page) => page.locator("input").focus(),
+      exercise: (page, chrome) => approveSave(page, chrome, undefined, details),
+    }),
+    "saved",
+  );
+  assert.match(await review(`<main inert><button>Save</button></main>${custom}`, { prepare: focus }), /^[0-9a-f]{64}$/);
+  assert.equal(
+    await review(ad + custom, { prepare: focus }),
+    handOver("it shows an embedded frame Chitti cannot read"),
+  );
+  assert.equal(
+    await review(`<button>Save</button>${custom}`, { prepare: focus }),
+    handOver('more than one visible control is labeled exactly "Save"'),
+  );
+  assert.match(await review(custom), /No visible, enabled control/);
+  assert.equal(
+    await review(`<main aria-hidden="true"><button>Save</button></main>${custom}`, { prepare: focus }),
+    handOver('more than one visible control is labeled exactly "Save"'),
+  );
+  assert.match(await review(background + custom, { prepare: focus }), /visible field differs/);
+  assert.match(
+    await review(custom, {
+      prepare: async (page) => {
+        await focus(page);
+        await page.addStyleTag({ content: "body::after {content:''; position:fixed; inset:0; z-index:10;}" });
+      },
+    }),
+    /No visible, enabled control/,
+  );
+  console.log("ok: custom dialogs require a reachable Save and retain whole-page frame, field and duplicate checks");
 } finally {
   await browser.close();
   log.close();

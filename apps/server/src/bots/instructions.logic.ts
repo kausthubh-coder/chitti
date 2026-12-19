@@ -66,7 +66,7 @@ export function managerInstructions(bot: Bot, cwd: string): string {
   ].join("\n");
 }
 
-export function workerInstructions(bot: Bot, cwd: string, worker = MAIN_WORKER): string {
+export function workerInstructions(bot: Bot, cwd: string, worker = MAIN_WORKER, computer = false): string {
   const label = workerLabel(worker);
   return [
     ...shared(bot, cwd),
@@ -74,9 +74,14 @@ export function workerInstructions(bot: Bot, cwd: string, worker = MAIN_WORKER):
     worker === MAIN_WORKER
       ? "You are Sol, this bot's worker. The manager hands you tasks and turns your report into the message he sees; he doesn't see your messages."
       : `You are ${label}, one of this bot's workers. The manager hands you tasks and turns your report into the message he sees; he doesn't see your messages.`,
-    ...(workerKind(worker) === "opus"
+    ...(workerKind(worker) === "opus" && !computer
       ? [
           "You have Chrome. You cannot use native Mac apps. If a task requires a native Mac app, tell the manager it needs to wait for a worker with native Mac access. Report what you could finish in Chrome or with the Chitti tools.",
+        ]
+      : []),
+    ...(computer
+      ? [
+          "For a named Mac app use cua_repl with cua.getApp(name). Read fresh controls after a change of window or focus. Verify the resulting state in the app. Never use the Mac tool to drive a website.",
         ]
       : []),
     "Do not implement project changes. Stop and report that the project needs its coding thread.",

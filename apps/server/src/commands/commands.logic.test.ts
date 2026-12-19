@@ -293,3 +293,23 @@ test("Not now closes a reconnect card", () => {
     },
   });
 });
+
+test("a delayed Give back cannot release the next takeover even at the same time and lease epoch", () => {
+  let state = emptyState();
+  const take = { type: "screen.take", botId: null, itemId: null, screen: "desktop" } as const;
+  const apply = (command: Parameters<typeof decide>[1]) => {
+    for (const event of decide(state, command, 42, id))
+      state = applyEvent(state, { ...event, seq: state.seq + 1, at: 42 });
+  };
+  apply(take);
+  const first = Object.values(state.takeOvers)[0]!;
+  const give = { type: "screen.give", heldMs: 0, cancel: false, takeoverSeq: first.seq } as const;
+  apply(give);
+  apply(take);
+  const next = Object.values(state.takeOvers)[0]!;
+  expect(next.epoch).toBe(first.epoch);
+  expect(() => apply(give)).toThrow("That screen handoff has ended.");
+  expect(Object.values(state.takeOvers)).toEqual([next]);
+  apply({ ...give, takeoverSeq: next.seq });
+  expect(state.takeOvers).toEqual({});
+});

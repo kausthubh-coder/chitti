@@ -38,6 +38,7 @@ export function createToolGateway(
     wait: boolean,
     signal: AbortSignal,
     origin: RunOrigin,
+    appPrompt?: unknown,
   ) => Promise<Response>,
   originOf: (botId: string) => RunOrigin = () => CHAT_ORIGIN,
   managerGuard?: (botId: string, tool: string) => string | undefined,
@@ -158,7 +159,14 @@ export function createToolGateway(
     if (!Array.isArray(body) && body.method === "screen/guard" && caller.role !== "thread" && screenGuard) {
       const denied = caller.role === "manager" && managerGuard?.(caller.botId, "screen/guard");
       if (denied) return Response.json({ error: denied }, { status: 403 });
-      return screenGuard(caller.botId, body.params?.surface, body.params?.wait === true, signal, origin);
+      return screenGuard(
+        caller.botId,
+        body.params?.surface,
+        body.params?.wait === true,
+        signal,
+        origin,
+        body.params?.appPrompt,
+      );
     }
     const batch = Array.isArray(body) ? body : [body];
     const replies = [];

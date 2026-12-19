@@ -63,6 +63,7 @@ export async function giveBack(cancel = false, current: { botId: string; screen:
   const since = state.takeOvers[resource]?.since ?? Date.now();
   const receipt = await client.send({
     type: "screen.give",
+    takeoverSeq: state.takeOvers[resource]?.seq,
     botId: current.screen === "tab" ? current.botId : null,
     heldMs: Math.max(0, Date.now() - since),
     cancel,

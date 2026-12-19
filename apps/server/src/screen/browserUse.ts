@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { chmod, mkdir, rename, rm, symlink } from "node:fs/promises";
+import { chmod, mkdir, readlink, rename, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
 import type { ChatgptExtension } from "./chatgptExtension.ts";
@@ -32,10 +32,16 @@ export function createBrowserUse(opts: {
     }
   }
 
+  function socketPath(botId: string) {
+    if (!/^[a-z][a-z0-9-]*$/.test(botId)) throw new Error("Invalid bot id");
+    return join(folder, `${botId}.sock`);
+  }
+
   return {
     folder,
+    socketPath,
     async socketFor(botId: string) {
-      if (!/^[a-z][a-z0-9-]*$/.test(botId)) throw new Error("Invalid bot id");
+      const link = socketPath(botId);
       const chrome = await opts.chromeFor(botId);
       const key = `${botId}:${chrome.pid}`;
       let pending = connecting.get(key);
@@ -44,9 +50,9 @@ export function createBrowserUse(opts: {
         connecting.set(key, pending);
       }
       const host = await pending;
+      if ((await readlink(link).catch(() => null)) === host) return link;
       await mkdir(folder, { recursive: true, mode: 0o700 });
       await chmod(folder, 0o700);
-      const link = join(folder, `${botId}.sock`);
       const fresh = `${link}.${process.pid}.${randomUUID()}`;
       await symlink(host, fresh);
       await rename(fresh, link);

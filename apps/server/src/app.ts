@@ -243,6 +243,7 @@ export function createChitti(options: AppOptions) {
     async (botId) => (await browsers.peek(botId)) ?? browsers.chromeFor(botId),
     options.report,
     browsers.diagnostics,
+    browserUse?.socketFor,
   );
   for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
   applyLeftoverSuggestions(log, newId);
@@ -268,16 +269,7 @@ export function createChitti(options: AppOptions) {
     leases,
     harnesses: options.harnesses,
     tools: (botId, role, worker) => gateway.endpoint(botId, role, worker),
-    browser: browserUse
-      ? (botId) =>
-          browserUse.socketFor(botId).then(
-            (socket) => ({ socket }),
-            (error) => {
-              options.report?.(`${botId}'s Chrome isn't ready for browser use: ${error}`);
-              throw error;
-            },
-          )
-      : undefined,
+    browser: browserUse ? async (botId) => ({ socket: browserUse.socketPath(botId) }) : undefined,
     home: options.home,
     sharedSkills: options.sharedSkills ?? null,
     newId,
@@ -695,6 +687,9 @@ export function createChitti(options: AppOptions) {
       return importReceipt(commandId, result.events.at(-1) ?? log.commandEvent(commandId));
     if (!result.events.length && command.type !== "turn.stop") return { commandId, ok: true };
     switch (command.type) {
+      case "bot.create":
+        if (command.firstRequest) runner.pickUp(command.id);
+        break;
       case "bot.update": {
         if (command.patch.paused === true) {
           const call = log.state().bots[command.botId]?.call;
