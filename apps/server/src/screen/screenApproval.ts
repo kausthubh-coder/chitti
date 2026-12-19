@@ -50,8 +50,24 @@ async function inspectControl(
   if (document.querySelector("input[type=password], input[autocomplete=one-time-code]")) return "secret";
   if ([...document.querySelectorAll<HTMLInputElement>("input[type=file]")].some((field) => field.files?.length))
     return "file";
+  const modal = el.closest("dialog:modal");
+  const activeModal = () => {
+    const rect = el.getBoundingClientRect();
+    return (
+      modal?.contains(document.activeElement) &&
+      el.closest("dialog:modal") === modal &&
+      el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+    );
+  };
+  if (modal && !activeModal()) return "control";
   const unreadable = [...document.querySelectorAll("iframe,canvas")].find((node) => {
-    const { width, height } = node.getBoundingClientRect();
+    const { width, height, top, bottom, left, right } = node.getBoundingClientRect();
+    if (modal && (!form || modal.contains(form)) && node instanceof HTMLIFrameElement && !modal.contains(node)) {
+      if (top >= innerHeight || bottom <= 0 || left >= innerWidth || right <= 0) return false;
+      const x = (Math.max(0, left) + Math.min(innerWidth, right)) / 2;
+      const y = (Math.max(0, top) + Math.min(innerHeight, bottom)) / 2;
+      if (modal.contains(document.elementFromPoint(x, y))) return false;
+    }
     return width > 0 && height > 0 && node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   });
   if (unreadable) return unreadable.tagName === "IFRAME" ? "frame" : "canvas";
@@ -63,7 +79,8 @@ async function inspectControl(
     for (const field of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
       "input,textarea,select",
     )) {
-      if ((form && field.form !== form) || !field.getClientRects().length || field.disabled) continue;
+      if (!field.getClientRects().length || field.disabled) continue;
+      if (form ? field.form !== form : modal && !modal.contains(field)) continue;
       if (field instanceof HTMLInputElement) {
         if (["button", "reset", "submit", "image", "file"].includes(field.type)) continue;
         if (field.type === "radio" || field.type === "checkbox") {
@@ -75,7 +92,10 @@ async function inspectControl(
       }
       if (field instanceof HTMLSelectElement) {
         if ([...field.selectedOptions].some((o) => o.value && !covered(o.text))) return "unshown";
-      } else if (!covered(field.value)) return "unshown";
+      } else if (!covered(field.value)) {
+        if (modal && field instanceof HTMLTextAreaElement) return "unshown-textarea";
+        return "unshown";
+      }
     }
   }
   const pageText = () => {
@@ -100,6 +120,9 @@ async function inspectControl(
       location.href,
       pageText(),
       el.outerHTML,
+      ...(modal
+        ? [activeModal(), [...document.querySelectorAll("input,textarea,select")].map((field) => modal.contains(field))]
+        : []),
       form?.action,
       form?.method,
       [
@@ -149,6 +172,8 @@ function reviewRefusal(value: string | undefined, control: string) {
   const handOver = (why: string) =>
     `Chitti cannot verify this page: ${why}. Use need_you to hand over the final action.`;
   switch (value) {
+    case "unshown-textarea":
+      return "The dialog has a text area missing from the card. Put its full public text in a separate detail, even if it appears inside a longer preview, then request approval again. Use need_you if it is sensitive.";
     case "unshown":
       return "A visible field differs from the card. Review the page and put each exact value in its own detail. Use need_you if the values are sensitive.";
     case "control":

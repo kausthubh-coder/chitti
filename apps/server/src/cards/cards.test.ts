@@ -317,6 +317,18 @@ function needYouFixture(waitMs: number, repeatMs?: number, watch: Parameters<typ
   return { log, call, posted };
 }
 
+test("need_you reports Take over without claiming timeout or completion", async () => {
+  const { log, call, posted } = needYouFixture(60_000);
+  const waiting = call("jobs", { reason: "Finish the captcha." });
+  const card = posted("jobs")[0]!;
+  log.append({ type: "takeover.started", resource: "browser:jobs", epoch: 1, botIds: ["jobs"], cards: [card.id] });
+  expect(await waiting).toBe(
+    "He took over the screen. Wait for Give back, then check the result before continuing. Do not repeat the action.",
+  );
+  expect(posted("jobs")).toMatchObject([{ status: "open", heldBy: "browser:jobs" }]);
+  log.close();
+});
+
 test("asking again for the same page seconds after its card timed out shows no second card", async () => {
   const { call, posted } = needYouFixture(30);
   expect(await call("jobs", { reason: "Finish the captcha on the Jobs page.", site: "jobs.example.com" })).toBe(
