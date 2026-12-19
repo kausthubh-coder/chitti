@@ -709,6 +709,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Each turn gets a <code>chitti_chrome</code> tool pinned to that bot's Chrome only.</li>
 <li>The first time a bot uses Chrome in a turn, a live tile appears in the chat.</li>
 <li>Watching costs nothing until someone opens the tile.</li>
+<li>On Android, a Chrome card outside the bot's chat opens the bot and its viewer through <code>/screen/[id]</code>. Within the chat the same action opens the viewer in place.</li>
 <li>Your clicks and keys reach the page only while you hold that bot's browser lease.</li>
 <li>Chitti checks the browser lease before forwarding a bot's tool call. The same lease covers sign-in typing and opening a planner sign-in tab. If someone holds the screen, the tool names them and stops.</li>
 <li><code>holdBrowser</code> in <code>leases.ts</code> queues Chrome calls in arrival order per bot. The worker holds its place through the final page check. Review, approved clicks, planner navigation and sign-in use the same queue. A wait longer than 15 seconds ends without a click. Sign-in gives up its place while a card waits.</li>
