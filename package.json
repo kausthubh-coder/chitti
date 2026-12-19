@@ -31,6 +31,7 @@
     "e2e:kriyan": "bun apps/server/src/planner/kriyan.e2e.ts",
     "tokens": "node scripts/tokens.mjs",
     "android:release": "node scripts/android-release.mjs",
+    "e2e:screen-approval": "bun apps/server/src/screen/screenApproval.e2e.ts",
     "e2e:sessions": "bun apps/server/src/logins/sessions.e2e.ts",
     "e2e:signin": "bun apps/server/src/logins/signin.e2e.ts",
     "e2e:devices": "bun scripts/e2e/devices.ts"

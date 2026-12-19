@@ -48,7 +48,10 @@ async function inspectControl(
   if (
     document.querySelector("input[type=password], input[autocomplete=one-time-code]") ||
     [...document.querySelectorAll<HTMLInputElement>("input[type=file]")].some((field) => field.files?.length) ||
-    [...document.querySelectorAll("iframe,canvas")].some((node) => node.getClientRects().length)
+    [...document.querySelectorAll("iframe,canvas")].some((node) => {
+      const { width, height } = node.getBoundingClientRect();
+      return width > 0 && height > 0 && node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    })
   )
     return "opaque";
   if (!approval) {
