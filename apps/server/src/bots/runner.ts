@@ -19,7 +19,7 @@ import { liveWithoutTags, withoutTags } from "../chat/chat.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Harness, Limits, ToolServer, TurnResult } from "../harness/harness.ts";
 import type { Leases } from "../leases/leases.ts";
-import { memoryBlock } from "../memory/memory.logic.ts";
+import { memoryBlock, taskMemory } from "../memory/memory.logic.ts";
 import { type RunOutcome, type RunRequest, routineRunSummary } from "../routines/history.ts";
 import { implementsProject, type ProjectTurn, type projectRouting } from "../t3/projects.ts";
 import type { ToolRole } from "../tools/gateway.ts";
@@ -350,7 +350,7 @@ export function createRunner(deps: RunnerDeps) {
         !(source?.kind === "user" && installedSkillInvocation(botFolder(deps.home, botId), source.text));
       const report = workerReport && canSteer ? { text } : null;
       if (report) manager.reports.add(report);
-      let update = text;
+      let update = text + taskMemory(log.state(), botId, request);
       if (canSteer && redirect && deps.projects) {
         manager.project = redirect;
         redirect.pending = true;
@@ -993,6 +993,7 @@ export function createRunner(deps: RunnerDeps) {
         ...(session && harness === "codex" && assignments ? { workContext: assignments } : {}),
         text:
           text +
+          taskMemory(log.state(), botId, request) +
           note +
           routing +
           (retrying
@@ -1293,7 +1294,7 @@ export function createRunner(deps: RunnerDeps) {
       const steered = running.session
         ? await harnesses[WORKER_HARNESS[running.kind]]!.steer(
             running.session,
-            `Update from the manager: ${task}`,
+            `Update from the manager: ${task}${taskMemory(log.state(), botId, task)}`,
             [],
           ).catch(() => false)
         : false;
@@ -1497,7 +1498,7 @@ export function createRunner(deps: RunnerDeps) {
             ...(worker.kind === "astra" ? { model: "gpt-6-astra" } : {}),
             cwd,
             instructions,
-            text: worker.task + note,
+            text: worker.task + taskMemory(log.state(), botId, worker.task) + note,
             images: [],
             tools: deps.tools(botId, "worker", worker.name),
             browser,

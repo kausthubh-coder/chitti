@@ -5,7 +5,7 @@ description: Keep Chitti's memory current with recall and manage_chitti. Use whe
 
 # Memory
 
-Your prompt carries the facts you can read, each with its id, scope, source and date. A note at the end of a turn lists what changed since you last looked.
+Your prompt carries the facts you can read, each with its id, scope, source and date. A new request can also bring back matching facts. Check the source and date before relying on one. A separate note lists what changed since you last looked.
 
 ## Before you ask him
 

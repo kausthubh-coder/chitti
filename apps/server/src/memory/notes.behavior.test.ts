@@ -173,3 +173,34 @@ test("the note-taker skips rules about using AI and is told not to pick them", a
   expect(Object.values(log.state().facts).map((f) => f.text)).toEqual(["ST 370 exams are in SAS Hall 1102."]);
   log.close();
 });
+
+test("an unavailable note-taker retries a preference without rereading on every scheduler tick", async () => {
+  const { log, say, id, takeNotes } = fixture([]);
+  say("bot", "Welcome", T0);
+  await takeNotes(T0);
+  const text = "Leave my GPA off LinkedIn.";
+  const itemId = say("user", text, T0 + 1);
+  const prompts: string[] = [];
+  const retry = createNoteTaker(
+    log,
+    async (prompt) => {
+      prompts.push(prompt);
+      if (prompts.length === 1) throw new Error("quota");
+      if (prompts.length === 2) return "incomplete response";
+      return JSON.stringify({ facts: [{ text, scope: "bot", said: true, quote: text, itemId }] });
+    },
+    id,
+  );
+  const due = T0 + NOTE_IDLE_MS + 1;
+  await retry(due).catch(() => {});
+  expect(log.state().notedAt.school).toBe(T0);
+  await retry(due + 30_000);
+  expect(prompts).toHaveLength(1);
+  await retry(due + NOTE_IDLE_MS).catch(() => {});
+  expect(log.state().notedAt.school).toBe(T0);
+  expect(await retry(due + 2 * NOTE_IDLE_MS)).toBe(1);
+  expect(prompts.every((p) => p.includes(text))).toBe(true);
+  expect(Object.values(log.state().facts)).toMatchObject([{ text, source: "you said it in chat" }]);
+  expect(await retry(due + 3 * NOTE_IDLE_MS)).toBe(0);
+  log.close();
+});

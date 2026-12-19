@@ -879,3 +879,23 @@ test("a cancelled worker leaves its place to the next browser action, and Stop r
     f.close();
   }
 });
+
+test("two workers in the same bot take turns on the Mac while Chrome remains available", async () => {
+  const f = fixture();
+  try {
+    const first = await f.guard("school", true, "computer");
+    expect(first.ok).toBe(true);
+    const second = f.guard("school", true, "computer");
+    const browser = await f.guard("school", true);
+    expect(browser.ok).toBe(true);
+    await browser.body!.cancel();
+    const state = await Promise.race([second.then(() => "overlap"), Bun.sleep(60).then(() => "waiting")]);
+    await first.body!.cancel();
+    const next = await second;
+    expect(next.ok).toBe(true);
+    await next.body!.cancel();
+    expect(state).toBe("waiting");
+  } finally {
+    f.close();
+  }
+});

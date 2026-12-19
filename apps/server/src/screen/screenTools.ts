@@ -166,10 +166,8 @@ export function createScreenTools(
             return Response.json({ error: "Using the Mac's apps needs Kausthubh's approval." }, { status: 409 });
           signal = approvalSignal;
         }
-        permit =
-          surface === "browser" && wait
-            ? await leases.holdBrowser(botId, signal)
-            : leases.holdScreen(surface === "computer" ? APPS : browserResource(botId), botId, signal);
+        const resource = surface === "computer" ? APPS : browserResource(botId);
+        permit = wait ? await leases.holdAction(resource, botId, signal) : leases.holdScreen(resource, botId, signal);
         if (surface === "browser") {
           const health = await browserHealth(botId, await chromeFor(botId), permit);
           if (health.status !== "ready") throw new Error(health.reason);

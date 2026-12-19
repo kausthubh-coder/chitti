@@ -1,9 +1,10 @@
 import { decide } from "../commands/commands.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
-import { chatSince, type Note, notesDue, notesPrompt, parseNotes } from "./notes.logic.ts";
+import { chatSince, NOTE_IDLE_MS, type Note, notesDue, notesPrompt, parseNotes } from "./notes.logic.ts";
 import type { Ask } from "./tidy.ts";
 
 export function createNoteTaker(log: EventLog, ask: Ask, newId: () => string) {
+  const retryAt = new Map<string, number>();
   const save = (note: Note, now: number) => {
     const source = note.said ? "you said it in chat" : "learned from chat";
     if (note.replaces) {
@@ -35,7 +36,9 @@ export function createNoteTaker(log: EventLog, ask: Ask, newId: () => string) {
     const { start, due } = notesDue(log.state(), now);
     for (const { botId, through } of start) log.append({ type: "memory.noted", botId, through });
     let saved = 0;
+    let failures = 0;
     for (const botId of due) {
+      if ((retryAt.get(botId) ?? 0) > now) continue;
       const chat = chatSince(log.state(), botId);
       const until = chat.at(-1)?.at ?? now;
       try {
@@ -46,10 +49,14 @@ export function createNoteTaker(log: EventLog, ask: Ask, newId: () => string) {
             saved++;
           } catch {}
         }
-      } finally {
+        retryAt.delete(botId);
         log.append({ type: "memory.noted", botId, through: until });
+      } catch {
+        failures++;
+        retryAt.set(botId, now + NOTE_IDLE_MS);
       }
     }
+    if (failures) throw new Error("Could not read all chats for memory. Will retry after ten minutes.");
     return saved;
   };
 }

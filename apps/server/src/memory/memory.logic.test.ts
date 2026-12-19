@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { emptyState } from "@chitti/core/state.logic";
-import { factsFor, isDuplicate, parseTidy, recall, tidyEvents } from "./memory.logic.ts";
+import { factsFor, isDuplicate, parseTidy, recall, taskMemory, tidyEvents } from "./memory.logic.ts";
 
 const fact = (id: string, scope: string, text: string, at = 1, pinned = false) => ({
   id,
@@ -115,4 +115,40 @@ test("the nightly tidy never adds or rewrites a rule about using AI", () => {
       },
     },
   ]);
+});
+
+test("recall understands CV, résumé and common names for job applications without crossing scopes", () => {
+  const jobs = {
+    ...state,
+    facts: {
+      cv: fact("cv", "jobs", "Use my systems CV for internships."),
+      resume: fact("resume", "team", "Keep the résumé to one page."),
+      private: fact("private", "school", "My CV for research."),
+      typo: fact("typo", "jobs", "Leave GPA off LinkedIn."),
+    },
+  };
+  expect(recall(jobs, "jobs", "resume").map((f) => f.id)).toEqual(["resume", "cv"]);
+  expect(recall(jobs, "jobs", "CV").map((f) => f.id)).toEqual(["cv", "resume"]);
+  expect(recall(jobs, "jobs", "linkdin").map((f) => f.id)).toEqual(["typo"]);
+});
+
+test("standing choices survive a run of newer deadlines on the same topic", () => {
+  const facts = {
+    pref: fact("pref", "jobs", "Use the short résumé for internship applications."),
+    ...Object.fromEntries(
+      Array.from({ length: 10 }, (_, i) => [
+        i,
+        {
+          ...fact(String(i), "jobs", `Internship applications close at company ${i} tomorrow.`, i + 2),
+          until: 999,
+          source: "job board",
+        },
+      ]),
+    ),
+  };
+  const note = taskMemory({ ...emptyState(), facts }, "jobs", "Check internship applications", 100);
+  expect(note).toContain("Use the short résumé");
+  expect(note).toContain("company 9");
+  expect(note).not.toContain("company 0");
+  expect(taskMemory({ ...emptyState(), facts }, "jobs", "Can you help me with this?", 100)).toBe("");
 });

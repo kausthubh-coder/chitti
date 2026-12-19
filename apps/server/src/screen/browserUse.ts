@@ -13,22 +13,37 @@ export function createBrowserUse(opts: {
   extension: ChatgptExtension;
 }) {
   const folder = browserUseFolder(opts.home);
-  const loads = new Map<string, { pid: number | null; done: Promise<void> }>();
+  const loaded = new Map<string, number | null>();
+  const connecting = new Map<string, Promise<string>>();
+
+  async function connect(botId: string, chrome: ChittiChrome) {
+    if (loaded.get(botId) !== chrome.pid) {
+      await opts.extension.load(chrome);
+      loaded.set(botId, chrome.pid);
+    }
+    try {
+      return await opts.extension.hostSocket(chrome);
+    } catch {
+      loaded.delete(botId);
+      await opts.extension.load(chrome);
+      const host = await opts.extension.hostSocket(chrome);
+      loaded.set(botId, chrome.pid);
+      return host;
+    }
+  }
 
   return {
     folder,
     async socketFor(botId: string) {
       if (!/^[a-z][a-z0-9-]*$/.test(botId)) throw new Error("Invalid bot id");
       const chrome = await opts.chromeFor(botId);
-      let load = loads.get(botId);
-      if (load?.pid !== chrome.pid) {
-        const done = opts.extension.load(chrome);
-        done.catch(() => loads.delete(botId));
-        load = { pid: chrome.pid, done };
-        loads.set(botId, load);
+      const key = `${botId}:${chrome.pid}`;
+      let pending = connecting.get(key);
+      if (!pending) {
+        pending = connect(botId, chrome).finally(() => connecting.delete(key));
+        connecting.set(key, pending);
       }
-      await load.done;
-      const host = await opts.extension.hostSocket(chrome);
+      const host = await pending;
       await mkdir(folder, { recursive: true, mode: 0o700 });
       await chmod(folder, 0o700);
       const link = join(folder, `${botId}.sock`);
