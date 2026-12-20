@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import { constants, Database } from "bun:sqlite";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
@@ -73,7 +73,10 @@ function offlineFile(input: string) {
 
 function readSnapshot<T>(input: string, inspect: (db: Database) => T) {
   const file = offlineFile(input);
-  const db = new Database(`${pathToFileURL(file.path).href}?mode=ro&immutable=1`, { readonly: true, strict: true });
+  const db = new Database(
+    `${pathToFileURL(file.path).href}?mode=ro&immutable=1`,
+    constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI,
+  );
   try {
     db.run("PRAGMA query_only=ON");
     db.run("PRAGMA trusted_schema=OFF");
