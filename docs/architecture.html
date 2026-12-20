@@ -321,6 +321,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Images you attach go into the model's turn: image blocks for Claude, local images for Codex. A worker gets only the file paths.</li>
 <li>During a call with that bot, your typed text goes to the call instead.</li>
 <li>One manager turn is one message. All the text Opus writes in a turn streams into one bubble and is saved once, when the turn ends.</li>
+<li>If he writes mid-turn, the text so far is saved right then, so it stays above his message. Later text starts a new bubble.</li>
 <li>You never see the <code>[msg …]</code> tags. The runner strips them from a bot's words, while they stream and when they are saved.</li>
 </ul>
 

@@ -2548,6 +2548,43 @@ test("one manager turn posts one message: text written before and after a tool c
   c.close();
 }, 20_000);
 
+test("what the manager said before he wrote mid-turn stays above his message", async () => {
+  const claude = new FakeHarness("claude");
+  const heardHim = Promise.withResolvers<void>();
+  claude.run = async (request, emit) => {
+    claude.heard.push(request.text);
+    emit({ type: "session", session: "careers" });
+    emit({ type: "text", itemId: "a", text: "OpenAI and Anthropic have no open internships.", done: false });
+    emit({ type: "text", itemId: "a", text: "OpenAI and Anthropic have no open internships.", done: true });
+    await heardHim.promise;
+    emit({ type: "text", itemId: "b", text: "Yes, all three are internships.", done: false });
+    emit({ type: "text", itemId: "b", text: "Yes, all three are internships.", done: true });
+    return { session: "careers", status: "completed", error: null };
+  };
+  claude.steer = async () => {
+    heardHim.resolve();
+    return true;
+  };
+  const { port } = bootWith({ codex: new FakeHarness("codex", 5), claude });
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "careers", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.careers));
+  c.send({ type: "chat.send", botId: "careers", text: "check openai and anthropic" });
+  await c.until((s) => Boolean(s.bots.careers!.turn) && claude.heard.length === 1);
+  c.send({ type: "chat.send", botId: "careers", text: "are those internships?" });
+  await c.until((s) => !s.bots.careers!.turn && s.bots.careers!.items.at(-1)?.kind === "bot");
+  const talk = c
+    .state()
+    .bots.careers!.items.flatMap((i) => (i.kind === "user" || i.kind === "bot" ? [`${i.kind}: ${i.text}`] : []));
+  expect(talk).toEqual([
+    "user: check openai and anthropic",
+    "bot: OpenAI and Anthropic have no open internships.",
+    "user: are those internships?",
+    "bot: Yes, all three are internships.",
+  ]);
+  c.close();
+}, 20_000);
+
 async function botsWithHandoff(c: Awaited<ReturnType<typeof client>>, ...ids: string[]) {
   for (const id of ids) c.send({ type: "bot.create", id, about: "", apps: ["plugin.handoff"] });
   await c.until((s) => ids.every((id) => s.bots[id]));
