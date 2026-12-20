@@ -182,7 +182,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td><span class="st need">NEEDS YOU</span></td><td>Reconnect the expired Google accounts on the Connections screen: on 9 Nov every Google connection answered "requires reauthorization", so email signals can't run until then.</td></tr>
 <tr><td><span class="st need">NEEDS YOU</span></td><td>Pick the chat font: Inter (now), Roboto, or a tighter Figtree.</td></tr>
 <tr><td><span class="st note">NEXT</span></td><td>Move Chitti to its own Mac user, so bots can't read the 1Password token or the password field (section 10).</td></tr>
-<tr><td><span class="st note">KNOWN</span></td><td>Not yet run with real models: <code>manage_chitti</code>, <code>react</code>, <code>reply</code>, limit fallbacks, a real Duo through <code>sign_in</code>, a Gmail send, calls while workers run.</td></tr>
+<tr><td><span class="st note">KNOWN</span></td><td>Not yet run with real models: <code>manage_chitti</code>, <code>react</code>, <code>reply</code>, limit fallbacks, a real Duo through <code>sign_in</code> and a Gmail send.</td></tr>
 
 </tbody></table></div>
 
@@ -311,11 +311,11 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>The runner builds the prompt: shared text, manager role, memory block. It adds a recap only for a brand-new session.</li>
 <li>Opus calls <code>work</code>. The runner starts Sol in the background and logs <code>work.started</code>.</li>
 <li>Opus reacts 👍 to your message and ends its turn.</li>
-<li>Start with a name, color and shape. Pick a primary bot if you want a shortcut from Today. Replacing it preserves each bot’s chat, memory, account grants and inbox rules.</li>
+<li>Describe the job or send a first request. Edit the suggested name and appearance. Review accounts, screen access and memory sharing. The new profile starts blank. Changing the primary bot preserves both bots’ chats, facts, grants and inbox rules.</li>
 <li>When you enter a first request during setup, Chitti saves the bot, chat message and queued request in one transaction. The manager picks it up through the usual queue. The request stays out of the bot’s permanent instructions.</li>
 <li>Sol resumes its Codex thread with the worker prompt, Chitti's tools and the bot's Chrome. The header says "working…".</li>
 <li>Sol finishes. The runner wraps its last message as <code>[Sol] On "&lt;task&gt;": &lt;report&gt;</code>.</li>
-<li>The runner sends the report to Opus as a new message. Opus writes the reply.</li>
+<li>The runner queues the report until the manager handles it. If the manager can take a message now, it gets the report in the current turn. Otherwise the next turn starts with that result. A startup failure gets a limited number of delayed retries.</li>
 <li>Nothing is left running. <code>settle()</code> releases the bot's leases and logs one <code>turn.ended</code>.</li>
 </ol>
 <ul class="rules">
@@ -419,8 +419,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <path d="M548 202V316" class="lo"/><text x="560" y="252" font-size="14" font-weight="600" class="to">read every turn</text>
 </svg></div>
 <ul class="rules">
-<li>The manager answers in one voice, starting with the result. A worker reports checked sources, outcomes, uncertainty and decisions that still need you. A message from another bot never grants account access.</li>
-<li><code>AGENTS.md</code> is generated: the template, then "Your instructions from Kausthubh", then "Your own notes". Only the bot's notes survive a rewrite. The old file goes to <code>notes/instruction-history/</code>.</li>
+<li>The manager answers in one voice, starting with the result. It can check a page directly or delegate longer tasks. It keeps one owner for a shared resource and waits for reports without polling. A worker reports checked sources, outcomes, uncertainty and decisions that still need you. A message from another bot never grants account access.</li>
+<li>Chitti generates <code>AGENTS.md</code> from the bot’s role, then "Your instructions from Kausthubh", then "Your own notes". Only the bot's notes survive a rewrite. The old file goes to <code>notes/instruction-history/</code>.</li>
 <li>Every bot gets six built-in skills on every turn: <code>messages</code>, <code>cards</code>, <code>calls</code>, <code>phone</code>, <code>memory</code>, <code>workers</code>. An edited copy is rewritten.</li>
 <li>A template can bring its own skills. The school bot gets <code>coursework</code>, with one reference file per course.</li>
 <li>Chitti installs allowed plugin skills and links the library skills picked in the bot's settings. It keeps bot-written skill folders and links to local skills, moves them aside when a managed name conflicts, and removes stale links from the old vendor bundles.</li>
@@ -517,14 +517,14 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>For a browser or desktop action, the bot runs the approved control after you approve. Chitti claims the approval once under the bot’s lease. Browser review considers only tabs at the requested origin. If several windows show the site, Chitti asks the bot to make the intended tab unambiguous. The card stores a digest of the action and Chrome target ID. After approval Chitti looks up that exact tab, even if another window opened. On the Mac, <code>nativeApproval.ts</code> checks a digest of the frontmost process, window, matching control and readable fields. Chrome first checks visible field values and selected labels against the card. Before clicking, it compares the tab, document, visible text, control and form values with a digest it made when the card opened. The raw snapshot stays in the browser. Chrome checks that the control is reachable, the form has no visible validation errors and the picker is closed. A native dialog can tolerate a changing inbox count outside its scope. Material changes require fresh review. If Chrome cannot inspect the content, the bot asks you to take over.</li>
 <li>The browser reports the click before waiting for page feedback. Losing the connection during this wait leaves the effect unconfirmed. On restart the manager gets recent approval IDs. <code>screen_action_status</code> reads its own dispatch record without another click. A worker checks the resulting record before declaring success.</li>
 <li>Stop cancels approved account calls and settings changes that are still waiting to run. After Allow all, each account call checks for Stop before it starts. Approval history still records your decision.</li>
-<li>A composed card has up to 12 blocks: text, facts, table, stats, bars, image, links, and answer blocks (choice, text, number, date, rating, toggle). Blocks are data, never HTML.</li>
+<li>A composed card can mix up to 12 blocks. Use text, facts, tables, stats, bars, images, links, a timeline, a checklist, findings or changes. Ask for a choice, a ranking, text, a number, a date, a date range, a time, a rating or a toggle. The clients render the same structured data. Related questions can appear one at a time with a final review.</li>
 <li>IF a composed card has no answer blocks, THEN it just sits in the chat: no status, alert or buttons.</li>
 <li>A card closes when its reason ends: your answer, the 25-minute timeout, Stop, a question you answered by typing, a tile whose turn ended, a newer card that asks the same thing, or a restart. Its phone alert goes with it.</li>
 </ul>
 
 <h3 id="s7-2"><span class="n">7.2</span>A card's states, checked</h3>
 <ul class="rules">
-<li>IF you take over from Watch instead of from the card, THEN give-back still answers the bot's waiting card.</li>
+<li>Take over from a card to pick the step you are handling. Watch can infer the target only when one waiting step matches. A stale card cannot select a new step. Other interrupted steps close without a completion claim.</li>
 <li>IF you press Stop during a take-over, THEN the cards that take-over held close.</li>
 <li>IF Chitti restarts while an approval's tool call waits, THEN that card closes. Browser and desktop approval cards, questions and composed cards stay up.</li>
 <li>IF you approve a Gmail draft that changed after you saw it, THEN the send is refused.</li>
@@ -653,20 +653,20 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Tap Take over, in the viewer or on the card. The card's button opens the viewer already in control.</li>
 <li>Chitti gives you the lease, stops the bot's manager and workers, and marks the bot paused.</li>
 <li>Your taps and keys go to the bot's Chrome as CDP input. Your messages to that bot wait until you give back.</li>
-<li>Tap Give back. The viewer stays open and says the bot has it again. The bot hears how long you had it, looks at the screen again and continues.</li>
+<li>Give back can include <b>I finished this step</b> or <b>I’m stuck</b>. Only the active takeover can return control. The manager receives the outcome and your queued corrections in order, then checks the page. A corrected routine keeps its original access limits.</li>
 <li>Minimize fits the whole browser page in a small live tile over the chat. Tap it to open the viewer at Fit, or its X to close it.</li>
 <li>On Android, the Home gesture keeps the browser viewer or its tile playing in a system picture-in-picture window. Expanding the window reopens the viewer.</li>
 </ol>
 <ul class="rules">
 <li>IF you close the viewer while you have the browser, THEN Chitti gives it back as "closed" and withdraws the card it was waiting on.</li>
-<li>IF two frames come less than 100 ms apart, THEN the stream holds the second and sends it once the gap passes, so the last change always shows.</li>
+<li>One viewer controls input. Chitti checks the current stream and control claim before forwarding an event. It sends frames more often while you drive and holds the newest pending frame while watching or previewing. Losing the controller starts a short reconnect window.</li>
 <li>The Mac desktop comes over VNC. On web and in the Android WebView, it uses the same local zoom controls as the browser viewer. noVNC scales its canvas so clicks still reach the right place on the Mac.</li>
 </ul>
 <ul class="rules">
 <li>IF you take over again before the bot has picked back up, THEN it stays paused, and your messages wait for the next Give back.</li>
 </ul>
 <ul class="rules">
-<li>IF a message arrives during the take-over, THEN the manager still hears which worker job was cut off. The note rides on whatever the manager hears next.</li>
+<li>Reports and typed corrections survive a restart while the manager resumes. Stop discards cut-off work and releases control. Retrying that same Stop cannot erase a later message.</li>
 <li>IF the bot also waits for another bot's apps, THEN give-back alone doesn't wake it. It waits until everything it needs is free, and its status says what it still waits for.</li>
 <li>IF a worker finishes just as the pause lands, THEN its report is kept and reaches the manager on give-back.</li>
 <li>IF you press Stop, THEN the bot stays stopped: give-back doesn't wake it, and a restart doesn't resume it.</li>
@@ -729,7 +729,9 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Each browser worker starts with a path to its bot’s Chrome socket. Chrome starts when a tool needs it. For browser actions the screen guard checks the page and connects the extension before forwarding the call.</li>
 <li>If a Codex worker’s browser registration changes, Chitti unsubscribes the idle worker and resumes the same thread with the new tools.</li>
 <li>Each turn gets a <code>chitti_chrome</code> tool pinned to that bot's Chrome only.</li>
-<li><code>browser_computer</code> works even if the extension is down. It takes a screenshot in the bot’s own Chrome and sends mouse and keyboard input over the same connection type as Take over. Each input needs the latest frame. A change of document, focus, scroll position or control can invalidate it. Take over and Stop cancel pending input.</li>
+<li><code>browser_computer</code> can inspect the bot’s Chrome without the extension. Ask for visible text and controls alone or include a screenshot. Choose a tab explicitly when several match. Each action needs the latest frame. A change of document, focus, position or target can invalidate it.</li>
+<li><code>form</code> validates up to eight <code>fill</code> and <code>select</code> edits together on one form. It rechecks before each edit and reports which values the page retained without echoing drafts. A pending spinner cannot verify a click. <code>waitFor</code> can check the expected result without repeating the action.</li>
+<li><code>mac_app</code> uses the app’s accessibility tree and screenshot. A worker inspects the current frame, chooses a control by index and checks the result. The bot needs Mac access and the app needs consent for this turn. An approved final action stays bound to the reviewed app and control.</li>
 <li>When several tabs show one site, the worker lists tabs and checks the intended one by ID. A <code>screen_action.tabId</code> selects that tab for review. Chitti checks the origin and binds the approved action to that document. The upload still goes through the file review.</li>
 <li>The first time a bot uses Chrome in a turn, a live tile appears in the chat.</li>
 <li>Watching costs nothing until someone opens the tile.</li>
@@ -746,7 +748,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Give back includes the event number from Take over. A delayed reply with an older number cannot release a new handoff.</li>
 <li>Native calls and approved Mac button presses take turns in a separate queue for Mac apps. Chrome remains available while they wait.</li>
 <li><code>holdBrowser</code> in <code>leases.ts</code> queues Chrome calls in arrival order per bot. The worker holds its place through the final page check. Review, approved clicks, planner navigation and sign-in use the same queue. A wait longer than 15 seconds ends without a click. Sign-in gives up its place while a card waits.</li>
-<li>Stop and Take over revoke queued calls. When you give Chrome back, the manager sees the corrections from its interrupted turn. Stop clears those reminders. Both the reminders and the queue live in memory.</li>
+<li>Stop and Take over cancel pending input. A changed instruction, worker revision or finished handoff cancels unused consent. A recorded click keeps its receipt so recovery can check what happened.</li>
 <li>When two workers call <code>need_you</code> for the same screen and target, they wait on one card. Separate sign-in links stay separate. After a timeout Chitti suppresses another request for 30 minutes or until you write, answer or take over. Restart clears this timer. Take over tells the worker to wait for Give back and check the result.</li>
 <li>A failed review distinguishes missing controls, multiple matches, background tabs, unreadable page elements and unsafe form destinations. In a native modal, Chitti skips background frames outside the dialog when they are offscreen or Chrome places the dialog over them. For controls without a form, it checks the dialog’s fields against the card. It checks the entire page snapshot again before clicking.</li>
 <li>While a page is still loading (a sign-in form post, a redirect, a heavy page), Chrome holds every page command until it finishes. When the tab Chitti watches is still loading, Chitti waits for it, up to 20 seconds from when it started, and asks again before trying any recovery.</li>
@@ -890,7 +892,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 </svg></div>
 <ul class="rules">
 <li>A new session gets pinned facts first. Lasting preferences identified by source and wording get up to half the remaining space. Recent facts fill the rest, up to 20k tokens (<code>MEMORY_PROMPT_TOKENS</code>). Older facts are found with <code>recall</code>.</li>
-<li>A running session gets changes since its last turn. For chat and voice requests and worker briefs, <code>taskMemory</code> also retrieves up to five current matches across allowed scopes, even beyond the prompt cutoff. It reserves one spot for a matching pinned fact or a lasting fact you supplied. Chat search shows the matching part of a long message.</li>
+<li>A running session gets changes since its last turn. For chat and voice requests and worker briefs, <code>taskMemory</code> also retrieves up to five current matches across allowed scopes, even beyond the prompt cutoff. It reserves one spot for a matching pinned fact or a lasting fact you supplied. Short follow-ups use the preceding conversation in order. A later correction can replace an older fact. Chat search shows the matching part of a long message.</li>
 <li>Recall puts active matches first. The history option ranks all matches by relevance. Both modes flag expired facts.</li>
 <li>The note-taker runs 10 minutes after your last message to a bot. It commits facts and its position in the chat together. An intervening edit takes precedence over a proposed correction. If the model fails or returns an unreadable response, the bot keeps its place and retries after ten minutes.</li>
 <li>At 3 AM a tidy merges, rewrites and forgets facts within one scope. It never touches pinned facts.</li>
@@ -925,7 +927,9 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>On the web, the browser handles WebRTC and audio playback. Chitti requests two-way audio where supported. A browser or OS can still suspend a background tab. Ending a call cancels pending microphone access even if you grant permission later.</li>
 <li>A call opens full screen. On the web, <b>Minimize</b> puts the call controls just above the message box. <b>Full screen</b> returns to the call.</li>
 <li>If the microphone starts with four seconds of digital silence or missing samples, the web app tries to reopen it once. It keeps the mute setting and stops a replacement that arrives after hangup. Silence after speech does not trigger a retry.</li>
-<li>The assistant sheet talks over the same realtime voice, but it isn't a call: the gesture warms WebRTC and the sheet renders before fonts load. With no shared screen it can start voice while suggestions load. With screen content it waits for the Mac to choose a bot. Once the bot is known, there's no ring or greeting, and opening the sheet warms a separate voice thread on the Mac. A session he never spoke in leaves nothing in the chat. One he spoke in shows as one voice card: his last ask and the answer, tap to see every line (<code>voiceSession</code> in <code>call.logic.ts</code>, <code>VoiceItem</code> on web and Android). The reducer still turns each <code>call.said</code> of an assistant session into a <code>user</code> or <code>bot</code> item with <code>spoken: true</code>, so models read them as chat; the clients hide those items. Lines he typed into the chat during it carry <code>typed: true</code>, stay one message, and stay off the card.</li>
+<li><b>Calls and assistant</b> stores a voice and speaking style for each bot. The history reads older calls and assistant sessions from <code>GET /api/bots/:id/calls</code> using the bot’s creation sequence and an optional cursor. A new bot with the same ID cannot inherit this history. Private answers stay out of voice.</li>
+<li>On Android, a foreground service owns the audio. After you leave the app, the notification can return you to the call or hang up. The assistant offers <b>Keep talking in the background</b> for that session.</li>
+<li>The Android assistant gesture warms WebRTC and the sheet renders before fonts load. With no shared screen it can start voice while suggestions load. With screen content it waits for the Mac to choose a bot. Once the bot is known, there's no ring or greeting, and opening the sheet warms a separate voice thread on the Mac. A session he never spoke in leaves nothing in the chat. One he spoke in shows as one voice card: his last ask and the answer, tap to see every line (<code>voiceSession</code> in <code>call.logic.ts</code>, <code>VoiceItem</code> on web and Android). The reducer still turns each <code>call.said</code> of an assistant session into a <code>user</code> or <code>bot</code> item with <code>spoken: true</code>, so models read them as chat; the clients hide those items. Lines he typed into the chat during it carry <code>typed: true</code>, stay one message, and stay off the card.</li>
 <li>The voice service prewarms WebRTC without opening the microphone. Offer setup and hangup run on separate queues. A cancelled offer cannot start the next call. During setup, <code>VoiceStrip</code> shows the bot’s name and a pulse moving across the pills. After five seconds, it distinguishes a slow connection from a live session waiting for mic samples. A failed session offers “Retry voice”. Fresh mic samples enable “Listening”. Input shows “You” with a green mic. Playback shows the bot’s name, color and a speaker icon. The seven pills grow taller and the bar’s tint deepens as the voice gets louder. Each peak starts at the middle pill and travels outward. Each channel keeps a separate peak between frames. Stale peaks expire. Silence settles the pills back to dots. Reduced motion keeps the text, icons and color changes while the pills stay still. WebRTC hands the phone its mic samples and the bot's incoming audio; <code>VoiceLevel.kt</code> turns each 10 ms chunk into a 0 to 1 level, <code>ChittiCalls</code> sends <code>onVoiceLevel</code> about 30 times a second during an assistant session, and the sheet eases each bar toward it every frame (<code>voiceBars.logic.ts</code>).</li>
 <li>Audio only goes over WebRTC. Codex 0.174 refuses audio appended through the Mac (<code>input_audio.append</code>). <code>bun run e2e:voice</code> checks a live session; a test fails when the installed Codex differs from the last version that passed it.</li>
 <li>Android can set Chitti as its default digital assistant. The gesture opens the assistant sheet after unlock. If Android still points to <code>ChittiAssistActivity</code> after an upgrade, that name opens the same sheet without screen context. Reselect Chitti in Android's assistant picker to enable screen context through <code>ChittiVoiceService</code>.</li>
@@ -1038,7 +1042,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td><span class="st done">HOLDS</span></td><td>A turn never names a routine for a signal it matched before you edited it.</td></tr>
 <tr><td><span class="st done">HOLDS</span></td><td>Nothing is taken while you have the bot's screen.</td></tr>
 <tr><td><span class="st done">HOLDS</span></td><td>No reply to you carries a signal's ↻ label.</td></tr>
-<tr><td><span class="st done">HOLDS</span></td><td>Never two model calls for one bot at once.</td></tr>
+<tr><td><span class="st done">HOLDS</span></td><td>Each bot has one active manager turn. Independent workers can run in parallel.</td></tr>
 <tr><td><span class="st done">HOLDS</span></td><td>Signals a cut-off call had go back to waiting, or are dropped by a restart, never lost silently.</td></tr>
 <tr><td><span class="st done">HOLDS</span></td><td>A message you write during a signal turn gets an answer, also after a restart or a retry that has nothing left.</td></tr>
 </tbody></table></div>
@@ -1188,7 +1192,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <thead><tr><th scope="col">To change</th><th scope="col">Open</th></tr></thead>
 <tbody>
 <tr><td>What every bot is told</td><td><code>bots/instructions.logic.ts</code></td></tr>
-<tr><td>One bot's job</td><td>Its Instructions box, or <code>bots/templates/&lt;name&gt;/AGENTS.md</code></td></tr>
+<tr><td>One bot's job</td><td>Its profile, purpose, instructions and skills</td></tr>
 <tr><td>What every bot knows how to do</td><td><code>bots/skills/&lt;name&gt;/SKILL.md</code></td></tr>
 <tr><td>How the school bot does an assignment</td><td><code>bots/templates/school/skills/coursework/</code></td></tr>
 <tr><td>Models and effort</td><td><code>CLAUDE_MODEL</code>, <code>CLAUDE_EFFORT</code> in <code>claudeHarness.ts</code>; <code>CODEX_MODEL</code>, <code>CODEX_EFFORT</code> in <code>codexHarness.ts</code></td></tr>
