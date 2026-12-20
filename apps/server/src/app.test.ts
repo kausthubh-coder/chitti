@@ -2315,6 +2315,62 @@ test("taking over from Watch while a Duo card waits answers that card on give-ba
   c.close();
 }, 20_000);
 
+test("Give back carries a completed step with the correction without approving or repeating the action", async () => {
+  const { port, heard } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "blocked: Choose a course" });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
+  const card = c.state().bots.school!.items.find((i) => i.kind === "card")!;
+  c.send({ type: "screen.take", botId: "school", itemId: card.id, screen: "tab" });
+  await c.until((s) => !!s.takeOvers["browser:school"] && !s.bots.school!.turn);
+  const takeoverSeq = c.state().takeOvers["browser:school"]!.seq;
+  c.send({ type: "chat.send", botId: "school", text: "Only check the quiz" });
+  await c.until((s) => !!s.bots.school!.queue?.length);
+  const give = { type: "screen.give", botId: "school", heldMs: 8000, outcome: "finished", takeoverSeq };
+  expect(await dispatchOverHttp(port, { ...give, takeoverSeq: takeoverSeq - 1 })).toMatchObject({ ok: false });
+  expect(await dispatchOverHttp(port, { ...give, takeoverSeq: undefined })).toMatchObject({ ok: false });
+  expect(await dispatchOverHttp(port, { ...give, cancel: true })).toMatchObject({ ok: false });
+  expect(await dispatchOverHttp(port, give)).toMatchObject({ ok: true });
+  await c.until(
+    (s) =>
+      !s.bots.school!.turn && !s.bots.school!.queue?.length && heard().some((t) => t.includes("Only check the quiz")),
+  );
+  const resumed = heard().filter((text) => text.includes("Only check the quiz"));
+  expect(resumed).toHaveLength(1);
+  expect(resumed[0]).toContain("finished the browser step");
+  expect(resumed[0]).toContain("Do not repeat");
+  expect(resumed[0]).toContain("does not authorize");
+  expect(c.state().cards[card.id]?.close?.answer).toEqual({
+    type: "handled",
+    how: "took-over",
+    heldMs: 8000,
+    outcome: "finished",
+  });
+  expect(await dispatchOverHttp(port, give)).toMatchObject({ ok: false });
+  c.close();
+}, 20_000);
+
+test("Give back from Watch can tell the interrupted worker to try a different route", async () => {
+  const { port, heard } = boot(0, 2000);
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "work: look for the quiz" });
+  await c.until((s) => Boolean(s.bots.school!.works?.length));
+  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
+  await c.until((s) => !!s.takeOvers["browser:school"] && !s.bots.school!.works?.length);
+  const takeoverSeq = c.state().takeOvers["browser:school"]!.seq;
+  c.send({ type: "screen.give", botId: "school", heldMs: 5000, outcome: "stuck", takeoverSeq });
+  await c.until((s) => !s.takeOvers["browser:school"] && heard().some((t) => t.includes("Your worker was stopped")));
+  const resumed = heard().find((t) => t.includes("Your worker was stopped"))!;
+  expect(resumed).toContain("could not finish the browser step");
+  expect(resumed).toContain("different permitted route");
+  expect(resumed).toContain("look for the quiz");
+  c.close();
+}, 20_000);
+
 test("Stop during a take-over from Watch closes the Duo card it cut off, and give-back leaves it closed", async () => {
   const { port } = boot();
   const c = await client(port);

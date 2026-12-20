@@ -201,6 +201,8 @@ export function decide(
       )
         throw new Rejected("Answer this approval on the card.");
       const a = command.answer;
+      if (card.heldBy || (a.type === "handled" && (a.how === "took-over" || a.outcome)))
+        throw new Rejected("Use Give back on the screen you took over.");
       if (
         (a.type === "approve" ||
           (a.type === "login-permission" && a.decision !== "no") ||
@@ -452,9 +454,17 @@ export function decide(
           ((card.id === command.itemId && card.botId === command.botId) ||
             (card.waiter.kind === "tool" && botIds.includes(card.botId))),
       );
+      const origin = screen === "tab" && command.botId ? state.bots[command.botId]?.turn?.origin : undefined;
       return [
         { type: "lease.changed", resource, holder: HUMAN, epoch },
-        { type: "takeover.started", resource, epoch, botIds, cards: cards.map((card) => card.id) },
+        {
+          type: "takeover.started",
+          resource,
+          epoch,
+          botIds,
+          cards: cards.map((card) => card.id),
+          ...(origin ? { origin } : {}),
+        },
       ];
     }
     case "screen.give": {
@@ -463,6 +473,8 @@ export function decide(
       if (held?.holder !== HUMAN) throw new Rejected("You don't have this screen.");
       const give: EventBody[] = [{ type: "lease.changed", resource, holder: null, epoch: held.epoch }];
       const takeOver = state.takeOvers[resource];
+      if (command.outcome && (!command.botId || command.cancel || !command.takeoverSeq))
+        throw new Rejected("Give back the current browser to report what happened.");
       if (command.takeoverSeq !== undefined && takeOver?.seq !== command.takeoverSeq)
         throw new Rejected("That screen handoff has ended.");
       if (!takeOver) return give;
@@ -470,9 +482,35 @@ export function decide(
         const card = state.cards[id];
         return card?.heldBy === resource && card.status === "open" ? [card] : [];
       });
+      const outcome = command.outcome ? { outcome: command.outcome } : {};
+      const resume: EventBody[] = [];
+      if (command.outcome && command.botId) {
+        const s = bot(command.botId);
+        const queue = [...(s.queue ?? [])];
+        const correction = queue.findIndex((entry) => entry.itemId && !entry.answerId && !entry.routine);
+        const note =
+          command.outcome === "finished"
+            ? "Kausthubh says he finished the browser step. Do not repeat it. Inspect the current tab and verify the result before continuing."
+            : "Kausthubh could not finish the browser step. Inspect the current tab. Try a different permitted route or explain the remaining blocker. Do not repeat the same handoff.";
+        const text = `${note} Giving back control does not authorize a payment, send or submission. Follow the latest correction.`;
+        if (correction >= 0) {
+          const message = queue[correction]!;
+          queue[correction] = { ...message, text: `${message.text}\n\n${text}` };
+        } else if (takeOver.origin || cards.length || s.cutOff?.length) {
+          queue.push({ text, itemId: null, images: [], answerId: `browser:${takeOver.seq}`, origin: takeOver.origin });
+        }
+        if (correction >= 0 || queue.length !== (s.queue?.length ?? 0))
+          resume.push({ type: "queue.changed", botId: command.botId, queue });
+      }
       return [
         ...give,
-        { type: "takeover.ended", resource, how: command.cancel ? "closed" : "gave-back", heldMs: command.heldMs },
+        {
+          type: "takeover.ended",
+          resource,
+          how: command.cancel ? "closed" : "gave-back",
+          heldMs: command.heldMs,
+          ...outcome,
+        },
         ...decideCloses(
           state,
           cards,
@@ -487,12 +525,13 @@ export function decide(
                   why: "took-over",
                   by: "you",
                   via: "web",
-                  answer: { type: "handled", how: "took-over", heldMs: command.heldMs },
+                  answer: { type: "handled", how: "took-over", heldMs: command.heldMs, ...outcome },
                 }
               : { status: "withdrawn", why: "take-over-closed", by: "you", via: "web" },
           commandId,
           now,
         ),
+        ...resume,
       ];
     }
     case "routine.run": {

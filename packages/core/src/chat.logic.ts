@@ -44,6 +44,10 @@ export function cardAsked(card: Card): string {
 
 export function cardOutcome(card: Card, answer: CardAnswer | null): string {
   if (!answer) return needsHim(card) ? "still open" : "shown";
+  if (answer.type === "handled" && answer.outcome)
+    return answer.outcome === "finished"
+      ? "user reported finishing the browser step, verify before continuing"
+      : "user is still stuck";
   if (answer.type === "values" && card.type === "dynamic")
     return `answered: ${answerLines(card, answer.values)
       .map((l) => `${l.label}: ${l.text}`)

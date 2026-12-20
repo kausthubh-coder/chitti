@@ -413,6 +413,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
             since: event.at,
             botIds: event.botIds,
             cards: event.cards,
+            ...(event.origin ? { origin: event.origin } : {}),
           },
         },
       };

@@ -489,6 +489,8 @@ export const Card = z.discriminatedUnion("type", [
 ]);
 export type Card = z.infer<typeof Card>;
 
+const BrowserOutcome = z.enum(["finished", "stuck"]);
+
 export const CardAnswer = z.discriminatedUnion("type", [
   z.object({ type: z.literal("secret"), result: z.enum(["saved", "typed"]) }).strict(),
   z.object({ type: z.literal("login-permission"), decision: z.enum(["no", "once", "always"]) }).strict(),
@@ -497,7 +499,12 @@ export const CardAnswer = z.discriminatedUnion("type", [
   z.object({ type: z.literal("values"), values: CardValues }),
   z.object({ type: z.literal("approve") }),
   z.object({ type: z.literal("decline") }),
-  z.object({ type: z.literal("handled"), how: z.enum(["approved-elsewhere", "took-over"]), heldMs: z.number() }),
+  z.object({
+    type: z.literal("handled"),
+    how: z.enum(["approved-elsewhere", "took-over"]),
+    heldMs: z.number(),
+    outcome: BrowserOutcome.optional(),
+  }),
   z.object({ type: z.literal("dismissed") }),
 ]);
 export type CardAnswer = z.infer<typeof CardAnswer>;
@@ -1321,6 +1328,7 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("takeover.started"),
     resource: z.string(),
+    origin: RunOrigin.optional(),
     epoch: z.number().int(),
     botIds: z.array(z.string()),
     cards: z.array(z.string()),
@@ -1328,6 +1336,7 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("takeover.ended"),
     resource: z.string(),
+    outcome: BrowserOutcome.optional(),
     how: z.enum(["gave-back", "closed", "stopped", "restart"]),
     heldMs: z.number(),
   }),
@@ -1578,6 +1587,7 @@ export const Command = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("screen.give"),
     takeoverSeq: z.number().int().positive().optional(),
+    outcome: BrowserOutcome.optional(),
     heldMs: z.number().int().min(0),
     cancel: z.boolean().default(false),
     botId: z.string().nullable().optional(),
@@ -1898,7 +1908,10 @@ export type AppState = {
   failedRuns?: Record<string, FailedRun>;
   leases: Record<string, Lease>;
   cards: Record<string, CardState>;
-  takeOvers: Record<string, { seq: number; epoch: number; since: number; botIds: string[]; cards: string[] }>;
+  takeOvers: Record<
+    string,
+    { seq: number; epoch: number; since: number; botIds: string[]; cards: string[]; origin?: RunOrigin }
+  >;
   rules: Record<string, RuleAction>;
   activity: ToolUse[];
   accountHealth: Record<string, AccountHealthRecord>;
