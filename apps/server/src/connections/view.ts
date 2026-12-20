@@ -1,44 +1,33 @@
-import type {
-  AddAccountRequest,
-  AddServerRequest,
-  ConnectionsView,
-  ConnectResult,
-  NewLogin,
-  ServerProbe,
-  ToolGroup,
-} from "@chitti/core/protocol";
-import { toolGroup } from "@chitti/core/rules.logic";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import type { AddAccountRequest, ConnectionsView, ConnectResult, NewLogin } from "@chitti/core/protocol";
 import type { z } from "zod";
 import type { Chitti } from "../app.ts";
 import { signInHost, siteOf } from "../logins/hosts.logic.ts";
-import {
-  appKeyFor,
-  appStatuses,
-  CATALOG,
-  connectionAccount,
-  executorState,
-  parseToolAddress,
-  serverKey,
-} from "./catalog.logic.ts";
-import type { Connection, Executor } from "./executor.ts";
-import { mergeHealth } from "./health.logic.ts";
+import { AliasAlreadyUsed, type Connection } from "./accounts.ts";
+import { appStatuses, CATALOG, connectionAccount } from "./catalog.logic.ts";
 import { reconnectCloses, recordHealth } from "./health.ts";
 
-type ConnectionServices = Pick<
-  Chitti,
-  "executor" | "kriyanAuth" | "logins" | "githubTokens" | "githubIdentity" | "log" | "dispatch"
-> &
-  Partial<Pick<Chitti, "viewsChanged">>;
+type ConnectionServices = Pick<Chitti, "accounts" | "kriyanAuth" | "logins" | "log" | "dispatch"> &
+  Partial<Pick<Chitti, "viewsChanged" | "accountSignInsPath">>;
 
+type PendingSignIn = {
+  integration: string;
+  name: string;
+  previousIds: string[];
+  pendingAlias?: string;
+  removed?: boolean;
+  oldId?: string;
+  newId?: string;
+  expiresAt: number;
+};
+const SIGN_IN_MS = 10 * 60_000;
+const MISSING_ACCOUNTS = "Connections aren't set up on this Mac.";
 const cache = new WeakMap<ConnectionServices, { at: number; value: ReturnType<typeof build> }>();
 const changes = new WeakMap<ConnectionServices, Promise<unknown>>();
-type PendingSignIn = { integration: string; name: string; reconnect: boolean; expiresAt: number; removed?: true };
-const signIns = new WeakMap<ConnectionServices, Map<string, PendingSignIn>>();
-const SIGN_IN_MS = 10 * 60_000;
-const MISSING_EXECUTOR = "Connections aren't set up on this Mac.";
-const SERVER_ADDRESS = "Paste the server's https address, like https://mcp.example.com/mcp.";
-const TOKEN_REQUIRED = "That server doesn't let apps sign in on their own. Add it with a token.";
-const ACCOUNT_GONE = "That account is gone. Add it again from Connections.";
+const signIns = new WeakMap<ConnectionServices, PendingSignIn[]>();
+const monitors = new WeakMap<ConnectionServices, ReturnType<typeof setTimeout>>();
+const stopped = new WeakSet<ConnectionServices>();
+const newId = () => crypto.randomUUID();
 
 export function invalidateConnections(chitti: ConnectionServices) {
   cache.delete(chitti);
@@ -46,8 +35,7 @@ export function invalidateConnections(chitti: ConnectionServices) {
 }
 
 function change<T>(chitti: ConnectionServices, run: () => Promise<T>): Promise<T> {
-  const pending = (changes.get(chitti) ?? Promise.resolve()).then(run);
-  const done = pending.finally(() => {
+  const done = (changes.get(chitti) ?? Promise.resolve()).then(run).finally(() => {
     if (changes.get(chitti) === done) changes.delete(chitti);
     invalidateConnections(chitti);
   });
@@ -55,82 +43,99 @@ function change<T>(chitti: ConnectionServices, run: () => Promise<T>): Promise<T
   return done;
 }
 
-async function inventory(executor: Executor) {
-  const [integrations, connections] = await Promise.all([executor.integrations(), executor.connections()]);
-  const slugs = new Set(integrations.map(({ slug }) => slug));
-  return { integrations, connections: connections.filter((c) => c.owner === "org" && slugs.has(c.integration)) };
+function pendingSignIns(chitti: ConnectionServices): PendingSignIn[] {
+  const pending = signIns.get(chitti);
+  if (pending) return pending;
+  const file = chitti.accountSignInsPath;
+  const loaded = file && existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as PendingSignIn[]) : [];
+  signIns.set(chitti, loaded);
+  return loaded;
 }
 
-async function checkedConnection(executor: Executor, connection: Connection, ifStaleMs: number) {
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<null>((resolve) => {
-    timeout = setTimeout(() => resolve(null), 5_000);
-  });
-  try {
-    const verdict = await Promise.race([
-      executor.checkHealth(connection.integration, connection.name, ifStaleMs),
-      limit,
-    ]);
-    return { ...connection, lastHealth: verdict ?? connection.lastHealth };
-  } catch {
-    return connection;
-  } finally {
-    clearTimeout(timeout);
+function saveSignIns(chitti: ConnectionServices, pending: PendingSignIn[]) {
+  const file = chitti.accountSignInsPath;
+  if (file) {
+    writeFileSync(`${file}.tmp`, JSON.stringify(pending), { mode: 0o600 });
+    renameSync(`${file}.tmp`, file);
   }
+  signIns.set(chitti, pending);
 }
 
-async function buildAccounts(chitti: ConnectionServices, executor: Executor) {
-  let refreshed = false;
-  const [{ integrations, connections }, tools] = await Promise.all([
-    inventory(executor).then(async ({ integrations, connections }) => ({
-      integrations,
-      connections: await Promise.all(
-        connections.map(async (connection) => {
-          const checked = await checkedConnection(executor, connection, 6 * 3600_000);
-          const app = appKeyFor(connection.integration);
-          const label = integrations.find(({ slug }) => slug === connection.integration)?.name ?? app;
-          const record = chitti.log.state().accountHealth[`${app}/${connection.name}`];
-          const before = mergeHealth(label, connection.lastHealth, record);
-          const after = mergeHealth(label, checked.lastHealth, record);
-          if (
-            before.health !== after.health ||
-            before.checkedAt !== after.checkedAt ||
-            before.problem !== after.problem
-          )
-            refreshed = true;
-          return checked;
-        }),
-      ),
-    })),
-    executor.tools(),
-  ]);
-  const names: Record<string, Set<string>> = {};
-  const examples: Record<string, Partial<Record<ToolGroup, string[]>>> = {};
-  for (const t of tools) {
-    const seen = names[t.integration] ?? new Set<string>();
-    seen.add(t.address.split(".").slice(4).join("."));
-    names[t.integration] = seen;
-    const group = toolGroup(t.address);
-    const byGroup = examples[t.integration] ?? {};
-    const list = byGroup[group] ?? [];
-    const example = (parseToolAddress(t.address)?.method ?? t.address).split(".").slice(-2).join(".");
-    if (list.length < 2 && !list.includes(example)) list.push(example);
-    byGroup[group] = list;
-    examples[t.integration] = byGroup;
-  }
-  const counts = Object.fromEntries(Object.entries(names).map(([key, names]) => [key, names.size]));
-  if (refreshed) chitti.viewsChanged?.("connections");
-  return { integrations, connections, counts, examples, executorError: null };
+function belongsToSignIn(entry: Connection, attempt: PendingSignIn) {
+  return (
+    entry.integration === attempt.integration &&
+    !attempt.previousIds.includes(entry.id) &&
+    (attempt.newId ? entry.id === attempt.newId : entry.name === (attempt.pendingAlias ?? attempt.name))
+  );
+}
+
+function visibleConnections(chitti: ConnectionServices, listed: Connection[]) {
+  const pending = pendingSignIns(chitti);
+  return listed.filter((entry) => !pending.some((attempt) => belongsToSignIn(entry, attempt)));
+}
+
+export function monitorAccountSignIns(chitti: ConnectionServices) {
+  if (!chitti.accounts || stopped.has(chitti) || monitors.has(chitti) || !pendingSignIns(chitti).length) return;
+  const timer = setTimeout(
+    async () => {
+      monitors.delete(chitti);
+      if (stopped.has(chitti)) return;
+      await change(chitti, async () => {
+        const pending = pendingSignIns(chitti);
+        const remaining = [];
+        const now = Date.now();
+        for (const attempt of pending) {
+          try {
+            const listed = await chitti.accounts!.connections(attempt.integration);
+            if (stopped.has(chitti)) return;
+            const candidates = listed.filter((entry) => belongsToSignIn(entry, attempt));
+            const [replacement, ...duplicates] = candidates;
+            if (duplicates.length) {
+              remaining.push(attempt);
+            } else if (!attempt.removed && replacement?.lastHealth.status === "active") {
+              if (attempt.oldId && listed.some((entry) => entry.id === attempt.oldId))
+                await chitti.accounts!.removeAccount(attempt.integration, attempt.oldId);
+              if (replacement.name !== attempt.name)
+                await chitti.accounts!.renameAccount(attempt.integration, replacement.id, attempt.name);
+              const app = CATALOG.find(({ toolkit }) => toolkit === attempt.integration);
+              if (app)
+                recordHealth(chitti.log, newId, app.key, attempt.name, { health: "working", at: now, problem: null });
+            } else if (attempt.removed && replacement) {
+              await chitti.accounts!.removeAccount(attempt.integration, replacement.id);
+            } else if (now < attempt.expiresAt) {
+              remaining.push(attempt);
+            } else if (replacement && (attempt.oldId || replacement.name !== attempt.name)) {
+              await chitti.accounts!.removeAccount(attempt.integration, replacement.id);
+            }
+          } catch {
+            remaining.push(attempt);
+          }
+        }
+        saveSignIns(chitti, remaining);
+      }).catch(() => {});
+      monitorAccountSignIns(chitti);
+    },
+    pendingSignIns(chitti).every(({ expiresAt }) => expiresAt <= Date.now()) ? 60_000 : 3000,
+  );
+  timer.unref();
+  monitors.set(chitti, timer);
+}
+
+export async function stopAccountSignIns(chitti: ConnectionServices) {
+  stopped.add(chitti);
+  clearTimeout(monitors.get(chitti));
+  monitors.delete(chitti);
+  await changes.get(chitti)?.catch(() => {});
 }
 
 async function build(chitti: ConnectionServices) {
-  const accounts = chitti.executor
-    ? buildAccounts(chitti, chitti.executor).catch(() =>
-        emptyAccounts("Chitti couldn't load the connected accounts. Try again."),
-      )
-    : emptyAccounts(MISSING_EXECUTOR);
   const [data, items, passkeySites] = await Promise.all([
-    accounts,
+    chitti.accounts
+      ? chitti.accounts
+          .connections()
+          .then((connections) => ({ connections, accountsError: null }))
+          .catch(() => ({ connections: [], accountsError: "Chitti couldn't load the connected accounts. Try again." }))
+      : { connections: [], accountsError: MISSING_ACCOUNTS },
     chitti.logins?.source.list().catch(() => []) ?? [],
     chitti.logins?.passkeys.sites().catch(() => []) ?? [],
   ]);
@@ -148,254 +153,83 @@ async function build(chitti: ConnectionServices) {
   return { ...data, logins, vault: { name: "agent", items: items.length } };
 }
 
-const emptyAccounts = (executorError: string) => ({
-  integrations: [],
-  connections: [],
-  counts: {},
-  examples: {},
-  executorError,
-});
-
 export async function connectionsView(chitti: ConnectionServices): Promise<ConnectionsView> {
   let entry = cache.get(chitti);
   if (!entry || Date.now() - entry.at >= 20_000) {
     entry = { at: Date.now(), value: build(chitti) };
     cache.set(chitti, entry);
   }
-  const { integrations, connections, counts, examples, executorError, logins, vault } = await entry.value;
+  const { connections, accountsError, logins, vault } = await entry.value;
   return {
-    executorError,
-    apps: appStatuses(integrations, connections, counts, chitti.log.state().accountHealth, examples),
+    accountsError,
+    apps: appStatuses(visibleConnections(chitti, connections), chitti.log.state().accountHealth),
     logins,
     vault,
     kriyan: chitti.kriyanAuth ? { connected: chitti.kriyanAuth.connected() } : null,
   };
 }
 
-const newId = () => crypto.randomUUID();
-
-function markWorking(chitti: ConnectionServices, app: string, account: string) {
-  recordHealth(chitti.log, newId, app, account, { health: "working", problem: null, at: Date.now() });
-}
-
-async function saveToken(
-  chitti: ConnectionServices,
-  executor: Executor,
-  app: string,
-  integration: string,
-  name: string,
-  token: string,
-  reconnect: boolean,
-): Promise<ConnectResult> {
-  const result = await (reconnect
-    ? executor.replaceToken(integration, name, token)
-    : executor.addToken(integration, name, token));
-  if ("error" in result)
-    return { error: result.error.includes(token) ? "Chitti couldn't connect. Try again." : result.error };
-  if (!("connected" in result)) return { error: "Chitti couldn't connect with that token. Try again." };
-  markWorking(chitti, app, name);
-  if (app === "github") {
-    try {
-      await chitti.githubTokens.save(name, token);
-    } catch {
-      return { error: "GitHub connected. Chitti couldn't save its token for webhook setup." };
-    }
-  }
-  return { connected: true };
-}
-
-async function startSignIn(
-  chitti: ConnectionServices,
-  executor: Executor,
-  integration: string,
-  name: string,
-  origin: string,
-  reconnect: boolean,
-): Promise<ConnectResult> {
-  const result = await executor.addAccount(integration, name, `${origin}/api/connections/callback`);
-  if (!("url" in result)) return result;
-  const state = new URL(result.url).searchParams.get("state");
-  if (!state) return result;
-  const now = Date.now();
-  const pending = signIns.get(chitti) ?? new Map<string, PendingSignIn>();
-  for (const [key, attempt] of pending) if (attempt.expiresAt <= now) pending.delete(key);
-  pending.set(executorState(state), { integration, name, reconnect, expiresAt: now + SIGN_IN_MS });
-  signIns.set(chitti, pending);
-  return result;
-}
-
 export async function addAccount(
   chitti: ConnectionServices,
   request: z.infer<typeof AddAccountRequest>,
-  origin: string,
 ): Promise<ConnectResult> {
-  const executor = chitti.executor;
-  if (!executor) return { error: MISSING_EXECUTOR };
+  const accounts = chitti.accounts;
+  if (!accounts) return { error: MISSING_ACCOUNTS };
   return change(chitti, async () => {
+    const { app: key, name, reconnect } = request;
+    const app = CATALOG.find((entry) => entry.key === key);
+    if (!app) return { error: "Chitti couldn't find that app in Connections." };
     try {
-      const { app: key, name, token, reconnect } = request;
-      const { integrations, connections } = await inventory(executor);
-      const app = appStatuses(integrations, connections, {}, chitti.log.state().accountHealth).find(
-        (a) => a.key === key,
-      );
-      const listed = CATALOG.find((entry) => entry.key === key);
-      if (!app) return { error: "Chitti couldn't find that app in Connections." };
-      const existing = app.accounts.find((account) => account.name === name);
-      if (reconnect && !existing) return { error: ACCOUNT_GONE };
-      if (existing && !reconnect) {
-        if (key === "github" && token) {
-          try {
-            const identity = await chitti.githubIdentity(token);
-            if (!identity || (existing.identity && existing.identity.toLowerCase() !== identity.toLowerCase()))
-              return { error: "Use a token for this GitHub account." };
-            await chitti.githubTokens.save(name, token);
-            return { connected: true };
-          } catch {
-            return { error: "Chitti couldn't save the GitHub token." };
-          }
-        }
-        if (app.signIn !== "oauth" || existing.health !== "signin")
-          return { error: `${app.name} already has an account named ${name}.` };
-      }
-      if (app.signIn === "token" && !token) return { error: `Paste a ${app.name} token to connect it.` };
-      if (app.signIn === "oauth" && token) return { error: "Use browser sign-in to connect this app." };
-      let integration = app.integration;
-      if (!integration) {
-        if (!listed || listed.connect.kind === "google")
-          return { error: `Sign-in for ${app.name} isn't available on this Mac yet.` };
-        await executor.addServer(listed.connect.slug, listed.name, listed.connect.url, app.signIn);
-        integration = listed.connect.slug;
-      }
-      return token
-        ? await saveToken(chitti, executor, key, integration, name, token, Boolean(reconnect))
-        : await startSignIn(chitti, executor, integration, name, origin, Boolean(existing));
+      const pending = pendingSignIns(chitti);
+      if (pending.some((entry) => entry.integration === app.toolkit && entry.name === name))
+        return { error: "A sign-in for this account is already waiting." };
+      const listed = await accounts.connections(app.toolkit);
+      const existing = listed.filter((entry) => entry.name === name);
+      if (reconnect && existing.length !== 1)
+        return { error: "Chitti couldn't find one account to reconnect. Check Connections." };
+      if (!reconnect && existing.length) return { error: `${app.name} already has an account named ${name}.` };
+      let pendingAlias: string | undefined;
+      const result = await accounts.addAccount(app.toolkit, name).catch((error: unknown) => {
+        if (!reconnect || !(error instanceof AliasAlreadyUsed)) throw error;
+        pendingAlias = `chitti-${newId().slice(0, 12)}`;
+        return accounts.addAccount(app.toolkit, pendingAlias);
+      });
+      saveSignIns(chitti, [
+        ...pending,
+        {
+          integration: app.toolkit,
+          name,
+          pendingAlias,
+          previousIds: listed.map(({ id }) => id),
+          oldId: existing[0]?.id,
+          newId: result.id,
+          expiresAt: Date.now() + SIGN_IN_MS,
+        },
+      ]);
+      monitorAccountSignIns(chitti);
+      return { url: result.url };
     } catch {
       return { error: "Chitti couldn't start the connection. Try again from Connections." };
     }
   });
 }
 
-export async function probeServer(chitti: ConnectionServices, url: string): Promise<ServerProbe | { error: string }> {
-  const key = serverKey(url);
-  if (!key) return { error: SERVER_ADDRESS };
-  const listed = CATALOG.find((entry) => entry.key === key);
-  if (listed)
-    return { key, name: listed.name, signIn: listed.connect.kind === "token" ? "token" : "oauth", known: true };
-  if (!chitti.executor) return { error: MISSING_EXECUTOR };
-  const result = await chitti.executor.probeServer(url).catch(() => null);
-  return result
-    ? { key, ...result, known: false }
-    : { error: "Chitti couldn't reach that MCP server. Check the address." };
-}
-
-export async function addServer(
-  chitti: ConnectionServices,
-  request: z.infer<typeof AddServerRequest>,
-  origin: string,
-): Promise<ConnectResult> {
-  const executor = chitti.executor;
-  if (!executor) return { error: MISSING_EXECUTOR };
-  const { url, auth, token, name = "main" } = request;
-  const key = serverKey(url);
-  if (!key) return { error: SERVER_ADDRESS };
-  if (CATALOG.some((entry) => entry.key === key)) return addAccount(chitti, { app: key, name, token }, origin);
-  if (auth === "token" && !token) return { error: "Paste a token to connect this server." };
-  if (auth === "oauth" && token) return { error: "Choose token sign-in to connect with a token." };
-  return change(chitti, async () => {
-    try {
-      const { integrations, connections } = await inventory(executor);
-      const found = integrations.find((integration) => integration.kind === "mcp" && integration.displayUrl === url);
-      const known = found
-        ? appStatuses(integrations, connections, {}, chitti.log.state().accountHealth).find(
-            (app) => app.integration === found.slug,
-          )
-        : undefined;
-      if (known?.accounts.some((account) => account.name === name))
-        return { error: "This server already has an account with that name. Reconnect it in Connections." };
-      if (known && known.signIn !== auth)
-        return { error: "Use the sign-in method already set up for this server in Connections." };
-      const taken = new Set(integrations.map((integration) => integration.slug));
-      let slug = known?.integration ?? key;
-      if (!known) {
-        if (taken.has(slug)) {
-          const base = `mcp-${Bun.hash(url).toString(36)}`;
-          slug = base;
-          for (let suffix = 2; taken.has(slug); suffix++) slug = `${base}-${suffix}`;
-        }
-        if (auth === "oauth") {
-          const result = await probeServer(chitti, url);
-          if ("error" in result) return result;
-          if (result.signIn !== "oauth") return { error: TOKEN_REQUIRED };
-          await executor.addServer(slug, result.name, url, auth);
-        } else {
-          await executor.addServer(slug, key.charAt(0).toUpperCase() + key.slice(1), url, auth);
-        }
-      }
-      return token
-        ? await saveToken(chitti, executor, slug, slug, name, token, false)
-        : await startSignIn(chitti, executor, slug, name, origin, false);
-    } catch {
-      return { error: "Chitti couldn't add that MCP server. Check the address and try again." };
-    }
-  });
-}
-
-export async function completeAccount(
-  chitti: ConnectionServices,
-  state: string | null,
-  code: string | null,
-  error: string | null,
-) {
-  const executor = chitti.executor;
-  if (!executor || !state || (!code && !error))
-    return { error: "This sign-in link is incomplete. Start again from Connections." };
-  return change(chitti, async () => {
-    const key = executorState(state);
-    const pending = signIns.get(chitti);
-    const attempt = pending?.get(key);
-    pending?.delete(key);
-    if (error || !code)
-      return {
-        error:
-          error === "access_denied"
-            ? "You didn't allow it, so nothing was connected."
-            : "Sign-in didn't finish. Try again from Connections.",
-      };
-    if (!attempt || attempt.expiresAt <= Date.now())
-      return { error: "This sign-in link has expired. Start again from Connections." };
-    try {
-      if (
-        attempt.removed ||
-        (attempt.reconnect &&
-          !(await executor.connections()).some(
-            (c) => c.owner === "org" && c.integration === attempt.integration && c.name === attempt.name,
-          ))
-      )
-        return { error: ACCOUNT_GONE };
-      const result = await executor.completeAccount(key, code);
-      if (!("error" in result)) markWorking(chitti, appKeyFor(result.integration), result.name);
-      return result;
-    } catch {
-      return { error: "Chitti couldn't finish signing in. Try again from Connections." };
-    }
-  });
-}
-
 export async function checkAccount(chitti: ConnectionServices, key: string, name: string) {
-  const executor = chitti.executor;
-  if (!executor) return { error: MISSING_EXECUTOR, status: 503 };
+  const accounts = chitti.accounts;
+  if (!accounts) return { error: MISSING_ACCOUNTS, status: 503 };
   return change(chitti, async () => {
     try {
-      const { integrations, connections } = await inventory(executor);
-      const records = chitti.log.state().accountHealth;
-      const app = appStatuses(integrations, connections, {}, records).find((app) => app.key === key);
-      const connection = connections.find((c) => c.integration === app?.integration && c.name === name);
+      const app = CATALOG.find((entry) => entry.key === key);
+      const connection =
+        app && visibleConnections(chitti, await accounts.connections(app.toolkit)).find((c) => c.name === name);
       if (!app || !connection) return { error: "That account is no longer connected.", status: 404 };
-      const checked = await checkedConnection(executor, connection, 0);
-      const account = connectionAccount(app, checked, chitti.log.state().accountHealth[`${key}/${name}`]);
-      const checkedAt = account.checkedAt ?? Date.now();
+      const checkedAt = Date.now();
+      const account = connectionAccount(app.name, {
+        ...connection,
+        lastHealth: { ...connection.lastHealth, checkedAt },
+      });
       recordHealth(chitti.log, newId, key, name, { health: account.health, problem: account.problem, at: checkedAt });
-      return { ...account, checkedAt };
+      return account;
     } catch {
       return { error: "Chitti couldn't check that account. Try again.", status: 502 };
     }
@@ -403,26 +237,33 @@ export async function checkAccount(chitti: ConnectionServices, key: string, name
 }
 
 export async function removeAccount(chitti: ConnectionServices, key: string, name: string) {
-  const executor = chitti.executor;
-  if (!executor) return { error: MISSING_EXECUTOR, status: 503 };
+  const accounts = chitti.accounts;
+  if (!accounts) return { error: MISSING_ACCOUNTS, status: 503 };
   return change(chitti, async () => {
     try {
-      const { integrations, connections } = await inventory(executor);
-      const app = appStatuses(integrations, connections, {}, chitti.log.state().accountHealth).find(
-        (app) => app.key === key,
-      );
+      const app = CATALOG.find((entry) => entry.key === key);
       if (!app) return { error: "That app is no longer connected.", status: 404 };
-      const integration = integrations.find((entry) => entry.slug === app.integration);
-      if (integration && app.accounts.some((account) => account.name === name))
-        await executor.removeAccount(integration.slug, name);
-      for (const attempt of signIns.get(chitti)?.values() ?? [])
-        if (attempt.integration === app.integration && attempt.name === name) attempt.removed = true;
-      if (key === "github") chitti.githubTokens.remove(name);
-      const lastAccount = app.accounts.every((account) => account.name === name);
+      const listed = await accounts.connections(app.toolkit);
+      const pending = pendingSignIns(chitti);
+      const attempt = pending.find((entry) => entry.integration === app.toolkit && entry.name === name);
+      const matches = listed.filter((entry) => entry.name === name || (attempt && belongsToSignIn(entry, attempt)));
+      for (const entry of matches) await accounts.removeAccount(app.toolkit, entry.id);
+      if (attempt) {
+        const found = matches.some((entry) => belongsToSignIn(entry, attempt));
+        if (!found && attempt.newId) await accounts.removeAccount(app.toolkit, attempt.newId);
+        saveSignIns(
+          chitti,
+          pending.flatMap((entry) =>
+            entry !== attempt ? [entry] : found || attempt.newId ? [] : [{ ...entry, removed: true }],
+          ),
+        );
+        monitorAccountSignIns(chitti);
+      }
+      const lastAccount = listed.every((entry) => matches.includes(entry));
       const dropped = (grant: string) => grant === `${key}/${name}` || (lastAccount && grant === key);
       for (const { bot } of Object.values(chitti.log.state().bots)) {
         if (!bot.apps.some(dropped)) continue;
-        const result = chitti.dispatch(crypto.randomUUID(), {
+        const result = chitti.dispatch(newId(), {
           type: "bot.update",
           botId: bot.id,
           patch: { apps: bot.apps.filter((grant) => !dropped(grant)) },
@@ -433,12 +274,6 @@ export async function removeAccount(chitti: ConnectionServices, key: string, nam
         { type: "account.removed", app: key, account: name },
         ...reconnectCloses(chitti.log.state(), key, name),
       );
-      if (
-        integration?.kind === "mcp" &&
-        !CATALOG.some((entry) => entry.key === key) &&
-        !(await executor.connections()).some((account) => account.integration === integration.slug)
-      )
-        await executor.removeServer(integration.slug);
       return { ok: true as const };
     } catch {
       return { error: "Chitti couldn't finish removing that account. Try again.", status: 502 };

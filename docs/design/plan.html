@@ -74,7 +74,7 @@ figure { margin: 1rem 0 0; }
 <ol>
 <li>A team of bots, Grok-style, on Chitti's own server built like T3's.</li>
 <li>Chitti picks Codex or Claude for each message: browsing and chores go to Codex, writing and planning to Claude, and either takes over when the other nears its limit. You never switch.</li>
-<li>Your accounts connect once in Executor, behind Chitti's own screens and rules.</li>
+<li>Connect accounts in Chitti through Composio.</li>
 <li>Logins: saved session, then Chitti's own passkey, then a 1Password password. You only handle SMS, Duo and captchas.</li>
 <li>Payments and submissions: the bot asks you in Chitti, then acts.</li>
 </ol>
@@ -94,7 +94,7 @@ figure { margin: 1rem 0 0; }
       <div class="two">
         <div class="n">Bots and router<span>one chat each; Chitti picks the model per message</span></div>
         <div class="n">Approvals and questions<span>cards in chat, push to the phone</span></div>
-        <div class="n">Tool gateway<span>per-bot rules in front of Executor</span></div>
+        <div class="n">Tool gateway<span>per-bot rules for connected accounts</span></div>
         <div class="n">Memory<span>facts with sources, per bot and team</span></div>
         <div class="n">Leases<span>per app, tab and site login</span></div>
         <div class="n">Usage ledger<span>your Codex share, from Chitti and T3</span></div>
@@ -117,7 +117,7 @@ figure { margin: 1rem 0 0; }
 <tr><th>Memory</th><td>One chat per bot; the model session underneath rotates. Facts keep a source and date, tidied nightly.</td></tr>
 <tr><th>Your Codex share</th><td>Chitti logs each rise in the plan and who was running, for Chitti and T3 threads.</td></tr>
 <tr><th>Tailscale or a Worker</th><td>Both: Tailscale for you, a Cloudflare Worker only for public webhooks.</td></tr>
-<tr><th>Executor screens</th><td>Chitti's own, on Executor's HTTP API; approvals show as chat cards.</td></tr>
+<tr><th>Connections</th><td>Chitti manages accounts through Composio Connect. Approvals show as chat cards.</td></tr>
 </table>
 
 <details>
@@ -132,17 +132,16 @@ figure { margin: 1rem 0 0; }
 </details>
 
 <details>
-<summary>Executor details and what's untested</summary>
+<summary>Connections and open checks</summary>
 <ul class="plain">
-<li><b>Executor:</b> its HTTP API covers accounts, tools, OAuth and rules, so Chitti draws its own screens. Its keys can't be limited per bot, so bots call Chitti's gateway and only Chitti holds Executor's key. Approvals arrive as MCP requests and show as Chitti cards.</li>
-<li><b>Untested on the Mac:</b> Codex's Chrome plugin from Chitti's app-server; Codex and Chitti sharing one Chrome; the passkey flow on a real site; Executor's approval requests in Codex and Claude.</li>
+<li><b>Untested on the Mac:</b> Codex's Chrome plugin from Chitti's app-server; Codex and Chitti sharing one Chrome; the passkey flow on a real site.</li>
 </ul>
 </details>
 
 <h2>Build order</h2>
 <ol class="plain">
 <li>Server and event log; Codex and Claude drivers; one bot chatting.</li>
-<li>Bots, leases, the tool gateway with Executor.</li>
+<li>Bots, leases, the account tool gateway.</li>
 <li>Chrome and computer use; blocked cards and take-over.</li>
 <li>Approvals, push, the APK; logins and Chitti passkeys.</li>
 <li>Memory, routines, the usage ledger.</li>
@@ -153,7 +152,6 @@ figure { margin: 1rem 0 0; }
 <ul class="plain">
 <li><code>research-passkeys.md</code>: 1Password, Chrome's WebAuthn emulation, site limits.</li>
 <li><code>research-memory.md</code>: Grok Bot, Codex and Claude compaction and memory.</li>
-<li><code>research-executor-usage.md</code>: Executor's API, plan usage, webhooks, parallel computer use.</li>
 <li><code>research-cursor-ui.md</code> and <code>cursor-shots/</code>: 20 Cursor screenshots.</li>
 <li><code>research-integrations.md</code>, <code>research-plugins-skills.md</code>, <code>research-codex-browser.md</code>, <code>research-t3-arch.md</code>, and 5 earlier notes.</li>
 </ul>

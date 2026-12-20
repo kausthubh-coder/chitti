@@ -22,7 +22,7 @@ import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
 import { router } from "expo-router";
 import { Activity, ArrowLeftRight, Code2, Plus, RotateCw, ServerCog } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { type Bot, BotChips, HealthDot } from "../../features/connections/AccountBits";
 import {
   checkAccount,
@@ -34,7 +34,7 @@ import {
 } from "../../features/connections/connectionsApi";
 import { feel } from "../../lib/haptics";
 import { getClient, useChitti } from "../../lib/store";
-import { TYPE, useTheme } from "../../lib/theme";
+import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
 import { GlassSwitch } from "../../ui/Glass";
@@ -45,65 +45,7 @@ import { StoppedWatches } from "../../ui/StoppedWatches";
 
 const GROUPS: ToolGroup[] = ["read", "write", "send", "delete"];
 
-function NewToken({ row, onDone }: { row: AccountRow; onDone: () => void }) {
-  const { c } = useTheme();
-  const [token, setToken] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    const result = await reconnectAccount(row.app.key, row.account.name, token.trim());
-    setBusy(false);
-    setToken("");
-    if (result.connected) {
-      onDone();
-    } else setError(result.error ?? "That didn't work. Try again.");
-  };
-  return (
-    <View style={{ gap: 8, padding: 12, borderRadius: 14, backgroundColor: c.bg, borderWidth: 1, borderColor: c.line }}>
-      <T v="cap" color={c.ink3}>
-        New {row.app.name} token
-      </T>
-      <TextInput
-        value={token}
-        onChangeText={setToken}
-        placeholder="Paste it here"
-        placeholderTextColor={c.ink3}
-        secureTextEntry
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoComplete="off"
-        autoFocus
-        accessibilityLabel={`New ${row.app.name} token`}
-        style={[
-          TYPE.body,
-          { minHeight: 48, borderRadius: 14, backgroundColor: c.bubble, paddingHorizontal: 16, color: c.ink },
-        ]}
-      />
-      <T v="meta" color={c.ink3}>
-        Chitti checks it before it replaces the old one.
-      </T>
-      {error ? <T color={c.need}>{error}</T> : null}
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <Button primary title={busy ? "Checking…" : "Save token"} disabled={busy || !token.trim()} onPress={save} />
-        <Button title="Cancel" onPress={onDone} />
-      </View>
-    </View>
-  );
-}
-
-function AccountDetail({
-  row,
-  bots,
-  retoken,
-  setRetoken,
-}: {
-  row: AccountRow;
-  bots: Bot[];
-  retoken: boolean;
-  setRetoken: (on: boolean) => void;
-}) {
+function AccountDetail({ row, bots }: { row: AccountRow; bots: Bot[] }) {
   const { c } = useTheme();
   const { state } = useChitti();
   const { app, account } = row;
@@ -138,7 +80,6 @@ function AccountDetail({
         />
       </View>
       {note ? <T color={c.need}>{note}</T> : null}
-      {retoken ? <NewToken row={row} onDone={() => setRetoken(false)} /> : null}
       <T v="cap" color={c.ink3} style={{ paddingTop: 8 }}>
         Bots that can use it
       </T>
@@ -171,11 +112,7 @@ function AccountDetail({
         </View>
       ) : (
         <View style={{ flexDirection: "row", gap: 8, paddingTop: 10, justifyContent: "space-between" }}>
-          {app.signIn === "token" && !retoken ? (
-            <Button title="Replace token" onPress={() => setRetoken(true)} />
-          ) : (
-            <View />
-          )}
+          <View />
           <Button title="Remove account" onPress={() => setConfirming(true)} />
         </View>
       )}
@@ -196,16 +133,10 @@ function AccountItem({
 }) {
   const { c } = useTheme();
   const { app, account } = row;
-  const [retoken, setRetoken] = useState(false);
   const [note, setNote] = useState<{ text: string; health: string } | null>(null);
   const shown = note?.health === account.health ? note.text : null;
   const users = bots.filter((b) => canUse(b.apps, app.key, account.name));
   const reconnect = async () => {
-    if (app.signIn === "token") {
-      setRetoken(true);
-      onToggle(true);
-      return;
-    }
     const result = await openSignIn(reconnectAccount(app.key, account.name));
     setNote({
       text: result.url
@@ -258,7 +189,7 @@ function AccountItem({
           <Button title="Reconnect" onPress={reconnect} style={{ paddingHorizontal: 14 }} />
         )}
       </Pressable>
-      {expanded ? <AccountDetail row={row} bots={bots} retoken={retoken} setRetoken={setRetoken} /> : null}
+      {expanded ? <AccountDetail row={row} bots={bots} /> : null}
     </View>
   );
 }
@@ -413,11 +344,7 @@ export default function Connections() {
     ["Needs you", v ? needs : "–", needs > 0],
   ];
   return (
-    <Page
-      tab
-      title="Connections"
-      lead="The accounts your bots can use. Chitti keeps the keys on the Mac, and bots ask you before they send, post or pay."
-    >
+    <Page tab title="Connections" lead="The accounts your bots can use. Bots ask you before they send, post or pay.">
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
         {tiles.map(([label, value, need]) => (
           <View
@@ -441,7 +368,7 @@ export default function Connections() {
           </View>
         ))}
       </View>
-      <Section title="Accounts" aside={v?.executorError ?? undefined}>
+      <Section title="Accounts" aside={v?.accountsError ?? undefined}>
         <Panel>
           {rows.map((row, i) => {
             const key = `${row.app.key}/${row.account.name}`;
@@ -516,7 +443,7 @@ export default function Connections() {
                 Add a connection
               </T>
               <T v="meta" color={c.ink3} lines={1}>
-                Cloudflare, Notion, Vercel, any MCP server
+                Gmail, GitHub, Cloudflare and more
               </T>
             </View>
           </Pressable>

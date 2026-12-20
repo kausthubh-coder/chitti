@@ -1,15 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { connect, type Socket as TcpSocket } from "node:net";
 import { join, normalize } from "node:path";
-import { canUse } from "@chitti/core/access.logic";
-import { botName } from "@chitti/core/bots.logic";
 import { displayedAnswer } from "@chitti/core/cards.logic";
 import { currentMemoryImports } from "@chitti/core/memory.logic";
 import { latestNotices } from "@chitti/core/notices.logic";
 import { messageNotice } from "@chitti/core/notify.logic";
 import {
   AddAccountRequest,
-  AddServerRequest,
   BrowserClientMessage,
   type BrowserMessage,
   CallAnswer,
@@ -28,7 +25,6 @@ import {
   noticeData,
   PhoneResult,
   PhoneSignals,
-  ProbeServerRequest,
   type Receipt,
   RenameDeviceRequest,
   SecretSubmission,
@@ -40,17 +36,7 @@ import {
 import { compactCatchup, summaryState } from "@chitti/core/sync.logic";
 import type { Server, ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
-import { appKeyFor, executorState } from "../connections/catalog.logic.ts";
-import {
-  addAccount,
-  addLogin,
-  addServer,
-  checkAccount,
-  completeAccount,
-  connectionsView,
-  probeServer,
-  removeAccount,
-} from "../connections/view.ts";
+import { addAccount, addLogin, checkAccount, connectionsView, removeAccount } from "../connections/view.ts";
 import { deviceAuth } from "../devices/deviceAuth.ts";
 import type { DeviceStore } from "../devices/deviceStore.ts";
 import { nativeDeviceAuth } from "../devices/nativeDeviceAuth.ts";
@@ -64,7 +50,6 @@ import { ACCESS_ASSERTION, type AccessWhoIs, type WhoIs } from "./whoIs.ts";
 
 export const REPLAY_LIMIT = 500;
 const MAX_PUBLIC_SOCKET_MS = 60 * 60 * 1000;
-const CONNECTIONS_CALLBACK = "/api/connections/callback";
 const KRIYAN_CALLBACK = "/api/kriyan/callback";
 const PHONE_REQUESTS = "/api/phone/requests";
 const UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/;
@@ -174,16 +159,12 @@ export function startHttp(opts: {
   }
   const publicOAuth = new Map<string, { deviceId: string; email: string; expiresAt: number }>();
 
-  function oauthKey(path: string, state: string) {
-    return `${path}:${path === CONNECTIONS_CALLBACK ? executorState(state) : state}`;
-  }
-
-  function startPublicOAuth(path: string, authorizationUrl: string, session: PublicSession) {
+  function startPublicOAuth(authorizationUrl: string, session: PublicSession) {
     const state = new URL(authorizationUrl).searchParams.get("state");
     if (!state) return false;
     const now = Date.now();
     for (const [key, pending] of publicOAuth) if (pending.expiresAt <= now) publicOAuth.delete(key);
-    publicOAuth.set(oauthKey(path, state), {
+    publicOAuth.set(state, {
       deviceId: session.deviceId,
       email: session.email,
       expiresAt: now + OAUTH_STATE_MS,
@@ -767,9 +748,9 @@ export function startHttp(opts: {
         },
       });
     }
-    const signInRedirect = (done: { url?: string; error?: string } | { connected: true }, callback: string) => {
+    const signInRedirect = (done: { url?: string; error?: string } | { connected: true }, kriyan = false) => {
       if ("url" in done && done.url) {
-        if (publicSession && !startPublicOAuth(callback, done.url, publicSession))
+        if (kriyan && publicSession && !startPublicOAuth(done.url, publicSession))
           return new Response("The provider didn't return a sign-in state.", { status: 409, headers: NO_STORE });
         return new Response(null, {
           status: 303,
@@ -790,42 +771,22 @@ export function startHttp(opts: {
       const origin = publicOrigin(req, url, publicSession?.origin);
       const done =
         request.kind === "account"
-          ? await addAccount(chitti.connectionServices, request, origin)
-          : request.kind === "server"
-            ? await addServer(chitti.connectionServices, { ...request, auth: "oauth" }, origin)
-            : await kriyanConnection(origin);
-      return signInRedirect(done, request.kind === "kriyan" ? KRIYAN_CALLBACK : CONNECTIONS_CALLBACK);
+          ? await addAccount(chitti.connectionServices, request)
+          : await kriyanConnection(origin);
+      return signInRedirect(done, request.kind === "kriyan");
     }
-    const reconnectLink = /^\/api\/connections\/reconnect\/([a-z0-9-]{1,64})\/([a-z][a-z0-9-]{0,23})$/.exec(
-      url.pathname,
-    );
+    const reconnectLink = /^\/api\/connections\/reconnect\/([a-z0-9-]+)\/([^/]+)$/.exec(url.pathname);
     if (reconnectLink && req.method === "GET") {
-      const app = reconnectLink[1]!;
-      const name = reconnectLink[2]!;
-      const { apps } = await connectionsView(chitti.connectionServices);
-      if (apps.find((entry) => entry.key === app)?.signIn === "token")
-        return new Response(null, { status: 303, headers: { ...NO_STORE, location: "/connections" } });
-      const done = await addAccount(
-        chitti.connectionServices,
-        { app, name, reconnect: true },
-        publicOrigin(req, url, publicSession?.origin),
-      );
-      return signInRedirect(done, CONNECTIONS_CALLBACK);
+      const request = AddAccountRequest.safeParse({
+        app: reconnectLink[1],
+        name: decodeURIComponent(reconnectLink[2]!),
+        reconnect: true,
+      });
+      if (!request.success) return new Response("Invalid account address.", { status: 400, headers: NO_STORE });
+      return signInRedirect(await addAccount(chitti.connectionServices, request.data));
     }
     if (url.pathname === "/api/connections")
       return Response.json(await connectionsView(chitti.connectionServices), { headers: NO_STORE });
-    if (url.pathname === CONNECTIONS_CALLBACK && req.method === "GET") {
-      const p = url.searchParams;
-      const done = await completeAccount(chitti.connectionServices, p.get("state"), p.get("code"), p.get("error"));
-      const users =
-        "error" in done
-          ? []
-          : Object.values(chitti.log.state().bots)
-              .filter(({ bot }) => canUse(bot.apps, appKeyFor(done.integration), done.name))
-              .map(({ bot }) => botName(bot))
-              .sort((a, b) => a.localeCompare(b));
-      return new Response(accountPage(done, users), { headers: { "content-type": "text/html; charset=utf-8" } });
-    }
     if (url.pathname === "/api/connections/accounts" && req.method === "POST") {
       const request = AddAccountRequest.safeParse(await req.json().catch(() => null));
       if (!request.success)
@@ -833,47 +794,7 @@ export function startHttp(opts: {
           { error: "Name it with lowercase letters, digits or dashes, like school or work-2." },
           { status: 400 },
         );
-      const done = await addAccount(
-        chitti.connectionServices,
-        request.data,
-        publicOrigin(req, url, publicSession?.origin),
-      );
-      if (
-        publicSession &&
-        "url" in done &&
-        done.url &&
-        !startPublicOAuth(CONNECTIONS_CALLBACK, done.url, publicSession)
-      )
-        return Response.json({ error: "The provider didn't return a sign-in state." });
-      return Response.json(done, { headers: NO_STORE });
-    }
-    if (url.pathname === "/api/connections/servers" && req.method === "POST") {
-      const request = AddServerRequest.safeParse(await req.json().catch(() => null));
-      if (!request.success)
-        return Response.json(
-          { error: "Paste the server's https address, like https://mcp.example.com/mcp." },
-          { status: 400 },
-        );
-      const done = await addServer(
-        chitti.connectionServices,
-        request.data,
-        publicOrigin(req, url, publicSession?.origin),
-      );
-      if (
-        publicSession &&
-        "url" in done &&
-        done.url &&
-        !startPublicOAuth(CONNECTIONS_CALLBACK, done.url, publicSession)
-      )
-        return Response.json({ error: "The provider didn't return a sign-in state." });
-      return Response.json(done, { headers: NO_STORE });
-    }
-    if (url.pathname === "/api/connections/probe" && req.method === "POST") {
-      const request = ProbeServerRequest.safeParse(await req.json().catch(() => null));
-      if (!request.success)
-        return Response.json({ error: "Enter the MCP server's HTTPS address." }, { status: 400, headers: NO_STORE });
-      const result = await probeServer(chitti.connectionServices, request.data.url);
-      return Response.json(result, { status: "error" in result ? 400 : 200, headers: NO_STORE });
+      return Response.json(await addAccount(chitti.connectionServices, request.data), { headers: NO_STORE });
     }
     const accountRoute = /^\/api\/connections\/accounts\/([^/]+)\/([^/]+)(\/check)?$/.exec(url.pathname);
     if (accountRoute && req.method === (accountRoute[3] ? "POST" : "DELETE")) {
@@ -896,12 +817,7 @@ export function startHttp(opts: {
     }
     if (url.pathname === "/api/kriyan/connect" && req.method === "POST") {
       const result = await kriyanConnection(publicOrigin(req, url, publicSession?.origin));
-      if (
-        publicSession &&
-        "url" in result &&
-        result.url &&
-        !startPublicOAuth(KRIYAN_CALLBACK, result.url, publicSession)
-      )
+      if (publicSession && "url" in result && result.url && !startPublicOAuth(result.url, publicSession))
         return Response.json({ error: "The provider didn't return a sign-in state." });
       return Response.json(result);
     }
@@ -1032,19 +948,16 @@ export function startHttp(opts: {
         if (cancelled) chitti.viewsChanged("devices");
         return Response.json({ status: devices.pairingStatus(pairing[1]!, email) }, { headers: NO_STORE });
       }
-      if (req.method === "GET" && (url.pathname === CONNECTIONS_CALLBACK || url.pathname === KRIYAN_CALLBACK)) {
+      if (req.method === "GET" && url.pathname === KRIYAN_CALLBACK) {
         const state = url.searchParams.get("state");
         if (!state) return forbidden();
-        const key = oauthKey(url.pathname, state);
-        const pending = publicOAuth.get(key);
+        const pending = publicOAuth.get(state);
         if (!pending || pending.email !== email || pending.expiresAt <= Date.now() || !devices.has(pending.deviceId))
           return forbidden();
-        publicOAuth.delete(key);
+        publicOAuth.delete(state);
         const code = url.searchParams.get("code");
         const error = url.searchParams.get("error");
-        if (url.pathname === CONNECTIONS_CALLBACK) {
-          await completeAccount(chitti.connectionServices, state, code, error);
-        } else if (chitti.kriyanAuth && !(await chitti.kriyanAuth.complete(state, code, error))) {
+        if (chitti.kriyanAuth && !(await chitti.kriyanAuth.complete(state, code, error))) {
           chitti.viewsChanged("connections");
           chitti.signedInElsewhere("/oauth/authorize");
         }
@@ -1250,7 +1163,7 @@ function forbiddenApi() {
 
 function apiOriginAllowed(req: Request, path: string, origin?: string) {
   if (!sameOrigin(req, origin)) return false;
-  if (req.method === "GET" && (path === CONNECTIONS_CALLBACK || path === KRIYAN_CALLBACK)) return true;
+  if (req.method === "GET" && path === KRIYAN_CALLBACK) return true;
   const site = req.headers.get("sec-fetch-site");
   return site !== "cross-site" && site !== "same-site";
 }
@@ -1341,20 +1254,6 @@ const html = (t: string) => t.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};
 
 function resultPage(heading: string, text: string) {
   return page(`<h1>${html(heading)}</h1><p>${html(text)}</p>`, `<a href="/">Back to Chitti</a>`);
-}
-
-function accountPage(
-  done: { error: string } | { integration: string; name: string; identity: string | null },
-  users: string[],
-) {
-  const next = users.length
-    ? `${html(new Intl.ListFormat("en", { type: "conjunction" }).format(users))} can use it again.`
-    : "Give a bot access to it on the Connections screen.";
-  const message =
-    "error" in done
-      ? `<h1>Not connected</h1><p>${html(done.error)}</p>`
-      : `<h1>Connected</h1><p>${html(done.integration)} account <b>${html(done.name)}</b>${done.identity ? ` (${html(done.identity)})` : ""} is ready. ${next}</p>`;
-  return page(message);
 }
 
 function page(message: string, back = `<a href="/connections">Back to Connections</a>`) {

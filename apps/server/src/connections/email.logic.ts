@@ -1,26 +1,56 @@
-import type { EmailDraft } from "@chitti/core/protocol";
+import { EmailDraft } from "@chitti/core/protocol";
 
-export type GmailSend = { raw: string } | { draftId: string };
+type GmailSend =
+  | { draftId: string }
+  | { email: EmailDraft | null; attachments: string[]; reference?: [string, string] };
 
 const MAX_BODY = 12_000;
 
 export function gmailSendOf(method: string, args: Record<string, unknown>): GmailSend | null {
-  const body = args.body ?? args.input;
-  if (!body || typeof body !== "object") return null;
-  const { raw, id, message } = body as { raw?: unknown; id?: unknown; message?: { raw?: unknown } };
-  if (method.endsWith("users.messages.send")) return typeof raw === "string" ? { raw } : null;
-  if (!method.endsWith("users.drafts.send")) return null;
-  if (typeof message?.raw === "string") return { raw: message.raw };
-  return typeof id === "string" ? { draftId: id } : null;
+  const text = (value: unknown) => (typeof value === "string" ? value : "");
+  const list = (value: unknown) =>
+    Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  if (method === "GMAIL_SEND_DRAFT") return { draftId: text(args.draft_id) };
+  const reply = method === "GMAIL_REPLY_TO_THREAD";
+  const forward = method === "GMAIL_FORWARD_MESSAGE";
+  if (!reply && !forward && method !== "GMAIL_SEND_EMAIL") return null;
+  const recipient = text(args.recipient_email ?? args.to);
+  const cc = list(args.cc);
+  const bcc = list(args.bcc);
+  const to = forward ? list(args.recipients) : [recipient, ...list(args.extra_recipients)].filter(Boolean);
+  const body = text(forward ? args.additional_text : reply ? args.message_body : args.body);
+  const attachment = args.attachment;
+  const attachments = (Array.isArray(attachment) ? attachment : attachment ? [attachment] : []).map((file) =>
+    file && typeof file === "object" && "name" in file ? text(file.name) || "Attachment" : "Attachment",
+  );
+  const parsed = EmailDraft.safeParse({
+    from: text(args.from_email) || null,
+    to,
+    cc,
+    bcc,
+    subject: reply ? "Reply to Gmail thread" : forward ? "Forward Gmail message" : text(args.subject),
+    body: args.is_html ? htmlToText(body) : body,
+  });
+  const reference: [string, string] | undefined = reply
+    ? ["Gmail thread", text(args.thread_id)]
+    : forward
+      ? ["Forwarded Gmail message", text(args.message_id)]
+      : undefined;
+  return {
+    email: parsed.success && (to.length || cc.length || bcc.length) ? parsed.data : null,
+    attachments,
+    reference,
+  };
 }
 
 export function rawOfDraft(value: unknown): string | null {
   try {
-    type Draft = { message?: { raw?: unknown } };
+    type Draft = { raw?: unknown; message?: { raw?: unknown }; draft?: Draft };
     const result = (typeof value === "string" ? JSON.parse(value) : value) as
       | (Draft & { ok?: boolean; data?: Draft })
       | null;
-    const raw = (result?.ok === true ? result.data : result)?.message?.raw;
+    const draft = result?.draft ?? result;
+    const raw = draft?.message?.raw ?? draft?.raw;
     return typeof raw === "string" ? raw : null;
   } catch {
     return null;

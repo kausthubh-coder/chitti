@@ -334,10 +334,7 @@ export function ConnectionsPage({ phone }: { phone: boolean }) {
     <div className="page">
       <div className="ph1">
         <h2 hidden={phone}>Connections</h2>
-        <p>
-          The accounts your bots can use. Chitti keeps the keys on the Mac, and bots ask you before they send, post or
-          pay.
-        </p>
+        <p>The accounts your bots can use. Bots ask you before they send, post or pay.</p>
       </div>
       <div className="tiles">
         <div className="tile">

@@ -1,0 +1,40 @@
+export type Connection = {
+  id: string;
+  name: string;
+  integration: string;
+  identityLabel: string | null;
+  lastHealth: HealthVerdict;
+};
+
+export type HealthVerdict = { status: string; checkedAt?: number; httpStatus?: number; reason?: string };
+
+export type AccountTool = {
+  slug: string;
+  integration: string;
+  description: string;
+  schema?: Record<string, unknown>;
+};
+
+export type CallResult = {
+  text: string;
+  isError: boolean;
+  providerError?: { code?: string; status?: number; conflict?: boolean };
+  structuredResult?: unknown;
+};
+
+export class AliasAlreadyUsed extends Error {}
+
+export interface Accounts {
+  connections(integration?: string): Promise<Connection[]>;
+  tools(integration: string, what?: string): Promise<AccountTool[]>;
+  schema(integration: string, slug: string): Promise<AccountTool | null>;
+  call(
+    path: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+    beforeDispatch?: (account: Connection) => void,
+  ): Promise<CallResult>;
+  addAccount(integration: string, name: string): Promise<{ url: string; id?: string }>;
+  renameAccount(integration: string, id: string, name: string): Promise<void>;
+  removeAccount(integration: string, id: string): Promise<void>;
+}

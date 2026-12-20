@@ -1,11 +1,4 @@
-import type {
-  ConnectionAccount,
-  ConnectionsView,
-  ConnectResult,
-  ServerProbe,
-  SignInKind,
-  VaultLogin,
-} from "@chitti/core/protocol";
+import type { ConnectionAccount, ConnectionsView, ConnectResult, VaultLogin } from "@chitti/core/protocol";
 import { useRestView } from "../../lib/useRestView";
 
 export type { ConnectionsView, ConnectResult, VaultLogin };
@@ -19,10 +12,7 @@ async function post(path: string, body: unknown): Promise<ConnectResult> {
   return res.json().catch(() => ({ error: `Chitti answered ${res.status}` }));
 }
 
-export const addAccount = (app: string, name: string, token?: string) =>
-  post("/api/connections/accounts", { app, name, token });
-
-export const addServer = (url: string) => post("/api/connections/servers", { url });
+export const addAccount = (app: string, name: string) => post("/api/connections/accounts", { app, name });
 
 export const connectKriyan = () => post("/api/kriyan/connect", {});
 
@@ -77,24 +67,11 @@ export const useSignIns = () => useRestView<SignInsView>("signIns", "/api/sign-i
 
 export const useConnections = () => useRestView<ConnectionsView>("connections", "/api/connections").data;
 
-export const reconnectAccount = (app: string, name: string, token?: string) =>
-  post("/api/connections/accounts", { app, name, token, reconnect: true });
-
-export const addServerWith = (url: string, auth: SignInKind, name: string, token?: string) =>
-  post("/api/connections/servers", { url, auth, name, token });
+export const reconnectAccount = (app: string, name: string) =>
+  post("/api/connections/accounts", { app, name, reconnect: true });
 
 const accountPath = (app: string, name: string) =>
   `/api/connections/accounts/${encodeURIComponent(app)}/${encodeURIComponent(name)}`;
-
-export async function probeServer(url: string): Promise<ServerProbe | { error: string }> {
-  const res = await fetch("/api/connections/probe", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ url }),
-  }).catch(() => null);
-  if (!res) return { error: "Couldn't reach Chitti. Try again." };
-  return res.json().catch(() => ({ error: `Chitti answered ${res.status}` }));
-}
 
 export async function checkAccount(app: string, name: string): Promise<ConnectionAccount | { error: string }> {
   const res = await fetch(`${accountPath(app, name)}/check`, {

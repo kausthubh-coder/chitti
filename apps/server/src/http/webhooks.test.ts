@@ -9,6 +9,8 @@ import { type AppState, RoutineRuns, WebhookDetails, type WebhookProvider } from
 import { createChitti } from "../app.ts";
 import { FakeVoice } from "../calls/fakeVoice.ts";
 import { UNANSWERED } from "../cards/cards.ts";
+import { composioRequest, toolkitLists, toolResult } from "../connections/composio.fixture.ts";
+import { httpComposio } from "../connections/composio.ts";
 import { openDeviceStore } from "../devices/deviceStore.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import type { HarnessEvent, TurnRequest, TurnResult } from "../harness/harness.ts";
@@ -24,10 +26,57 @@ afterEach(async () => {
   for (const close of closing.splice(0).reverse()) await close();
 });
 
-function setup(harness = new FakeHarness("claude", 5), durable = false, githubFetch?: typeof fetch, voice?: FakeVoice) {
+type HookArguments = {
+  owner: string;
+  repo: string;
+  active?: boolean;
+  name?: string;
+  hook_id?: number;
+  events?: string[];
+  config__url?: string;
+  config__secret?: string;
+  config__content__type?: string;
+  config__insecure__ssl?: string;
+};
+type HookOperation = { tool: string; account: string; args: HookArguments };
+type GitHubFixture = (operation: HookOperation) => Response | Promise<Response>;
+
+function setup(
+  harness = new FakeHarness("claude", 5),
+  durable = false,
+  githubFixture?: GitHubFixture,
+  voice?: FakeVoice,
+) {
   const home = mkdtempSync(join(tmpdir(), "chitti-webhooks-"));
   closing.push(() => rmSync(home, { recursive: true, force: true }));
   const key = randomBytes(32);
+
+  const connection = Promise.withResolvers<void>();
+  let waitOnLookup = false;
+  let lookupStarted = () => {};
+  const accounts = githubFixture
+    ? httpComposio("https://fixture.test/mcp", "fixture-key", (async (url, init) => {
+        const rpc = await composioRequest(new Request(url, init));
+        if (rpc.params.name === "COMPOSIO_MANAGE_CONNECTIONS") {
+          if (waitOnLookup) {
+            lookupStarted();
+            await connection.promise;
+          }
+          return toolkitLists(rpc, [{ id: "github_main", integration: "github", alias: "main", status: "active" }]);
+        }
+        expect(rpc.params.name).toBe("COMPOSIO_MULTI_EXECUTE_TOOL");
+        const { tools, sync_response_to_workbench } = rpc.params.arguments;
+        expect(sync_response_to_workbench).toBe(false);
+        expect(tools).toHaveLength(1);
+        const [tool] = tools as { tool_slug: string; account: string; arguments: HookArguments }[];
+        expect(tool!.account).toBe("github_main");
+        const response = await githubFixture({ tool: tool!.tool_slug, account: tool!.account, args: tool!.arguments });
+        const data = await response.json().catch(() => null);
+        return response.ok
+          ? toolResult(rpc, data)
+          : toolResult(rpc, null, { status: response.status, ...(data ?? {}) });
+      }) as typeof fetch)
+    : undefined;
 
   function start() {
     const chitti = createChitti({
@@ -35,7 +84,7 @@ function setup(harness = new FakeHarness("claude", 5), durable = false, githubFe
       toolsBaseUrl: "http://127.0.0.1:1",
       harnesses: { claude: harness },
       webhookOrigin: origin,
-      githubFetch,
+      accounts,
       voice,
       signalBatchMs: 0,
       webhookKey: durable ? undefined : async () => key,
@@ -99,7 +148,16 @@ function setup(harness = new FakeHarness("claude", 5), durable = false, githubFe
     expect(await response.json()).toMatchObject({ ok: true });
     return { ...app, id: await addRoutine(app) };
   }
-  return { start, boot, addRoutine };
+  return {
+    start,
+    boot,
+    addRoutine,
+    holdAccountLookup(onLookup: () => void) {
+      lookupStarted = onLookup;
+      waitOnLookup = true;
+      return () => connection.resolve();
+    },
+  };
 }
 
 const body = JSON.stringify({
@@ -544,29 +602,28 @@ async function proposeWebhook(
 }
 
 test("a bot-proposed GitHub hook is created only on approval and removed with its routine", async () => {
-  const token = randomBytes(32).toString("hex");
-  const githubCalls: { method: string; path: string; usedToken: boolean }[] = [];
+  const githubCalls: HookOperation[] = [];
   let config: { url: string; secret: string; content_type: string; insecure_ssl: string } | undefined;
   let subscribed: string[] | undefined;
-  const fetcher = (async (url: string, init: RequestInit) => {
-    githubCalls.push({
-      method: init.method ?? "GET",
-      path: new URL(url).pathname,
-      usedToken: new Headers(init.headers).get("authorization") === `Bearer ${token}`,
-    });
-    if (init.method === "DELETE") return new Response(null, { status: 204 });
-    if (init.method === "POST") {
-      const payload = JSON.parse(String(init.body));
-      config = payload.config;
-      subscribed = payload.events;
+  const fetcher: GitHubFixture = (operation) => {
+    githubCalls.push(operation);
+    const { tool, args } = operation;
+    if (tool === "GITHUB_DELETE_A_REPOSITORY_WEBHOOK") return new Response(null, { status: 204 });
+    if (tool === "GITHUB_CREATE_A_REPOSITORY_WEBHOOK") {
+      config = {
+        url: args.config__url!,
+        secret: args.config__secret!,
+        content_type: args.config__content__type!,
+        insecure_ssl: args.config__insecure__ssl!,
+      };
+      subscribed = args.events;
       return Response.json({ id: 19 }, { status: 201 });
     }
     return Response.json([]);
-  }) as typeof fetch;
+  };
   const harness = new FakeHarness("claude", 5);
   const app = await setup(harness, false, fetcher).boot();
   await app.command({ type: "bot.update", botId: "infra", patch: { apps: ["github/main"] } });
-  await app.chitti.githubTokens?.save("main", token);
   const denied = await proposeWebhook(app);
   expect(denied.card.card).toMatchObject({ title: "Let infra add a webhook to example/infra for pull_request?" });
   expect(githubCalls).toEqual([]);
@@ -596,7 +653,23 @@ test("a bot-proposed GitHub hook is created only on approval and removed with it
   expect(routine).toMatchObject({ enabled: true, schedule: { kind: "webhook" } });
   const state = (await (await app.request("/api/state")).json()) as AppState;
   expect(state.routines[routine!.id]?.upcoming).toEqual({ kind: "watching" });
-  expect(githubCalls).toEqual([{ method: "POST", path: "/repos/example/infra/hooks", usedToken: true }]);
+  expect(githubCalls).toEqual([
+    {
+      tool: "GITHUB_CREATE_A_REPOSITORY_WEBHOOK",
+      account: "github_main",
+      args: {
+        owner: "example",
+        repo: "infra",
+        active: true,
+        name: "web",
+        events: ["pull_request"],
+        config__url: expect.any(String),
+        config__secret: expect.any(String),
+        config__content__type: "json",
+        config__insecure__ssl: "0",
+      },
+    },
+  ]);
   expect(subscribed).toEqual(["pull_request"]);
   expect(config?.url).toBe(`${origin}/webhooks/${routine?.webhook?.id}`);
   expect(config?.content_type).toBe("json");
@@ -620,9 +693,13 @@ test("a bot-proposed GitHub hook is created only on approval and removed with it
   const removed = await botTool(app, "manage_chitti", { command: { type: "routine.remove", routineId: routine!.id } });
   expect(removed).toContain("Applied routine.remove.");
   for (let i = 0; i < 30 && githubCalls.length < 2; i++) await Bun.sleep(5);
-  expect(githubCalls.at(-1)).toEqual({ method: "DELETE", path: "/repos/example/infra/hooks/19", usedToken: true });
+  expect(githubCalls.at(-1)).toEqual({
+    tool: "GITHUB_DELETE_A_REPOSITORY_WEBHOOK",
+    account: "github_main",
+    args: { owner: "example", repo: "infra", hook_id: 19 },
+  });
   const visible = JSON.stringify({ events: app.chitti.log.since(0), model: harness.heard, tool: added });
-  expect(visible.includes(config!.secret) || visible.includes(token)).toBe(false);
+  expect(visible.includes(config!.secret) || visible.includes("fixture-key")).toBe(false);
 });
 
 test("a manual webhook gives the bot its URL and lets the owner claim its secret once", async () => {
@@ -653,22 +730,16 @@ test("a manual webhook gives the bot its URL and lets the owner claim its secret
 
 test("Stop cancels an approved GitHub webhook while its account is being loaded", async () => {
   const calls: string[] = [];
-  const fetcher = (async (_url: string, init: RequestInit) => {
-    calls.push(init.method ?? "GET");
+  const fetcher: GitHubFixture = ({ tool }) => {
+    calls.push(tool);
     return Response.json({ id: 19 }, { status: 201 });
-  }) as typeof fetch;
-  const app = await setup(new FakeHarness("claude", 5), false, fetcher).boot();
+  };
+  const fixture = setup(new FakeHarness("claude", 5), false, fetcher);
+  const app = await fixture.boot();
   await app.command({ type: "bot.update", botId: "infra", patch: { apps: ["github/main"] } });
-  const token = randomBytes(32).toString("hex");
-  await app.chitti.githubTokens.save("main", token);
   const { card, result } = await proposeWebhook(app);
   const loading = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  app.chitti.githubTokens.read = async () => {
-    loading.resolve();
-    await release.promise;
-    return token;
-  };
+  const release = fixture.holdAccountLookup(loading.resolve);
   try {
     const approved = await app.command({
       type: "card.answer",
@@ -679,7 +750,7 @@ test("Stop cancels an approved GitHub webhook while its account is being loaded"
     expect(await approved.json()).toMatchObject({ ok: true });
     await loading.promise;
     expect(await (await app.command({ type: "turn.stop", botId: "infra" })).json()).toMatchObject({ ok: true });
-    release.resolve();
+    release();
     const reply = JSON.parse(await result).result;
     expect(calls).toEqual([]);
     expect(reply).toEqual({ content: [{ type: "text", text: UNANSWERED }], isError: false });
@@ -687,7 +758,7 @@ test("Stop cancels an approved GitHub webhook while its account is being loaded"
       false,
     );
   } finally {
-    release.resolve();
+    release();
   }
 });
 
@@ -701,7 +772,6 @@ async function waitFor(check: () => boolean, description: string) {
 
 async function approveGitHub(app: Awaited<ReturnType<ReturnType<typeof setup>["boot"]>>) {
   await app.command({ type: "bot.update", botId: "infra", patch: { apps: ["github/main"] } });
-  await app.chitti.githubTokens.save("main", randomBytes(32).toString("hex"));
   const { card, result } = await proposeWebhook(app);
   const response = await app.command({
     type: "card.answer",
@@ -717,22 +787,22 @@ test("a late GitHub hook list does not trigger a duplicate create", async () => 
   let posts = 0;
   let lists = 0;
   let remoteHook: { id: number; config: { url: string } };
-  const githubFetch = (async (_url: string, init: RequestInit) => {
-    if (init.method === "POST") {
-      const { config } = JSON.parse(String(init.body));
+  const githubFixture: GitHubFixture = async ({ tool, args }) => {
+    if (tool === "GITHUB_CREATE_A_REPOSITORY_WEBHOOK") {
       if (++posts > 1) return Response.json({ message: "Hook already exists" }, { status: 422 });
-      remoteHook = { id: 19, config: { url: config.url } };
+      remoteHook = { id: 19, config: { url: args.config__url! } };
       throw new Error("Fixture lost the response");
     }
     return Response.json(++lists === 1 ? [] : [remoteHook]);
-  }) as typeof fetch;
-  const fixture = setup(undefined, false, githubFetch);
+  };
+  const fixture = setup(undefined, false, githubFixture);
   const app = await fixture.boot();
   expect(await approveGitHub(app)).toContain("GitHub did not confirm the request.");
   await app.close();
   const realSetTimeout = globalThis.setTimeout;
   using retryTimer = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, delay?: number) =>
     realSetTimeout(fn, delay === 60_000 ? 1 : delay)) as typeof setTimeout);
+  expect(retryTimer).toBeDefined();
   const restarted = fixture.start();
   await waitFor(
     () => Object.values(restarted.chitti.log.state().routines).some((routine) => routine.webhook?.github),
@@ -747,12 +817,12 @@ test("a late GitHub hook list does not trigger a duplicate create", async () => 
 test("a delivery from a hook whose create is still in flight runs once", async () => {
   const posted = Promise.withResolvers<{ url: string; secret: string }>();
   const confirm = Promise.withResolvers<void>();
-  const githubFetch = (async (_url: string, init: RequestInit) => {
-    posted.resolve(JSON.parse(String(init.body)).config);
+  const githubFixture: GitHubFixture = async ({ args }) => {
+    posted.resolve({ url: args.config__url!, secret: args.config__secret! });
     await confirm.promise;
     return Response.json({ id: 19 }, { status: 201 });
-  }) as typeof fetch;
-  const app = await setup(undefined, false, githubFetch).boot();
+  };
+  const app = await setup(undefined, false, githubFixture).boot();
   const approved = approveGitHub(app);
   const { url, secret } = await posted.promise;
   const path = new URL(url).pathname;
@@ -788,11 +858,9 @@ test("a delivery from a hook whose create is still in flight runs once", async (
 });
 
 test("GitHub setup is durable when the approval close is first published", async () => {
-  const githubFetch = (async (_url: string, _init: RequestInit) =>
-    Response.json({ id: 19 }, { status: 201 })) as typeof fetch;
-  const app = await setup(undefined, false, githubFetch).boot();
+  const githubFixture: GitHubFixture = async () => Response.json({ id: 19 }, { status: 201 });
+  const app = await setup(undefined, false, githubFixture).boot();
   await app.command({ type: "bot.update", botId: "infra", patch: { apps: ["github/main"] } });
-  await app.chitti.githubTokens.save("main", randomBytes(32).toString("hex"));
   const { card, result } = await proposeWebhook(app);
   const commandId = randomUUID();
   const response = await app.post("/api/commands", {
@@ -814,24 +882,22 @@ test("GitHub setup is durable when the approval close is first published", async
 
 test("a setup for another bot keeps its owner and hook after restarting", async () => {
   let hook: { id: number; config: { url: string } } | undefined;
-  const githubFetch = (async (_url: string, init: RequestInit) => {
-    if (init.method === "POST") {
-      const { config } = JSON.parse(String(init.body));
-      hook = { id: 19, config: { url: config.url } };
+  const githubFixture: GitHubFixture = async ({ tool, args }) => {
+    if (tool === "GITHUB_CREATE_A_REPOSITORY_WEBHOOK") {
+      hook = { id: 19, config: { url: args.config__url! } };
       throw new Error("Fixture lost the create response");
     }
-    if (init.method === "DELETE") {
+    if (tool === "GITHUB_DELETE_A_REPOSITORY_WEBHOOK") {
       hook = undefined;
       return new Response(null, { status: 204 });
     }
     return Response.json(hook ? [hook] : []);
-  }) as typeof fetch;
-  const fixture = setup(undefined, false, githubFetch);
+  };
+  const fixture = setup(undefined, false, githubFixture);
   const app = await fixture.boot();
   const target = "reviewer";
   const created = await app.command({ type: "bot.create", id: target, about: "", apps: ["github/main"] });
   expect(await created.json()).toMatchObject({ ok: true });
-  await app.chitti.githubTokens.save("main", randomBytes(32).toString("hex"));
   const { card, result } = await proposeWebhook(app, botWebhook.webhook, target);
   expect(card.botId).toBe("infra");
   const approved = await app.command({
@@ -852,15 +918,14 @@ test("a setup for another bot keeps its owner and hook after restarting", async 
 
 test("a 422 with an existing hook leaves it attached to the approved routine", async () => {
   let remoteHook: { id: number; config: { url: string } };
-  const githubFetch = (async (_url: string, init: RequestInit) => {
-    if (init.method === "POST") {
-      const { config } = JSON.parse(String(init.body));
-      remoteHook = { id: 19, config: { url: config.url } };
+  const githubFixture: GitHubFixture = async ({ tool, args }) => {
+    if (tool === "GITHUB_CREATE_A_REPOSITORY_WEBHOOK") {
+      remoteHook = { id: 19, config: { url: args.config__url! } };
       return Response.json({ message: "Hook already exists on this repository" }, { status: 422 });
     }
     return Response.json([remoteHook]);
-  }) as typeof fetch;
-  const app = await setup(undefined, false, githubFetch).boot();
+  };
+  const app = await setup(undefined, false, githubFixture).boot();
   expect(await approveGitHub(app)).toContain("GitHub webhook added.");
   expect(
     Object.values(app.chitti.log.state().routines).find((routine) => routine.title === botWebhook.title),
@@ -875,23 +940,28 @@ test.each([
   const operations: string[] = [];
   let remoteHook: { id: number; config: { url: string } } | null = null;
   const returned = Promise.withResolvers<void>();
-  const githubFetch = (async (_url: string, init: RequestInit) => {
-    operations.push(init.method ?? "GET");
-    if (init.method === "DELETE") {
+  const githubFixture: GitHubFixture = async ({ tool, args }) => {
+    operations.push(
+      tool === "GITHUB_CREATE_A_REPOSITORY_WEBHOOK"
+        ? "POST"
+        : tool === "GITHUB_DELETE_A_REPOSITORY_WEBHOOK"
+          ? "DELETE"
+          : "GET",
+    );
+    if (tool === "GITHUB_DELETE_A_REPOSITORY_WEBHOOK") {
       remoteHook = null;
       return new Response(null, { status: 204 });
     }
-    if (init.method === "POST") {
-      const { config } = JSON.parse(String(init.body));
-      remoteHook = { id: 19, config: { url: config.url } };
+    if (tool === "GITHUB_CREATE_A_REPOSITORY_WEBHOOK") {
+      remoteHook = { id: 19, config: { url: args.config__url! } };
       returned.resolve();
       if (failure === "transport error") throw new Error("Fixture connection closed before response");
       return new Response(null, { status: 502 });
     }
     return Response.json(remoteHook ? [remoteHook] : []);
-  }) as typeof fetch;
+  };
   const harness = new FakeHarness("claude", 5);
-  const fixture = setup(harness, false, githubFetch);
+  const fixture = setup(harness, false, githubFixture);
   const app = await fixture.boot();
   expect(await approveGitHub(app)).toContain("GitHub webhook failed: GitHub did not confirm the request.");
   const id = Object.values(app.chitti.log.state().routines).find((routine) => routine.title === botWebhook.title)!.id;
@@ -990,13 +1060,12 @@ test("a manager failure processing its own routine worker's report fails the run
 test("webhook approval requires an explicit card answer during a live call", async () => {
   const voice = new FakeVoice();
   const calls: string[] = [];
-  const githubFetch = (async (_url: string, init: RequestInit) => {
-    calls.push(init.method ?? "GET");
+  const githubFixture: GitHubFixture = async ({ tool }) => {
+    calls.push(tool);
     return Response.json({ id: 19 }, { status: 201 });
-  }) as typeof fetch;
-  const app = await setup(new FakeHarness("claude", 5), false, githubFetch, voice).boot();
+  };
+  const app = await setup(new FakeHarness("claude", 5), false, githubFixture, voice).boot();
   await app.command({ type: "bot.update", botId: "infra", patch: { apps: ["github/main"] } });
-  await app.chitti.githubTokens.save("main", randomBytes(32).toString("hex"));
   const offer = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=browser offer\r\n";
   expect(await (await app.post("/api/calls", { botId: "infra", sdp: offer })).json()).toMatchObject({ ok: true });
   const { card, result } = await proposeWebhook(app);
@@ -1017,5 +1086,5 @@ test("webhook approval requires an explicit card answer during a live call", asy
   expect(calls).toEqual([]);
   expect(await (await app.command(answer)).json()).toMatchObject({ ok: true });
   expect(await result).toContain("GitHub webhook added.");
-  expect(calls).toEqual(["POST"]);
+  expect(calls).toEqual(["GITHUB_CREATE_A_REPOSITORY_WEBHOOK"]);
 });

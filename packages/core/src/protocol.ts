@@ -672,31 +672,20 @@ export const AccountHealthRecord = z.object({
 });
 export type AccountHealthRecord = z.infer<typeof AccountHealthRecord>;
 
-export const SignInKind = z.enum(["oauth", "token"]);
-export type SignInKind = z.infer<typeof SignInKind>;
-
 export const ConnectionAccount = z.object({
   name: z.string(),
   identity: z.string().nullable(),
   health: AccountHealth,
   problem: z.string().nullable(),
   checkedAt: z.number().nullable(),
-  signIn: SignInKind,
 });
 export type ConnectionAccount = z.infer<typeof ConnectionAccount>;
 
 export const ConnectionApp = z.object({
   key: z.string(),
   name: z.string(),
-  integration: z.string().nullable(),
-  url: z.string().nullable(),
   accounts: z.array(ConnectionAccount),
-  tools: z.number(),
-  examples: z.partialRecord(ToolGroup, z.array(z.string())),
   featured: z.boolean(),
-  signIn: SignInKind,
-  tokenPage: z.string().nullable(),
-  tokenHint: z.string().nullable(),
 });
 export type ConnectionApp = z.infer<typeof ConnectionApp>;
 
@@ -711,7 +700,7 @@ export const VaultLogin = z.object({
 export type VaultLogin = z.infer<typeof VaultLogin>;
 
 export const ConnectionsView = z.object({
-  executorError: z.string().nullable(),
+  accountsError: z.string().nullable(),
   apps: z.array(ConnectionApp),
   logins: z.array(VaultLogin),
   vault: z.object({ name: z.string(), items: z.number() }),
@@ -726,26 +715,17 @@ export const ConnectResult = z.object({
 });
 export type ConnectResult = z.infer<typeof ConnectResult>;
 
-export const ServerProbe = z.object({ key: z.string(), name: z.string(), signIn: SignInKind, known: z.boolean() });
-export type ServerProbe = z.infer<typeof ServerProbe>;
-
-const AccountName = z.string().regex(/^[a-z][a-z0-9-]{0,23}$/);
-const ConnectionToken = z.string().trim().min(1).optional();
-
-export const AddAccountRequest = z.object({
-  app: z.string(),
-  name: AccountName,
-  token: ConnectionToken,
-  reconnect: z.boolean().optional(),
-});
-
-export const ProbeServerRequest = z.object({ url: z.string().trim().url() });
-
-export const AddServerRequest = ProbeServerRequest.extend({
-  auth: SignInKind,
-  token: ConnectionToken,
-  name: AccountName.optional(),
-});
+export const AddAccountRequest = z
+  .strictObject({
+    app: z.string(),
+    name: z
+      .string()
+      .min(1)
+      .max(128)
+      .regex(/^[^/]+$/),
+    reconnect: z.boolean().optional(),
+  })
+  .refine((value) => value.reconnect || /^[a-z][a-z0-9-]{0,23}$/.test(value.name));
 
 export const DeviceRoute = z.enum(["tailscale", "cloudflare"]);
 export type DeviceRoute = z.infer<typeof DeviceRoute>;

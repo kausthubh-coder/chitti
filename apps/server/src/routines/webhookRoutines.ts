@@ -4,9 +4,8 @@ import type { ChittiEvent, Command, EventBody, RunOrigin } from "@chitti/core/pr
 import { UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, bindingOf, CHANGED, EXPIRED } from "../cards/execution.ts";
 import { closeCard, postCard } from "../cards/ledger.ts";
-import type { Executor } from "../connections/executor.ts";
+import type { Accounts } from "../connections/accounts.ts";
 import type { EventLog } from "../events/eventLog.ts";
-import type { githubTokenVault } from "../logins/vault.ts";
 import { type createWebhooks, webhookPath } from "../signals/webhooks.ts";
 import type { githubHooks } from "./githubHooks.ts";
 
@@ -18,9 +17,8 @@ export function webhookRoutines(deps: {
   webhooks: Webhooks;
   origin: string;
   publicIngress: boolean;
-  tokens: ReturnType<typeof githubTokenVault>;
   github: ReturnType<typeof githubHooks>;
-  executor: Executor | null;
+  accounts: Accounts | null;
   tell: (botId: string, text: string, origin: RunOrigin) => unknown;
   report?: (line: string) => void;
   newId: () => string;
@@ -248,19 +246,13 @@ export function webhookRoutines(deps: {
       const github = command.webhook?.provider === "github" ? command.webhook : undefined;
       let account: string | undefined;
       if (github && deps.publicIngress && origin.startsWith("https://")) {
-        const names = github.account
-          ? [github.account]
-          : [
-              "main",
-              ...((await deps.executor?.connections().catch(() => [])) ?? [])
-                .filter((connection) => /github/i.test(connection.integration))
-                .map((connection) => connection.name),
-            ];
-        for (const name of new Set(names))
-          if (canUse(bot.apps, "github", name) && (await deps.tokens.read(name).catch(() => null))) {
-            account = name;
-            break;
-          }
+        const listed = (await deps.accounts?.connections("github").catch(() => [])) ?? [];
+        const active = listed.filter(
+          (entry) => entry.lastHealth.status === "active" && canUse(bot.apps, "github", entry.name),
+        );
+        account = github.account
+          ? active.find(({ name }) => name === github.account)?.name
+          : (active.find(({ name }) => name === "main")?.name ?? active[0]?.name);
       }
       const approvalId = newId();
       const events = [...new Set(github?.events)];

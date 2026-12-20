@@ -4,8 +4,8 @@ import { join } from "node:path";
 import type { ApprovalCard, Command, Receipt } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { postCard } from "../cards/ledger.ts";
-import type { Executor } from "../connections/executor.ts";
-import { labExecutor } from "../connections/labExecutor.ts";
+import type { Accounts } from "../connections/accounts.ts";
+import { labComposio } from "../connections/labComposio.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
@@ -13,14 +13,14 @@ import { trustLocal } from "../http/whoIs.ts";
 export const sender = "inbox@example.test";
 export const botId = "inbox";
 
-export function boot(executor?: Executor, home = mkdtempSync(join(tmpdir(), "chitti-approval-review-"))) {
+export function boot(accounts?: Accounts, home = mkdtempSync(join(tmpdir(), "chitti-approval-review-"))) {
   const reservation = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
   const port = reservation.port;
   const base = `http://127.0.0.1:${port}`;
   const chitti = createChitti({
     home,
     toolsBaseUrl: base,
-    executor,
+    accounts,
     harnesses: { claude: new FakeHarness("claude", 5, 0) },
   });
   reservation.stop();
@@ -93,12 +93,40 @@ export function emailCard(title: string, body: string): ApprovalCard {
 
 export function fakeProvider() {
   const sent: { path: string; args: unknown }[] = [];
-  const executor = labExecutor();
-  executor.call = async (path, args) => {
+  const accounts = labComposio();
+  accounts.connections = async (requested) =>
+    [
+      {
+        id: "stripe_work",
+        name: "work",
+        integration: "stripe",
+        identityLabel: "work",
+        lastHealth: { status: "active" },
+      },
+      {
+        id: "github_work",
+        name: "work",
+        integration: "github",
+        identityLabel: "work",
+        lastHealth: { status: "active" },
+      },
+      {
+        id: "gmail_school",
+        name: "school",
+        integration: "gmail",
+        identityLabel: sender,
+        lastHealth: { status: "active" },
+      },
+    ].filter(({ integration }) => !requested || integration === requested);
+  accounts.call = async (path, args, signal, beforeDispatch) => {
+    const [app, name] = path.split("/");
+    const connected = (await accounts.connections(app)).find((entry) => entry.name === name)!;
+    signal?.throwIfAborted();
+    beforeDispatch?.(connected);
     sent.push({ path, args });
-    return { status: "completed", text: "recorded by fake provider", isError: false, executionId: null };
+    return { text: "recorded by fake provider", isError: false };
   };
-  return { executor, sent };
+  return { accounts, sent };
 }
 
 export async function waitFor(predicate: () => boolean) {

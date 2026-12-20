@@ -14,7 +14,7 @@ import {
 } from "@chitti/core/protocol";
 import { customFetch, exportJWK, generateKeyPair, type JWK, type JWTPayload, SignJWT } from "jose";
 import { type AppOptions, createChitti } from "../app.ts";
-import type { Executor } from "../connections/executor.ts";
+import type { Accounts } from "../connections/accounts.ts";
 import { openDeviceStore } from "../devices/deviceStore.ts";
 import { testPasskey } from "../devices/webauthn.fixture.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
@@ -216,7 +216,7 @@ async function boot({
 }: {
   useAccess?: boolean;
   privateWhoIs?: WhoIs;
-  integrations?: Pick<AppOptions, "executor" | "kriyan">;
+  integrations?: Pick<AppOptions, "accounts" | "kriyan">;
   hostName?: string;
 } = {}) {
   const key = await first;
@@ -1378,37 +1378,23 @@ test("the web Composer upload and bodyless call-connected POST pass the write gu
   expect(await connected.json()).toEqual({ ok: false });
 });
 
-test("public OAuth reconnects an existing account and consumes state once without the device cookie", async () => {
+test("public account sign-in stays on the hosted page and Kriyan still consumes state once", async () => {
   const home = mkdtempSync(join(tmpdir(), "chitti-callback-"));
   running.push(() => rmSync(home, { recursive: true, force: true }));
-  const completed: [string, string][] = [];
-  const starts: [string, string, string][] = [];
-  const integrations = [{ slug: "vercel", name: "Vercel", description: "", kind: "mcp" as const }];
-  const executor: Executor = {
-    consoleUrl: null,
-    integrations: async () => integrations,
+  const starts: [string, string][] = [];
+  const accounts: Accounts = {
     connections: async () => [
-      { owner: "org", integration: "vercel", name: "main", identityLabel: null, lastHealth: null },
+      { id: "vercel_1", integration: "vercel", name: "main", identityLabel: null, lastHealth: { status: "expired" } },
     ],
     tools: async () => [],
-    call: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
+    schema: async () => null,
+    call: async () => ({ text: "", isError: false }),
     removeAccount: async () => {},
-    removeServer: async () => {},
-    checkHealth: async () => ({ status: "unknown" }),
-    probeServer: async () => null,
-    replaceToken: async () => ({ error: "Unexpected reconnect" }),
-    probe: async () => null,
-    addServer: async () => {},
-    addToken: async () => ({ connected: true }),
-    addAccount: async (integration, name, redirect) => {
-      starts.push([integration, name, redirect]);
-      return { url: `https://account.example.test/authorize?state=${crypto.randomUUID()}` };
+    renameAccount: async () => {},
+    addAccount: async (integration, name) => {
+      starts.push([integration, name]);
+      return { url: "https://connect.example.test/link/vercel", id: "vercel_2" };
     },
-    completeAccount: async (state, code) => {
-      completed.push([state, code]);
-      return { integration: "vercel", name: "main", identity: null };
-    },
-    resume: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
   };
   const exchanged: string[] = [];
   const auth = kriyanAuth({
@@ -1435,7 +1421,7 @@ test("public OAuth reconnects an existing account and consumes state once withou
   });
   const app = await boot({
     useAccess: false,
-    integrations: { executor, kriyan: { auth, client: kriyanMcp(auth.token) } },
+    integrations: { accounts, kriyan: { auth, client: kriyanMcp(auth.token) } },
   });
   const headers = await app.publicHeaders();
   const { origin: _origin, ...ingress } = app.headers;
@@ -1450,59 +1436,36 @@ test("public OAuth reconnects an existing account and consumes state once withou
       headers: ingress,
       redirect: "manual",
     });
-  for (const [start, path] of [
-    ["/api/connections/accounts", "/api/connections/callback"],
-    ["/api/kriyan/connect", "/api/kriyan/callback"],
-  ] as const) {
-    expect((await app.write(start, {}, app.headers)).status).toBe(401);
-    expect((await callback(path, "unrecorded")).status).toBe(403);
-    const issued = await connect(start);
-    const other = path.includes("kriyan") ? "/api/connections/callback" : "/api/kriyan/callback";
-    expect((await callback(other, issued)).status).toBe(403);
-    const response = await callback(path, issued);
-    expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("/connections");
-    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-    expect((await callback(path, issued)).status).toBe(403);
-  }
-  expect(completed.map(([, code]) => code)).toEqual(["fixture-code"]);
-  expect(
-    app.chitti.log
-      .since(0)
-      .flatMap((event) =>
-        event.type === "account.health"
-          ? [{ app: event.app, account: event.account, health: event.record.health, problem: event.record.problem }]
-          : [],
-      ),
-  ).toEqual([{ app: "vercel", account: "main", health: "working", problem: null }]);
-  expect(starts).toEqual([["vercel", "main", `${origin}/api/connections/callback`]]);
+  expect((await app.write("/api/connections/accounts", {}, app.headers)).status).toBe(401);
+  const connected = await app.write(
+    "/api/connections/accounts",
+    { app: "vercel", name: "main", reconnect: true },
+    headers,
+  );
+  expect(connected.status).toBe(200);
+  expect(await connected.json()).toEqual({ url: "https://connect.example.test/link/vercel" });
+  expect(starts).toEqual([["vercel", "main"]]);
+  const path = "/api/kriyan/callback";
+  expect((await app.write("/api/kriyan/connect", {}, app.headers)).status).toBe(401);
+  expect((await callback(path, "unrecorded")).status).toBe(403);
+  const issued = await connect("/api/kriyan/connect");
+  expect((await callback("/api/connections/callback", issued)).status).toBe(403);
+  const response = await callback(path, issued);
+  expect(response.status).toBe(303);
+  expect(response.headers.get("location")).toBe("/connections");
+  expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+  expect((await callback(path, issued)).status).toBe(403);
   expect(exchanged).toEqual(["fixture-code"]);
-  const late = await connect("/api/connections/accounts");
+  const late = await connect("/api/kriyan/connect");
   setSystemTime(new Date(Date.now() + 600_001));
-  expect((await callback("/api/connections/callback", late)).status).toBe(403);
-  expect(completed).toHaveLength(1);
-  const afterRemoval = await connect("/api/connections/accounts");
+  expect((await callback(path, late)).status).toBe(403);
+  const afterRemoval = await connect("/api/kriyan/connect");
   const {
     devices: [device],
   } = await (await app.settings()).json();
   expect((await app.write(`/api/devices/${device.id}`, {}, {}, "DELETE")).status).toBe(204);
-  expect((await callback("/api/connections/callback", afterRemoval)).status).toBe(403);
-  expect(completed).toHaveLength(1);
-
-  const access = await boot({ integrations: { executor } });
-  const withDevice = await access.publicHeaders();
-  const started = await access.write(
-    "/api/connections/accounts",
-    { app: "vercel", name: "main", reconnect: true },
-    withDevice,
-  );
-  expect(started.status).toBe(200);
-  const state = new URL((await started.json()).url).searchParams.get("state")!;
-  const path = `/api/connections/callback?${new URLSearchParams({ state, code: "fixture-code" })}`;
-  const other = await access.accessHeaders(Math.floor(Date.now() / 1000) + 60, otherEmail);
-  expect((await access.request(path, { headers: other, redirect: "manual" })).status).toBe(403);
-  expect((await access.request(path, { headers: access.headers, redirect: "manual" })).status).toBe(303);
-  expect(completed).toHaveLength(2);
+  expect((await callback(path, afterRemoval)).status).toBe(403);
+  expect(exchanged).toEqual(["fixture-code"]);
 });
 
 test("the shipped Android Composer uploads its Blob with the native transport headers only", async () => {

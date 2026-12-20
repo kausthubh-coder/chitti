@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { createChitti } from "../../server/src/app.ts";
-import { labExecutor } from "../../server/src/connections/labExecutor.ts";
+import { labComposio } from "../../server/src/connections/labComposio.ts";
 import { FakeHarness } from "../../server/src/harness/fakeHarness.ts";
 import { startHttp } from "../../server/src/http/server.ts";
 import { trustLocal } from "../../server/src/http/whoIs.ts";
@@ -27,7 +27,7 @@ const app = createChitti({
   sharedSkills,
   toolsBaseUrl: "http://127.0.0.1:1",
   harnesses: { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) },
-  executor: labExecutor(),
+  accounts: labComposio(),
   watchGmail: false,
   logins: {
     source: onePassword(

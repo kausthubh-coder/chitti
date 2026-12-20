@@ -98,7 +98,7 @@ export function BotAccess({ bot }: { bot: Bot }) {
                   {login ? "Open Passwords" : "Open Connections"} <ChevronRight className="i s" aria-hidden />
                 </button>
                 {group.title === "Phone" ? <p>On Android, open Chitti, then Settings and Phone.</p> : null}
-                {remote && (failed || (data?.executorError && !login)) ? (
+                {remote && (failed || (data?.accountsError && !login)) ? (
                   <button type="button" className="btn" onClick={retry}>
                     Try again
                   </button>
@@ -117,7 +117,7 @@ export function BotAccess({ bot }: { bot: Bot }) {
                   />
                 ) : null}
                 {remote && !data ? <p>{loading ? "Loading…" : "Couldn't load connections."}</p> : null}
-                {remote && data && !rows.length && (login || !data.executorError) ? (
+                {remote && data && !rows.length && (login || !data.accountsError) ? (
                   <p>{login ? "No matching logins available." : "No accounts connected."}</p>
                 ) : null}
                 {rows.map((row) => {

@@ -18,25 +18,17 @@ const view: ConnectionsView = {
     {
       key: "gmail",
       name: "Gmail",
-      integration: "gmail",
-      url: null,
-      tools: 4,
-      examples: {},
       featured: true,
-      signIn: "oauth",
-      tokenPage: null,
-      tokenHint: null,
       accounts: ["personal", "school"].map((name) => ({
         name,
         identity: null,
         health: "working",
         problem: null,
         checkedAt: null,
-        signIn: "oauth",
       })),
     },
   ],
-  executorError: null,
+  accountsError: null,
   vault: { name: "test", items: 1 },
   logins: [
     {
@@ -110,7 +102,7 @@ test("removing one account splits a wildcard without granting future accounts or
 
 test("an unavailable account list cannot rewrite the bot's saved account grants", () => {
   const state = stateWithBot();
-  const groups = botAccess(state, bot, { ...view, apps: [], executorError: "Offline" });
+  const groups = botAccess(state, bot, { ...view, apps: [], accountsError: "Offline" });
   expect(groups.find((g) => g.title === "Accounts")?.rows).toEqual([]);
   const plugin = groups.flatMap((g) => g.rows).find((r) => r.key === "plugin.t3")!;
   expect(accessCommand(bot.id, plugin)).toEqual({

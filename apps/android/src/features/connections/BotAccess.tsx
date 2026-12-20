@@ -122,7 +122,7 @@ export function BotAccess({ bot }: { bot: Bot }) {
                     router.replace(login ? "/passwords" : group.title === "Phone" ? "/phone" : "/connections")
                   }
                 />
-                {remote && (unavailable || (data?.executorError && !login)) ? (
+                {remote && (unavailable || (data?.accountsError && !login)) ? (
                   <Button title="Try again" onPress={retry} />
                 ) : null}
                 {login && data?.logins.length ? (
@@ -150,7 +150,7 @@ export function BotAccess({ bot }: { bot: Bot }) {
                   />
                 ) : null}
                 {remote && !data ? <T v="meta">{loading ? "Loading…" : "Couldn't load connections."}</T> : null}
-                {remote && data && !rows.length && (login || !data.executorError) ? (
+                {remote && data && !rows.length && (login || !data.accountsError) ? (
                   <T v="meta">{login ? "No matching logins available." : "No accounts connected."}</T>
                 ) : null}
                 {rows.map((row) => {

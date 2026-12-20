@@ -52,11 +52,11 @@ test.each([
 
 test("the GitHub account tool's merge requests must stay out of Allow all", async () => {
   const provider = fakeProvider();
-  const app = boot(provider.executor);
+  const app = boot(provider.accounts);
   try {
     await app.startBot(["github"]);
     const pending = [11, 12].map((pullNumber) =>
-      app.useAccount("tools.github.org.work.merge_pull_request", { owner: "team", repo: "repo", pullNumber }),
+      app.useAccount("github/work/GITHUB_MERGE_PULL_REQUEST", { owner: "team", repo: "repo", pullNumber }),
     );
     await waitFor(() => Object.keys(app.chitti.log.state().cards).length === 2);
     const groups = approvalGroups(app.chitti.log.state(), botId);
@@ -77,22 +77,18 @@ test("the GitHub account tool's merge requests must stay out of Allow all", asyn
 
 test("Allow all sends only to recipients disclosed in each Gmail card", async () => {
   const provider = fakeProvider();
-  const app = boot(provider.executor);
+  const app = boot(provider.accounts);
   try {
     await app.startBot(["gmail"]);
-    const pending = [[], ["Bcc: hidden@example.test"]].map((bcc, index) => {
-      const raw = Buffer.from(
-        [
-          `From: ${sender}`,
-          `To: reader-${index}@example.test`,
-          ...bcc,
-          `Subject: Draft ${index}`,
-          "",
-          "The exact words.",
-        ].join("\r\n"),
-      ).toString("base64url");
-      return app.useAccount("tools.gmail.org.school.gmail.users.messages.send", { userId: "me", body: { raw } });
-    });
+    const pending = [[], ["hidden@example.test"]].map((bcc, index) =>
+      app.useAccount("gmail/school/GMAIL_SEND_EMAIL", {
+        from_email: sender,
+        recipient_email: `reader-${index}@example.test`,
+        bcc,
+        subject: `Draft ${index}`,
+        body: "The exact words.",
+      }),
+    );
     await waitFor(() => Object.keys(app.chitti.log.state().cards).length === 2);
     const groups = approvalGroups(app.chitti.log.state(), botId);
     if (groups[0]) await approve(app, groups[0]);
@@ -107,9 +103,8 @@ test("Allow all sends only to recipients disclosed in each Gmail card", async ()
       history.records.filter((record: { result: string }) => record.result === "approved"),
     );
     const recipients = provider.sent.flatMap(({ args }) => {
-      const raw = (args as { body: { raw: string } }).body.raw;
-      const headers = Buffer.from(raw, "base64url").toString().split("\r\n\r\n")[0]!;
-      return [...headers.matchAll(/^(?:To|Cc|Bcc): (.+)$/gm)].map((match) => match[1]!);
+      const mail = args as { recipient_email: string; bcc: string[] };
+      return [mail.recipient_email, ...mail.bcc];
     });
     expect(recipients.filter((recipient) => !disclosed.includes(recipient))).toEqual([]);
   } finally {

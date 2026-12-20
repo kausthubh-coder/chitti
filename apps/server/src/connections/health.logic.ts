@@ -8,7 +8,7 @@ import type {
   ConnectionAccount,
   DynamicCard,
 } from "@chitti/core/protocol";
-import type { HealthVerdict } from "./executor.ts";
+import type { HealthVerdict } from "./accounts.ts";
 
 const date = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" });
 
@@ -26,12 +26,15 @@ export function mergeHealth(
   const checkedAt = verdict?.checkedAt ?? null;
   let health: AccountHealth | undefined;
   switch (verdict?.status) {
+    case "active":
     case "healthy":
       health = "working";
       break;
+    case "initiated":
     case "expired":
       health = "signin";
       break;
+    case "failed":
     case "misconfigured":
     case "degraded":
       health = "failing";
@@ -44,7 +47,8 @@ export function mergeHealth(
     : { health: "working", problem: null, checkedAt: null };
 }
 
-export const reconnectPath = (app: string, account: string) => `/api/connections/reconnect/${app}/${account}`;
+export const reconnectPath = (app: string, account: string) =>
+  `/api/connections/reconnect/${encodeURIComponent(app)}/${encodeURIComponent(account)}`;
 
 export function openReconnectCards(state: AppState, app: string, account: string): CardState[] {
   const path = reconnectPath(app, account);

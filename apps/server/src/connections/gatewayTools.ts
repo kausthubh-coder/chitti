@@ -6,22 +6,15 @@ import {
   type RunOrigin,
   type ToolUse,
 } from "@chitti/core/protocol";
-import {
-  accountApprovalAction,
-  GROUP_LABELS,
-  isPlainRead,
-  ruleFor,
-  ruleForOrigin,
-  toolGroup,
-} from "@chitti/core/rules.logic";
+import { accountApprovalAction, GROUP_LABELS, ruleFor, ruleForOrigin, toolGroup } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, approvalResult, bindingOf, CHANGED, EXPIRED, runApproved } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
-import { appKeyFor, CATALOG, isCustomMcp, parseToolAddress, type ToolAddress } from "./catalog.logic.ts";
-import { emailAttachments, emailFromRaw, type GmailSend, gmailSendOf, rawOfDraft } from "./email.logic.ts";
-import { ADMIN_INTEGRATION, type CallResult, type Executor } from "./executor.ts";
+import type { Accounts, CallResult, Connection } from "./accounts.ts";
+import { appKeyFor, CATALOG, parseToolAddress, type ToolAddress } from "./catalog.logic.ts";
+import { emailAttachments, emailFromRaw, gmailSendOf, rawOfDraft } from "./email.logic.ts";
 import { accountProblem, mergeHealth } from "./health.logic.ts";
 import { recordHealth } from "./health.ts";
 
@@ -42,27 +35,21 @@ function approvalPreview(value: unknown): string | undefined {
 
 const CHANGED_DRAFT = "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.";
 
-export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | null, newId: () => string) {
+export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | null, newId: () => string) {
   const inFlight = new Map<string, { digest: string; result: Promise<string> }>();
   const record = (use: Omit<ToolUse, "id" | "at">) =>
     log.append({ type: "tool.used", use: { ...use, id: newId(), at: Date.now() } });
 
-  function accountRule(
-    address: ToolAddress,
-    tool: string,
-    group: ReturnType<typeof toolGroup>,
-    custom: boolean,
-    origin: RunOrigin,
-  ) {
+  function accountRule(address: ToolAddress, tool: string, group: ReturnType<typeof toolGroup>, origin: RunOrigin) {
     const state = log.state();
+    if (group === "send" && toolGroup(tool) === "delete" && ruleFor(state, address.app, "delete") === "never")
+      return { group: "delete" as const, rule: "never" as const };
     const action = accountApprovalAction(tool);
     const rule = ruleForOrigin(
       origin,
-      ruleFor(state, address.app, group, custom),
+      ruleFor(state, address.app, group),
       action === "other" && group === "send" ? "send" : action,
     );
-    if (custom && group === "read" && !isPlainRead(tool) && rule !== "never")
-      return { group: "write" as const, rule: ruleFor(state, address.app, "write", true) };
     return { group, rule };
   }
 
@@ -101,15 +88,17 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     } finally {
       unsubscribe();
     }
-    if (!access.signal.aborted && response.status === "completed") {
+    if (!access.signal.aborted) {
       if (response.providerError) {
-        const { code } = response.providerError;
+        const { code, status } = response.providerError;
+        if (status === 400 || status === 422) return response;
         markHealth(
           address,
           code === "oauth_reauth_required" || code === "connection_rejected" ? "signin" : "failing",
           botId,
         );
-      } else if (!response.isError && trackSuccess) markHealth(address, "working", botId);
+      } else if (response.isError) markHealth(address, "failing", botId);
+      else if (trackSuccess) markHealth(address, "working", botId);
     }
     return response;
   }
@@ -117,52 +106,60 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
   const list = defineTool({
     name: "account_tools",
     description:
-      "List the accounts (Gmail, Drive, Calendar, GitHub, Notion, Slack, Linear, Cloudflare...) you may use through Chitti, or the tools of one account. An app can have several accounts, like gmail/personal and gmail/school. Call this before use_account.",
+      "List connected accounts. To find tools for an app or account, describe what you want to do. Pass a full tool address as schema to get its input schema.",
     input: z.object({
-      app: z.string().optional().describe("An app ('gmail') or one account ('gmail/school') from the list"),
+      app: z.string().optional().describe("An app such as gmail or an account such as gmail/school"),
+      what: z.string().trim().min(1).max(600).optional(),
+      schema: z.string().optional().describe("A tool address such as gmail/school/GMAIL_FETCH_EMAILS"),
     }),
-    async run({ app }, { botId, origin = CHAT_ORIGIN }) {
-      if (!executor) return "Chitti isn't connected to Executor on this Mac, so no accounts are available.";
-      const botApps = () => log.state().bots[botId]?.bot.apps ?? [];
+    async run({ app, what, schema }, { botId, origin = CHAT_ORIGIN }) {
+      if (!accounts) return "Chitti isn't connected to Composio on this Mac.";
+      const granted = (key: string, name: string) => canUse(log.state().bots[botId]?.bot.apps ?? [], key, name);
+      if (schema) {
+        const address = parseToolAddress(schema);
+        if (!address || !granted(address.app, address.account))
+          return "Use an allowed tool address from account_tools.";
+        const result = await accounts.schema(address.integration, address.method);
+        if (!granted(address.app, address.account)) return accessDenied(address);
+        return result
+          ? JSON.stringify({ description: result.description, input_schema: result.schema })
+          : "Composio couldn't find that tool.";
+      }
       if (!app) {
-        const [integrations, connections] = await Promise.all([executor.integrations(), executor.connections()]);
+        const connections = await accounts.connections();
         const records = log.state().accountHealth;
         const lines = connections
-          .filter((c) => integrations.some((i) => i.slug === c.integration))
-          .map((c) => {
-            const key = appKeyFor(c.integration);
-            const name = integrations.find((i) => i.slug === c.integration)?.name ?? key;
-            const allowed = canUse(botApps(), key, c.name);
-            const { health } = mergeHealth(name, c.lastHealth, records[`${key}/${c.name}`]);
-            const status =
-              health === "signin" ? " (expired; needs signing in again)" : health === "failing" ? " (failing)" : "";
-            return `- ${key}/${c.name}: ${name}${c.identityLabel ? `, ${c.identityLabel}` : ""}${status}${allowed ? "" : " (not allowed for you; ask Kausthubh to give you access)"}`;
+          .map((connection) => {
+            const key = appKeyFor(connection.integration);
+            const name = CATALOG.find((item) => item.key === key)?.name ?? key;
+            const allowed = granted(key, connection.name);
+            const { health } = mergeHealth(name, connection.lastHealth, records[`${key}/${connection.name}`]);
+            const status = health === "signin" ? " (needs sign-in)" : health === "failing" ? " (failing)" : "";
+            return `- ${key}/${connection.name}: ${name}${connection.identityLabel ? `, ${connection.identityLabel}` : ""}${status}${allowed ? "" : " (not allowed for you; ask Kausthubh to give you access)"}`;
           })
           .sort();
         return lines.length ? lines.join("\n") : "No accounts are connected yet.";
       }
-      const [appKey, account] = app.split("/");
-      const [available, integrations] = await Promise.all([executor.tools(), executor.integrations()]);
-      const custom = new Map(integrations.map((integration) => [integration.slug, isCustomMcp(integration)]));
-      const tools = available.flatMap((t) => {
-        const address = parseToolAddress(t.address);
-        if (!address || address.app !== appKey || (account && address.account !== account)) return [];
-        return canUse(botApps(), address.app, address.account) ? [{ t, address }] : [];
-      });
-      if (!tools.length)
+      const [appKey, account, ...extra] = app.split("/");
+      const catalog = CATALOG.find((item) => item.key === appKey);
+      if (!catalog || extra.length) return "Use an app or account from account_tools.";
+      const available = (await accounts.connections(catalog.toolkit)).filter(
+        (entry) => (!account || entry.name === account) && granted(catalog.key, entry.name),
+      );
+      if (!available.length)
         return `You have no ${app} tools. Kausthubh can connect the account or give you access on the Connections screen.`;
-      return tools
-        .map(({ t, address }) => {
-          const { rule } = accountRule(
-            address,
-            t.address,
-            toolGroup(t.address),
-            custom.get(address.integration) ?? true,
-            origin,
-          );
-          return `- ${t.address}${rule === "allow" ? "" : rule === "ask" ? " (asks Kausthubh first)" : " (not allowed)"}: ${(t.description ?? "").slice(0, 160)}`;
-        })
-        .join("\n");
+      const tools = await accounts.tools(catalog.toolkit, what);
+      const lines = available.flatMap((entry) =>
+        tools.flatMap((tool) => {
+          const path = `${catalog.key}/${entry.name}/${tool.slug}`;
+          const address = parseToolAddress(path);
+          if (!address || !granted(address.app, address.account)) return [];
+          const { rule } = accountRule(address, path, toolGroup(path), origin);
+          const label = rule === "allow" ? "" : rule === "ask" ? " (asks Kausthubh first)" : " (not allowed)";
+          return `- ${path}${label}: ${tool.description.slice(0, 160)}`;
+        }),
+      );
+      return lines.length ? lines.join("\n") : `No matching tools for ${app}. Try describing a different action.`;
     },
   });
 
@@ -173,7 +170,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
   const use = defineTool({
     name: "use_account",
     description:
-      "Call one tool of a connected account, by its full address from account_tools (it names the account, e.g. tools.gmail.org.school.gmail.users.messages.list). Chitti checks Kausthubh's rules: some tools run, some ask him first (you wait), some are never allowed.",
+      "Call one tool of a connected account, by its full address from account_tools (it names the account, e.g. gmail/school/GMAIL_FETCH_EMAILS). Chitti checks Kausthubh's rules: some tools run, some ask him first (you wait), some are never allowed.",
     input: z.object({
       tool: z.string().describe("The tool's full address from account_tools"),
       arguments: z.record(z.string(), z.unknown()).default({}),
@@ -191,10 +188,9 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
         .describe("One line for him if this needs his OK, e.g. 'Send the reply to Professor Lee'"),
     }),
     async run({ tool, arguments: args, why, request_id }, { botId, signal, origin = CHAT_ORIGIN }) {
-      if (!executor) return "Chitti isn't connected to Executor on this Mac.";
+      if (!accounts) return "Chitti isn't connected to Composio on this Mac.";
       const address = parseToolAddress(tool);
       if (!address) return `${tool} isn't a tool address. Use a full address from account_tools.`;
-      if (address.integration === ADMIN_INTEGRATION) return "Bots can't manage Executor itself.";
       if (!canUse(log.state().bots[botId]?.bot.apps ?? [], address.app, address.account)) {
         record({ botId, app: address.app, tool, outcome: "refused" });
         return accessDenied(address);
@@ -253,28 +249,15 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     function checkAccess(result?: CallResult) {
       const current = log.state().bots[botId];
       if (current?.createdSeq === createdSeq && canUse(current?.bot.apps ?? [], app, account)) return;
-      if (result?.status === "completed" && !result.isError && !result.providerError && usualGroup !== "read") {
+      if (result && !result.isError && !result.providerError && usualGroup !== "read") {
         recordOutcome(outcome);
         throw new Error(`The action completed, but you no longer have access to ${app}/${account}. Don't repeat it.`);
       }
       recordOutcome("refused");
       throw new Error(accessDenied(address));
     }
-    const needsIntegration =
-      usualGroup === "send"
-        ? log.state().rules[`${app}:send`] === "never"
-        : usualGroup !== "read" || !isPlainRead(tool);
-    const integration = needsIntegration
-      ? (await executor!.integrations().catch(() => [])).find(({ slug }) => slug === address.integration)
-      : undefined;
     checkAccess();
-    const { group, rule } = accountRule(
-      address,
-      tool,
-      usualGroup,
-      needsIntegration && (!integration || isCustomMcp(integration)),
-      origin,
-    );
+    const { group, rule } = accountRule(address, tool, usualGroup, origin);
     if (rule === "never") {
       recordOutcome("refused");
       return `Kausthubh's rules don't allow "${GROUP_LABELS[group]}" on ${app}. Tell him what you wanted to do instead.`;
@@ -283,8 +266,15 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     const action = sensitiveAction === "other" && group === "send" ? "send" : sensitiveAction;
     const gmailSend = group === "send" && app === "gmail" ? gmailSendOf(address.method, args) : null;
     const savedDraft = gmailSend && "draftId" in gmailSend ? gmailSend : null;
-    const mailbox = typeof args.userId === "string" ? args.userId : "me";
-    const raw = gmailSend ? await rawOf(address, botId, gmailSend, mailbox, approvalSignal) : null;
+    const mailbox = typeof args.user_id === "string" ? args.user_id : "me";
+    const connected = rule === "ask" ? await connectedAccount(address) : null;
+    if (approvalSignal.aborted) {
+      recordOutcome("declined");
+      return UNANSWERED;
+    }
+    checkAccess();
+    const identity = connected?.identityLabel ?? null;
+    const raw = savedDraft ? await rawOf(address, botId, savedDraft.draftId, mailbox, connected, approvalSignal) : null;
     checkAccess();
     if (savedDraft && approvalSignal.aborted) {
       recordOutcome("declined");
@@ -294,14 +284,16 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       recordOutcome("failed");
       throw new Error("Chitti couldn't read the Gmail draft, so it wasn't sent.");
     }
-    const identity = rule === "ask" ? await identityOf(address) : null;
-    const approvedArgs = savedDraft && raw ? withApprovedDraft(args, raw) : args;
-    const digest = (inputs: unknown, accountIdentity: string | null, executionId?: string) =>
-      actionDigest({ tool, accountIdentity, inputs, executionId });
+    const digest = (draft: string | null) => actionDigest({ tool, connection: connected?.id, identity, args, draft });
     const cardFor = (title: string, confirm: string, sender: string | null): ApprovalCard => {
-      const email = raw ? emailFromRaw(raw) : null;
-      if (raw && !email) throw new Error("Chitti couldn't show this email for approval. Review and send it in Gmail.");
-      const attachments = raw ? emailAttachments(raw) : [];
+      const email = raw ? emailFromRaw(raw) : gmailSend && "email" in gmailSend ? gmailSend.email : null;
+      if (gmailSend && !email)
+        throw new Error("Chitti couldn't show this email for approval. Review and send it in Gmail.");
+      const attachments = raw
+        ? emailAttachments(raw)
+        : gmailSend && "attachments" in gmailSend
+          ? gmailSend.attachments
+          : [];
       const shownAccount = sender ? `${app}/${account} (${sender})` : `${app}/${account}`;
       return email
         ? {
@@ -311,6 +303,10 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
             rows: [
               ["Account", shownAccount],
               ...(mailbox !== "me" && mailbox !== sender ? [["Mailbox", mailbox] as [string, string]] : []),
+              ...(gmailSend && "reference" in gmailSend && gmailSend.reference ? [gmailSend.reference] : []),
+              ...(!savedDraft && args.include_signature !== false
+                ? [["Signature", "Gmail may append the account signature"] as [string, string]]
+                : []),
               ...(attachments.length ? [["Attachments", attachments.join(", ")] as [string, string]] : []),
             ],
             about: { kind: "email", email: { ...email, from: email.from ?? sender ?? `${app}/${account}` } },
@@ -336,7 +332,7 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       const { id, answer } = await cards.askApproval(
         botId,
         cardFor(why || `Let ${botId} use ${tool}?`, "Allow", identity),
-        digest(approvedArgs, identity),
+        digest(raw),
         approvalSignal,
         request,
       );
@@ -350,37 +346,6 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
 
     async function finish(result: CallResult): Promise<string> {
       checkAccess(result);
-      if (result.status === "paused") {
-        const { executionId, approval } = result;
-        if (!executionId) throw new Error("Executor paused without an approval ID.");
-        if (!approval) throw new Error("Executor asked for input that this approval card can't collect.");
-        const pausedIdentity = identity ?? (await identityOf(address));
-        checkAccess();
-        const { id, answer } = await cards.askApproval(
-          botId,
-          { ...cardFor(approval, "Approve", pausedIdentity), ...(why && why !== approval ? { goal: why } : {}) },
-          digest(approvedArgs, pausedIdentity, executionId),
-          approvalSignal,
-          approvalId ? undefined : request,
-        );
-        approvalId ??= id;
-        if (answer?.type === "decline") {
-          recordOutcome("declined");
-          await executor!.resume(executionId, "decline", address.integration).catch(() => {});
-          throw new Error(DECLINED);
-        }
-        if (answer?.type !== "approve" || approvalSignal.aborted) throw new Error(UNANSWERED);
-        const actual = await recheck(pausedIdentity);
-        if (!actual) return CHANGED_DRAFT;
-        checkAccess();
-        outcome = "approved";
-        return runApproved(log, botId, id, digest(actual, pausedIdentity, executionId), async () =>
-          finish(
-            await accountCall(address, botId, () => executor!.resume(executionId, "accept", address.integration), true),
-          ),
-        );
-      }
-
       if (result.providerError) {
         const label = `${account} ${CATALOG.find((entry) => entry.key === app)?.name ?? app}`;
         const { code, status } = result.providerError;
@@ -398,26 +363,15 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
       return text;
     }
 
-    async function recheck(shownIdentity: string | null) {
+    function checkAccount(actual: Connection) {
       checkAccess();
-      const [actualIdentity, latest] = await Promise.all([
-        identityOf(address),
-        savedDraft ? rawOf(address, botId, savedDraft, mailbox, approvalSignal) : raw,
-      ]);
-      approvalSignal.throwIfAborted();
-      checkAccess();
+      const binding = approvalId && bindingOf(log.state().cards[approvalId]?.card);
+      if (binding && binding.expiresAt <= Date.now()) throw new Error(EXPIRED);
       if (
-        actualIdentity !== shownIdentity ||
-        accountRule(address, tool, usualGroup, needsIntegration && (!integration || isCustomMcp(integration)), origin)
-          .rule === "never"
-      ) {
+        (connected && (actual.id !== connected.id || actual.identityLabel !== identity)) ||
+        accountRule(address, tool, usualGroup, origin).rule === "never"
+      )
         throw new Error(CHANGED);
-      }
-      if (latest !== raw) {
-        outcome = "refused";
-        return null;
-      }
-      return savedDraft && latest ? withApprovedDraft(args, latest) : args;
     }
 
     try {
@@ -426,20 +380,27 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
           await accountCall(
             address,
             botId,
-            (dispatch) => executor!.call(address.path, args, dispatch),
+            (dispatch) => accounts!.call(address.path, args, dispatch),
             true,
             approvalSignal,
           ),
         );
-      const actual = await recheck(identity);
-      if (!actual) return CHANGED_DRAFT;
       checkAccess();
-      return await runApproved(log, botId, approvalId, digest(actual, identity), async () =>
+      const latest = savedDraft
+        ? await rawOf(address, botId, savedDraft.draftId, mailbox, connected, approvalSignal)
+        : raw;
+      approvalSignal.throwIfAborted();
+      checkAccess();
+      if (latest !== raw) {
+        outcome = "refused";
+        return CHANGED_DRAFT;
+      }
+      return await runApproved(log, botId, approvalId, digest(latest), async () =>
         finish(
           await accountCall(
             address,
             botId,
-            (dispatch) => executor!.call(address.path, actual, dispatch),
+            (dispatch) => accounts!.call(address.path, args, dispatch, checkAccount),
             true,
             approvalSignal,
           ),
@@ -457,49 +418,39 @@ export function gatewayTools(log: EventLog, cards: Cards, executor: Executor | n
     }
   }
 
-  function withApprovedDraft(args: Record<string, unknown>, raw: string) {
-    const field = args.body == null ? "input" : "body";
-    const body = args[field] as { message?: object };
-    return { ...args, [field]: { ...body, message: { ...body.message, raw } } };
-  }
-
   async function rawOf(
     address: ToolAddress,
     botId: string,
-    send: GmailSend,
+    draftId: string,
     mailbox: string,
+    connected: Connection | null,
     signal: AbortSignal,
-  ): Promise<string | null> {
-    if ("raw" in send) return send.raw;
-    if (!executor) return null;
+  ) {
     const result = await accountCall(
       address,
       botId,
       (dispatch) =>
-        executor.call(
-          address.path.replace(/drafts\.send$/, "drafts.get"),
-          {
-            userId: mailbox,
-            id: send.draftId,
-            format: "raw",
-          },
+        accounts!.call(
+          `${address.app}/${address.account}/GMAIL_GET_DRAFT`,
+          { user_id: mailbox, draft_id: draftId, format: "raw" },
           dispatch,
+          (account) => {
+            if (connected && account.id !== connected.id) throw new Error(CHANGED);
+          },
         ),
       false,
       signal,
     ).catch(() => null);
-    return result?.status === "completed" && !result.isError
-      ? rawOfDraft(result.structuredResult ?? result.text)
-      : null;
+    return result && !result.isError ? rawOfDraft(result.structuredResult ?? result.text) : null;
   }
 
-  async function identityOf(address: ToolAddress): Promise<string | null> {
-    const connections = (await executor?.connections().catch(() => [])) ?? [];
-    const owner = address.path.split(".")[1];
-    const found = connections.find(
-      (c) => c.integration === address.integration && c.owner === owner && c.name === address.account,
+  async function connectedAccount(address: ToolAddress) {
+    const found = (await accounts!.connections(address.integration)).filter(
+      (entry) => entry.name === address.account && entry.lastHealth.status === "active",
     );
-    return found?.identityLabel ?? null;
+    if (found.length !== 1)
+      throw new Error(`Chitti couldn't select an active ${address.app}/${address.account} account.`);
+    return found[0]!;
   }
 
   return [list, use];

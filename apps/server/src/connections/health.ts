@@ -1,8 +1,8 @@
 import type { AccountHealthRecord, AppState, EventBody } from "@chitti/core/protocol";
 import { cardPosted, decideClose } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
+import type { Accounts } from "./accounts.ts";
 import { appKeyFor, CATALOG } from "./catalog.logic.ts";
-import type { Executor } from "./executor.ts";
 import { mergeHealth, openReconnectCards, reconnectCard } from "./health.logic.ts";
 
 export const ACCOUNT_WATCH_MS = 30 * 60_000;
@@ -45,41 +45,29 @@ export function reconnectCloses(state: AppState, app: string, account: string): 
   );
 }
 
-export async function checkAccounts(
-  log: EventLog,
-  executor: Executor,
-  newId: () => string,
-  ifStaleMs: number,
-  changed?: () => void,
-) {
-  const [integrations, connections] = await Promise.all([executor.integrations(), executor.connections()]);
+export async function checkAccounts(log: EventLog, accounts: Accounts, newId: () => string, changed?: () => void) {
+  const connections = await accounts.connections();
   let refreshed = false;
   for (const connection of connections) {
-    const integration = integrations.find((entry) => entry.slug === connection.integration);
-    if (connection.owner !== "org" || !integration) continue;
-    const verdict = await executor.checkHealth(connection.integration, connection.name, ifStaleMs).catch(() => null);
-    if (!verdict) continue;
+    if (connection.lastHealth.status === "initiated") continue;
     const app = appKeyFor(connection.integration);
+    const label = CATALOG.find((entry) => entry.key === app)?.name ?? app;
     const record = log.state().accountHealth[`${app}/${connection.name}`];
-    const merged = mergeHealth(integration.name, verdict, record);
-    if (merged.checkedAt === null) continue;
-    if (merged.health === record?.health) {
-      const before = mergeHealth(integration.name, connection.lastHealth, record);
-      if (merged.checkedAt !== before.checkedAt || merged.problem !== before.problem) refreshed = true;
-      continue;
-    }
+    const merged = mergeHealth(label, connection.lastHealth, record);
+    if (merged.checkedAt === null || merged.health === record?.health) continue;
     recordHealth(log, newId, app, connection.name, {
       health: merged.health,
       problem: merged.problem,
       at: merged.checkedAt,
     });
+    refreshed = true;
   }
   if (refreshed) changed?.();
 }
 
 export function watchAccounts(
   log: EventLog,
-  executor: Executor,
+  accounts: Accounts,
   newId: () => string,
   report: (line: string) => void,
   changed: () => void,
@@ -88,7 +76,7 @@ export function watchAccounts(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   const sweep = async () => {
-    await checkAccounts(log, executor, newId, everyMs / 2, changed).catch(() => report("account check failed"));
+    await checkAccounts(log, accounts, newId, changed).catch(() => report("account check failed"));
     if (!stopped) timer = setTimeout(sweep, everyMs);
   };
   timer = setTimeout(sweep, 60_000);

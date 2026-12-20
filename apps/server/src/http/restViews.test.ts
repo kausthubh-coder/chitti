@@ -12,7 +12,7 @@ import {
   WebDevices,
 } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
-import { labExecutor } from "../connections/labExecutor.ts";
+import { labComposio } from "../connections/labComposio.ts";
 import { openDeviceStore } from "../devices/deviceStore.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { seedLab } from "../seed/lab.ts";
@@ -28,10 +28,10 @@ const publicOrigin = "https://device.example.test";
 
 function boot() {
   const home = mkdtempSync(join(tmpdir(), "chitti-rest-views-"));
-  const executor = labExecutor();
+  const accounts = labComposio();
   const chitti = createChitti({
     home,
-    executor,
+    accounts,
     harnesses: { claude: new FakeHarness("claude", 5, 0), codex: new FakeHarness("codex", 5, 0) },
     toolsBaseUrl: "http://127.0.0.1:1",
   });
@@ -93,11 +93,9 @@ test("Connections pushes a successful account reconnect to an open app", async (
   const app = await listen();
   const start = await post("/api/connections/accounts", { app: "gmail", name: "school", reconnect: true });
   const { url } = await start.json();
-  const state = new URL(url).searchParams.get("state");
-  expect(state).toBeTruthy();
-  const completed = await request(`/api/connections/callback?state=${state}&code=fixture`);
-  expect(completed.ok).toBe(true);
+  expect(url).toMatch(/^https:\/\/connect\.example\.test\/authorize\//);
   expect(await app.nextChanged()).toEqual({ type: "changed", views: ["connections"] });
+  expect(await app.nextChanged(4000)).toEqual({ type: "changed", views: ["connections"] });
   expect((await school())?.health).toBe("working");
 });
 

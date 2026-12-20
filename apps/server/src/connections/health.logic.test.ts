@@ -15,12 +15,12 @@ test.each([
   ["expired", { health: "signin", problem: "Cloudflare stopped accepting the sign-in on Dec 7", checkedAt: dec7 }],
   ["misconfigured", { health: "failing", problem: "Cloudflare answered with an error on Dec 7", checkedAt: dec7 }],
   ["degraded", { health: "failing", problem: "Cloudflare answered with an error on Dec 7", checkedAt: dec7 }],
-] as const)("the newer %s Executor verdict wins and hides provider diagnostics", (status, expected) => {
+] as const)("the newer %s Accounts verdict wins and hides provider diagnostics", (status, expected) => {
   const verdict = { status, checkedAt: dec7, reason: "provider has sensitive data", detail: "private response body" };
   expect(mergeHealth("Cloudflare", verdict, local)).toEqual(expected);
 });
 
-test("a more recent Chitti result wins over an Executor verdict", () => {
+test("a more recent Chitti result wins over an Accounts verdict", () => {
   expect(mergeHealth("Cloudflare", { status: "healthy", checkedAt: dec6 - 1 }, local)).toEqual({
     health: "signin",
     problem: "Cloudflare stopped accepting the sign-in on Dec 6",

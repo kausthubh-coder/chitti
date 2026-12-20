@@ -81,16 +81,39 @@ describe("emailFromRaw", () => {
 });
 
 describe("gmailSendOf", () => {
-  test("finds the message in a send, an inline draft send and a saved draft send", () => {
-    expect(gmailSendOf("gmail.users.messages.send", { userId: "me", body: { raw: "abc" } })).toEqual({ raw: "abc" });
-    expect(gmailSendOf("gmail.users.drafts.send", { body: { message: { raw: "xyz" } } })).toEqual({ raw: "xyz" });
-    expect(gmailSendOf("gmail.users.drafts.send", { userId: "me", body: { id: "r-123" } })).toEqual({
-      draftId: "r-123",
+  test("reads direct, reply, forward and saved-draft arguments", () => {
+    expect(
+      gmailSendOf("GMAIL_SEND_EMAIL", { recipient_email: "a@example.test", body: "Hello", subject: "Note" }),
+    ).toEqual({
+      email: { from: null, to: ["a@example.test"], cc: [], bcc: [], body: "Hello", subject: "Note" },
+      attachments: [],
+      reference: undefined,
     });
-    expect(gmailSendOf("gmail.users.messages.list", { body: { raw: "abc" } })).toBeNull();
+    expect(
+      gmailSendOf("GMAIL_REPLY_TO_THREAD", {
+        thread_id: "thread",
+        recipient_email: "a@example.test",
+        message_body: "Reply",
+      }),
+    ).toMatchObject({
+      email: { to: ["a@example.test"], body: "Reply" },
+      reference: ["Gmail thread", "thread"],
+    });
+    expect(
+      gmailSendOf("GMAIL_FORWARD_MESSAGE", {
+        message_id: "message",
+        recipients: ["a@example.test"],
+        additional_text: "Forward",
+      }),
+    ).toMatchObject({
+      email: { to: ["a@example.test"], body: "Forward" },
+      reference: ["Forwarded Gmail message", "message"],
+    });
+    expect(gmailSendOf("GMAIL_SEND_DRAFT", { user_id: "me", draft_id: "r-123" })).toEqual({ draftId: "r-123" });
+    expect(gmailSendOf("GMAIL_FETCH_EMAILS", {})).toBeNull();
   });
 
-  test("reads the raw message out of a drafts.get answer", () => {
+  test("reads the raw message out of a GMAIL_GET_DRAFT answer", () => {
     expect(rawOfDraft(JSON.stringify({ id: "r-1", message: { id: "m", raw: "abc" } }))).toBe("abc");
     expect(rawOfDraft("not json")).toBeNull();
   });

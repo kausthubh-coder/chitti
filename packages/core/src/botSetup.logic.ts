@@ -56,7 +56,7 @@ export function botSetup(state: AppState, view: ConnectionsView | null, draft: t
   const firstRequest = draft.firstRequest.trim();
   const name = draft.name ?? suggestName(about.trim() || firstRequest, template, taken);
   const id = name.trim().toLowerCase().replace(/\s+/g, "-");
-  const rows = view && !view.executorError ? accountRows(view.apps) : [];
+  const rows = view && !view.accountsError ? accountRows(view.apps) : [];
   const accounts = rows
     .filter(({ account }) => account.health === "working")
     .map(({ app, account }) => {
@@ -99,7 +99,7 @@ export function botSetup(state: AppState, view: ConnectionsView | null, draft: t
           memoryFrom,
         };
   const pluginHint = !state.plugins.t3 ? "For coding, turn on T3 Code in Connections." : null;
-  const unavailableView = !view || !!view.executorError;
+  const unavailableView = !view || !!view.accountsError;
   const accountHint = unavailableView
     ? "Accounts unavailable."
     : unavailable.length

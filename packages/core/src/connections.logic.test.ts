@@ -1,13 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  accountRows,
-  accountTitle,
-  addable,
-  addGroups,
-  agoLine,
-  looksLikeServerUrl,
-  needsYou,
-} from "./connections.logic.ts";
+import { accountRows, accountTitle, addable, addGroups, agoLine, needsYou } from "./connections.logic.ts";
 import type { ConnectionAccount, ConnectionApp } from "./protocol.ts";
 
 const account = (name: string, health: ConnectionAccount["health"]): ConnectionAccount => ({
@@ -16,21 +8,13 @@ const account = (name: string, health: ConnectionAccount["health"]): ConnectionA
   health,
   problem: health === "working" ? null : "problem",
   checkedAt: null,
-  signIn: "oauth",
 });
 
 const app = (key: string, name: string, accounts: ConnectionAccount[], featured = true): ConnectionApp => ({
   key,
   name,
-  integration: accounts.length ? key : null,
-  url: null,
   accounts,
-  tools: 3,
-  examples: {},
   featured,
-  signIn: "oauth",
-  tokenPage: null,
-  tokenHint: null,
 });
 
 const apps = [
@@ -67,12 +51,16 @@ test("the add sheet lists new popular apps, then apps he already has, then the r
   expect(addable(apps).map((a) => a.key)).toEqual(["cf", "gmail", "posthog", "neon"]);
 });
 
-test("only https addresses count as a server to connect", () => {
-  expect(looksLikeServerUrl("https://mcp.example.com/mcp")).toBe(true);
-  expect(looksLikeServerUrl("http://mcp.example.com/mcp")).toBe(false);
-  expect(looksLikeServerUrl("cloudflare")).toBe(false);
+test("the add picker keeps supported apps discoverable by group", () => {
+  const groups = addGroups([
+    app("gmail", "Gmail", []),
+    app("github", "GitHub", [], false),
+    app("drive", "Drive", [account("school", "working")]),
+  ]);
+  expect(groups.popular.map(({ key }) => key)).toEqual(["gmail"]);
+  expect(groups.yours.map(({ key }) => key)).toEqual(["drive"]);
+  expect(groups.more.map(({ key }) => key)).toEqual(["github"]);
 });
-
 test("check times read in plain words", () => {
   const now = Date.UTC(2026, 11, 7, 18);
   expect(agoLine(null, now)).toBe("not checked yet");
