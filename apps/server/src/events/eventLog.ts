@@ -467,6 +467,6 @@ export function openEventLog(path: string, now: () => number = Date.now) {
       })();
       return { ok: true as const, events: publish(events) };
     },
-    close: () => db.close(),
+    close: () => db.close(true),
   };
 }

@@ -99,6 +99,6 @@ export function openLedger(path: string, changed?: () => void) {
       changed?.();
     },
     timings: (now: number) => summarizeTimings(recentTimings.all(now - 7 * DAY_MS, now), now),
-    close: () => db.close(),
+    close: () => db.close(true),
   };
 }
