@@ -19,7 +19,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../modules/chitti-notifications";
-import { CallOverlay } from "../features/call/CallViews";
+import { CallOverlay, ReserveReturnBar } from "../features/call/CallViews";
 import { ConnectToChitti } from "../features/devices/ConnectToChitti";
 import { setupNotifications } from "../features/notifications/notifications";
 import { useScreenPip } from "../features/screen/useScreenPip";
@@ -82,23 +82,25 @@ function Shell() {
   return (
     <>
       <StatusBar style={dark ? "light" : "dark"} />
-      <Stack
-        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: "ios_from_right" }}
-      >
-        <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
-        <Stack.Screen name="sign-in/[bot]/[item]" options={{ presentation: "transparentModal", animation: "fade" }} />
-        <Stack.Screen name="add-login" options={{ presentation: "transparentModal", animation: "fade" }} />
-        <Stack.Screen name="add-connection" options={{ presentation: "transparentModal", animation: "fade" }} />
-        <Stack.Screen name="card/[bot]/[item]" options={{ presentation: "transparentModal", animation: "fade" }} />
-        <Stack.Screen name="new" options={{ presentation: "transparentModal", animation: "fade" }} />
-        <Stack.Screen name="search" options={{ presentation: "transparentModal", animation: "fade" }} />
-        <Stack.Screen name="details/[id]" options={{ presentation: "transparentModal", animation: "fade" }} />
-        <Stack.Screen name="job/[id]" options={{ presentation: "transparentModal", animation: "fade" }} />
-        <Stack.Screen name="screen/[id]" options={{ animation: "fade" }} />
-        <Stack.Screen name="file/[bot]" options={{ animation: "fade_from_bottom" }} />
-        <Stack.Screen name="share" options={{ presentation: "transparentModal", animation: "fade" }} />
-        <Stack.Screen name="call" options={{ animation: "fade_from_bottom" }} />
-      </Stack>
+      <ReserveReturnBar off={!!pip?.active}>
+        <Stack
+          screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: "ios_from_right" }}
+        >
+          <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
+          <Stack.Screen name="sign-in/[bot]/[item]" options={{ presentation: "transparentModal", animation: "fade" }} />
+          <Stack.Screen name="add-login" options={{ presentation: "transparentModal", animation: "fade" }} />
+          <Stack.Screen name="add-connection" options={{ presentation: "transparentModal", animation: "fade" }} />
+          <Stack.Screen name="card/[bot]/[item]" options={{ presentation: "transparentModal", animation: "fade" }} />
+          <Stack.Screen name="new" options={{ presentation: "transparentModal", animation: "fade" }} />
+          <Stack.Screen name="search" options={{ presentation: "transparentModal", animation: "fade" }} />
+          <Stack.Screen name="details/[id]" options={{ presentation: "transparentModal", animation: "fade" }} />
+          <Stack.Screen name="job/[id]" options={{ presentation: "transparentModal", animation: "fade" }} />
+          <Stack.Screen name="screen/[id]" options={{ animation: "fade" }} />
+          <Stack.Screen name="file/[bot]" options={{ animation: "fade_from_bottom" }} />
+          <Stack.Screen name="share" options={{ presentation: "transparentModal", animation: "fade" }} />
+          <Stack.Screen name="call" options={{ animation: "fade_from_bottom" }} />
+        </Stack>
+      </ReserveReturnBar>
       {pip?.active ? null : <CallOverlay />}
     </>
   );

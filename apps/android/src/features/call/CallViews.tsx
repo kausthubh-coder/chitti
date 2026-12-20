@@ -16,7 +16,7 @@ import {
   PhoneOff,
   Volume2,
 } from "lucide-react-native";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackHandler, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, {
   Easing,
@@ -29,7 +29,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
 import { feel } from "../../lib/haptics";
@@ -677,17 +677,39 @@ function Ringing({ s, item }: { s: BotState; item: Call }) {
   );
 }
 
+const RETURN_BAR_TOP = 6;
+const RETURN_BAR_HEIGHT = 48;
+const RETURN_BAR_SPACE = RETURN_BAR_TOP + RETURN_BAR_HEIGHT + 6;
+
+function useLiveCall() {
+  const call = useCall();
+  const path = usePathname();
+  const { state } = useChitti();
+  const live = onCall(call) && call.botId ? state.bots[call.botId] : undefined;
+  const here = useCallHere(/^\/b\/([^/]+)$/.exec(path)?.[1] ?? null);
+  return { live, returnBar: !!live && here === "elsewhere" && path !== "/call" };
+}
+
+export function ReserveReturnBar({ off, children }: { off: boolean; children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const { returnBar } = useLiveCall();
+  const extra = returnBar && !off ? RETURN_BAR_SPACE : 0;
+  const reserved = useMemo(
+    () => ({ top: insets.top + extra, right: insets.right, bottom: insets.bottom, left: insets.left }),
+    [insets.top, insets.right, insets.bottom, insets.left, extra],
+  );
+  return <SafeAreaInsetsContext.Provider value={reserved}>{children}</SafeAreaInsetsContext.Provider>;
+}
+
 export function CallOverlay() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const call = useCall();
   const path = usePathname();
   const { state } = useChitti();
-
-  const live = onCall(call) && call.botId ? state.bots[call.botId] : undefined;
+  const { live, returnBar } = useLiveCall();
   const item = callOf(live, call.callId);
   const status = useStatus(item);
-  const here = useCallHere(/^\/b\/([^/]+)$/.exec(path)?.[1] ?? null);
   const ringing = Object.values(state.bots)
     .map((s) => ({ s, item: s.call?.status === "ringing" ? callOf(s, s.call.id) : null }))
     .find((r) => r.item?.from === "bot" && r.item.id !== call.callId);
@@ -699,7 +721,7 @@ export function CallOverlay() {
   return (
     <>
       {onCall(call) && !live ? <CallStrip top={insets.top + 6} /> : null}
-      {live && here === "elsewhere" && path !== "/call" ? (
+      {live && returnBar ? (
         <Pressable
           onPress={() => {
             calls.show(true);
@@ -711,15 +733,14 @@ export function CallOverlay() {
           style={{
             position: "absolute",
             zIndex: 30,
-            top: insets.top + 6,
+            top: insets.top + RETURN_BAR_TOP,
             left: 12,
             right: 12,
             flexDirection: "row",
             alignItems: "center",
             gap: 8,
-            minHeight: 48,
+            height: RETURN_BAR_HEIGHT,
             paddingHorizontal: 14,
-            paddingVertical: 10,
             borderRadius: 20,
             backgroundColor: c.answer,
           }}

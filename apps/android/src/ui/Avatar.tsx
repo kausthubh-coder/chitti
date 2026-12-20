@@ -36,6 +36,7 @@ import Animated, {
 import Svg, { Circle, Ellipse, Path } from "react-native-svg";
 import { useClient } from "../lib/store";
 import { useTheme } from "../lib/theme";
+import { boxLayout, boxViewBox, EYE_BOX, type FaceBox, mouthBox } from "./avatarBox.logic";
 
 function draw(shape: Shape, key: number, body: string) {
   const paint = (p: Paint) => (p === "white" ? AVATAR_WHITE : p === "ink" ? AVATAR_INK : body);
@@ -265,13 +266,15 @@ export function BlobFace({
     });
   }, [canBlink, motion]);
 
+  const footY = size / 2;
   const bodyStyle = useAnimatedStyle(() => ({
     transform: [
       { translateX: motion.x.value },
-      { translateY: motion.y.value },
+      { translateY: motion.y.value + footY },
       { rotate: `${motion.rotate.value}deg` },
       { scaleX: motion.sx.value },
       { scaleY: motion.sy.value },
+      { translateY: -footY },
     ],
   }));
   const eyesStyle = useAnimatedStyle(() => ({ transform: [{ scaleY: motion.lid.value }] }));
@@ -290,6 +293,11 @@ export function BlobFace({
       {children}
     </Svg>
   );
+  const boxSvg = (box: FaceBox, children: ReactNode) => (
+    <Svg width={box.w * unit} height={box.h * unit} viewBox={boxViewBox(box)} style={StyleSheet.absoluteFill}>
+      {children}
+    </Svg>
+  );
   const outside = (children: ReactNode) => (
     <Svg
       width={size * 1.5}
@@ -303,26 +311,30 @@ export function BlobFace({
 
   return (
     <View style={{ width: size, height: size }}>
-      <Animated.View
-        style={[
-          { width: size, height: size, transformOrigin: "50% 100%", opacity: face === "offline" ? 0.6 : 1 },
-          bodyStyle,
-        ]}
-      >
+      <Animated.View style={[{ width: size, height: size, opacity: face === "offline" ? 0.6 : 1 }, bodyStyle]}>
         {layered ? (
           <>
             {svg(<Path d={blobPath(blob)} fill={body} />)}
-            <Animated.View style={[StyleSheet.absoluteFill, { transformOrigin: "50% 45.8%" }, eyesStyle]}>
-              {svg(geo.whites.map((s, i) => draw(s, i, body)))}
+            <Animated.View style={[boxLayout(EYE_BOX, unit), eyesStyle]}>
+              {boxSvg(
+                EYE_BOX,
+                geo.whites.map((s, i) => draw(s, i, body)),
+              )}
               <Animated.View style={[StyleSheet.absoluteFill, pupilStyle]}>
-                {svg(geo.pupils.map((s, i) => draw(s, i, body)))}
+                {boxSvg(
+                  EYE_BOX,
+                  geo.pupils.map((s, i) => draw(s, i, body)),
+                )}
               </Animated.View>
-              {svg(geo.over.map((s, i) => draw(s, i, body)))}
+              {boxSvg(
+                EYE_BOX,
+                geo.over.map((s, i) => draw(s, i, body)),
+              )}
             </Animated.View>
             {svg(geo.marks.map((s, i) => draw(s, i, body)))}
-            {mouth ? (
-              <Animated.View style={[StyleSheet.absoluteFill, { transformOrigin: "50% 67.9%" }, mouthStyle]}>
-                {svg(mouth)}
+            {geo.mouth ? (
+              <Animated.View style={[boxLayout(mouthBox(geo.mouth), unit), mouthStyle]}>
+                {boxSvg(mouthBox(geo.mouth), mouth)}
               </Animated.View>
             ) : null}
           </>
