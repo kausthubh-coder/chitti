@@ -16,6 +16,7 @@ import {
 } from "@chitti/core/chat.logic";
 import { sameBotPair } from "@chitti/core/handoffs.logic";
 import type { BotState, ChatItem, Live, NoteHandoff } from "@chitti/core/protocol";
+import { threadAskLabel } from "@chitti/core/t3Card.logic";
 import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor, Phone, Search } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
@@ -42,6 +43,7 @@ import { type DraftStore, draftFor } from "./drafts";
 import { Exchange } from "./Exchange";
 import { FindChat } from "./FindChat";
 import { Message, type Opened } from "./Message";
+import { ThreadCard } from "./ThreadCard";
 import { useReplySpeech } from "./useReplySpeech";
 
 function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
@@ -96,10 +98,22 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
   );
 }
 
+function ThreadAsk({ botId, title }: { botId: string; title: string }) {
+  const { state } = useChitti();
+  const bot = state.bots[botId]?.bot;
+  return (
+    <p className="thread-ask">
+      <i aria-hidden />
+      <span>{threadAskLabel(title, bot ? botName(bot) : botId)}</span>
+    </p>
+  );
+}
+
 function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
   switch (item.kind) {
     case "note":
       if (item.handoff) return <HandoffNote handoff={item.handoff} />;
+      if (item.t3Thread) return <ThreadCard threadId={item.t3Thread} fallback={item.text} />;
       return <div className="note">{item.text}</div>;
     case "steps": {
       const yours = item.steps.filter((step) => step.kind === "you");
@@ -110,6 +124,7 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
     case "card":
       return (
         <div id={`request-${item.id}`} className="request-wrap">
+          {item.fromThread && !item.answer ? <ThreadAsk botId={item.botId} title={item.fromThread.title} /> : null}
           <Card item={item} working={working} />
         </div>
       );

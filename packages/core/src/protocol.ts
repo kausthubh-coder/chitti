@@ -755,6 +755,7 @@ export type CardState = {
   card: Card;
   postedSeq: number;
   postedAt?: number;
+  fromThread?: { id: string; title: string };
   remindedAt?: number;
   turnId: string | null;
   waiter: CardWaiter;
@@ -829,8 +830,15 @@ export const T3Thread = z.object({
   waiting: z.boolean(),
   pr: z.object({ url: z.string(), number: z.number(), state: z.string() }).nullable(),
   updatedAt: z.string(),
+  line: z.string().optional(),
+  lineAt: z.number().optional(),
+  model: z.string().optional(),
+  worktree: z.string().optional(),
+  link: z.string().optional(),
+  stopAskedAt: z.number().optional(),
 });
 export type T3Thread = z.infer<typeof T3Thread>;
+export const T3Reply = z.object({ text: z.string().trim().min(1).max(12000) }).strict();
 
 export const ToolUse = z.object({
   id: z.string(),
@@ -1325,6 +1333,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     kind: z.literal("card"),
     card: Card,
     answer: CardAnswer.nullable(),
+    fromThread: z.object({ id: z.string(), title: z.string() }).optional(),
     waits: z.boolean().optional(),
     waiter: CardWaiter.optional(),
     supersedes: z.array(z.string()).optional(),
@@ -1335,6 +1344,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     kind: z.literal("note"),
     text: z.string(),
     handoff: NoteHandoff.optional(),
+    t3Thread: z.string().optional(),
   }),
   CallItem,
 ]);

@@ -1,4 +1,6 @@
+import { plainLine } from "@chitti/core/markdown.logic";
 import type { PullRequestFacts, T3Thread } from "@chitti/core/protocol";
+import { threadInProgress } from "@chitti/core/t3Card.logic";
 import { z } from "zod";
 import { looksLikeKey } from "../cto/cto.logic.ts";
 
@@ -18,6 +20,7 @@ export const rawThread = z.object({
   pullRequests: z.array(rawPullRequest).nullish(),
   linkedPullRequest: rawPullRequest.nullish(),
   worktreePath: z.string().nullish(),
+  link: z.string().nullish(),
   branch: z.string().nullish(),
   latestRunId: z.string().nullish(),
   activeRunId: z.string().nullish(),
@@ -62,12 +65,20 @@ export function toThread(raw: RawThread, botId: string, project: string): T3Thre
     waiting: raw.status === "waiting" || (raw.pendingRequestCount ?? 0) > 0,
     pr: pullRequestOf(raw),
     updatedAt: raw.updatedAt,
+    ...(raw.model ? { model: raw.model } : {}),
+    ...(raw.worktreePath ? { worktree: raw.worktreePath.split("/").filter(Boolean).at(-1) } : {}),
+    ...(raw.link?.startsWith("https://") ? { link: raw.link } : {}),
   };
 }
 
-export const inProgress = (t: T3Thread) =>
-  t.waiting || ["preparing", "queued", "starting", "running", "waiting"].includes(t.status);
-export const stillActive = (t: T3Thread) => inProgress(t) || t.pr?.state === "open";
+export function replyLine(reply: string | null): string | undefined {
+  if (!reply) return undefined;
+  const line = plainLine(reply);
+  if (!line) return undefined;
+  return line.length > 140 ? `${line.slice(0, 139)}…` : line;
+}
+
+export const stillActive = (t: T3Thread) => threadInProgress(t) || t.pr?.state === "open";
 
 export function threadLine(t: T3Thread, branch?: string | null): string {
   const state = t.waiting ? "waiting for an answer" : t.status;
@@ -89,11 +100,11 @@ export function threadNews(before: T3Thread | undefined, after: T3Thread, lastRe
   if (after.pr && (after.pr.state !== before?.pr?.state || after.pr.url !== before?.pr?.url)) {
     if (after.pr.state === "merged") return `[T3] ${name}: PR #${after.pr.number} is merged. ${after.pr.url}`;
     if (after.pr.state === "closed") return `[T3] ${name}: PR #${after.pr.number} was closed without merging.`;
-    if (!inProgress(after))
+    if (!threadInProgress(after))
       return `[T3] ${name} opened PR #${after.pr.number} and finished its turn (${after.status}). ${after.pr.url}${reply}`;
     return `[T3] ${name} opened PR #${after.pr.number}: ${after.pr.url}. It's still working.`;
   }
-  if (before && inProgress(before) && !inProgress(after))
+  if (before && threadInProgress(before) && !threadInProgress(after))
     return `[T3] ${name} finished its turn: ${after.status}.${after.pr ? ` PR #${after.pr.number} is ${after.pr.state}: ${after.pr.url}.` : ""}${reply}`;
   return null;
 }

@@ -1094,8 +1094,17 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>A bot with T3 access calls <code>t3_start</code> for a project under the configured projects folder. The engineering preference and current availability determine the model for a new thread. A fixed <code>CHITTI_T3_MODEL</code> overrides automatic selection. Independent worktrees can run together.</li>
 <li>Chitti checks tracked threads with read access every minute. During a live call it checks the owner’s threads every five seconds. Checks never overlap. Queued and starting threads stay active. The owner gets news of questions, completion and PR changes. Chitti rechecks access after each read and drops tracking on bot deletion.</li>
 <li><code>t3_merge</code> asks you with a pull-request card, then verifies the approved commit and checks before merging and notifying the thread.</li>
+<li>The first <code>t3.thread</code> event for a bot adds one note to its chat with <code>t3Thread</code> set to the thread id. The chat draws that note as a live card from <code>state.t3Threads</code>, so later checks change the card in place.</li>
+<li>Each check also saves the first line of the current turn's latest reply, when that line changed, the model, the worktree folder and T3's link for the thread.</li>
+<li>Reply and Stop on the card call <code>/api/t3/threads/&lt;id&gt;/reply</code> and <code>/stop</code>. Both send through the owner bot with <code>t3 thread send</code>. Stop sends a stop message for the next turn and marks the thread until that turn ends.</li>
 </ol>
-<p class="change"><b>Change it:</b> <code>packages/core/src/plugins.logic.ts</code>, <code>plugins/plugins.ts</code>, <code>handoff/handoffTools.ts</code>, <code>t3/</code>.</p>
+<ul class="rules">
+<li>IF a thread a bot tracks calls <code>ask_cto</code>, THEN the ask goes to that bot, as long as it still has T3 Code and the coding-thread rule is Allow. Otherwise it goes to the CTO.</li>
+<li>IF a bot posts a card during a turn that a thread started, THEN the card carries <code>fromThread</code>. The chat labels it "● &lt;thread&gt; asked &lt;bot&gt;" and the phone alert body says the same.</li>
+<li>IF that card is a sign-in, THEN only Allow once and No are offered, and the server rejects Always.</li>
+<li>IF any text bound for a thread looks like a key, token or password, THEN <code>t3.ts</code> refuses it before T3 runs: briefs, follow-ups, replies from the card and answers.</li>
+</ul>
+<p class="change"><b>Change it:</b> <code>packages/core/src/plugins.logic.ts</code>, <code>plugins/plugins.ts</code>, <code>handoff/handoffTools.ts</code>, <code>t3/</code>, <code>cto/ctoTools.ts</code>, <code>packages/core/src/t3Card.logic.ts</code>, <code>ThreadCard.tsx</code> on web and Android.</p>
 
 <!-- 15 -->
 <h2 id="s15"><span class="n">15</span>The apps</h2>

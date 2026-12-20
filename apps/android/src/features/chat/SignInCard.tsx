@@ -224,11 +224,13 @@ export function SignInCard({
         <T color={c.ink2}>{card.owner ? `It was saved by "${card.owner}".` : `It's saved for ${card.host}.`}</T>
         {card.reason ? <T color={c.ink2}>"{card.reason}"</T> : null}
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-          {(["no", "once", "always"] as const).map((decision) => (
+          {(item.fromThread ? (["no", "once"] as const) : (["no", "once", "always"] as const)).map((decision) => (
             <Button
               key={decision}
-              title={decision === "no" ? "No" : decision === "once" ? "Once" : "Always"}
-              primary={decision === "always"}
+              title={
+                decision === "no" ? "No" : decision === "once" ? (item.fromThread ? "Allow once" : "Once") : "Always"
+              }
+              primary={decision === (item.fromThread ? "once" : "always")}
               disabled={Boolean(busy)}
               onPress={() => answer(decision, { type: "login-permission", decision })}
             />

@@ -1,8 +1,9 @@
 import { askKey, asksForTypedAnswer, supersededBy } from "@chitti/core/cards.logic";
 import { pickedText } from "@chitti/core/chat.logic";
-import type { AppState, Card, CardClose, CardState, CardWaiter, EventBody } from "@chitti/core/protocol";
+import type { AppState, Card, CardClose, CardState, CardWaiter, EventBody, RunOrigin } from "@chitti/core/protocol";
 import { applyEvent } from "@chitti/core/state.logic";
 import type { EventLog } from "../events/eventLog.ts";
+import { THREAD_CALLER } from "../tools/gateway.ts";
 import { toolOrigin } from "../tools/runContext.ts";
 import { answerForModel } from "./answers.logic.ts";
 
@@ -23,6 +24,7 @@ export function cardPosted(
   const origin = toolOrigin(botId) ?? state.bots[botId]?.turn?.origin;
   if ((card.type === "approval" || card.type === "phone-access") && !card.origin && origin) card = { ...card, origin };
   const supersedes = supersededBy(state, botId, card, waiter);
+  const fromThread = origin ? askingThread(state, origin) : undefined;
   return {
     type: "item.added",
     item: {
@@ -33,10 +35,19 @@ export function cardPosted(
       card,
       answer: null,
       waiter,
+      ...(fromThread ? { fromThread } : {}),
       ...(waiter.kind === "tool" ? { waits: true } : {}),
       ...(supersedes.length ? { supersedes } : {}),
     },
   };
+}
+
+function askingThread(state: AppState, origin: RunOrigin) {
+  if (origin.type !== "handoff" || !origin.fromBotId.startsWith(THREAD_CALLER)) return undefined;
+  const id = origin.fromBotId.slice(THREAD_CALLER.length);
+  const asked = Object.values(state.handoffs).findLast((h) => h.from === origin.fromBotId && h.thread);
+  const title = state.t3Threads[id]?.title ?? asked?.thread?.title;
+  return id && title ? { id, title } : undefined;
 }
 
 export function assignmentLabel(waiter: CardWaiter) {

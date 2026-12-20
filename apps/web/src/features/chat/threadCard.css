@@ -1,0 +1,163 @@
+.cx .msg.card.t3card {
+  gap: 8px;
+  min-width: 0;
+}
+.cx .t3card .t3-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 2px;
+  font: var(--t-cap);
+  color: var(--ink3);
+}
+.cx .t3card .t3-head .i {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.cx .t3card .t3-where {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .t3card .t3-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--ink2);
+}
+.cx .t3card .t3-status i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink3);
+}
+.cx .t3card.tone-busy .t3-status i {
+  background: var(--blue);
+  animation: cx-pulse 1.6s ease-in-out infinite;
+}
+.cx .t3card.tone-need .t3-status {
+  color: var(--need);
+}
+.cx .t3card.tone-need .t3-status i {
+  background: var(--need);
+}
+.cx .t3card.tone-done .t3-status i {
+  background: var(--ok);
+}
+.cx .t3card .t3-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.cx .t3card .t3-line {
+  padding: 0 2px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.cx .t3card .t3-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 0;
+  padding: 0 2px;
+  font: var(--t-meta);
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+.cx .t3card .t3-meta > span:not(:last-of-type)::after {
+  content: "·";
+  margin: 0 6px;
+}
+.cx .t3card .t3-pr {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 10px;
+  color: var(--ink2);
+  text-decoration: none;
+}
+.cx .t3card .t3-pr:hover {
+  color: var(--ink);
+}
+.cx .t3card .t3-pr .i {
+  width: 13px;
+  height: 13px;
+}
+.cx .t3card .acts {
+  margin-top: 4px;
+}
+.cx .t3card .acts .btn .i {
+  width: 14px;
+  height: 14px;
+}
+.cx .t3card .t3-reply {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+.cx .t3card .t3-reply textarea.in {
+  display: block;
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  border: 0;
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+}
+.cx .t3card .t3-reply textarea.in:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--blue);
+}
+.cx .t3card .t3-reply textarea.in::placeholder {
+  color: var(--ink3);
+}
+.cx .t3card .t3-reply .acts {
+  justify-content: flex-end;
+  margin-top: 0;
+}
+.cx .t3card .err {
+  color: var(--need);
+  font: var(--t-meta);
+  padding: 0 2px;
+}
+.cx .thread-ask {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(82%, 440px);
+  padding: 6px 4px 2px;
+  font: var(--t-cap);
+  color: var(--ink2);
+}
+.cx .thread-ask i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--need);
+}
+.cx .thread-ask span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx.phone .thread-ask {
+  max-width: 92%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx .t3card.tone-busy .t3-status i {
+    animation: none;
+  }
+}

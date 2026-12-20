@@ -356,6 +356,8 @@ export function decide(
       )
         throw new Rejected("That answer does not belong to this card.");
       if (c.type === "login-permission" && a.type === "login-permission") {
+        if (card.fromThread && a.decision === "always")
+          throw new Rejected("A coding thread's sign-in can only be allowed once.");
         if (c.choices && a.decision !== "no") {
           if (
             command.via === "notification" ||

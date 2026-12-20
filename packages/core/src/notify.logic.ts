@@ -8,6 +8,7 @@ import { plainLine } from "./markdown.logic.ts";
 import { looksSecret } from "./phone.logic.ts";
 import type { AppState, BotColor, BotState, Card, CardAnswer, ChatItemOf, EventBody } from "./protocol.ts";
 import { openCard, summarize } from "./state.logic.ts";
+import { threadAskLabel } from "./t3Card.logic.ts";
 
 export type Mood = "work" | "need" | "done";
 
@@ -60,15 +61,19 @@ const DECISIONS = [
   ["No", "no"],
 ] as const;
 
-const decide = (type: "access" | "login-permission"): NotifyAction[] =>
-  DECISIONS.map(([label, decision]) => ({ type: "answer", label, answer: { type, decision } }));
+const decide = (type: "access" | "login-permission", onceOnly = false): NotifyAction[] =>
+  DECISIONS.filter(([, decision]) => !onceOnly || decision !== "always").map(([label, decision]) => ({
+    type: "answer",
+    label,
+    answer: { type, decision },
+  }));
 
 function faceOf(s: BotState, mood: Mood): Face {
   return { color: s.bot.color, blob: s.bot.blob, mood };
 }
 
 type CardView = { badge: string; title: string; body: string; actions: NotifyAction[]; picture?: string };
-type AlertCard = Pick<ChatItemOf<"card">, "id" | "card">;
+type AlertCard = Pick<ChatItemOf<"card">, "id" | "card" | "fromThread">;
 
 function cardAlert(s: BotState, item: AlertCard): CardView {
   const c = item.card;
@@ -173,7 +178,7 @@ function cardAlert(s: BotState, item: AlertCard): CardView {
         badge: "🔐",
         title,
         body,
-        actions: c.choices ? [open("Choose login"), notNow] : decide("login-permission"),
+        actions: c.choices ? [open("Choose login"), notNow] : decide("login-permission", Boolean(item.fromThread)),
       };
     case "phone-access":
       return {
@@ -216,16 +221,17 @@ export function alertFor(state: AppState, botId: string, card?: AlertCard): Aler
   const item = card ?? openCard(s);
   if (!item) return null;
   const view = cardAlert(s, item);
+  const name = botName(s.bot);
   return {
     id: item.id,
     botId,
     itemId: item.id,
     kind: item.card.type,
-    name: botName(s.bot),
+    name,
     face: faceOf(s, "need"),
     badge: view.badge,
     title: clip(view.title),
-    body: clip(view.body, 160),
+    body: clip(item.fromThread ? `● ${threadAskLabel(item.fromThread.title, name)}` : view.body, 160),
     path: `/b/${botId}`,
     actions: view.actions,
     picture: view.picture ?? null,

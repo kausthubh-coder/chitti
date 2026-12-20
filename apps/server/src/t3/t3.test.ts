@@ -3,13 +3,14 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bot } from "@chitti/core/protocol";
+import { threadCard } from "@chitti/core/t3Card.logic";
 import { botSkillNames, ensureBotFolder } from "../bots/folders.ts";
 import { createCards } from "../cards/cards.ts";
 import { closeCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { pluginGate } from "../plugins/plugins.ts";
 import { createToolGateway } from "../tools/gateway.ts";
-import { createT3 } from "./t3.ts";
+import { createT3, STOP_MESSAGE } from "./t3.ts";
 import { t3Tools } from "./t3Tools.ts";
 
 const FAKE_T3 = `
@@ -796,5 +797,113 @@ test("a queued correction keeps its identity after starting until its own result
   expect(log.state().t3Threads[id]?.activity?.model).toBe("expected-model");
   expect(log.state().t3Threads[id]?.expectedRunId).toBeUndefined();
   expect(told).toHaveLength(1);
+  log.close();
+});
+
+test("a tracked thread is one card in its bot's chat that updates in place as the thread moves", async () => {
+  const { log, t3, tools, ctx, state, setState } = setup();
+  await tools.t3_start!.run({ project: "kriyan", task: "Fix the flaky login test", worktree: "main" }, ctx);
+  const cards = () => log.state().bots.cto!.items.filter((i) => i.kind === "note" && i.t3Thread === "mcp:t1");
+  expect(cards()).toHaveLength(1);
+  const seen = log.state().bots.cto!.items.length;
+
+  const s = state();
+  s.threads["mcp:t1"].worktreePath = "/Users/dabot/.t3/worktrees/kriyan/flaky-login";
+  s.threads["mcp:t1"].link = "https://app.t3.codes/threads/env/mcp%3At1";
+  s.messages["mcp:t1"].push({ role: "assistant", text: "Running tests, 2 of 3 pass.\nLooking at the third." });
+  setState(s);
+  const before = Date.now();
+  await t3.poll();
+  expect(log.state().t3Threads["mcp:t1"]).toMatchObject({
+    status: "running",
+    line: "Running tests, 2 of 3 pass.",
+    model: "claude-opus-5-5",
+    worktree: "flaky-login",
+    link: "https://app.t3.codes/threads/env/mcp%3At1",
+  });
+  expect(log.state().t3Threads["mcp:t1"]!.lineAt).toBeGreaterThanOrEqual(before);
+  expect(threadCard(log.state().t3Threads["mcp:t1"]!, Date.now())).toMatchObject({
+    title: "Fix the flaky login test",
+    project: "kriyan",
+    tone: "busy",
+    status: "Running",
+    line: "Running tests, 2 of 3 pass.",
+    meta: ["Last reply just now", "Opus 5.5", "worktree flaky-login"],
+    link: "https://app.t3.codes/threads/env/mcp%3At1",
+    canStop: true,
+  });
+
+  s.threads["mcp:t1"].status = "waiting";
+  s.messages["mcp:t1"].push({ role: "assistant", text: "Should I delete the old fixture?" });
+  setState(s);
+  await t3.poll();
+  expect(threadCard(log.state().t3Threads["mcp:t1"]!, Date.now())).toMatchObject({
+    tone: "need",
+    status: "Waiting on you",
+    line: "Should I delete the old fixture?",
+  });
+
+  s.threads["mcp:t1"].status = "completed";
+  s.threads["mcp:t1"].pullRequests = [{ url: "https://github.com/k/kriyan/pull/8", number: 8, state: "open" }];
+  s.messages["mcp:t1"].push({ role: "assistant", text: "PR #8 is up; the login test passed 20 times in a row." });
+  setState(s);
+  await t3.poll();
+  expect(threadCard(log.state().t3Threads["mcp:t1"]!, Date.now())).toMatchObject({
+    tone: "done",
+    status: "Done",
+    line: "PR #8 is up; the login test passed 20 times in a row.",
+    pr: { label: "PR #8 open", url: "https://github.com/k/kriyan/pull/8" },
+    canStop: false,
+  });
+  expect(cards()).toHaveLength(1);
+  expect(log.state().bots.cto!.items.length).toBe(seen);
+  log.close();
+});
+
+test("Stop asks a running thread to stop once, and Reply goes to the thread as his message", async () => {
+  const { log, t3, tools, ctx, state, setState, calls } = setup();
+  await tools.t3_start!.run({ project: "kriyan", task: "Fix the flaky login test", worktree: "main" }, ctx);
+  await t3.stop("mcp:t1");
+  await t3.stop("mcp:t1");
+  const stops = calls().filter((c) => c.args[1] === "send");
+  expect(stops).toEqual([{ args: ["thread", "send", "--json", "mcp:t1", "-"], stdin: STOP_MESSAGE }]);
+  expect(threadCard(log.state().t3Threads["mcp:t1"]!, Date.now())).toMatchObject({
+    status: "Stopping",
+    line: "Asked to stop after this turn",
+    canStop: false,
+  });
+
+  const s = state();
+  s.threads["mcp:t1"].status = "completed";
+  s.threads["mcp:t1"].latestRunId = "r2";
+  s.messages["mcp:t1"].push({ role: "assistant", text: "Stopped after the fixture change.", runId: "r2" });
+  setState(s);
+  await t3.poll();
+  expect(log.state().t3Threads["mcp:t1"]!.stopAskedAt).toBeUndefined();
+
+  await t3.reply("mcp:t1", "Keep the old fixture and open the PR.");
+  expect(calls().findLast((c) => c.args[1] === "send")).toEqual({
+    args: ["thread", "send", "--json", "mcp:t1", "-"],
+    stdin: "Keep the old fixture and open the PR.",
+  });
+  expect(log.state().t3Threads["mcp:t1"]!.status).toBe("running");
+  await expect(t3.reply("mcp:nope", "Hello there")).rejects.toThrow("Chitti isn't following that thread.");
+  log.close();
+});
+
+test("a thread never receives a secret, from a reply, a bot's follow-up or a new brief", async () => {
+  const { log, t3, tools, ctx, calls } = setup();
+  await tools.t3_start!.run({ project: "kriyan", task: "Fix the flaky login test", worktree: "main" }, ctx);
+  const sent = calls().length;
+  const key = ["sk", "live", "51HxQabcdefghijklmnopqrstuv"].join("_");
+  await expect(t3.reply("mcp:t1", `Use ${key}`)).rejects.toThrow("T3 threads never get secrets");
+  await expect(tools.t3_send!.run({ thread: "mcp:t1", message: `The key is ${key}` }, ctx)).rejects.toThrow(
+    "T3 threads never get secrets",
+  );
+  await expect(
+    tools.t3_start!.run({ project: "kriyan", task: `Deploy with ${key}`, worktree: "main" }, ctx),
+  ).rejects.toThrow("T3 threads never get secrets");
+  expect(calls().length).toBe(sent);
+  expect(calls().some((c) => c.stdin?.includes(key))).toBe(false);
   log.close();
 });

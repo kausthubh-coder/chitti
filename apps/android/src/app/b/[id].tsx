@@ -49,6 +49,7 @@ import { Card } from "../../features/chat/Cards";
 import { Composer } from "../../features/chat/Composer";
 import { type BubbleRect, Message } from "../../features/chat/Message";
 import { Tapback } from "../../features/chat/Tapback";
+import { ThreadAsk, ThreadCard } from "../../features/chat/ThreadCard";
 import { MEET_STRIP_HEIGHT, MeetingStrip } from "../../features/meeting/MeetingStrip";
 import { ScreenViewer } from "../../features/screen/ScreenViewer";
 import { screens, useScreenView } from "../../features/screen/screenStore";
@@ -224,12 +225,19 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
   );
 }
 
+function ThreadAskFor({ botId, title }: { botId: string; title: string }) {
+  const { state } = useChitti();
+  const bot = state.bots[botId]?.bot;
+  return <ThreadAsk title={title} botName={bot ? botName(bot) : botId} />;
+}
+
 const Item = memo(function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
   const { c } = useTheme();
   const bubble = { maxWidth: "88%" as const, paddingHorizontal: 13, paddingVertical: 7, borderRadius: 18 };
   switch (item.kind) {
     case "note":
       if (item.handoff) return <HandoffNote handoff={item.handoff} />;
+      if (item.t3Thread) return <ThreadCard threadId={item.t3Thread} fallback={item.text} />;
       return (
         <View
           style={{
@@ -268,7 +276,14 @@ const Item = memo(function Item({ item, working }: { item: Exclude<ChatItem, Tal
         </View>
       );
     case "card":
-      return <Card item={item} working={working} />;
+      return item.fromThread && !item.answer ? (
+        <View style={{ gap: 4 }}>
+          <ThreadAskFor botId={item.botId} title={item.fromThread.title} />
+          <Card item={item} working={working} />
+        </View>
+      ) : (
+        <Card item={item} working={working} />
+      );
     case "call":
       return item.assistant ? <VoiceItem item={item} /> : <CallItem item={item} />;
   }

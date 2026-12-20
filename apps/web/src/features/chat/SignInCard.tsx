@@ -320,8 +320,13 @@ export function SignInCard({
         {c.reason ? <p className="d">"{c.reason}"</p> : null}
         <PermissionChoices
           bot={nameOf(state, item.botId)}
-          scope="Once"
-          temporary="Use this saved login for this sign-in only. The bot won’t see the password."
+          scope={item.fromThread ? "Allow once" : "Once"}
+          onceOnly={Boolean(item.fromThread)}
+          temporary={
+            item.fromThread
+              ? "Chitti types this saved login for this sign-in only. Neither the bot nor the thread sees the password."
+              : "Use this saved login for this sign-in only. The bot won’t see the password."
+          }
           permanent={`Let this bot use this saved login again on ${c.host}. Change this anytime in Passwords.`}
           busy={busy}
           expiresAt={c.execution?.expiresAt}
