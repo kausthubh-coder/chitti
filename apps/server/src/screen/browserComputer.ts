@@ -188,6 +188,7 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
           let picker = false;
           if (input.type !== "look" && input.type !== "open") {
             await send("Page.enable");
+            await send("Emulation.setFocusEmulationEnabled", { enabled: true });
             await send("Page.setInterceptFileChooserDialog", { enabled: true });
             cdp.on("Page.fileChooserOpened", () => {
               picker = true;

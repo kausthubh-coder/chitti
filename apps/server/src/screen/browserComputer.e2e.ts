@@ -68,6 +68,18 @@ try {
     await page.goto(`${origin}/list`);
     return look();
   }
+  const unfocused = await show("<label>City <input></label>");
+  assert.equal(await page.evaluate(() => document.hasFocus()), false);
+  const firstEdit = await call({
+    frame: unfocused.frame,
+    action: { type: "fill", ref: control(unfocused, "City").ref, text: "Durham" },
+    screenshot: false,
+  });
+  assert.equal(firstEdit.status, "dispatched");
+  assert.equal(firstEdit.retained, true);
+  assert.equal(await page.locator("input").inputValue(), "Durham");
+  console.log("ok: the first edit after a plain look lands on a page that never had focus");
+
   const first = await show(`<article><h2>West</h2><button onclick="document.title='wrong'">Details</button></article>
     <article><h2>East</h2><button onclick="setTimeout(()=>document.querySelector('output').textContent='East ready',350)">Details</button></article>
     <output></output><input aria-label="Filter" value="hidden-draft">
