@@ -33,6 +33,7 @@ export function freeWorker(
   running: readonly string[],
   independent?: boolean,
   named: string | null = null,
+  reserved: ReadonlySet<string> = new Set(),
 ): string | null {
   if (independent === false && running.length) return null;
   if (independent === undefined && running.length >= UNCLASSIFIED_WORKERS) return null;
@@ -40,6 +41,6 @@ export function freeWorker(
   const taken = new Set(running);
   for (let n = 1; ; n++) {
     const name = n === 1 ? kind : `${kind}-${n}`;
-    if (!taken.has(name)) return name;
+    if (!taken.has(name) && !reserved.has(name)) return name;
   }
 }

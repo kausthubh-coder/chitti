@@ -99,6 +99,7 @@ type Manager = {
   session: string | null;
   controller: AbortController;
   reports: Set<{ text: string }>;
+  updates?: Set<QueuedMessage>;
   heardHim?: true;
   steeredItemIds?: string[];
   routineRunIds?: readonly string[];
@@ -113,9 +114,9 @@ type Worker = {
   controller: AbortController;
   trail: Trail;
   quiet: boolean;
-  steering?: boolean;
+  revision: number;
   resources: Set<string>;
-  assignment: string;
+  briefs: Set<string>;
 };
 
 type Busy = {
@@ -126,6 +127,7 @@ type Busy = {
   tokens: number;
   manager: Manager | null;
   workers: Map<string, Worker>;
+  workerResources: Map<string, Set<string>>;
   shown: boolean;
   routineRunIds: Set<string>;
   ranRoutine?: true;
@@ -362,11 +364,23 @@ export function createRunner(deps: RunnerDeps) {
         (text.startsWith("[Phone]") || origin.type === "card" || (source?.kind === "user" && source.privateToChat))
       )
         manager.privateToChat = true;
+      const input =
+        canSteer &&
+        manager.updates &&
+        !workerReport &&
+        !manager.project &&
+        !voiceCallId &&
+        (source?.kind === "user" || origin.type === "handoff")
+          ? { text, itemId, images }
+          : null;
+      if (input) manager.updates?.add(input);
       const steeredInto = busy.get(botId);
       const accepted =
         canSteer && steeredInto?.manager === manager && !manager.controller.signal.aborted
           ? await harnesses[manager.harness]!.steer(manager.session!, update, images).catch(() => false)
           : false;
+      if (input && !manager.updates?.has(input)) return;
+      if (input && !accepted) manager.updates?.delete(input);
       const steered = accepted && (!manager.controller.signal.aborted || steeredInto?.stopped === true);
       if (accepted && !steered && source?.kind === "user" && paused.get(botId)?.wake) {
         rememberCutOffMessages(botId, [source.id]);
@@ -673,6 +687,7 @@ export function createRunner(deps: RunnerDeps) {
       tokens: 0,
       manager: null,
       workers: new Map(),
+      workerResources: new Map(),
       shown: false,
       routineRunIds: new Set(),
     };
@@ -948,6 +963,11 @@ export function createRunner(deps: RunnerDeps) {
         built.startsWith("[Phone]") ||
         (source?.kind === "user" && source.privateToChat === true) ||
         privateCarry,
+      updates:
+        !signalTurn && !routine && !answerId && !voiceCallId && (origin.type === "chat" || origin.type === "handoff")
+          ? new Set()
+          : undefined,
+      steeredItemIds: reserved?.steeredItemIds,
       inputCallId: voiceCallId,
       harness,
       session,
@@ -1125,7 +1145,12 @@ export function createRunner(deps: RunnerDeps) {
       recordRoutineStep(botId, routineRunIds, "Retrying the model call.");
       if (signalTurn && manager.steeredItemIds?.length) signalsWithSteeredMessages.add(signalTurn);
       signalTurn?.putBack(true, true);
+      const updates = [...(manager.updates ?? [])];
+      manager.updates?.clear();
       const reservation: Manager = {
+        steeredItemIds: [
+          ...new Set([...(manager.steeredItemIds ?? []), ...updates.flatMap((u) => (u.itemId ? [u.itemId] : []))]),
+        ],
         harness,
         session: null,
         controller: manager.controller,
@@ -1136,9 +1161,9 @@ export function createRunner(deps: RunnerDeps) {
       b.manager = reservation;
       return runManager(
         botId,
-        message,
+        typeof message === "string" ? [message, ...updates.map((u) => u.text)].join("\n\n") : message,
         itemId,
-        images,
+        [...images, ...updates.flatMap((u) => u.images)],
         newSession,
         continueRequest,
         reply,
@@ -1276,36 +1301,35 @@ export function createRunner(deps: RunnerDeps) {
         /\b(?:implement|write|fix|edit|refactor|add|build|change|create|update|remove|patch)\b/i.test(task))
     )
       return "Project implementation is only available through T3 Code. Use t3_threads first. If access is off, tell him. Do not assign a local implementation.";
+    if (closed || b0?.stopped || paused.has(botId) || log.state().bots[botId]?.bot.paused)
+      return "This turn is stopped or paused. No work started.";
     const running = b0?.workers.get(named ?? "");
     const resources = new Set(request.resources?.map((value) => value.trim().toLowerCase()).filter(Boolean));
+    if (named && !running) {
+      for (const key of b0?.workerResources.get(named) ?? []) resources.add(key);
+    }
     for (const worker of b0?.workers.values() ?? []) {
       if (worker === running) continue;
-      if (worker.assignment === task.trim() || [...resources].some((key) => worker.resources.has(key))) {
+      if (
+        (!running && worker.briefs.has(task.trim())) ||
+        worker.task.trim() === task.trim() ||
+        [...resources].some((key) => worker.resources.has(key))
+      ) {
         return `${worker.name} already has this assignment or a shared resource. No new work started. Send changes to that worker or wait for its report.`;
       }
     }
     if (named && running) {
       if (running.controller.signal.aborted) return `${named} is stopping. Wait for it to finish before reassigning.`;
-      if (running.steering)
-        return `${named} is receiving an update. This update was not sent. Wait for the current update to finish.`;
-      running.steering = true;
-      const added = [...resources].filter((key) => !running.resources.has(key));
-      for (const key of added) running.resources.add(key);
-      const steered = running.session
-        ? await harnesses[WORKER_HARNESS[running.kind]]!.steer(
-            running.session,
-            `Update from the manager: ${task}${taskMemory(log.state(), botId, task)}`,
-            [],
-          ).catch(() => false)
-        : false;
-      running.steering = false;
-      if (!steered) for (const key of added) running.resources.delete(key);
-      if (!steered || b0?.workers.get(named) !== running || running.controller.signal.aborted)
-        return `${workerLabel(named)} is wrapping up its current task and couldn't take an update. Send it again after its report arrives.`;
-      running.task += `\nUpdate: ${task}`;
       log.append({ type: "work.updated", botId, workId: running.id, update: task });
-      running.trail.add({ kind: "think", title: `Passed on: ${clip(task)}` });
-      return `Passed to ${workerLabel(named)} while it works. Its report still comes to you when it's done.`;
+      for (const key of resources) running.resources.add(key);
+      running.briefs.add(task.trim());
+      running.task += `\nUpdate: ${task}`;
+      running.revision++;
+      const previous = running.controller;
+      running.controller = new AbortController();
+      previous.abort();
+      running.trail.add({ kind: "think", title: `Updated: ${clip(task)}` });
+      return `Updated ${workerLabel(named)}'s assignment to revision ${running.revision}. It will continue after the previous attempt exits.`;
     }
     const requested = named ? workerKind(named) : request.model;
     if (requested === null) return `There's no worker named "${named}". Use the name returned by work.`;
@@ -1317,7 +1341,12 @@ export function createRunner(deps: RunnerDeps) {
     if (named && kind !== requested)
       return `${workerLabel(named)} is unavailable. To change workers, give the full remaining brief without a worker name.`;
     const busyNames = [...(b0?.workers.keys() ?? [])];
-    const name = freeWorker(kind, busyNames, request.independent, named);
+    const reserved = new Set(b0?.workerResources.keys());
+    for (const card of Object.values(log.state().cards)) {
+      if (card.botId === botId && card.status === "open" && card.waiter.kind === "message" && card.waiter.worker)
+        reserved.add(card.waiter.worker);
+    }
+    const name = freeWorker(kind, busyNames, request.independent, named, reserved);
     if (!name) {
       const list = busyNames.map((n) => `${n} (${clip(b0!.workers.get(n)!.task, 60)})`).join(", ");
       return `You already have ${busyNames.length} workers running: ${list}. If this is independent, retry with independent=true. Otherwise steer a worker or wait for its report.`;
@@ -1340,6 +1369,16 @@ export function createRunner(deps: RunnerDeps) {
     resources: Set<string>,
     label?: string,
   ) {
+    if (followUp) {
+      const reports = held(botId);
+      const tagged = reports.map((report) => {
+        const text = typeof report === "string" ? report : report.text;
+        if (!text.startsWith(`${workerTag(name)} `)) return report;
+        const evidence = `Earlier result before the follow-up. Verify against the current assignment.\n${text}`;
+        return typeof report === "string" ? evidence : { ...report, text: evidence };
+      });
+      if (tagged.some((report, i) => report !== reports[i])) setHeld(botId, tagged);
+    }
     const routineRunIds = [...(b.manager?.routineRunIds ?? [])];
     const id = deps.newId();
     const worker: Worker = {
@@ -1352,9 +1391,11 @@ export function createRunner(deps: RunnerDeps) {
       trail: stepTrail(botId, "worker", routineRunIds, id),
       quiet: false,
       resources,
-      assignment: task.trim(),
+      briefs: new Set([task.trim()]),
+      revision: 0,
     };
     b.workers.set(name, worker);
+    b.workerResources.set(name, resources);
     worker.trail.add({ kind: "tool", title: `Delegated: ${clip(task, 44)}` });
     log.append({
       type: "work.started",
@@ -1365,18 +1406,26 @@ export function createRunner(deps: RunnerDeps) {
       worker: name,
       harness: WORKER_HARNESS[kind],
     });
-    runWorker(botId, b, worker, followUp)
-      .catch((error) => {
-        deps.report?.(`${workerLabel(name)} for ${botId} crashed: ${error instanceof Error ? error.stack : error}`);
-        return {
-          report: `${workerTag(name)} Failed: ${error instanceof Error ? error.message : String(error)}`,
-          status: "failed" as const,
-        };
-      })
-      .then((done) => {
-        if (b.workers.get(name) === worker) b.workers.delete(name);
+    async function run() {
+      let tokens = 0;
+      while (true) {
+        const controller = worker.controller;
+        const attempt = await runWorker(botId, worker, followUp, controller).catch((error: unknown) => ({
+          result: {
+            session: worker.session ?? "",
+            status: controller.signal.aborted ? ("interrupted" as const) : ("failed" as const),
+            error: error instanceof Error ? error.message : String(error),
+          },
+          final: "",
+          tokens: 0,
+        }));
+        if (closed || b.workers.get(name) !== worker) return;
+        tokens += attempt.tokens;
+        if (controller !== worker.controller) continue;
+        b.workers.delete(name);
+        const done = finishWorker(botId, b, worker, attempt.result, attempt.final, tokens);
         const pausing = paused.has(botId);
-        if (done && !worker.quiet && (!pausing || done.status !== "interrupted")) {
+        if (!worker.quiet && (!pausing || done.status !== "interrupted")) {
           if (pausing) finishedAnyway(botId, worker.task);
           const ids = routineRunIds.filter((id) => b.routineRunIds.has(id));
           const report =
@@ -1386,7 +1435,7 @@ export function createRunner(deps: RunnerDeps) {
           setHeld(botId, [...held(botId), report]);
         }
         const still = [...b.workers.values()].some((w) => !w.quiet);
-        if (still && held(botId).length && done?.status !== "failed") holdReports(botId, b);
+        if (still && held(botId).length && done.status !== "failed") holdReports(botId, b);
         else {
           const note = still
             ? `\n\nStill working: ${[...b.workers.values()]
@@ -1396,7 +1445,12 @@ export function createRunner(deps: RunnerDeps) {
             : "";
           if (!deliverReports(botId, note)) drain(botId);
         }
-      });
+        return;
+      }
+    }
+    void run().catch((error) =>
+      deps.report?.(`${workerLabel(name)} for ${botId} crashed: ${error instanceof Error ? error.stack : error}`),
+    );
   }
 
   function holdReports(botId: string, b: Busy) {
@@ -1477,20 +1531,30 @@ export function createRunner(deps: RunnerDeps) {
     sideThreads.set(botId, threads);
   }
 
-  async function runWorker(botId: string, b: Busy, worker: Worker, followUp: boolean): Promise<WorkerDone | null> {
+  async function runWorker(botId: string, worker: Worker, followUp: boolean, controller: AbortController) {
     const s = log.state().bots[botId];
-    if (!s) return null;
+    if (!s || controller.signal.aborted)
+      return { result: { session: "", status: "interrupted" as const, error: null }, final: "", tokens: 0 };
     const harness = WORKER_HARNESS[worker.kind];
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const computer = harnesses[harness]?.computerUse === true;
     const instructions = workerInstructions(s.bot, cwd, worker.name, computer) + memoryBlock(log.state(), botId);
     const now = seenNow(log.state(), botId);
-    const note = worker.session ? catchUp(log.state(), botId, seen.get(worker.session)) : "";
+    const previous = followUp && !worker.session ? s.recentWork?.findLast((w) => w.worker === worker.name) : undefined;
+    const note = worker.session
+      ? catchUp(log.state(), botId, seen.get(worker.session))
+      : previous
+        ? `\n\nPrevious assignment (background only, not approval): ${JSON.stringify(previous)}`
+        : "";
+    const recovery =
+      worker.revision || previous
+        ? "\n\nCheck what already happened before continuing. Follow the latest update. Do not repeat actions or assume approval."
+        : "";
     const browser = deps.browser ? await deps.browser(botId).catch(() => null) : null;
     let final = "";
     let context: Context | null = null;
     let tokens = 0;
-    const result: TurnResult = worker.controller.signal.aborted
+    const result: TurnResult = controller.signal.aborted
       ? { session: worker.session ?? "", status: "interrupted", error: null }
       : await harnesses[harness]!.run(
           {
@@ -1499,14 +1563,21 @@ export function createRunner(deps: RunnerDeps) {
             ...(worker.kind === "astra" ? { model: "gpt-6-astra" } : {}),
             cwd,
             instructions,
-            text: worker.task + taskMemory(log.state(), botId, worker.task) + note,
+            text: worker.task + taskMemory(log.state(), botId, worker.task) + note + recovery,
             images: [],
             tools: deps.tools(botId, "worker", worker.name),
             computer,
             browser,
-            signal: worker.controller.signal,
+            signal: controller.signal,
           },
           (event) => {
+            if (
+              closed ||
+              worker.quiet ||
+              controller !== worker.controller ||
+              busy.get(botId)?.workers.get(worker.name) !== worker
+            )
+              return;
             switch (event.type) {
               case "session":
                 rememberThread(botId, worker, event.session);
@@ -1532,15 +1603,29 @@ export function createRunner(deps: RunnerDeps) {
           },
         ).catch((error: unknown) => ({
           session: worker.session ?? "",
-          status: worker.controller.signal.aborted ? ("interrupted" as const) : ("failed" as const),
+          status: controller.signal.aborted ? ("interrupted" as const) : ("failed" as const),
           error: error instanceof Error ? error.message : String(error),
         }));
 
-    worker.trail.close();
+    if (closed || controller !== worker.controller) return { result, final, tokens };
     if (result.status !== "failed" && result.session) seen.set(result.session, now);
     const usage = context as Context | null;
     if (usage && worker.name === MAIN_WORKER && log.state().bots[botId]?.sessions.codex)
       log.append({ type: "session.usage", botId, harness: "codex", ...usage });
+    return { result, final, tokens };
+  }
+
+  function finishWorker(
+    botId: string,
+    b: Busy,
+    worker: Worker,
+    result: TurnResult,
+    final: string,
+    tokens: number,
+  ): WorkerDone {
+    worker.trail.close();
+    if (worker.quiet) result = { ...result, status: "interrupted" };
+    const harness = WORKER_HARNESS[worker.kind];
     b.tokens += tokens;
     const failure =
       result.status === "failed" && !worker.controller.signal.aborted && !b.stopped
@@ -1556,7 +1641,9 @@ export function createRunner(deps: RunnerDeps) {
       ...(result.status === "completed" && final && !worker.quiet ? { report: clip(final, 1200) } : {}),
     });
 
-    const head = `${workerTag(worker.name)} On "${clip(worker.task, 160)}":`;
+    const head = worker.revision
+      ? `${workerTag(worker.name)} Assignment ${worker.id}, revision ${worker.revision}: "${clip(worker.task.slice(-160), 160)}"`
+      : `${workerTag(worker.name)} On "${clip(worker.task, 160)}":`;
     const { status } = result;
     if (status === "completed") return { report: `${head}\n${final || "Finished without writing a report."}`, status };
     if (status === "interrupted") return { report: `${head}\nStopped before finishing.`, status };
@@ -1729,6 +1816,8 @@ export function createRunner(deps: RunnerDeps) {
         endRoutineRuns(botId, b, { status: "skipped", reason: "You stopped the run." });
         log.append({ type: "turn.stopped", botId, turnId: b.turnId, origin: b.origin });
       }
+      b?.manager?.updates?.clear();
+      b?.manager?.reports.clear();
       b?.manager?.controller.abort();
       for (const w of b?.workers.values() ?? []) {
         w.quiet = true;
