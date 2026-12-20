@@ -257,7 +257,7 @@ export function createCards(
   const showCard = defineTool({
     name: "show_card",
     description:
-      "Show Kausthubh a card you compose from blocks, to lay out results clearly or to collect several answers at once. Display blocks: text, facts, table, stats, bars, image, links. Answer blocks: choice, text_input, number_input, date_input, rating, toggle. With answer blocks he gets a phone notification and his answers arrive later as a new message; without them it just sits in the chat. For one simple pick use ask_question. Never for passwords or codes (sign_in), and never instead of request_approval.",
+      "Show Kausthubh a card you compose from blocks, to lay out results clearly or to collect several answers at once. Display blocks: text, facts, table, stats, bars, image, links, timeline (agenda or itinerary), checklist (progress), findings (claims with sources), changes (before and after). Answer blocks: choice, ranked_choice (best first, each with a short why), text_input, number_input, date_input, date_range, time_input, rating, toggle. Keep text short; let the blocks carry the detail. With answer blocks he gets a phone notification and his answers arrive later as a new message; without them it just sits in the chat. For one simple pick use ask_question. Never for passwords or codes (sign_in), and never instead of request_approval.",
     input: DynamicCard.omit({ type: true }).extend({ decision_id }),
     async run({ decision_id, ...input }, ctx) {
       const card: DynamicCard = { type: "dynamic", ...input };
