@@ -13,6 +13,7 @@ import { gatewayTools } from "./gatewayTools.ts";
 
 const P = "gmail/personal";
 const S = "gmail/school";
+const schoolDenied = `You can't use gmail/school. Check that account_tools lists it first. The manager can call request_account_access with account="gmail/school" and a short reason in why. Don't repeat a declined request.`;
 const mime = (lines: string[]) => Buffer.from(lines.join("\r\n")).toString("base64url");
 const DRAFT = mime(["To: ta@ncsu.edu", "Subject: Lab section swap", "", "Can I move to Thursday's lab?"]);
 
@@ -300,7 +301,7 @@ test("a bot given one account can't use the app's other accounts", async () => {
   expect(calls).toEqual(["gmail/school/GMAIL_FETCH_EMAILS"]);
   expect(await listFor()).toBe(
     [
-      "- gmail/personal: Gmail, kausthubh2007@gmail.com (not allowed for you; ask Kausthubh to give you access)",
+      '- gmail/personal: Gmail (access required. The manager can call request_account_access with account="gmail/personal" and a short reason in why.)',
       "- gmail/school: Gmail, kvnandim@ncsu.edu",
     ].join("\n"),
   );
@@ -544,9 +545,7 @@ test("removing the school account during a read withholds the result from the bo
     const result = await call(`${S}/GMAIL_GET_PROFILE`);
     expect(executions).toEqual(["COMPOSIO_MULTI_EXECUTE_TOOL"]);
     expect(result.isError).toBe(true);
-    expect(result.content).toEqual([
-      { type: "text", text: "You can't use gmail/school. Kausthubh can give you access on the Connections screen." },
-    ]);
+    expect(result.content).toEqual([{ type: "text", text: schoolDenied }]);
     expect(log.state().activity.map((use) => use.outcome)).toEqual(["refused"]);
   } finally {
     log.close();
@@ -569,9 +568,7 @@ test("a retry after revocation cannot retrieve an approved account result", asyn
     expect(original.content).toEqual([{ type: "text", text: "ran gmail/school/GMAIL_FETCH_EMAILS" }]);
     expect(await read()).toEqual(original);
     log.append({ type: "bot.updated", botId: "inbox", patch: { apps: ["gmail/personal"] } });
-    expect((await read()).content).toEqual([
-      { type: "text", text: "You can't use gmail/school. Kausthubh can give you access on the Connections screen." },
-    ]);
+    expect((await read()).content).toEqual([{ type: "text", text: schoolDenied }]);
     expect(calls).toEqual(["gmail/school/GMAIL_FETCH_EMAILS"]);
   } finally {
     unsubscribe();

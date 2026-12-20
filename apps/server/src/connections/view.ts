@@ -3,8 +3,9 @@ import type { AddAccountRequest, ConnectionsView, ConnectResult, NewLogin } from
 import type { z } from "zod";
 import type { Chitti } from "../app.ts";
 import { signInHost, siteOf } from "../logins/hosts.logic.ts";
+import { toolRun } from "../tools/runContext.ts";
 import { AliasAlreadyUsed, type Connection } from "./accounts.ts";
-import { appStatuses, CATALOG, connectionAccount } from "./catalog.logic.ts";
+import { appStatuses, botConnections, CATALOG, connectionAccount } from "./catalog.logic.ts";
 import { reconnectCloses, recordHealth } from "./health.ts";
 
 type ConnectionServices = Pick<Chitti, "accounts" | "kriyanAuth" | "logins" | "log" | "dispatch"> &
@@ -24,7 +25,9 @@ const SIGN_IN_MS = 10 * 60_000;
 const MISSING_ACCOUNTS = "Connections aren't set up on this Mac.";
 const cache = new WeakMap<ConnectionServices, { at: number; value: ReturnType<typeof build> }>();
 const changes = new WeakMap<ConnectionServices, Promise<unknown>>();
-const signIns = new WeakMap<ConnectionServices, PendingSignIn[]>();
+type AccountOperation = { account: string; review?: AbortController };
+const operations = new WeakMap<Chitti["log"], Set<AccountOperation>>();
+const signIns = new WeakMap<Chitti["log"], PendingSignIn[]>();
 const monitors = new WeakMap<ConnectionServices, ReturnType<typeof setTimeout>>();
 const stopped = new WeakSet<ConnectionServices>();
 const newId = () => crypto.randomUUID();
@@ -43,12 +46,44 @@ function change<T>(chitti: ConnectionServices, run: () => Promise<T>): Promise<T
   return done;
 }
 
+function trackAccount(log: Chitti["log"], operation: AccountOperation) {
+  const active = operations.get(log) ?? new Set<AccountOperation>();
+  operations.set(log, active);
+  for (const prior of active) {
+    if (prior.account !== operation.account) continue;
+    if (!operation.review) prior.review?.abort();
+    if (!prior.review) operation.review?.abort();
+  }
+  active.add(operation);
+  return () => active.delete(operation);
+}
+
+export function watchAccountEdits(
+  log: Chitti["log"],
+  app: (typeof CATALOG)[number],
+  name: string,
+  review: AbortController,
+) {
+  if (
+    signIns
+      .get(log)
+      ?.some((entry) => entry.integration === app.toolkit && (entry.name === name || entry.pendingAlias === name))
+  )
+    review.abort();
+  return trackAccount(log, { account: `${app.key}/${name}`, review });
+}
+
+function editAccount<T>(chitti: ConnectionServices, key: string, name: string, run: () => Promise<T>) {
+  const done = trackAccount(chitti.log, { account: `${key}/${name}` });
+  return change(chitti, run).finally(done);
+}
+
 function pendingSignIns(chitti: ConnectionServices): PendingSignIn[] {
-  const pending = signIns.get(chitti);
+  const pending = signIns.get(chitti.log);
   if (pending) return pending;
   const file = chitti.accountSignInsPath;
   const loaded = file && existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as PendingSignIn[]) : [];
-  signIns.set(chitti, loaded);
+  signIns.set(chitti.log, loaded);
   return loaded;
 }
 
@@ -58,7 +93,7 @@ function saveSignIns(chitti: ConnectionServices, pending: PendingSignIn[]) {
     writeFileSync(`${file}.tmp`, JSON.stringify(pending), { mode: 0o600 });
     renameSync(`${file}.tmp`, file);
   }
-  signIns.set(chitti, pending);
+  signIns.set(chitti.log, pending);
 }
 
 function belongsToSignIn(entry: Connection, attempt: PendingSignIn) {
@@ -154,15 +189,21 @@ async function build(chitti: ConnectionServices) {
 }
 
 export async function connectionsView(chitti: ConnectionServices): Promise<ConnectionsView> {
+  const caller = toolRun.getStore();
+  const owner = caller && chitti.log.state().bots[caller.botId]?.createdSeq;
   let entry = cache.get(chitti);
   if (!entry || Date.now() - entry.at >= 20_000) {
     entry = { at: Date.now(), value: build(chitti) };
     cache.set(chitti, entry);
   }
   const { connections, accountsError, logins, vault } = await entry.value;
+  const visible = visibleConnections(chitti, connections);
+  const state = chitti.log.state();
+  const bot = caller && state.bots[caller.botId];
+  const grants = bot && bot.createdSeq === owner ? bot.bot.apps : [];
   return {
     accountsError,
-    apps: appStatuses(visibleConnections(chitti, connections), chitti.log.state().accountHealth),
+    apps: appStatuses(caller ? botConnections(visible, grants) : visible, state.accountHealth),
     logins,
     vault,
     kriyan: chitti.kriyanAuth ? { connected: chitti.kriyanAuth.connected() } : null,
@@ -175,7 +216,7 @@ export async function addAccount(
 ): Promise<ConnectResult> {
   const accounts = chitti.accounts;
   if (!accounts) return { error: MISSING_ACCOUNTS };
-  return change(chitti, async () => {
+  return editAccount(chitti, request.app, request.name, async () => {
     const { app: key, name, reconnect } = request;
     const app = CATALOG.find((entry) => entry.key === key);
     if (!app) return { error: "Chitti couldn't find that app in Connections." };
@@ -239,7 +280,7 @@ export async function checkAccount(chitti: ConnectionServices, key: string, name
 export async function removeAccount(chitti: ConnectionServices, key: string, name: string) {
   const accounts = chitti.accounts;
   if (!accounts) return { error: MISSING_ACCOUNTS, status: 503 };
-  return change(chitti, async () => {
+  return editAccount(chitti, key, name, async () => {
     try {
       const app = CATALOG.find((entry) => entry.key === key);
       if (!app) return { error: "That app is no longer connected.", status: 404 };

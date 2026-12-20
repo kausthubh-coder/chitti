@@ -1,3 +1,4 @@
+import { canUse } from "@chitti/core/access.logic";
 import type { AccountHealthRecord, ConnectionAccount, ConnectionApp } from "@chitti/core/protocol";
 import type { Connection } from "./accounts.ts";
 import { mergeHealth } from "./health.logic.ts";
@@ -46,6 +47,16 @@ export const CATALOG: CatalogApp[] = [
 
 export function appKeyFor(toolkit: string): string {
   return CATALOG.find((app) => app.toolkit === toolkit)?.key ?? toolkit;
+}
+
+export const ACCOUNT_ALIAS = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+
+export function botConnections(listed: Connection[], grants: string[]): Connection[] {
+  return listed.flatMap((entry) => {
+    if (canUse(grants, appKeyFor(entry.integration), entry.name)) return [entry];
+    if (entry.name === entry.id || !ACCOUNT_ALIAS.test(entry.name)) return [];
+    return [{ ...entry, identityLabel: null }];
+  });
 }
 
 export function toolkitTool(toolkit: string, slug: string): boolean {

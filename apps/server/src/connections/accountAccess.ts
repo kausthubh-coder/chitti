@@ -1,0 +1,182 @@
+import { canUse } from "@chitti/core/access.logic";
+import { botName } from "@chitti/core/bots.logic";
+import type { BotState } from "@chitti/core/protocol";
+import { ruleFor } from "@chitti/core/rules.logic";
+import { z } from "zod";
+import { type Cards, UNANSWERED } from "../cards/cards.ts";
+import { actionDigest, bindingOf, runApproved } from "../cards/execution.ts";
+import { decide } from "../commands/commands.logic.ts";
+import type { EventLog } from "../events/eventLog.ts";
+import { defineTool } from "../tools/gateway.ts";
+import type { Accounts } from "./accounts.ts";
+import { ACCOUNT_ALIAS, CATALOG } from "./catalog.logic.ts";
+import { mergeHealth } from "./health.logic.ts";
+import { watchAccountEdits } from "./view.ts";
+
+const TOOL = "request_account_access";
+const STALE =
+  "The bot, account or rules changed. No access was granted. Check account_tools and wait for Kausthubh before requesting again.";
+const DECLINED = "Kausthubh declined access. Don't ask again unless he requests it.";
+const PRIVATE =
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|\b(?:password|passcode|otp|secret|token|bearer|authorization|api[ _-]?key|\d{6}|\d{13,19})\b|\b(?:sk-|gh[pousr]_|github_pat_|eyJ)[\w.-]{12,}/iu;
+
+export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Accounts | null, newId: () => string) {
+  const pending = new Map<string, Promise<string>>();
+
+  async function request(
+    provider: Accounts,
+    owner: BotState,
+    app: (typeof CATALOG)[number],
+    alias: string,
+    why: string,
+    requestDigest: string,
+    signal: AbortSignal,
+  ) {
+    const bot = owner.bot;
+    const botId = bot.id;
+    const account = `${app.key}/${alias}`;
+    const stale = new AbortController();
+    const stopWatching = watchAccountEdits(log, app, alias, stale);
+    const approvalSignal = AbortSignal.any([cards.approvalSignal(botId, signal), stale.signal]);
+    const closed = () => (stale.signal.aborted ? STALE : UNANSWERED);
+    const unsubscribe = log.subscribe((event) => {
+      if (
+        (event.type === "account.removed" && event.app === app.key && event.account === alias) ||
+        (event.type === "bot.updated" && event.botId === botId) ||
+        (event.type === "rule.set" && event.app === app.key)
+      )
+        stale.abort();
+    });
+    async function review() {
+      const listed = await provider.connections(app.toolkit, approvalSignal).catch(() => null);
+      if (!listed) return "Chitti couldn't check the connection. Try account_tools later.";
+      const state = log.state();
+      const current = state.bots[botId];
+      if (current?.createdSeq !== owner.createdSeq || current?.bot !== bot) return STALE;
+      const matches = listed.filter((entry) => entry.integration === app.toolkit && entry.name === alias);
+      const [entry] = matches;
+      if (!entry || entry.id === alias || !entry.id || matches.length !== 1)
+        return "Choose one existing, uniquely named account from account_tools. Never request an app or a connection ID.";
+      if (
+        entry.lastHealth.status !== "active" ||
+        mergeHealth(app.name, entry.lastHealth, state.accountHealth[account]).health !== "working"
+      )
+        return `${account} isn't working. Check account_tools. Use manage_chitti to reconnect it if sign-in is required.`;
+      const identity = entry.identityLabel;
+      if (!identity?.trim() || PRIVATE.test(identity))
+        return "Chitti couldn't verify this account's identity for review. No access was granted.";
+      const rules = `Read and search: ${ruleFor(state, app.key, "read")}. Draft and edit: ${ruleFor(state, app.key, "write")}. Delete: ${ruleFor(state, app.key, "delete")}.`;
+      return {
+        identity,
+        rules,
+        digest: actionDigest({
+          tool: TOOL,
+          bot,
+          createdSeq: current.createdSeq,
+          account,
+          id: entry.id,
+          identity,
+          rules,
+          why,
+        }),
+      };
+    }
+
+    try {
+      if (approvalSignal.aborted) return closed();
+      const before = await review();
+      if (approvalSignal.aborted) return closed();
+      if (typeof before === "string") return before;
+      const { id, answer } = await cards.askApproval(
+        botId,
+        {
+          type: "approval",
+          action: "other",
+          title: `Give ${botName(bot)} access to ${app.name}?`,
+          reviewInChat: true,
+          answerOnCard: true,
+          rows: [
+            ["Bot", botName(bot) === botId ? botId : `${botName(bot)} (${botId})`],
+            ["Account", account],
+            ["Identity", before.identity],
+            ["Why", why],
+            [
+              "Access",
+              "Only this named account, for this and future tasks until revoked. Access follows this name on reconnect.",
+            ],
+            ["Current rules", before.rules],
+            ["Separate approval", "Sending, paying and submitting still require your approval each time."],
+          ],
+          confirm: "Grant access",
+          decline: "Don't grant",
+        },
+        before.digest,
+        approvalSignal,
+        { requestDigest },
+      );
+      if (!answer || approvalSignal.aborted) return closed();
+      if (answer.type !== "approve") return DECLINED;
+      const latest = await review();
+      if (approvalSignal.aborted) return closed();
+      if (typeof latest === "string" || latest.digest !== before.digest) return STALE;
+      return await runApproved(log, botId, id, latest.digest, () => {
+        const result = log.commit(newId(), (state) => {
+          const current = state.bots[botId];
+          if (approvalSignal.aborted || current?.bot !== bot) throw new Error(STALE);
+          const apps = [...current.bot.apps, account];
+          return decide(state, { type: "bot.update", botId, patch: { apps } }, Date.now(), newId);
+        });
+        if (!result.ok) return result.error;
+        return `Access granted to ${account}. Call account_tools with app="${account}", then retry the task. Sending, paying and submitting still need separate approval.`;
+      });
+    } finally {
+      unsubscribe();
+      stopWatching();
+    }
+  }
+
+  return defineTool({
+    name: TOOL,
+    managerOnly: true,
+    description:
+      "Ask Kausthubh in chat to give this bot ongoing access to one named connected account. Wait for his decision. This never approves a send, payment or submission. Do not repeat a declined request.",
+    input: z.strictObject({
+      account: z.string().describe("Exact app/alias from account_tools, e.g. gmail/school"),
+      why: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .refine((text) => !PRIVATE.test(text), "Give a single line without credentials or codes.")
+        .describe("Why this bot needs this account for Kausthubh's task"),
+    }),
+    async run({ account, why }, { botId, signal }) {
+      if (!accounts) return "Chitti isn't connected to Composio on this Mac.";
+      const [key, alias, ...extra] = account.split("/");
+      const app = CATALOG.find((entry) => entry.key === key);
+      if (!app || !alias || !ACCOUNT_ALIAS.test(alias) || extra.length)
+        return "Choose one app/alias from account_tools, such as gmail/school.";
+      const owner = log.state().bots[botId];
+      if (!owner || owner.bot.id !== botId || signal.aborted) return UNANSWERED;
+      if (canUse(owner.bot.apps, app.key, alias))
+        return `You already have access. Call account_tools with app="${account}".`;
+      const requestDigest = actionDigest([TOOL, botId, owner.createdSeq, account]);
+      const running = pending.get(requestDigest);
+      if (running) return running;
+      const previous = Object.values(log.state().cards).findLast(
+        (item) => item.botId === botId && bindingOf(item.card)?.requestDigest === requestDigest,
+      );
+      if (previous && (!previous.closedSeq || !log.writtenSince(botId, previous.closedSeq)))
+        return previous.close?.answer?.type === "decline"
+          ? DECLINED
+          : "Access was already requested. Wait for Kausthubh to ask again.";
+      const result = request(accounts, owner, app, alias, why, requestDigest, signal);
+      pending.set(requestDigest, result);
+      try {
+        return await result;
+      } finally {
+        pending.delete(requestDigest);
+      }
+    },
+  });
+}
