@@ -21,7 +21,7 @@ import type { ChittiChrome, Target } from "./chittiChrome.ts";
 import { exactHost, hostOf, signInHost, siteOf } from "./hosts.logic.ts";
 import { type LoginFields, type LoginPage, readLoginPage, signInTarget } from "./loginPage.logic.ts";
 import type { PasskeyStore } from "./passkeys.ts";
-import { type LoginItem, loginWorld, SignInFailure, typeCredentials, type Vault } from "./vault.ts";
+import { checkLogin, type LoginItem, loginWorld, SignInFailure, typeCredentials, type Vault } from "./vault.ts";
 
 const ONCE_MS = 5 * 60_000;
 const DECLINED = "Login permission declined.";
@@ -140,6 +140,7 @@ type Pending = {
 };
 
 type LoginGrant = {
+  title?: string;
   botId: string;
   host: string;
   id: string;
@@ -333,14 +334,7 @@ export function loginTools(deps: {
     if (!selected || (choose && answer.decision !== "once")) return false;
     const id = selected.id;
     if (loginRuleFor(deps.log.state(), botId, id) === "never" || siteOff(deps.log.state(), siteOf(host))) return false;
-    const current = (await deps.vault.list(true)).find((entry) => entry.id === id);
-    if (
-      current?.category !== "LOGIN" ||
-      !current.hosts.some((h) => exactHost(h, host)) ||
-      current.title !== selected.title ||
-      current.account !== selected.account
-    )
-      throw new Error(CHANGED);
+    checkLogin(await deps.vault.list(true), host, selected);
     const actual = await actualDestination();
     signal.throwIfAborted();
     if (loginRuleFor(deps.log.state(), botId, id) === "never" || siteOff(deps.log.state(), siteOf(host))) return false;
@@ -530,8 +524,7 @@ export function loginTools(deps: {
         const kind = phase === "login" ? "login" : "code";
         const destination = page.destinations?.[kind] ?? target.url;
         const task = { botId, host, target, signal, chrome, cdp, page, destination, reason };
-        if (sameSignIn && !matching.some((i) => i.id === previous.id && i.account === previous.account))
-          throw new Error(CHANGED);
+        if (sameSignIn) checkLogin(matching, host, previous);
         if (!matching.length) return await privateCard({ ...task, type: kind });
         stage = "permission";
         const items = matching.filter((i) => loginRuleFor(deps.log.state(), botId, i.id) !== "never");
@@ -564,20 +557,31 @@ export function loginTools(deps: {
         if (!picked) return DECLINED;
         grant = sameSignIn
           ? previous
-          : { botId, host, id: picked.id, account: picked.account, at: Date.now(), targetId: target.id, next: null };
+          : {
+              botId,
+              host,
+              id: picked.id,
+              account: picked.account,
+              title: picked.title,
+              at: Date.now(),
+              targetId: target.id,
+              next: null,
+            };
         if (!sameSignIn) grants.set(key, grant);
         check();
         action = await deps.leases.holdBrowser(botId, permit.signal);
         check();
+        checkLogin(await deps.vault.list(true), host, picked);
+        check();
         stage = "fill";
         if (phase === "sms" || phase === "authenticator") {
-          if (phase === "sms" || !(await deps.vault.typeOtp(cdp, host, picked.id, page.destinations?.code))) {
+          if (phase === "sms" || !(await deps.vault.typeOtp(cdp, host, picked, page.destinations?.code))) {
             check();
             action.close();
             return await privateCard({ ...task, type: "code", grant });
           }
         } else {
-          await deps.vault.typeSaved(cdp, host, picked.id, page.destinations?.login);
+          await deps.vault.typeSaved(cdp, host, picked, page.destinations?.login);
           grant.next = page.password ? "code" : "password";
         }
         used(botId, host);
@@ -674,6 +678,11 @@ export function loginTools(deps: {
       if (revoked(task)) throw new LoginRevoked();
       permit = await deps.leases.holdBrowser(task.botId, task.signal);
       if (revoked(task)) throw new LoginRevoked();
+      if (task.grant) {
+        checkLogin(await deps.vault.list(true), task.host, task.grant);
+        if (revoked(task)) throw new LoginRevoked();
+        permit.check();
+      }
       const target = (await task.chrome.pages()).find(
         (t) => t.id === task.target.id && exactHost(hostOf(t.url) ?? "", task.host),
       );

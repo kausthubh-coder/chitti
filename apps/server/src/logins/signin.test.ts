@@ -102,8 +102,9 @@ function setup(logins: FakeLogin[] = [], perBot = false) {
   const op = fakeOp(logins);
   let onGet: (() => void) | undefined;
   let onList: (() => void) | undefined;
+  const leases = createLeases(log);
   const service = loginTools({
-    leases: createLeases(log),
+    leases,
     chromeFor: async (botId: string) => (!perBot || botId === "inbox" ? chrome : elsewhere),
     vault: onePassword("agent", async (...args) => {
       const result = await op.command(...args);
@@ -132,6 +133,7 @@ function setup(logins: FakeLogin[] = [], perBot = false) {
   return {
     log,
     service,
+    leases,
     run,
     card,
     waitCard,
@@ -714,6 +716,54 @@ test("a bot cannot pick an account by ID, see a Never login or use a revoked cho
   expect(await waiting).toBe("Login permission declined.");
   expect(f.reveals()).toBe(0);
 });
+
+test.each([PASSWORD_PAGE, TOTP_PAGE])(
+  "a selected account cannot change while the browser is busy on $text",
+  async (page) => {
+    const f = setup([SAVED, { ...SECOND }]);
+    f.setPage(page);
+    const waiting = f.run();
+    const card = await f.waitCard();
+    const choice = f.service.choices(card.id)![1]!.ref;
+    const busy = await f.leases.holdBrowser("school", f.abort.signal);
+    const queued = Promise.withResolvers<void>();
+    const hold = f.leases.holdBrowser.bind(f.leases);
+    f.leases.holdBrowser = (botId, signal) => {
+      const result = hold(botId, signal);
+      queued.resolve();
+      return result;
+    };
+    try {
+      expect(f.answer("school", card.id, { type: "login-permission", decision: "once", choice }).ok).toBe(true);
+      await queued.promise;
+      f.op.logins[1]!.username = "replacement";
+    } finally {
+      busy.close();
+    }
+    expect(await waiting).toBe("The details changed after approval.");
+    expect(f.typed).toEqual([]);
+    expect(f.reveals()).toBe(0);
+    expect(f.log.state().activity).toEqual([]);
+  },
+);
+
+test.each([PASSWORD_PAGE, TOTP_PAGE])(
+  "an account edit during the vault read cancels the fill on $text",
+  async (page) => {
+    const f = setup([SAVED, { ...SECOND }]);
+    f.setPage(page);
+    const waiting = f.run();
+    const card = await f.waitCard();
+    const choice = f.service.choices(card.id)![1]!.ref;
+    f.duringGet(() => {
+      f.op.logins[1]!.username = "replacement";
+    });
+    expect(f.answer("school", card.id, { type: "login-permission", decision: "once", choice }).ok).toBe(true);
+    expect(await waiting).toBe("The details changed after approval.");
+    expect(f.typed).toEqual([]);
+    expect(f.log.state().activity).toEqual([]);
+  },
+);
 
 test("a vault account change during approval cancels the selected sign-in", async () => {
   const f = setup([SAVED, { ...SECOND }]);

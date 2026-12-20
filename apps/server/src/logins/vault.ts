@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import type { NewLogin } from "@chitti/core/protocol";
+import { CHANGED } from "../cards/execution.ts";
 import type { Cdp } from "./cdp.ts";
 import { exactHost, hostOf } from "./hosts.logic.ts";
 import { signInTarget } from "./loginPage.logic.ts";
@@ -16,6 +17,25 @@ export type LoginItem = {
 };
 export type LoginEntry = Pick<NewLogin, "username" | "password" | "authenticator">;
 type Typed = { username: string; password: string } | { code: string };
+
+function loginAccount(value?: string) {
+  return value && /[\p{L}\p{N}]/u.test(value) ? value : null;
+}
+
+export function checkLogin(
+  items: LoginItem[],
+  host: string,
+  selected: Pick<LoginItem, "id" | "account"> & { title?: string },
+) {
+  const current = items.find((entry) => entry.id === selected.id);
+  if (
+    current?.category !== "LOGIN" ||
+    !current.hosts.some((h) => exactHost(h, host)) ||
+    (selected.title !== undefined && current.title !== selected.title) ||
+    current.account !== selected.account
+  )
+    throw new Error(CHANGED);
+}
 
 export class SignInFailure extends Error {
   constructor(readonly reason: "vault" | "password" | "field" | "form" | "button") {
@@ -34,8 +54,8 @@ export class SignInFailure extends Error {
 
 export interface Vault {
   list(fresh?: boolean): Promise<LoginItem[]>;
-  typeSaved(cdp: Cdp, host: string, id: string, destination?: string | null): Promise<void>;
-  typeOtp(cdp: Cdp, host: string, id: string, destination?: string | null): Promise<boolean>;
+  typeSaved(cdp: Cdp, host: string, selected: LoginItem, destination?: string | null): Promise<void>;
+  typeOtp(cdp: Cdp, host: string, selected: LoginItem, destination?: string | null): Promise<boolean>;
   save(host: string, entry: LoginEntry, check?: () => void): Promise<{ id: string; created: boolean }>;
 }
 
@@ -44,6 +64,7 @@ export type OpCommand = (binary: string, args: string[], token?: string, input?:
 export function runCommand(binary: string, args: string[], token?: string, input?: string, timeoutMs = 20_000) {
   return new Promise<string>((resolve, reject) => {
     const p = spawn(binary, args, {
+      windowsHide: true,
       env: { ...process.env, ...(token ? { OP_SERVICE_ACCOUNT_TOKEN: token, OP_CACHE: "false" } : {}) },
       stdio: ["pipe", "pipe", "ignore"],
     });
@@ -117,7 +138,7 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
       return {
         id: i.id,
         title: i.title,
-        account: /[\p{L}\p{N}]/u.test(i.additional_information ?? "") ? i.additional_information! : null,
+        account: loginAccount(i.additional_information),
         category: i.category,
         host: hosts[0] ?? null,
         hosts,
@@ -160,17 +181,24 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
 
   return {
     list,
-    async typeSaved(cdp, host, id, destination) {
-      const item = JSON.parse(await op(["item", "get", id, "--vault", vault, "--format", "json", "--reveal"])) as {
+    async typeSaved(cdp, host, selected, destination) {
+      const item = JSON.parse(
+        await op(["item", "get", selected.id, "--vault", vault, "--format", "json", "--reveal", "--cache=false"]),
+      ) as {
         fields?: { purpose?: string; value?: string }[];
       };
       const username = item.fields?.find((f) => f.purpose === "USERNAME")?.value ?? "";
+      if (loginAccount(username) !== selected.account) throw new Error(CHANGED);
+      checkLogin(await list(true), host, selected);
       const password = item.fields?.find((f) => f.purpose === "PASSWORD")?.value;
       if (!password) throw new SignInFailure("password");
       await typeCredentials(cdp, host, { username, password }, destination);
     },
-    async typeOtp(cdp, host, id, destination) {
-      const code = (await op(["item", "get", id, "--vault", vault, "--otp"]).catch(() => "")).trim();
+    async typeOtp(cdp, host, selected, destination) {
+      const code = (
+        await op(["item", "get", selected.id, "--vault", vault, "--otp", "--cache=false"]).catch(() => "")
+      ).trim();
+      checkLogin(await list(true), host, selected);
       if (!/^\d{6,8}$/.test(code)) return false;
       await typeCredentials(cdp, host, { code }, destination);
       return true;
