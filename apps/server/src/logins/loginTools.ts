@@ -19,9 +19,9 @@ import { defineTool } from "../tools/gateway.ts";
 import type { Cdp } from "./cdp.ts";
 import type { ChittiChrome, Target } from "./chittiChrome.ts";
 import { exactHost, hostOf, signInHost, siteOf } from "./hosts.logic.ts";
-import { type LoginFields, type LoginPage, readLoginPage, signInDestination, signInField } from "./loginPage.logic.ts";
+import { type LoginFields, type LoginPage, readLoginPage, signInTarget } from "./loginPage.logic.ts";
 import type { PasskeyStore } from "./passkeys.ts";
-import { type LoginItem, SignInFailure, typeCredentials, type Vault } from "./vault.ts";
+import { type LoginItem, loginWorld, SignInFailure, typeCredentials, type Vault } from "./vault.ts";
 
 const ONCE_MS = 5 * 60_000;
 const DECLINED = "Login permission declined.";
@@ -52,38 +52,37 @@ function previousRefusal(log: EventLog, botId: string, host: string) {
   return declined ? DECLINED : STILL_UNANSWERED;
 }
 
-export async function inspectLogin(cdp: Cdp, host: string, signal?: AbortSignal): Promise<LoginPage> {
+export async function inspectLogin(cdp: Cdp, host: string, signal?: AbortSignal, address?: string): Promise<LoginPage> {
   for (let attempt = 0; attempt < 30; attempt++) {
     signal?.throwIfAborted();
     try {
+      const { contextId, documentId } = await loginWorld(cdp, signal);
       const { result } = await cdp.send<{
-        result: { value?: { fields: LoginFields; text: string; destinations?: LoginPage["destinations"] } };
+        result: {
+          value?: { address: string; fields: LoginFields; text: string; destinations?: LoginPage["destinations"] };
+        };
       }>(
         "Runtime.evaluate",
         {
+          contextId,
           expression: `(() => {
-      if (document.readyState === 'loading' || location.hostname !== ${JSON.stringify(host)}) return null;
-      const visible = (e) => e.getClientRects().length && !e.disabled && !e.readOnly;
-      const inputs = [...document.querySelectorAll('input')].filter(visible);
-      const named = (e) => e.autocomplete==='username' || /user|loginfmt|j_username/i.test(e.name + ' ' + e.id);
-      return {
-        fields: {
-          password: inputs.some(e => e.type === 'password'),
-          username: inputs.some(e => e.type === 'email' || named(e)),
-          code: inputs.some(e => e.autocomplete === 'one-time-code' || /otp|verification.?code|passcode|sms.?code/i.test(e.name + ' ' + e.id)),
-        },
-        text: (document.body?.innerText ?? '').slice(0, 4000),
-        destinations: {
-          login: (${signInDestination.toString()})((${signInField.toString()})("login")),
-          code: (${signInDestination.toString()})((${signInField.toString()})("code")),
-        },
-      };
-    })()`,
+            if (document.readyState === 'loading' || location.hostname !== ${JSON.stringify(host)}) return null;
+            const target = ${signInTarget.toString()};
+            const login = target("login", ${JSON.stringify(documentId)});
+            const code = target("code", ${JSON.stringify(documentId)});
+            return {
+              address: location.href,
+              fields: { password: !!login?.password, username: !!login?.username, code: !!code },
+              text: (document.body?.innerText ?? '').slice(0, 4000),
+              destinations: { login: login?.destination ?? null, code: code?.destination ?? null },
+            };
+          })()`,
           returnByValue: true,
         },
         undefined,
         signal,
       );
+      if (address && result.value && result.value.address !== address) throw new Error(CHANGED);
       if (result.value)
         return {
           ...readLoginPage(result.value.fields, result.value.text),
@@ -93,7 +92,10 @@ export async function inspectLogin(cdp: Cdp, host: string, signal?: AbortSignal)
       if (
         error instanceof LoginRevoked ||
         error instanceof ScreenUnavailable ||
-        (error instanceof Error && /^Chrome (?:closed|timed out)/.test(error.message))
+        (error instanceof Error &&
+          (error.message === CHANGED ||
+            error.message === EXPIRED ||
+            /^Chrome (?:closed|timed out)/.test(error.message)))
       )
         throw error;
     }
@@ -399,6 +401,14 @@ export function loginTools(deps: {
     description:
       "Sign in on the sign-in page open in your Chitti Chrome. Pass the page's exact host (e.g. 'account.cengage.com'). Chitti types the saved 1Password login for exactly that host if you're allowed to use it, or asks Kausthubh through a private card; you never see passwords or codes. If multiple logins match, he chooses privately. Call it again on each next page: the password page of a two-step sign-in, an authenticator or SMS code page, a Duo push, Google prompt or Microsoft number match (that shows an 'Approve on your phone' card that clears itself). OAuth buttons, captchas and security keys: use need_you. Click through the other pages yourself; never ask for a password or code in chat.",
     input: z.object({
+      tabId: z
+        .string()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe(
+          "Use the exact tabId from browser_computer tabs when several tabs share a host. Keep private URLs out of tool arguments.",
+        ),
       site: z.string().max(2048).describe("The sign-in page's exact host or address, e.g. 'account.cengage.com'"),
       reason: z
         .string()
@@ -410,7 +420,7 @@ export function loginTools(deps: {
       item: z.string().optional().describe("Leave unset. Kausthubh chooses between matching logins privately."),
       step: z.enum(["login", "authenticator", "sms", "phone"]).optional(),
     }),
-    async run({ site, reason, item, step }, { botId, signal }) {
+    async run({ site, reason, item, step, tabId }, { botId, signal }) {
       const host = signInHost(site);
       if (!host) return "failed: pass the sign-in page's full host, like account.cengage.com";
       if (siteOff(deps.log.state(), siteOf(host)))
@@ -429,12 +439,16 @@ export function loginTools(deps: {
       try {
         action = await deps.leases.holdBrowser(botId, permit.signal);
         chrome = await deps.chromeFor(botId);
-        const matches = (await chrome.pages()).filter((t) => exactHost(hostOf(t.url) ?? "", host));
-        const address = URL.parse(site);
-        const exact = matches.filter((t) => t.url === address?.href);
-        if (matches.length > 1 && exact.length !== 1)
-          return "failed: Several tabs match this host. Pass the exact sign-in page address if it has no private parameters, or use Take over. No login was entered.";
-        target = exact[0] ?? matches[0] ?? (await chrome.open(address?.href ?? `https://${host}`, permit.check));
+        const text = site.trim();
+        const address =
+          text.toLowerCase() === host ? null : new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+        const pages = (await chrome.pages()).filter((t) => exactHost(hostOf(t.url) ?? "", host));
+        const matches = pages.filter((t) => (!tabId || t.id === tabId) && (!address || t.url === address.href));
+        if (matches.length > 1)
+          return "failed: Several tabs match this host. Pass the exact tabId from browser_computer tabs. Keep private addresses out of chat.";
+        if (!matches.length && (tabId || pages.length))
+          return "failed: The requested sign-in tab or address is no longer open. Check the exact host and tab before continuing.";
+        target = matches[0] ?? (await chrome.open(address?.href ?? `https://${host}`, permit.check));
         if (deps.browserHealth) {
           const health = await deps.browserHealth(botId, chrome, permit, target.id);
           if (health.status !== "ready") return health.reason!;
@@ -447,9 +461,17 @@ export function loginTools(deps: {
         stage = "page";
         cdp = await chrome.connect(target, permit.signal, check);
         await deps.passkeys.attach(cdp, host);
-        const page = await inspectLogin(cdp, host, permit.signal);
+        const page = await inspectLogin(cdp, host, permit.signal, address?.href);
         action.close();
-        const phase = step ?? (page.code ? (page.sms ? "sms" : "authenticator") : page.phone ? "phone" : "login");
+        const phase = page.code
+          ? page.sms || step === "sms"
+            ? "sms"
+            : "authenticator"
+          : page.phone
+            ? "phone"
+            : "login";
+        if (step && phase !== step && !(phase === "sms" && step === "authenticator"))
+          return "failed: The page does not show that sign-in step. Check the current page before continuing.";
         if (phase === "phone") return await approveOnPhone(chrome, target, host, page, reason, botId, signal);
         if (phase === "login" ? !page.login : !page.code) {
           const answer = await deps.cards.ask(

@@ -72,6 +72,8 @@ function setup(logins: FakeLogin[] = [], perBot = false) {
   const cdp = {
     close() {},
     async send(method: string, params: { returnByValue?: boolean; arguments?: { value: unknown }[] }) {
+      if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main", loaderId: "document" } } };
+      if (method === "Page.createIsolatedWorld") return { executionContextId: 1 };
       if (method === "Runtime.evaluate")
         return params.returnByValue ? { result: { value: page } } : { result: { objectId: "field" } };
       if (method === "Runtime.callFunctionOn") {
@@ -114,8 +116,10 @@ function setup(logins: FakeLogin[] = [], perBot = false) {
     cards,
     answer,
   });
-  const run = (botId = "school", input: { site?: string; item?: string; reason?: string } = {}) =>
-    service.tools[0]!.run({ site: "account.cengage.com", ...input }, { botId, signal: abort.signal });
+  const run = (
+    botId = "school",
+    input: { site?: string; tabId?: string; item?: string; reason?: string; step?: string } = {},
+  ) => service.tools[0]!.run({ site: "account.cengage.com", ...input }, { botId, signal: abort.signal });
   const card = (botId = "school") =>
     log.state().bots[botId]!.items.findLast((i): i is ChatItemOf<"card"> => i.kind === "card" && !i.answer);
   const waitCard = async (botId = "school") => {
@@ -768,4 +772,32 @@ test("a newly added second login requires a private choice even when the cached 
   expect(await waiting).toBe("Login permission declined.");
   expect(card.card).toMatchObject({ type: "login-permission", choices: [expect.any(String), expect.any(String)] });
   expect(f.typed).toHaveLength(1);
+});
+
+test.each([
+  { site: "https://account.cengage.com/another" },
+  { site: "account.cengage.com/another" },
+  { site: "account.cengage.com", tabId: "closed-tab" },
+  { site: "https://account.cengage.com/another", tabId: "tab" },
+])("an explicit sign-in target cannot fall back to another page on the same host ($site)", async (input) => {
+  const f = setup([SAVED]);
+  f.allow("school", "allow");
+  f.duringGet(() => f.setPage(SMS_PAGE));
+  const result = await f.run("school", input);
+  expect(result).toStartWith("failed:");
+  expect(f.op.calls).toEqual([]);
+  expect(f.typed).toHaveLength(0);
+});
+
+test("a step hint cannot send a saved authenticator code into an SMS challenge", async () => {
+  const f = setup([SAVED]);
+  f.allow("school", "allow");
+  f.setPage(SMS_PAGE);
+  const waiting = f.run("school", { step: "authenticator" });
+  const card = await f.waitCard();
+  if (card) f.answer("school", card.id, { type: "dismissed" });
+  await waiting;
+  expect(card?.card.type).toBe("login-code");
+  expect(f.op.calls.some((c) => c.includes("--otp"))).toBe(false);
+  expect(f.typed).toHaveLength(0);
 });
