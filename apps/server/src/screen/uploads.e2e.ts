@@ -127,7 +127,7 @@ try {
     .map((x: { id: string }) => x.id);
   assert.notEqual(resume, wrong);
   const chrome = await app.browsers.chromeFor(botId);
-  const browser = await chromium.connectOverCDP(chrome.endpoint);
+  const browser = await chromium.connectOverCDP(chrome.endpoint, { noDefaults: true });
   const page = browser.contexts()[0]!.pages()[0]!;
   let body = composer;
   let release = (_ok: boolean) => {};
@@ -166,6 +166,86 @@ try {
     body = html;
     await page.goto(`${origin}/edit`);
   };
+  const reviewSave = () =>
+    tool("request_approval", {
+      action: "submit",
+      title: "Save contact info?",
+      confirm: "Save",
+      details: [
+        { label: "Website", value: "https://portfolio.example.test/" },
+        { label: "Website type", value: "Portfolio" },
+      ],
+      screen_action: { kind: "tab", origin, control: "Save" },
+    });
+  const contact = `<dialog><form>
+    <input name="website" value="https://portfolio.example.test/">
+    <select><option selected>Portfolio</option></select>
+    <input type=email name="contact" value="owner@example.test">
+    <button type=button onclick="document.querySelector('output').textContent+='saved'">Save</button>
+    </form><output></output></dialog><script>document.querySelector('dialog').showModal()</script>`;
+  await open(contact);
+  const answerText = await reviewSave();
+  assert.doesNotMatch(answerText, /owner@example/);
+  const original = Object.values(app.log.state().cards).at(-1)!;
+  assert.equal(original.card.type, "approval");
+  assert.equal(original.card.reviewInChat, true);
+  assert.ok(original.card.rows.some(([label, value]) => label === "Email" && value === "owner@example.test"));
+  await reviewSave();
+  assert.equal(Object.values(app.log.state().cards).at(-1)!.id, original.id);
+  await assert.rejects(act(original.id), /needs your approval/);
+  for (const via of ["notification", "call"] as const) {
+    const result = app.dispatch(crypto.randomUUID(), {
+      type: "card.answer",
+      itemId: original.id,
+      botId,
+      via,
+      answer: { type: "approve" },
+    });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error, "Open the chat to review and approve this change.");
+  }
+  answer(original.id);
+  assert.ok((await reviewSave()).includes(original.id));
+  assert.equal(Object.values(app.log.state().cards).at(-1)!.id, original.id);
+  await page.locator("input[type=email]").fill("other@example.test");
+  await assert.rejects(act(original.id), /changed/);
+  assert.equal(await page.locator("output").textContent(), "");
+  await reviewSave();
+  const fresh = Object.values(app.log.state().cards).at(-1)!;
+  assert.notEqual(fresh.id, original.id);
+  answer(fresh.id);
+  const otherTab = await page.context().newPage();
+  await otherTab.bringToFront();
+  assert.equal(await page.evaluate(() => document.visibilityState), "hidden");
+  assert.match(await act(fresh.id), /Clicked/);
+  assert.equal(await page.locator("output").textContent(), "saved");
+  await assert.rejects(act(fresh.id), /already used/);
+  await otherTab.close();
+  await open(contact.replace("type=email", 'type=text autocomplete="email"'));
+  await reviewSave();
+  const textInput = Object.values(app.log.state().cards).at(-1)!;
+  assert.equal(textInput.card.type, "approval");
+  assert.equal(textInput.card.reviewInChat, true);
+  answer(textInput.id);
+  send({ type: "chat.send", botId, text: "Review this again." });
+  await reviewSave();
+  const newRequest = Object.values(app.log.state().cards).at(-1)!;
+  assert.notEqual(newRequest.id, textInput.id);
+  answer(newRequest.id, "decline");
+  await assert.rejects(act(newRequest.id), /needs your approval/);
+  await open(contact.replace(">Portfolio<", ">Other<"));
+  await assert.rejects(reviewSave(), /field 2 .*selected option text/);
+  assert.ok(reports.some((line) => line.includes("outcome=unshown-select-2")));
+  assert.doesNotMatch(reports.join(" "), /owner@example|other@example|portfolio.example/);
+  await open(contact.replace("type=email", "autocomplete=one-time-code"));
+  await assert.rejects(reviewSave(), /password or one-time code/);
+  await open(contact.replace("type=email", 'type=email autocomplete="section-login one-time-code"'));
+  await assert.rejects(reviewSave(), /password or one-time code/);
+  await open(contact.replace("type=email", "type=text").replace("owner@example.test", "other value"));
+  await assert.rejects(reviewSave(), /visible field differs/);
+  console.log(
+    "ok: contact email stayed on the card, exact retries reused one decision, a changed email blocked Save and the reviewed tab returned to the front",
+  );
   await open(composer);
   await assert.rejects(ask("Video", resume), /does not accept/);
   const denied = await ask("Video", clip);
