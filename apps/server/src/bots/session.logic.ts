@@ -2,7 +2,7 @@ import { nameOf } from "@chitti/core/bots.logic";
 import type { AppState, SessionState } from "@chitti/core/protocol";
 import { callsSince } from "../calls/calls.logic.ts";
 import { memoryBlock, memoryNote } from "../memory/memory.logic.ts";
-import { instructionsNote, PRIMARY_ROLE } from "./instructions.logic.ts";
+import { instructionsNote, PRIMARY_ROLE, screenInstructions } from "./instructions.logic.ts";
 
 export const IDLE_COMPACT_MS = 55 * 60_000;
 
@@ -23,19 +23,24 @@ export type Seen = {
   at: number;
   sources: string;
   instructions: string;
+  job: string;
+  screen: string;
   name: string;
   primary: boolean;
   access: string;
 };
 
 export function seenNow(state: AppState, botId: string, now = Date.now()): Seen {
+  const bot = state.bots[botId]?.bot;
   return {
     seq: state.seq,
     sources: JSON.stringify(
       (state.bots[botId]?.bot.memoryFrom ?? []).toSorted().map((id) => [id, state.bots[id]?.createdSeq]),
     ),
     at: now,
-    instructions: state.bots[botId]?.bot.instructions ?? "",
+    instructions: bot?.instructions ?? "",
+    job: bot?.about.trim() ?? "",
+    screen: bot ? screenInstructions(bot).join(" ") : "",
     name: nameOf(state, botId),
     primary: state.bots[botId]?.bot.primary === true,
     access: JSON.stringify({
@@ -56,7 +61,7 @@ export function catchUp(
   now = Date.now(),
   role: "manager" | "worker" = "manager",
 ): string {
-  const { instructions, name, sources, primary, access } = seenNow(state, botId, now);
+  const { instructions, name, sources, primary, access, job, screen } = seenNow(state, botId, now);
   const accessChanged = before !== undefined && before.sources !== sources;
   const changed = before !== undefined && before.instructions !== instructions;
   const renamed = before !== undefined && before.name !== name;
@@ -67,6 +72,14 @@ export function catchUp(
       : memoryNote(state, botId, before?.seq ?? 0, before?.at ?? now, now)) +
     (before && before.access !== access
       ? "\n\nAvailable connections or bot permissions changed. Check your tools and current grants again. A previous grant cannot authorize this action."
+      : "") +
+    (before && before.screen !== screen
+      ? `\n\nScreen settings changed. Check which tools are available and keep all approval requirements. ${screen}`.trimEnd()
+      : "") +
+    (before && before.job !== job
+      ? job
+        ? `\n\nYour job changed. Replace the previous description with this one.\n${job}`
+        : "\n\nYour job description was cleared. Disregard the previous description."
       : "") +
     (role === "manager" && before && before.primary !== primary
       ? "\n\n" +

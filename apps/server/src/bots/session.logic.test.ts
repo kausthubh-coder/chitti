@@ -3,6 +3,47 @@ import { type ChittiEvent, type EventBody, TEAM } from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
 import { catchUp, lostSession, seenNow, sessionReason } from "./session.logic.ts";
 
+test("a resumed manager and worker hear the new job, changed tools and a later removal once", () => {
+  const before = applyEvent(emptyState(), {
+    type: "bot.created",
+    seq: 1,
+    at: 1,
+    bot: {
+      id: "school",
+      color: "teal",
+      blob: 2,
+      about: "Track my CS homework.",
+      task: "",
+      apps: [],
+      skills: [],
+      createdAt: 1,
+    },
+  });
+  const changed = applyEvent(before, {
+    type: "bot.updated",
+    seq: 2,
+    at: 2,
+    botId: "school",
+    patch: { about: "Track internship applications.", screenAccess: { browser: true, mac: false, downloads: "deny" } },
+  });
+  const cleared = applyEvent(changed, {
+    type: "bot.updated",
+    seq: 3,
+    at: 3,
+    botId: "school",
+    patch: { about: "" },
+  });
+  for (const role of ["manager", "worker"] as const) {
+    const note = catchUp(changed, "school", seenNow(before, "school", 1), 2, role);
+    expect(note).toContain("Track internship applications.");
+    expect(note).not.toContain("CS homework");
+    expect(note).toContain("Mac apps are off");
+    expect(note).toContain("Do not download");
+    expect(catchUp(changed, "school", seenNow(changed, "school", 2), 3, role)).toBe("");
+    expect(catchUp(cleared, "school", seenNow(changed, "school", 2), 3, role)).toContain("job description was cleared");
+  }
+});
+
 test("a new session is 'first' only when the bot never had one on that harness", () => {
   expect(sessionReason(undefined)).toBe("first");
   expect(sessionReason({ session: "s", startedAt: 0, lastTurnAt: 0, usedTokens: 0, windowTokens: null })).toBe("lost");

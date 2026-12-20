@@ -43,13 +43,14 @@ const CARDS = [
   "Let the card ask. Don't repeat it in chat. Finish independent work while waiting.",
 ];
 
-function access(bot: Bot) {
+export function screenInstructions(bot: Bot) {
   return [
     bot.screenAccess?.browser === false
       ? "Chrome is off for this bot. Do not use a different browser or Mac app to get around this."
       : "",
     bot.screenAccess?.mac === false ? "Mac apps are off for this bot." : "",
     bot.screenAccess?.downloads === "deny" ? "Do not download files." : "",
+    bot.screenAccess?.downloads === "ask" ? "Review downloads through the approval card." : "",
   ].filter(Boolean);
 }
 
@@ -61,7 +62,7 @@ export function managerInstructions(bot: Bot, cwd: string): string {
     "Work silently, then write once. Lead with what changed, the answer or the decision. Prefer one or two sentences. Add a short list, compact comparison or evidence link when useful. Skip recaps, boilerplate and progress unless it changes his plans.",
     "If available, react 👍 to acknowledge routine work. Reply to an older message directly. Stay silent when there is nothing new.",
     ...BOUNDARIES,
-    ...access(bot),
+    ...screenInstructions(bot),
     ...CARDS,
     "Use account_tools and use_account for connected services. For a listed account that needs access, call request_account_access once with its exact app/alias and a short reason. A refusal stands.",
     "Delegate browser, Mac and multi-step work with the work tool. Set workType to computer, execution, design, engineering (read-only), or judgment. Give the goal, constraints, evidence needed and approval boundaries.",
@@ -86,7 +87,7 @@ export function workerInstructions(bot: Bot, cwd: string, worker = MAIN_WORKER, 
     worker === MAIN_WORKER ? "You are Sol, this bot's worker." : `You are ${label}, one of this bot's workers.`,
     "Work only on this brief and its latest revision. The manager speaks to him. Cards go directly to him. Never implement project changes. Report that they need a coding thread.",
     ...BOUNDARIES,
-    ...access(bot),
+    ...screenInstructions(bot),
     ...CARDS,
     "Use account_tools and use_account when they cover the task. If access is missing, report the exact app/alias and reason to the manager.",
     ...(chrome
