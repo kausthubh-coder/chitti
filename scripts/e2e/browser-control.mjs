@@ -23,6 +23,13 @@ try {
   ).json();
   await site.goto(`${base}/api/bots/school/page/${saved.path}`);
   await site.evaluate(() => scrollTo(0, 1000));
+  await page.addInitScript(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (message) {
+      if (this.url.includes("/browser/") && JSON.parse(message).type === "frame.received") window.browserSocket = this;
+      return send.call(this, message);
+    };
+  });
   const sockets = [];
   let first;
   page.on("websocket", (ws) => {
@@ -93,7 +100,7 @@ try {
         const ctx = document.createElement("canvas").getContext("2d");
         ctx.drawImage(img, 0, 0);
         const pixel = ctx.getImageData(10, 10, 1, 1).data;
-        return pixel[index] > 240 && pixel[1] < 20 && pixel[2 - index] < 20;
+        return pixel[index] > 240 && pixel[(index + 1) % 3] < 20 && pixel[(index + 2) % 3] < 20;
       },
       channel,
       { timeout: 2000 },
@@ -109,6 +116,43 @@ try {
   });
   await waitForColor(0);
   console.log("ok the viewer shows the last color after a burst of changes on a page that stops painting");
+  await site.evaluate(() => {
+    document.body.style.cssText = "height:5000px;background:linear-gradient(blue 0 400px,lime 400px 1800px,red 1800px)";
+    document.body.onclick = () => (document.title = "Reconnected");
+  });
+  await waitForColor(2);
+  await page.getByRole("button", { name: "Fit", exact: true }).click();
+  await page.getByRole("button", { name: "Take over", exact: true }).click();
+  await page.locator(".viewer.driving").waitFor();
+  const monitor = await viewer.newPage();
+  await monitor.goto(`${base}/screen/school`);
+  await monitor.locator(".vpage img").waitFor({ timeout: 4000 });
+  assert.equal(await monitor.locator(".viewer.driving").count(), 0, "monitor stole control");
+  const stage = page.locator(".vstage");
+  await stage.hover();
+  const scroll = async (count) => {
+    for (let i = 0; i < count; i++) await page.mouse.wheel(0, 60);
+  };
+  await scroll(15);
+  await waitForColor(1);
+  await scroll(20);
+  await site.waitForFunction(() => scrollY === 2100, null, { timeout: 4000 });
+  await waitForColor(0);
+  assert.equal(sockets.length, 1);
+  await page.evaluate(() => {
+    window.browserSocket.close();
+    window.browserSocket = null;
+  });
+  await page.waitForFunction(() => window.browserSocket?.readyState === WebSocket.OPEN);
+  await waitForColor(0);
+  await page.locator(".vpage").click();
+  await site.waitForFunction(() => document.title === "Reconnected", null, { timeout: 4000 });
+  assert.equal(sockets.length, 2);
+  assert.ok(sockets[0].isClosed());
+  await page.getByRole("button", { name: /Give back/ }).click();
+  await page.getByRole("button", { name: "Take over", exact: true }).waitFor();
+  await monitor.close();
+  console.log("ok sustained wheel input, intermediate and final pixels, a second monitor and one reconnect");
 } finally {
   await site.close();
   await viewer.close();

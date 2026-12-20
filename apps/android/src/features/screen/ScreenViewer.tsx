@@ -78,7 +78,7 @@ export function ScreenViewer({
 }) {
   return (
     <ThemeChoiceContext.Provider value={DARK}>
-      <Viewer s={s} view={view} composerTop={composerTop} />
+      <Viewer key={s.bot.id} s={s} view={view} composerTop={composerTop} />
     </ThemeChoiceContext.Provider>
   );
 }
@@ -93,14 +93,15 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const name = botName(bot);
   const resource = browserResource(bot.id);
   const lease = state.leases[resource];
-  const isDriving = lease?.holder === HUMAN;
+  const takeover = state.takeOvers[resource];
+  const isDriving = lease?.holder === HUMAN && !!takeover && view.control?.takeoverSeq === takeover.seq;
   const since = isDriving ? state.takeOvers[resource]?.since : undefined;
   const held = useClock(since);
   const focused = useIsFocused();
   const systemPip = useScreenPip();
   const inPip = systemPip?.active ?? false;
   const latestJpeg = useRef<string | null>(null);
-  const stream = useBrowserStream(bot.id, 1440, true, isDriving ? lease.epoch : undefined, {
+  const stream = useBrowserStream(bot.id, 1440, true, isDriving ? view.control : undefined, {
     visible: systemPip?.visible,
     onFrame: (jpeg) => {
       latestJpeg.current = jpeg;
@@ -129,13 +130,13 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const [note, setNote] = useState<string | null>(null);
   const wasDriving = useRef(isDriving);
   useEffect(() => {
-    if (wasDriving.current && !isDriving) {
+    if (wasDriving.current && !isDriving && lease?.holder !== HUMAN) {
       setNote(`${name} has it again`);
       feel.success();
     }
     if (!wasDriving.current && isDriving) setNote(null);
     wasDriving.current = isDriving;
-  }, [isDriving, name]);
+  }, [isDriving, name, lease?.holder]);
   useEffect(() => {
     if (!note) return;
     const t = setTimeout(() => setNote(null), 4000);
@@ -718,7 +719,7 @@ function Stage({
 
   return (
     <>
-      <GestureDetector gesture={gestures}>
+      <GestureDetector key={frame?.viewId} gesture={gestures}>
         <View
           collapsable={false}
           onLayout={(e) => setBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
@@ -741,8 +742,12 @@ function Stage({
                 ]}
               >
                 <Image
+                  key={frame.viewId ?? frame.targetId}
                   source={{ uri: frame.src }}
-                  onLoad={() => afterPaint(frame.drawn)}
+                  onError={frame.failed}
+                  onLoad={(e) => {
+                    if (e.nativeEvent.source.uri === frame.src) afterPaint(frame.drawn);
+                  }}
                   style={{ width: "100%", height: "100%" }}
                   resizeMode={full ? "cover" : "contain"}
                   fadeDuration={0}

@@ -560,8 +560,9 @@ export function createChitti(options: AppOptions) {
 
   const browserStreams = createBrowserStreams({
     browsers,
-    leases: () => log.state().leases,
-    giveBack: (botId, heldMs) => dispatch(randomUUID(), { type: "screen.give", botId, heldMs, cancel: true }),
+    log,
+    giveBack: (botId, heldMs, epoch, takeoverSeq) =>
+      dispatch(randomUUID(), { type: "screen.give", botId, heldMs, epoch, takeoverSeq, cancel: true }),
   });
 
   log.subscribe((event) => {
@@ -940,6 +941,7 @@ export function createChitti(options: AppOptions) {
       screenTools.close();
       await browserUse?.close();
       siteSessions.close();
+      browserStreams.close();
       await browsers.close({ restarting });
       for (const harness of Object.values(options.harnesses)) await harness?.close();
       stopPasskeyWatch?.();

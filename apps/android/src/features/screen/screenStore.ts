@@ -1,9 +1,17 @@
+import type { BrowserHold } from "@chitti/core/browserViewer.logic";
 import { browserResource, HUMAN } from "@chitti/core/protocol";
+import { randomUUID } from "expo-crypto";
 import { useSyncExternalStore } from "react";
 import { feel } from "../../lib/haptics";
 import { getClient } from "../../lib/store";
 
-export type ScreenView = { botId: string; itemId: string | null; full: boolean; error: string | null } | null;
+export type ScreenView = {
+  control?: BrowserHold;
+  botId: string;
+  itemId: string | null;
+  full: boolean;
+  error: string | null;
+} | null;
 
 let view: ScreenView = null;
 const listeners = new Set<() => void>();
@@ -11,6 +19,10 @@ const set = (next: ScreenView) => {
   view = next;
   for (const listener of listeners) listener();
 };
+
+export function controlLost(claimId: string) {
+  if (view?.control?.claimId === claimId) set({ ...view, control: undefined });
+}
 
 export function useScreenView() {
   return useSyncExternalStore(
@@ -32,20 +44,30 @@ export const screens = {
   },
   async take(botId: string, itemId: string | null = null) {
     screens.watch(botId, itemId);
-    if (driving(botId)) return;
-    feel.commit();
-    const receipt = await getClient().send({ type: "screen.take", botId, itemId, screen: "tab" });
-    if (!receipt.ok && view?.botId === botId) set({ ...view, error: receipt.error });
+    if (!driving(botId)) {
+      feel.commit();
+      const receipt = await getClient().send({ type: "screen.take", botId, itemId, screen: "tab" });
+      if (!receipt.ok) {
+        if (view?.botId === botId) set({ ...view, error: receipt.error });
+        return;
+      }
+    }
+    const takeover = getClient().getSnapshot().state.takeOvers[browserResource(botId)];
+    if (view?.botId === botId && takeover)
+      set({ ...view, control: { takeoverSeq: takeover.seq, epoch: takeover.epoch, claimId: randomUUID() } });
   },
   async give(cancel = false, botId = view?.botId) {
     const current = view;
     if (!botId || !driving(botId)) return;
     const state = getClient().getSnapshot().state;
-    const since = state.takeOvers[browserResource(botId)]?.since ?? Date.now();
+    const resource = browserResource(botId);
+    if (cancel && current?.control?.takeoverSeq !== state.takeOvers[resource]?.seq) return;
+    const since = state.takeOvers[resource]?.since ?? Date.now();
     feel.commit();
     const receipt = await getClient().send({
       type: "screen.give",
-      takeoverSeq: state.takeOvers[browserResource(botId)]?.seq,
+      epoch: state.leases[resource]?.epoch,
+      takeoverSeq: state.takeOvers[resource]?.seq,
       botId,
       heldMs: Math.max(0, Date.now() - since),
       cancel,

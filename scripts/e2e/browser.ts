@@ -204,10 +204,33 @@ try {
   console.log(`ok two independent Chromes: school ${school.endpoint}, research ${research.endpoint}`);
   const ws = new WebSocket(`ws://127.0.0.1:${server.port}/browser/school?width=390`);
   sockets.push(ws);
-  let frame: Extract<BrowserMessage, { type: "frame" }> | null = null;
+  type Frame = Extract<BrowserMessage, { type: "frame" }>;
+  const displayed = new Map<WebSocket, Frame>();
+  const hold = async (socket: WebSocket) => {
+    const previous = displayed.get(socket)?.viewId;
+    const takeover = app.log.state().takeOvers["browser:school"]!;
+    const claim = { type: "hold", claimId: crypto.randomUUID(), epoch: takeover.epoch, takeoverSeq: takeover.seq };
+    socket.send(JSON.stringify(claim));
+    await until(
+      () => !!displayed.get(socket)?.viewId && displayed.get(socket)?.viewId !== previous,
+      "new picture with control",
+    );
+    return claim;
+  };
+  const input = (socket: WebSocket, event: object) => {
+    const { targetId, viewId } = displayed.get(socket)!;
+    assert.ok(viewId);
+    const message = JSON.stringify({ targetId, viewId, ...event });
+    socket.send(message);
+    return message;
+  };
+  let frame: Frame | null = null;
   ws.onmessage = (event) => {
     const message = JSON.parse(String(event.data)) as BrowserMessage;
-    if (message.type === "frame") frame = message;
+    if (message.type === "frame") {
+      frame = message;
+      displayed.set(ws, message);
+    }
   };
   await until(() => Boolean(frame), "first live frame");
   const read = async <T>(expression: string): Promise<T> =>
@@ -255,11 +278,11 @@ try {
   assert.equal(app.log.state().leases["browser:school"]?.holder, "you");
   assert.equal(app.log.state().leases.desktop, undefined);
   assert(app.leases.acquire("apps", "research").ok);
-  ws.send(JSON.stringify({ type: "hold", epoch: app.log.state().leases["browser:school"]!.epoch }));
-  ws.send(JSON.stringify({ type: "click", targetId: researchTarget.id, ...point }));
+  const firstClaim = await hold(ws);
+  input(ws, { type: "click", targetId: researchTarget.id, ...point });
   await Bun.sleep(250);
   assert.equal(await read("document.querySelector('#hit').textContent"), "Continue");
-  ws.send(JSON.stringify({ type: "click", targetId: schoolTarget.id, ...point }));
+  const firstClick = input(ws, { type: "click", targetId: schoolTarget.id, ...point });
   await until(
     async () => (await read("document.querySelector('#hit').textContent")) === "Clicked",
     "stream click landed",
@@ -267,19 +290,30 @@ try {
   const inputPoint = await read<{ x: number; y: number }>(
     `(()=>{const r=document.querySelector('#notes').getBoundingClientRect();return{x:(r.x+r.width/2)/innerWidth,y:(r.y+r.height/2)/innerHeight}})()`,
   );
-  ws.send(JSON.stringify({ type: "click", ...inputPoint }));
-  ws.send(JSON.stringify({ type: "text", text: "hello from Chitti" }));
+  input(ws, { type: "click", ...inputPoint });
+  input(ws, { type: "text", text: "hello from Chitti" });
   await until(
     async () => (await read("document.querySelector('#notes').value")) === "hello from Chitti",
     "stream typing landed",
   );
-  ws.send(JSON.stringify({ type: "key", key: "Enter" }));
+  input(ws, { type: "key", key: "Enter" });
   await until(async () => (await read("document.querySelector('#form').dataset.sent")) === "yes", "Enter submitted");
-  ws.send(JSON.stringify({ type: "scroll", x: 0.5, y: 0.5, deltaX: 0, deltaY: 400 }));
+  input(ws, { type: "scroll", x: 0.5, y: 0.5, deltaX: 0, deltaY: 400 });
   await until(async () => (await read<number>("scrollY")) > 0, "stream scroll landed");
+  const beforeNavigation = displayed.get(ws)?.viewId;
   await schoolPage.send("Page.navigate", { url: `${fixtureUrl}/next` });
   await until(async () => (await read<string>("location.pathname")) === "/next", "next page");
-  ws.send(JSON.stringify({ type: "back" }));
+  await until(
+    () =>
+      !!displayed.get(ws)?.viewId &&
+      displayed.get(ws)?.viewId !== beforeNavigation &&
+      displayed.get(ws)!.url.endsWith("/next"),
+    "control follows same-tab navigation",
+  );
+  ws.send(firstClick);
+  await Bun.sleep(100);
+  assert.equal(await read("document.querySelector('#hit').textContent"), "Continue");
+  input(ws, { type: "back" });
   await until(async () => (await read<string>("location.pathname")) === "/", "back navigation");
   command({ type: "screen.give", botId: "school", heldMs: 1000, cancel: false });
   console.log(
@@ -294,8 +328,19 @@ try {
   await until(async () => !(await idle.running()), "idle browser closed");
   console.log("ok a viewer keeps Chrome open; idle sweep closes it after the viewer leaves");
   command({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  ws.send(JSON.stringify({ type: "hold", epoch: app.log.state().leases["browser:school"]!.epoch }));
-  await Bun.sleep(100);
+  await schoolPage.send("Runtime.evaluate", {
+    expression: "document.querySelector('#hit').textContent='Continue';scrollTo(0,0)",
+  });
+  ws.send(JSON.stringify(firstClaim));
+  ws.send(firstClick);
+  await Bun.sleep(150);
+  assert.equal(await read("document.querySelector('#hit').textContent"), "Continue");
+  const nextClaim = await hold(ws);
+  ws.send(firstClick);
+  await Bun.sleep(150);
+  assert.equal(await read("document.querySelector('#hit').textContent"), "Continue");
+  assert.notEqual(firstClaim.takeoverSeq, nextClaim.takeoverSeq);
+  console.log("ok old input stayed inert through navigation and a later takeover on the same tab");
   ws.close();
   await Bun.sleep(10_200);
   assert.equal(app.log.state().leases["browser:school"], undefined);
@@ -324,16 +369,20 @@ try {
   sockets.push(driver);
   const framesAt: number[] = [];
   driver.onmessage = (event) => {
-    if (JSON.parse(String(event.data)).type === "frame") framesAt.push(Date.now());
+    const message = JSON.parse(String(event.data)) as BrowserMessage;
+    if (message.type === "frame") {
+      displayed.set(driver, message);
+      framesAt.push(Date.now());
+    }
   };
   await until(() => framesAt.length > 0, "driver's first frame of the static page");
-  driver.send(JSON.stringify({ type: "hold", epoch: app.log.state().leases["browser:school"]!.epoch }));
+  await hold(driver);
   await Bun.sleep(1500);
   const staticPoint = await read<{ x: number; y: number }>(
     `(()=>{const r=document.querySelector('#hit').getBoundingClientRect();return{x:(r.x+r.width/2)/innerWidth,y:(r.y+r.height/2)/innerHeight}})()`,
   );
   const clickedAt = Date.now();
-  driver.send(JSON.stringify({ type: "click", ...staticPoint }));
+  input(driver, { type: "click", ...staticPoint });
   await until(async () => (await read("document.querySelector('#hit').textContent")) === "Clicked", "static click");
   await Bun.sleep(800);
   assert(

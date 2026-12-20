@@ -32,6 +32,7 @@ export function useBox(ref: React.RefObject<HTMLElement | null>) {
 
 export function useViewerZoom({
   stageRef,
+  gestureKey,
   page,
   box,
   zoom,
@@ -42,6 +43,7 @@ export function useViewerZoom({
   onHover,
   onScroll,
 }: {
+  gestureKey?: string;
   stageRef: React.RefObject<HTMLDivElement | null>;
   page: Size;
   box: Size;
@@ -57,6 +59,7 @@ export function useViewerZoom({
   const shownZoom = full ? zoom : FIT;
   const pointers = useRef(new Map<number, Point>());
   const gesture = useRef<{
+    viewId?: string;
     moved: boolean;
     start: Point;
     anchor: Point | null;
@@ -66,6 +69,13 @@ export function useViewerZoom({
   const lastTap = useRef(0);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
+
+  useLayoutEffect(() => {
+    if (gesture.current?.viewId === gestureKey) return;
+    pointers.current.clear();
+    gesture.current = null;
+    lastTap.current = 0;
+  }, [gestureKey]);
 
   useEffect(() => {
     if (!full) {
@@ -117,6 +127,7 @@ export function useViewerZoom({
     pointers.current.set(e.pointerId, at);
     if (pointers.current.size === 1)
       gesture.current = {
+        viewId: gestureKey,
         moved: false,
         start: at,
         last: at,

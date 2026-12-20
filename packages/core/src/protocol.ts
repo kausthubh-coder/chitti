@@ -1812,6 +1812,7 @@ export const Command = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("screen.give"),
     takeoverSeq: z.number().int().positive().optional(),
+    epoch: z.number().int().positive().optional(),
     outcome: BrowserOutcome.optional(),
     heldMs: z.number().int().min(0),
     cancel: z.boolean().default(false),
@@ -2191,7 +2192,12 @@ export const BrowserInput = z
   .discriminatedUnion("type", [
     z.object({ type: z.literal("hover"), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),
     z.object({ type: z.literal("selectAll") }),
-    z.object({ type: z.literal("hold"), epoch: z.number().int().min(1) }),
+    z.object({
+      type: z.literal("hold"),
+      claimId: z.uuid().optional(),
+      epoch: z.number().int().positive(),
+      takeoverSeq: z.number().int().positive().optional(),
+    }),
     z.object({ type: z.literal("click"), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),
     z.object({
       type: z.literal("scroll"),
@@ -2208,7 +2214,13 @@ export const BrowserInput = z
     z.object({ type: z.literal("back") }),
     z.object({ type: z.literal("tab"), targetId: z.string().max(100) }),
   ])
-  .and(z.object({ timingId: z.number().int().positive().optional(), targetId: z.string().min(1).max(100).optional() }));
+  .and(
+    z.object({
+      timingId: z.number().int().positive().optional(),
+      viewId: z.uuid().optional(),
+      targetId: z.string().min(1).max(100).optional(),
+    }),
+  );
 export type BrowserInput = z.infer<typeof BrowserInput>;
 
 export const BrowserClientMessage = z.union([BrowserInput, z.object({ type: z.literal("frame.received") })]);
@@ -2217,6 +2229,7 @@ export const BrowserMessage = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("frame"),
     acknowledge: z.literal(true).optional(),
+    viewId: z.uuid().optional(),
     data: z.string(),
     width: z.number(),
     height: z.number(),
@@ -2229,6 +2242,7 @@ export const BrowserMessage = z.discriminatedUnion("type", [
     tabs: z.array(z.object({ id: z.string(), url: z.string(), title: z.string() })),
   }),
   z.object({ type: z.literal("status"), message: z.string() }),
+  z.object({ type: z.literal("control.lost"), claimId: z.uuid() }),
   z.object({ type: z.literal("input.applied"), timingId: z.number().int().positive() }),
 ]);
 export type BrowserMessage = z.infer<typeof BrowserMessage>;
