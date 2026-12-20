@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import type { AppState, ChittiEvent, EventBody } from "@chitti/core/protocol";
-import { applyEvent, emptyState } from "@chitti/core/state.logic";
+import { applyEvent, emptyState, ITEMS_KEPT } from "@chitti/core/state.logic";
+import { noteBatch } from "../memory/notes.logic.ts";
 import {
   CONTEXT_CHARS,
+  callNote,
   callsSince,
   contextItems,
   heard,
@@ -137,6 +139,83 @@ test("an assistant session reaches the voice once as chat messages and Opus as a
     "[Voice] Kausthubh talked to you through his phone's voice assistant at 2026-10-26 07:33 for 3 s.",
   );
   expect(note).toContain("Kausthubh: What's seven times eight?\nYou: Fifty-six.");
+});
+
+test("a private assistant conversation stays out of automatic memory extraction", () => {
+  const ids = { botId: "school", callId: "v1" };
+  const state = play([
+    school,
+    { type: "call.started", ...ids, from: "you", reason: null, assistant: true },
+    { type: "call.answered", ...ids },
+    { type: "call.said", ...ids, role: "you", text: "My school meeting moved to Fridays." },
+    { type: "call.said", ...ids, role: "bot", text: "I see Friday on the calendar." },
+    { type: "call.ended", ...ids, status: "ended" },
+    {
+      type: "item.added",
+      item: { kind: "user", botId: "school", id: "text", at: 1_793_000_008_000, text: "I prefer short emails." },
+    },
+  ]);
+  const notes = noteBatch(state, "school", 1_793_000_009_000);
+  expect(notes.pages.flat().map((line) => line.id)).toEqual(["text"]);
+  expect(callsSince(state, "school", 0)).toContain("My school meeting moved to Fridays.");
+});
+
+test("a long conversation keeps its latest answer when chat traffic rolls past the start of the session", () => {
+  const ids = { botId: "school", callId: "v1" };
+  const state = play([
+    school,
+    { type: "call.started", ...ids, from: "you", reason: null },
+    { type: "call.answered", ...ids },
+    { type: "call.said", ...ids, role: "you", text: "Review the lab timetable. ".repeat(300) },
+    ...Array.from(
+      { length: ITEMS_KEPT },
+      (_, i): EventBody => ({
+        type: "item.added",
+        item: { kind: "note", botId: "school", id: `n${i}`, at: i, text: "Update" },
+      }),
+    ),
+    { type: "call.said", ...ids, role: "bot", text: "The lab moved to Thursday." },
+    { type: "call.ended", ...ids, status: "failed" },
+  ]);
+  const call = state.bots.school!.items.find((i) => i.kind === "call");
+  expect(call?.lines).toHaveLength(2);
+  expect(callNote(call!)).toEndWith("You: The lab moved to Thursday.");
+  expect(contextItems(state, "school").at(-1)?.text).toEndWith("You: The lab moved to Thursday.");
+  expect(state.bots.school!.items).toHaveLength(ITEMS_KEPT);
+});
+
+test("an assistant can still record its first words after a full window of chat updates", () => {
+  const ids = { botId: "school", callId: "v1" };
+  const state = play([
+    school,
+    { type: "call.started", ...ids, from: "you", reason: null, assistant: true },
+    { type: "call.answered", ...ids },
+    ...Array.from(
+      { length: ITEMS_KEPT },
+      (_, i): EventBody => ({
+        type: "item.added",
+        item: { kind: "note", botId: "school", id: `n${i}`, at: i, text: "Update" },
+      }),
+    ),
+    { type: "call.said", ...ids, role: "you", text: "Which rooms are free?" },
+    { type: "call.ended", ...ids, status: "ended" },
+  ]);
+  expect(callsSince(state, "school", 0)).toContain("Which rooms are free?");
+  expect(state.bots.school!.items).toHaveLength(ITEMS_KEPT);
+});
+
+test("a stray assistant greeting and a typed-only session leave no spoken history on replay", () => {
+  const ids = { botId: "school", callId: "v1" };
+  const state = play([
+    school,
+    { type: "call.started", ...ids, from: "you", reason: null, assistant: true },
+    { type: "call.answered", ...ids },
+    { type: "call.said", ...ids, role: "bot", text: "Hello!" },
+    { type: "call.said", ...ids, role: "you", text: "(typed) Check the timetable.", typed: true },
+    { type: "call.ended", ...ids, status: "ended" },
+  ]);
+  expect(state.bots.school!.items).toEqual([]);
+  expect(callsSince(state, "school", 0)).toBe("");
 });
 
 test("only explicit assignments get a special brief, leaving ordinary questions intact", () => {

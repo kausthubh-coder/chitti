@@ -61,6 +61,22 @@ export const emptyState = (): AppState => ({
 export const ACTIVITY_KEPT = 500;
 
 export const ITEMS_KEPT = 300;
+const RECENT_CALLS = 12;
+
+function keepItems(items: ChatItem[]) {
+  let excess = items.length - ITEMS_KEPT;
+  if (excess <= 0) return items;
+  const calls = new Set(
+    items
+      .filter((i) => i.kind === "call" && (i.status === "ringing" || i.lines.length || i.done.length))
+      .slice(-RECENT_CALLS),
+  );
+  return items.filter((item) => {
+    if (!excess || calls.has(item)) return true;
+    excess--;
+    return false;
+  });
+}
 
 export function applyEvent(state: AppState, event: ChittiEvent): AppState {
   if (event.seq <= state.seq) return state;
@@ -648,7 +664,7 @@ function withNote(state: AppState, event: ChittiEvent, botId: string, text: stri
     text,
     ...(handoff ? { handoff } : {}),
   };
-  return { ...state, bots: { ...state.bots, [botId]: { ...s, items: [...s.items, note].slice(-ITEMS_KEPT) } } };
+  return { ...state, bots: { ...state.bots, [botId]: { ...s, items: keepItems([...s.items, note]) } } };
 }
 
 function finishHandoffNote(
@@ -789,7 +805,7 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         };
       }
       if (routine && item.kind === "bot") item = { ...item, routine: routine.title };
-      const items = [...s.items.filter((i) => i.id !== item.id), item].slice(-ITEMS_KEPT);
+      const items = keepItems([...s.items.filter((i) => i.id !== item.id), item]);
       if (!routine) return { ...s, items };
       const { routineRan: _ran, ...rest } = s;
       return { ...rest, items };
@@ -913,15 +929,15 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       };
       return {
         ...s,
-        items: [...s.items, item].slice(-ITEMS_KEPT),
+        items: keepItems([...s.items, item]),
         call: { id: event.callId, status: "ringing", at: event.at },
       };
     }
-    case "call.answered":
-      return {
-        ...mapCall(s, event.callId, (c) => ({ ...c, status: "live", answeredAt: event.at })),
-        call: s.call?.id === event.callId ? { ...s.call, status: "live" } : s.call,
-      };
+    case "call.answered": {
+      const answered = mapCall(s, event.callId, (c) => ({ ...c, status: "live", answeredAt: event.at }));
+      const opening = answered.items.find((i): i is ChatItemOf<"call"> => i.kind === "call" && i.id === event.callId);
+      return { ...answered, call: s.call?.id === event.callId ? { ...s.call, status: "live", opening } : s.call };
+    }
     case "call.said": {
       const line = {
         role: event.role,
@@ -930,12 +946,9 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         ...(event.typed ? { typed: true as const } : {}),
       };
       const said = mapCall(s, event.callId, (c) => ({ ...c, lines: [...c.lines, line] }));
-      const call = s.items.find((i) => i.id === event.callId);
+      const call = said.items.find((i) => i.id === event.callId);
       if (call?.kind !== "call" || !call.assistant || event.typed) return said;
-      const items = [...said.items, spokenItem(call, call.lines.length, line)];
-      const kept = items.slice(-ITEMS_KEPT);
-      const record = said.items.find((i) => i.id === call.id);
-      return { ...said, items: record && !kept.includes(record) ? [record, ...kept.slice(1)] : kept };
+      return { ...said, items: keepItems([...said.items, spokenItem(call, call.lines.length - 1, line)]) };
     }
     case "call.did":
       return mapCall(s, event.callId, (c) => ({ ...c, done: [...c.done, event.text] }));
@@ -946,13 +959,12 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         endedAt: event.at,
         endedSeq: event.seq,
       }));
-      return {
-        ...ended,
-        items: ended.items.filter(
-          (i) => i.id !== event.callId || i.kind !== "call" || !i.assistant || i.lines.length > 0 || i.done.length > 0,
-        ),
-        call: s.call?.id === event.callId ? null : s.call,
-      };
+      const record = ended.items.find((i) => i.id === event.callId);
+      if (record?.kind === "call" && record.assistant && !record.lines.some((l) => !l.typed && l.role === "you")) {
+        const ids = new Set(record.lines.map((line, index) => spokenItem(record, index, line).id));
+        ended.items = ended.items.filter((i) => i !== record && !ids.has(i.id));
+      }
+      return { ...ended, call: s.call?.id === event.callId ? null : s.call };
     }
     case "work.started":
       return {
@@ -1010,6 +1022,9 @@ function mapItem(s: BotState, id: string, f: (i: ChatItem) => ChatItem): BotStat
 }
 
 function mapCall(s: BotState, id: string, f: (c: ChatItemOf<"call">) => ChatItemOf<"call">): BotState {
+  const opening = s.call?.opening;
+  if (opening?.id === id && !s.items.some((i) => i.id === id))
+    return { ...s, items: keepItems([...s.items, f(opening)]) };
   return mapItem(s, id, (i) => (i.kind === "call" ? f(i) : i));
 }
 

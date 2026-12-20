@@ -47,9 +47,18 @@ export const ScreenAccess = z.strictObject({
 export type ScreenAccess = z.infer<typeof ScreenAccess>;
 export const DEFAULT_SCREEN_ACCESS: ScreenAccess = { browser: true, mac: true, downloads: "allow" };
 
+export const CALL_VOICES = ["cove", "juniper", "maple", "spruce", "ember", "vale", "breeze", "arbor", "sol"] as const;
+export const VoiceSettings = z.object({
+  voice: z.enum(["auto", ...CALL_VOICES]),
+  persona: z.string().trim().max(800),
+});
+export type VoiceSettings = z.infer<typeof VoiceSettings>;
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { voice: "auto", persona: "" };
+
 export const Bot = z.object({
   models: ModelSettings.optional(),
   screenAccess: ScreenAccess.optional(),
+  voiceSettings: VoiceSettings.optional(),
   id: BotId,
   name: BotName.optional(),
   primary: z.boolean().optional(),
@@ -1716,6 +1725,7 @@ export const Command = z.discriminatedUnion("type", [
     patch: Bot.pick({
       models: true,
       screenAccess: true,
+      voiceSettings: true,
       name: true,
       about: true,
       instructions: true,
@@ -2101,6 +2111,7 @@ export type BotState = {
     id: string;
     status: "ringing" | "live";
     at: number;
+    opening?: ChatItemOf<"call">;
     results?: {
       turnId?: string;
       id: string;

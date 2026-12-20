@@ -38,6 +38,7 @@ function chatSince(state: AppState, botId: string): ChatLine[] {
     (item): item is ChatLine =>
       (item.kind === "user" || item.kind === "bot") &&
       item.at > since &&
+      !item.spoken &&
       !item.privateToChat &&
       !excludeFromMemory(item.text),
   );
@@ -81,7 +82,7 @@ export function noteBatch(state: AppState, botId: string, now: number) {
       }
       chat.push(item);
       remaining -= cost;
-    } else if (chat.length && item.harness && !item.spoken) {
+    } else if (chat.length && item.harness) {
       const cost = chatLine(item).length + 1;
       if (cost <= replies) {
         chat.push(item);

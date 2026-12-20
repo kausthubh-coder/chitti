@@ -29,6 +29,7 @@ import {
   reviewSharedSkill,
 } from "./bots/folders.ts";
 import { createRunner, originKey } from "./bots/runner.ts";
+import { scrubSpeech, withoutScreen } from "./calls/calls.logic.ts";
 import { createCalls } from "./calls/calls.ts";
 import { callTools } from "./calls/callTools.ts";
 import type { Voice } from "./calls/voice.ts";
@@ -185,7 +186,16 @@ export function createChitti(options: AppOptions) {
       log.append({ type: "reports.changed", botId: s.bot.id, reports: keptReports });
     for (const w of s.works ?? [])
       log.append({ type: "work.ended", botId: s.bot.id, workId: w.id, status: "interrupted" });
-    if (s.call) log.append({ type: "call.ended", botId: s.bot.id, callId: s.call.id, status: "ended" });
+    if (s.call) {
+      const call = s.items.find((i) => i.id === s.call?.id);
+      const incoming = call?.kind === "call" && call.from === "bot";
+      log.append({
+        type: "call.ended",
+        botId: s.bot.id,
+        callId: s.call.id,
+        status: s.call.status === "live" ? "ended" : incoming ? "missed" : "failed",
+      });
+    }
     if (s.paused) log.append({ type: "bot.resumed", botId: s.bot.id });
   }
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
@@ -387,15 +397,6 @@ export function createChitti(options: AppOptions) {
     ringMs: options.callRingMs,
     wrapUpMs: options.callWrapUpMs,
   });
-  for (const s of Object.values(log.state().bots))
-    if (s.call)
-      log.append({
-        type: "call.ended",
-        botId: s.bot.id,
-        callId: s.call.id,
-        status: "failed",
-        error: "Chitti restarted",
-      });
   const phone = createPhone({
     log,
     newId,
@@ -660,10 +661,24 @@ export function createChitti(options: AppOptions) {
       const prior = log.receipt(commandId);
       if (prior) return prior.ok ? { commandId, ok: true } : { commandId, ok: false, error: prior.error ?? "rejected" };
     }
+    if (command.type === "chat.send") {
+      const text = withoutScreen(command.text);
+      if (text !== command.text || calls.liveWith(command.botId)) {
+        if (scrubSpeech(text) !== text) {
+          calls.interruptDecision(command.botId);
+          return { commandId, ok: false, error: "Use the private sign-in form for passwords and codes." };
+        }
+        command = { ...command, text };
+      }
+    }
     const stopsMeeting = command.type === "chat.send" && meetings.stopsFromChat(command.botId, command.text);
     if (command.type === "chat.send") runner.postSaidSoFar(command.botId);
     const result = log.commit(commandId, (state) => {
       const now = Date.now();
+      if (command.type === "bot.update" && command.patch.voiceSettings) {
+        const { persona } = command.patch.voiceSettings;
+        if (scrubSpeech(persona) !== persona) throw new Rejected("Keep passwords and codes out of the voice style.");
+      }
       if (command.type === "fact.import") {
         const { events, summary } = planLegacyImport(state, command.facts, newId);
         return [...events, { type: "memory.import.recorded", summary }];
