@@ -697,6 +697,8 @@ export function createChitti(options: AppOptions) {
           throw new Rejected("The skill files changed. Review the current list and try again.");
       }
       const events = decide(state, command, now, newId, commandId);
+      if (command.type === "bot.create")
+        return [...events, { type: "memory.noted", botId: command.id, through: now - 1 }];
       if (
         command.type === "work.stop" &&
         events.length &&
