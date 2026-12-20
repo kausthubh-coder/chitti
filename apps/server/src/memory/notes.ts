@@ -1,37 +1,12 @@
+import { type EventBody, TEAM } from "@chitti/core/protocol";
 import { decide } from "../commands/commands.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
-import { chatSince, NOTE_IDLE_MS, type Note, notesDue, notesPrompt, parseNotes } from "./notes.logic.ts";
+import { factsFor, isDuplicate } from "./memory.logic.ts";
+import { chatSince, NOTE_IDLE_MS, notesDue, notesPrompt, parseNotes } from "./notes.logic.ts";
 import type { Ask } from "./tidy.ts";
 
 export function createNoteTaker(log: EventLog, ask: Ask, newId: () => string) {
   const retryAt = new Map<string, number>();
-  const save = (note: Note, now: number) => {
-    const source = note.said ? "you said it in chat" : "learned from chat";
-    if (note.replaces) {
-      log.append(
-        ...decide(
-          log.state(),
-          { type: "fact.update", factId: note.replaces, patch: { text: note.text, source, until: note.until } },
-          now,
-          newId,
-        ),
-      );
-      return;
-    }
-    log.append({
-      type: "fact.added",
-      fact: {
-        id: newId(),
-        scope: note.scope,
-        text: note.text,
-        source,
-        at: now,
-        pinned: false,
-        ...(note.until == null ? {} : { until: note.until }),
-      },
-    });
-  };
-
   return async function takeNotes(now = Date.now()) {
     const { start, due } = notesDue(log.state(), now);
     for (const { botId, through } of start) log.append({ type: "memory.noted", botId, through });
@@ -39,18 +14,48 @@ export function createNoteTaker(log: EventLog, ask: Ask, newId: () => string) {
     let failures = 0;
     for (const botId of due) {
       if ((retryAt.get(botId) ?? 0) > now) continue;
-      const chat = chatSince(log.state(), botId);
-      const until = chat.at(-1)?.at ?? now;
+      const before = log.state();
+      const bot = before.bots[botId];
+      const chat = chatSince(before, botId);
+      const last = chat.at(-1);
+      if (!bot || bot.turn || !last || now - last.at < NOTE_IDLE_MS) continue;
+      const known = factsFor(before, botId, now).filter((f) => f.scope === TEAM || f.scope === botId);
       try {
-        const notes = parseNotes(await ask(notesPrompt(log.state(), botId, chat, now)), log.state(), botId, chat);
-        for (const note of notes) {
-          try {
-            save(note, now);
-            saved++;
-          } catch {}
+        const answer = await ask(notesPrompt(known, botId, chat, now));
+        const state = log.state();
+        const current = state.bots[botId];
+        if (
+          !current ||
+          current.createdSeq !== bot.createdSeq ||
+          current.turn ||
+          state.notedAt[botId] !== before.notedAt[botId] ||
+          current.items.at(-1)?.id !== bot.items.at(-1)?.id
+        )
+          continue;
+        const events: EventBody[] = [];
+        for (const note of parseNotes(answer, before, botId, chat, known)) {
+          if (note.replaces && (state.memoryChanges[note.replaces]?.seq ?? 0) > before.seq) continue;
+          if (state.facts !== before.facts && isDuplicate(state, note.scope, note.text, note.replaces ?? undefined))
+            continue;
+          const source = note.said ? "you said it in chat" : "learned from chat";
+          const command = note.replaces
+            ? {
+                type: "fact.update" as const,
+                factId: note.replaces,
+                patch: { text: note.text, source, until: note.until },
+              }
+            : {
+                type: "fact.add" as const,
+                scope: note.scope,
+                text: note.text,
+                source,
+                ...(note.until == null ? {} : { until: note.until }),
+              };
+          events.push(...decide(state, command, now, newId));
         }
+        log.append(...events, { type: "memory.noted", botId, through: last.at });
+        saved += events.length;
         retryAt.delete(botId);
-        log.append({ type: "memory.noted", botId, through: until });
       } catch {
         failures++;
         retryAt.set(botId, now + NOTE_IDLE_MS);

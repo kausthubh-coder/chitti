@@ -152,3 +152,35 @@ test("standing choices survive a run of newer deadlines on the same topic", () =
   expect(note).not.toContain("company 0");
   expect(taskMemory({ ...emptyState(), facts }, "jobs", "Can you help me with this?", 100)).toBe("");
 });
+
+test("task context keeps the pinned rule and the standing choice beside recent exact matches", () => {
+  const facts = {
+    rule: fact("rule", "team", "Ask before paying for a flight.", 1, true),
+    preference: fact("preference", "travel", "He prefers aisle seats on flights.", 2),
+    ...Object.fromEntries(
+      Array.from({ length: 10 }, (_, i) => [
+        i,
+        fact(String(i), "travel", `Flight reservations for trip ${i}.`, 10 + i),
+      ]),
+    ),
+  };
+  const note = taskMemory({ ...emptyState(), facts }, "travel", "Check flight reservations");
+  expect(note).toContain("Ask before paying");
+  expect(note).toContain("prefers aisle seats");
+  expect(note).toContain("trip 9");
+  expect(note.split("\n- ")).toHaveLength(6);
+});
+
+test("recall matches common phrases and equivalent terms without ranking them above exact wording", () => {
+  const facts = {
+    tz: fact("tz", "team", "His timezone is Eastern."),
+    due: fact("due", "school", "Project due date is Friday."),
+    deadline: fact("deadline", "school", "Thesis deadline is Monday."),
+    private: fact("private", "inbox", "Flight booking deadline."),
+  };
+  const state = { ...emptyState(), facts };
+  expect(recall(state, "school", "What is my time zone?").map((f) => f.id)).toEqual(["tz"]);
+  expect(recall(state, "school", "deadline").map((f) => f.id)).toEqual(["deadline", "due"]);
+  expect(taskMemory(state, "school", "Check the deadline")).toContain("Project due date");
+  expect(taskMemory(state, "school", "Check the deadline")).not.toContain("Flight booking");
+});
