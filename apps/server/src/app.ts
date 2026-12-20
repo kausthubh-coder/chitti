@@ -71,14 +71,16 @@ import { latestAndroidRelease } from "./releases/releases.ts";
 import { githubHooks } from "./routines/githubHooks.ts";
 import { openRoutineHistory } from "./routines/history.ts";
 import { webhookRoutines } from "./routines/webhookRoutines.ts";
+import { queueRoutine, routineCommandEvents } from "./scheduler/requests.logic.ts";
 import { openRoutineScheduleView } from "./scheduler/scheduler.ts";
 import { createBrowserStreams } from "./screen/browserStream.ts";
 import { needsBrowserTile } from "./screen/browsers.logic.ts";
 import { createBrowsers } from "./screen/browsers.ts";
 import { createBrowserUse } from "./screen/browserUse.ts";
 import { chatgptExtension } from "./screen/chatgptExtension.ts";
+import { reviewDesktop } from "./screen/nativeApproval.ts";
 import { snapshot } from "./screen/screen.ts";
-import { reviewTab, screenApprovalTool } from "./screen/screenApproval.ts";
+import { reviewTab, screenActionStatus, screenApprovalTool, screenRecovery } from "./screen/screenApproval.ts";
 import { createScreenTools } from "./screen/screenTools.ts";
 import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
 import { createSignals } from "./signals/signals.ts";
@@ -128,7 +130,7 @@ export type Chitti = ReturnType<typeof createChitti>;
 export const RESTARTED_NOTE = "Chitti restarted for an update; picking up where it left off.";
 
 export const RESUME_AFTER_RESTART =
-  "Chitti restarted for an update while you were working, which stopped your last turn partway. Pick up where you left off: first check where things stand (Chrome keeps its tabs and sign-ins; Sol's task was stopped), then carry on. Don't redo anything that already went through. If you were waiting on Kausthubh, ask him again.";
+  "Chitti restarted for an update while you were working, which stopped your last turn partway. Pick up where you left off: first check where things stand (Chrome keeps its tabs and sign-ins; Sol's task was stopped), then carry on. Don't redo anything that already went through. Check open decisions first. Ask again only if the decision is still needed and the original card closed without an answer.";
 
 export function createChitti(options: AppOptions) {
   mkdirSync(options.home, { recursive: true });
@@ -213,6 +215,7 @@ export function createChitti(options: AppOptions) {
     : null;
   const leases = createLeases(log);
   const cards = createCards(log, newId, CARD_WAIT_MS, {
+    reviewDesktop: (botId, action, signal) => reviewDesktop(leases, botId, action, signal),
     review: async (botId, action, signal, shown) => {
       if (!options.browse && !(await browsers.peek(botId))) return undefined;
       return reviewTab(leases, browsers.peek, botId, action, signal, shown);
@@ -458,6 +461,7 @@ export function createChitti(options: AppOptions) {
       }),
       ...cards.tools,
       screenApprovalTool(log, leases, browsers.peek),
+      screenActionStatus(log),
       ...botTools(log, runner),
       ...chatTools(log, newId, runner.privateTurn),
       ...memoryTools(log),
@@ -615,15 +619,9 @@ export function createChitti(options: AppOptions) {
     if (event.type !== "routine.ran") return;
     const routine = log.state().routines[event.routineId];
     if (!routine) return;
-    runner.runRoutine(
-      routine.botId,
-      {
-        routineId: routine.id,
-        title: routine.title,
-        causes: [{ type: "schedule", sourceId: `${event.source ?? "schedule"}:${event.seq}` }],
-      },
-      `It's time for your routine "${routine.title}". ${routine.prompt}\nWhen you're done, tell Kausthubh in one or two short sentences what you did.`,
-    );
+    const queued = queueRoutine(log.state(), routine, `${event.source ?? "schedule"}:${event.seq}`);
+    if (queued) log.append(queued);
+    runner.pickUp(routine.botId);
   });
 
   function dispatch(
@@ -645,6 +643,8 @@ export function createChitti(options: AppOptions) {
         return [...events, { type: "memory.import.recorded", summary }];
       }
       const events = decide(state, command, now, newId, commandId);
+      if (command.type === "routine.run" || command.type === "routine.update" || command.type === "routine.remove")
+        return routineCommandEvents(state, events);
       if (command.type === "card.answer" && command.via === "call" && source !== "voice")
         throw new Rejected("Please answer on the card in chat.");
       if (command.type !== "chat.send" || stopsMeeting || !events.some((event) => event.type === "card.closed"))
@@ -764,7 +764,7 @@ export function createChitti(options: AppOptions) {
       type: "item.added",
       item: { id: newId(), botId, at: Date.now(), kind: "note", text: RESTARTED_NOTE },
     });
-    void runner.send(botId, RESUME_AFTER_RESTART, null, [], false, undefined, origin);
+    void runner.send(botId, RESUME_AFTER_RESTART + screenRecovery(log, botId), null, [], false, undefined, origin);
   }
   for (const s of Object.values(log.state().bots)) if (s.queue?.length || s.reports?.length) runner.pickUp(s.bot.id);
   handoffs.restarted(Object.keys(log.state().bots).filter((botId) => runner.isRunning(botId)));

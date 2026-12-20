@@ -411,3 +411,64 @@ test("Kausthubh can save a rule about using AI from the Memory page", () => {
   expect(Object.values(log.state().facts).map((f) => f.text)).toEqual([text]);
   log.close();
 });
+
+test("a pending tidy proposal cannot undo an edit made after the proposal, even at the same time", () => {
+  const { log, id, add, run } = fixture();
+  const factId = add("school", "Office hours on Monday");
+  log.append({
+    type: "tidy.proposed",
+    proposal: { id: "pending", kind: "forget", factIds: [factId], text: null, at: DAY, reason: "" },
+  });
+  run({ type: "fact.update", factId, patch: { text: "Office hours on Friday" } });
+  applyLeftoverSuggestions(log, id, DAY);
+  expect(log.state().facts[factId]?.text).toBe("Office hours on Friday");
+  expect(log.state().tidy).toEqual({});
+  log.close();
+});
+
+test("a tidy merge with a missing input cannot proceed with just the known subset", async () => {
+  const { log, id, add } = fixture();
+  const factIds = [add("school", "Office hours"), add("school", "Lab hours"), "missing"];
+  const tidy = createTidy(
+    log,
+    async () => JSON.stringify({ changes: [{ kind: "merge", factIds, text: "Hours" }] }),
+    id,
+  );
+  expect(await tidy()).toBe(0);
+  expect(Object.keys(log.state().facts)).toEqual(factIds.slice(0, 2));
+  log.close();
+});
+
+test("a full prompt and a resumed session keep a corrected preference alongside pins and recent facts", () => {
+  const { log, add, run } = fixture();
+  const pinned = add(TEAM, "Always ask before paying.", true, 1);
+  const preference = add("school", "Prefers afternoon lab sections.", false, 2);
+  const since = log.state().seq;
+  run({ type: "fact.update", factId: preference, patch: { text: "Prefers morning lab sections." } }, 3);
+  for (let i = 0; i < 400; i++) add("school", courseNote(i), false, i + 4);
+  const state = log.since(0).reduce(applyEvent, emptyState());
+  for (const prompt of [
+    memoryBlock(state, "study"),
+    memoryNote(state, "study", since, DAY),
+    memoryNote(state, "study", 0, DAY),
+  ]) {
+    expect(prompt.includes("Prefers morning lab sections.")).toBe(true);
+    expect(prompt).not.toContain("afternoon");
+    expect(prompt).toContain(`[${pinned}]`);
+    expect(prompt).toContain(courseNote(399));
+    expect(prompt).toContain("didn't fit");
+  }
+  expect(recall(state, "study", `[${preference}]`)).toEqual([state.facts[preference]!]);
+  expect(recall(state, "inbox", preference)).toEqual([]);
+  log.close();
+});
+
+test("a resumed session with no cursor discards its old memory even after losing access to every fact", () => {
+  const { log, add, run } = fixture();
+  add("school", "School-only lab location.");
+  run({ type: "bot.update", botId: "study", patch: { memoryFrom: [] } });
+  const note = memoryNote(log.state(), "study", 0, DAY);
+  expect(note).toContain("This replaces the memory you saw before");
+  expect(note).not.toContain("School-only");
+  log.close();
+});

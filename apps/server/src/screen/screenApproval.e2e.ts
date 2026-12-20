@@ -405,6 +405,83 @@ try {
   }
   console.log("ok: approval rows contain the complete rich text and link, and changing either cancels Save");
 
+  assert.match(await review(`${editForm}<div style="position:fixed;inset:0"></div>`), /covered/);
+  assert.match(await review(`<div style="height:1400px"></div>${editForm}`), /off screen/);
+  const picker = `<div id="counts">Inbox 1</div><dialog><h2>Edit skill</h2>
+  <input role="combobox" aria-expanded="false" value="Project">
+  <button type="button" onclick="document.querySelector('output').textContent+='saved'">Save</button>
+  <output></output></dialog>`;
+  const options = { prepare, shown: ["Project"] };
+  const editing = async (page: Page, chrome: ChittiChrome) =>
+    approveSave(page, chrome, undefined, [{ label: "Skill", value: "Project" }]);
+  assert.equal(
+    await review(picker, {
+      ...options,
+      exercise: async (page, chrome) => {
+        let reads = 0;
+        return editing(page, {
+          ...chrome,
+          pages: async () => {
+            if (++reads === 2)
+              await page.locator("#counts").evaluate((el) => {
+                el.textContent = "Inbox 2";
+              });
+            return chrome.pages();
+          },
+        });
+      },
+    }),
+    "saved",
+  );
+  for (const [handler, observation] of [
+    ["document.querySelector('dialog').close()", /dialog closed/],
+    ["document.querySelector('input').setAttribute('aria-invalid','true')", /validation problem/],
+    ["document.querySelector('output').textContent='private reply'", /new feedback/],
+    ["document.querySelector('output').textContent='Choose a suggestion'", /choose an option/],
+    ["setTimeout(()=>document.querySelector('dialog').close(),120)", /dialog closed/],
+    ["void 0", /No immediate confirmation/],
+  ] as const) {
+    await review(picker.replace("document.querySelector('output').textContent+='saved'", handler), {
+      prepare,
+      exercise: editing,
+    });
+    const receipt = log.approvalRun(Object.values(log.state().cards).at(-1)!.id)?.result ?? "";
+    assert.match(receipt, observation);
+    assert.doesNotMatch(receipt, /private reply|Project/);
+  }
+  console.log(
+    "ok: covered controls are blocked and click receipts distinguish validation, dismissal, feedback and uncertainty",
+  );
+  for (const [from, to] of [
+    ["Profile 1", "Profile 2"],
+    ["Amount 1", "Amount 2"],
+    ["Inbox 1", "Sent 2"],
+  ] as const) {
+    assert.equal(
+      await review(picker.replace("Inbox 1", from), {
+        prepare,
+        exercise: (page, chrome) =>
+          approveSave(page, chrome, async (p) => {
+            await p.locator("#counts").evaluate((el, next) => {
+              el.textContent = next;
+            }, to);
+          }),
+      }),
+      "",
+    );
+  }
+  assert.match(await review(picker.replace('aria-expanded="false"', 'aria-expanded="true"'), options), /suggestion/);
+  assert.match(await review(picker.replace('aria-expanded="false"', 'aria-invalid="true"'), options), /invalid/);
+  assert.match(
+    await review(
+      picker.replace('aria-expanded="false"', 'aria-expanded="true" aria-controls="list"') +
+        '<div id="list" role="listbox"></div>',
+      options,
+    ),
+    /suggestion/,
+  );
+  console.log("ok: modal review ignores an unrelated inbox counter, protects context and stops unresolved pickers");
+
   const custom =
     '<div role="dialog" aria-modal="true"><textarea>Engineer and designer</textarea><button>Save</button></div>';
   const focus = async (page: Page) => page.locator("textarea").focus();

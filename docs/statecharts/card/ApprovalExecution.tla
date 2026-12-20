@@ -1,11 +1,12 @@
 ---- MODULE ApprovalExecution ----
 EXTENDS Naturals
 
-VARIABLES decision, expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, tabMatches, access, leaked
+VARIABLES decision, expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, tabMatches, access, leaked, observation
 
-vars == <<decision, expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, tabMatches, access, leaked>>
+vars == <<decision, expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, tabMatches, access, leaked, observation>>
 
 Init ==
+  /\ observation = "none"
   /\ access = TRUE /\ leaked = FALSE
   /\ decision = "open" /\ expired = FALSE
   /\ receipt = "none" /\ live = FALSE /\ runs = 0
@@ -15,15 +16,15 @@ Init ==
 Decide ==
   /\ decision = "open" /\ ~expired
   /\ decision' \in {"approve", "decline"}
-  /\ UNCHANGED <<expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, tabMatches, access, leaked>>
+  /\ UNCHANGED <<expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, tabMatches, access, leaked, observation>>
 
 Expire ==
   /\ ~expired /\ expired' = TRUE
-  /\ UNCHANGED <<decision, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, tabMatches, access, leaked>>
+  /\ UNCHANGED <<decision, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, tabMatches, access, leaked, observation>>
 
 Revoke ==
   /\ channel = "account" /\ access /\ access' = FALSE
-  /\ UNCHANGED <<decision, expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, tabMatches, leaked>>
+  /\ UNCHANGED <<decision, expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, tabMatches, leaked, observation>>
 
 Dispatch(payload, owner, review, target) ==
   /\ access
@@ -36,28 +37,37 @@ Dispatch(payload, owner, review, target) ==
   /\ matching' = (payload = "shown" /\ (channel = "account" \/ review = "current")) /\ fresh' = ~expired
   /\ tabMatches' = (channel = "account" \/ target = "reviewed")
   /\ leaseMatches' = (owner = "bot")
-  /\ UNCHANGED <<decision, expired, reply, channel, access, leaked>>
+  /\ UNCHANGED <<decision, expired, reply, channel, access, leaked, observation>>
 
 SaveReceipt ==
   /\ live /\ receipt = "started"
   /\ receipt' \in {"succeeded", "failed"}
   /\ live' = FALSE
-  /\ UNCHANGED <<decision, expired, runs, matching, fresh, reply, channel, leaseMatches, tabMatches, access, leaked>>
+  /\ UNCHANGED <<decision, expired, runs, matching, fresh, reply, channel, leaseMatches, tabMatches, access, leaked, observation>>
 
 Retry ==
   /\ receipt \in {"succeeded", "failed"}
   /\ reply' = IF channel = "screen" THEN "used" ELSE IF access THEN receipt ELSE "none"
   /\ leaked' = (leaked \/ (~access /\ reply' # "none"))
-  /\ UNCHANGED <<decision, expired, receipt, live, runs, matching, fresh, channel, leaseMatches, tabMatches, access>>
+  /\ UNCHANGED <<decision, expired, receipt, live, runs, matching, fresh, channel, leaseMatches, tabMatches, access, observation>>
+
+ReadScreen ==
+  /\ channel = "screen"
+  /\ observation' = CASE receipt = "none" -> "notStarted"
+                       [] receipt = "started" -> "uncertain"
+                       [] receipt = "failed" -> "error"
+                       [] OTHER -> "clicked"
+  /\ UNCHANGED <<decision, expired, receipt, live, runs, matching, fresh, reply, channel, leaseMatches, tabMatches, access, leaked>>
 
 Restart ==
   /\ live /\ live' = FALSE
-  /\ UNCHANGED <<decision, expired, receipt, runs, matching, fresh, reply, channel, leaseMatches, tabMatches, access, leaked>>
+  /\ UNCHANGED <<decision, expired, receipt, runs, matching, fresh, reply, channel, leaseMatches, tabMatches, access, leaked, observation>>
 
 Next ==
   \/ Decide \/ Expire \/ Revoke \/ (\E payload \in {"shown", "changed"}, owner \in {"bot", "other"}, review \in {"current", "changed", "missing"}, target \in {"reviewed", "other"} : Dispatch(payload, owner, review, target))
   \/ SaveReceipt
   \/ Retry
+  \/ ReadScreen
   \/ Restart
   \/ UNCHANGED vars
 
@@ -72,4 +82,6 @@ ScreenDispatchUsesBotLease == (channel = "screen" /\ runs > 0) => leaseMatches
 ScreenUsesReviewedTab == (channel = "screen" /\ runs > 0) => tabMatches
 ScreenRetryIsRefused == (channel = "screen" /\ reply # "none") => reply = "used"
 
+ScreenObservationNeedsReceipt == observation = "clicked" => receipt = "succeeded"
+ScreenReadNeverDispatches == receipt = "none" => runs = 0
 ====

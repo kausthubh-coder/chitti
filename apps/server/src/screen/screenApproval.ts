@@ -5,6 +5,7 @@ import type { EventLog } from "../events/eventLog.ts";
 import type { Leases } from "../leases/leases.ts";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
 import { defineTool } from "../tools/gateway.ts";
+import { pressNativeControl } from "./nativeApproval.ts";
 
 const USED = "This approval was already used. Ask again for another action.";
 const CONTROL = "The approved control is missing or ambiguous. Check the screen before trying again.";
@@ -59,6 +60,12 @@ async function inspectControl(
     return "file";
   const customModal = '[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"]';
   const dialog = modal ?? el.closest(customModal);
+  const reachable = () => {
+    const rect = el.getBoundingClientRect();
+    const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2;
+    const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
+    return rect.width > 0 && rect.height > 0 && el.contains(document.elementFromPoint(x, y));
+  };
   const activeDialog = () => {
     const rect = el.getBoundingClientRect();
     return (
@@ -88,6 +95,22 @@ async function inspectControl(
     [...document.querySelectorAll<HTMLElement>("[contenteditable]")].filter(
       (node) => node.isContentEditable && !node.parentElement?.isContentEditable,
     );
+  const scope = dialog ?? form ?? document.body;
+  const visible = (node: Element) =>
+    node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && node.getClientRects().length > 0;
+  const relevant = (node: Element) => scope.contains(node) || (form && "form" in node && node.form === form);
+  const invalid = () =>
+    Boolean(dialog || form) &&
+    [...document.querySelectorAll('[aria-invalid="true"],input:invalid,textarea:invalid,select:invalid')].some(
+      (node) => relevant(node) && visible(node),
+    );
+  const picking = () =>
+    [
+      ...document.querySelectorAll('[role="combobox"][aria-expanded="true"],[aria-autocomplete][aria-expanded="true"]'),
+    ].some((node) => relevant(node) && visible(node));
+  if (!reachable()) return "covered";
+  if (picking()) return "picking";
+  if (invalid()) return "invalid";
   if (!approval) {
     const values = shown.map(normalize);
     const covered = (value: string) =>
@@ -129,7 +152,17 @@ async function inspectControl(
     }
   }
   const pageText = () => {
-    const text: string[] = [];
+    const text: (string | { badge: string })[] = [];
+    const references = new Set<string>();
+    if (modal) {
+      for (const node of [
+        modal,
+        ...modal.querySelectorAll("[aria-labelledby],[aria-describedby],[aria-details],[aria-controls],[aria-owns]"),
+      ]) {
+        for (const key of ["aria-labelledby", "aria-describedby", "aria-details", "aria-controls", "aria-owns"])
+          for (const id of node.getAttribute(key)?.split(/\s+/) ?? []) references.add(id);
+      }
+    }
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const node = walker.currentNode;
@@ -139,8 +172,17 @@ async function inspectControl(
         !parent.closest("script,style,noscript,[role=timer]") &&
         parent.getClientRects().length &&
         getComputedStyle(parent).visibility === "visible"
-      )
-        text.push(node.textContent ?? "");
+      ) {
+        const value = node.textContent ?? "";
+        const badge =
+          modal &&
+          !modal.contains(parent) &&
+          !parent.closest("form,label,button,a,[contenteditable],[role=button],[role=dialog],dialog") &&
+          ![...references].some((id) => document.getElementById(id)?.contains(parent)) &&
+          parent.childNodes.length === 1 &&
+          /^(inbox|notifications?|unread messages?)\s+\d+\+?$/i.test(value.trim());
+        text.push(badge ? { badge: value.replace(/\d+\+?/, "#") } : value);
+      }
     }
     return text;
   };
@@ -149,11 +191,20 @@ async function inspectControl(
       documentId,
       location.href,
       pageText(),
+      document.baseURI,
+      dialog?.getAttribute("id"),
+      dialog?.getAttribute("aria-label"),
+      form?.getAttribute("id"),
+      form?.target,
+      form?.enctype,
+      picking(),
+      invalid(),
       el.outerHTML,
       controls().indexOf(el),
       controlLabel(el),
       modal ? "native" : dialog ? "custom" : null,
       dialog && activeDialog(),
+      reachable(),
       editors().map((editor) => [
         dialog?.contains(editor),
         form?.contains(editor),
@@ -191,8 +242,34 @@ async function inspectControl(
   if (review !== approval.review || !el.isConnected || document.visibilityState !== "visible" || snapshot() !== before)
     return "changed";
   if (Date.now() >= expiresAt) return "expired";
+  const feedback = () =>
+    [...scope.querySelectorAll('output,[role="status"],[role="alert"],[aria-live]')].filter(visible);
+  const previous = new Map(feedback().map((node) => [node, renderedText(node)]));
+  const observe = async () => {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      if (dialog && (!dialog.isConnected || !visible(dialog))) return "closed";
+      if (invalid()) return "validation";
+      const changes = feedback().filter(
+        (node) => renderedText(node).trim() && previous.get(node) !== renderedText(node),
+      );
+      if (
+        scope.querySelector('[role="combobox"],[aria-autocomplete]') &&
+        changes.some((node) =>
+          /\b(?:select|choose|pick) (?:a |an |one |from |one of )?(?:suggestion|option|item|result|the list)\b/i.test(
+            renderedText(node),
+          ),
+        )
+      )
+        return "selection";
+      if (changes.some((node) => node.getAttribute("role") === "alert")) return "alert";
+      if (changes.length) return "feedback";
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+    return "unconfirmed";
+  };
   el.click();
-  return "clicked";
+  Object.assign(globalThis, { chittiObservation: observe().catch(() => "unconfirmed") });
+  return "observing";
 }
 
 type ChromeFor = (botId: string) => Promise<ChittiChrome | null>;
@@ -207,12 +284,21 @@ const REFUSED_AFTER_REVIEW = new Set([
   "frame",
   "canvas",
   "insecure",
+  "invalid",
+  "picking",
+  "covered",
 ]);
 
 function reviewRefusal(value: string | undefined, control: string) {
   const handOver = (why: string) =>
     `Chitti cannot verify this page: ${why}. Use need_you to hand over the final action.`;
   switch (value) {
+    case "covered":
+      return "The control is covered or off screen. Scroll it into view or dismiss the overlay and check the page again.";
+    case "picking":
+      return "A suggestion picker is open. Select the intended option, confirm the selection in the form and request approval again.";
+    case "invalid":
+      return "The form marks a field invalid. Check the field and its validation message before requesting approval.";
     case "embed":
       return handOver("the editor contains media or text Chitti cannot verify");
     case "unshown-rich":
@@ -305,7 +391,25 @@ async function tabControl(
       undefined,
       permit.signal,
     );
-    return { value: response.result.value, requestDigest: tabDigest(target.id) };
+    let value = response.result.value;
+    if (approval && value === "observing") {
+      const feedback = await cdp
+        .send<{ result: { value?: string } }>(
+          "Runtime.evaluate",
+          {
+            expression: "globalThis.chittiObservation",
+            contextId: executionContextId,
+            awaitPromise: true,
+            returnByValue: true,
+          },
+          undefined,
+          permit.signal,
+        )
+        .catch(() => undefined);
+      const observed = feedback?.result?.value;
+      value = observed && observations.has(observed) ? observed : "unconfirmed";
+    }
+    return { value, requestDigest: tabDigest(target.id) };
   } finally {
     cdp.close();
   }
@@ -330,47 +434,69 @@ export async function reviewTab(
   }
 }
 
-async function pressNativeControl(bundleId: string, control: string, expiresAt: number, signal: AbortSignal) {
-  const jxa = `(() => {
-    ObjC.import("AppKit");
-    const currentBundle = () => ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier);
-    if (currentBundle() !== ${JSON.stringify(bundleId)}) return "changed";
-    const processes = Application("System Events").applicationProcesses.whose({ frontmost: true })();
-    if (processes.length !== 1 || processes[0].bundleIdentifier() !== ${JSON.stringify(bundleId)}) return "changed";
-    const windows = processes[0].windows();
-    if (!windows.length) return "control";
-    const matches = windows[0].entireContents().filter((element) => {
-      try {
-        return ["AXButton", "AXLink", "AXMenuItem"].includes(element.role()) &&
-          element.enabled() && element.name() === ${JSON.stringify(control)} &&
-          element.actions.byName("AXPress").exists();
-      } catch {
-        return false;
-      }
+const observations = new Map([
+  ["closed", "The dialog closed. Reopen the record read-only to verify the change."],
+  [
+    "selection",
+    "The page may be asking you to choose an option. Read the feedback and verify whether the selection was saved. Typing a value alone can leave a picker unset.",
+  ],
+  ["validation", "The form shows a validation problem. Check invalid fields and confirm any picker selection."],
+  ["alert", "An alert appeared. Inspect the alert and the record before continuing."],
+  ["feedback", "The page reports new feedback. Read it and verify the resulting record."],
+  ["unconfirmed", "No immediate confirmation was detected. Check the record or receipt before continuing."],
+]);
+
+export function screenRecovery(log: EventLog, botId: string) {
+  const recent = Object.values(log.state().cards)
+    .filter(
+      (item) =>
+        item.botId === botId &&
+        item.card.type === "approval" &&
+        item.card.screenAction &&
+        item.card.execution &&
+        item.card.execution.expiresAt > Date.now() &&
+        (item.status === "open" || item.close?.answer?.type === "approve"),
+    )
+    .sort((a, b) => (b.closedSeq ?? b.postedSeq) - (a.closedSeq ?? a.postedSeq))
+    .slice(0, 8)
+    .map((item) => {
+      const run = log.approvalRun(item.id);
+      const status =
+        item.status === "open"
+          ? "awaiting decision"
+          : !run
+            ? "no dispatch recorded"
+            : run.result
+              ? "clicked, effect unverified"
+              : run.error && run.error !== UNKNOWN
+                ? "stopped before click"
+                : "dispatch outcome unknown";
+      return `${item.id} (${status})`;
     });
-    if (matches.length !== 1) return "control";
-    if (currentBundle() !== ${JSON.stringify(bundleId)}) return "changed";
-    if (Date.now() >= ${expiresAt}) return "expired";
-    matches[0].actions.byName("AXPress").perform();
-    return "clicked";
-  })()`;
-  signal.throwIfAborted();
-  const proc = Bun.spawn(["/usr/bin/osascript", "-l", "JavaScript", "-e", jxa], {
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "ignore",
+  return recent.length
+    ? "\nRecent screen actions for this bot, possibly from other requests. Match the task before continuing. Use screen_action_status with the approval_id to check its record. Do not reissue a pending card or repeat an uncertain click.\n" +
+        recent.join("\n")
+    : "";
+}
+
+export function screenActionStatus(log: EventLog) {
+  return defineTool({
+    name: "screen_action_status",
+    description:
+      "Read the saved dispatch result for a browser or Mac approval after interruption. Never clicks. Verify the effect on the site or in the app separately.",
+    input: z.object({ approval_id: z.string().min(1).max(128) }),
+    async run({ approval_id: id }, { botId }) {
+      const item = log.state().cards[id];
+      if (item?.botId !== botId || item.card.type !== "approval" || !item.card.screenAction || !item.card.execution)
+        throw new Error(CHANGED);
+      const run = log.approvalRun(id);
+      if (run) return run.result ?? run.error ?? UNKNOWN;
+      if (item.status === "open") return "Waiting for a decision. No click recorded.";
+      if (item.close?.answer?.type !== "approve") return "Not approved. No click recorded.";
+      if (item.card.execution.expiresAt <= Date.now()) return EXPIRED;
+      return "Approved, with no dispatch recorded. Check the current state before using perform_screen_approval.";
+    },
   });
-  const abort = () => proc.kill();
-  const timer = setTimeout(abort, 10_000);
-  signal.addEventListener("abort", abort, { once: true });
-  try {
-    const [output, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    if (code !== 0) throw new Error(UNKNOWN);
-    return output.trim();
-  } finally {
-    signal.removeEventListener("abort", abort);
-    clearTimeout(timer);
-  }
 }
 
 export function screenApprovalTool(
@@ -423,9 +549,16 @@ export function screenApprovalTool(
           }));
         } else {
           claim();
-          result = await pressNative(screenAction.bundleId, screenAction.control, execution.expiresAt, permit.signal);
+          result = await pressNative(
+            screenAction.bundleId,
+            screenAction.control,
+            execution.expiresAt,
+            permit.signal,
+            execution.review,
+          );
         }
-        if (result !== "clicked")
+        const observation = result && observations.get(result);
+        if (!observation && result !== "clicked")
           throw new Error(
             result && REFUSED_AFTER_REVIEW.has(result)
               ? CHANGED
@@ -435,7 +568,7 @@ export function screenApprovalTool(
                   ? CONTROL
                   : UNKNOWN,
           );
-        const receipt = `Clicked "${screenAction.control}" on the approved screen. Check the result there.`;
+        const receipt = `Clicked "${screenAction.control}" on the approved screen. ${observation ? `${observation} Never repeat a click to test whether it worked.` : "Check the result there."}`;
         log.finishApproval(id, receipt, null);
         return receipt;
       } catch (error) {

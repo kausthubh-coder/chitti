@@ -8,7 +8,7 @@ export function memoryTools(log: EventLog) {
     defineTool({
       name: "recall",
       description:
-        "Search global memory, your own and the bots you read from, current matches first. Set history for past events to rank by relevance regardless of expiry. Each result has its id, scope, source and date; use the id with fact.update or fact.remove in manage_chitti.",
+        "Search global memory, your own and the bots you read from, current matches first. Use [fact-id] to check the current version of a specific fact. Set history for past events to rank by relevance regardless of expiry. Each result has its id, scope, source and date; use the id with fact.update or fact.remove in manage_chitti.",
       input: z.object({ query: z.string().min(1).max(200), history: z.boolean().optional() }),
       async run({ query, history }, { botId }) {
         const now = Date.now();

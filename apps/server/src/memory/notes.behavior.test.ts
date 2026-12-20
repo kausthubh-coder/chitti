@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { TEAM } from "@chitti/core/protocol";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
+import { memoryNote, recall, taskMemory } from "./memory.logic.ts";
 import { NOTE_IDLE_MS } from "./notes.logic.ts";
 import { createNoteTaker } from "./notes.ts";
 
@@ -202,5 +203,144 @@ test("an unavailable note-taker retries a preference without rereading on every 
   expect(prompts.every((p) => p.includes(text))).toBe(true);
   expect(Object.values(log.state().facts)).toMatchObject([{ text, source: "you said it in chat" }]);
   expect(await retry(due + 3 * NOTE_IDLE_MS)).toBe(0);
+  log.close();
+});
+
+test("an edit or deletion while the note-taker reads wins over its late correction", async () => {
+  for (const action of ["edit", "delete"]) {
+    const { log, say, id, takeNotes } = fixture([]);
+    say("bot", "Hi", T0);
+    await takeNotes(T0);
+    log.append(...decide(log.state(), { type: "fact.add", scope: "school", text: "Prefers Mondays." }, T0, id));
+    const factId = Object.keys(log.state().facts)[0]!;
+    const itemId = say("user", "I prefer Tuesdays.", T0 + 1);
+    const read = createNoteTaker(
+      log,
+      async () => {
+        if (action === "edit")
+          log.append(
+            ...decide(log.state(), { type: "fact.update", factId, patch: { text: "Prefers Fridays." } }, T0 + 2, id),
+          );
+        else log.append({ type: "fact.removed", factId });
+        return JSON.stringify({
+          facts: [
+            {
+              scope: "bot",
+              text: "Prefers Tuesdays.",
+              said: true,
+              itemId,
+              quote: "I prefer Tuesdays.",
+              replaces: factId,
+            },
+          ],
+        });
+      },
+      id,
+    );
+    expect(await read(T0 + NOTE_IDLE_MS + 1)).toBe(0);
+    expect(Object.values(log.state().facts).map((f) => f.text)).toEqual(action === "edit" ? ["Prefers Fridays."] : []);
+    log.close();
+  }
+});
+
+test("a correction with a pinned, unknown or wrong-scope target never becomes a new fact", async () => {
+  const answers: unknown[] = [];
+  const { log, say, takeNotes } = fixture(answers);
+  say("bot", "Hi", T0);
+  await takeNotes(T0);
+  for (const id of ["pinned", "shared"])
+    log.append({
+      type: "fact.added",
+      fact: {
+        id,
+        scope: id === "shared" ? TEAM : "school",
+        pinned: id === "pinned",
+        at: T0,
+        text: id,
+        source: "you said it",
+      },
+    });
+  const itemId = say("user", "Leave it out.", T0 + 1);
+  answers.push({
+    facts: ["pinned", "shared", "missing"].map((replaces) => ({
+      text: `Leave out ${replaces}`,
+      scope: "bot",
+      said: true,
+      itemId,
+      quote: "Leave it out.",
+      replaces,
+    })),
+  });
+  expect(await takeNotes(T0 + NOTE_IDLE_MS + 1)).toBe(0);
+  expect(Object.values(log.state().facts).map((f) => f.text)).toEqual(["pinned", "shared"]);
+  log.close();
+});
+
+test("the latest quoted correction wins across bots and reaches each resumed session once", async () => {
+  const answers: unknown[] = [];
+  const { log, say, takeNotes, id, prompts } = fixture(answers);
+  say("bot", "Hi", T0);
+  await takeNotes(T0);
+  log.append(...decide(log.state(), { type: "bot.create", id: "travel", about: "", apps: [] }, T0, id));
+  log.append(...decide(log.state(), { type: "fact.add", scope: TEAM, text: "My timezone is Pacific." }, T0, id));
+  const factId = Object.keys(log.state().facts)[0]!;
+  const since = log.state().seq;
+  const correction = (zone: string, at: number) => {
+    const text = `My timezone is ${zone}.`;
+    return { scope: "global", text, said: true, itemId: say("user", text, at), quote: text, replaces: factId };
+  };
+  const early = correction("Central", T0 + 1);
+  const latest = correction("Eastern", T0 + 2);
+  log.append({
+    type: "item.added",
+    item: { id: id(), kind: "user", botId: "school", at: T0 + 3, text: "Private selection", privateToChat: true },
+  });
+  answers.push({ facts: [early, latest, { ...early, text: "Probably Mountain.", said: false }] });
+  let cursorAtWrite: number | undefined;
+  log.subscribe((event) => {
+    if (event.type === "fact.updated") cursorAtWrite = log.state().notedAt.school;
+  });
+  const now = T0 + NOTE_IDLE_MS + 3;
+  expect(await takeNotes(now)).toBe(1);
+  expect(prompts[0]).not.toContain("Private selection");
+  expect(log.state().facts[factId]).toMatchObject({ text: latest.text, source: "you said it in chat", scope: TEAM });
+  expect(cursorAtWrite).toBe(T0 + 2);
+  for (const botId of ["school", "travel"]) {
+    expect(recall(log.state(), botId, "time zone").map((f) => f.text)).toEqual([latest.text]);
+    expect(taskMemory(log.state(), botId, "What is my time zone?", now)).toContain(latest.text);
+    expect(memoryNote(log.state(), botId, since, T0, now)).toContain(`[${factId}] ${latest.text}`);
+    expect(memoryNote(log.state(), botId, log.state().seq, now, now)).toBe("");
+  }
+  expect(log.since(since).map((event) => event.type)).toEqual([
+    "item.added",
+    "item.added",
+    "item.added",
+    "fact.updated",
+    "memory.noted",
+  ]);
+  log.close();
+});
+
+test("a late addition cannot restore the fact deleted while extracting notes", async () => {
+  const { log, say, id, takeNotes } = fixture([]);
+  say("bot", "Hi", T0);
+  await takeNotes(T0);
+  const text = "Prefers afternoon labs.";
+  const factId = id();
+  log.append({
+    type: "fact.added",
+    fact: { id: factId, scope: "school", text, source: "you said it", pinned: false, at: T0 },
+  });
+  say("user", text, T0 + 1);
+  const read = createNoteTaker(
+    log,
+    async () => {
+      log.append({ type: "fact.removed", factId });
+      return JSON.stringify({ facts: [{ scope: "bot", text, said: false }] });
+    },
+    id,
+  );
+  expect(await read(T0 + NOTE_IDLE_MS + 1)).toBe(0);
+  expect(log.state().facts).toEqual({});
   log.close();
 });

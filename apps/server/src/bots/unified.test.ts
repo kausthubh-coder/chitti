@@ -848,3 +848,249 @@ test("the manager and worker get relevant old preferences even after other cours
   expect(f.codex.heard[0]).toContain(text);
   for (const input of [...f.claude.heard, ...f.codex.heard]) expect(input).not.toMatch(/private rule|expired rule/);
 });
+
+test("OnlyCurrentRevisionReports: two corrections replace a late result without releasing either claim", async () => {
+  const f = fixture();
+  const started = Promise.withResolvers<AbortSignal>();
+  const finish = Promise.withResolvers<void>();
+  const calls = spyOn(f.codex, "run").mockImplementationOnce(async (request, emit) => {
+    emit({ type: "session", session: "resume-file" });
+    started.resolve(request.signal);
+    await finish.promise;
+    emit({ type: "text", itemId: "old", done: true, text: "First file is ready" });
+    return { session: "resume-file", status: "completed", error: null };
+  });
+  spyOn(f.codex, "steer").mockResolvedValue(true);
+  const work = (task: string, resources: string[], worker?: string) =>
+    f.tool("work", { task, worker, resources, independent: true });
+  await work("Review CV-one.pdf", ["account:jobs"]);
+  const signal = await started.promise;
+  const id = f.app.log.state().bots.jarvis!.works![0]!.id;
+  try {
+    await work("Use CV-two.pdf instead", ["form:apply"], "sol");
+    await work("Check the second page only", [], "sol");
+    expect(f.app.log.state().bots.jarvis!.works).toMatchObject([{ id, revision: 2, worker: "sol" }]);
+    expect(await work("Check the profile", ["account:jobs"])).toContain("already");
+    expect(await work("Check the form", ["FORM:APPLY"])).toContain("already");
+    expect(await work("Use CV-two.pdf instead", [])).toContain("already");
+    expect(await work("Check the closing date", ["site:calendar"])).toStartWith("Sol 2");
+    expect(signal.aborted).toBe(true);
+    expect(calls.mock.calls).toHaveLength(2);
+  } finally {
+    finish.resolve();
+    await f.idle();
+  }
+  expect(f.app.log.state().bots.jarvis!.recentWork!.find((w) => w.id === id)?.report).not.toBe("First file is ready");
+  const revised = calls.mock.calls[2]![0];
+  expect(revised.session).toBe("resume-file");
+  expect(revised.text).toContain(
+    "Review CV-one.pdf\nUpdate: Use CV-two.pdf instead\nUpdate: Check the second page only",
+  );
+  const workDone = f.app.log.state().bots.jarvis!.recentWork!.filter((w) => w.id === id);
+  expect(workDone).toMatchObject([{ revision: 2, status: "completed", report: expect.stringContaining("CV-two.pdf") }]);
+  expect(f.claude.heard.join(" ")).not.toContain("First file is ready");
+  expect(f.claude.heard.join(" ")).toContain("Check the closing date");
+});
+
+test("a change before session startup reaches the same worker even when the first attempt fails", async () => {
+  const f = fixture();
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const calls = spyOn(f.codex, "run").mockImplementationOnce(async () => {
+    started.resolve();
+    await finish.promise;
+    return { session: "", status: "failed", error: "503 unavailable" };
+  });
+  await f.tool("work", { task: "Read the schedule" });
+  await started.promise;
+  await f.tool("work", { worker: "sol", task: "Only Friday labs" });
+  finish.resolve();
+  await f.idle();
+  expect(calls.mock.calls.map(([r]) => r.text)).toEqual([
+    "Read the schedule",
+    expect.stringContaining("Only Friday labs"),
+  ]);
+  expect(f.app.log.ofTypes(["work.ended"], 0)).toMatchObject([{ status: "completed" }]);
+  expect(Object.keys(f.app.log.state().failedRuns ?? {})).toEqual([]);
+});
+
+test("a worker with a held report keeps its name for follow-ups while independent work starts", async () => {
+  const f = fixture();
+  const finish = Promise.withResolvers<void>();
+  const first = Promise.withResolvers<void>();
+  const calls = spyOn(f.codex, "run").mockImplementationOnce(async () => {
+    first.resolve();
+    await finish.promise;
+    return { session: "slow", status: "completed", error: null };
+  });
+  await f.tool("work", { task: "Read timetable" });
+  await first.promise;
+  try {
+    await f.tool("work", { task: "Check afternoon labs" });
+    for (let i = 0; i < 200 && !f.app.log.state().bots.jarvis!.reports?.length; i++) await Bun.sleep(5);
+    expect(f.app.log.state().bots.jarvis!.reports).toHaveLength(1);
+    expect(await f.tool("work", { task: "Compare train times", independent: true })).toStartWith("Sol 3");
+    await f.tool("work", { worker: "sol-2", task: "Check morning labs too" });
+  } finally {
+    finish.resolve();
+    await f.idle();
+  }
+  expect(calls.mock.calls.find(([r]) => r.text.includes("morning labs"))?.[0].session).toBe("codex-session-1");
+  expect(f.claude.heard.join(" ")).toContain("Earlier result before the follow-up");
+});
+
+test("the replacement manager gets the correction and its file with the original request if steering is still pending", async () => {
+  const f = fixture();
+  const started = Promise.withResolvers<void>();
+  const fail = Promise.withResolvers<void>();
+  const acknowledge = Promise.withResolvers<boolean>();
+  spyOn(f.claude, "run").mockImplementationOnce(async (_, emit) => {
+    emit({ type: "session", session: "original" });
+    started.resolve();
+    await fail.promise;
+    return { session: "original", status: "failed", error: "503 unavailable" };
+  });
+  const steer = spyOn(f.claude, "steer").mockImplementationOnce(() => acknowledge.promise);
+  const replacement = spyOn(f.codex, "run");
+  f.chat("Review the first page");
+  await started.promise;
+  const id = crypto.randomUUID();
+  const text = "Use the second page instead";
+  f.app.log.append({ type: "item.added", item: { kind: "user", id, botId, at: Date.now(), text } });
+  const sent = f.app.runner.send(botId, text, id, ["second.png"]);
+  expect(steer.mock.calls).toHaveLength(1);
+  fail.resolve();
+  await f.idle();
+  acknowledge.resolve(false);
+  await sent;
+  await f.idle();
+  expect(replacement.mock.calls.map(([r]) => [r.text, r.images])).toEqual([
+    [expect.stringMatching(/Review the first page[\s\S]*Use the second page instead/), ["second.png"]],
+  ]);
+});
+
+test("Stop cancels a pending revision and keeps its claim until the old worker exits", async () => {
+  const f = fixture();
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const calls = spyOn(f.codex, "run").mockImplementationOnce(async (_, emit) => {
+    started.resolve();
+    await finish.promise;
+    emit({ type: "text", itemId: "late", text: "Wrong date", done: true });
+    return { session: "old", status: "completed", error: null };
+  });
+  const resources = ["form:booking"];
+  await f.tool("work", { task: "Check Monday", resources });
+  await started.promise;
+  try {
+    await f.tool("work", { task: "Only Tuesday", worker: "sol" });
+    await f.tool("stop_work", { worker: "sol" });
+    expect(await f.tool("work", { task: "Check Thursday", resources, independent: true })).toContain("already");
+  } finally {
+    finish.resolve();
+    await f.idle();
+  }
+  expect(calls.mock.calls).toHaveLength(1);
+  expect(f.claude.heard).toEqual([]);
+  expect(f.app.log.state().bots.jarvis!.recentWork).toMatchObject([
+    { status: "interrupted", revision: 1, report: undefined },
+  ]);
+  expect(await f.tool("work", { task: "Check Thursday", resources })).toStartWith("Sol is on it");
+  await f.idle();
+});
+
+test("a named follow-up after restart recovers only that worker's last assignment and report", async () => {
+  const f = fixture();
+  await f.tool("work", { task: "Read the timetable", worker: "sol-2" });
+  await f.idle();
+  await f.tool("work", { task: "Read the menu", worker: "sol-3" });
+  await f.idle();
+  await f.restart();
+  await f.tool("work", { task: "Which lab?", worker: "sol-2" });
+  await f.idle();
+  expect(f.codex.heard.at(-1)).toContain("Got it: Read the timetable");
+  expect(f.codex.heard.at(-1)).not.toContain("Read the menu");
+});
+
+test("a named follow-up rechecks its original resources after another worker takes the account", async () => {
+  const f = fixture();
+  const stop = Promise.withResolvers<void>();
+  const calls = spyOn(f.codex, "run");
+  const resources = ["account:school"];
+  calls.mockImplementationOnce(async () => {
+    await stop.promise;
+    return { session: "slow", status: "completed", error: null };
+  });
+  try {
+    await f.tool("work", { task: "Read catalog" });
+    await f.tool("work", { task: "Check registration", resources });
+    for (let i = 0; i < 200 && !f.app.log.state().bots.jarvis!.reports?.length; i++) await Bun.sleep(5);
+    expect(f.app.log.state().bots.jarvis!.reports).toHaveLength(1);
+    calls.mockImplementationOnce(async () => {
+      await stop.promise;
+      return { session: "new-owner", status: "completed", error: null };
+    });
+    expect(await f.tool("work", { task: "Check the school profile", resources, independent: true })).toStartWith(
+      "Sol 3",
+    );
+    expect(await f.tool("work", { worker: "sol-2", task: "Continue registration", independent: true })).toContain(
+      "sol-3 already",
+    );
+    expect(f.app.log.ofTypes(["work.started"], 0)).toHaveLength(3);
+  } finally {
+    stop.resolve();
+    await f.idle();
+  }
+});
+
+test("a decision keeps the worker's name available for a later reply", async () => {
+  const f = fixture();
+  const stop = Promise.withResolvers<void>();
+  const ready = Promise.withResolvers<void>();
+  const calls = spyOn(f.codex, "run").mockImplementationOnce(async (_, emit) => {
+    emit({ type: "session", session: "labs" });
+    ready.resolve();
+    await stop.promise;
+    return { session: "labs", status: "completed", error: null };
+  });
+  await f.tool("work", { task: "Choose a lab" });
+  await ready.promise;
+  try {
+    await f.tool("ask_question", { question: "Which lab?", options: ["Morning", "Afternoon"] }, "worker");
+  } finally {
+    stop.resolve();
+    await f.idle();
+  }
+  expect(Object.values(f.app.log.state().cards)).toMatchObject([{ status: "open", waiter: { worker: "sol" } }]);
+  expect(await f.tool("work", { task: "Check the menu" })).toStartWith("Sol 2");
+  await f.idle();
+  await f.tool("work", { worker: "sol", task: "Check the morning lab" });
+  await f.idle();
+  expect(calls.mock.calls.at(-1)![0].session).toBe("labs");
+});
+
+test("manager failover keeps a second handoff from the same bot with its own identifier", async () => {
+  const f = fixture();
+  const ready = Promise.withResolvers<void>();
+  const fail = Promise.withResolvers<void>();
+  spyOn(f.claude, "run").mockImplementationOnce(async (_, emit) => {
+    emit({ type: "session", session: "first" });
+    ready.resolve();
+    await fail.promise;
+    return { session: "first", status: "failed", error: "503 unavailable" };
+  });
+  spyOn(f.claude, "steer").mockResolvedValue(true);
+  const replacement = spyOn(f.codex, "run").mockResolvedValue({ session: "backup", status: "completed", error: null });
+  const handoff = (text: string) =>
+    f.app.runner.send(botId, text, null, [], false, undefined, { type: "handoff", fromBotId: "school" });
+  await handoff("[from school, handoff one] Read the syllabus");
+  await ready.promise;
+  await handoff("[from school, handoff two] Check next week's labs");
+  fail.resolve();
+  await f.idle();
+  expect(replacement.mock.calls.map(([req]) => req.text)).toEqual([
+    expect.stringContaining(
+      "[from school, handoff one] Read the syllabus\n\n[from school, handoff two] Check next week's labs",
+    ),
+  ]);
+});

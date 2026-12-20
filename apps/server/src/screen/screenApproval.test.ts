@@ -6,7 +6,7 @@ import { openEventLog } from "../events/eventLog.ts";
 import { createLeases } from "../leases/leases.ts";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
 import { createToolGateway } from "../tools/gateway.ts";
-import { reviewTab, screenApprovalTool } from "./screenApproval.ts";
+import { reviewTab, screenActionStatus, screenApprovalTool, screenRecovery } from "./screenApproval.ts";
 
 const origin = "https://moodle.example.test";
 const changed = "The details changed after approval.";
@@ -254,5 +254,37 @@ test("ScreenUsesReviewedTab: a new tab at the same URL cannot inherit a Save app
     expect(inspected).toEqual(["original", "original"]);
   } finally {
     log.close();
+  }
+});
+
+test("an interrupted worker can read a dispatch receipt without a second click or another bot's approval", async () => {
+  const f = fixture();
+  try {
+    const item = await f.ask();
+    const tool = screenActionStatus(f.log);
+    const read = (botId = "school") =>
+      tool.run({ approval_id: item.id }, { botId, signal: new AbortController().signal });
+    expect(await read()).toContain("Waiting");
+    expect(f.approve(item.id).ok).toBe(true);
+    expect(await read()).toContain("no dispatch recorded");
+    f.pageSays("validation");
+    const answer = await f.act(item.id);
+    expect(answer.content[0].text).toContain("validation problem");
+    expect(await read()).toBe(answer.content[0].text);
+    await expect(read("infra")).rejects.toThrow(changed);
+    expect(await f.act(item.id)).toEqual(error("This approval was already used. Ask again for another action."));
+    expect(f.sent).toHaveLength(1);
+    const lost = await f.ask();
+    f.approve(lost.id);
+    expect(f.log.startApproval(lost.id)).toBe(true);
+    expect(screenRecovery(f.log, "school")).toContain(`${lost.id} (dispatch outcome unknown)`);
+    expect(screenRecovery(f.log, "school")).toContain(`${item.id} (clicked, effect unverified)`);
+    expect(screenRecovery(f.log, "infra")).toBe("");
+    expect(
+      await tool.run({ approval_id: lost.id }, { botId: "school", signal: new AbortController().signal }),
+    ).toContain("may have happened");
+    expect(f.sent).toHaveLength(1);
+  } finally {
+    f.log.close();
   }
 });

@@ -11,7 +11,7 @@ export function createTidy(log: EventLog, ask: Ask, newId: () => string) {
     const now = Date.now();
     let applied = 0;
     for (const change of parseTidy(await ask(tidyPrompt(facts, now)), state)) {
-      if (!change.factIds.every((id) => state.facts[id] === log.state().facts[id])) continue;
+      if (change.factIds.some((id) => (log.state().memoryChanges[id]?.seq ?? 0) > state.seq)) continue;
       const events = tidyEvents(log.state(), change, now, newId);
       if (!events.length) continue;
       log.append(...events);
@@ -22,8 +22,24 @@ export function createTidy(log: EventLog, ask: Ask, newId: () => string) {
 }
 
 export function applyLeftoverSuggestions(log: EventLog, newId: () => string, now = Date.now()) {
-  for (const proposal of Object.values(log.state().tidy)) {
-    const events = tidyEvents(log.state(), proposal, now, newId);
+  const before = log.state();
+  const pending = Object.values(before.tidy);
+  if (!pending.length) return;
+  const proposedAt = new Map<string, number>();
+  for (const event of log.ofTypes(["tidy.proposed"], 0)) {
+    if (event.type === "tidy.proposed") proposedAt.set(event.proposal.id, event.seq);
+  }
+  for (const proposal of pending) {
+    const state = log.state();
+    const seq = proposedAt.get(proposal.id);
+    const scope = proposal.scope ?? "";
+    const stale =
+      seq === undefined ||
+      proposal.factIds.some((id) => (state.memoryChanges[id]?.seq ?? 0) > seq) ||
+      (proposal.kind === "add" &&
+        ((state.bots[scope]?.createdSeq ?? 0) > seq ||
+          Object.values(before.memoryChanges).some((change) => change.seq > seq && change.scopes.includes(scope))));
+    const events = stale ? [] : tidyEvents(state, proposal, now, newId);
     log.append({ type: "tidy.resolved", proposalId: proposal.id, accepted: events.length > 0 }, ...events);
   }
 }
