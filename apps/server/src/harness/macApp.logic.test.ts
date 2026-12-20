@@ -14,7 +14,7 @@ test("only the short Mac action assembled by Chitti matches a strict runtime rev
     tool_params: request.args,
   };
   expect(request.matches(meta)).toBe(true);
-  expect(request.matches({ ...meta, tool_params: { ...request.args, code: request.args.code + " extra()" } })).toBe(
+  expect(request.matches({ ...meta, tool_params: { ...request.args, code: `${request.args.code} extra()` } })).toBe(
     false,
   );
   expect(request.matches({ ...meta, tool_params: { ...request.args, extra: "arg" } })).toBe(false);

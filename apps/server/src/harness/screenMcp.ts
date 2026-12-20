@@ -16,6 +16,7 @@ const {
   CHITTI_SCREEN_CLAUDE: claude,
   ...env
 } = process.env;
+const nativeControl = surface === "computer" && env.CUA_REPL_ENABLED_SURFACES === "computer";
 const screenHome = mkdtempSync(join(tmpdir(), "chitti-screen-"));
 process.on("exit", () => rmSync(screenHome, { recursive: true, force: true }));
 const server = Bun.spawn([command, ...args], {
@@ -86,7 +87,7 @@ const replies = eachLine(server.stdout, async (line) => {
   if (message && !message.method && listings.delete(message.id) && Array.isArray(message.result?.tools)) {
     stepsTool = screenStepTool(surface, message.result.tools);
     if (stepsTool) message.result.tools.push(stepsTool.tool);
-    if (surface === "computer" && stepsTool) message.result.tools.push(macAppTool);
+    if (nativeControl && stepsTool) message.result.tools.push(macAppTool);
     forward(JSON.stringify(message));
     return;
   }
@@ -188,7 +189,7 @@ async function act(message: Message, lifetime: AbortController) {
     if (!message.params) throw new Error("Missing tool name.");
     const grouped = message.params.name === "screen_steps";
     const native = message.params.name === macAppTool.name;
-    if (native && (surface !== "computer" || !stepsTool)) throw new Error("List the Mac tools before using mac_app.");
+    if (native && (!nativeControl || !stepsTool)) throw new Error("List the Mac tools before using mac_app.");
     const mac = native ? macRequest(message.params.arguments, macView) : undefined;
     macView = null;
     if (grouped && !stepsTool) throw new Error("This server does not advertise screen_steps. List the tools again.");
