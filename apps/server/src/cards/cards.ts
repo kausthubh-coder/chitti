@@ -34,7 +34,9 @@ export type CardWatch = {
     action: Extract<ScreenApproval, { kind: "tab" }>,
     signal: AbortSignal,
     shown: string[],
-  ) => Promise<Required<Pick<ApprovalBinding, "review" | "requestDigest">> | undefined>;
+  ) => Promise<
+    (Required<Pick<ApprovalBinding, "review" | "requestDigest">> & { fileRows?: [string, string][] }) | undefined
+  >;
   leaving: (host: string, botId: string) => Promise<Until | null>;
   everyMs?: number;
 };
@@ -287,7 +289,7 @@ export function createCards(
           "For an email (action send): the sender, recipients, subject and exact words. The card shows it as the email he'll send; leave out preview.",
         ),
       screen_action: ScreenApproval.optional().describe(
-        "Required for browser and native desktop actions. Use the visible button, link or menu item name. Use the browser tab origin for websites.",
+        "Required for browser and native desktop actions. Use the visible button, link or menu item name. Use the browser tab origin for websites. To share a file, use file.id from browser_attachments. For select, control is the exact field label or unlabeled input name. Keep file.id and transfer for confirm and submit.",
       ),
       confirm: z.string().describe("Button text to approve, e.g. 'Pay $12.20' or 'Submit'."),
       decline: z.string().default("Not now"),
@@ -298,7 +300,15 @@ export function createCards(
           ? { ...screen_action, origin: approvalOrigin(screen_action.origin) }
           : screen_action;
       if (screenAction?.kind === "tab" && !screenAction.origin) throw new Error("Give the tab's HTTP or HTTPS origin.");
-      const review =
+      if (
+        screen_action?.kind === "tab" &&
+        screen_action.file &&
+        (screen_action.origin !== approvalOrigin(screen_action.origin) || !screen_action.origin.startsWith("https://"))
+      )
+        throw new Error("Give only the exact HTTPS origin for the attachment.");
+      const reviewed:
+        | (Pick<ApprovalBinding, "review" | "requestDigest"> & { fileRows?: [string, string][] })
+        | undefined =
         screenAction?.kind === "tab"
           ? await watch?.review?.(ctx.botId, screenAction, ctx.signal, [
               ...details.map((d) => d.value),
@@ -309,23 +319,30 @@ export function createCards(
             ? await watch?.reviewDesktop?.(ctx.botId, screenAction, ctx.signal)
             : undefined;
       ctx.signal.throwIfAborted();
+      const file = screenAction?.kind === "tab" ? screenAction.file : undefined;
+      const { fileRows = [], ...review } = reviewed ?? {};
+      if (file && (!fileRows.length || !review.review || !review.requestDigest || email))
+        throw new Error("A verified browser attachment is required.");
+
       const rows = details.map((d): [string, string] => [d.label, d.value]);
+      rows.unshift(...fileRows);
       if (screenAction)
         rows.push(screenAction.kind === "tab" ? ["Origin", screenAction.origin] : ["App", screenAction.bundleId], [
-          "Control",
+          file?.step === "select" ? "File field" : "Control",
           screenAction.control,
         ]);
       const card: ApprovalCard = {
         type: "approval",
         ...(ctx.origin ? { origin: ctx.origin } : {}),
         ...(screenAction ? { screenAction } : {}),
+        ...(file ? { reviewInChat: true as const } : {}),
         ...(why ? { goal: why } : {}),
         action,
-        title,
+        title: file?.step === "select" ? "Share this file with the site now?" : title,
         rows,
         ...(preview ? { preview } : {}),
         ...(email ? { about: { kind: "email" as const, email: { ...email, from: email.from ?? null } } } : {}),
-        confirm,
+        confirm: file?.step === "select" ? "Share file" : confirm,
         decline,
       };
       const { origin: _, ...actionDetails } = card;

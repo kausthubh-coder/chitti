@@ -165,6 +165,17 @@ try {
     }),
     handOver("it has a file chosen for upload"),
   );
+  assert.match(
+    await review(`<form><input type=file></form>${editForm}`, {
+      prepare: (page) =>
+        page.setInputFiles("input", {
+          name: "unrelated.pdf",
+          mimeType: "application/pdf",
+          buffer: Buffer.from("demo"),
+        }),
+    }),
+    /^[0-9a-f]{64}$/,
+  );
   console.log("ok: a chosen upload blocks the review and says a file is attached");
 
   assert.equal(

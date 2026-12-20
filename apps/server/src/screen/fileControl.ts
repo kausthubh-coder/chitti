@@ -1,0 +1,243 @@
+import type { ScreenApproval } from "@chitti/core/protocol";
+import type { AttachmentInfo } from "./browserAttachments.ts";
+
+export type FileAction = NonNullable<Extract<ScreenApproval, { kind: "tab" }>["file"]> & AttachmentInfo;
+
+type Selection = {
+  input: HTMLInputElement;
+  file: File;
+  id: string;
+  transfer: FileAction["transfer"];
+  destination: string;
+  form: HTMLFormElement | null;
+  scope: Element;
+  field: string;
+  confirmed?: string;
+  confirmControl?: HTMLElement;
+  confirmDialog?: Element;
+  submitted?: boolean;
+  initial: string[];
+  confirmedValues?: string;
+  failed?: boolean;
+};
+
+export function checkFile(
+  action: FileAction | null,
+  el: HTMLElement,
+  form: HTMLFormElement | null,
+  dialog: Element | null,
+  origin: string,
+  renderedText: (node: Element) => string,
+  control: string,
+) {
+  const world = globalThis as typeof globalThis & {
+    selected?: Selection;
+    identities?: WeakMap<Element, string>;
+    chunks?: Uint8Array<ArrayBuffer>[];
+  };
+  const selected = world.selected;
+  const choosing = action?.step === "select";
+  const inputs = () =>
+    [...document.querySelectorAll<HTMLInputElement>("input[type=file]")].filter(
+      (input) => !form || !input.form || input.form === form || form.contains(input) || dialog?.contains(input),
+    );
+  const populated = () => inputs().filter((field) => field.files?.length);
+  if (!action)
+    return (selected && (!form || !selected.form || form === selected.form || !selected.input.isConnected)) ||
+      populated().length
+      ? "file"
+      : null;
+  const input = choosing ? el : selected?.input;
+  if (
+    !(input instanceof HTMLInputElement) ||
+    input.type !== "file" ||
+    input.form !== form ||
+    input.matches(":disabled") ||
+    input.webkitdirectory
+  )
+    return "attachment";
+  const scope = form ?? input.closest("dialog,[role=dialog]");
+  if (!scope || (!form && !scope.contains(el))) return "attachment";
+  const destination = () =>
+    JSON.stringify([location.href, document.baseURI, form?.action, form?.method, form?.target, form?.enctype]);
+  if (form && (URL.parse(form.action)?.origin !== origin || (form.target && form.target !== "_self")))
+    return "destination";
+  if (el.hasAttribute("formtarget") || el.hasAttribute("formaction") || el instanceof HTMLAnchorElement)
+    return "destination";
+  if (
+    action.transfer === "form" &&
+    (form?.method !== "post" ||
+      form.enctype !== "multipart/form-data" ||
+      !input.name ||
+      el.hasAttribute("formmethod") ||
+      el.hasAttribute("formenctype"))
+  )
+    return "attachment";
+  if (action.step === "confirm" && (!(el instanceof HTMLButtonElement) || el.type !== "button")) return "attachment";
+  if (
+    action.transfer === "form" &&
+    action.step === "submit" &&
+    (!(el instanceof HTMLButtonElement || el instanceof HTMLInputElement) || el.type !== "submit")
+  )
+    return "attachment";
+  const accepted = input.accept
+    .toLowerCase()
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (
+    accepted.length &&
+    !accepted.some((rule) =>
+      rule.startsWith(".")
+        ? action.name.toLowerCase().endsWith(rule)
+        : rule === action.mime || rule === `${action.mime.split("/")[0]}/*`,
+    )
+  )
+    return "format";
+  const identity = (node: Element) => {
+    world.identities ??= new WeakMap();
+    const ids = world.identities;
+    if (!ids.has(node)) ids.set(node, crypto.randomUUID());
+    return ids.get(node);
+  };
+  const field = () =>
+    JSON.stringify([
+      input.outerHTML,
+      input.name,
+      input.accept,
+      input.disabled,
+      input.matches(":disabled"),
+      input.form && identity(input.form),
+    ]);
+  const formValues = () =>
+    JSON.stringify(
+      [
+        ...scope.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input,select,textarea"),
+      ].map((node) => [node.name, node.value, node instanceof HTMLInputElement && node.checked]),
+    );
+  const status = () => {
+    const visible = (node: Element) =>
+      node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && node.getClientRects().length > 0;
+    const messages = [...scope.querySelectorAll("output,[role=status],[role=alert],[aria-live]")]
+      .filter(visible)
+      .map((node) => renderedText(node).trim().toLowerCase());
+    const busy = [...scope.querySelectorAll("progress,[role=progressbar],[aria-busy=true]")].some(
+      (node) => visible(node) && !(node instanceof HTMLProgressElement && node.position === 1),
+    );
+    return { messages, busy };
+  };
+  const ready = (record: Selection) => {
+    const { messages, busy } = status();
+    if (
+      messages.some((text) =>
+        /\b(fail(?:ed|ure)?|error|rejected|unsupported|cancelled|canceled|too large|invalid|not uploaded|incomplete)\b/i.test(
+          text,
+        ),
+      )
+    )
+      record.failed = true;
+    if (record.failed) return "failed";
+    if (busy || messages.some((text) => /\b(uploading|processing|pending|scanning)\b/i.test(text))) return "progress";
+    if (action.transfer === "form") return "selected";
+    if (inputs().filter((node) => node.form === form).length !== 1) return "unverified";
+    const completed = messages.filter(
+      (text) =>
+        !record.initial.includes(text) &&
+        /^(?:upload (?:complete|completed|successful)|(?:file |video |image |document )?uploaded(?: successfully)?)[.!]?$/.test(
+          text,
+        ),
+    );
+    return completed.length === 1 ? "uploaded" : "unverified";
+  };
+  const matches = (record: Selection) =>
+    record.input === input &&
+    input.isConnected &&
+    input.form === record.form &&
+    scope === record.scope &&
+    record.id === action.id &&
+    record.transfer === action.transfer &&
+    record.destination === destination() &&
+    record.field === field() &&
+    input.files?.length === 1 &&
+    input.files[0] === record.file &&
+    populated().length === 1 &&
+    !record.submitted;
+  const check = () => {
+    if (choosing) return world.selected || populated().length ? "attachment" : null;
+    if (
+      !selected ||
+      !matches(selected) ||
+      selected.confirmControl === el ||
+      (selected.confirmDialog && selected.confirmDialog === dialog) ||
+      (selected.confirmedValues !== undefined && formValues() !== selected.confirmedValues) ||
+      selected.confirmed === control ||
+      (action.step === "confirm" && selected.confirmed)
+    )
+      return "attachment";
+    const result = ready(selected);
+    return result === "selected" || result === "uploaded" ? null : result;
+  };
+  const problem = check();
+  if (problem) return problem;
+  return {
+    snapshot: () => [
+      action,
+      identity(el),
+      identity(scope),
+      identity(input),
+      field(),
+      destination(),
+      selected?.confirmed,
+      check(),
+    ],
+    async prepare() {
+      if (!choosing) return;
+      const chunks = world.chunks;
+      delete world.chunks;
+      if (!chunks) return;
+      const file = new File(chunks, action.name, { type: action.mime });
+      const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+      if (
+        file.size === action.size &&
+        Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, "0")).join("") === action.digest
+      )
+        return file;
+    },
+    select(file: File) {
+      const data = new DataTransfer();
+      data.items.add(file);
+      const record: Selection = {
+        input,
+        file,
+        id: action.id,
+        transfer: action.transfer,
+        destination: destination(),
+        form,
+        scope,
+        field: field(),
+        initial: status().messages,
+      };
+      world.selected = record;
+      input.files = data.files;
+      input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      input.addEventListener(
+        "change",
+        () => {
+          record.failed = true;
+        },
+        { once: true },
+      );
+      return matches(record) ? ready(record) : "lost";
+    },
+    consume() {
+      if (!selected) throw new Error();
+      if (action.step === "confirm") {
+        selected.confirmed = control;
+        selected.confirmControl = el;
+        selected.confirmDialog = dialog ?? undefined;
+        selected.confirmedValues = formValues();
+      } else selected.submitted = true;
+    },
+  };
+}

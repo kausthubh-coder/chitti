@@ -176,7 +176,22 @@ export const ApprovalBinding = z.object({
 export type ApprovalBinding = z.infer<typeof ApprovalBinding>;
 
 export const ScreenApproval = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("tab"), origin: z.url(), control: z.string().trim().min(1).max(200) }),
+  z.object({
+    kind: z.literal("tab"),
+    origin: z.url(),
+    control: z.string().trim().min(1).max(200),
+    file: z
+      .strictObject({
+        id: z.uuid().describe("Exact ID from browser_attachments for this bot"),
+        step: z
+          .enum(["select", "confirm", "submit"])
+          .describe("Select in a named field, confirm an intermediate dialog, or click the final control"),
+        transfer: z
+          .enum(["immediate", "form"])
+          .describe("Use form only for native multipart submission. Otherwise require visible upload completion."),
+      })
+      .optional(),
+  }),
   z.object({
     kind: z.literal("desktop"),
     bundleId: z

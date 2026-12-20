@@ -1,0 +1,283 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Command } from "@chitti/core/protocol";
+import { chromium } from "playwright-core";
+import { createChitti } from "../app.ts";
+import { FakeHarness } from "../harness/fakeHarness.ts";
+
+const home = await mkdtemp(join(tmpdir(), "chitti-files-"));
+const botId = "jobs";
+const origin = "https://composer.example.test";
+const app = createChitti({
+  home,
+  sharedSkills: join(home, "skills"),
+  toolsBaseUrl: "http://127.0.0.1:1",
+  headlessChrome: true,
+  harnesses: { codex: new FakeHarness("codex"), claude: new FakeHarness("claude") },
+});
+function send(command: Command) {
+  const result = app.dispatch(crypto.randomUUID(), command);
+  assert.ok(result.ok, JSON.stringify(result));
+}
+async function tool(name: string, args: object, bot = botId, signal?: AbortSignal) {
+  const { url, token } = app.gateway.endpoint(bot, "worker");
+  const response = await app.gateway.handle(
+    new Request(url, {
+      signal,
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: JSON.stringify({ id: 1, jsonrpc: "2.0", method: "tools/call", params: { name, arguments: args } }),
+    }),
+  );
+  const { result } = await response.json();
+  const text = result.content[0].text;
+  assert.doesNotMatch(text, /chitti-files-|files\/|%PDF/);
+  if (result.isError) throw new Error(text);
+  return text;
+}
+const act = (approval_id: string) => tool("perform_screen_approval", { approval_id });
+const status = (approval_id: string) => tool("screen_action_status", { approval_id });
+async function ask(control: string, id: string, step = "select", transfer = "immediate") {
+  await tool("request_approval", {
+    action: "submit",
+    title: `${control}?`,
+    confirm: control,
+    details: [{ label: "When", value: "Dec 20, 9 AM ET" }],
+    screen_action: { kind: "tab", origin, control, file: { id, step, transfer } },
+  });
+  const item = Object.values(app.log.state().cards).at(-1)!;
+  assert.equal(item.card.type, "approval");
+  assert.equal(item.card.rows[0]?.[0], "Attachment");
+  assert.match(item.card.rows[2]![1], /SHA-256/);
+  assert.doesNotMatch(JSON.stringify(item.card), /files\/|chitti-files-|%PDF/);
+  await assert.rejects(act(item.id), /needs your approval/);
+  return item.id;
+}
+function answer(itemId: string, type: "approve" | "decline" = "approve") {
+  send({ type: "card.answer", itemId, botId, answer: { type } });
+}
+async function approved(control: string, id: string, step = "select", transfer = "immediate") {
+  const card = await ask(control, id, step, transfer);
+  answer(card);
+  return card;
+}
+const video = Bun.spawnSync([
+  "ffmpeg",
+  "-loglevel",
+  "error",
+  "-f",
+  "lavfi",
+  "-i",
+  "testsrc2=size=640x360:rate=25",
+  "-t",
+  "2",
+  "-c:v",
+  "libx264",
+  "-preset",
+  "ultrafast",
+  "-movflags",
+  "frag_keyframe+empty_moov",
+  "-f",
+  "mp4",
+  "pipe:1",
+]).stdout;
+const pdf = Buffer.from("%PDF-1.4\nRésumé for the intended role\n%%EOF");
+const other = Buffer.from(pdf);
+other[10] = other[10]! ^ 1;
+const composer = `<form action="/publish" method="post">
+<label>Video<input required hidden type=file name=clip accept="video/*"></label>
+<output role=status></output><input value="Dec 20, 9 AM ET">
+<dialog id=review><button type=button onclick="review.close();final.showModal()">Confirm</button></dialog>
+<dialog id=final><button type=button onclick="fetch('/schedule',{method:'POST'}); final.close()">Schedule</button></dialog>
+</form><script>
+document.querySelector("input").onchange=async e=>{
+  const out=document.querySelector("output");
+  out.textContent="Uploading";
+  const response=await fetch("/media",{method:"POST",body:e.target.files[0]});
+  out.textContent=response.ok?"Upload complete":"Upload failed";
+};
+</script>`;
+const documentForm = `<form method=post enctype="multipart/form-data" action="/apply">
+<label>Résumé<input type=file required name=resume accept=".pdf"></label><button>Apply</button></form>`;
+
+try {
+  assert.ok(video.length > 0);
+  for (const id of [botId, "other"]) send({ type: "bot.create", id, about: "", apps: [] });
+  const files = [];
+  for (const [name, bytes] of [
+    ["launch.mp4", video],
+    ["first/resume.pdf", other],
+    ["second/resume.pdf", pdf],
+  ] as const) {
+    const saved = await app.saveFile(botId, name, Uint8Array.from(bytes).buffer);
+    assert.ok(saved);
+    files.push(saved);
+  }
+  assert.equal(await tool("browser_attachments", {}), "[]");
+  send({ type: "chat.send", botId, text: "Use the video and second résumé", attachments: files });
+  assert.equal(await tool("browser_attachments", {}, "other"), "[]");
+  const list = JSON.parse(await tool("browser_attachments", {}));
+  assert.equal(list.length, 3);
+  const [clip, wrong, resume] = list
+    .sort((a: { position: number }, b: { position: number }) => a.position - b.position)
+    .map((x: { id: string }) => x.id);
+  assert.notEqual(resume, wrong);
+  const chrome = await app.browsers.chromeFor(botId);
+  const browser = await chromium.connectOverCDP(chrome.endpoint);
+  const page = browser.contexts()[0]!.pages()[0]!;
+  let body = composer;
+  let release = (_ok: boolean) => {};
+  const media: Buffer[] = [];
+  const documents: Buffer[] = [];
+  let schedules = 0;
+  const interrupted = new AbortController();
+  const pictures: Buffer[] = [];
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    if (!request.url().startsWith(`${origin}/`)) return route.abort();
+    const path = new URL(request.url()).pathname;
+    if (path === "/media") {
+      media.push(request.postDataBuffer()!);
+      const ok = await new Promise<boolean>((resolve) => {
+        release = resolve;
+      });
+      return route.fulfill({ status: ok ? 200 : 400 });
+    }
+    if (path === "/schedule") {
+      schedules++;
+      return route.fulfill({ status: 200 });
+    }
+    if (path === "/picture") {
+      pictures.push(request.postDataBuffer()!);
+      interrupted.abort();
+      return route.fulfill({ status: 200 });
+    }
+    if (path === "/apply") {
+      documents.push(request.postDataBuffer()!);
+      return route.fulfill({ body: "Received" });
+    }
+    return route.fulfill({ contentType: "text/html; charset=utf-8", body: `<!doctype html><body>${body}` });
+  });
+  const open = async (html: string) => {
+    body = html;
+    await page.goto(`${origin}/edit`);
+  };
+  await open(composer);
+  await assert.rejects(ask("Video", resume), /does not accept/);
+  const denied = await ask("Video", clip);
+  answer(denied, "decline");
+  await assert.rejects(act(denied), /needs your approval/);
+  assert.equal(media.length, 0);
+  const select = await approved("Video", clip);
+  assert.match(await act(select), /in progress/);
+  await page.waitForFunction(() => document.querySelector("output")?.value === "Uploading");
+  await page.evaluate(() => document.querySelector("dialog")!.showModal());
+  await assert.rejects(ask("Confirm", clip, "confirm"), /in progress/);
+  assert.deepEqual(media[0], video);
+  release(true);
+  await page.getByText("Upload complete").waitFor();
+  await page.locator("output").evaluate((node) => (node.textContent = "Ready"));
+  await assert.rejects(ask("Confirm", clip, "confirm"), /unverified/);
+  await page.locator("output").evaluate((node) => (node.textContent = "Upload complete"));
+  await assert.rejects(act(select), /already used/);
+  assert.equal(media.length, 1);
+  assert.match(await act(await approved("Confirm", clip, "confirm")), /dialog closed/);
+  assert.equal(schedules, 0);
+  await page.locator("input:not([type=file])").evaluate((node) => ((node as HTMLInputElement).value = "Tomorrow"));
+  await assert.rejects(ask("Schedule", clip, "submit"), /does not match/);
+  await page
+    .locator("input:not([type=file])")
+    .evaluate((node) => ((node as HTMLInputElement).value = "Dec 20, 9 AM ET"));
+  const schedule = await approved("Schedule", clip, "submit");
+  const dispatch = act(schedule);
+  await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+  assert.match(await status(schedule), /Clicked|may have happened/);
+  await assert.rejects(act(schedule), /already used|may have happened/);
+  assert.match(await dispatch, /Clicked/);
+  await assert.rejects(ask("Schedule", clip, "submit"));
+  assert.equal(schedules, 1);
+  console.log(
+    "ok: Chrome sent the exact video once, waited for completion and separately approved Confirm and Schedule",
+  );
+  await open(composer);
+  await act(await approved("Video", clip));
+  await page.evaluate(() => document.querySelector("dialog")!.showModal());
+  await assert.rejects(ask("Confirm", clip, "confirm"), /in progress/);
+  release(false);
+  await page.getByText("Upload failed").waitFor();
+  await assert.rejects(ask("Confirm", clip, "confirm"), /upload error/);
+  assert.equal(schedules, 1);
+  await open(documentForm.replace("</form>", '<input type=file aria-label="Résumé"></form>'));
+  await assert.rejects(ask("Résumé", resume, "select", "form"), /more than one/);
+  await open(documentForm.replace("/apply", "https://elsewhere.example.test/apply"));
+  await assert.rejects(ask("Résumé", resume, "select", "form"), /different site/);
+  await open(documentForm);
+  const replaced = await approved("Résumé", resume, "select", "form");
+  await page.locator("input").evaluate((node) => node.replaceWith(node.cloneNode()));
+  await assert.rejects(act(replaced), /changed/);
+  assert.equal(await page.locator("input").inputValue(), "");
+  const stale = await approved("Résumé", resume, "select", "form");
+  await writeFile(join(home, "bots", botId, "second/resume.pdf"), other);
+  await assert.rejects(act(stale), /changed/);
+  await writeFile(join(home, "bots", botId, "second/resume.pdf"), pdf);
+  await assert.rejects(act(stale), /changed/);
+  await act(await approved("Résumé", resume, "select", "form"));
+  await assert.rejects(ask("Apply", wrong, "submit", "form"), /does not match/);
+  const apply = await approved("Apply", resume, "submit", "form");
+  await page.setInputFiles("input", { name: "resume.pdf", mimeType: "application/pdf", buffer: other });
+  await assert.rejects(act(apply), /changed/);
+  await assert.rejects(ask("Apply", resume, "submit", "form"), /does not match/);
+  assert.equal(documents.length, 0);
+  console.log("ok: failure, ambiguous fields, cross-site forms, source edits and same-name swaps blocked");
+  await open(documentForm);
+  await act(await approved("Résumé", resume, "select", "form"));
+  await page.locator("input").evaluate((node) => node.remove());
+  await assert.rejects(ask("Apply", resume, "submit", "form"), /does not match/);
+  await assert.rejects(
+    tool("request_approval", {
+      action: "submit",
+      title: "Apply?",
+      confirm: "Apply",
+      details: [],
+      screen_action: { kind: "tab", origin, control: "Apply" },
+    }),
+    /file chosen/,
+  );
+  await open(documentForm);
+  await act(await approved("Résumé", resume, "select", "form"));
+  const submit = await approved("Apply", resume, "submit", "form");
+  await act(submit).catch((error) => assert.match(error.message, /may have happened/));
+  await page.waitForURL(`${origin}/apply`);
+  await assert.rejects(act(submit), /already used|may have happened/);
+  assert.equal(documents.length, 1);
+  assert.ok(documents[0]!.includes(pdf) && !documents[0]!.includes(other));
+  console.log("ok: native multipart form received only the approved PDF, once");
+  const png = await page.screenshot();
+  const picture = await app.saveFile(botId, "portrait.png", Uint8Array.from(png).buffer);
+  assert.ok(picture);
+  send({ type: "chat.send", botId, text: "Use this picture", attachments: [picture] });
+  const image = JSON.parse(await tool("browser_attachments", {}))[0].id;
+  await open(`<form method=post enctype="multipart/form-data" action="/picture">
+    <input type=file name=photo accept="image/*">
+    <button>Save</button></form>
+    <script>document.forms[0].onsubmit=e=>{e.preventDefault();fetch('/picture',{method:'POST',body:e.target.photo.files[0]});alert('Saving')}</script>`);
+  await act(await approved("photo", image, "select", "form"));
+  const save = await approved("Save", image, "submit", "form");
+  const prompt = page.waitForEvent("dialog");
+  const pending = tool("perform_screen_approval", { approval_id: save }, botId, interrupted.signal);
+  await assert.rejects(pending, /may have happened/);
+  await (await prompt).dismiss();
+  assert.match(await status(save), /may have happened/);
+  await assert.rejects(act(save), /may have happened/);
+  await assert.rejects(ask("Save", image, "submit", "form"), /does not match/);
+  assert.deepEqual(pictures, [png]);
+  console.log("ok: interrupted image submission stayed uncertain, status and retries sent no second request");
+  await browser.close();
+} finally {
+  await app.close();
+  await rm(home, { recursive: true, force: true });
+}
+
+process.exit(0);

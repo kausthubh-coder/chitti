@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { needsHim } from "@chitti/core/chat.logic";
@@ -73,6 +73,7 @@ import { openRoutineHistory } from "./routines/history.ts";
 import { webhookRoutines } from "./routines/webhookRoutines.ts";
 import { queueRoutine, routineCommandEvents } from "./scheduler/requests.logic.ts";
 import { openRoutineScheduleView } from "./scheduler/scheduler.ts";
+import { browserAttachments } from "./screen/browserAttachments.ts";
 import { createBrowserStreams } from "./screen/browserStream.ts";
 import { needsBrowserTile } from "./screen/browsers.logic.ts";
 import { createBrowsers } from "./screen/browsers.ts";
@@ -214,11 +215,12 @@ export function createChitti(options: AppOptions) {
     ? createBrowserUse({ home: options.home, chromeFor: browsers.chromeFor, extension })
     : null;
   const leases = createLeases(log);
+  const attachments = browserAttachments(log, options.home);
   const cards = createCards(log, newId, CARD_WAIT_MS, {
     reviewDesktop: (botId, action, signal) => reviewDesktop(leases, botId, action, signal),
     review: async (botId, action, signal, shown) => {
-      if (!options.browse && !(await browsers.peek(botId))) return undefined;
-      return reviewTab(leases, browsers.peek, botId, action, signal, shown);
+      if (!action.file && !options.browse && !(await browsers.peek(botId))) return undefined;
+      return reviewTab(leases, browsers.peek, botId, action, signal, shown, attachments);
     },
     leaving: async (host, botId) => {
       const chrome = await browsers.peek(botId);
@@ -460,7 +462,8 @@ export function createChitti(options: AppOptions) {
         newId,
       }),
       ...cards.tools,
-      screenApprovalTool(log, leases, browsers.peek),
+      attachments.list,
+      screenApprovalTool(log, leases, browsers.peek, undefined, attachments),
       screenActionStatus(log),
       ...botTools(log, runner),
       ...chatTools(log, newId, runner.privateTurn),
@@ -795,6 +798,7 @@ export function createChitti(options: AppOptions) {
       const target = join(folder, path);
       mkdirSync(dirname(target), { recursive: true });
       await Bun.write(target, body);
+      log.recordUpload(botId, path, createHash("sha256").update(new Uint8Array(body)).digest("hex"), body.byteLength);
       return { path };
     },
     async cardSnapshot(botId: string, itemId: string): Promise<Uint8Array | null> {

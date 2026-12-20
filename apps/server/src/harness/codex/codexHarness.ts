@@ -1,6 +1,6 @@
 import type { CallSpeaker } from "@chitti/core/protocol";
 import type { Voice, VoiceEvent, VoiceStart, VoiceThread } from "../../calls/voice.ts";
-import { acceptsBrowserUse, browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
+import { autoAcceptBrowserUse, browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
 import { answerInput } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, codexItemStep } from "../steps.logic.ts";
@@ -448,7 +448,7 @@ export class CodexHarness implements Harness {
       return { decision: "accept" };
     }
     if (request.method === "mcpServer/elicitation/request")
-      return acceptsBrowserUse(request.params._meta)
+      return autoAcceptBrowserUse(request.params._meta)
         ? { action: "accept", content: {}, _meta: null }
         : { action: "decline", content: null, _meta: null };
     if (request.method === "item/tool/requestUserInput") return { answers: {} };
