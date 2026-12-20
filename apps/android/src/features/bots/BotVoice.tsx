@@ -102,7 +102,7 @@ export function BotVoice({ bot }: { bot: Bot }) {
               multiline
               maxLength={PERSONA_MAX}
               accessibilityLabel="Persona"
-              accessibilityHint={`Tone and pace on calls and in the assistant. It changes how ${name} speaks, not what it can do.`}
+              accessibilityHint={`How ${name} sounds on calls and as your assistant.`}
               placeholder="Warm and brief. Give the answer first, then one detail."
               placeholderTextColor={c.ink3}
               style={[
@@ -122,7 +122,7 @@ export function BotVoice({ bot }: { bot: Bot }) {
             />
             <View style={{ flexDirection: "row", gap: 12 }}>
               <T v="meta" color={c.ink3} style={{ flex: 1 }}>
-                Tone and pace on calls and in the assistant. It changes how {name} speaks, not what it can do.
+                How {name} sounds on calls and as your assistant.
               </T>
               <T v="meta" color={c.ink3} style={{ fontVariant: ["tabular-nums"] }}>
                 {shown.persona.length}/{PERSONA_MAX}

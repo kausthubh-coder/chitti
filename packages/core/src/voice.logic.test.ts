@@ -156,6 +156,17 @@ test("history lists calls and assistant sessions newest first, and skips everyth
   ]);
 });
 
+test("a live call stays first and ties across history pages use the order the calls ended", () => {
+  const active = call({ id: "current", status: "live", at: 900, endedSeq: null, endedAt: null });
+  const list = conversations(
+    [call({ id: "first", endedSeq: 10 }), active, call({ id: "third", endedSeq: 17 })],
+    "School",
+    [call({ id: "current", endedSeq: 20 }), call({ id: "second", endedSeq: 14 })],
+  );
+  expect(list.map((entry) => entry.id)).toEqual(["current", "third", "second", "first"]);
+  expect(list[0]?.live).toBe(true);
+});
+
 test("a call still going is live and can't be called back", () => {
   const [live] = conversations([call({ status: "live", endedAt: null })], "School");
   expect(live).toMatchObject({ title: "On a call", live: true, canCallBack: false });

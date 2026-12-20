@@ -96,15 +96,13 @@ function assistantConversation(item: ChatItemOf<"call">): Conversation | null {
 }
 
 export function conversations(items: ChatItem[], name: string, archive: ChatItemOf<"call">[] = []): Conversation[] {
-  const found: Conversation[] = [];
-  const seen = new Set<string>();
+  const found = new Map<string, ChatItemOf<"call">>();
   for (const item of [...items, ...archive]) {
-    if (item.kind !== "call" || seen.has(item.id)) continue;
-    seen.add(item.id);
-    const entry = item.assistant ? assistantConversation(item) : callConversation(item, name);
-    if (entry) found.push(entry);
+    if (item.kind === "call" && !found.has(item.id)) found.set(item.id, item);
   }
-  return found.sort((a, b) => b.at - a.at);
+  return [...found.values()]
+    .sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || b.at - a.at || (b.endedSeq ?? 0) - (a.endedSeq ?? 0))
+    .flatMap((item) => (item.assistant ? (assistantConversation(item) ?? []) : callConversation(item, name)));
 }
 
 export function dayLabel(at: number, now: number): string {

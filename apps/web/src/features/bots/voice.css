@@ -169,18 +169,18 @@
   display: grid;
   place-items: center;
   background: color-mix(in oklab, var(--answer) 14%, transparent);
-  color: var(--answer);
+  color: color-mix(in oklab, var(--ok) 76%, var(--ink));
 }
 .cx .voice-history .vh-row.missed .vh-ico {
   background: color-mix(in oklab, var(--decline) 12%, transparent);
-  color: var(--decline);
+  color: color-mix(in oklab, var(--decline) 75%, var(--ink));
 }
 .cx .voice-history .vh-now {
   padding: 1px 7px;
   border-radius: 9px;
   font: var(--t-cap);
   font-size: 11px;
-  color: var(--answer);
+  color: color-mix(in oklab, var(--ok) 70%, var(--ink));
   background: color-mix(in oklab, var(--answer) 14%, transparent);
 }
 .cx .voice-history .vh-body {

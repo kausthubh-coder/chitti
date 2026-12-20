@@ -77,9 +77,7 @@ export function BotVoice({ bot }: { bot: Bot }) {
             onChange={(e) => edit({ ...shown, persona: e.target.value })}
           />
           <p id={helpId} className="vv-help">
-            <span className="grow">
-              Tone and pace on calls and in the assistant. It changes how {name} speaks, not what it can do.
-            </span>
+            <span className="grow">How {name} sounds on calls and as your assistant.</span>
             <span className="vv-count">
               {shown.persona.length}/{PERSONA_MAX}
             </span>
