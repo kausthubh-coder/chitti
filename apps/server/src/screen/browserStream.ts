@@ -1,16 +1,17 @@
 import { type BrowserInput, type BrowserMessage, browserResource, HUMAN, type Lease } from "@chitti/core/protocol";
+import type { EventLog } from "../events/eventLog.ts";
 import type { Cdp } from "../logins/cdp.ts";
 import type { Target } from "../logins/chittiChrome.ts";
 import { browserPage, seenPageIds } from "./browsers.logic.ts";
 import type { Browsers } from "./browsers.ts";
 import { drivePage } from "./drivePage.ts";
 
-type Viewer = { width: number; send: (message: BrowserMessage) => void };
+type Viewer = { ready: boolean; width: number; send: (message: BrowserMessage) => void };
 
 type StreamDeps = {
   browsers: Browsers;
-  leases: () => Readonly<Record<string, Lease>>;
-  giveBack: (botId: string, heldMs: number) => void;
+  log: Pick<EventLog, "subscribe" | "state">;
+  giveBack: (botId: string, heldMs: number, epoch: number, takeoverSeq: number) => void;
 };
 
 export const CONTROL_GRACE_MS = 10_000;
@@ -20,14 +21,34 @@ const PREVIEW_FRAME_MS = 150;
 
 export function createBrowserStreams(deps: StreamDeps) {
   const streams = new Map<string, ReturnType<typeof botStream>>();
+  function forBot(botId: string) {
+    const resource = browserResource(botId);
+    let stream = streams.get(resource);
+    if (!stream) {
+      stream = botStream(deps, botId);
+      streams.set(resource, stream);
+    }
+    return stream;
+  }
+  const unsubscribe = deps.log.subscribe((event) => {
+    if (event.type === "takeover.started") {
+      for (const id of event.botIds) if (event.resource === browserResource(id)) forBot(id).handoff();
+    }
+    if (event.type === "takeover.ended") streams.get(event.resource)?.handoff();
+    if (event.type === "bot.deleted") {
+      const resource = browserResource(event.botId);
+      streams.get(resource)?.close();
+      streams.delete(resource);
+    }
+  });
   return {
     watch(botId: string, width: number, send: Viewer["send"]) {
-      let stream = streams.get(botId);
-      if (!stream) {
-        stream = botStream(deps, botId);
-        streams.set(botId, stream);
-      }
-      return stream.watch({ width, send });
+      return forBot(botId).watch({ width, send, ready: false });
+    },
+    close() {
+      unsubscribe();
+      for (const stream of streams.values()) stream.close();
+      streams.clear();
     },
   };
 }
@@ -40,7 +61,10 @@ function botStream(deps: StreamDeps, botId: string) {
   let repoll = false;
   let generation = 0;
   let disconnecting = Promise.resolve();
-  let lastMessage: BrowserMessage | null = null;
+  let revision = 0;
+  let viewId: string | undefined;
+  let cancelPress: (() => void) | undefined;
+  let closed = false;
   let tabList = "";
   let previousIds = new Set<string>();
   let cdp: Cdp | null = null;
@@ -50,23 +74,52 @@ function botStream(deps: StreamDeps, botId: string) {
   let unwatch: (() => void) | null = null;
   let lastFrame = 0;
   const controlling = () =>
-    controller !== null && viewers.has(controller) && controllerLease === deps.leases()[resource];
+    controller !== null && viewers.has(controller) && controllerLease === deps.log.state().leases[resource];
   let trailingFrame: ReturnType<typeof setTimeout> | null = null;
   let viewport = { width: 1, height: 1 };
   let inputs = Promise.resolve();
   let controller: Viewer | null = null;
+  let claimId: string | undefined;
+  const retiredClaims = new Set<string>();
   let controllerLease: Lease | null = null;
   let releaseTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const broadcast = (message: BrowserMessage) => {
-    if (message.type === "frame" || message.type === "status") lastMessage = message;
-    for (const viewer of viewers) viewer.send(message);
+  const broadcast = (message: BrowserMessage, recipients: Iterable<Viewer> = viewers) => {
+    for (const viewer of recipients) {
+      if (!viewers.has(viewer)) continue;
+      if (message.type === "frame" && !viewer.ready) continue;
+      viewer.send(
+        message.type === "frame" && viewer === controller && controlling() ? { ...message, viewId } : message,
+      );
+    }
   };
+
+  function invalidate() {
+    revision++;
+    viewId = undefined;
+    cancelPress?.();
+    cancelPress = undefined;
+    inputs = Promise.resolve();
+    if (trailingFrame) clearTimeout(trailingFrame);
+    trailingFrame = null;
+    for (const viewer of viewers) viewer.ready = false;
+  }
+
+  function awaitController() {
+    if (releaseTimer) clearTimeout(releaseTimer);
+    const lease = deps.log.state().leases[resource];
+    const takeover = deps.log.state().takeOvers[resource];
+    if (!takeover || lease?.holder !== HUMAN) return;
+    releaseTimer = setTimeout(() => {
+      if (!controller && deps.log.state().leases[resource] === lease)
+        deps.giveBack(botId, Math.max(0, Date.now() - lease.since), lease.epoch, takeover.seq);
+    }, CONTROL_GRACE_MS);
+    releaseTimer.unref();
+  }
 
   function detach() {
     generation++;
-    if (trailingFrame) clearTimeout(trailingFrame);
-    trailingFrame = null;
+    invalidate();
     const previous = cdp;
     cdp = null;
     target = null;
@@ -79,38 +132,80 @@ function botStream(deps: StreamDeps, botId: string) {
     return disconnecting;
   }
 
+  async function snapshot(connection: Cdp, next: Target) {
+    const current = revision;
+    const joining = [...viewers].filter((v) => !v.ready);
+    const metrics = await connection.send<{
+      cssVisualViewport: { clientWidth: number; clientHeight: number; pageX: number; pageY: number };
+    }>("Page.getLayoutMetrics");
+    if (cdp !== connection || current !== revision) return;
+    const { clientWidth, clientHeight, pageX, pageY } = metrics.cssVisualViewport;
+    const size = { width: clientWidth, height: clientHeight };
+    const first = await connection.send<{ data: string }>("Page.captureScreenshot", {
+      format: "jpeg",
+      quality: width > 640 ? 82 : 60,
+      clip: { x: pageX, y: pageY, ...size, scale: Math.min(1, width / size.width) },
+    });
+    if (cdp !== connection || current !== revision) return;
+    if (!viewId) {
+      viewId = crypto.randomUUID();
+      viewport = size;
+      lastFrame = Date.now();
+    }
+    for (const viewer of joining) {
+      if (!viewers.has(viewer)) continue;
+      viewer.ready = true;
+      viewer.send({
+        type: "frame",
+        data: first.data,
+        ...size,
+        targetId: next.id,
+        url: next.url,
+        title: next.title,
+        viewId: viewer === controller && controlling() ? viewId : undefined,
+      });
+    }
+  }
+
   async function attach(chrome: NonNullable<Awaited<ReturnType<Browsers["peek"]>>>, next: Target, hidden: boolean) {
-    await detach();
+    const pending = detach();
     const attaching = generation;
+    const selected = pinned;
+    await pending;
+    if (!viewers.size || attaching !== generation || pinned !== selected) return;
     const connection = await chrome.connect(next);
-    if (!viewers.size || attaching !== generation) {
+    if (!viewers.size || attaching !== generation || pinned !== selected) {
       connection.close();
       return;
     }
     width = Math.max(...[...viewers].map((v) => v.width));
-    if (hidden && deps.leases()[resource]?.holder === HUMAN) await connection.send("Page.bringToFront");
     cdp = connection;
     target = next;
-    const metrics = await connection.send<{
-      cssVisualViewport: { clientWidth: number; clientHeight: number; pageX: number; pageY: number };
-    }>("Page.getLayoutMetrics");
+    if (hidden && controlling()) await connection.send("Page.bringToFront");
     if (cdp !== connection) return;
-    const { clientWidth, clientHeight, pageX, pageY } = metrics.cssVisualViewport;
-    viewport = { width: clientWidth, height: clientHeight };
-    const quality = width > 640 ? 82 : 60;
-    await connection.send("Emulation.setFocusEmulationEnabled", { enabled: true });
-    const first = await connection.send<{ data: string }>("Page.captureScreenshot", {
-      format: "jpeg",
-      quality,
-      clip: { x: pageX, y: pageY, ...viewport, scale: Math.min(1, width / viewport.width) },
+    const refresh = () => {
+      if (cdp !== connection) return;
+      invalidate();
+      void poll();
+    };
+    connection.on("Page.frameNavigated", ({ frame }) => {
+      if (!(frame as { parentId?: string }).parentId) refresh();
     });
+    connection.on("Page.navigatedWithinDocument", ({ frameId }) => {
+      if (frameId === next.id) refresh();
+    });
+    connection.on("Page.frameResized", refresh);
+    await connection.send("Page.enable");
     if (cdp !== connection) return;
-    lastFrame = Date.now();
-    broadcast({ type: "frame", data: first.data, ...viewport, targetId: next.id, url: next.url, title: next.title });
+    await connection.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    if (cdp !== connection) return;
+    await snapshot(connection, next);
+    if (cdp !== connection) return;
     connection.on("Page.screencastFrame", (event) => {
       if (cdp !== connection) return;
       const gap = controlling() ? CONTROL_FRAME_MS : width > 640 ? WATCH_FRAME_MS : PREVIEW_FRAME_MS;
       void connection.send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch(() => {});
+      if (!viewId) return;
       const metadata = event.metadata as { deviceWidth: number; deviceHeight: number };
       viewport = { width: metadata.deviceWidth, height: metadata.deviceHeight };
       if (!target) return;
@@ -130,16 +225,17 @@ function botStream(deps: StreamDeps, botId: string) {
         broadcast(frame);
         return;
       }
+      const recipients = [...viewers].filter((v) => v.ready);
       trailingFrame = setTimeout(() => {
         trailingFrame = null;
         if (cdp !== connection) return;
         lastFrame = Date.now();
-        broadcast(frame);
+        broadcast(frame, recipients);
       }, wait);
     });
     await connection.send("Page.startScreencast", {
       format: "jpeg",
-      quality,
+      quality: width > 640 ? 82 : 60,
       maxWidth: width,
       maxHeight: Math.round(width * 0.8),
     });
@@ -154,19 +250,22 @@ function botStream(deps: StreamDeps, botId: string) {
     polling = true;
     try {
       await disconnecting;
+      const current = revision;
       const chrome = await deps.browsers.peek(botId);
       const pages = (await chrome?.pages()) ?? [];
-      if (!viewers.size) return;
+      if (!viewers.size || current !== revision) return;
       const tabs = pages.map(({ id, title, url }) => ({ id, title, url }));
       const nextList = JSON.stringify(tabs);
       if (tabList !== nextList) {
         tabList = nextList;
         broadcast({ type: "tabs", tabs });
       }
-      if (controllerLease !== deps.leases()[resource] || !pages.some((page) => page.id === pinned)) pinned = null;
+      if (controllerLease !== deps.log.state().leases[resource] || !pages.some((page) => page.id === pinned))
+        pinned = null;
       const probe = pages.length > 1 && !pinned && (!controlling() || !target);
       if (cdp && probe) await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
       const active = chrome && probe ? await chrome.activePage(pages) : null;
+      if (!viewers.size || current !== revision) return;
       const next = browserPage(pages, active?.id ?? null, pinned, target?.id ?? null, previousIds);
       previousIds = seenPageIds(pages);
       if (!chrome || !next) {
@@ -178,7 +277,10 @@ function botStream(deps: StreamDeps, botId: string) {
       const wanted = Math.max(...[...viewers].map((v) => v.width));
       if (cdp && next.id === target?.id && width === wanted) {
         target = next;
-        await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+        const connection = cdp;
+        await connection.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+        if (cdp === connection && current === revision && [...viewers].some((v) => !v.ready))
+          await snapshot(connection, next);
         return;
       }
       await attach(chrome, next, pages.length > 1 && next.id !== active?.id);
@@ -194,11 +296,28 @@ function botStream(deps: StreamDeps, botId: string) {
     }
   }
 
-  async function drive(event: Exclude<BrowserInput, { type: "hold" | "tab" }>, held: Lease) {
+  async function drive(event: Exclude<BrowserInput, { type: "hold" | "tab" }>, viewer: Viewer) {
     const connection = cdp;
-    if (deps.leases()[resource] !== held || !connection) return false;
+    if (!connection) return false;
     const send = <T = Record<string, unknown>>(method: string, params?: Record<string, unknown>) => {
-      if (deps.leases()[resource] !== held || cdp !== connection) throw new Error("The browser lease ended.");
+      if (!controlling() || controller !== viewer || cdp !== connection || !viewId || event.viewId !== viewId)
+        throw new Error("The browser lease ended.");
+      if (params?.type === "mousePressed") {
+        cancelPress = () =>
+          void connection
+            .send(method, { type: "mouseReleased", button: "left", buttons: 0, x: -1, y: -1, clickCount: 0 })
+            .catch(() => {});
+      } else if (params?.type === "keyDown" || params?.type === "rawKeyDown") {
+        cancelPress = () =>
+          void connection
+            .send(method, {
+              type: "keyUp",
+              key: params.key,
+              code: params.code,
+              windowsVirtualKeyCode: params.windowsVirtualKeyCode,
+            })
+            .catch(() => {});
+      } else if (params?.type === "mouseReleased" || params?.type === "keyUp") cancelPress = undefined;
       return connection.send<T>(method, params);
     };
     return drivePage(
@@ -212,16 +331,32 @@ function botStream(deps: StreamDeps, botId: string) {
     timer = null;
     unwatch?.();
     unwatch = null;
-    lastMessage = null;
+    previousIds.clear();
     tabList = "";
     pinned = null;
     detach();
   }
 
   return {
+    handoff() {
+      controller = null;
+      controllerLease = null;
+      claimId = undefined;
+      retiredClaims.clear();
+      pinned = null;
+      invalidate();
+      awaitController();
+      if (!deps.log.state().takeOvers[resource]) void poll();
+    },
+    close() {
+      closed = true;
+      if (releaseTimer) clearTimeout(releaseTimer);
+      viewers.clear();
+      stop();
+    },
     watch(viewer: Viewer) {
       viewers.add(viewer);
-      if (lastMessage) viewer.send(lastMessage);
+
       if (tabList) viewer.send({ type: "tabs", tabs: JSON.parse(tabList) });
       timer ??= setInterval(poll, 1000);
       poll();
@@ -233,27 +368,48 @@ function botStream(deps: StreamDeps, botId: string) {
       };
       return {
         input(event: BrowserInput) {
-          if (!attached) return;
-          const lease = deps.leases()[resource];
+          if (!attached || closed) return;
+          const lease = deps.log.state().leases[resource];
           if (event.type === "hold") {
-            if (lease?.holder !== HUMAN || lease.epoch !== event.epoch) return;
+            if (
+              lease?.holder !== HUMAN ||
+              lease.epoch !== event.epoch ||
+              !event.takeoverSeq ||
+              event.takeoverSeq !== deps.log.state().takeOvers[resource]?.seq ||
+              !event.claimId
+            )
+              return;
+            if (retiredClaims.has(event.claimId)) {
+              viewer.send({ type: "control.lost", claimId: event.claimId });
+              return;
+            }
+            if (claimId === event.claimId && controller === viewer) return;
+            if (claimId && event.claimId !== claimId) {
+              retiredClaims.add(claimId);
+              controller?.send({ type: "control.lost", claimId });
+            }
+            claimId = event.claimId;
+            invalidate();
             if (controllerLease !== lease) pinned = null;
             controller = viewer;
             controllerLease = lease;
             if (releaseTimer) clearTimeout(releaseTimer);
+            void poll();
             return;
           }
-          if (controller !== viewer || !lease || controllerLease !== lease) return;
+          if (!viewId || event.viewId !== viewId || controller !== viewer || !lease || controllerLease !== lease)
+            return;
           if (event.type === "tab") {
+            invalidate();
             motion = null;
-            pinned = event.targetId;
+            if (previousIds.has(event.targetId)) pinned = event.targetId;
             applied(event.timingId);
             poll();
             return;
           }
           const connection = cdp;
-          if (!connection || !target || (event.targetId && event.targetId !== target.id)) return;
-          if (motion && motion.connection === connection && motion.lease === lease) {
+          if (!connection || !target || event.targetId !== target.id) return;
+          if (motion && motion.event.viewId === viewId && motion.connection === connection && motion.lease === lease) {
             const last = motion.event;
             if (event.type === "hover" && last.type === "hover") {
               motion.event = event;
@@ -279,28 +435,25 @@ function botStream(deps: StreamDeps, botId: string) {
           inputs = inputs
             .then(async () => {
               if (motion === batch) motion = null;
-              if (!attached || controller !== viewer || cdp !== connection) return;
-              if (await drive(batch?.event ?? event, lease)) for (const id of ids) applied(id);
+              if (!attached || controller !== viewer || cdp !== connection || event.viewId !== viewId) return;
+              if (await drive(batch?.event ?? event, viewer)) for (const id of ids) applied(id);
             })
             .catch(() => {
-              if (attached && cdp === connection && controller === viewer && controlling()) {
+              if (attached && cdp === connection && controller === viewer && controlling() && event.viewId === viewId) {
+                invalidate();
                 viewer.send({ type: "status", message: "That input didn't reach the page. Try again." });
-                if (lastMessage?.type === "frame") viewer.send(lastMessage);
+                void poll();
               }
             });
         },
         close() {
-          if (!attached) return;
+          if (!attached || closed) return;
           attached = false;
           viewers.delete(viewer);
           if (controller === viewer) {
-            releaseTimer = setTimeout(() => {
-              if (controller !== viewer) return;
-              controller = null;
-              const lease = deps.leases()[resource];
-              if (lease?.holder === HUMAN && lease === controllerLease) deps.giveBack(botId, Date.now() - lease.since);
-            }, CONTROL_GRACE_MS);
-            releaseTimer.unref();
+            controller = null;
+            invalidate();
+            awaitController();
           }
           if (viewers.size) poll();
           else stop();

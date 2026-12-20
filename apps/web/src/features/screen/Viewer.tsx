@@ -1,4 +1,5 @@
 import { botName } from "@chitti/core/bots.logic";
+import type { BrowserHold } from "@chitti/core/browserViewer.logic";
 import { type BotState, BrowserInput, HUMAN } from "@chitti/core/protocol";
 import { FIT, fitSize, type Point, pagePoint, type Size, viewerLine, type Zoom } from "@chitti/core/screen.logic";
 import { summarize } from "@chitti/core/state.logic";
@@ -82,17 +83,20 @@ function Viewer({
   const name = botName(bot);
   const resource = screenResource(bot.id, view.screen);
   const lease = state.leases[resource];
-  const driving = lease?.holder === HUMAN;
+  const takeover = state.takeOvers[resource];
+  const driving =
+    lease?.holder === HUMAN &&
+    (view.screen === "desktop" || (!!takeover && view.control?.takeoverSeq === takeover.seq));
   const since = driving ? state.takeOvers[resource]?.since : undefined;
   const held = useClock(since);
   const full = view.full || standalone;
   const [note, setNote] = useState<string | null>(null);
   const wasDriving = useRef(driving);
   useEffect(() => {
-    if (wasDriving.current && !driving) setNote(`${name} has it again`);
+    if (wasDriving.current && !driving && lease?.holder !== HUMAN) setNote(`${name} has it again`);
     if (!wasDriving.current && driving) setNote(null);
     wasDriving.current = driving;
-  }, [driving, name]);
+  }, [driving, name, lease?.holder]);
   useEffect(() => {
     if (!note) return;
     const t = setTimeout(() => setNote(null), 4000);
@@ -138,7 +142,7 @@ function Viewer({
           driving={driving}
           full={full}
           phone={phone}
-          epoch={lease?.epoch}
+          hold={driving ? view.control : undefined}
           onRatio={setRatio}
         >
           {(stream) => (
@@ -387,7 +391,7 @@ function BrowserStage({
   driving,
   full,
   phone,
-  epoch,
+  hold,
   onRatio,
   children,
 }: {
@@ -396,14 +400,14 @@ function BrowserStage({
   driving: boolean;
   full: boolean;
   phone: boolean;
-  epoch: number | undefined;
+  hold: BrowserHold | undefined;
   onRatio: (ratio: number) => void;
   children: (stream: StreamChrome) => React.ReactNode;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const box = useBox(stageRef);
   const [zoom, setZoom] = useState<Zoom>(FIT);
-  const stream = useBrowserStream(s.bot.id, 1440, true, driving ? epoch : undefined, view.openedAt);
+  const stream = useBrowserStream(s.bot.id, 1440, true, hold, view.openedAt);
   const keys = useRef<HTMLTextAreaElement>(null);
   const page: Size = stream.frame
     ? { width: stream.frame.width, height: stream.frame.height }
@@ -421,6 +425,7 @@ function BrowserStage({
     setZoom,
     full,
     driving,
+    gestureKey: stream.frame?.viewId,
     onHover: (point: Point) => {
       const p = pagePoint(point, zoom, page, box);
       if (p) stream.input({ type: "hover", ...p });
@@ -460,6 +465,7 @@ function BrowserStage({
             <img
               ref={stream.image}
               onLoad={stream.frameLoaded}
+              onError={stream.frameFailed}
               src={`data:image/jpeg;base64,${stream.frame.data}`}
               alt={`${botName(s.bot)}'s browser: ${stream.frame.title || stream.frame.url}`}
               draggable={false}
