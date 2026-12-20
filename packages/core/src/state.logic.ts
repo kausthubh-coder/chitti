@@ -23,7 +23,7 @@ import type {
   Handoff,
   NoteHandoff,
 } from "./protocol.ts";
-import { CHAT_ORIGIN, TEAM } from "./protocol.ts";
+import { browserResource, CHAT_ORIGIN, TEAM } from "./protocol.ts";
 import {
   alreadySeen,
   keepRoutines,
@@ -407,6 +407,20 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       }
       return posted;
     }
+    case "screen.reviewEnded": {
+      const bot = state.bots[event.botId];
+      if (!bot) return next;
+      const cards = { ...state.cards };
+      const withdrawn = new Set<string>();
+      for (const id of event.itemIds) {
+        const card = cards[id];
+        if (card?.botId !== event.botId || card.card.type !== "approval" || !card.card.screenAction) continue;
+        cards[id] = { ...card, reviewEnded: true };
+        withdrawn.add(`card:${id}`);
+      }
+      const queue = bot.queue?.filter((message) => !message.answerId || !withdrawn.has(message.answerId));
+      return { ...next, cards, bots: { ...state.bots, [event.botId]: { ...bot, queue } } };
+    }
     case "card.answered":
     case "card.closed": {
       const card = state.cards?.[event.itemId];
@@ -475,6 +489,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       };
     case "bot.deleted": {
       const bots = without(state.bots, event.botId);
+      const resource = browserResource(event.botId);
       const formerReaders: string[] = [];
       for (const [id, reader] of Object.entries(bots)) {
         const queue = reader.queue?.filter((m) => m.origin?.type !== "handoff" || m.origin.fromBotId !== event.botId);
@@ -494,6 +509,8 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         {
           ...next,
           bots,
+          leases: without(state.leases, resource),
+          takeOvers: without(state.takeOvers, resource),
           rules: Object.fromEntries(
             Object.entries(state.rules).filter(([key]) => !key.startsWith(`${event.botId}:login:`)),
           ),

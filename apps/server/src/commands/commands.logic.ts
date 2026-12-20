@@ -29,6 +29,32 @@ import { pagePath } from "../pages/pages.logic.ts";
 
 export class Rejected extends Error {}
 
+function endScreenReviews(
+  state: AppState,
+  botId: string | null,
+  now: number,
+  applies: (surface: "tab" | "desktop") => boolean,
+): EventBody[] {
+  const ids = new Map<string, string[]>();
+  for (const item of Object.values(state.cards)) {
+    if (
+      (botId && botId !== item.botId) ||
+      item.reviewEnded ||
+      item.close?.answer?.type !== "approve" ||
+      item.card.type !== "approval" ||
+      !item.card.screenAction ||
+      !item.card.execution ||
+      item.card.execution.expiresAt <= now ||
+      !applies(item.card.screenAction.kind)
+    )
+      continue;
+    const current = ids.get(item.botId) ?? [];
+    current.push(item.id);
+    ids.set(item.botId, current);
+  }
+  return Array.from(ids, ([botId, itemIds]) => ({ type: "screen.reviewEnded", botId, itemIds }));
+}
+
 function oneCto(state: AppState, botId: string, apps: readonly string[]) {
   if (!botMayUsePlugin(apps, "cto")) return;
   const other = Object.values(state.bots).find((s) => s.bot.id !== botId && botMayUsePlugin(s.bot.apps, "cto"));
@@ -179,7 +205,11 @@ export function decide(
       }
       if (command.patch.apps) oneCto(state, command.botId, command.patch.apps);
       const name = command.patch.name?.trim();
-      if (name === undefined) return [{ type: "bot.updated", botId: command.botId, patch: command.patch }];
+      const access = command.patch.screenAccess;
+      const ended = access
+        ? endScreenReviews(state, command.botId, now, (surface) => (surface === "tab" ? !access.browser : !access.mac))
+        : [];
+      if (name === undefined) return [...ended, { type: "bot.updated", botId: command.botId, patch: command.patch }];
       const others = Object.values(state.bots)
         .map((s) => s.bot)
         .filter((b) => b.id !== command.botId);
@@ -187,11 +217,19 @@ export function decide(
       if (name && sameName) throw new Rejected(`There's already a bot named ${botName(sameName)}.`);
       const sameId = others.find((b) => b.id === name.toLowerCase());
       if (sameId) throw new Rejected(`There's already a bot named ${sameId.id}.`);
-      return [{ type: "bot.updated", botId: command.botId, patch: { ...command.patch, name } }];
+      return [...ended, { type: "bot.updated", botId: command.botId, patch: { ...command.patch, name } }];
     }
-    case "bot.delete":
+    case "bot.delete": {
       bot(command.botId);
+      const resource = browserResource(command.botId);
+      const holder = state.leases[resource];
+      const active = state.takeOvers[resource];
+      const release: EventBody[] = [];
+      if (active)
+        release.push({ type: "takeover.ended", resource, how: "stopped", heldMs: Math.max(0, now - active.since) });
+      if (holder) release.push({ type: "lease.changed", resource, holder: null, epoch: holder.epoch });
       return [
+        ...release,
         ...Object.values(state.routines).flatMap((routine): EventBody[] =>
           routine.botId === command.botId && routine.webhook?.github
             ? [{ type: "routine.removed", routineId: routine.id, github: routine.webhook.github }]
@@ -204,6 +242,7 @@ export function decide(
         ),
         { type: "bot.deleted", botId: command.botId },
       ];
+    }
     case "chat.send": {
       const s = bot(command.botId);
       const original = command.replyTo ? s.items.find((i) => i.id === command.replyTo) : undefined;
@@ -242,6 +281,7 @@ export function decide(
             ...(quote ? { replyTo: quote } : {}),
           },
         },
+        ...endScreenReviews(state, command.botId, now, () => true),
         ...decideCloses(
           state,
           questions.length === 1 ? questions : [],
@@ -306,6 +346,12 @@ export function decide(
         throw new Rejected("Choose an option on this question.");
       if (
         (a.type === "option" && c.type !== "question") ||
+        ((a.type === "approve" || a.type === "decline") && c.type !== "approval") ||
+        (a.type === "handled" &&
+          c.type !== "blocked" &&
+          c.type !== "login" &&
+          c.type !== "login-code" &&
+          c.type !== "login-phone") ||
         (c.type === "approval" && a.type !== "approve" && a.type !== "decline" && a.type !== "dismissed")
       )
         throw new Rejected("That answer does not belong to this card.");
@@ -414,6 +460,10 @@ export function decide(
       }
       return [
         ...takeOvers,
+        ...endScreenReviews(state, command.botId, now, () => true),
+        ...(state.bots[command.botId]?.cutOff?.length
+          ? [{ type: "cutoff.changed" as const, botId: command.botId, tasks: [] }]
+          : []),
         ...decideCloses(
           state,
           cards,
@@ -544,6 +594,7 @@ export function decide(
     case "screen.take": {
       if (command.botId) bot(command.botId);
       const screen = command.screen ?? "desktop";
+      if (screen === "tab" && !command.botId) throw new Rejected("Choose the bot's browser first.");
       const resource = screen === "tab" && command.botId ? browserResource(command.botId) : DESKTOP;
       const held = state.leases[resource];
       if (held?.holder === HUMAN) throw new Rejected("You already have this screen open.");
@@ -551,6 +602,16 @@ export function decide(
       const botIds = resource === DESKTOP ? pausedByTakeOver(state.leases) : command.botId ? [command.botId] : [];
       if (held && state.bots[held.holder] && !botIds.includes(held.holder)) botIds.push(held.holder);
       const selected = command.itemId ? state.cards[command.itemId] : undefined;
+      if (
+        command.itemId &&
+        (!selected ||
+          selected.botId !== command.botId ||
+          selected.status !== "open" ||
+          selected.heldBy ||
+          !["blocked", "watch", "login", "login-code", "login-phone"].includes(selected.type) ||
+          (command.screen && ("screen" in selected.card ? selected.card.screen : "tab") !== screen))
+      )
+        throw new Rejected("That screen request is no longer available.");
       if (
         selected &&
         selected.botId === command.botId &&
@@ -560,24 +621,41 @@ export function decide(
         !botIds.includes(selected.botId)
       )
         botIds.push(selected.botId);
-      const cards = Object.values(state.cards).filter(
+      const interrupted = Object.values(state.cards).filter(
         (card) =>
           card.status === "open" &&
           !card.heldBy &&
-          ((card.id === command.itemId && card.botId === command.botId) ||
-            (card.waiter.kind === "tool" && botIds.includes(card.botId))),
+          ((card.waiter.kind === "tool" && botIds.includes(card.botId)) ||
+            (card.card.type === "approval" &&
+              card.card.screenAction?.kind === screen &&
+              (screen === "desktop" || card.botId === command.botId))),
       );
+      const candidates = interrupted.filter((c) =>
+        c.card.type === "blocked"
+          ? c.card.screen === screen
+          : screen === "tab" && (c.type === "login" || c.type === "login-code" || c.type === "login-phone"),
+      );
+      const target =
+        selected && selected.type !== "watch" ? selected : candidates.length === 1 ? candidates[0] : undefined;
       const origin = screen === "tab" && command.botId ? state.bots[command.botId]?.turn?.origin : undefined;
       return [
+        ...endScreenReviews(state, screen === "tab" ? command.botId : null, now, (surface) => surface === screen),
         { type: "lease.changed", resource, holder: HUMAN, epoch },
         {
           type: "takeover.started",
           resource,
           epoch,
           botIds,
-          cards: cards.map((card) => card.id),
+          cards: target ? [target.id] : [],
           ...(origin ? { origin } : {}),
         },
+        ...decideCloses(
+          state,
+          interrupted.filter((card) => card.id !== target?.id),
+          () => ({ status: "withdrawn", why: "cut-off", by: "chitti", via: "chitti" }),
+          commandId,
+          now,
+        ),
       ];
     }
     case "screen.give": {
@@ -599,20 +677,54 @@ export function decide(
       const resume: EventBody[] = [];
       if (command.outcome && command.botId) {
         const s = bot(command.botId);
-        const queue = [...(s.queue ?? [])];
-        const correction = queue.findIndex((entry) => entry.itemId && !entry.answerId && !entry.routine);
+        const corrections = (s.queue ?? []).filter(
+          (entry) =>
+            entry.itemId &&
+            !entry.routine &&
+            !entry.workerReport &&
+            !entry.reportId &&
+            !entry.voiceCallId &&
+            (!entry.answerId || entry.answerId.startsWith("typed:")) &&
+            s.items.some((item) => item.kind === "user" && item.id === entry.itemId),
+        );
+        const queue = (s.queue ?? []).filter((entry) => !corrections.includes(entry));
         const note =
           command.outcome === "finished"
             ? "Kausthubh says he finished the browser step. Do not repeat it. Inspect the current tab and verify the result before continuing."
             : "Kausthubh could not finish the browser step. Inspect the current tab. Try a different permitted route or explain the remaining blocker. Do not repeat the same handoff.";
         const text = `${note} Giving back control does not authorize a payment, send or submission. Follow the latest correction.`;
-        if (correction >= 0) {
-          const message = queue[correction]!;
-          queue[correction] = { ...message, text: `${message.text}\n\n${text}` };
+        if (corrections.length) {
+          const [first, ...later] = corrections;
+          queue.unshift({
+            ...first!,
+            text: `${first!.text}\n\n${text}`,
+            answerId: first!.answerId ?? `browser:${takeOver.seq}`,
+            reportUpdates: [
+              ...(first!.reportUpdates ?? []),
+              ...later.flatMap((entry) => {
+                const source = s.items.find((item) => item.id === entry.itemId);
+                return [
+                  {
+                    itemId: entry.itemId,
+                    text: entry.text,
+                    images: entry.images,
+                    ...(source?.kind === "user" && source.privateToChat ? { privateToChat: true as const } : {}),
+                  },
+                  ...(entry.reportUpdates ?? []),
+                ];
+              }),
+            ],
+          });
         } else if (takeOver.origin || cards.length || s.cutOff?.length) {
-          queue.push({ text, itemId: null, images: [], answerId: `browser:${takeOver.seq}`, origin: takeOver.origin });
+          queue.unshift({
+            text,
+            itemId: null,
+            images: [],
+            answerId: `browser:${takeOver.seq}`,
+            origin: takeOver.origin,
+          });
         }
-        if (correction >= 0 || queue.length !== (s.queue?.length ?? 0))
+        if (corrections.length || queue.length !== (s.queue?.length ?? 0))
           resume.push({ type: "queue.changed", botId: command.botId, queue });
       }
       return [

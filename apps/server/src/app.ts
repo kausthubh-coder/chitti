@@ -655,6 +655,10 @@ export function createChitti(options: AppOptions) {
       if (assist.botId && !log.state().bots[assist.botId]?.bot.paused) void calls.prepare(assist.botId);
       return { commandId, ok: true, assist };
     }
+    if (command.type === "turn.stop" || command.type === "chat.send") {
+      const prior = log.receipt(commandId);
+      if (prior) return prior.ok ? { commandId, ok: true } : { commandId, ok: false, error: prior.error ?? "rejected" };
+    }
     const stopsMeeting = command.type === "chat.send" && meetings.stopsFromChat(command.botId, command.text);
     if (command.type === "chat.send") runner.postSaidSoFar(command.botId);
     const result = log.commit(commandId, (state) => {

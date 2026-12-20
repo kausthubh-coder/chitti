@@ -461,6 +461,7 @@ export function createCards(
         const prior = last?.kind === "card" ? state.cards[last.id] : undefined;
         if (
           prior?.card.type === "approval" &&
+          !prior.reviewEnded &&
           prior.heldBy === null &&
           prior.card.execution?.digest === digest &&
           prior.card.execution.expiresAt > Date.now() &&

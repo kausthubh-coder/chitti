@@ -624,6 +624,7 @@ export const ApprovalHistory = z.object({
 export type ApprovalHistory = z.infer<typeof ApprovalHistory>;
 
 export type CardState = {
+  reviewEnded?: true;
   id: string;
   botId: string;
   type: Card["type"];
@@ -1268,6 +1269,7 @@ export const EventBody = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("card.answered"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
   z.object({ type: z.literal("card.closed"), botId: z.string(), itemId: z.string(), close: CardClose }),
+  z.object({ type: z.literal("screen.reviewEnded"), botId: BotId, itemIds: z.array(z.string()).min(1) }),
   z.object({ type: z.literal("card.reminded"), botId: z.string(), itemId: z.string(), remindedAt: z.number() }),
   z.object({
     type: z.literal("notice.resolved"),

@@ -902,6 +902,7 @@ export function hasPendingTabApproval(log: EventLog, botId: string, now: number)
   return Object.values(state.cards).some(
     (item) =>
       item.botId === botId &&
+      !item.reviewEnded &&
       item.card.type === "approval" &&
       item.card.screenAction?.kind === "tab" &&
       item.card.execution?.review &&
@@ -919,6 +920,7 @@ export function screenRecovery(log: EventLog, botId: string) {
         item.card.type === "approval" &&
         item.card.screenAction &&
         item.card.execution &&
+        (!item.reviewEnded || !!log.approvalRun(item.id)) &&
         item.card.execution.expiresAt > Date.now() &&
         (item.status === "open" || item.close?.answer?.type === "approve"),
     )
@@ -960,6 +962,8 @@ export function screenActionStatus(log: EventLog) {
         throw new Error(CHANGED);
       const run = log.approvalRun(id);
       if (run) return run.result ?? run.error ?? UNKNOWN;
+      if (item.reviewEnded)
+        return "The screen or instructions changed. No click recorded. Check what happened before asking again.";
       if (item.status === "open") return "Waiting for a decision. No click recorded.";
       if (item.close?.answer?.type !== "approve") return "Not approved. No click recorded.";
       if (item.card.execution.expiresAt <= Date.now()) return EXPIRED;
@@ -991,10 +995,23 @@ export function screenApprovalTool(
       if (execution.expiresAt <= Date.now()) throw new Error(EXPIRED);
       if (item.close?.answer?.type !== "approve") throw new Error("This action needs your approval.");
 
-      const permit =
+      const granted =
         screenAction.kind === "tab"
           ? await leases.holdBrowser(botId, signal)
           : await leases.holdAction(APPS, botId, signal);
+      const revoked = new AbortController();
+      const unsubscribe = log.subscribe((event) => {
+        if (event.type === "screen.reviewEnded" && event.botId === botId && event.itemIds.includes(id))
+          revoked.abort(new Error(CHANGED));
+      });
+      const permit = {
+        ...granted,
+        signal: AbortSignal.any([granted.signal, revoked.signal]),
+        check() {
+          granted.check();
+          if (log.state().cards[id]?.reviewEnded) throw new Error(CHANGED);
+        },
+      };
       let claimed = false;
       const claim = () => {
         permit.check();
@@ -1010,6 +1027,7 @@ export function screenApprovalTool(
       };
 
       try {
+        permit.check();
         let result: string | undefined;
         if (screenAction.kind === "tab") {
           const rows = card.rows.slice(0, -2);
@@ -1123,6 +1141,7 @@ export function screenApprovalTool(
         }
         throw error;
       } finally {
+        unsubscribe();
         permit.close();
       }
     },
