@@ -362,8 +362,20 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         { closed: event.reason },
       );
     }
-    case "t3.thread":
-      return { ...next, t3Threads: { ...state.t3Threads, [event.thread.id]: event.thread } };
+    case "t3.thread": {
+      const tracked = { ...next, t3Threads: { ...state.t3Threads, [event.thread.id]: event.thread } };
+      const s = state.bots[event.thread.botId];
+      if (!s || s.items.some((item) => item.kind === "note" && item.t3Thread === event.thread.id)) return tracked;
+      const card: ChatItem = {
+        kind: "note",
+        id: `note-${event.seq}`,
+        botId: s.bot.id,
+        at: event.at,
+        text: `Following T3 thread "${event.thread.title}" in ${event.thread.project}`,
+        t3Thread: event.thread.id,
+      };
+      return { ...tracked, bots: { ...tracked.bots, [s.bot.id]: appendChatItem(s, card) } };
+    }
     case "device.registered":
       return { ...next, devices: { ...state.devices, [event.device.id]: event.device } };
     case "device.removed":
@@ -409,6 +421,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         card: item.card,
         postedSeq: event.seq,
         postedAt: item.at,
+        ...(item.fromThread ? { fromThread: item.fromThread } : {}),
         turnId: bot.turn?.id ?? null,
         waiter: item.waiter ?? legacyWaiter(item),
         heldBy: null,

@@ -2,14 +2,16 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { botMayUsePlugin, pluginOn, pluginRuleFor } from "@chitti/core/plugins.logic";
 import type { PullRequestFacts, RunOrigin, T3Thread } from "@chitti/core/protocol";
+import { threadInProgress } from "@chitti/core/t3Card.logic";
+import { looksLikeKey } from "../cto/cto.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import {
   currentReply,
-  inProgress,
   lastJson,
   pullRequestFacts,
   type RawPullRequestView,
   rawThread,
+  replyLine,
   stillActive,
   threadLine,
   threadNews,
@@ -24,6 +26,8 @@ export type T3 = ReturnType<typeof createT3>;
 const COMMAND_MS = 60_000;
 const GH_MS = 20_000;
 const STATUS_MS = 5_000;
+export const STOP_MESSAGE =
+  "[Chitti] Kausthubh pressed Stop on this thread. Stop now: start nothing new, leave the work as it is, and end your turn with one line on where you stopped.";
 
 async function readThreads<U, T>(threads: U[], read: (thread: U) => Promise<T>) {
   const results: T[] = [];
@@ -54,6 +58,8 @@ export function createT3(
   }
 
   async function run(args: string[], stdin: string | null = null, timeout = COMMAND_MS): Promise<unknown> {
+    if (stdin !== null && looksLikeKey(stdin))
+      throw new Error("That message looks like it holds a key, token or password. T3 threads never get secrets.");
     const proc = Bun.spawn(
       [
         options.bin,
@@ -110,7 +116,7 @@ export function createT3(
     }
     if (thread.status === "idle" && stillActive(tracked)) throw new Error("T3 has no turn to report yet.");
     const observed = toThread(thread, tracked.botId, tracked.project);
-    if (expected && inProgress(observed)) observed.expectedRunId = expected;
+    if (expected && threadInProgress(observed)) observed.expectedRunId = expected;
     return {
       raw: thread,
       thread: observed,
@@ -169,7 +175,12 @@ export function createT3(
       before.waiting === thread.waiting &&
       before.pr?.state === thread.pr?.state &&
       before.pr?.url === thread.pr?.url &&
-      before.botId === thread.botId
+      before.botId === thread.botId &&
+      before.line === thread.line &&
+      before.model === thread.model &&
+      before.worktree === thread.worktree &&
+      before.link === thread.link &&
+      before.stopAskedAt === thread.stopAskedAt
     )
       return before;
     log.append({ type: "t3.thread", thread });
@@ -199,7 +210,7 @@ export function createT3(
       if (
         callId &&
         liveCall(tracked.botId) === callId &&
-        inProgress(tracked) &&
+        threadInProgress(tracked) &&
         !(tracked.activity?.callId === callId && tracked.activity.stale)
       ) {
         tracked = { ...tracked, activity: { callId, checkedAt: Date.now(), stale: true } };
@@ -216,8 +227,16 @@ export function createT3(
     }
     readFailures.delete(tracked);
     const thread: T3Thread = { ...result.thread };
-    if (!inProgress(tracked) && !inProgress(thread)) thread.activity = tracked.activity;
-    if (callId && liveCall(tracked.botId) === callId && inProgress(tracked)) {
+    const line = result.raw ? replyLine(result.reply) : tracked.line;
+    if (line) thread.line = line;
+    else delete thread.line;
+    if (line && line === tracked.line && tracked.lineAt !== undefined) thread.lineAt = tracked.lineAt;
+    else if (line) thread.lineAt = Date.now();
+    else delete thread.lineAt;
+    if (tracked.stopAskedAt !== undefined && threadInProgress(thread)) thread.stopAskedAt = tracked.stopAskedAt;
+    else delete thread.stopAskedAt;
+    if (!threadInProgress(tracked) && !threadInProgress(thread)) thread.activity = tracked.activity;
+    if (callId && liveCall(tracked.botId) === callId && threadInProgress(tracked)) {
       const parent = result.raw;
       const ids = new Set(
         parent?.pendingBackgroundTasks?.flatMap((task) =>
@@ -245,7 +264,7 @@ export function createT3(
       if (liveCall(tracked.botId) === callId) {
         const last = tracked.activity;
         const checkedAt =
-          last?.callId === callId && !last.stale && Date.now() - last.checkedAt < 15000 && inProgress(thread)
+          last?.callId === callId && !last.stale && Date.now() - last.checkedAt < 15000 && threadInProgress(thread)
             ? last.checkedAt
             : Date.now();
         thread.activity = {
@@ -302,7 +321,7 @@ export function createT3(
     }
   }
 
-  return {
+  const api = {
     projects: options.projects,
     projectPath: (project: string) => realpathSync(projectPath(project)),
     available: () => !!Bun.which(options.bin),
@@ -430,5 +449,20 @@ export function createT3(
         sending.delete(threadId);
       }
     },
+    async reply(threadId: string, text: string) {
+      const tracked = log.state().t3Threads[threadId];
+      if (!tracked) throw new Error("Chitti isn't following that thread.");
+      await api.send(tracked.botId, threadId, text);
+    },
+    async stop(threadId: string) {
+      const tracked = log.state().t3Threads[threadId];
+      if (!tracked) throw new Error("Chitti isn't following that thread.");
+      if (!threadInProgress(tracked)) return;
+      if (tracked.stopAskedAt !== undefined) return;
+      await api.send(tracked.botId, threadId, STOP_MESSAGE);
+      const after = log.state().t3Threads[threadId];
+      if (after) log.append({ type: "t3.thread", thread: { ...after, stopAskedAt: Date.now() } });
+    },
   };
+  return api;
 }

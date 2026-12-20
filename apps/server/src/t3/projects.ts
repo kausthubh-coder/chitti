@@ -1,10 +1,11 @@
 import { readdirSync } from "node:fs";
 import { stripSecrets } from "@chitti/core/assist.logic";
 import { pluginOn, pluginRuleFor } from "@chitti/core/plugins.logic";
+import { threadInProgress } from "@chitti/core/t3Card.logic";
 import { looksLikeKey } from "../cto/cto.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { PluginGate } from "../plugins/plugins.ts";
-import { inProgress, threadLine, toThread } from "./t3.logic.ts";
+import { threadLine, toThread } from "./t3.logic.ts";
 import type { T3 } from "./t3.ts";
 
 const change =
@@ -162,7 +163,11 @@ export function projectRouting(log: EventLog, gate: PluginGate, client: () => T3
     const active = focus.get(botId);
     const tracked = active && log.state().t3Threads[active.thread];
     const repeated =
-      !!active && active.project === project && active.request === normalize(text) && !!tracked && inProgress(tracked);
+      !!active &&
+      active.project === project &&
+      active.request === normalize(text) &&
+      !!tracked &&
+      threadInProgress(tracked);
     const readOnly =
       !!scope ||
       repeated ||

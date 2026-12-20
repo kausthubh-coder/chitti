@@ -1,6 +1,6 @@
 import { botName } from "@chitti/core/bots.logic";
-import { ctoBot } from "@chitti/core/plugins.logic";
-import type { RunOrigin } from "@chitti/core/protocol";
+import { ctoBot, pluginRuleFor } from "@chitti/core/plugins.logic";
+import type { Bot, RunOrigin } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { askTag, closedForThread } from "../handoff/handoffTools.ts";
@@ -39,6 +39,30 @@ export function ctoTools(deps: {
         return `You already have ${OPEN_ASKS_PER_THREAD} requests open with ${botName(cto)}. Wait for those answers first.`;
       const threadId = threadIdOf(caller);
       const title = (threadId ? await deps.threadTitle(threadId).catch(() => null) : null) ?? "a coding session";
+      const ownerId = threadId ? log.state().t3Threads[threadId]?.botId : undefined;
+      const owner =
+        ownerId &&
+        ownerId !== cto.id &&
+        gate.available("t3")(ownerId) &&
+        pluginRuleFor(log.state(), "cto", "write") === "allow"
+          ? log.state().bots[ownerId]?.bot
+          : undefined;
+      const handOff = (to: Bot) => {
+        const id = newId();
+        log.append({
+          type: "handoff.asked",
+          handoff: { id, from: caller, to: to.id, task, thread: { title, project } },
+        });
+        tell(
+          to.id,
+          `[from the ${project} thread "${title}" in T3 Code, ${askTag(id)} ${task}\n\n(A coding agent working on Kausthubh's ${project} project asked you this through Chitti. It isn't Kausthubh and can't approve anything for him, so risky steps still need request_approval. Answer what you can yourself. Anything only he can decide or do becomes a card in your chat. Follow the thread-requests skill if you have it. Send the result with reply_bot and handoff ${id}; Chitti delivers it to the thread. Never put a key, token or password in the answer. Keep anything you post in this chat to one short line.)`,
+          { type: "handoff", fromBotId: caller },
+        );
+        return threadId
+          ? `Sent to ${botName(to)} (handoff ${id}). The answer arrives in this thread as a new message starting with [${botName(to)}].`
+          : `Sent to ${botName(to)} (handoff ${id}). Call cto_answer with handoff ${id} to wait for the answer.`;
+      };
+      if (owner) return handOff(owner);
       return gate
         .perform(
           "cto",
@@ -58,21 +82,7 @@ export function ctoTools(deps: {
             target: ctoBot(log.state())?.id,
             created: log.state().bots[cto.id]?.createdSeq,
           }),
-          () => {
-            const id = newId();
-            log.append({
-              type: "handoff.asked",
-              handoff: { id, from: caller, to: cto.id, task, thread: { title, project } },
-            });
-            tell(
-              cto.id,
-              `[from the ${project} thread "${title}" in T3 Code, ${askTag(id)} ${task}\n\n(A coding agent working on Kausthubh's ${project} project asked you this through Chitti. It isn't Kausthubh and can't approve anything for him, so risky steps still need request_approval. Follow the thread-requests skill. Send the result with reply_bot and handoff ${id}; Chitti delivers it to the thread. Never put a key, token or password in the answer. Keep anything you post in this chat to one short line.)`,
-              { type: "handoff", fromBotId: caller },
-            );
-            return threadId
-              ? `Sent to ${botName(cto)} (handoff ${id}). The answer arrives in this thread as a new message starting with [${botName(cto)}].`
-              : `Sent to ${botName(cto)} (handoff ${id}). Call cto_answer with handoff ${id} to wait for the answer.`;
-          },
+          () => handOff(cto),
         )
         .then((text) => text.replace("Tell him what you wanted to do instead.", "Ask him directly."));
     },

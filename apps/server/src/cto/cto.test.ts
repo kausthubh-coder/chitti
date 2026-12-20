@@ -5,10 +5,15 @@ import { join } from "node:path";
 import type { Bot } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { createCards } from "../cards/cards.ts";
+import { postCard } from "../cards/ledger.ts";
+import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { followUpHandoffs, handoffTools, nudgeText } from "../handoff/handoffTools.ts";
 import { pluginGate } from "../plugins/plugins.ts";
+import { createPresence } from "../push/presence.ts";
+import { startPush } from "../push/push.ts";
 import { createToolGateway } from "../tools/gateway.ts";
+import { toolRun } from "../tools/runContext.ts";
 import { ctoTools } from "./ctoTools.ts";
 
 const bot = (id: string, apps: string[] = [], name?: string): Bot => ({
@@ -281,5 +286,89 @@ test("a rule of never turns thread requests away", async () => {
     `Kausthubh's rules don't allow "Take requests from coding threads". Ask him directly.`,
   );
   expect(told).toEqual([]);
+  log.close();
+});
+
+test("a thread's ask goes to the bot that started it; what that bot can't do becomes his card, labeled and pushed", async () => {
+  const { log, told, threadCall } = team();
+  log.append({ type: "plugin.set", plugin: "cto", on: true });
+  log.append({ type: "plugin.set", plugin: "t3", on: true });
+  log.append({ type: "bot.created", bot: bot("jarvis", ["plugin.t3"], "Jarvis") });
+  log.append({
+    type: "device.registered",
+    device: { id: "android-1", name: "Pixel", platform: "android", pushToken: "tok", at: 0 },
+  });
+  const sent: Record<string, string>[] = [];
+  const push = startPush(
+    log,
+    {
+      project: "test",
+      send: async (_t, data) => {
+        sent.push(data);
+        return "sent";
+      },
+    },
+    () => {},
+    createPresence(),
+    1,
+  );
+  log.append({
+    type: "t3.thread",
+    thread: {
+      id: "th-1",
+      botId: "jarvis",
+      title: "Add scores table",
+      project: "krida",
+      status: "running",
+      waiting: false,
+      pr: null,
+      updatedAt: "2026-12-20T10:00:00.000Z",
+    },
+  });
+
+  expect(
+    await threadCall("th-1", "ask_cto", { project: "krida", task: "Read the Vercel build logs for the preview." }),
+  ).toBe("Sent to Jarvis (handoff h1). The answer arrives in this thread as a new message starting with [Jarvis].");
+  expect(told.map((t) => t.botId)).toEqual(["jarvis"]);
+  expect(log.state().handoffs.h1).toMatchObject({ from: "t3:th-1", to: "jarvis" });
+
+  toolRun.run({ botId: "jarvis", origin: { type: "handoff", fromBotId: "t3:th-1" } }, () =>
+    postCard(
+      log,
+      "jarvis",
+      "card-1",
+      { type: "login-permission", host: "vercel.com", site: "Vercel", owner: null, reason: "Read preview build logs" },
+      { kind: "message" },
+    ),
+  );
+  const card = log.state().bots.jarvis!.items.find((i) => i.id === "card-1");
+  expect(card).toMatchObject({ kind: "card", fromThread: { id: "th-1", title: "Add scores table" } });
+  await Bun.sleep(20);
+  const alert = sent.find((d) => d.chitti_kind === "alert" && d.item_id === "card-1")!;
+  expect(alert.body).toBe("● Add scores table asked Jarvis");
+  expect(JSON.parse(alert.actions!).map((a: { label: string }) => a.label)).toEqual(["Once", "No"]);
+  expect(() =>
+    decide(
+      log.state(),
+      {
+        type: "card.answer",
+        botId: "jarvis",
+        itemId: "card-1",
+        answer: { type: "login-permission", decision: "always" },
+      },
+      Date.now(),
+      () => "x",
+      "cmd-1",
+    ),
+  ).toThrow("A coding thread's sign-in can only be allowed once.");
+  push.stop();
+  log.close();
+});
+
+test("an ask from a thread no bot follows still goes to the CTO", async () => {
+  const { log, told, threadCall } = team();
+  log.append({ type: "plugin.set", plugin: "cto", on: true });
+  await threadCall("th-9", "ask_cto", { project: "krida", task: "Add a DNS record for api." });
+  expect(told.map((t) => t.botId)).toEqual(["potibo---cto"]);
   log.close();
 });
