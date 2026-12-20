@@ -21,6 +21,7 @@ description: How bots get work done, and how the manager runs workers. Use befor
 - Every input sends the latest `frame` and a `ref` from that view: `{"frame":"<frame>","action":{"type":"click","ref":"<ref>"}}`.
 - Text field: `{"type":"fill","ref":"...","text":"..."}` replaces its contents. Check `retained: true` in the result.
 - Native dropdown: `{"type":"select","ref":"...","option":"Exact label"}`.
+- Fill visible fields on one form together with `{"type":"form","fields":[{"type":"fill","ref":"...","text":"..."},{"type":"select","ref":"...","option":"Exact label"}]}`. Use up to eight distinct controls. Check the reported status of each field. Reinspect skipped or unverified edits before continuing. Submit separately after approval.
 - Custom dropdown, combobox or autocomplete: click it, fill the search text if it has a box, then click the option's ref. Look again for a sign the choice was committed: a chip, a "Remove …" button, or the label shown in the closed field. Matching text in the box is not a choice.
 - Rich-text editors and fields `fill` rejects: click into the field, `{"type":"selectAll"}` when replacing, then `{"type":"text","text":"..."}`.
 - Visual fallback: `{"type":"click","x":120,"y":80}` in the reported viewport pixels of the latest screenshot. `{"type":"scroll","x":600,"y":400,"deltaY":800}` scrolls down at that point. `key` sends Tab, Escape, arrows, Backspace or Delete. `back` goes back.

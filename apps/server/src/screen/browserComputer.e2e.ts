@@ -296,6 +296,92 @@ try {
     "ok: honour cancelled input, field limits and empty values without replaying events or selecting a final action",
   );
 
+  const batch = (frame: string, fields: object[]) =>
+    call({ frame, action: { type: "form", fields }, screenshot: false });
+  const fieldSet = (view: { controls: Control[] }) => [
+    { type: "fill", ref: control(view, "City").ref, text: "Durham" },
+    { type: "select", ref: control(view, "Day").ref, option: "Tuesday" },
+    { type: "fill", ref: control(view, "Notes").ref, text: "Window seat" },
+  ];
+  const searchForm = (handler = "") =>
+    show(`<form onsubmit="document.title='submitted';return false">
+    <input name="start" aria-label="City" oninput="${handler}">
+    <select name="weekday" aria-label="Day"><option>Monday</option><option>Tuesday</option></select>
+    <textarea aria-label="Notes"></textarea><button>Submit</button></form>`);
+  const trip = await searchForm();
+  const changeset = fieldSet(trip);
+  const applied = await batch(trip.frame, changeset);
+  assert.equal(applied.retained, true);
+  assert.equal(applied.status, "dispatched");
+  assert.deepEqual(
+    applied.fields,
+    changeset.map(({ ref }) => ({ ref, status: "retained" })),
+  );
+  assert.doesNotMatch(JSON.stringify(applied), /Durham|Window seat/);
+  assert.equal(await page.getByLabel("City").inputValue(), "Durham");
+  assert.equal(await page.getByLabel("Day").inputValue(), "Tuesday");
+  assert.equal(await page.getByLabel("Notes").inputValue(), "Window seat");
+  assert.equal(await page.title(), "");
+  await assert.rejects(batch(trip.frame, changeset), /look again/);
+  const partial = await searchForm("this.form.weekday.disabled=true");
+  const fields = fieldSet(partial);
+  const stopped = await batch(partial.frame, fields);
+  assert.equal(stopped.status, "unverified");
+  assert.equal(stopped.retained, false);
+  assert.deepEqual(
+    stopped.fields.map((f: { status: string }) => f.status),
+    ["retained", "skipped", "skipped"],
+  );
+  assert.equal(await page.getByLabel("Notes").inputValue(), "");
+  assert.equal(await page.getByLabel("Day").inputValue(), "Monday");
+  const rejects = await searchForm("this.value=''");
+  const lost = await batch(rejects.frame, fieldSet(rejects));
+  assert.deepEqual(
+    lost.fields.map((f: { status: string }) => f.status),
+    ["unverified", "skipped", "skipped"],
+  );
+  assert.equal(await page.getByLabel("Day").inputValue(), "Monday");
+  const reviewFirst = await searchForm();
+  await assert.rejects(
+    batch(reviewFirst.frame, [
+      ...fieldSet(reviewFirst),
+      { type: "fill", ref: control(reviewFirst, "Submit").ref, text: "yes" },
+    ]),
+    /request_approval/,
+  );
+  assert.equal(await page.getByLabel("City").inputValue(), "");
+  console.log(
+    "ok: one bounded form edit checks every target first, stops when the page changes and reports only the retained fields",
+  );
+
+  const multi = await show(`<form><input aria-label="First city"></form><form><input aria-label="Second city"></form>`);
+  const across = await batch(
+    multi.frame,
+    ["First city", "Second city"].map((name) => ({ type: "fill", ref: control(multi, name).ref, text: "Durham" })),
+  );
+  assert.equal(across.status, "stale");
+  assert.equal(await page.getByLabel("First city").inputValue(), "");
+  assert.equal(await page.getByLabel("Second city").inputValue(), "");
+  const delayed = await show(
+    `<button onclick="document.querySelector('p').textContent='Loading departures';setTimeout(()=>document.querySelector('p').textContent='Train 6 arrives at 10 am',350)">Find trains</button><p></p>`,
+  );
+  const found = await click(delayed.frame, control(delayed, "Find trains").ref);
+  assert.match(found.text, /Train 6 arrives/);
+  const spinner = await show(
+    `<p>Contact details</p><button onclick="this.setAttribute('aria-busy','true')">More</button>`,
+  );
+  const waiting = await click(spinner.frame, control(spinner, "More").ref);
+  assert.equal(waiting.status, "unverified");
+  assert.equal(waiting.busy, true);
+  const noChange = await show(`<p>Unchanged instructions</p><button type="button">Details</button>`);
+  const unverified = await call({
+    frame: noChange.frame,
+    action: { type: "click", ref: control(noChange, "Details").ref },
+    screenshot: true,
+  });
+  assert.equal(unverified.status, "unverified");
+  console.log("ok: edits stay in one form and a spinner or change of screenshot mode never counts as a receipt");
+
   const limited = await show(`<button onclick="document.title='changed'">Details</button>`);
   const action = { type: "click", ref: control(limited, "Details").ref };
   await assert.rejects(call({ frame: limited.frame, action }, "other"), /look again/);

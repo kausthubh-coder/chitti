@@ -12,11 +12,16 @@ import { uploadFields } from "./uploadFields.ts";
 const point = { x: z.number().nonnegative(), y: z.number().nonnegative() };
 const delta = z.number().min(-3000).max(3000);
 const ref = z.string().min(1).max(80);
+const fill = z.strictObject({ type: z.literal("fill"), ref, text: z.string().max(4000) });
+const select = z.strictObject({ type: z.literal("select"), ref, option: z.string().trim().min(1).max(200) });
+const field = z.discriminatedUnion("type", [fill, select]);
+export type FieldEdit = z.infer<typeof field>;
 const action = z.union([
   z.strictObject({ type: z.literal("click"), ref }),
   z.strictObject({ type: z.literal("hover"), ref }),
-  z.strictObject({ type: z.literal("fill"), ref, text: z.string().max(4000) }),
-  z.strictObject({ type: z.literal("select"), ref, option: z.string().trim().min(1).max(200) }),
+  fill,
+  select,
+  z.strictObject({ type: z.literal("form"), fields: z.array(field).min(1).max(8) }),
   z.strictObject({ type: z.literal("tabs") }),
   z.strictObject({ type: z.literal("look"), tabId: z.string().min(1).max(100).optional() }),
   z.strictObject({ type: z.literal("open"), url: z.url({ protocol: /^https$/ }) }),
@@ -56,7 +61,7 @@ const describeTab = (page: Target) => ({
   origin: approvalOrigin(page.url),
   title: page.title.slice(0, 120),
 });
-function signature({ matched: _, retained: _retained, controls, ...view }: Observation) {
+function signature({ matched: _, retainedRefs: _retained, controls, ...view }: Observation) {
   const state = controls.map(({ focused, ...control }) => ({
     ...control,
     focused: control.filled !== undefined ? focused : undefined,
@@ -71,7 +76,7 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
   const tool = defineTool({
     name: "browser_computer",
     description:
-      'Use your Chrome with or without the extension. Start with action {type:"look"} or {type:"open",url} for HTTPS. Use tabs then look with tabId for multiple tabs. Prefer screenshot:false for visible text and controls. Send the latest frame with each input. Use {type:"click",ref}, hover, {type:"fill",ref,text} to replace a fillable field, or {type:"select",ref,option} with an exact option label. Check retained after edits. Use x,y for visual fallback. Positive deltaY scrolls down. Add waitFor:{text,timeoutMs} for feedback. After stale use fresh refs. Check unverified outcomes without repeating input. Only reversible steps. Use sign_in for secrets and request_approval for final actions and review controls. For files use browser_attachments then request_approval with tabId and the exact uploads control and transfer.',
+      'Read the bot’s Chrome with screenshot:false and action {type:"look"} or open an HTTPS url. For multiple tabs use tabs, then look with tabId. Send the latest frame with each input. Prefer {type:"form",fields:[{type:"fill",ref,text},{type:"select",ref,option}]} for up to 8 reversible fields on one form. Use exact option labels. Check retained and skipped fields. Single fill, select, click and hover take a ref. Use x,y on a screenshot for visual fallback. Positive deltaY scrolls down. Add waitFor:{text,timeoutMs} for feedback. Inspect stale or unverified results before acting again. Use sign_in for secrets and request_approval for final actions. For files use browser_attachments then request_approval with tabId, uploads control and transfer.',
     input: inputSchema,
     async run({ action: input, frame, screenshot, waitFor }, { botId, signal }) {
       const permit = await leases.holdBrowser(botId, signal);
@@ -129,7 +134,9 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
             cdp.send<T>(method, params, undefined, permit.signal);
           if (input.type === "look" && input.tabId) await send("Page.bringToFront");
           const nextFrame = `${tabId}.${crypto.randomUUID()}`;
-          const edit = input.type === "fill" || input.type === "select" ? input : undefined;
+          const edits =
+            input.type === "form" ? input.fields : input.type === "fill" || input.type === "select" ? [input] : [];
+          const applied: FieldEdit[] = [];
           let loader = "";
           const read = async (
             event?: BrowserAction,
@@ -154,8 +161,8 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
                 { value: event },
                 { value: waitFor?.text },
                 { value: mode },
-                { value: !event && acted && previous?.loader === loader ? edit : undefined },
-                { value: !screenshot },
+                { value: applied.length && previous?.loader === loader ? applied : undefined },
+                { value: edits[0]?.ref },
               ],
               returnByValue: true,
             });
@@ -179,32 +186,51 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
             cdp.on("Page.fileChooserOpened", () => {
               picker = true;
             });
-            const before = await inspect(input);
-            if (before.kind !== "ready") outdated = true;
-            else if (input.type === "fill" || input.type === "select") {
-              acted = true;
-              const result = await inspect(input, "edit");
-              if (result.kind !== "edited" && result.kind !== "stale") throw new Error(uncertain);
-              outdated = result.kind === "stale";
-              acted = !outdated;
-            } else {
-              const event = "ref" in input ? { type: input.type, ...before.point! } : input;
-              acted = input.type !== "click";
-              const sent = await drivePage(event, send, async () => {
-                const check = await inspect(input);
-                if (
-                  check.kind !== "ready" ||
-                  check.ref !== before.ref ||
-                  check.point?.x !== before.point?.x ||
-                  check.point?.y !== before.point?.y
-                ) {
-                  return false;
+            if (input.type === "form" || input.type === "fill" || input.type === "select") {
+              if (new Set(edits.map((e) => e.ref)).size !== edits.length) throw new Error("Use one edit per field.");
+              for (const change of edits) {
+                if ((await inspect(change)).kind !== "ready") {
+                  outdated = true;
+                  break;
                 }
-                acted = true;
-                return true;
-              });
-              if (!sent && input.type === "back") return "No previous page. Use look.";
-              outdated = !sent;
+              }
+              if (!outdated)
+                for (const change of edits) {
+                  if (applied.length) await Bun.sleep(32);
+                  permit.check();
+                  if (picker) break;
+                  acted = true;
+                  const result = await inspect(change, "edit");
+                  if (result.kind === "stale") {
+                    acted = applied.length > 0;
+                    outdated = !acted;
+                    break;
+                  }
+                  if (result.kind !== "edited") throw new Error(uncertain);
+                  applied.push(change);
+                }
+            } else {
+              const before = await inspect(input);
+              if (before.kind !== "ready") outdated = true;
+              else {
+                const event = "ref" in input ? { type: input.type, ...before.point! } : input;
+                acted = input.type !== "click";
+                const sent = await drivePage(event, send, async () => {
+                  const check = await inspect(input);
+                  if (
+                    check.kind !== "ready" ||
+                    check.ref !== before.ref ||
+                    check.point?.x !== before.point?.x ||
+                    check.point?.y !== before.point?.y
+                  ) {
+                    return false;
+                  }
+                  acted = true;
+                  return true;
+                });
+                if (!sent && input.type === "back") return "No previous page. Use look.";
+                outdated = !sent;
+              }
             }
           }
 
@@ -243,7 +269,7 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
             if (snapshot !== last) changedAt = now;
             last = snapshot;
             const changed = snapshot !== previous?.signature;
-            const settled = now - changedAt >= 75 && (changed || input.type !== "click");
+            const settled = !view.busy && now - changedAt >= 75 && (changed || input.type !== "click");
             if (!outdated && now < deadline && (waitFor ? !view.matched : acted && !settled)) continue;
 
             let data: string | undefined;
@@ -261,13 +287,26 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
             permit.check();
             if (frames.get(botId) !== known) throw new Error(stale);
             known.set(tabId, { id: nextFrame, loader, signature: snapshot, worker });
-            const { kind: _, matched, ...info } = view;
+            const { kind: _, matched, retainedRefs, ...info } = view;
+            const retained = edits.length && acted ? retainedRefs?.length === edits.length : undefined;
+            const fields =
+              input.type === "form"
+                ? edits.map(({ ref }, index) => ({
+                    ref,
+                    status:
+                      index >= applied.length ? "skipped" : retainedRefs?.includes(ref) ? "retained" : "unverified",
+                  }))
+                : undefined;
             const unverified =
-              acted && ((edit && !view.retained) || (waitFor ? !matched : !edit && !changed && !opened.length));
+              acted &&
+              (retained === false || (waitFor ? !matched : !edits.length && (!changed || view.busy) && !opened.length));
             const text = JSON.stringify({
               frame: nextFrame,
               tabId,
               ...info,
+              text: screenshot && data ? undefined : info.text,
+              retained,
+              fields,
               visual:
                 screenshot && !data
                   ? "Screenshot unavailable. Use these controls or look again for a fresh image."

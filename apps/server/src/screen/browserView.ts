@@ -1,7 +1,7 @@
-import type { BrowserAction } from "./browserComputer.ts";
+import type { BrowserAction, FieldEdit } from "./browserComputer.ts";
 import type { uploadFields } from "./uploadFields.ts";
 
-type Target = { element: Element; state: string; listed: boolean };
+type Target = { element: Element; state: string; listed: boolean; form?: HTMLFormElement | null };
 type View = {
   id: string;
   page: string;
@@ -21,8 +21,8 @@ export function browserView(
   input?: BrowserAction,
   waitText?: string,
   mode: "inspect" | "verify" | "edit" = "inspect",
-  edited?: Extract<BrowserAction, { type: "fill" | "select" }>,
-  compact = false,
+  edited?: FieldEdit[],
+  first?: string,
 ) {
   if (document.visibilityState !== "visible") return { kind: "hidden" } as const;
   if (!["https:", "http:"].includes(location.protocol) || !document.body) return { kind: "loading" } as const;
@@ -116,6 +116,17 @@ export function browserView(
   const available = (option: HTMLOptionElement) =>
     !disabled(option) && !option.closest("[hidden],[aria-hidden=true]") && getComputedStyle(option).display !== "none";
   const choices = (select: HTMLSelectElement) => Array.from(select.options).filter(available);
+  const containingForm = (el: Element) => (el instanceof HTMLSelectElement || textField(el) ? el.form : undefined);
+  const kept = (edit: FieldEdit, seen: Map<string, Target>) => {
+    const target = seen.get(edit.ref);
+    const el = target?.element;
+    if (!el?.isConnected || containingForm(el) !== target?.form || !visible(el)) return false;
+    return edit.type === "fill"
+      ? textField(el) && el.value === edit.text
+      : el instanceof HTMLSelectElement &&
+          !el.multiple &&
+          choices(el).some((option) => option.selected && optionLabel(option) === edit.option);
+  };
   const identityOf = (node: Element) =>
     JSON.stringify([
       label(node),
@@ -143,6 +154,7 @@ export function browserView(
       node.getAttribute("aria-readonly"),
       node.getAttribute("maxlength"),
       node.getAttribute("autocomplete"),
+      containingForm(node)?.action,
       node instanceof HTMLSelectElement && [
         node.multiple,
         Array.from(node.options, (option) => [optionLabel(option), option.value, option.selected, available(option)]),
@@ -164,6 +176,7 @@ export function browserView(
     const last = doc.view;
     const stale = { kind: "stale" } as const;
     if (!last || last.id !== id || last.page !== page || last.focus !== focus) return stale;
+    if (edited?.some((edit) => !kept(edit, last.targets))) return stale;
     const valid = (target?: Target) =>
       target?.element.isConnected &&
       visible(target.element) &&
@@ -187,9 +200,13 @@ export function browserView(
         const ready = { kind: "ready", point: { x, y }, ref: input.ref } as const;
         if (input.type !== "fill" && input.type !== "select") return ready;
         if (!writable(el) || !(el instanceof HTMLElement)) return stale;
+        if (containingForm(el) !== target.form || (first && target.form !== last.targets.get(first)?.form))
+          return stale;
         const unchanged = () =>
           pageState() === page &&
           valid(target) &&
+          containingForm(el) === target.form &&
+          !edited?.some((edit) => !kept(edit, last.targets)) &&
           el.matches(":focus") &&
           hit(x, y)?.closest(selector) === el &&
           !roots.some((root) => root.querySelector(privateField)) &&
@@ -219,6 +236,7 @@ export function browserView(
           el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
         }
         if (el.isConnected) el.dispatchEvent(new Event("change", { bubbles: true }));
+        last.focus = el;
         return { kind: "edited" } as const;
       }
       return stale;
@@ -246,6 +264,10 @@ export function browserView(
   const targets = new Map<string, Target>();
   const controls = [];
   let truncated = false;
+  let optionBudget = 4200;
+  let busy = false;
+  const progress = '[aria-busy="true"],[role=progressbar]:not([aria-valuenow]),progress:not([value])';
+  const loading = /^(loading|searching|fetching|processing|please wait)(?:\b|…)/i;
   const headings: string[] = [];
   const messages: string[] = [];
   const inView = (rect: DOMRect) =>
@@ -258,9 +280,12 @@ export function browserView(
   const inModal = (el: Element) =>
     !modal || modal.contains(el) || modal.contains((el.getRootNode() as ShadowRoot).host);
   for (const root of roots) {
-    for (const el of root.querySelectorAll(`${selector},${heading},output,[role=status],[role=alert],[aria-live]`)) {
+    for (const el of root.querySelectorAll(
+      `${selector},${heading},${progress},output,[role=status],[role=alert],[aria-live]`,
+    )) {
       if (!inModal(el)) continue;
       if (!inView(el.getBoundingClientRect()) || !visible(el)) continue;
+      if (el.matches(progress)) busy = true;
       if (el.matches(heading) && headings.length < 12) headings.push(rendered(el).slice(0, 160));
       if (el.matches("output,[role=status],[role=alert],[aria-live]") && messages.length < 12) {
         const text = rendered(el);
@@ -274,15 +299,22 @@ export function browserView(
       const duplicateLabel = el instanceof HTMLLabelElement && el.control && visible(el.control);
       const listed = !duplicateLabel && (controls.length < 80 || el === focus);
       if (!duplicateLabel && !listed) truncated = true;
-      targets.set(ref, { element: el, state: state(el, identity), listed });
+      targets.set(ref, { element: el, state: state(el, identity), listed, form: containingForm(el) });
       if (!listed) continue;
       const select = el instanceof HTMLSelectElement && !el.multiple ? el : undefined;
-      const options =
-        select && writable(el)
-          ? choices(select)
-              .map(optionLabel)
-              .filter((name) => name && name.length <= 200)
-          : undefined;
+      const options: string[] | undefined = select && writable(el) ? [] : undefined;
+      let moreOptions = false;
+      if (options && select)
+        for (const option of choices(select)) {
+          const name = optionLabel(option);
+          if (!name) continue;
+          if (name.length > 200 || options.length >= 80 || name.length > optionBudget) {
+            moreOptions = true;
+            continue;
+          }
+          options.push(name);
+          optionBudget -= name.length;
+        }
       const selected = select?.selectedOptions[0];
       controls.push({
         ref,
@@ -292,8 +324,8 @@ export function browserView(
         focused: el === focus || undefined,
         filled: textField(el) ? !!el.value : undefined,
         fillable: (textField(el) && writable(el)) || undefined,
-        options: options?.slice(0, 80),
-        moreOptions: (options && options.length > 80) || undefined,
+        options,
+        moreOptions: moreOptions || undefined,
         disabled: disabled(el) || undefined,
         review: review(el) || undefined,
         expanded: el.ariaExpanded ?? undefined,
@@ -313,14 +345,12 @@ export function browserView(
     for (const root of roots) {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        if (matched && (!compact || text.length >= 2200)) return { text, matched };
+        if (matched && text.length >= 2200) return { text, matched };
         const parent = node.parentElement;
         const part = clean(node.nodeValue);
         if (!part || !parent || !inModal(parent) || !publicText(node)) continue;
         const include =
-          compact &&
-          text.length < 2200 &&
-          !parent.closest(`${heading},${selector},output,[role=status],[role=alert],[aria-live]`);
+          text.length < 2200 && !parent.closest(`${heading},${selector},output,[role=status],[role=alert],[aria-live]`);
         if (!include && (matched || !matches(part))) continue;
         range.selectNodeContents(node);
         if (
@@ -332,7 +362,10 @@ export function browserView(
           })
         )
           continue;
-        if (include) text = clean(`${text} ${part}`).slice(0, 2200);
+        if (include) {
+          if (part.length <= 80 && loading.test(part)) busy = true;
+          text = clean(`${text} ${part}`).slice(0, 2200);
+        }
         if (matches(part) || matches(text)) matched = true;
       }
     }
@@ -356,19 +389,13 @@ export function browserView(
     waitText?.toLowerCase() ?? "",
     controls.map((control) => control.name),
   );
-  const field = edited && targets.get(edited.ref)?.element;
-  const retained =
-    edited &&
-    (edited.type === "fill"
-      ? !!field && textField(field) && field.value === edited.text
-      : field instanceof HTMLSelectElement &&
-        !field.multiple &&
-        choices(field).some((option) => option.selected && optionLabel(option) === edited.option));
+  const retainedRefs = edited?.filter((edit) => kept(edit, targets)).map(({ ref }) => ref);
   return {
     kind: "view",
     matched: waitText ? matched : undefined,
     text: text || undefined,
-    retained,
+    busy: busy || messages.some((message) => loading.test(message)) || undefined,
+    retainedRefs,
     documentId: doc.id,
     title: document.title.slice(0, 120),
     origin: location.origin,

@@ -1532,7 +1532,7 @@ export function createRunner(deps: RunnerDeps) {
     const others = busyNames.length
       ? ` ${busyNames.length === 1 ? `${workerLabel(busyNames[0]!)} is` : `${busyNames.map(workerLabel).join(" and ")} are`} still working too.`
       : "";
-    return `${workerLabel(name)} is on it. Its report comes back to you as a message starting with ${workerTag(name)}; to pass it an update, call work with worker "${name}".${others} If the wait will be noticeable, tell Kausthubh it's underway in a few words; then end your turn without waiting.`;
+    return `${workerLabel(name)} is on it. Its report comes back to you automatically as ${workerTag(name)}.${others} To revise this assignment call work with worker "${name}". If only waiting, end this turn now with [quiet]. Never poll or restart it.`;
   }
 
   function startWorker(
