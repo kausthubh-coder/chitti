@@ -146,7 +146,9 @@ export function jobSteps(s: BotState): JobStep[] {
 
 export function openAsks(state: AppState, botId: string): Handoff[] {
   return Object.values(state.handoffs ?? {})
-    .filter((handoff) => handoff.from === botId && handoff.answer === null && handoff.closed === null)
+    .filter(
+      (handoff) => handoff.from === botId && !handoff.messageOnly && handoff.answer === null && handoff.closed === null,
+    )
     .sort((a, b) => a.askedAt - b.askedAt);
 }
 

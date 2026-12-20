@@ -72,12 +72,13 @@ export function contextItems(state: AppState, botId: string): ContextItem[] {
     ? [
         {
           role: "developer" as const,
-          text: `What you remember:\n${facts.map((f) => `- ${f.scope === TEAM ? "" : "(this bot) "}${safeContext(f.text)}`).join("\n")}`,
+          text: `What you remember:\n${facts.map((f) => `- ${f.scope === TEAM ? "" : "(this bot) "}${f.workLog ? `Past report from ${new Date(f.workLog.at).toISOString().slice(0, 10)}, check again before relying on it: ` : ""}${safeContext(f.text)}`).join("\n")}`,
         },
       ]
     : [];
   const chat: ContextItem[] = [];
-  for (const item of s.items.slice(-CONTEXT_ITEMS)) {
+  for (let i = s.items.length - 1; i >= 0 && chat.length < CONTEXT_ITEMS; i--) {
+    const item = s.items[i]!;
     if ((item.kind === "user" || item.kind === "bot") && item.privateToChat) continue;
     if (item.kind === "user") chat.push({ role: "user", text: clip(item.text, 1200) });
     else if (item.kind === "bot" && !relayOnly(item.text))
@@ -86,7 +87,10 @@ export function contextItems(state: AppState, botId: string): ContextItem[] {
       chat.push({ role: "developer", text: clip(callNote(item), 1500) });
   }
   const recent = chat.length
-    ? [{ role: "developer" as const, text: "The latest messages in this bot's chat with him follow." }, ...chat]
+    ? [
+        { role: "developer" as const, text: "The latest messages in this bot's chat with him follow." },
+        ...chat.reverse(),
+      ]
     : [];
   return fitBudget([...memory, ...recent]);
 }

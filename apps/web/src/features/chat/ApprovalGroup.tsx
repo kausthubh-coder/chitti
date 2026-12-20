@@ -11,6 +11,7 @@ import { useState, useSyncExternalStore } from "react";
 import { client, useChitti } from "../../lib/store";
 import { Bubble } from "../../ui/bubbles";
 import { ApprovalBody } from "./Cards";
+import { useExpired } from "./ReviewScope";
 
 type Outcome = { botId: string; text: string; ids: string[] };
 
@@ -57,6 +58,10 @@ export function ApprovalGroupCard({
   const newCount = ids.length - cards.length;
   const account = groupAccountLabel(cards);
   const bulk = ids.length > 1 && cards.length > 0;
+  const soonest = Math.min(
+    ...cards.map(({ card }) => (card.type === "approval" ? (card.execution?.expiresAt ?? Infinity) : Infinity)),
+  );
+  const expired = useExpired(Number.isFinite(soonest) ? soonest : undefined);
 
   async function answerOne(id: string, answer: CardAnswer) {
     setBusy(`${id}:${answer.type}`);
@@ -96,6 +101,11 @@ export function ApprovalGroupCard({
 
   return (
     <div className="msg card group" data-group={group.key}>
+      {group.cards
+        .filter((c) => !shown.includes(c.id))
+        .map((c) => (
+          <span className="request-wrap" id={`request-${c.id}`} key={c.id} data-group-pending="true" />
+        ))}
       <span className="flag">
         <Layers className="i s" />
         {cards.length ? `${cards.length} waiting for your OK` : "New approvals"}
@@ -107,7 +117,7 @@ export function ApprovalGroupCard({
           const card = cardState.card;
           if (card.type !== "approval") return null;
           return (
-            <li key={cardState.id} className="gitem">
+            <li key={cardState.id} id={`request-${cardState.id}`} className="gitem">
               <div className="gtop">
                 <span className="n">{index + 1}</span>
                 <p className="gt">{card.title}</p>
@@ -117,7 +127,7 @@ export function ApprovalGroupCard({
                 <Bubble
                   type="button"
                   className="btn press"
-                  disabled={Boolean(busy)}
+                  disabled={Boolean(busy) || (card.execution?.expiresAt ?? Infinity) <= Date.now()}
                   onClick={() => answerOne(cardState.id, { type: "approve" })}
                 >
                   {busy === `${cardState.id}:approve` ? "Approving…" : card.confirm}
@@ -152,7 +162,7 @@ export function ApprovalGroupCard({
               <Bubble
                 type="button"
                 className="btn pri press"
-                disabled={Boolean(busy)}
+                disabled={Boolean(busy) || expired}
                 onClick={() => answerAll("approve")}
               >
                 {busy === "approve" ? "Approving…" : `Allow all ${cards.length}`}

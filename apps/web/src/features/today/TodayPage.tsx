@@ -1,4 +1,4 @@
-import { nameOf } from "@chitti/core/bots.logic";
+import { botName, nameOf, primaryBot } from "@chitti/core/bots.logic";
 import type { AppState } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import {
@@ -270,6 +270,7 @@ export function TodayPage({ phone }: { phone: boolean }) {
   const [job, setJob] = useState<string | null>(null);
   const today = todayOf(state);
   const calm = today.count === 0;
+  const primary = primaryBot(state)?.bot;
   const waiting = (
     <>
       <Group title="Needs you now" entries={today.now} phone={phone} need />
@@ -287,6 +288,16 @@ export function TodayPage({ phone }: { phone: boolean }) {
     <header className="thero">
       <h1>Today</h1>
       <span>{dayLabel(now)}</span>
+      {primary ? (
+        <button
+          className="btn ghost primary-link"
+          type="button"
+          onClick={() => navigate({ name: "bot", botId: primary.id })}
+        >
+          <span className="meta">Primary</span>
+          <b>{botName(primary)}</b>
+        </button>
+      ) : null}
     </header>
   );
   const sheet = job ? <JobSheet botId={job} phone={phone} onClose={() => setJob(null)} /> : null;

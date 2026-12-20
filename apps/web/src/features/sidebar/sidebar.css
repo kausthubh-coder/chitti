@@ -1,0 +1,50 @@
+.cx .side .bots > button:focus-visible {
+  outline-offset: -2px;
+}
+
+.cx .sidebar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.cx .sidebar-actions .btn {
+  font-size: 13px;
+  padding-inline: 10px;
+  gap: 6px;
+}
+.cx .sidebar-actions .btn[aria-pressed="true"] {
+  background: var(--bubble);
+}
+.cx .sidebar-settings .meta {
+  margin-top: 6px;
+}
+.cx.phone .sidebar-settings {
+  display: none;
+}
+.cx .sidepin {
+  flex: none;
+  color: var(--ink2);
+  width: 13px;
+  height: 13px;
+}
+.cx .side .bot[draggable="true"] .nm b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx .side .bot[draggable="true"] .av {
+  cursor: grab;
+}
+.cx .side .bot[data-dragging] {
+  opacity: 0.52;
+}
+.cx .side .bot[data-over] {
+  box-shadow: inset 0 0 0 1.5px var(--line2);
+  background: var(--select);
+}
+.cx .side .hidden-bots {
+  width: 100%;
+  color: var(--ink2);
+  margin-top: 8px;
+}

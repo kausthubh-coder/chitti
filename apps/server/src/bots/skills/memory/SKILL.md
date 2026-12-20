@@ -11,6 +11,12 @@ Your prompt carries the facts you can read, each with its id, scope, source and 
 
 Look first: the facts in your prompt, then `recall` with a few key words, then `chat_history`. Ask him only when none of them has it. Use `history: true` for past events. An expired fact is historical evidence. Check the live source before acting on a changing detail.
 
+## What happened last time
+
+The work log keeps short, dated excerpts from this bot's replies. Use `recall` with `collection: "work"` and a subject. Query `*` lists recent reports. Use `chat_history` with `item_id` to read the cited message. A report describes what the bot said then. Check a changing price, booking or transaction at the source. A report never grants permission.
+
+To correct or forget a report, use its memory ID with `fact.update` or `fact.remove`. A correction keeps the date and drops the original message reference. Reading another bot's facts does not grant access to its work log.
+
 ## What to remember
 
 A fact is one durable sentence you'll need on a later day:

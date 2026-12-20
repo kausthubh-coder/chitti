@@ -2,6 +2,7 @@ import { type BotStatus, botName, nameOf } from "./bots.logic.ts";
 import { spokenItem } from "./call.logic.ts";
 import { displayedAnswer, toolFor } from "./cards.logic.ts";
 import { andList, handoffOpen, isTalk, needsHim, openHandoffs, talkText } from "./chat.logic.ts";
+import { pendingHandoff } from "./handoffs.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { currentMemoryImports } from "./memory.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
@@ -17,11 +18,12 @@ import type {
   ChatItemOf,
   ChittiEvent,
   EventBody,
+  Fact,
   FailedRun,
   Handoff,
   NoteHandoff,
 } from "./protocol.ts";
-import { CHAT_ORIGIN } from "./protocol.ts";
+import { CHAT_ORIGIN, TEAM } from "./protocol.ts";
 import {
   alreadySeen,
   keepRoutines,
@@ -70,23 +72,25 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return {
         ...next,
         facts: { ...state.facts, [event.fact.id]: event.fact },
-        memoryChanges: memoryChanged(state.memoryChanges, event.seq, event.fact.id, event.fact.scope),
+        memoryChanges: memoryChanged(state.memoryChanges, event.seq, event.fact.id, memoryAudience(event.fact)),
       };
     case "fact.updated": {
       const fact = state.facts[event.factId];
-      return fact
-        ? {
-            ...next,
-            facts: { ...state.facts, [fact.id]: { ...fact, ...event.patch } },
-            memoryChanges: memoryChanged(
-              state.memoryChanges,
-              event.seq,
-              fact.id,
-              fact.scope,
-              event.patch.scope ?? fact.scope,
-            ),
-          }
-        : next;
+      if (!fact) return next;
+      const updated = { ...fact, ...event.patch };
+      if (fact.workLog && (updated.text !== fact.text || updated.scope !== fact.scope))
+        updated.workLog = { at: fact.workLog.at };
+      return {
+        ...next,
+        facts: { ...state.facts, [fact.id]: updated },
+        memoryChanges: memoryChanged(
+          state.memoryChanges,
+          event.seq,
+          fact.id,
+          memoryAudience(fact),
+          memoryAudience(updated),
+        ),
+      };
     }
     case "fact.removed": {
       const fact = state.facts[event.factId];
@@ -94,7 +98,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         ? {
             ...next,
             facts: without(state.facts, fact.id),
-            memoryChanges: memoryChanged(state.memoryChanges, event.seq, fact.id, fact.scope),
+            memoryChanges: memoryChanged(state.memoryChanges, event.seq, fact.id, memoryAudience(fact)),
           }
         : next;
     }
@@ -249,8 +253,12 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     case "plugin.set":
       return { ...next, plugins: { ...state.plugins, [event.plugin]: event.on } };
     case "handoff.asked": {
+      if (Object.hasOwn(state.handoffs, event.handoff.id)) return next;
       const h = {
         ...event.handoff,
+        ...(!event.handoff.thread
+          ? { fromSeq: state.bots[event.handoff.from]?.createdSeq, toSeq: state.bots[event.handoff.to]?.createdSeq }
+          : {}),
         askedAt: event.at,
         answer: null,
         answeredAt: null,
@@ -261,6 +269,21 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       const asked = { ...next, handoffs: { ...state.handoffs, [h.id]: h } };
       const from = askerName(state, h);
       const to = nameOf(state, h.to);
+      if (h.messageOnly)
+        return withNote(
+          withNote(asked, event, h.from, `Note to ${to}: ${gist(h.task)}`, {
+            id: h.id,
+            with: h.to,
+            name: to,
+            role: "asked",
+            answered: false,
+            messageOnly: true,
+          }),
+          event,
+          h.to,
+          `Note from ${from}: ${gist(h.task)}`,
+          { id: h.id, with: h.from, name: from, role: "helped", answered: false, messageOnly: true },
+        );
       return withNote(
         withNote(asked, event, h.from, `Asked ${to}: ${gist(h.task)}`, {
           id: h.id,
@@ -277,7 +300,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     }
     case "handoff.answered": {
       const h = state.handoffs[event.handoffId];
-      if (!h) return next;
+      if (!h || !pendingHandoff(h)) return next;
       const answered = {
         ...next,
         handoffs: { ...state.handoffs, [h.id]: { ...h, answer: event.text, answeredAt: event.at } },
@@ -294,12 +317,12 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     }
     case "handoff.nudged": {
       const h = state.handoffs[event.handoffId];
-      if (!h) return next;
+      if (!h || !pendingHandoff(h)) return next;
       return { ...next, handoffs: { ...state.handoffs, [h.id]: { ...h, nudgedAt: event.at } } };
     }
     case "handoff.closed": {
       const h = state.handoffs[event.handoffId];
-      if (!h || h.answer || h.closed) return next;
+      if (!h || !pendingHandoff(h)) return next;
       const closed = {
         ...next,
         handoffs: { ...state.handoffs, [h.id]: { ...h, closed: event.reason, closedAt: event.at } },
@@ -454,9 +477,17 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       const bots = without(state.bots, event.botId);
       const formerReaders: string[] = [];
       for (const [id, reader] of Object.entries(bots)) {
+        const queue = reader.queue?.filter((m) => m.origin?.type !== "handoff" || m.origin.fromBotId !== event.botId);
+        if (queue && queue.length !== reader.queue?.length) bots[id] = { ...reader, queue };
+        if (reader.bot.handoffFrom?.includes(event.botId)) {
+          bots[id] = {
+            ...bots[id]!,
+            bot: { ...reader.bot, handoffFrom: reader.bot.handoffFrom.filter((source) => source !== event.botId) },
+          };
+        }
         if (!reader.bot.memoryFrom?.includes(event.botId)) continue;
         const memoryFrom = reader.bot.memoryFrom.filter((source) => source !== event.botId);
-        bots[id] = { ...reader, bot: { ...reader.bot, memoryFrom } };
+        bots[id] = { ...bots[id]!, bot: { ...bots[id]!.bot, memoryFrom } };
         formerReaders.push(`reader:${id}`);
       }
       return clearFailedRuns(
@@ -641,6 +672,10 @@ function isRetired(item: ChatItem) {
   return false;
 }
 
+function memoryAudience(fact: Fact) {
+  return fact.workLog && fact.scope !== TEAM ? `reader:${fact.scope}` : fact.scope;
+}
+
 function memoryChanged(changes: AppState["memoryChanges"], seq: number, factId: string, ...scopes: string[]) {
   return { ...changes, [factId]: { seq, scopes: [...new Set([...(changes[factId]?.scopes ?? []), ...scopes])] } };
 }
@@ -720,6 +755,8 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
   switch (event.type) {
     case "bot.updated": {
       const { name, ...bot } = { ...s.bot, ...event.patch };
+      if (event.patch.skills && bot.skillTitles)
+        bot.skillTitles = bot.skillTitles.filter((v) => bot.skills.includes(v.name));
       return { ...s, bot: name ? { ...bot, name } : bot };
     }
     case "item.added": {
@@ -918,6 +955,13 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
           },
         ],
       };
+    case "work.stopping":
+      return {
+        ...s,
+        works: s.works?.map((w) =>
+          w.id === event.workId && (w.revision ?? 0) === event.revision ? { ...w, stopping: true } : w,
+        ),
+      };
     case "work.updated":
       return {
         ...s,
@@ -1000,6 +1044,21 @@ export function summarize(s: BotState, card = openCard(s)): BotSummary {
               ? `Helping ${andList(helping)}…`
               : "Working…";
     return { id: s.bot.id, name: botName(s.bot), status: "work", line: firstLine(line), statusAt: s.turn.startedAt };
+  }
+  if (s.works?.length) {
+    const [work] = s.works;
+    return {
+      id: s.bot.id,
+      name: botName(s.bot),
+      status: "work",
+      line:
+        s.works.length === 1
+          ? work!.stopping
+            ? "Stopping helper…"
+            : (work!.label ?? "Working…")
+          : `${s.works.length} helpers working…`,
+      statusAt: work!.startedAt,
+    };
   }
   const asking = openHandoffs(s, "asked");
   if (asking.length) {

@@ -459,7 +459,11 @@ try {
   await staged[1]!.locator("input").first().fill(skills[0]!);
   await assert.rejects(askSkills(), /staged twice/);
   await stageSkills();
+  assert.equal(await askSkills(), declinedSkills);
+  assert.equal(skillClicks, 0);
+  send({ type: "chat.send", botId, text: "Let me review those two skills again." });
   const staleSkills = await askSkills();
+  assert.notEqual(staleSkills, declinedSkills);
   await assert.rejects(act(staleSkills), /needs your approval/);
   answer(staleSkills);
   await staged[1]!.locator("input[type=checkbox]").evaluate((el) => {
@@ -485,7 +489,11 @@ try {
   answer(denied, "decline");
   await assert.rejects(act(denied), /needs your approval/);
   assert.equal(media.length, 0);
+  assert.equal(await ask("Video", clip), denied);
+  assert.equal(media.length, 0);
+  send({ type: "chat.send", botId, text: "Show me the upload details again." });
   const select = await approved("Video", clip);
+  assert.notEqual(select, denied);
   assert.match(await act(select), /in progress/);
   assert.ok((await status(select)).includes(`screen_action.file with id ${clip} and transfer immediate`));
   await page.waitForFunction(() => document.querySelector("output")?.value === "Uploading");

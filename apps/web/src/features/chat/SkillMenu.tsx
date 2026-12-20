@@ -1,4 +1,4 @@
-import type { SharedSkill } from "@chitti/core/protocol";
+import type { Bot, SharedSkill } from "@chitti/core/protocol";
 import { type SkillOption, skillOptions } from "@chitti/core/skillMenu.logic";
 import { useEffect, useState } from "react";
 import "./composer.css";
@@ -14,11 +14,14 @@ const loadLibrary = () => {
   return library;
 };
 
-export function useSkillOptions(botId: string, query: string | null): SkillOption[] {
+export function useSkillOptions(botId: string, query: string | null, titles: Bot["skillTitles"]): SkillOption[] {
   const open = query !== null;
   const [loaded, setLoaded] = useState<{ installed: string[]; shared: SharedSkill[] } | null>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setLoaded(null);
+      return;
+    }
     const controller = new AbortController();
     Promise.all([
       fetch(`/api/bots/${botId}/skills`, { signal: controller.signal }).then((r) =>
@@ -32,12 +35,13 @@ export function useSkillOptions(botId: string, query: string | null): SkillOptio
       .catch(() => {});
     return () => controller.abort();
   }, [botId, open]);
-  return open && loaded ? skillOptions(loaded.installed, loaded.shared, query) : [];
+  return open && loaded ? skillOptions(loaded.installed, loaded.shared, query, titles) : [];
 }
 
 function Name({ name, query }: { name: string; query: string }) {
-  const at = query ? name.toLowerCase().indexOf(query.toLowerCase()) : -1;
-  if (at < 0) return <b>/{name}</b>;
+  const at = query ? name.normalize("NFC").toLowerCase().indexOf(query.normalize("NFC").toLowerCase()) : -1;
+  if (at < 0 || name.length !== name.normalize("NFC").length || query.length !== query.normalize("NFC").length)
+    return <b>/{name}</b>;
   return (
     <b>
       /{name.slice(0, at)}
@@ -82,6 +86,7 @@ export function SkillMenu({
         /
       </span>
       <span className="grow">
+        {o.title ? <b>{o.title}</b> : null}
         <Name name={o.name} query={query} />
         {o.builtIn ? null : <span>{o.description || "No description"}</span>}
       </span>

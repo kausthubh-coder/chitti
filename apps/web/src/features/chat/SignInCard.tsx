@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { useChitti } from "../../lib/store";
 import { Bubble, Pane } from "../../ui/bubbles";
 import { takeOver } from "../screen/screenStore";
+import { PermissionChoices, useExpired } from "./ReviewScope";
 
 type SignInItem = ChatItemOf<"card">;
 
@@ -26,7 +27,8 @@ async function sendSecret(body: Record<string, unknown>): Promise<string | null>
 }
 
 function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }) {
-  const [save, setSave] = useState(true);
+  const [save, setSave] = useState(false);
+  const expired = useExpired(item.card.type === "login" ? item.card.execution?.expiresAt : undefined);
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,8 +45,10 @@ function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
+    if (expired || busy) return;
     const fields = new FormData(form);
     form.reset();
+    setSave(false);
     setShow(false);
     setBusy(true);
     setError(null);
@@ -54,8 +58,8 @@ function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }
       itemId: item.id,
       username: fields.get("username"),
       password: fields.get("password"),
-      authenticator: fields.get("authenticator"),
-      save: fields.has("save"),
+      authenticator: save ? fields.get("authenticator") : "",
+      save,
     });
     setBusy(false);
     if (failed) setError(failed);
@@ -77,6 +81,9 @@ function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }
             <X className="i" />
           </button>
         </div>
+        <p className="signin-private">
+          Private form for <bdi>{c.host}</bdi>. Your password and setup key stay out of chat.
+        </p>
         {c.reason ? <p className="d">{c.reason}</p> : null}
         <label className="fl">
           <span>Email or username</span>
@@ -114,19 +121,7 @@ function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }
             </button>
           </div>
         </div>
-        <label className="fl">
-          <span>Authenticator setup key (optional)</span>
-          <input
-            className="in"
-            name="authenticator"
-            type="password"
-            autoComplete="off"
-            maxLength={2048}
-            placeholder="From the site's 2FA page"
-          />
-        </label>
         <div className="signin-save">
-          {save ? <input type="hidden" name="save" value="on" /> : null}
           <Toggle
             color="oklch(62% 0.15 150)"
             checked={save}
@@ -135,14 +130,33 @@ function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }
           />
           Save to 1Password (agent vault)
         </div>
+        {save ? (
+          <label className="fl">
+            <span>Authenticator setup key (optional)</span>
+            <input
+              className="in"
+              name="authenticator"
+              type="password"
+              autoComplete="off"
+              maxLength={2048}
+              placeholder="From the site's 2FA page"
+            />
+          </label>
+        ) : null}
         {error ? (
           <p className="err" role="alert">
             {error}
           </p>
         ) : null}
         <div className="signin-foot">
-          <p>Never shown to the bot. Only typed on {c.host}.</p>
-          <Bubble type="submit" className="btn pri press" disabled={busy}>
+          <p>
+            {expired
+              ? "This request expired. Ask for a new sign-in."
+              : save
+                ? "Save this login. I’ll ask before using it for another sign-in."
+                : "Use these details for this sign-in only."}
+          </p>
+          <Bubble type="submit" className="btn pri press" disabled={busy || expired}>
             {busy ? "Signing in…" : "Sign in"}
           </Bubble>
         </div>
@@ -156,10 +170,12 @@ function CodeCard({ item }: { item: SignInItem }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const c = item.card;
+  const expired = useExpired(c.type === "login-code" ? c.execution?.expiresAt : undefined);
   if (c.type !== "login-code") return null;
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
+    if (expired || busy) return;
     const code = new FormData(form).get("code");
     form.reset();
     setBusy(true);
@@ -177,6 +193,8 @@ function CodeCard({ item }: { item: SignInItem }) {
         <input
           className="in"
           name="code"
+          type="password"
+          disabled={busy || expired}
           inputMode="numeric"
           autoComplete="one-time-code"
           placeholder="6-digit code"
@@ -190,8 +208,8 @@ function CodeCard({ item }: { item: SignInItem }) {
         </p>
       ) : null}
       <div className="signin-foot">
-        <p>Typed on {c.host}. The bot never sees it.</p>
-        <Bubble type="submit" className="btn pri press" disabled={busy}>
+        <p>{expired ? "Request expired. Ask for a new code." : `Entered privately on ${c.host}.`}</p>
+        <Bubble type="submit" className="btn pri press" disabled={busy || expired}>
           {busy ? "Entering…" : "Enter"}
         </Bubble>
       </div>
@@ -263,21 +281,20 @@ export function SignInCard({
         <p className="t">
           Let "{nameOf(state, item.botId)}" use your {c.site} login?
         </p>
-        <p className="d">{c.owner ? `It was saved by "${c.owner}".` : `It's saved for ${c.host}.`}</p>
+        <p className="d">
+          <bdi>{c.host}</bdi>
+          {c.owner ? ` · Saved by ${nameOf(state, c.owner)}` : ""}
+        </p>
         {c.reason ? <p className="d">"{c.reason}"</p> : null}
-        <div className="acts">
-          {(["no", "once", "always"] as const).map((decision) => (
-            <Bubble
-              key={decision}
-              type="button"
-              className={`btn press${decision === "always" ? " pri" : ""}`}
-              disabled={Boolean(busy)}
-              onClick={() => answer(decision, { type: "login-permission", decision })}
-            >
-              {decision === "no" ? "No" : decision === "once" ? "Once" : "Always"}
-            </Bubble>
-          ))}
-        </div>
+        <PermissionChoices
+          bot={nameOf(state, item.botId)}
+          scope="Once"
+          temporary="Use this saved login for this sign-in only. The bot won’t see the password."
+          permanent={`Let this bot use this saved login again on ${c.host}. Change this anytime in Passwords.`}
+          busy={busy}
+          expiresAt={c.execution?.expiresAt}
+          onAnswer={(decision) => answer(decision, { type: "login-permission", decision })}
+        />
         {err}
       </div>
     );

@@ -10,6 +10,8 @@ import type { ChittiChrome } from "../logins/chittiChrome.ts";
 import { browserComputer } from "./browserComputer.ts";
 import type { BrowserDiagnostics } from "./browserDiagnostics.ts";
 import { createBrowserRecovery } from "./browserRecovery.ts";
+import { type Observe, screenObserver } from "./screenObservation.ts";
+import { ScreenTransition, screenRuns } from "./screenRuns.ts";
 
 export type ScreenTools = ReturnType<typeof createScreenTools>;
 
@@ -32,7 +34,12 @@ export function createScreenTools(
   report?: (line: string) => void,
   diagnostics?: BrowserDiagnostics,
   connectBrowser?: (botId: string) => Promise<string>,
+  hostName = "This Mac",
+  observe: Observe = screenObserver(chromeFor),
 ) {
+  const runs = screenRuns(log, observe);
+  const approvedApps = new Map<string, Set<string>>();
+  const lifetimes = new Map<AbortController, string>();
   const visual = browserComputer(leases, chromeFor);
   const recovery = createBrowserRecovery(log, report, diagnostics);
   const appDecisions = new Map<string, Map<string, boolean>>();
@@ -48,6 +55,10 @@ export function createScreenTools(
     if (event.type !== "turn.ended" && event.type !== "turn.stopped" && event.type !== "bot.deleted") return;
     visual.forget(event.botId);
     appDecisions.delete(event.botId);
+    approvedApps.delete(event.botId);
+    for (const [controller, id] of lifetimes)
+      if (id === event.botId)
+        controller.abort(new Error(event.type === "turn.stopped" ? "This bot is stopped." : "This turn ended."));
     if (event.type === "bot.deleted") {
       handoffs.delete(browserResource(event.botId));
       recovery.forget(event.botId);
@@ -150,6 +161,7 @@ export function createScreenTools(
 
   return {
     browserHealth,
+    runStatus: runs.status,
     computer: visual.tool,
     async guard(
       botId: string,
@@ -158,10 +170,40 @@ export function createScreenTools(
       signal: AbortSignal,
       origin: RunOrigin = CHAT_ORIGIN,
       appPrompt?: unknown,
+      progress?: unknown,
     ) {
       if (surface !== "browser" && surface !== "computer") return new Response("Unknown screen", { status: 400 });
       let permit: ReturnType<Leases["holdScreen"]> | undefined;
+      let lifetime: AbortController | undefined;
+      let session: { id: string; close: () => void } | undefined;
+      const done = () => {
+        if (lifetime) lifetimes.delete(lifetime);
+        session?.close();
+        permit?.close();
+      };
       try {
+        const transition = ScreenTransition.optional().parse(progress);
+        if (transition && (appPrompt !== undefined || wait !== (transition.action === "start")))
+          throw new Error("Invalid screen step.");
+        if (transition && transition.action !== "start") {
+          const receipt = await runs.advance(botId, surface, transition);
+          return Response.json({ receipt });
+        }
+        const sequence = transition?.sequence;
+        const appKey = (app: string) => actionDigest({ app, origin, turnId: log.state().bots[botId]?.turn?.id, botId });
+        if (transition) {
+          if (
+            sequence &&
+            surface === "computer" &&
+            (sequence.changes.some(Boolean) ||
+              !approvedApps.get(botId)?.has(appKey(sequence.target)) ||
+              ruleForOrigin(origin, "allow", "mac-apps") === "ask")
+          )
+            throw new Error("Use one Mac tool call at a time until this app is approved for the turn.");
+          lifetime = new AbortController();
+          lifetimes.set(lifetime, botId);
+          signal = AbortSignal.any([signal, lifetime.signal]);
+        }
         if (appPrompt !== undefined) {
           const prompt = ComputerPrompt.safeParse(appPrompt);
           const turn = log.state().bots[botId]?.turn;
@@ -174,12 +216,13 @@ export function createScreenTools(
             subtitle,
             riskLevel,
           } = prompt.data;
-          const key = actionDigest({ app, name, riskLevel, subtitle, turnId: turn.id, botId, origin });
+          const key = actionDigest({ app, name, riskLevel, subtitle, turnId: turn.id, botId, origin, hostName });
           const decisions = appDecisions.get(botId) ?? new Map<string, boolean>();
           appDecisions.set(botId, decisions);
           if (!decisions.has(key)) {
             const approvalSignal = cards.approvalSignal(botId, signal);
             const rows: [string, string][] = [
+              ["Computer", hostName],
               ["App", app],
               ["Access", "Read and control this app for the current turn"],
             ];
@@ -204,6 +247,10 @@ export function createScreenTools(
               throw new Error("The Mac request ended.");
             decisions.set(key, answer?.type === "approve");
           }
+          const grants = approvedApps.get(botId) ?? new Set<string>();
+          if (decisions.get(key)) grants.add(appKey(app));
+          else grants.delete(appKey(app));
+          approvedApps.set(botId, grants);
           return Response.json({ ok: decisions.get(key) });
         }
         if (surface === "computer" && ruleForOrigin(origin, "allow", "mac-apps") === "ask") {
@@ -215,15 +262,18 @@ export function createScreenTools(
               action: "other",
               origin,
               title: `Let ${botId} use the Mac's apps?`,
-              rows: [["Screen", "Mac apps"]],
-              confirm: "Allow",
+              rows: [
+                ["Computer", hostName],
+                ["Screen", "Mac apps"],
+              ],
+              confirm: "Allow once",
               decline: "Don't",
             },
-            actionDigest({ resource: APPS, botId, origin }),
+            actionDigest({ resource: APPS, botId, origin, hostName }),
             approvalSignal,
           );
           if (answer?.type !== "approve" || approvalSignal.aborted)
-            return Response.json({ error: "Using the Mac's apps needs Kausthubh's approval." }, { status: 409 });
+            throw new Error("Using the Mac's apps needs Kausthubh's approval.");
           signal = approvalSignal;
         }
         const resource = surface === "computer" ? APPS : browserResource(botId);
@@ -250,6 +300,7 @@ export function createScreenTools(
           return Response.json({ ok: true });
         }
         const held = permit;
+        if (transition) session = runs.start(botId, surface, held, sequence);
         const encoder = new TextEncoder();
         let detach: (() => void) | undefined;
         return new Response(
@@ -258,29 +309,31 @@ export function createScreenTools(
               const send = (value: object) => stream.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
               const revoke = (reason: string) => {
                 detach?.();
-                held.close();
+                done();
                 send({ error: reason });
                 stream.close();
               };
               const onAbort = () => revoke((held.signal.reason as Error)?.message ?? "The screen lease ended.");
               detach = () => held.signal.removeEventListener("abort", onAbort);
-              send({ ok: true });
+              send({ ok: true, runId: session?.id });
               held.signal.addEventListener("abort", onAbort, { once: true });
             },
             cancel() {
               detach?.();
-              held.close();
+              done();
             },
           }),
           { headers: { "content-type": "application/x-ndjson" } },
         );
       } catch (error) {
-        permit?.close();
+        done();
         return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 });
       }
     },
     close() {
       unsubscribe();
+      for (const controller of lifetimes.keys()) controller.abort(new Error("The server is closing."));
+      runs.stop();
       for (const stuck of blocked) {
         cards.stopApprovals(stuck.botId);
         stuck.answered.abort();

@@ -125,9 +125,12 @@ function Blocks({ text, color }: { text: string; color: string }) {
       {blocks(text).map((b, i) => {
         if (b.t === "pre")
           return (
-            <Text key={i} style={{ fontFamily: "monospace", fontSize: 13, color }}>
-              {b.v}
-            </Text>
+            <View key={i} style={{ gap: 4 }}>
+              {b.language ? <Text style={{ color: c.ink3, fontSize: 12 }}>{b.language}</Text> : null}
+              <Text selectable style={{ fontFamily: "monospace", fontSize: 13, color }}>
+                {b.v}
+              </Text>
+            </View>
           );
         if (b.t === "hr") return <View key={i} style={{ height: 1, backgroundColor: c.line, marginVertical: 4 }} />;
         if (b.t === "h")
@@ -186,7 +189,15 @@ function Blocks({ text, color }: { text: string; color: string }) {
             <View key={i} style={{ gap: 4 }}>
               {b.items.map((item, j) => (
                 <Text key={j} style={[body, { color }]}>
-                  <Text style={{ color: c.ink3 }}>{b.t === "ul" ? "•  " : `${j + 1}.  `}</Text>
+                  <Text style={{ color: c.ink3 }}>
+                    {b.t === "ul"
+                      ? b.checks?.[j] == null
+                        ? "•  "
+                        : b.checks[j]
+                          ? "☑  "
+                          : "☐  "
+                      : `${j + (b.start ?? 1)}.  `}
+                  </Text>
                   <Inlines parts={item} color={color} />
                 </Text>
               ))}

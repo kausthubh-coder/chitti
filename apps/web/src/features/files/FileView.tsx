@@ -2,13 +2,16 @@ import { nameOf } from "@chitti/core/bots.logic";
 import { fileName, fileType, fileUrl, formatBytes, previewUrl, thumbUrl } from "@chitti/core/files.logic";
 import { summarize } from "@chitti/core/state.logic";
 import { Download, ExternalLink, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Bubble } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
 import { KIND_ICON } from "./FileCards";
+import { ImageViewer, showFileDialog } from "./ImageViewer";
+import { InlineImage, PageImages } from "./PageImages";
+import { markdownImage, type PageImage } from "./pageImages.logic";
 import { useFileInfo } from "./useFileInfo";
 import "./files.css";
 
@@ -23,49 +26,90 @@ export function FileView({ botId, path }: { botId: string; path: string }) {
   const s = state.bots[botId];
   const type = fileType(path);
   const info = useFileInfo(botId, path);
+  const page = type?.kind === "page";
+  const src = fileUrl(botId, path);
+  const pageDialog = page || type?.kind === "image" || /\.md$/i.test(path);
   useEffect(() => {
+    if (pageDialog) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") navigate({ name: "bot", botId });
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [botId]);
-  const page = type?.kind === "page";
+  }, [botId, pageDialog]);
   const title = page ? pageTitle(path) : fileName(path);
   const owner = `${nameOf(state, botId)}'s ${page ? "page" : "file"}`;
   const meta =
     type && !page ? [type.label, info.status === "ready" ? formatBytes(info.info.size) : null, owner] : [owner];
-  const src = fileUrl(botId, path);
-  return (
-    <div className="fileview" role="dialog" aria-label={title}>
-      <div className="pvbar">
-        {s ? <Avatar bot={s.bot} status={summarize(s).status} size={28} dot={false} /> : null}
-        <div className="pvt">
-          <b title={fileName(path)}>{title}</b>
-          <span className="meta">{meta.filter(Boolean).join(" · ")}</span>
-        </div>
-        <span className="grow" />
-        {page ? null : (
-          <a className="btn press" href={fileUrl(botId, path, true)} download={fileName(path)} aria-label="Download">
-            <Download className="i s" />
-          </a>
-        )}
-        <a className="btn press" href={src} target="_blank" rel="noreferrer" aria-label="Open in a new tab">
-          <ExternalLink className="i s" />
+  const header = (
+    <>
+      {s ? <Avatar bot={s.bot} status={summarize(s).status} size={28} dot={false} /> : null}
+      <div className="pvt">
+        <b title={fileName(path)}>{title}</b>
+        <span className="meta">{meta.filter(Boolean).join(" · ")}</span>
+      </div>
+      <span className="grow" />
+      {page && info.status !== "missing" ? <PageImages botId={botId} src={src} /> : null}
+      {page ? null : (
+        <a className="btn press" href={fileUrl(botId, path, true)} download={fileName(path)} aria-label="Download">
+          <Download className="i s" />
         </a>
-        <Bubble type="button" className="btn press" onClick={() => navigate({ name: "bot", botId })} aria-label="Close">
+      )}
+      <a className="btn press" href={src} target="_blank" rel="noreferrer" aria-label="Open in a new tab">
+        <ExternalLink className="i s" />
+      </a>
+    </>
+  );
+  if (type?.kind === "image" && info.status !== "missing") {
+    return (
+      <ImageFile
+        key={src}
+        botId={botId}
+        title={title}
+        src={type.convert ? previewUrl(botId, path) : src}
+        header={header}
+      />
+    );
+  }
+  const dismiss = () => navigate({ name: "bot", botId });
+  const content = (
+    <>
+      <div className="pvbar">
+        {header}
+        <Bubble type="button" className="btn press" onClick={dismiss} aria-label="Close">
           <X className="i s" />
         </Bubble>
       </div>
-      <Body botId={botId} path={path} missing={info.status === "missing"} />
+      <Body key={src} botId={botId} path={path} missing={info.status === "missing"} />
+    </>
+  );
+  return pageDialog ? (
+    <dialog key={src} className="fileview" ref={showFileDialog} aria-label={title} onCancel={dismiss}>
+      {content}
+    </dialog>
+  ) : (
+    <div className="fileview" role="dialog" aria-label={title}>
+      {content}
     </div>
+  );
+}
+
+function ImageFile({ botId, title, src, header }: { botId: string; title: string; src: string; header: ReactNode }) {
+  const [image] = useState(() => {
+    const link = document.activeElement;
+    const origin = link instanceof HTMLAnchorElement && link.pathname === location.pathname ? link : null;
+    const alt = origin?.querySelector("img")?.alt || title;
+    const caption = origin?.closest("figure")?.querySelector("figcaption")?.textContent?.trim();
+    return { src, alt, caption };
+  });
+  return (
+    <ImageViewer title={title} images={[image]} header={header} onDismiss={() => navigate({ name: "bot", botId })} />
   );
 }
 
 function Body({ botId, path, missing }: { botId: string; path: string; missing: boolean }) {
   const type = fileType(path);
   const src = fileUrl(botId, path);
-  const [full, setFull] = useState(false);
   const [loaded, setLoaded] = useState(false);
   if (!type || missing) return <Solo botId={botId} path={path} note="This file isn't in the folder anymore." />;
   switch (type.kind) {
@@ -78,21 +122,6 @@ function Body({ botId, path, missing }: { botId: string; path: string; missing: 
             title={fileName(path)}
             sandbox="allow-scripts allow-forms allow-popups allow-modals"
           />
-        </div>
-      );
-    case "image":
-      return (
-        <div className="pvbody">
-          <div className={`stage${full ? " full" : ""}`}>
-            <button
-              type="button"
-              className="plain"
-              onClick={() => setFull((v) => !v)}
-              aria-label={full ? "Fit to screen" : "Actual size"}
-            >
-              <img src={type.convert ? previewUrl(botId, path) : src} alt={fileName(path)} />
-            </button>
-          </div>
         </div>
       );
     case "video":
@@ -147,7 +176,7 @@ function Body({ botId, path, missing }: { botId: string; path: string; missing: 
         </div>
       );
     case "text":
-      return <TextFile src={src} markdown={/\.md$/i.test(path)} />;
+      return <TextFile botId={botId} src={src} markdown={/\.md$/i.test(path)} />;
   }
 }
 
@@ -178,8 +207,9 @@ function Solo({ botId, path, note, thumb = false }: { botId: string; path: strin
   );
 }
 
-function TextFile({ src, markdown }: { src: string; markdown: boolean }) {
+function TextFile({ botId, src, markdown }: { botId: string; src: string; markdown: boolean }) {
   const [text, setText] = useState<string | null>(null);
+  const [image, setImage] = useState<PageImage | null>(null);
   useEffect(() => {
     const request = new AbortController();
     fetch(src, { signal: request.signal, cache: "no-store" })
@@ -188,9 +218,23 @@ function TextFile({ src, markdown }: { src: string; markdown: boolean }) {
       .catch(() => {});
     return () => request.abort();
   }, [src]);
+  const page = new URL(src, location.origin);
   return (
     <div className="pvbody">
-      <div className="textfile">{text === null ? null : markdown ? <Markdown text={text} /> : <pre>{text}</pre>}</div>
+      <div className="textfile">
+        {text === null ? null : markdown ? (
+          <Markdown
+            text={text}
+            renderImage={(line) => {
+              const photo = markdownImage(botId, page, line);
+              return photo ? <InlineImage image={photo} onOpen={setImage} /> : null;
+            }}
+          />
+        ) : (
+          <pre>{text}</pre>
+        )}
+      </div>
+      {image ? <ImageViewer images={[image]} onDismiss={() => setImage(null)} /> : null}
     </div>
   );
 }

@@ -137,7 +137,7 @@ export function createMeetings(
 
     const check = () => leases.checkScreen(resource, holder);
     const status = (value: "joining" | "live") =>
-      log.append({ type: "meeting.changed", botId, meeting: { id: job.id, status: value, at: now() } });
+      log.append({ type: "meeting.changed", botId, meeting: { id: job.id, approvalId, status: value, at: now() } });
     let page: MeetPage | undefined;
     let recording: ReturnType<typeof transcript> | undefined;
     let reason = "I left the meeting.";

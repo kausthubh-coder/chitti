@@ -1,5 +1,5 @@
 #!/bin/bash
-set -u
+set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 tool=""
 for candidate in "$HOME/.claude/skills/statechart/scripts/statechart" "$HOME/.agents/skills/statechart/scripts/statechart"; do
@@ -32,12 +32,16 @@ run voice VoiceTask.tla VoiceTask.cfg ""
 run voice VoiceDecision.tla VoiceDecision.cfg ""
 run voice WorkerNotice.tla WorkerNotice.cfg ""
 run screen ScreenAction.tla ScreenAction.cfg ""
+run screen ScreenRun.tla ScreenRun.cfg ""
 run screen ReviewLifetime.tla ReviewLifetime.cfg ""
 run screen ReviewedSteps.tla ReviewedSteps.cfg ""
 run screen ViewerStream.tla ViewerStream.cfg ""
 run screen BrowserQueue.tla BrowserQueue.cfg ""
 run screen BrowserHandoff.tla BrowserHandoff.cfg ""
 run bot WorkerClaims.tla WorkerClaims.cfg ""
+run bot WorkerReports.tla WorkerReports.cfg ""
+run memory WorkLog.tla WorkLog.cfg ""
+run memory MemoryRefresh.tla MemoryRefresh.cfg ""
 
 run card CardLife.tla CardLife-stages-1-2.cfg view.ts
 run card CardLife.tla CardLife.cfg view.ts
@@ -49,7 +53,9 @@ run signals Signals.tla Signals-live.cfg ""
 run signals WebhookRuns.tla WebhookRuns.cfg webhookView.ts
 run routines TimedRuns.tla TimedRuns.cfg ""
 run handoff Handoff.tla Handoff.cfg view.ts
+run handoff Inbox.tla Inbox.cfg ""
 run reconnect Reconnect.tla Reconnect.cfg view.ts
+run reconnect OutboundChat.tla OutboundChat.cfg ""
 run pairing DevicePairing.tla DevicePairing.cfg ""
 run away-push AwayPush.tla AwayPush.cfg view.ts
 run notice NoticeOutbox.tla NoticeOutbox.cfg view.ts

@@ -16,7 +16,7 @@ export default function SignIn() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [authenticator, setAuthenticator] = useState("");
-  const [save, setSave] = useState(true);
+  const [save, setSave] = useState(false);
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,6 +26,7 @@ export default function SignIn() {
     setUsername("");
     setPassword("");
     setAuthenticator("");
+    setSave(false);
     setShow(false);
   };
   useEffect(() => {
@@ -34,6 +35,7 @@ export default function SignIn() {
         setUsername("");
         setPassword("");
         setAuthenticator("");
+        setSave(false);
         setShow(false);
       }
     });
@@ -143,28 +145,46 @@ export default function SignIn() {
           </Pressable>
         </View>
       </View>
-      <View style={{ gap: 6 }}>
-        <T v="cap" color={c.ink3}>
-          Authenticator setup key (optional)
-        </T>
-        <TextInput
-          style={field}
-          value={authenticator}
-          onChangeText={setAuthenticator}
-          accessibilityLabel="Authenticator setup key (optional)"
-          placeholder="From the site's 2FA page"
-          placeholderTextColor={c.ink3}
-          secureTextEntry
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoComplete="off"
-          maxLength={2048}
-        />
-      </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 }}>
-        <GlassSwitch on={save} label="Save to 1Password (agent vault)" onChange={setSave} />
+        <GlassSwitch
+          on={save}
+          label="Save to 1Password (agent vault)"
+          onChange={(on) => {
+            setSave(on);
+            if (!on) setAuthenticator("");
+          }}
+        />
         <T style={{ flex: 1 }}>Save to 1Password (agent vault)</T>
       </View>
+      {save ? (
+        <>
+          <View style={{ gap: 6 }}>
+            <T v="cap" color={c.ink3}>
+              Authenticator setup key (optional)
+            </T>
+            <TextInput
+              style={field}
+              value={authenticator}
+              onChangeText={setAuthenticator}
+              accessibilityLabel="Authenticator setup key (optional)"
+              placeholder="From the site's 2FA page"
+              placeholderTextColor={c.ink3}
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="off"
+              maxLength={2048}
+            />
+          </View>
+          <T v="meta" color={c.ink2}>
+            I’ll ask before using this login for another sign-in.
+          </T>
+        </>
+      ) : (
+        <T v="meta" color={c.ink2}>
+          Use these details for this sign-in only.
+        </T>
+      )}
       {error ? <T color={c.need}>{error}</T> : null}
     </Sheet>
   );

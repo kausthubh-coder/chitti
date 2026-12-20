@@ -64,3 +64,16 @@ test("two native handoffs for one spoken request before its final caption cannot
   expect(live.transcript("Count my files.")?.receipt).toBe(receipt);
   expect(live.forTurn("turn-2")?.receipt).toBe(receipt);
 });
+
+test.each([7999, 8000, 8001, 12000, 12001])(
+  "an exact spoken task of %d characters respects Chitti’s voice limit",
+  (length) => {
+    const live = new LiveHandoffs();
+    const text = `${"a".repeat(length - 1)}終`;
+    live.requested({ handoff_id: "long", input_transcript: text, active_transcript: [{ role: "user", text }] });
+    live.started("turn");
+    const accepted = live.transcript(text);
+    expect(Boolean(accepted)).toBe(length <= 12000);
+    expect(live.forTurn("turn")).toBe(accepted);
+  },
+);

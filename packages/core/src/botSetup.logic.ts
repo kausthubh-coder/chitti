@@ -1,18 +1,61 @@
 import { pluginOptions } from "./botAccess.logic.ts";
 import { botName } from "./bots.logic.ts";
 import { accountRows, accountTitle, HEALTH_LABEL } from "./connections.logic.ts";
-import { type AppState, BotId, type BotTemplate, type Command, type ConnectionsView, TEAM } from "./protocol.ts";
+import {
+  type AppState,
+  type BotColor,
+  BotId,
+  type BotState,
+  type BotTemplate,
+  type Command,
+  type ConnectionsView,
+  TEAM,
+} from "./protocol.ts";
 
 export const builtInAccess = "Each bot has its own Chrome profile. It can use Mac apps when computer use is available.";
 
 export const newBotDraft = {
   name: null as string | null,
+  color: null as BotColor | null,
+  blob: null as number | null,
+  primary: false,
   about: "",
   firstRequest: "",
   template: "" as BotTemplate | "",
   selected: [] as string[],
   memoryFrom: [] as string[],
+  handoffFrom: null as string[] | null,
+  peerGuard: [] as { id: string; seq: number }[],
 };
+
+export function selectPeers(
+  state: AppState,
+  draft: typeof newBotDraft,
+  patch: Partial<Pick<typeof newBotDraft, "memoryFrom" | "handoffFrom">>,
+) {
+  const { memoryFrom, handoffFrom } = { ...draft, ...patch };
+  const peers = [...new Set([...memoryFrom, ...(handoffFrom ?? [])])].sort();
+  return {
+    memoryFrom,
+    handoffFrom,
+    peerGuard: peers.map(
+      (id) => draft.peerGuard.find((row) => row.id === id) ?? { id, seq: state.bots[id]?.createdSeq ?? 0 },
+    ),
+  };
+}
+
+export function firstReplyState(s: BotState) {
+  const first = s.items[0];
+  if (
+    s.partial ||
+    first?.kind !== "user" ||
+    s.items.some((i) => i.kind === "bot" || i.kind === "card" || i.kind === "error")
+  )
+    return null;
+  if (s.queue?.some((q) => q.itemId === first.id)) return "First request queued";
+  if (s.turn && !s.turn.stopped) return "Working on your first request";
+  return null;
+}
 
 export function toggleChoice(choices: string[], key: string) {
   return choices.includes(key) ? choices.filter((choice) => choice !== key) : [...choices, key];
@@ -47,7 +90,7 @@ function suggestName(about: string, template: string, taken: Set<string>) {
 }
 
 export function botSetup(state: AppState, view: ConnectionsView | null, draft: typeof newBotDraft, loading = false) {
-  const { about, template, selected, memoryFrom } = draft;
+  const { about, template, selected, memoryFrom, handoffFrom, peerGuard } = draft;
   const taken = new Set([
     TEAM,
     "constructor",
@@ -79,24 +122,34 @@ export function botSetup(state: AppState, view: ConnectionsView | null, draft: t
       detail: plugin.about,
     }));
   const apps = [...accounts, ...plugins].filter(({ choice }) => selected.includes(choice)).map(({ key }) => key);
-  const stale = selected.length !== apps.length || memoryFrom.some((source) => !Object.hasOwn(state.bots, source));
+  const stale =
+    selected.length !== apps.length ||
+    [...memoryFrom, ...(handoffFrom ?? [])].some((source) => !Object.hasOwn(state.bots, source)) ||
+    peerGuard.some((row) => row.seq !== (state.bots[row.id]?.createdSeq ?? 0));
   const refreshing = loading && accounts.some(({ choice }) => selected.includes(choice));
-  const error = taken.has(id)
-    ? "Choose another name. This one is taken."
-    : id && !BotId.safeParse(id).success
-      ? "Start with a letter and use only letters, digits and dashes."
-      : null;
+  const error =
+    taken.has(id) || taken.has(name.trim().toLowerCase())
+      ? "Choose another name. This one is taken."
+      : id && !BotId.safeParse(id).success
+        ? "Start with a letter and use only letters, digits and dashes."
+        : null;
   const command: Command | null =
     !id || error || stale || refreshing
       ? null
       : {
           type: "bot.create",
           id,
+          ...(name.trim() !== id ? { name: name.trim() } : {}),
+          ...(draft.color !== null ? { color: draft.color } : {}),
+          ...(draft.blob !== null ? { blob: draft.blob } : {}),
+          ...(draft.primary ? { primary: true as const } : {}),
           about,
           ...(firstRequest ? { firstRequest } : {}),
           apps,
           ...(template ? { template } : {}),
           memoryFrom,
+          ...(handoffFrom != null ? { handoffFrom } : {}),
+          ...(peerGuard.length ? { peerGuard } : {}),
         };
   const pluginHint = !state.plugins.t3 ? "For coding, turn on T3 Code in Connections." : null;
   const unavailableView = !view || !!view.accountsError;

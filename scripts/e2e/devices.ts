@@ -264,6 +264,19 @@ async function drive(useAccess: boolean) {
       }
       await page.getByLabel("Device name").fill(deviceName);
       await shot(page, "enroll", [codeField]);
+      const pauseEnroll = await holdRoute(page, "/api/device-auth/enroll/options");
+      const abortEnroll = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/device-auth/enroll/options");
+      await page.getByRole("button", { name: "Create a passkey" }).click();
+      await abortEnroll;
+      await page.getByRole("button", { name: "Cancel request" }).click();
+      pauseEnroll.release();
+      await page
+        .getByRole("status")
+        .filter({ hasText: /cancelled/ })
+        .waitFor();
+      assert.equal(await codeField.inputValue(), code);
+      assert.equal(await page.getByLabel("Device name").inputValue(), deviceName);
+      await page.unroute("**/api/device-auth/enroll/options");
       const held = await holdRoute(page, "/api/device-auth/enroll/options");
       const enrollment = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/device-auth/enroll/verify");
       await page.getByRole("button", { name: "Create a passkey" }).click();
@@ -284,12 +297,28 @@ async function drive(useAccess: boolean) {
       await page.getByRole("alert").filter({ hasText: "didn't accept that passkey" }).waitFor();
       await shot(page, "sign-in-error");
       await page.unroute("**/api/device-auth/sign-in/verify");
+      const pauseSignIn = await holdRoute(page, "/api/device-auth/sign-in/options");
+      const abortSignIn = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/device-auth/sign-in/options");
+      await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+      await abortSignIn;
+      await page.getByRole("button", { name: "Cancel request" }).click();
+      pauseSignIn.release();
+      await page
+        .getByRole("status")
+        .filter({ hasText: /cancelled/ })
+        .waitFor();
+      assert.equal((await context.cookies(origin)).filter((c) => c.name === COOKIE).length, 0);
+      await page.unroute("**/api/device-auth/sign-in/options");
       const heldSignIn = await holdRoute(page, "/api/device-auth/sign-in/options");
+      const pauseVerify = await holdRoute(page, "/api/device-auth/sign-in/verify");
       const signedIn = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/device-auth/sign-in/verify");
       await page.getByRole("button", { name: "Sign in with a passkey" }).click();
       await page.getByRole("button", { name: "Waiting for your passkey…" }).waitFor();
       await shot(page, "sign-in-waiting");
       heldSignIn.release();
+      await page.getByRole("button", { name: "Checking your passkey…" }).waitFor();
+      assert.equal(await page.getByRole("button", { name: "Cancel request" }).count(), 0);
+      pauseVerify.release();
       assert.equal((await signedIn).status(), 200);
       await page.waitForURL(chatUrl);
       const session = (await context.cookies(origin)).find((cookie) => cookie.name === COOKIE);

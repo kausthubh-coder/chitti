@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compactTokens, heatLevels, range, waitSections } from "./usage.logic.ts";
+import { compactTokens, heatLevels, range, waitSections, weeklyPace } from "./usage.logic.ts";
 
 test("usage numbers read the way the lab writes them", () => {
   expect(compactTokens(5_200_000)).toBe("5.2M");
@@ -39,4 +39,25 @@ test("wait times group each step under its action and size it against the whole 
       ],
     ],
   ]);
+});
+
+test("optimization uses the most ahead weekly window and hides stale or unreported limits", () => {
+  const now = Date.UTC(2026, 11, 20);
+  const weekly = { id: "1", label: "weekly", usedPercent: 63, resetsAt: now + 3.5 * 86400000 };
+  const opus = { ...weekly, id: "2", label: "weekly Opus", usedPercent: 84 };
+  expect(weeklyPace([weekly, opus], now)).toEqual({ window: opus, elapsed: 50, excess: 34 });
+  expect(weeklyPace([opus, weekly], now)).toEqual({ window: opus, elapsed: 50, excess: 34 });
+  expect(
+    weeklyPace(
+      [
+        { ...weekly, usedPercent: 50 },
+        { ...weekly, resetsAt: null },
+        { ...weekly, label: "5-hour" },
+        { ...weekly, resetsAt: now - 1 },
+        { ...weekly, usedPercent: Number.NaN },
+      ],
+      now,
+    ),
+  ).toBeNull();
+  expect(weeklyPace([], now)).toBeNull();
 });

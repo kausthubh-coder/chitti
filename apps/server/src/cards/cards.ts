@@ -84,6 +84,17 @@ export const STILL_UNANSWERED =
 export const WENT_BACK =
   "The page went back to the sign-in screen without finishing; it probably timed out before he got to it. Look at the page again. Try once more only if you can pick an option that just asks him to tap Yes on his phone; otherwise stop and say what happened.";
 
+function proposal({ action, title, rows, about, preview, screenAction }: ApprovalCard) {
+  return actionDigest({
+    action,
+    title: about?.kind === "email" ? undefined : title,
+    rows,
+    about,
+    preview,
+    screenAction,
+  });
+}
+
 export function createCards(
   log: EventLog,
   newId: () => string,
@@ -144,9 +155,17 @@ export function createCards(
     return answerForModel(card, answer);
   }
 
+  function assignment(botId: string) {
+    const run = toolRun.getStore();
+    if (!run?.worker) return undefined;
+    const work = log.state().bots[botId]?.works?.find((w) => w.worker === run.worker);
+    if (run.botId !== botId || !work || work.stopping)
+      throw new Error("This assignment ended. Do not post a new card.");
+    return work;
+  }
+
   function show(botId: string, card: Card, decisionId?: string) {
-    const worker = toolRun.getStore()?.worker;
-    const work = worker && log.state().bots[botId]?.works?.find((w) => w.worker === worker);
+    const work = assignment(botId);
     const waiter: CardWaiter =
       card.type === "dynamic" && !hasFields(card)
         ? { kind: "none" }
@@ -257,7 +276,7 @@ export function createCards(
   const showCard = defineTool({
     name: "show_card",
     description:
-      "Show Kausthubh a card you compose from blocks, to lay out results clearly or to collect several answers at once. Display blocks: text, facts, table, stats, bars, image, links. Answer blocks: choice, text_input, number_input, date_input, rating, toggle. With answer blocks he gets a phone notification and his answers arrive later as a new message; without them it just sits in the chat. For one simple pick use ask_question. Never for passwords or codes (sign_in), and never instead of request_approval.",
+      "Show Kausthubh a card you compose from blocks, to lay out results clearly or to collect several answers at once. Display blocks: text, facts, table, stats, bars, image, links. Answer blocks: choice, text_input, number_input, date_input, rating, toggle. With answer blocks he gets a phone notification and his answers arrive later as a new message; without them it just sits in the chat. For one simple pick use ask_question. For a sequence of related questions set presentation to steps. He can go back and review before sending one answer. Never for passwords or codes (sign_in), and never instead of request_approval.",
     input: DynamicCard.omit({ type: true }).extend({ decision_id }),
     async run({ decision_id, ...input }, ctx) {
       const card: DynamicCard = { type: "dynamic", ...input };
@@ -281,7 +300,7 @@ export function createCards(
   const requestApproval = defineTool({
     name: "request_approval",
     description:
-      "Ask before a payment, purchase, submission or send. For a browser or desktop action, give screen_action with the exact final control and its origin or native app. After approval call perform_screen_approval. Connected accounts and phone tools ask for approval themselves.",
+      "Ask before a payment, purchase, submission or send. For a browser or desktop action, give screen_action with the exact final control and its origin or native app. After approval call perform_screen_approval. A refusal ends this proposal until he writes again. Connected accounts and phone tools ask for approval themselves.",
     input: z.object({
       why,
       action: z.enum(["pay", "submit", "send", "other"]),
@@ -344,6 +363,8 @@ export function createCards(
           details.length)
       )
         throw new Error("Use profile_skills only for staged skill Saves with empty details and no other actions.");
+      const proposedBy = assignment(ctx.botId);
+      const generationAtReview = log.state().bots[ctx.botId]?.createdSeq;
       const reviewed:
         | (Pick<ApprovalBinding, "review" | "requestDigest"> & {
             reviewRows?: [string, string][];
@@ -366,6 +387,14 @@ export function createCards(
             ? await watch?.reviewDesktop?.(ctx.botId, screenAction, ctx.signal)
             : undefined;
       ctx.signal.throwIfAborted();
+      const current = assignment(ctx.botId);
+      if (
+        generationAtReview === undefined ||
+        generationAtReview !== log.state().bots[ctx.botId]?.createdSeq ||
+        current?.id !== proposedBy?.id ||
+        current?.revision !== proposedBy?.revision
+      )
+        throw new Error("The assignment changed before review finished. Check the new request first.");
       const file = screenAction?.kind === "tab" ? screenAction.file : undefined;
       const { reviewRows = [], linkedinProfile, ...review } = reviewed ?? {};
       if (
@@ -407,10 +436,25 @@ export function createCards(
             : confirm,
         decline: profile_skills ? "Cancel" : decline,
       };
+      const state = log.state();
+      const generation = state.bots[ctx.botId]?.createdSeq ?? 0;
+      const operation = proposal(card);
+      const blocked = Object.values(state.cards).some(
+        (prior) =>
+          prior.botId === ctx.botId &&
+          prior.card.type === "approval" &&
+          prior.postedSeq >= generation &&
+          prior.close?.answer?.type === "decline" &&
+          prior.closedSeq !== null &&
+          prior.card.execution &&
+          proposal(prior.card) === operation &&
+          !log.writtenSince(ctx.botId, prior.closedSeq),
+      );
+      if (blocked)
+        return "You already received a refusal for this proposal. Do not repeat it or act on it. Wait for a new request in chat.";
       const { origin: _, ...actionDetails } = card;
       const digest = actionDigest({ ...actionDetails, ...review });
       if (screenAction?.kind === "tab" && review.review && review.requestDigest) {
-        const state = log.state();
         const last = state.bots[ctx.botId]?.items.findLast(
           (item) => item.kind === "user" || (item.kind === "card" && item.card.type === "approval"),
         );

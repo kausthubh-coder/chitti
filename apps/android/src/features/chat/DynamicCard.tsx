@@ -12,6 +12,8 @@ import {
   monthGrid,
   numericColumns,
   optionLetter,
+  promptStep,
+  stepProblem,
   valuesFromDraft,
 } from "@chitti/core/dynamicCard.logic";
 import { pageOf } from "@chitti/core/markdown.logic";
@@ -20,15 +22,13 @@ import { Check, ChevronLeft, ChevronRight } from "lucide-react-native";
 import { useState } from "react";
 import { Linking, Pressable, ScrollView, TextInput, View } from "react-native";
 import { feel } from "../../lib/haptics";
-import { getServer } from "../../lib/store";
+import { getClient, getServer } from "../../lib/store";
 import { FONTS, TYPE, useTheme } from "../../lib/theme";
 import { ChittiImage } from "../../ui/ChittiImage";
 import { GlassSwitch } from "../../ui/Glass";
 import { Button, T, useCardFrame } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { openFile } from "../files/files";
-
-const drafts = new Map<string, CardDraft>();
 
 function absolute(path: string) {
   return path.startsWith("/") ? `${getServer().replace(/\/$/, "")}${path}` : path;
@@ -494,22 +494,44 @@ export function DynamicCardView({
 }) {
   const { c } = useTheme();
   const frame = useCardFrame();
-  const [draft, setDraft] = useState<CardDraft>(() => drafts.get(item.id) ?? {});
+  const [form, setForm] = useState(() => getClient().prompts.read(item));
+  const { draft, step } = form;
   const [problem, setProblem] = useState<string | null>(null);
   if (item.answer && item.answer.type !== "values") return null;
   const answered = item.answer ? answerLines(card, item.answer.values).filter((l) => !l.blank) : null;
-  const set = (id: string, value: CardDraft[string]) => {
-    const next = { ...draft, [id]: value };
-    drafts.set(item.id, next);
-    setDraft(next);
+  const page = answered ? null : promptStep(card, step);
+  const values = valuesFromDraft(card, draft);
+  const save = (next: typeof form) => {
+    if (busy) return;
+    getClient().prompts.save(item, next);
+    setForm(next);
     setProblem(null);
   };
+  const set = (id: string, value: CardDraft[string]) => save({ step, draft: { ...draft, [id]: value } });
+  const move = (nextStep: number) => {
+    save({ step: nextStep, draft });
+  };
   const send = () => {
-    const values = valuesFromDraft(card, draft);
+    if (busy) return;
+    if (page?.field) {
+      const problem = stepProblem(page.field, values);
+      if (problem) setProblem(problem);
+      else move(page.index + 1);
+      return;
+    }
     const wrong = answerProblem(card, values);
     if (wrong) setProblem(wrong);
     else answer("send", { type: "values", values });
   };
+  const action =
+    busy === "send"
+      ? "Sending…"
+      : page?.field
+        ? page.index === page.total - 1
+          ? "Review answers"
+          : "Next"
+        : card.submit;
+  const summary = page?.review ? answerLines(card, values) : answered;
   const shownError = problem ?? error;
   const reconnect = !hasFields(card) && asksToReconnect(card) && !answered;
   const reconnectLinks = reconnect ? card.blocks.flatMap((block) => (block.type === "links" ? block.links : [])) : [];
@@ -523,23 +545,48 @@ export function DynamicCardView({
       }}
     >
       <T v="sub">{card.title}</T>
+      {page ? (
+        <View accessibilityLiveRegion="polite" style={{ gap: 6 }}>
+          <T v="meta">
+            {page.review ? "Review your answers" : `Question ${page.index + 1} of ${page.total}`} · Nothing sent yet
+          </T>
+          <View style={{ height: 4, borderRadius: 4, backgroundColor: c.line }}>
+            <View
+              style={{
+                height: 4,
+                borderRadius: 4,
+                backgroundColor: c.ink,
+                width: `${(100 * Math.min(page.index + 1, page.total)) / page.total}%`,
+              }}
+            />
+          </View>
+        </View>
+      ) : null}
       {card.blocks.map((block, i) =>
         isField(block) ? (
-          answered ? null : (
-            <Field key={block.id} field={block} value={draft[block.id]} onChange={(v) => set(block.id, v)} />
+          answered || (page && page.field?.id !== block.id) ? null : (
+            <Field
+              key={block.id}
+              field={block}
+              value={Object.hasOwn(draft, block.id) ? draft[block.id] : undefined}
+              onChange={(v) => set(block.id, v)}
+            />
           )
         ) : reconnect && block.type === "links" ? null : (
           <Display key={`block-${i}`} block={block} botId={item.botId} />
         ),
       )}
-      {answered ? (
+      {summary ? (
         <View style={{ padding: 12, gap: 10, borderRadius: 14, backgroundColor: c.me }}>
-          {answered.map((line) => (
+          {summary.map((line, i) => (
             <View key={line.id} style={{ gap: 2 }}>
               <T v="cap" color={c.onMe} style={{ opacity: 0.72 }}>
                 {line.label}
               </T>
-              <T color={c.onMe}>{line.text}</T>
+              <T color={c.onMe}>{line.blank ? "Skipped" : line.text}</T>
+              {page?.review ? (
+                <Button title={`Edit ${line.label}`} disabled={Boolean(busy)} onPress={() => move(i)} />
+              ) : null}
             </View>
           ))}
         </View>
@@ -551,14 +598,10 @@ export function DynamicCardView({
       ) : null}
       {needsHim(card) && !answered ? (
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-          {hasFields(card) ? (
-            <Button
-              primary
-              title={busy === "send" ? "Sending…" : card.submit}
-              disabled={Boolean(busy)}
-              onPress={send}
-            />
+          {page && page.index > 0 ? (
+            <Button title="Back" disabled={Boolean(busy)} onPress={() => move(page.index - 1)} />
           ) : null}
+          {hasFields(card) ? <Button primary title={action} disabled={Boolean(busy)} onPress={send} /> : null}
           {reconnectLinks.map((link) => (
             <Button key={link.url} primary title={link.label} onPress={() => Linking.openURL(absolute(link.url))} />
           ))}

@@ -18,6 +18,7 @@ import { SettingsPage } from "./features/settings/SettingsPage";
 import { Sidebar } from "./features/sidebar/Sidebar";
 import { TodayPage } from "./features/today/TodayPage";
 import { useOrderedBots } from "./lib/bots";
+import { useChatBadge } from "./lib/read";
 import { navigate, parse, useRoute } from "./lib/router";
 import { useChitti, useMedia } from "./lib/store";
 import { followPointer } from "./ui/Avatar";
@@ -43,9 +44,9 @@ export function App() {
 function Main() {
   const route = useRoute();
   const phone = useMedia("(max-width: 700px)");
-  const { state, status } = useChitti();
+  const { state, status, hasState } = useChitti();
   const bots = useOrderedBots(state);
-  const need = bots.filter((b) => b.status === "need").length;
+  useChatBadge(bots, hasState && status === "online");
   const waiting = todayOf(state).count;
   const user = useUser();
   const [sheet, setSheet] = useState<"new" | "search" | null>(null);
@@ -71,9 +72,6 @@ function Main() {
   useEffect(() => {
     if (phone && parse(location.pathname).name === "home") navigate({ name: "today" }, true);
   }, [phone]);
-  useEffect(() => {
-    document.title = need ? `(${need}) Chitti` : "Chitti";
-  }, [need]);
 
   const openNew = useCallback(() => setSheet("new"), []);
   const closeSheet = useCallback(() => setSheet(null), []);

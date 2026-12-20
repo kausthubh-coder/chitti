@@ -1,9 +1,10 @@
 import { canUse, toggleAccount } from "@chitti/core/access.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { type AccountRow, accountRows, accountTitle, agoLine, HEALTH_LABEL } from "@chitti/core/connections.logic";
-import type { ConnectionApp, ConnectionsView, RuleAction, ToolGroup } from "@chitti/core/protocol";
+import type { ConnectionApp, ConnectionsView, ConnectResult, RuleAction, ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
 import { watchesStoppedBy } from "@chitti/core/signals.logic";
+import { Tooltip } from "bubli";
 import { Plus, RotateCw } from "lucide-react";
 import { useState } from "react";
 import { client, useChitti, useNow } from "../../lib/store";
@@ -11,11 +12,10 @@ import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
 import { Bubble } from "../../ui/bubbles";
 import { RuleSeg } from "./RuleSeg";
-import { checkAccount, connectKriyan, reconnectAccount, removeAccount, signInTab } from "./useConnections";
+import { checkAccount, connectKriyan, reconnectAccount, removeAccount, useSignInTab } from "./useConnections";
+import "./connectionFeedback.css";
 
 const GROUPS: ToolGroup[] = ["read", "write", "send", "delete"];
-
-type Note = { text: string; health: AccountRow["account"]["health"] };
 
 export function HealthPill({ health }: { health: AccountRow["account"]["health"] }) {
   return (
@@ -72,7 +72,6 @@ export function StoppedWatches({ app, rule }: { app: string; rule: RuleAction })
 function AccountDetail({ row }: { row: AccountRow }) {
   const { app, account } = row;
   const { state } = useChitti();
-  const now = useNow();
   const [checking, setChecking] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -91,11 +90,7 @@ function AccountDetail({ row }: { row: AccountRow }) {
   return (
     <div className="detail">
       <div className="healthline">
-        <span>
-          {account.identity ? `Signed in as ${account.identity}` : "Signed in"}
-          {" · "}
-          {agoLine(account.checkedAt, now)}
-        </span>
+        <AccountSummary row={row} expanded />
         <button type="button" className="btn ghost sm" onClick={check} disabled={checking}>
           <RotateCw className={`i s${checking ? " spin" : ""}`} />
           {checking ? "Checking…" : "Check now"}
@@ -147,61 +142,128 @@ function AccountDetail({ row }: { row: AccountRow }) {
   );
 }
 
+export const SIGN_IN_NOTICE =
+  "Cancel stops waiting here. The other tab can still finish signing in. Any access you granted stays in place.";
+
+function SignInButton({
+  name,
+  label,
+  start,
+}: {
+  name: string;
+  label: "Connect" | "Reconnect";
+  start: (signal: AbortSignal) => Promise<ConnectResult>;
+}) {
+  const { opening, open, cancel } = useSignInTab();
+  const [result, setResult] = useState<ConnectResult>();
+  const pending = opening || Boolean(result?.url);
+  const onClick = async () => {
+    setResult(undefined);
+    if (pending) {
+      cancel();
+      return;
+    }
+    const next = await open(start);
+    if (next) setResult(next);
+  };
+  return (
+    <>
+      <Bubble type="button" className="btn connect" onClick={onClick}>
+        {pending ? "Cancel" : label}
+      </Bubble>
+      {pending ? (
+        <p className="connection-progress meta" role="status">
+          <b>
+            {label === "Reconnect" ? "Reconnecting" : "Connecting"} {name}.
+          </b>{" "}
+          {result?.url ? (
+            <>
+              Finish signing in on the other tab. {SIGN_IN_NOTICE}{" "}
+              <a className="linkbtn" href={result.url} target="_blank" rel="noopener noreferrer">
+                Open sign-in again
+              </a>
+            </>
+          ) : (
+            "Opening the sign-in page…"
+          )}
+        </p>
+      ) : result?.connected ? (
+        <p className="connection-progress meta" role="status">
+          {name} is connected.
+        </p>
+      ) : result ? (
+        <p className="connection-progress err" role="alert">
+          {result.error ?? "That didn't work. Try again."}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function AccountSummary({ row, expanded = false }: { row: AccountRow; expanded?: boolean }) {
+  const { app, account } = row;
+  const now = useNow();
+  return (
+    <span className="account-summary">
+      {!expanded || accountTitle(row) === app.name ? (
+        <b>
+          {app.name} · {account.name}
+        </b>
+      ) : null}
+      {account.identity ? <span>{account.identity}</span> : null}
+      <span>
+        {HEALTH_LABEL[account.health]} · {agoLine(account.checkedAt, now)}
+      </span>
+      {account.problem ? <span className="bad">{account.problem}</span> : null}
+    </span>
+  );
+}
+
 function AccountItem({
   row,
   expanded,
   onToggle,
-  onNote,
-  note,
 }: {
   row: AccountRow;
   expanded: boolean;
   onToggle: (open: boolean) => void;
-  onNote: (note: Note) => void;
-  note: Note | undefined;
 }) {
   const { app, account } = row;
   const { state } = useChitti();
-  const shown = note?.health === account.health ? note.text : null;
   const users = Object.values(state.bots)
     .map((s) => s.bot)
     .filter((b) => canUse(b.apps, app.key, account.name));
-  const reconnect = async () => {
-    onNote({ text: "Opening the sign-in page…", health: account.health });
-    const result = await signInTab(() => reconnectAccount(app.key, account.name));
-    onNote({
-      text: result.url
-        ? `Finish signing in to ${app.name} in the new tab.`
-        : result.connected
-          ? `${app.name} is back.`
-          : (result.error ?? "That didn't work. Try again."),
-      health: account.health,
-    });
-  };
   return (
-    <div className="acct">
+    <div className="acct connection-account">
       <div className="prrow">
-        <button type="button" className="pr" aria-expanded={expanded} onClick={() => onToggle(!expanded)}>
-          <Brand name={app.key} />
-          <span className="grow">
-            <b>{accountTitle(row)}</b>
-            <span className={account.health === "working" || shown ? undefined : "bad"}>
-              {shown ?? account.problem ?? account.identity ?? "Connected"}
+        <Tooltip content={<AccountSummary row={row} />}>
+          <button type="button" className="pr" aria-expanded={expanded} onClick={() => onToggle(!expanded)}>
+            <Brand name={app.key} />
+            <span className="grow">
+              <b>{accountTitle(row)}</b>
+              {!expanded ? (
+                <span className={account.health === "working" ? undefined : "bad"}>
+                  {account.problem ?? account.identity ?? HEALTH_LABEL[account.health]}
+                </span>
+              ) : null}
             </span>
-          </span>
-          {users.length ? (
-            <span className="stack">
-              {users.slice(0, 4).map((b) => (
-                <Avatar key={b.id} bot={b} status="done" size={22} dot={false} />
-              ))}
-            </span>
-          ) : null}
-          <HealthPill health={account.health} />
-        </button>
+            {users.length ? (
+              <span className="stack">
+                {users.slice(0, 4).map((b) => (
+                  <Avatar key={b.id} bot={b} status="done" size={22} dot={false} />
+                ))}
+              </span>
+            ) : null}
+            <HealthPill health={account.health} />
+          </button>
+        </Tooltip>
         {account.health === "working" ? null : (
-          <Bubble type="button" className="btn connect" onClick={reconnect}>
-            Reconnect
-          </Bubble>
+          <SignInButton
+            key={account.health}
+            name={app.name}
+            label="Reconnect"
+            start={(signal) => reconnectAccount(app.key, account.name, signal)}
+          />
         )}
       </div>
       {expanded ? <AccountDetail row={row} /> : null}
@@ -211,16 +273,7 @@ function AccountItem({
 
 export function AccountsSection({ view, onAdd }: { view: ConnectionsView | null; onAdd: () => void }) {
   const [open, setOpen] = useState<string | null>(null);
-  const [notes, setNotes] = useState<Record<string, Note>>({});
-  const [kriyanNote, setKriyanNote] = useState<string | null>(null);
   const rows = accountRows(view?.apps ?? []);
-  const kriyanSignIn = async () => {
-    setKriyanNote("Opening the sign-in page…");
-    const result = await signInTab(connectKriyan);
-    setKriyanNote(
-      result.url ? "Finish signing in to Kriyan in the new tab." : (result.error ?? "Kriyan is connected."),
-    );
-  };
   return (
     <div className="sec">
       <h3>
@@ -232,37 +285,25 @@ export function AccountsSection({ view, onAdd }: { view: ConnectionsView | null;
         {rows.map((row) => {
           const key = `${row.app.key}/${row.account.name}`;
           return (
-            <AccountItem
-              key={key}
-              row={row}
-              expanded={open === key}
-              onToggle={(next) => setOpen(next ? key : null)}
-              note={notes[key]}
-              onNote={(note) => setNotes((n) => ({ ...n, [key]: note }))}
-            />
+            <AccountItem key={key} row={row} expanded={open === key} onToggle={(next) => setOpen(next ? key : null)} />
           );
         })}
         {view?.kriyan ? (
-          <div className="acct">
+          <div className="acct connection-account">
             <div className="prrow">
               <div className="pr">
                 <Brand name="kriyan" />
                 <span className="grow">
                   <b>Kriyan</b>
                   <span>
-                    {kriyanNote ??
-                      (view.kriyan.connected
-                        ? "Assignments, classes and exams for the school bot"
-                        : "Not connected. The school bot's planner uses it.")}
+                    {view.kriyan.connected
+                      ? "Assignments, classes and exams for the school bot"
+                      : "Not connected. The school bot's planner uses it."}
                   </span>
                 </span>
                 <HealthPill health={view.kriyan.connected ? "working" : "signin"} />
               </div>
-              {view.kriyan.connected ? null : (
-                <Bubble type="button" className="btn connect" onClick={kriyanSignIn}>
-                  Connect
-                </Bubble>
-              )}
+              {view.kriyan.connected ? null : <SignInButton name="Kriyan" label="Connect" start={connectKriyan} />}
             </div>
           </div>
         ) : null}

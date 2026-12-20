@@ -179,8 +179,17 @@ try {
   await page.getByRole("button", { name: "Show password" }).click();
   check((await page.getByLabel("Password", { exact: true }).getAttribute("type")) === "text", "show toggle reveals");
   await page.getByRole("button", { name: "Hide password" }).click();
-  await page.getByLabel("Authenticator setup key (optional)").fill(authenticator);
-  check(await page.getByLabel("Save to 1Password (agent vault)").isChecked(), "save is ticked by default");
+  const save = page.getByLabel("Save to 1Password (agent vault)");
+  const setupKey = page.getByLabel("Authenticator setup key (optional)");
+  check(!(await save.isChecked()), "login saving requires an explicit choice");
+  check(!(await setupKey.count()), "the setup key stays out of the one-time form");
+  await save.click();
+  await setupKey.fill("discard-on-toggle");
+  await save.click();
+  check(!(await setupKey.count()), "turning off save removes the setup key");
+  await save.click();
+  check((await setupKey.inputValue()) === "", "turning save back on starts with an empty key");
+  await setupKey.fill(authenticator);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("form", { name: /Sign in to/ }).waitFor({ state: "hidden", timeout: 15_000 });
   const firstResult = await first;
@@ -277,7 +286,12 @@ try {
   check(ambiguous.includes("Several tabs"), "multiple sign-in tabs require a specific destination");
   await chrome.close(extra);
   await navigate("/username");
-  const step = await signIn("school");
+  const secondLogin = signIn("school");
+  const once = page.getByRole("button", { name: "Once", exact: true });
+  await once.waitFor({ timeout: 8000 });
+  check(await once.isVisible(), "saving a login did not give the original bot permanent access");
+  await once.click();
+  const step = await secondLogin;
   check(step.includes("password step is ready"), "a form-free username step advances to the password screen");
   const disabled = await signIn("school");
   check(

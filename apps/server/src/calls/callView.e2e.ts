@@ -178,6 +178,22 @@ async function drive(browser: Browser, engine: string, width: number, dark: bool
   await page.waitForTimeout(300);
   check(true, `${tag}: Escape minimizes the call into the chat`);
   check(
+    await strip.evaluate((el) => {
+      const row = el.closest(".comp")?.querySelector(".row");
+      if (!row) return false;
+      const box = el.getBoundingClientRect();
+      const input = row.getBoundingClientRect();
+      return (
+        box.bottom <= input.top &&
+        box.top >= 0 &&
+        input.bottom <= window.innerHeight &&
+        box.left >= 0 &&
+        box.right <= window.innerWidth
+      );
+    }),
+    `${tag}: the live call is visible above the composer`,
+  );
+  check(
     await page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "Full screen call"),
     `${tag}: focus lands on the strip's full screen button`,
   );
@@ -195,6 +211,19 @@ async function drive(browser: Browser, engine: string, width: number, dark: bool
   );
   await page.screenshot({ path: `${evidence}/${tag}-2-chat.png` });
 
+  if (width < 600) {
+    const name = await page.getByRole("button", { name: "school: details" }).locator(".names").boundingBox();
+    check(!!name && name.y >= 0, `${tag}: the minimized call keeps the whole bot name visible`);
+  }
+  const message = page.getByRole("textbox", { name: "Message school", exact: true });
+  await message.fill("One\nTwo\nThree\nFour");
+  const draftBox = await message.boundingBox();
+  const bar = await strip.boundingBox();
+  check(
+    !!draftBox && !!bar && bar.y >= 0 && bar.y + bar.height <= draftBox.y,
+    `${tag}: a multiline draft keeps the call above the message`,
+  );
+  await message.fill("");
   mark("expand");
   await strip.getByRole("button", { name: "Full screen call" }).click();
   await full.waitFor();

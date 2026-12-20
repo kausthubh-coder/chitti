@@ -323,6 +323,16 @@ test("the public host authenticates the chat API, checks the HTTPS origin and pr
   expect(me.status).toBe(200);
   expect(await me.json()).toEqual({ user: email });
   expect(me.headers.get("cache-control")).toBe("no-store");
+  const recovery = await fetch(new URL("/api/me?recovery=1", server.url), { headers: publicHeaders });
+  expect(await recovery.json()).toEqual({
+    user: email,
+    deviceId: expect.any(String),
+    ledgerId: chitti.log.noticeLedgerId,
+  });
+  const id = crypto.randomUUID();
+  chitti.log.commit(id, () => []);
+  const receipt = await fetch(new URL(`/api/commands/${id}/receipt`, server.url), { headers: publicHeaders });
+  expect(await receipt.json()).toEqual({ commandId: id, ok: true });
   const chat = (headers: Record<string, string>) =>
     fetch(new URL("/api/commands", server.url), {
       method: "POST",
@@ -423,6 +433,10 @@ test("an Access assertion alone cannot read the API or upgrade the chat socket",
   const { server, headers: publicHeaders } = await boot();
   const me = await fetch(new URL("/api/me", server.url), { headers: publicHeaders });
   expect(me.status).toBe(401);
+  const receipt = await fetch(new URL(`/api/commands/${crypto.randomUUID()}/receipt`, server.url), {
+    headers: publicHeaders,
+  });
+  expect(receipt.status).toBe(401);
   expect(await upgrade(Number(server.url.port), "/ws", publicHeaders)).toBe("HTTP/1.1 401 Unauthorized");
 });
 

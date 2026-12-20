@@ -176,13 +176,48 @@ test("a new login opens a private card, types and saves it, and only the word sa
     answer: { type: "secret", result: "saved" },
   });
   expect(f.log.state().bots.school!.items.filter((i) => i.kind === "steps")).toEqual([]);
-  expect(loginRuleFor(f.log.state(), "school", savedId)).toBe("allow");
+  expect(loginRuleFor(f.log.state(), "school", savedId)).toBe("ask");
   expect(loginRuleFor(f.log.state(), "inbox", savedId)).toBe("ask");
   expect(JSON.stringify(f.log.since(0))).not.toContain("typed-secret-value");
   expect(said).not.toContain("typed-secret-value");
 });
 
-test("unticking save types the login without writing to 1Password", async () => {
+test("saving the login never approves a later full sign-in for the same bot", async () => {
+  const f = setup();
+  const pending = f.run();
+  const card = await f.waitCard();
+  expect(await f.service.submit(entry("school", card.id))).toEqual({ ok: true });
+  expect(await pending).toStartWith("saved:");
+  const next = f.run();
+  const decision = await f.waitCard();
+  expect(decision.card.type).toBe("login-permission");
+  expect(f.reveals()).toBe(0);
+  f.answer("school", decision.id, { type: "login-permission", decision: "no" });
+  expect(await next).toBe("Login permission declined.");
+  expect(f.typed).toHaveLength(1);
+});
+test("saving grants the current code step only on the original tab", async () => {
+  const f = setup();
+  const pending = f.run();
+  const card = await f.waitCard();
+  expect(await f.service.submit(entry("school", card.id))).toEqual({ ok: true });
+  await pending;
+  f.setPage(SMS_PAGE);
+  const sms = f.run();
+  const code = await f.waitCard();
+  expect(code.card.type).toBe("login-code");
+  expect(await f.service.submit({ type: "code", botId: "school", itemId: code.id, code: "654321" })).toEqual({
+    ok: true,
+  });
+  await sms;
+  f.target.id = "other-tab";
+  const next = f.run();
+  const review = await f.waitCard();
+  expect(review.card.type).toBe("login-permission");
+  f.answer("school", review.id, { type: "login-permission", decision: "no" });
+  expect(await next).toBe("Login permission declined.");
+});
+test("a one-time login types the credentials without writing to 1Password", async () => {
   const f = setup();
   const waiting = f.run();
   const card = await f.waitCard();

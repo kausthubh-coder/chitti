@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { canUse } from "./access.logic.ts";
-import { botSetup, newBotDraft, toggleChoice } from "./botSetup.logic.ts";
+import { botSetup, newBotDraft, selectPeers, toggleChoice } from "./botSetup.logic.ts";
 import { type Bot, Command, type ConnectionsView } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 
@@ -135,4 +135,34 @@ test("a first request can name a bot without becoming its permanent purpose", ()
     memoryFrom: [],
     firstRequest,
   });
+});
+
+test("appearance and a display name never imply access to an account or a peer", () => {
+  const setup = botSetup(emptyState(), null, {
+    ...newBotDraft,
+    name: "Build Buddy",
+    primary: true,
+    blob: 2,
+    color: "teal",
+  });
+  expect(Command.parse(setup.command)).toEqual({
+    type: "bot.create",
+    id: "build-buddy",
+    name: "Build Buddy",
+    primary: true,
+    color: "teal",
+    blob: 2,
+    apps: [],
+    about: "",
+    memoryFrom: [],
+  });
+  expect(Command.safeParse({ ...setup.command, blob: 3 }).success).toBeFalse();
+});
+test("recreating a contact with the same ID requires fresh access choices", () => {
+  const initial = applyEvent(emptyState(), { type: "bot.created", seq: 12, at: 12, bot });
+  const d = { ...newBotDraft, name: "Scout" };
+  const selected = { ...d, ...selectPeers(initial, d, { handoffFrom: ["school"], memoryFrom: ["school"] }) };
+  expect(botSetup(initial, null, selected).command).toMatchObject({ peerGuard: [{ id: "school", seq: 12 }] });
+  const next = applyEvent(emptyState(), { type: "bot.created", seq: 15, at: 15, bot });
+  expect(botSetup(next, null, selected).command).toBeNull();
 });

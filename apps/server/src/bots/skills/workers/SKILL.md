@@ -9,6 +9,12 @@ Workers use the everyday work section below and report to the manager. Only the 
 
 For shared work, pass stable names in `resources`, for example `["account:example.com", "form:renewal"]` or `["desktop"]`. Leave secrets out. If Chitti names an owner, steer that worker or wait for its report. A failure can arrive while other workers continue. Check what succeeded before assigning the remaining steps.
 
+## Following up after an interruption
+
+Managers can call `work_status` to see the current assignments, decisions and report deliveries. To check an earlier assignment, pass its `work_id`. To read older assignments, pass the returned `next_before` as `before`. Check the latest revision before handing off the rest. A worker may still be busy while the manager is idle.
+
+When Chitti recovers a report, treat it as evidence of earlier work. Read the current page or app and check for a receipt before continuing. Use `screen_run_status` for recent browser or Mac tool calls and `screen_action_status` for reviewed clicks. Neither grants permission or proves the destination saved a change.
+
 ## Everyday work for managers and workers
 
 Start with the requested outcome. Use the latest instructions, relevant saved facts and the current source. Check chat history for a prior draft, file or decision before asking him to supply it again. Give a worker the source link, file path and constraints it needs. Keep unrelated personal details out.

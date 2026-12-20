@@ -87,6 +87,7 @@ await shot("2-infra-approved");
 
 await page.getByRole("button", { name: "New bot" }).first().click();
 await page.getByPlaceholder("money").fill("money");
+await page.locator(".new-bot .setup-more > summary").click();
 await page.getByPlaceholder(/Track subscriptions/).fill("Track subscriptions and bills.");
 await page.getByRole("button", { name: "Gmail", exact: true }).click();
 await shot("3-new-bot-sheet");

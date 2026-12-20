@@ -1,8 +1,9 @@
 import { fileType } from "@chitti/core/files.logic";
-import { blocks, type Inline, pageOf } from "@chitti/core/markdown.logic";
-import { FileText } from "lucide-react";
-import { createContext, Fragment, useContext } from "react";
+import { blocks, type Inline, pageOf, tableText } from "@chitti/core/markdown.logic";
+import { FileText, Square, SquareCheck } from "lucide-react";
+import { createContext, Fragment, type ReactNode, useContext } from "react";
 import { navigate } from "../lib/router";
+import { CopyText } from "./CopyText";
 import "./markdown.css";
 
 const BotContext = createContext<string | null>(null);
@@ -18,6 +19,7 @@ function Link({ text, href, chip = false }: { text: string; href: string; chip?:
         onClick={(e) => {
           if (e.metaKey || e.ctrlKey || e.shiftKey) return;
           e.preventDefault();
+          e.currentTarget.focus({ preventScroll: true });
           navigate({ name: "bot", botId, page });
         }}
       >
@@ -70,25 +72,45 @@ const isPage = (href: string) => {
   return page !== null && fileType(page)?.kind === "page";
 };
 
-function Lines({ lines }: { lines: Inline[][] }) {
+type RenderImage = (line: Inline[]) => ReactNode;
+
+function Lines({ lines, renderImage }: { lines: Inline[][]; renderImage?: RenderImage }) {
   return lines.map((line, j) => (
     <Fragment key={j}>
       {j > 0 ? <br /> : null}
-      {line.length === 1 && line[0]?.t === "link" && isPage(line[0].href) ? (
-        <Link text={line[0].v} href={line[0].href} chip />
-      ) : (
-        <Inlines parts={line} />
-      )}
+      {renderImage?.(line) ??
+        (line.length === 1 && line[0]?.t === "link" && isPage(line[0].href) ? (
+          <Link text={line[0].v} href={line[0].href} chip />
+        ) : (
+          <Inlines parts={line} />
+        ))}
     </Fragment>
   ));
 }
 
-export function Markdown({ text, botId = null }: { text: string; botId?: string | null }) {
+export function Markdown({
+  text,
+  botId = null,
+  renderImage,
+}: {
+  text: string;
+  botId?: string | null;
+  renderImage?: RenderImage;
+}) {
   return (
     <BotContext.Provider value={botId}>
       <div className="md">
         {blocks(text).map((b, i) => {
-          if (b.t === "pre") return <pre key={i}>{b.v}</pre>;
+          if (b.t === "pre")
+            return (
+              <div className="md-block" key={i}>
+                <div className="md-codebar">
+                  <span>{b.language ?? "Code"}</span>
+                  <CopyText value={b.v} kind="code" />
+                </div>
+                <pre>{b.v}</pre>
+              </div>
+            );
           if (b.t === "hr") return <hr key={i} />;
           if (b.t === "h") {
             const H = `h${b.level + 2}` as "h3" | "h4" | "h5";
@@ -101,51 +123,59 @@ export function Markdown({ text, botId = null }: { text: string; botId?: string 
           if (b.t === "quote")
             return (
               <blockquote key={i}>
-                <Lines lines={b.lines} />
+                <Lines lines={b.lines} renderImage={renderImage} />
               </blockquote>
             );
           if (b.t === "table")
             return (
-              <div key={i} className="mdtable">
-                <table>
-                  <thead>
-                    <tr>
-                      {b.head.map((cell, j) => (
-                        <th key={j} style={{ textAlign: b.align[j] ?? undefined }}>
-                          <Inlines parts={cell} />
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {b.rows.map((row, r) => (
-                      <tr key={r}>
-                        {row.map((cell, j) => (
-                          <td key={j} style={{ textAlign: b.align[j] ?? undefined }}>
+              <div key={i} className="md-tabular">
+                <div className="mdtable">
+                  <table>
+                    <thead>
+                      <tr>
+                        {b.head.map((cell, j) => (
+                          <th key={j} style={{ textAlign: b.align[j] ?? undefined }}>
                             <Inlines parts={cell} />
-                          </td>
+                          </th>
                         ))}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {b.rows.map((row, r) => (
+                        <tr key={r}>
+                          {row.map((cell, j) => (
+                            <td key={j} style={{ textAlign: b.align[j] ?? undefined }}>
+                              <Inlines parts={cell} />
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <CopyText value={tableText(b)} kind="table" />
               </div>
             );
           if (b.t === "ul" || b.t === "ol") {
             const List = b.t;
             return (
-              <List key={i}>
-                {b.items.map((item, j) => (
-                  <li key={j}>
-                    <Inlines parts={item} />
-                  </li>
-                ))}
+              <List key={i} start={b.t === "ol" ? b.start : undefined}>
+                {b.items.map((item, j) => {
+                  const mark = b.t === "ul" ? b.checks?.[j] : null;
+                  const Icon = mark ? SquareCheck : Square;
+                  return (
+                    <li key={j} className={mark == null ? undefined : mark ? "md-check complete" : "md-check"}>
+                      {mark == null ? null : <Icon role="img" size={16} aria-label={mark ? "Completed" : "To do"} />}
+                      <Inlines parts={item} />
+                    </li>
+                  );
+                })}
               </List>
             );
           }
           return (
             <p key={i}>
-              <Lines lines={b.lines} />
+              <Lines lines={b.lines} renderImage={renderImage} />
             </p>
           );
         })}

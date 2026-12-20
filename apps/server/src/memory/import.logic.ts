@@ -37,8 +37,8 @@ export function isImportScope(state: AppState, scope: string) {
   return scope === TEAM || Object.hasOwn(state.bots, scope);
 }
 
-export function isImportFactSafe(fact: Pick<Fact, "text" | "source">) {
-  return !holdsImportSecret(fact.text) && !holdsImportSecret(fact.source);
+export function isImportFactSafe(fact: Pick<Fact, "text" | "source" | "workLog">) {
+  return !fact.workLog && !holdsImportSecret(fact.text) && !holdsImportSecret(fact.source);
 }
 
 export function conflictFor(

@@ -8,6 +8,7 @@ import { useRestView } from "../../lib/useRestView";
 import { Brand } from "../../ui/Brand";
 import { Bubble } from "../../ui/bubbles";
 import { RuleSeg } from "../connections/RuleSeg";
+import { InboxAccess } from "./InboxAccess";
 import "./botAccess.css";
 
 const icons = { Accounts: Layers, Plugins: Plug, Logins: KeyRound, Phone: Smartphone };
@@ -64,6 +65,7 @@ export function BotAccess({ bot }: { bot: Bot }) {
     <section className="bot-access" aria-label="Bot access">
       <h4>Access</h4>
       <p className="meta">Changes here apply only to this bot.</p>
+      <InboxAccess key={bot.id} bot={bot} />
       {groups.map((group) => {
         const expanded = open === group.title;
         const Icon = icons[group.title];

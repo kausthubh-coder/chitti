@@ -1,5 +1,6 @@
 import type { CallReply } from "@chitti/core/protocol";
 import { client } from "../../lib/store";
+import { callMicrophone, openMicrophone } from "./microphone";
 
 export type CallPhase = "idle" | "connecting" | "live" | "error";
 
@@ -17,7 +18,7 @@ const IDLE: CallSession = { phase: "idle", botId: null, callId: null, muted: fal
 let session: CallSession = IDLE;
 const listeners = new Set<() => void>();
 let pc: RTCPeerConnection | null = null;
-let mic: MediaStream | null = null;
+let mic: ReturnType<typeof callMicrophone> | null = null;
 let audio: HTMLAudioElement | null = null;
 let meter: { ctx: AudioContext; analyser: AnalyserNode; data: Uint8Array<ArrayBuffer> } | null = null;
 let told = false;
@@ -91,7 +92,7 @@ function cleanup() {
   const old = pc;
   pc = null;
   old?.close();
-  for (const track of mic?.getTracks() ?? []) track.stop();
+  mic?.close();
   mic = null;
   if (audio) audio.srcObject = null;
   meter?.ctx.close().catch(() => {});
@@ -120,24 +121,17 @@ async function connect(botId: string, callId: string | null, post: (sdp: string)
   const mine = generation;
   set({ ...IDLE, phase: "connecting", botId, callId });
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    });
+    const stream = await openMicrophone();
+    const input = callMicrophone(stream, calls.end);
     if (generation !== mine) {
-      for (const track of stream.getTracks()) track.stop();
+      input.close();
       return;
     }
-    mic = stream;
+    mic = input;
     callAudio();
     const peer = new RTCPeerConnection();
     pc = peer;
-    for (const track of mic.getTracks()) {
-      track.enabled = !session.muted;
-      track.onended = () => {
-        if (pc === peer) calls.end();
-      };
-      peer.addTrack(track, mic);
-    }
+    input.attach(peer, session.muted);
     peer.createDataChannel("oai-events");
     peer.ontrack = (e) => {
       if (pc !== peer) return;
@@ -148,6 +142,7 @@ async function connect(botId: string, callId: string | null, post: (sdp: string)
     };
     peer.onconnectionstatechange = () => {
       if (pc !== peer) return;
+      input.connectionChanged();
       if (peer.connectionState === "connected") {
         set({ phase: "live" });
         if (!told && session.callId) {
@@ -218,7 +213,7 @@ export const calls = {
   },
   toggleMute() {
     const muted = !session.muted;
-    for (const track of mic?.getAudioTracks() ?? []) track.enabled = !muted;
+    mic?.mute(muted);
     set({ muted });
   },
   minimize(minimized: boolean) {

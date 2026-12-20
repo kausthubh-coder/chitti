@@ -31,6 +31,13 @@
   max-height: 320px;
   object-fit: cover;
 }
+.cx .fc.shot:not(.vid) img {
+  aspect-ratio: auto 3 / 2;
+}
+.cx .fc img:not([src]),
+.cx .dyn-image img:not([src]) {
+  visibility: hidden;
+}
 .cx .fc.vid img,
 .cx .fc.vid .blank {
   aspect-ratio: 16 / 9;
@@ -88,6 +95,7 @@
   box-shadow: 0 1px 0 var(--line);
 }
 .cx .fc .thumb img {
+  aspect-ratio: inherit;
   position: absolute;
   inset: 0;
   display: block;
@@ -236,6 +244,10 @@
   justify-content: center;
   flex: none;
 }
+.cx .fileview .pvbar .page-images {
+  width: auto;
+  padding: 0 12px;
+}
 .cx .fileview .pvbody {
   position: relative;
   flex: 1;
@@ -266,22 +278,6 @@
   max-width: 100%;
   max-height: 100%;
   border-radius: 6px;
-}
-.cx .fileview .stage > button {
-  all: unset;
-  display: contents;
-}
-.cx .fileview .stage img {
-  cursor: zoom-in;
-  box-shadow: var(--float);
-}
-.cx .fileview .stage.full {
-  place-items: start center;
-}
-.cx .fileview .stage.full img {
-  max-width: none;
-  max-height: none;
-  cursor: zoom-out;
 }
 .cx .fileview .stage video {
   width: 100%;
@@ -346,6 +342,96 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.cx .fileview .page-image {
+  display: inline-grid;
+  justify-items: center;
+  max-width: 100%;
+  margin: 12px 0;
+  gap: 8px;
+  color: var(--ink2);
+  text-align: center;
+  cursor: zoom-in;
+  overflow-wrap: anywhere;
+}
+.cx .fileview .page-image img {
+  max-width: 100%;
+  max-height: 50dvh;
+  aspect-ratio: auto 3 / 2;
+  border-radius: 10px;
+  outline: 1px solid var(--line);
+  outline-offset: -1px;
+}
+.cx dialog.fileview {
+  position: fixed;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  color: var(--ink);
+  font: var(--t-body);
+}
+.cx dialog.imageviewer {
+  animation: none;
+}
+.cx dialog.fileview:not([open]) {
+  display: none;
+}
+.cx .imageviewer figure {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 0;
+  background: var(--sunken);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.cx .imageviewer .image-stage {
+  display: flex;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 24px;
+}
+.cx .imageviewer .image-stage > * {
+  flex: none;
+  margin: auto;
+  max-width: 100%;
+  max-height: 100%;
+}
+.cx .imageviewer .image-stage button {
+  height: 100%;
+  cursor: zoom-in;
+  border-radius: 6px;
+  box-shadow: var(--float);
+}
+.cx .imageviewer .image-stage img {
+  display: block;
+  border-radius: inherit;
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: auto 3 / 2;
+}
+.cx .imageviewer .image-stage .actual {
+  height: auto;
+  cursor: zoom-out;
+}
+.cx .imageviewer .image-stage .actual,
+.cx .imageviewer .image-stage .actual img {
+  max-width: none;
+  max-height: none;
+}
+.cx .imageviewer figcaption {
+  flex: none;
+  width: min(100%, 72ch);
+  max-height: 25dvh;
+  margin: 0 auto;
+  padding: 4px 20px 20px;
+  text-align: center;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 .cx .fileview .loading {
   position: absolute;
   inset: 0;
@@ -362,7 +448,23 @@
 .cx.phone .fileview .stage {
   padding: 0;
 }
-.cx.phone .fileview .stage img {
+.cx.phone .imageviewer .image-stage {
+  padding: 8px;
+}
+.cx.phone .fileview .pvbar .page-images {
+  width: 44px;
+  padding: 0;
+}
+.cx.phone .fileview .pvbar .page-images span {
+  display: none;
+}
+.cx.phone dialog.fileview .pvbar .btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.cx.phone .fileview .stage img,
+.cx.phone .imageviewer .image-stage button {
   border-radius: 0;
   box-shadow: none;
 }

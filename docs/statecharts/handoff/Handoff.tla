@@ -40,10 +40,10 @@ Init ==
   /\ askedPaused = FALSE /\ askerPaused = FALSE
   /\ told = 0 /\ heard = 0 /\ waiting = 0 /\ reminded = 0 /\ seen = 0 /\ dropped = 0 /\ remindedUnread = 0
 
-\* An unpaused school takes the question into its running turn, or starts a turn on it.
+\* handoffTools.ts deliver commits the question and queue entry together. drain waits for a busy manager.
 BotAsks ==
   /\ open < Limit
-  /\ IF askedPaused THEN unread' = unread + 1 /\ UNCHANGED fresh ELSE fresh' = fresh + 1 /\ UNCHANGED unread
+  /\ unread' = unread + 1 /\ UNCHANGED fresh
   /\ asked' = IF asked = "idle" THEN (IF askedPaused THEN "queued" ELSE "turn") ELSE asked
   /\ UNCHANGED <<nudged, reminderSeen, askedPaused, askerPaused, told, heard, waiting, reminded, seen, dropped,
                  remindedUnread>>
@@ -64,7 +64,7 @@ AskedBotReplies ==
   /\ asked = "turn" /\ unseen = 0
   /\ \/ fresh > 0 /\ fresh' = fresh - 1 /\ UNCHANGED <<nudged, reminderSeen>>
      \/ nudged > 0 /\ nudged' = nudged - 1 /\ reminderSeen' = (nudged' > 0) /\ UNCHANGED fresh
-  /\ Tell(1)
+  /\ told' = told + 1 /\ waiting' = waiting + 1 /\ UNCHANGED heard
   /\ UNCHANGED <<unread, asked, askedPaused, askerPaused, reminded, seen, dropped, remindedUnread>>
 
 \* settle(): a turn ends once its queue is empty, or while school is paused.

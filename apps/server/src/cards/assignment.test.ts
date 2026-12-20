@@ -2,11 +2,13 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CHAT_ORIGIN } from "@chitti/core/protocol";
 import { assignmentContext } from "../bots/instructions.logic.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { memoryTools } from "../memory/memoryTools.ts";
 import { createToolGateway } from "../tools/gateway.ts";
+import { toolRun } from "../tools/runContext.ts";
 import { createCards } from "./cards.ts";
 
 const botId = "school";
@@ -124,3 +126,50 @@ test("recall favors active matches and marks expired facts even in a historical 
   expect(history).toStartWith("- [old] Biology lab room A");
   expect(history.split("\n")[0]).toEndWith("[Expired. Historical only.]");
 });
+
+for (const change of ["stopped", "reassigned", "revised", "unchanged"] as const) {
+  test(`a late approval cannot transfer to another worker assignment after it is ${change}`, async () => {
+    using f = fixture();
+    const { log } = f;
+    const begin = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const cards = createCards(log, () => crypto.randomUUID(), undefined, {
+      leaving: async () => null,
+      review: async () => {
+        begin.resolve();
+        await finish.promise;
+        return undefined;
+      },
+    });
+    const tool = cards.tools.find((t) => t.name === "request_approval")!;
+    const worker = "sol";
+    const workId = "first";
+    log.append({ type: "work.started", botId, workId, worker, task: "Check the booking" });
+    const input = tool.input.parse({
+      action: "submit",
+      title: "Save change?",
+      confirm: "Save",
+      details: [],
+      screen_action: { kind: "tab", origin: "https://example.test", control: "Save" },
+    });
+    const pending = toolRun.run({ botId, worker, origin: CHAT_ORIGIN }, () =>
+      tool.run(input, { botId, signal: new AbortController().signal }),
+    );
+    await begin.promise;
+    if (change === "stopped") log.append({ type: "work.stopping", botId, workId, revision: 0 });
+    if (change === "revised") log.append({ type: "work.updated", botId, workId, update: "Only compare." });
+    if (change === "reassigned")
+      log.append(
+        { type: "work.ended", botId, workId, status: "interrupted" },
+        { type: "work.started", botId, workId: "second", worker, task: "Check another booking" },
+      );
+    finish.resolve();
+    if (change === "unchanged") {
+      await pending;
+      expect(Object.values(log.state().cards)[0]?.waiter).toMatchObject({ worker, workId, revision: 0 });
+    } else {
+      await expect(pending).rejects.toThrow("assignment");
+      expect(Object.keys(log.state().cards)).toEqual([]);
+    }
+  });
+}

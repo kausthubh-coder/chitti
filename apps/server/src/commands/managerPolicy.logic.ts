@@ -32,14 +32,24 @@ const policies: {
 } = {
   "assist.context": () => ({ refuse: "Only the Android assistant can share screen context." }),
   "plugin.set": approval,
-  "bot.create": ({ firstRequest }) =>
-    firstRequest ? { refuse: "Only Kausthubh can start a new bot with a first request." } : "approval",
+  "bot.primary": () => ({ refuse: "Only Kausthubh can choose the primary bot." }),
+  "bot.create": ({ firstRequest, handoffFrom, primary }) =>
+    primary
+      ? { refuse: "Only Kausthubh can choose the primary bot." }
+      : handoffFrom !== undefined
+        ? { refuse: "Only Kausthubh can choose which bots can contact a new bot." }
+        : firstRequest
+          ? { refuse: "Only Kausthubh can start a new bot with a first request." }
+          : "approval",
   "bot.update": ({ botId, patch }, _, caller) =>
-    patch.models !== undefined
-      ? { refuse: "Only Kausthubh can change model settings." }
-      : patch.paused === true && botId === caller
-        ? { refuse: "Ask another bot to pause you so it can resume you later." }
-        : "approval",
+    patch.handoffFrom !== undefined
+      ? { refuse: "Only Kausthubh can change which bots can contact a bot." }
+      : patch.models !== undefined
+        ? { refuse: "Only Kausthubh can change model settings." }
+        : patch.paused === true && botId === caller
+          ? { refuse: "Ask another bot to pause you so it can resume you later." }
+          : "approval",
+  "skill.rename": () => ({ refuse: "Only Kausthubh can choose display names for skills." }),
   "bot.delete": approval,
   "chat.send": ({ botId }, state) =>
     Object.values(state.cards).some(
@@ -54,6 +64,9 @@ const policies: {
   "card.answer": () => ({ refuse: "Only Kausthubh can answer his cards." }),
   "card.answerGroup": () => ({ refuse: "Only Kausthubh can answer his cards." }),
   "run.dismiss": () => ({ refuse: "Only Kausthubh can dismiss a failed run." }),
+  "work.stop": () => ({
+    refuse: "Only Kausthubh can stop an assignment from chat. Manage your own workers with stop_work.",
+  }),
   "turn.stop": ({ botId }, state) =>
     Object.values(state.takeOvers).some(
       (takeOver) => takeOver.botIds.includes(botId) || takeOver.cards.some((id) => state.cards[id]?.botId === botId),

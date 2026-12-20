@@ -169,8 +169,10 @@ test("a chat request waits for card approval, then the manager posts notes and l
   expect(answer(c, "approve", "call").ok).toBe(false);
   expect(answer(c, "approve", "notification").ok).toBe(false);
   expect(c.opened()).toBe(0);
+  const approved = c.card()!.id;
   expect(answer(c, "approve").ok).toBe(true);
   await admit(c);
+  expect(c.bot().meeting?.approvalId).toBe(approved);
   expect(c.lease()?.holder).toBeDefined();
   expect(c.clicks).toEqual(["Turn off microphone", "Turn off camera", "Ask to join", "Turn on captions"]);
   const region = c.document.querySelector('[aria-label="Captions"]')!;

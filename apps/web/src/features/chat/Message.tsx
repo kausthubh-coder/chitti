@@ -10,12 +10,16 @@ import {
 } from "@chitti/core/chat.logic";
 import { filesIn } from "@chitti/core/files.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
-import { Copy, Plus, Repeat, Reply, SmilePlus } from "lucide-react";
+import { GitPullRequest, Plus, Repeat, Reply, SmilePlus, Square, Volume2 } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
 import { Film, Pane } from "../../ui/bubbles";
+import { CopyText } from "../../ui/CopyText";
 import { Markdown } from "../../ui/Markdown";
 import { FileCards } from "../files/FileCards";
+import { pullRequest } from "./reply.logic";
+import type { ReplySpeech } from "./useReplySpeech";
+import "./reply.css";
 
 const LONG_PRESS_MS = 420;
 
@@ -67,15 +71,63 @@ export function QuoteLine({ quote, by, present }: { quote: Quote; by: string; pr
   );
 }
 
+function ReadReply({
+  item,
+  speech,
+  menu = false,
+  close,
+}: {
+  item: Talk;
+  speech: ReplySpeech;
+  menu?: boolean;
+  close?: () => void;
+}) {
+  if (!speech.available || item.kind !== "bot" || item.privateToChat || !item.text.trim()) return null;
+  const active = speech.playing === item.id;
+  const action = active ? "Stop reading" : "Read aloud";
+  return (
+    <button
+      type="button"
+      className={menu ? "mi" : active ? "speaking" : undefined}
+      title={action}
+      aria-label={action}
+      onClick={() => {
+        speech.toggle(item);
+        close?.();
+      }}
+    >
+      {active ? <Square className="i s" fill="currentColor" /> : <Volume2 className="i s" />}
+      {menu ? <span className="grow">{action}</span> : null}
+    </button>
+  );
+}
+
+function ReplyBody({ item }: { item: Talk }) {
+  if (item.kind === "user") return <>{item.text}</>;
+  const pr = pullRequest(item.text);
+  if (!pr) return <Markdown text={item.text} botId={item.botId} />;
+  return (
+    <a className="prlink" href={pr.href} target="_blank" rel="noreferrer">
+      <GitPullRequest className="i" aria-hidden="true" />
+      <span>
+        <strong>{pr.repository}</strong>
+        <span>Pull request #{pr.number} · GitHub</span>
+      </span>
+    </a>
+  );
+}
+
 function Tapback({
   item,
   menu,
+  speech,
   below,
   onReply,
   onClose,
 }: {
   item: Talk;
   menu: boolean;
+  speech: ReplySpeech;
   below: boolean;
   onReply: () => void;
   onClose: () => void;
@@ -143,17 +195,8 @@ function Tapback({
             <Reply className="i s" />
             <span className="grow">Reply</span>
           </button>
-          <button
-            type="button"
-            className="mi"
-            onClick={() => {
-              navigator.clipboard?.writeText(item.text).catch(() => {});
-              onClose();
-            }}
-          >
-            <Copy className="i s" />
-            <span className="grow">Copy</span>
-          </button>
+          <ReadReply item={item} speech={speech} menu close={onClose} />
+          <CopyText kind="message" value={item.text} menu />
         </Pane>
       ) : null}
     </>
@@ -162,6 +205,7 @@ function Tapback({
 
 export function Message({
   item,
+  speech,
   opened,
   present,
   follows,
@@ -173,6 +217,7 @@ export function Message({
   onReply,
 }: {
   item: Talk;
+  speech: ReplySpeech;
   opened: Opened;
   present: (id: string) => boolean;
   follows: boolean;
@@ -198,7 +243,7 @@ export function Message({
   const open = opened?.id === item.id;
 
   const openHere = (menu: boolean) => {
-    setBelow((line.current?.getBoundingClientRect().top ?? 999) < 170);
+    setBelow((line.current?.getBoundingClientRect().top ?? 999) < 115);
     onOpen(menu);
   };
   const cancelPress = () => {
@@ -206,7 +251,7 @@ export function Message({
     press.current = null;
   };
   const onPointerDown = (e: PointerEvent) => {
-    if (e.pointerType === "mouse") return;
+    if (e.pointerType === "mouse" || (e.target instanceof Element && e.target.closest("button,textarea,a"))) return;
     pressed.current = false;
     const timer = setTimeout(() => {
       pressed.current = true;
@@ -238,6 +283,7 @@ export function Message({
       {media && !mediaOnly ? media : null}
       <div className="mline" ref={line}>
         <article
+          data-message-id={item.id}
           className={`msg${mine ? " me" : ""}${mediaOnly ? " media" : ""}`}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -250,6 +296,7 @@ export function Message({
             e.stopPropagation();
           }}
           onContextMenu={(e) => {
+            if (e.target instanceof Element && e.target.closest("textarea,pre,button")) return;
             e.preventDefault();
             cancelPress();
             openHere(true);
@@ -257,19 +304,27 @@ export function Message({
         >
           {mediaOnly ? null : <Film tone={mine ? "me" : "them"} />}
           {mediaOnly ? media : null}
-          {mediaOnly ? null : mine ? item.text : <Markdown text={item.text} botId={item.botId} />}
+          {mediaOnly ? null : <ReplyBody item={item} />}
           {groups.length ? <Reactions groups={groups} onOpen={() => openHere(false)} /> : null}
         </article>
-        <div className="macts">
+        <div className={speech.playing === item.id ? "macts reading" : "macts"}>
           <button type="button" onClick={() => openHere(false)} aria-label="React" title="React">
             <SmilePlus className="i s" />
           </button>
           <button type="button" onClick={onReply} aria-label="Reply" title="Reply">
             <Reply className="i s" />
           </button>
+          <ReadReply item={item} speech={speech} />
         </div>
-        {open ? <Tapback item={item} menu={opened.menu} below={below} onReply={onReply} onClose={onClose} /> : null}
+        {open ? (
+          <Tapback item={item} speech={speech} menu={opened.menu} below={below} onReply={onReply} onClose={onClose} />
+        ) : null}
       </div>
+      {speech.failed === item.id ? (
+        <p className="receipt" role="status">
+          Unable to read aloud. Check your device’s speech voices.
+        </p>
+      ) : null}
       {files.length ? <FileCards botId={item.botId} paths={files} /> : null}
       {receipt ? <p className="receipt">{receipt}</p> : null}
     </div>

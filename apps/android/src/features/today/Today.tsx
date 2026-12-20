@@ -1,4 +1,4 @@
-import { nameOf } from "@chitti/core/bots.logic";
+import { botName, nameOf, primaryBot } from "@chitti/core/bots.logic";
 import type { AppState, Bot } from "@chitti/core/protocol";
 import {
   accountLine,
@@ -35,23 +35,64 @@ import { Card } from "../chat/Cards";
 
 export function TodayScreen() {
   const { c } = useTheme();
-  const { state } = useChitti();
+  const { state, status, hasState } = useChitti();
   const now = useNow();
   const insets = useSafeAreaInsets();
   const today = useMemo(() => todayOf(state), [state]);
   const bots = Object.values(state.bots);
+  const primary = primaryBot(state)?.bot;
   return (
     <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: insets.top }}>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + DOCK_SPACE + 12 }}>
         <UpdateBanner />
-        <View style={{ paddingTop: 22 }}>
-          <T v="big" style={{ fontFamily: FONTS.bold, fontSize: 32, lineHeight: 38, letterSpacing: -0.3 }}>
-            Today
-          </T>
-          <T color={c.ink3} style={{ fontSize: 15, lineHeight: 20 }}>
-            {dayLabel(now)}
-          </T>
+        <View style={{ paddingTop: 22, flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <T v="big" style={{ fontFamily: FONTS.bold, fontSize: 32, lineHeight: 38, letterSpacing: -0.3 }}>
+              Today
+            </T>
+            <T color={c.ink3} style={{ fontSize: 15, lineHeight: 20 }}>
+              {dayLabel(now)}
+            </T>
+          </View>
+          {primary ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Open primary bot, ${botName(primary)}`}
+              onPress={() => router.push(`/b/${primary.id}`)}
+              style={({ pressed }) => ({
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                maxWidth: "50%",
+                minHeight: 48,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: 24,
+                backgroundColor: pressed ? c.select : c.bubble,
+              })}
+            >
+              <Avatar bot={primary} status="done" size={32} dot={false} />
+              <View style={{ flexShrink: 1 }}>
+                <T v="meta" color={c.ink2}>
+                  Primary
+                </T>
+                <T v="label" lines={1}>
+                  {botName(primary)}
+                </T>
+              </View>
+              <ChevronRight size={16} color={c.ink3} />
+            </Pressable>
+          ) : null}
         </View>
+        {!bots.length && hasState && status === "online" ? (
+          <View style={{ paddingTop: 24 }}>
+            <Box padded>
+              <T v="sub">Make your first bot</T>
+              <T color={c.ink2}>Each bot has its own chat, folder and memory.</T>
+              <Button primary title="New bot" onPress={() => router.push("/new")} />
+            </Box>
+          </View>
+        ) : null}
         <Group title="Needs you now" need entries={today.now} state={state} />
         <Group title="Approve" entries={today.approve} state={state} />
         <Group title="Fix" entries={today.fix} state={state} />

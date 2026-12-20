@@ -79,6 +79,7 @@ try {
       await page.goto(`${base}/today`);
       if (width === 390) await page.getByRole("button", { name: "Bots", exact: true }).click();
       await page.getByRole("button", { name: "New bot", exact: true }).click();
+      await page.locator(".new-bot .setup-more > summary").click();
       await page.getByRole("combobox", { name: "Template", exact: true }).selectOption("study");
       const name = `memory-${runId}-${n}`;
       await page.getByPlaceholder("money", { exact: true }).fill(name);

@@ -121,6 +121,8 @@ function fixture(probeDelayMs = 0) {
     async () => chrome,
     (line) => diagnostics.push(line),
     createBrowserDiagnostics(home),
+    undefined,
+    "Studio Mac",
   );
   gateway = createToolGateway(
     base,
@@ -739,6 +741,13 @@ test("unattended native MCP calls reach the Mac only after approval", async () =
     for (let i = 0; !f.card() && i < 100; i++) await Bun.sleep(10);
     const card = f.card();
     expect(card).toMatchObject({ card: { type: "approval", origin, title: "Let school use the Mac's apps?" } });
+    expect(card?.card).toMatchObject({
+      confirm: "Allow once",
+      rows: [
+        ["Computer", "Studio Mac"],
+        ["Screen", "Mac apps"],
+      ],
+    });
     expect(f.log.state().leases).toEqual({});
     expect(f.acting()).toBe(0);
     expect(f.command({ type: "card.answer", botId: "school", itemId: card!.id, answer: { type: "approve" } }).ok).toBe(
@@ -938,6 +947,14 @@ test("a provider app prompt needs one decision for that app and turn, with no ac
     for (let i = 0; !f.card() && i < 100; i++) await Bun.sleep(10);
     const card = f.card()!;
     expect(card?.card).toMatchObject({ type: "approval", title: "Let school use Calculator this turn?" });
+    expect(card?.card).toMatchObject({
+      confirm: "Allow this turn",
+      rows: [
+        ["Computer", "Studio Mac"],
+        ["App", "com.apple.Calculator"],
+        ["Access", "Read and control this app for the current turn"],
+      ],
+    });
     expect(f.command({ type: "card.answer", botId: "school", itemId: card.id, answer: { type: "approve" } }).ok).toBe(
       true,
     );

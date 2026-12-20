@@ -1,0 +1,71 @@
+.cx .bot-access .inbox-settings .access-list {
+  padding: 4px 0 16px;
+}
+.cx .inbox-settings fieldset {
+  border: 0;
+  margin: 10px 0 0;
+  padding: 0;
+  min-width: 0;
+}
+.cx .inbox-settings legend {
+  color: var(--ink);
+  font: var(--t-label);
+  padding: 0;
+}
+.cx .inbox-modes {
+  display: flex;
+  gap: 3px;
+  background: var(--sunken);
+  border-radius: 14px;
+  padding: 4px;
+  margin: 8px 0;
+}
+.cx .inbox-modes button {
+  flex: 1;
+  padding: 8px 4px;
+  min-width: 0;
+  min-height: 38px;
+  border-radius: 11px;
+  font: var(--t-meta);
+  font-size: 13px;
+  color: var(--ink2);
+}
+.cx .inbox-modes button[aria-pressed="true"] {
+  background: var(--bg);
+  box-shadow: var(--float);
+  color: var(--ink);
+}
+.cx .inbox-settings .meta,
+.cx .inbox-sender small {
+  display: block;
+  font: var(--t-meta);
+  font-size: 13px;
+  color: var(--ink2);
+  line-height: 1.45;
+}
+.cx .inbox-sender {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 3px;
+  font: var(--t-label);
+  color: var(--ink);
+  cursor: pointer;
+}
+.cx .inbox-sender + .inbox-sender {
+  border-top: 1px solid var(--line);
+}
+.cx .inbox-sender span {
+  flex: 1;
+  min-width: 0;
+}
+.cx .inbox-sender input {
+  width: 19px;
+  height: 19px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+.cx .inbox-settings [disabled] {
+  opacity: 0.65;
+}

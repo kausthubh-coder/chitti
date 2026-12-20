@@ -42,6 +42,7 @@ import type { DeviceStore } from "../devices/deviceStore.ts";
 import { nativeDeviceAuth } from "../devices/nativeDeviceAuth.ts";
 import { authenticationRateLimited, type DeviceRequestLimit, deviceIp, deviceRateLimit } from "../devices/rateLimit.ts";
 import { forgetPasskey, signInsView, signOut } from "../logins/sitesView.ts";
+import { workSource } from "../memory/notes.ts";
 import { FileLinkRequest, type FileView, THUMB_CACHE } from "../pages/files.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 import { WEBHOOK_PATH } from "../signals/webhooks.ts";
@@ -527,6 +528,12 @@ export function startHttp(opts: {
       return new Response("expected a websocket", { status: 400 });
     }
     if (url.pathname === "/api/state") return Response.json(appState());
+    if (url.pathname === "/api/memory/source" && req.method === "GET") {
+      const source = workSource(chitti.log, url.searchParams.get("id") ?? "");
+      return source
+        ? Response.json(source, { headers: NO_STORE })
+        : new Response(null, { status: 404, headers: NO_STORE });
+    }
     if (url.pathname === "/api/device-connection" && req.method === "GET")
       return Response.json({ host, route: deviceRoute(identity?.route) ?? null }, { headers: NO_STORE });
     if (url.pathname === "/api/approvals" && req.method === "GET") {
@@ -541,7 +548,26 @@ export function startHttp(opts: {
         return Response.json({ error: "Invalid approval history page." }, { status: 400, headers: NO_STORE });
       return Response.json(chitti.log.approvals(before, Math.min(limit, 100)), { headers: NO_STORE });
     }
-    if (url.pathname === "/api/me") return Response.json({ user: identity!.user });
+    if (url.pathname === "/api/me") {
+      const user = identity!.user;
+      const deviceId = publicSession?.deviceId ?? privateDevice?.deviceId;
+      return Response.json(
+        url.searchParams.get("recovery") === "1" ? { user, deviceId, ledgerId: chitti.log.noticeLedgerId } : { user },
+        { headers: NO_STORE },
+      );
+    }
+    const receiptPath = /^\/api\/commands\/([^/]+)\/receipt$/.exec(url.pathname);
+    if (receiptPath && req.method === "GET") {
+      const commandId = receiptPath[1]!;
+      if (!/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(commandId))
+        return new Response(null, { status: 400, headers: NO_STORE });
+      const result = chitti.log.receipt(commandId);
+      if (!result) return new Response(null, { status: 404, headers: NO_STORE });
+      return Response.json(
+        result.ok ? { commandId, ok: true } : { commandId, ok: false, error: result.error ?? "rejected" },
+        { headers: NO_STORE },
+      );
+    }
     if (url.pathname === "/api/screen.jpg") {
       const jpeg = await snapshot();
       return jpeg
@@ -726,7 +752,11 @@ export function startHttp(opts: {
       return Response.json({ ok: chitti.phone.complete(result.data) });
     }
     if (url.pathname === "/api/usage") return Response.json(chitti.usage(), { headers: NO_STORE });
-    if (url.pathname === "/api/skills") return Response.json(chitti.skills());
+    if (url.pathname === "/api/skills") return Response.json(chitti.skills(), { headers: NO_STORE });
+    if (url.pathname === "/api/skills/review" && req.method === "GET") {
+      const review = chitti.skillReview(url.searchParams.get("name") ?? "");
+      return review ? Response.json(review, { headers: NO_STORE }) : new Response(null, { status: 404 });
+    }
     const botSkills = /^\/api\/bots\/([a-z][a-z0-9-]{0,23})\/skills$/.exec(url.pathname);
     if (botSkills && req.method === "GET") {
       const skills = chitti.botSkills(botSkills[1]!);

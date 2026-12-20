@@ -29,6 +29,8 @@
   --c: var(--olive);
 }
 .cx .meetstrip {
+  position: relative;
+  container-type: inline-size;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -79,6 +81,55 @@
   border-radius: 50%;
   background: var(--decline);
   animation: cx-meet-rec 2.4s ease-in-out infinite;
+}
+.cx .meetstrip:has(.copy-meeting) {
+  gap: 8px;
+}
+.cx .meetstrip .copy-meeting {
+  flex: none;
+  height: 38px;
+  border-radius: 19px;
+}
+.cx .meetstrip .meeting-feedback {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  color: var(--ink);
+  font: var(--t-meta);
+}
+.cx .meetstrip .meeting-feedback:not(:empty) {
+  padding: 8px 14px;
+  background: var(--field);
+  border-radius: 16px;
+  box-shadow: var(--float);
+}
+.cx .meetstrip .meeting-feedback input {
+  font-family: var(--font-mono);
+  width: 13ch;
+  margin-left: 8px;
+  text-align: center;
+  background: var(--bubble);
+  border-radius: 4px;
+}
+@container (max-width: 470px) {
+  .cx .meetstrip .copy-meeting {
+    width: 38px;
+    padding: 0;
+  }
+  .cx .meetstrip .copy-meeting > span {
+    display: none;
+  }
+  .cx .meetstrip .copy-meeting ~ .ctl {
+    padding: 0 10px;
+  }
+}
+@container (max-width: 338px) {
+  .cx .meetstrip:has(.copy-meeting) .mtile {
+    display: none;
+  }
+  .cx .meetstrip .grow > b {
+    font-size: clamp(12px, 4.3cqi, 14px);
+  }
 }
 .cx .meetstrip .ctl {
   position: relative;

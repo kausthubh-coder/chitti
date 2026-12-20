@@ -1,13 +1,13 @@
 import { groupAnswerTargets, mayAnswerGroupFrom } from "@chitti/core/approvalGroup.logic";
 import { memoryGuard } from "@chitti/core/botAccess.logic";
-import { botName } from "@chitti/core/bots.logic";
+import { botName, newBotAppearance, primaryTarget } from "@chitti/core/bots.logic";
 import { asksForTypedAnswer } from "@chitti/core/cards.logic";
-import { isTalk, myReaction, needsHim, quoteOf } from "@chitti/core/chat.logic";
+import { isTalk, myReaction, needsHim, quoteOf, quoteSelection } from "@chitti/core/chat.logic";
 import { answerProblem, hasFields, typedAnswers } from "@chitti/core/dynamicCard.logic";
+import { inboxGuard, pendingHandoff } from "@chitti/core/handoffs.logic";
 import { botMayUsePlugin } from "@chitti/core/plugins.logic";
 import {
   type AppState,
-  BotColor,
   browserResource,
   type Command,
   DESKTOP,
@@ -60,22 +60,56 @@ export function decide(
   switch (command.type) {
     case "assist.context":
       return [];
+    case "bot.primary": {
+      const current = primaryTarget(state);
+      const next = bot(command.botId);
+      if (
+        (next.createdSeq ?? 0) !== command.createdSeq ||
+        current?.id !== command.previous?.id ||
+        current?.seq !== command.previous?.seq
+      )
+        throw new Rejected("Your bot list changed. Check the primary bot again.");
+      if (current?.id === command.botId) return [];
+      const changes: EventBody[] = [];
+      if (current) changes.push({ type: "bot.updated", botId: current.id, patch: { primary: false } });
+      changes.push({ type: "bot.updated", botId: command.botId, patch: { primary: true } });
+      return changes;
+    }
     case "bot.create": {
       if (command.id === TEAM) throw new Rejected("That name is reserved for Everyone memory.");
       oneCto(state, command.id, command.apps);
       if (state.bots[command.id]) throw new Rejected(`There's already a bot named ${command.id}.`);
       checkSources(command.id, command.memoryFrom ?? []);
-      const count = Object.keys(state.bots).length;
-      const colors = BotColor.options;
-      const used = new Set(Object.values(state.bots).map((b) => b.bot.color));
-      const color = colors.find((c) => !used.has(c)) ?? colors[count % colors.length]!;
+      const senders = command.handoffFrom ?? [];
+      if (new Set(senders).size !== senders.length || senders.includes(command.id))
+        throw new Rejected("Choose each other bot only once.");
+      for (const sender of senders) bot(sender);
+      if (command.peerGuard || senders.length) {
+        const ids = [...new Set([...(command.memoryFrom ?? []), ...senders])].sort();
+        const expected = ids.map((id) => ({ id, seq: bot(id).createdSeq ?? 0 }));
+        if (JSON.stringify(command.peerGuard) !== JSON.stringify(expected))
+          throw new Rejected("Your bots changed. Review the memory sources and senders again.");
+      }
+      if (command.primary && primaryTarget(state))
+        throw new Rejected("A primary bot was already chosen. Review the bot list first.");
+      const name = command.name?.trim();
+      const reserved = new Set([
+        TEAM,
+        "constructor",
+        ...Object.values(state.bots).flatMap(({ bot }) => [bot.id, botName(bot).toLowerCase()]),
+      ]);
+      if (reserved.has(command.id) || (name && reserved.has(name.toLowerCase())))
+        throw new Rejected("Choose a different bot name.");
+      const appearance = newBotAppearance(state);
       const events: EventBody[] = [
         {
           type: "bot.created",
           bot: {
             id: command.id,
-            color,
-            blob: count % 3,
+            color: command.color ?? appearance.color,
+            blob: command.blob ?? appearance.blob,
+            ...(name && name !== command.id ? { name } : {}),
+            ...(command.primary ? { primary: true } : {}),
             about: command.about.trim(),
             task: "",
             apps: command.apps,
@@ -83,6 +117,7 @@ export function decide(
             createdAt: now,
             ...(command.template ? { template: command.template } : {}),
             ...(command.memoryFrom?.length ? { memoryFrom: command.memoryFrom } : {}),
+            ...(command.handoffFrom !== undefined ? { handoffFrom: command.handoffFrom } : {}),
           },
         },
       ];
@@ -97,8 +132,41 @@ export function decide(
       }
       return events;
     }
+    case "skill.rename": {
+      const target = bot(command.botId).bot;
+      const { name, createdAt, title, expected } = command;
+      if (target.createdAt !== createdAt || !target.skills.includes(name))
+        throw new Rejected("Reopen this bot’s skills and try again.");
+      const titles = target.skillTitles ?? [];
+      const current = titles.find((v) => v.name === name)?.title ?? null;
+      if (current !== expected)
+        throw new Rejected("This skill was renamed elsewhere. Open Rename again to see its current name.");
+      const skillTitles = titles.filter((v) => v.name !== name);
+      if (title) skillTitles.push({ name, title });
+      return [{ type: "bot.updated", botId: target.id, patch: { skillTitles } }];
+    }
     case "bot.update": {
-      bot(command.botId);
+      const target = bot(command.botId).bot;
+      if (command.skillGuard) {
+        const { name, createdAt, revision } = command.skillGuard;
+        if (createdAt !== target.createdAt || !command.patch.skills || Object.keys(command.patch).length !== 1)
+          throw new Rejected("Reopen the bot’s skills and try again.");
+        const adding = command.patch.skills.includes(name);
+        if (adding && !revision) throw new Rejected("Review the skill files before adding it.");
+        const skills = adding ? [...new Set([...target.skills, name])] : target.skills.filter((n) => n !== name);
+        return [{ type: "bot.updated", botId: target.id, patch: { skills } }];
+      }
+      if (command.patch.handoffFrom !== undefined) {
+        const allowed = command.patch.handoffFrom;
+        if (allowed?.includes(command.botId)) throw new Rejected("Select other bots only.");
+        if (allowed && new Set(allowed).size !== allowed.length) throw new Rejected("Choose each sender once.");
+        for (const sender of allowed ?? []) bot(sender);
+        if (
+          !command.inboxGuard ||
+          JSON.stringify(command.inboxGuard) !== JSON.stringify(inboxGuard(state, command.botId, allowed))
+        )
+          throw new Rejected("Your bot list or inbox changed. Review the senders again.");
+      }
       if (command.patch.memoryFrom) {
         checkSources(command.botId, command.patch.memoryFrom);
         if (
@@ -128,12 +196,24 @@ export function decide(
             ? [{ type: "routine.removed", routineId: routine.id, github: routine.webhook.github }]
             : [],
         ),
+        ...Object.values(state.handoffs).flatMap((h): EventBody[] =>
+          (h.from === command.botId || h.to === command.botId) && pendingHandoff(h)
+            ? [{ type: "handoff.closed", handoffId: h.id, reason: "removed" }]
+            : [],
+        ),
         { type: "bot.deleted", botId: command.botId },
       ];
     case "chat.send": {
       const s = bot(command.botId);
       const original = command.replyTo ? s.items.find((i) => i.id === command.replyTo) : undefined;
       if (command.replyTo && !isTalk(original)) throw new Rejected("That message is gone.");
+      const quote = isTalk(original)
+        ? command.quoteText === undefined
+          ? quoteOf(original)
+          : quoteSelection(original, command.quoteText)
+        : null;
+      if (command.quoteText !== undefined && !quote)
+        throw new Rejected("Select those words in the original message again.");
       const attachments = command.attachments ?? [];
       if (!command.text.trim() && !attachments.length) throw new Rejected("Write something or attach a file.");
       if (attachments.some((a) => pagePath(a.path) !== a.path))
@@ -158,7 +238,7 @@ export function decide(
               ? { privateToChat: true as const }
               : {}),
             ...(attachments.length ? { attachments } : {}),
-            ...(isTalk(original) ? { replyTo: quoteOf(original) } : {}),
+            ...(quote ? { replyTo: quote } : {}),
           },
         },
         ...decideCloses(
@@ -217,6 +297,17 @@ export function decide(
         (command.via === "notification" || command.via === "call")
       )
         throw new Rejected("Open the chat to review and approve this change.");
+      if (
+        c.type === "question" &&
+        a.type !== "dismissed" &&
+        (a.type !== "option" || !c.options.some((o) => o.key === a.key))
+      )
+        throw new Rejected("Choose an option on this question.");
+      if (
+        (a.type === "option" && c.type !== "question") ||
+        (c.type === "approval" && a.type !== "approve" && a.type !== "decline" && a.type !== "dismissed")
+      )
+        throw new Rejected("That answer does not belong to this card.");
       const valid =
         c.type === "login" || c.type === "login-code"
           ? a.type === "secret" || a.type === "dismissed" || a.type === "handled"
@@ -280,6 +371,27 @@ export function decide(
           const item = answerItem(card.card, answer, card.botId, newId(), now);
           return item ? [{ type: "item.added", item }] : [];
         }),
+      ];
+    }
+    case "work.stop": {
+      const { botId, workId, revision } = command;
+      const work = bot(botId).works?.find((w) => w.id === workId);
+      if (!work) throw new Rejected("This assignment has already ended.");
+      if ((work.revision ?? 0) !== revision)
+        throw new Rejected("The assignment changed. Check the update before stopping it.");
+      if (work.stopping) return [];
+      const waiting = Object.values(state.cards).filter(
+        (c) => c.botId === botId && c.status === "open" && c.waiter.kind === "message" && c.waiter.workId === workId,
+      );
+      return [
+        { type: "work.stopping", botId, workId, revision },
+        ...decideCloses(
+          state,
+          waiting,
+          () => ({ status: "withdrawn", why: "stopped", by: "you", via: "web" }),
+          commandId,
+          now,
+        ),
       ];
     }
     case "turn.stop": {
@@ -366,7 +478,7 @@ export function decide(
       if (scope !== TEAM) bot(scope);
       if (!text || sensitiveFact(text))
         throw new Rejected("Facts cannot be empty or hold codes, passwords or card numbers.");
-      if (isDuplicate(state, scope, text, fact.id))
+      if (!fact.workLog && isDuplicate(state, scope, text, fact.id))
         throw new Rejected("Already remembered in this memory or Everyone.");
       return [{ type: "fact.updated", factId: fact.id, patch }];
     }

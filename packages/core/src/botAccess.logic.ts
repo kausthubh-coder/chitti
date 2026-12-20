@@ -194,7 +194,9 @@ function plugins(state: AppState, bot: Bot): AccessRow[] {
           .join(", ")}.`;
     }
     if (p.id === "handoff") {
-      const pending = Object.values(state.handoffs).filter((h) => h.from === bot.id && !h.closed && h.answer === null);
+      const pending = Object.values(state.handoffs).filter(
+        (h) => h.from === bot.id && !h.messageOnly && !h.closed && h.answer === null,
+      );
       impact = "The bot can still answer requests. Work it already sent will continue.";
       if (pending.length) impact += ` Waiting for ${pending.map((h) => nameOf(state, h.to)).join(", ")}.`;
     }
@@ -345,7 +347,7 @@ export function botMemory(state: AppState, bot: Bot) {
       action: on ? "Stop reading" : "Allow reading",
       impact: on
         ? `${reader} will lose access to ${name}’s facts. Past chats and anything already read will stay.`
-        : `${reader} can read all of ${name}’s past and future facts. It can’t edit them or follow ${name}’s links to other bots.`,
+        : `${reader} can read ${name}’s past and future facts. Its work log stays private. ${reader} can’t edit these facts or follow links to other bots.`,
     };
   });
   const sources = choices.filter((choice) => choice.on).map((choice) => choice.name);
@@ -357,7 +359,7 @@ export function botMemory(state: AppState, bot: Bot) {
       ? `Also reads facts from ${sources.join(", ")}.`
       : "Reads only its own facts and Everyone’s.",
     readers: readers.length
-      ? `${readers.join(", ")} can also read ${reader}’s facts.`
+      ? `${readers.join(", ")} can also read ${reader}’s facts. The work log stays private.`
       : `No other bot can read ${reader}’s facts.`,
   };
 }

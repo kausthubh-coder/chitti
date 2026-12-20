@@ -12,7 +12,6 @@
   margin: -4px;
   overflow-wrap: anywhere;
 }
-.cx .new-bot .setup-name,
 .cx .new-bot .setup-choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -38,4 +37,237 @@
 }
 .cx.phone .new-bot .setup-choices {
   grid-template-columns: 1fr;
+}
+
+.cx .new-bot .setup-inbox .skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.cx .new-bot .setup-summary {
+  background: var(--sunken);
+  padding: 14px;
+  border-radius: 16px;
+  display: grid;
+  gap: 10px;
+  font: var(--t-meta);
+  color: var(--ink2);
+}
+.cx .new-bot .setup-summary b {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.cx .new-bot .setup-summary dl {
+  margin: 0;
+  display: grid;
+  gap: 7px;
+}
+.cx .new-bot .setup-summary dl > div {
+  display: grid;
+  grid-template-columns: 6.6em minmax(0, 1fr);
+  gap: 7px;
+}
+.cx .new-bot .setup-summary dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.cx .new-bot .setup-feedback {
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 16px;
+}
+.cx .new-bot.creating .sheetacts {
+  justify-content: center;
+}
+
+.cx .new-bot .identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+.cx .new-bot .style-choice,
+.cx .new-bot .setup-more > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cx .new-bot .style-choice > b,
+.cx .new-bot .setup-primary b,
+.cx .new-bot .setup-more > summary {
+  font: var(--t-body);
+  font-weight: 600;
+  color: var(--ink);
+}
+.cx .new-bot .style-choice > fieldset {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.cx .new-bot .style-choice button {
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  min-height: 38px;
+  min-width: 38px;
+  padding: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+.cx .new-bot .style-choice button:hover,
+.cx .new-bot .shape-options button[aria-pressed="true"] {
+  background: var(--sunken);
+}
+.cx .new-bot .shape-options button[aria-pressed="true"] {
+  border-color: var(--ink);
+}
+.cx .new-bot .swatches button {
+  border-radius: 50%;
+  min-width: 32px;
+  padding: 3px;
+}
+.cx .new-bot .swatches i {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+.cx .new-bot .swatches [aria-pressed="true"] i {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.cx .new-bot .setup-primary {
+  display: flex;
+  gap: 10px;
+  cursor: pointer;
+  align-items: flex-start;
+}
+.cx .new-bot .setup-primary input {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  margin: 2px;
+  accent-color: var(--ink);
+}
+.cx .new-bot .setup-primary .meta {
+  display: block;
+  margin-top: 3px;
+}
+.cx .new-bot .setup-more {
+  border-block: 1px solid var(--line);
+}
+.cx .new-bot .setup-more > summary {
+  cursor: pointer;
+  padding-block: 13px;
+  list-style: none;
+}
+.cx .new-bot .setup-more > summary::-webkit-details-marker {
+  display: none;
+}
+.cx .new-bot .setup-more[open] > summary svg {
+  transform: rotate(180deg);
+}
+.cx .new-bot .setup-options {
+  display: grid;
+  gap: 16px;
+  padding: 3px 2px 15px;
+}
+.cx .new-bot .setup-options summary {
+  cursor: pointer;
+}
+.cx .new-bot .setup-options details[open] summary {
+  margin-bottom: 9px;
+}
+.cx .new-bot .setup-options .in {
+  width: 100%;
+}
+.cx .new-bot .setup-options > details {
+  min-width: 0;
+}
+.cx .new-bot .setup-options .skills {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.cx .new-bot .setup-options .skills button {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.cx .new-bot .setup-more:hover > summary {
+  color: var(--ink2);
+}
+
+.cx .primary-option {
+  display: grid;
+  gap: 6px;
+}
+.cx .primary-option p {
+  margin: 0;
+}
+.cx .thero .primary-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: auto;
+  max-width: 100%;
+  font: var(--t-body);
+}
+.cx .thero .primary-link b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .hello.first-steps {
+  max-width: 460px;
+  margin-inline: auto;
+}
+.cx .first-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.cx.phone .new-bot .style-choice button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.cx.phone .new-bot .swatches {
+  width: 100%;
+  justify-content: space-between;
+  gap: 0;
+}
+.cx .first-actions button.btn {
+  padding-inline: 12px;
+  min-height: 44px;
+  border: 1px solid var(--line2);
+  background: var(--field);
+}
+.cx .first-actions button.btn:hover {
+  background: var(--sunken);
+}
+.cx .first-actions button {
+  font: var(--t-meta);
+  font-weight: 550;
+}
+
+.cx .new-bot fieldset,
+.cx fieldset.first-actions {
+  min-inline-size: 0;
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
 }

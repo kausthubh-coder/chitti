@@ -35,6 +35,7 @@ export function cardProblem(card: DynamicCard): string | null {
   const fields = fieldsOf(card);
   const ids = fields.map((f) => f.id);
   if (new Set(ids).size !== ids.length) return "Each answer block needs its own id.";
+  if (card.presentation === "steps" && fields.length < 2) return "Use steps for at least two answer blocks.";
   if (fields.length > 8) return "A card can ask at most 8 things.";
   for (const field of fields) {
     if (field.type !== "choice" && field.type !== "toggle" && field.type !== "rating" && SECRET_LABEL.test(field.label))
@@ -63,7 +64,7 @@ const isRealDate = (text: string) => {
 };
 
 const isBlank = (value: CardValues[string] | undefined) =>
-  value === undefined || value === "" || (Array.isArray(value) && value.length === 0);
+  value === undefined || (typeof value === "string" && !value.trim()) || (Array.isArray(value) && value.length === 0);
 
 function fieldProblem(field: CardField, value: CardValues[string]): string | null {
   const name = `"${field.label}"`;
@@ -93,17 +94,25 @@ function fieldProblem(field: CardField, value: CardValues[string]): string | nul
   }
 }
 
+export function promptStep(card: DynamicCard, step: number) {
+  const fields = fieldsOf(card);
+  if (card.presentation !== "steps" || fields.length < 2) return null;
+  const index = Math.max(0, Math.min(step, fields.length));
+  return { index, total: fields.length, field: fields[index] ?? null, review: index === fields.length };
+}
+
+export function stepProblem(field: CardField, values: CardValues) {
+  const value = Object.hasOwn(values, field.id) ? values[field.id] : undefined;
+  if (isBlank(value)) return field.required ? `"${field.label}" needs an answer.` : null;
+  return fieldProblem(field, value!);
+}
+
 export function answerProblem(card: DynamicCard, values: CardValues): string | null {
   const fields = fieldsOf(card);
   const ids = new Set(fields.map((f) => f.id));
   if (Object.keys(values).some((id) => !ids.has(id))) return "That answer does not belong to this card.";
   for (const field of fields) {
-    const value = values[field.id];
-    if (isBlank(value)) {
-      if (field.required) return `"${field.label}" needs an answer.`;
-      continue;
-    }
-    const problem = fieldProblem(field, value!);
+    const problem = stepProblem(field, values);
     if (problem) return problem;
   }
   return null;
@@ -112,10 +121,14 @@ export function answerProblem(card: DynamicCard, values: CardValues): string | n
 export function valuesFromDraft(card: DynamicCard, draft: CardDraft): CardValues {
   const values: CardValues = {};
   for (const field of fieldsOf(card)) {
-    const raw = draft[field.id];
+    const raw = Object.hasOwn(draft, field.id) ? draft[field.id] : undefined;
     if (field.type === "toggle") values[field.id] = raw === true;
     else if (raw === undefined) continue;
-    else if (field.type === "choice") values[field.id] = raw;
+    else if (field.type === "choice" && field.multiple && Array.isArray(raw)) {
+      if (!raw.length) continue;
+      const order = field.options.map((o) => o.label);
+      values[field.id] = [...raw].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    } else if (field.type === "choice") values[field.id] = raw;
     else if (typeof raw === "string" && !raw.trim()) continue;
     else if (field.type === "number_input" && typeof raw === "string") values[field.id] = Number(raw.trim());
     else values[field.id] = typeof raw === "string" ? raw.trim() : raw;
@@ -125,7 +138,7 @@ export function valuesFromDraft(card: DynamicCard, draft: CardDraft): CardValues
 
 export function typedAnswers(card: DynamicCard, values: CardValues): string[] {
   return fieldsOf(card).flatMap((f) => {
-    const value = values[f.id];
+    const value = Object.hasOwn(values, f.id) ? values[f.id] : undefined;
     if (f.type !== "text_input" && f.type !== "number_input") return [];
     return value === undefined ? [] : [String(value)];
   });
@@ -157,8 +170,8 @@ export function answerLines(card: DynamicCard, values: CardValues): AnswerLine[]
   return fieldsOf(card).map((f) => ({
     id: f.id,
     label: f.label,
-    text: answerText(f, values[f.id]),
-    blank: isBlank(values[f.id]),
+    text: answerText(f, Object.hasOwn(values, f.id) ? values[f.id] : undefined),
+    blank: !Object.hasOwn(values, f.id) || isBlank(values[f.id]),
   }));
 }
 

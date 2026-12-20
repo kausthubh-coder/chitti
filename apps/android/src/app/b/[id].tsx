@@ -1,4 +1,5 @@
 import { type ChatApprovalGroup, chatApprovalGroups } from "@chitti/core/approvalGroupView.logic";
+import { firstReplyState } from "@chitti/core/botSetup.logic";
 import { botName } from "@chitti/core/bots.logic";
 import {
   activity,
@@ -533,7 +534,16 @@ export default function Chat() {
   const streaming = Object.values(live).filter((l) => l.botId === id);
   for (const l of streaming) out.push(<StreamedReply key={l.itemId} live={l} width={screen.width} />);
   const doing = activity(s, streaming.length > 0);
-  if (doing && s.turn && !streaming.length) out.push(<Typing key="typing" name={botName(s.bot)} />);
+  const firstReply = !streaming.length && firstReplyState(s);
+  if (firstReply)
+    out.push(
+      <View key="first-reply" accessibilityLiveRegion="polite">
+        <T v="msgMeta" color={c.ink3} style={{ textAlign: "center", paddingVertical: 6 }}>
+          {firstReply}
+        </T>
+      </View>,
+    );
+  else if (doing && s.turn && !streaming.length) out.push(<Typing key="typing" name={botName(s.bot)} />);
   if (inCall) out.push(<CallSaying key="saying" s={s} width={screen.width} />);
   const nameBlock = barSpace + 86 + (doing ? 18 : 0);
   const meetSpace = s.meeting && !inCall ? MEET_STRIP_HEIGHT + 10 : 0;

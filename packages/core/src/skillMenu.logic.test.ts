@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { SharedSkill } from "./protocol.ts";
-import { skillOptions, skillQuery } from "./skillMenu.logic.ts";
+import { skillOptions, skillQuery, skillTitle } from "./skillMenu.logic.ts";
 
 const skill = (name: string, description: string, bundledSkills: string[] = []): SharedSkill => ({
   name,
@@ -47,4 +47,20 @@ test("names that start with the query rank above names that only contain it", ()
 
 test("a skill the library no longer has still shows, as built in", () => {
   expect(skillOptions(["gone"], [], "")).toEqual([{ name: "gone", description: "", bundled: 0, builtIn: true }]);
+});
+
+test("names can be read and searched without changing the command on disk", () => {
+  expect(skillTitle("read-my_notes")).toBe("read my notes");
+  expect(skillTitle("原稿_編集")).toBe("原稿 編集");
+  expect(skillQuery("/పాఠాలు")).toBe("పాఠాలు");
+  expect(skillOptions(["笔记", "cafe\u0301"], [], "café").map((v) => v.name)).toEqual(["cafe\u0301"]);
+});
+
+test("a saved display name stays searchable without changing the invocation", () => {
+  const titles = [{ name: "poteto-mode", title: "నా గమనికలు" }];
+  expect(skillTitle("poteto-mode", titles)).toBe("నా గమనికలు");
+  expect(skillOptions(installed, library, "గమనికలు", titles)).toMatchObject([
+    { name: "poteto-mode", title: "నా గమనికలు" },
+  ]);
+  expect(skillOptions(installed, library, "poteto", titles)[0]?.name).toBe("poteto-mode");
 });

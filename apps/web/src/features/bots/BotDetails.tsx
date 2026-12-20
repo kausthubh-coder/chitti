@@ -1,5 +1,5 @@
 import { botMemory } from "@chitti/core/botAccess.logic";
-import { botName } from "@chitti/core/bots.logic";
+import { botName, primaryBot, primaryTarget } from "@chitti/core/bots.logic";
 import { BrowserHistory } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { Brain, ChevronRight, Pencil, Pin, Trash2, X } from "lucide-react";
@@ -9,6 +9,7 @@ import { client, useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Bubble } from "../../ui/bubbles";
 import { Routines } from "../routines/Routines";
+import { SidebarActions } from "../sidebar/SidebarActions";
 import { BotAccess } from "./BotAccess";
 import { Models } from "./Models";
 import { Skills } from "./Skills";
@@ -245,6 +246,72 @@ function ChromeHistory({ botId }: { botId: string }) {
   );
 }
 
+function PrimaryChoice({ botId }: { botId: string }) {
+  const { state, status } = useChitti();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const bot = state.bots[botId];
+  const primary = primaryBot(state);
+  const [replace, setReplace] = useState<ReturnType<typeof primaryTarget> | undefined>();
+  if (!bot) return null;
+  if (primary?.bot.id === botId)
+    return (
+      <div className="primary-option">
+        <b>Primary bot</b>
+        <p className="meta">Open this chat from Today to coordinate work. Each bot keeps its own access.</p>
+      </div>
+    );
+  const choose = async () => {
+    if (busy) return;
+    if (primary && replace === undefined) {
+      setReplace(primaryTarget(state));
+      setError("");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const receipt = await client.send({
+        type: "bot.primary",
+        botId,
+        createdSeq: bot.createdSeq ?? 0,
+        previous: replace ?? null,
+      });
+      if (!receipt.ok) setError(receipt.error);
+      setReplace(undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const confirming = !!replace;
+  const previous = confirming ? state.bots[replace.id] : undefined;
+  return (
+    <div className="primary-option">
+      {confirming ? (
+        <p>
+          Replace {previous ? botName(previous.bot) : "the current primary bot"} with {botName(bot.bot)}? Both keep
+          their chats, memory and access.
+        </p>
+      ) : null}
+      <div className="row">
+        <button type="button" className="btn ghost" disabled={busy || status !== "online"} onClick={choose}>
+          {confirming ? "Replace primary bot" : "Make primary"}
+        </button>
+        {confirming ? (
+          <button type="button" className="btn ghost" disabled={busy} onClick={() => setReplace(undefined)}>
+            Cancel
+          </button>
+        ) : null}
+      </div>
+      {error ? (
+        <p className="err" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function BotDetails({ botId, onClose }: { botId: string; onClose: () => void }) {
   const { state } = useChitti();
   const s = state.bots[botId];
@@ -288,6 +355,8 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
           <X className="i" />
         </button>
       </div>
+      <SidebarActions bot={s.bot} />
+      <PrimaryChoice key={`${botId}-${s.createdSeq}`} botId={botId} />
       <BotAccess bot={s.bot} />
       <Models key={botId} bot={s.bot} />
       <div>
@@ -387,7 +456,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
                 <span className="grow">
                   {f.text}
                   <span className="meta">
-                    {f.source} · {new Date(f.at).toLocaleDateString()}
+                    {f.workLog ? "Work log" : f.source} · {new Date(f.workLog?.at ?? f.at).toLocaleDateString()}
                   </span>
                 </span>
                 <button
@@ -414,7 +483,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
           </div>
         ) : null}
       </div>
-      <Skills botId={botId} chosen={s.bot.skills} />
+      <Skills key={`${botId}:${s.bot.createdAt}`} bot={s.bot} />
       <Routines botId={botId} />
       <ChromeHistory key={botId} botId={botId} />
       <div className="danger">

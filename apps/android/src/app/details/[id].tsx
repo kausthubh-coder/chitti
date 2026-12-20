@@ -25,7 +25,9 @@ import {
 } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
+import { InboxAccess } from "../../features/bots/InboxAccess";
 import { Models } from "../../features/bots/Models";
+import { PrimaryChoice } from "../../features/bots/PrimaryChoice";
 import { BotAccess } from "../../features/connections/BotAccess";
 import { Sheet } from "../../features/sheet/Sheet";
 import { feel } from "../../lib/haptics";
@@ -241,7 +243,9 @@ export default function Details() {
           <T color={c.ink2}>{s.bot.about || "Add what it's for"}</T>
         </Pressable>
       )}
+      <PrimaryChoice key={`primary:${id}:${s.createdSeq}`} target={s} />
       <BotAccess bot={s.bot} />
+      <InboxAccess key={`inbox:${id}:${s.createdSeq}`} bot={s.bot} />
       <Models key={id} bot={s.bot} />
       <View style={{ gap: 8 }}>
         <T v="cap" color={c.ink3}>

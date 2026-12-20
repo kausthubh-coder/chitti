@@ -26,8 +26,9 @@ import {
   ensureBotFolder,
   installedSkillInvocation,
   listSharedSkills,
+  reviewSharedSkill,
 } from "./bots/folders.ts";
-import { createRunner } from "./bots/runner.ts";
+import { createRunner, originKey } from "./bots/runner.ts";
 import { createCalls } from "./calls/calls.ts";
 import { callTools } from "./calls/callTools.ts";
 import type { Voice } from "./calls/voice.ts";
@@ -93,6 +94,7 @@ import {
   screenApprovalTool,
   screenRecovery,
 } from "./screen/screenApproval.ts";
+import { interruptedScreenRuns } from "./screen/screenRuns.ts";
 import { createScreenTools } from "./screen/screenTools.ts";
 import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
 import { createSignals } from "./signals/signals.ts";
@@ -108,6 +110,7 @@ import { usageView } from "./usage/usageView.ts";
 
 export type AppOptions = {
   home: string;
+  hostName?: string;
   toolsBaseUrl: string;
   publicUrl?: string | null;
   harnesses: Partial<Record<HarnessName, Harness>>;
@@ -260,6 +263,7 @@ export function createChitti(options: AppOptions) {
     options.report,
     browsers.diagnostics,
     browserUse?.socketFor,
+    options.hostName,
   );
   for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
   applyLeftoverSuggestions(log, newId);
@@ -457,10 +461,11 @@ export function createChitti(options: AppOptions) {
   const pendingConnections = new Map<string, { botId: string; request: ConnectionRequest; expiresAt: number }>();
   const usage = () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() });
   const skills = () => listSharedSkills(options.sharedSkills ?? null);
+  const skillReview = (name: string) => reviewSharedSkill(options.sharedSkills ?? null, name);
   const gateway = createToolGateway(
     options.toolsBaseUrl,
     [
-      ...handoffTools({ log, gate, tell: tellBot, toThread: deliverToThread, newId }),
+      ...handoffTools({ log, gate, tell: runner.deliverInbox, toThread: deliverToThread, newId }),
       serviceHealthTool(options.home, gate),
       ...t3Tools({ log, gate, t3: () => t3, projects, current: runner.projectTurn }),
       ...ctoTools({
@@ -475,6 +480,7 @@ export function createChitti(options: AppOptions) {
       screenTools.computer,
       screenApprovalTool(log, leases, browsers.peek, undefined, attachments, options.report),
       screenActionStatus(log),
+      screenTools.runStatus,
       ...botTools(log, runner),
       ...chatTools(log, newId, runner.privateTurn),
       ...memoryTools(log),
@@ -656,7 +662,23 @@ export function createChitti(options: AppOptions) {
         const { events, summary } = planLegacyImport(state, command.facts, newId);
         return [...events, { type: "memory.import.recorded", summary }];
       }
+      if (
+        command.type === "bot.update" &&
+        command.skillGuard &&
+        command.patch.skills?.includes(command.skillGuard.name)
+      ) {
+        const { name, revision } = command.skillGuard;
+        const current = skillReview(name);
+        if (!current || current.revision !== revision)
+          throw new Rejected("The skill files changed. Review the current list and try again.");
+      }
       const events = decide(state, command, now, newId, commandId);
+      if (
+        command.type === "work.stop" &&
+        events.length &&
+        !runner.assignment(command.botId, command.workId, command.revision)
+      )
+        throw new Rejected("This assignment is no longer running.");
       if (command.type === "routine.run" || command.type === "routine.update" || command.type === "routine.remove")
         return routineCommandEvents(state, events);
       if (command.type === "card.answer" && command.via === "call" && source !== "voice")
@@ -763,6 +785,11 @@ export function createChitti(options: AppOptions) {
           calls.ended(command.callId, ended.status === "declined" ? "declined" : "ended");
         break;
       }
+      case "work.stop": {
+        const worker = runner.assignment(command.botId, command.workId, command.revision);
+        if (worker) runner.stopWork(command.botId, worker);
+        break;
+      }
       case "turn.stop":
         cards.stopApprovals(command.botId);
         handoffs.stopped(command.botId);
@@ -778,7 +805,21 @@ export function createChitti(options: AppOptions) {
       type: "item.added",
       item: { id: newId(), botId, at: Date.now(), kind: "note", text: RESTARTED_NOTE },
     });
-    void runner.send(botId, RESUME_AFTER_RESTART + screenRecovery(log, botId), null, [], false, undefined, origin);
+    const pending = log
+      .state()
+      .bots[botId]?.queue?.some(
+        (m) => m.reportId && m.resume && !m.routineRunIds && originKey(m.origin ?? CHAT_ORIGIN) === originKey(origin),
+      );
+    if (pending) continue;
+    void runner.send(
+      botId,
+      RESUME_AFTER_RESTART + screenRecovery(log, botId) + interruptedScreenRuns(log, botId),
+      null,
+      [],
+      false,
+      undefined,
+      origin,
+    );
   }
   for (const s of Object.values(log.state().bots)) if (s.queue?.length || s.reports?.length) runner.pickUp(s.bot.id);
   handoffs.restarted(Object.keys(log.state().bots).filter((botId) => runner.isRunning(botId)));
@@ -799,6 +840,7 @@ export function createChitti(options: AppOptions) {
     signIns,
     siteSessions,
     skills,
+    skillReview,
     botSkills: (botId: string) => (log.state().bots[botId] ? botSkillNames(botFolder(options.home, botId)) : null),
     androidRelease: () => latestAndroidRelease(options.home),
     async saveFile(botId: string, name: string, body: ArrayBuffer) {

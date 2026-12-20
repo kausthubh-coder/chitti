@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Card } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
+import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { answerItem } from "./answers.logic.ts";
 import { createCards, STILL_UNANSWERED, UNANSWERED, WENT_BACK } from "./cards.ts";
@@ -461,5 +462,61 @@ test("different sign-in links or unknown sites don't share a browser handoff", a
   } finally {
     owner.abort();
     await Promise.all(asks);
+  }
+});
+
+test("RefusalSurvivesRestart: one refusal blocks that proposal across relaunch, until a new chat message", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "chitti-decision-")), "events.sqlite");
+  let log = openEventLog(path);
+  const id = () => crypto.randomUUID();
+  log.append({ type: "bot.created", bot: school });
+  const run = (title = "Send the plan?", body = "The meeting is at 10.") => {
+    const cards = createCards(log, id);
+    const tool = cards.tools.find((t) => t.name === "request_approval")!;
+    return tool.run(
+      {
+        action: "send",
+        title,
+        details: [],
+        email: { to: ["sam@example.test"], cc: [], subject: "Plan", body },
+        confirm: "Send",
+        decline: "No",
+      },
+      { botId: school.id, signal: new AbortController().signal },
+    );
+  };
+  try {
+    await run();
+    const itemId = Object.values(log.state().cards)[0]!.id;
+    log.append(
+      ...decide(
+        log.state(),
+        { type: "card.answer", botId: school.id, itemId, answer: { type: "decline" } },
+        Date.now(),
+        id,
+      ),
+    );
+    log.close();
+    log = openEventLog(path);
+    log.append({
+      type: "item.added",
+      item: { kind: "user", privateToChat: true, botId: school.id, at: Date.now(), id: id(), text: "A. Early" },
+    });
+    expect(await run("Email now?")).toContain("refusal");
+    expect(Object.keys(log.state().cards)).toHaveLength(1);
+    await run("Send an update?", "The meeting is at 11.");
+    expect(Object.keys(log.state().cards)).toHaveLength(2);
+    log.append(
+      ...decide(
+        log.state(),
+        { type: "chat.send", botId: school.id, text: "Show me the original plan for review again." },
+        Date.now(),
+        id,
+      ),
+    );
+    await run();
+    expect(Object.keys(log.state().cards)).toHaveLength(3);
+  } finally {
+    log.close();
   }
 });

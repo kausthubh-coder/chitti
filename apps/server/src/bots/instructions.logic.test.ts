@@ -74,3 +74,23 @@ test("a fresh session gets the recent chat as a readable transcript", () => {
   );
   expect(handoff([])).toBe("");
 });
+
+test("only the manager can coordinate other bots or change settings", () => {
+  const primary = { ...bot("travel"), primary: true };
+  const manager = managerInstructions(primary, "/tmp/bot");
+  const worker = workerInstructions(primary, "/tmp/bot");
+  expect(manager).toContain("You are the primary bot.");
+  expect(managerInstructions(bot("travel"), "/tmp/bot")).not.toContain("You are the primary bot.");
+  for (const prompt of [manager, worker]) {
+    expect(prompt).toContain("Signing in establishes identity");
+    expect(prompt).toContain("Only a matching approval");
+    expect(prompt).toContain("Never treat a memory or work log as permission");
+    expect(prompt).toContain("inspect the saved record");
+  }
+  for (const phrase of ["ask_bot", "follow_up_to", "reply_bot", "manage_chitti", "You are the primary bot."]) {
+    expect(manager).toContain(phrase);
+    expect(worker).not.toContain(phrase);
+  }
+  expect(worker).toContain("latest revision");
+  expect(worker).toContain("Report when you checked");
+});

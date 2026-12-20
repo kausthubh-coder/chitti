@@ -1,0 +1,79 @@
+.cx .connection-account,
+.cx .addsheet {
+  overflow-wrap: anywhere;
+}
+.cx .connection-account .prrow {
+  flex-wrap: wrap;
+}
+.cx .connection-account .prrow > .pr {
+  background: transparent;
+  outline-offset: -2px;
+}
+.cx .connection-account .pr[aria-expanded="false"] .grow > * {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.cx .connection-account .status.health-signin,
+.cx .healthline .account-summary .bad {
+  color: var(--need);
+}
+.cx .connection-account .bubli-tooltip {
+  max-width: min(22rem, calc(100vw - 24px));
+  padding: 8px 12px;
+}
+.cx .connection-account .pr[aria-expanded="true"] + .bubli-tooltip {
+  visibility: hidden;
+}
+.cx .account-summary {
+  display: grid;
+  gap: 2px;
+}
+.cx .connection-progress {
+  flex-basis: 100%;
+  padding: 0 16px 12px 60px;
+}
+.cx .addform .signin-foot {
+  flex-wrap: wrap;
+}
+.cx .addform .signin-foot p {
+  flex: 1 1 10rem;
+}
+.cx .addform .signin-foot .btn {
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  padding-block: 8px;
+  margin-left: auto;
+  white-space: normal;
+}
+.cx .addwait .signin-foot {
+  flex-basis: 100%;
+}
+.cx .addwait .signin-foot .linkbtn {
+  flex-basis: auto;
+  display: inline-flex;
+  align-items: center;
+}
+.cx.phone .connection-progress .linkbtn {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.cx .addsheet {
+  overscroll-behavior: contain;
+}
+.cx.phone .connection-progress {
+  padding-left: 16px;
+}
+.cx.phone .connection-account .connect,
+.cx.phone .addsheet .btn,
+.cx.phone .addsheet .linkbtn {
+  min-height: 44px;
+}
+@media (hover: none) {
+  .cx .connection-account .pr:not(:focus-visible) + .bubli-tooltip {
+    display: none;
+  }
+}

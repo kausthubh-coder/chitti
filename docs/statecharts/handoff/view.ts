@@ -33,7 +33,7 @@ const ends = (from: any, to: any) => {
 const labels: Record<string, (from: any, to: any) => string> = {
   BotAsks: () => "errands asks",
   AskedBotReadsQueue: () => "school takes in the waiting question",
-  AskedBotReplies: (_, to) => (to.waiting > 0 && state(to) === Q ? "school replies [errands is paused]" : "school replies"),
+  AskedBotReplies: () => "school queues its answer",
   AskedBotTurnEnds: (from, to) => (state(to) === Q ? `${ends(from, to)} [errands is paused]` : ends(from, to)),
   YouStopAskedBot: (_, to) =>
     state(to) === Q ? "you press Stop on school [errands is paused]" : "you press Stop on school: \"school didn't answer\"",

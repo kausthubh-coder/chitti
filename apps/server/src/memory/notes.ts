@@ -1,9 +1,27 @@
 import { type EventBody, TEAM } from "@chitti/core/protocol";
 import { decide } from "../commands/commands.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
+import { holdsImportSecret } from "./importSecrets.logic.ts";
 import { factsFor, isDuplicate } from "./memory.logic.ts";
 import { chatSince, NOTE_IDLE_MS, notesDue, notesPrompt, parseNotes } from "./notes.logic.ts";
 import type { Ask } from "./tidy.ts";
+
+export function workSource(log: EventLog, factId: string) {
+  const fact = log.state().facts[factId];
+  if (!fact?.workLog?.itemId || fact.scope === TEAM) return null;
+  const item = log.botItem(fact.scope, fact.workLog.itemId);
+  if (
+    item?.kind !== "bot" ||
+    !item.harness ||
+    item.spoken ||
+    item.privateToChat ||
+    item.at !== fact.workLog.at ||
+    holdsImportSecret(item.text) ||
+    !item.text.replace(/\s+/g, " ").includes(fact.text)
+  )
+    return null;
+  return { at: item.at, text: item.text };
+}
 
 export function createNoteTaker(log: EventLog, ask: Ask, newId: () => string) {
   const retryAt = new Map<string, number>();
@@ -19,7 +37,7 @@ export function createNoteTaker(log: EventLog, ask: Ask, newId: () => string) {
       const chat = chatSince(before, botId);
       const last = chat.at(-1);
       if (!bot || bot.turn || !last || now - last.at < NOTE_IDLE_MS) continue;
-      const known = factsFor(before, botId, now).filter((f) => f.scope === TEAM || f.scope === botId);
+      const known = factsFor(before, botId, now).filter((f) => !f.workLog && (f.scope === TEAM || f.scope === botId));
       try {
         const answer = await ask(notesPrompt(known, botId, chat, now));
         const state = log.state();
@@ -34,6 +52,28 @@ export function createNoteTaker(log: EventLog, ask: Ask, newId: () => string) {
           continue;
         const events: EventBody[] = [];
         for (const note of parseNotes(answer, before, botId, chat, known)) {
+          if (note.workLog) {
+            if (
+              state.facts !== before.facts &&
+              Object.values(state.memoryChanges).some(
+                (change) => change.seq > before.seq && change.scopes.includes(`reader:${botId}`),
+              )
+            )
+              continue;
+            events.push({
+              type: "fact.added",
+              fact: {
+                id: newId(),
+                scope: botId,
+                text: note.text,
+                source: "work log",
+                pinned: false,
+                at: note.workLog.at,
+                workLog: note.workLog,
+              },
+            });
+            continue;
+          }
           if (note.replaces && (state.memoryChanges[note.replaces]?.seq ?? 0) > before.seq) continue;
           if (state.facts !== before.facts && isDuplicate(state, note.scope, note.text, note.replaces ?? undefined))
             continue;

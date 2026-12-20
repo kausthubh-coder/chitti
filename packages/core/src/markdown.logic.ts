@@ -13,20 +13,33 @@ export type Block =
   | { t: "h"; level: 1 | 2 | 3; c: Inline[] }
   | { t: "quote"; lines: Inline[][] }
   | { t: "hr" }
-  | { t: "ul"; items: Inline[][] }
-  | { t: "ol"; items: Inline[][] }
+  | { t: "ul"; items: Inline[][]; checks?: (boolean | null)[] }
+  | { t: "ol"; items: Inline[][]; start?: number }
   | { t: "table"; head: Inline[][]; align: Align[]; rows: Inline[][][] }
-  | { t: "pre"; v: string };
+  | { t: "pre"; v: string; language?: string };
 
 const INLINE =
-  /(`[^`]+`|\*\*.+?\*\*|~~.+?~~|\[[^\]]+\]\((?:https?:\/\/|page:|\/api\/)[^)\s]+\)|https?:\/\/[^\s)]+|\*[^*\s][^*]*\*)/g;
+  /(`[^`]+`|\*\*.+?\*\*|~~.+?~~|\[[^\]]+\]\((?:https?:\/\/|page:|\/api\/)(?:[^()\s]|\([^()\s]*\))+\)|https?:\/\/[^\s<>"`]+|\*[^*\s][^*]*\*)/g;
+
+function bareUrl(raw: string) {
+  let tail = raw.length;
+  let unmatched = 0;
+  for (const c of raw) unmatched += c === ")" ? 1 : c === "(" ? -1 : 0;
+  while (tail > 0) {
+    const c = raw[tail - 1]!;
+    if (c === ")" && unmatched > 0) unmatched--;
+    else if (!".,!?:;]}".includes(c)) break;
+    tail--;
+  }
+  return raw.slice(0, tail);
+}
 
 export function inline(text: string): Inline[] {
   const out: Inline[] = [];
   let last = 0;
   for (const m of text.matchAll(INLINE)) {
     if (m.index > last) out.push({ t: "text", v: text.slice(last, m.index) });
-    const s = m[0];
+    const s = m[0].startsWith("http") ? bareUrl(m[0]) : m[0];
     if (s.startsWith("**")) out.push({ t: "b", c: inline(s.slice(2, -2)) });
     else if (s.startsWith("~~")) out.push({ t: "s", c: inline(s.slice(2, -2)) });
     else if (s.startsWith("`")) out.push({ t: "code", v: s.slice(1, -1) });
@@ -59,15 +72,40 @@ const NUMBER = /^\s*\d+[.)]\s+(.*)$/;
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const QUOTE = /^\s*>\s?(.*)$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
-const TABLE_ROW = /^\s*\|.*\|\s*$/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*(.*)$/;
 const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
 
 function cells(line: string): string[] {
-  return line
-    .trim()
-    .replace(/^\||\|$/g, "")
-    .split("|")
-    .map((c) => c.trim());
+  const row = line.trim();
+  let cell = "";
+  const parts: string[] = [];
+  let separate = false;
+  for (let i = row.startsWith("|") ? 1 : 0; i < row.length; i++) {
+    const char = row[i]!;
+    if (char === "\\" && row[i + 1] === "|") {
+      cell += "|";
+      i++;
+    } else if (char === "`") {
+      const end = row.indexOf("`", i + 1);
+      if (end < 0) cell += char;
+      else {
+        cell += row.slice(i, end + 1);
+        i = end;
+      }
+    } else if (char === "|") {
+      parts.push(cell.trim());
+      cell = "";
+      separate = i === row.length - 1;
+    } else cell += char;
+  }
+  if (!separate) parts.push(cell.trim());
+  return parts;
+}
+
+function tableStart(line: string, rule: string) {
+  if (!line.includes("|") || !TABLE_RULE.test(rule)) return false;
+  const count = cells(line).length;
+  return count === cells(rule).length && (count > 1 || line.trim().startsWith("|"));
 }
 
 function alignOf(cell: string): Align {
@@ -79,13 +117,13 @@ function alignOf(cell: string): Align {
 function startsBlock(lines: string[], i: number): boolean {
   const line = lines[i]!;
   return (
-    line.startsWith("```") ||
+    FENCE.test(line) ||
     BULLET.test(line) ||
     NUMBER.test(line) ||
     HEADING.test(line) ||
     QUOTE.test(line) ||
     RULE.test(line) ||
-    (TABLE_ROW.test(line) && TABLE_RULE.test(lines[i + 1] ?? ""))
+    tableStart(line, lines[i + 1] ?? "")
   );
 }
 
@@ -95,12 +133,19 @@ export function blocks(text: string): Block[] {
   let i = 0;
   while (i < lines.length) {
     const line = lines[i]!;
-    if (line.startsWith("```")) {
+    const fence = FENCE.exec(line);
+    if (fence) {
+      const marker = fence[1]!;
+      const language = /^[a-zA-Z0-9._+#-]{1,40}(?=\s|$)/.exec(fence[2]!)?.[0];
       const body: string[] = [];
       i++;
-      while (i < lines.length && !lines[i]!.startsWith("```")) body.push(lines[i++]!);
-      i++;
-      out.push({ t: "pre", v: body.join("\n") });
+      while (i < lines.length) {
+        const next = lines[i++]!;
+        const closing = FENCE.exec(next);
+        if (closing && closing[1]!.startsWith(marker) && !closing[2]!.trim()) break;
+        body.push(next);
+      }
+      out.push({ t: "pre", v: body.join("\n"), ...(language ? { language } : {}) });
       continue;
     }
     if (!line.trim()) {
@@ -118,12 +163,17 @@ export function blocks(text: string): Block[] {
       i++;
       continue;
     }
-    if (TABLE_ROW.test(line) && TABLE_RULE.test(lines[i + 1] ?? "")) {
+    if (tableStart(line, lines[i + 1] ?? "")) {
       const head = cells(line).map(inline);
       const align = cells(lines[i + 1]!).map(alignOf);
       i += 2;
       const rows: Inline[][][] = [];
-      while (i < lines.length && TABLE_ROW.test(lines[i]!)) rows.push(cells(lines[i++]!).map(inline));
+      while (i < lines.length && lines[i]!.includes("|")) {
+        const row = cells(lines[i]!);
+        if (row.length !== head.length) break;
+        rows.push(row.map(inline));
+        i++;
+      }
       out.push({ t: "table", head, align, rows });
       continue;
     }
@@ -134,10 +184,21 @@ export function blocks(text: string): Block[] {
       continue;
     }
     if (BULLET.test(line) || NUMBER.test(line)) {
-      const re = BULLET.test(line) ? BULLET : NUMBER;
+      const unordered = BULLET.test(line);
+      const re = unordered ? BULLET : NUMBER;
       const items: Inline[][] = [];
-      while (i < lines.length && re.test(lines[i]!)) items.push(inline(re.exec(lines[i++]!)![1]!));
-      out.push({ t: re === BULLET ? "ul" : "ol", items });
+      const checks: (boolean | null)[] = [];
+      while (i < lines.length && re.test(lines[i]!)) {
+        const text = re.exec(lines[i++]!)![1]!;
+        const box = unordered ? /^\[([ xX])\]\s+(.+)$/.exec(text) : null;
+        checks.push(box ? box[1] !== " " : null);
+        items.push(inline(box?.[2] ?? text));
+      }
+      if (unordered) out.push({ t: "ul", items, ...(checks.some((value) => value !== null) ? { checks } : {}) });
+      else {
+        const start = Number.parseInt(line, 10);
+        out.push({ t: "ol", items, ...(start !== 1 && Number.isSafeInteger(start) ? { start } : {}) });
+      }
       continue;
     }
     const para: Inline[][] = [];
@@ -149,6 +210,12 @@ export function blocks(text: string): Block[] {
 
 function plain(parts: Inline[]): string {
   return parts.map((p) => (p.t === "b" || p.t === "i" || p.t === "s" ? plain(p.c) : p.v)).join("");
+}
+
+export function tableText(block: Extract<Block, { t: "table" }>): string {
+  return [block.head, ...block.rows]
+    .map((row) => row.map((cell) => plain(cell).replace(/[\t\r\n]+/g, " ")).join("\t"))
+    .join("\n");
 }
 
 export function columnWidths(
@@ -164,4 +231,30 @@ export function columnWidths(
 export function plainLine(text: string): string {
   const line = text.split("\n").find((l) => l.trim()) ?? "";
   return plain(inline(line.replace(/^\s*(#{1,6}|>|[-*•]|\d+[.)])\s+/, ""))).trim();
+}
+
+export function plainMarkdown(text: string): string {
+  return blocks(text)
+    .flatMap((block) => {
+      switch (block.t) {
+        case "p":
+        case "quote":
+          return block.lines.map(plain);
+        case "ul":
+          return block.items.map((item, i) =>
+            block.checks?.[i] == null ? plain(item) : (block.checks[i] ? "[x] " : "[ ] ") + plain(item),
+          );
+        case "ol":
+          return block.items.map(plain);
+        case "h":
+          return [plain(block.c)];
+        case "table":
+          return [block.head, ...block.rows].map((row) => row.map(plain).join("\t"));
+        case "pre":
+          return [block.v];
+        default:
+          return [];
+      }
+    })
+    .join("\n");
 }

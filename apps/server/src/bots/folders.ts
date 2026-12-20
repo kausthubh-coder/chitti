@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   accessSync,
   constants,
@@ -18,7 +19,7 @@ import {
 } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { botMayUsePlugin, PLUGINS } from "@chitti/core/plugins.logic";
-import type { Bot, SharedSkill } from "@chitti/core/protocol";
+import type { Bot, SharedSkill, SkillReview } from "@chitti/core/protocol";
 import { parseSkillInvocation } from "@chitti/core/skillInvocation.logic";
 
 export const botsRoot = (home: string) => join(home, "bots");
@@ -86,7 +87,11 @@ export function botSkillNames(cwd: string): string[] {
 
 export function installedSkillInvocation(cwd: string, text: string) {
   const invocation = parseSkillInvocation(text);
-  return invocation && botSkillNames(cwd).includes(invocation.name) ? invocation : null;
+  if (!invocation) return null;
+  const installed = botSkillNames(cwd);
+  if (installed.includes(invocation.name)) return invocation;
+  const matches = installed.filter((name) => name.normalize("NFC") === invocation.name.normalize("NFC"));
+  return matches.length === 1 ? { ...invocation, name: matches[0]! } : null;
 }
 
 function hasSkill(dir: string) {
@@ -243,4 +248,64 @@ export function listSharedSkills(from: string | null): SharedSkill[] {
       return [];
     }
   });
+}
+
+export function reviewSharedSkill(library: string | null, name: string): SkillReview | null {
+  if (!library || !skillNames(library, true).includes(name)) return null;
+  try {
+    const root = realpathSync(join(library, name));
+    const files: string[] = [];
+    const hash = createHash("sha256");
+    let partial = false;
+    let folders = 0;
+    let seen = 0;
+    const main = join(root, "SKILL.md");
+    const metadata = lstatSync(main);
+    if (!metadata.isFile()) return null;
+    files.push("SKILL.md");
+    hash.update(JSON.stringify([root, metadata.size, metadata.mtimeMs, metadata.ino, metadata.ctimeMs]));
+    function visit(dir: string) {
+      if (++folders > 80) {
+        partial = true;
+        return;
+      }
+      const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+      for (const entry of entries) {
+        if (++seen > 600 || files.length >= 150) {
+          partial = true;
+          return;
+        }
+        if (dir === root && entry.name === "SKILL.md") continue;
+        if (
+          entry.name.startsWith(".") ||
+          entry.isSymbolicLink() ||
+          ["node_modules", "vendor", "dist", "build"].includes(entry.name)
+        ) {
+          partial = true;
+          continue;
+        }
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          visit(path);
+          continue;
+        }
+        if (!entry.isFile() || !/\.(md|txt|rst|json|ya?ml|toml|csv|py|m?js|ts|sh|html|css)$/i.test(entry.name)) {
+          partial = true;
+          continue;
+        }
+        const file = relative(root, path);
+        const stat = lstatSync(path);
+        if (!stat.isFile()) {
+          partial = true;
+          continue;
+        }
+        files.push(file);
+        hash.update(JSON.stringify([file, stat.size, stat.mtimeMs, stat.ino, stat.ctimeMs]));
+      }
+    }
+    visit(root);
+    return { files, partial, revision: hash.update(JSON.stringify({ partial })).digest("hex") };
+  } catch {
+    return null;
+  }
 }

@@ -6,7 +6,7 @@ export type Ask = (prompt: string) => Promise<string>;
 export function createTidy(log: EventLog, ask: Ask, newId: () => string) {
   return async function tidy() {
     const state = log.state();
-    const facts = Object.values(state.facts).filter((fact) => !fact.pinned);
+    const facts = Object.values(state.facts).filter((fact) => !fact.pinned && !fact.workLog);
     if (!facts.length) return 0;
     const now = Date.now();
     let applied = 0;

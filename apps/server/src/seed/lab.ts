@@ -111,6 +111,7 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
 
   const duoCard = id();
   const payCard = id();
+  const appointment = bot("errands", ago(1688), "Booked Tue Oct 28 at 4:30 with Dr. Patel. It's on your calendar.");
   const items: ChatItem[] = [
     user("school", ago(18), "Submit problem set 4 for Econ 201 on Moodle when it's ready. The PDF is in Drive."),
     steps("school", ago(17), "Searched Drive", "Read PS4_final.pdf"),
@@ -290,7 +291,7 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
     bot("cto", ago(11), "On it: a thread in chitti is fixing the flaky login test. I'll tell you when its PR is up."),
     user("errands", ago(1710), "Book a dentist cleaning next week, afternoons."),
     solSteps("errands", ago(1695), "Signed in to Zocdoc with Chitti's passkey", "Added it to Calendar"),
-    bot("errands", ago(1688), "Booked Tue Oct 28 at 4:30 with Dr. Patel. It's on your calendar."),
+    appointment,
   ];
 
   const days = (d: number) => now - d * 86_400_000;
@@ -399,6 +400,18 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
     fact("inbox", "Keep Lenny's Newsletter.", "your answer", days(0)),
     fact("infra", "Domains renew through Cloudflare Registrar.", "Cloudflare", days(6)),
     fact("research", "Under $40 unless told otherwise.", "you said it", days(0)),
+    {
+      type: "fact.added",
+      fact: {
+        id: id(),
+        at: appointment.at,
+        scope: "errands",
+        source: "work log",
+        text: "Booked Tue Oct 28 at 4:30 with Dr. Patel.",
+        pinned: false,
+        workLog: { at: appointment.at, itemId: appointment.id },
+      },
+    },
   ];
   const routine = (
     botId: string,

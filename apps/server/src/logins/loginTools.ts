@@ -516,6 +516,7 @@ export function loginTools(deps: {
       if (revoked(task)) throw new LoginRevoked();
       claimed = deps.log.startApproval(input.itemId);
       if (!claimed) throw new Error("This form is already being submitted.");
+      const createdSeq = deps.log.state().bots[task.botId]?.createdSeq;
       await typeCredentials(
         cdp,
         task.host,
@@ -528,13 +529,25 @@ export function loginTools(deps: {
         if (saved.created) {
           result = "saved";
           deps.loginSaved?.();
-          deps.log.append({
-            type: "rule.set",
-            app: `login:${saved.id}`,
-            group: "read",
-            botId: task.botId,
-            action: "allow",
-          });
+          // A saved item can finish the same sign-in. Reuse requires a separate decision.
+          const current = deps.log.state();
+          if (
+            !task.signal.aborted &&
+            current.cards[input.itemId]?.status === "open" &&
+            current.bots[task.botId] &&
+            current.bots[task.botId]?.createdSeq === createdSeq &&
+            !revoked(task) &&
+            loginRuleFor(current, task.botId, saved.id) !== "never"
+          ) {
+            grants.set(`${task.botId}:${task.host}`, {
+              botId: task.botId,
+              host: task.host,
+              id: saved.id,
+              at: Date.now(),
+              targetId: target.id,
+              next: page.password ? "code" : "password",
+            });
+          }
         }
       }
       used(task.botId, task.host);

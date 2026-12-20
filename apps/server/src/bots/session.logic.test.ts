@@ -57,3 +57,25 @@ test("a resumed session gets the facts and instructions that changed since it la
   expect(afterRestart).toContain("[f2] Quizzes close Friday at noon.");
   expect(afterRestart).not.toContain("Your instructions changed");
 });
+
+test("a resumed manager notices its role changing while a worker sees only access changes", () => {
+  const state = applyEvent(emptyState(), {
+    type: "bot.created",
+    seq: 1,
+    at: 1,
+    bot: { id: "travel", color: "blue", blob: 1, about: "", task: "", apps: [], skills: [], createdAt: 1 },
+  });
+  const before = seenNow(state, "travel", 100);
+  const next = applyEvent(state, {
+    type: "bot.updated",
+    seq: 2,
+    at: 2,
+    botId: "travel",
+    patch: { primary: true, apps: ["plugin.handoff"] },
+  });
+  expect(catchUp(next, "travel", before, 101)).toContain("You are the primary bot.");
+  expect(catchUp(next, "travel", before, 101, "worker")).not.toContain("primary bot");
+  expect(catchUp(next, "travel", before, 101, "worker")).toContain("Check your tools");
+  expect(catchUp(state, "travel", seenNow(next, "travel", 101), 102)).toContain("no longer the primary bot");
+  expect(catchUp(next, "travel", seenNow(next, "travel", 101), 102)).toBe("");
+});

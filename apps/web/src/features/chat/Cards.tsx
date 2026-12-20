@@ -19,7 +19,7 @@ import {
 } from "@chitti/core/protocol";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
 import { ExternalLink, GitMerge, Hand, Mail, Maximize2, Monitor, Shield, Smartphone, Video } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { client, useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
@@ -29,8 +29,9 @@ import "./cards.css";
 import { giveBack, takeOver, useScreenView, watch } from "../screen/screenStore";
 import { useBrowserStream } from "../screen/useBrowserStream";
 import { useSnapshot } from "../screen/useSnapshot";
-
+import { helperName } from "./activity.logic";
 import { DynamicCardView } from "./DynamicCard";
+import { PermissionChoices, ReviewScope, useExpired } from "./ReviewScope";
 import { SignInCard } from "./SignInCard";
 
 type CardItem = ChatItemOf<"card">;
@@ -38,10 +39,14 @@ type CardItem = ChatItemOf<"card">;
 function useAnswer(item: CardItem) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const pending = useRef(false);
   const answer = async (key: string, value: CardAnswer) => {
+    if (pending.current) return;
+    pending.current = true;
     setBusy(key);
     setError(null);
     const receipt = await client.send({ type: "card.answer", botId: item.botId, itemId: item.id, answer: value });
+    pending.current = false;
     setBusy(null);
     if (!receipt.ok) setError(receipt.error);
   };
@@ -135,10 +140,20 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
   if (item.answer) return null;
   if (c.type === "login" || c.type === "login-code" || c.type === "login-phone" || c.type === "login-permission")
     return <SignInCard item={item} busy={busy} error={error} answer={answer} />;
-  const err = error ? <p className="err">{error}</p> : null;
+  const err = error ? (
+    <p role="alert" className="err">
+      {error}
+    </p>
+  ) : null;
   if (c.type === "question")
     return (
       <div className="msg card">
+        {item.waiter?.kind === "message" && item.waiter.worker ? (
+          <span className="request-helper">
+            {helperName(item.waiter.worker)}
+            {item.waiter.revision ? ` · Revision ${item.waiter.revision}` : ""}
+          </span>
+        ) : null}
         <p className="t">{c.prompt}</p>
         <div className="rows">
           {c.options.map((o) => (
@@ -147,10 +162,33 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
               type="button"
               className="opt"
               disabled={Boolean(busy)}
+              aria-busy={busy === o.key}
+              onKeyDown={(event) => {
+                if (
+                  event.altKey ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.shiftKey ||
+                  !["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)
+                )
+                  return;
+                const all = event.currentTarget.parentElement?.querySelectorAll("button");
+                if (!all?.length) return;
+                const current = Array.from(all).indexOf(event.currentTarget);
+                const index =
+                  event.key === "Home"
+                    ? 0
+                    : event.key === "End"
+                      ? all.length - 1
+                      : (current + (event.key === "ArrowDown" ? 1 : -1) + all.length) % all.length;
+                event.preventDefault();
+                all[index]?.focus();
+              }}
               onClick={() => answer(o.key, { type: "option", key: o.key })}
             >
               <span className="k">{o.key}</span>
               {o.label}
+              {busy === o.key ? " · Sending…" : null}
             </button>
           ))}
         </div>
@@ -172,19 +210,15 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
         <p className="d">It wants to {c.action}.</p>
         {c.reason ? <p className="d">Goal · {c.reason}</p> : null}
         {c.reviewBeforeSend ? <p className="d">You’ll review the text before it goes out.</p> : null}
-        <div className="acts">
-          {(["no", "once", "always"] as const).map((decision) => (
-            <Bubble
-              key={decision}
-              type="button"
-              className={`btn press${decision === "always" ? " pri" : ""}`}
-              disabled={Boolean(busy)}
-              onClick={() => answer(decision, { type: "access", decision })}
-            >
-              {decision === "no" ? "No" : decision === "once" ? "10 min" : "Always"}
-            </Bubble>
-          ))}
-        </div>
+        <PermissionChoices
+          bot={nameOf(state, item.botId)}
+          scope="10 min"
+          temporary="This bot can use this phone feature for 10 minutes, including other requests already waiting for it."
+          permanent="This bot can use this feature again until you remove access in the bot’s settings. Separate action approvals still apply."
+          busy={busy}
+          expiresAt={c.execution?.expiresAt}
+          onAnswer={(decision) => answer(decision, { type: "access", decision })}
+        />
         {err}
       </div>
     );
@@ -317,6 +351,7 @@ function Approval({
   approvalRef: ReturnType<typeof useVisibleTiming>;
 }) {
   const about = card.about;
+  const expired = useExpired(card.execution?.expiresAt);
   const Icon = isMeetingApproval(card)
     ? Video
     : card.action === "merge"
@@ -336,10 +371,10 @@ function Approval({
         <Bubble
           type="button"
           className="btn pri press"
-          disabled={Boolean(busy)}
+          disabled={Boolean(busy) || expired}
           onClick={() => answer("yes", { type: "approve" })}
         >
-          {busy === "yes" ? "Approving…" : card.confirm}
+          {expired ? "Expired" : busy === "yes" ? "Approving…" : card.confirm}
         </Bubble>
         <Bubble
           type="button"
@@ -347,7 +382,7 @@ function Approval({
           disabled={Boolean(busy)}
           onClick={() => answer("no", { type: "decline" })}
         >
-          {card.decline}
+          {busy === "no" ? "Declining…" : card.decline}
         </Bubble>
         {about?.kind === "pr" ? (
           <a className="btn ghost press" href={about.pr.url} target="_blank" rel="noreferrer">
@@ -417,6 +452,7 @@ export function ApprovalBody({ card }: { card: ApprovalCard }) {
           </dl>
         </div>
       ) : null}
+      <ReviewScope card={card} />
       {card.preview ? (
         <div className="preview">
           <span className="cap">{previewCaption(card)}</span>
