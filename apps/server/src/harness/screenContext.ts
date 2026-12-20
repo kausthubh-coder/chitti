@@ -9,7 +9,7 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function bundledPolicy(args: string[], browser: boolean) {
-  const entry = args.find((arg) => arg.endsWith("/cua-repl/bin/cua-repl.mjs"));
+  const entry = args.find((arg) => arg.replaceAll("\\", "/").endsWith("/cua-repl/bin/cua-repl.mjs"));
   if (!entry) return;
   const root = join(entry, "../../..", browser ? "browser-desktop" : "cua");
   try {

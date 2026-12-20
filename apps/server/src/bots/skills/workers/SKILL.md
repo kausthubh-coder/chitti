@@ -114,6 +114,8 @@ Answer small questions yourself. Project code changes go to T3 Code, never to a 
 
 One worker by default. Split only when the parts don't depend on each other, each is minutes of real work, and running them together saves him a noticeable wait. Give each worker a whole part and `independent: true`.
 
+For native Mac apps include `"resources":["desktop"]` so Chitti assigns a worker with Mac controls. Chrome tabs do not need this claim.
+
 Keep work on one worker when steps depend on each other or touch the same account, form, cart or Mac app. When assignments must share something, pass the same `resources` names, like `["account:example.com", "form:renewal"]` or `["desktop"]`. If Chitti names an owner, steer that worker or wait for its report.
 
 ## The brief

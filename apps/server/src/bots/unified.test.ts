@@ -1094,3 +1094,47 @@ test("manager failover keeps a second handoff from the same bot with its own ide
     ),
   ]);
 });
+
+test("a desktop assignment chooses a worker with Mac controls and keeps that desktop exclusive", async () => {
+  const f = fixture();
+  Object.assign(f.claude, { computerUse: true });
+  const finish = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const run = spyOn(f.claude, "run").mockImplementationOnce(async () => {
+    started.resolve();
+    await finish.promise;
+    return { session: "desktop", status: "completed", error: null };
+  });
+  try {
+    const request = { task: "Check the open calendar", workType: "computer", resources: [" Desktop "] };
+    expect(await f.tool("work", request)).toStartWith("Opus worker is on it");
+    expect(await f.tool("work", { ...request, task: "Read the menu", independent: true })).toContain("already");
+    await started.promise;
+    expect(run.mock.calls[0]?.[0].computer).toBe(true);
+    expect(run.mock.calls[0]?.[0].instructions).toContain("mac_app");
+    expect(f.codex.heard).toEqual([]);
+  } finally {
+    finish.resolve();
+    await f.idle();
+  }
+});
+
+test("a missing or disabled Mac stops only the desktop assignment", async () => {
+  const f = fixture();
+  const request = { task: "Inspect the schedule", workType: "computer", resources: ["desktop"] };
+  expect(await f.tool("work", request)).toContain("No available worker has Mac controls");
+  Object.assign(f.codex, { computerUse: true });
+  expect(
+    f.command({
+      type: "bot.update",
+      botId,
+      patch: { screenAccess: { browser: true, mac: false, downloads: "ask" } },
+    }).ok,
+  ).toBe(true);
+  expect(await f.tool("work", request)).toContain("Mac app access is off");
+  expect(f.app.log.ofTypes(["work.started"], 0)).toHaveLength(0);
+  expect(await f.tool("work", { task: "Read the trip details in Chrome", workType: "computer" })).toStartWith(
+    "Sol is on it",
+  );
+  await f.idle();
+});

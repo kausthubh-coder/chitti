@@ -237,15 +237,8 @@ export function createRunner(deps: RunnerDeps) {
   }
   const crew = (botId: string, now = Date.now()) =>
     selectCrew(limits, unavailableUntil, available, now, log.state().bots[botId]?.bot.models?.manager ?? deps.manager);
-  const chooseWorker = (botId: string, type?: WorkType, requested?: WorkerKind) =>
-    selectWorker(
-      crew(botId).workers,
-      requested,
-      type,
-      limits,
-      Date.now(),
-      type && log.state().bots[botId]?.bot.models?.[type],
-    );
+  const chooseWorker = (botId: string, type?: WorkType, requested?: WorkerKind, workers = crew(botId).workers) =>
+    selectWorker(workers, requested, type, limits, Date.now(), type && log.state().bots[botId]?.bot.models?.[type]);
   const paused = new Map<string, Pause>();
   const sideThreads = new Map<string, Map<string, string>>();
   const holdTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -1483,6 +1476,12 @@ export function createRunner(deps: RunnerDeps) {
     if (named && !running) {
       for (const key of b0?.workerResources.get(named) ?? []) resources.add(key);
     }
+    const desktop = resources.has("desktop") || running?.resources.has("desktop");
+    if (desktop && log.state().bots[botId]?.bot.screenAccess?.mac === false)
+      return "Mac app access is off for this bot. No desktop work started. Continue any independent steps.";
+    const controlsMac = (kind: WorkerKind) => harnesses[WORKER_HARNESS[kind]]?.computerUse === true;
+    if (desktop && running && !controlsMac(running.kind))
+      return "That worker has no Mac controls. Its assignment is unchanged. Give the desktop step to a separate worker.";
     for (const worker of b0?.workers.values() ?? []) {
       if (worker === running) continue;
       if (
@@ -1512,7 +1511,10 @@ export function createRunner(deps: RunnerDeps) {
     if (request.model && request.model !== requested)
       return `${named} is a ${requested} worker. Leave out model to follow up with it.`;
     const selected = crew(botId);
-    const kind = chooseWorker(botId, request.workType, requested);
+    const workers = desktop ? selected.workers.filter(controlsMac) : selected.workers;
+    if (desktop && selected.workers.length && !workers.length)
+      return "No available worker has Mac controls. No desktop work started. Continue any independent steps.";
+    const kind = chooseWorker(botId, request.workType, requested, workers);
     if (!kind) return unavailable(selected.retryAt);
     if (named && kind !== requested)
       return `${workerLabel(named)} is unavailable. To change workers, give the full remaining brief without a worker name.`;

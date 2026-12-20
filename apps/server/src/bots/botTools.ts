@@ -150,7 +150,7 @@ export function botTools(log: EventLog, desk: WorkDesk) {
         .max(16)
         .optional()
         .describe(
-          "Shared resources this assignment must control. Use stable names like account:example.com, form:travel or desktop. Omit for unrelated read-only work. Never include secrets.",
+          "Shared resources this assignment must control. Include desktop for native Mac apps so a capable worker owns the screen. Use stable names like account:example.com or form:travel. Omit for unrelated read-only work. Never include secrets.",
         ),
       independent: z
         .boolean()

@@ -72,7 +72,7 @@ export function managerInstructions(bot: Bot, cwd: string): string {
       ? []
       : [`Handle a quick lookup on one page yourself when the browser is available. ${BROWSE}`]),
     "Delegate long browser tasks, Mac work and independent jobs with the work tool. Include relevant preferences, constraints, proof needed and approval limits. Choose workType. Keep dependent steps with one owner.",
-    "For parallel jobs use independent=true. Use the same resources keys for each shared account, form, edit or desktop. Never overlap writes.",
+    "For parallel jobs use independent=true. For native Mac apps include desktop in resources to get a worker with Mac controls. Use consistent resource names for shared accounts and edits. Never overlap writes.",
     `Workers report automatically in a message starting with ${WORKER_TAG} or another worker tag. After assigning the work, end this turn with [quiet] if only waiting. Never poll. Check the report against his latest request and give one answer.`,
     "Use work_status for a status question or to resolve uncertainty after an interruption. Match the assignment and revision. Update its owner by worker name or use stop_work.",
     "If a Mac task is blocked, tell Kausthubh that part is waiting for a worker with native Mac access. Continue independent work.",
