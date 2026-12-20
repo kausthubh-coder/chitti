@@ -43,12 +43,18 @@ internal class CallLifetime {
     if (id == generation) deadline = null
   }
 
+  @Synchronized
+  fun postPeerChange(id: Int, post: () -> Unit) {
+    if (id == generation) post()
+  }
+
   fun disconnected(id: Int): Boolean {
     if (!active || id != generation || deadline != null) return false
     deadline = Deadline(30_000, "The call dropped.")
     return true
   }
 
+  @Synchronized
   fun finish(id: Int, sheetOnly: Boolean = false): Boolean {
     if (id != generation || !active || (sheetOnly && owner != Owner.SHEET)) return false
     generation++

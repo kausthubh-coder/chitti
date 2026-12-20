@@ -403,16 +403,18 @@ object ChittiCalls {
           override fun onDataChannel(d: DataChannel?) {}
           override fun onRenegotiationNeeded() {}
           override fun onAddTrack(r: RtpReceiver?, s: Array<out MediaStream>?) {
-            if (assistant != null) {
+            if (assistant != null && mine == generation) {
               (r?.track() as? AudioTrack)?.addSink(AudioTrackSink { data, bits, _, _, _, _ ->
                 if (mine == generation && bits == 16) measure(data, false)
               })
             }
           }
           override fun onConnectionChange(s: PeerConnection.PeerConnectionState?) {
-            peerConnected.set(s == PeerConnection.PeerConnectionState.CONNECTED)
-            Log.i(TAG, "peer $s (generation $mine, now $generation)")
-            callbacks.post { connectionChanged(context, mine, s, callbacks) }
+            lifetime.postPeerChange(mine) {
+              peerConnected.set(s == PeerConnection.PeerConnectionState.CONNECTED)
+              Log.i(TAG, "peer $s (generation $mine, now $generation)")
+              callbacks.post { connectionChanged(context, mine, s, callbacks) }
+            }
           }
         }) ?: throw IllegalStateException("couldn't open a call")
         peer = pc

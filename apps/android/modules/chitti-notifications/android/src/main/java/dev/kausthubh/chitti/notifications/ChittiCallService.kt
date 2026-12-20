@@ -177,8 +177,11 @@ class ChittiCallService : Service() {
   override fun onDestroy() {
     lifecycle.removeObserver(visibility)
     if (Build.VERSION.SDK_INT >= 28) unregisterReceiver(notificationChanges)
-    release()
-    ChittiCalls.fail(applicationContext, owner, "Android stopped call audio.", focusLost = true)
-    super.onDestroy()
+    try {
+      ChittiCalls.fail(applicationContext, owner, "Android stopped call audio.", focusLost = true)
+    } finally {
+      release()
+      super.onDestroy()
+    }
   }
 }
