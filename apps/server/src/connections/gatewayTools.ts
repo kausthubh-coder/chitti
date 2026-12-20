@@ -390,9 +390,14 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
     }
 
     function checkAccount(actual: Connection) {
+      approvalSignal.throwIfAborted();
       checkAccess();
-      const binding = approvalId && bindingOf(log.state().cards[approvalId]?.card);
-      if (binding && binding.expiresAt <= Date.now()) throw new Error(EXPIRED);
+      if (approvalId) {
+        const approval = log.state().cards[approvalId];
+        const binding = bindingOf(approval?.card);
+        if (!binding || !approval?.closedSeq || log.writtenSince(botId, approval.closedSeq)) throw new Error(CHANGED);
+        if (binding.expiresAt <= Date.now()) throw new Error(EXPIRED);
+      }
       const current = accountRule(address, tool, usualGroup, origin).rule;
       if (
         current === "never" ||

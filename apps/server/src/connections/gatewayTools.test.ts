@@ -630,6 +630,45 @@ test("revoking an account during Accounts's final account lookup stops the write
   }
 });
 
+test("a correction during the final connection lookup stops an approved send before dispatch", async () => {
+  let lookups = 0;
+  let executions = 0;
+  const accounts = accountsFixture((request) => {
+    if (request.params.name === "COMPOSIO_MANAGE_CONNECTIONS") {
+      if (++lookups === 2)
+        log.append({
+          type: "item.added",
+          item: { kind: "user", botId: "inbox", id: "correction", text: "I sent it myself. Stop.", at: Date.now() },
+        });
+      return toolkitLists(request, inventory);
+    }
+    executions++;
+    return toolResult(request, "Sent");
+  });
+  const { call, log } = setup(["gmail"], accounts);
+  const unsubscribe = log.subscribe((event) => {
+    if (event.type !== "item.added" || event.item.kind !== "card") return;
+    const { id } = event.item;
+    queueMicrotask(() =>
+      closeCard(log, id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } }),
+    );
+  });
+  try {
+    const send = () => call(`${S}/GMAIL_SEND_EMAIL`, undefined, sendArgs, "cancelled");
+    const response = await send();
+    expect(lookups).toBe(2);
+    expect(executions).toBe(0);
+    expect(response.isError).toBe(true);
+    expect(response.content[0].text).toBe("The details changed after approval.");
+    expect(await send()).toEqual(response);
+    expect(executions).toBe(0);
+    expect(log.state().accountHealth).toEqual({});
+  } finally {
+    unsubscribe();
+    log.close();
+  }
+});
+
 test("retrying an approved request after Accounts times out returns the warning without sending twice", async () => {
   let executions = 0;
   const accounts = accountsFixture(async (request) => {

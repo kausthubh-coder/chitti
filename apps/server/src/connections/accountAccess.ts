@@ -119,6 +119,8 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
       const latest = await review();
       if (approvalSignal.aborted) return closed();
       if (typeof latest === "string" || latest.digest !== before.digest) return STALE;
+      const approvedAt = log.state().cards[id]?.closedSeq;
+      if (!approvedAt || log.writtenSince(botId, approvedAt)) return STALE;
       return await runApproved(log, botId, id, latest.digest, () => {
         const result = log.commit(newId(), (state) => {
           const current = state.bots[botId];

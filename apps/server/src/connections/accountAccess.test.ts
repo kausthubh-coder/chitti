@@ -347,6 +347,21 @@ test("reconnecting a different account leaves the reviewed account alone", async
   expect(f.grants()).toEqual([...original, account]);
 });
 
+test("a correction while the account is being checked keeps the earlier approval from granting access", async () => {
+  const f = setup();
+  const result = f.call(tool, request);
+  const item = await f.open();
+  const listed = await f.accounts.connections("gmail");
+  f.accounts.connections = async () => {
+    f.command({ type: "chat.send", botId, text: "Leave the school account alone." });
+    return listed;
+  };
+  expect(f.answer(item.id).ok).toBe(true);
+  expect(await result).toContain("No access was granted");
+  expect(f.grants()).toEqual(original);
+  expect(f.log.approvalRun(item.id)).toBeNull();
+});
+
 test.each(["stop", "expiry", "edit"])("%s after approval during final lookup prevents a grant", async (change) => {
   const f = setup();
   const result = f.call(tool, request);
