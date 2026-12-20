@@ -342,9 +342,11 @@ export function DynamicCardView({
     requestAnimationFrame(() => {
       const root = holder.current;
       const target =
+        root?.querySelector<HTMLElement>(".dyn-field .cb-dayc[tabindex='0']") ??
         root?.querySelector<HTMLElement>(
           ".dyn-field input:checked,.dyn-field input:not([type=radio]):not([type=checkbox]),.dyn-field textarea,.dyn-field button",
-        ) ?? root?.querySelector<HTMLElement>(".dyn-field input,.dyn-edit");
+        ) ??
+        root?.querySelector<HTMLElement>(".dyn-field input,.dyn-edit");
       target?.focus({ preventScroll: true });
       const part = root?.querySelector(".dyn-progress");
       part?.scrollIntoView({ block: "nearest" });

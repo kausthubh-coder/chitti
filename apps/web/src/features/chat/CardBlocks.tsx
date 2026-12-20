@@ -16,12 +16,21 @@ import {
 import { pageOf } from "@chitti/core/markdown.logic";
 import type { CardBlock } from "@chitti/core/protocol";
 import { Check, ChevronLeft, ChevronRight, Circle, CircleAlert, CircleDot, Minus } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { pathOf } from "../../lib/router";
 import { openFile } from "../files/FileCards";
 import "./cardBlocks.css";
 
 type Block<T extends CardBlock["type"]> = Extract<CardBlock, { type: T }>;
+
+function Tag({ className = "cb-tag", children }: { className?: string; children: ReactNode }) {
+  return (
+    <>
+      <span className="cb-gap"> </span>
+      <span className={className}>{children}</span>
+    </>
+  );
+}
 
 export function Timeline({ block }: { block: Block<"timeline"> }) {
   return (
@@ -41,7 +50,7 @@ export function Timeline({ block }: { block: Block<"timeline"> }) {
                     {item.state === "cancelled" ? <span className="cb-sr">Cancelled: </span> : null}
                     {item.state === "done" ? <span className="cb-sr">Done: </span> : null}
                     {item.title}
-                    {item.state === "now" ? <span className="cb-tag">Now</span> : null}
+                    {item.state === "now" ? <Tag>Now</Tag> : null}
                   </span>
                   {item.note ? <span className="cb-note">{item.note}</span> : null}
                 </span>
@@ -84,9 +93,7 @@ export function Checklist({ block }: { block: Block<"checklist"> }) {
               <span className="cb-title">
                 <span className="cb-sr">{CHECK_WORD[item.state]}: </span>
                 {item.label}
-                {item.state === "doing" || item.state === "blocked" ? (
-                  <span className="cb-tag">{CHECK_WORD[item.state]}</span>
-                ) : null}
+                {item.state === "doing" || item.state === "blocked" ? <Tag>{CHECK_WORD[item.state]}</Tag> : null}
               </span>
               {item.note ? <span className="cb-note">{item.note}</span> : null}
             </span>
@@ -107,10 +114,10 @@ export function Findings({ block, botId }: { block: Block<"findings">; botId: st
           <p className="cb-claim">
             {finding.claim}
             {finding.confidence ? (
-              <span className={`cb-sure ${finding.confidence}`}>
+              <Tag className={`cb-sure ${finding.confidence}`}>
                 <i aria-hidden="true" />
                 {SURE[finding.confidence]}
-              </span>
+              </Tag>
             ) : null}
           </p>
           {finding.detail ? <p className="cb-note">{finding.detail}</p> : null}
@@ -164,11 +171,11 @@ export function Changes({ block }: { block: Block<"changes"> }) {
                     {change.before}
                   </del>
                 )}
-                {added || removed ? null : <span className="cb-arrow" aria-hidden="true" />}
                 {removed ? (
                   <span className="cb-tag">Removed</span>
                 ) : (
                   <ins>
+                    {added ? null : <span className="cb-arrow" aria-hidden="true" />}
                     <span className="cb-sr">After: </span>
                     {change.after}
                   </ins>
@@ -229,7 +236,7 @@ export function RankedChoice({ field, value, groupId, onChange }: FieldProps<"ra
               <span className="cb-rankx">
                 <span className="cb-title">
                   {option.label}
-                  {i === 0 ? <span className="cb-tag">Top pick</span> : null}
+                  {i === 0 ? <Tag>Top pick</Tag> : null}
                 </span>
                 <span className="cb-why">{option.why}</span>
                 {option.facts.length ? (
@@ -288,6 +295,18 @@ export function TimeField({ field, value, groupId, onChange }: FieldProps<"time_
   const groups = timeGroups(times);
   const [hour, setHour] = useState(() => groups.find((g) => picked && g.times.includes(picked))?.hour ?? null);
   const minutes = groups.find((g) => g.hour === hour)?.times ?? [];
+  const hours = useRef<HTMLDivElement>(null);
+  const hourIndex = groups.findIndex((g) => g.hour === hour);
+  useEffect(() => {
+    const row = hours.current?.firstElementChild;
+    const on = row?.children[hourIndex];
+    if (!row || !on) return;
+    const box = row.getBoundingClientRect();
+    const chip = on.getBoundingClientRect();
+    const edge = 12;
+    if (chip.left < box.left + edge) row.scrollLeft -= box.left + edge - chip.left;
+    else if (chip.right > box.right - edge) row.scrollLeft += chip.right - box.right + edge;
+  }, [hourIndex]);
   return (
     <fieldset className="dyn-field" aria-describedby={field.help ? `${groupId}-help` : undefined}>
       <Legend field={field} />
@@ -300,7 +319,7 @@ export function TimeField({ field, value, groupId, onChange }: FieldProps<"time_
           onPick={onChange}
         />
       ) : (
-        <div className="cb-timepick">
+        <div className="cb-timepick" ref={hours}>
           <Chips
             name={`${groupId}-hour`}
             label="Hour"
@@ -352,21 +371,28 @@ const shift = (iso: string, days: number) => {
 
 const ARROWS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 
-function rangeHint(range: readonly string[], count: "days" | "nights"): ReactNode {
+const countWord = (n: number, count: "days" | "nights") =>
+  `${n} ${count === "nights" ? (n === 1 ? "night" : "nights") : n === 1 ? "day" : "days"}`;
+
+function rangeHint(range: readonly string[], field: FieldProps<"date_range">["field"]): ReactNode {
   const [start, end] = range;
-  const nights = count === "nights";
+  const nights = field.count === "nights";
+  const most = field.max_length;
   if (!start) return nights ? "Pick the check-in date" : "Pick the first day";
-  if (!end)
-    return nights
+  if (!end) {
+    const ask = nights
       ? `Check-in ${shortDate(start)}. Now pick check-out`
       : `From ${shortDate(start)}. Now pick the last day`;
-  const n = rangeLength(start, end, count);
+    return most ? `${ask}, up to ${countWord(most, field.count)}` : ask;
+  }
+  const n = rangeLength(start, end, field.count);
   return (
     <>
       <b>
         {shortDate(start)} – {shortDate(end)}
       </b>
-      {` · ${n} ${nights ? (n === 1 ? "night" : "nights") : n === 1 ? "day" : "days"}`}
+      {` · ${countWord(n, field.count)}`}
+      {most && n > most ? <span className="cb-over">{`Pick up to ${countWord(most, field.count)}`}</span> : null}
     </>
   );
 }
@@ -393,6 +419,7 @@ export function DateRangeField({ field, value, groupId, onChange }: FieldProps<"
     if (by === undefined) return;
     e.preventDefault();
     const next = shift(iso, by);
+    if (isOutside(next, field.min, field.max)) return;
     setFocus(next);
     const date = new Date(`${next}T12:00:00`);
     if (date.getMonth() !== shown.month) setShown({ year: date.getFullYear(), month: date.getMonth() });
@@ -443,7 +470,7 @@ export function DateRangeField({ field, value, groupId, onChange }: FieldProps<"
           })}
         </div>
         <p className="cb-rangehint" aria-live="polite">
-          {rangeHint(range, field.count)}
+          {rangeHint(range, field)}
         </p>
       </div>
       <Help field={field} id={`${groupId}-help`} />
