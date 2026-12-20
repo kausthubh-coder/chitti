@@ -222,10 +222,31 @@ try {
   let framesForSecondViewer = 0;
   const secondViewer = new WebSocket(`ws://127.0.0.1:${server.port}/browser/school?width=1440`);
   sockets.push(secondViewer);
+  const updates: string[] = [];
   secondViewer.onmessage = (event) => {
-    if (JSON.parse(String(event.data)).type === "frame") framesForSecondViewer++;
+    const message = JSON.parse(String(event.data)) as BrowserMessage;
+    if (message.type === "frame") {
+      updates.push(message.data);
+      framesForSecondViewer++;
+    }
   };
   await until(() => framesForSecondViewer > 2, "second viewer receives live frames");
+  const slow = new WebSocket(`ws://127.0.0.1:${server.port}/browser/school?width=1440&ack=1`);
+  sockets.push(slow);
+  const slowFrames: string[] = [];
+  slow.onmessage = (event) => {
+    const message = JSON.parse(String(event.data)) as BrowserMessage;
+    if (message.type === "frame" && message.acknowledge) slowFrames.push(message.data);
+  };
+  await until(() => slowFrames.length >= 2, "slow viewer gets two frames");
+  const before = framesForSecondViewer;
+  await until(() => framesForSecondViewer > before + 4, "fast viewer keeps receiving frames");
+  assert.equal(slowFrames.length, 2);
+  const latestIndex = updates.length - 1;
+  slow.send(JSON.stringify({ type: "frame.received" }));
+  await until(() => slowFrames.length >= 3, "slow viewer catches up");
+  await until(() => updates.indexOf(slowFrames[2]!, latestIndex) >= 0, "slow viewer skips the obsolete frames");
+  slow.close();
   secondViewer.close();
   const previousFrame = frame;
   await until(() => frame !== previousFrame, "first viewer stays live after second viewer closes");
@@ -235,7 +256,10 @@ try {
   assert.equal(app.log.state().leases.desktop, undefined);
   assert(app.leases.acquire("apps", "research").ok);
   ws.send(JSON.stringify({ type: "hold", epoch: app.log.state().leases["browser:school"]!.epoch }));
-  ws.send(JSON.stringify({ type: "click", ...point }));
+  ws.send(JSON.stringify({ type: "click", targetId: researchTarget.id, ...point }));
+  await Bun.sleep(250);
+  assert.equal(await read("document.querySelector('#hit').textContent"), "Continue");
+  ws.send(JSON.stringify({ type: "click", targetId: schoolTarget.id, ...point }));
   await until(
     async () => (await read("document.querySelector('#hit').textContent")) === "Clicked",
     "stream click landed",

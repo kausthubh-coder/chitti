@@ -1963,6 +1963,8 @@ export type BrowserHistory = z.infer<typeof BrowserHistory>;
 
 export const BrowserInput = z
   .discriminatedUnion("type", [
+    z.object({ type: z.literal("hover"), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),
+    z.object({ type: z.literal("selectAll") }),
     z.object({ type: z.literal("hold"), epoch: z.number().int().min(1) }),
     z.object({ type: z.literal("click"), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),
     z.object({
@@ -1980,12 +1982,15 @@ export const BrowserInput = z
     z.object({ type: z.literal("back") }),
     z.object({ type: z.literal("tab"), targetId: z.string().max(100) }),
   ])
-  .and(z.object({ timingId: z.number().int().positive().optional() }));
+  .and(z.object({ timingId: z.number().int().positive().optional(), targetId: z.string().min(1).max(100).optional() }));
 export type BrowserInput = z.infer<typeof BrowserInput>;
+
+export const BrowserClientMessage = z.union([BrowserInput, z.object({ type: z.literal("frame.received") })]);
 
 export const BrowserMessage = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("frame"),
+    acknowledge: z.literal(true).optional(),
     data: z.string(),
     width: z.number(),
     height: z.number(),

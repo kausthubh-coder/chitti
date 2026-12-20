@@ -403,9 +403,7 @@ function BrowserStage({
   const stageRef = useRef<HTMLDivElement>(null);
   const box = useBox(stageRef);
   const [zoom, setZoom] = useState<Zoom>(FIT);
-  const sharp = zoom.scale > 1.25;
-  const width = Math.min(1440, Math.round(innerWidth * Math.min(window.devicePixelRatio || 1, 2) * (sharp ? 2 : 1)));
-  const stream = useBrowserStream(s.bot.id, width, true, driving ? epoch : undefined, view.openedAt);
+  const stream = useBrowserStream(s.bot.id, 1440, true, driving ? epoch : undefined, view.openedAt);
   const keys = useRef<HTMLTextAreaElement>(null);
   const page: Size = stream.frame
     ? { width: stream.frame.width, height: stream.frame.height }
@@ -423,13 +421,16 @@ function BrowserStage({
     setZoom,
     full,
     driving,
-    onTap: (point: Point) => {
+    onHover: (point: Point) => {
+      const p = pagePoint(point, zoom, page, box);
+      if (p) stream.input({ type: "hover", ...p });
+    },
+    onTap: (point: Point, pointerType) => {
       const p = pagePoint(point, zoom, page, box);
       if (p) stream.input({ type: "click", ...p });
-      if (!phone) keys.current?.focus();
+      if (!phone || pointerType === "mouse") keys.current?.focus({ preventScroll: true });
     },
-    onScroll: (point, dx, dy) => {
-      const p = pagePoint(point, zoom, page, box);
+    onScroll: (p, dx, dy) => {
       if (!p) return;
       const clamp = (d: number) => Math.max(-3000, Math.min(3000, Math.round(d)));
       stream.input({ type: "scroll", ...p, deltaX: clamp(dx), deltaY: clamp(dy) });
@@ -496,10 +497,17 @@ function BrowserStage({
         disabled={!driving || !full}
         onInput={(e) => {
           const el = e.currentTarget;
+          if ((e.nativeEvent as InputEvent).isComposing) return;
           if (el.value) stream.input({ type: "text", text: el.value });
           el.value = "";
         }}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+            e.preventDefault();
+            stream.input({ type: "selectAll" });
+            return;
+          }
           const key = BrowserInput.safeParse({ type: "key", key: e.key });
           if (!key.success) return;
           e.preventDefault();

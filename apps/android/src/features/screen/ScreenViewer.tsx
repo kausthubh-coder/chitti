@@ -9,6 +9,7 @@ import {
   panBy,
   type Size,
   STEP_ZOOM,
+  swipePage,
   toggleZoom,
   viewerLine,
   type Zoom,
@@ -19,7 +20,7 @@ import { useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { ArrowLeft, ChevronDown, CornerDownLeft, Hand, Keyboard, MessageCircle, Undo2, X } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { BackHandler, Dimensions, Image, Modal, Pressable, TextInput, useWindowDimensions, View } from "react-native";
+import { BackHandler, Image, Modal, Pressable, TextInput, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -95,15 +96,11 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const isDriving = lease?.holder === HUMAN;
   const since = isDriving ? state.takeOvers[resource]?.since : undefined;
   const held = useClock(since);
-  const [sharp, setSharp] = useState(false);
   const focused = useIsFocused();
   const systemPip = useScreenPip();
   const inPip = systemPip?.active ?? false;
-  const requestWidth = Math.min(1440, Math.round(Dimensions.get("screen").width * 2 * (sharp ? 2 : 1)));
-  const width = useRef(requestWidth);
-  if (!inPip) width.current = requestWidth;
   const latestJpeg = useRef<string | null>(null);
-  const stream = useBrowserStream(bot.id, width.current, true, isDriving ? lease.epoch : undefined, {
+  const stream = useBrowserStream(bot.id, 1440, true, isDriving ? lease.epoch : undefined, {
     visible: systemPip?.visible,
     onFrame: (jpeg) => {
       latestJpeg.current = jpeg;
@@ -182,7 +179,6 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
     if (!inPip) return;
     if (latestJpeg.current) void ChittiNotifications?.drawScreenPip(latestJpeg.current);
     setTabsOpen(false);
-    setSharp(false);
     screens.show(true);
   }, [inPip]);
 
@@ -208,7 +204,6 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
         driving={isDriving}
         inset={view.full ? { top: stageTop, bottom: foot } : { top: 0, bottom: 0 }}
         onInput={stream.input}
-        onSharp={setSharp}
         name={name}
       >
         {(zoomControl) => (
@@ -567,7 +562,6 @@ function Stage({
   driving,
   inset,
   onInput,
-  onSharp,
   name,
   children,
 }: {
@@ -577,7 +571,6 @@ function Stage({
   driving: boolean;
   inset: { top: number; bottom: number };
   onInput: ReturnType<typeof useBrowserStream>["input"];
-  onSharp: (sharp: boolean) => void;
   name: string;
   children: (zoomControl: ReactNode) => ReactNode;
 }) {
@@ -591,6 +584,7 @@ function Stage({
   const x = useSharedValue(0);
   const y = useSharedValue(0);
   const start = useRef<{ zoom: Zoom; focal: Point } | null>(null);
+  const anchor = useRef<Point | null>(null);
   const lastPan = useRef<Point>({ x: 0, y: 0 });
   const apply = useCallback(
     (next: Zoom, animate = false) => {
@@ -602,9 +596,8 @@ function Stage({
       set(x, next.x);
       set(y, next.y);
       setZoomed(next.scale);
-      onSharp(next.scale > 1.25);
     },
-    [scale, x, y, onSharp],
+    [scale, x, y],
   );
   useLayoutEffect(() => {
     if (!full) apply(FIT);
@@ -629,7 +622,7 @@ function Stage({
       const scaled = zoomAt(s.zoom, s.zoom.scale * e.scale, s.focal, page, box);
       apply(panBy(scaled, e.focalX - s.focal.x, e.focalY - s.focal.y, page, box));
     })
-    .onEnd(() => {
+    .onFinalize(() => {
       start.current = null;
     });
   const pan = Gesture.Pan()
@@ -637,30 +630,20 @@ function Stage({
     .enabled(full)
     .maxPointers(1)
     .minDistance(8)
-    .onStart(() => {
+    .onStart((e) => {
       lastPan.current = { x: 0, y: 0 };
+      anchor.current = pagePoint({ x: e.x - e.translationX, y: e.y - e.translationY }, zoom.current, page, box);
     })
     .onUpdate((e) => {
+      if (start.current || e.numberOfPointers !== 1) return;
       const dx = e.translationX - lastPan.current.x;
       const dy = e.translationY - lastPan.current.y;
       lastPan.current = { x: e.translationX, y: e.translationY };
       const current = zoom.current;
-      if (current.scale > 1) {
-        const next = panBy(current, dx, dy, page, box);
-        if (next.x !== current.x || next.y !== current.y || !driving) {
-          apply(next);
-          return;
-        }
-      }
-      if (!driving) return;
-      const at = pagePoint({ x: e.x, y: e.y }, current, page, box);
-      if (at)
-        onInput({
-          type: "scroll",
-          ...at,
-          deltaX: Math.round(Math.max(-3000, Math.min(3000, -dx * 2))),
-          deltaY: Math.round(Math.max(-3000, Math.min(3000, -dy * 2))),
-        });
+      const { next, deltaX, deltaY } = swipePage(current, { x: dx, y: dy }, page, box);
+      if (next.x !== current.x || next.y !== current.y) apply(next);
+      if (driving && anchor.current && (deltaX || deltaY))
+        onInput({ type: "scroll", ...anchor.current, deltaX, deltaY });
     });
   const doubleTap = Gesture.Tap()
     .runOnJS(true)

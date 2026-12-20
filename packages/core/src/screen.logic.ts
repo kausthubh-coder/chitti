@@ -59,6 +59,16 @@ export function pagePoint(at: Point, zoom: Zoom, page: Size, box: Size): Point |
   return { x, y };
 }
 
+export function swipePage(current: Zoom, delta: Point, page: Size, box: Size) {
+  const next = panBy(current, delta.x, delta.y, page, box);
+  const fit = fitSize(page, box);
+  const factor = fit.width ? page.width / (fit.width * current.scale) : 0;
+  const remainingX = delta.x - (next.x - current.x);
+  const remainingY = delta.y - (next.y - current.y);
+  const scroll = (distance: number) => Math.round(Math.max(-3000, Math.min(3000, -distance * factor)));
+  return { next, deltaX: scroll(remainingX), deltaY: scroll(remainingY) };
+}
+
 export function viewerLine(s: BotState, driving: boolean): string {
   const name = botName(s.bot);
   if (driving) return `${name} is paused while you drive`;

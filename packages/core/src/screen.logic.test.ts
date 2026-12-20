@@ -1,6 +1,16 @@
 import { expect, test } from "bun:test";
 import type { BotState, ChatItem } from "./protocol.ts";
-import { clampZoom, FIT, fitSize, pagePoint, panBy, toggleZoom, viewerLine, zoomAt } from "./screen.logic.ts";
+import {
+  clampZoom,
+  FIT,
+  fitSize,
+  pagePoint,
+  panBy,
+  swipePage,
+  toggleZoom,
+  viewerLine,
+  zoomAt,
+} from "./screen.logic.ts";
 
 const page = { width: 1280, height: 800 };
 const phone = { width: 400, height: 800 };
@@ -40,6 +50,16 @@ test("zoom stays between fit and 4x, and panning stops at the page's edges", () 
   const zoomed = { scale: 2, x: 0, y: 0 };
   expect(panBy(zoomed, 1000, 1000, page, phone)).toEqual({ scale: 2, x: 200, y: 0 });
   expect(panBy({ scale: 4, x: 0, y: 0 }, -1000, -1000, page, phone)).toEqual({ scale: 4, x: -600, y: -100 });
+});
+
+test("swipes scroll by the page distance left after panning each axis", () => {
+  expect(swipePage(FIT, { x: 0, y: -45 }, page, phone).deltaY).toBe(144);
+  const diagonal = swipePage({ scale: 2, x: 0, y: 0 }, { x: 2, y: -50 }, page, phone);
+  expect(diagonal.next.x).toBe(2);
+  expect(diagonal.deltaY).toBe(80);
+  const edge = swipePage({ scale: 2.5, x: 0, y: -140 }, { x: 0, y: -30 }, page, { width: 400, height: 200 });
+  expect(edge.next.y).toBe(-150);
+  expect(edge.deltaY).toBe(32);
 });
 
 const school = (items: ChatItem[], turn = true): BotState => ({

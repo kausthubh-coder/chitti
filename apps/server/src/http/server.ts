@@ -10,7 +10,8 @@ import { messageNotice } from "@chitti/core/notify.logic";
 import {
   AddAccountRequest,
   AddServerRequest,
-  BrowserInput,
+  BrowserClientMessage,
+  type BrowserMessage,
   CallAnswer,
   CallConnected,
   CallOffer,
@@ -87,6 +88,8 @@ type BrowserData = {
   botId: string;
   width: number;
   stream: ReturnType<Chitti["watchBrowser"]> | null;
+  latest?: Extract<BrowserMessage, { type: "frame" }>;
+  inFlight?: number;
 };
 type SocketData = (ChittiData | VncData | BrowserData) & {
   deviceId?: string;
@@ -94,6 +97,19 @@ type SocketData = (ChittiData | VncData | BrowserData) & {
   authorizationTimer?: ReturnType<typeof setTimeout>;
 };
 type Socket = ServerWebSocket<SocketData>;
+function flushBrowserFrame(ws: Socket) {
+  const viewer = ws.data;
+  if (viewer.kind !== "browser" || !viewer.latest || ws.getBufferedAmount() > 0) return;
+  if (viewer.inFlight !== undefined && viewer.inFlight >= 2) return;
+  const frame = viewer.latest;
+  viewer.latest = undefined;
+  if (viewer.inFlight === undefined) ws.send(JSON.stringify(frame));
+  else {
+    viewer.inFlight++;
+    ws.send(JSON.stringify({ ...frame, acknowledge: true }));
+  }
+}
+
 type Identity = NonNullable<Awaited<ReturnType<WhoIs>>>;
 const canEnrollDevice = (route?: TimingRoute) => route === "tailscale" || route === "local";
 const deviceRoute = (route?: TimingRoute): DeviceRoute | undefined => {
@@ -472,7 +488,14 @@ export function startHttp(opts: {
       const width = Math.round(Math.min(1440, Math.max(320, Number(url.searchParams.get("width")) || 640)));
       if (
         server.upgrade(req, {
-          data: { kind: "browser", botId: browserSocket[1]!, width, stream: null, ...socketAuth },
+          data: {
+            kind: "browser",
+            botId: browserSocket[1]!,
+            width,
+            stream: null,
+            inFlight: url.searchParams.get("ack") === "1" ? 0 : undefined,
+            ...socketAuth,
+          },
           headers: socketHeaders,
         })
       )
@@ -1113,8 +1136,13 @@ export function startHttp(opts: {
           ws.data.authorizationTimer = setTimeout(() => closeExpiredPublicSocket(ws), remaining);
         }
         if (ws.data.kind === "browser") {
-          ws.data.stream = chitti.watchBrowser(ws.data.botId, ws.data.width, (message) => {
-            if (message.type === "frame" && ws.getBufferedAmount() > 512_000) return;
+          const viewer = ws.data;
+          viewer.stream = chitti.watchBrowser(viewer.botId, viewer.width, (message) => {
+            if (message.type === "status") viewer.latest = undefined;
+            if (message.type === "frame") {
+              viewer.latest = message;
+              return flushBrowserFrame(ws);
+            }
             ws.send(JSON.stringify(message));
           });
           return;
@@ -1144,8 +1172,12 @@ export function startHttp(opts: {
           } catch {
             return ws.close(1003, "bad browser input");
           }
-          const parsed = BrowserInput.safeParse(value);
+          const parsed = BrowserClientMessage.safeParse(value);
           if (!parsed.success) return ws.close(1003, "bad browser input");
+          if (parsed.data.type === "frame.received") {
+            if (ws.data.inFlight) ws.data.inFlight--;
+            return flushBrowserFrame(ws);
+          }
           ws.data.stream?.input(parsed.data);
           return;
         }
@@ -1155,6 +1187,7 @@ export function startHttp(opts: {
         else ws.data.tcp?.write(data);
       },
       drain(ws: Socket) {
+        if (ws.data.kind === "browser") flushBrowserFrame(ws);
         if (ws.data.kind === "vnc") ws.data.tcp?.resume();
       },
       close(ws: Socket) {
