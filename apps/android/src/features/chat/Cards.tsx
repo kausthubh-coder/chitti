@@ -458,7 +458,7 @@ export function ApprovalBody({
   const kv = (rows: [string, string][]) =>
     rows.map(([k, v]) => (
       <View key={k} style={{ flexDirection: "row", gap: 10 }}>
-        <T color={c.ink3} style={{ width: 76, fontSize: 15 }}>
+        <T color={c.ink3} style={{ width: card.linkedinProfile ? 90 : 76, fontSize: 15 }}>
           {k}
         </T>
         <RowValue value={v} />

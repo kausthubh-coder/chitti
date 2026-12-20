@@ -1,8 +1,9 @@
 import { type BrowserInput, type BrowserMessage, browserResource, HUMAN, type Lease } from "@chitti/core/protocol";
 import type { Cdp } from "../logins/cdp.ts";
 import type { Target } from "../logins/chittiChrome.ts";
-import { browserPage, KEYS, seenPageIds } from "./browsers.logic.ts";
+import { browserPage, seenPageIds } from "./browsers.logic.ts";
 import type { Browsers } from "./browsers.ts";
+import { drivePage } from "./drivePage.ts";
 
 type Viewer = { width: number; send: (message: BrowserMessage) => void };
 
@@ -203,64 +204,10 @@ function botStream(deps: StreamDeps, botId: string) {
       if (deps.leases()[resource] !== held || cdp !== connection) throw new Error("The browser lease ended.");
       return connection.send<T>(method, params);
     };
-    const at = (x: number, y: number) => ({ x: x * viewport.width, y: y * viewport.height });
-    switch (event.type) {
-      case "hover":
-        await send("Input.dispatchMouseEvent", { type: "mouseMoved", button: "none", ...at(event.x, event.y) });
-        return true;
-      case "selectAll":
-        await send("Input.dispatchKeyEvent", {
-          type: "rawKeyDown",
-          key: "a",
-          code: "KeyA",
-          windowsVirtualKeyCode: 65,
-          commands: ["selectAll"],
-        });
-        await send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65 });
-        return true;
-      case "click": {
-        const point = { ...at(event.x, event.y), button: "left", clickCount: 1 };
-        await send("Input.dispatchMouseEvent", { ...point, type: "mouseMoved", button: "none" });
-        await send("Input.dispatchMouseEvent", { ...point, type: "mousePressed" });
-        await send("Input.dispatchMouseEvent", { ...point, type: "mouseReleased" });
-        return true;
-      }
-      case "scroll":
-        await send("Input.dispatchMouseEvent", {
-          type: "mouseWheel",
-          ...at(event.x, event.y),
-          deltaX: event.deltaX,
-          deltaY: event.deltaY,
-        });
-        return true;
-      case "text":
-        await send("Input.insertText", { text: event.text });
-        return true;
-      case "key": {
-        const key = KEYS[event.key];
-        const down = {
-          key: event.key,
-          code: event.key,
-          windowsVirtualKeyCode: key.code,
-          ...(key.text ? { text: key.text } : {}),
-        };
-        await send("Input.dispatchKeyEvent", { ...down, type: key.text ? "keyDown" : "rawKeyDown" });
-        await send("Input.dispatchKeyEvent", {
-          key: event.key,
-          code: event.key,
-          windowsVirtualKeyCode: key.code,
-          type: "keyUp",
-        });
-        return true;
-      }
-      case "back": {
-        const history = await send<{ currentIndex: number; entries: { id: number }[] }>("Page.getNavigationHistory");
-        const previous = history.entries[history.currentIndex - 1];
-        if (!previous) return false;
-        await send("Page.navigateToHistoryEntry", { entryId: previous.id });
-        return true;
-      }
-    }
+    return drivePage(
+      "x" in event ? { ...event, x: event.x * viewport.width, y: event.y * viewport.height } : event,
+      send,
+    );
   }
 
   function stop() {

@@ -29,6 +29,8 @@ export function chatApprovalGroups(state: AppState, botId: string, previous: Cha
 export function groupTitle(cards: readonly CardState[], botName: string): string {
   const first = cards[0]?.card;
   const n = cards.length;
+  if (first?.type === "approval" && first.linkedinProfile && first.screenAction?.kind === "tab")
+    return `${first.screenAction.file ? "Share" : "Save"} ${n} ${first.screenAction.file ? "images" : "edits"} on LinkedIn for ${first.linkedinProfile}?`;
   if (first?.type === "approval" && first.about?.kind === "email") return `${botName} wants to send ${n} emails`;
   if (first?.type === "approval" && first.action === "send") return `${botName} wants to send ${n} things`;
   return `${botName} wants your OK for ${n} things`;

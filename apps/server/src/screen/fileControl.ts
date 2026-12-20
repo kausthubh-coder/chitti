@@ -65,10 +65,17 @@ export function checkFile(
     input.webkitdirectory
   )
     return "attachment";
+  const standalone =
+    !form &&
+    inputs().length === 1 &&
+    input.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+    input.getClientRects().length > 0;
   const scope =
     form ??
     input.closest("dialog,[role=dialog]") ??
-    ((picker || selected?.scope === document.body) && action.transfer === "immediate" ? document.body : null);
+    ((picker || standalone || selected?.scope === document.body) && action.transfer === "immediate"
+      ? document.body
+      : null);
   if (!scope || (!form && !scope.contains(el))) return "attachment";
   const destination = () =>
     JSON.stringify([location.href, document.baseURI, form?.action, form?.method, form?.target, form?.enctype]);
