@@ -584,3 +584,153 @@ test("revocation during the duplicate check stops the vault write and the new Al
   expect(f.op.calls.some((c) => c[1] === "create")).toBe(false);
   expect(f.log.state().rules).toEqual({ "site:cengage.com:read": "never" });
 });
+
+const SECOND = {
+  ...SAVED,
+  id: "private-id",
+  title: "Personal account",
+  username: "personal@example.org",
+  password: "second-fixture",
+};
+
+test("only the private picker sees matching account names and Once follows that login to its code step", async () => {
+  const f = setup([SAVED, SECOND]);
+  const waiting = f.run();
+  const card = await f.waitCard();
+  expect(card?.card.type).toBe("login-permission");
+  const choices = f.service.choices(card.id)!;
+  expect(choices.map(({ title, account }) => [title, account])).toEqual([
+    [SAVED.title, SAVED.username],
+    [SECOND.title, SECOND.username],
+  ]);
+  expect(f.reveals()).toBe(0);
+  expect(f.answer("school", card.id, { type: "login-permission", decision: "once" }).ok).toBe(false);
+  expect(
+    f.answer("school", card.id, { type: "login-permission", decision: "once", choice: crypto.randomUUID() }).ok,
+  ).toBe(false);
+  const answer = { type: "login-permission", decision: "once", choice: choices[1]!.ref } as const;
+  for (const via of ["notification", "call"] as const) {
+    const attempt = f.log.commit(crypto.randomUUID(), (state) =>
+      decide(state, { type: "card.answer", botId: "school", itemId: card.id, answer, via }, Date.now(), () =>
+        crypto.randomUUID(),
+      ),
+    );
+    expect(attempt.ok).toBe(false);
+  }
+  expect(f.answer("school", card.id, answer).ok).toBe(true);
+  expect(f.answer("school", card.id, answer).ok).toBe(false);
+  const result = await waiting;
+  expect(result).toStartWith("typed:");
+  expect(f.service.choices(card.id)).toBeNull();
+  expect(f.typed).toEqual([{ username: SECOND.username, password: SECOND.password }]);
+  expect(loginRuleFor(f.log.state(), "school", SECOND.id)).toBe("ask");
+  f.setPage(TOTP_PAGE);
+  expect(await f.run()).toStartWith("typed:");
+  expect(f.op.calls.filter((c) => c.includes("--otp")).map((c) => c[2])).toEqual([SECOND.id]);
+  const recorded = JSON.stringify([result, f.log.since(0)]);
+  for (const value of [SECOND.title, SECOND.username, SECOND.id, SECOND.password])
+    expect(recorded).not.toContain(value);
+  const again = f.run();
+  const next = await f.waitCard();
+  expect(f.answer("school", next.id, answer).ok).toBe(false);
+  f.answer("school", next.id, { type: "login-permission", decision: "no" });
+  expect(await again).toBe("Login permission declined.");
+});
+
+test("a bot cannot pick an account by ID, see a Never login or use a revoked choice", async () => {
+  const f = setup([SAVED, SECOND, { ...SECOND, id: "third", title: "Third" }]);
+  f.allow("school", "never");
+  const waiting = f.run("school", { item: SECOND.id });
+  const card = await f.waitCard();
+  const choices = f.service.choices(card.id)!;
+  expect(choices.map((c) => c.title)).toEqual([SECOND.title, "Third"]);
+  f.log.append({ type: "rule.set", botId: "school", app: `login:${SECOND.id}`, group: "read", action: "never" });
+  expect(f.service.choices(card.id)?.map((c) => c.title)).toEqual(["Third"]);
+  f.answer("school", card.id, { type: "login-permission", decision: "once", choice: choices[0]!.ref });
+  expect(await waiting).toBe("Login permission declined.");
+  expect(f.reveals()).toBe(0);
+});
+
+test("a vault account change during approval cancels the selected sign-in", async () => {
+  const f = setup([SAVED, { ...SECOND }]);
+  const waiting = f.run();
+  const card = await f.waitCard();
+  const choice = f.service.choices(card.id)![1]!.ref;
+  f.op.logins[1]!.username = "replacement";
+  f.answer("school", card.id, { type: "login-permission", decision: "once", choice });
+  expect(await waiting).toBe("The details changed after approval.");
+  expect(f.typed).toEqual([]);
+});
+
+test("closing a private code card consumes the selected login", async () => {
+  const f = setup([SAVED, SECOND]);
+  f.setPage(SMS_PAGE);
+  const waiting = f.run();
+  const picker = await f.waitCard();
+  const choice = f.service.choices(picker.id)![0]!.ref;
+  expect(alertFor(f.log.state(), "school")?.actions).toEqual([
+    { type: "open", label: "Choose login", path: "/b/school" },
+    { type: "answer", label: "Not now", answer: { type: "dismissed" } },
+  ]);
+  expect(f.answer("school", picker.id, { type: "login-permission", decision: "always", choice }).ok).toBe(false);
+  f.answer("school", picker.id, { type: "login-permission", decision: "once", choice });
+  const code = await f.waitCard();
+  expect(code.card.type).toBe("login-code");
+  f.answer("school", code.id, { type: "dismissed" });
+  await waiting;
+  f.setPage(TOTP_PAGE);
+  expect(await f.run()).toBe("Login permission declined.");
+  expect(f.card()).toBeUndefined();
+  f.log.append({ type: "item.added", item: { kind: "user", id: "retry", botId: "school", at: 4, text: "Try again" } });
+  const again = f.run();
+  const next = await f.waitCard();
+  expect(next?.card.type).toBe("login-permission");
+  f.answer("school", next.id, { type: "dismissed" });
+  await again;
+  expect(f.typed).toEqual([]);
+});
+
+test("RevokedRetryWithholdsReceipt: retry after a selected login was used and revoked reveals nothing", async () => {
+  const f = setup([SAVED, SECOND]);
+  const waiting = f.run();
+  const card = await f.waitCard();
+  const choice = f.service.choices(card.id)![0]!.ref;
+  const answer = { type: "login-permission", decision: "once", choice } as const;
+  expect(f.answer("school", card.id, answer).ok).toBe(true);
+  for (let n = 0; n < 50 && !f.typed.length; n++) await Bun.sleep(2);
+  expect(f.typed).toHaveLength(1);
+  f.allow("school", "never");
+  await waiting;
+  expect(f.answer("school", card.id, answer)).toMatchObject({ ok: false, error: "That card was already answered." });
+  expect(f.service.choices(card.id)).toBeNull();
+  expect(f.typed).toHaveLength(1);
+});
+
+test("revoked choices cannot come back on an old card, even if the login is allowed again", async () => {
+  const f = setup([SAVED, SECOND]);
+  const waiting = f.run();
+  const picker = await f.waitCard();
+  const choice = f.service.choices(picker.id)![0]!.ref;
+  f.allow("school", "never");
+  f.allow("school", "allow");
+  const remaining = f.service.choices(picker.id);
+  f.answer("school", picker.id, { type: "login-permission", decision: "once", choice });
+  expect(await waiting).toBe("Login permission declined.");
+  expect(remaining?.map((i) => i.title)).toEqual([SECOND.title]);
+  expect(f.reveals()).toBe(0);
+});
+
+test("a newly added second login requires a private choice even when the cached login was allowed", async () => {
+  const f = setup([{ ...SAVED }]);
+  f.allow("school", "allow");
+  f.duringGet(() => f.setPage(SMS_PAGE));
+  expect(await f.run()).toStartWith("typed:");
+  f.setPage(PASSWORD_PAGE);
+  f.op.logins.push(SECOND);
+  const waiting = f.run();
+  const card = await f.waitCard();
+  if (card) f.answer("school", card.id, { type: "login-permission", decision: "no" });
+  expect(await waiting).toBe("Login permission declined.");
+  expect(card.card).toMatchObject({ type: "login-permission", choices: [expect.any(String), expect.any(String)] });
+  expect(f.typed).toHaveLength(1);
+});

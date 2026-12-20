@@ -98,7 +98,7 @@ const app = createChitti({
     passkeys: passkeyStore(join(home, "passkeys.enc"), async () => Buffer.alloc(32, 7)),
   },
 });
-for (const id of ["school", "inbox"])
+for (const id of hold ? ["school", "inbox", "study"] : ["school", "inbox"])
   app.dispatch(crypto.randomUUID(), { type: "bot.create", id, about: "Private sign-in proof", apps: [] });
 const chrome = await app.browsers.chromeFor("school");
 const inboxChrome = await app.browsers.chromeFor("inbox");
@@ -142,8 +142,9 @@ async function themed(name: string) {
       await page.screenshot({ path: join(evidence, `${name}-${width}-${theme}.png`) });
     }
 }
+let signInTab: string;
 async function navigate(path: string) {
-  const target = (await chrome.pages()).find((p) => p.url.startsWith(site))!;
+  const target = (await chrome.pages()).find((p) => p.id === signInTab)!;
   const connection = await chrome.connect(target);
   await connection.send("Page.navigate", { url: `${site}${path}` });
   connection.close();
@@ -155,7 +156,7 @@ const openCard = (botId: string) =>
   app.log.state().bots[botId]!.items.findLast((i) => i.kind === "card" && !i.answer) ?? null;
 
 try {
-  await chrome.open(site);
+  signInTab = (await chrome.open(site)).id;
   await Bun.sleep(300);
   await page.goto(`http://127.0.0.1:${port}/b/school`);
 
@@ -233,6 +234,7 @@ try {
   const smsWait = signIn("school");
   await page.getByRole("form", { name: /Code for/ }).waitFor();
   await themed("sms-card");
+  check((await page.getByPlaceholder("6-digit code").getAttribute("type")) === "password", "code input is masked");
   await page.getByPlaceholder("6-digit code").fill(sms);
   await page.getByRole("button", { name: "Enter", exact: true }).click();
   const smsResult = await smsWait;
@@ -329,6 +331,40 @@ try {
     "a client cannot answer a sign-in card with 'saved'",
   );
 
+  if (!realVault) {
+    const personal = "personal@chitti.test";
+    memory.logins.unshift({
+      id: "private-fixture",
+      title: "Personal",
+      username: personal,
+      url: site,
+      password: randomBytes(16).toString("hex"),
+    });
+    await vault.list(true);
+    await navigate("/");
+    const choose = signIn("school", host, "Check my course schedule.");
+    const use = page.getByRole("button", { name: "Use once", exact: true });
+    await use.waitFor({ timeout: 5000 });
+    check(await use.isDisabled(), "the picker starts without a selection");
+    await themed("choose-login");
+    const choiceCard = openCard("school")!;
+    await page.getByRole("radio", { name: new RegExp(username) }).check();
+    await use.click();
+    const outcome = await choose;
+    check(outcome.includes("typed:") && loginsSeen() === 3, "the selected account reached the site");
+    const closed = await page.request.get(`http://127.0.0.1:${port}/api/sign-in/choices?card=${choiceCard.id}`);
+    check(
+      closed.headers()["cache-control"]?.includes("no-store") && (await closed.json()).length === 0,
+      "closed choices cannot be retrieved",
+    );
+    const recorded = outcome + JSON.stringify(app.log.since(0));
+    check(
+      ![personal, username, "private-fixture"].some((v) => recorded.includes(v)),
+      "account labels stay out of the transcript and events",
+    );
+    memory.logins.shift();
+    await vault.list(true);
+  }
   const events = JSON.stringify(app.log.since(0));
   check(![password, sms, authenticator].some((s) => events.includes(s)), "event log holds no password, code or key");
 
@@ -338,14 +374,30 @@ try {
     const pendingLogin = signIn("inbox", androidHost);
     await navigate("/sms-page");
     const pendingCode = signIn("school");
+    const choiceHost = `picker${String(Date.now()).slice(-6)}.localhost`;
+    const choiceSite = `http://${choiceHost}:${fixture.port}`;
+    const pickerChrome = await app.browsers.chromeFor("study");
+    await pickerChrome.open(choiceSite);
+    memory.logins.push(
+      { id: "study", title: "Course account", username, url: choiceSite, password },
+      {
+        id: "personal",
+        title: "Personal",
+        username: "personal@chitti.test",
+        url: choiceSite,
+        password: randomBytes(16).toString("hex"),
+      },
+    );
+    await vault.list(true);
+    const pendingChoice = signIn("study", choiceHost, "Check my course schedule.");
     console.log(
-      `hold: proof server PID ${process.pid} on http://127.0.0.1:${port}; inbox has a login card, school a code card. SIGTERM to stop.`,
+      `hold: proof server PID ${process.pid} on http://127.0.0.1:${port}; inbox has a login card, school a code card, study a login picker. SIGTERM to stop.`,
     );
     await new Promise<void>((done) => {
       process.once("SIGTERM", done);
       process.once("SIGINT", done);
     });
-    for (const botId of ["inbox", "school"]) {
+    for (const botId of ["inbox", "school", "study"]) {
       const left = openCard(botId);
       if (left)
         app.dispatch(crypto.randomUUID(), {
@@ -355,6 +407,7 @@ try {
           answer: { type: "dismissed" },
         });
     }
+    await pendingChoice.catch(() => "closed");
     await pendingCode.catch(() => "closed");
     await pendingLogin.catch(() => "closed");
   }

@@ -74,3 +74,21 @@
 .cx .screen .held.held-other i {
   background: oklch(70% 0.008 70);
 }
+.cx .login-picker .opt {
+  padding-block: 10px;
+  cursor: pointer;
+}
+.cx .login-picker .opt input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ink);
+}
+.cx .login-picker small {
+  display: block;
+  color: var(--ink2);
+  font: var(--t-cap);
+}
+.cx .login-picker {
+  overflow-wrap: anywhere;
+}
