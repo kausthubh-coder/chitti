@@ -251,13 +251,27 @@ async function tabControl(
   botId: string,
   action: TabAction,
   permit: ReturnType<Leases["holdScreen"]>,
-  approval?: { claim: () => void; review?: string; expiresAt: number },
+  approval?: { claim: () => void; review?: string; requestDigest?: string; expiresAt: number },
   shown: string[] = [],
 ) {
   const chrome = await chromeFor(botId);
-  const pages = (await chrome?.pages()) ?? [];
-  const target = pages.length === 1 ? pages[0] : await chrome?.activePage(pages);
-  if (!chrome || !target || approvalOrigin(target.url) !== action.origin) throw new Error(CHANGED);
+  if (!chrome) throw new Error(CHANGED);
+  const pages = (await chrome.pages()).filter((page) => approvalOrigin(page.url) === action.origin);
+  const tabDigest = (id: string) => actionDigest({ action, targetId: id });
+  const candidates = approval?.requestDigest
+    ? pages.filter((page) => tabDigest(page.id) === approval.requestDigest)
+    : pages;
+  const visible =
+    candidates.length > 1
+      ? (await Promise.all(candidates.map((page) => chrome.activePage([page])))).filter((page) => page !== null)
+      : candidates;
+  if (visible.length > 1)
+    throw new Error(
+      "Multiple windows show this site. Keep only the intended tab visible and try again. No click was made.",
+    );
+  const target = visible[0];
+  if (!target)
+    throw new Error(approval ? CHANGED : "Bring the tab with the requested site into view and request approval again.");
   const cdp = await chrome.connect(target, permit.signal, permit.check);
   try {
     const { frameTree } = await cdp.send<{ frameTree: { frame: { id: string; loaderId: string } } }>(
@@ -291,7 +305,7 @@ async function tabControl(
       undefined,
       permit.signal,
     );
-    return response.result.value;
+    return { value: response.result.value, requestDigest: tabDigest(target.id) };
   } finally {
     cdp.close();
   }
@@ -307,10 +321,10 @@ export async function reviewTab(
 ) {
   const permit = await leases.holdBrowser(botId, signal);
   try {
-    const value = await tabControl(chromeFor, botId, action, permit, undefined, shown);
+    const { value, requestDigest } = await tabControl(chromeFor, botId, action, permit, undefined, shown);
     permit.check();
     if (!value || !/^[0-9a-f]{64}$/.test(value)) throw new Error(reviewRefusal(value, action.control));
-    return value;
+    return { review: value, requestDigest };
   } finally {
     permit.close();
   }
@@ -391,7 +405,7 @@ export function screenApprovalTool(
           log,
           botId,
           id,
-          actionDigest({ ...card, screenAction, review: execution.review }),
+          actionDigest({ ...card, screenAction, review: execution.review, requestDigest: execution.requestDigest }),
           (answer) => answer?.type === "approve",
         );
         if (previous) throw new Error(USED);
@@ -401,11 +415,12 @@ export function screenApprovalTool(
       try {
         let result: string | undefined;
         if (screenAction.kind === "tab") {
-          result = await tabControl(chromeFor, botId, screenAction, permit, {
+          ({ value: result } = await tabControl(chromeFor, botId, screenAction, permit, {
             claim,
             review: execution.review,
+            requestDigest: execution.requestDigest,
             expiresAt: execution.expiresAt,
-          });
+          }));
         } else {
           claim();
           result = await pressNative(screenAction.bundleId, screenAction.control, execution.expiresAt, permit.signal);

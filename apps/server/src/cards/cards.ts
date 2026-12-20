@@ -1,6 +1,7 @@
 import { toolFor } from "@chitti/core/cards.logic";
 import { cardProblem, hasFields } from "@chitti/core/dynamicCard.logic";
 import {
+  type ApprovalBinding,
   type ApprovalCard,
   type Card,
   type CardAnswer,
@@ -28,7 +29,7 @@ export type CardWatch = {
     action: Extract<ScreenApproval, { kind: "tab" }>,
     signal: AbortSignal,
     shown: string[],
-  ) => Promise<string | undefined>;
+  ) => Promise<Required<Pick<ApprovalBinding, "review" | "requestDigest">> | undefined>;
   leaving: (host: string, botId: string) => Promise<Until | null>;
   everyMs?: number;
 };
@@ -324,8 +325,8 @@ export function createCards(
       show(ctx.botId, {
         ...card,
         execution: {
-          digest: actionDigest({ ...actionDetails, review }),
-          ...(review ? { review } : {}),
+          digest: actionDigest({ ...actionDetails, ...review }),
+          ...review,
           expiresAt: Date.now() + DEFERRED_APPROVAL_MS,
         },
       });
