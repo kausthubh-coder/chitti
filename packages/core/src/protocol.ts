@@ -179,6 +179,12 @@ export const ScreenApproval = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("tab"),
     origin: z.url(),
+    tabId: z
+      .string()
+      .min(1)
+      .max(100)
+      .optional()
+      .describe("Exact tabId returned by browser_computer. Use it when multiple pages share an origin."),
     control: z.string().trim().min(1).max(200),
     file: z
       .strictObject({
@@ -236,6 +242,7 @@ export const ApprovalCard = z.object({
   about: ApprovalAbout.optional(),
   execution: ApprovalBinding.optional(),
   screenAction: ScreenApproval.optional(),
+  linkedinProfile: z.string().optional(),
   reviewInChat: z.literal(true).optional(),
   confirm: z.string(),
   decline: z.string(),

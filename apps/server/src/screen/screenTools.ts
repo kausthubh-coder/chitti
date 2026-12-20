@@ -7,6 +7,7 @@ import type { EventLog } from "../events/eventLog.ts";
 import { ComputerPrompt } from "../harness/browserUse.logic.ts";
 import type { Leases } from "../leases/leases.ts";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
+import { browserComputer } from "./browserComputer.ts";
 import type { BrowserDiagnostics } from "./browserDiagnostics.ts";
 import { createBrowserRecovery } from "./browserRecovery.ts";
 
@@ -32,6 +33,7 @@ export function createScreenTools(
   diagnostics?: BrowserDiagnostics,
   connectBrowser?: (botId: string) => Promise<string>,
 ) {
+  const visual = browserComputer(leases, chromeFor);
   const recovery = createBrowserRecovery(log, report, diagnostics);
   const appDecisions = new Map<string, Map<string, boolean>>();
   const blocked = new Set<BlockedTab>();
@@ -39,10 +41,12 @@ export function createScreenTools(
   const checks = new Map<string, ReturnType<typeof recovery.check>>();
   const unsubscribe = log.subscribe((event) => {
     if (event.type === "lease.changed" && event.holder === HUMAN && event.resource.startsWith("browser:")) {
+      visual.forget(event.resource.slice("browser:".length));
       handoffs.add(event.resource);
       return;
     }
     if (event.type !== "turn.ended" && event.type !== "turn.stopped" && event.type !== "bot.deleted") return;
+    visual.forget(event.botId);
     appDecisions.delete(event.botId);
     if (event.type === "bot.deleted") {
       handoffs.delete(browserResource(event.botId));
@@ -146,6 +150,7 @@ export function createScreenTools(
 
   return {
     browserHealth,
+    computer: visual.tool,
     async guard(
       botId: string,
       surface: unknown,
@@ -224,11 +229,19 @@ export function createScreenTools(
         const resource = surface === "computer" ? APPS : browserResource(botId);
         permit = wait ? await leases.holdAction(resource, botId, signal) : leases.holdScreen(resource, botId, signal);
         if (surface === "browser") {
+          if (wait) visual.forget(botId);
           const health = await browserHealth(botId, await chromeFor(botId), permit);
           if (health.status !== "ready") throw new Error(health.reason);
           if (wait && connectBrowser) {
             permit.check();
-            await connectBrowser(botId);
+            try {
+              await connectBrowser(botId);
+            } catch {
+              permit.check();
+              throw new Error(
+                `Chrome extension unavailable. Use browser_computer with action {type:"look"} on this tab. No input was sent.`,
+              );
+            }
           }
         }
         permit.check();

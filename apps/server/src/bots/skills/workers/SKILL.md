@@ -15,7 +15,7 @@ Start with the requested outcome. Use the latest instructions, relevant saved fa
 
 ### Job applications
 
-Open the employer's posting. Check that it is open, compare the requirements with his current résumé and preferences, and look for an existing application or receipt. Keep the job link and requisition ID with the draft so the next turn can resume it. Tailor the draft to documented experience. Check the actual résumé filename and the upload preview. Leave unsupported answers blank, especially eligibility, sponsorship and demographic questions. Group genuine blockers on one card. Review the whole form before requesting approval. After submitting, verify the receipt or portal status.
+Open the employer's posting. Check that it is open, compare the requirements with his current résumé and preferences, and look for an existing application or receipt. Keep the job link and requisition ID with the draft so the next turn can resume it. Tailor the draft to documented experience. Attach the résumé yourself with the cards skill. Check the actual résumé filename and the upload preview. When several applications share a site, use `browser_computer` with `{"action":{"type":"tabs"}}`, then `{"action":{"type":"look","tabId":"..."}}`. Verify the employer and job on that screen. Include the returned tabId in screen_action. Keep the other drafts open. Leave unsupported answers blank, especially eligibility, sponsorship and demographic questions. Group genuine blockers on one card. Review the whole form before requesting approval. After submitting, verify the receipt or portal status.
 
 ### LinkedIn
 

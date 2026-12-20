@@ -11,17 +11,20 @@ export const THREAD_CALLER = "t3:";
 
 export type ToolContext = { botId: string; signal: AbortSignal; origin?: RunOrigin };
 
-export type Tool<S extends z.ZodType = z.ZodType> = {
+type ToolResult = string | { text: string; jpeg: string };
+
+export type Tool<S extends z.ZodType = z.ZodType, R extends ToolResult = string> = {
   name: string;
   description: string;
   input: S;
   managerOnly?: boolean;
   forThreads?: boolean;
   available?: (botId: string) => boolean;
-  run(args: z.infer<S>, ctx: ToolContext): Promise<string>;
+  run(args: z.infer<S>, ctx: ToolContext): Promise<R>;
 };
 
-export const defineTool = <S extends z.ZodType>(tool: Tool<S>): Tool => tool as unknown as Tool;
+export const defineTool = <S extends z.ZodType, R extends ToolResult = string>(tool: Tool<S, R>): Tool<z.ZodType, R> =>
+  tool as unknown as Tool<z.ZodType, R>;
 
 type RpcMessage = { jsonrpc?: string; id?: number | string | null; method?: string; params?: Record<string, unknown> };
 
@@ -29,7 +32,7 @@ export type ToolGateway = ReturnType<typeof createToolGateway>;
 
 export function createToolGateway(
   baseUrl: string,
-  tools: Tool[],
+  tools: Tool<z.ZodType, ToolResult>[],
   threadToken: string | null = null,
   threadToolListMetadata?: () => Record<string, unknown> | undefined,
   screenGuard?: (
@@ -47,7 +50,7 @@ export function createToolGateway(
   const tokens = new Map<string, { botId: string; role: ToolRole; worker?: string }>();
   const primaryWorker = new Map<string, string>();
   const tokenOf = new Map<string, string>();
-  const offers = (t: Tool, botId: string, role: ToolRole) =>
+  const offers = (t: Tool<z.ZodType, ToolResult>, botId: string, role: ToolRole) =>
     (role === "thread" ? t.forThreads === true : !t.forThreads && (role === "manager" || !t.managerOnly)) &&
     (t.available?.(botId) ?? true);
 
@@ -113,8 +116,15 @@ export function createToolGateway(
             isError: true,
           };
         try {
-          const text = await tool.run(parsed.data, { botId, signal, origin });
-          return { content: [{ type: "text", text }], isError: false };
+          const result = await tool.run(parsed.data, { botId, signal, origin });
+          const content =
+            typeof result === "string"
+              ? [{ type: "text", text: result }]
+              : [
+                  { type: "text", text: result.text },
+                  { type: "image", data: result.jpeg, mimeType: "image/jpeg" },
+                ];
+          return { content, isError: false };
         } catch (error) {
           return {
             content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
