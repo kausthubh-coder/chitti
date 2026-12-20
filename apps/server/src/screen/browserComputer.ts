@@ -23,6 +23,11 @@ const action = z.union([
   select,
   z.strictObject({ type: z.literal("form"), fields: z.array(field).min(1).max(8) }),
   z.strictObject({ type: z.literal("tabs") }),
+  z.strictObject({
+    type: z.literal("find"),
+    text: z.string().trim().min(1).max(160),
+    occurrence: z.number().int().min(1).max(100).default(1),
+  }),
   z.strictObject({ type: z.literal("look"), tabId: z.string().min(1).max(100).optional() }),
   z.strictObject({ type: z.literal("open"), url: z.url({ protocol: /^https$/ }) }),
   z.strictObject({ type: z.literal("click"), ...point }),
@@ -61,7 +66,7 @@ const describeTab = (page: Target) => ({
   origin: approvalOrigin(page.url),
   title: page.title.slice(0, 120),
 });
-function signature({ matched: _, retainedRefs: _retained, controls, ...view }: Observation) {
+function signature({ matched: _, retainedRefs: _retained, find: _find, controls, ...view }: Observation) {
   const state = controls.map(({ focused, ...control }) => ({
     ...control,
     focused: control.filled !== undefined ? focused : undefined,
@@ -76,7 +81,7 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
   const tool = defineTool({
     name: "browser_computer",
     description:
-      'Read the bot’s Chrome with screenshot:false and action {type:"look"} or open an HTTPS url. For multiple tabs use tabs, then look with tabId. Send the latest frame with each input. Prefer {type:"form",fields:[{type:"fill",ref,text},{type:"select",ref,option}]} for up to 8 reversible fields on one form. Use exact option labels. Check retained and skipped fields. Single fill, select, click and hover take a ref. Use x,y on a screenshot for visual fallback. Positive deltaY scrolls down. Add waitFor:{text,timeoutMs} for feedback. Inspect stale or unverified results before acting again. Use sign_in for secrets and request_approval for final actions. For files use browser_attachments then request_approval with tabId, uploads control and transfer.',
+      'Read the bot’s Chrome with screenshot:false and action {type:"look"} or open an HTTPS url. For multiple tabs use tabs, then look with tabId. Send the latest frame with each input. Use {type:"find",text,occurrence:1} to scroll to matching text or a label without clicking. Check find.visible. Prefer {type:"form",fields:[{type:"fill",ref,text},{type:"select",ref,option}]} for up to 8 reversible fields on one form. Use exact option labels. Check retained and skipped fields. Single fill, select, click and hover take a ref. Use x,y on a screenshot for visual fallback. Positive deltaY scrolls down. Add waitFor:{text,timeoutMs} for feedback. Inspect stale or unverified results before acting again. Use sign_in for secrets and request_approval for final actions. For files use browser_attachments then request_approval with tabId, uploads control and transfer.',
     input: inputSchema,
     async run({ action: input, frame, screenshot, waitFor }, { botId, signal }) {
       const permit = await leases.holdBrowser(botId, signal);
@@ -163,6 +168,7 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
                 { value: mode },
                 { value: applied.length && previous?.loader === loader ? applied : undefined },
                 { value: edits[0]?.ref },
+                { value: event?.type === "find" ? nextFrame : undefined },
               ],
               returnByValue: true,
             });
@@ -186,7 +192,9 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
             cdp.on("Page.fileChooserOpened", () => {
               picker = true;
             });
-            if (input.type === "form" || input.type === "fill" || input.type === "select") {
+            if (input.type === "find") {
+              outdated = (await inspect(input)).kind !== "searched";
+            } else if (input.type === "form" || input.type === "fill" || input.type === "select") {
               if (new Set(edits.map((e) => e.ref)).size !== edits.length) throw new Error("Use one edit per field.");
               for (const change of edits) {
                 if ((await inspect(change)).kind !== "ready") {
@@ -270,7 +278,8 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
             last = snapshot;
             const changed = snapshot !== previous?.signature;
             const settled = !view.busy && now - changedAt >= 75 && (changed || input.type !== "click");
-            if (!outdated && now < deadline && (waitFor ? !view.matched : acted && !settled)) continue;
+            const seeking = input.type === "find" && !!view.find?.occurrence;
+            if (!outdated && now < deadline && (waitFor ? !view.matched : (acted || seeking) && !settled)) continue;
 
             let data: string | undefined;
             if (capture) {

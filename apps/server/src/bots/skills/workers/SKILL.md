@@ -19,6 +19,7 @@ description: How bots get work done, and how the manager runs workers. Use befor
 - Start with `{"action":{"type":"look"}}`, or `{"action":{"type":"open","url":"https://..."}}`. With several tabs, `{"action":{"type":"tabs"}}`, then `look` with the `tabId`.
 - `"screenshot": false` reads text and controls cheaply. Take a screenshot when layout matters or a control is unclear.
 - Every input sends the latest `frame` and a `ref` from that view: `{"frame":"<frame>","action":{"type":"click","ref":"<ref>"}}`.
+- On long pages use `{"type":"find","text":"Departure times","occurrence":1}` with the current frame. Check `find.matches` and `find.visible`, then use the new view. This scrolls without clicking.
 - Text field: `{"type":"fill","ref":"...","text":"..."}` replaces its contents. Check `retained: true` in the result.
 - Native dropdown: `{"type":"select","ref":"...","option":"Exact label"}`.
 - Fill visible fields on one form together with `{"type":"form","fields":[{"type":"fill","ref":"...","text":"..."},{"type":"select","ref":"...","option":"Exact label"}]}`. Use up to eight distinct controls. Check the reported status of each field. Reinspect skipped or unverified edits before continuing. Submit separately after approval.

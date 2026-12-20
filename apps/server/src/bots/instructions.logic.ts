@@ -44,7 +44,7 @@ const CARDS = [
 ];
 
 const BROWSE =
-  'Use browser_computer with screenshot:false and action {type:"look"}. Send the latest frame. Use form for multiple fields in one call, fill or select for one. Match refs and exact option labels. Check retained and skipped fields. Use a screenshot for unclear layouts.';
+  'Use browser_computer with screenshot:false and action {type:"look"}. Send the latest frame. Use find to jump to text or a named control on long pages. Use form for multiple fields in one call, fill or select for one. Match refs and exact option labels. Check retained and skipped fields. Use a screenshot for unclear layouts.';
 
 export function screenInstructions(bot: Bot) {
   return [

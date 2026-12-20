@@ -13,6 +13,7 @@ type DocumentState = {
   next: number;
   refs: WeakMap<Element, { ref: string; identity: string }>;
   view?: View;
+  search?: { frame: string; matches: number; occurrence: number; needle: string; target?: Element };
 };
 
 export function browserView(
@@ -23,6 +24,7 @@ export function browserView(
   mode: "inspect" | "verify" | "edit" = "inspect",
   edited?: FieldEdit[],
   first?: string,
+  searchFrame?: string,
 ) {
   if (document.visibilityState !== "visible") return { kind: "hidden" } as const;
   if (!["https:", "http:"].includes(location.protocol) || !document.body) return { kind: "loading" } as const;
@@ -43,6 +45,8 @@ export function browserView(
   const pageState = () =>
     JSON.stringify([location.href, innerWidth, innerHeight, scrollX, scrollY, window.devicePixelRatio]);
   const page = pageState();
+  const inModal = (el: Element) =>
+    !modal || modal.contains(el) || modal.contains((el.getRootNode() as ShadowRoot).host);
   const selector =
     "a,button,input,label,textarea,select,summary,[role=button],[role=menuitem],[role=link],[role=option],[role=tab],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=textbox],[contenteditable],canvas,iframe";
   const heading = "h1,h2,h3,h4,h5,h6,legend,[role=heading]";
@@ -172,10 +176,35 @@ export function browserView(
     }
     return el;
   };
+  const searchLabel = (el: Element) => (el.matches(`${heading},${selector}`) ? label(el) : rendered(el));
   if (input) {
     const last = doc.view;
     const stale = { kind: "stale" } as const;
     if (!last || last.id !== id || last.page !== page || last.focus !== focus) return stale;
+    if (input.type === "find" && searchFrame) {
+      const needle = clean(input.text).toLowerCase();
+      const names = `${heading},${selector}`;
+      const seen = new Set<Element>();
+      let target: Element | undefined;
+      for (const root of roots) {
+        const nodes = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+        for (let node = nodes.nextNode(); node && seen.size < 101; node = nodes.nextNode()) {
+          const el = node instanceof Element ? node : node.parentElement;
+          if (!el || seen.has(el)) continue;
+          if (node instanceof Element) {
+            if (!el.matches(names) || (el instanceof HTMLLabelElement && el.control && visible(el.control))) continue;
+          } else if (!clean(node.nodeValue).toLowerCase().includes(needle) || el.closest(names) || !publicText(node))
+            continue;
+          if (!inModal(el) || el.closest("[contenteditable]") || !visible(el)) continue;
+          if (node instanceof Element && !searchLabel(el).toLowerCase().includes(needle)) continue;
+          seen.add(el);
+          if (seen.size === input.occurrence) target = el;
+        }
+      }
+      doc.search = { frame: searchFrame, matches: seen.size, occurrence: input.occurrence, needle, target };
+      target?.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" });
+      return { kind: "searched" } as const;
+    }
     if (edited?.some((edit) => !kept(edit, last.targets))) return stale;
     const valid = (target?: Target) =>
       target?.element.isConnected &&
@@ -277,8 +306,6 @@ export function browserView(
     rect.left < innerWidth &&
     rect.right > 0 &&
     rect.bottom > 0;
-  const inModal = (el: Element) =>
-    !modal || modal.contains(el) || modal.contains((el.getRootNode() as ShadowRoot).host);
   for (const root of roots) {
     for (const el of root.querySelectorAll(
       `${selector},${heading},${progress},output,[role=status],[role=alert],[aria-live]`,
@@ -390,8 +417,24 @@ export function browserView(
     controls.map((control) => control.name),
   );
   const retainedRefs = edited?.filter((edit) => kept(edit, targets)).map(({ ref }) => ref);
+  if (doc.search?.frame !== id) doc.search = undefined;
+  const search = doc.search;
+  const shown = (el: Element, needle: string) => {
+    if (!el.isConnected || !inModal(el) || !visible(el) || !searchLabel(el).toLowerCase().includes(needle))
+      return false;
+    const rect = el.getBoundingClientRect();
+    const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2;
+    const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
+    return inView(rect) && el.contains(hit(x, y));
+  };
   return {
     kind: "view",
+    find: search && {
+      matches: Math.min(100, search.matches),
+      more: search.matches > 100 || undefined,
+      occurrence: search.target ? search.occurrence : undefined,
+      visible: search.target && shown(search.target, search.needle),
+    },
     matched: waitText ? matched : undefined,
     text: text || undefined,
     busy: busy || messages.some((message) => loading.test(message)) || undefined,

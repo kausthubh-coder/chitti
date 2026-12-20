@@ -120,6 +120,44 @@ try {
   }
   console.log("ok: capture failure returns controls and movement during capture discards the old screenshot");
 
+  const locate = (frame: string, text: string, occurrence = 1) =>
+    call({ action: { type: "find", text, occurrence }, frame, screenshot: false });
+  const tall = await show(`<h1>Trip planner</h1><p hidden>Connection times</p>
+    <textarea>Connection times in a private draft</textarea><input value="draft only">
+    <div style="height:2400px"></div><h2>Connection <i>times</i></h2><p>East terminal</p>
+    <div style="height:2400px"></div><h2>Connection times</h2><p>West terminal</p>
+    <button onclick="document.title='sent'">Submit details</button><div style="height:800px"></div>`);
+  assert.doesNotMatch(JSON.stringify(tall), /West terminal|private draft|draft only/);
+  const located = await locate(tall.frame, "Connection times", 2);
+  assert.deepEqual(located.find, { matches: 2, occurrence: 2, visible: true });
+  assert.match(located.text, /West terminal/);
+  assert.doesNotMatch(located.text, /East terminal/);
+  assert.ok(located.scrollY > 3000);
+  await assert.rejects(locate(tall.frame, "Trip planner"), /look again/);
+  const absent = await locate(located.frame, "draft only");
+  assert.equal(absent.find.matches, 0);
+  assert.equal(absent.scrollY, located.scrollY);
+  const protectedControl = await locate(absent.frame, "submit DETAILS");
+  assert.equal(protectedControl.find.visible, true);
+  assert.equal(await page.title(), "");
+  await assert.rejects(click(protectedControl.frame, control(protectedControl, "Submit details").ref), /approval/);
+  assert.equal(await page.title(), "");
+  const clipped = await show(`<div id="panel" style="height:200px;overflow:auto">
+    <div style="height:2000px"></div><div id="widget"></div></div>
+    <script>widget.attachShadow({mode:"open"}).innerHTML='<button aria-label="Next journey">→</button>'</script>`);
+  const nested = await locate(clipped.frame, "Next journey");
+  assert.equal(nested.find.visible, true);
+  assert.ok(control(nested, "Next journey"));
+  assert.ok((await page.locator("#panel").evaluate((el) => el.scrollTop)) > 1000);
+  const privatePage = await show("<p>Itinerary status</p>");
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML("beforeend", '<input type="password">');
+  });
+  await assert.rejects(locate(privatePage.frame, "Itinerary"), /sign_in/);
+  console.log(
+    "ok: find scrolls to rendered text or named controls without clicking, exposing drafts or using a stale frame",
+  );
+
   const dynamic = "<button onclick=\"document.title='clicked'\">Details</button>";
   const prior = await show(dynamic);
   const old = control(prior, "Details").ref;
