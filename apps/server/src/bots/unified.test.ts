@@ -517,6 +517,25 @@ test("a follow-up question stays read-only and an unrelated text request leaves 
   expect(f.operations()).not.toContain("send ");
 });
 
+test("LinkedIn project covers are browser work, not a coding request, with or without T3 access", async () => {
+  const f = fixture();
+  const routed: string[] = [];
+  spyOn(f.claude, "run").mockImplementation(async (req) => {
+    routed.push(req.projectOnly ? "project" : "ordinary");
+    return { status: "completed", session: "chat", error: null };
+  });
+  const linkedIn =
+    "The update is live. Please resume the unfinished LinkedIn work yourself, including the remaining skills, banner, project covers and planned media posts.";
+  f.chat(linkedIn);
+  await f.idle();
+  f.enable();
+  f.chat(linkedIn);
+  await f.idle();
+  f.chat("Fix Atlas search");
+  await f.idle();
+  expect(routed).toEqual(["ordinary", "ordinary", "project"]);
+});
+
 test("a spoken project correction reaches the active manager once and blocks the old target", async () => {
   const f = fixture();
   f.enable();
