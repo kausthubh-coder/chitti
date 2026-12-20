@@ -684,7 +684,7 @@ export function decide(
       });
       const outcome = command.outcome ? { outcome: command.outcome } : {};
       const resume: EventBody[] = [];
-      if (command.outcome && command.botId) {
+      if (!command.cancel && command.botId) {
         const s = bot(command.botId);
         const corrections = (s.queue ?? []).filter(
           (entry) =>
@@ -697,8 +697,9 @@ export function decide(
             s.items.some((item) => item.kind === "user" && item.id === entry.itemId),
         );
         const queue = (s.queue ?? []).filter((entry) => !corrections.includes(entry));
-        const note =
-          command.outcome === "finished"
+        const note = !command.outcome
+          ? `Kausthubh took over the screen for ${Math.round(command.heldMs / 1000)} seconds and gave it back. Inspect the current tab before continuing. No outcome was reported.`
+          : command.outcome === "finished"
             ? "Kausthubh says he finished the browser step. Do not repeat it. Inspect the current tab and verify the result before continuing."
             : "Kausthubh could not finish the browser step. Inspect the current tab. Try a different permitted route or explain the remaining blocker. Do not repeat the same handoff.";
         const text = `${note} Giving back control does not authorize a payment, send or submission. Follow the latest correction.`;
@@ -725,7 +726,7 @@ export function decide(
               }),
             ],
           });
-        } else if (takeOver.origin || cards.length || s.cutOff?.length) {
+        } else if (takeOver.origin || s.cutOff?.length || (cards.length && (command.outcome || takeOver.focusCardId))) {
           queue.unshift({
             text,
             itemId: null,
@@ -766,7 +767,7 @@ export function decide(
               : { status: "withdrawn", why: "take-over-closed", by: "you", via: "web" },
           commandId,
           now,
-        ),
+        ).filter((event) => !resume.length || event.type !== "queue.changed"),
         ...resume,
       ];
     }

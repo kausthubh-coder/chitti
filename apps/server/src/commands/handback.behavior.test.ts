@@ -211,6 +211,23 @@ test("LatestCorrection: the first manager request after Give back includes the f
   expect(heard[0]).toContain("Do not repeat");
 });
 
+test("plain Give back keeps both corrections together and never reports success", async () => {
+  const { block, take, send, chat, resumed } = fixture();
+  block("quiz");
+  const takeoverSeq = take("quiz");
+  chat("Continue the practice quiz");
+  chat("Wait, only show me the due date");
+  send({ type: "screen.give", botId, takeoverSeq, heldMs: 2300, cancel: false });
+  const heard = await resumed();
+  expect(heard).toHaveLength(1);
+  const input = heard[0]!;
+  expect(input).toContain("gave it back");
+  expect(input).not.toContain("finished the browser step");
+  expect(input).toContain("Continue the practice quiz");
+  expect(input).toContain("Wait, only show me the due date");
+  expect(input.indexOf("Continue the practice quiz")).toBeLessThan(input.indexOf("Wait, only"));
+});
+
 test("LatestCorrection: a typed answer during Take over reaches the manager together with the outcome", async () => {
   const { log, block, take, chat, send, resumed } = fixture();
   postCard(
