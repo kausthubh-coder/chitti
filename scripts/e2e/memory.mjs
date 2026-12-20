@@ -76,7 +76,7 @@ try {
         `ok ${prefix}: instructions saved and read back from AGENTS.md; Save hidden once saved, About not in edit, skills picker closed`,
       );
 
-      await page.goto(`${base}/today`);
+      await page.goto(`${base}/`);
       if (width === 390) await page.getByRole("button", { name: "Bots", exact: true }).click();
       await page.getByRole("button", { name: "New bot", exact: true }).click();
       assert.equal(await page.getByRole("combobox", { name: "Template", exact: true }).count(), 0);

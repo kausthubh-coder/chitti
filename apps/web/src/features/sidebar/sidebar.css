@@ -48,3 +48,46 @@
   color: var(--ink2);
   margin-top: 8px;
 }
+
+.cx .pins {
+  display: flex;
+  justify-content: space-around;
+  gap: 4px;
+  padding: 6px 4px 12px;
+}
+.cx .pin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  padding: 8px 4px;
+  border-radius: 16px;
+  font: var(--t-meta);
+  color: var(--ink2);
+}
+.cx .pin span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .pin:hover {
+  background: var(--hover);
+}
+.cx .pin[aria-current="true"] {
+  background: var(--select);
+  color: var(--ink);
+}
+.cx .pin:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.cx .bot .ln.need {
+  color: var(--ink);
+}
+.cx .bot .ln.need b {
+  color: var(--need);
+  font-weight: 600;
+}

@@ -53,7 +53,7 @@ for (const engine of [chromium, firefox]) {
     await row(first).locator(".sidepin").waitFor();
     assert.deepEqual(await pinOrder(), [second, first]);
     const peer = await ctx.newPage();
-    await peer.goto(`${base}/today`);
+    await peer.goto(`${base}/settings`);
     await peer.locator(".side .sidepin").nth(1).waitFor();
     await row(first).focus();
     await page.keyboard.press("Alt+ArrowUp");

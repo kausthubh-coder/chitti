@@ -267,3 +267,15 @@ html .cx .mrow.last > .mline > .msg[data-bubli-state="bubble"]::after {
 html[data-theme="dark"] .cx .mline > .msg.me[data-bubli-state="bubble"] {
   color: var(--bg);
 }
+
+.cx .count {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 11px;
+  background: var(--need);
+  color: oklch(100% 0 0);
+  font: 700 12px / 22px var(--font);
+  text-align: center;
+  flex: none;
+}

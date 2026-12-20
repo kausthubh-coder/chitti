@@ -9,7 +9,6 @@ export default function TabsLayout() {
       tabBar={(props) => <Dock {...props} />}
     >
       <Tabs.Screen name="index" />
-      <Tabs.Screen name="bots" />
       <Tabs.Screen name="connections" />
       <Tabs.Screen name="memory" />
       <Tabs.Screen name="settings" />
