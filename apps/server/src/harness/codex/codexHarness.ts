@@ -27,6 +27,19 @@ type ActiveTurn = {
   done: (status: TurnResult["status"], error: string | null) => void;
 };
 
+type CodexTurn = {
+  id: string;
+  status: string;
+  error?: Parameters<typeof codexTurnFailure>[0];
+  items?: { type: string }[];
+};
+
+function finishTurn(turn: ActiveTurn, result: CodexTurn) {
+  if (result.items?.some((item) => item.type !== "userMessage")) turn.worked = true;
+  if (result.status === "completed" || result.status === "interrupted") turn.done(result.status, null);
+  else turn.done("failed", codexTurnFailure(result.error));
+}
+
 type CallListener = {
   on: (event: VoiceEvent) => void;
   handoffs: LiveHandoffs;
@@ -261,7 +274,7 @@ export class CodexHarness implements Harness {
     };
     request.signal.addEventListener("abort", abort, { once: true });
     try {
-      const started = await this.rpc.request<{ turn: { id: string } }>("turn/start", {
+      const started = await this.rpc.request<{ turn: CodexTurn }>("turn/start", {
         threadId: session,
         ...(request.model?.endsWith("-astra")
           ? { sandboxPolicy: { type: request.projectOnly ? "readOnly" : "dangerFullAccess" } }
@@ -272,8 +285,12 @@ export class CodexHarness implements Harness {
       const turn = this.active.get(session);
       if (!started?.turn?.id) throw new Error(CODEX_ERRORS.uncertain);
       if (turn) turn.turnId ??= started.turn.id;
-      if (request.answerId) accept();
-      if (request.signal.aborted) abort();
+      if (["failed", "completed", "interrupted"].includes(started.turn.status)) {
+        if (turn) finishTurn(turn, started.turn);
+      } else {
+        if (request.answerId) accept();
+        if (request.signal.aborted) abort();
+      }
     } catch (error) {
       const rejected = error instanceof CodexRejection && error.reason !== "rejected";
       this.active.get(session)?.done("failed", rejected ? error.message : CODEX_ERRORS.uncertain);
@@ -596,10 +613,7 @@ export class CodexHarness implements Harness {
         return;
       }
       case "turn/completed": {
-        const done = params.turn as { status: string; error?: { message?: string } | null };
-        const status =
-          done.status === "completed" ? "completed" : done.status === "interrupted" ? "interrupted" : "failed";
-        turn.done(status, status === "failed" ? codexTurnFailure(done.error) : null);
+        finishTurn(turn, params.turn as CodexTurn);
         return;
       }
       case "error": {

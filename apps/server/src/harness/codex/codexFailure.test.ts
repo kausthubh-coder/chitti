@@ -227,3 +227,28 @@ test("a Codex limit without any usage windows still reaches the runner", async (
     { type: "limits", limits: { harness: "codex", windows: [], blocked: true } },
   ]);
 });
+
+test("Codex sees work recorded only in the terminal turn before an outage", async () => {
+  const app = fixture(`
+    if (method === "turn/start") {
+      start();
+      notify("turn/completed", {turn: {id:"turn", status:"failed", error: {message:"503 service unavailable"},
+        items: [{type:"userMessage"}, {type:"mcpToolCall", server:"chitti", tool:"work"}]}});
+      continue;
+    }
+  `);
+  expect((await app.run()).error).toContain("service unavailable");
+  expect(app.events.filter((event) => event.type === "accepted")).toHaveLength(1);
+});
+
+test("a terminal Codex rejection in the start reply settles without a second notification", async () => {
+  const app = fixture(`
+    if (method === "turn/start") {
+      respond({turn:{id:"turn", status:"failed", error:{codexErrorInfo:"unauthorized"}, items:[]}});
+      continue;
+    }
+  `);
+  const result = await app.run({ answerId: "card:answer" });
+  expect(result.error).toContain("sign-in");
+  expect(app.events.filter((event) => event.type === "accepted")).toHaveLength(0);
+}, 2000);
