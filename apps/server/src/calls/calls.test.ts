@@ -1001,7 +1001,7 @@ test("a spoken follow-up carries the current call's recent context without priva
   expect(brief!.split("\n").at(-1)).toBe("Yes, check that one.");
 });
 
-test("worker start reaches a live call when the caller pauses and manager text saves once with the result", async () => {
+test("worker start reaches a live call when the caller pauses and only the result is saved and spoken", async () => {
   const { port, voice, harnesses, chitti } = boot();
   const c = await withBot(port);
   await post(port, "/api/calls", { botId: "school", sdp: OFFER });
@@ -1033,13 +1033,13 @@ test("worker start reaches a live call when the caller pauses and manager text s
   }
   await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot") && !s.bots.school!.turn);
   expect(voice!.notes).toHaveLength(2);
-  expect(voice!.notes[1]).toEndWith('["Checking the build. The build passed."]');
+  expect(voice!.notes[1]).toEndWith('["The build passed."]');
   expect(
     c
       .state()
       .bots.school!.items.filter((i) => i.kind === "bot")
       .map((i) => i.text),
-  ).toEqual(["Checking the build.\n\nThe build passed."]);
+  ).toEqual(["The build passed."]);
 });
 
 test("a private manager update split across blocks stays in chat", async () => {
@@ -1083,7 +1083,7 @@ for (const phrase of ["Lavender owls sail at dawn.", "The build is running.", "W
   }
 }
 
-test("worker start after a plan reaches voice once and only the duplicate block is omitted on save", async () => {
+test("worker start after a plan reaches voice once and only the final result is saved and spoken", async () => {
   const { port, voice, harnesses, chitti } = boot();
   const c = await withBot(port);
   await post(port, "/api/calls", { botId: "school", sdp: OFFER });
@@ -1112,15 +1112,13 @@ test("worker start after a plan reaches voice once and only the duplicate block 
   }
   await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot") && !s.bots.school!.turn);
   expect(voice!.notes).toHaveLength(2);
-  expect(voice!.notes[1]).toEndWith(
-    '["I will check the logs. Then I will build. The tests are running. The tests passed."]',
-  );
+  expect(voice!.notes[1]).toEndWith('["The tests passed."]');
   expect(
     c
       .state()
       .bots.school!.items.filter((i) => i.kind === "bot")
       .map((i) => i.text),
-  ).toEqual([`${plan}\n\nWork has started.\n\nThe tests are running.\n\nThe tests passed.`]);
+  ).toEqual(["The tests passed."]);
 });
 
 for (const routineWorker of [false, true]) {
