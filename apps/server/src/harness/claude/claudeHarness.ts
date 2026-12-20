@@ -156,7 +156,8 @@ export class ClaudeHarness implements Harness {
     const profiles = owner ? [owner, ...this.profiles.filter((profile) => profile !== owner)] : this.profiles;
     for (const profile of profiles) {
       if (request.signal.aborted) return { session: session ?? "", status: "interrupted", error: null };
-      if (!profile.available(Date.now())) continue;
+      const now = Date.now();
+      if (profile.readyAt(now) > now) continue;
       let attempt = request;
       if (session && profile !== owner) {
         if (!request.profileHandoff) continue;
@@ -170,7 +171,8 @@ export class ClaudeHarness implements Harness {
       emit({ type: "limits", limits });
       return { session: "", status: "failed", error: "Claude usage limit" };
     }
-    if (!profiles.some((profile) => profile.available(Date.now())))
+    const now = Date.now();
+    if (profiles.every((profile) => profile.readyAt(now) > now))
       return { session: session ?? "", status: "failed", error: CLAUDE_ERRORS.outage };
     return {
       session: "",
@@ -326,8 +328,15 @@ export class ClaudeHarness implements Harness {
             step: { kind: "think", title: "Tidied its notes to free up memory" },
           });
         } else if (m.type === "result") {
+          failure = resultFailure(m, hint);
+          const resumedRejection =
+            request.session &&
+            m.num_turns === 1 &&
+            m.usage?.input_tokens === 0 &&
+            m.usage?.output_tokens === 0 &&
+            (failure === "login" || failure === "model" || failure === "quota");
           if (
-            m.total_cost_usd > 0 ||
+            (m.total_cost_usd > 0 && !resumedRejection) ||
             m.num_turns > 1 ||
             m.permission_denials?.length > 0 ||
             m.usage?.output_tokens > 0 ||
@@ -339,7 +348,6 @@ export class ClaudeHarness implements Harness {
           const models = m.modelUsage ?? {};
           this.contextWindow = (models[CLAUDE_MODEL] ?? Object.values(models)[0])?.contextWindow || this.contextWindow;
           if (usage.lastUsed) emit({ type: "context", usedTokens: usage.lastUsed, windowTokens: this.contextWindow });
-          failure = resultFailure(m, hint);
           if (m.terminal_reason === "aborted_tools" || m.terminal_reason === "aborted_streaming")
             status = "interrupted";
           else status = failure ? "failed" : "completed";
@@ -368,14 +376,18 @@ export class ClaudeHarness implements Harness {
     const canRetry = !started && !inbox.steered && !uncertain;
     if (!canRetry && !request.answerId) emit({ type: "accepted" });
     if (uncertain) turn.error = UNCONFIRMED_TURN;
-    if (failure === "login" || failure === "model") profile.pause();
-    else if (failure === "quota") {
-      if (limitEndsAt(profile.limits, Date.now()) === null) {
+    const now = Date.now();
+    if (failure === "login" || failure === "model") {
+      profile.pause();
+      const limits = claudeLimits(this.profiles);
+      if (limits) emit({ type: "limits", limits });
+    } else if (failure === "quota") {
+      if (limitEndsAt(profile.limits, now) === null) {
         profile.record(true, null);
         emit({ type: "limits", limits: claudeLimits(this.profiles)! });
       }
     } else return { turn };
-    if (this.profiles.some((p) => p.available(Date.now()))) {
+    if (this.profiles.some((p) => p.readyAt(now) <= now)) {
       if (canRetry) return { turn, retry: true };
       turn.error = "Claude stopped during this task. Check what already happened before continuing.";
     }
@@ -452,6 +464,7 @@ export class ClaudeHarness implements Harness {
 
 export async function askClaude(prompt: string, cwd: string): Promise<string> {
   let text = "";
+  let hint: SDKAssistantMessageError | undefined;
   try {
     for await (const m of query({
       prompt,
@@ -472,7 +485,8 @@ export async function askClaude(prompt: string, cwd: string): Promise<string> {
         stderr: () => {},
       },
     }) as AsyncIterable<SDKMessage>) {
-      if (m.type === "result" && m.subtype === "success" && !resultFailure(m)) text = m.result ?? "";
+      if (m.type === "assistant") hint = m.error;
+      if (m.type === "result" && m.subtype === "success" && !resultFailure(m, hint)) text = m.result ?? "";
     }
   } catch {
     throw new Error(CLAUDE_ERRORS.failed);

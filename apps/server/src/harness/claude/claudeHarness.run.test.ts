@@ -575,3 +575,53 @@ test.serial("a broken SDK connection after dispatch cannot confirm a card or tri
   expect(events.filter((e) => e.type === "accepted")).toHaveLength(0);
   expect(app.options).toHaveLength(1);
 });
+
+test.serial("an expired primary cannot hide an earlier quota reset on the backup profile", async () => {
+  const app = profileRunner();
+  const now = Math.floor(Date.now() / 1000);
+  setSystemTime(now * 1000);
+  app.responses.push(expiredLogin, quota(now + 60));
+  await app.send("Check the backup");
+  expect(app.runner.limits().claude).toMatchObject({ blocked: true, resetsAt: (now + 60) * 1000 });
+  setSystemTime((now + 61) * 1000);
+  await app.send("Check it again");
+  expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual([...app.dirs, app.dirs[1]]);
+  expect(app.requests).toHaveLength(1);
+});
+
+test.serial(
+  "a resumed login rejection with zero turn usage ignores cost carried over from the saved transcript",
+  async () => {
+    const app = profileRunner();
+    await app.send("Check the backup");
+    app.responses.push([
+      expiredLogin[0],
+      {
+        type: "result",
+        subtype: "success",
+        is_error: true,
+        api_error_status: 401,
+        terminal_reason: "api_error",
+        total_cost_usd: 0.3,
+        num_turns: 1,
+        usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+      },
+    ]);
+    await app.send("Check the schedule");
+    expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual([app.dirs[0], ...app.dirs]);
+    expect(app.requests).toHaveLength(0);
+  },
+);
+
+test.serial("a dropped SDK stream mentioning a service error cannot replay the request", async () => {
+  const app = profileRunner();
+  let attempts = 0;
+  profileScript = () => {
+    attempts++;
+    throw new Error("Stream disconnected during a 503 service unavailable response. private fixture");
+  };
+  await app.send("Check the backup");
+  expect(attempts).toBe(1);
+  expect(app.requests).toHaveLength(0);
+  expect(app.bot().items.at(-1)?.kind).toBe("error");
+});
