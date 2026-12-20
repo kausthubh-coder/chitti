@@ -1,18 +1,26 @@
 import { createHash } from "node:crypto";
-import { knownLimitReset, limitEndsAt } from "../../bots/crew.logic.ts";
+import { BLOCKED_RETRY_MS, knownLimitReset, limitEndsAt } from "../../bots/crew.logic.ts";
 import type { Limits, LimitWindow } from "../harness.ts";
 
 export class ClaudeProfile {
   readonly prefix: string;
   private readonly windows = new Map<string, LimitWindow>();
   limits: Limits | null = null;
+  private unavailableUntil = 0;
+
+  pause() {
+    this.unavailableUntil = Date.now() + BLOCKED_RETRY_MS;
+  }
+
+  available(now: number) {
+    return this.unavailableUntil <= now && limitEndsAt(this.limits, now) === null;
+  }
 
   constructor(readonly directory?: string) {
     this.prefix = directory ? `claude:${createHash("sha256").update(directory).digest("hex").slice(0, 24)}:` : "";
   }
 
   environment() {
-    if (!this.directory) return process.env;
     const { HOME, PATH, USER, LOGNAME, SHELL, LANG, TMPDIR, LC_ALL, TERM } = process.env;
     return { HOME, PATH, USER, LOGNAME, SHELL, LANG, TMPDIR, LC_ALL, TERM, CLAUDE_CONFIG_DIR: this.directory };
   }
@@ -43,12 +51,14 @@ export class ClaudeProfile {
 export function claudeLimits(profiles: ClaudeProfile[]): Limits | null {
   const now = Date.now();
   if (profiles.length === 1) return profiles[0]!.limits;
-  const available = profiles.find((p) => limitEndsAt(p.limits, now) === null);
+  const available = profiles.find((p) => p.available(now));
   if (available) {
     if (available.limits && !available.limits.blocked) return available.limits;
     if (profiles.every((p) => !p.limits)) return null;
     return { harness: "claude", windows: [], blocked: false, at: now };
   }
+  if (profiles.some((p) => limitEndsAt(p.limits, now) === null))
+    return { harness: "claude", windows: [], blocked: false, at: now };
   const resetsAt = Math.min(...profiles.map((p) => limitEndsAt(p.limits, now)!));
   return { harness: "claude", windows: [], blocked: true, at: now, resetsAt };
 }

@@ -1,13 +1,19 @@
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
-import { query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { LIMIT_ERROR, limitEndsAt } from "../../bots/crew.logic.ts";
+import {
+  query,
+  type SDKAssistantMessageError,
+  type SDKMessage,
+  type SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
+import { limitEndsAt, UNCONFIRMED_TURN } from "../../bots/crew.logic.ts";
 import { browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
 import { COMPUTER_USE_SERVER } from "../codex/codexHome.logic.ts";
 import type { Harness, HarnessEvent, Limits, TurnRequest, TurnResult } from "../harness.ts";
 import { answerInput } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, claudeToolStep } from "../steps.logic.ts";
+import { CLAUDE_ERRORS, type ClaudeFailure, claudeFailure, resultFailure } from "./claudeFailure.logic.ts";
 import { parentInstructionFiles } from "./claudeIsolation.logic.ts";
 import { ClaudeProfile, claudeLimits } from "./claudeProfiles.ts";
 
@@ -86,6 +92,7 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
   private wake: (() => void) | null = null;
   private closed = false;
   steered = false;
+  dispatched = false;
 
   push(content: UserContent, priority?: "now") {
     if (this.closed) return false;
@@ -109,6 +116,7 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
     while (true) {
       const next = this.queue.shift();
       if (next) {
+        this.dispatched = true;
         yield next;
         continue;
       }
@@ -148,7 +156,7 @@ export class ClaudeHarness implements Harness {
     const profiles = owner ? [owner, ...this.profiles.filter((profile) => profile !== owner)] : this.profiles;
     for (const profile of profiles) {
       if (request.signal.aborted) return { session: session ?? "", status: "interrupted", error: null };
-      if (limitEndsAt(profile.limits, Date.now()) !== null) continue;
+      if (!profile.available(Date.now())) continue;
       let attempt = request;
       if (session && profile !== owner) {
         if (!request.profileHandoff) continue;
@@ -162,6 +170,8 @@ export class ClaudeHarness implements Harness {
       emit({ type: "limits", limits });
       return { session: "", status: "failed", error: "Claude usage limit" };
     }
+    if (!profiles.some((profile) => profile.available(Date.now())))
+      return { session: session ?? "", status: "failed", error: CLAUDE_ERRORS.outage };
     return {
       session: "",
       status: "failed",
@@ -189,9 +199,11 @@ export class ClaudeHarness implements Harness {
       started = true;
       if (request.answerId) emit({ type: "accepted" });
     };
-    let rejected = false;
+    let hint: SDKAssistantMessageError | undefined;
+    let startupFailure: ClaudeFailure | null = null;
+    let failure: ClaudeFailure | null = null;
     let status: TurnResult["status"] = "failed";
-    let error: string | null = null;
+
     const computer = request.computer && !request.projectOnly && this.cuaRepl ? computerServer(this.cuaRepl) : null;
     const pinned =
       request.browser && !request.projectOnly && this.cuaRepl
@@ -249,8 +261,13 @@ export class ClaudeHarness implements Harness {
             CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: "1",
             ENABLE_CLAUDEAI_MCP_SERVERS: "false",
             MCP_TIMEOUT: "120000",
+            CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
           },
-          stderr: (line: string) => this.log(line.trim()),
+          stderr: (line) => {
+            if (started) return;
+            const problem = claudeFailure(line);
+            if (problem === "login" || problem === "session") startupFailure = problem;
+          },
         },
       });
 
@@ -261,8 +278,16 @@ export class ClaudeHarness implements Harness {
           if (!request.session || session !== request.session) emit({ type: "session", session });
           if (!this.inboxes.has(session)) this.inboxes.set(session, inbox);
         }
-        if (m.type === "assistant" && m.error === "rate_limit") rejected = true;
-        if (m.type === "stream_event" || (m.type === "assistant" && !m.error) || m.type === "tool_progress")
+        if (m.type === "assistant") {
+          hint = m.error;
+          if (!m.error || m.message.content.some((block) => block.type === "tool_use")) markStarted();
+        }
+        if (
+          m.type === "stream_event" ||
+          m.type === "tool_progress" ||
+          m.type === "tool_use_summary" ||
+          (m.type === "system" && m.subtype === "task_started")
+        )
           markStarted();
         if (m.type === "stream_event") this.onStream(m as never, blocks, usage, emit);
         else if (m.type === "assistant") this.onAssistant(m as never, emit, browsing);
@@ -275,7 +300,7 @@ export class ClaudeHarness implements Harness {
         } else if (m.type === "rate_limit_event") {
           const info = m.rate_limit_info;
           const blocked = info.status === "rejected";
-          rejected ||= blocked;
+          if (blocked) hint = "rate_limit";
           const resetsAt = info.resetsAt ? info.resetsAt * 1000 : null;
           const id = info.rateLimitType;
           profile.record(
@@ -294,41 +319,40 @@ export class ClaudeHarness implements Harness {
         } else if (m.type === "system" && m.subtype === "compact_boundary") {
           const meta = (m as { compact_metadata?: { trigger?: string; pre_tokens?: number; post_tokens?: number } })
             .compact_metadata;
-          this.log(
-            `compacted ${session} (${meta?.trigger}): ${meta?.pre_tokens} -> ${meta?.post_tokens ?? "?"} tokens`,
-          );
+          this.log(`Claude compacted the session from ${meta?.pre_tokens} to ${meta?.post_tokens ?? "?"} tokens`);
           emit({
             type: "step",
             itemId: `compact:${m.uuid}`,
             step: { kind: "think", title: "Tidied its notes to free up memory" },
           });
         } else if (m.type === "result") {
-          const result = m as {
-            subtype: string;
-            is_error?: boolean;
-            result?: string;
-            errors?: string[];
-            modelUsage?: Record<string, { contextWindow?: number }>;
-          };
           if (
             m.total_cost_usd > 0 ||
+            m.num_turns > 1 ||
+            m.permission_denials?.length > 0 ||
             m.usage?.output_tokens > 0 ||
             m.usage?.input_tokens > 0 ||
             (m.usage?.cache_creation_input_tokens ?? 0) > 0 ||
             (m.usage?.cache_read_input_tokens ?? 0) > 0
           )
             markStarted();
-          const models = result.modelUsage ?? {};
+          const models = m.modelUsage ?? {};
           this.contextWindow = (models[CLAUDE_MODEL] ?? Object.values(models)[0])?.contextWindow || this.contextWindow;
           if (usage.lastUsed) emit({ type: "context", usedTokens: usage.lastUsed, windowTokens: this.contextWindow });
-          status = result.subtype === "success" && !result.is_error ? "completed" : "failed";
-          if (status === "failed") error = result.errors?.join("; ") || result.result || result.subtype;
+          failure = resultFailure(m, hint);
+          if (m.terminal_reason === "aborted_tools" || m.terminal_reason === "aborted_streaming")
+            status = "interrupted";
+          else status = failure ? "failed" : "completed";
+          if (status === "completed") markStarted();
           inbox.close();
         }
       }
     } catch (caught) {
       if (abortController.signal.aborted) status = "interrupted";
-      else error = caught instanceof Error ? caught.message : String(caught);
+      else if (status === "failed" && !failure) {
+        failure = claudeFailure(caught instanceof Error ? caught.message : String(caught), null, hint);
+        if (failure === "failed" && startupFailure) failure = startupFailure;
+      }
     } finally {
       inbox.close();
       this.inboxes.delete(session);
@@ -336,17 +360,23 @@ export class ClaudeHarness implements Harness {
       request.signal.removeEventListener("abort", abort);
     }
     if (abortController.signal.aborted) status = "interrupted";
-    else if (rejected && !started) status = "failed";
-    const turn: TurnResult = { session, status, error: status === "failed" ? error : null };
+    const turn: TurnResult = { session, status, error: null };
     if (status !== "failed") return { turn };
-    if ((started || inbox.steered) && !request.answerId) emit({ type: "accepted" });
-    if (!rejected && !(error && LIMIT_ERROR.test(error))) return { turn };
-    if (limitEndsAt(profile.limits, Date.now()) === null) {
-      profile.record(true, null);
-      emit({ type: "limits", limits: claudeLimits(this.profiles)! });
-    }
-    if (!claudeLimits(this.profiles)?.blocked) {
-      if (!started && !inbox.steered) return { turn, retry: true };
+    failure ??= startupFailure ?? claudeFailure("", null, hint);
+    turn.error = CLAUDE_ERRORS[failure];
+    const uncertain = inbox.dispatched && failure === "failed";
+    const canRetry = !started && !inbox.steered && !uncertain;
+    if (!canRetry && !request.answerId) emit({ type: "accepted" });
+    if (uncertain) turn.error = UNCONFIRMED_TURN;
+    if (failure === "login" || failure === "model") profile.pause();
+    else if (failure === "quota") {
+      if (limitEndsAt(profile.limits, Date.now()) === null) {
+        profile.record(true, null);
+        emit({ type: "limits", limits: claudeLimits(this.profiles)! });
+      }
+    } else return { turn };
+    if (this.profiles.some((p) => p.available(Date.now()))) {
+      if (canRetry) return { turn, retry: true };
       turn.error = "Claude stopped during this task. Check what already happened before continuing.";
     }
     return { turn };
@@ -422,20 +452,30 @@ export class ClaudeHarness implements Harness {
 
 export async function askClaude(prompt: string, cwd: string): Promise<string> {
   let text = "";
-  for await (const m of query({
-    prompt,
-    options: {
-      model: CLAUDE_MODEL,
-      cwd,
-      tools: [],
-      settingSources: [],
-      strictMcpConfig: true,
-      persistSession: false,
-      env: { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
-    },
-  }) as AsyncIterable<SDKMessage>) {
-    const r = m as { type: string; subtype?: string; result?: string };
-    if (r.type === "result" && r.subtype === "success") text = r.result ?? "";
+  try {
+    for await (const m of query({
+      prompt,
+      options: {
+        model: CLAUDE_MODEL,
+        cwd,
+        tools: [],
+        settingSources: [],
+        settings: { claudeMdExcludes: parentInstructionFiles(cwd) },
+        skills: [],
+        strictMcpConfig: true,
+        persistSession: false,
+        env: {
+          ...new ClaudeProfile().environment(),
+          CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+          ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+        },
+        stderr: () => {},
+      },
+    }) as AsyncIterable<SDKMessage>) {
+      if (m.type === "result" && m.subtype === "success" && !resultFailure(m)) text = m.result ?? "";
+    }
+  } catch {
+    throw new Error(CLAUDE_ERRORS.failed);
   }
   return text;
 }
