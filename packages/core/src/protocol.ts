@@ -1811,7 +1811,6 @@ export const Command = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("screen.give"),
-    outcome: z.enum(["finished", "stuck"]).optional(),
     takeoverSeq: z.number().int().positive().optional(),
     epoch: z.number().int().positive().optional(),
     outcome: BrowserOutcome.optional(),

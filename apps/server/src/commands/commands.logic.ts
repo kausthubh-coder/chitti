@@ -662,6 +662,8 @@ export function decide(
       const resource = command.botId ? browserResource(command.botId) : DESKTOP;
       const held = state.leases[resource];
       if (held?.holder !== HUMAN) throw new Rejected("You don't have this screen.");
+      if (command.epoch !== undefined && held.epoch !== command.epoch)
+        throw new Rejected("That screen handoff has ended.");
       const give: EventBody[] = [{ type: "lease.changed", resource, holder: null, epoch: held.epoch }];
       const takeOver = state.takeOvers[resource];
       if (command.outcome && (!command.botId || command.cancel || !command.takeoverSeq))
