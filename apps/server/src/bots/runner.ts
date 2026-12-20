@@ -37,6 +37,7 @@ import {
   OUTAGE_ERROR,
   selectCrew,
   selectWorker,
+  UNCONFIRMED_TURN,
   type UnavailableUntil,
 } from "./crew.logic.ts";
 import { botFolder, ensureBotFolder, installedSkillInvocation } from "./folders.ts";
@@ -733,7 +734,7 @@ export function createRunner(deps: RunnerDeps) {
           if (index >= 0) {
             const pending = waiting[index]!;
             const count = pending.answerRetry?.count ?? 0;
-            if (count < MAX_ANSWER_RETRIES) {
+            if (result !== "unconfirmed" && count < MAX_ANSWER_RETRIES) {
               const at = Date.now() + (deps.answerRetryMs ?? BLOCKED_RETRY_MS);
               setQueue(botId, waiting.toSpliced(index, 1, { ...pending, answerRetry: { count: count + 1, at } }));
             } else {
@@ -974,7 +975,7 @@ export function createRunner(deps: RunnerDeps) {
     origin: RunOrigin = CHAT_ORIGIN,
     voiceCallId?: string,
     reportId?: string,
-  ): Promise<undefined | "deferred"> {
+  ): Promise<undefined | "deferred" | "unconfirmed"> {
     const s = log.state().bots[botId];
     if (!s) return;
     const nowAtStart = Date.now();
@@ -1309,6 +1310,8 @@ export function createRunner(deps: RunnerDeps) {
         reportId,
       );
     };
+    const unconfirmed = result.error === UNCONFIRMED_TURN;
+    if (unconfirmed) startedWork = true;
     const limited =
       Boolean(result.error && LIMIT_ERROR.test(result.error)) || limitEndsAt(limits[harness], Date.now()) !== null;
     if (!limited && !startedWork && !fresh && session && lostSession(result.error)) {
@@ -1339,7 +1342,7 @@ export function createRunner(deps: RunnerDeps) {
       };
     signalTurn?.putBack(false, false);
     signalTurn?.done();
-    if (pendingAnswer && !answerAccepted) return;
+    if (pendingAnswer && !answerAccepted) return unconfirmed ? "unconfirmed" : undefined;
     finishReports(botId, [reportId]);
     b.failureItemId = deps.newId();
     deps.report?.(`${botId}: ${harness} manager stopped (${result.error ?? "unknown error"})`);
@@ -1353,7 +1356,9 @@ export function createRunner(deps: RunnerDeps) {
         at: Date.now(),
         text: answerAccepted
           ? `${nameOf(log.state(), botId)} received your card answer but couldn't finish the turn. Check the chat before continuing.`
-          : `${nameOf(log.state(), botId)} couldn't finish this turn. Send your message again to retry.`,
+          : unconfirmed
+            ? "I lost contact before I could confirm what happened. Check the result before trying again."
+            : `${nameOf(log.state(), botId)} couldn't finish this turn. Send your message again to retry.`,
       },
     });
   }

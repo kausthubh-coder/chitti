@@ -17,6 +17,7 @@ import type {
 import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.logic";
 import { attachmentUpload } from "../../android/src/features/chat/upload.logic.ts";
 import { type AppOptions, createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
+import { UNCONFIRMED_TURN } from "./bots/crew.logic.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN, UNANSWERED } from "./cards/cards.ts";
 import {
   type ComposioRequest,
@@ -699,6 +700,25 @@ for (const consumed of [true, false]) {
     },
   );
 }
+
+clockTest("an unconfirmed card delivery reports uncertainty without redelivery", async () => {
+  const app = bootSubscriptionReview();
+  const itemId = await openReviewCard(app, "ask: Which backup? | A, B");
+  const attempts: string[] = [];
+  for (const harness of [app.claude, app.codex]) {
+    const run = harness.run.bind(harness);
+    harness.run = (request, emit) => {
+      if (!request.answerId) return run(request, emit);
+      attempts.push(harness.name);
+      if (harness.name === "codex") return run(request, emit);
+      return Promise.resolve({ session: request.session ?? "", status: "failed", error: UNCONFIRMED_TURN });
+    };
+  }
+  await app.send({ type: "card.answer", botId: "infra", itemId, answer: { type: "option", key: "B" } });
+  await fallbackWaitFor(() => !app.bot().turn && !app.bot().queue?.length);
+  expect(attempts).toEqual(["claude"]);
+  expect(app.bot().items.at(-1)).toMatchObject({ kind: "error", text: expect.stringContaining("confirm receipt") });
+});
 
 clockTest("an unaccepted card answer waits until a manager has capacity", async () => {
   const now = Date.now();
