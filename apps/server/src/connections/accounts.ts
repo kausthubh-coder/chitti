@@ -24,6 +24,10 @@ export type CallResult = {
 
 export class AliasAlreadyUsed extends Error {}
 
+export function callerMistake(status: number | undefined): boolean {
+  return status === 400 || status === 404 || status === 422;
+}
+
 export interface Accounts {
   connections(integration?: string): Promise<Connection[]>;
   tools(integration: string, what?: string): Promise<AccountTool[]>;

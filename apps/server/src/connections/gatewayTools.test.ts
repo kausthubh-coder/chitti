@@ -210,6 +210,21 @@ test.each([
   expect(log.state().accountHealth["gmail/school"]?.health).toBe(health);
 });
 
+test("bad arguments tell the bot what to fix and leave the account working", async () => {
+  const reason = "Invalid request data provided\n- Input should be a valid integer on parameter `max_results`";
+  const accounts = accountsFixture((request) =>
+    request.params.name === "COMPOSIO_MANAGE_CONNECTIONS"
+      ? toolkitLists(request, inventory)
+      : toolResult(request, { message: reason, status_code: 400 }, reason),
+  );
+  const { call, log } = setup(["gmail"], accounts);
+  expect(await call(`${S}/GMAIL_FETCH_EMAILS`, undefined, { max_results: "lots" })).toEqual({
+    isError: true,
+    content: [{ type: "text", text: `The tool rejected the arguments: ${reason}` }],
+  });
+  expect(log.state().accountHealth["gmail/school"]).toBeUndefined();
+});
+
 test("a Slack application error inside a successful HTTP response fails both MCP and activity", async () => {
   const accounts = accountsFixture((request) =>
     request.params.name === "COMPOSIO_MANAGE_CONNECTIONS"

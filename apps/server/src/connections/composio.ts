@@ -1,7 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { type Accounts, type AccountTool, AliasAlreadyUsed, type CallResult, type Connection } from "./accounts.ts";
+import {
+  type Accounts,
+  type AccountTool,
+  AliasAlreadyUsed,
+  type CallResult,
+  type Connection,
+  callerMistake,
+} from "./accounts.ts";
 import { CATALOG, parseToolAddress, toolkitTool } from "./catalog.logic.ts";
 
 const ToolSchema = z.object({
@@ -246,14 +253,20 @@ function aliasConflict(error: unknown): boolean {
 
 function failedCall(result: z.infer<typeof ToolCall>): CallResult {
   const error = typeof result.error === "string" ? result.error : JSON.stringify(result.error ?? "");
-  const status = Number(error.match(/(?:status(?:_code)?["']?\s*[:=]?\s*|\bHTTP\s+)([45]\d\d)/i)?.[1]) || undefined;
+  const reported = z.object({ status_code: z.number().int() }).safeParse(result.data);
+  const status =
+    (reported.success ? reported.data.status_code : undefined) ||
+    Number(error.match(/(?:status(?:_code)?["']?\s*[:=]?\s*|\bHTTP\s+)([45]\d\d)/i)?.[1]) ||
+    undefined;
   const code = /oauth_reauth_required|connection_rejected|invalid_grant|(?:token|connection).{0,25}expired/i.test(error)
     ? "oauth_reauth_required"
     : status === 429 || /rate.limit/i.test(error)
       ? "rate_limited"
       : undefined;
   return {
-    text: "Composio couldn't complete the call.",
+    text: callerMistake(status)
+      ? `The tool rejected the arguments: ${error.slice(0, 1_500)}`
+      : "Composio couldn't complete the call.",
     isError: true,
     providerError: { status, code, conflict: /already[ _]+exists/i.test(error) },
   };

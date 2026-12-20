@@ -161,3 +161,19 @@ test("starts a provider-hosted sign-in and removes by account ID", async () => {
     { toolkits: [{ name: "gmail", action: "remove", account_id: "gmail_old" }] },
   ]);
 });
+
+test("a call the provider rejects as bad input tells the bot why", async () => {
+  const reason =
+    "Invalid request data provided\n- Input should be a valid integer, unable to parse string as an integer on parameter `max_results`";
+  const fetcher = (async (url, init) => {
+    const req = await composioRequest(new Request(url, init));
+    if (req.params.name === "COMPOSIO_MANAGE_CONNECTIONS") return toolkitLists(req, inventory);
+    return toolResult(req, { message: reason, status_code: 400 }, reason);
+  }) as typeof fetch;
+  const accounts = httpComposio("https://fixture.test/mcp", "fixture-key", fetcher);
+  expect(await accounts.call("gmail/school/GMAIL_FETCH_EMAILS", { max_results: "lots" })).toEqual({
+    text: `The tool rejected the arguments: ${reason}`,
+    isError: true,
+    providerError: { status: 400, code: undefined, conflict: false },
+  });
+});

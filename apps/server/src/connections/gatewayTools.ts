@@ -12,7 +12,7 @@ import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, approvalResult, bindingOf, CHANGED, EXPIRED, runApproved } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
-import type { Accounts, CallResult, Connection } from "./accounts.ts";
+import { type Accounts, type CallResult, type Connection, callerMistake } from "./accounts.ts";
 import { appKeyFor, CATALOG, parseToolAddress, type ToolAddress } from "./catalog.logic.ts";
 import { emailAttachments, emailFromRaw, gmailSendOf, rawOfDraft } from "./email.logic.ts";
 import { accountProblem, mergeHealth } from "./health.logic.ts";
@@ -95,7 +95,7 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
     if (!access.signal.aborted) {
       if (response.providerError) {
         const { code, status } = response.providerError;
-        if (status === 400 || status === 422) return response;
+        if (callerMistake(status)) return response;
         markHealth(
           address,
           code === "oauth_reauth_required" || code === "connection_rejected" ? "signin" : "failing",
@@ -356,6 +356,7 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
         if (code === "oauth_reauth_required" || code === "connection_rejected")
           throw new Error(`${label} needs signing in again.`);
         if (code === "rate_limited" || status === 429) throw new Error(`${label} is receiving too many requests.`);
+        if (callerMistake(status)) throw new Error(result.text);
         throw new Error(`${label} couldn't complete the call.`);
       }
       const text =
