@@ -39,6 +39,7 @@ export function useBrowserStream(
     lease.current = hold;
     session.current?.hold(hold);
   }, [hold]);
+  const [readyClaim, setReadyClaim] = useState<string>();
   const [frame, setFrame] = useState<LiveFrame | null>(null);
   const [tabs, setTabs] = useState<Tabs>([]);
   const [message, setMessage] = useState("Connecting to the browser…");
@@ -54,6 +55,7 @@ export function useBrowserStream(
       const old = active.current;
       active.current = null;
       session.current = null;
+      setReadyClaim(undefined);
       setFrame(null);
       setTabs([]);
       setMessage("Connecting to the browser…");
@@ -89,9 +91,13 @@ export function useBrowserStream(
         return;
       }
       active.current = ws;
-      const stream = browserViewer((message) => {
-        if (active.current === ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
-      }, measured);
+      const stream = browserViewer(
+        (message) => {
+          if (active.current === ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
+        },
+        measured,
+        setReadyClaim,
+      );
       session.current = stream;
       if (ws.readyState === WebSocket.OPEN) stream.hold(lease.current);
       else ws.onopen = () => stream.hold(lease.current);
@@ -152,5 +158,5 @@ export function useBrowserStream(
   const input = useCallback((event: BrowserInput) => {
     if (lease.current) session.current?.input(event);
   }, []);
-  return { frame, tabs, message, input };
+  return { frame, tabs, message, input, ready: !!hold && hold.claimId === readyClaim };
 }

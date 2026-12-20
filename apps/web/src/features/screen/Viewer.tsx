@@ -1,5 +1,5 @@
 import { botName } from "@chitti/core/bots.logic";
-import type { BrowserHold } from "@chitti/core/browserViewer.logic";
+import { type BrowserHold, giveBackOptions } from "@chitti/core/browserViewer.logic";
 import { type BotState, BrowserInput, HUMAN } from "@chitti/core/protocol";
 import { FIT, fitSize, type Point, pagePoint, type Size, viewerLine, type Zoom } from "@chitti/core/screen.logic";
 import { summarize } from "@chitti/core/state.logic";
@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ClipboardPaste,
   CornerDownLeft,
+  Ellipsis,
   Hand,
   Keyboard,
   MessageCircle,
@@ -87,6 +88,8 @@ function Viewer({
   const driving =
     lease?.holder === HUMAN &&
     (view.screen === "desktop" || (!!takeover && view.control?.takeoverSeq === takeover.seq));
+  const [readyClaim, setReadyClaim] = useState<string>();
+  const pending = driving && view.screen === "tab" && readyClaim !== view.control?.claimId;
   const since = driving ? state.takeOvers[resource]?.since : undefined;
   const held = useClock(since);
   const full = view.full || standalone;
@@ -120,7 +123,13 @@ function Viewer({
 
   const line = viewerLine(s, driving);
   const what = view.screen === "tab" ? `${name}'s browser` : "The Mac";
-  const title = driving ? (view.screen === "tab" ? `You have ${name}'s browser` : "You have the Mac") : what;
+  const title = pending
+    ? "Connecting to the browser…"
+    : driving
+      ? view.screen === "tab"
+        ? `You have ${name}'s browser`
+        : "You have the Mac"
+      : what;
 
   const hint = phone
     ? "Pinch to zoom · Take over to tap and type"
@@ -128,7 +137,7 @@ function Viewer({
 
   return (
     <div
-      className={`viewer${full ? "" : " pip"}${driving ? " driving" : ""}${phone ? " onphone" : ""}`}
+      className={`viewer${full ? "" : " pip"}${pending ? " connecting" : driving ? " driving" : ""}${phone ? " onphone" : ""}`}
       data-theme="dark"
       style={{ "--ratio": ratio } as React.CSSProperties}
       role="dialog"
@@ -139,7 +148,8 @@ function Viewer({
         <BrowserStage
           view={view}
           s={s}
-          driving={driving}
+          driving={driving && !pending}
+          onReady={setReadyClaim}
           full={full}
           phone={phone}
           hold={driving ? view.control : undefined}
@@ -345,10 +355,35 @@ function Chrome({
                 </Bubble>
               ) : null}
             </div>
-            <Bubble type="button" className="btn pri vmain press" onClick={() => giveBack()}>
+            <Bubble
+              type="button"
+              className="btn pri vmain press"
+              aria-label={`Give back to ${name}`}
+              onClick={() => giveBack(false, view)}
+            >
               <Undo2 className="i s" />
-              Give back to {name}
+              {phone && address ? "Give back" : `Give back to ${name}`}
             </Bubble>
+            {address ? (
+              <div className="vkeys vreturn">
+                <Bubble
+                  type="button"
+                  className="btn press"
+                  aria-label="More ways to return control"
+                  popoverTarget="return-options"
+                >
+                  <Ellipsis className="i s" />
+                </Bubble>
+                <div className="vmenu" popover="auto" id="return-options" key={view.control?.claimId}>
+                  <p>Give back to {name}</p>
+                  {giveBackOptions.map(({ label, outcome }) => (
+                    <button type="button" key={outcome} onClick={() => giveBack(false, view, outcome)}>
+                      <b>{label}</b>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </>
         ) : (
           <>
@@ -392,6 +427,7 @@ function BrowserStage({
   full,
   phone,
   hold,
+  onReady,
   onRatio,
   children,
 }: {
@@ -401,13 +437,14 @@ function BrowserStage({
   full: boolean;
   phone: boolean;
   hold: BrowserHold | undefined;
+  onReady: (claimId?: string) => void;
   onRatio: (ratio: number) => void;
   children: (stream: StreamChrome) => React.ReactNode;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const box = useBox(stageRef);
   const [zoom, setZoom] = useState<Zoom>(FIT);
-  const stream = useBrowserStream(s.bot.id, 1440, true, hold, view.openedAt);
+  const stream = useBrowserStream(s.bot.id, 1440, true, hold, view.openedAt, onReady);
   const keys = useRef<HTMLTextAreaElement>(null);
   const page: Size = stream.frame
     ? { width: stream.frame.width, height: stream.frame.height }

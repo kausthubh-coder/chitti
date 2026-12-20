@@ -1,4 +1,4 @@
-import type { BrowserHold } from "@chitti/core/browserViewer.logic";
+import type { BrowserHold, BrowserOutcome } from "@chitti/core/browserViewer.logic";
 import { browserResource, HUMAN } from "@chitti/core/protocol";
 import { randomUUID } from "expo-crypto";
 import { useSyncExternalStore } from "react";
@@ -56,17 +56,19 @@ export const screens = {
     if (view?.botId === botId && takeover)
       set({ ...view, control: { takeoverSeq: takeover.seq, epoch: takeover.epoch, claimId: randomUUID() } });
   },
-  async give(cancel = false, botId = view?.botId) {
+  async give(cancel = false, botId = view?.botId, outcome?: BrowserOutcome, control?: BrowserHold) {
     const current = view;
     if (!botId || !driving(botId)) return;
     const state = getClient().getSnapshot().state;
     const resource = browserResource(botId);
-    if (cancel && current?.control?.takeoverSeq !== state.takeOvers[resource]?.seq) return;
+    if (control && control !== current?.control) return;
+    if ((control || cancel) && current?.control?.takeoverSeq !== state.takeOvers[resource]?.seq) return;
     const since = state.takeOvers[resource]?.since ?? Date.now();
     feel.commit();
     const receipt = await getClient().send({
       type: "screen.give",
       epoch: state.leases[resource]?.epoch,
+      outcome,
       takeoverSeq: state.takeOvers[resource]?.seq,
       botId,
       heldMs: Math.max(0, Date.now() - since),
