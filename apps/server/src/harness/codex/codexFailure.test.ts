@@ -7,7 +7,7 @@ import type { HarnessEvent, TurnRequest } from "../harness.ts";
 import { CodexHarness } from "./codexHarness.ts";
 import { CodexRpc } from "./codexRpc.ts";
 
-function fixture(script: string) {
+function fixture(script: string, screen = false) {
   const root = mkdtempSync(join(tmpdir(), "chitti-codex-failures-"));
   const path = join(root, "server.ts");
   const record = join(root, "methods");
@@ -15,11 +15,12 @@ function fixture(script: string) {
     path,
     `
     import { appendFileSync } from "node:fs";
+    const capture = (value) => appendFileSync(${JSON.stringify(join(root, "responses"))}, JSON.stringify(value) + "\\n");
     import { createInterface } from "node:readline";
     const send = (message) => console.log(JSON.stringify(message));
     let attempts = 0;
     for await (const line of createInterface({ input: process.stdin })) {
-      const {method, params, id} = JSON.parse(line);
+      const {method, params, id, result} = JSON.parse(line);
       if (id === undefined) continue;
       appendFileSync(${JSON.stringify(record)}, JSON.stringify([method, params?.model, params?.cursor]) + "\\n");
       const respond = (result) => send({id, result});
@@ -40,8 +41,8 @@ function fixture(script: string) {
   const harness = new CodexHarness((line) => logs.push(line), command, {
     dir: root,
     home: root,
-    computerUse: false,
-    cuaRepl: null,
+    computerUse: screen,
+    cuaRepl: screen ? { command: "fixture" } : null,
   });
   const events: HarnessEvent[] = [];
   const run = (options: Partial<TurnRequest> = {}) =>
@@ -68,8 +69,72 @@ function fixture(script: string) {
     await harness.close();
     rmSync(root, { recursive: true, force: true });
   });
-  return { run, events, calls, logs, command, root };
+  const responses = () =>
+    readFileSync(join(root, "responses"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+  return { run, events, calls, logs, command, root, responses };
 }
+
+test("unexpected provider requests do not grant new rights, even for an origin the worker could normally visit", async () => {
+  const app = fixture(`
+    if(method==="turn/start"){
+      start();
+      send({id:"a",method:"item/permissions/requestApproval",params:{permissions:{network:{enabled:true}}}});
+      send({id:"b",method:"item/commandExecution/requestApproval",params:{}});
+      send({id:"c",method:"item/fileChange/requestApproval",params:{}});
+      send({id:"d",method:"mcpServer/elicitation/request",params:{_meta:{connector_id:"browser-use",codex_approval_kind:"mcp_tool_call",tool_name:"download_browser_files",origin:"https://site.test"}}});
+      continue;
+    }
+    if(!method){
+      capture([id,result]);
+      if(++attempts===4) send({method:"turn/completed",params:{threadId:"fresh", turn:{status:"completed",id:"turn"}}});
+      continue;
+    }
+  `);
+  expect((await app.run()).status).toBe("completed");
+  expect(Object.fromEntries(app.responses())).toEqual({
+    a: { permissions: {}, scope: "turn" },
+    b: { decision: "decline" },
+    c: { decision: "decline" },
+    d: { action: "decline", content: null, _meta: null },
+  });
+});
+
+test("a resumed Codex session drops old tools, including native control, when its scope changes", async () => {
+  const app = fixture(
+    `
+    if(method==="thread/start"||method==="thread/resume")
+      capture([params.sandbox, Object.keys(params.config).filter(key=>key.startsWith("mcp_servers.")).sort()]);
+  `,
+    true,
+  );
+  const result = await app.run();
+  const session = result.session;
+  const browser = { socket: "/tmp/fake.sock" };
+  for (const options of [
+    { computer: true },
+    { computer: true, browser },
+    { browser },
+    { browser },
+    { browser, computer: true, projectOnly: true },
+    {},
+  ]) {
+    expect((await app.run({ session, ...options })).status).toBe("completed");
+  }
+  const gateway = "mcp_servers.chitti";
+  const mac = "mcp_servers.cua_repl";
+  const chrome = "mcp_servers.chitti_chrome";
+  expect(app.responses()).toEqual([
+    ["workspace-write", [gateway]],
+    ["workspace-write", [gateway, mac]],
+    ["workspace-write", [gateway, chrome, mac]],
+    ["workspace-write", [gateway, chrome]],
+    ["read-only", [gateway]],
+    ["workspace-write", [gateway]],
+  ]);
+});
 
 test("Codex losing the connection after dispatch stops manager replay even before the start acknowledgement", async () => {
   const app = fixture('if (method === "turn/start") process.exit(1);');

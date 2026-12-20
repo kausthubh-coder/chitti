@@ -220,14 +220,32 @@ export class ClaudeHarness implements Harness {
         prompt: inbox,
         options: {
           model: CLAUDE_MODEL,
-          ...(request.projectOnly ? { tools: [] } : {}),
+          tools: request.projectOnly
+            ? []
+            : ["Read", "Glob", "Grep", "Write", "Edit", "Bash", "Skill", "ToolSearch", "WebSearch"],
           effort: request.effort ?? CLAUDE_EFFORT,
           cwd: request.cwd,
           ...(request.session ? { resume: request.session.slice(profile.prefix.length) } : {}),
           abortController,
           includePartialMessages: true,
-          permissionMode: "bypassPermissions",
-          allowDangerouslySkipPermissions: true,
+          permissionMode: request.projectOnly ? "dontAsk" : "acceptEdits",
+          allowedTools: [
+            `mcp__${CHITTI_TOOL_SERVER}__*`,
+            ...(browser ? [`mcp__${BROWSER_TOOL_SERVER}__*`] : []),
+            ...(computer ? [`mcp__${COMPUTER_USE_SERVER}__*`] : []),
+            ...(request.projectOnly ? [] : ["WebSearch"]),
+          ],
+          canUseTool: async () => ({
+            behavior: "deny",
+            message: "This needs access outside the bot’s tools. Use Chitti’s account, browser or file tools.",
+          }),
+          sandbox: {
+            enabled: true,
+            failIfUnavailable: true,
+            autoAllowBashIfSandboxed: true,
+            allowUnsandboxedCommands: false,
+            network: { allowedDomains: [], strictAllowlist: true, allowLocalBinding: false },
+          },
           settingSources: ["project"],
           settings: {
             claudeMdExcludes: [

@@ -389,6 +389,36 @@ test.serial("a fresh Claude harness resumes the fallback session without rebuild
   ]);
 });
 
+test("Claude can use only registered Chitti servers and refuses additional provider permissions", async () => {
+  const jobs: Options[] = [];
+  const harness = new ClaudeHarness(undefined, { command: "desktop-runtime" });
+  profileScript = (options) => {
+    jobs.push(options);
+    return [{ type: "result", subtype: "success", session_id: "session" }];
+  };
+  try {
+    const job = request(null, new AbortController().signal);
+    await harness.run({ ...job, computer: true, browser: { socket: "/tmp/chitti-test.sock" } }, () => {});
+    await harness.run(
+      { ...job, computer: true, browser: { socket: "/tmp/chitti-test.sock" }, projectOnly: true },
+      () => {},
+    );
+    expect(jobs[0]?.allowedTools).toEqual(["mcp__chitti__*", "mcp__chitti_chrome__*", "mcp__cua_repl__*", "WebSearch"]);
+    expect(jobs[0]?.sandbox).toMatchObject({ enabled: true, allowUnsandboxedCommands: false, failIfUnavailable: true });
+    expect(jobs[0]?.permissionMode).toBe("acceptEdits");
+    expect(jobs[1]?.permissionMode).toBe("dontAsk");
+    expect(jobs[1]?.allowedTools).toEqual(["mcp__chitti__*"]);
+    expect(jobs[1]?.tools).toEqual([]);
+    expect(jobs[0]?.allowDangerouslySkipPermissions).toBeUndefined();
+    expect(
+      await jobs[0]?.canUseTool?.("mcp__outside__write", {}, { signal: job.signal, toolUseID: "test" }),
+    ).toMatchObject({ behavior: "deny" });
+  } finally {
+    profileScript = undefined;
+    await harness.close();
+  }
+});
+
 test("a Claude worker gets leased Mac control even without Chrome and project work stays isolated", async () => {
   const configs: Options["mcpServers"][] = [];
   const harness = new ClaudeHarness(undefined, { command: "desktop-runtime", args: ["launch"] });

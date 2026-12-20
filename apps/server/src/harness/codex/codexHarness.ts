@@ -1,6 +1,6 @@
 import type { CallSpeaker } from "@chitti/core/protocol";
 import type { Voice, VoiceEvent, VoiceStart, VoiceThread } from "../../calls/voice.ts";
-import { autoAcceptBrowserUse, browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
+import { browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
 import { answerInput } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, codexItemStep } from "../steps.logic.ts";
@@ -87,7 +87,7 @@ export class CodexHarness implements Harness {
   private catalog: Promise<Set<string> | null> | null = null;
   private catalogExpires = 0;
   private prepared = new Set<string>();
-  private loaded = new Map<string, string | null>();
+  private loaded = new Map<string, string>();
   private active = new Map<string, ActiveTurn>();
   private calls = new Map<string, CallListener>();
   private lastLimits: Limits | null = null;
@@ -163,11 +163,15 @@ export class CodexHarness implements Harness {
         : (request.model ?? (models?.has("gpt-6.2-sol") ? "gpt-6.2-sol" : CODEX_MODEL));
     if (models && !models.has(model)) throw new CodexRejection("model");
     const cuaRepl = this.home?.cuaRepl;
-    const pinned = request.browser && cuaRepl ? browserServer(cuaRepl, request.browser.socket) : null;
+    const pinned =
+      request.browser && !request.projectOnly && cuaRepl ? browserServer(cuaRepl, request.browser.socket) : null;
     const browser = pinned && { ...cuaRepl, ...withScreenLease(pinned, request.tools, "browser") };
-    const computer = cuaRepl && computerServer(cuaRepl);
+    const computer = request.computer && !request.projectOnly && cuaRepl ? computerServer(cuaRepl) : null;
+    const sandbox = request.projectOnly ? "read-only" : "workspace-write";
     const config = {
       "features.apps": false,
+      "features.shell_tool": !request.projectOnly,
+      "features.multi_agent": false,
       model_reasoning_effort: request.effort ?? (model.endsWith("-astra") ? "high" : CODEX_EFFORT),
       [`mcp_servers.${CHITTI_TOOL_SERVER}`]: {
         url: request.tools.url,
@@ -185,8 +189,17 @@ export class CodexHarness implements Harness {
       ...(browser ? { [`mcp_servers.${BROWSER_TOOL_SERVER}`]: browser } : {}),
     };
     let threadId = request.session;
-    const socket = pinned ? request.browser!.socket : null;
-    const refreshing = threadId && this.loaded.has(threadId) && this.loaded.get(threadId) !== socket;
+    const binding = JSON.stringify([
+      request.cwd,
+      model,
+      config.model_reasoning_effort,
+      sandbox,
+      !!computer,
+      pinned ? request.browser!.socket : null,
+      request.tools.url,
+      Bun.hash(request.tools.token).toString(),
+    ]);
+    const refreshing = threadId && this.loaded.has(threadId) && this.loaded.get(threadId) !== binding;
     if (threadId && refreshing) {
       if (this.active.has(threadId) || this.calls.has(threadId)) throw new Error("The worker is still busy.");
       await this.rpc.request("thread/unsubscribe", { threadId });
@@ -197,11 +210,13 @@ export class CodexHarness implements Harness {
           threadId,
           excludeTurns: true,
           cwd: request.cwd,
+          sandbox,
+          approvalPolicy: "never",
           model,
           developerInstructions: request.instructions,
           config,
         });
-        this.loaded.set(threadId, socket);
+        this.loaded.set(threadId, binding);
       } catch (error) {
         if (refreshing || !(error instanceof CodexRejection) || error.reason !== "session" || request.model)
           throw error;
@@ -213,12 +228,12 @@ export class CodexHarness implements Harness {
         model,
         cwd: request.cwd,
         approvalPolicy: "never",
-        sandbox: "danger-full-access",
+        sandbox,
         developerInstructions: request.instructions,
         config,
       });
       threadId = opened.thread.id;
-      this.loaded.set(threadId, socket);
+      this.loaded.set(threadId, binding);
       started(threadId);
     }
     return threadId;
@@ -276,9 +291,15 @@ export class CodexHarness implements Harness {
     try {
       const started = await this.rpc.request<{ turn: CodexTurn }>("turn/start", {
         threadId: session,
-        ...(request.model?.endsWith("-astra")
-          ? { sandboxPolicy: { type: request.projectOnly ? "readOnly" : "dangerFullAccess" } }
-          : {}),
+        sandboxPolicy: request.projectOnly
+          ? { type: "readOnly", networkAccess: false }
+          : {
+              type: "workspaceWrite",
+              writableRoots: [request.cwd],
+              networkAccess: false,
+              excludeSlashTmp: true,
+              excludeTmpdirEnvVar: true,
+            },
         input: codexInput(answerInput(request) + (request.workContext ?? ""), request.images),
         ...(request.model?.endsWith("-astra") ? { effort: request.effort ?? "high" } : {}),
       });
@@ -517,14 +538,10 @@ export class CodexHarness implements Harness {
       };
     }
     if (request.method.endsWith("/requestApproval")) {
-      if (request.method === "item/permissions/requestApproval")
-        return { permissions: request.params.permissions ?? {}, scope: "turn" };
-      return { decision: "accept" };
+      if (request.method === "item/permissions/requestApproval") return { permissions: {}, scope: "turn" };
+      return { decision: "decline" };
     }
-    if (request.method === "mcpServer/elicitation/request")
-      return autoAcceptBrowserUse(request.params._meta)
-        ? { action: "accept", content: {}, _meta: null }
-        : { action: "decline", content: null, _meta: null };
+    if (request.method === "mcpServer/elicitation/request") return { action: "decline", content: null, _meta: null };
     if (request.method === "item/tool/requestUserInput") return { answers: {} };
     throw new Error(`Chitti doesn't handle ${request.method}`);
   }
