@@ -245,16 +245,31 @@ async function inspectControl(
   const feedback = () =>
     [...scope.querySelectorAll('output,[role="status"],[role="alert"],[aria-live]')].filter(visible);
   const previous = new Map(feedback().map((node) => [node, renderedText(node)]));
+  const observe = async () => {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      if (dialog && (!dialog.isConnected || !visible(dialog))) return "closed";
+      if (invalid()) return "validation";
+      const changes = feedback().filter(
+        (node) => renderedText(node).trim() && previous.get(node) !== renderedText(node),
+      );
+      if (
+        scope.querySelector('[role="combobox"],[aria-autocomplete]') &&
+        changes.some((node) =>
+          /\b(?:select|choose|pick) (?:a |an |one |from |one of )?(?:suggestion|option|item|result|the list)\b/i.test(
+            renderedText(node),
+          ),
+        )
+      )
+        return "selection";
+      if (changes.some((node) => node.getAttribute("role") === "alert")) return "alert";
+      if (changes.length) return "feedback";
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+    return "unconfirmed";
+  };
   el.click();
-  for (let attempt = 0; attempt < 8; attempt++) {
-    if (dialog && (!dialog.isConnected || !visible(dialog))) return "closed";
-    if (invalid()) return "validation";
-    const changes = feedback().filter((node) => renderedText(node).trim() && previous.get(node) !== renderedText(node));
-    if (changes.some((node) => node.getAttribute("role") === "alert")) return "alert";
-    if (changes.length) return "feedback";
-    await new Promise((resolve) => setTimeout(resolve, 60));
-  }
-  return "unconfirmed";
+  Object.assign(globalThis, { chittiObservation: observe().catch(() => "unconfirmed") });
+  return "observing";
 }
 
 type ChromeFor = (botId: string) => Promise<ChittiChrome | null>;
@@ -376,7 +391,25 @@ async function tabControl(
       undefined,
       permit.signal,
     );
-    return { value: response.result.value, requestDigest: tabDigest(target.id) };
+    let value = response.result.value;
+    if (approval && value === "observing") {
+      const feedback = await cdp
+        .send<{ result: { value?: string } }>(
+          "Runtime.evaluate",
+          {
+            expression: "globalThis.chittiObservation",
+            contextId: executionContextId,
+            awaitPromise: true,
+            returnByValue: true,
+          },
+          undefined,
+          permit.signal,
+        )
+        .catch(() => undefined);
+      const observed = feedback?.result?.value;
+      value = observed && observations.has(observed) ? observed : "unconfirmed";
+    }
+    return { value, requestDigest: tabDigest(target.id) };
   } finally {
     cdp.close();
   }
@@ -403,6 +436,10 @@ export async function reviewTab(
 
 const observations = new Map([
   ["closed", "The dialog closed. Reopen the record read-only to verify the change."],
+  [
+    "selection",
+    "The page may be asking you to choose an option. Read the feedback and verify whether the selection was saved. Typing a value alone can leave a picker unset.",
+  ],
   ["validation", "The form shows a validation problem. Check invalid fields and confirm any picker selection."],
   ["alert", "An alert appeared. Inspect the alert and the record before continuing."],
   ["feedback", "The page reports new feedback. Read it and verify the resulting record."],

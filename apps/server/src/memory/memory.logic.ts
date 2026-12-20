@@ -129,7 +129,8 @@ export function memoryNote(
 ): string {
   const snapshot = () =>
     `\n\nNew in memory since last turn. This replaces the memory you saw before; use recall for older facts.${memoryBlock(state, botId, now)}`;
-  if (sinceEventId === 0) return snapshot();
+  if (sinceEventId === 0)
+    return Object.keys(state.memoryChanges).length || Object.keys(state.facts).length ? snapshot() : "";
   const scopes = scopesFor(state, botId);
   const changed = Object.entries(state.memoryChanges)
     .filter(

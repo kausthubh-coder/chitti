@@ -405,8 +405,8 @@ try {
   }
   console.log("ok: approval rows contain the complete rich text and link, and changing either cancels Save");
 
-  assert.match(await review(editForm + '<div style="position:fixed;inset:0"></div>'), /covered/);
-  assert.match(await review('<div style="height:1400px"></div>' + editForm), /off screen/);
+  assert.match(await review(`${editForm}<div style="position:fixed;inset:0"></div>`), /covered/);
+  assert.match(await review(`<div style="height:1400px"></div>${editForm}`), /off screen/);
   const picker = `<div id="counts">Inbox 1</div><dialog><h2>Edit skill</h2>
   <input role="combobox" aria-expanded="false" value="Project">
   <button type="button" onclick="document.querySelector('output').textContent+='saved'">Save</button>
@@ -437,6 +437,8 @@ try {
     ["document.querySelector('dialog').close()", /dialog closed/],
     ["document.querySelector('input').setAttribute('aria-invalid','true')", /validation problem/],
     ["document.querySelector('output').textContent='private reply'", /new feedback/],
+    ["document.querySelector('output').textContent='Choose a suggestion'", /choose an option/],
+    ["setTimeout(()=>document.querySelector('dialog').close(),120)", /dialog closed/],
     ["void 0", /No immediate confirmation/],
   ] as const) {
     await review(picker.replace("document.querySelector('output').textContent+='saved'", handler), {

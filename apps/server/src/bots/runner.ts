@@ -132,6 +132,7 @@ type Busy = {
   routineRunIds: Set<string>;
   ranRoutine?: true;
   routineOutcome?: RunOutcome;
+  postedForRuns: Set<string>;
   failureItemId?: string;
   signalTurn?: SignalTurn;
   stopped?: boolean;
@@ -690,6 +691,7 @@ export function createRunner(deps: RunnerDeps) {
       workerResources: new Map(),
       shown: false,
       routineRunIds: new Set(),
+      postedForRuns: new Set(),
     };
     busy.set(botId, fresh);
     if (!quiet) show(botId, fresh);
@@ -711,10 +713,21 @@ export function createRunner(deps: RunnerDeps) {
         ? { itemId: b.failureItemId, quiet: deps.watching?.(botId) ?? false }
         : undefined;
     log.append(
-      ...[...b.routineRunIds].map((id) => ({ type: "routine.run.ended" as const, id, botId, ...outcome, failure })),
+      ...[...b.routineRunIds].map((id) => ({
+        type: "routine.run.ended" as const,
+        id,
+        botId,
+        status: outcome.status,
+        failure,
+        reason:
+          outcome.status === "done" && !b.postedForRuns.has(id)
+            ? "The bot finished without posting a message."
+            : outcome.reason,
+      })),
     );
     if (failure) b.failureItemId = undefined;
     b.routineRunIds.clear();
+    b.postedForRuns.clear();
     b.routineOutcome = undefined;
     b.signalTurn = undefined;
   }
@@ -1105,6 +1118,7 @@ export function createRunner(deps: RunnerDeps) {
     if (said.length && !closed) {
       const message = said.join("\n\n");
       recordRoutineStep(botId, routineRunIds, message);
+      for (const id of routineRunIds) b.postedForRuns.add(id);
       log.append({
         type: "item.added",
         item: {
