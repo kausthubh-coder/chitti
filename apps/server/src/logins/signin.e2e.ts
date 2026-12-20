@@ -228,6 +228,10 @@ try {
   const firstResult = await first;
   console.log("school sign_in returned:", firstResult);
   check(firstResult.includes("saved:") && !firstResult.includes(password), "bot hears 'saved', never the password");
+  check(
+    firstResult.includes("SMS") && !JSON.stringify(JSON.parse(firstResult).result).includes("4282"),
+    "only the next challenge reaches the bot",
+  );
   check(loginsSeen() === 1, "the test site got the typed login");
   const items = (await vault.list(true)).filter((i) => i.hosts.includes(host));
   check(items.length === 1, `exactly one item for ${host} in the ${realVault ? "real agent" : "test"} vault`);
@@ -281,6 +285,7 @@ try {
   const smsResult = await smsWait;
   console.log("school sign_in (SMS) returned:", smsResult);
   check(smsResult.includes("typed:") && !smsResult.includes(sms), "SMS card resumes the bot with 'typed'");
+  check(smsResult.includes("requests a verification code"), "the next authenticator challenge is detected");
   await Bun.sleep(300);
   check(seen.sms, "the test site got the right SMS code");
 
@@ -313,6 +318,13 @@ try {
   const phoneResult = await phone;
   console.log("school sign_in (phone) returned:", phoneResult);
   check(phoneResult.includes("approved"), "phone card cleared itself when the page moved on");
+  check(phoneResult.includes("verify the signed-in account"), "a closed phone prompt does not prove approval");
+  await navigate("/phone");
+  const interrupted = signIn("school");
+  await page.getByText("Approve on your phone", { exact: true }).waitFor();
+  await navigate("/");
+  check((await interrupted).includes("returned to sign-in"), "a return to login is reported without claiming approval");
+  await navigate("/done");
 
   const extra = await chrome.open(`${site}/username`);
   await Bun.sleep(300);

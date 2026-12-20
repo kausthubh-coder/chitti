@@ -109,7 +109,7 @@ async function observeSignIn(cdp: Cdp, host: string, previous: LoginPage, signal
   while (!until.aborted) {
     const page = await inspectLogin(cdp, host, until).catch(() => null);
     if (!page) break;
-    if (page.code && !previous.code)
+    if (page.code && (!previous.code || page.sms !== previous.sms))
       return page.sms
         ? "The page now requests an SMS code. Call sign_in again for the private card."
         : "The page now requests a verification code. Call sign_in again.";
@@ -131,6 +131,8 @@ type Pending = {
   submission?: Promise<{ ok: boolean; error?: string }>;
   destination: string;
   chrome: ChittiChrome;
+  cdp: Cdp;
+  page: LoginPage;
   grant?: LoginGrant;
 };
 
@@ -210,7 +212,7 @@ export function loginTools(deps: {
       const answer = await deps.cards.ask(botId, card, signal, until, id);
       const item = deps.log.state().cards[id];
       if (item?.close?.why === "permission-revoked") throw new LoginRevoked();
-      grants.delete(`${botId}:${host}`);
+      if (answer?.type !== "secret") grants.delete(`${botId}:${host}`);
       if (item?.heldBy) return "takeover" as const;
       return answer;
     } finally {
@@ -241,7 +243,7 @@ export function loginTools(deps: {
     return actionDigest({ tool: "sign_in", host, targetId, loginId, step, destination });
   }
 
-  async function privateCard(task: Pending, sentTo?: string) {
+  async function privateCard(task: Pending) {
     const id = crypto.randomUUID();
     pending.set(id, task);
     const site = siteOf(task.host);
@@ -250,6 +252,7 @@ export function loginTools(deps: {
       expiresAt: Date.now() + CARD_WAIT_MS,
     };
     const goal = task.reason ? { reason: task.reason } : {};
+    const { sentTo } = task.page;
     const card: Card =
       task.type === "login"
         ? { type: "login", host: task.host, site, ...goal, execution }
@@ -257,10 +260,10 @@ export function loginTools(deps: {
     try {
       const answer = await askSignIn(task.botId, card, task.signal, null, id, task.grant);
       if (answer === "takeover") return TAKEOVER;
-      if (answer?.type === "secret")
-        return answer.result === "saved"
-          ? "saved: he entered a new login, Chitti typed it and saved it to 1Password. Look at the page; call sign_in again for a second step."
-          : "typed: he entered it privately and Chitti typed it. Look at the page; call sign_in again for a second step.";
+      if (answer?.type === "secret") {
+        const next = await observeSignIn(task.cdp, task.host, task.page, task.signal);
+        return `${answer.result}: ${next}`;
+      }
       if (answer?.type === "handled") return "He handled it on the screen. Look at the page before you continue.";
       if (answer?.type === "dismissed") return DISMISSED;
       return UNANSWERED;
@@ -377,6 +380,7 @@ export function loginTools(deps: {
         connection.close();
       }
     };
+    const id = crypto.randomUUID();
     const answer = await askSignIn(
       botId,
       {
@@ -388,11 +392,14 @@ export function loginTools(deps: {
       },
       signal,
       until,
-      crypto.randomUUID(),
+      id,
     );
     if (answer === "takeover") return TAKEOVER;
-    if (answer?.type === "handled") return "He approved it. Look at the page before you continue.";
+    if (answer?.type === "handled")
+      return "The phone prompt ended. Check whether he approved it and verify the signed-in account before continuing.";
     if (answer?.type === "dismissed" || answer?.type === "decline") return DISMISSED;
+    if (deps.log.state().cards[id]?.close?.why === "cut-off" && !signal.aborted)
+      return "The phone prompt returned to sign-in. Approval is unconfirmed. Check the page before continuing.";
     return UNANSWERED;
   }
 
@@ -508,11 +515,10 @@ export function loginTools(deps: {
           return "failed: that item is not saved for this exact host";
         const kind = phase === "login" ? "login" : "code";
         const destination = page.destinations?.[kind] ?? target.url;
-        const task = { botId, host, target, signal, chrome, destination, reason };
+        const task = { botId, host, target, signal, chrome, cdp, page, destination, reason };
         if (sameSignIn && !matching.some((i) => i.id === previous.id && i.account === previous.account))
           throw new Error(CHANGED);
-        if (!matching.length)
-          return await privateCard({ ...task, type: phase === "login" ? "login" : "code" }, page.sentTo);
+        if (!matching.length) return await privateCard({ ...task, type: kind });
         stage = "permission";
         const items = matching.filter((i) => loginRuleFor(deps.log.state(), botId, i.id) !== "never");
         if (!items.length) return DECLINED;
@@ -554,7 +560,7 @@ export function loginTools(deps: {
           if (phase === "sms" || !(await deps.vault.typeOtp(cdp, host, picked.id, page.destinations?.code))) {
             check();
             action.close();
-            return await privateCard({ ...task, type: "code", grant }, page.sentTo);
+            return await privateCard({ ...task, type: "code", grant });
           }
         } else {
           await deps.vault.typeSaved(cdp, host, picked.id, page.destinations?.login);
