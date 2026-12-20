@@ -94,3 +94,35 @@ test("only the manager can coordinate other bots or change settings", () => {
   expect(worker).toContain("latest revision");
   expect(worker).toContain("Report when you checked");
 });
+
+test("a fresh manager keeps the user's correction through a long run without copying sensitive fields or every step", () => {
+  const base = { botId: "school", at: 0 };
+  const transcript = handoff([
+    { ...base, kind: "user", id: "request", text: "Check my reading list. Do not buy anything." },
+    ...Array.from(
+      { length: 50 },
+      (_, i): ChatItem => ({
+        ...base,
+        id: `step-${i}`,
+        kind: "steps",
+        open: false,
+        steps: [{ kind: "browse", title: `Read page ${i}` }],
+      }),
+    ),
+    {
+      ...base,
+      id: "bot",
+      kind: "bot",
+      harness: "codex",
+      text: `I checked. ${"Read more. ".repeat(5000)}The due date is Friday.`,
+    },
+    { ...base, id: "later", kind: "user", text: "Only show me titles. api_key=example-private-value" },
+  ]);
+  expect(transcript).toContain("Do not buy anything.");
+  expect(transcript).toContain("Read page 49");
+  expect(transcript).not.toContain("Read page 28");
+  expect(transcript).toContain("The due date is Friday.");
+  expect(transcript).toContain("Only show me titles.");
+  expect(transcript).not.toContain("example-private-value");
+  expect(transcript.length).toBeLessThan(2400);
+});
