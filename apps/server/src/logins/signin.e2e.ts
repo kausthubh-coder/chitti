@@ -339,7 +339,15 @@ try {
   await Bun.sleep(300);
   const ambiguous = await signIn("school");
   check(ambiguous.includes("Several tabs"), "multiple sign-in tabs require a specific destination");
-  const pinned = await signIn("school", host, undefined, extra.id);
+  const requestPinned = signIn("school", host, undefined, extra.id);
+  const once = page.getByRole("button", { name: "Once", exact: true });
+  await once.waitFor({ timeout: 8000 });
+  check(
+    (await chrome.pages()).some((p) => p.id === extra.id && p.url === `${site}/username`),
+    "the new tab waits for permission despite a previously saved login",
+  );
+  await once.click();
+  const pinned = await requestPinned;
   check(
     pinned.includes("password step is ready"),
     "an exact tab ID reaches the selected sign-in without disclosing its address",
@@ -351,7 +359,6 @@ try {
   await chrome.close(extra);
   await navigate("/username");
   const secondLogin = signIn("school");
-  const once = page.getByRole("button", { name: "Once", exact: true });
   await once.waitFor({ timeout: 8000 });
   check(await once.isVisible(), "saving a login did not give the original bot permanent access");
   await once.click();
