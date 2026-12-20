@@ -16,7 +16,8 @@ const SENT_TO = /(?:sent|texted)[^\n]{0,20}?\bto\s+([^\n]{3,40}?)(?:[.!]|$)/im;
 
 export function readLoginPage(fields: LoginFields, text: string): LoginPage {
   const number = text.match(NUMBER)?.[1];
-  const sentTo = text.match(SENT_TO)?.[1];
+  const recipient = text.match(SENT_TO)?.[1];
+  const sentTo = fields.code ? recipient?.match(/^[•*xX][•*xX -]+\d{2,4}$/)?.[0] : recipient;
   return {
     ...fields,
     login: fields.password || fields.username,

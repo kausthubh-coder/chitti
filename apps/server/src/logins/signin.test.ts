@@ -531,6 +531,31 @@ test("saved login reports the next challenge without claiming success", async ()
   expect(f.typed).toHaveLength(1);
 });
 
+test("a private login reports the next challenge without returning the recipient or the login", async () => {
+  const f = setup();
+  const waiting = f.run();
+  const card = await f.waitCard();
+  expect(await f.service.submit(entry("school", card.id, false))).toEqual({ ok: true });
+  f.setPage(SMS_PAGE);
+  const result = await waiting;
+  expect(result).toStartWith("typed:");
+  expect(result).toContain("SMS");
+  expect(result).not.toContain("4282");
+  expect(result).not.toContain("student");
+  expect(f.typed).toHaveLength(1);
+});
+
+test("a private code card cannot copy arbitrary page text into the event log", async () => {
+  const f = setup();
+  f.setPage({ ...SMS_PAGE, text: "We texted a code to •••-4282 and private site text." });
+  const waiting = f.run();
+  const card = await f.waitCard();
+  f.answer("school", card.id, { type: "dismissed" });
+  await waiting;
+  expect(card.card.type).toBe("login-code");
+  expect(JSON.stringify(f.log.since(0))).not.toContain("private site text");
+});
+
 test("a declined login cannot be requested again by changing the reason, page or step", async () => {
   const f = setup([{ ...SAVED }]);
   const first = f.run();
