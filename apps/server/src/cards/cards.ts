@@ -65,13 +65,13 @@ export type CardWatch = {
 export type Until = () => Promise<boolean | "done" | "back">;
 
 export const ASKED =
-  "The card is up for him. His pick arrives later as a new message. Keep going with anything that doesn't depend on it; when nothing is left, end your turn without repeating the question in chat.";
+  "Question shown. His answer arrives as a new message. Continue independent work. If only waiting, reply exactly [quiet].";
 
 export const APPROVAL_ASKED =
-  "The approval card is up for him. Wait for his answer before doing the action. Continue independent work, then end your turn without asking again or announcing the card in chat.";
+  "Approval requested. Do not act until he approves. Continue independent work. If only waiting, reply exactly [quiet].";
 
 export const CARD_ASKED =
-  "The card is up for him. His answers arrive later as a new message. Keep going with anything that doesn't depend on them; when nothing is left, end your turn without repeating the card in chat. This card is not an approval: paying, buying, submitting or sending still needs request_approval.";
+  "Card shown. His answers arrive as a new message. Payment, purchase, submission and sending still need request_approval. Continue independent work. If only waiting, reply exactly [quiet].";
 
 export const CARD_SHOWN = "The card is in the chat. Don't repeat what it says; add one short line at most.";
 
@@ -300,7 +300,7 @@ export function createCards(
   const requestApproval = defineTool({
     name: "request_approval",
     description:
-      "Ask before a payment, purchase, submission or send. For a browser or desktop action, give screen_action with the exact final control and its origin or native app. After approval call perform_screen_approval. A refusal ends this proposal until he writes again. Connected accounts and phone tools ask for approval themselves.",
+      "Ask before a payment, purchase, submission or send. The card shows him the details, so do not announce or describe it in chat. For a browser or desktop action, give screen_action with the exact final control and its origin or native app. After approval call perform_screen_approval. A refusal ends this proposal until he writes again. Connected accounts and phone tools ask for approval themselves.",
     input: z.object({
       why,
       action: z.enum(["pay", "submit", "send", "other"]),
