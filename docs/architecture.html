@@ -783,7 +783,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <rect x="250" y="150" width="260" height="46" rx="12" class="bx"/><text x="380" y="178" text-anchor="middle" font-weight="600" font-size="14">Saved for this exact host?</text>
 <path d="M250 173H160V214" class="ln" marker-end="url(#a8)"/><text x="200" y="166" text-anchor="middle" font-size="12">yes</text>
 <path d="M510 173H600V214" class="ln" marker-end="url(#a8)"/><text x="560" y="166" text-anchor="middle" font-size="12">no</text>
-<rect x="20" y="216" width="280" height="62" rx="12" class="bx"/><text x="160" y="240" text-anchor="middle" font-weight="600" font-size="14">This bot allowed?</text><text x="160" y="258" text-anchor="middle" class="m" font-size="12">Allow, or Ask: card with No / Once / Always</text>
+<rect x="20" y="216" width="280" height="62" rx="12" class="bx"/><text x="160" y="240" text-anchor="middle" font-weight="600" font-size="14">This bot allowed?</text><text x="160" y="258" text-anchor="middle" class="m" font-size="12">Multiple matches? Pick one on the card.</text>
 <path d="M160 278V300" class="ln" marker-end="url(#a8)"/>
 <rect x="20" y="302" width="280" height="62" rx="12" class="bx"/><text x="160" y="326" text-anchor="middle" font-weight="600" font-size="14">Server types it over CDP</text><text x="160" y="344" text-anchor="middle" class="m" font-size="12">op item get, top frame, POST to same host</text>
 <rect x="440" y="216" width="300" height="62" rx="12" class="nd"/><text x="590" y="240" text-anchor="middle" font-weight="600" font-size="14">"Sign in to cengage.com" card</text><text x="590" y="258" text-anchor="middle" class="m" font-size="12">you open a private form, type it once</text>
@@ -796,7 +796,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ol class="steps">
 <li>A bot calls <code>sign_in</code> with the sign-in page's exact host. If several tabs match, Chitti needs a unique page address. It checks the destination and submit button again after filling. After a saved login it looks for the next challenge. The bot must verify the signed-in account before it continues.</li>
 <li>Chitti checks the exact host and current bot grant before typing. It rechecks after vault reads and between sign-in steps. Deleting the bot retires its MCP tokens and clears its login grants.</li>
-<li>IF there is no saved login, THEN you get a card that opens a private form. You type it there.</li>
+<li>When several logins match, choose one on the private card. The server keeps the list in memory. The apps fetch the labels from <code>/api/sign-in/choices</code> while the card is open. Each choice has a random reference that works only on that card. Chitti checks the selected account and the form again before it types.</li>
+<li>If there is no saved login, enter it in the private form.</li>
 <li>The form posts to <code>/api/sign-in/secret</code>, never to <code>/api/commands</code>. One-time use is the default. Choose Save to store a new login in the agent vault. It can complete the remaining code step on the same tab. A new sign-in asks for permission again unless you chose Always.</li>
 <li>The bot hears only "saved", "typed" or "failed".</li>
 </ol>

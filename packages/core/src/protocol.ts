@@ -319,12 +319,18 @@ export const PhoneCard = z.object({
   reason: z.string().optional(),
   number: z.string().optional(),
 });
+export const LoginChoices = z.array(
+  z.object({ ref: z.string().uuid(), title: z.string(), account: z.string().nullable() }),
+);
+export type LoginChoices = z.infer<typeof LoginChoices>;
+
 export const LoginPermissionCard = z.object({
   execution: ApprovalBinding.optional(),
   type: z.literal("login-permission"),
   host: z.string(),
   site: z.string(),
-  itemId: z.string(),
+  itemId: z.string().optional(),
+  choices: z.array(z.string().uuid()).optional(),
   owner: z.string().nullable(),
   reason: z.string().optional(),
 });
@@ -633,7 +639,13 @@ const BrowserOutcome = z.enum(["finished", "stuck"]);
 
 export const CardAnswer = z.discriminatedUnion("type", [
   z.object({ type: z.literal("secret"), result: z.enum(["saved", "typed"]) }).strict(),
-  z.object({ type: z.literal("login-permission"), decision: z.enum(["no", "once", "always"]) }).strict(),
+  z
+    .object({
+      type: z.literal("login-permission"),
+      decision: z.enum(["no", "once", "always"]),
+      choice: z.string().uuid().optional(),
+    })
+    .strict(),
   z.object({ type: z.literal("access"), decision: z.enum(["no", "once", "always"]) }).strict(),
   z.object({ type: z.literal("option"), key: z.string() }),
   z.object({ type: z.literal("values"), values: CardValues }),

@@ -1107,7 +1107,8 @@ function cardLine(card: Card): string {
   if (card.type === "login") return `Sign in to ${card.site}`;
   if (card.type === "login-code") return `Enter the code for ${card.site}`;
   if (card.type === "login-phone") return `Approve the sign-in for ${card.site} on your phone`;
-  if (card.type === "login-permission") return `Allow your ${card.site} login?`;
+  if (card.type === "login-permission")
+    return card.choices ? `Choose a login for ${card.site}` : `Allow your ${card.site} login?`;
   if (card.type === "phone-access") return `Allow ${phonePlugin(card.plugin)?.name ?? card.plugin} on your phone?`;
   if (card.type === "webhook-secret") return "Webhook setup";
   return card.note;

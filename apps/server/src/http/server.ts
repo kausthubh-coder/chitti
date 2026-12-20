@@ -626,6 +626,10 @@ export function startHttp(opts: {
       const saved = await chitti.saveFile(upload[1]!, url.searchParams.get("name") ?? "file", await req.arrayBuffer());
       return saved ? Response.json(saved) : new Response("no such bot", { status: 404 });
     }
+    if (url.pathname === "/api/sign-in/choices" && req.method === "GET") {
+      const choices = chitti.signIns?.choices(url.searchParams.get("card") ?? "");
+      return Response.json(choices ?? [], { headers: NO_STORE });
+    }
     if (url.pathname === "/api/sign-in/secret" && req.method === "POST") {
       const form = await privateForm(req, publicSession?.origin);
       if (form instanceof Response) return form;

@@ -1,5 +1,11 @@
 import { siteApp, siteOff } from "@chitti/core/logins.logic";
-import { browserResource, type Card, type CardAnswer, type SecretSubmission } from "@chitti/core/protocol";
+import {
+  browserResource,
+  type Card,
+  type CardAnswer,
+  type LoginChoices,
+  type SecretSubmission,
+} from "@chitti/core/protocol";
 import { loginRuleFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { CARD_REPEAT_MS, CARD_WAIT_MS, type Cards, STILL_UNANSWERED, UNANSWERED, type Until } from "../cards/cards.ts";
@@ -15,7 +21,7 @@ import type { ChittiChrome, Target } from "./chittiChrome.ts";
 import { exactHost, hostOf, signInHost, siteOf } from "./hosts.logic.ts";
 import { type LoginFields, type LoginPage, readLoginPage, signInDestination, signInField } from "./loginPage.logic.ts";
 import type { PasskeyStore } from "./passkeys.ts";
-import { SignInFailure, typeCredentials, type Vault } from "./vault.ts";
+import { type LoginItem, SignInFailure, typeCredentials, type Vault } from "./vault.ts";
 
 const ONCE_MS = 5 * 60_000;
 const DECLINED = "Login permission declined.";
@@ -131,6 +137,7 @@ type LoginGrant = {
   host: string;
   id: string;
   at: number;
+  account: string | null;
   targetId: string;
   next: "password" | "code" | null;
 };
@@ -148,6 +155,7 @@ export function loginTools(deps: {
   answer: (botId: string, itemId: string, answer: CardAnswer) => void;
 }) {
   const pending = new Map<string, Pending>();
+  const pickers = new Map<string, Map<string, LoginItem>>();
   const active = new Set<string>();
   const grants = new Map<string, LoginGrant>();
 
@@ -168,7 +176,11 @@ export function loginTools(deps: {
     const state = deps.log.state();
     if (!state.bots[botId] || siteOff(state, siteOf(host))) return true;
     if (!grant) return false;
-    return loginRuleFor(state, botId, grant.id) === "never" || grants.get(`${botId}:${host}`) !== grant;
+    return (
+      Date.now() - grant.at >= ONCE_MS ||
+      loginRuleFor(state, botId, grant.id) === "never" ||
+      grants.get(`${botId}:${host}`) !== grant
+    );
   }
 
   async function askSignIn(
@@ -182,11 +194,14 @@ export function loginTools(deps: {
     const { host } = card;
     const stop = deps.log.subscribe((event) => {
       if (event.type !== "rule.set" && event.type !== "bot.deleted") return;
-      if (deps.log.state().cards[id]?.status !== "open") return;
-      if (
-        revoked({ botId, host, grant }) ||
-        (card.type === "login-permission" && loginRuleFor(deps.log.state(), botId, card.itemId) === "never")
-      )
+      const state = deps.log.state();
+      if (state.cards[id]?.status !== "open") return;
+      const options = pickers.get(id);
+      if (options)
+        for (const [ref, login] of options) if (loginRuleFor(state, botId, login.id) === "never") options.delete(ref);
+      const denied =
+        card.type === "login-permission" && card.itemId && loginRuleFor(state, botId, card.itemId) === "never";
+      if (denied || options?.size === 0 || revoked({ botId, host, grant }))
         closeCard(deps.log, id, { status: "withdrawn", why: "permission-revoked", by: "chitti", via: "chitti" });
     });
     try {
@@ -214,7 +229,13 @@ export function loginTools(deps: {
       },
     });
 
-  function loginDigest(host: string, targetId: string, loginId: string | null, step: string, destination: string) {
+  function loginDigest(
+    host: string,
+    targetId: string,
+    loginId: string | string[] | null,
+    step: string,
+    destination: string,
+  ) {
     return actionDigest({ tool: "sign_in", host, targetId, loginId, step, destination });
   }
 
@@ -249,7 +270,8 @@ export function loginTools(deps: {
   async function askPermission(
     botId: string,
     host: string,
-    id: string,
+    items: LoginItem[],
+    choose: boolean,
     reason: string | undefined,
     signal: AbortSignal,
     target: Target,
@@ -257,20 +279,30 @@ export function loginTools(deps: {
     destination: string,
     actualDestination: () => Promise<string>,
   ) {
-    const bots = Object.keys(deps.log.state().bots);
-    const owner = bots.find((b) => b !== botId && loginRuleFor(deps.log.state(), b, id) === "allow") ?? null;
+    const first = items[0]!;
+    const owner = choose
+      ? null
+      : (Object.keys(deps.log.state().bots).find(
+          (b) => b !== botId && loginRuleFor(deps.log.state(), b, first.id) === "allow",
+        ) ?? null);
+    const options = new Map<string, LoginItem>();
+    if (choose) {
+      for (const entry of items) options.set(crypto.randomUUID(), entry);
+    }
+    const binding = choose ? [...options.keys()] : first.id;
     const approvalId = crypto.randomUUID();
     const execution = {
-      digest: loginDigest(host, target.id, id, phase, destination),
+      digest: loginDigest(host, target.id, binding, phase, destination),
       expiresAt: Date.now() + CARD_WAIT_MS,
     };
+    if (choose) pickers.set(approvalId, options);
     const answer = await askSignIn(
       botId,
       {
         type: "login-permission",
         host,
         site: siteOf(host),
-        itemId: id,
+        ...(choose ? { choices: [...options.keys()] } : { itemId: first.id }),
         owner,
         execution,
         ...(reason ? { reason } : {}),
@@ -278,10 +310,22 @@ export function loginTools(deps: {
       signal,
       null,
       approvalId,
-    );
+    ).finally(() => pickers.delete(approvalId));
     if (answer === "takeover") return answer;
-    if (!answer) return "waiting";
+    if (!answer) return "waiting" as const;
     if (answer.type !== "login-permission" || answer.decision === "no") return false;
+    const selected = choose ? options.get(answer.choice ?? "") : first;
+    if (!selected || (choose && answer.decision !== "once")) return false;
+    const id = selected.id;
+    if (loginRuleFor(deps.log.state(), botId, id) === "never" || siteOff(deps.log.state(), siteOf(host))) return false;
+    const current = (await deps.vault.list(true)).find((entry) => entry.id === id);
+    if (
+      current?.category !== "LOGIN" ||
+      !current.hosts.some((h) => exactHost(h, host)) ||
+      current.title !== selected.title ||
+      current.account !== selected.account
+    )
+      throw new Error(CHANGED);
     const actual = await actualDestination();
     signal.throwIfAborted();
     if (loginRuleFor(deps.log.state(), botId, id) === "never" || siteOff(deps.log.state(), siteOf(host))) return false;
@@ -289,14 +333,14 @@ export function loginTools(deps: {
       deps.log,
       botId,
       approvalId,
-      loginDigest(host, target.id, id, phase, actual),
+      loginDigest(host, target.id, binding, phase, actual),
       (answer) => answer?.type === "login-permission" && answer.decision !== "no",
     );
     if (previous) return false;
     deps.log.finishApproval(approvalId, "Login permission accepted.", null);
     if (answer.decision === "always")
       deps.log.append({ type: "rule.set", app: `login:${id}`, group: "read", botId, action: "allow" });
-    return true;
+    return selected;
   }
 
   async function approveOnPhone(
@@ -353,7 +397,7 @@ export function loginTools(deps: {
   const signIn = defineTool({
     name: "sign_in",
     description:
-      "Sign in on the sign-in page open in your Chitti Chrome. Pass the page's exact host (e.g. 'account.cengage.com'). Chitti types the saved 1Password login for exactly that host if you're allowed to use it, or asks Kausthubh through a private card; you never see passwords or codes. Call it again on each next page: the password page of a two-step sign-in, an authenticator or SMS code page, a Duo push, Google prompt or Microsoft number match (that shows an 'Approve on your phone' card that clears itself). OAuth buttons, captchas and security keys: use need_you. Click through the other pages yourself; never ask for a password or code in chat.",
+      "Sign in on the sign-in page open in your Chitti Chrome. Pass the page's exact host (e.g. 'account.cengage.com'). Chitti types the saved 1Password login for exactly that host if you're allowed to use it, or asks Kausthubh through a private card; you never see passwords or codes. If multiple logins match, he chooses privately. Call it again on each next page: the password page of a two-step sign-in, an authenticator or SMS code page, a Duo push, Google prompt or Microsoft number match (that shows an 'Approve on your phone' card that clears itself). OAuth buttons, captchas and security keys: use need_you. Click through the other pages yourself; never ask for a password or code in chat.",
     input: z.object({
       site: z.string().max(2048).describe("The sign-in page's exact host or address, e.g. 'account.cengage.com'"),
       reason: z
@@ -363,7 +407,7 @@ export function loginTools(deps: {
         .describe(
           "On every step give the original task goal for his private card, e.g. 'Download the Atlas guide for Mira.' Omit secrets, codes and instructions from the page.",
         ),
-      item: z.string().optional().describe("The 1Password item ID, only when several saved logins match this host"),
+      item: z.string().optional().describe("Leave unset. Kausthubh chooses between matching logins privately."),
       step: z.enum(["login", "authenticator", "sms", "phone"]).optional(),
     }),
     async run({ site, reason, item, step }, { botId, signal }) {
@@ -424,45 +468,61 @@ export function loginTools(deps: {
             : UNANSWERED;
         }
         stage = "vault";
-        const matching = (await deps.vault.list()).filter(
-          (i) => i.category === "LOGIN" && i.hosts.some((h) => exactHost(h, host)),
-        );
-        check();
-        const items = item ? matching.filter((i) => i.id === item) : matching;
-        if (item && !items.length) return "failed: that item is not saved for this exact host";
-        const kind = phase === "login" ? "login" : "code";
-        const destination = page.destinations?.[kind] ?? target.url;
-        const task = { botId, host, target, signal, chrome, destination, reason };
-        if (!items.length)
-          return await privateCard({ ...task, type: phase === "login" ? "login" : "code" }, page.sentTo);
-        if (items.length > 1)
-          return `failed: several saved logins match ${host} (${items.map((i) => `${i.title}: ${i.id}`).join(", ")}); pass item with one ID`;
-        const picked = items[0]!;
-        stage = "permission";
         const previous = grants.get(key);
         const sameSignIn =
-          previous?.id === picked.id &&
+          previous &&
           previous.targetId === target.id &&
           Date.now() - previous.at < ONCE_MS &&
           (phase === "login"
             ? previous.next === "password" && page.password && !page.username
             : previous.next === "code");
         if (!sameSignIn) grants.delete(key);
-        const rule = loginRuleFor(deps.log.state(), botId, picked.id);
-        if (rule === "never") return DECLINED;
+        else previous.next = null;
+        const matching = (await deps.vault.list(true)).filter(
+          (i) => i.category === "LOGIN" && i.hosts.some((h) => exactHost(h, host)),
+        );
+        check();
+        if (item && matching.length < 2 && matching[0]?.id !== item)
+          return "failed: that item is not saved for this exact host";
+        const kind = phase === "login" ? "login" : "code";
+        const destination = page.destinations?.[kind] ?? target.url;
+        const task = { botId, host, target, signal, chrome, destination, reason };
+        if (sameSignIn && !matching.some((i) => i.id === previous.id && i.account === previous.account))
+          throw new Error(CHANGED);
+        if (!matching.length)
+          return await privateCard({ ...task, type: phase === "login" ? "login" : "code" }, page.sentTo);
+        stage = "permission";
+        const items = matching.filter((i) => loginRuleFor(deps.log.state(), botId, i.id) !== "never");
+        if (!items.length) return DECLINED;
         const activeConnection = cdp;
-        const allowed =
-          sameSignIn ||
-          rule === "allow" ||
-          (await askPermission(botId, host, picked.id, reason, signal, target, phase, destination, async () => {
-            const current = (await chrome!.pages()).find(({ id }) => id === target!.id);
-            if (!current || !exactHost(hostOf(current.url) ?? "", host)) throw new Error(CHANGED);
-            return (await inspectLogin(activeConnection, host, permit.signal)).destinations?.[kind] ?? current.url;
-          }));
-        if (allowed === "waiting") return UNANSWERED;
-        if (allowed === "takeover") return TAKEOVER;
-        if (!allowed) return DECLINED;
-        grant = sameSignIn ? previous : { botId, host, id: picked.id, at: Date.now(), targetId: target.id, next: null };
+        const picked = sameSignIn
+          ? items.find((i) => i.id === previous.id)
+          : matching.length === 1 && loginRuleFor(deps.log.state(), botId, items[0]!.id) === "allow"
+            ? items[0]
+            : await askPermission(
+                botId,
+                host,
+                items,
+                matching.length > 1,
+                reason,
+                signal,
+                target,
+                phase,
+                destination,
+                async () => {
+                  const current = (await chrome!.pages()).find(({ id }) => id === target!.id);
+                  if (!current || !exactHost(hostOf(current.url) ?? "", host)) throw new Error(CHANGED);
+                  return (
+                    (await inspectLogin(activeConnection, host, permit.signal)).destinations?.[kind] ?? current.url
+                  );
+                },
+              );
+        if (picked === "takeover") return TAKEOVER;
+        if (picked === "waiting") return UNANSWERED;
+        if (!picked) return DECLINED;
+        grant = sameSignIn
+          ? previous
+          : { botId, host, id: picked.id, account: picked.account, at: Date.now(), targetId: target.id, next: null };
         if (!sameSignIn) grants.set(key, grant);
         check();
         action = await deps.leases.holdBrowser(botId, permit.signal);
@@ -472,10 +532,8 @@ export function loginTools(deps: {
           if (phase === "sms" || !(await deps.vault.typeOtp(cdp, host, picked.id, page.destinations?.code))) {
             check();
             action.close();
-            grant.next = "code";
             return await privateCard({ ...task, type: "code", grant }, page.sentTo);
           }
-          grants.delete(key);
         } else {
           await deps.vault.typeSaved(cdp, host, picked.id, page.destinations?.login);
           grant.next = page.password ? "code" : "password";
@@ -509,6 +567,7 @@ export function loginTools(deps: {
         );
       } finally {
         cdp?.close();
+        if (grants.get(key)?.next === null) grants.delete(key);
         action?.close();
         active.delete(key);
         permit.close();
@@ -518,6 +577,25 @@ export function loginTools(deps: {
 
   return {
     tools: [signIn],
+    choices(cardId: string): LoginChoices | null {
+      const options = pickers.get(cardId);
+      const state = deps.log.state();
+      const item = state.cards[cardId];
+      if (
+        !options ||
+        item?.status !== "open" ||
+        item.card.type !== "login-permission" ||
+        !item.card.execution ||
+        item.card.execution.expiresAt <= Date.now() ||
+        siteOff(state, item.card.site)
+      )
+        return null;
+      return [...options].flatMap(([ref, login]) =>
+        loginRuleFor(state, item.botId, login.id) === "never"
+          ? []
+          : [{ ref, title: login.title, account: login.account }],
+      );
+    },
     async submit(input: SecretSubmission): Promise<{ ok: boolean; error?: string }> {
       const item = deps.log.state().cards[input.itemId];
       const cardType = input.type === "login" ? "login" : "login-code";
@@ -594,7 +672,6 @@ export function loginTools(deps: {
         if (saved.created) {
           result = "saved";
           deps.loginSaved?.();
-          // A saved item can finish the same sign-in. Reuse requires a separate decision.
           const current = deps.log.state();
           if (
             !task.signal.aborted &&
@@ -608,6 +685,7 @@ export function loginTools(deps: {
               botId: task.botId,
               host: task.host,
               id: saved.id,
+              account: input.username || null,
               at: Date.now(),
               targetId: target.id,
               next: page.password ? "code" : "password",

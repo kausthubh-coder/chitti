@@ -1,10 +1,10 @@
 import { nameOf } from "@chitti/core/bots.logic";
-import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
+import type { CardAnswer, ChatItemOf, LoginChoices } from "@chitti/core/protocol";
 import { router } from "expo-router";
 import { KeyRound } from "lucide-react-native";
 import { useState } from "react";
-import { TextInput, View } from "react-native";
-import { fetchChitti, useChitti } from "../../lib/store";
+import { Pressable, TextInput, View } from "react-native";
+import { fetchChitti, useApiResult, useChitti } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { Button, T, useCardFrame } from "../../ui/kit";
 
@@ -58,6 +58,9 @@ function CodeCard({ item }: { item: CardItem }) {
           accessibilityLabel={card.sentTo ? `Sent to ${card.sentTo}` : "Code from your phone or authenticator"}
           placeholder="6-digit code"
           placeholderTextColor={c.ink3}
+          secureTextEntry
+          autoCorrect={false}
+          autoCapitalize="none"
           keyboardType="number-pad"
           autoComplete="sms-otp"
           textContentType="oneTimeCode"
@@ -191,6 +194,13 @@ export function SignInCard({
         </View>
       </View>
     );
+  if (card.type === "login-permission" && card.choices)
+    return (
+      <View style={box}>
+        <LoginPicker key={item.id} item={item} busy={busy} answer={answer} />
+        {err}
+      </View>
+    );
   if (card.type === "login-permission")
     return (
       <View style={box}>
@@ -214,4 +224,84 @@ export function SignInCard({
       </View>
     );
   return null;
+}
+
+function LoginPicker({ item, busy, answer }: Pick<Parameters<typeof SignInCard>[0], "item" | "busy" | "answer">) {
+  const { c } = useTheme();
+  const { state } = useChitti();
+  const { data, failed, retry } = useApiResult<LoginChoices>(
+    `/api/sign-in/choices?card=${encodeURIComponent(item.id)}`,
+  );
+  const [choice, select] = useState("");
+  const card = item.card;
+  if (card.type !== "login-permission") return null;
+  const selected = data?.some((login) => login.ref === choice);
+  return (
+    <>
+      <T v="sub">Choose a login for {card.host}</T>
+      {card.reason && <T color={c.ink2}>{card.reason}</T>}
+      {failed ? (
+        <Button title="Retry loading logins" onPress={retry} />
+      ) : !data ? (
+        <T color={c.ink2}>Loading logins…</T>
+      ) : !data.length ? (
+        <T color={c.ink2}>No logins are available for this request.</T>
+      ) : (
+        <View style={{ backgroundColor: c.field, borderRadius: 14 }}>
+          {data.map(({ ref, title, account }, index) => (
+            <Pressable
+              key={ref}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: choice === ref }}
+              disabled={!!busy}
+              onPress={() => select(ref)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+                padding: 12,
+                minHeight: 48,
+                borderTopWidth: index ? 1 : 0,
+                borderColor: c.line2,
+              }}
+            >
+              <View
+                style={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: 9,
+                  borderColor: choice === ref ? c.ink : c.ink3,
+                  borderWidth: choice === ref ? 6 : 1,
+                }}
+              />
+              <View style={{ flex: 1 }}>
+                <T>{title}</T>
+                {account && account !== title && (
+                  <T v="meta" color={c.ink2}>
+                    {account}
+                  </T>
+                )}
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      <T v="meta" color={c.ink2}>
+        Chitti will use this login once for {nameOf(state, item.botId)}. The password stays out of chat.
+      </T>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Button
+          title="No"
+          disabled={!!busy}
+          onPress={() => answer("no", { type: "login-permission", decision: "no" })}
+        />
+        <Button
+          primary
+          title="Use once"
+          disabled={!!busy || failed || !selected}
+          onPress={() => answer("once", { type: "login-permission", decision: "once", choice })}
+        />
+      </View>
+    </>
+  );
 }
