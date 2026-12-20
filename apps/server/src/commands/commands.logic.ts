@@ -703,7 +703,9 @@ export function decide(
             ? "Kausthubh says he finished the browser step. Do not repeat it. Inspect the current tab and verify the result before continuing."
             : "Kausthubh could not finish the browser step. Inspect the current tab. Try a different permitted route or explain the remaining blocker. Do not repeat the same handoff.";
         const text = `${note} Giving back control does not authorize a payment, send or submission. Follow the latest correction.`;
-        if (corrections.length) {
+        const merge =
+          corrections.length > 0 && (command.outcome || cards.length || takeOver.origin || corrections.length > 1);
+        if (merge) {
           const [first, ...later] = corrections;
           queue.unshift({
             ...first!,
@@ -726,7 +728,7 @@ export function decide(
               }),
             ],
           });
-        } else if (takeOver.origin || s.cutOff?.length || (cards.length && (command.outcome || takeOver.focusCardId))) {
+        } else if (command.outcome && (takeOver.origin || cards.length || s.cutOff?.length)) {
           queue.unshift({
             text,
             itemId: null,
@@ -735,7 +737,7 @@ export function decide(
             origin: takeOver.origin,
           });
         }
-        if (corrections.length || queue.length !== (s.queue?.length ?? 0))
+        if (merge || queue.length > (s.queue?.length ?? 0))
           resume.push({ type: "queue.changed", botId: command.botId, queue });
       }
       return [
