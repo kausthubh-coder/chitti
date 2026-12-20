@@ -531,9 +531,11 @@ test("LinkedIn project covers are browser work, not a coding request, with or wi
   f.enable();
   f.chat(linkedIn);
   await f.idle();
+  f.chat("Swap the cover on my LinkedIn project covers");
+  await f.idle();
   f.chat("Fix Atlas search");
   await f.idle();
-  expect(routed).toEqual(["ordinary", "ordinary", "project"]);
+  expect(routed).toEqual(["ordinary", "ordinary", "ordinary", "project"]);
 });
 
 test("a spoken project correction reaches the active manager once and blocks the old target", async () => {

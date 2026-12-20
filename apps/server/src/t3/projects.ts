@@ -103,7 +103,12 @@ export function projectRouting(log: EventLog, gate: PluginGate, client: () => T3
       /\b(?:fix|repair) (?:the )?[\w.-]+ (?:search|login|ui|layout|app|build|test|crash|navigation|button|screen|page)\b/i.test(
         text,
       ) ||
-      /\b(?:t[ -]?(?:3|three)(?: code)?|coding thread|project (?:thread|repo|codebase|build|tests?|branch|worktree))\b/i.test(text);
+      /\b(?:t[ -]?(?:3|three)(?: code)?|coding thread|project (?:thread|repo|codebase|build|tests?|branch|worktree))\b/i.test(
+        text,
+      ) ||
+      /\b[A-Z][\w.-]* project\b(?! (?:covers?|sections?|images?|photos?|media|posts?|descriptions?|write-?ups?|entr(?:y|ies)))/.test(
+        text,
+      );
     const nonProject =
       /^(?:(?:actually|also|instead|no|please)[, ]+)*(?:(?:can|could|would) you )?(?:text|call|email|message) \S/i.test(
         text,
