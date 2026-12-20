@@ -1,5 +1,6 @@
 import type { ScreenReceipt } from "../screen/screenJournal.ts";
 import { BrowserPrompt, ComputerPrompt } from "./browserUse.logic.ts";
+import { type MacView, macAppTool, macRequest } from "./macApp.logic.ts";
 import { describeRun, screenStepTool } from "./screenSteps.logic.ts";
 
 const [command, ...args] = process.argv.slice(2);
@@ -57,6 +58,7 @@ function forward(line: string) {
   process.stdout.write(`${line}\n`);
 }
 
+let macView: MacView | null = null;
 let pending: {
   signal: AbortSignal;
   id: Message["id"];
@@ -64,6 +66,8 @@ let pending: {
   runId: string;
   target?: string;
   denied?: boolean;
+  script?: ReturnType<typeof macRequest>;
+  scriptDeclined?: boolean;
   pause: () => void;
   resume: () => void;
 } | null = null;
@@ -72,6 +76,7 @@ const replies = eachLine(server.stdout, async (line) => {
   if (message && !message.method && listings.delete(message.id) && Array.isArray(message.result?.tools)) {
     stepsTool = screenStepTool(surface, message.result.tools);
     if (stepsTool) message.result.tools.push(stepsTool.tool);
+    if (surface === "computer" && stepsTool) message.result.tools.push(macAppTool);
     forward(JSON.stringify(message));
     return;
   }
@@ -80,8 +85,12 @@ const replies = eachLine(server.stdout, async (line) => {
     const call = pending;
     const prompt = (surface === "computer" ? ComputerPrompt : BrowserPrompt).safeParse(message.params?._meta);
     let allowed = false;
-    if (
+    if (call && !call.signal.aborted && !call.denied && call.script?.matches(message.params?._meta)) {
+      call.script = undefined;
+      allowed = true;
+    } else if (
       call &&
+      !call.denied &&
       prompt.success &&
       (!call.target || prompt.data.connector_id === "browser-use" || call.target === prompt.data.tool_params.app)
     ) {
@@ -94,7 +103,11 @@ const replies = eachLine(server.stdout, async (line) => {
         call.resume();
       }
     }
-    if (call && !allowed) call.denied = true;
+    if (call && !allowed) {
+      call.denied = true;
+      if ((message.params?._meta as { connector_id?: unknown } | undefined)?.connector_id === "node_repl")
+        call.scriptDeclined = true;
+    }
     if (!call?.signal.aborted)
       send(
         JSON.stringify({
@@ -164,6 +177,10 @@ async function act(message: Message, lifetime: AbortController) {
     signal.throwIfAborted();
     if (!message.params) throw new Error("Missing tool name.");
     const grouped = message.params.name === "screen_steps";
+    const native = message.params.name === macAppTool.name;
+    if (native && (surface !== "computer" || !stepsTool)) throw new Error("List the Mac tools before using mac_app.");
+    const mac = native ? macRequest(message.params.arguments, macView) : undefined;
+    macView = null;
     if (grouped && !stepsTool) throw new Error("This server does not advertise screen_steps. List the tools again.");
     const plan = grouped ? stepsTool!.parse(message.params.arguments) : undefined;
     const response = await lease(true, signal, undefined, { action: "start", sequence: plan?.sequence });
@@ -171,7 +188,14 @@ async function act(message: Message, lifetime: AbortController) {
     const first = await guardMessage(stream);
     if (!first?.ok || !first.runId) throw new Error("The screen lease ended before the action.");
     runId = first.runId;
-    if (plan) deadline = setTimeout(() => cancel(new Error("The screen sequence ran out of time.")), plan.timeout);
+    let budget = plan?.timeout;
+    let started = performance.now();
+    const startBudget = () => {
+      if (budget === undefined || signal.aborted) return;
+      started = performance.now();
+      deadline = setTimeout(() => cancel(new Error("The screen sequence ran out of time.")), Math.max(0, budget));
+    };
+    startBudget();
     void guardMessage(stream).then(() => cancel(new Error("The screen lease ended.")), cancel);
     const advance = async (action: "begin" | "finish", step: number, ok?: boolean) => {
       const response = await lease(false, signal, undefined, { action, id: runId, step, ok });
@@ -193,9 +217,11 @@ async function act(message: Message, lifetime: AbortController) {
         }
       }
       signal.throwIfAborted();
-      const request = plan
-        ? { ...message, id: crypto.randomUUID(), params: { ...params, name: "js", arguments: plan.steps[step - 1] } }
-        : { ...message, params };
+      const request = mac
+        ? { ...message, params: { ...params, name: "js", arguments: mac.args } }
+        : plan
+          ? { ...message, id: crypto.randomUUID(), params: { ...params, name: "js", arguments: plan.steps[step - 1] } }
+          : { ...message, params };
       const answer = Promise.withResolvers<string>();
       const pause = () => clearTimeout(timer);
       const resume = () => {
@@ -220,8 +246,16 @@ async function act(message: Message, lifetime: AbortController) {
         id: request.id,
         resolve: answer.resolve,
         target: plan?.sequence.target,
-        pause,
-        resume,
+        script: mac,
+        pause: () => {
+          pause();
+          clearTimeout(deadline);
+          if (budget !== undefined) budget -= performance.now() - started;
+        },
+        resume: () => {
+          startBudget();
+          resume();
+        },
       };
       resume();
       attempted = step;
@@ -230,6 +264,7 @@ async function act(message: Message, lifetime: AbortController) {
       pause();
       signal.removeEventListener("abort", abort);
       const denied = pending.denied;
+      const scriptDeclined = pending.scriptDeclined;
       pending = null;
       const reply = parse(line);
       const valid = Array.isArray(reply?.result?.content);
@@ -241,7 +276,17 @@ async function act(message: Message, lifetime: AbortController) {
       const stopped = receipt.status !== "ready" && receipt.status !== "complete";
       if (stopped) dropQueued("A prior screen step stopped. Check its result before continuing.", lifetime);
       if (!plan) {
-        if (!valid) toolResult(message.id, describeRun(receipt));
+        if (scriptDeclined)
+          toolResult(
+            message.id,
+            surface === "browser"
+              ? 'The runtime requires a review of custom scripts. Use Chitti\'s browser_computer with action {type:"look"} for page controls. Check the current state before acting.'
+              : 'The runtime requires a review of custom scripts. Use mac_app with the app name and action {type:"look"} for app controls.',
+          );
+        else if (mac && ok && receipt.status === "complete") {
+          macView = mac.next;
+          toolResult(message.id, `Mac app ${macView.app}. Frame ${macView.frame}`, reply!.result!.content!, false);
+        } else if (!valid || (mac && ok)) toolResult(message.id, describeRun(receipt));
         else if (denied) forward(JSON.stringify({ ...reply, result: { ...reply!.result, isError: true } }));
         else forward(line);
         return;
@@ -312,7 +357,10 @@ await eachLine(Bun.stdin.stream(), (line) => {
     }
   }
   if (message?.method !== "tools/call" || message.params?.name === "turn_ended") {
-    if (message?.method === "tools/call") dropQueued("This turn ended.");
+    if (message?.method === "tools/call") {
+      macView = null;
+      dropQueued("This turn ended.");
+    }
     send(line);
     return;
   }

@@ -176,6 +176,7 @@ export class CodexHarness implements Harness {
       [`mcp_servers.${CHITTI_TOOL_SERVER}`]: {
         url: request.tools.url,
         http_headers: { Authorization: `Bearer ${request.tools.token}` },
+        default_tools_approval_mode: "approve",
         tool_timeout_sec: 1800,
       },
       ...(computer

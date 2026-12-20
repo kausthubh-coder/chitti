@@ -411,7 +411,11 @@ test("Claude can use only registered Chitti servers and refuses additional provi
     expect(jobs[1]?.tools).toEqual([]);
     expect(jobs[0]?.allowDangerouslySkipPermissions).toBeUndefined();
     expect(
-      await jobs[0]?.canUseTool?.("mcp__outside__write", {}, { signal: job.signal, toolUseID: "test" }),
+      await jobs[0]?.canUseTool?.(
+        "mcp__outside__write",
+        {},
+        { signal: job.signal, toolUseID: "test", requestId: "request" },
+      ),
     ).toMatchObject({ behavior: "deny" });
   } finally {
     profileScript = undefined;
