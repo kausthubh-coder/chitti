@@ -32,7 +32,7 @@ import Svg, { Circle, Defs, Ellipse, FeGaussianBlur, Filter, Mask, Path, Rect } 
 import { AssistantBackdrop, ChittiNotifications } from "../../../modules/chitti-notifications";
 import { useChitti, useClient } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
-import { onCall, useCall } from "../call/callStore";
+import { calls, onCall, useCall } from "../call/callStore";
 import { assistantTarget, assistDeadline, assistSource } from "./assist.logic";
 import { lastAssistantBot, rememberAssistantBot } from "./lastBot";
 import { useAssistantWheel } from "./useAssistantWheel";
@@ -72,10 +72,12 @@ function WaveIcon({ color }: { color: string }) {
 type CalendarResult = { id: string; title: string; start: number; allDay: boolean };
 
 export function AssistantSheet({
+  requestId,
   captureId,
   result,
   error,
 }: {
+  requestId?: string;
   captureId?: string;
   result?: AssistResult;
   error?: string;
@@ -88,6 +90,7 @@ export function AssistantSheet({
   const [picked, setPicked] = useState<string>();
   const [shared, setShared] = useState(true);
   const [typing, setTyping] = useState(() => !Native?.assistantHasMicrophone() || Native.assistantStartsInText());
+  const [continuing, setContinuing] = useState<number>();
   const [speaking, setSpeaking] = useState(false);
   const [draft, setDraft] = useState("");
   const [notice, setNotice] = useState<string>();
@@ -170,6 +173,15 @@ export function AssistantSheet({
   }, []);
 
   const inCall = onCall(call);
+  useEffect(() => {
+    if (!inCall) {
+      if (call.phase === "error" || call.phase === "idle") setContinuing(undefined);
+      return;
+    }
+    setTyping(true);
+    if (continuing === call.generation) void Native?.assistantClose(null);
+  }, [inCall, call.generation, call.phase, continuing]);
+
   const id =
     !inCall && !typing && !speaking && !wheel.open && foreground && hasMic && !error && result ? voiceBot : undefined;
   const myCall = call.assistant && call.botId === voiceBot;
@@ -200,11 +212,12 @@ export function AssistantSheet({
           ? c.need
           : c.ink2;
   useEffect(() => {
-    void Native?.assistantVoice(id ?? null, voiceContext);
+    if (!id || !requestId) return;
+    void Native?.assistantVoice(requestId, id, voiceContext);
     return () => {
-      if (id) void Native?.assistantVoice(null, null);
+      void Native?.assistantVoice(requestId, null, null);
     };
-  }, [id, voiceContext]);
+  }, [requestId, id, voiceContext]);
 
   useEffect(() => {
     if (!wheel.open && wheel.bloom === 0) lockedBots.current = undefined;
@@ -218,10 +231,21 @@ export function AssistantSheet({
     if (typing || !Native) return;
     setSpeaking(true);
     try {
-      await Native.assistantVoice(null, null);
+      if (requestId) await Native.assistantVoice(requestId, null, null);
       await Native.assistantSay(text);
     } finally {
       setSpeaking(false);
+    }
+  }
+
+  async function keepTalking() {
+    if (!Native) return;
+    setNotice(undefined);
+    setContinuing(call.generation);
+    const failure = await Native.assistantKeepTalking(call.generation).catch(() => "Couldn't keep voice open.");
+    if (failure) {
+      setContinuing(undefined);
+      setNotice(failure);
     }
   }
 
@@ -597,9 +621,21 @@ export function AssistantSheet({
             ) : null}
           </View>
         )}
+        {!showWheel && (inCall || (id && myCall && (call.phase === "connecting" || call.phase === "live"))) ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={!inCall && continuing === call.generation}
+            onPress={inCall ? () => calls.end(call.generation) : keepTalking}
+            style={[styles.resultButton, { backgroundColor: inCall ? c.decline : c.bubble2 }]}
+          >
+            <Text style={[styles.buttonText, { color: inCall ? "#fff" : c.ink }]}>
+              {inCall ? "Hang up" : "Keep talking in the background"}
+            </Text>
+          </Pressable>
+        ) : null}
         {!showWheel && (notice || error || voiceFailed) ? (
           <Text style={[styles.prompt, { color: c.ink3, marginLeft: 4 }]}>
-            {notice ?? error ?? "Couldn’t connect to voice."}
+            {notice ?? error ?? call.error ?? "Couldn’t connect to voice."}
           </Text>
         ) : null}
         <View
@@ -640,13 +676,13 @@ export function AssistantSheet({
               color={accent}
               meter={meter}
               retry={() => {
-                if (!id) return;
+                if (!id || !requestId) return;
                 setDelayedBot(null);
-                void Native?.assistantVoice(id, voiceContext);
+                void Native?.assistantVoice(requestId, id, voiceContext);
               }}
             />
           )}
-          {!showWheel && (
+          {!showWheel && (!inCall || (typing && !!draft.trim())) && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={

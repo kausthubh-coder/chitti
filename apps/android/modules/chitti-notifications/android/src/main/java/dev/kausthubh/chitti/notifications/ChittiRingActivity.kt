@@ -58,6 +58,7 @@ class ChittiRingActivity : Activity() {
     }
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     if (intent.getBooleanExtra("answer", false)) {
+      if (savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return finish()
       answer()
       return
     }

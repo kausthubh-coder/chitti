@@ -1,64 +1,42 @@
 import type { Bot } from "@chitti/core/protocol";
 import { useSyncExternalStore } from "react";
-import { ChittiNotifications, type NativeCallState } from "../../../modules/chitti-notifications";
+import { AppState } from "react-native";
+import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { feel } from "../../lib/haptics";
+import { createCallStore, IDLE, onCall } from "./callStore.logic";
 
-export type CallState = NativeCallState & { full: boolean; animateOpen: boolean };
+export { type CallState, onCall } from "./callStore.logic";
+
 type CallOpenOptions = { animateOpen?: boolean };
-
-const IDLE: CallState = {
-  phase: "idle",
-  botId: null,
-  callId: null,
-  muted: false,
-  speaker: false,
-  error: null,
-  assistant: false,
-  full: true,
-  animateOpen: true,
-};
 
 const NO_MIC =
   "Chitti needs your microphone for calls. Allow it in Settings, Apps, Chitti, Permissions, then try again.";
 
-let current: CallState = { ...IDLE, ...ChittiNotifications?.callState() };
-const listeners = new Set<() => void>();
+const { snapshot, subscribe, refresh, publish } = createCallStore(() => ChittiNotifications?.callState());
 
-function publish(next: CallState) {
-  current = next;
-  for (const listener of listeners) listener();
-}
+ChittiNotifications?.addListener("onCallState", () => {
+  const previous = snapshot();
+  refresh();
+  const next = snapshot();
+  if (next.phase === previous.phase || next.assistant || previous.assistant || previous.reconnecting) return;
+  if (next.phase === "live") feel.success();
+  else if (next.error) feel.warn();
+  else if (next.phase === "idle") feel.stop();
+});
 
-ChittiNotifications?.addListener("onCallState", (next) => {
-  if (next.phase !== current.phase && !next.assistant) {
-    if (next.phase === "live") feel.success();
-    else if (next.error) feel.warn();
-    else if (next.phase === "idle") feel.stop();
-  }
-  publish({
-    ...next,
-    full: onCall(current) && onCall(next) ? current.full : true,
-    animateOpen: onCall(next) ? current.animateOpen : true,
-  });
+AppState.addEventListener("change", (state) => {
+  if (state === "active") refresh();
 });
 
 export function useCall() {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => current,
-  );
-}
-
-export function onCall(s: NativeCallState) {
-  return (s.phase === "connecting" || s.phase === "live") && !s.assistant;
+  return useSyncExternalStore(subscribe, snapshot);
 }
 
 async function mic(botId: string) {
   const result = await ChittiNotifications?.requestMicrophone().catch(() => null);
   if (result?.granted) return true;
+  refresh();
+  if (onCall(snapshot())) return false;
   feel.warn();
   publish({ ...IDLE, phase: "error", botId, error: NO_MIC });
   return false;
@@ -66,10 +44,12 @@ async function mic(botId: string) {
 
 export const calls = {
   async start(bot: Bot, { animateOpen = true }: CallOpenOptions = {}) {
-    if (!ChittiNotifications || onCall(current)) return false;
+    if (!ChittiNotifications || onCall(snapshot())) return false;
     if (!(await mic(bot.id))) return false;
+    refresh();
+    if (onCall(snapshot())) return false;
     feel.commit();
-    publish({ ...current, full: true, animateOpen });
+    publish({ ...snapshot(), full: true, animateOpen });
     ChittiNotifications.startCall(bot.id, bot.color, bot.blob);
     return true;
   },
@@ -77,24 +57,25 @@ export const calls = {
     if (!ChittiNotifications) return false;
     if (!(await mic(botId))) return false;
     feel.commit();
-    publish({ ...current, full: true, animateOpen: true });
+    publish({ ...snapshot(), full: true, animateOpen: true });
     ChittiNotifications.answerCall(botId, callId);
     return true;
   },
-  end: () => ChittiNotifications?.endCall(),
-  resume: () => ChittiNotifications?.resumeCallAudio(),
+  end: (generation: number) => ChittiNotifications?.endCall(generation),
+  resume: (generation: number) => ChittiNotifications?.resumeCallAudio(generation),
   show: (full: boolean, { animateOpen = true }: CallOpenOptions = {}) => {
+    const current = snapshot();
     if (current.full !== full || current.animateOpen !== animateOpen) publish({ ...current, full, animateOpen });
   },
   dismiss: () => {
-    if (current.phase === "error") publish(IDLE);
+    if (snapshot().phase === "error") publish(IDLE);
   },
-  mute: (muted: boolean) => {
+  mute: (generation: number, muted: boolean) => {
     feel.toggle();
-    ChittiNotifications?.setCallMuted(muted);
+    ChittiNotifications?.setCallMuted(generation, muted);
   },
-  speaker: (speaker: boolean) => {
+  speaker: (generation: number, speaker: boolean) => {
     feel.toggle();
-    ChittiNotifications?.setCallSpeaker(speaker);
+    ChittiNotifications?.setCallSpeaker(generation, speaker);
   },
 };
