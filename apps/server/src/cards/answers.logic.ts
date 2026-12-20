@@ -31,6 +31,14 @@ export function answerForModel(
       ? "Kausthubh said no to that on his phone. Don't try it again; tell him briefly what you'll do instead."
       : "Kausthubh allowed it. Call the phone tool again.";
   const asked = card.type === "approval" ? (audience === "voice" ? " the action on the card" : ` "${card.title}"`) : "";
+  if (
+    answer.type === "approve" &&
+    card.type === "approval" &&
+    card.screenAction?.kind === "tab" &&
+    card.screenAction.file &&
+    itemId
+  )
+    return `Kausthubh approved only this step (${card.screenAction.file.step}). Call perform_screen_approval with approval_id ${itemId} once. Check the result. Each further action needs separate approval.`;
   if (answer.type === "approve")
     return card.type === "approval" && card.screenAction && itemId
       ? `Kausthubh approved${asked}. Call perform_screen_approval with approval_id ${itemId} to do the final action.`

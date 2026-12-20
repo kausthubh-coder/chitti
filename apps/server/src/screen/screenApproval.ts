@@ -5,6 +5,8 @@ import type { EventLog } from "../events/eventLog.ts";
 import type { Leases } from "../leases/leases.ts";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
 import { defineTool } from "../tools/gateway.ts";
+import type { BrowserAttachments } from "./browserAttachments.ts";
+import { checkFile, type FileAction } from "./fileControl.ts";
 import { pressNativeControl } from "./nativeApproval.ts";
 
 const USED = "This approval was already used. Ask again for another action.";
@@ -18,7 +20,10 @@ async function inspectControl(
   documentId: string,
   approval: { review?: string; expiresAt: number } | null,
   shown: string[],
+  file: FileAction | null,
+  verifyFile: typeof checkFile,
 ) {
+  const choosing = file?.step === "select";
   const expiresAt = approval?.expiresAt ?? Infinity;
   if (location.origin !== origin) return "changed";
   if (document.visibilityState !== "visible") return "hidden";
@@ -36,18 +41,24 @@ async function inspectControl(
   const controlLabel = (el: HTMLElement) =>
     accessibleLabel(el) || normalize(el instanceof HTMLInputElement ? el.value : renderedText(el));
   const controls = () => [
-    ...document.querySelectorAll<HTMLElement>("button, input[type=submit], input[type=button], a[href], [role=button]"),
+    ...document.querySelectorAll<HTMLElement>(
+      choosing ? "input[type=file]" : "button, input[type=submit], input[type=button], a[href], [role=button]",
+    ),
   ];
-  const matches = controls().filter((el) => {
-    if (modal && el.closest("dialog:modal") !== modal) return false;
-    if (el.matches(":disabled, [aria-disabled=true]") || el.closest("[hidden], [inert]")) return false;
-    if (
-      !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
-      getComputedStyle(el).pointerEvents === "none"
-    )
-      return false;
-    return controlLabel(el) === control;
-  });
+  const matchingControls = () =>
+    controls().filter((el) => {
+      if (modal && el.closest("dialog:modal") !== modal) return false;
+      if (choosing && el instanceof HTMLInputElement)
+        return !el.closest("[inert]") && (accessibleLabel(el) || choiceLabel(el) || el.name) === control;
+      if (el.matches(":disabled, [aria-disabled=true]") || el.closest("[hidden], [inert]")) return false;
+      if (
+        !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
+        getComputedStyle(el).pointerEvents === "none"
+      )
+        return false;
+      return controlLabel(el) === control;
+    });
+  const matches = matchingControls();
   const el = matches[0];
   if (matches.length > 1) return "ambiguous";
   if (!el || el.closest("[aria-hidden=true], [aria-disabled=true]")) return "control";
@@ -56,11 +67,13 @@ async function inspectControl(
     el.getAttribute("formaction") ?? form?.getAttribute("action") ?? (el instanceof HTMLAnchorElement ? el.href : null);
   if (destination && URL.parse(destination, document.baseURI)?.origin !== origin) return "destination";
   if (document.querySelector("input[type=password], input[autocomplete=one-time-code]")) return "secret";
-  if ([...document.querySelectorAll<HTMLInputElement>("input[type=file]")].some((field) => field.files?.length))
-    return "file";
+
   const customModal = '[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"]';
   const dialog = modal ?? el.closest(customModal);
+  const attachment = verifyFile(file, el, form, dialog, origin, renderedText, control);
+  if (typeof attachment === "string") return attachment;
   const reachable = () => {
+    if (choosing) return true;
     const rect = el.getBoundingClientRect();
     const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2;
     const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
@@ -71,7 +84,7 @@ async function inspectControl(
     return (
       dialog?.contains(document.activeElement) &&
       el.closest(modal ? "dialog:modal" : customModal) === dialog &&
-      el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+      (choosing || el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)))
     );
   };
   if (dialog && !activeDialog()) return "control";
@@ -110,7 +123,7 @@ async function inspectControl(
     ].some((node) => relevant(node) && visible(node));
   if (!reachable()) return "covered";
   if (picking()) return "picking";
-  if (invalid()) return "invalid";
+  if (!choosing && invalid()) return "invalid";
   if (!approval) {
     const values = shown.map(normalize);
     const covered = (value: string) =>
@@ -189,6 +202,8 @@ async function inspectControl(
   const snapshot = () =>
     JSON.stringify([
       documentId,
+      attachment?.snapshot(),
+      file && matchingControls().length,
       location.href,
       pageText(),
       document.baseURI,
@@ -238,10 +253,12 @@ async function inspectControl(
   const before = snapshot();
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(before));
   const review = Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, "0")).join("");
-  if (!approval) return review;
+  if (!approval) return snapshot() === before ? review : "changed";
+  const prepared = await attachment?.prepare();
   if (review !== approval.review || !el.isConnected || document.visibilityState !== "visible" || snapshot() !== before)
     return "changed";
   if (Date.now() >= expiresAt) return "expired";
+  if (choosing) return prepared && attachment ? attachment.select(prepared) : "changed";
   const feedback = () =>
     [...scope.querySelectorAll('output,[role="status"],[role="alert"],[aria-live]')].filter(visible);
   const previous = new Map(feedback().map((node) => [node, renderedText(node)]));
@@ -267,6 +284,7 @@ async function inspectControl(
     }
     return "unconfirmed";
   };
+  attachment?.consume();
   el.click();
   Object.assign(globalThis, { chittiObservation: observe().catch(() => "unconfirmed") });
   return "observing";
@@ -281,6 +299,11 @@ const REFUSED_AFTER_REVIEW = new Set([
   "destination",
   "secret",
   "file",
+  "attachment",
+  "format",
+  "progress",
+  "failed",
+  "unverified",
   "frame",
   "canvas",
   "insecure",
@@ -319,6 +342,16 @@ function reviewRefusal(value: string | undefined, control: string) {
       return handOver("the control sends the form to a different site than the approval's origin");
     case "secret":
       return handOver("it has a password or one-time code field");
+    case "attachment":
+      return handOver("the file, field or destination does not match the approved selection");
+    case "format":
+      return "This field does not accept the attachment type.";
+    case "progress":
+      return "Upload in progress. Wait for completion before requesting the next approval. Do not upload again.";
+    case "failed":
+      return "The site reports an upload error. Stop and check the site. Do not submit or retry.";
+    case "unverified":
+      return "Upload completion is unverified. Check the site without retrying. Use need_you if no confirmation appears.";
     case "file":
       return handOver("it has a file chosen for upload");
     case "frame":
@@ -339,7 +372,16 @@ async function tabControl(
   permit: ReturnType<Leases["holdScreen"]>,
   approval?: { claim: () => void; review?: string; requestDigest?: string; expiresAt: number },
   shown: string[] = [],
+  attachments?: BrowserAttachments,
 ) {
+  if (action.file) approval?.claim();
+  const source = action.file
+    ? await attachments?.read(botId, action.file.id).catch((error) => {
+        if (approval) throw new Error(CHANGED);
+        throw error;
+      })
+    : null;
+  if (action.file && !source) throw new Error(CHANGED);
   const chrome = await chromeFor(botId);
   if (!chrome) throw new Error(CHANGED);
   const pages = (await chrome.pages()).filter((page) => approvalOrigin(page.url) === action.origin);
@@ -359,6 +401,7 @@ async function tabControl(
   if (!target)
     throw new Error(approval ? CHANGED : "Bring the tab with the requested site into view and request approval again.");
   const cdp = await chrome.connect(target, permit.signal, permit.check);
+  let stagingContext: number | undefined;
   try {
     const { frameTree } = await cdp.send<{ frameTree: { frame: { id: string; loaderId: string } } }>(
       "Page.getFrameTree",
@@ -368,7 +411,7 @@ async function tabControl(
     );
     const { executionContextId } = await cdp.send<{ executionContextId: number }>(
       "Page.createIsolatedWorld",
-      { frameId: frameTree.frame.id },
+      { frameId: frameTree.frame.id, worldName: "Chitti screen approvals" },
       undefined,
       permit.signal,
     );
@@ -378,12 +421,38 @@ async function tabControl(
       [target.id, frameTree.frame.id, frameTree.frame.loaderId].join(":"),
       approval ?? null,
       shown,
+      source ? { ...source.info, ...action.file } : null,
     ];
-    approval?.claim();
+    if (approval && source && action.file?.step === "select") {
+      stagingContext = executionContextId;
+      const chunkSize = 1024 * 1024;
+      for (let i = 0; i < source.bytes.length; i += chunkSize) {
+        const chunk = source.bytes.subarray(i, i + chunkSize).toString("base64");
+        const result = await cdp
+          .send<{ result: { value?: number } }>(
+            "Runtime.callFunctionOn",
+            {
+              functionDeclaration: `function(origin, first, bytes) {
+                if (location.origin !== origin || document.visibilityState !== "visible") return 0;
+                if (first) globalThis.chunks = [];
+                return globalThis.chunks.push(Uint8Array.fromBase64(bytes));
+              }`,
+              arguments: [{ value: action.origin }, { value: i === 0 }, { value: chunk }],
+              executionContextId,
+              returnByValue: true,
+            },
+            undefined,
+            permit.signal,
+          )
+          .catch(() => null);
+        if (result?.result.value !== i / chunkSize + 1) throw new Error(CHANGED);
+      }
+    }
+    if (!action.file) approval?.claim();
     const response = await cdp.send<{ result: { value?: string } }>(
       "Runtime.evaluate",
       {
-        expression: `(${inspectControl.toString()})(...${JSON.stringify(args)})`,
+        expression: `(${inspectControl.toString()})(...${JSON.stringify(args)},${checkFile.toString()})`,
         contextId: executionContextId,
         awaitPromise: true,
         returnByValue: true,
@@ -409,8 +478,17 @@ async function tabControl(
       const observed = feedback?.result?.value;
       value = observed && observations.has(observed) ? observed : "unconfirmed";
     }
-    return { value, requestDigest: tabDigest(target.id) };
+    return { value, requestDigest: tabDigest(target.id), info: source?.info };
   } finally {
+    if (stagingContext !== undefined)
+      await cdp
+        .send(
+          "Runtime.evaluate",
+          { expression: "delete globalThis.chunks", contextId: stagingContext },
+          undefined,
+          permit.signal,
+        )
+        .catch(() => {});
     cdp.close();
   }
 }
@@ -422,13 +500,30 @@ export async function reviewTab(
   action: TabAction,
   signal: AbortSignal,
   shown: string[],
+  attachments?: BrowserAttachments,
 ) {
   const permit = await leases.holdBrowser(botId, signal);
   try {
-    const { value, requestDigest } = await tabControl(chromeFor, botId, action, permit, undefined, shown);
+    const { value, requestDigest, info } = await tabControl(
+      chromeFor,
+      botId,
+      action,
+      permit,
+      undefined,
+      shown,
+      attachments,
+    );
     permit.check();
     if (!value || !/^[0-9a-f]{64}$/.test(value)) throw new Error(reviewRefusal(value, action.control));
-    return { review: value, requestDigest };
+    const fileRows: [string, string][] = info
+      ? [
+          ["Attachment", info.name],
+          ["Source", `File ${info.position} in message ${info.message}`],
+          ["File identity", `${info.size} bytes · SHA-256 ${info.digest.slice(0, 16)}`],
+          ["File transfer", "The site can receive it immediately"],
+        ]
+      : [];
+    return { review: value, requestDigest, fileRows };
   } finally {
     permit.close();
   }
@@ -467,7 +562,11 @@ export function screenRecovery(log: EventLog, botId: string) {
           : !run
             ? "no dispatch recorded"
             : run.result
-              ? "clicked, effect unverified"
+              ? item.card.type === "approval" &&
+                item.card.screenAction?.kind === "tab" &&
+                item.card.screenAction.file?.step === "select"
+                ? "selection dispatched, check site"
+                : "clicked, effect unverified"
               : run.error && run.error !== UNKNOWN
                 ? "stopped before click"
                 : "dispatch outcome unknown";
@@ -504,11 +603,12 @@ export function screenApprovalTool(
   leases: Leases,
   chromeFor: ChromeFor,
   pressNative = pressNativeControl,
+  attachments?: BrowserAttachments,
 ) {
   return defineTool({
     name: "perform_screen_approval",
     description:
-      "Click the one browser or native app control on an approved screen action. Pass the approval ID from his answer. Leave the approved tab or app active. After the click, inspect the page or app to confirm the outcome.",
+      "Perform one approved file selection or control click. Pass the approval ID from his answer. Leave the approved tab or app active. After the click, inspect the page or app to confirm the outcome.",
     input: z.object({ approval_id: z.string().min(1).max(128) }),
     async run({ approval_id: id }, { botId, signal }) {
       const item = log.state().cards[id];
@@ -541,12 +641,35 @@ export function screenApprovalTool(
       try {
         let result: string | undefined;
         if (screenAction.kind === "tab") {
-          ({ value: result } = await tabControl(chromeFor, botId, screenAction, permit, {
-            claim,
-            review: execution.review,
-            requestDigest: execution.requestDigest,
-            expiresAt: execution.expiresAt,
-          }));
+          ({ value: result } = await tabControl(
+            chromeFor,
+            botId,
+            screenAction,
+            permit,
+            {
+              claim,
+              review: execution.review,
+              requestDigest: execution.requestDigest,
+              expiresAt: execution.expiresAt,
+            },
+            [],
+            attachments,
+          ));
+          if (screenAction.file?.step === "select") {
+            const message = new Map([
+              ["selected", "File selected. Check the form and get separate approval to submit."],
+              ["uploaded", "The site reports upload completion. Verify the attachment before the next approval."],
+              ["progress", "Upload in progress. Wait and check the site before the next approval."],
+              ["failed", "The site reports an upload error. Stop and check the site."],
+              ["lost", "Selection dispatched but the file can no longer be verified. Use need_you."],
+              ["unverified", "Selection dispatched. Upload completion is unverified. Check the site."],
+            ]).get(result ?? "");
+            if (message) {
+              const receipt = `${message} Never repeat file selection to test the outcome.`;
+              log.finishApproval(id, receipt, null);
+              return receipt;
+            }
+          }
         } else {
           claim();
           result = await pressNative(

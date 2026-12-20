@@ -62,6 +62,19 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     result TEXT,
     error TEXT
   )`);
+  db.run(`CREATE TABLE IF NOT EXISTS chat_uploads (
+    bot_id TEXT NOT NULL, path TEXT NOT NULL, id TEXT UNIQUE NOT NULL,
+    digest TEXT NOT NULL, size INTEGER NOT NULL, message TEXT, position INTEGER, PRIMARY KEY(bot_id,path)
+  )`);
+  const bindUpload = db.prepare(
+    "UPDATE chat_uploads SET message=?, position=? WHERE bot_id=? AND path=? AND message IS NULL",
+  );
+  const uploads = db.prepare<
+    { id: string; path: string; size: number; digest: string; message: string; position: number },
+    [string]
+  >(
+    "SELECT id,path,size,digest,message,position FROM chat_uploads WHERE bot_id=? AND message IS NOT NULL ORDER BY rowid DESC",
+  );
   const startApproval = db.prepare("INSERT OR IGNORE INTO approval_runs (item_id, request_digest) VALUES (?, ?)");
   const finishApproval = db.prepare("UPDATE approval_runs SET result = ?, error = ? WHERE item_id = ?");
   const approvalRun = db.prepare<
@@ -232,6 +245,10 @@ export function openEventLog(path: string, now: () => number = Date.now) {
             : "botId" in body
               ? (body.botId ?? null)
               : null;
+      if (body.type === "bot.deleted") db.run("DELETE FROM chat_uploads WHERE bot_id=?", [body.botId]);
+      if (body.type === "item.added" && body.item.kind === "user")
+        for (const [index, attachment] of (body.item.attachments ?? []).entries())
+          bindUpload.run(body.item.id, index + 1, botId, attachment.path);
       const { seq } = insert.get(body.type, botId, at, commandId, JSON.stringify(body))!;
       const event = { ...body, seq, at } as ChittiEvent;
       if (resolving) before = applyEvent(before, event);
@@ -322,6 +339,16 @@ export function openEventLog(path: string, now: () => number = Date.now) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    recordUpload(botId: string, path: string, digest: string, size: number) {
+      db.run("INSERT OR REPLACE INTO chat_uploads(bot_id,path,id,digest,size) VALUES(?,?,?,?,?)", [
+        botId,
+        path,
+        crypto.randomUUID(),
+        digest,
+        size,
+      ]);
+    },
+    uploads: (botId: string) => uploads.all(botId),
     approvalRun: (itemId: string) => approvalRun.get(itemId),
     startApproval: (itemId: string, requestDigest?: string) =>
       startApproval.run(itemId, requestDigest ?? null).changes === 1,

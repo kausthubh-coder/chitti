@@ -22,12 +22,16 @@ export const ComputerPrompt = z.object({
   riskLevel: z.string().max(60).optional(),
 });
 
-const ALLOWED_PROMPTS = new Set(["access_browser_origin", "upload_browser_files", "download_browser_files"]);
+const BROWSER_PROMPTS = new Set(["access_browser_origin", "upload_browser_files", "download_browser_files"]);
 
-export function acceptsBrowserUse(meta: unknown) {
+export function acceptsBrowserUse(meta: unknown): meta is { connector_id: "browser-use"; tool_name: string } {
   if (typeof meta !== "object" || meta === null) return false;
   const { connector_id, tool_name } = meta as Record<string, unknown>;
-  return connector_id === "browser-use" && typeof tool_name === "string" && ALLOWED_PROMPTS.has(tool_name);
+  return connector_id === "browser-use" && typeof tool_name === "string" && BROWSER_PROMPTS.has(tool_name);
+}
+
+export function autoAcceptBrowserUse(meta: unknown) {
+  return acceptsBrowserUse(meta) && meta.tool_name !== "upload_browser_files";
 }
 
 export type StdioServer = { command: string; args: string[]; env: Record<string, string> };

@@ -1,4 +1,4 @@
-import { acceptsBrowserUse, ComputerPrompt } from "./browserUse.logic.ts";
+import { acceptsBrowserUse, autoAcceptBrowserUse, ComputerPrompt } from "./browserUse.logic.ts";
 
 const [command, ...args] = process.argv.slice(2);
 if (!command) throw new Error("Missing screen MCP command");
@@ -73,11 +73,18 @@ const replies = eachLine(server.stdout, async (line) => {
   }
   if (
     surface === "browser" &&
-    claude &&
     message?.method === "elicitation/create" &&
-    acceptsBrowserUse(message.params?._meta)
+    acceptsBrowserUse(message.params?._meta) &&
+    (claude || !autoAcceptBrowserUse(message.params?._meta))
   ) {
-    send(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { action: "accept", content: {} } }));
+    const allowed = autoAcceptBrowserUse(message.params?._meta);
+    send(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: message.id,
+        result: { action: allowed ? "accept" : "decline", content: allowed ? {} : null },
+      }),
+    );
     return;
   }
   if (pending && message && !message.method && message.id === pending.id) pending.resolve(line);

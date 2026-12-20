@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { acceptsBrowserUse, browserServer, withScreenLease } from "./browserUse.logic.ts";
+import { acceptsBrowserUse, autoAcceptBrowserUse, browserServer, withScreenLease } from "./browserUse.logic.ts";
 
 const prompt = (tool_name: string, connector_id = "browser-use") => ({
   codex_approval_kind: "mcp_tool_call",
@@ -65,4 +65,10 @@ test("Claude reaches its pinned browser through the lease gate", () => {
       CHITTI_SCREEN_CLAUDE: "1",
     },
   });
+});
+
+test("only Chitti can supply approved files, never the raw browser prompt", () => {
+  expect(autoAcceptBrowserUse(prompt("upload_browser_files"))).toBe(false);
+  expect(autoAcceptBrowserUse(prompt("access_browser_origin"))).toBe(true);
+  expect(autoAcceptBrowserUse(prompt("download_browser_files"))).toBe(true);
 });
