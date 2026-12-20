@@ -12,8 +12,8 @@ export class ClaudeProfile {
     this.unavailableUntil = Date.now() + BLOCKED_RETRY_MS;
   }
 
-  available(now: number) {
-    return this.unavailableUntil <= now && limitEndsAt(this.limits, now) === null;
+  readyAt(now: number) {
+    return Math.max(this.unavailableUntil, limitEndsAt(this.limits, now) ?? now);
   }
 
   constructor(readonly directory?: string) {
@@ -51,14 +51,14 @@ export class ClaudeProfile {
 export function claudeLimits(profiles: ClaudeProfile[]): Limits | null {
   const now = Date.now();
   if (profiles.length === 1) return profiles[0]!.limits;
-  const available = profiles.find((p) => p.available(now));
+  const available = profiles.find((p) => p.readyAt(now) <= now);
   if (available) {
     if (available.limits && !available.limits.blocked) return available.limits;
     if (profiles.every((p) => !p.limits)) return null;
     return { harness: "claude", windows: [], blocked: false, at: now };
   }
-  if (profiles.some((p) => limitEndsAt(p.limits, now) === null))
+  if (profiles.every((p) => limitEndsAt(p.limits, now) === null))
     return { harness: "claude", windows: [], blocked: false, at: now };
-  const resetsAt = Math.min(...profiles.map((p) => limitEndsAt(p.limits, now)!));
+  const resetsAt = Math.min(...profiles.map((p) => p.readyAt(now)));
   return { harness: "claude", windows: [], blocked: true, at: now, resetsAt };
 }

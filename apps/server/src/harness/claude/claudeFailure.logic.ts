@@ -15,6 +15,12 @@ export const CLAUDE_ERRORS = {
 export type ClaudeFailure = keyof typeof CLAUDE_ERRORS;
 
 export function claudeFailure(text: string, status?: number | null, hint?: SDKAssistantMessageError): ClaudeFailure {
+  if (
+    /stream (?:disconnected|closed|ended unexpectedly)|connection (?:lost|closed|reset)|ECONNRESET|broken pipe/i.test(
+      text,
+    )
+  )
+    return "failed";
   if (status === 403 || /API Error: 403\b/i.test(text)) return "denied";
   if (
     status === 401 ||
@@ -25,7 +31,7 @@ export function claudeFailure(text: string, status?: number | null, hint?: SDKAs
   )
     return "login";
   if (status === 429 || hint === "rate_limit" || LIMIT_ERROR.test(text)) return "quota";
-  if (hint === "model_not_found" || /model_not_found|model .+ (?:does not exist|is not available)/i.test(text))
+  if (hint === "model_not_found" || /model_not_found|model .{0,120} (?:does not exist|is not available)/i.test(text))
     return "model";
   if ((status && status >= 500) || hint === "overloaded" || hint === "server_error" || OUTAGE_ERROR.test(text))
     return "outage";
