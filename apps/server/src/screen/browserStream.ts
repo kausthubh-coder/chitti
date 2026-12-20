@@ -110,10 +110,7 @@ function botStream(deps: StreamDeps, botId: string) {
     connection.on("Page.screencastFrame", (event) => {
       if (cdp !== connection) return;
       const gap = controlling() ? CONTROL_FRAME_MS : width > 640 ? WATCH_FRAME_MS : PREVIEW_FRAME_MS;
-      setTimeout(() => {
-        if (cdp === connection)
-          void connection.send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch(() => {});
-      }, gap);
+      void connection.send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch(() => {});
       const metadata = event.metadata as { deviceWidth: number; deviceHeight: number };
       viewport = { width: metadata.deviceWidth, height: metadata.deviceHeight };
       if (!target) return;

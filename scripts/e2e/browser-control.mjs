@@ -80,6 +80,35 @@ try {
   await page.getByRole("button", { name: "Take over", exact: true }).waitFor();
   assert.equal(sockets.length, 1);
   console.log("ok one stream through Take over, zoom, hover, select all, typing, tap, swipe and Give back");
+  await site.evaluate(() => {
+    document.body.replaceChildren();
+    scrollTo(0, 0);
+    document.body.style.cssText = "height:100vh;background:blue;overflow:hidden";
+  });
+  const waitForColor = async (channel) => {
+    await page.waitForFunction(
+      (index) => {
+        const img = document.querySelector(".vpage img");
+        if (!img?.complete || !img.naturalWidth) return false;
+        const ctx = document.createElement("canvas").getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        const pixel = ctx.getImageData(10, 10, 1, 1).data;
+        return pixel[index] > 240 && pixel[1] < 20 && pixel[2 - index] < 20;
+      },
+      channel,
+      { timeout: 2000 },
+    );
+  };
+  await waitForColor(2);
+  await page.waitForTimeout(300);
+  await site.evaluate(async () => {
+    for (const color of ["orange", "black", "lime", "purple", "red"]) {
+      await new Promise(requestAnimationFrame);
+      document.body.style.background = color;
+    }
+  });
+  await waitForColor(0);
+  console.log("ok the viewer shows the last color after a burst of changes on a page that stops painting");
 } finally {
   await site.close();
   await viewer.close();
