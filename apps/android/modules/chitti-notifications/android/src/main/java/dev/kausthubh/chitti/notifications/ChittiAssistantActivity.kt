@@ -97,7 +97,7 @@ class ChittiAssistantActivity : ReactActivity() {
   }
 
   override fun onPause() {
-    speech.end(this)
+    speech.endBriefVoice(this)
     silence()
     super.onPause()
   }

@@ -10,6 +10,9 @@ export type NativeCallState = {
   speaker: boolean;
   error: string | null;
   assistant: boolean;
+  generation: number;
+  ongoing: boolean;
+  reconnecting?: boolean;
   resumeRequired?: boolean;
 };
 
@@ -36,14 +39,15 @@ type Native = {
   assistantClose(botId: string | null): Promise<void>;
   assistantSay(text: string): Promise<boolean>;
   assistantSilence(): Promise<void>;
-  assistantVoice(botId: string | null, context: string | null): Promise<void>;
+  assistantVoice(requestId: string, botId: string | null, context: string | null): Promise<void>;
+  assistantKeepTalking(generation: number): Promise<string | null>;
   assistantFeedback(action: "open" | "tick" | "pick", strength: number): Promise<void>;
   startCall(botId: string, color: string, blob: number): void;
   answerCall(botId: string, callId: string): void;
-  endCall(): void;
-  resumeCallAudio(): void;
-  setCallMuted(muted: boolean): void;
-  setCallSpeaker(speaker: boolean): void;
+  endCall(generation: number): void;
+  resumeCallAudio(generation: number): void;
+  setCallMuted(generation: number, muted: boolean): void;
+  setCallSpeaker(generation: number, speaker: boolean): void;
   callState(): NativeCallState;
   setScreenPip(width: number, height: number): Promise<void>;
   drawScreenPip(jpeg: string): Promise<void>;

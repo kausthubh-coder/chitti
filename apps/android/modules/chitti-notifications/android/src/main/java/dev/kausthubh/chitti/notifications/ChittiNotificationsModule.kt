@@ -16,6 +16,10 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class ChittiNotificationsModule : Module() {
+  private val onCallState: (ChittiCalls.State) -> Unit = { state -> sendEvent("onCallState", state.toMap()) }
+  private val onVoiceLevel: (VoiceMeter.Sample) -> Unit = { level ->
+    sendEvent("onVoiceLevel", mapOf("you" to level.you, "bot" to level.bot, "mic" to level.mic))
+  }
   private val screenPip = ChittiScreenPip { visible, active ->
     sendEvent("onScreenPipChanged", mapOf("visible" to visible, "active" to active))
   }
@@ -93,10 +97,17 @@ class ChittiNotificationsModule : Module() {
       if (botId == null) activity.finish() else activity.openChat(botId)
     }.runOnQueue(Queues.MAIN)
 
-    AsyncFunction("assistantVoice") { botId: String?, context: String? ->
+    AsyncFunction("assistantVoice") { requestId: String, botId: String?, context: String? ->
       val activity = appContext.currentActivity as? ChittiAssistantActivity ?: return@AsyncFunction
-      if (botId == null) activity.speech.end(activity) else activity.speech.arm(activity, botId, context)
-    }
+      if (activity.speech.requestId != requestId) return@AsyncFunction
+      if (botId == null) activity.speech.endBriefVoice(activity) else activity.speech.arm(activity, botId, context)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("assistantKeepTalking") { generation: Int ->
+      val activity = appContext.currentActivity as? ChittiAssistantActivity
+        ?: return@AsyncFunction "Open the assistant again to keep talking."
+      activity.speech.keepTalking(activity, generation)
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("assistantSay") { text: String, promise: expo.modules.kotlin.Promise ->
       val activity = appContext.currentActivity as? ChittiAssistantActivity
@@ -119,8 +130,9 @@ class ChittiNotificationsModule : Module() {
     }
 
     Function("takeAssistRequest") {
-      val activity = appContext.currentActivity ?: return@Function null
-      if (activity.getSystemService(KeyguardManager::class.java).isKeyguardLocked) null else ChittiAssistCapture.take()
+      val activity = appContext.currentActivity as? ChittiAssistantActivity ?: return@Function null
+      if (activity.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return@Function null
+      ChittiAssistCapture.take()?.also { activity.speech.requestId = it["id"] as String }
     }
 
     Function("discardAssistRequest") { id: String -> ChittiAssistCapture.clear(id) }
@@ -150,10 +162,8 @@ class ChittiNotificationsModule : Module() {
       }
       WebSocketModule.setCustomClientBuilder { builder -> builder.followRedirects(false).followSslRedirects(false) }
       ChittiDevice.onRemoved = { server -> sendEvent("onDeviceRemoved", mapOf("server" to server)) }
-      ChittiCalls.listener = { state -> sendEvent("onCallState", state.toMap()) }
-      ChittiCalls.levelListener = { level ->
-        sendEvent("onVoiceLevel", mapOf("you" to level.you, "bot" to level.bot, "mic" to level.mic))
-      }
+      ChittiCalls.listener = onCallState
+      ChittiCalls.levelListener = onVoiceLevel
       ChittiUpdater.progressListener = { received, total ->
         sendEvent("onUpdateProgress", mapOf("received" to received.toDouble(), "total" to total.toDouble()))
       }
@@ -164,8 +174,8 @@ class ChittiNotificationsModule : Module() {
     OnDestroy {
       Handler(Looper.getMainLooper()).post { screenPip.dispose() }
       ChittiDevice.onRemoved = null
-      ChittiCalls.listener = null
-      ChittiCalls.levelListener = null
+      if (ChittiCalls.listener === onCallState) ChittiCalls.listener = null
+      if (ChittiCalls.levelListener === onVoiceLevel) ChittiCalls.levelListener = null
       ChittiUpdater.progressListener = null
       ChittiUpdater.statusListener = null
       ChittiUpdater.currentActivity = null
@@ -182,18 +192,18 @@ class ChittiNotificationsModule : Module() {
       appContext.reactContext?.let { ChittiCalls.answer(it, botId, callId) }
     }
 
-    Function("endCall") {
-      appContext.reactContext?.let { ChittiCalls.end(it) }
+    Function("endCall") { generation: Int ->
+      appContext.reactContext?.let { ChittiCalls.end(it, generation) }
     }
 
-    Function("resumeCallAudio") { ChittiCalls.resumeAudio() }
+    Function("resumeCallAudio") { generation: Int -> ChittiCalls.resumeAudio(generation) }
 
-    Function("setCallMuted") { muted: Boolean ->
-      ChittiCalls.setMuted(muted)
+    Function("setCallMuted") { generation: Int, muted: Boolean ->
+      ChittiCalls.setMuted(generation, muted)
     }
 
-    Function("setCallSpeaker") { speaker: Boolean ->
-      appContext.reactContext?.let { ChittiCalls.setSpeaker(it, speaker) }
+    Function("setCallSpeaker") { generation: Int, speaker: Boolean ->
+      appContext.reactContext?.let { ChittiCalls.setSpeaker(it, generation, speaker) }
     }
 
     Function("callState") {
