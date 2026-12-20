@@ -29,6 +29,7 @@ export function checkFile(
   origin: string,
   renderedText: (node: Element) => string,
   control: string,
+  picker = false,
 ) {
   const world = globalThis as typeof globalThis & {
     selected?: Selection;
@@ -64,7 +65,10 @@ export function checkFile(
     input.webkitdirectory
   )
     return "attachment";
-  const scope = form ?? input.closest("dialog,[role=dialog]");
+  const scope =
+    form ??
+    input.closest("dialog,[role=dialog]") ??
+    ((picker || selected?.scope === document.body) && action.transfer === "immediate" ? document.body : null);
   if (!scope || (!form && !scope.contains(el))) return "attachment";
   const destination = () =>
     JSON.stringify([location.href, document.baseURI, form?.action, form?.method, form?.target, form?.enctype]);

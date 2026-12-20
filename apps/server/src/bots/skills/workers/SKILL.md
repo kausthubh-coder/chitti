@@ -19,7 +19,7 @@ Open the employer's posting. Check that it is open, compare the requirements wit
 
 ### LinkedIn
 
-Check the signed-in identity and read the section he wants changed. Preserve other fields and use his existing voice. For a writing request, return the finished copy. For an edit, compare the final dialog with that copy and request approval for the exact public change. Reopen the profile and check what others can see before reporting success.
+Check the signed-in identity and read the section he wants changed. Preserve other fields and use his existing voice. For a writing request, return the finished copy. For an edit, compare the final dialog with that copy and request approval for the exact public change. For multiple new skills, stage separate tabs and use the cards skill’s profile_skills review. For images, use the visible upload button on the file selection card. Reopen the profile and check what others can see before reporting success.
 
 ### Inbox
 
