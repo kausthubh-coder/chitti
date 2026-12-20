@@ -146,7 +146,7 @@ async function journeys() {
   assert.deepEqual(kept, [], "a bot kept Cloudflare");
   ok("Cloudflare removed and taken from every bot");
 
-  const bot = "account-proof";
+  const bot = `account-proof-${Date.now().toString(36)}`;
   const created = await fetch(`${api}/api/commands`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -158,21 +158,40 @@ async function journeys() {
   assert.equal(created.ok, true);
   await page.goto(`${base}/b/${bot}`);
   const composer = page.getByLabel(`Message ${bot}`);
+  const until = async (predicate) => {
+    const deadline = Date.now() + 15_000;
+    for (;;) {
+      if (predicate(await state())) return;
+      assert.ok(Date.now() < deadline, "The bot did not finish the expected account step");
+      await page.waitForTimeout(150);
+    }
+  };
   const send = async (message) => {
+    await until(({ bots }) => !bots[bot]?.turn);
     await composer.fill(message);
     await composer.press("Enter");
   };
   await send('account_tools: {"app":"gmail/personal","what":"list messages"}');
-  await page.getByText("gmail/personal/GMAIL_FETCH_EMAILS", { exact: false }).last().waitFor();
+  await until(({ bots }) =>
+    bots[bot].items.some((item) => item.kind === "bot" && item.text.includes("gmail/personal/GMAIL_FETCH_EMAILS")),
+  );
   await send(
     'use_account: {"tool":"gmail/personal/GMAIL_FETCH_EMAILS","why":"Read the lab inbox","arguments":{"max_results":1}}',
   );
-  await page.getByText('{"messages":[]}', { exact: false }).last().waitFor();
+  await until(({ activity }) =>
+    activity.some(
+      (use) => use.botId === bot && use.tool === "gmail/personal/GMAIL_FETCH_EMAILS" && use.outcome === "allowed",
+    ),
+  );
   await send(
     'use_account: {"tool":"gmail/personal/GMAIL_SEND_EMAIL","why":"Send the lab preview","arguments":{"recipient_email":"reader@example.test","subject":"Lab preview","body":"Please review this lab message.","include_signature":false}}',
   );
   await page.getByText("Please review this lab message.", { exact: true }).waitFor();
-  assert.equal((await state()).activity.filter((use) => use.tool === "gmail/personal/GMAIL_SEND_EMAIL").length, 0);
+  assert.equal(
+    (await state()).activity.filter((use) => use.botId === bot && use.tool === "gmail/personal/GMAIL_SEND_EMAIL")
+      .length,
+    0,
+  );
   await page.screenshot({ path: join(out, "journey-gmail-approval.png") });
   await page.getByRole("button", { name: "Don't", exact: true }).click();
   await page

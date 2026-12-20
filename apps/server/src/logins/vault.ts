@@ -5,7 +5,6 @@ import type { NewLogin } from "@chitti/core/protocol";
 import type { Cdp } from "./cdp.ts";
 import { exactHost, hostOf } from "./hosts.logic.ts";
 import { signInDestination, signInField } from "./loginPage.logic.ts";
-import type { KeySource } from "./passkeys.ts";
 
 export type LoginItem = {
   id: string;

@@ -21,7 +21,7 @@ const SearchResult = ToolSchemas.extend({
     )
     .default([]),
 });
-const ToolCall = z.object({ successful: z.boolean(), data: z.unknown(), error: z.unknown() });
+const ToolCall = z.object({ successful: z.boolean(), data: z.unknown().optional(), error: z.unknown().optional() });
 const RpcReply = z.object({
   id: z.number(),
   result: z
@@ -189,7 +189,11 @@ export function httpComposio(url: string, key: string, fetcher: typeof fetch = f
       signal?.throwIfAborted();
       const active = listed.filter(({ lastHealth }) => lastHealth.status === "active");
       if (active.length !== 1) {
-        const code = active.length ? "ambiguous_account" : "connection_rejected";
+        const code = active.length
+          ? "ambiguous_account"
+          : listed.some(({ lastHealth }) => lastHealth.status === "failed")
+            ? "connection_failed"
+            : "connection_rejected";
         return { isError: true, text: "Chitti couldn't select an active account.", providerError: { code } };
       }
       const account = active[0]!;
@@ -230,6 +234,7 @@ export function httpComposio(url: string, key: string, fetcher: typeof fetch = f
       const entry = (await manage([{ name: integration, action: "remove", account_id: id }]))[integration];
       if (!entry || entry.error || entry.success === false || entry.successful === false || entry.status === "failed")
         throw new Error("Composio couldn't remove the account.");
+      observed.delete(id);
     },
   };
 }

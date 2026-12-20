@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openEventLog } from "../events/eventLog.ts";
+import { AliasAlreadyUsed } from "./accounts.ts";
 import { labComposio } from "./labComposio.ts";
 import { addAccount, connectionsView, removeAccount, stopAccountSignIns } from "./view.ts";
 
@@ -73,6 +74,39 @@ test("a health event appears immediately while Connections reuses its account li
       health: "failing",
       problem: "Call failed.",
     });
+  } finally {
+    await close();
+  }
+});
+
+test("a duplicate alias stages a replacement and the poll restores the original alias", async () => {
+  const { accounts, services, close } = setup();
+  const { addAccount: providerAdd, removeAccount: providerRemove } = accounts;
+  const actions: string[] = [];
+  accounts.addAccount = async (integration, name) => {
+    actions.push(`add:${name}`);
+    if (name === "school") throw new AliasAlreadyUsed();
+    return providerAdd(integration, name);
+  };
+  accounts.removeAccount = async (integration, id) => {
+    actions.push(`remove:${id}`);
+    await providerRemove(integration, id);
+  };
+  try {
+    const before = (await accounts.connections("gmail")).find(({ name }) => name === "school")!;
+    const result = await addAccount(services, { app: "gmail", name: "school", reconnect: true });
+    expect(result.url).toBeDefined();
+    expect(actions).toEqual(["add:school", expect.stringMatching(/^add:chitti-/)]);
+    expect((await connectionsView(services)).apps.find(({ key }) => key === "gmail")?.accounts).toMatchObject([
+      { name: "personal", health: "working" },
+      { name: "school", health: "signin" },
+    ]);
+    await Bun.sleep(3100);
+    expect(actions).toEqual(["add:school", expect.stringMatching(/^add:chitti-/), `remove:${before.id}`]);
+    expect(await accounts.connections("gmail")).toMatchObject([
+      { name: "personal" },
+      { name: "school", lastHealth: { status: "active" } },
+    ]);
   } finally {
     await close();
   }

@@ -17,7 +17,11 @@ export async function composioRequest(request: Request): Promise<ComposioRequest
   return body;
 }
 
-export const providerResult = (data: unknown, error: unknown = null) => ({ successful: error === null, data, error });
+export const providerResult = (data: unknown, error: unknown = null) => ({
+  successful: error === null,
+  data,
+  ...(error === null ? {} : { error }),
+});
 
 export function composioResponse(request: ComposioRequest, result: ReturnType<typeof providerResult>) {
   const payload = {

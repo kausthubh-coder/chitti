@@ -82,7 +82,11 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
     try {
       response = await run(dispatchSignal);
     } catch (error) {
-      if (!access.signal.aborted && (!signal?.aborted || error !== signal.reason))
+      if (
+        !access.signal.aborted &&
+        (!signal?.aborted || error !== signal.reason) &&
+        !(error instanceof Error && (error.message === CHANGED || error.message === EXPIRED))
+      )
         markHealth(address, "failing", botId);
       throw error;
     } finally {
@@ -367,9 +371,11 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
       checkAccess();
       const binding = approvalId && bindingOf(log.state().cards[approvalId]?.card);
       if (binding && binding.expiresAt <= Date.now()) throw new Error(EXPIRED);
+      const current = accountRule(address, tool, usualGroup, origin).rule;
       if (
-        (connected && (actual.id !== connected.id || actual.identityLabel !== identity)) ||
-        accountRule(address, tool, usualGroup, origin).rule === "never"
+        current === "never" ||
+        (!approvalId && current !== "allow") ||
+        (connected && (actual.id !== connected.id || actual.identityLabel !== identity))
       )
         throw new Error(CHANGED);
     }
@@ -380,7 +386,7 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
           await accountCall(
             address,
             botId,
-            (dispatch) => accounts!.call(address.path, args, dispatch),
+            (dispatch) => accounts!.call(address.path, args, dispatch, checkAccount),
             true,
             approvalSignal,
           ),
