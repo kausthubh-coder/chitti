@@ -1,5 +1,6 @@
 .cx .kv a.rowlink {
   display: inline-flex;
+  min-height: 24px;
   align-items: center;
   gap: 6px;
   max-width: 100%;
@@ -7,6 +8,11 @@
   text-decoration: underline;
   text-decoration-color: var(--line2);
   text-underline-offset: 3px;
+}
+@media (max-width: 640px) {
+  .cx .kv a.rowlink {
+    min-height: 44px;
+  }
 }
 .cx .kv a.rowlink:hover {
   text-decoration-color: currentColor;

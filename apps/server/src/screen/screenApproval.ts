@@ -53,7 +53,7 @@ async function inspectControl(
     );
   if (
     picker &&
-    !/^(?:(?:upload|browse|choose file)|(?:upload|choose|select|attach|browse|add) (?:(?:an?|single|new|your|from|from your|profile|cover|background) )?(?:photos?|images?|files?|videos?|media|documents?|picture|computer|device|résumé|resume))(?:…|\.\.\.)?$/i.test(
+    !/^(?:(?:upload|browse|choose file|attach)|(?:upload|choose|select|attach|browse|add) (?:(?:an?|single|new|your|from|from your|profile|cover|background|local) )?(?:photos?|images?|files?|videos?|media|documents?|picture|computer|device|résumé|resume|attachment|pdf|cv|banner))(?:…|\.\.\.)?$/i.test(
       control,
     )
   )
@@ -316,6 +316,12 @@ async function inspectControl(
     if (!world.identities.has(node)) world.identities.set(node, crypto.randomUUID());
     return world.identities.get(node);
   };
+  const controlMarkup = () => {
+    if (!picker) return el.outerHTML;
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.removeAttribute("class");
+    return copy.outerHTML;
+  };
   const snapshot = () =>
     JSON.stringify([
       documentId,
@@ -332,7 +338,7 @@ async function inspectControl(
       form?.enctype,
       picking(),
       invalid(),
-      el.outerHTML,
+      controlMarkup(),
       controls().indexOf(el),
       controlLabel(el),
       modal ? "native" : dialog ? "custom" : null,
@@ -567,7 +573,9 @@ async function tabControl(
     diagnose("browser-closed");
     throw new Error(approval?.requestDigest ? BROWSER_CLOSED : CHANGED);
   }
-  const pages = (await chrome.pages()).filter((page) => approvalOrigin(page.url) === action.origin);
+  const pages = (await chrome.pages()).filter(
+    (page) => approvalOrigin(page.url) === action.origin && (!action.tabId || action.tabId === page.id),
+  );
   const tabDigest = (id: string) => actionDigest({ action, targetId: id });
   const candidates = skillTab?.id
     ? pages.filter((page) => page.id === skillTab.id)
@@ -580,7 +588,7 @@ async function tabControl(
       : candidates;
   if (visible.length > 1)
     throw new Error(
-      "Multiple windows show this site. Keep only the intended tab visible and try again. No click was made.",
+      "Multiple windows show this site. Use browser_computer tabs, then look at the intended tab and pass its tabId in screen_action. No click was made.",
     );
   const target = visible[0];
   if (!target) {
@@ -592,7 +600,7 @@ async function tabControl(
   const pickers: number[] = [];
   let onPicker: (() => void) | undefined;
   try {
-    if ((skillTab || approval?.requestDigest) && !(await chrome.activePage([target]))) {
+    if ((skillTab || action.tabId || approval?.requestDigest) && !(await chrome.activePage([target]))) {
       permit.check();
       await cdp.send("Page.bringToFront", {}, undefined, permit.signal);
     }
@@ -684,7 +692,10 @@ async function tabControl(
             resolve();
           };
         });
-      if (pickers.length !== 1 || !pickers[0]) throw new Error(CHANGED);
+      if (pickers.length !== 1 || !pickers[0]) {
+        diagnose(pickers.length ? "picker-ambiguous" : "picker-missing");
+        throw new Error(CHANGED);
+      }
       const { object } = await cdp.send<{ object: { objectId: string } }>(
         "DOM.resolveNode",
         {
@@ -707,6 +718,7 @@ async function tabControl(
         permit.signal,
       );
       value = selection.result.value;
+      if (value === "changed") diagnose("picker-changed");
     }
     if (approval && value === "observing") {
       const feedback = await cdp
@@ -729,6 +741,16 @@ async function tabControl(
       value,
       requestDigest: tabDigest(target.id),
       info: source?.info,
+      linkedinProfile:
+        botId === "jobs" &&
+        action.origin === "https://www.linkedin.com" &&
+        (action.file
+          ? action.file.step === "select" &&
+            source?.info.source === "jobs workspace" &&
+            source.info.mime.startsWith("image/")
+          : action.control === "Save")
+          ? new URL(target.url).pathname.match(/^\/in\/([a-zA-Z0-9-]+)(?:\/|$)/)?.[1]
+          : undefined,
       contactEmails,
       skill: typeof result === "object" ? result?.skill : undefined,
     };
@@ -814,7 +836,7 @@ export async function reviewTab(
       const { review, requestDigest, reviewRows } = await stagedSkills(chromeFor, botId, action, permit, profileSkills);
       return { review, requestDigest, reviewRows };
     }
-    const { value, requestDigest, info, contactEmails } = await tabControl(
+    const { value, requestDigest, info, contactEmails, linkedinProfile } = await tabControl(
       chromeFor,
       botId,
       action,
@@ -834,7 +856,8 @@ export async function reviewTab(
           ["File transfer", "The site can receive it immediately"],
         ]
       : contactEmails.map((address) => ["Email", address]);
-    return { review: value, requestDigest, reviewRows };
+    if (linkedinProfile) reviewRows.push(["LinkedIn profile", linkedinProfile]);
+    return { review: value, requestDigest, reviewRows, linkedinProfile };
   } finally {
     permit.close();
   }

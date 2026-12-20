@@ -150,3 +150,46 @@ test("a long run of similar approvals splits into groups of at most ten, each sm
   const lonely = approvalGroups(replay(...ids.slice(0, 21).map((id) => post(id))), "inbox");
   expect(lonely.map((group) => group.cards.length)).toEqual([10, 10]);
 });
+
+test("Jobs groups reviewed LinkedIn Saves by profile, apart from file selection and applications", () => {
+  const save: Partial<ApprovalCard> = {
+    action: "submit",
+    linkedinProfile: "owner",
+    reviewInChat: true,
+    execution: { review: "a".repeat(64), digest: "b".repeat(64), expiresAt: 12345 },
+    screenAction: { kind: "tab", origin: "https://www.linkedin.com", control: "Save" },
+  };
+  const state = replay(
+    { type: "bot.created", bot: { ...inbox, id: "jobs" } },
+    post("one", save, "jobs"),
+    post("two", save, "jobs"),
+    post("elsewhere", { ...save, linkedinProfile: "another" }, "jobs"),
+    post("unverified", { ...save, execution: undefined }, "jobs"),
+    post(
+      "apply",
+      { ...save, screenAction: { kind: "tab", origin: "https://www.linkedin.com", control: "Apply" } },
+      "jobs",
+    ),
+    post(
+      "image",
+      {
+        ...save,
+        screenAction: {
+          kind: "tab",
+          origin: "https://www.linkedin.com",
+          control: "Upload",
+          file: { step: "select", id: crypto.randomUUID(), transfer: "immediate" },
+        },
+      },
+      "jobs",
+    ),
+    post("a", save, "school"),
+    post("b", save, "school"),
+  );
+  expect(approvalGroups(state, "school")).toEqual([]);
+  const [group] = approvalGroups(state, "jobs");
+  expect(group?.cards.map((c) => c.id)).toEqual(["one", "two"]);
+  expect(
+    groupAnswerTargets(state, "jobs", group!.key, ["one", "elsewhere", "unverified", "apply", "image"])?.dropped,
+  ).toEqual(["elsewhere", "unverified", "apply", "image"]);
+});

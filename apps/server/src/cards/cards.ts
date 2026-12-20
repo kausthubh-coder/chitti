@@ -52,7 +52,11 @@ export type CardWatch = {
     shown: string[],
     profileSkills?: ProfileSkills,
   ) => Promise<
-    (Required<Pick<ApprovalBinding, "review" | "requestDigest">> & { reviewRows?: [string, string][] }) | undefined
+    | (Required<Pick<ApprovalBinding, "review" | "requestDigest">> & {
+        reviewRows?: [string, string][];
+        linkedinProfile?: string;
+      })
+    | undefined
   >;
   leaving: (host: string, botId: string) => Promise<Until | null>;
   everyMs?: number;
@@ -333,6 +337,7 @@ export function createCards(
         (action !== "submit" ||
           screenAction?.kind !== "tab" ||
           screenAction.control !== "Save" ||
+          screenAction.tabId ||
           screenAction.file ||
           email ||
           preview ||
@@ -340,7 +345,10 @@ export function createCards(
       )
         throw new Error("Use profile_skills only for staged skill Saves with empty details and no other actions.");
       const reviewed:
-        | (Pick<ApprovalBinding, "review" | "requestDigest"> & { reviewRows?: [string, string][] })
+        | (Pick<ApprovalBinding, "review" | "requestDigest"> & {
+            reviewRows?: [string, string][];
+            linkedinProfile?: string;
+          })
         | undefined =
         screenAction?.kind === "tab"
           ? await watch?.review?.(
@@ -359,7 +367,7 @@ export function createCards(
             : undefined;
       ctx.signal.throwIfAborted();
       const file = screenAction?.kind === "tab" ? screenAction.file : undefined;
-      const { reviewRows = [], ...review } = reviewed ?? {};
+      const { reviewRows = [], linkedinProfile, ...review } = reviewed ?? {};
       if (
         profile_skills &&
         (!review.review || !review.requestDigest || reviewRows.length !== profile_skills.skills.length + 1)
@@ -380,6 +388,7 @@ export function createCards(
         type: "approval",
         ...(ctx.origin ? { origin: ctx.origin } : {}),
         ...(screenAction ? { screenAction } : {}),
+        ...(linkedinProfile ? { linkedinProfile } : {}),
         ...(reviewRows.length ? { reviewInChat: true as const } : {}),
         ...(why ? { goal: why } : {}),
         action,

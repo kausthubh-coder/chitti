@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { approvalGroups } from "@chitti/core/approvalGroup.logic";
 import type { Command } from "@chitti/core/protocol";
 import { chromium } from "playwright-core";
 import { createChitti } from "../app.ts";
@@ -34,6 +35,11 @@ async function tool(name: string, args: object, bot = botId, signal?: AbortSigna
     }),
   );
   const { result } = await response.json();
+  if (name === "browser_computer" && result.content.length > 1) {
+    assert.equal(result.content[1].mimeType, "image/jpeg");
+    assert.equal(result.content[1].type, "image");
+    assert.ok(result.content[1].data.startsWith("/9j/"));
+  }
   const text = result.content[0].text;
   assert.doesNotMatch(text, /chitti-files-|files\/|%PDF/);
   if (result.isError) throw new Error(text);
@@ -166,6 +172,86 @@ try {
     body = html;
     await page.goto(`${origin}/edit`);
   };
+  const visual = async (action: object, frame?: string) =>
+    JSON.parse(await tool("browser_computer", { action, frame }));
+  await open(
+    `<input style="position:absolute;left:0;top:0;width:180px;height:40px"><button style="position:absolute;left:0;top:50px;width:120px;height:40px" onclick="this.textContent='Done'">Next</button><div style="height:2000px"></div>`,
+  );
+  const firstView = await visual({ type: "look" });
+  assert.ok(firstView.frame && firstView.width && firstView.height);
+  const focus = await visual({ type: "click", x: 40, y: 18 }, firstView.frame);
+  await assert.rejects(visual({ type: "text", text: "stale" }, firstView.frame), /look again/);
+  const typed = await visual({ type: "text", text: "draft" }, focus.frame);
+  assert.equal(await page.locator("input").inputValue(), "draft");
+  const clicked = await visual({ type: "click", x: 55, y: 70 }, typed.frame);
+  assert.equal(await page.locator("button").textContent(), "Done");
+  await visual({ type: "scroll", x: 100, y: 150, deltaY: 400 }, clicked.frame);
+  await page.waitForFunction(() => scrollY > 0);
+  const previous = await visual({ type: "look" });
+  send({ type: "screen.take", botId, itemId: null, screen: "tab" });
+  await assert.rejects(visual({ type: "look" }), /Kausthubh/);
+  send({ type: "screen.give", botId, heldMs: 500, cancel: false });
+  await assert.rejects(visual({ type: "click", x: 14, y: 14 }, previous.frame), /look again/);
+  await open("<input type=password>");
+  await assert.rejects(visual({ type: "look" }), /sign_in/);
+  await assert.rejects(visual({ type: "click", x: 14, y: 14 }, previous.frame), /look again/);
+  console.log(
+    "ok: worker drove a live Chrome tab by screenshot without the extension and rejected stale input and private pages",
+  );
+  await open(`<label>Attach résumé<input type=file accept=".pdf"></label><output></output>
+    <script>document.querySelector('input').onchange=async e=>{
+      const bytes=await e.target.files[0].text();
+      document.querySelector('output').textContent=bytes.startsWith('%PDF')?'Uploaded':'Upload failed';
+    }</script>`);
+  await assert.rejects(ask("Attach résumé", resume, "select", "form"), /does not match/);
+  await page.locator("input").evaluate((node: HTMLInputElement) => {
+    node.hidden = true;
+  });
+  await assert.rejects(ask("Attach résumé", resume), /does not match/);
+  await page.locator("input").evaluate((node: HTMLInputElement) => {
+    node.hidden = false;
+  });
+  const uploadView = await visual({ type: "look" });
+  assert.equal(uploadView.uploads[0].control, "Attach résumé");
+  await assert.rejects(visual({ type: "click", x: 131, y: 17 }, uploadView.frame), /request_approval/);
+  const secondJob = await page.context().newPage();
+  await secondJob.route("**/*", (route) =>
+    route.fulfill({ contentType: "text/html", body: `<title>Other job</title>${body}` }),
+  );
+  await secondJob.goto(`${origin}/another-job`);
+  const extraFocus = await page.context().newCDPSession(page);
+  await extraFocus.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  await assert.rejects(ask("Attach résumé", resume), /Multiple windows/);
+  const listed = await visual({ type: "tabs" });
+  assert.ok(listed.some((tab: { tabId: string }) => tab.tabId === uploadView.tabId));
+  await visual({ type: "look", tabId: uploadView.tabId });
+  await tool("request_approval", {
+    action: "submit",
+    title: "Attach résumé?",
+    details: [],
+    confirm: "Attach",
+    screen_action: {
+      kind: "tab",
+      tabId: uploadView.tabId,
+      origin,
+      control: "Attach résumé",
+      file: { id: resume, step: "select", transfer: "immediate" },
+    },
+  });
+  const standalone = Object.values(app.log.state().cards).at(-1)!.id;
+  await extraFocus.detach();
+  await secondJob.bringToFront();
+  assert.equal(await page.locator("input").inputValue(), "");
+  answer(standalone);
+  await act(standalone);
+  await page.getByText("Uploaded", { exact: true }).waitFor({ timeout: 2500 });
+  assert.equal(
+    await page.locator("input").evaluate(async (input: HTMLInputElement) => await input.files?.[0]?.text()),
+    pdf.toString(),
+  );
+  assert.equal(await secondJob.locator("input").inputValue(), "");
+  await secondJob.close();
+  console.log("ok: two visible job drafts, only the named tab received the approved résumé");
   const reviewSave = () =>
     tool("request_approval", {
       action: "submit",
@@ -472,7 +558,61 @@ try {
         out.textContent = r.ok ? 'Upload complete' : 'Upload failed';
       };
     </script>`;
-  for (const label of ["Upload single photo", "Add an image", "Upload from computer"]) {
+  const linkedin = "https://www.linkedin.com";
+  const stagedImages = [];
+  for (const [index, label] of ["Upload single photo", "Add an image"].entries()) {
+    const tab = await page.context().newPage();
+    const address = `${linkedin}/in/test-profile/edit/${index}`;
+    await tab.route("**/*", (route) =>
+      route.request().url() === address
+        ? route.fulfill({
+            contentType: "text/html",
+            body: picker(label).replace(
+              "document.querySelector('input').click()",
+              "this.classList.add('focused');document.querySelector('input').click()",
+            ),
+          })
+        : route.request().url() === `${linkedin}/media`
+          ? route.fulfill({ status: 200 })
+          : route.abort(),
+    );
+    await tab.goto(address);
+    const view = await visual({ type: "look" });
+    await tool("request_approval", {
+      action: "submit",
+      title: "Add image?",
+      confirm: "Share",
+      details: [],
+      screen_action: {
+        kind: "tab",
+        tabId: view.tabId,
+        origin: linkedin,
+        control: label,
+        file: { id: outputs[index + 1].id, step: "select", transfer: "immediate" },
+      },
+    });
+    stagedImages.push(tab);
+  }
+  const group = approvalGroups(app.log.state(), botId)[0]!;
+  assert.equal(group.cards.length, 2);
+  for (const tab of stagedImages) assert.equal(await tab.locator("input").inputValue(), "");
+  send({ type: "card.answerGroup", botId, key: group.key, itemIds: group.cards.map((c) => c.id), answer: "approve" });
+  for (const [index, tab] of stagedImages.entries()) {
+    const approval = group.cards[index]!.id;
+    assert.match(await act(approval), /progress|completion/);
+    await tab.getByText("Upload complete").waitFor({ timeout: 2500 });
+    assert.ok((await tab.locator("input").inputValue()).endsWith(outputs[index + 1].name));
+    await assert.rejects(act(approval), /already used/);
+    await tab.close();
+  }
+  console.log("ok: Jobs shared the banner and cover on their own staged tabs with one decision");
+  for (const label of [
+    "Upload single photo",
+    "Add an image",
+    "Upload from computer",
+    "Add attachment",
+    "Upload banner",
+  ]) {
     await open(picker(label));
     const before: number = media.length;
     const pendingCard = await ask(label, banner);

@@ -472,6 +472,7 @@ export function createChitti(options: AppOptions) {
       }),
       ...cards.tools,
       attachments.list,
+      screenTools.computer,
       screenApprovalTool(log, leases, browsers.peek, undefined, attachments, options.report),
       screenActionStatus(log),
       ...botTools(log, runner),

@@ -519,7 +519,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>IF you approve a Gmail draft that changed after you saw it, THEN the send is refused.</li>
 <li>A worker’s question belongs to its assignment. Chitti identifies a revision by its decision ID, or matches the title and choices or blocks when no ID was given. A typed message closes a question only when exactly one is waiting. With multiple questions, tap the one you mean. An open card stays in the ledger even after it scrolls out of the chat history.</li>
 <li>A close records who closed the card and why. Chitti commits a pick or typed answer with its close and keeps it in the bot’s queue until the harness accepts it. The same manager receives the answer once, even during a call. Card choices and the resulting replies carry a private chat flag. Calls omit them from history and the phone hides reply text on its lock screen. A backup manager gets the answer only when the first manager never accepted it.</li>
-<li>Web and Android chat group eligible Send and Other approvals that share a bot, action and account. Approvals for a named screen control are reviewed individually.</li>
+<li>Web and Android chat group eligible Send and Other approvals that share a bot, action and account. Jobs can also group reviewed LinkedIn image selections from its workspace or plain Save edits on one profile. Images and edits form separate groups. Other screen controls still get individual decisions.</li>
 <li>Allow all closes the cards you saw that are still eligible. Review adds new cards to the group. The server rejects requests with more than ten IDs or eligible cards from multiple groups. Each tool or bot gets its own answer from the same commit.</li>
 <li><code>GET /api/approvals</code> reads approvals and denials from the event log after closed cards leave the live state.</li>
 <li>Approval history lists the newest decisions first and uses <code>before</code> to fetch older decisions.</li>
@@ -694,7 +694,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <!-- 9 -->
 <h2 id="s9"><span class="n">9</span>A Chrome per bot</h2>
-<p class="what">Each bot has its own Chrome on the Mac, shown live in its chat. Workers drive it with Codex browser use.</p>
+<p class="what">Each bot has its own Chrome on the Mac, shown live in its chat. Workers can use the browser extension or work from screenshots in the same tab.</p>
 <div class="fig"><svg class="dia" viewBox="0 0 760 330" role="img" aria-labelledby="f-br">
 <title id="f-br">Sol drives the bot's Chrome through ChatGPT's browser extension; the server streams screencast frames to viewers; when you hold the browser lease your input goes to the page and the bot waits</title>
 <defs>
@@ -717,6 +717,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Each browser worker starts with a path to its bot’s Chrome socket. Chrome starts when a tool needs it. For browser actions the screen guard checks the page and connects the extension before forwarding the call.</li>
 <li>If a Codex worker’s browser registration changes, Chitti unsubscribes the idle worker and resumes the same thread with the new tools.</li>
 <li>Each turn gets a <code>chitti_chrome</code> tool pinned to that bot's Chrome only.</li>
+<li><code>browser_computer</code> works even if the extension is down. It takes a screenshot in the bot’s own Chrome and sends mouse and keyboard input over the same connection type as Take over. Each input needs the latest frame. A change of document, focus, scroll position or control can invalidate it. Take over and Stop cancel pending input.</li>
+<li>When several tabs show one site, the worker lists tabs and checks the intended one by ID. A <code>screen_action.tabId</code> selects that tab for review. Chitti checks the origin and binds the approved action to that document. The upload still goes through the file review.</li>
 <li>The first time a bot uses Chrome in a turn, a live tile appears in the chat.</li>
 <li>Watching costs nothing until someone opens the tile.</li>
 <li>On Android, a Chrome card outside the bot's chat opens the bot and its viewer through <code>/screen/[id]</code>. Within the chat the same action opens the viewer in place.</li>

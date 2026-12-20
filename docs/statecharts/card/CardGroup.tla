@@ -10,32 +10,41 @@ vars == <<outside, cards, seen, group, acted>>
 Similar == {"draft", "request", "extra", "copy"}
 Ids == Similar \cup {"outside"}
 PostOrder == [draft |-> 1, request |-> 2, extra |-> 3, copy |-> 4, outside |-> 5]
-GroupKey == <<"inbox", "send", "mail">>
+LinkedIn == outside \in {"wrong-profile", "wrong-step", "unverified", "application"}
+GroupKey == IF LinkedIn THEN <<"jobs", "images", "owner">> ELSE <<"inbox", "send", "mail">>
 Answers == {"approve", "decline"}
 Surfaces == {"web", "android", "notification", "call"}
 
 OutsideKinds ==
   IF ChartRun THEN {"different-account"}
   ELSE {"different-account", "different-action", "pay", "submit", "merge",
-        "answer-on-card", "review-in-chat", "no-account", "phone-waiter", "question"}
+        "answer-on-card", "review-in-chat", "no-account", "phone-waiter", "question",
+        "wrong-profile", "wrong-step", "unverified", "application"}
 
 Action(id) ==
-  IF id # "outside" THEN "send"
+  IF LinkedIn THEN
+    CASE id # "outside" -> "images"
+      [] outside = "wrong-step" -> "saves"
+      [] outside = "application" -> "submit"
+      [] OTHER -> "images"
+  ELSE IF id # "outside" THEN "send"
   ELSE CASE outside = "different-action" -> "other"
          [] outside \in {"pay", "submit", "merge"} -> outside
          [] OTHER -> "send"
 
 Account(id) ==
-  IF id # "outside" THEN "mail"
+  IF LinkedIn THEN (IF id = "outside" /\ outside = "wrong-profile" THEN "another" ELSE "owner")
+  ELSE IF id # "outside" THEN "mail"
   ELSE CASE outside = "different-account" -> "work"
          [] outside = "no-account" -> ""
          [] OTHER -> "mail"
 
-Key(id) == <<"inbox", Action(id), Account(id)>>
+Key(id) == <<IF LinkedIn THEN "jobs" ELSE "inbox", Action(id), Account(id)>>
 
 CanGroup(id) ==
   /\ (id # "outside" \/ outside \notin {"answer-on-card", "review-in-chat", "question"})
-  /\ Action(id) \in {"send", "other"}
+  /\ IF LinkedIn THEN Action(id) \in {"images", "saves"} /\ (id # "outside" \/ outside # "unverified")
+                 ELSE Action(id) \in {"send", "other"}
   /\ Account(id) # ""
   /\ cards[id].waiter \in {"tool", "message"}
 
@@ -156,7 +165,7 @@ YouPressGroupAnswer ==
   /\ ReviewOpen
   /\ LET crossPartPairs == {pair \in {{a, b} : a, b \in Ids} : CrossesParts(pair, seen.key)}
          requests == IF ChartRun THEN {seen.ids}
-                     ELSE {seen.ids, seen.ids \cup {"outside"}, Similar} \cup crossPartPairs
+                     ELSE {seen.ids, {"draft", "outside"}, seen.ids \cup {"outside"}, Similar} \cup crossPartPairs
      IN \E via \in Surfaces, answer \in Answers, listed \in requests :
        GroupPress(via, answer, listed)
 
@@ -186,7 +195,8 @@ OnlySimilarGrouped ==
   \A id \in group.closed :
     /\ Key(id) = group.key
     /\ (id \in Similar \/ outside \notin {"answer-on-card", "review-in-chat", "question"})
-    /\ Action(id) \in {"send", "other"}
+    /\ IF LinkedIn THEN id \in Similar /\ Action(id) = "images" /\ Account(id) = "owner"
+                   ELSE Action(id) \in {"send", "other"}
     /\ Account(id) # ""
     /\ cards[id].waiter \in {"tool", "message"}
 

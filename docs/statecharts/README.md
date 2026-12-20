@@ -1,6 +1,6 @@
 # State charts
 
-TLA+ models of Chitti's flows, checked with TLC through the `statechart` skill. Their charts are in `docs/architecture.html` (sections 7.2, 7.4, 8.4, 13.1, 14.1 and 16.1). Synced on 20 Dec 2026 through custom file pickers and staged profile skills. Android card alerts and live status use the outbox modeled in `notice/`. The break tables below show how to make each rule fail in a scratch copy. The `verify-models` skill says when a change needs a model update. `check-all.sh` runs every checking config.
+TLA+ models of Chitti's flows, checked with TLC through the `statechart` skill. Their charts are in `docs/architecture.html` (sections 7.2, 7.4, 8.4, 13.1, 14.1 and 16.1). Synced on 20 Dec 2026 through grouped LinkedIn profile reviews for Jobs. Android card alerts and live status use the outbox modeled in `notice/`. The break tables below show how to make each rule fail in a scratch copy. The `verify-models` skill says when a change needs a model update. `check-all.sh` runs every checking config.
 
 | Folder | Flow | Models this code | Rules |
 | --- | --- | --- | --- |
@@ -59,7 +59,7 @@ Other model limits:
 - Assistant context from #176 reads the current bots and returns a preview with suggestions. The approval command still uses the card ledger and source checks.
 - The hour reminder uses a separate reminder key at the card's posted seq. The server takes due reminders and skips any whose card is closed or chat is visible. `CardReminder` starts with reminders already due. It leaves delivery and swipes to the native inbox tests, and treats a restart during an unconfirmed send as a lost attempt.
 
-`CardGroup` checks one bot, three similar approvals, one excluded card and one possible replacement. The third similar approval can already be open when the chat renders or arrive later. The group can shrink to one eligible item and still close it. The model uses a limit of two to exercise requests that exceed the cap or cross group boundaries. The app caps each group at ten. The waiter check counts each durable queue entry and treats the tool promise's receipt of a close as part of the same step. The model assumes chat sends the rendered IDs and the command names its actual source. It treats the IDs as a set and leaves out repeated presses and storage failures. `CardLife` follows queue delivery after the commit. The chart uses a smaller run with a `VIEW` and checks no rules. See the [group chart](card/group-chart.mmd) and [TLC report](card/group-report.md).
+`CardGroup` checks 82,222 states. It includes Jobs image reviews with a different profile, a Save in place of an image, a missing review or an application outside the group. It abstracts file and tab verification into eligibility. The browser tests cover those checks. The model checks one bot, three similar approvals, one excluded card and one possible replacement. The third similar approval can already be open when the chat renders or arrive later. The group can shrink to one eligible item and still close it. The model uses a limit of two to exercise requests that exceed the cap or cross group boundaries. The app caps each group at ten. The waiter check counts each durable queue entry and treats the tool promise's receipt of a close as part of the same step. The model assumes chat sends the rendered IDs and the command names its actual source. It treats the IDs as a set and leaves out repeated presses and storage failures. `CardLife` follows queue delivery after the commit. The chart uses a smaller run with a `VIEW` and checks no rules. See the [group chart](card/group-chart.mmd) and [TLC report](card/group-report.md).
 
 ## Breaking the timed routine rules
 
@@ -221,7 +221,7 @@ After a model change, apply the relevant edits below in scratch copies and check
 | SendsOnlyOnApproval | `Answer` (Decline) sends: `outcome' = IF waiter = "tool" /\ live /\ kind = "gate" THEN "sent" ELSE "told"` | SendsOnlyOnApproval, SendsOnlyWhatYouSaw |
 | AllowAllOnlyWhatHeSaw | In `GroupPress`, select from `Ids` instead of `listed`. | AllowAllOnlyWhatHeSaw, ChangedItemDropsOut |
 | ChangedItemDropsOut | Drop `~cards[id].held` from `Matches`. | ChangedItemDropsOut |
-| OnlySimilarGrouped | In `Matches`, compare only the bot and action in `Key(id)` and `key`. | OnlySimilarGrouped |
+| OnlySimilarGrouped | In `Matches`, compare only the bot and action in `Key(id)` and `key`, so the wrong LinkedIn profile also matches. | OnlySimilarGrouped |
 | NoGroupAnswerFromNotificationOrVoice | In `GroupPress`, accept any source when `eligible` is nonempty. | NoGroupAnswerFromNotificationOrVoice |
 | OneCloseEvent | In `CloseForGroup`, apply `Close` twice before routing the answer. | OneCloseEvent |
 | EachWaiterHearsOnce | In `CloseForGroup`, call `Close` without `RouteAnswer`. | EachWaiterHearsOnce |
