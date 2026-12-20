@@ -1,5 +1,6 @@
 import { APPS, type ScreenApproval } from "@chitti/core/protocol";
 import { z } from "zod";
+import type { ProfileSkills } from "../cards/cards.ts";
 import { actionDigest, approvalOrigin, CHANGED, claimApproval, EXPIRED } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Leases } from "../leases/leases.ts";
@@ -23,6 +24,7 @@ async function inspectControl(
   approval: { review?: string; expiresAt: number } | null,
   shown: string[],
   file: FileAction | null,
+  plan: ProfileSkills | null,
   verifyFile: typeof checkFile,
 ) {
   const choosing = file?.step === "select";
@@ -42,16 +44,43 @@ async function inspectControl(
     (field.labels?.[0] && normalize(renderedText(field.labels[0]))) || accessibleLabel(field);
   const controlLabel = (el: HTMLElement) =>
     accessibleLabel(el) || normalize(el instanceof HTMLInputElement ? el.value : renderedText(el));
+  const fileFields = () => [...document.querySelectorAll<HTMLInputElement>("input[type=file]")];
+  const picker =
+    choosing &&
+    !fileFields().some(
+      (input) =>
+        (!modal || modal.contains(input)) && (accessibleLabel(input) || choiceLabel(input) || input.name) === control,
+    );
+  if (
+    picker &&
+    !/^(?:(?:upload|browse|choose file)|(?:upload|choose|select|attach|browse|add) (?:(?:an?|single|new|your|from|from your|profile|cover|background) )?(?:photos?|images?|files?|videos?|media|documents?|picture|computer|device|résumé|resume))(?:…|\.\.\.)?$/i.test(
+      control,
+    )
+  )
+    return "control";
   const controls = () => [
     ...document.querySelectorAll<HTMLElement>(
-      choosing ? "input[type=file]" : "button, input[type=submit], input[type=button], a[href], [role=button]",
+      picker
+        ? 'button,[role="button"],[role="menuitem"]'
+        : choosing
+          ? "input[type=file]"
+          : "button, input[type=submit], input[type=button], a[href], [role=button]",
     ),
   ];
   const matchingControls = () =>
     controls().filter((el) => {
       if (modal && el.closest("dialog:modal") !== modal) return false;
-      if (choosing && el instanceof HTMLInputElement)
+      if (choosing && !picker && el instanceof HTMLInputElement)
         return !el.closest("[inert]") && (accessibleLabel(el) || choiceLabel(el) || el.name) === control;
+      if (
+        picker &&
+        (el.closest("a[href], [inert], [aria-hidden=true], input") ||
+          el.parentElement?.closest("button") ||
+          el.hasAttribute("formaction") ||
+          el.hasAttribute("formtarget") ||
+          (el instanceof HTMLButtonElement && el.type !== "button" && (el.form || el.type === "reset")))
+      )
+        return false;
       if (el.matches(":disabled, [aria-disabled=true]") || el.closest("[hidden], [inert]")) return false;
       if (
         !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
@@ -77,7 +106,8 @@ async function inspectControl(
     return "disabled";
   if (!el || el.closest("[aria-hidden=true]")) return "control";
   if (el.closest("[aria-disabled=true]")) return "disabled";
-  const form = el instanceof HTMLButtonElement || el instanceof HTMLInputElement ? el.form : null;
+  const form =
+    el instanceof HTMLButtonElement || el instanceof HTMLInputElement ? el.form : picker ? el.closest("form") : null;
   const destination =
     el.getAttribute("formaction") ?? form?.getAttribute("action") ?? (el instanceof HTMLAnchorElement ? el.href : null);
   if (destination && URL.parse(destination, document.baseURI)?.origin !== origin) return "destination";
@@ -85,10 +115,19 @@ async function inspectControl(
 
   const customModal = '[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"]';
   const dialog = modal ?? el.closest(customModal);
-  const attachment = verifyFile(file, el, form, dialog, origin, renderedText, control);
+  const pickerScope = dialog ?? form ?? document.body;
+  const pickerInputs = () => fileFields().filter((input) => input.form === form && pickerScope.contains(input));
+  if (picker && el.closest("form") && form !== el.closest("form")) return "destination";
+  if (picker && pickerInputs().length > 1) return "ambiguous";
+  const linked = picker ? pickerInputs()[0] : undefined;
+  const dynamic = picker && !linked;
+  if (dynamic && (file.transfer !== "immediate" || fileFields().some((f) => f.files?.length))) return "attachment";
+  const attachment = dynamic
+    ? null
+    : verifyFile(file, linked ?? el, form, dialog, origin, renderedText, control, picker);
   if (typeof attachment === "string") return attachment;
   const reachable = () => {
-    if (choosing) return true;
+    if (choosing && !picker) return true;
     const rect = el.getBoundingClientRect();
     const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2;
     const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
@@ -134,6 +173,43 @@ async function inspectControl(
   if (!reachable()) return "covered";
   if (picking()) return "picking";
   if (!choosing && invalid()) return "invalid";
+  let skill: string | undefined;
+  if (plan) {
+    const base = new URL(plan.profile).pathname.replace(/\/$/, "");
+    if (location.pathname !== base && !location.pathname.startsWith(`${base}/`)) return "not-skill";
+    const { skills } = plan;
+    if (
+      !dialog ||
+      file ||
+      control !== "Save" ||
+      ![...dialog.querySelectorAll("h1,h2,h3,[role=heading]")].some(
+        (heading) => visible(heading) && /^add (?:a )?skill$/i.test(normalize(renderedText(heading))),
+      )
+    )
+      return "not-skill";
+    if (editors().some(relevant) || dialog.querySelector("[aria-checked=true],[aria-pressed=true]"))
+      return "skill-options";
+    for (const field of fields().filter(relevant)) {
+      if (!(field instanceof HTMLInputElement)) return "skill-options";
+      if (field.type === "checkbox" || field.type === "radio") {
+        if (field.checked) return "skill-options";
+        continue;
+      }
+      if (["submit", "button", "reset"].includes(field.type)) continue;
+      if (field.type === "hidden" && !field.value) continue;
+      if (
+        skill ||
+        !visible(field) ||
+        field.disabled ||
+        !["text", "search"].includes(field.type) ||
+        !skills.includes(field.value) ||
+        !/\bskill\b/i.test(choiceLabel(field) || field.placeholder || field.name)
+      )
+        return "skill-options";
+      skill = field.value;
+    }
+    if (!skill) return "skill-options";
+  }
   const contactEmails: string[] = [];
   if (!approval) {
     const values = shown.map(normalize);
@@ -234,9 +310,16 @@ async function inspectControl(
     }
     return text;
   };
+  const identity = (node: Element) => {
+    const world = globalThis as typeof globalThis & { identities?: WeakMap<Element, string> };
+    world.identities ??= new WeakMap();
+    if (!world.identities.has(node)) world.identities.set(node, crypto.randomUUID());
+    return world.identities.get(node);
+  };
   const snapshot = () =>
     JSON.stringify([
       documentId,
+      ...(picker ? [[identity(el), identity(pickerScope), form && identity(form)]] : []),
       attachment?.snapshot(),
       file && matchingControls().length,
       location.href,
@@ -265,19 +348,24 @@ async function inspectControl(
       ]),
       form?.action,
       form?.method,
-      fields().map((field) => {
-        const scope = [
-          dialog?.contains(field),
-          form && field.form === form,
-          !!field.getClientRects().length,
-          field.disabled,
-        ];
-        if (field instanceof HTMLSelectElement)
-          return [scope, field.name, [...field.selectedOptions].map((o) => [o.value, o.text])];
-        if (field instanceof HTMLInputElement)
-          return [scope, field.name, field.type, field.value, field.checked, field.checked && choiceLabel(field)];
-        return [scope, field.name, field.value];
-      }),
+      fields()
+        .filter(
+          (field) =>
+            !(dynamic && field instanceof HTMLInputElement && field.type === "file" && pickerInputs().includes(field)),
+        )
+        .map((field) => {
+          const scope = [
+            dialog?.contains(field),
+            form && field.form === form,
+            !!field.getClientRects().length,
+            field.disabled,
+          ];
+          if (field instanceof HTMLSelectElement)
+            return [scope, field.name, [...field.selectedOptions].map((o) => [o.value, o.text])];
+          if (field instanceof HTMLInputElement)
+            return [scope, field.name, field.type, field.value, field.checked, field.checked && choiceLabel(field)];
+          return [scope, field.name, field.value];
+        }),
       [...document.querySelectorAll("[aria-checked],[aria-selected],[aria-pressed]")].map((node) => [
         node.getAttribute("aria-checked"),
         node.getAttribute("aria-selected"),
@@ -290,12 +378,40 @@ async function inspectControl(
   const review = Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, "0")).join("");
   if (!approval) {
     if (snapshot() !== before) return "changed";
-    return contactEmails.length ? { review, contactEmails } : review;
+    return skill || contactEmails.length ? { review, contactEmails, skill } : review;
   }
   const prepared = await attachment?.prepare();
   if (review !== approval.review || !el.isConnected || document.visibilityState !== "visible" || snapshot() !== before)
     return "changed";
   if (Date.now() >= expiresAt) return "expired";
+  if (picker) {
+    const accept = async (input: HTMLInputElement) => {
+      const current = () =>
+        input instanceof HTMLInputElement &&
+        input.type === "file" &&
+        input.isConnected &&
+        input.ownerDocument === document &&
+        input.form === form &&
+        pickerInputs().length === 1 &&
+        pickerInputs()[0] === input &&
+        (dynamic || input === linked) &&
+        el.isConnected &&
+        document.visibilityState === "visible" &&
+        location.origin === origin &&
+        Date.now() < expiresAt &&
+        snapshot() === before;
+      if (!current()) return "changed";
+      const verified = attachment ?? verifyFile(file, input, form, dialog, origin, renderedText, control, true);
+      if (!verified || typeof verified === "string") return "changed";
+      const identity = JSON.stringify(verified.snapshot());
+      const bytes = prepared ?? (await verified.prepare());
+      if (!bytes || !current() || JSON.stringify(verified.snapshot()) !== identity) return "changed";
+      return verified.select(bytes);
+    };
+    Object.assign(globalThis, { chittiPicker: accept });
+    el.click();
+    return "picker";
+  }
   if (choosing) return prepared && attachment ? attachment.select(prepared) : "changed";
   const feedback = () =>
     [...scope.querySelectorAll('output,[role="status"],[role="alert"],[aria-live]')].filter(visible);
@@ -434,6 +550,7 @@ async function tabControl(
   shown: string[] = [],
   attachments?: BrowserAttachments,
   report?: (line: string) => void,
+  skillTab?: { id?: string; skills: string[]; profile: string },
 ) {
   const diagnose = (reason: string) =>
     report?.(`chrome bot=${botId} stage=${approval ? "dispatch" : "review"} outcome=${reason}`);
@@ -452,9 +569,11 @@ async function tabControl(
   }
   const pages = (await chrome.pages()).filter((page) => approvalOrigin(page.url) === action.origin);
   const tabDigest = (id: string) => actionDigest({ action, targetId: id });
-  const candidates = approval?.requestDigest
-    ? pages.filter((page) => tabDigest(page.id) === approval.requestDigest)
-    : pages;
+  const candidates = skillTab?.id
+    ? pages.filter((page) => page.id === skillTab.id)
+    : approval?.requestDigest
+      ? pages.filter((page) => tabDigest(page.id) === approval.requestDigest)
+      : pages;
   const visible =
     candidates.length > 1
       ? (await Promise.all(candidates.map((page) => chrome.activePage([page])))).filter((page) => page !== null)
@@ -470,8 +589,10 @@ async function tabControl(
   }
   const cdp = await chrome.connect(target, permit.signal, permit.check);
   let stagingContext: number | undefined;
+  const pickers: number[] = [];
+  let onPicker: (() => void) | undefined;
   try {
-    if (approval?.requestDigest && !(await chrome.activePage([target]))) {
+    if ((skillTab || approval?.requestDigest) && !(await chrome.activePage([target]))) {
       permit.check();
       await cdp.send("Page.bringToFront", {}, undefined, permit.signal);
     }
@@ -494,9 +615,18 @@ async function tabControl(
       approval ?? null,
       shown,
       source ? { ...source.info, ...action.file } : null,
+      skillTab ? { skills: skillTab.skills, profile: skillTab.profile } : null,
     ];
     if (approval && source && action.file?.step === "select") {
       stagingContext = executionContextId;
+      cdp.on("Page.fileChooserOpened", (event) => {
+        onPicker?.();
+        pickers.push(
+          event.frameId === frameTree.frame.id && typeof event.backendNodeId === "number" ? event.backendNodeId : 0,
+        );
+      });
+      await cdp.send("Page.enable", {}, undefined, permit.signal);
+      await cdp.send("Page.setInterceptFileChooserDialog", { enabled: true }, undefined, permit.signal);
       const chunkSize = 1024 * 1024;
       for (let i = 0; i < source.bytes.length; i += chunkSize) {
         const chunk = source.bytes.subarray(i, i + chunkSize).toString("base64");
@@ -521,11 +651,14 @@ async function tabControl(
       }
     }
     if (!action.file) approval?.claim();
-    const response = await cdp.send<{ result: { value?: string | { review: string; contactEmails: string[] } } }>(
+    const response = await cdp.send<{
+      result: { value?: string | { review: string; contactEmails: string[]; skill?: string } };
+    }>(
       "Runtime.evaluate",
       {
         expression: `(${inspectControl.toString()})(...${JSON.stringify(args)},${checkFile.toString()})`,
         contextId: executionContextId,
+        userGesture: stagingContext !== undefined,
         awaitPromise: true,
         returnByValue: true,
       },
@@ -542,6 +675,39 @@ async function tabControl(
         ["control", "ambiguous", "expired", "unshown", "unshown-rich", "unshown-textarea", "embed"].includes(value))
     )
       diagnose(value);
+    if (approval && value === "picker" && stagingContext !== undefined) {
+      if (!pickers.length)
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 1200);
+          onPicker = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+        });
+      if (pickers.length !== 1 || !pickers[0]) throw new Error(CHANGED);
+      const { object } = await cdp.send<{ object: { objectId: string } }>(
+        "DOM.resolveNode",
+        {
+          backendNodeId: pickers[0],
+          executionContextId,
+        },
+        undefined,
+        permit.signal,
+      );
+      if (!object.objectId || pickers.length !== 1) throw new Error(CHANGED);
+      const selection = await cdp.send<{ result: { value?: string } }>(
+        "Runtime.callFunctionOn",
+        {
+          objectId: object.objectId,
+          functionDeclaration: "function(){return globalThis.chittiPicker(this)}",
+          returnByValue: true,
+          awaitPromise: true,
+        },
+        undefined,
+        permit.signal,
+      );
+      value = selection.result.value;
+    }
     if (approval && value === "observing") {
       const feedback = await cdp
         .send<{ result: { value?: string } }>(
@@ -559,19 +725,76 @@ async function tabControl(
       const observed = feedback?.result?.value;
       value = observed && observations.has(observed) ? observed : "unconfirmed";
     }
-    return { value, requestDigest: tabDigest(target.id), info: source?.info, contactEmails };
+    return {
+      value,
+      requestDigest: tabDigest(target.id),
+      info: source?.info,
+      contactEmails,
+      skill: typeof result === "object" ? result?.skill : undefined,
+    };
   } finally {
     if (stagingContext !== undefined)
       await cdp
         .send(
           "Runtime.evaluate",
-          { expression: "delete globalThis.chunks", contextId: stagingContext },
+          { expression: "delete globalThis.chunks; delete globalThis.chittiPicker", contextId: stagingContext },
           undefined,
           permit.signal,
         )
         .catch(() => {});
     cdp.close();
   }
+}
+
+async function stagedSkills(
+  chromeFor: ChromeFor,
+  botId: string,
+  action: TabAction,
+  permit: ReturnType<Leases["holdScreen"]>,
+  plan: ProfileSkills,
+) {
+  const { profile, skills } = plan;
+  const url = new URL(profile);
+  if (
+    url.protocol !== "https:" ||
+    url.origin !== action.origin ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    !/^\/(in|profile)\/[a-z0-9._-]+\/?$/i.test(url.pathname) ||
+    new Set(skills.map((s) => s.toLowerCase())).size !== skills.length
+  )
+    throw new Error("Use the exact HTTPS profile URL without query or fragment and distinct skill names.");
+  const chrome = await chromeFor(botId);
+  if (!chrome) throw new Error(BROWSER_CLOSED);
+  const base = url.pathname.replace(/\/$/, "");
+  const pages = (await chrome.pages()).filter((page) => {
+    const current = URL.parse(page.url);
+    return current?.origin === url.origin && (current.pathname === base || current.pathname.startsWith(`${base}/`));
+  });
+  const matches = new Map<string, { review: string; requestDigest: string }>();
+  for (const page of pages) {
+    const candidate = await tabControl(chromeFor, botId, action, permit, undefined, skills, undefined, undefined, {
+      id: page.id,
+      skills,
+      profile,
+    });
+    if (!candidate.skill || !candidate.value || !/^[0-9a-f]{64}$/.test(candidate.value)) continue;
+    if (matches.has(candidate.skill)) throw new Error("The same skill is staged twice. Close the duplicate tab.");
+    matches.set(candidate.skill, { review: candidate.value, requestDigest: candidate.requestDigest });
+  }
+  permit.check();
+  const tabs = skills.map((skill) => {
+    const tab = matches.get(skill);
+    if (!tab)
+      throw new Error(
+        "Stage each listed skill in its own Add skill dialog on the same profile. Leave optional boxes off and close suggestion lists. No card was posted.",
+      );
+    return tab;
+  });
+  const reviewRows: [string, string][] = [["Profile", profile], ...skills.map((s): [string, string] => ["Skill", s])];
+  return { tabs, reviewRows, review: actionDigest(tabs), requestDigest: actionDigest({ profileSkills: reviewRows }) };
 }
 
 export async function reviewTab(
@@ -581,11 +804,16 @@ export async function reviewTab(
   action: TabAction,
   signal: AbortSignal,
   shown: string[],
+  profileSkills?: ProfileSkills,
   attachments?: BrowserAttachments,
   report?: (line: string) => void,
 ) {
   const permit = await leases.holdBrowser(botId, signal);
   try {
+    if (profileSkills) {
+      const { review, requestDigest, reviewRows } = await stagedSkills(chromeFor, botId, action, permit, profileSkills);
+      return { review, requestDigest, reviewRows };
+    }
     const { value, requestDigest, info, contactEmails } = await tabControl(
       chromeFor,
       botId,
@@ -740,6 +968,48 @@ export function screenApprovalTool(
       try {
         let result: string | undefined;
         if (screenAction.kind === "tab") {
+          const rows = card.rows.slice(0, -2);
+          if (execution.requestDigest === actionDigest({ profileSkills: rows })) {
+            const profile = rows[0]?.[1];
+            if (
+              !profile ||
+              screenAction.file ||
+              screenAction.control !== "Save" ||
+              card.action !== "submit" ||
+              !card.reviewInChat
+            )
+              throw new Error(CHANGED);
+            const skills = rows.slice(1).map((row) => row[1]);
+            const batch = await stagedSkills(chromeFor, botId, screenAction, permit, { profile, skills }).catch(
+              () => null,
+            );
+            if (!batch || batch.review !== execution.review || batch.requestDigest !== execution.requestDigest)
+              throw new Error(CHANGED);
+            claim();
+            let clicks = 0;
+            for (const target of batch.tabs) {
+              const { value } = await tabControl(
+                chromeFor,
+                botId,
+                screenAction,
+                permit,
+                { ...target, expiresAt: execution.expiresAt, claim: permit.check },
+                [],
+                attachments,
+                report,
+                { skills, profile },
+              );
+              if (!value || !observations.has(value)) {
+                if (!clicks && value && REFUSED_AFTER_REVIEW.has(value)) throw new Error(CHANGED);
+                throw new Error(UNKNOWN);
+              }
+              clicks++;
+              if (["validation", "alert", "selection"].includes(value)) break;
+            }
+            const receipt = `Clicked Save for ${clicks} of ${skills.length} skills in card order. Verify every entry on the profile before continuing. Never repeat the batch.`;
+            log.finishApproval(id, receipt, null);
+            return receipt;
+          }
           ({ value: result } = await tabControl(
             chromeFor,
             botId,

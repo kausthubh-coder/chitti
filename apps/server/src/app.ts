@@ -225,9 +225,9 @@ export function createChitti(options: AppOptions) {
   const attachments = browserAttachments(log, options.home);
   const cards = createCards(log, newId, CARD_WAIT_MS, {
     reviewDesktop: (botId, action, signal) => reviewDesktop(leases, botId, action, signal),
-    review: async (botId, action, signal, shown) => {
+    review: async (botId, action, signal, shown, profileSkills) => {
       if (!action.file && !options.browse && !(await browsers.peek(botId))) return undefined;
-      return reviewTab(leases, browsers.peek, botId, action, signal, shown, attachments, options.report);
+      return reviewTab(leases, browsers.peek, botId, action, signal, shown, profileSkills, attachments, options.report);
     },
     leaving: async (host, botId) => {
       const chrome = await browsers.peek(botId);

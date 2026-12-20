@@ -246,6 +246,74 @@ try {
   console.log(
     "ok: contact email stayed on the card, exact retries reused one decision, a changed email blocked Save and the reviewed tab returned to the front",
   );
+  const profile = `${origin}/in/test-owner/`;
+  const skills = ["Interaction Design", "Prototyping"];
+  const staged = [page, await page.context().newPage()];
+  let skillClicks = 0;
+  const stageSkills = async () => {
+    for (const [index, tab] of staged.entries()) {
+      await tab.route(profile, (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `<dialog>
+      <h2>Add skill</h2><label>Skill<input value="${skills[index]}"></label><input type=checkbox>
+      <button type=button onclick="window.recordSave();this.closest('dialog').close()">Save</button>
+      </dialog><script>document.querySelector('dialog').showModal()</script>`,
+        }),
+      );
+      await tab.goto(profile);
+    }
+  };
+  for (const tab of staged)
+    await tab.exposeFunction("recordSave", () => {
+      skillClicks++;
+    });
+  const askSkills = async () => {
+    await tool("request_approval", {
+      action: "submit",
+      title: "Add skills?",
+      confirm: "Save",
+      details: [],
+      screen_action: { kind: "tab", origin, control: "Save" },
+      profile_skills: { profile, skills },
+    });
+    const batch = Object.values(app.log.state().cards).at(-1)!;
+    assert.equal(batch.card.type, "approval");
+    assert.equal(batch.card.reviewInChat, true);
+    assert.deepEqual(batch.card.rows.slice(0, 3), [
+      ["Profile", profile],
+      ["Skill", skills[0]],
+      ["Skill", skills[1]],
+    ]);
+    return batch.id;
+  };
+  await stageSkills();
+  const declinedSkills = await askSkills();
+  answer(declinedSkills, "decline");
+  await assert.rejects(act(declinedSkills), /needs your approval/);
+  await staged[1]!.locator("input").first().fill(skills[0]!);
+  await assert.rejects(askSkills(), /staged twice/);
+  await stageSkills();
+  const staleSkills = await askSkills();
+  await assert.rejects(act(staleSkills), /needs your approval/);
+  answer(staleSkills);
+  await staged[1]!.locator("input[type=checkbox]").evaluate((el) => {
+    (el as HTMLInputElement).checked = true;
+  });
+  await assert.rejects(act(staleSkills), /changed/);
+  await assert.rejects(askSkills());
+  assert.equal(skillClicks, 0);
+  await stageSkills();
+  const saveSkills = await askSkills();
+  answer(saveSkills);
+  assert.match(await act(saveSkills), /2.*Save|Save.*2/);
+  assert.equal(skillClicks, 2);
+  await assert.rejects(act(saveSkills), /already used/);
+  assert.equal(skillClicks, 2);
+  await staged[1]!.close();
+  console.log(
+    "ok: one explicit profile review covered both staged skill tabs once, an altered option stopped both saves",
+  );
   await open(composer);
   await assert.rejects(ask("Video", resume), /does not accept/);
   const denied = await ask("Video", clip);
@@ -390,6 +458,75 @@ try {
   assert.equal(media.length, sent + 1);
   console.log(
     "ok: jobs prepared eight workspace images and uploaded the approved banner once without a chat attachment",
+  );
+  const picker = (label: string) => `<dialog><form>
+    <button type=button onclick="document.querySelector('input').click()"><span>${label}</span></button>
+    <input hidden type=file accept="image/*">
+    <output role=status></output>
+    <button type=button onclick="this.closest('dialog').close()">Save</button></form></dialog>
+    <script>document.querySelector("dialog").showModal();
+      document.querySelector('form').onchange = async e => {
+        const out = document.querySelector("output");
+        out.textContent = 'Uploading';
+        const r = await fetch("/media",{method:"POST",body:e.target.files[0]});
+        out.textContent = r.ok ? 'Upload complete' : 'Upload failed';
+      };
+    </script>`;
+  for (const label of ["Upload single photo", "Add an image", "Upload from computer"]) {
+    await open(picker(label));
+    const before: number = media.length;
+    const pendingCard = await ask(label, banner);
+    assert.equal(media.length, before);
+    answer(pendingCard);
+    assert.match(await act(pendingCard), /in progress/);
+    await page.getByText("Uploading").waitFor({ timeout: 3000 });
+    assert.equal(media.length, before + 1);
+    assert.deepEqual(media.at(-1), png);
+    release(true);
+    await page.getByText("Upload complete").waitFor({ timeout: 3000 });
+    await assert.rejects(act(pendingCard), /already used/);
+    assert.match(await act(await approved("Save", banner, "submit")), /dialog closed/);
+  }
+  await open(
+    picker("Add an image")
+      .replace('<input hidden type=file accept="image/*">', "")
+      .replace(
+        "document.querySelector('input').click()",
+        "const field=document.createElement('input');field.type='file';field.hidden=true;this.form.append(field);field.click()",
+      ),
+  );
+  assert.match(await act(await approved("Add an image", banner)), /in progress/);
+  await page.getByText("Uploading").waitFor({ timeout: 3000 });
+  assert.deepEqual(media.at(-1), png);
+  release(true);
+  await page.getByText("Upload complete").waitFor({ timeout: 3000 });
+  const before: number = media.length;
+  await open(picker("Add an image"));
+  const swappedButton = await approved("Add an image", banner);
+  await page
+    .locator("button")
+    .first()
+    .evaluate((el) => el.replaceWith(el.cloneNode(true)));
+  await assert.rejects(act(swappedButton), /changed/);
+  await open(picker("Add an image"));
+  const pickerCard = await approved("Add an image", banner);
+  await page.locator("input").evaluate((el) => el.replaceWith(el.cloneNode()));
+  await assert.rejects(act(pickerCard), /changed/);
+  await open(picker("Add an image").replace("<output", "<input hidden type=file><output"));
+  await assert.rejects(ask("Add an image", banner), /more than one|does not match/);
+  await open(picker("Upload from computer").replace("image/*", "video/*"));
+  await assert.rejects(ask("Upload from computer", banner), /does not accept/);
+  await open(picker("Add an image").replace("type=button", "type=submit"));
+  await assert.rejects(ask("Add an image", banner));
+  await open(
+    picker("Add an image").replace("document.querySelector('input').click()", "document.forms[1].other.click()") +
+      "<form><input type=file hidden name=other></form>",
+  );
+  await assert.rejects(act(await approved("Add an image", banner)), /changed/);
+  assert.equal(await page.locator("input[name=other]").evaluate((el) => (el as HTMLInputElement).files?.length), 0);
+  assert.equal(media.length, before);
+  console.log(
+    "ok: upload buttons opened the reviewed picker, changed, ambiguous, submit and incompatible targets were blocked",
   );
   const picture = await app.saveFile(botId, "portrait.png", Uint8Array.from(png).buffer);
   assert.ok(picture);

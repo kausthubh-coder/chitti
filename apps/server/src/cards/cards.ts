@@ -23,6 +23,22 @@ export const CARD_REPEAT_MS = 30 * 60_000;
 
 export type Cards = ReturnType<typeof createCards>;
 
+const ProfileSkills = z.strictObject({
+  profile: z.url().max(400),
+  skills: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(100)
+        .regex(/^[^\p{C}]+$/u),
+    )
+    .min(2)
+    .max(6),
+});
+export type ProfileSkills = z.infer<typeof ProfileSkills>;
+
 export type CardWatch = {
   reviewDesktop?: (
     botId: string,
@@ -34,6 +50,7 @@ export type CardWatch = {
     action: Extract<ScreenApproval, { kind: "tab" }>,
     signal: AbortSignal,
     shown: string[],
+    profileSkills?: ProfileSkills,
   ) => Promise<
     (Required<Pick<ApprovalBinding, "review" | "requestDigest">> & { reviewRows?: [string, string][] }) | undefined
   >;
@@ -290,13 +307,16 @@ export function createCards(
         .describe(
           "For an email (action send): the sender, recipients, subject and exact words. The card shows it as the email he'll send; leave out preview.",
         ),
+      profile_skills: ProfileSkills.optional().describe(
+        "One review for 2 to 6 distinct profile skills. First stage each Add skill dialog in a separate tab on the same HTTPS profile. Give the profile URL and exact skills. Use submit, Save and empty details. Leave optional boxes off.",
+      ),
       screen_action: ScreenApproval.optional().describe(
-        "Required for browser and native desktop actions. Use the visible button, link or menu item name. Use the browser tab origin for websites. To share a file, use file.id from browser_attachments. For select, control is the exact field label or unlabeled input name. Keep file.id and transfer for confirm and submit.",
+        "Required for browser and native desktop actions. Use the visible button, link or menu item name. Use the browser tab origin for websites. To share a file, use file.id from browser_attachments. For select, control is the visible upload button text, field label or unlabeled input name. Keep file.id and transfer for confirm and submit.",
       ),
       confirm: z.string().describe("Button text to approve, e.g. 'Pay $12.20' or 'Submit'."),
       decline: z.string().default("Not now"),
     }),
-    async run({ why, action, title, details, preview, email, confirm, decline, screen_action }, ctx) {
+    async run({ why, action, title, details, preview, email, confirm, decline, screen_action, profile_skills }, ctx) {
       const screenAction =
         screen_action?.kind === "tab"
           ? { ...screen_action, origin: approvalOrigin(screen_action.origin) }
@@ -308,21 +328,43 @@ export function createCards(
         (screen_action.origin !== approvalOrigin(screen_action.origin) || !screen_action.origin.startsWith("https://"))
       )
         throw new Error("Give only the exact HTTPS origin for the attachment.");
+      if (
+        profile_skills &&
+        (action !== "submit" ||
+          screenAction?.kind !== "tab" ||
+          screenAction.control !== "Save" ||
+          screenAction.file ||
+          email ||
+          preview ||
+          details.length)
+      )
+        throw new Error("Use profile_skills only for staged skill Saves with empty details and no other actions.");
       const reviewed:
         | (Pick<ApprovalBinding, "review" | "requestDigest"> & { reviewRows?: [string, string][] })
         | undefined =
         screenAction?.kind === "tab"
-          ? await watch?.review?.(ctx.botId, screenAction, ctx.signal, [
-              ...details.map((d) => d.value),
-              ...(preview ? [preview] : []),
-              ...(email ? [email.from ?? "", ...email.to, ...email.cc, email.subject, email.body] : []),
-            ])
+          ? await watch?.review?.(
+              ctx.botId,
+              screenAction,
+              ctx.signal,
+              [
+                ...details.map((d) => d.value),
+                ...(preview ? [preview] : []),
+                ...(email ? [email.from ?? "", ...email.to, ...email.cc, email.subject, email.body] : []),
+              ],
+              profile_skills,
+            )
           : screenAction
             ? await watch?.reviewDesktop?.(ctx.botId, screenAction, ctx.signal)
             : undefined;
       ctx.signal.throwIfAborted();
       const file = screenAction?.kind === "tab" ? screenAction.file : undefined;
       const { reviewRows = [], ...review } = reviewed ?? {};
+      if (
+        profile_skills &&
+        (!review.review || !review.requestDigest || reviewRows.length !== profile_skills.skills.length + 1)
+      )
+        throw new Error("Stage every skill in a separate Add skill dialog first.");
       if (file && (!reviewRows.length || !review.review || !review.requestDigest || email))
         throw new Error("A verified browser attachment is required.");
 
@@ -341,12 +383,20 @@ export function createCards(
         ...(reviewRows.length ? { reviewInChat: true as const } : {}),
         ...(why ? { goal: why } : {}),
         action,
-        title: file?.step === "select" ? "Share this file with the site now?" : title,
+        title: profile_skills
+          ? `Add these ${profile_skills.skills.length} skills to your profile?`
+          : file?.step === "select"
+            ? "Share this file with the site now?"
+            : title,
         rows,
         ...(preview ? { preview } : {}),
         ...(email ? { about: { kind: "email" as const, email: { ...email, from: email.from ?? null } } } : {}),
-        confirm: file?.step === "select" ? "Share file" : confirm,
-        decline,
+        confirm: profile_skills
+          ? `Save ${profile_skills.skills.length} skills`
+          : file?.step === "select"
+            ? "Share file"
+            : confirm,
+        decline: profile_skills ? "Cancel" : decline,
       };
       const { origin: _, ...actionDetails } = card;
       const digest = actionDigest({ ...actionDetails, ...review });
