@@ -4,6 +4,7 @@ import type { Leases } from "../leases/leases.ts";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { drivePage } from "./drivePage.ts";
+import { uploadFields } from "./uploadFields.ts";
 
 const point = { x: z.number().nonnegative(), y: z.number().nonnegative() };
 const delta = z.number().min(-3000).max(3000);
@@ -24,7 +25,7 @@ const action = z.discriminatedUnion("type", [
 ]);
 type Action = z.infer<typeof action>;
 
-function inspect(input?: Action, nextId?: string) {
+function inspect(discover: typeof uploadFields, input?: Action, nextId?: string) {
   if (document.visibilityState !== "visible" || !["https:", "http:"].includes(location.protocol)) return null;
   if (document.querySelector('input[type=password],input[autocomplete~="one-time-code" i]')) return { private: true };
   const world = globalThis as typeof globalThis & {
@@ -77,18 +78,7 @@ function inspect(input?: Action, nextId?: string) {
   if (!nextId) return null;
   const id = nextId;
   world.visual = { id, page, focus, targets };
-  const uploads = [...document.querySelectorAll<HTMLInputElement>("input[type=file]")].slice(0, 16).map((el) => ({
-    control:
-      (el.ariaLabelledByElements ?? [])
-        .map((node) => node.textContent)
-        .join(" ")
-        .trim() ||
-      el.getAttribute("aria-label") ||
-      el.labels?.[0]?.textContent.trim() ||
-      el.name,
-    accept: el.accept,
-    transfer: el.form?.method === "post" && el.form.enctype === "multipart/form-data" ? "form" : "immediate",
-  }));
+  const uploads = discover().options;
   return { id, origin: location.origin, width: innerWidth, height: innerHeight, uploads };
 }
 
@@ -99,7 +89,7 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
   const tool = defineTool({
     name: "browser_computer",
     description:
-      'Use screenshot and mouse control in your own Chrome with or without the extension. Start with action {type:"look"} on the active tab, or {type:"open",url} for a new HTTPS tab. For several windows, use tabs, then look with tabId. Pass the latest frame with each input. Use x,y in the reported viewport pixels from top left. Positive deltaY scrolls down. Use only for reversible steps. Use sign_in for secrets, browser_attachments and request_approval for files, request_approval for final actions.',
+      'Use screenshot and mouse control in your own Chrome with or without the extension. Start with action {type:"look"} on the active tab, or {type:"open",url} for a new HTTPS tab. For several windows, use tabs, then look with tabId. Pass the latest frame with each input. Use x,y in the reported viewport pixels from top left. Positive deltaY scrolls down. Use only for reversible steps. For files use browser_attachments, then request_approval with tabId and the intended uploads entry’s control and transfer. Use sign_in for secrets and request_approval for final actions.',
     input: z.strictObject({ action, frame: z.string().optional() }),
     async run({ action: input, frame }, { botId, signal }) {
       const permit = await leases.holdBrowser(botId, signal);
@@ -146,7 +136,7 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
               "Runtime.callFunctionOn",
               {
                 executionContextId,
-                functionDeclaration: inspect.toString(),
+                functionDeclaration: `function(input,id){return (${inspect.toString()})(${uploadFields.toString()},input,id)}`,
                 arguments: event ? [{ value: event }] : [{}, { value: crypto.randomUUID() }],
                 returnByValue: true,
               },

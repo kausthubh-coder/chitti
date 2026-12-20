@@ -252,6 +252,85 @@ try {
   assert.equal(await secondJob.locator("input").inputValue(), "");
   await secondJob.close();
   console.log("ok: two visible job drafts, only the named tab received the approved résumé");
+  const waitForManager = async () => {
+    const deadline = Date.now() + 5000;
+    while (app.log.state().bots[botId]!.turn) {
+      assert.ok(Date.now() < deadline, "Manager did not finish processing the answer");
+      await Bun.sleep(10);
+    }
+  };
+  await waitForManager();
+  const approveField = async (control: string, transfer = "immediate") => {
+    const card = await approved(control, resume, "select", transfer);
+    await waitForManager();
+    return card;
+  };
+  const twoFields = `<form>
+    <div role="group"><div>Resume/CV*</div><div><button type="button">Attach</button><label for="resume">Attach</label><input type=file id=resume hidden></div><output></output></div>
+    <div role="group"><div>Cover Letter</div><div><button type="button">Attach</button><label for="cover">Attach</label><input type=file id=cover hidden></div><output></output></div>
+    <iframe title="Unrelated widget" style="margin-top:200px"></iframe>
+    </form>`;
+  await open(twoFields + "<input type=password>");
+  await assert.rejects(ask("Attach", resume), /password or one-time code/);
+  await open(twoFields);
+  await assert.rejects(ask("Attach", resume), /more than one.*Resume\/CV.*Cover Letter/);
+  const { uploads } = await visual({ type: "look" });
+  assert.equal(uploads.length, 2);
+  assert.match(uploads[0].control, /Resume\/CV/);
+  assert.match(uploads[1].control, /Cover Letter/);
+  await open(twoFields.replace("Cover Letter", "Resume/CV*"));
+  assert.deepEqual((await visual({ type: "look" })).uploads, []);
+  await assert.rejects(ask(uploads[0].control, resume), /more than one/);
+  await open(twoFields.replace("margin-top:200px", "position:fixed;inset:0"));
+  await assert.rejects(ask(uploads[0].control, resume), /frame|embedded/);
+  await open(twoFields);
+  await page.locator("#resume").evaluate((n) =>
+    n.addEventListener("change", () => {
+      document.querySelectorAll("output")[1]!.textContent = "Upload complete";
+    }),
+  );
+  assert.match(await act(await approveField(uploads[0].control)), /unverified/);
+  await open(twoFields);
+  const swapped = await approveField(uploads[0].control);
+  await page.locator("#resume").evaluate((n) => n.replaceWith(n.cloneNode()));
+  await assert.rejects(act(swapped), /changed/);
+  assert.equal(await page.locator("#resume").inputValue(), "");
+  await open(twoFields);
+  await page.locator("#resume").evaluate((n) =>
+    n.addEventListener("change", () => {
+      document.querySelector("output")!.textContent = "Upload complete";
+    }),
+  );
+  const reviewed = await approveField(uploads[0].control);
+  assert.equal(await page.locator("#resume").inputValue(), "");
+  assert.match(await act(reviewed), /reports upload completion/);
+  assert.equal(await page.locator("#cover").inputValue(), "");
+  assert.equal(
+    await page.locator("#resume").evaluate(async (n: HTMLInputElement) => n.files?.[0]?.text()),
+    pdf.toString(),
+  );
+  await open(`<section><h3>Autofill from resume</h3><button>Upload File</button><input type=file hidden></section>
+    <div><label for="doc">Resume</label><div><input hidden id="doc" type=file><button>Upload File</button></div><output></output></div>`);
+  await assert.rejects(ask("Upload File", resume), /more than one.*Autofill.*Resume/);
+  const fields = (await visual({ type: "look" })).uploads;
+  assert.equal(fields[1].control, "Resume");
+  await act(await approveField(fields[1].control));
+  assert.equal(await page.locator("section input").inputValue(), "");
+  assert.equal(
+    await page.locator("#doc").evaluate(async (n: HTMLInputElement) => n.files?.[0]?.text()),
+    pdf.toString(),
+  );
+  await open(`<form method=post enctype="multipart/form-data"><label><div>Resume/CV ✱</div>
+    <div><a>ATTACH RESUME/CV<input type=file name=resume style="opacity:0"></a></div></label></form>`);
+  const nested = (await visual({ type: "look" })).uploads[0];
+  assert.match(nested.control, /Resume\/CV/);
+  assert.equal(nested.transfer, "form");
+  assert.match(await act(await approveField(nested.control, nested.transfer)), /File selected/);
+  assert.equal(
+    await page.locator("input").evaluate(async (n: HTMLInputElement) => n.files?.[0]?.text()),
+    pdf.toString(),
+  );
+  console.log("ok: field discovery and review agree for repeated buttons, standalone sections and nested labels");
   const reviewSave = () =>
     tool("request_approval", {
       action: "submit",

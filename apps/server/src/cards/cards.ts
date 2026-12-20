@@ -315,7 +315,7 @@ export function createCards(
         "One review for 2 to 6 distinct profile skills. First stage each Add skill dialog in a separate tab on the same HTTPS profile. Give the profile URL and exact skills. Use submit, Save and empty details. Leave optional boxes off.",
       ),
       screen_action: ScreenApproval.optional().describe(
-        "Required for browser and native desktop actions. Use the visible button, link or menu item name. Use the browser tab origin for websites. To share a file, use file.id from browser_attachments. For select, control is the visible upload button text, field label or unlabeled input name. Keep file.id and transfer for confirm and submit.",
+        "Required for browser and native desktop actions. Use the visible button, link or menu item name. Use the browser tab origin for websites. To share a file, use file.id from browser_attachments. For select, copy tabId and the intended uploads entry’s control and transfer from browser_computer look. Use visible button text if there is no listed field. Keep file.id and transfer for confirm and submit.",
       ),
       confirm: z.string().describe("Button text to approve, e.g. 'Pay $12.20' or 'Submit'."),
       decline: z.string().default("Not now"),

@@ -9,6 +9,7 @@ import { defineTool } from "../tools/gateway.ts";
 import type { BrowserAttachments } from "./browserAttachments.ts";
 import { checkFile, type FileAction } from "./fileControl.ts";
 import { pressNativeControl } from "./nativeApproval.ts";
+import { uploadFields } from "./uploadFields.ts";
 
 const USED = "This approval was already used. Ask again for another action.";
 const BROWSER_CLOSED =
@@ -26,12 +27,14 @@ async function inspectControl(
   file: FileAction | null,
   plan: ProfileSkills | null,
   verifyFile: typeof checkFile,
+  discover: typeof uploadFields,
 ) {
   const choosing = file?.step === "select";
   const expiresAt = approval?.expiresAt ?? Infinity;
   if (location.origin !== origin) return "changed";
   if (document.visibilityState !== "visible") return "hidden";
   if (Date.now() >= expiresAt) return "expired";
+  if (document.querySelector("input[type=password], input[autocomplete~=one-time-code i]")) return "secret";
   const modal = document.activeElement?.closest("dialog:modal");
   if (!modal && document.querySelector("dialog:modal")) return "unfocused";
   const normalize = (value: string) => value.trim().replace(/\s+/g, " ");
@@ -45,19 +48,19 @@ async function inspectControl(
   const controlLabel = (el: HTMLElement) =>
     accessibleLabel(el) || normalize(el instanceof HTMLInputElement ? el.value : renderedText(el));
   const fileFields = () => [...document.querySelectorAll<HTMLInputElement>("input[type=file]")];
-  const picker =
-    choosing &&
-    !fileFields().some(
-      (input) =>
-        (!modal || modal.contains(input)) && (accessibleLabel(input) || choiceLabel(input) || input.name) === control,
-    );
+  const uploads = choosing ? discover() : null;
+  const candidates = uploads?.matching(control) ?? [];
+  const target = candidates[0];
+  const picker = choosing && !target;
+  const refusal = (reason: "control" | "ambiguous") =>
+    !approval && uploads?.options.length ? { refusal: reason, options: uploads.options } : reason;
   if (
     picker &&
     !/^(?:(?:upload|browse|choose file|attach)|(?:upload|choose|select|attach|browse|add) (?:(?:an?|single|new|your|from|from your|profile|cover|background|local) )?(?:photos?|images?|files?|videos?|media|documents?|picture|computer|device|résumé|resume|attachment|pdf|cv|banner))(?:…|\.\.\.)?$/i.test(
       control,
     )
   )
-    return "control";
+    return refusal("control");
   const controls = () => [
     ...document.querySelectorAll<HTMLElement>(
       picker
@@ -70,8 +73,7 @@ async function inspectControl(
   const matchingControls = () =>
     controls().filter((el) => {
       if (modal && el.closest("dialog:modal") !== modal) return false;
-      if (choosing && !picker && el instanceof HTMLInputElement)
-        return !el.closest("[inert]") && (accessibleLabel(el) || choiceLabel(el) || el.name) === control;
+      if (choosing && !picker && el instanceof HTMLInputElement) return candidates.some((field) => field.input === el);
       if (
         picker &&
         (el.closest("a[href], [inert], [aria-hidden=true], input") ||
@@ -91,7 +93,7 @@ async function inspectControl(
     });
   const matches = matchingControls();
   const el = matches[0];
-  if (matches.length > 1) return "ambiguous";
+  if (matches.length > 1) return refusal("ambiguous");
   if (
     !el &&
     !choosing &&
@@ -104,27 +106,26 @@ async function inspectControl(
     )
   )
     return "disabled";
-  if (!el || el.closest("[aria-hidden=true]")) return "control";
+  if (!el || el.closest("[aria-hidden=true]")) return refusal("control");
   if (el.closest("[aria-disabled=true]")) return "disabled";
   const form =
     el instanceof HTMLButtonElement || el instanceof HTMLInputElement ? el.form : picker ? el.closest("form") : null;
   const destination =
     el.getAttribute("formaction") ?? form?.getAttribute("action") ?? (el instanceof HTMLAnchorElement ? el.href : null);
   if (destination && URL.parse(destination, document.baseURI)?.origin !== origin) return "destination";
-  if (document.querySelector("input[type=password], input[autocomplete~=one-time-code i]")) return "secret";
 
   const customModal = '[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"]';
   const dialog = modal ?? el.closest(customModal);
   const pickerScope = dialog ?? form ?? document.body;
   const pickerInputs = () => fileFields().filter((input) => input.form === form && pickerScope.contains(input));
   if (picker && el.closest("form") && form !== el.closest("form")) return "destination";
-  if (picker && pickerInputs().length > 1) return "ambiguous";
+  if (picker && pickerInputs().length > 1) return refusal("ambiguous");
   const linked = picker ? pickerInputs()[0] : undefined;
   const dynamic = picker && !linked;
   if (dynamic && (file.transfer !== "immediate" || fileFields().some((f) => f.files?.length))) return "attachment";
   const attachment = dynamic
     ? null
-    : verifyFile(file, linked ?? el, form, dialog, origin, renderedText, control, picker);
+    : verifyFile(file, linked ?? el, form, dialog, origin, renderedText, control, picker, target?.section);
   if (typeof attachment === "string") return attachment;
   const reachable = () => {
     if (choosing && !picker) return true;
@@ -141,6 +142,10 @@ async function inspectControl(
     return "control";
   const unreadable = [...document.querySelectorAll("iframe,canvas")].find((node) => {
     const { width, height, top, bottom, left, right } = node.getBoundingClientRect();
+    if (target?.section && !target.section.contains(node)) {
+      const rect = target.section.getBoundingClientRect();
+      if (bottom <= rect.top || top >= rect.bottom || right <= rect.left || left >= rect.right) return false;
+    }
     if (modal && (!form || modal.contains(form)) && node instanceof HTMLIFrameElement && !modal.contains(node)) {
       if (top >= innerHeight || bottom <= 0 || left >= innerWidth || right <= 0) return false;
       const x = (Math.max(0, left) + Math.min(innerWidth, right)) / 2;
@@ -327,6 +332,10 @@ async function inspectControl(
       documentId,
       ...(picker ? [[identity(el), identity(pickerScope), form && identity(form)]] : []),
       attachment?.snapshot(),
+      target &&
+        discover()
+          .matching(control)
+          .map((f) => [identity(f.input), f.section && identity(f.section), f.control]),
       file && matchingControls().length,
       location.href,
       pageText(),
@@ -660,11 +669,16 @@ async function tabControl(
     }
     if (!action.file) approval?.claim();
     const response = await cdp.send<{
-      result: { value?: string | { review: string; contactEmails: string[]; skill?: string } };
+      result: {
+        value?:
+          | string
+          | { review: string; contactEmails: string[]; skill?: string }
+          | { refusal: string; options: ReturnType<typeof uploadFields>["options"] };
+      };
     }>(
       "Runtime.evaluate",
       {
-        expression: `(${inspectControl.toString()})(...${JSON.stringify(args)},${checkFile.toString()})`,
+        expression: `(${inspectControl.toString()})(...${JSON.stringify(args)},${checkFile.toString()},${uploadFields.toString()})`,
         contextId: executionContextId,
         userGesture: stagingContext !== undefined,
         awaitPromise: true,
@@ -674,6 +688,13 @@ async function tabControl(
       permit.signal,
     );
     const result = response.result.value;
+    if (typeof result === "object" && result && "refusal" in result) {
+      diagnose(result.refusal);
+      const reason = result.refusal === "ambiguous" ? "more than one matching control" : "no matching control";
+      throw new Error(
+        `No file selected or card posted: ${reason}. Choose the intended field from browser_computer look and copy its exact control and transfer. Available fields: ${JSON.stringify(result.options)}`,
+      );
+    }
     const contactEmails = !approval && typeof result === "object" && result ? result.contactEmails : [];
     let value = typeof result === "string" ? result : !approval ? result?.review : undefined;
     if (
