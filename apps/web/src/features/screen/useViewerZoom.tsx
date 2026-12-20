@@ -2,9 +2,11 @@ import {
   FIT,
   MAX_ZOOM,
   type Point,
+  pagePoint,
   panBy,
   type Size,
   STEP_ZOOM,
+  swipePage,
   toggleZoom,
   type Zoom,
   zoomAt,
@@ -37,6 +39,7 @@ export function useViewerZoom({
   full,
   driving,
   onTap,
+  onHover,
   onScroll,
 }: {
   stageRef: React.RefObject<HTMLDivElement | null>;
@@ -46,7 +49,8 @@ export function useViewerZoom({
   setZoom: (zoom: Zoom) => void;
   full: boolean;
   driving: boolean;
-  onTap?: (point: Point) => void;
+  onHover?: (point: Point) => void;
+  onTap?: (point: Point, pointerType: string) => void;
   onScroll?: (point: Point, dx: number, dy: number) => void;
 }) {
   const nativeInput = driving && !onTap;
@@ -55,6 +59,7 @@ export function useViewerZoom({
   const gesture = useRef<{
     moved: boolean;
     start: Point;
+    anchor: Point | null;
     last: Point;
     pinch: { distance: number; zoom: Zoom; mid: Point } | null;
   } | null>(null);
@@ -86,7 +91,7 @@ export function useViewerZoom({
         setZoom(zoomAt(current, current.scale * Math.exp(-e.deltaY * 0.01), at, page, box));
         return;
       }
-      if (current.scale > 1) {
+      if (current.scale > 1 && (!driving || nativeInput)) {
         const next = panBy(current, -e.deltaX, -e.deltaY, page, box);
         if (next.x !== current.x || next.y !== current.y || !driving) {
           e.preventDefault();
@@ -96,19 +101,28 @@ export function useViewerZoom({
         }
       }
       if (!nativeInput) e.preventDefault();
-      if (driving) onScroll?.(at, e.deltaX, e.deltaY);
+      const anchor = pagePoint(at, current, page, box);
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? page.height : 1;
+      if (driving && anchor) onScroll?.(anchor, e.deltaX * unit, e.deltaY * unit);
     };
     el.addEventListener("wheel", onWheel, { passive: false, capture: true });
     return () => el.removeEventListener("wheel", onWheel, true);
   });
 
   const onPointerDown = (e: React.PointerEvent) => {
-    if (!full || (e.target as HTMLElement).closest("button")) return;
+    if (e.button !== 0 || !full || (e.target as HTMLElement).closest("button")) return;
     if (nativeInput && e.pointerType === "mouse") return;
     if (!nativeInput) e.currentTarget.setPointerCapture(e.pointerId);
     const at = local(e);
     pointers.current.set(e.pointerId, at);
-    if (pointers.current.size === 1) gesture.current = { moved: false, start: at, last: at, pinch: null };
+    if (pointers.current.size === 1)
+      gesture.current = {
+        moved: false,
+        start: at,
+        last: at,
+        anchor: pagePoint(at, zoomRef.current, page, box),
+        pinch: null,
+      };
     if (pointers.current.size === 2 && gesture.current) {
       const [a, b] = [...pointers.current.values()] as [Point, Point];
       gesture.current.moved = true;
@@ -121,6 +135,7 @@ export function useViewerZoom({
   };
   const onPointerMove = (e: React.PointerEvent) => {
     const g = gesture.current;
+    if (!g && full && driving && e.pointerType === "mouse" && !e.buttons) onHover?.(local(e));
     if (!g || !pointers.current.has(e.pointerId)) return;
     const at = local(e);
     pointers.current.set(e.pointerId, at);
@@ -132,21 +147,19 @@ export function useViewerZoom({
       setZoom(panBy(zoomed, mid.x - g.pinch.mid.x, mid.y - g.pinch.mid.y, page, box));
       return;
     }
-    if (nativeInput) return;
+    if (nativeInput || g.pinch) return;
     const dx = at.x - g.last.x;
     const dy = at.y - g.last.y;
     if (!g.moved && Math.hypot(at.x - g.start.x, at.y - g.start.y) > TAP_SLOP) g.moved = true;
-    g.last = at;
     if (!g.moved) return;
+    g.last = at;
     const current = zoomRef.current;
-    if (current.scale > 1) {
-      const next = panBy(current, dx, dy, page, box);
-      if (next.x !== current.x || next.y !== current.y || !driving) {
-        setZoom(next);
-        return;
-      }
+    const { next, deltaX, deltaY } = swipePage(current, { x: dx, y: dy }, page, box);
+    if (next.x !== current.x || next.y !== current.y) {
+      zoomRef.current = next;
+      setZoom(next);
     }
-    if (driving && e.pointerType !== "mouse") onScroll?.(at, -dx * 2, -dy * 2);
+    if (driving && e.pointerType !== "mouse" && g.anchor && (deltaX || deltaY)) onScroll?.(g.anchor, deltaX, deltaY);
   };
   const onPointerUp = (e: React.PointerEvent) => {
     const g = gesture.current;
@@ -156,7 +169,7 @@ export function useViewerZoom({
     if (!g || g.moved || !full || e.type !== "pointerup") return;
     const at = local(e);
     if (driving) {
-      onTap?.(at);
+      onTap?.(at, e.pointerType);
       return;
     }
     const now = performance.now();

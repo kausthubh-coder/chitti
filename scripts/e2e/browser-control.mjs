@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+
+const base = process.argv[2] ?? "http://127.0.0.1:5465";
+assert.equal(new URL(base).hostname, "127.0.0.1");
+assert.notEqual(new URL(base).port, "4870");
+const viewer = await chromium.launch({ channel: "chrome", headless: true });
+const page = await viewer.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+page.setDefaultTimeout(8000);
+const version = await (await page.request.get(`${base}/api/browsers/school/cdp/json/version`)).json();
+const chrome = await chromium.connectOverCDP(version.webSocketDebuggerUrl);
+const site = await chrome.contexts()[0].newPage();
+try {
+  const saved = await (
+    await page.request.post(`${base}/api/bots/school/files?name=control.html`, {
+      headers: { "x-chitti": "1" },
+      data: `<!doctype html><title>Control test</title><style>
+    body{margin:0;height:2600px;font:32px system-ui;background:linear-gradient(red 0 900px,#e4effe 900px)}
+    main{position:absolute;top:1120px;width:100%;text-align:center}
+    input,button{font:inherit;padding:14px}button:hover{background:lightblue}
+    </style><main><h1>Application</h1><input aria-label="Title" value="First"><button onmouseenter="document.title='Hover'" onclick="this.textContent='Saved'">Save</button></main>`,
+    })
+  ).json();
+  await site.goto(`${base}/api/bots/school/page/${saved.path}`);
+  await site.evaluate(() => scrollTo(0, 1000));
+  const sockets = [];
+  let first;
+  page.on("websocket", (ws) => {
+    if (!ws.url().includes("/browser/")) return;
+    sockets.push(ws);
+    ws.on("framereceived", ({ payload }) => {
+      if (first) return;
+      const message = JSON.parse(payload);
+      if (message.type === "frame") first = message.data;
+    });
+  });
+  await page.goto(`${base}/screen/school`);
+  const image = page.locator(".vpage img");
+  await image.waitFor();
+  assert.ok(first);
+  const [red, green, blue] = await page.evaluate(async (data) => {
+    const shot = new Image();
+    shot.src = `data:image/jpeg;base64,${data}`;
+    await shot.decode();
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.drawImage(shot, 0, 0);
+    return [...ctx.getImageData(10, 10, 1, 1).data];
+  }, first);
+  assert.ok(red < 240 && green > 225 && blue > 245, "first frame must show the scrolled blue section");
+  await page.getByRole("button", { name: "Take over", exact: true }).click();
+  await page.locator(".viewer.driving").waitFor();
+  await page.getByRole("button", { name: "2×" }).click();
+  await page.waitForFunction(() => document.querySelector(".vpage").classList.contains("zoomed"));
+  const at = async (selector) => {
+    const point = await site.locator(selector).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return [(r.x + r.width / 2) / innerWidth, (r.y + r.height / 2) / innerHeight];
+    });
+    const r = await image.boundingBox();
+    return [r.x + point[0] * r.width, r.y + point[1] * r.height];
+  };
+  await page.mouse.move(...(await at("button")));
+  await site.waitForFunction(() => document.title === "Hover", null, { timeout: 4000 });
+  await page.mouse.click(...(await at("input")));
+  await site.waitForFunction(() => document.activeElement.tagName === "INPUT", null, { timeout: 4000 });
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("Second");
+  await site.waitForFunction(() => document.querySelector("input").value === "Second", null, { timeout: 4000 });
+  await page.touchscreen.tap(...(await at("button")));
+  await site.getByText("Saved", { exact: true }).waitFor({ timeout: 4000 });
+  const touch = await page.context().newCDPSession(page);
+  const [x, y] = await at("input");
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  for (let n = 1; n <= 6; n++)
+    await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + n, y: y - n * 12 }] });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await site.waitForFunction(() => scrollY > 1070, null, { timeout: 4000 });
+  assert.equal(sockets.length, 1);
+  await page.getByRole("button", { name: /Give back/ }).click();
+  await page.getByRole("button", { name: "Take over", exact: true }).waitFor();
+  assert.equal(sockets.length, 1);
+  console.log("ok one stream through Take over, zoom, hover, select all, typing, tap, swipe and Give back");
+} finally {
+  await site.close();
+  await viewer.close();
+  await chrome.close();
+}

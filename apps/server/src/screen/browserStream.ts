@@ -13,7 +13,9 @@ type StreamDeps = {
 };
 
 export const CONTROL_GRACE_MS = 10_000;
-const FRAME_GAP_MS = 100;
+const CONTROL_FRAME_MS = 33;
+const WATCH_FRAME_MS = 80;
+const PREVIEW_FRAME_MS = 150;
 
 export function createBrowserStreams(deps: StreamDeps) {
   const streams = new Map<string, ReturnType<typeof botStream>>();
@@ -34,6 +36,7 @@ function botStream(deps: StreamDeps, botId: string) {
   const viewers = new Set<Viewer>();
   let timer: ReturnType<typeof setInterval> | null = null;
   let polling = false;
+  let repoll = false;
   let generation = 0;
   let disconnecting = Promise.resolve();
   let lastMessage: BrowserMessage | null = null;
@@ -45,6 +48,8 @@ function botStream(deps: StreamDeps, botId: string) {
   let pinned: string | null = null;
   let unwatch: (() => void) | null = null;
   let lastFrame = 0;
+  const controlling = () =>
+    controller !== null && viewers.has(controller) && controllerLease === deps.leases()[resource];
   let trailingFrame: ReturnType<typeof setTimeout> | null = null;
   let viewport = { width: 1, height: 1 };
   let inputs = Promise.resolve();
@@ -85,23 +90,29 @@ function botStream(deps: StreamDeps, botId: string) {
     if (hidden && deps.leases()[resource]?.holder === HUMAN) await connection.send("Page.bringToFront");
     cdp = connection;
     target = next;
-    const metrics = await connection.send<{ cssLayoutViewport: { clientWidth: number; clientHeight: number } }>(
-      "Page.getLayoutMetrics",
-    );
+    const metrics = await connection.send<{
+      cssVisualViewport: { clientWidth: number; clientHeight: number; pageX: number; pageY: number };
+    }>("Page.getLayoutMetrics");
     if (cdp !== connection) return;
-    viewport = { width: metrics.cssLayoutViewport.clientWidth, height: metrics.cssLayoutViewport.clientHeight };
+    const { clientWidth, clientHeight, pageX, pageY } = metrics.cssVisualViewport;
+    viewport = { width: clientWidth, height: clientHeight };
+    const quality = width > 640 ? 82 : 60;
     await connection.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     const first = await connection.send<{ data: string }>("Page.captureScreenshot", {
       format: "jpeg",
-      quality: 60,
-      clip: { x: 0, y: 0, ...viewport, scale: Math.min(1, width / viewport.width) },
+      quality,
+      clip: { x: pageX, y: pageY, ...viewport, scale: Math.min(1, width / viewport.width) },
     });
     if (cdp !== connection) return;
     lastFrame = Date.now();
     broadcast({ type: "frame", data: first.data, ...viewport, targetId: next.id, url: next.url, title: next.title });
     connection.on("Page.screencastFrame", (event) => {
       if (cdp !== connection) return;
-      setTimeout(() => connection.send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch(() => {}), 100);
+      const gap = controlling() ? CONTROL_FRAME_MS : width > 640 ? WATCH_FRAME_MS : PREVIEW_FRAME_MS;
+      setTimeout(() => {
+        if (cdp === connection)
+          void connection.send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch(() => {});
+      }, gap);
       const metadata = event.metadata as { deviceWidth: number; deviceHeight: number };
       viewport = { width: metadata.deviceWidth, height: metadata.deviceHeight };
       if (!target) return;
@@ -113,7 +124,7 @@ function botStream(deps: StreamDeps, botId: string) {
         url: target.url,
         title: target.title,
       };
-      const wait = FRAME_GAP_MS - (Date.now() - lastFrame);
+      const wait = gap - (Date.now() - lastFrame);
       if (trailingFrame) clearTimeout(trailingFrame);
       trailingFrame = null;
       if (wait <= 0) {
@@ -130,14 +141,18 @@ function botStream(deps: StreamDeps, botId: string) {
     });
     await connection.send("Page.startScreencast", {
       format: "jpeg",
-      quality: 60,
+      quality,
       maxWidth: width,
       maxHeight: Math.round(width * 0.8),
     });
   }
 
   async function poll() {
-    if (!viewers.size || polling) return;
+    if (!viewers.size) return;
+    if (polling) {
+      repoll = true;
+      return;
+    }
     polling = true;
     try {
       await disconnecting;
@@ -150,8 +165,10 @@ function botStream(deps: StreamDeps, botId: string) {
         tabList = nextList;
         broadcast({ type: "tabs", tabs });
       }
-      if (cdp && pages.length > 1 && !pinned) await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
-      const active = chrome && pages.length > 1 ? await chrome.activePage(pages) : null;
+      if (controllerLease !== deps.leases()[resource] || !pages.some((page) => page.id === pinned)) pinned = null;
+      const probe = pages.length > 1 && !pinned && (!controlling() || !target);
+      if (cdp && probe) await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
+      const active = chrome && probe ? await chrome.activePage(pages) : null;
       const next = browserPage(pages, active?.id ?? null, pinned, target?.id ?? null, previousIds);
       previousIds = seenPageIds(pages);
       if (!chrome || !next) {
@@ -172,6 +189,10 @@ function botStream(deps: StreamDeps, botId: string) {
       if (viewers.size) broadcast({ type: "status", message: "Waiting for the browser connection…" });
     } finally {
       polling = false;
+      if (repoll) {
+        repoll = false;
+        void poll();
+      }
     }
   }
 
@@ -184,6 +205,19 @@ function botStream(deps: StreamDeps, botId: string) {
     };
     const at = (x: number, y: number) => ({ x: x * viewport.width, y: y * viewport.height });
     switch (event.type) {
+      case "hover":
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", button: "none", ...at(event.x, event.y) });
+        return true;
+      case "selectAll":
+        await send("Input.dispatchKeyEvent", {
+          type: "rawKeyDown",
+          key: "a",
+          code: "KeyA",
+          windowsVirtualKeyCode: 65,
+          commands: ["selectAll"],
+        });
+        await send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65 });
+        return true;
       case "click": {
         const point = { ...at(event.x, event.y), button: "left", clickCount: 1 };
         await send("Input.dispatchMouseEvent", { ...point, type: "mouseMoved", button: "none" });
@@ -248,6 +282,8 @@ function botStream(deps: StreamDeps, botId: string) {
       timer ??= setInterval(poll, 1000);
       poll();
       let attached = true;
+      type Motion = Extract<BrowserInput, { type: "scroll" | "hover" }>;
+      let motion: { event: Motion; connection: Cdp; lease: Lease; ids: number[] } | null = null;
       const applied = (timingId: number | undefined) => {
         if (attached && timingId !== undefined) viewer.send({ type: "input.applied", timingId });
       };
@@ -257,23 +293,57 @@ function botStream(deps: StreamDeps, botId: string) {
           const lease = deps.leases()[resource];
           if (event.type === "hold") {
             if (lease?.holder !== HUMAN || lease.epoch !== event.epoch) return;
+            if (controllerLease !== lease) pinned = null;
             controller = viewer;
             controllerLease = lease;
             if (releaseTimer) clearTimeout(releaseTimer);
             return;
           }
+          if (controller !== viewer || !lease || controllerLease !== lease) return;
           if (event.type === "tab") {
+            motion = null;
             pinned = event.targetId;
             applied(event.timingId);
             poll();
             return;
           }
-          if (controller !== viewer || !lease || controllerLease !== lease) return;
+          const connection = cdp;
+          if (!connection || !target || (event.targetId && event.targetId !== target.id)) return;
+          if (motion && motion.connection === connection && motion.lease === lease) {
+            const last = motion.event;
+            if (event.type === "hover" && last.type === "hover") {
+              motion.event = event;
+              return;
+            }
+            if (
+              event.type === "scroll" &&
+              last.type === "scroll" &&
+              last.x === event.x &&
+              last.y === event.y &&
+              Math.abs(last.deltaX + event.deltaX) <= 3000 &&
+              Math.abs(last.deltaY + event.deltaY) <= 3000
+            ) {
+              last.deltaX += event.deltaX;
+              last.deltaY += event.deltaY;
+              if (event.timingId) motion.ids.push(event.timingId);
+              return;
+            }
+          }
+          const ids = event.timingId ? [event.timingId] : [];
+          const batch = event.type === "hover" || event.type === "scroll" ? { event, connection, lease, ids } : null;
+          motion = batch;
           inputs = inputs
             .then(async () => {
-              if (controller === viewer && (await drive(event, lease))) applied(event.timingId);
+              if (motion === batch) motion = null;
+              if (!attached || controller !== viewer || cdp !== connection) return;
+              if (await drive(batch?.event ?? event, lease)) for (const id of ids) applied(id);
             })
-            .catch(() => broadcast({ type: "status", message: "That input didn't reach the page. Try again." }));
+            .catch(() => {
+              if (attached && cdp === connection && controller === viewer && controlling()) {
+                viewer.send({ type: "status", message: "That input didn't reach the page. Try again." });
+                if (lastMessage?.type === "frame") viewer.send(lastMessage);
+              }
+            });
         },
         close() {
           if (!attached) return;

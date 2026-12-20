@@ -29,6 +29,13 @@ export function useBrowserStream(
   const onFrame = useRef(viewer?.onFrame);
   onFrame.current = viewer?.onFrame;
   const visible = viewer?.visible;
+  const epoch = useRef(holdEpoch);
+  const displayed = useRef<string | null>(null);
+  useEffect(() => {
+    epoch.current = holdEpoch;
+    const ws = active.current;
+    if (holdEpoch && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "hold", epoch: holdEpoch }));
+  }, [holdEpoch]);
   const timing = useRef<ReturnType<typeof screenTimings> | null>(null);
   const [frame, setFrame] = useState<LiveFrame | null>(null);
   const [tabs, setTabs] = useState<Tabs>([]);
@@ -43,6 +50,7 @@ export function useBrowserStream(
       connecting?.abort();
       const old = active.current;
       active.current = null;
+      displayed.current = null;
       timing.current = null;
       old?.close();
     };
@@ -55,7 +63,7 @@ export function useBrowserStream(
       const client = getClient();
       const measured = screenTimings(performance.now(), () => performance.now(), client.reportTiming);
       const server = getServer();
-      const url = `${server.replace(/^http/, "ws")}/browser/${botId}?width=${width}`;
+      const url = `${server.replace(/^http/, "ws")}/browser/${botId}?width=${width}&ack=1`;
       const pending = new AbortController();
       connecting = pending;
       let ws: WebSocket;
@@ -78,7 +86,7 @@ export function useBrowserStream(
       active.current = ws;
       timing.current = measured;
       const hold = () => {
-        if (holdEpoch) ws.send(JSON.stringify({ type: "hold", epoch: holdEpoch }));
+        if (active.current === ws && epoch.current) ws.send(JSON.stringify({ type: "hold", epoch: epoch.current }));
       };
       if (ws.readyState === WebSocket.OPEN) hold();
       else ws.onopen = hold;
@@ -87,6 +95,7 @@ export function useBrowserStream(
         if (active.current !== ws || !result.success) return;
         const data = result.data;
         if (data.type === "frame") {
+          if (data.acknowledge && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "frame.received" }));
           onFrame.current?.(data.data);
           const number = measured.frameReceived();
           setMessage("");
@@ -98,13 +107,17 @@ export function useBrowserStream(
             title: data.title,
             targetId: data.targetId,
             drawn: () => {
-              if (active.current === ws && AppState.currentState === "active") measured.frameDrawn(number);
+              if (active.current === ws && AppState.currentState === "active") {
+                displayed.current = data.targetId;
+                measured.frameDrawn(number);
+              }
             },
           });
         } else if (data.type === "tabs") setTabs(data.tabs);
         else if (data.type === "input.applied") measured.inputApplied(data.timingId);
         else {
           setMessage(data.message);
+          displayed.current = null;
           setFrame(null);
         }
       };
@@ -112,6 +125,8 @@ export function useBrowserStream(
         if (active.current !== ws) return;
         active.current = null;
         timing.current = null;
+        displayed.current = null;
+        setFrame(null);
         setMessage("Reconnecting to the browser…");
         retry = setTimeout(() => {
           retry = null;
@@ -126,10 +141,19 @@ export function useBrowserStream(
       listener?.remove();
       disconnect();
     };
-  }, [botId, width, enabled, holdEpoch, visible]);
+  }, [botId, width, enabled, visible]);
   const input = useCallback((event: BrowserInput) => {
-    if (active.current?.readyState !== WebSocket.OPEN) return;
-    active.current.send(JSON.stringify({ ...event, timingId: timing.current?.inputSent() }));
+    const ws = active.current;
+    if (!epoch.current || ws?.readyState !== WebSocket.OPEN) return;
+    if (event.type !== "tab" && !displayed.current) return;
+    const targetId = event.type === "tab" ? event.targetId : displayed.current;
+    ws.send(
+      JSON.stringify({
+        ...event,
+        targetId,
+        timingId: event.type === "hover" ? undefined : timing.current?.inputSent(),
+      }),
+    );
   }, []);
   return { frame, tabs, message, input };
 }

@@ -1,6 +1,6 @@
 # State charts
 
-TLA+ models of Chitti's flows, checked with TLC through the `statechart` skill. Their charts are in `docs/architecture.html` (sections 7.2, 7.4, 8.4, 13.1, 14.1 and 16.1). Synced on 19 Dec 2026 through retention of reviewed browser tabs. Android card alerts and live status use the outbox modeled in `notice/`. The break tables below show how to make each rule fail in a scratch copy. The `verify-models` skill says when a change needs a model update. `check-all.sh` runs every checking config.
+TLA+ models of Chitti's flows, checked with TLC through the `statechart` skill. Their charts are in `docs/architecture.html` (sections 7.2, 7.4, 8.4, 13.1, 14.1 and 16.1). Synced on 19 Dec 2026 through browser viewer input and frame delivery. Android card alerts and live status use the outbox modeled in `notice/`. The break tables below show how to make each rule fail in a scratch copy. The `verify-models` skill says when a change needs a model update. `check-all.sh` runs every checking config.
 
 | Folder | Flow | Models this code | Rules |
 | --- | --- | --- | --- |
@@ -9,6 +9,7 @@ TLA+ models of Chitti's flows, checked with TLC through the `statechart` skill. 
 | `voice/VoiceTask.tla` | One substantive spoken turn and a reply | `calls/calls.ts` shares one receipt across a transcript and a coordinating tool call in either order. `app.ts` relays a chat reply only to the live call. The call holds a reply while a caller caption is in progress and releases it when the caption ends. Hangup discards held speech. TLC checked 18 states. This assumes a single matched request and an accepted assignment. It excludes overlapping utterances, transcription errors, model decisions and audio already sent. | SingleDelivery, DirectRequestSentOnce, ResultStaysInChat, NoSpeechAfterHangup, WaitForPause, RelayOnPause |
 | `voice/VoiceDecision.tla` | One spoken decision with up to two open sends | In calls.ts a new card, typed or spoken interruption, failed cue or hangup cancels a pending decision. Closing a competing card does not revive the old choice. The voice service must accept the cue first. TLC checked 8 states. This excludes actual playback timing, transcription errors and the account action after approval. | NoStaleYes |
 | `voice/WorkerNotice.tla` | A worker starts after a voice request | `bots/runner.ts` binds the notice to the manager handling a queued request or an accepted steer. A retry replays only the original input. `app.ts` consumes the notice on worker start and `calls/calls.ts` checks the live call ID. TLC checked 21 states. This covers one request, one possible retry and call replacement. It ends at dispatch to the call, before the pause logic in VoiceTask. | OnlyAssignedRun, OnlyOriginalCall, AnnounceOnce, UnusedNoticeSurvivesRetry |
+| `screen/ViewerStream.tla` | A phone and web viewer, two tabs, a queued input and the newest waiting picture (120 states) | `screen/browserStream.ts` checks the sender, lease and page connection. `http/server.ts` replaces a waiting picture until the socket drains or the viewer acknowledges receipt. |
 | `screen/ReviewLifetime.tla` | One reviewed Chrome card during idle cleanup or service restart | `screen/screenApproval.ts` checks the card and dispatch record. `screen/browsers.ts` keeps the browser until the card expires, closes without approval or dispatch starts. TLC checked 23 states. The model assumes an otherwise idle browser and omits crashes, user navigation and Chrome process adoption. | WaitingKeepsTab, ApprovedKeepsTab, CleanupReleasesTab |
 | `screen/BrowserQueue.tla` | Three calls sharing one screen resource | `leases.ts` queues calls separately for each bot’s Chrome and for Mac apps. Chrome keeps its place through the final health check. Cancellation removes a caller. Take over revokes all current permits, including queued ones. TLC checked 288 states. Timeouts are cancellations. This omits browser effects already dispatched and scheduling delays. | OneWriter, InOrder, NoStaleInput |
 | `screen/BrowserHandoff.tla` | Two matching requests and one correction | `cards.ts` joins waiters and suppresses repeats after timeout. `runner.ts` carries an accepted correction through Take over and Give back. TLC checked 17 states. This omits restarts, late harness replies, distinct targets, private replies and model choices. | OneCard, NoRepeatedPrompt, ResumeHearsCorrection, StopDiscardsCarry |
@@ -70,10 +71,14 @@ Other model limits:
 
 In a copy of `bot/WorkerClaims.tla`, remove the check against the other worker's claims in `Assign` to break `OneOwner`. Keep claims unchanged in `EndWork` to break `FinishedReleases`. Remove the guard `w \in stopping \/ attempt[w] = revision[w]` in `EndWork` to break `OnlyCurrentRevisionReports`. Assign a worker, correct the job, then let the first attempt finish.
 
+The viewer model treats each tab as a distinct picture and a change of controller as a handoff. It leaves out JPEG decoding, the number of frames in transit, legacy clients without tab IDs and the disconnect timer. Chrome tests cover frame delivery and the handoff delay.
+
 ## Breaking the browser queue and handoff rules
 
 | Rule | Edit in a scratch copy |
 | --- | --- |
+| OnlyCurrentViewerAndTab | Remove the tab comparison in `ViewerStream.Apply`. |
+| DrainSendsNewest | In `ViewerStream.Buffer`, keep the first pending picture instead of replacing it. |
 | WaitingKeepsTab | In `ReviewLifetime.Keep`, remove the open decision. |
 | ApprovedKeepsTab | Keep only unexpired open decisions. |
 | CleanupReleasesTab | Set `Keep` to `TRUE`. |
