@@ -621,7 +621,7 @@ export function decide(
           selected.status !== "open" ||
           selected.heldBy ||
           !["blocked", "watch", "login", "login-code", "login-phone"].includes(selected.type) ||
-          (command.screen && ("screen" in selected.card ? selected.card.screen : "tab") !== screen))
+          (command.screen === "tab" && "screen" in selected.card && selected.card.screen !== "tab"))
       )
         throw new Rejected("That screen request is no longer available.");
       if (
@@ -649,6 +649,7 @@ export function decide(
       );
       const target =
         selected && selected.type !== "watch" ? selected : candidates.length === 1 ? candidates[0] : undefined;
+      const heldCards = [...new Set([...interrupted.map((c) => c.id), ...(target ? [target.id] : [])])];
       const origin = screen === "tab" && command.botId ? state.bots[command.botId]?.turn?.origin : undefined;
       return [
         ...endScreenReviews(state, screen === "tab" ? command.botId : null, now, (surface) => surface === screen),
@@ -658,16 +659,10 @@ export function decide(
           resource,
           epoch,
           botIds,
-          cards: target ? [target.id] : [],
+          cards: heldCards,
+          ...(heldCards.length ? { focusCardId: target?.id ?? null } : {}),
           ...(origin ? { origin } : {}),
         },
-        ...decideCloses(
-          state,
-          interrupted.filter((card) => card.id !== target?.id),
-          () => ({ status: "withdrawn", why: "cut-off", by: "chitti", via: "chitti" }),
-          commandId,
-          now,
-        ),
       ];
     }
     case "screen.give": {
@@ -712,7 +707,8 @@ export function decide(
           queue.unshift({
             ...first!,
             text: `${first!.text}\n\n${text}`,
-            answerId: first!.answerId ?? `browser:${takeOver.seq}`,
+            answerId: `browser:${takeOver.seq}`,
+            origin: takeOver.origin ?? first!.origin,
             reportUpdates: [
               ...(first!.reportUpdates ?? []),
               ...later.flatMap((entry) => {
@@ -755,6 +751,7 @@ export function decide(
           cards,
           (card) =>
             !command.cancel &&
+            (takeOver.focusCardId === undefined ? takeOver.cards.length === 1 : card.id === takeOver.focusCardId) &&
             (card.type === "blocked" ||
               card.type === "login" ||
               card.type === "login-code" ||

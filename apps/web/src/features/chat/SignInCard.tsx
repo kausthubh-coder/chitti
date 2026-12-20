@@ -211,7 +211,9 @@ function CodeCard({ item, busy: pending, error: failed, answer }: Parameters<typ
           {error ?? failed}
         </p>
       ) : null}
-      <p className="d">{expired ? "Request expired. Ask for a new code." : `Entered privately on ${c.host}. The bot never sees it.`}</p>
+      <p className="d">
+        {expired ? "Request expired. Ask for a new code." : `Entered privately on ${c.host}. The bot never sees it.`}
+      </p>
       <div className="acts">
         <Bubble
           type="button"

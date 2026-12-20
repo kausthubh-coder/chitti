@@ -814,7 +814,9 @@ export function createChitti(options: AppOptions) {
     const pending = log
       .state()
       .bots[botId]?.queue?.some(
-        (m) => m.reportId && m.resume && !m.routineRunIds && originKey(m.origin ?? CHAT_ORIGIN) === originKey(origin),
+        (m) =>
+          (m.answerId?.startsWith("browser:") || (m.reportId && m.resume && !m.routineRunIds)) &&
+          originKey(m.origin ?? CHAT_ORIGIN) === originKey(origin),
       );
     if (pending) continue;
     void runner.send(

@@ -1009,7 +1009,8 @@ export function createRunner(deps: RunnerDeps) {
     const harness = selected.manager === "astra" ? "codex" : "claude";
     const session = fresh ? null : managerSession(botId, harness);
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
-    const earlier = s.items.filter((i) => i.id !== itemId);
+    const included = new Set([itemId, ...(pendingAnswer?.reportUpdates?.map((entry) => entry.itemId) ?? [])]);
+    const earlier = s.items.filter((i) => !included.has(i.id));
     const source = itemId ? s.items.findLast((item) => item.id === itemId && item.kind === "user") : null;
     const reply = timing ?? (source ? startReply(source.id, source.at, nowAtStart, startedAt) : null);
     const signalTurn = typeof message === "string" ? null : message;
@@ -1940,6 +1941,7 @@ export function createRunner(deps: RunnerDeps) {
       abortAll(botId);
     },
     forget(botId: string) {
+      paused.delete(botId);
       cutOffMessages.delete(botId);
       privateNextTurn.delete(botId);
       astraSessions.delete(botId);

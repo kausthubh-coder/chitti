@@ -450,6 +450,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
             since: event.at,
             botIds: event.botIds,
             cards: event.cards,
+            ...(event.focusCardId !== undefined ? { focusCardId: event.focusCardId } : {}),
             ...(event.origin ? { origin: event.origin } : {}),
           },
         },

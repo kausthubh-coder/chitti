@@ -1509,6 +1509,7 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("takeover.started"),
     resource: z.string(),
+    focusCardId: z.string().nullable().optional(),
     origin: RunOrigin.optional(),
     epoch: z.number().int(),
     botIds: z.array(z.string()),
@@ -2149,7 +2150,15 @@ export type AppState = {
   cards: Record<string, CardState>;
   takeOvers: Record<
     string,
-    { seq: number; epoch: number; since: number; botIds: string[]; cards: string[]; origin?: RunOrigin }
+    {
+      seq: number;
+      epoch: number;
+      since: number;
+      botIds: string[];
+      cards: string[];
+      focusCardId?: string | null;
+      origin?: RunOrigin;
+    }
   >;
   rules: Record<string, RuleAction>;
   activity: ToolUse[];
