@@ -24,6 +24,11 @@ export const CARD_REPEAT_MS = 30 * 60_000;
 export type Cards = ReturnType<typeof createCards>;
 
 export type CardWatch = {
+  reviewDesktop?: (
+    botId: string,
+    action: Extract<ScreenApproval, { kind: "desktop" }>,
+    signal: AbortSignal,
+  ) => Promise<{ review: string }>;
   review?: (
     botId: string,
     action: Extract<ScreenApproval, { kind: "tab" }>,
@@ -300,7 +305,9 @@ export function createCards(
               ...(preview ? [preview] : []),
               ...(email ? [email.from ?? "", ...email.to, ...email.cc, email.subject, email.body] : []),
             ])
-          : undefined;
+          : screenAction
+            ? await watch?.reviewDesktop?.(ctx.botId, screenAction, ctx.signal)
+            : undefined;
       ctx.signal.throwIfAborted();
       const rows = details.map((d): [string, string] => [d.label, d.value]);
       if (screenAction)
