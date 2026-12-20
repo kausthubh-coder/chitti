@@ -1000,16 +1000,17 @@ export function screenApprovalTool(
           ? await leases.holdBrowser(botId, signal)
           : await leases.holdAction(APPS, botId, signal);
       const revoked = new AbortController();
-      const unsubscribe = log.subscribe((event) => {
-        if (event.type === "screen.reviewEnded" && event.botId === botId && event.itemIds.includes(id))
-          revoked.abort(new Error(CHANGED));
+      const unsubscribe = log.subscribe(() => {
+        const current = log.state().cards[id];
+        if (!current || current.reviewEnded) revoked.abort(new Error(CHANGED));
       });
       const permit = {
         ...granted,
         signal: AbortSignal.any([granted.signal, revoked.signal]),
         check() {
           granted.check();
-          if (log.state().cards[id]?.reviewEnded) throw new Error(CHANGED);
+          const current = log.state().cards[id];
+          if (!current || current.reviewEnded) throw new Error(CHANGED);
         },
       };
       let claimed = false;

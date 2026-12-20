@@ -1849,6 +1849,9 @@ export function createRunner(deps: RunnerDeps) {
     if (!chosen.length)
       return `${workerLabel(named!)} isn't working on anything. Running: ${working.map((w) => w.name).join(", ")}.`;
     for (const worker of chosen) {
+      const work = log.state().bots[botId]?.works?.find((work) => work.id === worker.id);
+      if (work && !work.stopping)
+        log.append({ type: "work.stopping", botId, workId: work.id, revision: work.revision ?? 0 });
       worker.quiet = true;
       worker.controller.abort();
     }
@@ -1884,6 +1887,7 @@ export function createRunner(deps: RunnerDeps) {
 
   function resume(botId: string, blocker: string) {
     setTimeout(() => {
+      if (closed) return;
       const pause = paused.get(botId);
       if (!pause?.waitingFor.has(blocker)) return;
       const holder = log.state().leases[blocker]?.holder;

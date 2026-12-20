@@ -466,9 +466,13 @@ export function decide(
       const takeOvers: EventBody[] = [];
       for (const [resource, takeOver] of Object.entries(state.takeOvers)) {
         if (!takeOver.botIds.includes(command.botId) && !cards.some((card) => card.heldBy === resource)) continue;
+        if (resource === DESKTOP && takeOver.botIds.some((id) => id !== command.botId)) continue;
         if (takeOver.cards.some((id) => state.cards[id]?.status === "open" && state.cards[id]?.botId !== command.botId))
           continue;
         takeOvers.push({ type: "takeover.ended", resource, how: "stopped", heldMs: Math.max(0, now - takeOver.since) });
+        const held = state.leases[resource];
+        if (held?.holder === HUMAN && held.epoch === takeOver.epoch)
+          takeOvers.push({ type: "lease.changed", resource, holder: null, epoch: held.epoch });
       }
       return [
         ...takeOvers,
@@ -668,6 +672,15 @@ export function decide(
     case "screen.give": {
       const resource = command.botId ? browserResource(command.botId) : DESKTOP;
       const held = state.leases[resource];
+      if (
+        !held &&
+        !state.takeOvers[resource] &&
+        command.epoch === undefined &&
+        command.takeoverSeq === undefined &&
+        !command.outcome &&
+        (!command.botId || state.bots[command.botId])
+      )
+        return [];
       if (held?.holder !== HUMAN) throw new Rejected("You don't have this screen.");
       if (command.epoch !== undefined && held.epoch !== command.epoch)
         throw new Rejected("That screen handoff has ended.");

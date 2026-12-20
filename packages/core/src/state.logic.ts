@@ -432,20 +432,8 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       }
       return posted;
     }
-    case "screen.reviewEnded": {
-      const bot = state.bots[event.botId];
-      if (!bot) return next;
-      const cards = { ...state.cards };
-      const withdrawn = new Set<string>();
-      for (const id of event.itemIds) {
-        const card = cards[id];
-        if (card?.botId !== event.botId || card.card.type !== "approval" || !card.card.screenAction) continue;
-        cards[id] = { ...card, reviewEnded: true };
-        withdrawn.add(`card:${id}`);
-      }
-      const queue = bot.queue?.filter((message) => !message.answerId || !withdrawn.has(message.answerId));
-      return { ...next, cards, bots: { ...state.bots, [event.botId]: { ...bot, queue } } };
-    }
+    case "screen.reviewEnded":
+      return endReviews(next, event, event.itemIds);
     case "card.answered":
     case "card.closed": {
       const card = state.cards?.[event.itemId];
@@ -582,11 +570,30 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         reason: run.reason,
       });
     }
+    case "work.updated":
+    case "work.stopping":
     case "work.ended": {
       const bot = state.bots[event.botId];
       const work = bot?.works?.find((work) => work.id === event.workId);
       if (!work || !bot) return next;
-      const ended = { ...next, bots: { ...state.bots, [event.botId]: reduceBot(bot, event) } };
+      if (event.type === "work.stopping" && (work.revision ?? 0) !== event.revision) return next;
+      let ended = { ...next, bots: { ...state.bots, [event.botId]: reduceBot(bot, event) } };
+      if (event.type !== "work.ended" || event.status !== "completed") {
+        const ids = Object.values(state.cards)
+          .filter(
+            ({ waiter, botId, card, reviewEnded }) =>
+              botId === event.botId &&
+              !reviewEnded &&
+              card.type === "approval" &&
+              card.screenAction &&
+              waiter.kind === "message" &&
+              waiter.workId === work.id &&
+              (waiter.revision ?? 0) === (work.revision ?? 0),
+          )
+          .map((item) => item.id);
+        if (ids.length) ended = endReviews(ended, event, ids);
+      }
+      if (event.type !== "work.ended") return ended;
       if (event.status === "completed")
         return clearFailedRuns(
           ended,
@@ -766,6 +773,37 @@ function withCardDisplay(state: AppState, card: CardState, close: CardClose): Ap
       [card.botId]: mapItem(bot, card.id, (item) => (item.kind === "card" ? { ...item, answer } : item)),
     },
   };
+}
+
+function endReviews(
+  state: AppState,
+  event: Extract<ChittiEvent, { type: "screen.reviewEnded" | "work.stopping" | "work.updated" | "work.ended" }>,
+  ids: string[],
+) {
+  const bot = state.bots[event.botId];
+  if (!bot) return state;
+  const cards = { ...state.cards };
+  const withdrawn = new Set<string>();
+  const pending: CardState[] = [];
+  for (const id of ids) {
+    const card = cards[id];
+    if (card?.botId !== event.botId || card.card.type !== "approval" || !card.card.screenAction) continue;
+    cards[id] = { ...card, reviewEnded: true };
+    withdrawn.add(`card:${id}`);
+    if (card.status === "open") pending.push(cards[id]);
+  }
+  const queue = bot.queue?.filter((message) => !message.answerId || !withdrawn.has(message.answerId));
+  let next = { ...state, cards, bots: { ...state.bots, [event.botId]: { ...bot, queue } } };
+  for (const card of pending) {
+    next = withCardClose(next, card, event, {
+      status: "withdrawn",
+      why: event.type === "work.updated" ? "cut-off" : "stopped",
+      by: "chitti",
+      via: "chitti",
+      commandId: null,
+    });
+  }
+  return next;
 }
 
 function withCardClose(state: AppState, card: CardState, event: ChittiEvent, close: CardClose): AppState {
