@@ -167,8 +167,9 @@ function LoginSheet({ item, onClose }: { item: SignInItem; onClose: () => void }
   );
 }
 
-function CodeCard({ item }: { item: SignInItem }) {
-  const [busy, setBusy] = useState(false);
+function CodeCard({ item, busy: pending, error: failed, answer }: Parameters<typeof SignInCard>[0]) {
+  const [submitting, setBusy] = useState(false);
+  const busy = submitting || !!pending;
   const [error, setError] = useState<string | null>(null);
   const c = item.card;
   const expired = useExpired(c.type === "login-code" ? c.execution?.expiresAt : undefined);
@@ -197,7 +198,6 @@ function CodeCard({ item }: { item: SignInItem }) {
           autoCapitalize="none"
           spellCheck={false}
           name="code"
-          type="password"
           disabled={busy || expired}
           inputMode="numeric"
           autoComplete="one-time-code"
@@ -206,15 +206,23 @@ function CodeCard({ item }: { item: SignInItem }) {
           maxLength={20}
         />
       </label>
-      {error ? (
+      {error || failed ? (
         <p className="err" role="alert">
-          {error}
+          {error ?? failed}
         </p>
       ) : null}
-      <div className="signin-foot">
-        <p>{expired ? "Request expired. Ask for a new code." : `Entered privately on ${c.host}.`}</p>
+      <p className="d">{expired ? "Request expired. Ask for a new code." : `Entered privately on ${c.host}. The bot never sees it.`}</p>
+      <div className="acts">
+        <Bubble
+          type="button"
+          className="btn press"
+          disabled={busy}
+          onClick={() => answer("dismiss", { type: "dismissed" })}
+        >
+          Not now
+        </Bubble>
         <Bubble type="submit" className="btn pri press" disabled={busy || expired}>
-          {busy ? "Entering…" : "Enter"}
+          {submitting ? "Entering…" : "Enter"}
         </Bubble>
       </div>
     </form>
@@ -240,6 +248,16 @@ export function SignInCard({
       {error}
     </p>
   ) : null;
+  const dismiss = (
+    <Bubble
+      type="button"
+      className="btn press"
+      disabled={!!busy}
+      onClick={() => answer("dismiss", { type: "dismissed" })}
+    >
+      Not now
+    </Bubble>
+  );
   if (c.type === "login")
     return (
       <>
@@ -252,14 +270,18 @@ export function SignInCard({
             <p className="t">Sign in to {c.site}</p>
             <p className="d">{c.host} · opens a secure form</p>
           </div>
-          <Bubble type="button" className="btn pri press" onClick={() => setOpen(true)}>
-            Open
-          </Bubble>
+          <div className="acts">
+            {dismiss}
+            <Bubble type="button" className="btn pri press" disabled={!!busy} onClick={() => setOpen(true)}>
+              Open
+            </Bubble>
+          </div>
+          {err}
           {open ? <LoginSheet item={item} onClose={() => setOpen(false)} /> : null}
         </div>
       </>
     );
-  if (c.type === "login-code") return <CodeCard item={item} />;
+  if (c.type === "login-code") return <CodeCard item={item} busy={busy} error={error} answer={answer} />;
   if (c.type === "login-phone")
     return (
       <div className="msg card">
@@ -271,9 +293,11 @@ export function SignInCard({
             If it asks for a number, type this one: <span className="signin-num">{c.number}</span>
           </p>
         ) : null}
-        <div className="signin-foot">
-          <p>Clears by itself once you approve.</p>
-          <Bubble type="button" className="btn press" onClick={() => takeOver(item.botId, item.id)}>
+        <p className="d">This card closes when the page moves on.</p>
+        {err}
+        <div className="acts">
+          {dismiss}
+          <Bubble type="button" className="btn press" disabled={!!busy} onClick={() => takeOver(item.botId, item.id)}>
             Take over
           </Bubble>
         </div>
