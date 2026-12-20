@@ -368,16 +368,19 @@ export function browserView(
     const matches = (value: string) => value.toLowerCase().includes(needle);
     let matched = !needle || [...headings, ...messages, ...labels].some(matches);
     let text = "";
+    let line: Element | null = null;
+    let cell: Element | null = null;
+    const lines = `${heading},p,li,dt,dd,tr,[role=row],article,section,blockquote,pre,div`;
     const range = document.createRange();
     for (const root of roots) {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        if (matched && text.length >= 2200) return { text, matched };
+        if (matched && text.length >= 2200) return { text, matched, moreText: true };
         const parent = node.parentElement;
         const part = clean(node.nodeValue);
         if (!part || !parent || !inModal(parent) || !publicText(node)) continue;
-        const include =
-          text.length < 2200 && !parent.closest(`${heading},${selector},output,[role=status],[role=alert],[aria-live]`);
+        const control = parent.closest(`${selector},output,[role=status],[role=alert],[aria-live]`);
+        const include = text.length < 2200 && (!control || control.matches("a,[role=link]"));
         if (!include && (matched || !matches(part))) continue;
         range.selectNodeContents(node);
         if (
@@ -391,12 +394,17 @@ export function browserView(
           continue;
         if (include) {
           if (part.length <= 80 && loading.test(part)) busy = true;
-          text = clean(`${text} ${part}`).slice(0, 2200);
+          const nextCell = parent.closest("th,td,[role=cell],[role=rowheader],[role=columnheader],[role=gridcell]");
+          const nextLine = nextCell?.closest("tr,[role=row]") ?? parent.closest(lines);
+          const separator = !text ? "" : nextLine !== line ? "\n" : nextCell !== cell ? "\t" : " ";
+          text = (text + separator + part).slice(0, 2200);
+          line = nextLine;
+          cell = nextCell;
         }
-        if (matches(part) || matches(text)) matched = true;
+        if (!matched && (matches(part) || matches(clean(text)))) matched = true;
       }
     }
-    return { text, matched };
+    return { text, matched, moreText: text.length >= 2200 || undefined };
   };
   if (mode === "verify") {
     const prior = doc.view;
@@ -412,8 +420,8 @@ export function browserView(
       if (prior.targets.get(ref)?.state !== target.state) return { kind: "stale" } as const;
   }
   doc.view = { id, page, focus, targets };
-  const { text, matched } = visibleText(
-    waitText?.toLowerCase() ?? "",
+  const { text, matched, moreText } = visibleText(
+    clean(waitText).toLowerCase(),
     controls.map((control) => control.name),
   );
   const retainedRefs = edited?.filter((edit) => kept(edit, targets)).map(({ ref }) => ref);
@@ -437,6 +445,7 @@ export function browserView(
     },
     matched: waitText ? matched : undefined,
     text: text || undefined,
+    moreText,
     busy: busy || messages.some((message) => loading.test(message)) || undefined,
     retainedRefs,
     documentId: doc.id,

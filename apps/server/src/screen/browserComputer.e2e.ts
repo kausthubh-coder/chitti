@@ -120,6 +120,18 @@ try {
   }
   console.log("ok: capture failure returns controls and movement during capture discards the old screenshot");
 
+  const listings = await show(`<article><h2>Grove Inn</h2><p>Single <strong>$68</strong></p></article>
+    <article><h2>Dune Lodge</h2><p>Double <strong>$98</strong></p></article>
+    <table><tr><th>Stop</th><th>Arrival</th><th>Fare</th></tr>
+    <tr><td>Elm</td><td>9:15</td><td>$6</td></tr><tr><td>Oak</td><td>9:30</td><td>$8</td></tr></table>
+    <textarea>notes only</textarea><div contenteditable="true">unfinished draft</div>`);
+  assert.match(listings.text, /Grove Inn\nSingle \$68\nDune Lodge\nDouble \$98/);
+  assert.match(listings.text, /Stop\tArrival\tFare\nElm\t9:15\t\$6\nOak\t9:30\t\$8/);
+  assert.doesNotMatch(JSON.stringify(listings), /notes only|unfinished draft/);
+  const readyRow = await call({ action: { type: "look" }, waitFor: { text: "Oak 9:30 $8" }, screenshot: false });
+  assert.equal(readyRow.wait, "matched");
+  console.log("ok: compact reads keep each price with its heading and each table row with its cells");
+
   const locate = (frame: string, text: string, occurrence = 1) =>
     call({ action: { type: "find", text, occurrence }, frame, screenshot: false });
   const tall = await show(`<h1>Trip planner</h1><p hidden>Connection times</p>
