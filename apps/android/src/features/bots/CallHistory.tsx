@@ -1,10 +1,12 @@
 import { botName } from "@chitti/core/bots.logic";
+import { callHistoryPath, readCallPage } from "@chitti/core/callHistory";
+import type { CallHistoryPage } from "@chitti/core/protocol";
 import { type Conversation, conversations, dayLabel } from "@chitti/core/voice.logic";
 import { router } from "expo-router";
 import { AudioLines, Check, ChevronRight, Phone, PhoneMissed } from "lucide-react-native";
-import { Fragment, useState } from "react";
+import { Fragment, useCallback, useState } from "react";
 import { Pressable, View } from "react-native";
-import { useChitti } from "../../lib/store";
+import { useApiResult, useChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Button, Divider, Section, T } from "../../ui/kit";
 import { calls, onCall, useCall } from "../call/callStore";
@@ -124,17 +126,23 @@ function Row({
   );
 }
 
-export function CallHistory({ botId }: { botId: string }) {
+export function CallHistory({ botId, createdSeq }: { botId: string; createdSeq?: number }) {
   const { c } = useTheme();
   const { state, status } = useChitti();
   const call = useCall();
   const [open, setOpen] = useState<string | null>(null);
   const [all, setAll] = useState(false);
+  const [earlier, setEarlier] = useState<CallHistoryPage | null>(null);
+  const load = useCallback(
+    (request: (path: string) => Promise<Response>, path: string) => readCallPage(request, path, earlier),
+    [earlier],
+  );
+  const { data, failed, loading, retry } = useApiResult(callHistoryPath(botId, createdSeq ?? 0), 0, load);
   const s = state.bots[botId];
   if (!s) return null;
   const bot = s.bot;
   const name = botName(bot);
-  const list = conversations(s.items, name);
+  const list = conversations(s.items, name, data?.createdSeq === createdSeq ? data?.records : []);
   const busy = onCall(call);
   const here = busy && call.botId === botId;
   const canCall = !busy && status === "online";
@@ -184,7 +192,7 @@ export function CallHistory({ botId }: { botId: string }) {
             </Fragment>
           ))}
         </ProfileCard>
-      ) : (
+      ) : failed || loading || data?.next ? null : (
         <View style={{ padding: 14, borderRadius: 18, backgroundColor: c.select }}>
           <T v="meta" color={c.ink2} style={{ lineHeight: 20 }}>
             No calls yet. Calls with {name} and what you ask it through the assistant show up here with their
@@ -194,7 +202,27 @@ export function CallHistory({ botId }: { botId: string }) {
       )}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {list.length > SHOWN ? (
-          <Button quiet title={all ? "Show fewer" : `Show all ${list.length}`} onPress={() => setAll(!all)} />
+          <Button
+            quiet
+            title={all ? "Show fewer" : data?.next ? "Show more" : `Show all ${list.length}`}
+            onPress={() => setAll(!all)}
+          />
+        ) : null}
+        {failed ? (
+          <Button quiet title="Retry call history" onPress={retry} />
+        ) : loading ? (
+          <T v="meta" color={c.ink2}>
+            Loading calls…
+          </T>
+        ) : data?.next && (all || list.length <= SHOWN) ? (
+          <Button
+            quiet
+            title="Older calls"
+            onPress={() => {
+              setAll(true);
+              setEarlier(data);
+            }}
+          />
         ) : null}
         {canCall ? (
           <Button

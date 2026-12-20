@@ -417,8 +417,8 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
           </p>
         ) : null}
       </div>
-      <BotVoice bot={s.bot} />
-      <CallHistory botId={botId} />
+      <BotVoice key={`voice-${botId}-${s.createdSeq}`} bot={s.bot} />
+      <CallHistory key={`calls-${botId}-${s.createdSeq}`} botId={botId} createdSeq={s.createdSeq} />
       <div className="bp-card">
         <div className="bot-memory">
           <button

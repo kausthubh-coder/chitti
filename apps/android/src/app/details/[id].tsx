@@ -303,8 +303,8 @@ export default function Details() {
           </T>
         ) : null}
       </View>
-      <BotVoice bot={s.bot} />
-      <CallHistory botId={id} />
+      <BotVoice key={`voice-${id}-${s.createdSeq}`} bot={s.bot} />
+      <CallHistory key={`calls-${id}-${s.createdSeq}`} botId={id} createdSeq={s.createdSeq} />
       <View style={{ gap: 8 }}>
         <Pressable
           onPress={() => setShowMemory(!showMemory)}

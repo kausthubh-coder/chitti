@@ -95,10 +95,12 @@ function assistantConversation(item: ChatItemOf<"call">): Conversation | null {
   };
 }
 
-export function conversations(items: ChatItem[], name: string): Conversation[] {
+export function conversations(items: ChatItem[], name: string, archive: ChatItemOf<"call">[] = []): Conversation[] {
   const found: Conversation[] = [];
-  for (const item of items) {
-    if (item.kind !== "call") continue;
+  const seen = new Set<string>();
+  for (const item of [...items, ...archive]) {
+    if (item.kind !== "call" || seen.has(item.id)) continue;
+    seen.add(item.id);
     const entry = item.assistant ? assistantConversation(item) : callConversation(item, name);
     if (entry) found.push(entry);
   }

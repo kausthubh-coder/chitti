@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { callHistoryPath, readCallPage } from "./callHistory.ts";
 import { type Bot, type ChatItem, type ChatItemOf, Command } from "./protocol.ts";
 import {
   checkVoiceDraft,
@@ -35,6 +36,35 @@ const call = (over: Partial<ChatItemOf<"call">>): ChatItemOf<"call"> => ({
   lines: [],
   done: [],
   ...over,
+});
+
+test("paging calls keeps the live transcript current and refuses a page from a replacement bot", async () => {
+  const path = callHistoryPath("school", 7);
+  const first = await readCallPage(
+    async (url) => {
+      expect(url).toBe("/api/bots/school/calls?createdSeq=7");
+      return Response.json({ createdSeq: 7, next: 15, records: [call({ id: "now", at: 12000 })] });
+    },
+    path,
+    null,
+  );
+  const earlier = await readCallPage(
+    async (url) => {
+      expect(url).toBe("/api/bots/school/calls?createdSeq=7&before=15");
+      return Response.json({ createdSeq: 7, next: null, records: [call({ id: "earlier" })] });
+    },
+    path,
+    first,
+  );
+  const list = conversations([call({ id: "now", at: 12000, done: ["Saved the draft"] })], "School", earlier.records);
+  expect(list.map((c) => c.id)).toEqual(["now", "earlier"]);
+  expect(list[0]?.done).toEqual(["Saved the draft"]);
+  await expect(
+    readCallPage(async () => Response.json({ createdSeq: 42, next: null, records: [] }), path, first),
+  ).rejects.toThrow("history changed");
+  await expect(readCallPage(async () => new Response(null, { status: 404 }), path, first)).rejects.toThrow(
+    "load earlier calls",
+  );
 });
 
 test("the voice list starts with Automatic and names every call voice", () => {

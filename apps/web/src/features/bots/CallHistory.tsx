@@ -1,9 +1,12 @@
 import { botName } from "@chitti/core/bots.logic";
+import { callHistoryPath, readCallPage } from "@chitti/core/callHistory";
+import type { CallHistoryPage } from "@chitti/core/protocol";
 import { type Conversation, conversations, dayLabel } from "@chitti/core/voice.logic";
 import { AudioLines, Check, ChevronRight, Phone, PhoneMissed } from "lucide-react";
-import { useId, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti } from "../../lib/store";
+import { useRestView } from "../../lib/useRestView";
 import "./voice.css";
 import { useCallSession } from "../call/CallLayer";
 import { calls } from "../call/callSession";
@@ -82,15 +85,21 @@ function Row({
   );
 }
 
-export function CallHistory({ botId }: { botId: string }) {
+export function CallHistory({ botId, createdSeq }: { botId: string; createdSeq?: number }) {
   const { state, status } = useChitti();
   const session = useCallSession();
   const [open, setOpen] = useState<string | null>(null);
   const [all, setAll] = useState(false);
+  const [earlier, setEarlier] = useState<CallHistoryPage | null>(null);
+  const load = useCallback(
+    (request: (path: string) => Promise<Response>, path: string) => readCallPage(request, path, earlier),
+    [earlier],
+  );
+  const { data, failed, loading, retry } = useRestView(null, callHistoryPath(botId, createdSeq ?? 0), load);
   const s = state.bots[botId];
   if (!s) return null;
   const name = botName(s.bot);
-  const list = conversations(s.items, name);
+  const list = conversations(s.items, name, data?.createdSeq === createdSeq ? data?.records : []);
   const busy = session.phase === "connecting" || session.phase === "live";
   const here = busy && session.botId === botId;
   const canCall = !busy && status === "online";
@@ -126,7 +135,7 @@ export function CallHistory({ botId }: { botId: string }) {
             />
           ))}
         </ul>
-      ) : (
+      ) : failed || loading || data?.next ? null : (
         <p className="vh-empty">
           No calls yet. Calls with {name} and what you ask it through the phone assistant show up here with their
           transcripts.
@@ -135,7 +144,27 @@ export function CallHistory({ botId }: { botId: string }) {
       <div className="vh-acts">
         {list.length > SHOWN ? (
           <button type="button" className="btn ghost" aria-expanded={all} onClick={() => setAll(!all)}>
-            {all ? "Show fewer" : `Show all ${list.length}`}
+            {all ? "Show fewer" : data?.next ? "Show more" : `Show all ${list.length}`}
+          </button>
+        ) : null}
+        {failed ? (
+          <button type="button" className="btn ghost" onClick={retry}>
+            Retry call history
+          </button>
+        ) : loading ? (
+          <span role="status" className="vh-empty">
+            Loading calls…
+          </span>
+        ) : data?.next && (all || list.length <= SHOWN) ? (
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => {
+              setAll(true);
+              setEarlier(data);
+            }}
+          >
+            Older calls
           </button>
         ) : null}
         {canCall ? (
