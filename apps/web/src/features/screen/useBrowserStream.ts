@@ -8,7 +8,14 @@ import { controlLost } from "./screenStore";
 
 type Frame = Extract<BrowserMessage, { type: "frame" }> & { drawn: () => void; socket: WebSocket };
 
-export function useBrowserStream(botId: string, width = 640, enabled = true, hold?: BrowserHold, openedAt?: number) {
+export function useBrowserStream(
+  botId: string,
+  width = 640,
+  enabled = true,
+  hold?: BrowserHold,
+  openedAt?: number,
+  onReady?: (claimId?: string) => void,
+) {
   const ref = useRef<HTMLElement | null>(null);
   const socket = useRef<WebSocket | null>(null);
   const lease = useRef(hold);
@@ -32,6 +39,7 @@ export function useBrowserStream(botId: string, width = 640, enabled = true, hol
       retry = null;
       const previous = socket.current;
       socket.current = null;
+      onReady?.();
       viewer.current = null;
       previous?.close();
       setFrame(null);
@@ -51,9 +59,13 @@ export function useBrowserStream(botId: string, width = 640, enabled = true, hol
         `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/browser/${botId}?width=${width}&ack=1`,
       );
       socket.current = ws;
-      const session = browserViewer((message) => {
-        if (socket.current === ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
-      }, measured);
+      const session = browserViewer(
+        (message) => {
+          if (socket.current === ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
+        },
+        measured,
+        onReady,
+      );
       viewer.current = session;
       ws.onopen = () => session.hold(lease.current);
       ws.onmessage = (event) => {
@@ -98,7 +110,7 @@ export function useBrowserStream(botId: string, width = 640, enabled = true, hol
       document.removeEventListener("visibilitychange", update);
       disconnect();
     };
-  }, [botId, width, enabled, openedAt]);
+  }, [botId, width, enabled, openedAt, onReady]);
   const input = useCallback((event: BrowserInput) => {
     if (lease.current) viewer.current?.input(event);
   }, []);

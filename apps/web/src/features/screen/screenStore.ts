@@ -1,4 +1,4 @@
-import type { BrowserHold } from "@chitti/core/browserViewer.logic";
+import type { BrowserHold, BrowserOutcome } from "@chitti/core/browserViewer.logic";
 import { randomId } from "@chitti/core/client";
 import { browserResource, DESKTOP, HUMAN } from "@chitti/core/protocol";
 import { useSyncExternalStore } from "react";
@@ -69,18 +69,27 @@ export async function takeOver(
     set({ ...view, control: { takeoverSeq: takeover.seq, epoch: takeover.epoch, claimId: randomId() } });
 }
 
-export async function giveBack(cancel = false, current: { botId: string; screen: "tab" | "desktop" } | null = view) {
+export async function giveBack(
+  cancel = false,
+  current: { botId: string; screen: "tab" | "desktop"; control?: BrowserHold } | null = view,
+  outcome?: BrowserOutcome,
+) {
   if (!current) return;
   const state = client.getSnapshot().state;
   const resource = screenResource(current.botId, current.screen);
   const lease = state.leases[resource];
   if (lease?.holder !== HUMAN) return;
-  if (current === view && current.screen === "tab" && view?.control?.takeoverSeq !== state.takeOvers[resource]?.seq)
+  if (
+    current.screen === "tab" &&
+    (current === view || current.control) &&
+    (current.control !== view?.control || current.control?.takeoverSeq !== state.takeOvers[resource]?.seq)
+  )
     return;
   const since = state.takeOvers[resource]?.since ?? Date.now();
   const receipt = await client.send({
     type: "screen.give",
     epoch: lease.epoch,
+    outcome,
     takeoverSeq: state.takeOvers[resource]?.seq,
     botId: current.screen === "tab" ? current.botId : null,
     heldMs: Math.max(0, Date.now() - since),

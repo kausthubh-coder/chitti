@@ -1,4 +1,5 @@
 import { botName } from "@chitti/core/bots.logic";
+import { giveBackOptions } from "@chitti/core/browserViewer.logic";
 import { type BotState, browserResource, HUMAN } from "@chitti/core/protocol";
 import {
   FIT,
@@ -18,7 +19,17 @@ import {
 import { summarize } from "@chitti/core/state.logic";
 import { useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { ArrowLeft, ChevronDown, CornerDownLeft, Hand, Keyboard, MessageCircle, Undo2, X } from "lucide-react-native";
+import {
+  ArrowLeft,
+  ChevronDown,
+  CornerDownLeft,
+  Ellipsis,
+  Hand,
+  Keyboard,
+  MessageCircle,
+  Undo2,
+  X,
+} from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BackHandler, Image, Modal, Pressable, TextInput, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -88,6 +99,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const { state } = useChitti();
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
+  const compact = window.width < 370;
   const still = useReducedMotion();
   const bot = s.bot;
   const name = botName(bot);
@@ -158,10 +170,16 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const foot = insets.bottom + 120;
   const stageTop = top + 48 + 44;
   const line = viewerLine(s, isDriving);
-  const title = isDriving ? `You have ${name}'s browser` : `${name}'s browser`;
+  const title =
+    isDriving && !stream.ready
+      ? "Connecting to the browser…"
+      : isDriving
+        ? `You have ${name}'s browser`
+        : `${name}'s browser`;
   const tab = stream.tabs.find((t) => t.id === stream.frame?.targetId);
   const keys = useRef<TextInput>(null);
   const [tabsOpen, setTabsOpen] = useState(false);
+  const [returnMenu, setReturnMenu] = useState<string>();
   const shown = view.error ?? note;
   const frameWidth = stream.frame?.width ?? 0;
   const frameHeight = stream.frame?.height ?? 0;
@@ -202,7 +220,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
         frame={stream.frame}
         message={stream.message}
         full={view.full}
-        driving={isDriving}
+        driving={stream.ready}
         inset={view.full ? { top: stageTop, bottom: foot } : { top: 0, bottom: 0 }}
         onInput={stream.input}
         name={name}
@@ -340,14 +358,14 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
             <View
               style={{
                 position: "absolute",
-                left: 16,
-                right: 16,
+                left: compact ? 8 : 16,
+                right: compact ? 8 : 16,
                 bottom: insets.bottom + 16,
                 gap: 12,
               }}
             >
               {isDriving ? (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: compact ? 4 : 6 }}>
                   <Key label="Keyboard" onPress={() => keys.current?.focus()}>
                     <Keyboard size={18} color={c.ink} strokeWidth={1.75} />
                   </Key>
@@ -362,10 +380,15 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
                   <View style={{ flex: 1 }} />
                   <Button
                     primary
-                    title={`Give back to ${name}`}
-                    icon={<Undo2 size={17} color={c.onInk} strokeWidth={1.75} />}
-                    onPress={() => screens.give()}
+                    title="Give back"
+                    accessibilityLabel={`Give back to ${name}`}
+                    style={{ paddingHorizontal: compact ? 8 : 12 }}
+                    icon={compact ? null : <Undo2 size={17} color={c.onInk} strokeWidth={1.75} />}
+                    onPress={() => screens.give(false, bot.id, undefined, view.control)}
                   />
+                  <Key label="More ways to return control" onPress={() => setReturnMenu(view.control?.claimId)}>
+                    <Ellipsis size={18} color={c.ink} />
+                  </Key>
                 </View>
               ) : (
                 <>
@@ -390,7 +413,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
             </View>
             <TextInput
               ref={keys}
-              editable={isDriving}
+              editable={stream.ready}
               autoCapitalize="none"
               autoCorrect={false}
               blurOnSubmit={false}
@@ -462,6 +485,44 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
           <X size={16} color={c.ink} strokeWidth={2} />
         </Pressable>
       </Animated.View>
+      <Modal
+        visible={view.full && isDriving && !!returnMenu && returnMenu === view.control?.claimId}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setReturnMenu(undefined)}
+      >
+        <Pressable
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }}
+          onPress={() => setReturnMenu(undefined)}
+        >
+          <View
+            style={{
+              margin: 12,
+              marginBottom: insets.bottom + 12,
+              padding: 8,
+              borderRadius: 26,
+              backgroundColor: c.bubble,
+            }}
+          >
+            <T v="meta" lines={1} color={c.ink3} style={{ paddingHorizontal: 14, paddingVertical: 8 }}>
+              Give back to {name}
+            </T>
+            {giveBackOptions.map(({ label, outcome }) => (
+              <Pressable
+                accessibilityRole="button"
+                key={outcome}
+                style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: 14 }}
+                onPress={() => {
+                  setReturnMenu(undefined);
+                  void screens.give(false, bot.id, outcome, view.control);
+                }}
+              >
+                <T v="label">{label}</T>
+              </Pressable>
+            ))}
+          </View>
+        </Pressable>
+      </Modal>
       <Modal visible={tabsOpen} transparent animationType="fade" onRequestClose={() => setTabsOpen(false)}>
         <ThemeChoiceContext.Provider value={DARK}>
           <TabSheet

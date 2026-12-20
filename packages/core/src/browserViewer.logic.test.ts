@@ -4,6 +4,7 @@ import type { BrowserInput } from "./protocol.ts";
 import { screenTimings } from "./timings.logic.ts";
 
 test("only the displayed control picture accepts input, and a late image load cannot restore a previous tab", () => {
+  const ready: (string | undefined)[] = [];
   const messages: (BrowserInput | { type: "frame.received" })[] = [];
   const viewer = browserViewer(
     (m) => messages.push(m),
@@ -12,6 +13,7 @@ test("only the displayed control picture accepts input, and a late image load ca
       () => 0,
       () => {},
     ),
+    (claim) => ready.push(claim),
   );
   const frame = {
     type: "frame" as const,
@@ -30,10 +32,13 @@ test("only the displayed control picture accepts input, and a late image load ca
   viewer.input(click);
   const first = viewer.frame({ ...frame, viewId: "one" });
   viewer.input(click);
+  expect(ready).toEqual([undefined]);
   first();
+  expect(ready.at(-1)).toBe("web");
   viewer.input({ type: "tab", targetId: "b" });
   first();
   viewer.input(click);
+  expect(ready.at(-1)).toBeUndefined();
   const second = viewer.frame({ ...frame, viewId: "two", targetId: "b" });
   second();
   first();
@@ -41,6 +46,7 @@ test("only the displayed control picture accepts input, and a late image load ca
   viewer.reset();
   second();
   viewer.input(click);
+  expect(ready).toEqual([undefined, "web", undefined, "web", undefined]);
   expect(messages).toEqual([
     { type: "hold", epoch: 1, takeoverSeq: 123, claimId: "web" },
     { type: "frame.received" },
