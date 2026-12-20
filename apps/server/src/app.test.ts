@@ -1042,6 +1042,22 @@ test("a dynamic card with answer blocks collects his answers and tells the bot; 
   c.close();
 });
 
+test("closing a question card tells the bot not to ask again", async () => {
+  const { port, heard } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.inbox));
+  c.send({ type: "chat.send", botId: "inbox", text: "ask: Unsubscribe from which? | Medium, LinkedIn" });
+  await c.until(idle("inbox"));
+  const card = c.state().bots.inbox!.items.find((i) => i.kind === "card")!;
+  c.send({ type: "card.answer", botId: "inbox", itemId: card.id, answer: { type: "dismissed" } });
+  await c.until((s) => idle("inbox")(s) && s.bots.inbox!.items.filter((i) => i.kind === "bot").length === 2);
+  expect(heard()[1]).toBe(
+    'Kausthubh closed your question "Unsubscribe from which?" without picking. Don\'t ask again unless he brings it up.',
+  );
+  c.close();
+});
+
 test("writing in chat closes an open dynamic card, and the bot hears it closed", async () => {
   const { port, heard } = boot();
   const c = await client(port);
