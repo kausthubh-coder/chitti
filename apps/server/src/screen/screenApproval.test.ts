@@ -6,7 +6,7 @@ import { openEventLog } from "../events/eventLog.ts";
 import { createLeases } from "../leases/leases.ts";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
 import { createToolGateway } from "../tools/gateway.ts";
-import { screenApprovalTool } from "./screenApproval.ts";
+import { reviewTab, screenApprovalTool } from "./screenApproval.ts";
 
 const origin = "https://moodle.example.test";
 const changed = "The details changed after approval.";
@@ -193,5 +193,66 @@ test("two matching controls at click time use up the approval as a control probl
     expect(await f.act(item.id)).toEqual(control);
   } finally {
     f.log.close();
+  }
+});
+
+test("ScreenUsesReviewedTab: a new tab at the same URL cannot inherit a Save approval", async () => {
+  const log = openEventLog(":memory:");
+  const leases = createLeases(log);
+  const botId = "jobs";
+  const command = (cmd: Command) =>
+    log.commit(crypto.randomUUID(), (state) => decide(state, cmd, Date.now(), () => crypto.randomUUID()));
+  const target = { id: "original", url: origin };
+  const replacement = { ...target, id: "replacement" };
+  const blank = { ...target, id: "startup", url: "about:blank" };
+  let pages = [blank, target];
+  const inspected: string[] = [];
+  const chrome = {
+    pages: async () => pages,
+    activePage: async (list: typeof pages) => list[0],
+    connect: async (tab: typeof target) => ({
+      async send(method: string) {
+        if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main", loaderId: "doc" } } };
+        if (method === "Page.createIsolatedWorld") return { executionContextId: 1 };
+        if (method !== "Runtime.evaluate") throw new Error(method);
+        inspected.push(tab.id);
+        return { result: { value: inspected.length === 1 ? "a".repeat(64) : "clicked" } };
+      },
+      close() {},
+    }),
+  } as unknown as ChittiChrome;
+  const ctx = { botId, signal: new AbortController().signal };
+  try {
+    command({ type: "bot.create", id: botId, about: "", apps: [] });
+    const cards = createCards(log, () => crypto.randomUUID(), undefined, {
+      leaving: async () => null,
+      review: (...args) => reviewTab(leases, async () => chrome, ...args),
+    });
+    const ask = cards.tools.find((t) => t.name === "request_approval")!;
+    const input = ask.input.parse({
+      action: "submit",
+      title: "Save profile?",
+      confirm: "Save",
+      details: [{ label: "Skill", value: "TypeScript" }],
+      screen_action: { kind: "tab", origin, control: "Save" },
+    });
+    pages = [target, replacement];
+    await expect(ask.run(input, ctx)).rejects.toThrow("Multiple windows");
+    pages = [blank, target];
+    await ask.run(input, ctx);
+    const id = Object.keys(log.state().cards).at(-1)!;
+    command({ type: "card.answer", botId, itemId: id, answer: { type: "approve" } });
+    const tool = screenApprovalTool(log, leases, async () => chrome);
+    const act = () => tool.run({ approval_id: id }, ctx);
+    pages = [replacement, blank];
+    await expect(act()).rejects.toThrow(changed);
+    expect(log.approvalRun(id)).toBeNull();
+    expect(inspected).toEqual(["original"]);
+    pages = [replacement, blank, target];
+    expect(await act()).toContain('Clicked "Save"');
+    await expect(act()).rejects.toThrow("already used");
+    expect(inspected).toEqual(["original", "original"]);
+  } finally {
+    log.close();
   }
 });

@@ -61,7 +61,7 @@ async function review(
       new AbortController().signal,
       options.shown ?? ["About: Engineer and designer"],
     ).then(
-      (digest) => digest,
+      ({ review }) => review,
       (error: Error) => error.message,
     );
   } finally {
@@ -258,6 +258,34 @@ try {
     background +
     `<dialog><input value="https://example.test/"><input id="title" value="Project"><textarea></textarea><button type="button" onclick="document.querySelector('output').textContent+='saved'">Save</button><output></output></dialog>`;
   assert.equal(await review(media, { prepare, exercise: approveSave }), "saved");
+  for (const distraction of ["blank", "same-site"]) {
+    assert.equal(
+      await review(media, {
+        prepare,
+        exercise: async (page, chrome) => {
+          const [target] = await chrome.pages();
+          const blank = { ...target!, id: "startup", url: "about:blank" };
+          const other = { ...target!, id: "other" };
+          let reads = 0;
+          const competing = {
+            ...chrome,
+            pages: async () => {
+              reads++;
+              return distraction === "blank" || reads === 1 ? [blank, target!] : [other, target!, blank];
+            },
+            activePage: async (pages) => pages[0] ?? null,
+            connect: async (selected, ...args) => {
+              assert.equal(selected.id, target!.id);
+              return chrome.connect(selected, ...args);
+            },
+          } satisfies ChittiChrome;
+          return approveSave(page, competing);
+        },
+      }),
+      "saved",
+    );
+  }
+  console.log("ok: Save stays on the reviewed tab beside a blank window or a second tab on the same site");
   assert.equal(
     await review(media, {
       prepare,
