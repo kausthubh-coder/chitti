@@ -721,6 +721,41 @@ for (const mode of ["evicted", "refused"] as const) {
   });
 }
 
+test("an earlier answer buffered while he speaks cannot answer the next voice handoff", async () => {
+  const { port, voice, chitti, harnesses } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  const answers: string[] = [];
+  spyOn(harnesses.claude, "run").mockImplementationOnce(async (_, emit) => {
+    voice!.emit(session, { type: "said", role: "bot", text: "Fifty-six." });
+    voice!.emit(session, { type: "caption", role: "you", text: "Count the" });
+    emit({ type: "text", itemId: "prior", text: "56.", done: true });
+    return { session: "manager", status: "completed", error: null };
+  });
+  voice!.emit(session, { type: "said", role: "you", text: "What is seven times eight?" });
+  await c.until((s) => !s.bots.school!.turn && s.bots.school!.items.some((i) => i.kind === "bot" && i.text === "56."));
+  expect(voice!.notes).toEqual([]);
+  voice!.emit(session, {
+    type: "said",
+    role: "you",
+    text: "work: Count the files",
+    handoff: {
+      respond(text) {
+        if (text === null) return false;
+        answers.push(text);
+        return true;
+      },
+    },
+  });
+  await c.until(
+    (s) =>
+      !s.bots.school!.turn && s.bots.school!.items.some((i) => i.kind === "bot" && i.text.includes("Count the files")),
+  );
+  expect(answers).toEqual([expect.stringContaining("Count the files")]);
+  expect(voice!.notes.join(" ")).not.toContain("56.");
+});
+
 test("a waiting voice request gets one manager result after the worker has reported", async () => {
   const { port, voice, chitti } = boot();
   const c = await withBot(port);

@@ -389,8 +389,8 @@ export function createChitti(options: AppOptions) {
     caption: (caption) => {
       for (const listener of captionListeners) listener(caption);
     },
-    tellManager: (botId, text, origin, voiceCallId) =>
-      runner.send(botId, text, null, [], false, undefined, origin, voiceCallId),
+    tellManager: (botId, text, origin, voiceRequestId) =>
+      runner.send(botId, text, null, [], false, undefined, origin, voiceRequestId),
     answerCard: (botId, itemId, answer) =>
       dispatch(`call-answer:${itemId}`, { type: "card.answer", botId, itemId, answer, via: "call" }, false, "voice"),
     report: options.report,
@@ -583,7 +583,7 @@ export function createChitti(options: AppOptions) {
         event.item.botId,
         event.item.id,
         event.item.privateToChat ? "A private update is in chat." : event.item.text,
-        runner.reporting(event.item.botId),
+        runner.voiceSource(event.item.botId),
       );
     if (event.type === "item.added" && event.item.kind === "error")
       calls.managerUpdate(event.item.botId, event.item.id, "I hit a problem. Please check the details in chat.");
@@ -593,8 +593,8 @@ export function createChitti(options: AppOptions) {
     }
     if (event.type === "card.closed") calls.cardClosed(event.botId, event.itemId);
     if (event.type === "work.started") {
-      const notice = runner.takeWorkerNotice(event.botId);
-      if (notice) calls.workerStarted(event.botId, notice.callId, notice.messageId, event.workId);
+      const notice = runner.workerNotice(event.botId);
+      if (notice) calls.workerStarted(event.botId, notice.requestId, notice.messageId, event.workId);
     }
     if (event.type === "work.ended")
       calls.workerFinished(event.botId, event.workId, event.status === "completed" && !!event.report);

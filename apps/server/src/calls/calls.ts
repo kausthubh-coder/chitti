@@ -33,7 +33,7 @@ export type CallsDeps = {
   thread: (botId: string) => VoiceThread;
   trail: (botId: string) => { add: (step: Step) => void; close: () => void };
   caption: (caption: Caption) => void;
-  tellManager: (botId: string, text: string, origin: RunOrigin, voiceCallId?: string) => Promise<void>;
+  tellManager: (botId: string, text: string, origin: RunOrigin, voiceRequestId?: string) => Promise<void>;
   answerCard: (botId: string, itemId: string, answer: CardAnswer) => void;
   report?: (line: string) => void;
   ringMs?: number;
@@ -64,8 +64,9 @@ type Active = {
   lastUpdate?: { text: string; at: number };
   workerNoticeFor?: string;
   reply?: VoiceHandoff;
-  workerIds: Set<string>;
-  hasReport: boolean;
+  requestId?: string;
+  workerIds: Map<string, string>;
+  reported: Set<string>;
 };
 
 export type Calls = ReturnType<typeof createCalls>;
@@ -134,6 +135,7 @@ export function createCalls(deps: CallsDeps) {
         JSON.stringify({ recent }) +
         "\n"
       : "";
+    a.requestId = deps.newId();
     await deps.tellManager(
       a.botId,
       "[Voice request] Answer as yourself. Keep approvals in place. Share meaningful progress and verified results once. When he asks for a worker, wait for its report and include the actual result in your reply. Continue after hangup.\n" +
@@ -141,7 +143,7 @@ export function createCalls(deps: CallsDeps) {
         "Current request:\n" +
         task,
       a.origin,
-      a.callId,
+      a.requestId,
     );
     return true;
   }
@@ -208,7 +210,11 @@ export function createCalls(deps: CallsDeps) {
         return;
       case "said": {
         a.caption[event.role] = "";
-        if (event.role === "you") relayUpdates(a);
+        if (event.role === "you") {
+          if (event.handoff)
+            a.updates = a.updates.filter((text) => text === WORK_STARTED || text === "A private update is in chat.");
+          relayUpdates(a);
+        }
         const text = event.text.trim();
         if (!text || (event.role === "bot" && (relayOnly(text) || (a.assistant && !a.heardUser)))) return;
         if (event.id) {
@@ -364,8 +370,8 @@ export function createCalls(deps: CallsDeps) {
       pendingYes: null,
       direct: null,
       transcripts: new Set(),
-      workerIds: new Set(),
-      hasReport: false,
+      workerIds: new Map(),
+      reported: new Set(),
       lastFinal: {},
       ring: null,
       wrapUp: null,
@@ -498,21 +504,23 @@ export function createCalls(deps: CallsDeps) {
       return true;
     },
 
-    workerStarted(botId: string, callId: string, messageId: string, workId: string) {
+    workerStarted(botId: string, requestId: string, messageId: string, workId: string) {
       const a = liveManagerCall(botId);
-      if (!a || a.callId !== callId) return;
+      if (!a || a.requestId !== requestId) return;
       a.workerNoticeFor = messageId;
-      a.workerIds.add(workId);
+      a.workerIds.set(workId, requestId);
       queueUpdate(a, WORK_STARTED);
     },
 
     workerFinished(botId: string, workId: string, reported: boolean) {
       const a = liveManagerCall(botId);
-      if (!a?.workerIds.delete(workId)) return;
-      if (reported) a.hasReport = true;
+      const requestId = a?.workerIds.get(workId);
+      if (!a || !requestId) return;
+      a.workerIds.delete(workId);
+      if (reported) a.reported.add(requestId);
     },
 
-    managerUpdate(botId: string, itemId: string, text: string, fromReport = false) {
+    managerUpdate(botId: string, itemId: string, text: string, source?: { requestId: string; report: boolean }) {
       const a = liveManagerCall(botId);
       if (!a) return;
       if (relayOnly(text)) return;
@@ -535,19 +543,22 @@ export function createCalls(deps: CallsDeps) {
               .replace(/\s+/g, " ")
               .trim()
               .slice(0, 1000);
-      const reported = fromReport && a.hasReport;
-      if (a.reply?.respond && a.workerIds.size && !reported && update !== "A private update is in chat.") return;
+      const reported = source?.report && a.reported.has(source.requestId);
       if (reported && update) {
-        a.hasReport = false;
+        a.reported.delete(source.requestId);
         if (update !== "A private update is in chat.")
           log.append({ type: "call.did", botId, callId: a.callId, text: update.slice(0, 240) });
       }
+      if (source && source.requestId !== a.requestId) return;
+      const waiting =
+        [...a.workerIds.values()].some((id) => id === a.requestId) || !!(a.requestId && a.reported.has(a.requestId));
+      if (a.reply && (!source || waiting) && update !== "A private update is in chat.") return;
       if (last?.role === "bot" && speechKey(last.text) === speechKey(text)) {
         a.reply?.respond?.(null);
         a.reply = undefined;
         return;
       }
-      if (!a.caption.you && update && !a.workerIds.size && (!a.hasReport || reported) && a.reply?.respond?.(update)) {
+      if (!a.caption.you && update && !waiting && source && a.reply?.respond?.(update)) {
         a.lastUpdate = { text: update, at: Date.now() };
         a.reply = undefined;
         return;

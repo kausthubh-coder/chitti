@@ -693,6 +693,7 @@ export function decide(
             !entry.workerReport &&
             !entry.reportId &&
             !entry.voiceCallId &&
+            !entry.voiceRequestId &&
             (!entry.answerId || entry.answerId.startsWith("typed:")) &&
             s.items.some((item) => item.kind === "user" && item.id === entry.itemId),
         );

@@ -1343,12 +1343,18 @@ export type ChatItemOf<K extends ChatItem["kind"]> = Extract<ChatItem, { kind: K
 
 const WorkerReport = z.union([
   z.string(),
-  z.object({ text: z.string(), routineRunIds: z.array(z.string()).min(1).optional(), origin: RunOrigin.optional() }),
+  z.object({
+    text: z.string(),
+    routineRunIds: z.array(z.string()).min(1).optional(),
+    origin: RunOrigin.optional(),
+    voiceRequestId: z.string().optional(),
+  }),
 ]);
 export type WorkerReport = z.infer<typeof WorkerReport>;
 
 export const QueuedMessage = z.object({
   voiceCallId: z.string().optional(),
+  voiceRequestId: z.string().optional(),
   origin: RunOrigin.optional(),
   text: z.string(),
   itemId: z.string().nullable(),
