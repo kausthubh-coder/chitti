@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { ScreenReceipt } from "../screen/screenJournal.ts";
 import { BrowserPrompt, ComputerPrompt } from "./browserUse.logic.ts";
 import { type MacView, macAppTool, macRequest } from "./macApp.logic.ts";
+import { screenContext, screenWatchdog } from "./screenContext.ts";
 import { describeRun, screenStepTool } from "./screenSteps.logic.ts";
 
 const [command, ...args] = process.argv.slice(2);
@@ -13,7 +14,7 @@ const {
   CHITTI_SCREEN_URL: url,
   CHITTI_SCREEN_TOKEN: token,
   CHITTI_SCREEN_SURFACE: surface,
-  CHITTI_SCREEN_CLAUDE: claude,
+  CHITTI_SCREEN_CLAUDE: _claude,
   ...env
 } = process.env;
 const nativeControl = surface === "computer" && env.CUA_REPL_ENABLED_SURFACES === "computer";
@@ -25,7 +26,7 @@ const server = Bun.spawn([command, ...args], {
   stderr: "inherit",
   env: { ...env, CODEX_HOME: screenHome },
 });
-const turn = JSON.stringify({ session_id: crypto.randomUUID(), turn_id: crypto.randomUUID() });
+const context = screenContext(surface, args);
 
 async function eachLine(stream: ReadableStream<Uint8Array>, handle: (line: string) => void | Promise<void>) {
   const decoder = new TextDecoder();
@@ -40,13 +41,11 @@ async function eachLine(stream: ReadableStream<Uint8Array>, handle: (line: strin
   }
 }
 
-const BROWSER_CALL_MS = 45_000;
-
 type Message = {
   id?: string | number | null;
   method?: string;
   params?: Record<string, unknown>;
-  result?: { tools?: unknown[]; content?: unknown[]; isError?: boolean };
+  result?: { _meta?: unknown; tools?: unknown[]; content?: unknown[]; isError?: boolean };
   error?: unknown;
 };
 const listings = new Set<Message["id"]>();
@@ -75,6 +74,7 @@ let pending: {
   id: Message["id"];
   resolve: (line: string) => void;
   runId: string;
+  callId: unknown;
   target?: string;
   denied?: boolean;
   script?: ReturnType<typeof macRequest>;
@@ -85,6 +85,7 @@ let pending: {
 const replies = eachLine(server.stdout, async (line) => {
   const message = parse(line);
   if (message && !message.method && listings.delete(message.id) && Array.isArray(message.result?.tools)) {
+    context.describe(message.result.tools);
     stepsTool = screenStepTool(surface, message.result.tools);
     if (stepsTool) message.result.tools.push(stepsTool.tool);
     if (nativeControl && stepsTool) message.result.tools.push(macAppTool);
@@ -95,6 +96,8 @@ const replies = eachLine(server.stdout, async (line) => {
   if (message?.method === "elicitation/create") {
     const call = pending;
     const prompt = (surface === "computer" ? ComputerPrompt : BrowserPrompt).safeParse(message.params?._meta);
+    const correlation = (message.params?._meta as { tool_call_id?: unknown } | undefined)?.tool_call_id;
+    if (call && correlation !== undefined && correlation !== call.callId) call.denied = true;
     let allowed = false;
     if (call && !call.signal.aborted && !call.denied && call.script?.matches(message.params?._meta)) {
       call.script = undefined;
@@ -164,8 +167,10 @@ async function guardMessage(stream: ReadableStreamDefaultReader<string>) {
   return records[0];
 }
 
-function toolResult(id: Message["id"], text: string, content: unknown[] = [], isError = true) {
-  forward(JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }, ...content], isError } }));
+function toolResult(id: Message["id"], text: string, content: unknown[] = [], isError = true, _meta?: unknown) {
+  forward(
+    JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }, ...content], isError, _meta } }),
+  );
 }
 
 const requests = new Map<Message["id"], AbortController>();
@@ -216,9 +221,6 @@ async function act(message: Message, lifetime: AbortController) {
       signal.throwIfAborted();
       return receipt;
     };
-    const params = claude
-      ? { ...message.params, _meta: { ...(message.params._meta as object | undefined), "x-codex-turn-metadata": turn } }
-      : message.params;
     const count = plan?.steps.length ?? 1;
     for (let step = 1; step <= count; step++) {
       if (plan) {
@@ -230,6 +232,8 @@ async function act(message: Message, lifetime: AbortController) {
         }
       }
       signal.throwIfAborted();
+      const { meta, callId } = context.metadata(message.params._meta, runId);
+      const params: Record<string, unknown> = { ...message.params, _meta: meta };
       const request = mac
         ? { ...message, params: { ...params, name: "js", arguments: mac.args } }
         : plan
@@ -248,7 +252,7 @@ async function act(message: Message, lifetime: AbortController) {
               ),
             );
           },
-          surface === "browser" ? BROWSER_CALL_MS : 90_000,
+          screenWatchdog(surface, request.params.arguments),
         );
       };
       const abort = () => answer.reject(signal.reason);
@@ -257,6 +261,7 @@ async function act(message: Message, lifetime: AbortController) {
         signal,
         runId,
         id: request.id,
+        callId,
         resolve: answer.resolve,
         target: plan?.sequence.target,
         script: mac,
@@ -280,13 +285,19 @@ async function act(message: Message, lifetime: AbortController) {
       const scriptDeclined = pending.scriptDeclined;
       pending = null;
       const reply = parse(line);
-      const valid = Array.isArray(reply?.result?.content);
-      const ok = !denied && valid && !reply?.result?.isError && !reply?.error;
+      const valid = Array.isArray(reply?.result?.content) && !reply?.error;
+      const ok = !denied && valid && !reply?.result?.isError;
       if (plan && valid) content.push({ type: "text", text: `Step ${step}` }, ...reply!.result!.content!);
       if (!plan && surface === "browser") await lease(false, signal);
       const receipt = await advance("finish", step, ok);
+      if (
+        receipt.id !== runId ||
+        receipt.total !== count ||
+        (receipt.status === "complete" && (!ok || step !== count || receipt.completed !== count))
+      )
+        throw new Error("Inconsistent screen receipt. Check the target before continuing.");
       completed = receipt.completed;
-      const stopped = receipt.status !== "ready" && receipt.status !== "complete";
+      const stopped = !ok || completed !== step || receipt.status !== (step === count ? "complete" : "ready");
       if (stopped) dropQueued("A prior screen step stopped. Check its result before continuing.", lifetime);
       if (!plan) {
         if (scriptDeclined)
@@ -296,16 +307,22 @@ async function act(message: Message, lifetime: AbortController) {
               ? 'The runtime requires a review of custom scripts. Use Chitti\'s browser_computer with action {type:"look"} for page controls. Check the current state before acting.'
               : 'The runtime requires a review of custom scripts. Use mac_app with the app name and action {type:"look"} for app controls.',
           );
-        else if (mac && ok && receipt.status === "complete") {
+        else if (mac && !stopped) {
           macView = mac.next(runId, reply!.result!.content!);
-          toolResult(message.id, `Mac app ${macView.app}. Frame ${macView.frame}`, reply!.result!.content!, false);
-        } else if (!valid || (mac && ok)) toolResult(message.id, describeRun(receipt));
+          toolResult(
+            message.id,
+            `Mac app ${macView.app}. Frame ${macView.frame}`,
+            reply!.result!.content!,
+            false,
+            reply?.result?._meta,
+          );
+        } else if (!valid || (stopped && ok)) toolResult(message.id, describeRun(receipt));
         else if (denied) forward(JSON.stringify({ ...reply, result: { ...reply!.result, isError: true } }));
         else forward(line);
         return;
       }
       if (stopped || receipt.status === "complete") {
-        toolResult(message.id, describeRun(receipt), content, stopped);
+        toolResult(message.id, describeRun(receipt), content, stopped, reply?.result?._meta);
         return;
       }
     }
@@ -322,6 +339,7 @@ async function act(message: Message, lifetime: AbortController) {
         reason = failure.message;
       });
     }
+    if (disconnected) reason += " The runtime closed and its JavaScript bindings are gone.";
     if (runId) reason += ` Screen run ${runId}. ${completed} steps confirmed. Use screen_run_status to reconcile.`;
     if (attempted > completed)
       reason +=
