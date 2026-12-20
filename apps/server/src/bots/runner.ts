@@ -1108,6 +1108,12 @@ export function createRunner(deps: RunnerDeps) {
     let messageId = deps.newId();
     manager.messageId = messageId;
     const said: string[] = [];
+    let saidItemId: string | null = null;
+    const keepOnlyLastText = (itemId: string) => {
+      if (saidItemId !== null && saidItemId !== itemId)
+        for (const earlier of said.splice(0)) trail.add({ kind: "think", title: clip(earlier, 280) });
+      saidItemId = itemId;
+    };
     const saying = (writing: string) => [...said, writing].filter((part) => part.trim()).join("\n\n");
     const postSaidSoFar = () => {
       if (!said.length || closed) return;
@@ -1222,6 +1228,7 @@ export function createRunner(deps: RunnerDeps) {
             if (!event.done) {
               const text = liveWithoutTags(event.text);
               if (mayBecomeQuiet(text) || relayOnly(text)) return;
+              if (text.trim()) keepOnlyLastText(event.itemId);
               show(botId, b);
               if (reply && text.trim() && firstTextAt !== null && !firstStream) {
                 const measured = reply.firstStream(harnessAt, firstTextAt);
@@ -1237,6 +1244,7 @@ export function createRunner(deps: RunnerDeps) {
             }
             const text = withoutTags(event.text);
             if (!isQuiet(text) && !relayOnly(text)) {
+              keepOnlyLastText(event.itemId);
               show(botId, b);
               said.push(text);
             }

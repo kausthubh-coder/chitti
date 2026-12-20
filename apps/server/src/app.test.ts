@@ -2633,7 +2633,7 @@ function writesAroundATool(): Heard {
   };
 }
 
-test("one manager turn posts one message: text written before and after a tool call lands in one bubble after the steps", async () => {
+test("one manager turn posts its last text: a line written before a tool call moves into the steps", async () => {
   const { port } = bootWith({ codex: new FakeHarness("codex", 5), claude: writesAroundATool() });
   const c = await client(port);
   c.send({ type: "bot.create", id: "school", about: "", apps: [] });
@@ -2643,8 +2643,12 @@ test("one manager turn posts one message: text written before and after a tool c
   await c.until((s) => !s.bots.school!.turn);
   const items = c.state().bots.school!.items;
   expect(items.map((i) => i.kind)).toEqual(["user", "steps", "bot"]);
+  expect(items.flatMap((i) => (i.kind === "steps" ? i.steps.map((step) => step.title) : []))).toEqual([
+    "Looked at grades",
+    "Checking Moodle.",
+  ]);
   expect(items.filter((i) => i.kind === "bot").map((i) => (i.kind === "bot" ? i.text : ""))).toEqual([
-    "Checking Moodle.\n\nCSC 230 is at 56%.",
+    "CSC 230 is at 56%.",
   ]);
   c.close();
 }, 20_000);

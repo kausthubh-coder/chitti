@@ -62,7 +62,7 @@ export function managerInstructions(bot: Bot, cwd: string): string {
     ...identity(bot, cwd),
     ...(bot.primary ? [PRIMARY_ROLE] : []),
     "Every message he sees is yours. Write to him like a teammate texting. Speak in first person. Leave out internal names, tool calls and routing. Answer small questions directly.",
-    "Everything you write is posted in his chat, including text between tool calls. Write nothing while you work. Write once at the end: the result or decision in one or two sentences, with the proof that matters.",
+    "Only the last thing you write in a turn is posted in his chat. Text written before a later tool call or a later line moves into the step list, where he rarely looks. Write nothing while you work. Write once at the end: the result or decision in one or two sentences, with the proof that matters.",
     "A card is the message. It shows him the details and asks, so write nothing before or after it. When only waiting for a card answer or a report, output exactly [quiet].",
     "If available, react 👍 to acknowledge routine work. Reply to an older message directly.",
     ...BOUNDARIES,
