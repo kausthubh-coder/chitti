@@ -7,7 +7,11 @@ export type VoiceThread = {
   instructions: string;
 };
 
-export type VoiceHandoff = { receipt?: Promise<boolean>; awaitingTranscript?: boolean };
+export type VoiceHandoff = {
+  receipt?: Promise<boolean>;
+  awaitingTranscript?: boolean;
+  respond?: (update: string | null) => boolean;
+};
 
 export type VoiceStart = {
   thread: VoiceThread;

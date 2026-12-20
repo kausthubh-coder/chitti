@@ -1,6 +1,44 @@
 import { expect, test } from "bun:test";
 import { LiveHandoffs } from "./liveHandoffs.ts";
 
+test("a voice delegate waits for a matched final transcript and one manager answer", async () => {
+  const live = new LiveHandoffs();
+  const request = {
+    handoff_id: "one",
+    input_transcript: "Count my files",
+    active_transcript: [{ role: "user", text: "Count my files." }],
+  };
+  live.requested(request);
+  live.started("count");
+  const answer = live.waitForAnswer("count");
+  expect(live.forTurn("count")?.respond?.("An earlier answer")).toBe(false);
+  const turn = live.transcript("Count my files.");
+  expect(turn?.respond?.("There are three.")).toBe(true);
+  expect(await answer).toBe("There are three.");
+  expect(turn?.respond?.("Repeated reply")).toBe(false);
+  expect(await live.waitForAnswer("count")).toBeNull();
+  live.finished("count");
+  expect(await live.waitForAnswer("unknown")).toBeNull();
+});
+
+test("cancelling, finishing and hanging up release the waiting speech turn", async () => {
+  for (const event of ["mismatch", "hangup", "finished", "timeout"]) {
+    const live = new LiveHandoffs();
+    live.requested({
+      handoff_id: "h",
+      input_transcript: "Look at the calendar",
+      active_transcript: [{ role: "user", text: "Look at the calendar" }],
+    });
+    live.started("calendar");
+    const waiting = live.waitForAnswer("calendar", event === "timeout" ? 1 : 10000);
+    if (event === "mismatch") live.transcript("Cancel that");
+    if (event === "hangup") live.close();
+    if (event === "finished") live.finished("calendar");
+    expect(await waiting).toBeNull();
+    expect(live.forTurn("calendar")?.respond?.("Late update")).not.toBe(true);
+  }
+});
+
 test("a relay turn and a matching final transcript share one receipt through retries", () => {
   const live = new LiveHandoffs();
   const item = {

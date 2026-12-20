@@ -583,6 +583,7 @@ export function createChitti(options: AppOptions) {
         event.item.botId,
         event.item.id,
         event.item.privateToChat ? "A private update is in chat." : event.item.text,
+        runner.reporting(event.item.botId),
       );
     if (event.type === "item.added" && event.item.kind === "error")
       calls.managerUpdate(event.item.botId, event.item.id, "I hit a problem. Please check the details in chat.");
@@ -593,8 +594,10 @@ export function createChitti(options: AppOptions) {
     if (event.type === "card.closed") calls.cardClosed(event.botId, event.itemId);
     if (event.type === "work.started") {
       const notice = runner.takeWorkerNotice(event.botId);
-      if (notice) calls.workerStarted(event.botId, notice.callId, notice.messageId);
+      if (notice) calls.workerStarted(event.botId, notice.callId, notice.messageId, event.workId);
     }
+    if (event.type === "work.ended")
+      calls.workerFinished(event.botId, event.workId, event.status === "completed" && !!event.report);
     if (event.type === "turn.started") browsers.setBusy(event.botId, true);
     if (event.type === "turn.ended") {
       browsers.setBusy(event.botId, false);

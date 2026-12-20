@@ -63,6 +63,9 @@ type Active = {
   updates: string[];
   lastUpdate?: { text: string; at: number };
   workerNoticeFor?: string;
+  reply?: VoiceHandoff;
+  workerIds: Set<string>;
+  hasReport: boolean;
 };
 
 export type Calls = ReturnType<typeof createCalls>;
@@ -93,6 +96,7 @@ export function createCalls(deps: CallsDeps) {
   const live = () => [...active.values()].find((a) => item(a.botId, a.callId)?.status === "live") ?? null;
 
   function clear(a: Active) {
+    a.reply?.respond?.(null);
     if (a.ring) clearTimeout(a.ring);
     if (a.wrapUp) clearTimeout(a.wrapUp);
     a.trail?.close();
@@ -132,7 +136,7 @@ export function createCalls(deps: CallsDeps) {
       : "";
     await deps.tellManager(
       a.botId,
-      "[Voice request] Answer as yourself. Keep approvals in place. Share meaningful progress and verified results once. Continue after hangup.\n" +
+      "[Voice request] Answer as yourself. Keep approvals in place. Share meaningful progress and verified results once. When he asks for a worker, wait for its report and include the actual result in your reply. Continue after hangup.\n" +
         background +
         "Current request:\n" +
         task,
@@ -231,6 +235,8 @@ export function createCalls(deps: CallsDeps) {
         log.append({ type: "call.said", botId: a.botId, callId: a.callId, role: event.role, text: safe });
         if (event.role === "you") {
           a.heardUser = true;
+          if (a.reply !== event.handoff) a.reply?.respond?.(null);
+          a.reply = undefined;
           if (a.wrapUp) clearTimeout(a.wrapUp);
           a.wrapUp = null;
           const itemId = a.pendingYes?.accepted ? a.pendingYes.id : null;
@@ -250,6 +256,7 @@ export function createCalls(deps: CallsDeps) {
           ) {
             a.direct = Promise.resolve(false);
           } else {
+            a.reply = event.handoff;
             a.direct = dispatchVoice(a, voiceAssignment(text) ?? text, event.handoff);
           }
           if (event.handoff) event.handoff.receipt = a.direct;
@@ -357,6 +364,8 @@ export function createCalls(deps: CallsDeps) {
       pendingYes: null,
       direct: null,
       transcripts: new Set(),
+      workerIds: new Set(),
+      hasReport: false,
       lastFinal: {},
       ring: null,
       wrapUp: null,
@@ -489,19 +498,25 @@ export function createCalls(deps: CallsDeps) {
       return true;
     },
 
-    workerStarted(botId: string, callId: string, messageId: string) {
+    workerStarted(botId: string, callId: string, messageId: string, workId: string) {
       const a = liveManagerCall(botId);
       if (!a || a.callId !== callId) return;
       a.workerNoticeFor = messageId;
+      a.workerIds.add(workId);
       queueUpdate(a, WORK_STARTED);
     },
 
-    managerUpdate(botId: string, itemId: string, text: string) {
+    workerFinished(botId: string, workId: string, reported: boolean) {
+      const a = liveManagerCall(botId);
+      if (!a?.workerIds.delete(workId)) return;
+      if (reported) a.hasReport = true;
+    },
+
+    managerUpdate(botId: string, itemId: string, text: string, fromReport = false) {
       const a = liveManagerCall(botId);
       if (!a) return;
       if (relayOnly(text)) return;
       const last = item(botId, a.callId)?.lines.at(-1);
-      if (last?.role === "bot" && last.text.trim() === text.trim()) return;
       let remaining = text;
       if (a.workerNoticeFor === itemId) {
         a.workerNoticeFor = undefined;
@@ -520,6 +535,23 @@ export function createCalls(deps: CallsDeps) {
               .replace(/\s+/g, " ")
               .trim()
               .slice(0, 1000);
+      const reported = fromReport && a.hasReport;
+      if (a.reply?.respond && a.workerIds.size && !reported && update !== "A private update is in chat.") return;
+      if (reported && update) {
+        a.hasReport = false;
+        if (update !== "A private update is in chat.")
+          log.append({ type: "call.did", botId, callId: a.callId, text: update.slice(0, 240) });
+      }
+      if (last?.role === "bot" && speechKey(last.text) === speechKey(text)) {
+        a.reply?.respond?.(null);
+        a.reply = undefined;
+        return;
+      }
+      if (!a.caption.you && update && !a.workerIds.size && (!a.hasReport || reported) && a.reply?.respond?.(update)) {
+        a.lastUpdate = { text: update, at: Date.now() };
+        a.reply = undefined;
+        return;
+      }
       queueUpdate(a, update);
     },
 

@@ -1239,11 +1239,11 @@ export function createRunner(deps: RunnerDeps) {
 
     if (closed) return;
     if (result.status === "completed") acceptAnswer();
-    b.manager = null;
     b.status = b.stopped ? "interrupted" : result.status;
     if (result.status !== "failed" && result.session) seen.set(result.session, manager.seen ?? now);
     if (harness === "claude" && result.status !== "failed") compactWhenIdle(botId);
     postSaidSoFar();
+    b.manager = null;
     deps.live({ botId, itemId: messageId, text: null });
     trail.close();
     const usage = context as Context | null;
@@ -1900,7 +1900,7 @@ export function createRunner(deps: RunnerDeps) {
     return {
       session: null,
       cwd,
-      instructions: `You are "${botId}" in the same conversation as chat. For a realtime_delegation call coordinate once, silently. Never act on your own, repeat an answer, narrate delivery or announce receipt. Let the confirmed answer speak for itself. Keep errors truthful and brief.`,
+      instructions: `You are "${botId}" on a call. For each realtime_delegation, call coordinate once and wait. Only its returned answer is evidence for the current request. Do not use local files, previous answers, your own tools or estimates. If the result is empty, stay silent. Never announce receipt or repeat an answer.`,
     };
   }
 
@@ -1912,6 +1912,10 @@ export function createRunner(deps: RunnerDeps) {
     },
     postSaidSoFar: (botId: string) => busy.get(botId)?.manager?.postSaidSoFar?.(),
     privateTurn: (botId: string) => busy.get(botId)?.manager?.privateToChat === true,
+    reporting(botId: string) {
+      const manager = busy.get(botId)?.manager;
+      return !!manager && (!!manager.reportId || [...manager.reports].some((report) => report.accepted));
+    },
     projectTurn: (botId: string) => busy.get(botId)?.manager?.project,
     takeWorkerNotice(botId: string) {
       const manager = busy.get(botId)?.manager;

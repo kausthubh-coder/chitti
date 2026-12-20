@@ -721,6 +721,34 @@ for (const mode of ["evicted", "refused"] as const) {
   });
 }
 
+test("a waiting voice request gets one manager result after the worker has reported", async () => {
+  const { port, voice, chitti } = boot();
+  const c = await withBot(port);
+  await post(port, "/api/calls", { botId: "school", sdp: OFFER });
+  const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  const answers: string[] = [];
+  voice!.emit(session, {
+    type: "said",
+    role: "you",
+    text: "work: Check the reading list",
+    handoff: {
+      respond(text) {
+        if (text === null) return false;
+        expect(chitti.log.state().bots.school?.works ?? []).toHaveLength(0);
+        answers.push(text);
+        return true;
+      },
+    },
+  });
+  await c.until(
+    (s) =>
+      !s.bots.school!.turn && s.bots.school!.items.some((i) => i.kind === "bot" && i.text.includes("reading list")),
+  );
+  expect(answers).toEqual([expect.stringContaining("reading list")]);
+  expect(callOf(c.state(), "school").done).toEqual(answers);
+  expect(voice!.notes.filter((note) => note.includes("reading list"))).toHaveLength(0);
+});
+
 test("a voice assignment runs on the manager, reports back on the call and keeps working after hangup", async () => {
   const { port, voice, harnesses, chitti } = boot();
   const c = await withBot(port);
