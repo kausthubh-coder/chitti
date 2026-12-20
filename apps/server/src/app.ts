@@ -646,6 +646,7 @@ export function createChitti(options: AppOptions) {
       return { commandId, ok: true, assist };
     }
     const stopsMeeting = command.type === "chat.send" && meetings.stopsFromChat(command.botId, command.text);
+    if (command.type === "chat.send") runner.postSaidSoFar(command.botId);
     const result = log.commit(commandId, (state) => {
       const now = Date.now();
       if (command.type === "fact.import") {

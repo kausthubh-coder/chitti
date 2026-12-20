@@ -93,6 +93,7 @@ type Manager = {
   privateToChat?: boolean;
   project?: ProjectTurn;
   messageId?: string;
+  postSaidSoFar?: () => void;
   inputCallId?: string;
   steeredCallId?: string;
   harness: HarnessName;
@@ -998,10 +999,33 @@ export function createRunner(deps: RunnerDeps) {
       acknowledgeAnswer(botId, answerId);
     };
     const trail = stepTrail(botId, "manager", routineRunIds);
-    const messageId = deps.newId();
+    let messageId = deps.newId();
     manager.messageId = messageId;
     const said: string[] = [];
     const saying = (writing: string) => [...said, writing].filter((part) => part.trim()).join("\n\n");
+    const postSaidSoFar = () => {
+      if (!said.length || closed) return;
+      const message = said.splice(0).join("\n\n");
+      recordRoutineStep(botId, routineRunIds, message);
+      for (const id of routineRunIds) b.postedForRuns.add(id);
+      log.append({
+        type: "item.added",
+        item: {
+          kind: "bot",
+          id: messageId,
+          botId,
+          at: Date.now(),
+          text: message,
+          ...(manager.privateToChat ? { privateToChat: true as const } : {}),
+          harness,
+          ...(manager.heardHim ? {} : (label ?? {})),
+        },
+      });
+      deps.live({ botId, itemId: messageId, text: null });
+      messageId = deps.newId();
+      manager.messageId = messageId;
+    };
+    manager.postSaidSoFar = postSaidSoFar;
     let context: Context | null = null;
     let firstTextAt: number | null = null;
     let firstStream: { id: string; timing: ReplyTiming } | null = null;
@@ -1115,24 +1139,7 @@ export function createRunner(deps: RunnerDeps) {
     b.status = b.stopped ? "interrupted" : result.status;
     if (result.status !== "failed" && result.session) seen.set(result.session, now);
     if (harness === "claude" && result.status !== "failed") compactWhenIdle(botId);
-    if (said.length && !closed) {
-      const message = said.join("\n\n");
-      recordRoutineStep(botId, routineRunIds, message);
-      for (const id of routineRunIds) b.postedForRuns.add(id);
-      log.append({
-        type: "item.added",
-        item: {
-          kind: "bot",
-          id: messageId,
-          botId,
-          at: Date.now(),
-          text: message,
-          ...(manager.privateToChat ? { privateToChat: true as const } : {}),
-          harness,
-          ...(manager.heardHim ? {} : (label ?? {})),
-        },
-      });
-    }
+    postSaidSoFar();
     deps.live({ botId, itemId: messageId, text: null });
     trail.close();
     const usage = context as Context | null;
@@ -1773,6 +1780,7 @@ export function createRunner(deps: RunnerDeps) {
       const manager = busy.get(botId)?.manager;
       if (manager) manager.privateToChat = true;
     },
+    postSaidSoFar: (botId: string) => busy.get(botId)?.manager?.postSaidSoFar?.(),
     privateTurn: (botId: string) => busy.get(botId)?.manager?.privateToChat === true,
     projectTurn: (botId: string) => busy.get(botId)?.manager?.project,
     takeWorkerNotice(botId: string) {
