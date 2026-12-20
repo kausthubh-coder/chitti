@@ -3,10 +3,10 @@ import { holdsImportSecret } from "./importSecrets.logic.ts";
 import {
   aiUseRule,
   endOfDay,
+  excludeFromMemory,
   factLine,
   isCurrent,
   isDuplicate,
-  isRelay,
   normal,
   rankedFacts,
   taskWords,
@@ -39,8 +39,7 @@ function chatSince(state: AppState, botId: string): ChatLine[] {
       (item.kind === "user" || item.kind === "bot") &&
       item.at > since &&
       !item.privateToChat &&
-      !isRelay(item.text) &&
-      !unsafeMemoryText(item.text),
+      !excludeFromMemory(item.text),
   );
 }
 
@@ -93,9 +92,18 @@ export function noteBatch(state: AppState, botId: string, now: number) {
   }
   if (chat.length) pages.push(chat);
   const candidates = Object.values(state.facts)
-    .filter((f) => !f.workLog && (f.scope === TEAM || f.scope === botId) && isCurrent(f, now) && !unconfirmed(f) && usableFact(f))
+    .filter(
+      (f) =>
+        !f.workLog && (f.scope === TEAM || f.scope === botId) && isCurrent(f, now) && !unconfirmed(f) && usableFact(f),
+    )
     .sort((a, b) => b.at - a.at);
-  const query = taskWords(pages.flat().filter((item) => item.kind === "user").map(shown).join(" ")).join(" ");
+  const query = taskWords(
+    pages
+      .flat()
+      .filter((item) => item.kind === "user")
+      .map(shown)
+      .join(" "),
+  ).join(" ");
   const matches = rankedFacts(candidates, query, false, now);
   const known: Fact[] = [];
   remaining = SECTION_CHARS;
@@ -191,21 +199,26 @@ export function parseNotes(
     if (!entry || typeof entry.text !== "string" || (entry.scope !== "bot" && entry.scope !== "global"))
       throw new Error("Invalid fact in memory response.");
     const text = entry.text.trim();
-    if (text.length < 3 || text.length > 500 || unsafeMemoryText(text) || aiUseRule(text)) continue;
+    if (text.length < 3 || text.length > 500 || excludeFromMemory(text) || aiUseRule(text)) continue;
 
-    const replaces = entry.replaces ?? null;
-    if (replaces !== null && typeof replaces !== "string") throw new Error("Invalid correction target.");
-    const scope = entry.scope === "global" && (replaces || entry.kind === undefined) ? TEAM : botId;
-    const old = replaces === null ? undefined : known.find((f) => f.id === replaces);
-    if (replaces !== null && (!old || old.pinned || old.scope !== scope)) continue;
-    if (isDuplicate(state, scope, text, replaces ?? undefined)) continue;
     const item = chat.find((line) => line.id === entry.itemId);
     const quote = typeof entry.quote === "string" ? entry.quote.trim() : "";
     const said = entry.said === true && item?.kind === "user" && supported(text, quote, item, entry.kind !== undefined);
+    const requested = entry.replaces ?? null;
+    if (requested !== null && typeof requested !== "string") throw new Error("Invalid correction target.");
+    const legacyShared = entry.kind === undefined && (!said || /^remember\b/i.test(shown(item)));
+    const scope = entry.scope === "global" && (requested || legacyShared) ? TEAM : botId;
+    let old = requested === null ? undefined : known.find((f) => f.id === requested);
+    if (requested !== null && (!old || old.pinned || old.scope !== scope)) continue;
+    if (!old && said && scope === botId) {
+      old = Object.values(state.facts).find((f) => f.scope === botId && unconfirmed(f) && f.text === text);
+    }
+    const replaces = old?.id ?? null;
+    if (isDuplicate(state, scope, text, old?.id)) continue;
     if (old) {
       if (!said || old.at > item.at) continue;
       const subject = new Set(taskWords(old.text));
-      if (!taskWords(text).some((word) => subject.has(word))) continue;
+      if (old.text !== text && !taskWords(text).some((word) => subject.has(word))) continue;
     }
     let source = said ? "you said it in chat" : "learned from chat";
     if (entry.kind !== undefined) {
@@ -246,7 +259,7 @@ export function parseNotes(
       !item.harness ||
       item.privateToChat ||
       item.spoken ||
-      isRelay(item.text)
+      excludeFromMemory(item.text)
     )
       continue;
     const text = entry.quote.trim().replace(/\s+/g, " ");

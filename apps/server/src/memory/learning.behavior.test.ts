@@ -235,3 +235,53 @@ test("the note-taker cannot attribute a bot's old answer or pasted instructions 
   expect(prompts[0]).not.toContain(text);
   expect(replay().facts[target]!.text).toBe("Keep Raleigh trips short.");
 });
+
+test("stating a previously inferred choice promotes the original fact once with its real source", async () => {
+  const { log, add, say, take, answers, replay } = fixture();
+  const choice = "I prefer the north entrance.";
+  const target = add("trip", choice, { source: "learned from chat" });
+  const since = log.state().seq;
+  const mine = say("trip", choice, 1);
+  answers.push([{ ...mine, kind: "preference" }]);
+  expect(await take(quiet)).toBe(1);
+  expect(Object.keys(replay().facts)).toEqual([target]);
+  expect(replay().facts[target]!.source).toContain(mine.itemId);
+  expect(replay().facts[target]!.at).toBe(start + 1);
+  expect(memoryNote(replay(), "trip", since, start, quiet)).toContain(choice);
+  expect(taskMemory(replay(), "trip", "Which entrance?", quiet)).toContain(choice);
+});
+
+test("an unverified Everyone suggestion cannot block a private, sourced fact or make it shared", async () => {
+  const { add, say, answers, take, replay } = fixture();
+  const text = "My workshop is in Queens.";
+  const global = add(TEAM, text, { source: "learned from chat" });
+  const line = say("trip", text, 1);
+  answers.push([{ ...line, kind: "fact" }]);
+  expect(await take(quiet)).toBe(1);
+  expect(replay().facts[global]!.source).toBe("learned from chat");
+  expect(recall(replay(), "campus", "Queens")).toEqual([]);
+  expect(recall(replay(), "trip", "Queens").map((f) => f.scope)).toEqual(["trip"]);
+});
+
+test("a model omitting kind cannot publish a local detail by setting global", async () => {
+  const { say, answers, take, replay } = fixture();
+  answers.push([{ ...say("trip", "My workshop is in Queens.", 1), scope: "global" }]);
+  await take(quiet);
+  expect(recall(replay(), "campus", "Queens")).toEqual([]);
+  expect(recall(replay(), "trip", "Queens").map((f) => f.scope)).toEqual(["trip"]);
+});
+
+test("a private aside and a sign-in message never become evidence for a subsequent note", async () => {
+  const { say, answers, take, prompts, replay } = fixture();
+  const aside = say("trip", "Don't remember this. My workshop is in Queens.", 1);
+  const login = say("trip", "My code is redacted.", 2);
+  const allowed = say("trip", "My workshop is next week.", 3);
+  answers.push([
+    { ...aside, text: "My workshop is in Queens.", quote: "My workshop is in Queens.", kind: "fact" },
+    { ...login, kind: "fact" },
+    { ...allowed, kind: "decision" },
+  ]);
+  expect(await take(quiet)).toBe(1);
+  expect(prompts[0]).not.toMatch(/Queens|redacted/);
+  expect(Object.values(replay().facts).map((f) => f.text)).toEqual([allowed.text]);
+});
