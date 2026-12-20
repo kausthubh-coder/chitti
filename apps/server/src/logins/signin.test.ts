@@ -99,12 +99,14 @@ function setup(logins: FakeLogin[] = [], perBot = false) {
   } as unknown as ChittiChrome;
   const op = fakeOp(logins);
   let onGet: (() => void) | undefined;
+  let onList: (() => void) | undefined;
   const service = loginTools({
     leases: createLeases(log),
     chromeFor: async (botId: string) => (!perBot || botId === "inbox" ? chrome : elsewhere),
     vault: onePassword("agent", async (...args) => {
       const result = await op.command(...args);
       if (args[1][1] === "get") onGet?.();
+      if (args[1][1] === "list") onList?.();
       return result;
     }),
     passkeys: { attach: async () => {}, sites: async () => [] } as unknown as PasskeyStore,
@@ -138,6 +140,9 @@ function setup(logins: FakeLogin[] = [], perBot = false) {
     abort,
     duringGet(callback: () => void) {
       onGet = callback;
+    },
+    duringList(callback: () => void) {
+      onList = callback;
     },
     setPage: (p: Page) => {
       page = p;
@@ -520,4 +525,97 @@ test("saved login reports the next challenge without claiming success", async ()
   expect(result).toContain("SMS");
   expect(result).not.toContain("4282");
   expect(f.typed).toHaveLength(1);
+});
+
+test("a declined login cannot be requested again by changing the reason, page or step", async () => {
+  const f = setup([{ ...SAVED }]);
+  const first = f.run();
+  const card = await f.waitCard();
+  f.answer("school", card.id, { type: "login-permission", decision: "no" });
+  expect(await first).toBe("Login permission declined.");
+  f.target.url = "https://account.cengage.com/otp";
+  f.setPage(SMS_PAGE);
+  f.log.append({
+    type: "item.added",
+    item: { kind: "user", id: "pick", botId: "school", at: 3, privateToChat: true, text: "Option B" },
+  });
+  expect(await f.run("school", { reason: "Another request", item: SAVED.id })).toBe("Login permission declined.");
+  expect(Object.keys(f.log.state().cards)).toEqual([card.id]);
+  expect(f.reveals()).toBe(0);
+});
+
+test.each([
+  PASSWORD_PAGE,
+  SMS_PAGE,
+  { fields: { username: false, password: false, code: false }, text: "Check for a Duo Push" },
+])("closing the private request on $text stops retries until a new user message", async (page) => {
+  const f = setup();
+  f.setPage(page);
+  const first = f.run();
+  const card = await f.waitCard();
+  f.answer("school", card.id, { type: "dismissed" });
+  expect(await first).toStartWith("He closed the sign-in card.");
+  f.setPage(PASSWORD_PAGE);
+  f.log.append({ type: "item.added", item: { kind: "user", id: "other", botId: "inbox", at: 3, text: "Try again" } });
+  expect(await f.run("school", { site: "https://ACCOUNT.cengage.com/login" })).toBe("Login permission declined.");
+  expect(Object.keys(f.log.state().cards)).toEqual([card.id]);
+  f.log.append({ type: "item.added", item: { kind: "user", id: "retry", botId: "school", at: 4, text: "Try again" } });
+  const retry = f.run();
+  const fresh = await f.waitCard();
+  expect(fresh.id).not.toBe(card.id);
+  f.answer("school", fresh.id, { type: "dismissed" });
+  await retry;
+  expect(f.typed).toHaveLength(0);
+});
+
+test("an unanswered sign-in request is not a refusal and does not prompt again immediately", async () => {
+  const f = setup();
+  expect(await f.run()).toBe(UNANSWERED);
+  expect(await f.run()).toContain("didn't show another");
+  expect(Object.keys(f.log.state().cards)).toHaveLength(1);
+});
+
+test("revoking access withdraws a waiting code without requiring a secret submission", async () => {
+  const f = setup([{ ...SAVED }]);
+  f.allow("school", "allow");
+  f.setPage(SMS_PAGE);
+  const waiting = f.run();
+  const card = await f.waitCard();
+  f.allow("school", "never");
+  const closed = f.log.state().cards[card.id]?.close;
+  expect(await waiting).toBe("Login permission declined.");
+  expect(closed?.why).toBe("permission-revoked");
+  expect(f.typed).toHaveLength(0);
+});
+
+test("turning a site off and back on cannot revive a pending permission or login form", async () => {
+  for (const logins of [[], [SAVED]]) {
+    const f = setup(logins);
+    const waiting = f.run();
+    const card = await f.waitCard();
+    for (const action of ["never", "allow"] as const)
+      f.log.append({ type: "rule.set", app: "site:cengage.com", group: "read", action });
+    const result = logins.length
+      ? f.answer("school", card.id, { type: "login-permission", decision: "always" })
+      : await f.service.submit(entry("school", card.id));
+    expect(await waiting).toBe("Login permission declined.");
+    expect(result.ok).toBe(false);
+    expect(f.typed).toHaveLength(0);
+    expect(f.op.calls.some((c) => c[1] === "create")).toBe(false);
+  }
+});
+
+test("revocation during the duplicate check stops the vault write and the new Allow rule", async () => {
+  const f = setup();
+  const waiting = f.run();
+  const card = await f.waitCard();
+  f.duringList(() => f.log.append({ type: "rule.set", app: "site:cengage.com", group: "read", action: "never" }));
+  expect(await f.service.submit(entry("school", card.id))).toEqual({
+    ok: false,
+    error: "This bot is no longer allowed to use this login.",
+  });
+  expect(await waiting).toBe("Login permission declined.");
+  expect(f.typed).toHaveLength(1);
+  expect(f.op.calls.some((c) => c[1] === "create")).toBe(false);
+  expect(f.log.state().rules).toEqual({ "site:cengage.com:read": "never" });
 });

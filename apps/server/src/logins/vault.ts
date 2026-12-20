@@ -36,7 +36,7 @@ export interface Vault {
   list(fresh?: boolean): Promise<LoginItem[]>;
   typeSaved(cdp: Cdp, host: string, id: string, destination?: string | null): Promise<void>;
   typeOtp(cdp: Cdp, host: string, id: string, destination?: string | null): Promise<boolean>;
-  save(host: string, entry: LoginEntry): Promise<{ id: string; created: boolean }>;
+  save(host: string, entry: LoginEntry, check?: () => void): Promise<{ id: string; created: boolean }>;
 }
 
 export type OpCommand = (binary: string, args: string[], token?: string, input?: string) => Promise<string>;
@@ -77,8 +77,9 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
     if (!value) throw new Error("The vault is unavailable.");
     return value;
   };
-  const op = async (args: string[], input?: string) => {
+  const op = async (args: string[], input?: string, check?: () => void) => {
     const key = await token();
+    check?.();
     try {
       return await command("op", args, key, input);
     } catch {
@@ -124,7 +125,8 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
     });
   }
 
-  async function create(host: string, entry: LoginEntry) {
+  async function create(host: string, entry: LoginEntry, check?: () => void) {
+    check?.();
     const existing = (await list(true)).filter(
       (i) => i.category === "LOGIN" && i.hosts.some((h) => exactHost(h, host)),
     );
@@ -148,6 +150,7 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
           urls: [{ href: `https://${host}`, primary: true }],
           fields,
         }),
+        check,
       ),
     ) as { id: string };
     cache = null;
@@ -172,8 +175,8 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
       await typeCredentials(cdp, host, { code }, destination);
       return true;
     },
-    save(host, entry) {
-      const result = saving.then(() => create(host, entry));
+    save(host, entry, check) {
+      const result = saving.then(() => create(host, entry, check));
       saving = result.then(
         () => {},
         () => {},
