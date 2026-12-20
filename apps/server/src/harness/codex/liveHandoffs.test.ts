@@ -21,6 +21,31 @@ test("a voice delegate waits for a matched final transcript and one manager answ
   expect(await live.waitForAnswer("unknown")).toBeNull();
 });
 
+test("a delayed final caption gets one listening cue and still needs the matched transcript", async () => {
+  const live = new LiveHandoffs();
+  live.requested({
+    handoff_id: "h",
+    input_transcript: "How many?",
+    active_transcript: [{ role: "user", text: "How many?" }],
+  });
+  live.started("ask");
+  let cues = 0;
+  const pending = live.waitForAnswer(
+    "ask",
+    1000,
+    () => {
+      cues++;
+    },
+    1,
+  );
+  await Bun.sleep(15);
+  expect(cues).toBe(1);
+  expect(live.forTurn("ask")?.respond?.("An unrelated answer")).toBe(false);
+  expect(live.transcript("How many?")?.respond?.("Nine.")).toBe(true);
+  expect(await pending).toBe("Nine.");
+  expect(cues).toBe(1);
+});
+
 test("cancelling, finishing and hanging up release the waiting speech turn", async () => {
   for (const event of ["mismatch", "hangup", "finished", "timeout"]) {
     const live = new LiveHandoffs();

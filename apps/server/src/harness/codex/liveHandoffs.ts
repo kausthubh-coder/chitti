@@ -50,7 +50,7 @@ export class LiveHandoffs {
     return typeof turn === "string" ? this.turns.get(turn) : undefined;
   }
 
-  async waitForAnswer(turn: unknown, timeout = 60_000) {
+  async waitForAnswer(turn: unknown, timeout = 60_000, stillListening?: () => void, transcriptWait = 1_500) {
     const handoff = this.forTurn(turn);
     if (!handoff || handoff.respond) return null;
     const reply = Promise.withResolvers<string | null>();
@@ -61,11 +61,21 @@ export class LiveHandoffs {
       reply.resolve(update);
       return true;
     };
+    const prompt =
+      stillListening &&
+      setTimeout(() => {
+        if (handoff.awaitingTranscript && this.waiting.has(handoff)) stillListening();
+      }, transcriptWait);
+    const missingTranscript = setTimeout(() => {
+      if (handoff.awaitingTranscript) handoff.respond?.(null);
+    }, 6_000);
     const deadline = setTimeout(() => handoff.respond?.(null), timeout);
     try {
       return await reply.promise;
     } finally {
       clearTimeout(deadline);
+      clearTimeout(missingTranscript);
+      if (prompt) clearTimeout(prompt);
     }
   }
 
