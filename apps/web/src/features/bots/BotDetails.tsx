@@ -496,11 +496,11 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
             </div>
           ) : null}
         </div>
-        <Models key={botId} bot={s.bot} />
       </div>
       <Skills key={`${botId}:${s.bot.createdAt}`} bot={s.bot} />
       <Routines botId={botId} />
       <ChromeHistory key={botId} botId={botId} />
+      <Models key={botId} bot={s.bot} />
       <div className="danger">
         {confirming ? (
           <div className="acts">

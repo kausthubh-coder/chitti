@@ -250,7 +250,6 @@ export default function Details() {
       <BotAccess bot={s.bot} />
       <BotScreenAccess bot={s.bot} />
       <InboxAccess key={`inbox:${id}:${s.createdSeq}`} bot={s.bot} />
-      <Models key={id} bot={s.bot} />
       <View style={{ gap: 8 }}>
         <T v="cap" color={c.ink3}>
           Instructions
@@ -466,6 +465,7 @@ export default function Details() {
           </T>
         )}
       </View>
+      <Models key={id} bot={s.bot} />
       {confirming ? (
         <View style={{ flexDirection: "row", gap: 8 }}>
           <Button

@@ -36,7 +36,7 @@ export function Models({ bot }: { bot: Bot }) {
         <View style={{ flex: 1 }}>
           <T v="label">Models</T>
           <T v="meta" color={c.ink2}>
-            {custom ? "Custom preferences" : "Server defaults"}
+            {custom ? "Custom" : "Automatic"}
           </T>
         </View>
         <ChevronRight size={17} color={c.ink3} style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }} />
