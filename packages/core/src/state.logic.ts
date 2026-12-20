@@ -78,6 +78,15 @@ function keepItems(items: ChatItem[]) {
   });
 }
 
+function appendChatItem(s: BotState, item: ChatItem): BotState {
+  const items = keepItems([...s.items.filter((i) => i.id !== item.id), item]);
+  if (s.call?.status === "live" && !s.call.opening && !items.some((i) => i.id === s.call!.id)) {
+    const opening = s.items.find((i) => i.kind === "call" && i.id === s.call!.id);
+    if (opening?.kind === "call") return { ...s, items, call: { ...s.call, opening } };
+  }
+  return { ...s, items };
+}
+
 export function applyEvent(state: AppState, event: ChittiEvent): AppState {
   if (event.seq <= state.seq) return state;
   const next = { ...currentMemoryImports(state, event.at), seq: event.seq };
@@ -664,7 +673,7 @@ function withNote(state: AppState, event: ChittiEvent, botId: string, text: stri
     text,
     ...(handoff ? { handoff } : {}),
   };
-  return { ...state, bots: { ...state.bots, [botId]: { ...s, items: keepItems([...s.items, note]) } } };
+  return { ...state, bots: { ...state.bots, [botId]: appendChatItem(s, note) } };
 }
 
 function finishHandoffNote(
@@ -805,10 +814,9 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         };
       }
       if (routine && item.kind === "bot") item = { ...item, routine: routine.title };
-      const items = keepItems([...s.items.filter((i) => i.id !== item.id), item]);
-      if (!routine) return { ...s, items };
+      if (!routine) return appendChatItem(s, item);
       const { routineRan: _ran, ...rest } = s;
-      return { ...rest, items };
+      return appendChatItem(rest, item);
     }
     case "bot.paused":
       return { ...s, paused: event.reason };
@@ -933,11 +941,11 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         call: { id: event.callId, status: "ringing", at: event.at },
       };
     }
-    case "call.answered": {
-      const answered = mapCall(s, event.callId, (c) => ({ ...c, status: "live", answeredAt: event.at }));
-      const opening = answered.items.find((i): i is ChatItemOf<"call"> => i.kind === "call" && i.id === event.callId);
-      return { ...answered, call: s.call?.id === event.callId ? { ...s.call, status: "live", opening } : s.call };
-    }
+    case "call.answered":
+      return {
+        ...mapCall(s, event.callId, (c) => ({ ...c, status: "live", answeredAt: event.at })),
+        call: s.call?.id === event.callId ? { ...s.call, status: "live" } : s.call,
+      };
     case "call.said": {
       const line = {
         role: event.role,

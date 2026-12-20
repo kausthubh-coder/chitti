@@ -49,7 +49,7 @@ function access(bot: Bot) {
       ? "Chrome is off for this bot. Do not use a different browser or Mac app to get around this."
       : "",
     bot.screenAccess?.mac === false ? "Mac apps are off for this bot." : "",
-    bot.screenAccess?.downloads === "never" ? "Do not download files." : "",
+    bot.screenAccess?.downloads === "deny" ? "Do not download files." : "",
   ].filter(Boolean);
 }
 
