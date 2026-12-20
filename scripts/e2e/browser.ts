@@ -58,7 +58,70 @@ async function until(check: () => boolean | Promise<boolean>, label: string) {
   }
   throw new Error(`Timed out: ${label}`);
 }
+async function callTool(app: ReturnType<typeof createChitti>, name: string, args: object) {
+  const { url, token } = app.gateway.endpoint("school", "worker");
+  const response = await app.gateway.handle(
+    new Request(url, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: JSON.stringify({ id: 1, method: "tools/call", params: { name, arguments: args } }),
+    }),
+  );
+  return (await response.json()).result;
+}
+async function delayedApproval() {
+  const start = () =>
+    createChitti({
+      home: join(home, "delayed"),
+      toolsBaseUrl: "http://127.0.0.1:0",
+      headlessChrome: true,
+      harnesses: { codex: new FakeHarness("codex", 5) },
+    });
+  let service = start();
+  try {
+    assert(service.dispatch(crypto.randomUUID(), { type: "bot.create", id: "school", about: "", apps: [] }).ok);
+    const chrome = await service.browsers.chromeFor("school");
+    const tab = await chrome.open(`${fixtureUrl}/static`);
+    await until(async () => (await chrome.textOf(tab)).includes("Continue"), "approval page");
+    const ask = await callTool(service, "request_approval", {
+      title: "Continue?",
+      action: "submit",
+      details: [],
+      confirm: "Continue",
+      screen_action: { kind: "tab", origin: fixtureUrl, control: "Continue" },
+    });
+    assert.equal(ask.isError, false, ask.content[0].text);
+    const card = Object.values(service.log.state().cards).at(-1)!;
+    const later = Date.now() + 12 * 60_000;
+    await service.browsers.sweep(later);
+    assert(await chrome.running(), "Idle cleanup closed a tab awaiting approval");
+    await service.close({ restarting: true });
+    service = start();
+    const adopted = await service.browsers.peek("school");
+    assert(adopted && adopted.pid === chrome.pid, "Restart lost the reviewed browser");
+    assert(
+      service.dispatch(crypto.randomUUID(), {
+        type: "card.answer",
+        botId: "school",
+        itemId: card.id,
+        answer: { type: "approve" },
+      }).ok,
+    );
+    await service.browsers.sweep(later);
+    assert(await adopted.running(), "Lost tab before dispatch");
+    const click = await callTool(service, "perform_screen_approval", { approval_id: card.id });
+    assert.equal(click.isError, false, click.content[0].text);
+    assert.match(await adopted.textOf(tab), /Clicked/);
+    assert.equal((await callTool(service, "perform_screen_approval", { approval_id: card.id })).isError, true);
+    await service.browsers.sweep(later);
+    assert(!(await adopted.running()), "Idle browser stayed open after dispatch");
+    console.log("ok delayed approval survives idle cleanup and restart, clicks once and releases Chrome");
+  } finally {
+    await service.close();
+  }
+}
 try {
+  await delayedApproval();
   const original = await legacy.open(fixtureUrl);
   const source = await legacy.connect(original);
   controllers.add(source);
@@ -78,17 +141,7 @@ try {
   const schoolTarget = await school.open(fixtureUrl);
   const schoolPage = await school.connect(schoolTarget);
   controllers.add(schoolPage);
-  const tool = async (name: string, args: object) => {
-    const { url, token } = app.gateway.endpoint("school", "worker");
-    const response = await app.gateway.handle(
-      new Request(url, {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}` },
-        body: JSON.stringify({ id: 1, method: "tools/call", params: { name, arguments: args } }),
-      }),
-    );
-    return (await response.json()).result;
-  };
+  const tool = callTool.bind(null, app);
   await until(
     async () =>
       Boolean(

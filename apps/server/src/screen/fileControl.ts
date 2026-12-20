@@ -42,11 +42,19 @@ export function checkFile(
       (input) => !form || !input.form || input.form === form || form.contains(input) || dialog?.contains(input),
     );
   const populated = () => inputs().filter((field) => field.files?.length);
-  if (!action)
-    return (selected && (!form || !selected.form || form === selected.form || !selected.input.isConnected)) ||
-      populated().length
-      ? "file"
-      : null;
+  if (!action) {
+    if (selected && (!form || !selected.form || form === selected.form || !selected.input.isConnected)) {
+      if (
+        selected.input.isConnected &&
+        !selected.failed &&
+        !selected.submitted &&
+        selected.input.files?.[0] === selected.file
+      )
+        return "file-context";
+      return "file";
+    }
+    return populated().length ? "file" : null;
+  }
   const input = choosing ? el : selected?.input;
   if (
     !(input instanceof HTMLInputElement) ||

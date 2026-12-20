@@ -112,15 +112,15 @@ console.log(
   `chitti listening on http://${server.hostname}:${server.port} (home ${config.home}, harnesses ${config.harness}, ${login}, push ${push.enabled ? "fcm" : "off: no firebase-service-account.json"})`,
 );
 
-const shutdown = async () => {
+const shutdown = async (restarting: boolean) => {
   scheduler.stop();
   stopAccountWatch();
   clearInterval(sampler);
   clearInterval(t3Poller);
   await server.stop(true);
   devices?.close();
-  await chitti.close();
+  await chitti.close({ restarting });
   process.exit(0);
 };
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
+process.on("SIGTERM", () => shutdown(config.version !== "dev"));
+process.on("SIGINT", () => shutdown(false));

@@ -6,7 +6,13 @@ import { openEventLog } from "../events/eventLog.ts";
 import { createLeases } from "../leases/leases.ts";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
 import { createToolGateway } from "../tools/gateway.ts";
-import { reviewTab, screenActionStatus, screenApprovalTool, screenRecovery } from "./screenApproval.ts";
+import {
+  hasPendingTabApproval,
+  reviewTab,
+  screenActionStatus,
+  screenApprovalTool,
+  screenRecovery,
+} from "./screenApproval.ts";
 
 const origin = "https://moodle.example.test";
 const changed = "The details changed after approval.";
@@ -284,6 +290,50 @@ test("an interrupted worker can read a dispatch receipt without a second click o
       await tool.run({ approval_id: lost.id }, { botId: "school", signal: new AbortController().signal }),
     ).toContain("may have happened");
     expect(f.sent).toHaveLength(1);
+  } finally {
+    f.log.close();
+  }
+});
+
+test("WaitingKeepsTab and CleanupReleasesTab: only a current review holds its own bot's Chrome", async () => {
+  const f = fixture();
+  try {
+    await f.ask();
+    const pending = (botId = "school", now = Date.now()) => hasPendingTabApproval(f.log, botId, now);
+    expect(pending()).toBe(false);
+    const cards = createCards(f.log, () => crypto.randomUUID(), undefined, {
+      leaving: async () => null,
+      review: async () => ({ review: "a".repeat(64), requestDigest: "b".repeat(64) }),
+    });
+    const request = cards.tools.find((tool) => tool.name === "request_approval")!;
+    const ask = async () => {
+      await request.run(
+        request.input.parse({
+          action: "submit",
+          title: "Save?",
+          confirm: "Save",
+          details: [],
+          screen_action: { kind: "tab", origin, control: "Save" },
+        }),
+        { botId: "school", signal: new AbortController().signal },
+      );
+      return Object.values(f.log.state().cards).at(-1)!;
+    };
+    const card = await ask();
+    if (card.card.type !== "approval" || !card.card.execution) throw new Error("Expected a reviewed approval");
+    expect(pending()).toBe(true);
+    expect(pending("infra")).toBe(false);
+    expect(pending("school", card.card.execution.expiresAt)).toBe(false);
+    f.command({ type: "card.answer", botId: "school", itemId: card.id, answer: { type: "decline" } });
+    expect(pending()).toBe(false);
+    const second = await ask();
+    f.approve(second.id);
+    expect(pending()).toBe(true);
+    const perform = screenApprovalTool(f.log, createLeases(f.log), async () => null);
+    await expect(
+      perform.run({ approval_id: second.id }, { botId: "school", signal: new AbortController().signal }),
+    ).rejects.toThrow("reviewed browser closed");
+    expect(f.log.approvalRun(second.id)).toBeNull();
   } finally {
     f.log.close();
   }

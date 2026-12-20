@@ -10,6 +10,8 @@ import { checkFile, type FileAction } from "./fileControl.ts";
 import { pressNativeControl } from "./nativeApproval.ts";
 
 const USED = "This approval was already used. Ask again for another action.";
+const BROWSER_CLOSED =
+  "The reviewed browser closed before dispatch. No action was sent. Check the page before requesting a new approval.";
 const CONTROL = "The approved control is missing or ambiguous. Check the screen before trying again.";
 const UNKNOWN =
   "The click may have happened. Check the receipt or resulting record. Never repeat this action without confirming the outcome.";
@@ -29,7 +31,7 @@ async function inspectControl(
   if (document.visibilityState !== "visible") return "hidden";
   if (Date.now() >= expiresAt) return "expired";
   const modal = document.activeElement?.closest("dialog:modal");
-  if (!modal && document.querySelector("dialog:modal")) return "control";
+  if (!modal && document.querySelector("dialog:modal")) return "unfocused";
   const normalize = (value: string) => value.trim().replace(/\s+/g, " ");
   const renderedText = (element: Element) =>
     element instanceof HTMLElement ? element.innerText : (element.textContent ?? "");
@@ -61,7 +63,20 @@ async function inspectControl(
   const matches = matchingControls();
   const el = matches[0];
   if (matches.length > 1) return "ambiguous";
-  if (!el || el.closest("[aria-hidden=true], [aria-disabled=true]")) return "control";
+  if (
+    !el &&
+    !choosing &&
+    controls().some(
+      (node) =>
+        (!modal || node.closest("dialog:modal") === modal) &&
+        node.matches(":disabled, [aria-disabled=true]") &&
+        node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+        controlLabel(node) === control,
+    )
+  )
+    return "disabled";
+  if (!el || el.closest("[aria-hidden=true]")) return "control";
+  if (el.closest("[aria-disabled=true]")) return "disabled";
   const form = el instanceof HTMLButtonElement || el instanceof HTMLInputElement ? el.form : null;
   const destination =
     el.getAttribute("formaction") ?? form?.getAttribute("action") ?? (el instanceof HTMLAnchorElement ? el.href : null);
@@ -79,15 +94,10 @@ async function inspectControl(
     const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
     return rect.width > 0 && rect.height > 0 && el.contains(document.elementFromPoint(x, y));
   };
-  const activeDialog = () => {
-    const rect = el.getBoundingClientRect();
-    return (
-      dialog?.contains(document.activeElement) &&
-      el.closest(modal ? "dialog:modal" : customModal) === dialog &&
-      (choosing || el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)))
-    );
-  };
-  if (dialog && !activeDialog()) return "control";
+  const activeDialog = () =>
+    dialog?.contains(document.activeElement) && el.closest(modal ? "dialog:modal" : customModal) === dialog;
+  if (dialog && !activeDialog()) return "unfocused";
+  if (dialog && !reachable()) return modal ? "control" : "dialog-covered";
   if (!modal && [...document.querySelectorAll(customModal)].some((node) => node !== dialog && node.checkVisibility()))
     return "control";
   const unreadable = [...document.querySelectorAll("iframe,canvas")].find((node) => {
@@ -167,10 +177,10 @@ async function inspectControl(
   const pageText = () => {
     const text: (string | { badge: string })[] = [];
     const references = new Set<string>();
-    if (modal) {
+    if (dialog) {
       for (const node of [
-        modal,
-        ...modal.querySelectorAll("[aria-labelledby],[aria-describedby],[aria-details],[aria-controls],[aria-owns]"),
+        dialog,
+        ...dialog.querySelectorAll("[aria-labelledby],[aria-describedby],[aria-details],[aria-controls],[aria-owns]"),
       ]) {
         for (const key of ["aria-labelledby", "aria-describedby", "aria-details", "aria-controls", "aria-owns"])
           for (const id of node.getAttribute(key)?.split(/\s+/) ?? []) references.add(id);
@@ -188,8 +198,9 @@ async function inspectControl(
       ) {
         const value = node.textContent ?? "";
         const badge =
-          modal &&
-          !modal.contains(parent) &&
+          dialog &&
+          (modal || parent.closest("[inert]")) &&
+          !dialog.contains(parent) &&
           !parent.closest("form,label,button,a,[contenteditable],[role=button],[role=dialog],dialog") &&
           ![...references].some((id) => document.getElementById(id)?.contains(parent)) &&
           parent.childNodes.length === 1 &&
@@ -299,6 +310,10 @@ const REFUSED_AFTER_REVIEW = new Set([
   "destination",
   "secret",
   "file",
+  "file-context",
+  "unfocused",
+  "disabled",
+  "dialog-covered",
   "attachment",
   "format",
   "progress",
@@ -316,6 +331,14 @@ function reviewRefusal(value: string | undefined, control: string) {
   const handOver = (why: string) =>
     `Chitti cannot verify this page: ${why}. Use need_you to hand over the final action.`;
   switch (value) {
+    case "unfocused":
+      return "No visible, enabled control in the active dialog. Focus a field inside the dialog without pressing the final button, then check the page and request approval again.";
+    case "disabled":
+      return "The matching control is disabled. Check required fields and picker selections, then wait for the control to become enabled before requesting approval.";
+    case "dialog-covered":
+      return "No visible, enabled control is reachable in the dialog. Scroll the control into view or dismiss the overlay and check again.";
+    case "file-context":
+      return "There is a file chosen through Chitti. Check the original selection receipt, then request approval with screen_action.file using the same id and transfer and the appropriate confirm or submit step. Do not upload again.";
     case "covered":
       return "The control is covered or off screen. Scroll it into view or dismiss the overlay and check the page again.";
     case "picking":
@@ -373,7 +396,10 @@ async function tabControl(
   approval?: { claim: () => void; review?: string; requestDigest?: string; expiresAt: number },
   shown: string[] = [],
   attachments?: BrowserAttachments,
+  report?: (line: string) => void,
 ) {
+  const diagnose = (reason: string) =>
+    report?.(`chrome bot=${botId} stage=${approval ? "dispatch" : "review"} outcome=${reason}`);
   if (action.file) approval?.claim();
   const source = action.file
     ? await attachments?.read(botId, action.file.id).catch((error) => {
@@ -383,7 +409,10 @@ async function tabControl(
     : null;
   if (action.file && !source) throw new Error(CHANGED);
   const chrome = await chromeFor(botId);
-  if (!chrome) throw new Error(CHANGED);
+  if (!chrome) {
+    diagnose("browser-closed");
+    throw new Error(approval?.requestDigest ? BROWSER_CLOSED : CHANGED);
+  }
   const pages = (await chrome.pages()).filter((page) => approvalOrigin(page.url) === action.origin);
   const tabDigest = (id: string) => actionDigest({ action, targetId: id });
   const candidates = approval?.requestDigest
@@ -398,8 +427,10 @@ async function tabControl(
       "Multiple windows show this site. Keep only the intended tab visible and try again. No click was made.",
     );
   const target = visible[0];
-  if (!target)
+  if (!target) {
+    diagnose("tab-missing");
     throw new Error(approval ? CHANGED : "Bring the tab with the requested site into view and request approval again.");
+  }
   const cdp = await chrome.connect(target, permit.signal, permit.check);
   let stagingContext: number | undefined;
   try {
@@ -461,6 +492,12 @@ async function tabControl(
       permit.signal,
     );
     let value = response.result.value;
+    if (
+      value &&
+      (REFUSED_AFTER_REVIEW.has(value) ||
+        ["control", "ambiguous", "expired", "unshown", "unshown-rich", "unshown-textarea", "embed"].includes(value))
+    )
+      diagnose(value);
     if (approval && value === "observing") {
       const feedback = await cdp
         .send<{ result: { value?: string } }>(
@@ -501,6 +538,7 @@ export async function reviewTab(
   signal: AbortSignal,
   shown: string[],
   attachments?: BrowserAttachments,
+  report?: (line: string) => void,
 ) {
   const permit = await leases.holdBrowser(botId, signal);
   try {
@@ -512,6 +550,7 @@ export async function reviewTab(
       undefined,
       shown,
       attachments,
+      report,
     );
     permit.check();
     if (!value || !/^[0-9a-f]{64}$/.test(value)) throw new Error(reviewRefusal(value, action.control));
@@ -540,6 +579,21 @@ const observations = new Map([
   ["feedback", "The page reports new feedback. Read it and verify the resulting record."],
   ["unconfirmed", "No immediate confirmation was detected. Check the record or receipt before continuing."],
 ]);
+
+export function hasPendingTabApproval(log: EventLog, botId: string, now: number) {
+  const state = log.state();
+  if (!state.bots[botId]) return false;
+  return Object.values(state.cards).some(
+    (item) =>
+      item.botId === botId &&
+      item.card.type === "approval" &&
+      item.card.screenAction?.kind === "tab" &&
+      item.card.execution?.review &&
+      item.card.execution.requestDigest &&
+      item.card.execution.expiresAt > now &&
+      (item.status === "open" || (item.close?.answer?.type === "approve" && !log.approvalRun(item.id))),
+  );
+}
 
 export function screenRecovery(log: EventLog, botId: string) {
   const recent = Object.values(log.state().cards)
@@ -604,6 +658,7 @@ export function screenApprovalTool(
   chromeFor: ChromeFor,
   pressNative = pressNativeControl,
   attachments?: BrowserAttachments,
+  report?: (line: string) => void,
 ) {
   return defineTool({
     name: "perform_screen_approval",
@@ -654,6 +709,7 @@ export function screenApprovalTool(
             },
             [],
             attachments,
+            report,
           ));
           if (screenAction.file?.step === "select") {
             const message = new Map([
@@ -665,7 +721,11 @@ export function screenApprovalTool(
               ["unverified", "Selection dispatched. Upload completion is unverified. Check the site."],
             ]).get(result ?? "");
             if (message) {
-              const receipt = `${message} Never repeat file selection to test the outcome.`;
+              const continuation =
+                result === "selected" || result === "uploaded" || result === "progress"
+                  ? ` After verification, use screen_action.file with id ${screenAction.file.id} and transfer ${screenAction.file.transfer} for each separate confirm or submit approval.`
+                  : "";
+              const receipt = `${message} Never repeat file selection to test the outcome.${continuation}`;
               log.finishApproval(id, receipt, null);
               return receipt;
             }
@@ -697,7 +757,9 @@ export function screenApprovalTool(
       } catch (error) {
         if (claimed) {
           const message =
-            error instanceof Error && [CHANGED, EXPIRED, CONTROL].includes(error.message) ? error.message : UNKNOWN;
+            error instanceof Error && [CHANGED, EXPIRED, CONTROL, BROWSER_CLOSED].includes(error.message)
+              ? error.message
+              : UNKNOWN;
           log.finishApproval(id, null, message);
           throw new Error(message);
         }

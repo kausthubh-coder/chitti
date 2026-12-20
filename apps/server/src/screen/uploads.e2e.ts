@@ -10,7 +10,9 @@ import { FakeHarness } from "../harness/fakeHarness.ts";
 const home = await mkdtemp(join(tmpdir(), "chitti-files-"));
 const botId = "jobs";
 const origin = "https://composer.example.test";
+const reports: string[] = [];
 const app = createChitti({
+  report: (line) => reports.push(line),
   home,
   sharedSkills: join(home, "skills"),
   toolsBaseUrl: "http://127.0.0.1:1",
@@ -172,6 +174,7 @@ try {
   assert.equal(media.length, 0);
   const select = await approved("Video", clip);
   assert.match(await act(select), /in progress/);
+  assert.ok((await status(select)).includes(`screen_action.file with id ${clip} and transfer immediate`));
   await page.waitForFunction(() => document.querySelector("output")?.value === "Uploading");
   await page.evaluate(() => document.querySelector("dialog")!.showModal());
   await assert.rejects(ask("Confirm", clip, "confirm"), /in progress/);
@@ -183,6 +186,20 @@ try {
   await page.locator("output").evaluate((node) => (node.textContent = "Upload complete"));
   await assert.rejects(act(select), /already used/);
   assert.equal(media.length, 1);
+  await assert.rejects(
+    tool("request_approval", {
+      action: "submit",
+      title: "Confirm?",
+      confirm: "Confirm",
+      details: [],
+      screen_action: { kind: "tab", origin, control: "Confirm" },
+    }),
+    /screen_action.file.*Do not upload again/,
+  );
+  assert.deepEqual(
+    reports.filter((line) => line.includes("file-context")),
+    ["chrome bot=jobs stage=review outcome=file-context"],
+  );
   assert.match(await act(await approved("Confirm", clip, "confirm")), /dialog closed/);
   assert.equal(schedules, 0);
   await page.locator("input:not([type=file])").evaluate((node) => ((node as HTMLInputElement).value = "Tomorrow"));
