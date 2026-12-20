@@ -706,7 +706,7 @@ export function CallOverlay() {
             router.navigate(`/b/${live.bot.id}`);
           }}
           accessibilityRole="button"
-          accessibilityLabel="Return to call"
+          accessibilityLabel={`Return to call with ${botName(live.bot)}`}
           style={{
             position: "absolute",
             zIndex: 30,
@@ -716,6 +716,7 @@ export function CallOverlay() {
             flexDirection: "row",
             alignItems: "center",
             gap: 8,
+            minHeight: 48,
             paddingHorizontal: 14,
             paddingVertical: 10,
             borderRadius: 20,
@@ -723,12 +724,11 @@ export function CallOverlay() {
           }}
         >
           <Phone size={14} color="#fff" strokeWidth={2} />
-          <T v="label" color="#fff" style={{ fontSize: 14 }}>
+          <T v="label" color="#fff" style={{ fontSize: 14, flex: 1 }} lines={1}>
             {botName(live.bot)} · {status}
           </T>
-          <View style={{ flex: 1 }} />
           <T v="label" color="#fff" style={{ fontSize: 14 }}>
-            Tap to return
+            Return to call
           </T>
         </Pressable>
       ) : null}
@@ -838,7 +838,13 @@ export function CallItem({ item }: { item: Call }) {
           <Pressable
             onPress={() => setOpen((o) => !o)}
             accessibilityRole="button"
-            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 14, backgroundColor: c.field }}
+            style={{
+              minHeight: 44,
+              justifyContent: "center",
+              paddingHorizontal: 16,
+              borderRadius: 22,
+              backgroundColor: c.field,
+            }}
           >
             <T v="cap">{open ? "Hide transcript" : "Transcript"}</T>
           </Pressable>
@@ -847,7 +853,13 @@ export function CallItem({ item }: { item: Call }) {
           <Pressable
             onPress={() => calls.start(bot)}
             accessibilityRole="button"
-            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 14, backgroundColor: c.field }}
+            style={{
+              minHeight: 44,
+              justifyContent: "center",
+              paddingHorizontal: 16,
+              borderRadius: 22,
+              backgroundColor: c.field,
+            }}
           >
             <T v="cap">Call back</T>
           </Pressable>

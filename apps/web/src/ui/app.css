@@ -1923,6 +1923,7 @@ html {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 48px;
   padding: 10px 14px;
   border-radius: 20px;
   background: var(--answer);
@@ -2210,6 +2211,11 @@ html {
   border-radius: 14px;
   background: var(--bg);
   box-shadow: var(--float);
+}
+.cx.phone .callitem .lnk button {
+  min-height: 44px;
+  padding-inline: 16px;
+  border-radius: 22px;
 }
 .cx .callitem .lnk button:disabled {
   opacity: 0.5;

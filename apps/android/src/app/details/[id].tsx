@@ -25,6 +25,8 @@ import {
 } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
+import { BotVoice } from "../../features/bots/BotVoice";
+import { CallHistory } from "../../features/bots/CallHistory";
 import { InboxAccess } from "../../features/bots/InboxAccess";
 import { Models } from "../../features/bots/Models";
 import { PrimaryChoice } from "../../features/bots/PrimaryChoice";
@@ -301,6 +303,8 @@ export default function Details() {
           </T>
         ) : null}
       </View>
+      <BotVoice bot={s.bot} />
+      <CallHistory botId={id} />
       <View style={{ gap: 8 }}>
         <Pressable
           onPress={() => setShowMemory(!showMemory)}

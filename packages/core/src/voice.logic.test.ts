@@ -1,0 +1,141 @@
+import { expect, test } from "bun:test";
+import { type Bot, type ChatItem, type ChatItemOf, Command } from "./protocol.ts";
+import {
+  checkVoiceDraft,
+  conversations,
+  dayLabel,
+  VOICE_CHOICES,
+  voiceLabel,
+  voiceSettingsOf,
+  voiceSummary,
+} from "./voice.logic.ts";
+
+const bot: Bot = {
+  id: "school",
+  color: "blue",
+  blob: 0,
+  about: "",
+  task: "",
+  apps: [],
+  skills: [],
+  createdAt: 0,
+};
+
+const call = (over: Partial<ChatItemOf<"call">>): ChatItemOf<"call"> => ({
+  kind: "call",
+  id: "c1",
+  botId: "school",
+  at: 1_000,
+  from: "you",
+  reason: null,
+  status: "ended",
+  answeredAt: 1_000,
+  endedAt: 121_000,
+  endedSeq: 3,
+  lines: [],
+  done: [],
+  ...over,
+});
+
+test("the voice list starts with Automatic and names every call voice", () => {
+  expect(VOICE_CHOICES.map((c) => c.label)).toEqual([
+    "Automatic",
+    "Cove",
+    "Juniper",
+    "Maple",
+    "Spruce",
+    "Ember",
+    "Vale",
+    "Breeze",
+    "Arbor",
+    "Sol",
+  ]);
+  expect(voiceLabel("auto")).toBe("Automatic");
+  expect(voiceLabel("ember")).toBe("Ember");
+});
+
+test("a bot without voice settings uses Automatic and no persona", () => {
+  expect(voiceSettingsOf(bot)).toEqual({ voice: "auto", persona: "" });
+  expect(voiceSettingsOf({ ...bot, voiceSettings: { voice: "maple", persona: "Brief." } })).toEqual({
+    voice: "maple",
+    persona: "Brief.",
+  });
+  expect(voiceSummary({ voice: "auto", persona: "" })).toBe("Automatic voice");
+  expect(voiceSummary({ voice: "vale", persona: "Calm." })).toBe("Vale voice · own persona");
+});
+
+test("a draft saves trimmed, counts only real changes, and refuses a persona over 800 characters", () => {
+  const saved = { voice: "auto" as const, persona: "Warm." };
+  expect(checkVoiceDraft(saved, { voice: "auto", persona: "  Warm.  " })).toEqual({ changed: false });
+  expect(checkVoiceDraft(saved, { voice: "cove", persona: " Warm and brief. " })).toEqual({
+    changed: true,
+    error: null,
+    settings: { voice: "cove", persona: "Warm and brief." },
+  });
+  expect(checkVoiceDraft(saved, { voice: "auto", persona: "" })).toEqual({
+    changed: true,
+    error: null,
+    settings: { voice: "auto", persona: "" },
+  });
+  expect(checkVoiceDraft(saved, { voice: "auto", persona: "a".repeat(801) })).toEqual({
+    changed: true,
+    error: "Keep the persona under 800 characters.",
+  });
+});
+
+test("the settings a draft saves are a valid bot update", () => {
+  const check = checkVoiceDraft({ voice: "auto", persona: "" }, { voice: "juniper", persona: "Slow and kind." });
+  if (!check.changed || check.error !== null) throw new Error("expected a savable draft");
+  const command = Command.parse({ type: "bot.update", botId: "school", patch: { voiceSettings: check.settings } });
+  expect(command).toEqual({
+    type: "bot.update",
+    botId: "school",
+    patch: { voiceSettings: { voice: "juniper", persona: "Slow and kind." } },
+  });
+});
+
+test("history lists calls and assistant sessions newest first, and skips everything else", () => {
+  const items: ChatItem[] = [
+    call({ id: "old", at: 1_000, lines: [{ role: "you", text: "Is the essay in?", at: 2_000 }] }),
+    { kind: "user", id: "u1", botId: "school", at: 1_500, text: "hi" },
+    call({
+      id: "talk",
+      at: 5_000,
+      assistant: true,
+      lines: [
+        { role: "you", text: "What's due Friday?", at: 5_100 },
+        { role: "bot", text: "The lab report.", at: 5_200 },
+      ],
+    }),
+    call({ id: "silent", at: 6_000, assistant: true, lines: [] }),
+    call({
+      id: "missed",
+      at: 7_000,
+      from: "bot",
+      status: "missed",
+      answeredAt: null,
+      endedAt: null,
+      reason: "Your form needs a signature",
+    }),
+  ];
+  const list = conversations(items, "School");
+  expect(list.map((c) => [c.id, c.kind, c.title, c.preview, c.missed, c.canCallBack])).toEqual([
+    ["missed", "call", "Missed call", "Your form needs a signature", true, true],
+    ["talk", "assistant", "Assistant", "What's due Friday?", false, false],
+    ["old", "call", "Call · 2 min", "Is the essay in?", false, true],
+  ]);
+});
+
+test("a call still going is live and can't be called back", () => {
+  const [live] = conversations([call({ status: "live", endedAt: null })], "School");
+  expect(live).toMatchObject({ title: "On a call", live: true, canCallBack: false });
+});
+
+test("days read as Today, Yesterday, then a date", () => {
+  const now = new Date(2026, 11, 20, 15, 0).getTime();
+  expect(dayLabel(new Date(2026, 11, 20, 0, 5).getTime(), now)).toBe("Today");
+  expect(dayLabel(new Date(2026, 11, 19, 23, 59).getTime(), now)).toBe("Yesterday");
+  expect(dayLabel(new Date(2026, 11, 19, 0, 0).getTime(), now)).toBe("Yesterday");
+  expect(dayLabel(new Date(2026, 11, 18, 23, 59).getTime(), now)).not.toMatch(/Today|Yesterday/);
+  expect(dayLabel(new Date(2025, 11, 18).getTime(), now)).toMatch(/2025/);
+});

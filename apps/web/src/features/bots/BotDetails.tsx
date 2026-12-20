@@ -11,6 +11,8 @@ import { Bubble } from "../../ui/bubbles";
 import { Routines } from "../routines/Routines";
 import { SidebarActions } from "../sidebar/SidebarActions";
 import { BotAccess } from "./BotAccess";
+import { BotVoice } from "./BotVoice";
+import { CallHistory } from "./CallHistory";
 import { Models } from "./Models";
 import { BotScreenAccess } from "./ScreenAccess";
 import { Skills } from "./Skills";
@@ -415,6 +417,8 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
           </p>
         ) : null}
       </div>
+      <BotVoice bot={s.bot} />
+      <CallHistory botId={botId} />
       <div className="bp-card">
         <div className="bot-memory">
           <button
