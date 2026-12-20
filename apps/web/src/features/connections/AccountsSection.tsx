@@ -4,8 +4,8 @@ import { type AccountRow, accountRows, accountTitle, agoLine, HEALTH_LABEL } fro
 import type { ConnectionApp, ConnectionsView, RuleAction, ToolGroup } from "@chitti/core/protocol";
 import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
 import { watchesStoppedBy } from "@chitti/core/signals.logic";
-import { Eye, EyeOff, Plus, RotateCw } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { Plus, RotateCw } from "lucide-react";
+import { useState } from "react";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
@@ -69,105 +69,7 @@ export function StoppedWatches({ app, rule }: { app: string; rule: RuleAction })
   );
 }
 
-export function TokenField({
-  label,
-  value,
-  onChange,
-  autoFocus = false,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  autoFocus?: boolean;
-}) {
-  const [show, setShow] = useState(false);
-  return (
-    <div className="signin-pw">
-      <input
-        className="in"
-        type={show ? "text" : "password"}
-        autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="Paste it here"
-        aria-label={label}
-        maxLength={4096}
-        ref={(input) => {
-          if (input && autoFocus && !input.dataset.focused) {
-            input.dataset.focused = "1";
-            input.focus();
-          }
-        }}
-      />
-      <button
-        type="button"
-        className="btn ico"
-        aria-label={show ? `Hide ${label}` : `Show ${label}`}
-        aria-pressed={show}
-        onClick={() => setShow(!show)}
-      >
-        {show ? <EyeOff className="i" /> : <Eye className="i" />}
-      </button>
-    </div>
-  );
-}
-
-function NewToken({ row, onDone }: { row: AccountRow; onDone: () => void }) {
-  const { app, account } = row;
-  const [token, setToken] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setNote(null);
-    const result = await reconnectAccount(app.key, account.name, token.trim());
-    setBusy(false);
-    setToken("");
-    if (result.connected) {
-      onDone();
-    } else setNote(result.error ?? "That didn't work. Try again.");
-  };
-  return (
-    <form className="newtoken" onSubmit={submit}>
-      <span className="dlabel">New {app.name} token</span>
-      <TokenField label={`New ${app.name} token`} value={token} onChange={setToken} autoFocus />
-      {app.tokenPage ? (
-        <p className="meta">
-          <a href={app.tokenPage} target="_blank" rel="noopener noreferrer">
-            Make a token on {app.name}
-          </a>
-          . Chitti checks it before it replaces the old one.
-        </p>
-      ) : null}
-      {note ? (
-        <p className="err" role="alert">
-          {note}
-        </p>
-      ) : null}
-      <div className="rowacts">
-        <Bubble type="submit" className="btn pri" disabled={busy || !token.trim()}>
-          {busy ? "Checking…" : "Save token"}
-        </Bubble>
-        <button type="button" className="btn ghost" onClick={onDone}>
-          Cancel
-        </button>
-      </div>
-    </form>
-  );
-}
-
-function AccountDetail({
-  row,
-  retoken,
-  setRetoken,
-}: {
-  row: AccountRow;
-  retoken: boolean;
-  setRetoken: (on: boolean) => void;
-}) {
+function AccountDetail({ row }: { row: AccountRow }) {
   const { app, account } = row;
   const { state } = useChitti();
   const now = useNow();
@@ -204,7 +106,6 @@ function AccountDetail({
           {note}
         </p>
       ) : null}
-      {retoken ? <NewToken row={row} onDone={() => setRetoken(false)} /> : null}
       <p className="dlabel">Bots that can use it</p>
       <BotPicker app={app} name={account.name} />
       <p className="dlabel">Rules for {app.accounts.length > 1 ? `every ${app.name} account` : app.name}</p>
@@ -212,10 +113,7 @@ function AccountDetail({
         const current = ruleFor(state, app.key, group);
         return (
           <div key={group} className="pol">
-            <span>
-              {GROUP_LABELS[group]}
-              {app.examples[group]?.length ? <code>{app.examples[group]!.join(", ")}</code> : null}
-            </span>
+            <span>{GROUP_LABELS[group]}</span>
             <RuleSeg
               label={`${GROUP_LABELS[group]} on ${app.name}`}
               current={current}
@@ -240,16 +138,9 @@ function AccountDetail({
             </span>
           </>
         ) : (
-          <>
-            {app.signIn === "token" && !retoken ? (
-              <button type="button" className="btn ghost" onClick={() => setRetoken(true)}>
-                Replace token
-              </button>
-            ) : null}
-            <button type="button" className="btn ghost del-ghost" onClick={() => setConfirming(true)}>
-              Remove account
-            </button>
-          </>
+          <button type="button" className="btn ghost del-ghost" onClick={() => setConfirming(true)}>
+            Remove account
+          </button>
         )}
       </div>
     </div>
@@ -271,17 +162,11 @@ function AccountItem({
 }) {
   const { app, account } = row;
   const { state } = useChitti();
-  const [retoken, setRetoken] = useState(false);
   const shown = note?.health === account.health ? note.text : null;
   const users = Object.values(state.bots)
     .map((s) => s.bot)
     .filter((b) => canUse(b.apps, app.key, account.name));
   const reconnect = async () => {
-    if (app.signIn === "token") {
-      setRetoken(true);
-      onToggle(true);
-      return;
-    }
     onNote({ text: "Opening the sign-in page…", health: account.health });
     const result = await signInTab(() => reconnectAccount(app.key, account.name));
     onNote({
@@ -319,7 +204,7 @@ function AccountItem({
           </Bubble>
         )}
       </div>
-      {expanded ? <AccountDetail row={row} retoken={retoken} setRetoken={setRetoken} /> : null}
+      {expanded ? <AccountDetail row={row} /> : null}
     </div>
   );
 }
@@ -340,7 +225,7 @@ export function AccountsSection({ view, onAdd }: { view: ConnectionsView | null;
     <div className="sec">
       <h3>
         Accounts
-        {view?.executorError ? <span className="bad">{view.executorError}</span> : null}
+        {view?.accountsError ? <span className="bad">{view.accountsError}</span> : null}
       </h3>
       <div className="panel">
         {!view ? <div className="pr skeleton" aria-busy="true" /> : null}
@@ -387,7 +272,7 @@ export function AccountsSection({ view, onAdd }: { view: ConnectionsView | null;
           </span>
           <span className="grow">
             <b>Add a connection</b>
-            <span>Cloudflare, Notion, Vercel, any MCP server</span>
+            <span>Gmail, GitHub, Cloudflare and more</span>
           </span>
         </button>
       </div>

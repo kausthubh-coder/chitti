@@ -18,8 +18,17 @@ import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.
 import { attachmentUpload } from "../../android/src/features/chat/upload.logic.ts";
 import { type AppOptions, createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN, UNANSWERED } from "./cards/cards.ts";
-import { type Connection, httpExecutor, type Integration } from "./connections/executor.ts";
+import {
+  type ComposioRequest,
+  composioRequest,
+  composioResponse,
+  providerResult,
+  toolkitLists,
+  toolResult,
+} from "./connections/composio.fixture.ts";
+import { httpComposio } from "./connections/composio.ts";
 import { checkAccounts, recordHealth } from "./connections/health.ts";
+import { labComposio } from "./connections/labComposio.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import type { Harness, HarnessEvent, TurnRequest, TurnResult } from "./harness/harness.ts";
@@ -61,7 +70,7 @@ function bootWith<H extends { codex: Heard; claude: Heard }>(
   compactAfterMs?: number,
   holdReportsMs?: number,
   home = mkdtempSync(join(tmpdir(), "chitti-app-")),
-  options: Pick<AppOptions, "executor" | "signalBatchMs"> = {},
+  options: Pick<AppOptions, "accounts" | "signalBatchMs"> = {},
 ) {
   const reservation = reserveTestPort();
   const port = reservation.port;
@@ -3093,11 +3102,11 @@ test("a manager cannot answer its own or another bot's cards, change devices, ta
     [{ command: { type: "screen.give", heldMs: 0 } }, "Only Kausthubh can take or give back his screen."],
     [
       { connect: { kind: "account", app: "github", name: "main", token: "private-fixture" } },
-      "Enter secrets in Chitti's own sign-in forms.",
+      'Bad arguments: ✖ Unrecognized key: "token"\n  → at connect',
     ],
     [
       { command: { type: "bot.update", botId: "helper", patch: { instructions: "OTP: 123456" } } },
-      "Enter secrets in Chitti's own sign-in forms.",
+      "Enter secrets on the provider's sign-in page.",
     ],
     [
       { command: { type: "fact.add", scope: "helper", text: "My six digit code is 123456" } },
@@ -3213,38 +3222,28 @@ test("a bot stays paused after approval and processes queued chat after another 
 test("a connection waits for approval and sends OAuth only to the user's browser", async () => {
   const started: unknown[][] = [];
   const oauth = "https://authorize.example/oauth?state=private-fixture";
-  const { port, chitti } = bootWith(
-    { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) },
-    undefined,
-    undefined,
-    undefined,
-    {
-      executor: {
-        consoleUrl: null,
-        integrations: async () => [{ slug: "notion", name: "Notion", kind: "mcp", description: "" }],
-        connections: async () => [],
-        tools: async () => [],
-        removeAccount: async () => {},
-        removeServer: async () => {},
-        checkHealth: async () => ({ status: "unknown" }),
-        probeServer: async () => null,
-        replaceToken: async () => ({ error: "Unexpected reconnect" }),
-        probe: async () => null,
-        addServer: async () => {
-          throw new Error("Unexpected server registration");
-        },
-        addToken: async () => {
-          throw new Error("Unexpected token");
-        },
-        addAccount: async (...args) => {
-          started.push(args);
-          return { url: oauth };
-        },
-        completeAccount: async () => ({ integration: "notion", name: "main", identity: "member@example.test" }),
-        call: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
-        resume: async () => ({ status: "completed", text: "", isError: false, executionId: null }),
-      },
+  let connected = false;
+  const { port, chitti } = connectionsApp(
+    (request) => {
+      started.push(request.params.arguments.toolkits as unknown[]);
+      connected = true;
+      return composioResponse(
+        request,
+        providerResult({ results: { notion: { redirect_url: oauth, account_id: "notion_1" } } }),
+      );
     },
+    () =>
+      connected
+        ? [
+            {
+              integration: "notion",
+              id: "notion_1",
+              alias: "main",
+              status: "active",
+              user_info: { email: "member@example.test" },
+            },
+          ]
+        : [],
   );
   const c = await client(port);
   c.send({ type: "bot.create", id: "helper", about: "", apps: [] });
@@ -3281,12 +3280,9 @@ test("a connection waits for approval and sends OAuth only to the user's browser
   const result = await fetch(link, { redirect: "manual" });
   expect(result.status).toBe(303);
   expect(result.headers.get("location")).toBe(oauth);
-  expect(started).toEqual([["notion", "main", `http://127.0.0.1:${port}/api/connections/callback`]]);
+  expect(started).toEqual([[{ name: "notion", action: "add", alias: "main" }]]);
   expect((await fetch(link, { redirect: "manual" })).status).toBe(404);
-  const completed = await fetch(
-    `http://127.0.0.1:${port}/api/connections/callback?state=private-fixture&code=fixture-code`,
-  );
-  expect(await completed.text()).toContain("member@example.test");
+  await c.until((state) => state.accountHealth["notion/main"]?.health === "working");
   expect(chitti.log.state().accountHealth["notion/main"]).toEqual({
     health: "working",
     problem: null,
@@ -3295,20 +3291,22 @@ test("a connection waits for approval and sends OAuth only to the user's browser
   c.close();
 });
 
+type ComposioAccount = { integration: string; id: string; alias?: string; status: string; user_info?: object };
+type ManageAction = { name: string; action: string; alias?: string; account_id?: string };
+
 function connectionsApp(
-  route: (request: Request, url: URL) => Response | Promise<Response>,
-  list: { integrations: Integration[]; connections: Connection[] | (() => Promise<Connection[]>) },
+  route: (request: ComposioRequest) => Response | Promise<Response>,
+  connections: ComposioAccount[] | (() => ComposioAccount[] | Promise<ComposioAccount[]>),
 ) {
   const upstream = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
-      const url = new URL(request.url);
-      if (url.pathname === "/api/integrations") return Response.json(list.integrations);
-      if (url.pathname === "/api/tools") return Response.json([]);
-      if (url.pathname === "/api/connections" && request.method === "GET")
-        return Response.json(typeof list.connections === "function" ? await list.connections() : list.connections);
-      return route(request, url);
+      const rpc = await composioRequest(request);
+      const items = rpc.params.arguments.toolkits as ManageAction[] | undefined;
+      if (rpc.params.name === "COMPOSIO_MANAGE_CONNECTIONS" && items?.every(({ action }) => action === "list"))
+        return toolkitLists(rpc, typeof connections === "function" ? await connections() : connections);
+      return route(rpc);
     },
   });
   afterConcurrentTest(() => upstream.stop(true));
@@ -3317,7 +3315,7 @@ function connectionsApp(
     undefined,
     undefined,
     undefined,
-    { executor: httpExecutor(upstream.url.origin, "executor-fixture-key", null) },
+    { accounts: httpComposio(upstream.url.origin, "accounts-fixture-key") },
   );
   const request = (path: string, method = "GET", payload?: unknown) =>
     fetch(`http://127.0.0.1:${app.port}/api/connections${path}`, {
@@ -3331,7 +3329,7 @@ function connectionsApp(
 for (const { approval, delay } of [
   { approval: "Send", delay: "draft re-read" },
   { approval: "Allow all", delay: "draft re-read" },
-  { approval: "Send", delay: "Executor account lookup" },
+  { approval: "Send", delay: "Composio account lookup" },
 ]) {
   test(`Stop cancels an approved Gmail draft during ${delay} after ${approval}`, async () => {
     const grouped = approval === "Allow all";
@@ -3342,11 +3340,16 @@ for (const { approval, delay } of [
     const { promise: release, resolve: finishWait } = Promise.withResolvers<void>();
     const calls: string[] = [];
     const { port, chitti } = connectionsApp(
-      async (req, url) => {
-        if (url.pathname !== "/api/executions") return new Response(null, { status: 404 });
-        const { code } = (await req.json()) as { code: string };
-        const draft = code.includes('"first"') ? "first" : "last";
-        const method = code.includes('"get"') ? "get" : "send";
+      async (request) => {
+        expect(request.params.name).toBe("COMPOSIO_MULTI_EXECUTE_TOOL");
+        const [tool] = request.params.arguments.tools as {
+          tool_slug: string;
+          arguments: { draft_id: string };
+          account: string;
+        }[];
+        expect(tool?.account).toBe("gmail_school");
+        const draft = tool!.arguments.draft_id;
+        const method = tool!.tool_slug === "GMAIL_GET_DRAFT" ? "get" : "send";
         const call = `${draft}:${method}`;
         const reread = calls.includes(call);
         calls.push(call);
@@ -3354,31 +3357,27 @@ for (const { approval, delay } of [
           startWait();
           await release;
         }
-        const result = method === "get" ? { id: draft, message: { raw } } : { id: "sent" };
-        return Response.json({ status: "completed", text: JSON.stringify(result), structured: { result } });
+        return toolResult(request, method === "get" ? { id: draft, message: { raw } } : { id: "sent" });
       },
-      {
-        integrations: [{ slug: "gmail", name: "Gmail", kind: "openapi", description: "" }],
-        async connections() {
-          if (delay === "Executor account lookup" && calls.filter((call) => call === "last:get").length === 2) {
-            startWait();
-            await release;
-          }
-          return [
-            {
-              owner: "org",
-              name: "school",
-              integration: "gmail",
-              identityLabel: "sender@example.test",
-              lastHealth: null,
-            },
-          ];
-        },
+      async () => {
+        if (delay === "Composio account lookup" && calls.filter((call) => call === "last:get").length === 2) {
+          startWait();
+          await release;
+        }
+        return [
+          {
+            id: "gmail_school",
+            alias: "school",
+            integration: "gmail",
+            user_info: { email: "sender@example.test" },
+            status: "active",
+          },
+        ];
       },
     );
     const botId = "inbox";
     const c = await client(port);
-    const tool = "tools.gmail.org.school.gmail.users.drafts.send";
+    const tool = "gmail/school/GMAIL_SEND_DRAFT";
     const { url, token } = chitti.gateway.endpoint(botId);
     const sendDraft = async (id: string) => {
       const response = await fetch(url, {
@@ -3388,7 +3387,7 @@ for (const { approval, delay } of [
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
-          params: { name: "use_account", arguments: { tool, why: `Send ${id}`, arguments: { body: { id } } } },
+          params: { name: "use_account", arguments: { tool, why: `Send ${id}`, arguments: { draft_id: id } } },
         }),
       });
       return (await response.json()).result;
@@ -3444,504 +3443,245 @@ for (const { approval, delay } of [
 }
 
 for (const surface of ["connections API", "manager tool"]) {
-  test(`the ${surface} exposes only the hostname of a custom MCP server`, async () => {
-    const { port, request, chitti } = connectionsApp(() => new Response(null, { status: 404 }), {
-      integrations: [
-        {
-          slug: "weather",
-          name: "Weather",
-          kind: "mcp",
-          description: "",
-          displayUrl: "https://mcp.weather.test/path-fixture/mcp?key=query-fixture",
-        },
-      ],
-      connections: [],
-    });
+  test(`the ${surface} lists supported apps and omits custom servers`, async () => {
+    const { port, request, chitti } = connectionsApp(
+      () => new Response(null, { status: 404 }),
+      [{ id: "weather_home", integration: "weather", alias: "home", status: "active" }],
+    );
     await dispatchOverHttp(port, { type: "bot.create", id: "forecast", about: "", apps: [] });
     const text =
       surface === "connections API"
         ? await (await request("")).text()
         : (await managerRpc(chitti, "forecast", { read: "connections" })).text;
-    expect(JSON.parse(text).apps.find((app: { key: string }) => app.key === "weather").url).toBe("mcp.weather.test");
+    const keys = JSON.parse(text).apps.map((app: { key: string }) => app.key);
+    expect(keys).toContain("gmail");
+    expect(keys).not.toContain("weather");
+    expect(keys).not.toContain("clerk");
   });
 }
 
-test("a pasted MCP address with userinfo is refused before it reaches Executor", async () => {
+test("removed custom connection routes do not send addresses or tokens to Composio", async () => {
   const routes: string[] = [];
-  const { request } = connectionsApp(
-    (_, url) => {
-      routes.push(url.pathname);
-      return new Response(null, { status: 404 });
-    },
-    { integrations: [], connections: [] },
-  );
-  const url = "https://fixture-user:fixture-password@mcp.weather.test/mcp";
-  expect(await (await request("/probe", "POST", { url })).json()).toHaveProperty("error");
-  expect(
-    await (await request("/servers", "POST", { url, auth: "token", token: "fixture-token" })).json(),
-  ).toHaveProperty("error");
+  const { request } = connectionsApp((rpc) => {
+    routes.push(rpc.params.name);
+    return new Response(null, { status: 404 });
+  }, []);
+  for (const path of ["/probe", "/servers"])
+    expect(
+      (await request(path, "POST", { url: "https://user@mcp.weather.test/mcp?private=fixture", token: "fixture" }))
+        .status,
+    ).toBe(404);
   expect(routes).toEqual([]);
 });
 
-test("removing an app's last account revokes its account and app grants and the unused custom MCP server", async () => {
-  const endpoint = "https://mcp.weather.test/v2/mcp?edition=hourly";
-  const integrations = [{ slug: "weather", name: "Weather", kind: "mcp", description: "", displayUrl: endpoint }];
-  const connections = [{ owner: "org", integration: "weather", name: "home", identityLabel: null, lastHealth: null }];
-  const removed: string[] = [];
-  const healthRequests: string[] = [];
-  const { port, request, chitti } = connectionsApp(
-    (req, url) => {
-      if (req.method === "DELETE") {
-        removed.push(url.pathname);
-        if (url.pathname === "/api/connections/org/weather/home") connections.splice(0);
-        if (url.pathname === "/api/mcp/servers/weather") integrations.splice(0);
-        return Response.json({ removed: true });
-      }
-      healthRequests.push(`${req.method} ${url.pathname}${url.search}`);
-      return Response.json({ status: "expired", checkedAt: Date.parse("2026-12-06T17:00:00Z") });
-    },
-    { integrations, connections },
-  );
+test("removing an app's last account clears its health and both kinds of bot grants", async () => {
+  const listed = [{ id: "cloudflare_home", integration: "cloudflare", alias: "home", status: "expired" }];
+  const removed: unknown[] = [];
+  const { port, request, chitti } = connectionsApp((rpc) => {
+    removed.push(rpc.params.arguments.toolkits);
+    listed.splice(0);
+    return composioResponse(rpc, providerResult({ results: { cloudflare: { success: true } } }));
+  }, listed);
   expect(
-    await dispatchOverHttp(port, {
-      type: "bot.create",
-      id: "forecast",
-      about: "",
-      apps: ["weather/home", "weather", "gmail"],
-    }),
+    await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: ["cf/home", "cf", "gmail"] }),
   ).toMatchObject({ ok: true });
-  const before = (await (await request("")).json()).apps.find((app: { key: string }) => app.key === "weather");
-  expect(before).toEqual({
-    key: "weather",
-    name: "Weather",
-    url: "mcp.weather.test",
-    integration: "weather",
-    accounts: [
-      {
-        name: "home",
-        identity: null,
-        health: "signin",
-        problem: "Weather stopped accepting the sign-in on Dec 6",
-        checkedAt: Date.parse("2026-12-06T17:00:00Z"),
-        signIn: "oauth",
-      },
-    ],
-    tools: 0,
-    examples: {},
-    featured: true,
-    signIn: "oauth",
-    tokenPage: null,
-    tokenHint: null,
-  });
-  const checked = await request("/accounts/weather/home/check", "POST");
+  const checked = await request("/accounts/cf/home/check", "POST");
   expect(checked.status).toBe(200);
-  expect(await checked.json()).toEqual(before.accounts[0]);
-  expect(healthRequests).toEqual([
-    "POST /api/connections/org/weather/home/health?ifStaleMs=21600000",
-    "POST /api/connections/org/weather/home/health?ifStaleMs=0",
-  ]);
-  expect(chitti.log.state().accountHealth["weather/home"]).toEqual({
+  expect(await checked.json()).toEqual({
+    name: "home",
+    identity: null,
     health: "signin",
-    problem: "Weather stopped accepting the sign-in on Dec 6",
-    at: Date.parse("2026-12-06T17:00:00Z"),
+    checkedAt: expect.any(Number),
+    problem: expect.stringContaining("Cloudflare stopped accepting the sign-in"),
   });
-  const response = await request("/accounts/weather/home", "DELETE");
+  const response = await request("/accounts/cf/home", "DELETE");
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ ok: true });
-  expect(removed).toEqual(["/api/connections/org/weather/home", "/api/mcp/servers/weather"]);
-  const state = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json();
-  expect(state.bots.forecast.bot.apps).toEqual(["gmail"]);
-  expect(state.accountHealth).toEqual({});
-  expect(
-    chitti.log
-      .since(0)
-      .filter((event) => event.type === "bot.updated" || event.type === "account.removed")
-      .map(({ seq: _, at: __, ...event }) => event),
-  ).toEqual([
-    { type: "bot.updated", botId: "forecast", patch: { apps: ["gmail"] } },
-    { type: "account.removed", app: "weather", account: "home" },
-  ]);
-  expect((await (await request("")).json()).apps.some((app: { key: string }) => app.key === "weather")).toBe(false);
-});
-
-test("custom MCP servers keep separate accounts when both slug choices are already in use", async () => {
-  const endpoints = [
-    "https://mcp.weather.test/mcp",
-    "https://mcp.mcp-3up0fitxfzk7d.test/mcp",
-    "https://mcp.weather.dev/mcp",
-  ];
-  const integrations: Integration[] = [];
-  const connections: Connection[] = [];
-  const { request } = connectionsApp(
-    async (req, url) => {
-      if (url.pathname === "/api/mcp/servers") {
-        const { slug, name, endpoint } = await req.json();
-        const integration = {
-          slug,
-          name,
-          kind: "mcp",
-          description: "",
-          displayUrl: endpoint,
-          authMethods: [{ kind: "apikey", template: "header" }],
-        };
-        const index = integrations.findIndex((item) => item.slug === slug);
-        if (index < 0) integrations.push(integration);
-        else integrations[index] = integration;
-        return Response.json({ slug });
-      }
-      if (url.pathname === "/api/connections") {
-        const { integration, name, value } = await req.json();
-        const account = { owner: "org", integration, name, identityLabel: `Account ${value.at(-1)}`, lastHealth: null };
-        const index = connections.findIndex((item) => item.integration === integration && item.name === name);
-        if (index < 0) connections.push(account);
-        else connections[index] = account;
-        return Response.json(account);
-      }
-      return Response.json({ status: "healthy" });
-    },
-    { integrations, connections },
-  );
-  for (const [i, url] of endpoints.entries()) {
-    const res = await request("/servers", "POST", { url, auth: "token", token: `fixture-${i}` });
-    expect(await res.json()).toEqual({ connected: true });
-  }
-  const view = await (await request("")).json();
-  expect(
-    view.apps
-      .filter((app: { url: string | null }) => app.url !== null)
-      .map((app: { url: string; accounts: { name: string; identity: string }[] }) => [
-        app.url,
-        app.accounts.map(({ name, identity }) => [name, identity]),
-      ]),
-  ).toEqual(endpoints.map((endpoint, i) => [new URL(endpoint).hostname, [["main", `Account ${i}`]]]));
-});
-
-test("finishing browser reconnect after Remove leaves the account disconnected", async () => {
-  const authorizationUrl = "https://signin.example.test/authorize";
-  const integrations: Integration[] = [
-    {
-      slug: "vercel",
-      name: "Vercel",
-      kind: "mcp",
-      description: "",
-      authMethods: [{ kind: "oauth", template: "oauth", oauth: { authorizationUrl } }],
-    },
-  ];
-  const account = { owner: "org", integration: "vercel", name: "work", identityLabel: null, lastHealth: null };
-  const connections = [account];
-  const { request } = connectionsApp(
-    (req, url) => {
-      if (url.pathname === "/api/oauth/clients")
-        return Response.json([{ owner: "org", slug: "vercel", grant: "authorization_code", authorizationUrl }]);
-      if (url.pathname === "/api/oauth/start")
-        return Response.json({ authorizationUrl: `${authorizationUrl}?state=reconnect-fixture` });
-      if (url.pathname === "/api/oauth/complete") {
-        connections.push(account);
-        return Response.json(account);
-      }
-      if (req.method === "DELETE" && url.pathname === "/api/connections/org/vercel/work") {
-        connections.splice(0);
-        return Response.json({ removed: true });
-      }
-      return Response.json({ status: "healthy" });
-    },
-    { integrations, connections },
-  );
-  const started = await request("/accounts", "POST", { app: "vercel", name: "work", reconnect: true });
-  const state = new URL((await started.json()).url).searchParams.get("state");
-  expect(state).toBe("reconnect-fixture");
-  expect(await (await request("/accounts/vercel/work", "DELETE")).json()).toEqual({ ok: true });
-  const finish = await request(`/callback?state=${state}&code=fixture-code`);
-  const view = await (await request("")).json();
-  expect(view.apps.find((app: { key: string }) => app.key === "vercel").accounts).toEqual([]);
-  expect(await finish.text()).toContain("That account is gone.");
-});
-
-test("removing GitHub clears its webhook token and leaves the catalog integration available", async () => {
-  const integrations = [{ slug: "github", name: "GitHub", kind: "mcp", description: "" }];
-  const connections = [{ owner: "org", integration: "github", name: "work", identityLabel: null, lastHealth: null }];
-  const removed: string[] = [];
-  const { request, chitti } = connectionsApp(
-    (req, url) => {
-      if (req.method === "DELETE") {
-        removed.push(url.pathname);
-        connections.splice(0);
-        return Response.json({ removed: true });
-      }
-      return new Response(null, { status: 404 });
-    },
-    { integrations, connections },
-  );
-  const fixture = "github-webhook-credential-fixture";
-  await chitti.githubTokens.save("work", fixture);
-  await chitti.githubTokens.save("personal", fixture);
-  expect(await (await request("/accounts/github/work", "DELETE")).json()).toEqual({ ok: true });
-  expect(removed).toEqual(["/api/connections/org/github/work"]);
-  expect(await chitti.githubTokens.read("work")).toBeNull();
-  expect(await chitti.githubTokens.read("personal")).toBe(fixture);
-  expect((await (await request("")).json()).apps.find((app: { key: string }) => app.key === "github")).toMatchObject({
-    integration: "github",
-    accounts: [],
-  });
-});
-
-test("Cloudflare reconnect keeps the account name and saves the replacement before removing the old token", async () => {
-  const integrations = [
-    {
-      slug: "cloudflare",
-      name: "Cloudflare",
-      kind: "mcp",
-      description: "",
-      displayUrl: "https://mcp.cloudflare.com/mcp",
-      authMethods: [{ kind: "apikey", template: "header" }],
-    },
-  ];
-  const connections = [
-    { owner: "org", integration: "cloudflare", name: "main", identityLabel: null, lastHealth: null },
-  ];
-  const account = connections[0]!;
-  const original = "existing-credential-fixture";
-  const replacement = "replacement-credential-fixture";
-  const rejected = "rejected-credential-fixture";
-  let saved: string | null = original;
-  const { request, chitti } = connectionsApp(
-    async (req, url) => {
-      if (url.pathname === "/api/connections/validate") {
-        const input = await req.json();
-        expect(input).toEqual({ owner: "org", integration: "cloudflare", template: "header", value: input.value });
-        return Response.json({
-          status: input.value === replacement ? "healthy" : "expired",
-          checkedAt: Date.now(),
-          detail: input.value,
-        });
-      }
-      if (req.method === "DELETE" && url.pathname === "/api/connections/org/cloudflare/main") {
-        expect(saved).toBe(replacement);
-        connections.splice(0, 1);
-        return Response.json({ removed: true });
-      }
-      if (req.method === "POST" && url.pathname === "/api/connections") {
-        const input = await req.json();
-        expect(saved).toBe(original);
-        expect(input).toMatchObject({
-          owner: "org",
-          integration: "cloudflare",
-          template: "header",
-          value: replacement,
-        });
-        if (connections.some(({ name }) => name === input.name)) return new Response(null, { status: 409 });
-        saved = input.value;
-        const staged = { ...account, name: input.name, description: input.description };
-        connections.push(staged);
-        return Response.json(staged);
-      }
-      return new Response(null, { status: 404 });
-    },
-    { integrations, connections },
-  );
-  const reconnect = (token: string) =>
-    request("/accounts", "POST", { app: "cf", name: "main", token, reconnect: true });
-  const refusal = await (await reconnect(rejected)).text();
-  expect(JSON.parse(refusal)).toEqual({ error: "That token didn't work. Check it and paste it again." });
-  expect(refusal).not.toContain(rejected);
-  expect(saved).toBe(original);
+  expect(removed).toEqual([[{ name: "cloudflare", action: "remove", account_id: "cloudflare_home" }]]);
+  expect(chitti.log.state().bots.infra?.bot.apps).toEqual(["gmail"]);
   expect(chitti.log.state().accountHealth).toEqual({});
-  expect(await (await reconnect(replacement)).text()).toBe('{"connected":true}');
-  expect(saved).toBe(replacement);
-  expect(connections).toHaveLength(1);
-  expect((await (await request("")).json()).apps.find((app: { key: string }) => app.key === "cf").accounts).toEqual([
-    { name: "main", identity: null, signIn: "token", health: "working", problem: null, checkedAt: expect.any(Number) },
+  expect(chitti.log.since(0).find((event) => event.type === "account.removed")).toMatchObject({
+    app: "cf",
+    account: "home",
+  });
+  expect((await (await request("")).json()).apps.find((app: { key: string }) => app.key === "cf").accounts).toEqual([]);
+});
+
+test("two connected toolkits can use the same alias independently", async () => {
+  const { request } = connectionsApp(
+    () => new Response(null, { status: 404 }),
+    [
+      {
+        id: "gmail_home",
+        integration: "gmail",
+        alias: "home",
+        status: "active",
+        user_info: { email: "home@example.test" },
+      },
+      { id: "github_home", integration: "github", alias: "home", status: "active", user_info: { login: "home-dev" } },
+    ],
+  );
+  const view = await (await request("")).json();
+  expect(view.apps.find((app: { key: string }) => app.key === "gmail").accounts).toMatchObject([
+    { name: "home", identity: "home@example.test" },
   ]);
-  expect(chitti.log.state().accountHealth["cf/main"]).toEqual({
-    health: "working",
-    problem: null,
-    at: expect.any(Number),
-  });
-  const events = JSON.stringify(chitti.log.since(0));
-  expect(events).not.toContain(rejected);
-  expect(events).not.toContain(replacement);
+  expect(view.apps.find((app: { key: string }) => app.key === "github").accounts).toMatchObject([
+    { name: "home", identity: "home-dev" },
+  ]);
 });
 
-test("pasted server addresses retain their path and query, with tokens confined to the credential request", async () => {
-  const endpoint = "https://mcp.forecast.test/workspace/weather?edition=hourly&limit=5";
-  const secret = "private-forecast-token-fixture";
-  const rejected = "provider-echoes-this-token-fixture";
-  const integrations: Integration[] = [];
-  const connections: Connection[] = [];
-  const { request, chitti } = connectionsApp(
-    async (req, url) => {
-      if (url.pathname === "/api/mcp/probe") {
-        expect(await req.json()).toEqual({ endpoint });
-        return Response.json({
-          requiresOAuth: false,
-          supportsDynamicRegistration: false,
-          serverName: "Forecast API",
-          name: "Forecast",
-        });
-      }
-      if (url.pathname === "/api/mcp/servers") {
-        expect(await req.json()).toEqual({
-          endpoint,
-          slug: "forecast",
-          name: "Forecast",
-          transport: "remote",
-          auth: { kind: "header", headerName: "Authorization", prefix: "Bearer " },
-        });
-        integrations.push({
-          slug: "forecast",
-          name: "Forecast",
-          kind: "mcp",
-          description: "",
-          displayUrl: endpoint,
-          authMethods: [{ kind: "apikey", template: "header" }],
-        });
-        return Response.json({ slug: "forecast" });
-      }
-      if (url.pathname === "/api/connections" && req.method === "POST") {
-        const input = await req.json();
-        if (input.value === rejected) return Response.json({ message: rejected }, { status: 400 });
-        expect(input).toEqual({
-          owner: "org",
-          integration: "forecast",
-          name: "personal",
-          template: "header",
-          value: secret,
-        });
-        const account = {
-          owner: "org",
-          integration: "forecast",
-          name: "personal",
-          identityLabel: "Forecast user",
-          lastHealth: null,
-        };
-        connections.push(account);
-        return Response.json(account);
-      }
-      return Response.json({ status: "unknown", checkedAt: Date.now(), detail: secret });
-    },
-    { integrations, connections },
+test("Remove also cancels a pending reconnect", async () => {
+  const listed = [{ id: "vercel_old", integration: "vercel", alias: "work", status: "expired" }];
+  const removed: string[] = [];
+  const { request } = connectionsApp((rpc) => {
+    const action = (rpc.params.arguments.toolkits as ManageAction[])[0]!;
+    if (action.action === "add") {
+      listed.push({ id: "vercel_new", integration: "vercel", alias: "work", status: "initiated" });
+      return composioResponse(
+        rpc,
+        providerResult({
+          results: { vercel: { redirect_url: "https://connect.example.test/link", account_id: "vercel_new" } },
+        }),
+      );
+    }
+    removed.push(action.account_id!);
+    listed.splice(
+      listed.findIndex(({ id }) => id === action.account_id),
+      1,
+    );
+    return composioResponse(rpc, providerResult({ results: { vercel: { status: "removed" } } }));
+  }, listed);
+  const started = await request("/accounts", "POST", { app: "vercel", name: "work", reconnect: true });
+  expect(await started.json()).toEqual({ url: "https://connect.example.test/link" });
+  expect(await (await request("/accounts/vercel/work", "DELETE")).json()).toEqual({ ok: true });
+  expect(removed.sort()).toEqual(["vercel_new", "vercel_old"]);
+  expect((await (await request("")).json()).apps.find((app: { key: string }) => app.key === "vercel").accounts).toEqual(
+    [],
   );
-  expect(await (await request("/probe", "POST", { url: "https://mcp.cloudflare.com/mcp" })).json()).toEqual({
-    key: "cf",
-    name: "Cloudflare",
-    signIn: "token",
-    known: true,
-  });
-  expect(await (await request("/probe", "POST", { url: endpoint })).json()).toEqual({
-    key: "forecast",
-    name: "Forecast API",
-    signIn: "token",
-    known: false,
-  });
-  const add = (token: string, name: string) =>
-    request("/servers", "POST", { url: endpoint, auth: "token", token, name });
-  expect(await (await add(secret, "personal")).text()).toBe('{"connected":true}');
-  expect(await (await add(rejected, "work")).json()).toEqual({
-    error: "Chitti couldn't connect with that token. Check it and try again.",
-  });
-  const view = await (await request("")).text();
-  expect(view).not.toContain(secret);
-  expect(view).not.toContain(rejected);
-  expect(JSON.parse(view).apps.find((app: { key: string }) => app.key === "forecast")).toMatchObject({
-    url: "mcp.forecast.test",
-    signIn: "token",
-    accounts: [{ name: "personal", health: "working", problem: null, signIn: "token" }],
-  });
-  const events = JSON.stringify(chitti.log.since(0));
-  expect(events).not.toContain(secret);
-  expect(events).not.toContain(rejected);
 });
 
-test("an expired sign-in the watcher finds gets one reconnect card, and signing in closes it", async () => {
-  const googleAuth = "https://accounts.google.com/o/oauth2/v2/auth";
-  let verdict = "expired";
-  const started: string[] = [];
-  const { port, chitti, request } = connectionsApp(
-    async (req, url) => {
-      if (url.pathname === "/api/connections/org/gmail/school" && req.method === "DELETE")
-        return Response.json({ ok: true });
-      if (url.pathname === "/api/connections/org/gmail/school/health")
-        return Response.json({ status: verdict, checkedAt: Date.now() });
-      if (url.pathname === "/api/oauth/clients")
-        return Response.json([
-          { owner: "org", slug: "gmail-api", grant: "authorization_code", authorizationUrl: googleAuth },
-        ]);
-      if (url.pathname === "/api/oauth/start") {
-        started.push((await req.json()).name);
-        return Response.json({ status: "pending", authorizationUrl: `${googleAuth}?state=fixture-state` });
-      }
-      if (url.pathname === "/api/oauth/complete") {
-        verdict = "healthy";
-        return Response.json({ integration: "gmail", name: "school", identityLabel: "kvnandim@ncsu.edu" });
-      }
-      return new Response(null, { status: 404 });
-    },
-    {
-      integrations: [
-        {
-          slug: "gmail",
-          name: "Gmail",
-          description: "",
-          kind: "openapi",
-          authMethods: [{ kind: "oauth", template: "oauth", oauth: { authorizationUrl: googleAuth } }],
-        },
-      ],
-      connections: [
-        { owner: "org", name: "school", integration: "gmail", identityLabel: "kvnandim@ncsu.edu", lastHealth: null },
-      ],
-    },
-  );
-  for (const [id, apps] of [
+test("removing GitHub leaves other accounts and the catalog entry available", async () => {
+  const listed = [
+    { id: "github_work", integration: "github", alias: "work", status: "active" },
+    { id: "github_personal", integration: "github", alias: "personal", status: "active" },
+  ];
+  const { request } = connectionsApp((rpc) => {
+    expect(rpc.params.arguments.toolkits).toEqual([{ name: "github", action: "remove", account_id: "github_work" }]);
+    listed.shift();
+    return composioResponse(rpc, providerResult({ results: { github: { status: "removed" } } }));
+  }, listed);
+  expect(await (await request("/accounts/github/work", "DELETE")).json()).toEqual({ ok: true });
+  expect(
+    (await (await request("")).json()).apps.find((app: { key: string }) => app.key === "github").accounts,
+  ).toMatchObject([{ name: "personal" }]);
+});
+
+test("Cloudflare reconnect keeps the alias and removes the old account only after sign-in", async () => {
+  const listed = [{ id: "cloudflare_old", integration: "cloudflare", alias: "main", status: "failed" }];
+  const changes: ManageAction[] = [];
+  const { request, port } = connectionsApp((rpc) => {
+    const action = (rpc.params.arguments.toolkits as ManageAction[])[0]!;
+    changes.push(action);
+    if (action.action === "add") {
+      listed.push({ id: "cloudflare_new", integration: "cloudflare", alias: "main", status: "initiated" });
+      return composioResponse(
+        rpc,
+        providerResult({
+          results: { cloudflare: { account_id: "cloudflare_new", redirect_url: "https://connect.example.test/key" } },
+        }),
+      );
+    }
+    expect(listed[1]?.status).toBe("active");
+    listed.shift();
+    return composioResponse(rpc, providerResult({ results: { cloudflare: { status: "removed" } } }));
+  }, listed);
+  expect(await (await request("/accounts", "POST", { app: "cf", name: "main", reconnect: true })).json()).toEqual({
+    url: "https://connect.example.test/key",
+  });
+  expect(changes).toEqual([{ name: "cloudflare", action: "add", alias: "main" }]);
+  expect(
+    (await (await request("")).json()).apps.find((app: { key: string }) => app.key === "cf").accounts,
+  ).toMatchObject([{ name: "main", health: "failing" }]);
+  listed[1]!.status = "active";
+  const c = await client(port);
+  try {
+    await c.until((state) => state.accountHealth["cf/main"]?.health === "working");
+    expect(changes).toEqual([
+      { name: "cloudflare", action: "add", alias: "main" },
+      { name: "cloudflare", action: "remove", account_id: "cloudflare_old" },
+    ]);
+    expect(listed.map(({ id }) => id)).toEqual(["cloudflare_new"]);
+  } finally {
+    c.close();
+  }
+});
+
+test("an expired sign-in gets one reconnect card and an active replacement closes it", async () => {
+  const listed = [{ id: "gmail_old", integration: "gmail", alias: "school", status: "expired" }];
+  const { port, chitti, request } = connectionsApp((rpc) => {
+    const action = (rpc.params.arguments.toolkits as ManageAction[])[0]!;
+    if (action.action === "add") {
+      listed.push({ id: "gmail_new", integration: "gmail", alias: "school", status: "active" });
+      return composioResponse(
+        rpc,
+        providerResult({
+          results: { gmail: { account_id: "gmail_new", redirect_url: "https://connect.example.test/link" } },
+        }),
+      );
+    }
+    listed.splice(
+      listed.findIndex(({ id }) => id === action.account_id),
+      1,
+    );
+    return composioResponse(rpc, providerResult({ results: { gmail: { status: "removed" } } }));
+  }, listed);
+  for (const [id, grants] of [
     ["school", ["gmail/school"]],
     ["jarvis", ["gmail"]],
     ["infra", []],
   ] as const)
     chitti.log.append({
       type: "bot.created",
-      bot: { id, color: "orange", blob: 0, about: "", task: "", apps: [...apps], skills: [], createdAt: 0 },
+      bot: { id, color: "orange", blob: 0, about: "", task: "", apps: [...grants], skills: [], createdAt: 0 },
     });
-  const executor = chitti.connectionServices.executor!;
+  const accounts = chitti.connectionServices.accounts!;
   const cards = () =>
     Object.values(chitti.log.state().cards).map(({ botId, status, card }) => ({
       botId,
       status,
       title: card.type === "dynamic" ? card.title : card.type,
     }));
-  const healthCommits: string[][] = [];
-  const unsubscribe = chitti.log.subscribe((event) => {
-    if (event.type === "account.health") healthCommits.push(cards().map(({ status }) => status));
-  });
-  await checkAccounts(chitti.log, executor, () => crypto.randomUUID(), 0);
-  await checkAccounts(chitti.log, executor, () => crypto.randomUUID(), 0);
+  const check = () => checkAccounts(chitti.log, accounts, () => crypto.randomUUID());
+  await check();
+  await check();
   expect(chitti.log.state().accountHealth["gmail/school"]?.health).toBe("signin");
-  expect(cards()).toEqual([{ botId: "jarvis", status: "open", title: "Sign in to Gmail (school) again" }]);
+  const posted = { botId: "jarvis", title: "Sign in to Gmail (school) again" };
+  expect(cards()).toEqual([{ ...posted, status: "open" }]);
   const card = Object.values(chitti.log.state().cards)[0]!.card;
-  expect(card.type === "dynamic" && card.blocks[0]).toEqual({
+  expect(card.type === "dynamic" && card.blocks[0]).toMatchObject({
     type: "text",
-    text: expect.stringMatching(
-      /^Gmail stopped accepting the sign-in on \w+ \d+\. jarvis and school can't use it until you sign in again\.$/,
-    ),
+    text: expect.stringContaining("jarvis and school can't use it until you sign in again."),
   });
   const reconnect = await fetch(`http://127.0.0.1:${port}/api/connections/reconnect/gmail/school`, {
     redirect: "manual",
   });
   expect(reconnect.status).toBe(303);
-  expect(reconnect.headers.get("location")).toBe(`${googleAuth}?state=fixture-state`);
-  expect(started).toEqual(["school"]);
-  const done = await fetch(`http://127.0.0.1:${port}/api/connections/callback?state=fixture-state&code=fixture-code`);
-  expect(await done.text()).toContain("jarvis and school can use it again.");
-  expect(chitti.log.state().accountHealth["gmail/school"]?.health).toBe("working");
-  expect(cards()).toEqual([{ botId: "jarvis", status: "withdrawn", title: "Sign in to Gmail (school) again" }]);
-  await checkAccounts(chitti.log, executor, () => crypto.randomUUID(), 0);
-  expect(cards()).toHaveLength(1);
-  unsubscribe();
-  expect(healthCommits).toEqual([["open"], ["withdrawn"]]);
-
-  verdict = "expired";
-  await checkAccounts(chitti.log, executor, () => crypto.randomUUID(), 0);
-  expect(cards().map(({ status }) => status)).toEqual(["withdrawn", "open"]);
-  expect((await request("/accounts/gmail/school", "DELETE")).status).toBe(200);
-  expect(cards().map(({ status }) => status)).toEqual(["withdrawn", "withdrawn"]);
+  expect(reconnect.headers.get("location")).toBe("https://connect.example.test/link");
+  const c = await client(port);
+  try {
+    await c.until((state) => state.accountHealth["gmail/school"]?.health === "working");
+    expect(cards()).toEqual([{ ...posted, status: "withdrawn" }]);
+    await check();
+    expect(cards()).toHaveLength(1);
+    await Bun.sleep(2);
+    listed[0]!.status = "expired";
+    await check();
+    expect(cards().map(({ status }) => status)).toEqual(["withdrawn", "open"]);
+    expect((await request("/accounts/gmail/school", "DELETE")).status).toBe(200);
+    expect(cards().map(({ status }) => status)).toEqual(["withdrawn", "withdrawn"]);
+  } finally {
+    c.close();
+  }
 });
 
 test("a dismissed reconnect card stays dismissed after a failed health check and restart", async () => {
@@ -4144,8 +3884,8 @@ test("a signed webhook send posts an approval with its signal origin", async () 
 
 test("a routine reads its Gmail account without an approval", async () => {
   const calls: string[] = [];
-  const executor = httpExecutor("http://127.0.0.1:1", "fixture", null);
-  executor.call = async (path) => {
+  const accounts = labComposio();
+  accounts.call = async (path) => {
     calls.push(path);
     return { status: "completed", text: "Inbox read", isError: false, executionId: null };
   };
@@ -4154,7 +3894,7 @@ test("a routine reads its Gmail account without an approval", async () => {
     undefined,
     undefined,
     undefined,
-    { executor },
+    { accounts },
   );
   expect(
     await dispatchOverHttp(port, { type: "bot.create", id: "inbox", about: "", apps: ["gmail/school"] }),
@@ -4164,8 +3904,7 @@ test("a routine reads its Gmail account without an approval", async () => {
       type: "routine.add",
       botId: "inbox",
       title: "Morning cleanup",
-      prompt:
-        'Read the inbox.\nuse_account: {"tool":"tools.gmail.org.school.gmail.users.messages.list","why":"Read the inbox"}',
+      prompt: 'Read the inbox.\nuse_account: {"tool":"gmail/school/GMAIL_FETCH_EMAILS","why":"Read the inbox"}',
       schedule: { kind: "weekly", time: "07:00", days: [1] },
     }),
   ).toMatchObject({ ok: true });
@@ -4173,7 +3912,7 @@ test("a routine reads its Gmail account without an approval", async () => {
   const routineId = Object.keys(chitti.log.state().routines)[0]!;
   expect(await dispatchOverHttp(port, { type: "routine.run", routineId })).toMatchObject({ ok: true });
   await c.until((s) => !s.bots.inbox?.turn && s.bots.inbox?.items.some((item) => item.kind === "bot") === true);
-  expect(calls).toEqual(["gmail.org.school.gmail.users.messages.list"]);
+  expect(calls).toEqual(["gmail/school/GMAIL_FETCH_EMAILS"]);
   expect(Object.values(c.state().cards)).toEqual([]);
   expect(c.state().activity).toMatchObject([
     { origin: { type: "routine", routineId, title: "Morning cleanup" }, outcome: "allowed" },

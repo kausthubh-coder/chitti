@@ -3,7 +3,6 @@ import { botName, nameOf } from "@chitti/core/bots.logic";
 import { PLUGINS } from "@chitti/core/plugins.logic";
 import {
   AddAccountRequest,
-  AddServerRequest,
   type ApprovalCard,
   type AppState,
   type BotState,
@@ -16,7 +15,7 @@ import { z } from "zod";
 import type { Cards } from "../cards/cards.ts";
 import { UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, runApproved } from "../cards/execution.ts";
-import { CATALOG, serverKey } from "../connections/catalog.logic.ts";
+import { CATALOG } from "../connections/catalog.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { scopesFor } from "../memory/memory.logic.ts";
 import type { webhookRoutines } from "../routines/webhookRoutines.ts";
@@ -24,8 +23,7 @@ import { defineTool } from "../tools/gateway.ts";
 import { commandPolicy } from "./managerPolicy.logic.ts";
 
 export const ConnectionRequest = z.discriminatedUnion("kind", [
-  AddAccountRequest.extend({ kind: z.literal("account") }),
-  AddServerRequest.omit({ auth: true }).extend({ kind: z.literal("server") }),
+  AddAccountRequest.safeExtend({ kind: z.literal("account") }),
   z.object({ kind: z.literal("kriyan") }),
 ]);
 export type ConnectionRequest = z.infer<typeof ConnectionRequest>;
@@ -221,7 +219,7 @@ export function managerTools(deps: {
       managerOnly: true,
       available: (botId) => Boolean(log.state().bots[botId]),
       description:
-        "Read Chitti settings or change them with the same commands as the app. Give exactly one of read, command or connect. Read first to get bot, routine and fact IDs and to keep existing app and skill keys when editing. Your own routines and unpinned private memory can change immediately. Webhook setup uses routine.add with schedule.kind webhook and webhook.provider generic or github. For GitHub, give the owner/repo and events (pull_request or push). Webhook setup needs approval in chat. To pause or resume another bot, set bot.update patch.paused. Other settings changes open a card and wait for Kausthubh's answer. Never include passwords, codes, tokens or webhook secrets. Connect starts an OAuth connection that Kausthubh finishes in his browser. For coding threads, use the T3 tools.",
+        "Read Chitti settings or change them with the same commands as the app. Give exactly one of read, command or connect. Read first to get bot, routine and fact IDs and to keep existing app and skill keys when editing. Your own routines and unpinned private memory can change immediately. Webhook setup uses routine.add with schedule.kind webhook and webhook.provider generic or github. For GitHub, give the owner/repo and events (pull_request or push). Webhook setup needs approval in chat. To pause or resume another bot, set bot.update patch.paused. Other settings changes open a card and wait for Kausthubh's answer. Never include passwords, codes, tokens or webhook secrets. Connect starts a sign-in that Kausthubh finishes in his browser. For coding threads, use the T3 tools.",
       input: z
         .object({ read: Read.optional(), command: Command.optional(), connect: ConnectionRequest.optional() })
         .strict()
@@ -256,21 +254,9 @@ export function managerTools(deps: {
 
         const policy = command ? commandPolicy(command, state, botId) : "approval";
         if (typeof policy === "object") return policy.refuse;
-        if (connection?.kind === "server") {
-          const url = new URL(connection.url);
-          if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
-            return "Use an HTTPS server address without credentials, parameters or a fragment.";
-        }
-        if (secretValue(input) || (connection?.kind !== "kriyan" && connection?.token !== undefined))
-          return "Enter secrets in Chitti's own sign-in forms.";
-        const app =
-          connection?.kind === "account"
-            ? connection.app
-            : connection?.kind === "server"
-              ? serverKey(connection.url)
-              : null;
-        if (CATALOG.some((entry) => entry.key === app && entry.connect.kind === "token"))
-          return "Kausthubh can connect that app by pasting a token on Chitti's Connections screen.";
+        if (secretValue(input)) return "Enter secrets on the provider's sign-in page.";
+        if (connection?.kind === "account" && !CATALOG.some((entry) => entry.key === connection.app))
+          return "Choose an app from the Connections screen.";
         const approvalSignal = policy === "approval" ? cards.approvalSignal(botId, signal) : signal;
         const webhook =
           command?.type === "routine.add" && command.schedule.kind === "webhook"
@@ -332,9 +318,7 @@ export function managerTools(deps: {
                 ? (webhook?.title ?? approvalTitle(command, state))
                 : connection?.kind === "account"
                   ? `Connect ${connection.app} account "${connection.name}"?`
-                  : connection?.kind === "server"
-                    ? `Connect ${new URL(connection.url).hostname}?`
-                    : "Connect Kriyan?",
+                  : "Connect Kriyan?",
               reviewInChat: true,
               ...(webhook ? { answerOnCard: true as const } : {}),
               rows,

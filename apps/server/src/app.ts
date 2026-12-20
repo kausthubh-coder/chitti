@@ -38,9 +38,14 @@ import { attachedImages, closedQuestions, forModel, WAKING_REACTIONS } from "./c
 import { chatTools } from "./chat/chatTools.ts";
 import { decide, Rejected } from "./commands/commands.logic.ts";
 import { type ConnectionRequest, managerTools } from "./commands/managerTools.ts";
-import type { Executor } from "./connections/executor.ts";
+import type { Accounts } from "./connections/accounts.ts";
 import { gatewayTools } from "./connections/gatewayTools.ts";
-import { connectionsView, invalidateConnections } from "./connections/view.ts";
+import {
+  connectionsView,
+  invalidateConnections,
+  monitorAccountSignIns,
+  stopAccountSignIns,
+} from "./connections/view.ts";
 import { ctoTools } from "./cto/ctoTools.ts";
 import { openEventLog } from "./events/eventLog.ts";
 import { followUpHandoffs, handoffTools } from "./handoff/handoffTools.ts";
@@ -51,7 +56,7 @@ import { hostOf, matchesHost } from "./logins/hosts.logic.ts";
 import { loginTools } from "./logins/loginTools.ts";
 import type { KeySource, PasskeyStore } from "./logins/passkeys.ts";
 import { watchSiteSessions } from "./logins/siteSessions.ts";
-import { githubTokenVault, localWebhookKey, type Vault } from "./logins/vault.ts";
+import { localWebhookKey, type Vault } from "./logins/vault.ts";
 import { createMeetings } from "./meetings/meetings.ts";
 import { openGuestMeet } from "./meetings/meetPage.ts";
 import { planLegacyImport } from "./memory/import.logic.ts";
@@ -111,7 +116,7 @@ export type AppOptions = {
   callRingMs?: number;
   callWrapUpMs?: number;
   sharedSkills?: string | null;
-  executor?: Executor | null;
+  accounts?: Accounts | null;
   enrolledDevices?: () => WebDevice[];
   logins?: { source: Vault; passkeys: PasskeyStore } | null;
   browse?: boolean;
@@ -128,7 +133,6 @@ export type AppOptions = {
   signalBatchMs?: number;
   webhookKey?: KeySource;
   webhookOrigin?: string;
-  githubFetch?: typeof fetch;
   report?: (line: string) => void;
 };
 
@@ -342,23 +346,21 @@ export function createChitti(options: AppOptions) {
       throw error;
     }));
   const webhooks = createWebhooks(log, signals, webhookKey);
-  const githubTokens = githubTokenVault(options.home, webhookKey);
-  const github = githubHooks(githubTokens, options.githubFetch);
+  const github = githubHooks(options.accounts ?? null);
   const routineWebhooks = webhookRoutines({
     log,
     webhooks,
     origin: options.webhookOrigin ?? options.publicUrl ?? options.toolsBaseUrl,
     publicIngress: !!options.webhookOrigin,
     github,
-    tokens: githubTokens,
-    executor: options.executor ?? null,
+    accounts: options.accounts ?? null,
     report: options.report,
     newId,
     tell: (botId, text, origin) => runner.send(botId, text, null, [], false, undefined, origin),
   });
   const gmail = createGmailWatch({
     log,
-    executor: options.executor ?? null,
+    accounts: options.accounts ?? null,
     home: options.home,
     receive: signals.receive,
     report: options.report,
@@ -433,13 +435,13 @@ export function createChitti(options: AppOptions) {
   const connectionServices = {
     log,
     dispatch: (id: string, command: Command, timings = false) => dispatch(id, command, timings),
-    executor: options.executor ?? null,
+    accounts: options.accounts ?? null,
     kriyanAuth: options.kriyan?.auth ?? null,
     logins: options.logins ?? null,
-    githubTokens,
-    githubIdentity: github.identity,
+    accountSignInsPath: join(options.home, "account-sign-ins.json"),
     viewsChanged,
   };
+  monitorAccountSignIns(connectionServices);
   const stopPasskeyWatch = options.logins?.passkeys.onChanged?.(() => {
     invalidateConnections(connectionServices);
     viewsChanged("signIns");
@@ -492,7 +494,7 @@ export function createChitti(options: AppOptions) {
           push: Object.values(log.state().devices).map(({ pushToken: _, ...device }) => device),
         }),
         connect(botId, request) {
-          if (request.kind === "kriyan" ? !connectionServices.kriyanAuth : !connectionServices.executor)
+          if (request.kind === "kriyan" ? !connectionServices.kriyanAuth : !connectionServices.accounts)
             return "That connection service isn't set up here.";
           const now = Date.now();
           for (const [id, pending] of pendingConnections) if (pending.expiresAt <= now) pendingConnections.delete(id);
@@ -517,7 +519,7 @@ export function createChitti(options: AppOptions) {
       }),
       ...callTools(() => calls),
       ...meetings.tools,
-      ...gatewayTools(log, cards, options.executor ?? null, newId),
+      ...gatewayTools(log, cards, options.accounts ?? null, newId),
       ...phoneTools(() => phone),
       ...(options.kriyan
         ? plannerTools({
@@ -878,6 +880,7 @@ export function createChitti(options: AppOptions) {
       return () => liveListeners.delete(listener);
     },
     async close({ restarting = false } = {}) {
+      await stopAccountSignIns(connectionServices);
       memoryImports.close();
       if (gmailTimer) clearInterval(gmailTimer);
       signals.close();

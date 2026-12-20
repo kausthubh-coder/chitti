@@ -57,6 +57,7 @@ run notice NoticeGrace.tla NoticeGrace.cfg ""
 run notice FailedRunNotice.tla FailedRunNotice.cfg ""
 run notice CardReminder.tla CardReminder.cfg ""
 run notice AccountReconnect.tla AccountReconnect.cfg ""
+run notice AccountReplacement.tla AccountReplacement.cfg ""
 
 echo "reports: $out"
 exit "$failed"

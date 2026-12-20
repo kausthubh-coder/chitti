@@ -45,10 +45,6 @@ export const HEALTH_LABEL: Record<AccountHealth, string> = {
   failing: "Failing",
 };
 
-export function looksLikeServerUrl(text: string): boolean {
-  return /^https:\/\/[^\s/]+\.[^\s/]+/i.test(text.trim());
-}
-
 export function agoLine(at: number | null, now: number) {
   if (!at) return "not checked yet";
   const minutes = Math.round((now - at) / 60_000);

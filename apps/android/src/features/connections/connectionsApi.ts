@@ -1,4 +1,4 @@
-import type { ConnectionAccount, ConnectionsView, ConnectResult, ServerProbe, SignInKind } from "@chitti/core/protocol";
+import type { ConnectionAccount, ConnectionsView, ConnectResult } from "@chitti/core/protocol";
 import { Linking } from "react-native";
 import { fetchChitti, useApi } from "../../lib/store";
 
@@ -24,21 +24,21 @@ export const useConnectionsView = () => useApi<ConnectionsView>("/api/connection
 
 export async function openSignIn(start: Promise<ConnectResult>): Promise<ConnectResult> {
   const result = await start;
-  if (result.url) await Linking.openURL(result.url);
+  if (result.url) {
+    try {
+      await Linking.openURL(result.url);
+    } catch {
+      return { error: "Chitti couldn't open the sign-in page." };
+    }
+  }
   return result;
 }
 
-export const addAccount = (app: string, name: string, token?: string) =>
-  post<ConnectResult>("/api/connections/accounts", { app, name, token }, { error: UNREACHABLE });
+export const addAccount = (app: string, name: string) =>
+  post<ConnectResult>("/api/connections/accounts", { app, name }, { error: UNREACHABLE });
 
-export const reconnectAccount = (app: string, name: string, token?: string) =>
-  post<ConnectResult>("/api/connections/accounts", { app, name, token, reconnect: true }, { error: UNREACHABLE });
-
-export const addServerWith = (url: string, auth: SignInKind, name: string, token?: string) =>
-  post<ConnectResult>("/api/connections/servers", { url, auth, name, token }, { error: UNREACHABLE });
-
-export const probeServer = (url: string) =>
-  post<ServerProbe | { error: string }>("/api/connections/probe", { url }, { error: UNREACHABLE });
+export const reconnectAccount = (app: string, name: string) =>
+  post<ConnectResult>("/api/connections/accounts", { app, name, reconnect: true }, { error: UNREACHABLE });
 
 export const checkAccount = (app: string, name: string) =>
   post<ConnectionAccount | { error: string }>(`${accountPath(app, name)}/check`, {}, { error: UNREACHABLE });

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, firefox } from "playwright-core";
 import { readEnv, root } from "../checkout.mjs";
@@ -8,11 +7,8 @@ import { readEnv, root } from "../checkout.mjs";
 const base = process.argv[2] ?? "http://127.0.0.1:5492";
 const env = readEnv() ?? {};
 const api = `http://127.0.0.1:${env.PORT ?? 5092}`;
-const home = env.CHITTI_HOME ?? join(root, ".chitti-dev");
 const out = join(root, ".agents", "reports", "connections");
 mkdirSync(out, { recursive: true });
-const TOKEN = `cf-lab-${Date.now().toString(36)}-secret`;
-const BAD_TOKEN = `bad-${Date.now().toString(36)}`;
 
 const view = () => fetch(`${api}/api/connections`).then((r) => r.json());
 const state = () => fetch(`${api}/api/state`).then((r) => r.json());
@@ -31,7 +27,7 @@ async function open(browserType, width, theme) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`${base}/connections`);
-  await page.getByText("Add a connection").first().waitFor();
+  await row(page, "Gmail · school").waitFor();
   await page.waitForTimeout(400);
   return { browser, context, page, errors };
 }
@@ -65,12 +61,6 @@ async function shots() {
           .click();
         await settle(page);
         await page.screenshot({ path: join(out, `${prefix}-add-cloudflare.png`) });
-        await page.locator(".addsheet").getByRole("button", { name: "Back" }).click();
-        await page.getByLabel("Search apps or paste an MCP server address").fill("https://mcp.tokenserver.example/mcp");
-        await page.getByRole("button", { name: /mcp\.tokenserver\.example/ }).click();
-        await page.getByText("Use a token instead").or(page.getByText("Sign in instead")).waitFor();
-        await settle(page);
-        await page.screenshot({ path: join(out, `${prefix}-add-server.png`) });
         assert.deepEqual(errors, [], `${prefix}: page errors`);
         await browser.close();
         ok(`shots ${prefix}`);
@@ -81,21 +71,23 @@ async function shots() {
 
 async function journeys() {
   const { browser, context, page, errors } = await open(chromium, 1440, "light");
+  await context.route("https://connect.example.test/authorize/**", (route) =>
+    route.fulfill({ status: 200, contentType: "text/html", body: "<h1>Lab sign-in</h1>" }),
+  );
   await page.getByRole("button", { name: /Add a connection/ }).click();
-  await page.getByLabel("Search apps or paste an MCP server address").fill("cloud");
+  await page.getByLabel("Search apps").fill("cloud");
   await page
     .locator(".addsheet")
     .getByRole("button", { name: /^Cloudflare/ })
     .click();
-  await page.getByLabel("Cloudflare token", { exact: true }).fill(BAD_TOKEN);
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
-  await page.getByRole("alert").waitFor();
-  await page.screenshot({ path: join(out, "journey-cloudflare-refused.png") });
-  assert.equal(await account("cf", "main"), null, "a refused token saved an account");
-  ok("refused Cloudflare token saved nothing");
-
-  await page.getByLabel("Cloudflare token", { exact: true }).fill(TOKEN);
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  assert.equal(await page.getByLabel(/token/i).count(), 0);
+  await page.getByLabel("Account name").fill("main");
+  const newTab = context.waitForEvent("page");
+  await page.getByRole("button", { name: "Sign in to Cloudflare" }).click();
+  const cloudflareSignIn = await newTab;
+  await cloudflareSignIn.waitForURL("https://connect.example.test/authorize/**");
+  await cloudflareSignIn.getByRole("heading", { name: "Lab sign-in" }).waitFor();
+  await cloudflareSignIn.close();
   await page.getByText("Cloudflare is connected").waitFor();
   const research = page.locator(".adddone").getByRole("button", { name: "research", exact: true });
   assert.equal(await research.getAttribute("aria-pressed"), "false");
@@ -111,16 +103,13 @@ async function journeys() {
   assert.ok((await state()).bots.research.bot.apps.includes("cf"), "research did not get Cloudflare");
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await row(page, "Cloudflare").waitFor();
-  ok("Cloudflare connected with a pasted token and given to research");
+  ok("Cloudflare's fake hosted link opened, the account appeared, and research got access");
 
   const tab = context.waitForEvent("page");
   await row(page, "Gmail · school").getByRole("button", { name: "Reconnect" }).click();
   const signIn = await tab;
-  await signIn.waitForURL(/\/api\/connections\/callback\?/);
-  await signIn
-    .getByText(/connected|ready/i)
-    .first()
-    .waitFor();
+  await signIn.waitForURL("https://connect.example.test/authorize/**");
+  await signIn.getByRole("heading", { name: "Lab sign-in" }).waitFor();
   await signIn.close();
   await page.bringToFront();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -157,21 +146,61 @@ async function journeys() {
   assert.deepEqual(kept, [], "a bot kept Cloudflare");
   ok("Cloudflare removed and taken from every bot");
 
+  const bot = `account-proof-${Date.now().toString(36)}`;
+  const created = await fetch(`${api}/api/commands`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      commandId: crypto.randomUUID(),
+      command: { type: "bot.create", id: bot, about: "", apps: ["gmail/personal"] },
+    }),
+  }).then((response) => response.json());
+  assert.equal(created.ok, true);
+  await page.goto(`${base}/b/${bot}`);
+  const composer = page.getByLabel(`Message ${bot}`);
+  const until = async (predicate) => {
+    const deadline = Date.now() + 15_000;
+    for (;;) {
+      if (predicate(await state())) return;
+      assert.ok(Date.now() < deadline, "The bot did not finish the expected account step");
+      await page.waitForTimeout(150);
+    }
+  };
+  const send = async (message) => {
+    await until(({ bots }) => !bots[bot]?.turn);
+    await composer.fill(message);
+    await composer.press("Enter");
+  };
+  await send('account_tools: {"app":"gmail/personal","what":"list messages"}');
+  await until(({ bots }) =>
+    bots[bot].items.some((item) => item.kind === "bot" && item.text.includes("gmail/personal/GMAIL_FETCH_EMAILS")),
+  );
+  await send(
+    'use_account: {"tool":"gmail/personal/GMAIL_FETCH_EMAILS","why":"Read the lab inbox","arguments":{"max_results":1}}',
+  );
+  await until(({ activity }) =>
+    activity.some(
+      (use) => use.botId === bot && use.tool === "gmail/personal/GMAIL_FETCH_EMAILS" && use.outcome === "allowed",
+    ),
+  );
+  await send(
+    'use_account: {"tool":"gmail/personal/GMAIL_SEND_EMAIL","why":"Send the lab preview","arguments":{"recipient_email":"reader@example.test","subject":"Lab preview","body":"Please review this lab message.","include_signature":false}}',
+  );
+  await page.getByText("Please review this lab message.", { exact: true }).waitFor();
+  assert.equal(
+    (await state()).activity.filter((use) => use.botId === bot && use.tool === "gmail/personal/GMAIL_SEND_EMAIL")
+      .length,
+    0,
+  );
+  await page.screenshot({ path: join(out, "journey-gmail-approval.png") });
+  await page.getByRole("button", { name: "Don't", exact: true }).click();
+  await page
+    .getByText(/Kausthubh said no/)
+    .last()
+    .waitFor();
+  ok("lab bot discovered tools, read Gmail, and showed an email preview before send approval");
   assert.deepEqual(errors, []);
   await browser.close();
-
-  for (const file of ["events.sqlite", "events.sqlite-wal"].map((f) => join(home, f)).filter(existsSync)) {
-    assert.ok(!readFileSync(file).includes(TOKEN), `${file} holds the token`);
-    assert.ok(!readFileSync(file).includes(BAD_TOKEN), `${file} holds the refused token`);
-  }
-  let found = "";
-  try {
-    found = execFileSync("rg", ["-l", "--hidden", "--no-ignore", "-a", TOKEN, home, out], { encoding: "utf8" }).trim();
-  } catch (error) {
-    if (error.status !== 1) throw error;
-  }
-  assert.equal(found, "", `the token is in ${found}`);
-  ok("the token appears nowhere in the data folder or the evidence");
 }
 
 const only = process.argv[3];

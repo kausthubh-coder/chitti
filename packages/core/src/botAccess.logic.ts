@@ -86,23 +86,18 @@ function accounts(state: AppState, bot: Bot, view: ConnectionsView): AccessRow[]
     const { app, account } = row;
     const key = `${app.key}/${account.name}`;
     const broad = bot.apps.includes(app.key);
-    const custom = app.url !== null;
     return {
       key,
       title: accountTitle(row),
       subtitle: account.identity ?? account.name,
       grant: broad ? "All accounts" : bot.apps.includes(key) ? "Assigned" : "Unassigned",
       restriction: account.health !== "working" ? HEALTH_LABEL[account.health] : undefined,
-      detail: [
-        account.problem,
-        broad ? "Includes future accounts for this app." : "Only this account.",
-        custom ? "Custom servers ask before changes unless blocked." : null,
-      ]
+      detail: [account.problem, broad ? "Includes future accounts for this app." : "Only this account."]
         .filter(Boolean)
         .join(" "),
       rules: ToolGroup.options.map((group) => ({
         label: GROUP_LABELS[group],
-        action: ruleFor(state, app.key, group, custom),
+        action: ruleFor(state, app.key, group),
       })),
       change: changeApp(
         state,
@@ -113,7 +108,7 @@ function accounts(state: AppState, bot: Bot, view: ConnectionsView): AccessRow[]
       ),
     };
   });
-  if (!view.executorError) {
+  if (!view.accountsError) {
     for (const key of bot.apps) {
       if (
         key.startsWith("plugin.") ||
@@ -278,8 +273,8 @@ export function botAccess(state: AppState, bot: Bot, view: ConnectionsView | nul
   return [
     {
       title: "Accounts",
-      summary: !view ? "Loading…" : view.executorError ? "Unavailable" : assigned(accountList),
-      note: view?.executorError ?? "Account rules apply to every bot. Sending, paying and submitting require approval.",
+      summary: !view ? "Loading…" : view.accountsError ? "Unavailable" : assigned(accountList),
+      note: view?.accountsError ?? "Account rules apply to every bot. Sending, paying and submitting require approval.",
       rows: accountList,
     },
     {

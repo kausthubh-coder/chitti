@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ChatItem, EventBody, PhoneNotification, Trigger } from "@chitti/core/protocol";
 import { phoneSignal, SIGNAL_HOUR_MS, SIGNAL_TURNS_PER_HOUR, SIGNALS_PENDING_MAX } from "@chitti/core/signals.logic";
 import { createChitti } from "../app.ts";
-import type { CallResult, Connection, Executor } from "../connections/executor.ts";
+import type { Accounts, CallResult, Connection } from "../connections/accounts.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
@@ -272,53 +272,39 @@ type Mail = { id: string; from: string; subject: string; snippet: string; intern
 
 function fakeGmail(inbox: Mail[], connections: Connection[] = []) {
   const calls: { path: string; args: Record<string, unknown> }[] = [];
-  const ok = (data: unknown): CallResult => ({
-    status: "completed",
-    text: JSON.stringify({ ok: true, data }),
-    isError: false,
-    executionId: null,
-  });
   let broken = false;
-  const executor = {
-    consoleUrl: null,
+  const accounts = {
     connections: async () =>
       connections.length
         ? connections
-        : [{ owner: "org", name: "school", integration: "gmail", identityLabel: null, lastHealth: null }],
-    async call(path: string, args: Record<string, unknown>) {
-      calls.push({ path, args });
-      if (broken)
-        return {
-          status: "completed",
-          text: JSON.stringify({ ok: false, error: { code: "oauth_reauth_required", message: "needs a new sign-in" } }),
-          isError: false,
-          executionId: null,
-        } satisfies CallResult;
-      if (path.endsWith(".messages.list")) {
-        const after = Number(/after:(\d+)/.exec(String(args.q))![1]) * 1000;
-        const all = inbox.filter((m) => m.internalDate >= after).reverse();
-        const from = Number(args.pageToken ?? 0);
-        const size = Number(args.maxResults);
-        const page = all.slice(from, from + size).map((m) => ({ id: m.id }));
-        return ok(
-          from + size < all.length ? { messages: page, nextPageToken: String(from + size) } : { messages: page },
-        );
-      }
-      const m = inbox.find((x) => x.id === args.id)!;
-      return ok({
-        id: m.id,
-        internalDate: String(m.internalDate),
-        snippet: m.snippet,
-        payload: {
-          headers: [
-            { name: "From", value: m.from },
-            { name: "Subject", value: m.subject },
+        : [
+            {
+              id: "gmail_school",
+              name: "school",
+              integration: "gmail",
+              identityLabel: null,
+              lastHealth: { status: "active" },
+            },
           ],
-        },
-      });
+    async call(path: string, args: Record<string, unknown>): Promise<CallResult> {
+      calls.push({ path, args });
+      if (broken) return { text: "Needs a new sign-in.", isError: true };
+      const after = Number(/after:(\d+)/.exec(String(args.query))![1]) * 1000;
+      const all = inbox.filter((m) => m.internalDate >= after).reverse();
+      const from = Number(args.page_token ?? 0);
+      const size = Number(args.max_results);
+      const messages = all.slice(from, from + size).map((mail) => ({
+        messageId: mail.id,
+        messageTimestamp: String(mail.internalDate),
+        sender: mail.from,
+        subject: mail.subject,
+        preview: mail.snippet,
+      }));
+      const data = from + size < all.length ? { messages, nextPageToken: String(from + size) } : { messages };
+      return { text: JSON.stringify(data), structuredResult: data, isError: false };
     },
-  } as unknown as Executor;
-  return { executor, calls, breakIt: () => (broken = true) };
+  } as Accounts;
+  return { accounts, calls, breakIt: () => (broken = true) };
 }
 
 test("OldMailNeverFires: the first Gmail check only marks where to start; new mail fires once despite overlap", async () => {
@@ -340,7 +326,7 @@ test("OldMailNeverFires: the first Gmail check only marks where to start; new ma
   const reports: string[] = [];
   const watch = createGmailWatch({
     log,
-    executor: gmail.executor,
+    accounts: gmail.accounts,
     home,
     now: () => clock.now,
     receive: (signal) => received.push(signal.id),
@@ -362,14 +348,19 @@ test("OldMailNeverFires: the first Gmail check only marks where to start; new ma
   await watch.check();
   await watch.check();
   expect(received).toEqual(["gmail:school:new"]);
-  expect(gmail.calls.every((c) => /\.messages\.(list|get)$/.test(c.path))).toBe(true);
-  expect(gmail.calls.filter((c) => c.path.endsWith(".messages.get")).map((c) => c.args.id)).toEqual(["old", "new"]);
-  expect(gmail.calls[0]!.path).toBe("gmail.org.school.gmail.users.messages.list");
+  expect(gmail.calls).toHaveLength(3);
+  expect(gmail.calls.every(({ path }) => path === "gmail/school/GMAIL_FETCH_EMAILS")).toBe(true);
+  expect(gmail.calls[0]?.args).toEqual({
+    user_id: "me",
+    max_results: 25,
+    include_payload: false,
+    query: "after:1699999940 -in:sent -in:drafts -in:chats",
+  });
   const cursor = JSON.parse(readFileSync(join(home, "signals", "gmail.json"), "utf8"));
   gmail.breakIt();
   await watch.check();
   await watch.check();
-  expect(reports).toEqual(["watching gmail/school: needs a new sign-in"]);
+  expect(reports).toEqual(["watching gmail/school: Composio couldn't read new Gmail messages."]);
   expect(JSON.parse(readFileSync(join(home, "signals", "gmail.json"), "utf8"))).toEqual(cursor);
 });
 
@@ -384,7 +375,7 @@ test("an email that matches reaches the bot through Chitti with only sender, sub
     home,
     toolsBaseUrl: `http://127.0.0.1:${port}`,
     harnesses,
-    executor: gmail.executor,
+    accounts: gmail.accounts,
     signalBatchMs: 5,
   });
   running.push(() => chitti.close());
@@ -433,7 +424,7 @@ test("a Gmail check reads every page before it moves its start point, so a busy 
   const received: string[] = [];
   const watch = createGmailWatch({
     log,
-    executor: gmail.executor,
+    accounts: gmail.accounts,
     home,
     now: () => clock.now,
     receive: (s) => received.push(s.id),
@@ -544,7 +535,7 @@ test("a Gmail account whose read rule is Never isn't checked at all", async () =
   log.append(bot("school", ["gmail/school"]), routineAdded("wa", "school", webAssign));
   log.append({ type: "rule.set", app: "gmail", group: "read", action: "never" });
   const gmail = fakeGmail([]);
-  const watch = createGmailWatch({ log, executor: gmail.executor, home, now: () => clock.now, receive: () => {} });
+  const watch = createGmailWatch({ log, accounts: gmail.accounts, home, now: () => clock.now, receive: () => {} });
   await watch.check();
   await watch.check();
   expect(gmail.calls).toEqual([]);

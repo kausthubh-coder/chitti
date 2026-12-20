@@ -1,14 +1,14 @@
 import { expect, setSystemTime, test } from "bun:test";
 import { boot, botId, fakeProvider, waitFor } from "./approvalReview.fixture.ts";
 
-const tool = "tools.stripe.org.work.payment_intents.capture";
+const tool = "stripe/work/STRIPE_CAPTURE_PAYMENT_INTENT";
 const args = { body: { amount: 1220, currency: "usd", recipient: "vendor-1" } };
 const completed = { isError: false, content: [{ type: "text", text: "recorded by fake provider" }] };
 const changed = { isError: true, content: [{ type: "text", text: "The details changed after approval." }] };
 
 test("a payment approval runs only the amount shown and returns the same receipt on concurrent retries", async () => {
   const provider = fakeProvider();
-  let app = boot(provider.executor);
+  let app = boot(provider.accounts);
   try {
     await app.startBot(["stripe"]);
     const pending = app.useAccount(tool, args, "payment-1");
@@ -32,10 +32,10 @@ test("a payment approval runs only the amount shown and returns the same receipt
       completed,
       changed,
     ]);
-    expect(provider.sent).toEqual([{ path: "stripe.org.work.payment_intents.capture", args }]);
+    expect(provider.sent).toEqual([{ path: "stripe/work/STRIPE_CAPTURE_PAYMENT_INTENT", args }]);
     const { home } = app;
     await app.close(true);
-    app = boot(provider.executor, home);
+    app = boot(provider.accounts, home);
     expect((await app.useAccount(tool, args, "payment-1")).result).toEqual(completed);
     expect((await app.useAccount(tool, latest, "payment-1")).result).toEqual(changed);
     expect(provider.sent).toHaveLength(1);
@@ -46,7 +46,7 @@ test("a payment approval runs only the amount shown and returns the same receipt
 
 test("an expired payment approval cannot dispatch the payment", async () => {
   const provider = fakeProvider();
-  const app = boot(provider.executor);
+  const app = boot(provider.accounts);
   try {
     await app.startBot(["stripe"]);
     const pending = app.useAccount(tool, args, "payment-2");
@@ -66,18 +66,18 @@ test("an expired payment approval cannot dispatch the payment", async () => {
 
 test("a payment delayed past expiry after Approve is still refused", async () => {
   const provider = fakeProvider();
-  const { connections } = provider.executor;
+  const { connections } = provider.accounts;
   const rechecking = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   let reads = 0;
-  provider.executor.connections = async () => {
+  provider.accounts.connections = async (integration) => {
     if (++reads === 2) {
       rechecking.resolve();
       await release.promise;
     }
-    return connections();
+    return connections(integration);
   };
-  const app = boot(provider.executor);
+  const app = boot(provider.accounts);
   try {
     await app.startBot(["stripe"]);
     const pending = app.useAccount(tool, args, "payment-3");

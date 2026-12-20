@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Signal } from "@chitti/core/protocol";
 import { gmailSignal, watchedGmailAccounts } from "@chitti/core/signals.logic";
-import { appKeyFor } from "../connections/catalog.logic.ts";
-import type { CallResult, Executor } from "../connections/executor.ts";
+import { z } from "zod";
+import type { Accounts } from "../connections/accounts.ts";
 import type { EventLog } from "../events/eventLog.ts";
 
 export const GMAIL_EVERY_MS = 3 * 60_000;
@@ -13,37 +13,28 @@ const IDS_KEPT = 200;
 
 type Cursor = { after: number; ids: string[] };
 
-type Listed = { messages?: { id: string }[]; nextPageToken?: string };
-type Mail = {
-  id: string;
-  internalDate?: string;
-  snippet?: string;
-  payload?: { headers?: { name: string; value: string }[] };
-};
+const Mail = z.object({
+  messageId: z.string(),
+  messageTimestamp: z.union([z.number(), z.string()]),
+  sender: z.string().nullish(),
+  subject: z.string().nullish(),
+  preview: z.string().nullish(),
+});
+const Page = z.object({ messages: z.array(Mail).default([]), nextPageToken: z.string().nullish() });
 
 export type GmailWatchDeps = {
   log: EventLog;
-  executor: Executor | null;
+  accounts: Accounts | null;
   home: string;
   receive: (signal: Signal) => unknown;
   report?: (line: string) => void;
   now?: () => number;
 };
 
-export function unwrapCall(result: CallResult): unknown {
-  if (result.isError) throw new Error(result.text.slice(0, 300));
-  const body = JSON.parse(result.text) as { ok?: boolean; data?: unknown; error?: { code?: string; message?: string } };
-  if (body.ok === false) throw new Error(body.error?.message ?? body.error?.code ?? "Executor call failed");
-  return body.ok === true && "data" in body ? body.data : body;
-}
-
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
 
 const plain = (text: string) =>
   text.replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (_, name: string) => ENTITIES[name] ?? "");
-
-const header = (mail: Mail, name: string) =>
-  mail.payload?.headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value ?? "";
 
 export function createGmailWatch(deps: GmailWatchDeps) {
   const now = deps.now ?? Date.now;
@@ -69,49 +60,53 @@ export function createGmailWatch(deps: GmailWatchDeps) {
     deps.report?.(`watching gmail/${account}: ${line}`);
   }
 
-  async function checkAccount(executor: Executor, base: string, account: string) {
+  async function checkAccount(accounts: Accounts, account: string) {
     const cursors = load();
     const cursor = cursors[account];
     if (!cursor) {
       save({ ...cursors, [account]: { after: now(), ids: [] } });
       return;
     }
-    const listed: string[] = [];
-    let pageToken: string | undefined;
+    const listed = new Map<string, z.infer<typeof Mail>>();
+    const tokens = new Set<string>();
+    let pageToken: string | null | undefined;
     do {
-      const page = (await unwrapCall(
-        await executor.call(`${base}.messages.list`, {
-          userId: "me",
-          maxResults: LISTED,
-          q: `after:${Math.floor(cursor.after / 1000) - OVERLAP_S} -in:sent -in:drafts -in:chats`,
-          ...(pageToken ? { pageToken } : {}),
-        }),
-      )) as Listed;
-      listed.push(...(page.messages ?? []).map((m) => m.id));
+      const result = await accounts.call(`gmail/${account}/GMAIL_FETCH_EMAILS`, {
+        user_id: "me",
+        max_results: LISTED,
+        include_payload: false,
+        query: `after:${Math.floor(cursor.after / 1000) - OVERLAP_S} -in:sent -in:drafts -in:chats`,
+        ...(pageToken ? { page_token: pageToken } : {}),
+      });
+      if (result.isError) throw new Error("Composio couldn't read new Gmail messages.");
+      const page = Page.parse(result.structuredResult);
+      for (const mail of page.messages) listed.set(mail.messageId, mail);
       pageToken = page.nextPageToken;
+      if (pageToken) {
+        if (tokens.has(pageToken)) throw new Error("Gmail returned a repeated page token.");
+        tokens.add(pageToken);
+      }
     } while (pageToken);
-    const fresh = listed.filter((id) => !cursor.ids.includes(id));
+    const fresh = [...listed.values()].filter(({ messageId }) => !cursor.ids.includes(messageId));
     let after = cursor.after;
     const ids = [...cursor.ids];
-    for (const id of fresh.reverse()) {
-      const mail = unwrapCall(
-        await executor.call(`${base}.messages.get`, {
-          userId: "me",
-          id,
-          format: "metadata",
-          metadataHeaders: ["From", "Subject"],
-        }),
-      ) as Mail;
+    for (const mail of fresh.reverse()) {
+      const id = mail.messageId;
+      const numeric = Number(mail.messageTimestamp);
+      const at = Number.isFinite(numeric)
+        ? numeric < 1e12
+          ? numeric * 1000
+          : numeric
+        : Date.parse(String(mail.messageTimestamp));
       ids.push(id);
-      const at = Number(mail.internalDate ?? 0);
       if (!(at > cursor.after)) continue;
       after = Math.max(after, at);
       deps.receive(
         gmailSignal(account, {
           id,
-          from: header(mail, "From"),
-          subject: header(mail, "Subject"),
-          snippet: plain(mail.snippet ?? ""),
+          from: mail.sender ?? "",
+          subject: mail.subject ?? "",
+          snippet: plain(mail.preview ?? ""),
           at,
         }),
       );
@@ -120,18 +115,18 @@ export function createGmailWatch(deps: GmailWatchDeps) {
   }
 
   async function checkAll() {
-    const executor = deps.executor;
-    const accounts = watchedGmailAccounts(deps.log.state());
-    if (!executor || !accounts.length) return;
-    const connections = await executor.connections();
-    for (const account of accounts) {
-      const c = connections.find((c) => appKeyFor(c.integration) === "gmail" && c.name === account);
+    const accounts = deps.accounts;
+    const watched = watchedGmailAccounts(deps.log.state());
+    if (!accounts || !watched.length) return;
+    const connections = await accounts.connections("gmail");
+    for (const account of watched) {
+      const c = connections.find((c) => c.integration === "gmail" && c.name === account);
       if (!c) {
-        problem(account, "that account isn't connected in Executor");
+        problem(account, "that account isn't connected in Composio");
         continue;
       }
       try {
-        await checkAccount(executor, `${c.integration}.${c.owner}.${c.name}.gmail.users`, account);
+        await checkAccount(accounts, account);
         problem(account, null);
       } catch (error) {
         problem(account, error instanceof Error ? error.message : String(error));

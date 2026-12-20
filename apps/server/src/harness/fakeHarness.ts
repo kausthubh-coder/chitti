@@ -109,6 +109,7 @@ export class FakeHarness implements Harness {
     const sendIt = /^send:\s*(.+)$/im.exec(text);
     const email = /^email:\s*(.+?)\s*\|\s*(.+?)\s*\|\s*([\s\S]+)$/i.exec(text);
     const browse = /^browse:\s*(\d+)s$/im.exec(text);
+    const accountTools = /^account_tools: *(\{[^\n]*\}) *$/m.exec(text);
     const account = /^use_account: *(\{[^\n]+\}) *$/m.exec(text);
     const phone = /^phone:\s*(phone_[a-z]+)\s+(\{[\s\S]*\})\s*$/im.exec(text);
     const react = /^react\s+(\S+)\s*([\s\S]*)$/i.exec(text);
@@ -118,7 +119,7 @@ export class FakeHarness implements Harness {
     const nudged = /^You haven't answered handoff (\S+) from (\S+) yet \("(.*?)"\)/m.exec(text);
     const wondering = /^Kausthubh reacted (❓|👎)/u.exec(request.text);
     const signal = text.startsWith("[Signal]") ? /^- (.+)$/m.exec(text) : null;
-    if (signal && !phone && !account) {
+    if (signal && !phone && !account && !accountTools) {
       reply = /^- .*\bpromo/im.test(text) ? "[quiet]" : `Heads up: ${signal[1]}`;
     } else if (react && tagged) {
       await callTool(request, "react", { message: tagged[1], emoji: react[1] });
@@ -162,6 +163,8 @@ export class FakeHarness implements Harness {
       reply = "Done browsing.";
     } else if (phone) {
       reply = await callTool(request, phone[1]!, JSON.parse(phone[2]!));
+    } else if (accountTools) {
+      reply = await callTool(request, "account_tools", JSON.parse(accountTools[1]!));
     } else if (account) {
       reply = await callTool(request, "use_account", JSON.parse(account[1]!));
     } else if (manage) {

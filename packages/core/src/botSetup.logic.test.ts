@@ -22,25 +22,17 @@ function connections(): ConnectionsView {
       {
         key: "gmail",
         name: "Gmail",
-        integration: "gmail",
-        url: null,
-        tools: 4,
-        examples: {},
         featured: true,
-        signIn: "oauth",
-        tokenPage: null,
-        tokenHint: null,
         accounts: ["personal", "school", "old"].map((name) => ({
           name,
           identity: `${name}@example.com`,
           health: name === "old" ? "signin" : "working",
           problem: null,
           checkedAt: null,
-          signIn: "oauth",
         })),
       },
     ],
-    executorError: null,
+    accountsError: null,
     vault: { name: "test", items: 0 },
     logins: [],
     kriyan: null,
@@ -103,7 +95,7 @@ test("a replacement account, lost connection or disabled plugin requires a fresh
   expect(botSetup(state, view, picked, true).command).toBeNull();
   expect(botSetup(state, view, { ...draft, memoryFrom: ["gone"] }).command).toBeNull();
   expect(botSetup(state, null, picked).command).toBeNull();
-  expect(botSetup(state, { ...view, executorError: "Offline" }, picked).command).toBeNull();
+  expect(botSetup(state, { ...view, accountsError: "Offline" }, picked).command).toBeNull();
   state.plugins.t3 = false;
   expect(botSetup(state, view, picked).command).toBeNull();
   state.plugins.t3 = true;

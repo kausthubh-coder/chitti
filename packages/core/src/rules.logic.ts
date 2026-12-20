@@ -21,6 +21,8 @@ const SEND_WORDS = new Set([
   "share",
   "merge",
   "deploy",
+  "deployment",
+  "dispatch",
   "transfer",
   "comment",
 ]);
@@ -40,90 +42,83 @@ const READ_WORDS = new Set([
   "view",
   "describe",
 ]);
-const SHARING_RESOURCES = new Set(["acl", "permissions", "permission"]);
+const SHARING_RESOURCES = new Set(["acl", "permissions", "permission", "webhook", "collaborator"]);
 const CODE_WORDS = new Set(["exec", "execute", "eval"]);
 const WRITE_WORDS = new Set(["add", "apply", "create", "insert", "modify", "patch", "process", "run", "set", "update"]);
 const PAYMENT_VERBS = new Set(["pay", "purchase", "charge"]);
 const PAYMENT_INTENT_VERBS = new Set(["create", "confirm", "capture"]);
-const CALENDAR_EVENT_WRITES = new Set(["insert", "update", "patch", "delete", "move", "quickAdd"]);
-
-function calendarQuery(args: Record<string, unknown>, name: string): unknown {
-  if (args[name] !== undefined) return args[name];
-  for (const key of ["query", "queryParams", "params"]) {
-    const container = args[key];
-    if (container && typeof container === "object" && !Array.isArray(container)) {
-      const value = (container as Record<string, unknown>)[name];
-      if (value !== undefined) return value;
-    }
-  }
-  return undefined;
-}
-
-function calendarNotifies(method: string, args: Record<string, unknown>): boolean {
-  const sendUpdates = calendarQuery(args, "sendUpdates");
-  const sendNotifications = calendarQuery(args, "sendNotifications");
-  if (sendNotifications === true || sendNotifications === "true") return true;
-  if (sendUpdates === "none") return false;
-  if (sendUpdates === "all" || sendUpdates === "externalOnly") return true;
-  if (method !== "insert" && method !== "quickAdd") return true;
-  const body = (args.body ?? args.input) as { attendees?: unknown } | undefined;
-  return Array.isArray(body?.attendees) && body.attendees.length > 0;
-}
+const CALENDAR_EVENT_WRITES = new Set(["create", "insert", "update", "patch", "delete", "move", "quick"]);
 
 function words(segment: string) {
-  return segment
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .toLowerCase()
-    .split(/[\s_-]+/)
-    .filter(Boolean);
+  return segment.toLowerCase().split("_").filter(Boolean);
+}
+
+function toolWords(tool: string) {
+  return words(tool.split("/").at(-1) ?? "").slice(1);
+}
+
+function calendarNotifies(verbs: string[], args: Record<string, unknown>): boolean {
+  const updates = args.send_updates ?? args.sendUpdates;
+  if (args.send_notifications === true || args.sendNotifications === true) return true;
+  if (updates === "none") return false;
+  if (updates === "all" || updates === "externalOnly") return true;
+  if (!verbs.includes("create") && !verbs.includes("insert") && !verbs.includes("quick")) return true;
+  return Array.isArray(args.attendees) && args.attendees.length > 0;
+}
+
+export function isPlainRead(tool: string): boolean {
+  const [verb, ...rest] = toolWords(tool);
+  return (
+    verb !== undefined &&
+    READ_WORDS.has(verb) &&
+    !rest.some(
+      (word, index) =>
+        rest[index - 1] === "or" && (WRITE_WORDS.has(word) || SEND_WORDS.has(word) || DELETE_WORDS.has(word)),
+    )
+  );
 }
 
 export function accountApprovalAction(tool: string): ApprovalCard["action"] {
-  const segments = tool.split(".").slice(4);
-  const method = segments.at(-1) ?? "";
-  if (method === "merge_pull_request") return "merge";
-  const verbs = words(method);
+  if (isPlainRead(tool)) return "other";
+  const verbs = toolWords(tool);
+  if (verbs.includes("merge") && verbs.includes("pull") && verbs.includes("request")) return "merge";
   if (verbs.some((word) => PAYMENT_VERBS.has(word))) return "pay";
-  const paymentIntent = segments.flatMap(words);
   if (
-    paymentIntent.includes("payment") &&
-    (paymentIntent.includes("intent") || paymentIntent.includes("intents")) &&
+    verbs.includes("payment") &&
+    (verbs.includes("intent") || verbs.includes("intents")) &&
     verbs.some((word) => PAYMENT_INTENT_VERBS.has(word))
   )
     return "pay";
   if (
     verbs.includes("submit") ||
     verbs.some((word) => CODE_WORDS.has(word)) ||
-    (verbs.includes("run") && (verbs.length === 1 || verbs.includes("code") || verbs.includes("script")))
+    (verbs.includes("run") &&
+      (verbs.length === 1 ||
+        verbs.includes("code") ||
+        verbs.includes("script") ||
+        verbs.includes("function") ||
+        verbs.includes("workflow") ||
+        verbs.includes("pipeline")))
   )
     return "submit";
   return "other";
 }
 
 export function toolGroup(tool: string, args?: Record<string, unknown>): ToolGroup {
-  const segments = tool.split(".");
-  const method = segments.at(-1) ?? "";
-  const verbs = words(method);
-  const resource = (segments.at(-2) ?? "").toLowerCase();
+  if (isPlainRead(tool)) return "read";
+  const verbs = toolWords(tool);
   if (
     args &&
-    segments.at(-3) === "calendar" &&
-    resource === "events" &&
-    CALENDAR_EVENT_WRITES.has(method) &&
-    calendarNotifies(method, args)
+    tool.split("/").at(-1)?.startsWith("GOOGLECALENDAR_") &&
+    verbs.some((word) => word === "event" || word === "events") &&
+    verbs.some((word) => CALENDAR_EVENT_WRITES.has(word)) &&
+    calendarNotifies(verbs, args)
   )
     return "send";
   if (accountApprovalAction(tool) !== "other") return "send";
   if (verbs.some((w) => DELETE_WORDS.has(w))) return "delete";
-  if (verbs.some((w) => SEND_WORDS.has(w))) return "send";
-  const reads = verbs.some((w) => READ_WORDS.has(w));
-  if (SHARING_RESOURCES.has(resource) && !reads) return "send";
-  return reads ? "read" : "write";
-}
-
-export function isPlainRead(tool: string): boolean {
-  const [verb, ...rest] = words(tool.split(".").at(-1) ?? "");
-  return verb !== undefined && READ_WORDS.has(verb) && !rest.some((word) => WRITE_WORDS.has(word));
+  if (verbs.some((w) => SEND_WORDS.has(w) || SHARING_RESOURCES.has(w) || w === "sharing")) return "send";
+  return "write";
 }
 
 export const DEFAULT_RULES: Record<ToolGroup, RuleAction> = {
@@ -140,9 +135,8 @@ export const GROUP_LABELS: Record<ToolGroup, string> = {
   delete: "Delete",
 };
 
-export function ruleFor(state: Pick<AppState, "rules">, app: string, group: ToolGroup, customMcp = false): RuleAction {
+export function ruleFor(state: Pick<AppState, "rules">, app: string, group: ToolGroup): RuleAction {
   const saved = state.rules[`${app}:${group}`];
-  if (customMcp && group !== "read") return saved === "never" ? "never" : "ask";
   if (group === "send") return "ask";
   return saved ?? DEFAULT_RULES[group];
 }

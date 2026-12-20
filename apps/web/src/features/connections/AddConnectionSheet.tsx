@@ -1,77 +1,35 @@
-import { addGroups, looksLikeServerUrl } from "@chitti/core/connections.logic";
-import type { ConnectionApp, ConnectionsView, ServerProbe, SignInKind } from "@chitti/core/protocol";
-import { ArrowLeft, Check, ChevronRight, Globe, KeyRound, LogIn, Search, X } from "lucide-react";
+import { addGroups } from "@chitti/core/connections.logic";
+import type { ConnectionApp, ConnectionsView } from "@chitti/core/protocol";
+import { ArrowLeft, Check, ChevronRight, KeyRound, LogIn, Search, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Brand } from "../../ui/Brand";
 import { Bubble, Pane } from "../../ui/bubbles";
-import { BotPicker, HealthPill, TokenField } from "./AccountsSection";
-import { addAccount, addServerWith, type ConnectResult, probeServer, signInTab } from "./useConnections";
+import { BotPicker, HealthPill } from "./AccountsSection";
+import { addAccount, signInTab } from "./useConnections";
 
-type Target = { kind: "app"; app: ConnectionApp } | { kind: "server"; url: string; probe: ServerProbe };
 type Step =
   | { name: "pick" }
-  | { name: "form"; target: Target; auth: SignInKind }
-  | { name: "waiting"; target: Target; account: string }
+  | { name: "form"; target: ConnectionApp }
+  | { name: "waiting"; target: ConnectionApp; account: string; url: string }
   | { name: "done"; key: string; account: string };
 
 const ACCOUNT_NAME = /^[a-z][a-z0-9-]{0,23}$/;
 
-function targetName(target: Target) {
-  return target.kind === "app" ? target.app.name : target.probe.name;
-}
-
-function targetKey(target: Target) {
-  return target.kind === "app" ? target.app.key : target.probe.key;
-}
-
-function hostOf(url: string) {
-  try {
-    return new URL(url.trim()).host;
-  } catch {
-    return url.trim();
-  }
-}
-
-function PickStep({
-  apps,
-  onApp,
-  onServer,
-}: {
-  apps: ConnectionApp[];
-  onApp: (app: ConnectionApp) => void;
-  onServer: (url: string, probe: ServerProbe) => void;
-}) {
+function PickStep({ apps, onApp }: { apps: ConnectionApp[]; onApp: (app: ConnectionApp) => void }) {
   const [query, setQuery] = useState("");
-  const [probing, setProbing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
   const q = query.trim().toLowerCase();
-  const isUrl = looksLikeServerUrl(query);
-  const matches = (app: ConnectionApp) => !q || isUrl || app.name.toLowerCase().includes(q);
+  const matches = (app: ConnectionApp) => !q || app.name.toLowerCase().includes(q);
   const groups = addGroups(apps.filter(matches));
   const list = [...groups.popular, ...groups.yours, ...groups.more];
-  const probe = async () => {
-    setProbing(true);
-    setError(null);
-    const result = await probeServer(query.trim());
-    setProbing(false);
-    if ("error" in result) setError(result.error);
-    else onServer(query.trim(), result);
-  };
   const row = (app: ConnectionApp) => (
     <button key={app.key} type="button" className="pr" onClick={() => onApp(app)}>
       <Brand name={app.key} />
       <span className="grow">
         <b>{app.name}</b>
-        <span>
-          {app.accounts.length
-            ? app.accounts.map((a) => a.name).join(", ")
-            : app.signIn === "token"
-              ? "Paste an API token"
-              : "Sign in"}
-        </span>
+        <span>{app.accounts.length ? app.accounts.map((a) => a.name).join(", ") : "Sign in"}</span>
       </span>
       <ChevronRight className="i s chev" aria-hidden="true" />
     </button>
@@ -82,8 +40,7 @@ function PickStep({
         className="addsearch"
         onSubmit={(e) => {
           e.preventDefault();
-          if (isUrl) probe();
-          else if (list[0]) onApp(list[0]);
+          if (list[0]) onApp(list[0]);
         }}
       >
         <Search className="i s" aria-hidden="true" />
@@ -91,79 +48,44 @@ function PickStep({
           ref={input}
           className="in"
           value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setError(null);
-          }}
-          placeholder="Search apps or paste a server address"
-          aria-label="Search apps or paste an MCP server address"
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search apps"
+          aria-label="Search apps"
           autoCapitalize="none"
           spellCheck={false}
         />
       </form>
-      {isUrl ? (
-        <div className="panel">
-          <button type="button" className="pr" onClick={probe} disabled={probing}>
-            <span className="logo plus">
-              <Globe className="i s" />
-            </span>
-            <span className="grow">
-              <b>{hostOf(query)}</b>
-              <span>{probing ? "Looking at the server…" : "Connect this MCP server"}</span>
-            </span>
-            <ChevronRight className="i s chev" aria-hidden="true" />
-          </button>
-        </div>
-      ) : null}
-      {error ? (
-        <p className="err" role="alert">
-          {error}
-        </p>
-      ) : null}
-      {isUrl
-        ? null
-        : (
-            [
-              ["Popular", groups.popular],
-              ["Add another account", groups.yours],
-              ["More apps", groups.more],
-            ] as const
-          ).map(([label, group]) =>
-            group.length ? (
-              <div key={label} className="addgroup">
-                <p className="dlabel">{label}</p>
-                <div className="panel">{group.map(row)}</div>
-              </div>
-            ) : null,
-          )}
-      {!list.length && !isUrl ? (
-        <p className="meta">
-          No app called “{query.trim()}”. Paste its MCP server address instead, like https://mcp.example.com/mcp.
-        </p>
-      ) : null}
+      {(
+        [
+          ["Popular", groups.popular],
+          ["Add another account", groups.yours],
+          ["More apps", groups.more],
+        ] as const
+      ).map(([label, group]) =>
+        group.length ? (
+          <div key={label} className="addgroup">
+            <p className="dlabel">{label}</p>
+            <div className="panel">{group.map(row)}</div>
+          </div>
+        ) : null,
+      )}
+      {!list.length ? <p className="meta">No app called “{query.trim()}”.</p> : null}
     </>
   );
 }
 
 function FormStep({
   target,
-  auth,
-  setAuth,
   takenNames,
   onStarted,
-  onConnected,
 }: {
-  target: Target;
-  auth: SignInKind;
-  setAuth: (auth: SignInKind) => void;
+  target: ConnectionApp;
   takenNames: string[];
-  onStarted: (account: string) => void;
-  onConnected: (account: string) => void;
+  onStarted: (account: string, url: string) => void;
 }) {
-  const name = targetName(target);
+  const name = target.name;
   const first = !takenNames.length;
   const [account, setAccount] = useState(first ? "main" : "");
-  const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const alias = account.trim().toLowerCase();
@@ -174,24 +96,13 @@ function FormStep({
       : takenNames.includes(alias)
         ? `${name} already has an account called ${alias}.`
         : null;
-  const app = target.kind === "app" ? target.app : null;
-  const tokenPage = app?.tokenPage ?? null;
-  const tokenHint = app?.tokenHint ?? null;
-  const canSwitch = target.kind === "server";
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const start = (): Promise<ConnectResult> =>
-      target.kind === "app"
-        ? addAccount(target.app.key, alias, auth === "token" ? token.trim() : undefined)
-        : addServerWith(target.url, auth, alias, auth === "token" ? token.trim() : undefined);
-    const result = auth === "token" ? await start() : await signInTab(start);
+    const result = await signInTab(() => addAccount(target.key, alias));
     setBusy(false);
-    setToken("");
-    if (result.connected) {
-      onConnected(alias);
-    } else if (result.url) onStarted(alias);
+    if (result.url) onStarted(alias, result.url);
     else setError(result.error ?? "That didn't work. Try again.");
   };
   return (
@@ -208,28 +119,9 @@ function FormStep({
           maxLength={24}
           aria-invalid={Boolean(aliasProblem)}
         />
-        <small>{aliasProblem ?? `Bots see it as ${targetKey(target)}/${alias || "name"}.`}</small>
+        <small>{aliasProblem ?? `Bots see it as ${target.key}/${alias || "name"}.`}</small>
       </label>
-      {auth === "token" ? (
-        <div className="fl">
-          <span>{target.kind === "app" ? `${name} API token` : "Token"}</span>
-          <TokenField label={`${name} token`} value={token} onChange={setToken} autoFocus={!first} />
-          <small>
-            {tokenHint ? `${tokenHint} ` : null}
-            {tokenPage ? (
-              <a href={tokenPage} target="_blank" rel="noopener noreferrer">
-                Make one on {name}
-              </a>
-            ) : (
-              "Chitti sends it to the server as a bearer token."
-            )}
-          </small>
-        </div>
-      ) : (
-        <p className="meta">
-          {name}'s own sign-in opens in a new tab. Pick what bots may reach there, then come back here.
-        </p>
-      )}
+      <p className="meta">Finish connecting {name} on Composio's page, then come back here.</p>
       {error ? (
         <p className="err" role="alert">
           {error}
@@ -238,28 +130,17 @@ function FormStep({
       <div className="signin-foot">
         <p className="keeps">
           <KeyRound className="i s" aria-hidden="true" />
-          {auth === "token"
-            ? "Kept on the Mac. Bots never see it."
-            : "Chitti keeps the sign-in on the Mac. Bots never see it."}
+          Composio stores the sign-in.
         </p>
-        <Bubble
-          type="submit"
-          className="btn pri press"
-          disabled={busy || !alias || Boolean(aliasProblem) || (auth === "token" && !token.trim())}
-        >
-          {busy ? (auth === "token" ? "Checking…" : "Opening…") : auth === "token" ? "Connect" : `Sign in to ${name}`}
+        <Bubble type="submit" className="btn pri press" disabled={busy || !alias || Boolean(aliasProblem)}>
+          {busy ? "Opening…" : `Sign in to ${name}`}
         </Bubble>
       </div>
-      {canSwitch ? (
-        <button type="button" className="linkbtn" onClick={() => setAuth(auth === "token" ? "oauth" : "token")}>
-          {auth === "token" ? "Sign in instead" : "Use a token instead"}
-        </button>
-      ) : null}
     </form>
   );
 }
 
-function WaitingStep({ name, onRetry }: { name: string; onRetry: () => void }) {
+function WaitingStep({ name, url }: { name: string; url: string }) {
   return (
     <div className="addwait">
       <span className="logo plus big">
@@ -269,9 +150,9 @@ function WaitingStep({ name, onRetry }: { name: string; onRetry: () => void }) {
         <b>Finish signing in to {name} in the new tab.</b>
         <span>This updates by itself when you come back.</span>
       </p>
-      <button type="button" className="linkbtn" onClick={onRetry}>
-        The tab didn't open? Try again
-      </button>
+      <a className="linkbtn" href={url} target="_blank" rel="noopener noreferrer">
+        Open sign-in again
+      </a>
     </div>
   );
 }
@@ -289,10 +170,7 @@ function DoneStep({ app, account, onClose }: { app: ConnectionApp; account: stri
             {app.name}
             {account === "main" ? "" : ` · ${account}`} is connected
           </b>
-          <span>
-            {found?.identity ? `${found.identity} · ` : ""}
-            {app.tools} tools
-          </span>
+          {found?.identity ? <span>{found.identity}</span> : null}
         </p>
         {found ? <HealthPill health={found.health} /> : null}
       </div>
@@ -319,27 +197,14 @@ export function AddConnectionSheet({ view, onClose }: { view: ConnectionsView | 
   }, [onClose]);
   useEffect(() => {
     if (step.name !== "waiting") return;
-    const key = targetKey(step.target);
+    const key = step.target.key;
     const account = apps.find((a) => a.key === key)?.accounts.find((a) => a.name === step.account);
     if (account?.health === "working") setStep({ name: "done", key, account: step.account });
   }, [apps, step]);
   const doneApp = step.name === "done" ? apps.find((a) => a.key === step.key) : undefined;
   const title =
-    step.name === "pick"
-      ? "Add a connection"
-      : step.name === "done"
-        ? "Connected"
-        : `Connect ${targetName(step.target)}`;
-  const icon =
-    step.name === "form" || step.name === "waiting" ? (
-      step.target.kind === "app" ? (
-        <Brand name={step.target.app.key} />
-      ) : (
-        <span className="logo plus">
-          <Globe className="i s" />
-        </span>
-      )
-    ) : null;
+    step.name === "pick" ? "Add a connection" : step.name === "done" ? "Connected" : `Connect ${step.target.name}`;
+  const icon = step.name === "form" || step.name === "waiting" ? <Brand name={step.target.key} /> : null;
   return createPortal(
     <>
       <div className="scrim" onClick={onClose} aria-hidden="true" />
@@ -352,7 +217,7 @@ export function AddConnectionSheet({ view, onClose }: { view: ConnectionsView | 
                 className="btn ico"
                 aria-label="Back"
                 onClick={() =>
-                  setStep(step.name === "waiting" ? { ...step, name: "form", auth: "oauth" } : { name: "pick" })
+                  setStep(step.name === "waiting" ? { name: "form", target: step.target } : { name: "pick" })
                 }
               >
                 <ArrowLeft className="i" />
@@ -366,32 +231,15 @@ export function AddConnectionSheet({ view, onClose }: { view: ConnectionsView | 
           </button>
         </div>
         {step.name === "pick" ? (
-          <PickStep
-            apps={apps}
-            onApp={(app) => setStep({ name: "form", target: { kind: "app", app }, auth: app.signIn })}
-            onServer={(url, probe) => {
-              const known = probe.known ? apps.find((a) => a.key === probe.key) : undefined;
-              setStep({
-                name: "form",
-                target: known ? { kind: "app", app: known } : { kind: "server", url, probe },
-                auth: known?.signIn ?? probe.signIn,
-              });
-            }}
-          />
+          <PickStep apps={apps} onApp={(app) => setStep({ name: "form", target: app })} />
         ) : step.name === "form" ? (
           <FormStep
             target={step.target}
-            auth={step.auth}
-            setAuth={(auth) => setStep({ ...step, auth })}
-            takenNames={apps.find((a) => a.key === targetKey(step.target))?.accounts.map((a) => a.name) ?? []}
-            onStarted={(account) => setStep({ name: "waiting", target: step.target, account })}
-            onConnected={(account) => setStep({ name: "done", key: targetKey(step.target), account })}
+            takenNames={apps.find((a) => a.key === step.target.key)?.accounts.map((a) => a.name) ?? []}
+            onStarted={(account, url) => setStep({ name: "waiting", target: step.target, account, url })}
           />
         ) : step.name === "waiting" ? (
-          <WaitingStep
-            name={targetName(step.target)}
-            onRetry={() => setStep({ name: "form", target: step.target, auth: "oauth" })}
-          />
+          <WaitingStep name={step.target.name} url={step.url} />
         ) : doneApp ? (
           <DoneStep app={doneApp} account={step.account} onClose={onClose} />
         ) : (

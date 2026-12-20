@@ -1,12 +1,10 @@
 import { spawn } from "node:child_process";
-import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import type { NewLogin } from "@chitti/core/protocol";
 import type { Cdp } from "./cdp.ts";
 import { exactHost, hostOf } from "./hosts.logic.ts";
 import { signInDestination, signInField } from "./loginPage.logic.ts";
-import type { KeySource } from "./passkeys.ts";
 
 export type LoginItem = {
   id: string;
@@ -253,38 +251,5 @@ export function localWebhookKey(path: string) {
     const key = readFileSync(path);
     if (key.length !== 32) throw new Error("The webhook key is invalid.");
     return key;
-  };
-}
-
-export function githubTokenVault(home: string, key: KeySource) {
-  const pathFor = (account: string) =>
-    join(home, `github-token-${createHash("sha256").update(account).digest("hex")}.enc`);
-  return {
-    remove(account: string) {
-      rmSync(pathFor(account), { force: true });
-    },
-    async read(account: string) {
-      const path = pathFor(account);
-      if (!existsSync(path)) return null;
-      const sealed = readFileSync(path);
-      const decipher = createDecipheriv("aes-256-gcm", await key(), sealed.subarray(0, 12));
-      decipher.setAAD(Buffer.from(account));
-      decipher.setAuthTag(sealed.subarray(12, 28));
-      return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]).toString("utf8");
-    },
-    async save(account: string, token: string) {
-      const iv = randomBytes(12);
-      const cipher = createCipheriv("aes-256-gcm", await key(), iv);
-      cipher.setAAD(Buffer.from(account));
-      const encrypted = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
-      const path = pathFor(account);
-      const temp = `${path}.${randomUUID()}`;
-      try {
-        writeFileSync(temp, Buffer.concat([iv, cipher.getAuthTag(), encrypted]), { flag: "wx", mode: 0o600 });
-        renameSync(temp, path);
-      } finally {
-        rmSync(temp, { force: true });
-      }
-    },
   };
 }

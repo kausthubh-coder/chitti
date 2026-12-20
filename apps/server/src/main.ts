@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { createChitti } from "./app.ts";
 import { loadConfig } from "./config.ts";
-import { executorFromSecrets } from "./connections/executor.ts";
+import { composioFromSecrets } from "./connections/composio.ts";
 import { watchAccounts } from "./connections/health.ts";
-import { labExecutor } from "./connections/labExecutor.ts";
+import { labComposio } from "./connections/labComposio.ts";
 import { invalidateConnections } from "./connections/view.ts";
 import { openDeviceStore } from "./devices/deviceStore.ts";
 import { askClaude, ClaudeHarness } from "./harness/claude/claudeHarness.ts";
@@ -35,7 +35,7 @@ const kriyanSignIn = kriyanAuth({ file: join(config.home, "kriyan-oauth.json") }
 const devices = config.publicOrigin
   ? openDeviceStore(join(config.home, "device-auth.sqlite"), new URL(config.publicOrigin).hostname)
   : null;
-const executor = config.seed === "lab" ? labExecutor() : executorFromSecrets(config.secretsDir);
+const accounts = config.seed === "lab" ? labComposio() : composioFromSecrets(config.secretsDir);
 const chitti = createChitti({
   home: config.home,
   toolsBaseUrl: `http://127.0.0.1:${config.port}`,
@@ -44,7 +44,7 @@ const chitti = createChitti({
   manager: config.manager,
   voice: codex?.voice() ?? null,
   sharedSkills: config.sharedSkills,
-  executor,
+  accounts,
   enrolledDevices: () => devices?.list() ?? [],
   t3Db: config.t3Db,
   t3: config.t3,
@@ -86,10 +86,10 @@ const sampleLimits = () => chitti.runner.refreshLimits().catch(() => {});
 sampleLimits();
 const sampler = setInterval(sampleLimits, 120_000);
 const t3Poller = setInterval(() => void chitti.t3?.poll(Date.now()), 5_000);
-const stopAccountWatch = executor
+const stopAccountWatch = accounts
   ? watchAccounts(
       chitti.log,
-      executor,
+      accounts,
       () => crypto.randomUUID(),
       report,
       () => invalidateConnections(chitti.connectionServices),
