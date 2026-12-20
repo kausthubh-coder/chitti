@@ -115,11 +115,13 @@ const factOrder = (a: Fact, b: Fact) => Number(b.pinned) - Number(a.pinned) || b
 export function isDuplicate(state: AppState, scope: string, text: string, exceptId?: string) {
   const n = normal(text);
   return Object.values(state.facts).some(
-    (f) => f.id !== exceptId && (f.scope === scope || f.scope === TEAM) && normal(f.text) === n,
+    (f) => f.id !== exceptId && (f.scope === scope || (f.scope === TEAM && !unconfirmed(f))) && normal(f.text) === n,
   );
 }
 
-export const sensitiveFact = holdsImportSecret;
+export function sensitiveFact(text: string) {
+  return holdsImportSecret(text) || /\b(?:my|your|the)\s+(?:code|token|secret)\s+(?:is|was)\b/i.test(text);
+}
 
 export function unsafeMemoryText(text: string) {
   return (
@@ -244,7 +246,15 @@ export function taskWords(request: string) {
 const continuation =
   /^(?:please )?(?:continue|keep going|go on|pick (?:it |this )?up where (?:we|you) left off|where (?:were we|did (?:we|you) leave off)|what s next)(?: please)?$/;
 
-export const isRelay = (text: string) => /^\s*\(From\b/i.test(text);
+export function excludeFromMemory(text: string) {
+  return (
+    /^\s*\(From\b/i.test(text) ||
+    /\b(?:(?:do not|don['’]t|never)\s+(?:remember|store|save|memorize|retain|record|log)\s+(?:this|that|any of this)|off the record|keep this (?:private|between us))\b/i.test(
+      text,
+    ) ||
+    unsafeMemoryText(text)
+  );
+}
 
 function previousTopic(state: AppState, botId: string, request: string, now: number) {
   const items = state.bots[botId]?.items ?? [];
@@ -259,8 +269,7 @@ function previousTopic(state: AppState, botId: string, request: string, now: num
     prior.privateToChat ||
     prior.at < now - 7 * 86_400_000 ||
     prior.at > now ||
-    isRelay(prior.text) ||
-    unsafeMemoryText(prior.text) ||
+    excludeFromMemory(prior.text) ||
     continuation.test(normal(prior.text))
   )
     return;
@@ -270,7 +279,7 @@ function previousTopic(state: AppState, botId: string, request: string, now: num
 const TASK_MEMORY_CHARS = 2000;
 
 export function taskMemory(state: AppState, botId: string, request: string | undefined, now = Date.now()): string {
-  if (!request || isRelay(request) || unsafeMemoryText(request)) return "";
+  if (!request || excludeFromMemory(request)) return "";
   const followUp = continuation.test(normal(request));
   const topic = followUp ? previousTopic(state, botId, request, now) : undefined;
   if (followUp && !topic) return "";

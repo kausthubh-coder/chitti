@@ -1,7 +1,7 @@
 import type { EventBody } from "@chitti/core/protocol";
 import { decide } from "../commands/commands.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
-import { isDuplicate } from "./memory.logic.ts";
+import { isDuplicate, unconfirmed } from "./memory.logic.ts";
 import { distinctNotes, NOTE_IDLE_MS, noteBatch, notesDue, notesPrompt, parseNotes } from "./notes.logic.ts";
 import type { Ask } from "./tidy.ts";
 
@@ -44,7 +44,12 @@ export function createNoteTaker(log: EventLog, ask: Ask, newId: () => string) {
           if (note.replaces && (state.memoryChanges[note.replaces]?.seq ?? 0) > before.seq) continue;
           if (state.facts !== before.facts && isDuplicate(state, note.scope, note.text, note.replaces ?? undefined))
             continue;
-          const { source } = note;
+          const { source, quotedAt } = note;
+          const old = note.replaces ? state.facts[note.replaces] : undefined;
+          if (old && unconfirmed(old) && old.text === note.text && quotedAt !== undefined) {
+            events.push({ type: "fact.updated", factId: old.id, patch: { source, at: quotedAt, until: note.until } });
+            continue;
+          }
           const command = note.replaces
             ? {
                 type: "fact.update" as const,
