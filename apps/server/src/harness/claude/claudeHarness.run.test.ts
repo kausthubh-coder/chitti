@@ -435,3 +435,143 @@ test("a Claude worker gets leased Mac control even without Chrome and project wo
     rmSync(job.cwd, { recursive: true, force: true });
   }
 });
+
+const expiredLogin = [
+  {
+    type: "assistant",
+    parent_tool_use_id: null,
+    error: "authentication_failed",
+    message: { content: [{ type: "text", text: "API Error: 401 OAuth token has expired. private fixture" }] },
+  },
+  { type: "result", subtype: "success", is_error: true, result: "Please run /login. private fixture" },
+];
+
+test.serial(
+  "an expired Claude login switches to the configured profile with a recap and no leaked diagnostics",
+  async () => {
+    const app = profileRunner();
+    await app.send("Check the backup");
+    app.responses.push(expiredLogin);
+    await app.send("Check its schedule");
+    await app.send("What changed?");
+    expect(app.options.map((o) => [o.env?.CLAUDE_CONFIG_DIR, o.resume])).toEqual([
+      [app.dirs[0], undefined],
+      [app.dirs[0], "fresh-session"],
+      [app.dirs[1], undefined],
+      [app.dirs[1], "fresh-session"],
+    ]);
+    expect(app.options[2]?.systemPrompt).toMatchObject({ append: expect.stringContaining("Check the backup") });
+    expect(JSON.stringify(app.bot().items)).not.toContain("private fixture");
+    expect(app.requests).toEqual([]);
+  },
+);
+
+test.serial("expired profiles cool down, route to Astra once, then become eligible again", async () => {
+  const app = profileRunner();
+  const now = Date.now();
+  setSystemTime(now);
+  app.responses.push(expiredLogin, [
+    {
+      type: "result",
+      subtype: "success",
+      api_error_status: 401,
+      terminal_reason: "api_error",
+      result: "private fixture",
+    },
+  ]);
+  await app.send("Check the backup");
+  await app.send("Check the schedule");
+  expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual(app.dirs);
+  expect(app.requests.map((r) => r.model)).toEqual(["gpt-6-astra", "gpt-6-astra"]);
+  expect(JSON.stringify(app.requests)).not.toContain("private fixture");
+  setSystemTime(now + 15 * 60_000);
+  await app.send("Check again");
+  expect(app.options).toHaveLength(3);
+});
+
+test.serial(
+  "a missing Claude model tries the other subscription but a service outage goes directly to Astra",
+  async () => {
+    const app = profileRunner();
+    app.responses.push([
+      { type: "assistant", error: "model_not_found", message: { content: [] } },
+      { type: "result", subtype: "success", is_error: true, result: "private fixture" },
+    ]);
+    await app.send("Check the backup");
+    expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual(app.dirs);
+    expect(app.requests).toHaveLength(0);
+    app.responses.push([{ type: "result", subtype: "success", api_error_status: 529, result: "private fixture" }]);
+    await app.send("Check again");
+    expect(app.requests.map((r) => r.model)).toEqual(["gpt-6-astra"]);
+  },
+);
+
+test.serial(
+  "Claude cannot replay an incomplete stream or a hidden tool on another subscription or manager",
+  async () => {
+    const app = profileRunner();
+    app.responses.push(
+      [],
+      [
+        {
+          type: "assistant",
+          error: "authentication_failed",
+          message: { content: [{ type: "tool_use", name: "mcp__chitti__work" }] },
+        },
+        ...expiredLogin,
+      ],
+    );
+    await app.send("Archive the reports");
+    expect(app.bot().items.at(-1)?.kind).toBe("error");
+    await app.send("Check the draft");
+    expect(app.bot().items.at(-1)?.kind).toBe("error");
+    expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual([app.dirs[0], app.dirs[0]]);
+    expect(app.requests).toEqual([]);
+  },
+);
+
+test.serial("a permission denial does not try the other Claude profile or return raw provider text", async () => {
+  const app = profileRunner();
+  app.responses.push([
+    expiredLogin[0],
+    { type: "result", subtype: "success", api_error_status: 403, is_error: true, result: "private fixture" },
+  ]);
+  const job = request(null, new AbortController().signal);
+  onTestFinished(() => rmSync(job.cwd, { recursive: true, force: true }));
+  const result = await app.claude.run(job, () => {});
+  expect(result.error).toBe("Claude denied access to this request.");
+  expect(app.options).toHaveLength(1);
+});
+
+test.serial("an expired login reported only at SDK startup uses the backup once and keeps stderr private", async () => {
+  const logs: string[] = [];
+  const app = profileRunner();
+  const harness = new ClaudeHarness((line) => logs.push(line), null, app.dirs);
+  const job = request(null, new AbortController().signal);
+  onTestFinished(() => rmSync(job.cwd, { recursive: true, force: true }));
+  const profiles: (string | undefined)[] = [];
+  profileScript = (options) => {
+    profiles.push(options.env?.CLAUDE_CONFIG_DIR);
+    if (profiles.length === 1) {
+      options.stderr?.("OAuth token has expired. private fixture");
+      throw new Error("Claude Code process exited with code 1");
+    }
+    return [{ type: "result", subtype: "success" }];
+  };
+  expect((await harness.run(job, () => {})).status).toBe("completed");
+  expect(profiles).toEqual(app.dirs);
+  expect(logs.join("")).not.toContain("private fixture");
+});
+
+test.serial("a broken SDK connection after dispatch cannot confirm a card or trigger a profile retry", async () => {
+  const app = profileRunner();
+  const job = request(null, new AbortController().signal);
+  onTestFinished(() => rmSync(job.cwd, { recursive: true, force: true }));
+  const events: HarnessEvent[] = [];
+  app.responses.push([]);
+  const result = await app.claude.run({ ...job, answerId: "card:answer" }, (event) => events.push(event));
+  expect(result.status).toBe("failed");
+  expect(result.error).toContain("before confirming");
+  expect(events.filter((e) => e.type === "accepted")).toHaveLength(0);
+  expect(app.options).toHaveLength(1);
+});

@@ -3,6 +3,8 @@ import type { Limits } from "../harness/harness.ts";
 import type { WorkerKind, WorkType } from "./workers.logic.ts";
 
 export const BLOCKED_RETRY_MS = 15 * 60_000;
+export const UNCONFIRMED_TURN =
+  "The provider stopped before confirming the result. Check what happened before trying again.";
 export const LIMIT_ERROR =
   /usage limit|rate[_ ]limit|hit your (?:weekly |session )?limit|quota|\b429\b|too many requests|credits/i;
 export const OUTAGE_ERROR = /\b(?:502|503|504|529)\b|service unavailable|overloaded/i;
