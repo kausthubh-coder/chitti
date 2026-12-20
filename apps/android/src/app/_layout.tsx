@@ -94,7 +94,6 @@ function Shell() {
           <Stack.Screen name="new" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="search" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="details/[id]" options={{ presentation: "transparentModal", animation: "fade" }} />
-          <Stack.Screen name="job/[id]" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="screen/[id]" options={{ animation: "fade" }} />
           <Stack.Screen name="file/[bot]" options={{ animation: "fade_from_bottom" }} />
           <Stack.Screen name="share" options={{ presentation: "transparentModal", animation: "fade" }} />

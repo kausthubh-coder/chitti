@@ -53,7 +53,7 @@ for (const engine of [chromium, firefox]) {
       },
       { before, created: school.bot.createdAt },
     );
-    await page.goto(`${base}/today`);
+    await page.goto(`${base}/settings`);
     const ws = await connected.promise;
     const snapshot = (state) => ws.send(JSON.stringify({ type: "snapshot", state }));
     const expectCount = async (n) => {
@@ -95,7 +95,7 @@ for (const engine of [chromium, firefox]) {
         if (JSON.parse(data).type === "hello") ws.send(JSON.stringify({ type: "snapshot", state: initial }));
       }),
     );
-    await plain.goto(`${base}/today`);
+    await plain.goto(`${base}/settings`);
     await plain.waitForFunction(() => document.title === "(1) Chitti");
     assert.deepEqual(errors, []);
     console.log(

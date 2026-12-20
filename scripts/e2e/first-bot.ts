@@ -8,7 +8,7 @@ await checkChat(
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const form = page.locator("form.new-bot");
     const open = async () => {
-      await page.goto(`${base}/today`);
+      await page.goto(`${base}/`);
       if (touch) await button("Bots").click();
       await button("New bot").click();
       await form.waitFor();
@@ -48,8 +48,8 @@ await checkChat(
     await button("Set a rule").click();
     assert.match(await compose.inputValue(), /Ask me before/);
     await compose.fill("");
-    await page.goto(`${base}/today`);
-    await page.locator(".primary-link").click();
+    await page.goto(`${base}/`);
+    await page.locator('.bot:has([aria-label="Primary bot"])').click();
     await page.waitForURL(`${base}/b/trip-planner`);
     await open();
     await name.fill("Trip Planner");
@@ -88,9 +88,9 @@ await checkChat(
     assert.equal(rail().bot.primary, true);
     assert.equal(rail().items.filter((i) => i.kind === "user").length, 1);
     assert.equal(trip().items.length, 0);
-    await page.goto(`${base}/today`);
-    await page.locator(".primary-link").filter({ hasText: "Rail" }).waitFor();
-    await shot("today");
+    await page.goto(`${base}/`);
+    await page.locator('.bot:has([aria-label="Primary bot"])').filter({ hasText: "Rail" }).waitFor();
+    await shot("home");
     await open();
     const focusedIn = () =>
       page.evaluate(() => {

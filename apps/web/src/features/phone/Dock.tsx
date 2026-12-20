@@ -1,10 +1,9 @@
 import { BottomNav } from "bubli";
-import { Brain, MessageCircle, Plug, Search, Settings, Sun } from "lucide-react";
+import { Brain, MessageCircle, Plug, Search, Settings } from "lucide-react";
 import { navigate, type Route } from "../../lib/router";
 import { Bubble } from "../../ui/bubbles";
 
 export const TABS = [
-  { key: "today", label: "Today", Icon: Sun },
   { key: "home", label: "Bots", Icon: MessageCircle },
   { key: "connections", label: "Connections", Icon: Plug },
   { key: "memory", label: "Memory", Icon: Brain },
@@ -18,9 +17,9 @@ export const isTab = (name: Route["name"]): name is TabName => TABS.some((tab) =
 export function Dock({ active, count, onSearch }: { active: TabName; count: number; onSearch: () => void }) {
   const items = TABS.map(({ key, label, Icon }) => ({
     key,
-    label: <span className="sr">{key === "today" && count ? `${label}, ${count} waiting` : label}</span>,
+    label: <span className="sr">{key === "home" && count ? `${label}, ${count} waiting` : label}</span>,
     icon:
-      key === "today" && count ? (
+      key === "home" && count ? (
         <span className="tabico">
           <Icon className="i" />
           <span className="count">{count}</span>

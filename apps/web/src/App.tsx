@@ -16,10 +16,9 @@ import { ScreenOnly } from "./features/screen/ScreenOnly";
 import { ScreenOverlay } from "./features/screen/Viewer";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { Sidebar } from "./features/sidebar/Sidebar";
-import { TodayPage } from "./features/today/TodayPage";
 import { useOrderedBots } from "./lib/bots";
 import { useChatBadge } from "./lib/read";
-import { navigate, parse, useRoute } from "./lib/router";
+import { navigate, useRoute } from "./lib/router";
 import { useChitti, useMedia } from "./lib/store";
 import { AvatarOnline, followPointer } from "./ui/Avatar";
 import { Bubble } from "./ui/bubbles";
@@ -51,7 +50,6 @@ function Main() {
   const { state, status, hasState } = useChitti();
   const bots = useOrderedBots(state);
   useChatBadge(bots, hasState && status === "online");
-  const waiting = todayOf(state).count;
   const user = useUser();
   const [sheet, setSheet] = useState<"new" | "search" | null>(null);
   const [info, setInfo] = useState(false);
@@ -69,13 +67,10 @@ function Main() {
     return () => removeEventListener("keydown", onKey);
   }, []);
 
-  const hasBots = bots.length > 0;
+  const firstBot = bots[0]?.id;
   useEffect(() => {
-    if (!phone && route.name === "home" && hasBots) navigate({ name: "today" }, true);
-  }, [phone, route.name, hasBots]);
-  useEffect(() => {
-    if (phone && parse(location.pathname).name === "home") navigate({ name: "today" }, true);
-  }, [phone]);
+    if (!phone && route.name === "home" && firstBot) navigate({ name: "bot", botId: firstBot }, true);
+  }, [phone, route.name, firstBot]);
 
   const openNew = useCallback(() => setSheet("new"), []);
   const closeSheet = useCallback(() => setSheet(null), []);
@@ -98,8 +93,6 @@ function Main() {
       <div ref={root} className="cx phone">
         {botId ? (
           <ChatView key={botId} botId={botId} phone infoOpen={info} onInfo={() => setInfo((v) => !v)} />
-        ) : route.name === "today" ? (
-          <TodayPage phone />
         ) : route.name === "memory" && route.importId ? (
           <div className="pscreen">
             <div className="sbar-space" />
@@ -126,7 +119,7 @@ function Main() {
           <PhoneHome onNewBot={openNew} />
         )}
         {isTab(route.name) && !(route.name === "memory" && route.importId) ? (
-          <Dock active={route.name} count={waiting} onSearch={() => setSheet("search")} />
+          <Dock active={route.name} count={todayOf(state).count} onSearch={() => setSheet("search")} />
         ) : null}
         {botId && info ? (
           <div className="psheet">
@@ -148,8 +141,6 @@ function Main() {
       <Sidebar route={route} user={user} onSearch={() => setSheet("search")} onNewBot={openNew} />
       {botId ? (
         <ChatView key={botId} botId={botId} phone={false} infoOpen={info} onInfo={() => setInfo((v) => !v)} />
-      ) : route.name === "today" ? (
-        <TodayPage phone={false} />
       ) : route.name === "memory" && route.importId ? (
         <div className="col">
           <div className="scroll">

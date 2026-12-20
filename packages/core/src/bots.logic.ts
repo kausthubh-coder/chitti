@@ -33,3 +33,22 @@ export function primaryTarget(state: AppState) {
   const current = primaryBot(state);
   return current ? { id: current.bot.id, seq: current.createdSeq ?? 0 } : null;
 }
+
+export const ROSTER_PINS = 3;
+
+export function roster<T extends { id: string; state: { bot: Pick<Bot, "primary" | "createdAt"> } }>(
+  ordered: readonly T[],
+  pinned: (bot: T) => boolean = () => false,
+) {
+  if (ordered.length <= ROSTER_PINS) return { pins: [] as T[], rest: [...ordered] };
+  const rank = (b: T) => (b.state.bot.primary ? 0 : pinned(b) ? 1 : 2);
+  const pins = [...ordered]
+    .sort((a, b) => rank(a) - rank(b) || a.state.bot.createdAt - b.state.bot.createdAt)
+    .slice(0, ROSTER_PINS);
+  const chosen = new Set(pins.map((b) => b.id));
+  return { pins, rest: ordered.filter((b) => !chosen.has(b.id)) };
+}
+
+export function previewLine(status: BotStatus, line: string) {
+  return status === "need" ? { lead: "Needs you", text: line } : { lead: null, text: line };
+}

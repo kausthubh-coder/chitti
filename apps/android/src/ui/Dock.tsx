@@ -1,7 +1,7 @@
 import { todayOf } from "@chitti/core/today.logic";
 import { Canvas, RoundedRect } from "@shopify/react-native-skia";
 import { router } from "expo-router";
-import { Brain, type LucideIcon, MessageCircle, Plug, Search, Settings, Sun } from "lucide-react-native";
+import { Brain, type LucideIcon, MessageCircle, Plug, Search, Settings } from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useDerivedValue, useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
@@ -20,8 +20,7 @@ export const DOCK_HEIGHT = 60;
 export const DOCK_SPACE = DOCK_HEIGHT + 28;
 
 const TABS: Record<string, { label: string; Icon: LucideIcon }> = {
-  index: { label: "Today", Icon: Sun },
-  bots: { label: "Bots", Icon: MessageCircle },
+  index: { label: "Bots", Icon: MessageCircle },
   connections: { label: "Connections", Icon: Plug },
   memory: { label: "Memory", Icon: Brain },
   settings: { label: "Settings", Icon: Settings },

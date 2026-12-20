@@ -1,8 +1,7 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
-import { botName } from "@chitti/core/bots.logic";
+import { botName, roster } from "@chitti/core/bots.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
-import { todayOf, waitingLine } from "@chitti/core/today.logic";
-import { Pin, Plus, Search, Settings, Star, Sun } from "lucide-react";
+import { Pin, Plus, Search, Settings, Star } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useOrderedBots } from "../../lib/bots";
 import { navigate, type Route } from "../../lib/router";
@@ -13,6 +12,7 @@ import { Logo } from "../../ui/Logo";
 import { PAGES } from "../pages";
 import { saveSidebar, useSidebarPreferences } from "./preferences";
 import { arrangeSidebar, botKey, movePin } from "./preferences.logic";
+import { Preview, RosterPins } from "./Roster";
 import { YouMenu } from "./YouMenu";
 import "./sidebar.css";
 
@@ -31,7 +31,9 @@ export function Sidebar({
   const ordered = useOrderedBots(state);
   const prefs = useSidebarPreferences();
   const [showHidden, setShowHidden] = useState(false);
-  const { bots, hiddenCount } = arrangeSidebar(ordered, prefs, showHidden);
+  const arranged = arrangeSidebar(ordered, prefs, showHidden);
+  const hiddenCount = arranged.hiddenCount;
+  const { pins, rest: bots } = roster(arranged.bots, (b) => prefs.pins.includes(botKey(b.state.bot)));
   const [dragged, setDragged] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const canMove = (id: string) => {
@@ -39,7 +41,6 @@ export function Sidebar({
     const to = bots.find((v) => v.id === id);
     return from && to && from !== to && to.status === from.status && prefs.pins.includes(botKey(to.state.bot));
   };
-  const waiting = todayOf(state).count;
   const now = useNow();
   const [menu, setMenu] = useState(false);
   const foot = useRef<HTMLDivElement>(null);
@@ -94,22 +95,7 @@ export function Sidebar({
         </Bubble>
       </div>
       <nav className="bots">
-        <button
-          type="button"
-          className="todayrow"
-          aria-current={route.name === "today" ? "true" : "false"}
-          onClick={() => navigate({ name: "today" })}
-        >
-          <span className="sun">
-            <Sun className="i" />
-          </span>
-          <span className="grow">
-            <b>Today</b>
-            <span>{waitingLine(waiting)}</span>
-          </span>
-          {waiting ? <span className="count">{waiting}</span> : null}
-        </button>
-        <span className="todaysep" />
+        <RosterPins pins={pins} current={route.name === "bot" ? route.botId : null} size={52} />
         {bots.map((b, index) => (
           <button
             key={b.id}
@@ -161,7 +147,7 @@ export function Sidebar({
             <span className={`tm${b.status === "need" ? " need" : ""}`}>
               {b.status === "work" ? "now" : timeLabel(b.statusAt, now)}
             </span>
-            <span className="ln">{b.line}</span>
+            <Preview b={b} />
           </button>
         ))}
         {hiddenCount > 0 ? (
