@@ -81,7 +81,7 @@ async function inspectControl(
   const destination =
     el.getAttribute("formaction") ?? form?.getAttribute("action") ?? (el instanceof HTMLAnchorElement ? el.href : null);
   if (destination && URL.parse(destination, document.baseURI)?.origin !== origin) return "destination";
-  if (document.querySelector("input[type=password], input[autocomplete=one-time-code]")) return "secret";
+  if (document.querySelector("input[type=password], input[autocomplete~=one-time-code i]")) return "secret";
 
   const customModal = '[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"]';
   const dialog = modal ?? el.closest(customModal);
@@ -134,6 +134,7 @@ async function inspectControl(
   if (!reachable()) return "covered";
   if (picking()) return "picking";
   if (!choosing && invalid()) return "invalid";
+  const contactEmails: string[] = [];
   if (!approval) {
     const values = shown.map(normalize);
     const covered = (value: string) =>
@@ -153,23 +154,46 @@ async function inspectControl(
         if (!covered(link.href)) return "unshown-rich";
       }
     }
+    let fieldNumber = 0;
     for (const field of fields()) {
       if (!field.getClientRects().length || field.disabled) continue;
       const inScope = (!form && !modal) || (form && field.form === form) || dialog?.contains(field);
       if (!inScope) continue;
+      if (field instanceof HTMLInputElement && ["button", "reset", "submit", "image", "file"].includes(field.type))
+        continue;
+      fieldNumber++;
       if (field instanceof HTMLInputElement) {
-        if (["button", "reset", "submit", "image", "file"].includes(field.type)) continue;
+        if (
+          !file &&
+          control === "Save" &&
+          origin.startsWith("https://") &&
+          (dialog?.contains(field) || (form && field.form === form)) &&
+          visible(field) &&
+          !field.closest("[inert],[aria-hidden=true]") &&
+          (field.type === "email" ||
+            (field.type === "text" &&
+              (field.autocomplete === "email" ||
+                field.name.toLowerCase() === "email" ||
+                /\be-?mail\b/i.test(choiceLabel(field))))) &&
+          field.value.length <= 254 &&
+          /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(field.value)
+        ) {
+          if (contactEmails.length >= 4) return "unshown";
+          contactEmails.push(field.value);
+          continue;
+        }
         if (field.type === "radio" || field.type === "checkbox") {
           if (!field.checked) continue;
           const label = choiceLabel(field);
-          if (!label || !covered(label)) return "unshown";
+          if (!label || !covered(label)) return `unshown-choice-${fieldNumber}`;
           continue;
         }
       }
       if (field instanceof HTMLSelectElement) {
-        if ([...field.selectedOptions].some((o) => o.value && !covered(o.text))) return "unshown";
+        if ([...field.selectedOptions].some((o) => o.value && !covered(o.text))) return `unshown-select-${fieldNumber}`;
       } else if (!covered(field.value)) {
         if (modal && field instanceof HTMLTextAreaElement) return "unshown-textarea";
+        if (field instanceof HTMLInputElement && field.type === "url") return `unshown-url-${fieldNumber}`;
         return "unshown";
       }
     }
@@ -264,7 +288,10 @@ async function inspectControl(
   const before = snapshot();
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(before));
   const review = Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, "0")).join("");
-  if (!approval) return snapshot() === before ? review : "changed";
+  if (!approval) {
+    if (snapshot() !== before) return "changed";
+    return contactEmails.length ? { review, contactEmails } : review;
+  }
   const prepared = await attachment?.prepare();
   if (review !== approval.review || !el.isConnected || document.visibilityState !== "visible" || snapshot() !== before)
     return "changed";
@@ -330,6 +357,16 @@ const REFUSED_AFTER_REVIEW = new Set([
 function reviewRefusal(value: string | undefined, control: string) {
   const handOver = (why: string) =>
     `Chitti cannot verify this page: ${why}. Use need_you to hand over the final action.`;
+  const missing = value?.match(/^unshown-(select|choice|url)-(\d+)$/);
+  if (missing) {
+    const part =
+      missing[1] === "select"
+        ? "selected option text"
+        : missing[1] === "choice"
+          ? "checked choice label"
+          : "URL including its scheme and trailing slash if present";
+    return `A visible field differs from the card. Check field ${missing[2]} in form order (visible enabled inputs, text areas and selects, excluding buttons and files). Put the exact ${part} in a separate detail and request approval again. No card was posted.`;
+  }
   switch (value) {
     case "unfocused":
       return "No visible, enabled control in the active dialog. Focus a field inside the dialog without pressing the final button, then check the page and request approval again.";
@@ -434,6 +471,10 @@ async function tabControl(
   const cdp = await chrome.connect(target, permit.signal, permit.check);
   let stagingContext: number | undefined;
   try {
+    if (approval?.requestDigest && !(await chrome.activePage([target]))) {
+      permit.check();
+      await cdp.send("Page.bringToFront", {}, undefined, permit.signal);
+    }
     const { frameTree } = await cdp.send<{ frameTree: { frame: { id: string; loaderId: string } } }>(
       "Page.getFrameTree",
       {},
@@ -480,7 +521,7 @@ async function tabControl(
       }
     }
     if (!action.file) approval?.claim();
-    const response = await cdp.send<{ result: { value?: string } }>(
+    const response = await cdp.send<{ result: { value?: string | { review: string; contactEmails: string[] } } }>(
       "Runtime.evaluate",
       {
         expression: `(${inspectControl.toString()})(...${JSON.stringify(args)},${checkFile.toString()})`,
@@ -491,10 +532,13 @@ async function tabControl(
       undefined,
       permit.signal,
     );
-    let value = response.result.value;
+    const result = response.result.value;
+    const contactEmails = !approval && typeof result === "object" && result ? result.contactEmails : [];
+    let value = typeof result === "string" ? result : !approval ? result?.review : undefined;
     if (
       value &&
       (REFUSED_AFTER_REVIEW.has(value) ||
+        /^unshown-(select|choice|url)-\d+$/.test(value) ||
         ["control", "ambiguous", "expired", "unshown", "unshown-rich", "unshown-textarea", "embed"].includes(value))
     )
       diagnose(value);
@@ -515,7 +559,7 @@ async function tabControl(
       const observed = feedback?.result?.value;
       value = observed && observations.has(observed) ? observed : "unconfirmed";
     }
-    return { value, requestDigest: tabDigest(target.id), info: source?.info };
+    return { value, requestDigest: tabDigest(target.id), info: source?.info, contactEmails };
   } finally {
     if (stagingContext !== undefined)
       await cdp
@@ -542,7 +586,7 @@ export async function reviewTab(
 ) {
   const permit = await leases.holdBrowser(botId, signal);
   try {
-    const { value, requestDigest, info } = await tabControl(
+    const { value, requestDigest, info, contactEmails } = await tabControl(
       chromeFor,
       botId,
       action,
@@ -554,15 +598,15 @@ export async function reviewTab(
     );
     permit.check();
     if (!value || !/^[0-9a-f]{64}$/.test(value)) throw new Error(reviewRefusal(value, action.control));
-    const fileRows: [string, string][] = info
+    const reviewRows: [string, string][] = info
       ? [
           ["Attachment", info.name],
           ["Source", info.source],
           ["File identity", `${info.size} bytes · SHA-256 ${info.digest.slice(0, 16)}`],
           ["File transfer", "The site can receive it immediately"],
         ]
-      : [];
-    return { review: value, requestDigest, fileRows };
+      : contactEmails.map((address) => ["Email", address]);
+    return { review: value, requestDigest, reviewRows };
   } finally {
     permit.close();
   }

@@ -35,7 +35,7 @@ export type CardWatch = {
     signal: AbortSignal,
     shown: string[],
   ) => Promise<
-    (Required<Pick<ApprovalBinding, "review" | "requestDigest">> & { fileRows?: [string, string][] }) | undefined
+    (Required<Pick<ApprovalBinding, "review" | "requestDigest">> & { reviewRows?: [string, string][] }) | undefined
   >;
   leaving: (host: string, botId: string) => Promise<Until | null>;
   everyMs?: number;
@@ -47,7 +47,7 @@ export const ASKED =
   "The card is up for him. His pick arrives later as a new message. Keep going with anything that doesn't depend on it; when nothing is left, end your turn without repeating the question in chat.";
 
 export const APPROVAL_ASKED =
-  "The approval card is up for him. Wait for his answer before doing the action. Keep going with anything that doesn't depend on it.";
+  "The approval card is up for him. Wait for his answer before doing the action. Continue independent work, then end your turn without asking again or announcing the card in chat.";
 
 export const CARD_ASKED =
   "The card is up for him. His answers arrive later as a new message. Keep going with anything that doesn't depend on them; when nothing is left, end your turn without repeating the card in chat. This card is not an approval: paying, buying, submitting or sending still needs request_approval.";
@@ -267,8 +267,10 @@ export function createCards(
       title: z.string().describe("The question on the card, e.g. 'Pay $12.20 to Cloudflare?'"),
       details: z
         .array(z.object({ label: z.string(), value: z.string() }))
-        .max(6)
-        .describe("Label and value rows, e.g. [{label:'Card', value:'Visa ending 4242'}]"),
+        .max(20)
+        .describe(
+          "Use one row per public value, including selected option text. Chitti puts supported contact emails on Save cards privately. Label and value rows, e.g. [{label:'Card', value:'Visa ending 4242'}]",
+        ),
       preview: z
         .string()
         .max(12000)
@@ -307,7 +309,7 @@ export function createCards(
       )
         throw new Error("Give only the exact HTTPS origin for the attachment.");
       const reviewed:
-        | (Pick<ApprovalBinding, "review" | "requestDigest"> & { fileRows?: [string, string][] })
+        | (Pick<ApprovalBinding, "review" | "requestDigest"> & { reviewRows?: [string, string][] })
         | undefined =
         screenAction?.kind === "tab"
           ? await watch?.review?.(ctx.botId, screenAction, ctx.signal, [
@@ -320,12 +322,13 @@ export function createCards(
             : undefined;
       ctx.signal.throwIfAborted();
       const file = screenAction?.kind === "tab" ? screenAction.file : undefined;
-      const { fileRows = [], ...review } = reviewed ?? {};
-      if (file && (!fileRows.length || !review.review || !review.requestDigest || email))
+      const { reviewRows = [], ...review } = reviewed ?? {};
+      if (file && (!reviewRows.length || !review.review || !review.requestDigest || email))
         throw new Error("A verified browser attachment is required.");
 
+      if (email && reviewRows.length) throw new Error("Review a browser Save separately from an email.");
       const rows = details.map((d): [string, string] => [d.label, d.value]);
-      rows.unshift(...fileRows);
+      rows.unshift(...reviewRows);
       if (screenAction)
         rows.push(screenAction.kind === "tab" ? ["Origin", screenAction.origin] : ["App", screenAction.bundleId], [
           file?.step === "select" ? "File field" : "Control",
@@ -335,7 +338,7 @@ export function createCards(
         type: "approval",
         ...(ctx.origin ? { origin: ctx.origin } : {}),
         ...(screenAction ? { screenAction } : {}),
-        ...(file ? { reviewInChat: true as const } : {}),
+        ...(reviewRows.length ? { reviewInChat: true as const } : {}),
         ...(why ? { goal: why } : {}),
         action,
         title: file?.step === "select" ? "Share this file with the site now?" : title,
@@ -346,10 +349,29 @@ export function createCards(
         decline,
       };
       const { origin: _, ...actionDetails } = card;
+      const digest = actionDigest({ ...actionDetails, ...review });
+      if (screenAction?.kind === "tab" && review.review && review.requestDigest) {
+        const state = log.state();
+        const last = state.bots[ctx.botId]?.items.findLast(
+          (item) => item.kind === "user" || (item.kind === "card" && item.card.type === "approval"),
+        );
+        const prior = last?.kind === "card" ? state.cards[last.id] : undefined;
+        if (
+          prior?.card.type === "approval" &&
+          prior.heldBy === null &&
+          prior.card.execution?.digest === digest &&
+          prior.card.execution.expiresAt > Date.now() &&
+          !log.approvalRun(prior.id)
+        ) {
+          if (prior.status === "open") return APPROVAL_ASKED;
+          if (prior.status === "answered" && prior.close?.answer?.type === "approve")
+            return `This exact action already has approval. Call perform_screen_approval with approval_id ${prior.id} once. Check the result.`;
+        }
+      }
       show(ctx.botId, {
         ...card,
         execution: {
-          digest: actionDigest({ ...actionDetails, ...review }),
+          digest,
           ...review,
           expiresAt: Date.now() + DEFERRED_APPROVAL_MS,
         },
