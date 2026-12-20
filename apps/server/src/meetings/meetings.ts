@@ -128,6 +128,7 @@ export function createMeetings(
     if (answer?.type !== "approve" || signal.aborted || !log.state().bots[botId]) return;
 
     const resource = browserResource(botId);
+    if (log.state().bots[botId]?.bot.screenAccess?.browser === false) return;
     const holder = `meeting:${job.id}`;
     const grant = leases.acquire(resource, holder);
     if (!grant.ok) {
@@ -281,6 +282,7 @@ export function createMeetings(
           const room = roomUrl(url);
           const bot = log.state().bots[botId]?.bot;
           if (!bot || bot.paused || shuttingDown) return "This bot isn't available to join the meeting.";
+          if (bot.screenAccess?.browser === false) return "Chrome is off for this bot.";
           if (active.has(botId)) return "This bot already has a meeting open or waiting for approval.";
           const job: Job = {
             id: newId(),

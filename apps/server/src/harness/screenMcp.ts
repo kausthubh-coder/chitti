@@ -1,5 +1,5 @@
 import type { ScreenReceipt } from "../screen/screenJournal.ts";
-import { acceptsBrowserUse, autoAcceptBrowserUse, ComputerPrompt } from "./browserUse.logic.ts";
+import { BrowserPrompt, ComputerPrompt } from "./browserUse.logic.ts";
 import { describeRun, screenStepTool } from "./screenSteps.logic.ts";
 
 const [command, ...args] = process.argv.slice(2);
@@ -61,6 +61,7 @@ let pending: {
   signal: AbortSignal;
   id: Message["id"];
   resolve: (line: string) => void;
+  runId: string;
   target?: string;
   denied?: boolean;
   pause: () => void;
@@ -75,15 +76,18 @@ const replies = eachLine(server.stdout, async (line) => {
     return;
   }
   if (message?.method === "notifications/tools/list_changed") stepsTool = null;
-  const meta = message?.params?._meta as { connector_id?: string } | undefined;
-  if (surface === "computer" && message?.method === "elicitation/create" && meta?.connector_id === "computer-use") {
+  if (message?.method === "elicitation/create") {
     const call = pending;
-    const prompt = ComputerPrompt.safeParse(message.params?._meta);
+    const prompt = (surface === "computer" ? ComputerPrompt : BrowserPrompt).safeParse(message.params?._meta);
     let allowed = false;
-    if (call && prompt.success && (!call.target || call.target === prompt.data.tool_params.app)) {
+    if (
+      call &&
+      prompt.success &&
+      (!call.target || prompt.data.connector_id === "browser-use" || call.target === prompt.data.tool_params.app)
+    ) {
       call.pause();
       try {
-        const response = await lease(false, call.signal, prompt.data);
+        const response = await lease(false, call.signal, { runId: call.runId, meta: prompt.data });
         allowed = ((await response.json()) as { ok?: boolean }).ok === true && !call.signal.aborted;
       } catch {
       } finally {
@@ -101,33 +105,16 @@ const replies = eachLine(server.stdout, async (line) => {
       );
     return;
   }
-  if (
-    surface === "browser" &&
-    message?.method === "elicitation/create" &&
-    acceptsBrowserUse(message.params?._meta) &&
-    (claude || !autoAcceptBrowserUse(message.params?._meta))
-  ) {
-    const allowed = autoAcceptBrowserUse(message.params?._meta);
-    if (!allowed && pending) pending.denied = true;
-    send(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: message.id,
-        result: { action: allowed ? "accept" : "decline", content: allowed ? {} : null },
-      }),
-    );
-    return;
-  }
   if (pending && message && !message.method && message.id === pending.id) pending.resolve(line);
   else forward(line);
 });
 
-async function lease(wait: boolean, signal: AbortSignal, appPrompt?: unknown, progress?: unknown) {
+async function lease(wait: boolean, signal: AbortSignal, prompt?: unknown, progress?: unknown) {
   if (!url || !token || !surface) throw new Error("The screen lease is unavailable.");
   const response = await fetch(url, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ method: "screen/guard", params: { surface, wait, appPrompt, progress } }),
+    body: JSON.stringify({ method: "screen/guard", params: { surface, wait, prompt, progress } }),
     signal,
   });
   if (!response.ok) {
@@ -227,7 +214,15 @@ async function act(message: Message, lifetime: AbortController) {
       };
       const abort = () => answer.reject(signal.reason);
       signal.addEventListener("abort", abort, { once: true });
-      pending = { signal, id: request.id, resolve: answer.resolve, target: plan?.sequence.target, pause, resume };
+      pending = {
+        signal,
+        runId,
+        id: request.id,
+        resolve: answer.resolve,
+        target: plan?.sequence.target,
+        pause,
+        resume,
+      };
       resume();
       attempted = step;
       send(JSON.stringify(request));

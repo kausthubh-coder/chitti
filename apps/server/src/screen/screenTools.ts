@@ -4,12 +4,12 @@ import type { Cards } from "../cards/cards.ts";
 import { actionDigest } from "../cards/execution.ts";
 import { closeCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
-import { ComputerPrompt } from "../harness/browserUse.logic.ts";
 import type { Leases } from "../leases/leases.ts";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
 import { browserComputer } from "./browserComputer.ts";
 import type { BrowserDiagnostics } from "./browserDiagnostics.ts";
 import { createBrowserRecovery } from "./browserRecovery.ts";
+import { screenConsent } from "./screenConsent.ts";
 import { type Observe, screenObserver } from "./screenObservation.ts";
 import { ScreenTransition, screenRuns } from "./screenRuns.ts";
 
@@ -38,15 +38,35 @@ export function createScreenTools(
   observe: Observe = screenObserver(chromeFor),
 ) {
   const runs = screenRuns(log, observe);
-  const approvedApps = new Map<string, Set<string>>();
-  const lifetimes = new Map<AbortController, string>();
+  const consent = screenConsent(log, cards, runs, hostName);
+  const lifetimes = new Map<AbortController, { botId: string; surface: "computer" | "browser" }>();
   const visual = browserComputer(leases, chromeFor);
   const recovery = createBrowserRecovery(log, report, diagnostics);
-  const appDecisions = new Map<string, Map<string, boolean>>();
+
   const blocked = new Set<BlockedTab>();
   const handoffs = new Set<string>();
   const checks = new Map<string, ReturnType<typeof recovery.check>>();
-  const unsubscribe = log.subscribe((event) => {
+  const unsubscribe = log.subscribe((event, before) => {
+    if (event.type === "bot.updated" && event.patch.screenAccess) {
+      const {
+        botId,
+        patch: { screenAccess },
+      } = event;
+      const previous = before.bots[botId]?.bot.screenAccess;
+      if (!screenAccess.mac) consent.forget(botId, "computer");
+      if (!screenAccess.browser || screenAccess.downloads !== previous?.downloads) consent.forget(botId, "browser");
+      if (!screenAccess.browser) {
+        visual.forget(botId);
+        recovery.forget(botId);
+        for (const stuck of blocked) if (stuck.botId === botId) stuck.answered.abort();
+      }
+      for (const [controller, current] of lifetimes) {
+        if (current.botId === botId && !(current.surface === "browser" ? screenAccess.browser : screenAccess.mac)) {
+          controller.abort(new Error("Screen access was turned off for this bot."));
+        }
+      }
+      return;
+    }
     if (event.type === "lease.changed" && event.holder === HUMAN && event.resource.startsWith("browser:")) {
       visual.forget(event.resource.slice("browser:".length));
       handoffs.add(event.resource);
@@ -54,10 +74,9 @@ export function createScreenTools(
     }
     if (event.type !== "turn.ended" && event.type !== "turn.stopped" && event.type !== "bot.deleted") return;
     visual.forget(event.botId);
-    appDecisions.delete(event.botId);
-    approvedApps.delete(event.botId);
-    for (const [controller, id] of lifetimes)
-      if (id === event.botId)
+    consent.forget(event.botId);
+    for (const [controller, current] of lifetimes)
+      if (current.botId === event.botId)
         controller.abort(new Error(event.type === "turn.stopped" ? "This bot is stopped." : "This turn ended."));
     if (event.type === "bot.deleted") {
       handoffs.delete(browserResource(event.botId));
@@ -169,7 +188,7 @@ export function createScreenTools(
       wait: boolean,
       signal: AbortSignal,
       origin: RunOrigin = CHAT_ORIGIN,
-      appPrompt?: unknown,
+      prompt?: unknown,
       progress?: unknown,
     ) {
       if (surface !== "browser" && surface !== "computer") return new Response("Unknown screen", { status: 400 });
@@ -182,76 +201,32 @@ export function createScreenTools(
         permit?.close();
       };
       try {
+        const resource = surface === "computer" ? APPS : browserResource(botId);
+        leases.checkAccess(resource, botId);
         const transition = ScreenTransition.optional().parse(progress);
-        if (transition && (appPrompt !== undefined || wait !== (transition.action === "start")))
+        if (transition && (prompt !== undefined || wait !== (transition.action === "start")))
           throw new Error("Invalid screen step.");
         if (transition && transition.action !== "start") {
           const receipt = await runs.advance(botId, surface, transition);
           return Response.json({ receipt });
         }
         const sequence = transition?.sequence;
-        const appKey = (app: string) => actionDigest({ app, origin, turnId: log.state().bots[botId]?.turn?.id, botId });
         if (transition) {
           if (
             sequence &&
             surface === "computer" &&
             (sequence.changes.some(Boolean) ||
-              !approvedApps.get(botId)?.has(appKey(sequence.target)) ||
+              !consent.approvedApp(botId, origin, sequence.target) ||
               ruleForOrigin(origin, "allow", "mac-apps") === "ask")
           )
             throw new Error("Use one Mac tool call at a time until this app is approved for the turn.");
           lifetime = new AbortController();
-          lifetimes.set(lifetime, botId);
+          lifetimes.set(lifetime, { botId, surface });
           signal = AbortSignal.any([signal, lifetime.signal]);
         }
-        if (appPrompt !== undefined) {
-          const prompt = ComputerPrompt.safeParse(appPrompt);
-          const turn = log.state().bots[botId]?.turn;
-          if (!prompt.success || !turn || turn.stopped || surface !== "computer" || wait)
-            throw new Error("Invalid Mac app request.");
-          leases.checkScreen(APPS, botId);
-          const {
-            tool_params: { app },
-            tool_params_display: [{ value: name }],
-            subtitle,
-            riskLevel,
-          } = prompt.data;
-          const key = actionDigest({ app, name, riskLevel, subtitle, turnId: turn.id, botId, origin, hostName });
-          const decisions = appDecisions.get(botId) ?? new Map<string, boolean>();
-          appDecisions.set(botId, decisions);
-          if (!decisions.has(key)) {
-            const approvalSignal = cards.approvalSignal(botId, signal);
-            const rows: [string, string][] = [
-              ["Computer", hostName],
-              ["App", app],
-              ["Access", "Read and control this app for the current turn"],
-            ];
-            if (riskLevel) rows.push(["Risk", riskLevel]);
-            if (subtitle) rows.push(["Warning", subtitle]);
-            const { answer } = await cards.askApproval(
-              botId,
-              {
-                type: "approval",
-                action: "other",
-                origin,
-                title: `Let ${botId} use ${name} this turn?`,
-                rows,
-                confirm: "Allow this turn",
-                decline: "Don't",
-              },
-              key,
-              approvalSignal,
-            );
-            leases.checkScreen(APPS, botId);
-            if (approvalSignal.aborted || log.state().bots[botId]?.turn?.id !== turn.id)
-              throw new Error("The Mac request ended.");
-            decisions.set(key, answer?.type === "approve");
-          }
-          const grants = approvedApps.get(botId) ?? new Set<string>();
-          if (decisions.get(key)) grants.add(appKey(app));
-          else grants.delete(appKey(app));
-          approvedApps.set(botId, grants);
-          return Response.json({ ok: decisions.get(key) });
+        if (prompt !== undefined) {
+          if (wait) throw new Error("Invalid screen prompt.");
+          return Response.json({ ok: await consent.decide(botId, surface, origin, prompt, signal) });
         }
         if (surface === "computer" && ruleForOrigin(origin, "allow", "mac-apps") === "ask") {
           const approvalSignal = cards.approvalSignal(botId, signal);
@@ -276,7 +251,6 @@ export function createScreenTools(
             throw new Error("Using the Mac's apps needs Kausthubh's approval.");
           signal = approvalSignal;
         }
-        const resource = surface === "computer" ? APPS : browserResource(botId);
         permit = wait ? await leases.holdAction(resource, botId, signal) : leases.holdScreen(resource, botId, signal);
         if (surface === "browser") {
           if (wait) visual.forget(botId);

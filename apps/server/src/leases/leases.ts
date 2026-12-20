@@ -1,4 +1,4 @@
-import { APPS, browserResource, DESKTOP, HUMAN } from "@chitti/core/protocol";
+import { APPS, browserResource, DEFAULT_SCREEN_ACCESS, DESKTOP, HUMAN } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import { canHold, heldBy, nextEpoch } from "./leases.logic.ts";
 
@@ -20,6 +20,10 @@ export function createLeases(log: EventLog) {
   const scopes = new Map<string, { holder: string; count: number; owned: boolean }>();
 
   log.subscribe((event) => {
+    if (event.type === "bot.updated" && event.patch.screenAccess) {
+      if (!event.patch.screenAccess.mac) release(APPS, event.botId);
+      if (!event.patch.screenAccess.browser) release(browserResource(event.botId), event.botId);
+    }
     if (event.type !== "lease.changed" || event.holder !== null) return;
     const wake = waiters.get(event.resource);
     waiters.delete(event.resource);
@@ -40,7 +44,17 @@ export function createLeases(log: EventLog) {
     return grant;
   }
 
+  function checkAccess(resource: string, botId: string) {
+    const bot = log.state().bots[botId];
+    if (!bot || bot.bot.paused || bot.turn?.stopped) throw new Error("This bot is stopped.");
+    const access = bot.bot.screenAccess ?? DEFAULT_SCREEN_ACCESS;
+    if (resource === APPS && !access.mac) throw new Error("Mac apps are off for this bot.");
+    if (resource === browserResource(botId) && !access.browser)
+      throw new Error("Chrome is off for this bot. Do not use another browser or the Mac to work around it.");
+  }
+
   function checkScreen(resource: string, holder: string) {
+    if (!holder.startsWith("meeting:")) checkAccess(resource, holder);
     const table = log.state().leases;
     const grant = canHold(table, resource, holder);
     if (!grant.ok) throw new ScreenUnavailable(grant.heldBy);
@@ -49,6 +63,7 @@ export function createLeases(log: EventLog) {
 
   return {
     acquire,
+    checkAccess,
     checkScreen,
     holdBrowser(botId: string, signal: AbortSignal) {
       return this.holdAction(browserResource(botId), botId, signal);
@@ -99,8 +114,7 @@ export function createLeases(log: EventLog) {
       const state = log.state();
       if (state.leases[browserResource(botId)]?.holder === HUMAN) throw new ScreenUnavailable(HUMAN);
       if (state.bots[botId]?.paused && state.leases[DESKTOP]?.holder === HUMAN) throw new ScreenUnavailable(HUMAN);
-      if (!state.bots[botId] || state.bots[botId]?.bot.paused || state.bots[botId]?.turn?.stopped)
-        throw new Error("This bot is stopped.");
+      checkAccess(resource, botId);
       const grant = acquire(resource, botId);
       if (!grant.ok) throw new ScreenUnavailable(grant.heldBy);
       const controller = new AbortController();
@@ -125,8 +139,8 @@ export function createLeases(log: EventLog) {
           controller.abort(new Error("This bot is stopped."));
           return;
         }
-        if (event.type !== "lease.changed") return;
-        if (event.resource === browserResource(botId) && event.holder === HUMAN)
+        if (event.type !== "lease.changed" && !(event.type === "bot.updated" && event.botId === botId)) return;
+        if (event.type === "lease.changed" && event.resource === browserResource(botId) && event.holder === HUMAN)
           controller.abort(new ScreenUnavailable(HUMAN));
         try {
           checkScreen(resource, botId);

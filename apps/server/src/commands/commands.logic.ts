@@ -113,6 +113,7 @@ export function decide(
             about: command.about.trim(),
             task: "",
             apps: command.apps,
+            ...(command.screenAccess ? { screenAccess: command.screenAccess } : {}),
             skills: command.skills ?? [],
             createdAt: now,
             ...(command.template ? { template: command.template } : {}),

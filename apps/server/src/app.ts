@@ -565,6 +565,7 @@ export function createChitti(options: AppOptions) {
   });
 
   log.subscribe((event) => {
+    if (event.type === "bot.updated" && event.patch.screenAccess?.browser === false) meetings.stop(event.botId);
     if (event.type === "bot.deleted") {
       gateway.revoke(event.botId);
       calls.forget(event.botId);

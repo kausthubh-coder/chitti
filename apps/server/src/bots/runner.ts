@@ -920,6 +920,7 @@ export function createRunner(deps: RunnerDeps) {
 
   function claimScreen(botId: string, step: Step) {
     if (step.kind !== "browse" || step.title !== "Used the Mac") return;
+    if (log.state().bots[botId]?.bot.screenAccess?.mac === false) return;
     if (ruleForOrigin(busy.get(botId)?.origin ?? CHAT_ORIGIN, "allow", "mac-apps") === "ask") return;
     const grant = deps.leases.acquire(APPS, botId);
     if (grant.ok) return;
@@ -1011,7 +1012,7 @@ export function createRunner(deps: RunnerDeps) {
     const source = itemId ? s.items.findLast((item) => item.id === itemId && item.kind === "user") : null;
     const reply = timing ?? (source ? startReply(source.id, source.at, nowAtStart, startedAt) : null);
     const signalTurn = typeof message === "string" ? null : message;
-    const singleHarnessBrowser = !harnesses.codex ? deps.browser : undefined;
+    const singleHarnessBrowser = !harnesses.codex && s.bot.screenAccess?.browser !== false ? deps.browser : undefined;
     const browser = signalTurn && singleHarnessBrowser ? await singleHarnessBrowser(botId).catch(() => null) : null;
     const owner = busy.get(botId)?.manager;
     if (closed || (reserved ? owner !== reserved || reserved.controller.signal.aborted : owner)) {
@@ -1672,8 +1673,9 @@ export function createRunner(deps: RunnerDeps) {
       return { result: { session: "", status: "interrupted" as const, error: null }, final: "", tokens: 0 };
     const harness = WORKER_HARNESS[worker.kind];
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
-    const computer = harnesses[harness]?.computerUse === true;
-    const browser = deps.browser ? await deps.browser(botId).catch(() => null) : null;
+    const computer = harnesses[harness]?.computerUse === true && s.bot.screenAccess?.mac !== false;
+    const browser =
+      deps.browser && s.bot.screenAccess?.browser !== false ? await deps.browser(botId).catch(() => null) : null;
     const instructions =
       workerInstructions(log.state().bots[botId]?.bot ?? s.bot, cwd, worker.name, computer) +
       memoryBlock(log.state(), botId);

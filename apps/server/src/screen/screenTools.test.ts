@@ -310,6 +310,52 @@ test("an acting MCP tool is refused without a matching lease", async () => {
   }
 });
 
+test("switching Chrome off revokes a running script and a queued visual input for just that bot", async () => {
+  const f = fixture();
+  const signal = new AbortController().signal;
+  try {
+    const live = await f.guard("school", true);
+    const messages = live.body!.pipeThrough(new TextDecoderStream()).getReader();
+    expect((await messages.read()).value).toContain('"ok":true');
+    const queued = f.leases.holdBrowser("school", signal);
+    const screenAccess = { browser: false, mac: true, downloads: "ask" } as const;
+    expect(f.command({ type: "bot.update", botId: "school", patch: { screenAccess } }).ok).toBe(true);
+    await expect(queued).rejects.toThrow("Chrome is off");
+    const denied = await f.guard("school");
+    expect(denied.status).toBe(409);
+    expect(await denied.json()).toEqual({
+      error: "Chrome is off for this bot. Do not use another browser or the Mac to work around it.",
+    });
+    expect((await messages.read()).value).toContain("Chrome is off");
+    expect((await messages.read()).done).toBe(true);
+    expect((await f.guard("infra")).ok).toBe(true);
+    expect((await f.guard("school", false, "computer")).ok).toBe(true);
+    expect(
+      f.command({ type: "bot.update", botId: "school", patch: { screenAccess: { ...screenAccess, browser: true } } })
+        .ok,
+    ).toBe(true);
+    expect((await f.guard("school")).ok).toBe(true);
+  } finally {
+    f.close();
+  }
+});
+
+test("Mac apps can be off without losing visual Chrome control or a second bot's Mac access", async () => {
+  const f = fixture();
+  try {
+    const screenAccess = { browser: true, mac: false, downloads: "deny" } as const;
+    expect(f.command({ type: "bot.update", botId: "school", patch: { screenAccess } }).ok).toBe(true);
+    const denied = await f.guard("school", true, "computer");
+    expect(denied.status).toBe(409);
+    expect(await denied.json()).toEqual({ error: "Mac apps are off for this bot." });
+    expect((await f.guard("school")).ok).toBe(true);
+    expect((await f.guard("infra", false, "computer")).ok).toBe(true);
+    expect(f.card()).toBeUndefined();
+  } finally {
+    f.close();
+  }
+});
+
 test("a second bot gets a clear refusal until the Mac's apps are free", async () => {
   const f = fixture();
   try {
@@ -980,3 +1026,100 @@ test("a provider app prompt needs one decision for that app and turn, with no ac
     f.close();
   }
 });
+
+test("Chrome asks inside the running action, scopes downloads to one origin this turn, and keeps uploads on the file card", async () => {
+  const f = fixture();
+  const probe = async (claude: boolean, tool_name: string, origin: string, sensitive = false) => {
+    const meta = {
+      connector_id: "browser-use",
+      codex_approval_kind: "mcp_tool_call",
+      tool_name,
+      origin,
+      ...(sensitive ? { sensitive_data: "browsing_history" } : {}),
+    };
+    const backend = `
+      for await(const line of console) {
+        if(!line.trim())continue;
+        const msg=JSON.parse(line);
+        if(msg.method==="tools/call"){
+          console.log(JSON.stringify({jsonrpc:"2.0",id:42,method:"elicitation/create",params:{_meta:JSON.parse(process.argv[1])}}));
+        } else {
+          console.log(JSON.stringify({id:1,result:{content:[{type:"text",text:msg.result.action}]}}));
+        }
+      }`;
+    const server = withScreenLease(
+      { command: process.execPath, args: ["-e", backend, JSON.stringify(meta)], env: {} },
+      f.endpoint(),
+      "browser",
+      claude,
+    );
+    const p = Bun.spawn([server.command, ...server.args], {
+      env: server.env,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "inherit",
+    });
+    p.stdin.write('{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"js"}}\n');
+    p.stdin.end();
+    const out = await new Response(p.stdout).text();
+    await p.exited;
+    const lines = out.trim().split("\n");
+    expect(lines).toHaveLength(1);
+    return JSON.parse(lines[0]!).result.content[0].text as string;
+  };
+  const set = (downloads: "ask" | "allow" | "deny") =>
+    f.command({
+      type: "bot.update",
+      botId: "school",
+      patch: { screenAccess: { browser: true, mac: true, downloads } },
+    });
+  const download = "download_browser_files";
+  const site = "https://school.example";
+  try {
+    f.log.append({ type: "turn.started", botId: "school", harness: "claude", turnId: "forms" });
+    expect(set("ask").ok).toBe(true);
+    expect(await probe(true, "access_browser_origin", site)).toBe("accept");
+    expect(await probe(false, "access_browser_origin", site)).toBe("accept");
+    expect(await probe(true, "upload_browser_files", site)).toBe("decline");
+    expect(await probe(false, "access_browser_origin_with_raw_cdp", site)).toBe("decline");
+    expect(await probe(true, "access_browser_origin", site, true)).toBe("decline");
+    expect(await probe(true, download, "https://school.example@other.example")).toBe("decline");
+    expect(f.card()).toBeUndefined();
+    const attempt = probe(false, download, site);
+    for (let i = 0; !f.card() && i < 150; i++) await Bun.sleep(10);
+    const card = f.card()!;
+    expect(card?.card).toMatchObject({
+      type: "approval",
+      title: "Let school download from school.example this turn?",
+      answerOnCard: true,
+    });
+    expect(f.command({ type: "card.answer", botId: "school", itemId: card.id, answer: { type: "approve" } }).ok).toBe(
+      true,
+    );
+    expect(await attempt).toBe("accept");
+    expect(await probe(true, download, site)).toBe("accept");
+    const other = probe(true, download, "https://other.example");
+    for (let i = 0; f.card()?.id === card.id && i < 150; i++) await Bun.sleep(10);
+    expect(f.card()?.card).toMatchObject({ title: "Let school download from other.example this turn?" });
+    expect(
+      f.command({ type: "card.answer", botId: "school", itemId: f.card()!.id, answer: { type: "decline" } }).ok,
+    ).toBe(true);
+    expect(await other).toBe("decline");
+    expect(await probe(false, download, "https://other.example")).toBe("decline");
+    f.log.append({ type: "turn.ended", botId: "school", turnId: "forms", status: "completed" });
+    f.log.append({ type: "turn.started", botId: "school", harness: "codex", turnId: "next" });
+    const previousId = f.card()?.id;
+    const pending = probe(true, download, site);
+    for (let i = 0; f.card()?.id === previousId && i < 150; i++) await Bun.sleep(10);
+    const fresh = f.card()!;
+    expect(fresh.id).not.toBe(previousId);
+    expect(set("deny").ok).toBe(true);
+    expect(await pending).toBe("decline");
+    expect(f.log.state().cards[fresh.id]?.status).toBe("withdrawn");
+    expect(await probe(false, download, site)).toBe("decline");
+    expect(set("allow").ok).toBe(true);
+    expect(await probe(false, download, site)).toBe("accept");
+  } finally {
+    f.close();
+  }
+}, 20_000);

@@ -41,7 +41,7 @@ export function createToolGateway(
     wait: boolean,
     signal: AbortSignal,
     origin: RunOrigin,
-    appPrompt?: unknown,
+    prompt?: unknown,
     progress?: unknown,
   ) => Promise<Response>,
   originOf: (botId: string) => RunOrigin = () => CHAT_ORIGIN,
@@ -176,7 +176,7 @@ export function createToolGateway(
         body.params?.wait === true,
         signal,
         origin,
-        body.params?.appPrompt,
+        body.params?.prompt,
         body.params?.progress,
       );
     }

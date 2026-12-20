@@ -90,8 +90,8 @@ export function screenRuns(log: EventLog, observe: Observe) {
     receipt.completed++;
     return save(run, receipt.completed === receipt.total ? "complete" : "ready");
   }
-  async function advance(botId: string, surface: ScreenSurface, transition: Exclude<Transition, { action: "start" }>) {
-    const run = active.get(transition.id);
+  function current(botId: string, surface: ScreenSurface, id: string) {
+    const run = active.get(id);
     if (
       !run ||
       run.botId !== botId ||
@@ -100,6 +100,10 @@ export function screenRuns(log: EventLog, observe: Observe) {
     )
       throw new Error(ended);
     check(run);
+    return run;
+  }
+  async function advance(botId: string, surface: ScreenSurface, transition: Exclude<Transition, { action: "start" }>) {
+    const run = current(botId, surface, transition.id);
     const r = run.receipt;
     if (
       run.busy ||
@@ -161,6 +165,11 @@ export function screenRuns(log: EventLog, observe: Observe) {
   return {
     start,
     advance,
+    prompt(botId: string, surface: ScreenSurface, id: string) {
+      const run = current(botId, surface, id);
+      if (run.busy || run.receipt.status !== "in_flight") throw new Error(ended);
+      return run.permit.signal;
+    },
     status,
     stop(botId?: string) {
       for (const run of active.values()) if (!botId || run.botId === botId) close(run);

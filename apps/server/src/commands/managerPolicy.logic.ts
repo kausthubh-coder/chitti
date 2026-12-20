@@ -33,22 +33,26 @@ const policies: {
   "assist.context": () => ({ refuse: "Only the Android assistant can share screen context." }),
   "plugin.set": approval,
   "bot.primary": () => ({ refuse: "Only Kausthubh can choose the primary bot." }),
-  "bot.create": ({ firstRequest, handoffFrom, primary }) =>
-    primary
-      ? { refuse: "Only Kausthubh can choose the primary bot." }
-      : handoffFrom !== undefined
-        ? { refuse: "Only Kausthubh can choose which bots can contact a new bot." }
-        : firstRequest
-          ? { refuse: "Only Kausthubh can start a new bot with a first request." }
-          : "approval",
+  "bot.create": ({ firstRequest, handoffFrom, primary, screenAccess }) =>
+    screenAccess
+      ? { refuse: "Only Kausthubh can set screen access." }
+      : primary
+        ? { refuse: "Only Kausthubh can choose the primary bot." }
+        : handoffFrom !== undefined
+          ? { refuse: "Only Kausthubh can choose which bots can contact a new bot." }
+          : firstRequest
+            ? { refuse: "Only Kausthubh can start a new bot with a first request." }
+            : "approval",
   "bot.update": ({ botId, patch }, _, caller) =>
-    patch.handoffFrom !== undefined
-      ? { refuse: "Only Kausthubh can change which bots can contact a bot." }
-      : patch.models !== undefined
-        ? { refuse: "Only Kausthubh can change model settings." }
-        : patch.paused === true && botId === caller
-          ? { refuse: "Ask another bot to pause you so it can resume you later." }
-          : "approval",
+    patch.screenAccess
+      ? { refuse: "Only Kausthubh can set screen access." }
+      : patch.handoffFrom !== undefined
+        ? { refuse: "Only Kausthubh can change which bots can contact a bot." }
+        : patch.models !== undefined
+          ? { refuse: "Only Kausthubh can change model settings." }
+          : patch.paused === true && botId === caller
+            ? { refuse: "Ask another bot to pause you so it can resume you later." }
+            : "approval",
   "skill.rename": () => ({ refuse: "Only Kausthubh can choose display names for skills." }),
   "bot.delete": approval,
   "chat.send": ({ botId }, state) =>

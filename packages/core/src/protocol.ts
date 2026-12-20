@@ -38,8 +38,18 @@ const SkillTitle = z
   .min(1)
   .max(80)
   .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u);
+
+export const ScreenAccess = z.strictObject({
+  browser: z.boolean(),
+  mac: z.boolean(),
+  downloads: z.enum(["allow", "ask", "deny"]),
+});
+export type ScreenAccess = z.infer<typeof ScreenAccess>;
+export const DEFAULT_SCREEN_ACCESS: ScreenAccess = { browser: true, mac: true, downloads: "allow" };
+
 export const Bot = z.object({
   models: ModelSettings.optional(),
+  screenAccess: ScreenAccess.optional(),
   id: BotId,
   name: BotName.optional(),
   primary: z.boolean().optional(),
@@ -1548,6 +1558,7 @@ export const Command = z.discriminatedUnion("type", [
     color: BotColor.optional(),
     blob: z.number().int().min(0).max(2).optional(),
     primary: z.literal(true).optional(),
+    screenAccess: ScreenAccess.optional(),
     firstRequest: z.string().trim().min(1).max(20000).optional(),
     id: BotId,
     about: z.string().max(400),
@@ -1586,6 +1597,7 @@ export const Command = z.discriminatedUnion("type", [
       .optional(),
     patch: Bot.pick({
       models: true,
+      screenAccess: true,
       name: true,
       about: true,
       instructions: true,
