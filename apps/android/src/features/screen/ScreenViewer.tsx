@@ -1,3 +1,4 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { giveBackOptions } from "@chitti/core/browserViewer.logic";
 import { type BotState, browserResource, HUMAN } from "@chitti/core/protocol";
@@ -16,7 +17,6 @@ import {
   type Zoom,
   zoomAt,
 } from "@chitti/core/screen.logic";
-import { summarize } from "@chitti/core/state.logic";
 import { useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import {
@@ -253,7 +253,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
                   }}
                 />
               ) : (
-                <Avatar bot={bot} status={summarize(s).status} size={28} dot={false} />
+                <Avatar bot={bot} face={avatarFace(s)} size={28} dot={false} />
               )}
               <View style={{ flex: 1, minWidth: 0 }}>
                 <T v="label" lines={1} style={{ fontWeight: "600" }}>
@@ -461,7 +461,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
           {isDriving ? (
             <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c.need }} />
           ) : (
-            <Avatar bot={bot} status={summarize(s).status} size={18} dot={false} />
+            <Avatar bot={bot} face={avatarFace(s)} size={18} dot={false} />
           )}
           <T v="cap">{isDriving ? "You have it" : name}</T>
         </View>

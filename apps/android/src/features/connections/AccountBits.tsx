@@ -55,7 +55,7 @@ export function BotChips({ bots, app, name }: { bots: Bot[]; app: ConnectionApp;
               backgroundColor: on ? c.ink : c.bubble,
             }}
           >
-            <Avatar bot={b} status="done" size={18} dot={false} />
+            <Avatar bot={b} face="resting" size={18} dot={false} />
             <T v="cap" color={on ? c.bg : c.ink2}>
               {botName(b)}
             </T>

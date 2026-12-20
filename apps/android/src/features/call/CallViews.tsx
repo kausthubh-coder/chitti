@@ -81,7 +81,7 @@ function Talking({ s, talking, size }: { s: BotState; talking: boolean; size: nu
   const style = useAnimatedStyle(() => ({ transform: [{ scaleX: scale.value }, { scaleY: 2 - scale.value }] }));
   return (
     <Animated.View style={style}>
-      <Avatar bot={s.bot} status="work" size={size} dot={false} />
+      <Avatar bot={s.bot} face={talking ? "speaking" : "listening"} size={size} dot={false} />
     </Animated.View>
   );
 }
@@ -626,7 +626,7 @@ function Ringing({ s, item }: { s: BotState; item: Call }) {
             ringStyle,
           ]}
         />
-        <Avatar bot={s.bot} status="need" size={128} dot={false} />
+        <Avatar bot={s.bot} face="calling" size={128} dot={false} />
       </View>
       <T v="head" style={{ fontSize: 30, lineHeight: 36, marginTop: 18 }}>
         {botName(s.bot)}

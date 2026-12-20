@@ -1,8 +1,8 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { type BrowserHold, giveBackOptions } from "@chitti/core/browserViewer.logic";
 import { type BotState, BrowserInput, HUMAN } from "@chitti/core/protocol";
 import { FIT, fitSize, type Point, pagePoint, type Size, viewerLine, type Zoom } from "@chitti/core/screen.logic";
-import { summarize } from "@chitti/core/state.logic";
 import type RFB from "@novnc/novnc";
 import {
   ArrowLeft,
@@ -205,7 +205,7 @@ function Viewer({
         <>
           <button type="button" className="vpip-open" onClick={expand} aria-label={`Open ${what} full screen`} />
           <span className="vpip-tag">
-            {driving ? <i className="rec" /> : <Avatar bot={bot} status={summarize(s).status} size={18} dot={false} />}
+            {driving ? <i className="rec" /> : <Avatar bot={bot} face={avatarFace(s)} size={18} dot={false} />}
             {driving ? "You have it" : name}
           </span>
           <button type="button" className="vpip-x press" onClick={closeScreen} aria-label={`Close ${what}`}>
@@ -270,7 +270,7 @@ function Chrome({
           {driving ? (
             <span className="rec" aria-hidden />
           ) : (
-            <Avatar bot={s.bot} status={summarize(s).status} size={28} dot={false} />
+            <Avatar bot={s.bot} face={avatarFace(s)} size={28} dot={false} />
           )}
           <div>
             <b>{title}</b>

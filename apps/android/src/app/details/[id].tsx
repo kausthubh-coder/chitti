@@ -1,9 +1,9 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { botMemory } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
 import type { SharedSkill } from "@chitti/core/protocol";
 import { describeTrigger } from "@chitti/core/schedule.logic";
 import { isWatch, watchStopReason } from "@chitti/core/signals.logic";
-import { summarize } from "@chitti/core/state.logic";
 import { router, useLocalSearchParams } from "expo-router";
 import {
   Bell,
@@ -172,7 +172,7 @@ export default function Details() {
   return (
     <Sheet>
       <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
-        <Avatar bot={s.bot} status={summarize(s).status} size={56} ring={c.field} />
+        <Avatar bot={s.bot} face={avatarFace(s)} size={56} ring={c.field} />
         <View style={{ flex: 1 }}>
           <T v="title">{botName(s.bot)}</T>
           {s.bot.name ? (

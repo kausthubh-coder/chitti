@@ -164,7 +164,7 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
         <div className="scrim" aria-hidden="true" />
         <Pane className="sheet new-bot creating" aria-label="Bot setup">
           <div className="setup-feedback" role="status">
-            <BlobFace color={color} blob={shape} status="work" size={64} delay={0} />
+            <BlobFace color={color} blob={shape} face="thinking" size={64} />
             <h3>{observed ? `${pending.name} is in your bot list` : `Creating ${pending.name}`}</h3>
             <p>
               {status !== "online"
@@ -202,7 +202,7 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
         <h3>New bot</h3>
         <div className="setup-fields">
           <div className="np-hero">
-            <BlobFace color={color} blob={shape} status="done" size={76} delay={0} />
+            <BlobFace color={color} blob={shape} face="resting" size={76} />
             <input
               ref={nameInput}
               className="np-name"
@@ -235,9 +235,7 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
                 options={SHAPES}
                 value={SHAPES[shape] ?? SHAPES[0]!}
                 onPick={(label) => change({ blob: SHAPES.indexOf(label) })}
-                render={(label) => (
-                  <BlobFace color={color} blob={SHAPES.indexOf(label)} status="done" size={26} delay={0} />
-                )}
+                render={(label) => <BlobFace color={color} blob={SHAPES.indexOf(label)} face="resting" size={26} />}
               />
             </div>
           </div>
@@ -370,7 +368,7 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
                         change(selectPeers(state, draft, { memoryFrom: toggleChoice(memoryFrom, bot.id) }))
                       }
                     >
-                      <Avatar bot={bot} size={24} status="done" dot={false} />
+                      <Avatar bot={bot} size={24} face="resting" dot={false} />
                       <span className="grow">
                         <b>{botName(bot)}</b>
                       </span>
@@ -419,7 +417,7 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
                               change(selectPeers(state, draft, { handoffFrom: toggleChoice(allowed, bot.id) }))
                             }
                           >
-                            <Avatar bot={bot} size={24} status="done" dot={false} />
+                            <Avatar bot={bot} size={24} face="resting" dot={false} />
                             <span className="grow">
                               <b>{botName(bot)}</b>
                             </span>

@@ -1,4 +1,5 @@
 import { type ChatApprovalGroup, chatApprovalGroups } from "@chitti/core/approvalGroupView.logic";
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { firstReplyState } from "@chitti/core/botSetup.logic";
 import { botName } from "@chitti/core/bots.logic";
 import {
@@ -13,7 +14,6 @@ import {
   watchTileShows,
 } from "@chitti/core/chat.logic";
 import type { ChatItem, Live, NoteHandoff } from "@chitti/core/protocol";
-import { summarize } from "@chitti/core/state.logic";
 import { BlurTargetView } from "expo-blur";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as SecureStore from "expo-secure-store";
@@ -162,7 +162,7 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
           </Pulse>
         ) : null}
         {other ? (
-          <Avatar bot={other} status={line.live ? "work" : "done"} size={18} dot={false} />
+          <Avatar bot={other} face={line.live ? "working" : "resting"} size={18} dot={false} />
         ) : record?.thread ? (
           <Code2 size={16} color={c.ink2} />
         ) : null}
@@ -424,7 +424,7 @@ export default function Chat() {
         </Pressable>
       </View>
     );
-  const status = summarize(s).status;
+  const face = avatarFace(s);
   const ids = new Set(s.items.map((i) => i.id));
   const heldItem = held ? s.items.find((i): i is Talk => i.id === held.id && isTalk(i)) : undefined;
   const replying = s.items.find((i): i is Talk => i.id === replyTo && isTalk(i)) ?? null;
@@ -644,7 +644,7 @@ export default function Chat() {
                 accessibilityLabel={`${botName(s.bot)}: details`}
                 style={{ alignItems: "center" }}
               >
-                {inCall ? null : <Avatar bot={s.bot} status={status} size={52} dot={false} />}
+                {inCall ? null : <Avatar bot={s.bot} face={face} size={52} dot={false} />}
                 <View
                   style={[
                     {

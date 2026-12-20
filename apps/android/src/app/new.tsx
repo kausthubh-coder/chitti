@@ -203,7 +203,7 @@ export default function NewBot() {
     return (
       <Sheet footer={<Button title="Hide setup" onPress={() => router.back()} />}>
         <View accessibilityLiveRegion="polite" style={{ alignItems: "center", gap: 10, paddingVertical: 12 }}>
-          <BlobFace status="work" color={color} blob={blob} delay={0} size={64} />
+          <BlobFace face="thinking" color={color} blob={blob} size={64} />
           <T v="title" style={{ textAlign: "center" }}>
             {observed ? `${pending.name} is in your bot list` : `Creating ${pending.name}`}
           </T>
@@ -411,7 +411,7 @@ export default function NewBot() {
                 accessibilityLabel={`Read memory from ${botName(bot)}`}
                 onPress={() => change(selectPeers(state, draft, { memoryFrom: toggleChoice(memoryFrom, bot.id) }))}
               >
-                <Avatar bot={bot} size={26} status="done" />
+                <Avatar bot={bot} size={26} face="resting" />
               </ChoiceRow>
             ))}
             {!peers.length ? (

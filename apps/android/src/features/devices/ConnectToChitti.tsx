@@ -61,14 +61,13 @@ function Team({ awake }: { awake: boolean }) {
       importantForAccessibility="no-hide-descendants"
     >
       <View style={{ width: FACE * 3 + 28 * 2, flexDirection: "row", flexWrap: "wrap", columnGap: 28, rowGap: 22 }}>
-        {TEAM.map((face, index) => (
+        {TEAM.map((face) => (
           <BlobFace
             key={face.color}
             blob={face.blob}
             color={face.color}
-            status={awake ? "work" : "done"}
+            face={awake ? "thinking" : "resting"}
             size={FACE}
-            delay={index * 350}
           />
         ))}
       </View>

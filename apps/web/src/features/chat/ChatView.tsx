@@ -1,4 +1,5 @@
 import { type ChatApprovalGroup, chatApprovalGroups } from "@chitti/core/approvalGroupView.logic";
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { firstReplyState } from "@chitti/core/botSetup.logic";
 import { botName } from "@chitti/core/bots.logic";
 import {
@@ -15,7 +16,6 @@ import {
 } from "@chitti/core/chat.logic";
 import { sameBotPair } from "@chitti/core/handoffs.logic";
 import type { BotState, ChatItem, Live, NoteHandoff } from "@chitti/core/protocol";
-import { summarize } from "@chitti/core/state.logic";
 import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor, Phone, Search } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
@@ -57,7 +57,7 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
       <button type="button" className="note hand" aria-expanded={open} onClick={() => setOpen(!open)}>
         {line.lead ? <span className={line.live ? "shimmer" : undefined}>{line.lead}</span> : null}
         {other ? (
-          <Avatar bot={other} status={line.live ? "work" : "done"} size={18} dot={false} />
+          <Avatar bot={other} face={line.live ? "working" : "resting"} size={18} dot={false} />
         ) : record?.thread ? (
           <Code2 className="i s" aria-hidden />
         ) : null}
@@ -140,7 +140,7 @@ function FirstConversation({ s, draft }: { s: BotState; draft: DraftStore }) {
   const editable = !current.text && !current.files.length && !current.reply && !sending && !saved.length;
   return (
     <div className="hello first-steps">
-      <Avatar bot={s.bot} status="done" size={68} dot={false} />
+      <Avatar bot={s.bot} face="resting" size={68} dot={false} />
       <b>{botName(s.bot)}</b>
       <span>{s.bot.about || "Tell me what to do, what to use and when to ask you first."}</span>
       {editable ? (
@@ -495,7 +495,7 @@ export function ChatView({
         </div>
       </div>
     );
-  const status = summarize(s).status;
+  const face = avatarFace(s);
   const name = botName(s.bot);
   const doing = activity(
     s,
@@ -533,7 +533,7 @@ export function ChatView({
               aria-expanded={infoOpen}
               aria-label={`${name}: details`}
             >
-              {inCall ? null : <Avatar bot={s.bot} status={status} size={52} dot={false} />}
+              {inCall ? null : <Avatar bot={s.bot} face={face} size={52} dot={false} />}
               <span className="names">
                 <Film />
                 <span className="display-name">{name}</span>
@@ -549,7 +549,7 @@ export function ChatView({
               aria-expanded={infoOpen}
               aria-label={`${name}: details`}
             >
-              <Avatar bot={s.bot} status={status} size={32} dot={false} />
+              <Avatar bot={s.bot} face={face} size={32} dot={false} />
               <span className="names">
                 {name}
                 {doing ? <small>{doing}</small> : null}

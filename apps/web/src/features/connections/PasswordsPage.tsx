@@ -67,7 +67,7 @@ function LoginDetail({ login }: { login: VaultLogin }) {
         return (
           <div key={b.id} className="pol">
             <span className="polbot">
-              <Avatar bot={b} status="done" size={18} dot={false} />
+              <Avatar bot={b} face="resting" size={18} dot={false} />
               {botName(b)}
             </span>
             <RuleSeg
@@ -110,7 +110,7 @@ function SessionDetail({ session }: { session: SignInsView["sessions"][number] }
         return (
           <div key={botId} className="pol">
             <span className="polbot">
-              {bot ? <Avatar bot={bot} status="done" size={18} dot={false} /> : null}
+              {bot ? <Avatar bot={bot} face="resting" size={18} dot={false} /> : null}
               {bot ? botName(bot) : botId}
               <span className="meta">{expiryLine(expiresAt, now)}</span>
             </span>
@@ -364,7 +364,7 @@ export function PasswordsPage({ phone }: { phone: boolean }) {
                     </span>
                     <span className="stack">
                       {bots.slice(0, 4).map((b) => (
-                        <Avatar key={b.id} bot={b} status="done" size={22} dot={false} />
+                        <Avatar key={b.id} bot={b} face="resting" size={22} dot={false} />
                       ))}
                     </span>
                   </button>
@@ -487,7 +487,7 @@ export function PasswordsPage({ phone }: { phone: boolean }) {
                     {allowed.length ? (
                       <span className="stack">
                         {allowed.slice(0, 4).map((b) => (
-                          <Avatar key={b.id} bot={b} status="done" size={22} dot={false} />
+                          <Avatar key={b.id} bot={b} face="resting" size={22} dot={false} />
                         ))}
                       </span>
                     ) : null}

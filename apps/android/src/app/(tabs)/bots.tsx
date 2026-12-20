@@ -1,3 +1,4 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
 import { router } from "expo-router";
 import { Plus, Star } from "lucide-react-native";
@@ -143,7 +144,7 @@ function BotRow({
           backgroundColor: c.bg,
         }}
       >
-        <Avatar bot={b.state.bot} status={b.status} size={52} />
+        <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={52} />
         <View style={{ flex: 1, gap: 2 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <T v="sub" lines={1} style={{ flexShrink: 1 }}>

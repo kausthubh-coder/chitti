@@ -1,3 +1,4 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { botMemory } from "@chitti/core/botAccess.logic";
 import { botName, primaryBot, primaryTarget } from "@chitti/core/bots.logic";
 import { BrowserHistory } from "@chitti/core/protocol";
@@ -345,7 +346,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
         <button type="button" className="btn ico bp-close" onClick={onClose} aria-label="Close">
           <X className="i" />
         </button>
-        <Avatar bot={s.bot} status={summary.status} size={72} />
+        <Avatar bot={s.bot} face={avatarFace(s, summary)} size={72} />
         {renaming ? (
           <Rename botId={botId} current={s.bot.name ?? ""} onDone={() => setRenaming(false)} />
         ) : (

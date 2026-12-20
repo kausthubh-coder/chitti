@@ -1,3 +1,4 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { router, useLocalSearchParams } from "expo-router";
 import { Pressable } from "react-native";
@@ -30,7 +31,7 @@ export default function Share() {
           style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56 }}
           accessibilityRole="button"
         >
-          <Avatar bot={b.state.bot} status={b.status} size={36} ring={c.field} />
+          <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={36} ring={c.field} />
           <T v="sub">{botName(b.state.bot)}</T>
         </Pressable>
       ))}

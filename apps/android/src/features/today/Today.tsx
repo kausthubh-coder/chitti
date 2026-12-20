@@ -1,3 +1,4 @@
+import { workingFace } from "@chitti/core/avatar.logic";
 import { botName, nameOf, primaryBot } from "@chitti/core/bots.logic";
 import type { AppState, Bot } from "@chitti/core/protocol";
 import {
@@ -71,7 +72,7 @@ export function TodayScreen() {
                 backgroundColor: pressed ? c.select : c.bubble,
               })}
             >
-              <Avatar bot={primary} status="done" size={32} dot={false} />
+              <Avatar bot={primary} face="resting" size={32} dot={false} />
               <View style={{ flexShrink: 1 }}>
                 <T v="meta" color={c.ink2}>
                   Primary
@@ -204,7 +205,7 @@ function CardEntry({ entry, state }: { entry: TodayCard; state: AppState }) {
     <Box padded>
       {blocked || !bot ? null : (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Avatar bot={bot} status="need" size={26} dot={false} />
+          <Avatar bot={bot} face="need" size={26} dot={false} />
           <T style={{ fontFamily: FONTS.semibold, fontSize: 15 }}>{nameOf(state, entry.botId)}</T>
           <T v="meta" color={c.ink3}>
             asked {clock(entry.item.at)}
@@ -330,7 +331,7 @@ function FailedFace({ bot }: { bot: Bot }) {
   const { c } = useTheme();
   return (
     <View>
-      <Avatar bot={bot} status="done" size={36} dot={false} />
+      <Avatar bot={bot} face="resting" size={36} dot={false} />
       <View
         style={{
           position: "absolute",
@@ -380,8 +381,14 @@ function Calm({ state, working }: { state: AppState; working: WorkingBot[] }) {
   return (
     <View style={{ alignItems: "center", paddingTop: 34, paddingBottom: 30, paddingHorizontal: 12 }}>
       <View style={{ flexDirection: "row", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
-        {Object.values(state.bots).map(({ bot }) => (
-          <Avatar key={bot.id} bot={bot} status={busy.has(bot.id) ? "work" : "done"} size={44} dot={false} />
+        {Object.values(state.bots).map((s) => (
+          <Avatar
+            key={s.bot.id}
+            bot={s.bot}
+            face={busy.has(s.bot.id) ? workingFace(s) : "resting"}
+            size={44}
+            dot={false}
+          />
         ))}
       </View>
       <T v="title" style={{ marginTop: 18 }}>
@@ -406,8 +413,9 @@ function WorkingRow({
   first: boolean;
 }) {
   const { c } = useTheme();
-  const bot = state.bots[working.botId]?.bot;
-  if (!bot) return null;
+  const s = state.bots[working.botId];
+  const bot = s?.bot;
+  if (!s || !bot) return null;
   return (
     <Pressable
       onPress={() => {
@@ -425,7 +433,7 @@ function WorkingRow({
         borderTopColor: c.line,
       }}
     >
-      <Avatar bot={bot} status={working.waiting ? "need" : "work"} size={36} ring={c.sunken} />
+      <Avatar bot={bot} face={working.waiting ? "need" : workingFace(s)} size={36} ring={c.sunken} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <T style={{ fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 20 }}>{nameOf(state, working.botId)}</T>
@@ -476,7 +484,7 @@ function UpcomingRow({
         borderTopColor: c.line,
       }}
     >
-      {bot ? <Avatar bot={bot} status="done" size={28} dot={false} /> : null}
+      {bot ? <Avatar bot={bot} face="resting" size={28} dot={false} /> : null}
       <View style={{ flex: 1 }}>
         <T style={{ fontSize: 14, lineHeight: 20 }} lines={1}>
           ↻ {routine.title}

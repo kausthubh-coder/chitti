@@ -43,7 +43,7 @@ export function NewBotIdentity({
   );
   return (
     <View style={{ alignItems: "center", gap: 6 }}>
-      <BlobFace blob={blob} color={color} status="done" size={76} delay={0} />
+      <BlobFace blob={blob} color={color} face="resting" size={76} />
       <TextInput
         value={name}
         onChangeText={(name) => onChange({ name })}
@@ -99,7 +99,7 @@ export function NewBotIdentity({
             label,
             blob === index,
             () => onChange({ blob: index }),
-            <BlobFace blob={index} color={color} status="done" size={28} delay={0} />,
+            <BlobFace blob={index} color={color} face="resting" size={28} />,
           ),
         )}
       </View>

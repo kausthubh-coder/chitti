@@ -1,3 +1,4 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
 import { todayOf, waitingLine } from "@chitti/core/today.logic";
@@ -148,7 +149,7 @@ export function Sidebar({
             onKeyDown={(event) => moveFocus(event, index)}
             onClick={() => navigate({ name: "bot", botId: b.id })}
           >
-            <Avatar bot={b.state.bot} status={b.status} />
+            <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} />
             <span className="nm">
               <b>{botName(b.state.bot)}</b>
               {b.state.bot.primary ? <Star className="i s sidepin" aria-label="Primary bot" /> : null}

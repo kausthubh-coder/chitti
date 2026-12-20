@@ -1,3 +1,4 @@
+import { workingFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
 import type { BotState, CardState, WorkState } from "@chitti/core/protocol";
@@ -223,7 +224,12 @@ export function WorkActivity({ bot }: { bot: BotState }) {
           }}
         >
           <header>
-            <Avatar bot={bot.bot} status={waiting ? "need" : active ? "work" : "done"} size={38} dot={false} />
+            <Avatar
+              bot={bot.bot}
+              face={waiting ? "need" : active ? workingFace(bot) : "resting"}
+              size={38}
+              dot={false}
+            />
             <div>
               <h2>Activity</h2>
               <p>{name}</p>

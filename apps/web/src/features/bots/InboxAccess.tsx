@@ -84,7 +84,7 @@ export function InboxAccess({ bot }: { bot: Bot }) {
                 const enabled = selected.includes(sender.id);
                 return (
                   <label className="inbox-sender" key={sender.id}>
-                    <Avatar bot={sender} size={22} status="done" dot={false} />
+                    <Avatar bot={sender} size={22} face="resting" dot={false} />
                     <span>
                       {botName(sender)}
                       {!active ? <small>Needs Handoffs to send</small> : null}

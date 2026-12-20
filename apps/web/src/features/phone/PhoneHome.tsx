@@ -1,3 +1,4 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
 import { Plus } from "lucide-react";
@@ -26,7 +27,7 @@ export function PhoneHome({ onNewBot }: { onNewBot: () => void }) {
       <div className="scroll">
         {bots.map((b) => (
           <button key={b.id} type="button" className="bot" onClick={() => navigate({ name: "bot", botId: b.id })}>
-            <Avatar bot={b.state.bot} status={b.status} size={52} />
+            <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={52} />
             <span className="nm">
               <b>{botName(b.state.bot)}</b>
               {b.state.bot.task ? <span className="chip">{b.state.bot.task}</span> : null}

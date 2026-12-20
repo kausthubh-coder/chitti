@@ -224,7 +224,7 @@ function SignIn() {
   }
 
   const addLabel = `Add this ${thing}`;
-  const faces = busy ? "work" : "done";
+  const faces = busy ? "thinking" : "resting";
   return (
     <main className="cx signin" data-view={view}>
       <header className="si-top">
@@ -248,15 +248,8 @@ function SignIn() {
       <form className="si-body" onSubmit={submit} autoComplete="off" noValidate>
         {view === "enroll" ? null : (
           <div className="si-team" aria-hidden="true">
-            {TEAM.map((face, index) => (
-              <BlobFace
-                key={face.color}
-                blob={face.blob}
-                color={face.color}
-                status={faces}
-                size={phone ? 64 : 56}
-                delay={-index * 0.7}
-              />
+            {TEAM.map((face) => (
+              <BlobFace key={face.color} blob={face.blob} color={face.color} face={faces} size={phone ? 64 : 56} />
             ))}
           </div>
         )}

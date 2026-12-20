@@ -212,7 +212,7 @@ function Detail({
                   borderColor: c.line2,
                 }}
               >
-                <Avatar bot={b} status="done" size={18} dot={false} />
+                <Avatar bot={b} face="resting" size={18} dot={false} />
                 <T v="cap" color={on ? c.bg : c.ink2}>
                   {botName(b)}
                 </T>
@@ -344,7 +344,7 @@ function PluginRow({
               <View style={{ flexDirection: "row" }}>
                 {users.slice(0, 4).map((b, j) => (
                   <View key={b.id} style={{ marginLeft: j ? -6 : 0 }}>
-                    <Avatar bot={b} status="done" size={20} dot={false} />
+                    <Avatar bot={b} face="resting" size={20} dot={false} />
                   </View>
                 ))}
               </View>

@@ -1,77 +1,212 @@
-import type { BotStatus } from "@chitti/core/bots.logic";
+import {
+  AVATAR_INK,
+  AVATAR_WHITE,
+  type AvatarArrival,
+  type AvatarFace,
+  avatarArrival,
+  avatarLoop,
+  blinks,
+  blobPath,
+  CALL_ARCS,
+  FULL_DETAIL_MIN,
+  faceGeometry,
+  type Paint,
+  SATELLITE,
+  type Shape,
+  SNOOZE_PATH,
+  shownFace,
+  showsDot,
+  VOICE_HAPPY,
+  VOICE_MOUTH,
+} from "@chitti/core/avatar.logic";
 import type { Bot } from "@chitti/core/protocol";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from "react";
 
-const BLOBS = [
-  "M12 1.8c5.6 0 10.2 3.9 10.2 10.1 0 6.1-4.4 10.3-10.2 10.3S1.8 18 1.8 11.9C1.8 5.7 6.4 1.8 12 1.8z",
-  "M9 2h6q7 0 7 7v6q0 7-7 7H9q-7 0-7-7V9q0-7 7-7Z",
-  "M2.1 13.9C2 9 6.5 2 12.5 1.6 17.6 1.3 22.3 9 22 14.4c-.4 5.7-4.5 7.2-10.2 7.2-5.3 0-9.7-2.5-9.7-7.7Z",
-];
-const W = "#fff";
-const P = "#17140f";
+export const AvatarOnline = createContext(true);
 
-function Eyes({ status }: { status: BotStatus }) {
-  if (status === "work")
-    return (
-      <g className="eyes">
-        <ellipse cx="8.8" cy="11" rx="2.2" ry="2.7" fill={W} />
-        <ellipse cx="15.2" cy="11" rx="2.2" ry="2.7" fill={W} />
-        <g className="pp" style={{ transform: "translate(1px,0.4px)" }}>
-          <circle cx="8.8" cy="11" r="1.15" fill={P} />
-          <circle cx="15.2" cy="11" r="1.15" fill={P} />
-        </g>
-      </g>
-    );
-  if (status === "need")
-    return (
-      <g className="eyes">
-        <circle cx="8.6" cy="10.6" r="2.9" fill={W} />
-        <circle cx="15.4" cy="10.6" r="2.9" fill={W} />
-        <g className="pp">
-          <circle cx="8.6" cy="10.6" r="1.5" fill={P} />
-          <circle cx="15.4" cy="10.6" r="1.5" fill={P} />
-        </g>
-      </g>
-    );
+const PAINT: Record<Paint, string> = { white: AVATAR_WHITE, ink: AVATAR_INK, body: "var(--c)" };
+
+function draw(shape: Shape, key: number) {
+  if (shape.el === "circle")
+    return <circle key={key} cx={shape.cx} cy={shape.cy} r={shape.r} fill={PAINT[shape.fill]} />;
+  if (shape.el === "ellipse")
+    return <ellipse key={key} cx={shape.cx} cy={shape.cy} rx={shape.rx} ry={shape.ry} fill={PAINT[shape.fill]} />;
+  if (shape.el === "fill") return <path key={key} d={shape.d} fill={PAINT[shape.fill]} />;
   return (
-    <g className="eyes">
-      <path
-        d="M6.6 12q2.2-2.8 4.4 0M13 12q2.2-2.8 4.4 0"
-        stroke={P}
-        strokeWidth="1.6"
-        fill="none"
-        strokeLinecap="round"
-      />
-    </g>
+    <path
+      key={key}
+      d={shape.d}
+      stroke={PAINT[shape.stroke]}
+      strokeWidth={shape.width}
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
   );
+}
+
+const watched = new Set<HTMLElement>();
+const onScreen = new WeakSet<HTMLElement>();
+let viewport: IntersectionObserver | null = null;
+let blinkTimer = 0;
+
+function blinkSomeone() {
+  if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const pool = [...watched].filter((el) => onScreen.has(el) && el.dataset.blinks === "1");
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  if (!pick) return;
+  pick.classList.add("blink");
+  setTimeout(() => pick.classList.remove("blink"), 150);
+}
+
+function watch(el: HTMLElement) {
+  viewport ??= new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const target = entry.target as HTMLElement;
+      if (entry.isIntersecting) onScreen.add(target);
+      else onScreen.delete(target);
+      target.toggleAttribute("data-off", !entry.isIntersecting);
+    }
+  });
+  watched.add(el);
+  viewport.observe(el);
+  if (!blinkTimer) blinkTimer = window.setInterval(blinkSomeone, 2300);
+  return () => {
+    watched.delete(el);
+    onScreen.delete(el);
+    viewport?.unobserve(el);
+    if (!watched.size) {
+      clearInterval(blinkTimer);
+      blinkTimer = 0;
+    }
+  };
+}
+
+function useMotion(ref: RefObject<HTMLElement | null>, active: boolean) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !active) return;
+    return watch(el);
+  }, [ref, active]);
+}
+
+function useArrival(face: AvatarFace) {
+  const last = useRef(face);
+  const [arrival, setArrival] = useState<AvatarArrival | null>(null);
+  useEffect(() => {
+    if (last.current === face) return;
+    last.current = face;
+    setArrival(avatarArrival(face));
+    const done = setTimeout(() => setArrival(null), 600);
+    return () => clearTimeout(done);
+  }, [face]);
+  return arrival;
 }
 
 export function BlobFace({
   blob,
   color,
-  status,
+  face,
   size,
-  delay,
+  voice = false,
   children,
 }: {
   blob: number;
   color: string;
-  status: BotStatus;
+  face: AvatarFace;
   size: number;
-  delay: number;
+  voice?: boolean;
   children?: ReactNode;
 }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const arrival = useArrival(face);
+  const full = size >= FULL_DETAIL_MIN;
+  const loop = avatarLoop(face, size);
+  const canBlink = full && blinks(face);
+  useMotion(ref, canBlink || loop !== null);
+  const geo = faceGeometry(face);
+  const unit = 24 / size;
   return (
     <span
-      className={`av blob ${status}`}
-      style={{ width: size, height: size, ["--d" as string]: `${delay}s` }}
+      ref={ref}
+      className={`av blob${arrival ? ` arrive-${arrival}` : ""}`}
+      data-face={face}
+      data-loop={loop ?? undefined}
+      data-voice={voice ? "" : undefined}
+      data-blinks={canBlink ? "1" : undefined}
+      style={{ width: size, height: size, ["--c" as string]: `var(--${color})` }}
       aria-hidden="true"
     >
       <svg viewBox="0 0 24 24">
         <g className="body">
-          <path d={BLOBS[blob] ?? BLOBS[0]} style={{ fill: `var(--${color})` }} />
-          <Eyes status={status} />
+          <path d={blobPath(blob)} fill="var(--c)" />
+          {geo.whites.length ? (
+            <g className="eyes">
+              {geo.whites.map(draw)}
+              <g className="pp">{geo.pupils.map(draw)}</g>
+              {geo.over.map(draw)}
+            </g>
+          ) : null}
+          {geo.marks.map(draw)}
+          {geo.mouth ? (
+            <ellipse
+              className="mouth"
+              cx={geo.mouth.cx}
+              cy={geo.mouth.cy}
+              rx={geo.mouth.rx}
+              ry={geo.mouth.ry}
+              fill={AVATAR_INK}
+            />
+          ) : null}
+          {voice ? (
+            <>
+              <g className="voice-happy">{draw(VOICE_HAPPY, 0)}</g>
+              <ellipse
+                className="mouth voice-mouth"
+                cx={VOICE_MOUTH.cx}
+                cy={VOICE_MOUTH.cy}
+                rx={VOICE_MOUTH.rx}
+                ry={VOICE_MOUTH.ry}
+                fill={AVATAR_INK}
+              />
+            </>
+          ) : null}
         </g>
+        {full && face === "helpers" ? (
+          <g className="sat">
+            <circle
+              cx={12 + SATELLITE.orbit * Math.cos(-Math.PI / 3)}
+              cy={12 + SATELLITE.orbit * Math.sin(-Math.PI / 3)}
+              r={SATELLITE.r}
+              fill="var(--c)"
+              stroke="var(--av-edge, var(--bg))"
+              strokeWidth={1.6 * unit}
+            />
+          </g>
+        ) : null}
+        {full && face === "calling" ? (
+          <g
+            className="arcs"
+            stroke="var(--need)"
+            strokeWidth={Math.max(1.3, 1.7 * unit)}
+            fill="none"
+            strokeLinecap="round"
+          >
+            {CALL_ARCS.map((d) => (
+              <path key={d} d={d} />
+            ))}
+          </g>
+        ) : null}
+        {full && face === "offline" ? (
+          <path
+            d={SNOOZE_PATH}
+            stroke="var(--ink3)"
+            strokeWidth={Math.max(1.1, 1.5 * unit)}
+            fill="none"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : null}
       </svg>
       {children}
     </span>
@@ -80,25 +215,28 @@ export function BlobFace({
 
 export function Avatar({
   bot,
-  status,
+  face,
   size = 40,
   dot = true,
+  voice = false,
 }: {
   bot: Bot;
-  status: BotStatus;
+  face: AvatarFace;
   size?: number;
   dot?: boolean;
+  voice?: boolean;
 }) {
+  const shown = shownFace(face, useContext(AvatarOnline));
   return (
-    <BlobFace blob={bot.blob} color={bot.color} status={status} size={size} delay={-((bot.id.charCodeAt(0) % 7) * 0.7)}>
-      {dot && status !== "done" ? <i className={`st ${status}`} /> : null}
+    <BlobFace blob={bot.blob} color={bot.color} face={shown} size={size} voice={voice && shown !== "offline"}>
+      {dot && showsDot(shown) ? <i className="st need" /> : null}
     </BlobFace>
   );
 }
 
 export function followPointer(root: HTMLElement) {
   const onMove = (e: PointerEvent) => {
-    for (const a of root.querySelectorAll<HTMLElement>(".av.blob:not(.done)")) {
+    for (const a of root.querySelectorAll<HTMLElement>(".av.blob[data-blinks]:not([data-loop])")) {
       const r = a.getBoundingClientRect();
       const dx = e.clientX - (r.left + r.width / 2);
       const dy = e.clientY - (r.top + r.height / 2);

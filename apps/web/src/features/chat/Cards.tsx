@@ -297,7 +297,7 @@ function TakeOverCard({ item, card }: { item: CardItem; card: BlockedCard }) {
   return (
     <div className="msg card tko">
       <span className="tko-h">
-        {bot ? <Avatar bot={bot} status="need" size={22} dot={false} /> : null}
+        {bot ? <Avatar bot={bot} face="need" size={22} dot={false} /> : null}
         <b>{nameOf(state, item.botId)}</b>
         {site ? <span>· {site}</span> : null}
       </span>

@@ -1,6 +1,6 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { nameOf } from "@chitti/core/bots.logic";
 import { fileName, fileType, fileUrl, formatBytes, previewUrl, thumbUrl } from "@chitti/core/files.logic";
-import { summarize } from "@chitti/core/state.logic";
 import { Download, ExternalLink, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { navigate } from "../../lib/router";
@@ -43,7 +43,7 @@ export function FileView({ botId, path }: { botId: string; path: string }) {
     type && !page ? [type.label, info.status === "ready" ? formatBytes(info.info.size) : null, owner] : [owner];
   const header = (
     <>
-      {s ? <Avatar bot={s.bot} status={summarize(s).status} size={28} dot={false} /> : null}
+      {s ? <Avatar bot={s.bot} face={avatarFace(s)} size={28} dot={false} /> : null}
       <div className="pvt">
         <b title={fileName(path)}>{title}</b>
         <span className="meta">{meta.filter(Boolean).join(" · ")}</span>

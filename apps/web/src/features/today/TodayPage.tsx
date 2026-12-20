@@ -1,6 +1,6 @@
+import { type AvatarFace, workingFace } from "@chitti/core/avatar.logic";
 import { botName, nameOf, primaryBot } from "@chitti/core/bots.logic";
-import type { AppState } from "@chitti/core/protocol";
-import { summarize } from "@chitti/core/state.logic";
+import type { AppState, BotState } from "@chitti/core/protocol";
 import {
   accountLine,
   accountProblemTitle,
@@ -33,16 +33,16 @@ function BotFace({
   state,
   botId,
   size,
-  status,
+  face,
 }: {
   state: AppState;
   botId: string;
   size: number;
-  status?: "need" | "work" | "done";
+  face: (s: BotState) => AvatarFace;
 }) {
   const s = state.bots[botId];
   if (!s) return null;
-  return <Avatar bot={s.bot} status={status ?? summarize(s).status} size={size} dot={false} />;
+  return <Avatar bot={s.bot} face={face(s)} size={size} dot={false} />;
 }
 
 function OpenChat({ botId }: { botId: string }) {
@@ -61,7 +61,7 @@ function CardEntry({ entry, phone }: { entry: TodayCard; phone: boolean }) {
     <div className={`titem${takeOver ? " bare" : ""}`}>
       {takeOver ? null : (
         <div className="thead">
-          <BotFace state={state} botId={entry.botId} size={26} status="need" />
+          <BotFace state={state} botId={entry.botId} size={26} face={() => "need"} />
           <b>{nameOf(state, entry.botId)}</b>
           <span className="meta">asked {clock(entry.item.at)}</span>
           {entry.remindedAt ? (
@@ -99,7 +99,7 @@ function FailedEntry({ entry }: { entry: TodayFailedRun }) {
   return (
     <div className="titem row">
       <span className="failface">
-        <BotFace state={state} botId={entry.botId} size={36} status="done" />
+        <BotFace state={state} botId={entry.botId} size={36} face={() => "resting"} />
         <span className="x">
           <X className="i" />
         </span>
@@ -203,7 +203,7 @@ function Working({ working, onOpen }: { working: WorkingBot[]; onOpen: (botId: s
         {working.map((w) => (
           <button key={w.botId} type="button" className="twork" onClick={() => onOpen(w.botId)}>
             <span className="wface">
-              <BotFace state={state} botId={w.botId} size={36} status={w.waiting ? "need" : "work"} />
+              <BotFace state={state} botId={w.botId} size={36} face={(s) => (w.waiting ? "need" : workingFace(s))} />
               <i className={w.waiting ? "need" : "ok"} />
             </span>
             <span className="grow">
@@ -234,7 +234,7 @@ function ComingUp({ upcoming }: { upcoming: UpcomingRoutine[] }) {
       <div className="tlist">
         {upcoming.map((r) => (
           <div key={r.routineId} className="tnext">
-            <BotFace state={state} botId={r.botId} size={28} status="done" />
+            <BotFace state={state} botId={r.botId} size={28} face={() => "resting"} />
             <span className="grow">
               <span className="nt">↻ {r.title}</span>
               <span className="meta">
@@ -255,7 +255,13 @@ function Calm({ working }: { working: WorkingBot[] }) {
     <div className="tcalm">
       <div className="faces">
         {Object.values(state.bots).map((s) => (
-          <Avatar key={s.bot.id} bot={s.bot} status={busy.has(s.bot.id) ? "work" : "done"} size={44} dot={false} />
+          <Avatar
+            key={s.bot.id}
+            bot={s.bot}
+            face={busy.has(s.bot.id) ? workingFace(s) : "resting"}
+            size={44}
+            dot={false}
+          />
         ))}
       </div>
       <b>Nothing needs you</b>

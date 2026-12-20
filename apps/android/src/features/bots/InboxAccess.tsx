@@ -76,7 +76,7 @@ export function SenderChoices({
                 onPress={() => onChange(toggleChoice(allowed, bot.id))}
                 style={{ minHeight: 48, gap: 10, flexDirection: "row", alignItems: "center" }}
               >
-                <Avatar bot={bot} status="done" size={32} dot={false} />
+                <Avatar bot={bot} face="resting" size={32} dot={false} />
                 <View style={{ flex: 1 }}>
                   <T v="label">{botName(bot)}</T>
                   {!active ? (

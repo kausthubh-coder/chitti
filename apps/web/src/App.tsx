@@ -21,7 +21,7 @@ import { useOrderedBots } from "./lib/bots";
 import { useChatBadge } from "./lib/read";
 import { navigate, parse, useRoute } from "./lib/router";
 import { useChitti, useMedia } from "./lib/store";
-import { followPointer } from "./ui/Avatar";
+import { AvatarOnline, followPointer } from "./ui/Avatar";
 import { Bubble } from "./ui/bubbles";
 
 function useUser() {
@@ -37,8 +37,12 @@ function useUser() {
 
 export function App() {
   const route = useRoute();
-  if (route.name === "screen") return <ScreenOnly botId={route.botId} />;
-  return <Main />;
+  const { status } = useChitti();
+  return (
+    <AvatarOnline.Provider value={status !== "offline"}>
+      {route.name === "screen" ? <ScreenOnly botId={route.botId} /> : <Main />}
+    </AvatarOnline.Provider>
+  );
 }
 
 function Main() {
