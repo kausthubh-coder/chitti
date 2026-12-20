@@ -25,14 +25,16 @@ export async function sendSecret(body: Record<string, unknown>): Promise<string 
   }
 }
 
-function CodeCard({ item }: { item: CardItem }) {
+function CodeCard({ item, busy: pending, answer }: Pick<Parameters<typeof SignInCard>[0], "item" | "busy" | "answer">) {
   const { c } = useTheme();
   const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [submitting, setBusy] = useState(false);
+  const busy = submitting || !!pending;
   const [error, setError] = useState<string | null>(null);
   const card = item.card;
   if (card.type !== "login-code") return null;
   const submit = async () => {
+    if (busy || !code) return;
     const entered = code;
     setCode("");
     setBusy(true);
@@ -69,11 +71,12 @@ function CodeCard({ item }: { item: CardItem }) {
         />
       </View>
       {error ? <T color={c.need}>{error}</T> : null}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <T v="meta" color={c.ink3} style={{ flex: 1 }}>
-          Typed on {card.host}. The bot never sees it.
-        </T>
-        <Button primary title={busy ? "Entering…" : "Enter"} disabled={busy || !code} onPress={submit} />
+      <T v="meta" color={c.ink3}>
+        Typed on {card.host}. The bot never sees it.
+      </T>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Button title="Not now" disabled={busy} onPress={() => answer("dismiss", { type: "dismissed" })} />
+        <Button primary title={submitting ? "Entering…" : "Enter"} disabled={busy || !code} onPress={submit} />
       </View>
     </>
   );
@@ -109,6 +112,7 @@ export function SignInCard({
       {error}
     </T>
   ) : null;
+  const dismiss = <Button title="Not now" disabled={!!busy} onPress={() => answer("dismiss", { type: "dismissed" })} />;
   if (card.type === "login")
     return (
       <View style={{ gap: 6 }}>
@@ -124,41 +128,49 @@ export function SignInCard({
         >
           <T>{card.reason ?? `I need to sign in to ${card.site}.`} Only you can enter your login.</T>
         </View>
-        <View style={[box, { flexDirection: "row", alignItems: "center", padding: 12, paddingLeft: 14 }]}>
-          <View
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 11,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: c.field,
-              borderWidth: 1,
-              borderColor: c.line2,
-            }}
-          >
-            <KeyRound size={18} color={c.ink2} strokeWidth={1.75} />
+        <View style={box}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <View
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 11,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: c.field,
+                borderWidth: 1,
+                borderColor: c.line2,
+              }}
+            >
+              <KeyRound size={18} color={c.ink2} strokeWidth={1.75} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T v="sub">Sign in to {card.site}</T>
+              <T v="meta" color={c.ink3}>
+                {card.host} · opens a secure form
+              </T>
+            </View>
           </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <T v="sub">Sign in to {card.site}</T>
-            <T v="meta" color={c.ink3}>
-              {card.host} · opens a secure form
-            </T>
+          {err}
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            {dismiss}
+            <Button
+              primary
+              disabled={!!busy}
+              title="Open"
+              onPress={() =>
+                router.push({ pathname: "/sign-in/[bot]/[item]", params: { bot: item.botId, item: item.id } })
+              }
+            />
           </View>
-          <Button
-            primary
-            title="Open"
-            onPress={() =>
-              router.push({ pathname: "/sign-in/[bot]/[item]", params: { bot: item.botId, item: item.id } })
-            }
-          />
         </View>
       </View>
     );
   if (card.type === "login-code")
     return (
       <View style={box}>
-        <CodeCard item={item} />
+        <CodeCard item={item} busy={busy} answer={answer} />
+        {err}
       </View>
     );
   if (card.type === "login-phone")
@@ -186,11 +198,13 @@ export function SignInCard({
             </View>
           </View>
         ) : null}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-          <T v="meta" color={c.ink3} style={{ flex: 1 }}>
-            Clears by itself once you approve.
-          </T>
-          <Button title="Take over" onPress={take} />
+        <T v="meta" color={c.ink3}>
+          This card closes when the page moves on.
+        </T>
+        {err}
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          {dismiss}
+          <Button title="Take over" disabled={!!busy} onPress={take} />
         </View>
       </View>
     );

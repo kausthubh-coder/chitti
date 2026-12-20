@@ -364,6 +364,16 @@ try {
     );
     memory.logins.shift();
     await vault.list(true);
+    await page.goto(`http://127.0.0.1:${port}/b/inbox`);
+    const code = signIn("inbox");
+    const codeForm = page.getByRole("form", { name: /Code for/ });
+    await codeForm.getByRole("button", { name: "Not now" }).click({ timeout: 5000 });
+    check((await code).includes("closed the sign-in card"), "Not now dismisses the private challenge");
+    const retry = await signIn("inbox", host, "Check a different receipt.");
+    check(
+      retry.includes("Login permission declined.") && !openCard("inbox"),
+      "a retry cannot replace a declined request",
+    );
   }
   const events = JSON.stringify(app.log.since(0));
   check(![password, sms, authenticator].some((s) => events.includes(s)), "event log holds no password, code or key");

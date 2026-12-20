@@ -92,3 +92,12 @@
 .cx .login-picker {
   overflow-wrap: anywhere;
 }
+.cx .msg.card.signin-row {
+  flex-wrap: wrap;
+}
+.cx .signin-row .grow {
+  flex-basis: 160px;
+}
+.cx .signin-row .acts {
+  margin: 0 0 0 auto;
+}
