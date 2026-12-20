@@ -39,6 +39,7 @@ export function createScreenTools(
 ) {
   const runs = screenRuns(log, observe);
   const consent = screenConsent(log, cards, runs, hostName);
+  let lastMacRun: { id: string; botId: string } | undefined;
   const lifetimes = new Map<AbortController, { botId: string; surface: "computer" | "browser" }>();
   const visual = browserComputer(leases, chromeFor);
   const recovery = createBrowserRecovery(log, report, diagnostics);
@@ -47,13 +48,17 @@ export function createScreenTools(
   const handoffs = new Set<string>();
   const checks = new Map<string, ReturnType<typeof recovery.check>>();
   const unsubscribe = log.subscribe((event, before) => {
+    if (event.type === "lease.changed" && event.holder === HUMAN) lastMacRun = undefined;
     if (event.type === "bot.updated" && event.patch.screenAccess) {
       const {
         botId,
         patch: { screenAccess },
       } = event;
       const previous = before.bots[botId]?.bot.screenAccess;
-      if (!screenAccess.mac) consent.forget(botId, "computer");
+      if (!screenAccess.mac) {
+        if (lastMacRun?.botId === botId) lastMacRun = undefined;
+        consent.forget(botId, "computer");
+      }
       if (!screenAccess.browser || screenAccess.downloads !== previous?.downloads) consent.forget(botId, "browser");
       if (!screenAccess.browser) {
         visual.forget(botId);
@@ -73,6 +78,7 @@ export function createScreenTools(
       return;
     }
     if (event.type !== "turn.ended" && event.type !== "turn.stopped" && event.type !== "bot.deleted") return;
+    if (lastMacRun?.botId === event.botId) lastMacRun = undefined;
     visual.forget(event.botId);
     consent.forget(event.botId);
     for (const [controller, current] of lifetimes)
@@ -275,6 +281,8 @@ export function createScreenTools(
         }
         const held = permit;
         if (transition) session = runs.start(botId, surface, held, sequence);
+        const previous = surface === "computer" && lastMacRun?.botId === botId ? lastMacRun.id : undefined;
+        if (surface === "computer") lastMacRun = session ? { id: session.id, botId } : undefined;
         const encoder = new TextEncoder();
         let detach: (() => void) | undefined;
         return new Response(
@@ -289,7 +297,7 @@ export function createScreenTools(
               };
               const onAbort = () => revoke((held.signal.reason as Error)?.message ?? "The screen lease ended.");
               detach = () => held.signal.removeEventListener("abort", onAbort);
-              send({ ok: true, runId: session?.id });
+              send({ ok: true, runId: session?.id, previous });
               held.signal.addEventListener("abort", onAbort, { once: true });
             },
             cancel() {

@@ -165,7 +165,19 @@ export class CodexHarness implements Harness {
     const cuaRepl = this.home?.cuaRepl;
     const pinned =
       request.browser && !request.projectOnly && cuaRepl ? browserServer(cuaRepl, request.browser.socket) : null;
-    const browser = pinned && { ...cuaRepl, ...withScreenLease(pinned, request.tools, "browser") };
+    const screenConfig = (surface: "browser" | "computer") => {
+      const enabled = Array.isArray(cuaRepl?.enabled_tools) ? cuaRepl.enabled_tools : ["js", "js_reset", "turn_ended"];
+      const added = surface === "computer" ? ["mac_app", "screen_steps"] : ["screen_steps"];
+      return {
+        ...cuaRepl,
+        enabled_tools: [...new Set([...enabled, ...added])],
+        tools: {
+          ...(cuaRepl?.tools as Record<string, unknown> | undefined),
+          ...Object.fromEntries(added.map((tool) => [tool, { approval_mode: "approve" }])),
+        },
+      };
+    };
+    const browser = pinned && { ...screenConfig("browser"), ...withScreenLease(pinned, request.tools, "browser") };
     const computer = request.computer && !request.projectOnly && cuaRepl ? computerServer(cuaRepl) : null;
     const sandbox = request.projectOnly ? "read-only" : "workspace-write";
     const config = {
@@ -182,7 +194,7 @@ export class CodexHarness implements Harness {
       ...(computer
         ? {
             [`mcp_servers.${COMPUTER_USE_SERVER}`]: {
-              ...cuaRepl,
+              ...screenConfig("computer"),
               ...withScreenLease(computer, request.tools, "computer"),
             },
           }

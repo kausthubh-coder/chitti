@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ScreenReceipt } from "../screen/screenJournal.ts";
 import { BrowserPrompt, ComputerPrompt } from "./browserUse.logic.ts";
 import { type MacView, macAppTool, macRequest } from "./macApp.logic.ts";
@@ -13,7 +16,14 @@ const {
   CHITTI_SCREEN_CLAUDE: claude,
   ...env
 } = process.env;
-const server = Bun.spawn([command, ...args], { stdin: "pipe", stdout: "pipe", stderr: "inherit", env });
+const screenHome = mkdtempSync(join(tmpdir(), "chitti-screen-"));
+process.on("exit", () => rmSync(screenHome, { recursive: true, force: true }));
+const server = Bun.spawn([command, ...args], {
+  stdin: "pipe",
+  stdout: "pipe",
+  stderr: "inherit",
+  env: { ...env, CODEX_HOME: screenHome },
+});
 const turn = JSON.stringify({ session_id: crypto.randomUUID(), turn_id: crypto.randomUUID() });
 
 async function eachLine(stream: ReadableStream<Uint8Array>, handle: (line: string) => void | Promise<void>) {
@@ -147,7 +157,7 @@ async function guardMessage(stream: ReadableStreamDefaultReader<string>) {
   const records = line
     .trim()
     .split("\n")
-    .map((record) => JSON.parse(record) as { ok?: boolean; error?: string; runId?: string });
+    .map((record) => JSON.parse(record) as { ok?: boolean; error?: string; runId?: string; previous?: string });
   const revoked = records.find((record) => record.error);
   if (revoked) throw new Error(revoked.error);
   return records[0];
@@ -187,6 +197,8 @@ async function act(message: Message, lifetime: AbortController) {
     const stream = response.body!.pipeThrough(new TextDecoderStream()).getReader();
     const first = await guardMessage(stream);
     if (!first?.ok || !first.runId) throw new Error("The screen lease ended before the action.");
+    if (mac?.previous && mac.previous !== first.previous)
+      throw new Error("Mac control changed hands. Look again before acting.");
     runId = first.runId;
     let budget = plan?.timeout;
     let started = performance.now();
@@ -284,7 +296,7 @@ async function act(message: Message, lifetime: AbortController) {
               : 'The runtime requires a review of custom scripts. Use mac_app with the app name and action {type:"look"} for app controls.',
           );
         else if (mac && ok && receipt.status === "complete") {
-          macView = mac.next;
+          macView = mac.next(runId, reply!.result!.content!);
           toolResult(message.id, `Mac app ${macView.app}. Frame ${macView.frame}`, reply!.result!.content!, false);
         } else if (!valid || (mac && ok)) toolResult(message.id, describeRun(receipt));
         else if (denied) forward(JSON.stringify({ ...reply, result: { ...reply!.result, isError: true } }));

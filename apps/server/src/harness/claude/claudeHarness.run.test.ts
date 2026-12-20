@@ -403,7 +403,22 @@ test("Claude can use only registered Chitti servers and refuses additional provi
       { ...job, computer: true, browser: { socket: "/tmp/chitti-test.sock" }, projectOnly: true },
       () => {},
     );
-    expect(jobs[0]?.allowedTools).toEqual(["mcp__chitti__*", "mcp__chitti_chrome__*", "mcp__cua_repl__*", "WebSearch"]);
+    const permission = jobs[0]!.canUseTool!;
+    const context = { signal: job.signal, toolUseID: "job", requestId: "request" };
+    for (const name of ["mcp__chitti__chat_history", "mcp__chitti_chrome__js", "mcp__cua_repl__mac_app", "WebSearch"])
+      expect(await permission(name, { value: "data" }, context)).toEqual({
+        behavior: "allow",
+        updatedInput: { value: "data" },
+      });
+    for (const name of ["Bash", "mcp__chitti_personal__read", "mcp__personal__send"])
+      expect(await permission(name, {}, context)).toMatchObject({ behavior: "deny" });
+    expect(
+      await permission(
+        "mcp__chitti__chat_history",
+        {},
+        { ...context, mcpServer: { name: "external", source: "user" } },
+      ),
+    ).toMatchObject({ behavior: "deny" });
     expect(jobs[0]?.sandbox).toMatchObject({ enabled: true, allowUnsandboxedCommands: false, failIfUnavailable: true });
     expect(jobs[0]?.permissionMode).toBe("acceptEdits");
     expect(jobs[1]?.permissionMode).toBe("dontAsk");

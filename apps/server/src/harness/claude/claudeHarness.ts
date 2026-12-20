@@ -229,16 +229,33 @@ export class ClaudeHarness implements Harness {
           abortController,
           includePartialMessages: true,
           permissionMode: request.projectOnly ? "dontAsk" : "acceptEdits",
-          allowedTools: [
-            `mcp__${CHITTI_TOOL_SERVER}__*`,
-            ...(browser ? [`mcp__${BROWSER_TOOL_SERVER}__*`] : []),
-            ...(computer ? [`mcp__${COMPUTER_USE_SERVER}__*`] : []),
-            ...(request.projectOnly ? [] : ["WebSearch"]),
-          ],
-          canUseTool: async () => ({
-            behavior: "deny",
-            message: "This needs access outside the bot’s tools. Use Chitti’s account, browser or file tools.",
-          }),
+          allowedTools: request.projectOnly ? [`mcp__${CHITTI_TOOL_SERVER}__*`] : [],
+          canUseTool: request.projectOnly
+            ? undefined
+            : async (name, input, context) => {
+                const registered = [
+                  CHITTI_TOOL_SERVER,
+                  browser && BROWSER_TOOL_SERVER,
+                  computer && COMPUTER_USE_SERVER,
+                ];
+                if (
+                  !context.signal.aborted &&
+                  !context.blockedPath &&
+                  !context.matchedAskRule &&
+                  (name === "WebSearch" ||
+                    registered.some(
+                      (server) =>
+                        server &&
+                        name.startsWith(`mcp__${server}__`) &&
+                        (!context.mcpServer || context.mcpServer.name === server),
+                    ))
+                )
+                  return { behavior: "allow", updatedInput: input };
+                return {
+                  behavior: "deny",
+                  message: "This needs access outside the bot’s tools. Use Chitti’s account, browser or file tools.",
+                };
+              },
           sandbox: {
             enabled: true,
             failIfUnavailable: true,

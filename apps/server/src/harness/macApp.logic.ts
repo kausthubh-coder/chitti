@@ -37,7 +37,29 @@ const scriptPrompt = z.object({
   sensitive_data: z.never().optional(),
 });
 
-export type MacView = { app: string; frame: string; handle: string };
+export type MacView = { app: string; frame: string; handle: string; runId: string; controls: Map<number, string> };
+
+const reviewedControl =
+  /\b(?:save|send|submit|pay|confirm|publish|order|checkout|purchase|buy|post|book|apply|delete|remove|transfer|upload|attach|install|allow|accept|approve|grant|share|authorize|unlock)\b/i;
+const textPart = z.object({ type: z.literal("text"), text: z.string() });
+
+function visibleControls(content: unknown[]) {
+  const controls = new Map<number, string>();
+  const repeated = new Set<number>();
+  for (const part of content) {
+    const result = textPart.safeParse(part);
+    if (!result.success) continue;
+    for (const line of result.data.text.split("\n")) {
+      const match = /^\s*(\d+)\s+(.{1,512})$/.exec(line);
+      if (!match) continue;
+      const id = Number(match[1]);
+      if (controls.has(id)) repeated.add(id);
+      controls.set(id, line.trim());
+    }
+  }
+  for (const id of repeated) controls.delete(id);
+  return controls;
+}
 
 export function macRequest(args: unknown, view: MacView | null) {
   const result = input.safeParse(args);
@@ -57,6 +79,12 @@ export function macRequest(args: unknown, view: MacView | null) {
     case "click":
     case "scroll":
     case "set": {
+      const control = view!.controls.get(action.index);
+      if (!control) throw new Error("That index is missing or ambiguous. Look again before acting.");
+      if (looksSecret(control) || /\bsecure (?:text|field|input)\b/i.test(control))
+        throw new Error("Use private sign-in or Take over for this field.");
+      if (action.type !== "scroll" && reviewedControl.test(control))
+        throw new Error("Use request_approval with a desktop action for this control.");
       if (action.type === "set" && (looksSecret(action.text) || /[\r\n\0]/.test(action.text)))
         throw new Error("Use a private sign-in card for credentials. Only single-line, non-sensitive text is allowed.");
       const step =
@@ -65,15 +93,21 @@ export function macRequest(args: unknown, view: MacView | null) {
           : action.type === "scroll"
             ? `scroll(${action.index},${JSON.stringify(action.direction)},1)`
             : `setValue(${action.index},${JSON.stringify(action.text)})`;
-      code = `await ${handle}.${step}; await ${handle}.getAXState({disableDiffing:true});`;
+      code = `if (!(await ${handle}.getAXState({disableDiffing:true})).split("\\n").some(line=>line.trim()===${JSON.stringify(control)})) throw Error("The Mac control changed. Look again."); await ${handle}.${step}; await ${handle}.getAXState({disableDiffing:true});`;
       break;
     }
   }
   const title = action.type === "look" ? "Inspecting Mac app" : "Using Mac app";
-  const next = { app, handle, frame: crypto.randomUUID() };
   return {
     args: { code, title },
-    next,
+    previous: action.type === "look" ? undefined : view!.runId,
+    next: (runId: string, content: unknown[]) => ({
+      app,
+      handle,
+      frame: crypto.randomUUID(),
+      runId,
+      controls: visibleControls(content),
+    }),
     matches(raw: unknown) {
       const prompt = scriptPrompt.safeParse(raw);
       return prompt.success && prompt.data.tool_params.code === code && prompt.data.tool_params.title === title;
