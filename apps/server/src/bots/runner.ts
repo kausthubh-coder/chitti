@@ -392,12 +392,16 @@ export function createRunner(deps: RunnerDeps) {
     }
     if (manager) {
       if (typeof message !== "string") return;
-      const text = message;
+      const afterReport = !workerReport && !!voiceRequestId && (!!manager.reportId || manager.reports.size > 0);
+      if (afterReport) queue(botId, message, itemId, images, false, routine, origin, voiceRequestId);
+      const text = afterReport
+        ? "A new voice request is queued. Pause further actions. Finish just the verified result of this report now. The next request will arrive separately."
+        : message;
       const source = itemId ? log.state().bots[botId]?.items.findLast((i) => i.id === itemId) : null;
       const request =
         source?.kind === "user"
           ? source.text
-          : voiceRequestId && !workerReport
+          : voiceRequestId && !workerReport && !afterReport
             ? text.split("\nCurrent request:\n").at(-1)
             : undefined;
       const route = request ? deps.projects?.identify(botId, request) : undefined;
@@ -412,10 +416,7 @@ export function createRunner(deps: RunnerDeps) {
         crew(botId).workers.includes(manager.harness === "codex" ? "sol" : "opus") &&
         !(source?.kind === "user" && installedSkillInvocation(botFolder(deps.home, botId), source.text));
       const report = workerReport && canSteer ? { text, reportId, accepted: false } : null;
-      if (report) {
-        manager.reports.add(report);
-        if (reportId) beginReport(botId, reportId);
-      }
+      if (report) manager.reports.add(report);
       let extra = "";
       if (canSteer && redirect && deps.projects) {
         manager.project = redirect;
@@ -456,7 +457,7 @@ export function createRunner(deps: RunnerDeps) {
           canSteer && steeredInto?.manager === manager && !manager.controller.signal.aborted
             ? await harnesses[manager.harness]!.steer(manager.session!, update, images).catch(() => false)
             : false;
-        if (closed || (input && !manager.updates?.has(input))) return;
+        if (closed || afterReport || (input && !manager.updates?.has(input))) return;
         if (input && !accepted) manager.updates?.delete(input);
         const steered = accepted && (!manager.controller.signal.aborted || steeredInto?.stopped === true);
         if (accepted && !steered && source?.kind === "user" && paused.get(botId)?.wake) {
@@ -472,7 +473,10 @@ export function createRunner(deps: RunnerDeps) {
               (through.seq === manager.seen.seq && through.at > manager.seen.at))
           )
             manager.seen = through;
-          if (report) report.accepted = true;
+          if (report) {
+            report.accepted = true;
+            if (reportId) beginReport(botId, reportId);
+          }
           if (manager.reportId && input?.itemId) retainCorrection(botId, manager.reportId, input);
           manager.heardHim = true;
           if (voiceRequestId) manager.voiceRequestId = voiceRequestId;
@@ -735,17 +739,31 @@ export function createRunner(deps: RunnerDeps) {
       voiceRequestId,
       reportId,
     )
-      .catch(crashed)
+      .catch((error) => {
+        crashed(error);
+        if (reportId) {
+          const active = busy.get(botId);
+          if (active?.manager?.reportId === reportId) {
+            active.manager.controller.abort();
+            active.manager = null;
+            active.status = "failed";
+            return "unconfirmed" as const;
+          }
+        }
+        return "crashed" as const;
+      })
       .then((result) => {
         if (closed || result === "deferred") return;
-        if (answerId && !paused.has(botId)) {
+        if ((answerId || (reportId && (result === "crashed" || result === "unconfirmed"))) && !paused.has(botId)) {
           const waiting = queued(botId);
-          const index = waiting.findIndex((entry) => entry.answerId === answerId);
+          const index = waiting.findIndex((entry) =>
+            answerId ? entry.answerId === answerId : entry.reportId === reportId,
+          );
           if (index >= 0) {
             const pending = waiting[index]!;
             const count = pending.answerRetry?.count ?? 0;
             if (result !== "unconfirmed" && count < MAX_ANSWER_RETRIES) {
-              const at = Date.now() + (deps.answerRetryMs ?? BLOCKED_RETRY_MS);
+              const at = Date.now() + (deps.answerRetryMs ?? (reportId ? 1000 * 2 ** count : BLOCKED_RETRY_MS));
               setQueue(botId, waiting.toSpliced(index, 1, { ...pending, answerRetry: { count: count + 1, at } }));
             } else {
               log.append(
@@ -757,7 +775,9 @@ export function createRunner(deps: RunnerDeps) {
                     id: deps.newId(),
                     botId,
                     at: Date.now(),
-                    text: `${nameOf(log.state(), botId)} couldn't confirm receipt of your card answer. Check the chat before sending it again.`,
+                    text: reportId
+                      ? "I couldn’t finish reviewing the worker’s report. Check the result in Activity before repeating the task."
+                      : `${nameOf(log.state(), botId)} couldn't confirm receipt of your card answer. Check the chat before sending it again.`,
                   },
                 },
               );

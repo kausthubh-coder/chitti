@@ -157,7 +157,7 @@ export function WorkActivity({ bot }: { bot: BotState }) {
   const { open, history } = events;
   const waiting = open.length;
   const active = running.length;
-  const handoff = (bot.reports?.length ?? 0) + (bot.queue?.filter((m) => m.workerReport).length ?? 0);
+  const handoff = (bot.reports?.length ?? 0) + (bot.queue?.filter((m) => m.workerReport && !m.resume).length ?? 0);
   useEffect(() => {
     if (!opened) return;
     const panel = dialog.current!;
