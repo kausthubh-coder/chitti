@@ -4,6 +4,7 @@ import {
   firstUnread,
   placeItems,
   quoteOf,
+  quoteSelection,
   reactionGroups,
   receipt,
   replyLabel,
@@ -283,4 +284,30 @@ test("his message stays Read after he stops the bot before it says anything", ()
   const sent: ChatItem = { kind: "user", id: "u1", botId: "inbox", at: 20, text: "And the return?" };
   expect(receipt({ ...working([sent]), turn: null, heardAt: 21 })).toEqual({ id: "u1", label: "Read" });
   expect(receipt({ ...working([sent]), turn: null, heardAt: 10 })).toEqual({ id: "u1", label: "Delivered" });
+});
+
+test("an excerpt keeps the author's words, including code, punctuation and table cells", () => {
+  const user = { kind: "user" as const, id: "msg", botId: "school", at: 1, text: "Try **not** to drop 𐐀\nTomorrow" };
+  expect(quoteSelection(user, "**not** to drop 𐐀\nTomorrow")).toEqual({
+    id: "msg",
+    from: "you",
+    text: "**not** to drop 𐐀 Tomorrow",
+    excerpt: true,
+  });
+  expect(quoteSelection(user, "not to drop")).toBeNull();
+  const bot = {
+    kind: "bot" as const,
+    id: "b",
+    botId: "school",
+    at: 2,
+    harness: null,
+    text: "| Class | Time |\n| --- | --- |\n| Maths | 4 pm |\n\n\u0060\u0060\u0060\nhello\n\u0060\u0060\u0060",
+  };
+  expect(quoteSelection(bot, "Maths\t4 pm\nhello")).toEqual({
+    id: "b",
+    from: "school",
+    text: "Maths 4 pm hello",
+    excerpt: true,
+  });
+  expect(quoteSelection({ ...user, text: "a".repeat(2001) }, "a".repeat(2001))).toBeNull();
 });

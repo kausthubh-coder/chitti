@@ -38,6 +38,7 @@ const devices = config.publicOrigin
 const accounts = config.seed === "lab" ? labComposio() : composioFromSecrets(config.secretsDir);
 const chitti = createChitti({
   home: config.home,
+  hostName: config.hostName,
   toolsBaseUrl: `http://127.0.0.1:${config.port}`,
   publicUrl: config.publicUrl,
   harnesses,

@@ -1,3 +1,4 @@
+import { workingFace } from "@chitti/core/avatar.logic";
 import { nameOf } from "@chitti/core/bots.logic";
 import type { ChatItemOf, Step } from "@chitti/core/protocol";
 import { clock, type JobStep, jobOf, jobStatus, minutesLabel } from "@chitti/core/today.logic";
@@ -73,7 +74,7 @@ export default function JobSheet() {
   return (
     <Sheet>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingTop: 8 }}>
-        <Avatar bot={s.bot} status={waiting ? "need" : working ? "work" : "done"} size={40} dot={false} />
+        <Avatar bot={s.bot} face={waiting ? "need" : working ? workingFace(s) : "resting"} size={40} dot={false} />
         <View style={{ flex: 1 }}>
           <T style={{ fontFamily: FONTS.semibold, fontSize: 17, lineHeight: 22 }}>{name}</T>
           <T color={waiting ? c.need : c.ink3} style={{ fontSize: 14, lineHeight: 18 }}>
@@ -131,7 +132,7 @@ export default function JobSheet() {
                 key={ask.id}
                 style={{ flexDirection: "row", gap: 10, backgroundColor: c.sunken, borderRadius: 14, padding: 12 }}
               >
-                {other ? <Avatar bot={other} status="work" size={26} dot={false} /> : null}
+                {other ? <Avatar bot={other} face="working" size={26} dot={false} /> : null}
                 <View style={{ flex: 1 }}>
                   <T style={{ fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20 }}>
                     Talking to {nameOf(state, ask.to)}

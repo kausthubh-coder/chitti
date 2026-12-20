@@ -3,6 +3,7 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
   startAuthentication,
   startRegistration,
+  WebAuthnAbortService,
 } from "@simplewebauthn/browser";
 import { ChevronLeft, CircleAlert, KeyRound, LoaderCircle } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -14,11 +15,13 @@ import "../../ui/theme.css";
 import "../../ui/lab.css";
 import "./devices.css";
 import { ENROLLMENT_CODE_LENGTH, formatEnrollmentCode } from "@chitti/core/enrollment.logic";
+import { forgetChatRecovery } from "../chat/drafts";
 import { DeviceRequestError, deviceRequest } from "./request";
 
 const route = new URL(location.href);
 const scannedCode = formatEnrollmentCode(new URLSearchParams(route.hash.slice(1)).get("code") ?? "");
 const wasRemoved = route.searchParams.get("removed") === "1";
+if (wasRemoved || scannedCode) forgetChatRecovery();
 route.searchParams.delete("removed");
 if (route.hash || wasRemoved) history.replaceState(null, "", route.pathname + route.search);
 if (!localStorage.getItem("chitti-theme")) setTheme("system");
@@ -64,16 +67,23 @@ function SignIn() {
   const [name, setName] = useState(guessDeviceName);
   const [error, setError] = useState("");
   const [codeError, setCodeError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<"idle" | "starting" | "prompt" | "checking">("idle");
+  const busy = phase !== "idle";
+  const active = useRef<AbortController | null>(null);
+  const lookup = useRef<AbortController | null>(null);
+  const checking = useRef(false);
+  const [cancelled, setCancelled] = useState(false);
   const codeField = useRef<HTMLInputElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (scannedCode || wasRemoved) return;
     const request = new AbortController();
+    lookup.current = request;
     fetch("/api/me", { signal: request.signal, cache: "no-store" })
       .then((response) => {
-        if (response.ok && !response.redirected) location.replace(destination);
+        if (response.status === 401 || response.status === 403) forgetChatRecovery();
+        if (!request.signal.aborted && response.ok && !response.redirected) location.replace(destination);
       })
       .catch(() => {});
     return () => request.abort();
@@ -85,19 +95,56 @@ function SignIn() {
     else codeField.current?.focus();
   }, [view]);
 
+  useEffect(
+    () => () => {
+      const request = active.current;
+      if (request && !checking.current) {
+        request.abort();
+        WebAuthnAbortService.cancelCeremony();
+      }
+    },
+    [],
+  );
+  function cancel(timeout = false) {
+    const request = active.current;
+    if (!request || checking.current) return;
+    active.current = null;
+    request.abort();
+    WebAuthnAbortService.cancelCeremony();
+    setPhase("idle");
+    setCancelled(!timeout);
+    if (timeout) setError("The passkey request timed out. Start again when you’re ready.");
+  }
   function open(next: View) {
+    if (checking.current) return;
+    lookup.current?.abort();
+    cancel();
+    setCancelled(false);
     setView(next);
     setError("");
     setCodeError("");
   }
 
-  async function enroll(): Promise<"saved" | "codeRefused"> {
+  function verify(signal: AbortSignal) {
+    signal.throwIfAborted();
+    checking.current = true;
+    setPhase("checking");
+  }
+  async function enroll(signal: AbortSignal): Promise<"saved" | "codeRefused"> {
     try {
-      const { flow, options } = (await deviceRequest("/api/device-auth/enroll/options", "POST", {
-        code,
-        name: name.trim(),
-      })) as { flow: string; options: PublicKeyCredentialCreationOptionsJSON };
+      const { flow, options } = (await deviceRequest(
+        "/api/device-auth/enroll/options",
+        "POST",
+        {
+          code,
+          name: name.trim(),
+        },
+        signal,
+      )) as { flow: string; options: PublicKeyCredentialCreationOptionsJSON };
+      signal.throwIfAborted();
+      setPhase("prompt");
       const credential = await startRegistration({ optionsJSON: options });
+      verify(signal);
       await deviceRequest("/api/device-auth/enroll/verify", "POST", { flow, credential });
       return "saved";
     } catch (err) {
@@ -106,12 +153,15 @@ function SignIn() {
     }
   }
 
-  async function signIn() {
-    const { flow, options } = (await deviceRequest("/api/device-auth/sign-in/options", "POST")) as {
+  async function signIn(signal: AbortSignal) {
+    const { flow, options } = (await deviceRequest("/api/device-auth/sign-in/options", "POST", undefined, signal)) as {
       flow: string;
       options: PublicKeyCredentialRequestOptionsJSON;
     };
+    signal.throwIfAborted();
+    setPhase("prompt");
     const credential = await startAuthentication({ optionsJSON: options });
+    verify(signal);
     await deviceRequest("/api/device-auth/sign-in/verify", "POST", { flow, credential });
   }
 
@@ -121,27 +171,35 @@ function SignIn() {
   }
 
   async function run() {
-    if (busy) return;
+    if (active.current) return;
     const enrolling = view === "enroll";
     if (enrolling && code.length !== ENROLLMENT_CODE_LENGTH) {
       setCodeError("Enter all 16 characters of the code.");
       codeField.current?.focus();
       return;
     }
-    setBusy(true);
+    lookup.current?.abort();
+    const request = new AbortController();
+    active.current = request;
+    checking.current = false;
+    const timer = setTimeout(() => {
+      if (active.current === request) cancel(true);
+    }, 120_000);
+    setCancelled(false);
+    setPhase("starting");
     setError("");
     setCodeError("");
     try {
-      if (enrolling && (await enroll()) === "codeRefused") {
-        setBusy(false);
+      if (enrolling && (await enroll(request.signal)) === "codeRefused") {
+        request.signal.throwIfAborted();
         setCodeError(CODE_REFUSED);
         codeField.current?.focus();
         return;
       }
-      if (!enrolling) await signIn();
-      location.replace(destination);
+      if (!enrolling) await signIn(request.signal);
+      if (!request.signal.aborted) location.replace(destination);
     } catch (err) {
-      setBusy(false);
+      if (request.signal.aborted) return;
       if (err instanceof Error && (err.name === "NotAllowedError" || err.name === "WebAuthnError")) {
         setError(
           enrolling
@@ -155,16 +213,29 @@ function SignIn() {
       } else {
         setError("Couldn't reach Chitti. Check your connection and try again.");
       }
+    } finally {
+      clearTimeout(timer);
+      if (active.current === request) {
+        active.current = null;
+        checking.current = false;
+        setPhase("idle");
+      }
     }
   }
 
   const addLabel = `Add this ${thing}`;
-  const faces = busy ? "work" : "done";
+  const faces = busy ? "thinking" : "resting";
   return (
     <main className="cx signin" data-view={view}>
       <header className="si-top">
         {view === "enroll" ? (
-          <button type="button" className="fab" aria-label="Back to sign in" onClick={() => open("signIn")}>
+          <button
+            type="button"
+            className="fab"
+            aria-label="Back to sign in"
+            disabled={phase === "checking"}
+            onClick={() => open("signIn")}
+          >
             <ChevronLeft className="i" />
           </button>
         ) : (
@@ -177,15 +248,8 @@ function SignIn() {
       <form className="si-body" onSubmit={submit} autoComplete="off" noValidate>
         {view === "enroll" ? null : (
           <div className="si-team" aria-hidden="true">
-            {TEAM.map((face, index) => (
-              <BlobFace
-                key={face.color}
-                blob={face.blob}
-                color={face.color}
-                status={faces}
-                size={phone ? 64 : 56}
-                delay={-index * 0.7}
-              />
+            {TEAM.map((face) => (
+              <BlobFace key={face.color} blob={face.blob} color={face.color} face={faces} size={phone ? 64 : 56} />
             ))}
           </div>
         )}
@@ -262,9 +326,14 @@ function SignIn() {
             {error}
           </p>
         ) : null}
+        {cancelled ? (
+          <p role="status" className="si-note">
+            Passkey request cancelled. You can try again here.
+          </p>
+        ) : null}
         <div className="si-acts">
           {view === "removed" ? (
-            <button type="button" className="btn pri" onClick={() => open("enroll")}>
+            <button type="button" className="btn pri" disabled={busy} onClick={() => open("enroll")}>
               {addLabel}
             </button>
           ) : (
@@ -275,20 +344,36 @@ function SignIn() {
               aria-busy={busy}
             >
               {busy ? <LoaderCircle className="i spin" /> : view === "enroll" ? null : <KeyRound className="i" />}
-              {busy ? "Waiting for your passkey…" : view === "enroll" ? "Create a passkey" : "Sign in with a passkey"}
+              {phase === "checking"
+                ? "Checking your passkey…"
+                : busy
+                  ? "Waiting for your passkey…"
+                  : view === "enroll"
+                    ? "Create a passkey"
+                    : "Sign in with a passkey"}
             </button>
           )}
-          {view === "enroll" ? (
-            <p className="si-note">
-              {busy
-                ? `Follow the prompt from your ${thing} to save the passkey.`
-                : `Your ${thing} saves a passkey for Chitti. Next time, it's one tap.`}
-            </p>
+          {busy ? (
+            <>
+              <p className="si-note" role="status">
+                {phase === "starting"
+                  ? "Getting a request from Chitti…"
+                  : phase === "checking"
+                    ? "Waiting for Chitti to confirm."
+                    : `Follow the prompt on your ${thing}.`}
+              </p>
+              {phase === "checking" ? null : (
+                <button type="button" className="btn ghost" onClick={() => cancel()}>
+                  Cancel request
+                </button>
+              )}
+            </>
+          ) : view === "enroll" ? (
+            <p className="si-note">{`Your ${thing} saves a passkey for Chitti. Next time, it's one tap.`}</p>
           ) : (
             <button
               type="button"
               className="btn ghost"
-              disabled={busy}
               onClick={() => (view === "removed" ? void run() : open("enroll"))}
             >
               {view === "removed" ? "Sign in with a passkey" : addLabel}

@@ -1,15 +1,33 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { approvalOrigin } from "../cards/execution.ts";
 import type { Leases } from "../leases/leases.ts";
-import type { ChittiChrome } from "../logins/chittiChrome.ts";
+import type { ChittiChrome, Target } from "../logins/chittiChrome.ts";
 import { defineTool } from "../tools/gateway.ts";
+import { toolRun } from "../tools/runContext.ts";
+import { browserView } from "./browserView.ts";
 import { drivePage } from "./drivePage.ts";
 import { uploadFields } from "./uploadFields.ts";
 
 const point = { x: z.number().nonnegative(), y: z.number().nonnegative() };
 const delta = z.number().min(-3000).max(3000);
-const action = z.discriminatedUnion("type", [
+const ref = z.string().min(1).max(80);
+const fill = z.strictObject({ type: z.literal("fill"), ref, text: z.string().max(4000) });
+const select = z.strictObject({ type: z.literal("select"), ref, option: z.string().trim().min(1).max(200) });
+const field = z.discriminatedUnion("type", [fill, select]);
+export type FieldEdit = z.infer<typeof field>;
+const action = z.union([
+  z.strictObject({ type: z.literal("click"), ref }),
+  z.strictObject({ type: z.literal("hover"), ref }),
+  fill,
+  select,
+  z.strictObject({ type: z.literal("form"), fields: z.array(field).min(1).max(8) }),
   z.strictObject({ type: z.literal("tabs") }),
+  z.strictObject({
+    type: z.literal("find"),
+    text: z.string().trim().min(1).max(160),
+    occurrence: z.number().int().min(1).max(100).default(1),
+  }),
   z.strictObject({ type: z.literal("look"), tabId: z.string().min(1).max(100).optional() }),
   z.strictObject({ type: z.literal("open"), url: z.url({ protocol: /^https$/ }) }),
   z.strictObject({ type: z.literal("click"), ...point }),
@@ -23,163 +41,312 @@ const action = z.discriminatedUnion("type", [
   }),
   z.strictObject({ type: z.literal("back") }),
 ]);
-type Action = z.infer<typeof action>;
-
-function inspect(discover: typeof uploadFields, input?: Action, nextId?: string) {
-  if (document.visibilityState !== "visible" || !["https:", "http:"].includes(location.protocol)) return null;
-  if (document.querySelector('input[type=password],input[autocomplete~="one-time-code" i]')) return { private: true };
-  const world = globalThis as typeof globalThis & {
-    visual?: { id: string; page: string; focus: Element | null; targets: WeakMap<Element, string> };
-  };
-  const page = JSON.stringify([location.href, innerWidth, innerHeight, scrollX, scrollY, window.devicePixelRatio]);
-  const focus = document.activeElement;
-  const targetState = (el: Element) =>
-    JSON.stringify([
-      el.getBoundingClientRect(),
-      el.getAttribute("aria-label"),
-      el.getAttribute("href"),
-      el.getAttribute("type"),
-      el.matches("button,[role=button],a") ? el.textContent : null,
-    ]);
-  const selector = "a,button,input,label,textarea,select,[role=button],[role=menuitem],[contenteditable],canvas,iframe";
-  if (input) {
-    const last = world.visual;
-    if (!last || last.page !== page || last.focus !== focus) return null;
-    if (input.type === "look") return { id: last.id };
-    delete world.visual;
-    if ("x" in input) {
-      const el = document.elementFromPoint(input.x, input.y);
-      if (!el) return null;
-      const target = el.closest(selector);
-      if (target && last.targets.get(target) !== targetState(target)) return null;
-      if (input.type === "click" && target) {
-        const field = target instanceof HTMLLabelElement ? target.control : target;
-        const label =
-          target.getAttribute("aria-label") || (target instanceof HTMLInputElement ? target.value : target.textContent);
-        if (
-          field?.matches("input[type=file],input[type=submit],input[type=image],iframe") ||
-          (field instanceof HTMLButtonElement && field.form && field.type === "submit") ||
-          /^(send|submit|post|publish|apply|pay|buy|order|confirm|schedule|save|upload|attach|choose files?)\b/i.test(
-            label?.trim() ?? "",
-          )
-        )
-          return { review: true };
-      }
-    }
-    if (
-      (input.type === "text" || input.type === "selectAll") &&
-      !focus?.matches("input:not([type=file]),textarea,[contenteditable]")
-    )
-      return null;
-    return { id: last.id };
-  }
-  const targets = new WeakMap<Element, string>();
-  for (const el of document.querySelectorAll(selector)) targets.set(el, targetState(el));
-  if (!nextId) return null;
-  const id = nextId;
-  world.visual = { id, page, focus, targets };
-  const uploads = discover().options;
-  return { id, origin: location.origin, width: innerWidth, height: innerHeight, uploads };
+export type BrowserAction = z.infer<typeof action>;
+type Reading = ReturnType<typeof browserView>;
+type Observation = Extract<Reading, { kind: "view" }>;
+type Frame = { id: string; loader: string; signature: string; worker?: string };
+const inputSchema = z.strictObject({
+  action,
+  frame: z.string().max(200).optional(),
+  screenshot: z.boolean().default(true),
+  waitFor: z
+    .strictObject({
+      text: z.string().trim().min(1).max(160),
+      timeoutMs: z.number().int().min(100).max(8000).default(3000),
+    })
+    .optional(),
+});
+const readPage = `function(...args){return (${browserView.toString()})(${uploadFields.toString()},...args)}`;
+const stale = "The tab, view or focus changed. Use look again before acting.";
+const privatePage = "Use sign_in for this private page.";
+const needsReview = "Use request_approval for this control. For files, get an ID from browser_attachments first.";
+const uncertain = "Check the resulting record. Do not repeat the action.";
+const describeTab = (page: Target) => ({
+  tabId: page.id,
+  origin: approvalOrigin(page.url),
+  title: page.title.slice(0, 120),
+});
+function signature({ matched: _, retainedRefs: _retained, find: _find, controls, ...view }: Observation) {
+  const state = controls.map(({ focused, ...control }) => ({
+    ...control,
+    focused: control.filled !== undefined ? focused : undefined,
+  }));
+  return createHash("sha256")
+    .update(JSON.stringify([view, state]))
+    .digest("hex");
 }
 
-const stale = "The tab, view or focus changed. Use look again before acting.";
-
 export function browserComputer(leases: Leases, chromeFor: (botId: string) => Promise<ChittiChrome>) {
-  const frames = new Map<string, string>();
+  const frames = new Map<string, Map<string, Frame>>();
   const tool = defineTool({
     name: "browser_computer",
     description:
-      'Use screenshot and mouse control in your own Chrome with or without the extension. Start with action {type:"look"} on the active tab, or {type:"open",url} for a new HTTPS tab. For several windows, use tabs, then look with tabId. Pass the latest frame with each input. Use x,y in the reported viewport pixels from top left. Positive deltaY scrolls down. Use only for reversible steps. For files use browser_attachments, then request_approval with tabId and the intended uploads entry’s control and transfer. Use sign_in for secrets and request_approval for final actions.',
-    input: z.strictObject({ action, frame: z.string().optional() }),
-    async run({ action: input, frame }, { botId, signal }) {
+      'Read the bot’s Chrome with screenshot:false and action {type:"look"} or open an HTTPS url. For multiple tabs use tabs, then look with tabId. Send the latest frame with each input. Use {type:"find",text,occurrence:1} to scroll to matching text or a label without clicking. Check find.visible. Prefer {type:"form",fields:[{type:"fill",ref,text},{type:"select",ref,option}]} for up to 8 reversible fields on one form. Use exact option labels. Check retained and skipped fields. Single fill, select, click and hover take a ref. Use x,y on a screenshot for visual fallback. Positive deltaY scrolls down. Add waitFor:{text,timeoutMs} for feedback. Inspect stale or unverified results before acting again. Use sign_in for secrets and request_approval for final actions. For files use browser_attachments then request_approval with tabId, uploads control and transfer.',
+    input: inputSchema,
+    async run({ action: input, frame, screenshot, waitFor }, { botId, signal }) {
       const permit = await leases.holdBrowser(botId, signal);
       let acted = false;
+      let tabId: string | undefined;
       try {
-        const fresh = input.type === "look" || input.type === "tabs" || input.type === "open";
-        if (!fresh && (!frame || frames.get(botId) !== frame)) throw new Error(stale);
-        frames.delete(botId);
+        const observing = input.type === "look" || input.type === "open" || input.type === "tabs";
+        const worker = toolRun.getStore()?.worker;
+        const known = frames.get(botId) ?? new Map<string, Frame>();
+        frames.set(botId, known);
+        const priorTab = frame?.split(".")[0];
+        const previous = priorTab ? known.get(priorTab) : undefined;
+        if (!observing) {
+          if (!priorTab || !previous || previous.id !== frame || previous.worker !== worker) throw new Error(stale);
+          known.delete(priorTab);
+        }
         const chrome = await chromeFor(botId);
         permit.check();
+        const list = async () => (await chrome.targets(permit.signal)).filter((page) => approvalOrigin(page.url));
+        const pages = await list();
+        permit.check();
+        const original = new Set(pages.map((page) => page.id));
+        for (const id of known.keys()) if (!original.has(id)) known.delete(id);
+        if (input.type === "tabs") return JSON.stringify(pages.map(describeTab));
+        let target: Target | undefined;
         if (input.type === "open") {
           if (!approvalOrigin(input.url)) throw new Error("Use an HTTPS URL without credentials.");
-          await chrome.open(input.url, permit.check);
-          return "Opened a new tab. Use look to inspect it.";
-        }
-        const pages = (await chrome.targets(permit.signal)).filter((page) => approvalOrigin(page.url));
-        if (input.type === "tabs")
-          return JSON.stringify(
-            pages.map((page) => ({
-              tabId: page.id,
-              origin: approvalOrigin(page.url),
-              title: page.title.slice(0, 120),
-            })),
+          acted = true;
+          target = await chrome.open(input.url, permit.check);
+        } else if (input.type === "look" && !input.tabId) {
+          const visible = (await Promise.all(pages.map((page) => chrome.activePage([page])))).filter(
+            (page) => page !== null,
           );
-        const specified = input.type === "look" && input.tabId;
-        const target = specified
-          ? pages.find((page) => page.id === specified)
-          : input.type !== "look"
-            ? pages.find((page) => page.id === frame?.split(".")[0])
-            : await chrome.activePage(pages);
-        if (!target || !approvalOrigin(target.url)) throw new Error("No active website. Use open for a new HTTPS tab.");
+          if (visible.length > 1)
+            throw new Error(
+              `Several windows are visible. Use look with an exact tabId. ${JSON.stringify(visible.map(describeTab))}`,
+            );
+          target = visible[0];
+          if (!target)
+            throw new Error(
+              'No active website. Use action {type:"tabs"} then look with tabId, or {type:"open",url} for a new HTTPS tab.',
+            );
+        } else {
+          target = pages.find((page) => page.id === (input.type === "look" ? input.tabId : priorTab));
+        }
+        if (!target)
+          throw new Error(
+            "The selected tab is unavailable. Use tabs and look with the intended tabId. No input was sent.",
+          );
+        tabId = target.id;
+        known.delete(tabId);
         const cdp = await chrome.connect(target, permit.signal, permit.check);
         try {
           const send = <T = Record<string, unknown>>(method: string, params?: Record<string, unknown>) =>
             cdp.send<T>(method, params, undefined, permit.signal);
-          if (specified) await send("Page.bringToFront");
-          const { frameTree } = await send<{ frameTree: { frame: { id: string } } }>("Page.getFrameTree");
-          const { executionContextId } = await send<{ executionContextId: number }>("Page.createIsolatedWorld", {
-            frameId: frameTree.frame.id,
-            worldName: "Chitti visual controls",
-          });
-          const read = async (event?: Action) => {
-            const { result } = await send<{ result: { value?: ReturnType<typeof inspect> } }>(
-              "Runtime.callFunctionOn",
-              {
-                executionContextId,
-                functionDeclaration: `function(input,id){return (${inspect.toString()})(${uploadFields.toString()},input,id)}`,
-                arguments: event ? [{ value: event }] : [{}, { value: crypto.randomUUID() }],
-                returnByValue: true,
-              },
+          if (input.type === "look" && input.tabId) await send("Page.bringToFront");
+          const nextFrame = `${tabId}.${crypto.randomUUID()}`;
+          const edits =
+            input.type === "form" ? input.fields : input.type === "fill" || input.type === "select" ? [input] : [];
+          const applied: FieldEdit[] = [];
+          let loader = "";
+          const read = async (
+            event?: BrowserAction,
+            mode: "inspect" | "verify" | "edit" = "inspect",
+          ): Promise<Reading> => {
+            const { frameTree } = await send<{ frameTree: { frame: { id: string; loaderId: string; url: string } } }>(
+              "Page.getFrameTree",
             );
+            const current = frameTree.frame;
+            loader = current.loaderId;
+            if (event && loader !== previous?.loader) return { kind: "stale" };
+            if (!approvalOrigin(current.url)) return { kind: "loading" };
+            const { executionContextId } = await send<{ executionContextId: number }>("Page.createIsolatedWorld", {
+              frameId: current.id,
+              worldName: "Chitti visual controls",
+            });
+            const { result } = await send<{ result: { value?: Reading } }>("Runtime.callFunctionOn", {
+              executionContextId,
+              functionDeclaration: readPage,
+              arguments: [
+                { value: event ? previous?.id : nextFrame },
+                { value: event },
+                { value: waitFor?.text },
+                { value: mode },
+                { value: applied.length && previous?.loader === loader ? applied : undefined },
+                { value: edits[0]?.ref },
+                { value: event?.type === "find" ? nextFrame : undefined },
+              ],
+              returnByValue: true,
+            });
             const value = result.value;
-            if (value?.private) throw new Error("Use sign_in for this private page.");
-            if (value?.review)
-              throw new Error(
-                "Use request_approval for this control. For files, get an ID from browser_attachments first.",
-              );
-            if (!value?.id) throw new Error(stale);
+            if (value?.kind === "private") throw new Error(privatePage);
+            if (value?.kind === "review") throw new Error(needsReview);
+            if (!value) throw new Error(stale);
             return value;
           };
-          if (input.type !== "look") {
+          const inspect = (event?: BrowserAction, mode?: "verify" | "edit") =>
+            read(event, mode).catch((error) => {
+              if (/context.*(destroyed|not found)|Cannot find context|No frame with given id/i.test(error.message))
+                return { kind: "loading" } as const;
+              throw error;
+            });
+          let outdated = false;
+          let picker = false;
+          if (input.type !== "look" && input.type !== "open") {
             await send("Page.enable");
+            await send("Emulation.setFocusEmulationEnabled", { enabled: true });
             await send("Page.setInterceptFileChooserDialog", { enabled: true });
-            let picker = false;
             cdp.on("Page.fileChooserOpened", () => {
               picker = true;
             });
-            const before = await read(input);
-            if (`${target.id}.${before.id}` !== frame) throw new Error(stale);
-            acted = true;
-            if (!(await drivePage(input, send))) return "No previous page. Use look.";
-            await Bun.sleep(120);
+            if (input.type === "find") {
+              outdated = (await inspect(input)).kind !== "searched";
+            } else if (input.type === "form" || input.type === "fill" || input.type === "select") {
+              if (new Set(edits.map((e) => e.ref)).size !== edits.length) throw new Error("Use one edit per field.");
+              for (const change of edits) {
+                if ((await inspect(change)).kind !== "ready") {
+                  outdated = true;
+                  break;
+                }
+              }
+              if (!outdated)
+                for (const change of edits) {
+                  if (applied.length) await Bun.sleep(32);
+                  permit.check();
+                  if (picker) break;
+                  acted = true;
+                  const result = await inspect(change, "edit");
+                  if (result.kind === "stale") {
+                    acted = applied.length > 0;
+                    outdated = !acted;
+                    break;
+                  }
+                  if (result.kind !== "edited") throw new Error(uncertain);
+                  applied.push(change);
+                }
+            } else {
+              const before = await inspect(input);
+              if (before.kind !== "ready") outdated = true;
+              else {
+                const event = "ref" in input ? { type: input.type, ...before.point! } : input;
+                acted = input.type !== "click";
+                const sent = await drivePage(event, send, async () => {
+                  const check = await inspect(input);
+                  if (
+                    check.kind !== "ready" ||
+                    check.ref !== before.ref ||
+                    check.point?.x !== before.point?.x ||
+                    check.point?.y !== before.point?.y
+                  ) {
+                    return false;
+                  }
+                  acted = true;
+                  return true;
+                });
+                if (!sent && input.type === "back") return "No previous page. Use look.";
+                outdated = !sent;
+              }
+            }
+          }
+
+          const start = Date.now();
+          const deadline = start + (waitFor?.timeoutMs ?? (input.type === "open" ? 3000 : 800));
+          let last = "";
+          let capture = screenshot;
+          let changedAt = start;
+          const newTabs = async () =>
+            acted && input.type !== "open"
+              ? (await list()).filter((page) => !original.has(page.id)).map(describeTab)
+              : [];
+          for (let attempt = 0; ; attempt++) {
+            if (attempt) await Bun.sleep(50);
+            permit.check();
             if (picker)
               return "No file selected. Use browser_attachments and request_approval with the upload button label.";
+            const view = await inspect();
+            const now = Date.now();
+            if (view.kind !== "view") {
+              if (view.kind === "hidden") {
+                const opened = await newTabs();
+                if (opened.length)
+                  return JSON.stringify({
+                    tabId,
+                    status: "unverified",
+                    newTabs: opened,
+                    next: `Use look with the intended new tabId. ${uncertain}`,
+                  });
+                if (!acted) throw new Error(`The tab is hidden. Use look again with tabId ${tabId} before acting.`);
+              }
+              if (now >= deadline) throw new Error(stale);
+              continue;
+            }
+            const snapshot = signature(view);
+            if (snapshot !== last) changedAt = now;
+            last = snapshot;
+            const changed = snapshot !== previous?.signature;
+            const settled = !view.busy && now - changedAt >= 75 && (changed || input.type !== "click");
+            const seeking = input.type === "find" && !!view.find?.occurrence;
+            if (!outdated && now < deadline && (waitFor ? !view.matched : (acted || seeking) && !settled)) continue;
+
+            let data: string | undefined;
+            if (capture) {
+              data = await send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 82 })
+                .then((result) => result.data)
+                .catch(() => undefined);
+              const after = await inspect(undefined, "verify");
+              if (JSON.stringify(after) !== JSON.stringify(view)) {
+                if (now >= deadline) capture = false;
+                continue;
+              }
+            }
+            const opened = await newTabs();
+            permit.check();
+            if (frames.get(botId) !== known) throw new Error(stale);
+            known.set(tabId, { id: nextFrame, loader, signature: snapshot, worker });
+            const { kind: _, matched, retainedRefs, ...info } = view;
+            const retained = edits.length && acted ? retainedRefs?.length === edits.length : undefined;
+            const fields =
+              input.type === "form"
+                ? edits.map(({ ref }, index) => ({
+                    ref,
+                    status:
+                      index >= applied.length ? "skipped" : retainedRefs?.includes(ref) ? "retained" : "unverified",
+                  }))
+                : undefined;
+            const unverified =
+              acted &&
+              (retained === false || (waitFor ? !matched : !edits.length && (!changed || view.busy) && !opened.length));
+            const text = JSON.stringify({
+              frame: nextFrame,
+              tabId,
+              ...info,
+              text: screenshot && data ? undefined : info.text,
+              retained,
+              fields,
+              visual:
+                screenshot && !data
+                  ? "Screenshot unavailable. Use these controls or look again for a fresh image."
+                  : undefined,
+              status: outdated ? "stale" : unverified ? "unverified" : acted ? "dispatched" : "observed",
+              wait: waitFor && !outdated ? (matched ? "matched" : "timeout") : undefined,
+              newTabs: opened.length ? opened : undefined,
+              next: outdated
+                ? "The target changed or is covered. Check these fresh controls before acting. No requested action was sent."
+                : unverified
+                  ? uncertain
+                  : opened.length
+                    ? "Use look with the intended new tabId."
+                    : undefined,
+            });
+            return data ? { text, jpeg: data } : text;
           }
-          const view = await read();
-          const { data } = await send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 82 });
-          const after = await read({ type: "look" });
-          if (view.id !== after.id) throw new Error(stale);
-          permit.check();
-          const { id, ...info } = view;
-          const nextFrame = `${target.id}.${id}`;
-          frames.set(botId, nextFrame);
-          return { text: JSON.stringify({ frame: nextFrame, tabId: target.id, ...info }), jpeg: data };
         } finally {
           cdp.close();
         }
       } catch (error) {
-        if (acted)
-          throw new Error("Input may have reached the page. Use look to check the result. Do not replay the action.");
+        if (acted) {
+          const guidance =
+            error instanceof Error && error.message === privatePage
+              ? privatePage
+              : tabId
+                ? `Use look with tabId ${tabId} or check tabs.`
+                : "Check tabs.";
+          throw new Error(`Input may have reached the page. ${guidance} ${uncertain}`);
+        }
         throw error;
       } finally {
         permit.close();

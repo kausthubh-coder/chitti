@@ -24,7 +24,7 @@ On the emulator (real Kotlin side):
 1. Build and install the debug APK with `CHITTI_SERVER=http://localhost:$PORT` (see `android.md`), `adb reverse tcp:$PORT tcp:$PORT`.
 2. Open `chitti://phone` and turn plugins on; allow Android's prompts. For Do Not Disturb and notifications Android opens a settings page; `adb shell cmd notification allow_dnd dev.kausthubh.chitti` and `adb shell cmd notification allow_listener dev.kausthubh.chitti/dev.kausthubh.chitti.notifications.ChittiNotificationListener` do the same from the Mac.
 3. Send a lab bot `phone: phone_alarms {"action":"set","in_minutes":1,"label":"Test"}` and allow its card in the app. Within a minute the alarm notification rings with Stop and Snooze (`dumpsys notification --noredact | rg chitti-alarm`).
-4. Calendar: `phone: phone_calendar {"action":"add","title":"Dentist","start":"<tomorrow>T14:00"}`, then `{"action":"events"}` lists it. Texts: `adb emu sms send 5551234 "Your verification code is 482913"`, then `phone: phone_messages {"action":"read"}` shows that text as `[hidden: …]`.
+4. Calendar: `phone: phone_calendar {"action":"add","title":"Dentist","start":"<tomorrow>T14:00"}`, then `{"action":"events"}` lists it. Texts: `telephony sms 5551234 "Your verification code is 482913"` with the bound `agent-device` command, then `phone: phone_messages {"action":"read"}` shows that text as `[hidden: …]`.
 
 ## Gotchas
 

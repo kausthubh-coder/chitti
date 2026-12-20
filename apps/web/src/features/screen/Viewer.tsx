@@ -1,13 +1,15 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
+import { type BrowserHold, giveBackOptions } from "@chitti/core/browserViewer.logic";
 import { type BotState, BrowserInput, HUMAN } from "@chitti/core/protocol";
 import { FIT, fitSize, type Point, pagePoint, type Size, viewerLine, type Zoom } from "@chitti/core/screen.logic";
-import { summarize } from "@chitti/core/state.logic";
 import type RFB from "@novnc/novnc";
 import {
   ArrowLeft,
   ChevronDown,
   ClipboardPaste,
   CornerDownLeft,
+  Ellipsis,
   Hand,
   Keyboard,
   MessageCircle,
@@ -82,17 +84,22 @@ function Viewer({
   const name = botName(bot);
   const resource = screenResource(bot.id, view.screen);
   const lease = state.leases[resource];
-  const driving = lease?.holder === HUMAN;
+  const takeover = state.takeOvers[resource];
+  const driving =
+    lease?.holder === HUMAN &&
+    (view.screen === "desktop" || (!!takeover && view.control?.takeoverSeq === takeover.seq));
+  const [readyClaim, setReadyClaim] = useState<string>();
+  const pending = driving && view.screen === "tab" && readyClaim !== view.control?.claimId;
   const since = driving ? state.takeOvers[resource]?.since : undefined;
   const held = useClock(since);
   const full = view.full || standalone;
   const [note, setNote] = useState<string | null>(null);
   const wasDriving = useRef(driving);
   useEffect(() => {
-    if (wasDriving.current && !driving) setNote(`${name} has it again`);
+    if (wasDriving.current && !driving && lease?.holder !== HUMAN) setNote(`${name} has it again`);
     if (!wasDriving.current && driving) setNote(null);
     wasDriving.current = driving;
-  }, [driving, name]);
+  }, [driving, name, lease?.holder]);
   useEffect(() => {
     if (!note) return;
     const t = setTimeout(() => setNote(null), 4000);
@@ -116,7 +123,13 @@ function Viewer({
 
   const line = viewerLine(s, driving);
   const what = view.screen === "tab" ? `${name}'s browser` : "The Mac";
-  const title = driving ? (view.screen === "tab" ? `You have ${name}'s browser` : "You have the Mac") : what;
+  const title = pending
+    ? "Connecting to the browser…"
+    : driving
+      ? view.screen === "tab"
+        ? `You have ${name}'s browser`
+        : "You have the Mac"
+      : what;
 
   const hint = phone
     ? "Pinch to zoom · Take over to tap and type"
@@ -124,7 +137,7 @@ function Viewer({
 
   return (
     <div
-      className={`viewer${full ? "" : " pip"}${driving ? " driving" : ""}${phone ? " onphone" : ""}`}
+      className={`viewer${full ? "" : " pip"}${pending ? " connecting" : driving ? " driving" : ""}${phone ? " onphone" : ""}`}
       data-theme="dark"
       style={{ "--ratio": ratio } as React.CSSProperties}
       role="dialog"
@@ -135,10 +148,11 @@ function Viewer({
         <BrowserStage
           view={view}
           s={s}
-          driving={driving}
+          driving={driving && !pending}
+          onReady={setReadyClaim}
           full={full}
           phone={phone}
-          epoch={lease?.epoch}
+          hold={driving ? view.control : undefined}
           onRatio={setRatio}
         >
           {(stream) => (
@@ -191,7 +205,7 @@ function Viewer({
         <>
           <button type="button" className="vpip-open" onClick={expand} aria-label={`Open ${what} full screen`} />
           <span className="vpip-tag">
-            {driving ? <i className="rec" /> : <Avatar bot={bot} status={summarize(s).status} size={18} dot={false} />}
+            {driving ? <i className="rec" /> : <Avatar bot={bot} face={avatarFace(s)} size={18} dot={false} />}
             {driving ? "You have it" : name}
           </span>
           <button type="button" className="vpip-x press" onClick={closeScreen} aria-label={`Close ${what}`}>
@@ -256,7 +270,7 @@ function Chrome({
           {driving ? (
             <span className="rec" aria-hidden />
           ) : (
-            <Avatar bot={s.bot} status={summarize(s).status} size={28} dot={false} />
+            <Avatar bot={s.bot} face={avatarFace(s)} size={28} dot={false} />
           )}
           <div>
             <b>{title}</b>
@@ -341,10 +355,35 @@ function Chrome({
                 </Bubble>
               ) : null}
             </div>
-            <Bubble type="button" className="btn pri vmain press" onClick={() => giveBack()}>
+            <Bubble
+              type="button"
+              className="btn pri vmain press"
+              aria-label={`Give back to ${name}`}
+              onClick={() => giveBack(false, view)}
+            >
               <Undo2 className="i s" />
-              Give back to {name}
+              {phone && address ? "Give back" : `Give back to ${name}`}
             </Bubble>
+            {address ? (
+              <div className="vkeys vreturn">
+                <Bubble
+                  type="button"
+                  className="btn press"
+                  aria-label="More ways to return control"
+                  popoverTarget="return-options"
+                >
+                  <Ellipsis className="i s" />
+                </Bubble>
+                <div className="vmenu" popover="auto" id="return-options" key={view.control?.claimId}>
+                  <p>Give back to {name}</p>
+                  {giveBackOptions.map(({ label, outcome }) => (
+                    <button type="button" key={outcome} onClick={() => giveBack(false, view, outcome)}>
+                      <b>{label}</b>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </>
         ) : (
           <>
@@ -387,7 +426,8 @@ function BrowserStage({
   driving,
   full,
   phone,
-  epoch,
+  hold,
+  onReady,
   onRatio,
   children,
 }: {
@@ -396,14 +436,15 @@ function BrowserStage({
   driving: boolean;
   full: boolean;
   phone: boolean;
-  epoch: number | undefined;
+  hold: BrowserHold | undefined;
+  onReady: (claimId?: string) => void;
   onRatio: (ratio: number) => void;
   children: (stream: StreamChrome) => React.ReactNode;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const box = useBox(stageRef);
   const [zoom, setZoom] = useState<Zoom>(FIT);
-  const stream = useBrowserStream(s.bot.id, 1440, true, driving ? epoch : undefined, view.openedAt);
+  const stream = useBrowserStream(s.bot.id, 1440, true, hold, view.openedAt, onReady);
   const keys = useRef<HTMLTextAreaElement>(null);
   const page: Size = stream.frame
     ? { width: stream.frame.width, height: stream.frame.height }
@@ -421,6 +462,7 @@ function BrowserStage({
     setZoom,
     full,
     driving,
+    gestureKey: stream.frame?.viewId,
     onHover: (point: Point) => {
       const p = pagePoint(point, zoom, page, box);
       if (p) stream.input({ type: "hover", ...p });
@@ -460,6 +502,7 @@ function BrowserStage({
             <img
               ref={stream.image}
               onLoad={stream.frameLoaded}
+              onError={stream.frameFailed}
               src={`data:image/jpeg;base64,${stream.frame.data}`}
               alt={`${botName(s.bot)}'s browser: ${stream.frame.title || stream.frame.url}`}
               draggable={false}

@@ -41,7 +41,8 @@ export function createToolGateway(
     wait: boolean,
     signal: AbortSignal,
     origin: RunOrigin,
-    appPrompt?: unknown,
+    prompt?: unknown,
+    progress?: unknown,
   ) => Promise<Response>,
   originOf: (botId: string) => RunOrigin = () => CHAT_ORIGIN,
   managerGuard?: (botId: string, tool: string) => string | undefined,
@@ -175,7 +176,8 @@ export function createToolGateway(
         body.params?.wait === true,
         signal,
         origin,
-        body.params?.appPrompt,
+        body.params?.prompt,
+        body.params?.progress,
       );
     }
     const batch = Array.isArray(body) ? body : [body];

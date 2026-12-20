@@ -26,8 +26,10 @@ import {
   ensureBotFolder,
   installedSkillInvocation,
   listSharedSkills,
+  reviewSharedSkill,
 } from "./bots/folders.ts";
-import { createRunner } from "./bots/runner.ts";
+import { createRunner, originKey } from "./bots/runner.ts";
+import { scrubSpeech, withoutScreen } from "./calls/calls.logic.ts";
 import { createCalls } from "./calls/calls.ts";
 import { callTools } from "./calls/callTools.ts";
 import type { Voice } from "./calls/voice.ts";
@@ -93,6 +95,7 @@ import {
   screenApprovalTool,
   screenRecovery,
 } from "./screen/screenApproval.ts";
+import { interruptedScreenRuns } from "./screen/screenRuns.ts";
 import { createScreenTools } from "./screen/screenTools.ts";
 import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
 import { createSignals } from "./signals/signals.ts";
@@ -108,6 +111,7 @@ import { usageView } from "./usage/usageView.ts";
 
 export type AppOptions = {
   home: string;
+  hostName?: string;
   toolsBaseUrl: string;
   publicUrl?: string | null;
   harnesses: Partial<Record<HarnessName, Harness>>;
@@ -182,7 +186,16 @@ export function createChitti(options: AppOptions) {
       log.append({ type: "reports.changed", botId: s.bot.id, reports: keptReports });
     for (const w of s.works ?? [])
       log.append({ type: "work.ended", botId: s.bot.id, workId: w.id, status: "interrupted" });
-    if (s.call) log.append({ type: "call.ended", botId: s.bot.id, callId: s.call.id, status: "ended" });
+    if (s.call) {
+      const call = s.items.find((i) => i.id === s.call?.id);
+      const incoming = call?.kind === "call" && call.from === "bot";
+      log.append({
+        type: "call.ended",
+        botId: s.bot.id,
+        callId: s.call.id,
+        status: s.call.status === "live" ? "ended" : incoming ? "missed" : "failed",
+      });
+    }
     if (s.paused) log.append({ type: "bot.resumed", botId: s.bot.id });
   }
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
@@ -260,6 +273,7 @@ export function createChitti(options: AppOptions) {
     options.report,
     browsers.diagnostics,
     browserUse?.socketFor,
+    options.hostName,
   );
   for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
   applyLeftoverSuggestions(log, newId);
@@ -375,23 +389,14 @@ export function createChitti(options: AppOptions) {
     caption: (caption) => {
       for (const listener of captionListeners) listener(caption);
     },
-    tellManager: (botId, text, origin, voiceCallId) =>
-      runner.send(botId, text, null, [], false, undefined, origin, voiceCallId),
+    tellManager: (botId, text, origin, voiceRequestId) =>
+      runner.send(botId, text, null, [], false, undefined, origin, voiceRequestId),
     answerCard: (botId, itemId, answer) =>
       dispatch(`call-answer:${itemId}`, { type: "card.answer", botId, itemId, answer, via: "call" }, false, "voice"),
     report: options.report,
     ringMs: options.callRingMs,
     wrapUpMs: options.callWrapUpMs,
   });
-  for (const s of Object.values(log.state().bots))
-    if (s.call)
-      log.append({
-        type: "call.ended",
-        botId: s.bot.id,
-        callId: s.call.id,
-        status: "failed",
-        error: "Chitti restarted",
-      });
   const phone = createPhone({
     log,
     newId,
@@ -457,10 +462,11 @@ export function createChitti(options: AppOptions) {
   const pendingConnections = new Map<string, { botId: string; request: ConnectionRequest; expiresAt: number }>();
   const usage = () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() });
   const skills = () => listSharedSkills(options.sharedSkills ?? null);
+  const skillReview = (name: string) => reviewSharedSkill(options.sharedSkills ?? null, name);
   const gateway = createToolGateway(
     options.toolsBaseUrl,
     [
-      ...handoffTools({ log, gate, tell: tellBot, toThread: deliverToThread, newId }),
+      ...handoffTools({ log, gate, tell: runner.deliverInbox, toThread: deliverToThread, newId }),
       serviceHealthTool(options.home, gate),
       ...t3Tools({ log, gate, t3: () => t3, projects, current: runner.projectTurn }),
       ...ctoTools({
@@ -475,6 +481,7 @@ export function createChitti(options: AppOptions) {
       screenTools.computer,
       screenApprovalTool(log, leases, browsers.peek, undefined, attachments, options.report),
       screenActionStatus(log),
+      screenTools.runStatus,
       ...botTools(log, runner),
       ...chatTools(log, newId, runner.privateTurn),
       ...memoryTools(log),
@@ -554,11 +561,13 @@ export function createChitti(options: AppOptions) {
 
   const browserStreams = createBrowserStreams({
     browsers,
-    leases: () => log.state().leases,
-    giveBack: (botId, heldMs) => dispatch(randomUUID(), { type: "screen.give", botId, heldMs, cancel: true }),
+    log,
+    giveBack: (botId, heldMs, epoch, takeoverSeq) =>
+      dispatch(randomUUID(), { type: "screen.give", botId, heldMs, epoch, takeoverSeq, cancel: true }),
   });
 
   log.subscribe((event) => {
+    if (event.type === "bot.updated" && event.patch.screenAccess?.browser === false) meetings.stop(event.botId);
     if (event.type === "bot.deleted") {
       gateway.revoke(event.botId);
       calls.forget(event.botId);
@@ -574,6 +583,7 @@ export function createChitti(options: AppOptions) {
         event.item.botId,
         event.item.id,
         event.item.privateToChat ? "A private update is in chat." : event.item.text,
+        runner.voiceSource(event.item.botId),
       );
     if (event.type === "item.added" && event.item.kind === "error")
       calls.managerUpdate(event.item.botId, event.item.id, "I hit a problem. Please check the details in chat.");
@@ -583,9 +593,11 @@ export function createChitti(options: AppOptions) {
     }
     if (event.type === "card.closed") calls.cardClosed(event.botId, event.itemId);
     if (event.type === "work.started") {
-      const notice = runner.takeWorkerNotice(event.botId);
-      if (notice) calls.workerStarted(event.botId, notice.callId, notice.messageId);
+      const notice = runner.workerNotice(event.botId);
+      if (notice) calls.workerStarted(event.botId, notice.requestId, notice.messageId, event.workId);
     }
+    if (event.type === "work.ended")
+      calls.workerFinished(event.botId, event.workId, event.status === "completed" && !!event.report);
     if (event.type === "turn.started") browsers.setBusy(event.botId, true);
     if (event.type === "turn.ended") {
       browsers.setBusy(event.botId, false);
@@ -648,15 +660,51 @@ export function createChitti(options: AppOptions) {
       if (assist.botId && !log.state().bots[assist.botId]?.bot.paused) void calls.prepare(assist.botId);
       return { commandId, ok: true, assist };
     }
+    if (command.type === "turn.stop" || command.type === "chat.send") {
+      const prior = log.receipt(commandId);
+      if (prior) return prior.ok ? { commandId, ok: true } : { commandId, ok: false, error: prior.error ?? "rejected" };
+    }
+    if (command.type === "chat.send") {
+      const text = withoutScreen(command.text);
+      if (text !== command.text || calls.liveWith(command.botId)) {
+        if (scrubSpeech(text) !== text) {
+          calls.interruptDecision(command.botId);
+          return { commandId, ok: false, error: "Use the private sign-in form for passwords and codes." };
+        }
+        command = { ...command, text };
+      }
+    }
     const stopsMeeting = command.type === "chat.send" && meetings.stopsFromChat(command.botId, command.text);
     if (command.type === "chat.send") runner.postSaidSoFar(command.botId);
     const result = log.commit(commandId, (state) => {
       const now = Date.now();
+      if (command.type === "bot.update" && command.patch.voiceSettings) {
+        const { persona } = command.patch.voiceSettings;
+        if (scrubSpeech(persona) !== persona) throw new Rejected("Keep passwords and codes out of the voice style.");
+      }
       if (command.type === "fact.import") {
         const { events, summary } = planLegacyImport(state, command.facts, newId);
         return [...events, { type: "memory.import.recorded", summary }];
       }
+      if (
+        command.type === "bot.update" &&
+        command.skillGuard &&
+        command.patch.skills?.includes(command.skillGuard.name)
+      ) {
+        const { name, revision } = command.skillGuard;
+        const current = skillReview(name);
+        if (!current || current.revision !== revision)
+          throw new Rejected("The skill files changed. Review the current list and try again.");
+      }
       const events = decide(state, command, now, newId, commandId);
+      if (command.type === "bot.create")
+        return [...events, { type: "memory.noted", botId: command.id, through: now - 1 }];
+      if (
+        command.type === "work.stop" &&
+        events.length &&
+        !runner.assignment(command.botId, command.workId, command.revision)
+      )
+        throw new Rejected("This assignment is no longer running.");
       if (command.type === "routine.run" || command.type === "routine.update" || command.type === "routine.remove")
         return routineCommandEvents(state, events);
       if (command.type === "card.answer" && command.via === "call" && source !== "voice")
@@ -763,6 +811,11 @@ export function createChitti(options: AppOptions) {
           calls.ended(command.callId, ended.status === "declined" ? "declined" : "ended");
         break;
       }
+      case "work.stop": {
+        const worker = runner.assignment(command.botId, command.workId, command.revision);
+        if (worker) runner.stopWork(command.botId, worker);
+        break;
+      }
       case "turn.stop":
         cards.stopApprovals(command.botId);
         handoffs.stopped(command.botId);
@@ -778,7 +831,23 @@ export function createChitti(options: AppOptions) {
       type: "item.added",
       item: { id: newId(), botId, at: Date.now(), kind: "note", text: RESTARTED_NOTE },
     });
-    void runner.send(botId, RESUME_AFTER_RESTART + screenRecovery(log, botId), null, [], false, undefined, origin);
+    const pending = log
+      .state()
+      .bots[botId]?.queue?.some(
+        (m) =>
+          (m.answerId?.startsWith("browser:") || (m.reportId && m.resume && !m.routineRunIds)) &&
+          originKey(m.origin ?? CHAT_ORIGIN) === originKey(origin),
+      );
+    if (pending) continue;
+    void runner.send(
+      botId,
+      RESUME_AFTER_RESTART + screenRecovery(log, botId) + interruptedScreenRuns(log, botId),
+      null,
+      [],
+      false,
+      undefined,
+      origin,
+    );
   }
   for (const s of Object.values(log.state().bots)) if (s.queue?.length || s.reports?.length) runner.pickUp(s.bot.id);
   handoffs.restarted(Object.keys(log.state().bots).filter((botId) => runner.isRunning(botId)));
@@ -799,6 +868,7 @@ export function createChitti(options: AppOptions) {
     signIns,
     siteSessions,
     skills,
+    skillReview,
     botSkills: (botId: string) => (log.state().bots[botId] ? botSkillNames(botFolder(options.home, botId)) : null),
     androidRelease: () => latestAndroidRelease(options.home),
     async saveFile(botId: string, name: string, body: ArrayBuffer) {
@@ -893,6 +963,7 @@ export function createChitti(options: AppOptions) {
       screenTools.close();
       await browserUse?.close();
       siteSessions.close();
+      browserStreams.close();
       await browsers.close({ restarting });
       for (const harness of Object.values(options.harnesses)) await harness?.close();
       stopPasskeyWatch?.();

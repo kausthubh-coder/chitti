@@ -1,4 +1,6 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
+import { giveBackOptions } from "@chitti/core/browserViewer.logic";
 import { type BotState, browserResource, HUMAN } from "@chitti/core/protocol";
 import {
   FIT,
@@ -15,10 +17,19 @@ import {
   type Zoom,
   zoomAt,
 } from "@chitti/core/screen.logic";
-import { summarize } from "@chitti/core/state.logic";
 import { useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { ArrowLeft, ChevronDown, CornerDownLeft, Hand, Keyboard, MessageCircle, Undo2, X } from "lucide-react-native";
+import {
+  ArrowLeft,
+  ChevronDown,
+  CornerDownLeft,
+  Ellipsis,
+  Hand,
+  Keyboard,
+  MessageCircle,
+  Undo2,
+  X,
+} from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BackHandler, Image, Modal, Pressable, TextInput, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -78,7 +89,7 @@ export function ScreenViewer({
 }) {
   return (
     <ThemeChoiceContext.Provider value={DARK}>
-      <Viewer s={s} view={view} composerTop={composerTop} />
+      <Viewer key={s.bot.id} s={s} view={view} composerTop={composerTop} />
     </ThemeChoiceContext.Provider>
   );
 }
@@ -88,19 +99,21 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const { state } = useChitti();
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
+  const compact = window.width < 370;
   const still = useReducedMotion();
   const bot = s.bot;
   const name = botName(bot);
   const resource = browserResource(bot.id);
   const lease = state.leases[resource];
-  const isDriving = lease?.holder === HUMAN;
+  const takeover = state.takeOvers[resource];
+  const isDriving = lease?.holder === HUMAN && !!takeover && view.control?.takeoverSeq === takeover.seq;
   const since = isDriving ? state.takeOvers[resource]?.since : undefined;
   const held = useClock(since);
   const focused = useIsFocused();
   const systemPip = useScreenPip();
   const inPip = systemPip?.active ?? false;
   const latestJpeg = useRef<string | null>(null);
-  const stream = useBrowserStream(bot.id, 1440, true, isDriving ? lease.epoch : undefined, {
+  const stream = useBrowserStream(bot.id, 1440, true, isDriving ? view.control : undefined, {
     visible: systemPip?.visible,
     onFrame: (jpeg) => {
       latestJpeg.current = jpeg;
@@ -129,13 +142,13 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const [note, setNote] = useState<string | null>(null);
   const wasDriving = useRef(isDriving);
   useEffect(() => {
-    if (wasDriving.current && !isDriving) {
+    if (wasDriving.current && !isDriving && lease?.holder !== HUMAN) {
       setNote(`${name} has it again`);
       feel.success();
     }
     if (!wasDriving.current && isDriving) setNote(null);
     wasDriving.current = isDriving;
-  }, [isDriving, name]);
+  }, [isDriving, name, lease?.holder]);
   useEffect(() => {
     if (!note) return;
     const t = setTimeout(() => setNote(null), 4000);
@@ -157,10 +170,16 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const foot = insets.bottom + 120;
   const stageTop = top + 48 + 44;
   const line = viewerLine(s, isDriving);
-  const title = isDriving ? `You have ${name}'s browser` : `${name}'s browser`;
+  const title =
+    isDriving && !stream.ready
+      ? "Connecting to the browser…"
+      : isDriving
+        ? `You have ${name}'s browser`
+        : `${name}'s browser`;
   const tab = stream.tabs.find((t) => t.id === stream.frame?.targetId);
   const keys = useRef<TextInput>(null);
   const [tabsOpen, setTabsOpen] = useState(false);
+  const [returnMenu, setReturnMenu] = useState<string>();
   const shown = view.error ?? note;
   const frameWidth = stream.frame?.width ?? 0;
   const frameHeight = stream.frame?.height ?? 0;
@@ -201,7 +220,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
         frame={stream.frame}
         message={stream.message}
         full={view.full}
-        driving={isDriving}
+        driving={stream.ready}
         inset={view.full ? { top: stageTop, bottom: foot } : { top: 0, bottom: 0 }}
         onInput={stream.input}
         name={name}
@@ -234,7 +253,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
                   }}
                 />
               ) : (
-                <Avatar bot={bot} status={summarize(s).status} size={28} dot={false} />
+                <Avatar bot={bot} face={avatarFace(s)} size={28} dot={false} />
               )}
               <View style={{ flex: 1, minWidth: 0 }}>
                 <T v="label" lines={1} style={{ fontWeight: "600" }}>
@@ -339,14 +358,14 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
             <View
               style={{
                 position: "absolute",
-                left: 16,
-                right: 16,
+                left: compact ? 8 : 16,
+                right: compact ? 8 : 16,
                 bottom: insets.bottom + 16,
                 gap: 12,
               }}
             >
               {isDriving ? (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: compact ? 4 : 6 }}>
                   <Key label="Keyboard" onPress={() => keys.current?.focus()}>
                     <Keyboard size={18} color={c.ink} strokeWidth={1.75} />
                   </Key>
@@ -361,10 +380,15 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
                   <View style={{ flex: 1 }} />
                   <Button
                     primary
-                    title={`Give back to ${name}`}
-                    icon={<Undo2 size={17} color={c.onInk} strokeWidth={1.75} />}
-                    onPress={() => screens.give()}
+                    title="Give back"
+                    accessibilityLabel={`Give back to ${name}`}
+                    style={{ paddingHorizontal: compact ? 8 : 12 }}
+                    icon={compact ? null : <Undo2 size={17} color={c.onInk} strokeWidth={1.75} />}
+                    onPress={() => screens.give(false, bot.id, undefined, view.control)}
                   />
+                  <Key label="More ways to return control" onPress={() => setReturnMenu(view.control?.claimId)}>
+                    <Ellipsis size={18} color={c.ink} />
+                  </Key>
                 </View>
               ) : (
                 <>
@@ -389,7 +413,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
             </View>
             <TextInput
               ref={keys}
-              editable={isDriving}
+              editable={stream.ready}
               autoCapitalize="none"
               autoCorrect={false}
               blurOnSubmit={false}
@@ -437,7 +461,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
           {isDriving ? (
             <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c.need }} />
           ) : (
-            <Avatar bot={bot} status={summarize(s).status} size={18} dot={false} />
+            <Avatar bot={bot} face={avatarFace(s)} size={18} dot={false} />
           )}
           <T v="cap">{isDriving ? "You have it" : name}</T>
         </View>
@@ -461,6 +485,44 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
           <X size={16} color={c.ink} strokeWidth={2} />
         </Pressable>
       </Animated.View>
+      <Modal
+        visible={view.full && isDriving && !!returnMenu && returnMenu === view.control?.claimId}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setReturnMenu(undefined)}
+      >
+        <Pressable
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }}
+          onPress={() => setReturnMenu(undefined)}
+        >
+          <View
+            style={{
+              margin: 12,
+              marginBottom: insets.bottom + 12,
+              padding: 8,
+              borderRadius: 26,
+              backgroundColor: c.bubble,
+            }}
+          >
+            <T v="meta" lines={1} color={c.ink3} style={{ paddingHorizontal: 14, paddingVertical: 8 }}>
+              Give back to {name}
+            </T>
+            {giveBackOptions.map(({ label, outcome }) => (
+              <Pressable
+                accessibilityRole="button"
+                key={outcome}
+                style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: 14 }}
+                onPress={() => {
+                  setReturnMenu(undefined);
+                  void screens.give(false, bot.id, outcome, view.control);
+                }}
+              >
+                <T v="label">{label}</T>
+              </Pressable>
+            ))}
+          </View>
+        </Pressable>
+      </Modal>
       <Modal visible={tabsOpen} transparent animationType="fade" onRequestClose={() => setTabsOpen(false)}>
         <ThemeChoiceContext.Provider value={DARK}>
           <TabSheet
@@ -718,7 +780,7 @@ function Stage({
 
   return (
     <>
-      <GestureDetector gesture={gestures}>
+      <GestureDetector key={frame?.viewId} gesture={gestures}>
         <View
           collapsable={false}
           onLayout={(e) => setBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
@@ -741,8 +803,12 @@ function Stage({
                 ]}
               >
                 <Image
+                  key={frame.viewId ?? frame.targetId}
                   source={{ uri: frame.src }}
-                  onLoad={() => afterPaint(frame.drawn)}
+                  onError={frame.failed}
+                  onLoad={(e) => {
+                    if (e.nativeEvent.source.uri === frame.src) afterPaint(frame.drawn);
+                  }}
                   style={{ width: "100%", height: "100%" }}
                   resizeMode={full ? "cover" : "contain"}
                   fadeDuration={0}

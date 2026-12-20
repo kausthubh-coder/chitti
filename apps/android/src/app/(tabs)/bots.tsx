@@ -1,6 +1,7 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
 import { router } from "expo-router";
-import { Plus } from "lucide-react-native";
+import { Plus, Star } from "lucide-react-native";
 import { useRef } from "react";
 import { FlatList, Pressable, View } from "react-native";
 import { Pressable as SwipePressable } from "react-native-gesture-handler";
@@ -56,7 +57,7 @@ export default function Bots() {
               style={{ margin: 16, padding: 18, borderRadius: 14, borderWidth: 1, borderColor: c.line2, gap: 4 }}
             >
               <T v="sub">No bots yet</T>
-              <T color={c.ink3}>Make your first one: it gets its own chat, folder and memory.</T>
+              <T color={c.ink3}>Your first bot gets its own chat, folder and memory.</T>
             </Pressable>
           ) : null
         }
@@ -132,7 +133,7 @@ function BotRow({
         ]}
         onAccessibilityAction={(e) => (e.nativeEvent.actionName === "stop" ? stop() : details())}
         accessibilityRole="button"
-        accessibilityLabel={`${b.name}, ${b.status === "need" ? "needs you" : b.status === "work" ? "working" : "done"}: ${b.line}`}
+        accessibilityLabel={`${b.name}, ${b.state.bot.primary ? "primary bot, " : ""}${b.status === "need" ? "needs you" : b.status === "work" ? "working" : "done"}: ${b.line}`}
         android_ripple={{ color: c.select }}
         style={{
           flexDirection: "row",
@@ -143,12 +144,13 @@ function BotRow({
           backgroundColor: c.bg,
         }}
       >
-        <Avatar bot={b.state.bot} status={b.status} size={52} />
+        <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={52} />
         <View style={{ flex: 1, gap: 2 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <T v="sub" lines={1}>
+            <T v="sub" lines={1} style={{ flexShrink: 1 }}>
               {b.name}
             </T>
+            {b.state.bot.primary ? <Star size={14} color={c.ink2} fill={c.ink2} /> : null}
             {b.state.bot.task ? <Chip>{b.state.bot.task}</Chip> : null}
             <View style={{ flex: 1 }} />
             <T

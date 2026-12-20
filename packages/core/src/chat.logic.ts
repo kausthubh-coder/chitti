@@ -1,6 +1,6 @@
 import { voiceSession } from "./call.logic.ts";
 import { answerLines, asksToReconnect, hasFields } from "./dynamicCard.logic.ts";
-import { plainLine } from "./markdown.logic.ts";
+import { plainLine, plainMarkdown } from "./markdown.logic.ts";
 import {
   type BotState,
   type Card,
@@ -44,6 +44,10 @@ export function cardAsked(card: Card): string {
 
 export function cardOutcome(card: Card, answer: CardAnswer | null): string {
   if (!answer) return needsHim(card) ? "still open" : "shown";
+  if (answer.type === "handled" && answer.outcome)
+    return answer.outcome === "finished"
+      ? "user reported finishing the browser step, verify before continuing"
+      : "user is still stuck";
   if (answer.type === "values" && card.type === "dynamic")
     return `answered: ${answerLines(card, answer.values)
       .map((l) => `${l.label}: ${l.text}`)
@@ -176,6 +180,14 @@ export function quoteOf(item: Talk): Quote {
   return { id: item.id, from: item.kind === "user" ? HUMAN : item.botId, text };
 }
 
+export function quoteSelection(item: Talk, selection: string): Quote | null {
+  const text = selection.replace(/\s+/gu, " ").trim();
+  if (!text || text.length > 2000) return null;
+  const original = item.kind === "user" ? item.text : plainMarkdown(item.text);
+  if (!original.replace(/\s+/gu, " ").includes(text)) return null;
+  return { id: item.id, from: item.kind === "user" ? HUMAN : item.botId, text, excerpt: true };
+}
+
 export function replyLabel(by: string, from: string): string {
   const who = by === HUMAN ? "You" : by;
   if (from === by) return `${who} replied to ${by === HUMAN ? "yourself" : "itself"}`;
@@ -233,10 +245,14 @@ export function openHandoffs(s: BotState, role: NoteHandoff["role"]): string[] {
   return [...new Set(names)];
 }
 
-export const handoffOpen = (h: NoteHandoff) => !h.answered && !h.closed;
+export const handoffOpen = (h: NoteHandoff) => !h.messageOnly && !h.answered && !h.closed;
 
 export function handoffLine(h: NoteHandoff, name: string): { lead: string; tail: string; live: boolean; wait: string } {
   const asked = h.role === "asked";
+  if (h.messageOnly)
+    return { lead: asked ? "Sent a note to" : "Note from", tail: "", live: false, wait: "No answer requested" };
+  if (h.closed === "removed")
+    return { lead: "Conversation with", tail: "closed", live: false, wait: "One of these bots was removed." };
   if (h.closed)
     return {
       lead: asked ? "" : "Didn't answer",
@@ -279,6 +295,12 @@ export function activity(s: BotState, typing: boolean): string | null {
   if (s.bot.paused) return "paused";
   if (s.paused) return s.paused;
   if (!s.turn) {
+    if (s.works?.length)
+      return s.works.length === 1
+        ? s.works[0]?.stopping
+          ? "stopping helper…"
+          : "1 helper working…"
+        : `${s.works.length} helpers working…`;
     const asking = openHandoffs(s, "asked");
     return asking.length ? `talking to ${andList(asking)}…` : null;
   }

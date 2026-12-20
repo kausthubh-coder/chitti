@@ -42,6 +42,7 @@ import type { DeviceStore } from "../devices/deviceStore.ts";
 import { nativeDeviceAuth } from "../devices/nativeDeviceAuth.ts";
 import { authenticationRateLimited, type DeviceRequestLimit, deviceIp, deviceRateLimit } from "../devices/rateLimit.ts";
 import { forgetPasskey, signInsView, signOut } from "../logins/sitesView.ts";
+import { workSource } from "../memory/notes.ts";
 import { FileLinkRequest, type FileView, THUMB_CACHE } from "../pages/files.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 import { WEBHOOK_PATH } from "../signals/webhooks.ts";
@@ -527,8 +528,27 @@ export function startHttp(opts: {
       return new Response("expected a websocket", { status: 400 });
     }
     if (url.pathname === "/api/state") return Response.json(appState());
+    if (url.pathname === "/api/memory/source" && req.method === "GET") {
+      const source = workSource(chitti.log, url.searchParams.get("id") ?? "");
+      return source
+        ? Response.json(source, { headers: NO_STORE })
+        : new Response(null, { status: 404, headers: NO_STORE });
+    }
     if (url.pathname === "/api/device-connection" && req.method === "GET")
       return Response.json({ host, route: deviceRoute(identity?.route) ?? null }, { headers: NO_STORE });
+    const callHistory = /^\/api\/bots\/([a-z][a-z0-9-]*)\/calls$/.exec(url.pathname);
+    if (callHistory && req.method === "GET") {
+      const createdSeq = Number(url.searchParams.get("createdSeq"));
+      const before = url.searchParams.has("before") ? Number(url.searchParams.get("before")) : undefined;
+      if (
+        !Number.isSafeInteger(createdSeq) ||
+        createdSeq <= 0 ||
+        (before !== undefined && (!Number.isSafeInteger(before) || before <= 0))
+      )
+        return Response.json({ error: "Invalid call history page." }, { status: 400, headers: NO_STORE });
+      const page = chitti.log.pastCalls(callHistory[1]!, createdSeq, before);
+      return page ? Response.json(page, { headers: NO_STORE }) : new Response(null, { status: 404, headers: NO_STORE });
+    }
     if (url.pathname === "/api/approvals" && req.method === "GET") {
       const cursor = url.searchParams.get("before");
       const before = cursor === null ? undefined : Number(cursor);
@@ -541,7 +561,26 @@ export function startHttp(opts: {
         return Response.json({ error: "Invalid approval history page." }, { status: 400, headers: NO_STORE });
       return Response.json(chitti.log.approvals(before, Math.min(limit, 100)), { headers: NO_STORE });
     }
-    if (url.pathname === "/api/me") return Response.json({ user: identity!.user });
+    if (url.pathname === "/api/me") {
+      const user = identity!.user;
+      const deviceId = publicSession?.deviceId ?? privateDevice?.deviceId;
+      return Response.json(
+        url.searchParams.get("recovery") === "1" ? { user, deviceId, ledgerId: chitti.log.noticeLedgerId } : { user },
+        { headers: NO_STORE },
+      );
+    }
+    const receiptPath = /^\/api\/commands\/([^/]+)\/receipt$/.exec(url.pathname);
+    if (receiptPath && req.method === "GET") {
+      const commandId = receiptPath[1]!;
+      if (!/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(commandId))
+        return new Response(null, { status: 400, headers: NO_STORE });
+      const result = chitti.log.receipt(commandId);
+      if (!result) return new Response(null, { status: 404, headers: NO_STORE });
+      return Response.json(
+        result.ok ? { commandId, ok: true } : { commandId, ok: false, error: result.error ?? "rejected" },
+        { headers: NO_STORE },
+      );
+    }
     if (url.pathname === "/api/screen.jpg") {
       const jpeg = await snapshot();
       return jpeg
@@ -599,6 +638,10 @@ export function startHttp(opts: {
     if (upload && req.method === "POST") {
       const saved = await chitti.saveFile(upload[1]!, url.searchParams.get("name") ?? "file", await req.arrayBuffer());
       return saved ? Response.json(saved) : new Response("no such bot", { status: 404 });
+    }
+    if (url.pathname === "/api/sign-in/choices" && req.method === "GET") {
+      const choices = chitti.signIns?.choices(url.searchParams.get("card") ?? "");
+      return Response.json(choices ?? [], { headers: NO_STORE });
     }
     if (url.pathname === "/api/sign-in/secret" && req.method === "POST") {
       const form = await privateForm(req, publicSession?.origin);
@@ -726,7 +769,11 @@ export function startHttp(opts: {
       return Response.json({ ok: chitti.phone.complete(result.data) });
     }
     if (url.pathname === "/api/usage") return Response.json(chitti.usage(), { headers: NO_STORE });
-    if (url.pathname === "/api/skills") return Response.json(chitti.skills());
+    if (url.pathname === "/api/skills") return Response.json(chitti.skills(), { headers: NO_STORE });
+    if (url.pathname === "/api/skills/review" && req.method === "GET") {
+      const review = chitti.skillReview(url.searchParams.get("name") ?? "");
+      return review ? Response.json(review, { headers: NO_STORE }) : new Response(null, { status: 404 });
+    }
     const botSkills = /^\/api\/bots\/([a-z][a-z0-9-]{0,23})\/skills$/.exec(url.pathname);
     if (botSkills && req.method === "GET") {
       const skills = chitti.botSkills(botSkills[1]!);

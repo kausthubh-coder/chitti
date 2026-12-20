@@ -12,8 +12,9 @@ import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, approvalResult, bindingOf, CHANGED, EXPIRED, runApproved } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
+import { requestAccountAccess } from "./accountAccess.ts";
 import { type Accounts, type CallResult, type Connection, callerMistake } from "./accounts.ts";
-import { appKeyFor, CATALOG, parseToolAddress, type ToolAddress } from "./catalog.logic.ts";
+import { appKeyFor, botConnections, CATALOG, parseToolAddress, type ToolAddress } from "./catalog.logic.ts";
 import { emailAttachments, emailFromRaw, gmailSendOf, rawOfDraft } from "./email.logic.ts";
 import { accountProblem, mergeHealth } from "./health.logic.ts";
 import { recordHealth } from "./health.ts";
@@ -110,27 +111,40 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
   const list = defineTool({
     name: "account_tools",
     description:
-      "List connected accounts. To find tools for an app or account, describe what you want to do. Pass a full tool address as schema to get its input schema.",
+      "List connected accounts and which ones you can use. A manager can request one named account with request_account_access. To find tools for an app or account, describe what you want to do. Pass a full tool address as schema to get its input schema.",
     input: z.object({
       app: z.string().optional().describe("An app such as gmail or an account such as gmail/school"),
       what: z.string().trim().min(1).max(600).optional(),
       schema: z.string().optional().describe("A tool address such as gmail/school/GMAIL_FETCH_EMAILS"),
     }),
-    async run({ app, what, schema }, { botId, origin = CHAT_ORIGIN }) {
+    async run({ app, what, schema }, { botId, signal, origin = CHAT_ORIGIN }) {
       if (!accounts) return "Chitti isn't connected to Composio on this Mac.";
-      const granted = (key: string, name: string) => canUse(log.state().bots[botId]?.bot.apps ?? [], key, name);
+      const owner = log.state().bots[botId]?.createdSeq;
+      const grants = () => {
+        const current = log.state().bots[botId];
+        return current && current.createdSeq === owner ? current.bot.apps : [];
+      };
+      const granted = (key: string, name: string) => canUse(grants(), key, name);
       if (schema) {
         const address = parseToolAddress(schema);
-        if (!address || !granted(address.app, address.account))
-          return "Use an allowed tool address from account_tools.";
-        const result = await accounts.schema(address.integration, address.method);
+        if (!address) return "Use an allowed tool address from account_tools.";
+        if (!granted(address.app, address.account)) return accessDenied(address);
+        const result = await accounts.schema(address.integration, address.method).catch(() => null);
         if (!granted(address.app, address.account)) return accessDenied(address);
         return result
           ? JSON.stringify({ description: result.description, input_schema: result.schema })
-          : "Composio couldn't find that tool.";
+          : "Composio couldn't load that tool. Check its full address with account_tools.";
       }
-      if (!app) {
-        const connections = await accounts.connections();
+      const [appKey, account, ...extra] = app?.split("/") ?? [];
+      const catalog = CATALOG.find((item) => item.key === appKey);
+      if (app && (!catalog || extra.length || account === "")) return "Use an app or account from account_tools.";
+      const listed = await accounts.connections(catalog?.toolkit, signal).catch(() => null);
+      if (!listed) return "Chitti couldn't list accounts. Try account_tools again later.";
+      const connections = botConnections(listed, grants()).filter(
+        (entry) => (!catalog || entry.integration === catalog.toolkit) && (!account || entry.name === account),
+      );
+      const available = connections.filter((entry) => granted(appKeyFor(entry.integration), entry.name));
+      if (!catalog || !available.length) {
         const records = log.state().accountHealth;
         const lines = connections
           .map((connection) => {
@@ -138,21 +152,21 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
             const name = CATALOG.find((item) => item.key === key)?.name ?? key;
             const allowed = granted(key, connection.name);
             const { health } = mergeHealth(name, connection.lastHealth, records[`${key}/${connection.name}`]);
-            const status = health === "signin" ? " (needs sign-in)" : health === "failing" ? " (failing)" : "";
-            return `- ${key}/${connection.name}: ${name}${connection.identityLabel ? `, ${connection.identityLabel}` : ""}${status}${allowed ? "" : " (not allowed for you; ask Kausthubh to give you access)"}`;
+            const path = `${key}/${connection.name}`;
+            const label = `- ${path}: ${name}${connection.identityLabel ? `, ${connection.identityLabel}` : ""}`;
+            if (health === "signin")
+              return `${label} (needs sign-in. The manager can start a reconnect with manage_chitti.)`;
+            if (health === "failing") return `${label} (failing. Check account_tools again later.)`;
+            return allowed ? label : `${label} (access required. ${accessHint(path)})`;
           })
           .sort();
-        return lines.length ? lines.join("\n") : "No accounts are connected yet.";
+        return lines.length
+          ? lines.join("\n")
+          : "No matching accounts. Check account_tools without filters. A manager can start a new sign-in with manage_chitti.";
       }
-      const [appKey, account, ...extra] = app.split("/");
-      const catalog = CATALOG.find((item) => item.key === appKey);
-      if (!catalog || extra.length) return "Use an app or account from account_tools.";
-      const available = (await accounts.connections(catalog.toolkit)).filter(
-        (entry) => (!account || entry.name === account) && granted(catalog.key, entry.name),
-      );
-      if (!available.length)
-        return `You have no ${app} tools. Kausthubh can connect the account or give you access on the Connections screen.`;
-      const tools = await accounts.tools(catalog.toolkit, what);
+      const tools = await accounts.tools(catalog.toolkit, what).catch(() => null);
+      if (!tools) return "Composio couldn't load the tools. Try account_tools again later.";
+      if (account && !granted(catalog.key, account)) return accessDenied({ app: catalog.key, account });
       const lines = available.flatMap((entry) =>
         tools.flatMap((tool) => {
           const path = `${catalog.key}/${entry.name}/${tool.slug}`;
@@ -167,8 +181,12 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
     },
   });
 
-  function accessDenied({ app, account }: ToolAddress) {
-    return `You can't use ${app}/${account}. Kausthubh can give you access on the Connections screen.`;
+  function accessHint(path: string) {
+    return `The manager can call request_account_access with account="${path}" and a short reason in why.`;
+  }
+
+  function accessDenied({ app, account }: Pick<ToolAddress, "app" | "account">) {
+    return `You can't use ${app}/${account}. Check that account_tools lists it first. ${accessHint(`${app}/${account}`)} Don't repeat a declined request.`;
   }
 
   const use = defineTool({
@@ -197,6 +215,9 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
       if (!address) return `${tool} isn't a tool address. Use a full address from account_tools.`;
       if (!canUse(log.state().bots[botId]?.bot.apps ?? [], address.app, address.account)) {
         record({ botId, app: address.app, tool, outcome: "refused" });
+        const { group, rule } = accountRule(address, tool, toolGroup(tool, args), origin);
+        if (rule === "never")
+          return `Kausthubh's rules don't allow "${GROUP_LABELS[group]}" on ${address.app}. Don't request account access for this action.`;
         return accessDenied(address);
       }
       const requestDigest = actionDigest({ tool, args });
@@ -369,9 +390,14 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
     }
 
     function checkAccount(actual: Connection) {
+      approvalSignal.throwIfAborted();
       checkAccess();
-      const binding = approvalId && bindingOf(log.state().cards[approvalId]?.card);
-      if (binding && binding.expiresAt <= Date.now()) throw new Error(EXPIRED);
+      if (approvalId) {
+        const approval = log.state().cards[approvalId];
+        const binding = bindingOf(approval?.card);
+        if (!binding || !approval?.closedSeq || log.writtenSince(botId, approval.closedSeq)) throw new Error(CHANGED);
+        if (binding.expiresAt <= Date.now()) throw new Error(EXPIRED);
+      }
       const current = accountRule(address, tool, usualGroup, origin).rule;
       if (
         current === "never" ||
@@ -460,5 +486,5 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
     return found[0]!;
   }
 
-  return [list, use];
+  return [list, use, requestAccountAccess(log, cards, accounts, newId)];
 }

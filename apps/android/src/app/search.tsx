@@ -1,3 +1,4 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { openCard } from "@chitti/core/state.logic";
 import { router } from "expo-router";
 import { Search as SearchIcon } from "lucide-react-native";
@@ -73,7 +74,7 @@ export default function Search() {
           android_ripple={{ color: c.select }}
           style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, paddingHorizontal: 20 }}
         >
-          <Avatar bot={e.b.state.bot} status={e.b.status} size={26} dot={false} />
+          <Avatar bot={e.b.state.bot} face={avatarFace(e.b.state, e.b)} size={26} dot={false} />
           <T style={{ flex: 1, fontSize: 15 }} lines={1}>
             {e.label}
           </T>

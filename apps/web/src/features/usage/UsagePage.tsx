@@ -1,18 +1,22 @@
+import { botName } from "@chitti/core/bots.logic";
+import { ChevronDown } from "lucide-react";
+import { useState } from "react";
+import { navigate } from "../../lib/router";
+import "./optimize.css";
 import type { TimingSummary } from "@chitti/core/timings.logic";
 import { usageWindowPace } from "@chitti/core/usage.logic";
 import { useChitti, useNow } from "../../lib/store";
 import { useRestView } from "../../lib/useRestView";
-import { compactTokens, heatLevels, range, resetLabel } from "./usage.logic";
+import { compactTokens, heatLevels, type PlanWindow, range, resetLabel, weeklyPace } from "./usage.logic";
 import { WaitTimings } from "./WaitTimings";
 
-type Window = { id: string; label: string; usedPercent: number; resetsAt: number | null };
 type View = {
   codex: {
-    windows: Window[];
+    windows: PlanWindow[];
     blocked: boolean;
     share: { mine: number; friend: number; unknown: number; parts: { who: string; pct: number }[] } | null;
   };
-  claude: { windows: Window[]; blocked: boolean };
+  claude: { windows: PlanWindow[]; blocked: boolean };
   tokensToday: number;
   heat: number[];
   heatStart: number;
@@ -23,7 +27,7 @@ const FRIEND = "color-mix(in oklch, var(--ink3) 45%, transparent)";
 
 const useUsage = () => useRestView<View>("usage", "/api/usage").data;
 
-function Track({ name, w, now }: { name: string; w: Window; now: number }) {
+function Track({ name, w, now }: { name: string; w: PlanWindow; now: number }) {
   const pace = usageWindowPace(w.resetsAt, w.label, now);
   return (
     <div className="goal">
@@ -44,6 +48,82 @@ function Track({ name, w, now }: { name: string; w: Window; now: number }) {
         {pace !== null ? <b /> : null}
       </div>
     </div>
+  );
+}
+
+function Optimize({ view, now }: { view: View; now: number }) {
+  const { state } = useChitti();
+  const [open, setOpen] = useState(false);
+  const codex = weeklyPace(view.codex.windows, now);
+  const claude = weeklyPace(view.claude.windows, now);
+  const highlight = !codex || (claude && claude.excess > codex.excess) ? claude : codex;
+  if (!highlight) return null;
+  const main = highlight === codex && highlight.window.id === view.codex.windows[0]?.id;
+  const contributor = main
+    ? view.codex.share?.parts.find((p) => p.pct >= 1 && Object.hasOwn(state.bots, p.who))
+    : undefined;
+  const bot = contributor ? state.bots[contributor.who]?.bot : null;
+  const routines = Object.values(state.routines).filter((r) => r.enabled);
+  const { window, elapsed } = highlight;
+  return (
+    <section className="sec optimize" aria-label="Weekly usage">
+      <div className="optimize-head">
+        <div>
+          <b>
+            {highlight === codex ? "Codex" : "Claude"} · {window.label}
+          </b>
+          <p className="meta">
+            {Math.round(window.usedPercent)}% used with {elapsed}% of the week gone. Resets{" "}
+            {resetLabel(window.resetsAt, now)}.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn ghost"
+          aria-expanded={open}
+          aria-controls="usage-suggestions"
+          onClick={() => setOpen(!open)}
+        >
+          Optimize usage <ChevronDown className="i s" aria-hidden />
+        </button>
+      </div>
+      <div id="usage-suggestions" hidden={!open}>
+        {bot && contributor ? (
+          <p>
+            Chitti estimates {botName(bot)} used {Math.round(contributor.pct)}% of the plan this week. For routine work,
+            open the bot’s details and check reasoning effort under Models.
+          </p>
+        ) : (
+          <p>
+            For routine work, open a bot’s details and check reasoning effort under Models. Save higher effort for
+            harder tasks.
+          </p>
+        )}
+        {routines.length ? (
+          <p>
+            Review the schedule for{" "}
+            {routines.length === 1 ? "your active routine" : `your ${routines.length} active routines`}. Pause any you
+            no longer need.
+          </p>
+        ) : (
+          <p>Group related requests in one message and save nonurgent work for after the reset.</p>
+        )}
+        {routines.length || bot ? (
+          <div className="optimize-actions">
+            {bot ? (
+              <button type="button" className="btn ghost" onClick={() => navigate({ name: "bot", botId: bot.id })}>
+                Open {botName(bot)}
+              </button>
+            ) : null}
+            {routines.length ? (
+              <button type="button" className="btn ghost" onClick={() => navigate({ name: "routines" })}>
+                Review routines
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </section>
   );
 }
 
@@ -129,6 +209,7 @@ export function UsagePage({ phone }: { phone: boolean }) {
           <p className="meta">No limits reported yet; they appear after the first turn.</p>
         ) : null}
       </div>
+      {view ? <Optimize view={view} now={now} /> : null}
       {view ? <WaitTimings summaries={view.timings ?? []} /> : null}
       <div className="sec">
         <h3>Your last 12 weeks</h3>

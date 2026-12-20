@@ -4,12 +4,14 @@ import type {
   ApprovalHistory,
   ApprovalRecord,
   AppState,
+  CallHistoryPage,
   ChittiEvent,
   EventBody,
   Notice,
 } from "@chitti/core/protocol";
 import { CHAT_ORIGIN } from "@chitti/core/protocol";
-import { applyEvent, emptyState, withTurnOutcome } from "@chitti/core/state.logic";
+import { applyEvent, emptyState, replayCall, withTurnOutcome } from "@chitti/core/state.logic";
+import { openScreenJournal } from "../screen/screenJournal.ts";
 import { toolOrigin } from "../tools/runContext.ts";
 
 export type EventLog = ReturnType<typeof openEventLog>;
@@ -32,6 +34,14 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   )`);
   db.run("CREATE INDEX IF NOT EXISTS events_command ON events(command_id)");
   db.run("CREATE INDEX IF NOT EXISTS events_bot_type ON events(bot_id, type)");
+  db.run(`CREATE INDEX IF NOT EXISTS call_events ON events(bot_id, json_extract(payload,'$.callId'), seq)
+    WHERE type IN ('call.started','call.answered','call.said','call.did','call.ended')`);
+  const callEnds = db.prepare<{ seq: number; id: string }, [string, number, number]>(`
+    SELECT seq,json_extract(payload,'$.callId') AS id FROM events
+    WHERE bot_id=? AND type='call.ended' AND seq>? AND seq<? ORDER BY seq DESC LIMIT 21`);
+  const callEvents = db.prepare<Row, [string, string, number, number]>(`
+    SELECT seq,at,payload FROM events WHERE bot_id=? AND json_extract(payload,'$.callId')=? AND seq>? AND seq<=?
+    AND type IN ('call.started','call.answered','call.said','call.did','call.ended') ORDER BY seq`);
   db.run(`CREATE INDEX IF NOT EXISTS approval_posts
     ON events(bot_id, json_extract(payload, '$.item.id'))
     WHERE type = 'item.added' AND json_extract(payload, '$.item.card.type') = 'approval'`);
@@ -89,6 +99,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   >(
     "SELECT id,path,size,digest,message,position FROM chat_uploads WHERE bot_id=? AND message IS NOT NULL ORDER BY rowid DESC",
   );
+  const screenRuns = openScreenJournal(db);
   const startApproval = db.prepare("INSERT OR IGNORE INTO approval_runs (item_id, request_digest) VALUES (?, ?)");
   const finishApproval = db.prepare("UPDATE approval_runs SET result = ?, error = ? WHERE item_id = ?");
   const approvalRun = db.prepare<
@@ -170,6 +181,22 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     "SELECT seq, at, payload FROM events WHERE type IN (SELECT value FROM json_each(?)) AND at >= ? ORDER BY seq",
   );
 
+  const byBotSince = db.prepare<Row, [string, number, string]>(
+    "SELECT seq, at, payload FROM events WHERE bot_id = ? AND seq > ? AND type IN (SELECT value FROM json_each(?)) ORDER BY seq",
+  );
+
+  const assignmentEvents = db.prepare<Row, [string, number, string | null, number, number]>(`
+    WITH wanted AS (
+      SELECT json_extract(payload,'$.workId') AS work_id FROM events
+      WHERE bot_id=?1 AND seq>?2 AND seq<?4 AND type='work.started'
+        AND (?3 IS NULL OR json_extract(payload,'$.workId')=?3)
+      ORDER BY seq DESC LIMIT ?5
+    )
+    SELECT seq,at,payload FROM events WHERE bot_id=?1 AND seq>?2
+      AND type IN ('work.started','work.updated','work.ended')
+      AND json_extract(payload,'$.workId') IN (SELECT work_id FROM wanted)
+    ORDER BY seq
+  `);
   const webhookDelivery = db.prepare<{ seq: number }, [string, string]>(`
     SELECT seq FROM events WHERE type = 'webhook.received'
       AND json_extract(payload, '$.webhookId') = ? AND json_extract(payload, '$.deliveryHash') = ? LIMIT 1
@@ -183,6 +210,11 @@ export function openEventLog(path: string, now: () => number = Date.now) {
       AND json_extract(payload, '$.routineId') = ? AND at > ?
   `);
 
+  const writtenSince = db.prepare<{ seq: number }, [string, number]>(`SELECT seq FROM events
+    WHERE bot_id=? AND type='item.added' AND seq>?
+    AND json_extract(payload,'$.item.kind')='user' AND json_extract(payload,'$.item.privateToChat') IS NOT 1
+    ORDER BY seq DESC LIMIT 1`);
+  const itemRow = db.prepare<Row, [number]>("SELECT seq,at,payload FROM events WHERE seq=? AND type='item.added'");
   const itemSeq = db.prepare<{ seq: number }, [string, string]>(
     "SELECT seq FROM events WHERE bot_id = ? AND type = 'item.added' AND json_extract(payload, '$.item.id') = ? ORDER BY seq DESC LIMIT 1",
   );
@@ -260,6 +292,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
               ? (body.botId ?? null)
               : null;
       if (body.type === "bot.deleted") {
+        screenRuns.clear(body.botId);
         db.run("DELETE FROM chat_uploads WHERE bot_id=?", [body.botId]);
         db.run("DELETE FROM workspace_uploads WHERE bot_id=?", [body.botId]);
       }
@@ -306,6 +339,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
         ),
       ),
     since: (seq: number) => since.all(seq).map(decode),
+    writtenSince: (botId: string, seq: number) => Boolean(writtenSince.get(botId, seq)),
     alertCloseThrough: (deviceId: string) => alertThrough.get(deviceId)!.through_seq,
     confirmAlertCloses: (deviceId: string, seq: number) => {
       confirmAlerts.run(deviceId, seq);
@@ -334,7 +368,25 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     },
     nextAlertReminder: () => nextReminder.get()!.due_at,
     takeAlertReminders: (through: number) => takeReminders.all(through),
+    botItem(botId: string, itemId: string) {
+      const bot = state.bots[botId];
+      const seq = itemSeq.get(botId, itemId)?.seq;
+      if (!bot || !seq || seq <= (bot.createdSeq ?? 0)) return null;
+      const row = itemRow.get(seq);
+      const event = row && decode(row);
+      return event?.type === "item.added" ? event.item : null;
+    },
     itemSeq: (botId: string, itemId: string) => itemSeq.get(botId, itemId)?.seq ?? null,
+    pastCalls(botId: string, createdSeq: number, before?: number): CallHistoryPage | null {
+      const bot = state.bots[botId];
+      if (!bot || bot.createdSeq !== createdSeq) return null;
+      const ends = callEnds.all(botId, createdSeq, before ?? state.seq + 1);
+      const records = ends.slice(0, 20).flatMap(({ id, seq }) => {
+        const record = replayCall(bot, callEvents.all(botId, id, createdSeq, seq).map(decode));
+        return record ? [record] : [];
+      });
+      return { createdSeq, records, next: ends.length > 20 ? ends[19]!.seq : null };
+    },
     approvals(before: number | undefined, limit: number): ApprovalHistory {
       const rows = approvalHistory.all(before ?? state.seq + 1, limit + 1);
       const records = rows.slice(0, limit).map(({ card, together, ...record }) => ({
@@ -349,6 +401,17 @@ export function openEventLog(path: string, now: () => number = Date.now) {
       };
     },
     ofTypes: (types: EventBody["type"][], fromAt: number) => byTypeSince.all(JSON.stringify(types), fromAt).map(decode),
+    assignmentHistory(botId: string, id?: string, before?: number, limit = 8) {
+      const bot = state.bots[botId];
+      return bot
+        ? assignmentEvents.all(botId, bot.createdSeq ?? 0, id ?? null, before ?? state.seq + 1, limit).map(decode)
+        : [];
+    },
+    botEvents(botId: string, types: readonly EventBody["type"][]) {
+      const bot = state.bots[botId];
+      if (!bot) return [];
+      return byBotSince.all(botId, bot.createdSeq ?? 0, JSON.stringify(types)).map(decode);
+    },
     webhookSeen: (id: string, delivery: string, body: string) =>
       Boolean(webhookDelivery.get(id, delivery) || webhookBody.get(id, body)),
     webhookCount: (routineId: string, after: number) => webhookCount.get(routineId, after)!.count,
@@ -370,6 +433,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
       registerWorkspaceUpload.get(botId, path, crypto.randomUUID(), digest, size)?.id,
     workspaceUpload: (botId: string, id: string) => workspaceUpload.get(botId, id),
     uploads: (botId: string) => uploads.all(botId),
+    screenRuns,
     approvalRun: (itemId: string) => approvalRun.get(itemId),
     startApproval: (itemId: string, requestDigest?: string) =>
       startApproval.run(itemId, requestDigest ?? null).changes === 1,
@@ -403,6 +467,6 @@ export function openEventLog(path: string, now: () => number = Date.now) {
       })();
       return { ok: true as const, events: publish(events) };
     },
-    close: () => db.close(),
+    close: () => db.close(true),
   };
 }

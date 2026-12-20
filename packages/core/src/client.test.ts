@@ -541,3 +541,71 @@ test("a screen fed by Chitti's REST views refreshes when the Mac says it changed
   expect(client.getSnapshot().views).toEqual({ approvals: 2, connections: 1, signIns: 1, usage: 2, devices: 1 });
   client.close();
 });
+
+test("a staged chat waits for its owner to replay it after sync and shares one receipt per ID", async () => {
+  const sockets: FakeSocket[] = [];
+  let syncs = 0;
+  const client = createClient({
+    url: "ws://local/ws",
+    socket: () => {
+      const socket = new FakeSocket();
+      sockets.push(socket);
+      return socket;
+    },
+    onSynced: () => {
+      syncs++;
+    },
+  });
+  const command = { type: "chat.send", botId: "school", text: "Ask for directions" } as const;
+  const id = "staged-message";
+  try {
+    const first = sockets[0]!;
+    first.open();
+    first.receive({ type: "snapshot", state: emptyState() });
+    const original = client.sendChatOnce(id, command);
+    const duplicate = client.sendChatOnce(id, command);
+    expect(first.sent.map((s) => JSON.parse(s)).slice(1)).toEqual([{ type: "command", commandId: id, command }]);
+    first.close();
+    expect(await original).toBeNull();
+    expect(await duplicate).toBeNull();
+    expect(await client.sendChatOnce(id, command)).toBeNull();
+    client.reconnectNow();
+    const next = sockets[1]!;
+    next.open();
+    expect(next.sent).toHaveLength(1);
+    expect(syncs).toBe(1);
+    next.receive({ type: "catchup", events: [] });
+    next.receive({ type: "catchup", events: [] });
+    expect(syncs).toBe(2);
+    expect(next.sent).toHaveLength(1);
+    const retry = client.sendChatOnce(id, command);
+    expect(JSON.parse(next.sent[1]!)).toEqual({ type: "command", commandId: id, command });
+    next.receive({ type: "receipt", receipt: { commandId: id, ok: true } });
+    expect(await retry).toEqual({ commandId: id, ok: true });
+  } finally {
+    client.close();
+  }
+});
+
+test("a missing receipt permits a deliberate same-socket retry and a late acknowledgement resolves both attempts", async () => {
+  const socket = new FakeSocket();
+  const client = createClient({ url: "ws://local/ws", socket: () => socket });
+  const command = { type: "chat.send", botId: "school", text: "Keep this request" } as const;
+  try {
+    socket.open();
+    const sent = client.sendChatOnce("same-command", command);
+    const retry = client.sendChatOnce("same-command", command, true);
+    const frames = socket.sent.slice(1).map((s) => JSON.parse(s));
+    expect(frames).toEqual(Array(2).fill({ type: "command", commandId: "same-command", command }));
+    const receipt = { commandId: "same-command", ok: true } as const;
+    socket.receive({ type: "receipt", receipt });
+    expect(await sent).toEqual(receipt);
+    expect(await retry).toEqual(receipt);
+
+    const other = client.sendChatOnce("forgotten", command);
+    client.forgetChatSend("forgotten");
+    expect(await other).toBeNull();
+  } finally {
+    client.close();
+  }
+});

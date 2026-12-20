@@ -5,13 +5,15 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Brand } from "../../ui/Brand";
 import { Bubble, Pane } from "../../ui/bubbles";
-import { BotPicker, HealthPill } from "./AccountsSection";
-import { addAccount, signInTab } from "./useConnections";
+import { BotPicker, HealthPill, SIGN_IN_NOTICE } from "./AccountsSection";
+import { addAccount, useSignInTab } from "./useConnections";
+
+type Pending = { account: string; url: string };
 
 type Step =
   | { name: "pick" }
-  | { name: "form"; target: ConnectionApp }
-  | { name: "waiting"; target: ConnectionApp; account: string; url: string }
+  | { name: "form"; target: ConnectionApp; previous?: Pending }
+  | ({ name: "waiting"; target: ConnectionApp } & Pending)
   | { name: "done"; key: string; account: string };
 
 const ACCOUNT_NAME = /^[a-z][a-z0-9-]{0,23}$/;
@@ -77,17 +79,27 @@ function PickStep({ apps, onApp }: { apps: ConnectionApp[]; onApp: (app: Connect
 function FormStep({
   target,
   takenNames,
+  previous,
   onStarted,
+  onCancel,
 }: {
   target: ConnectionApp;
   takenNames: string[];
+  previous?: Pending;
+  onCancel: () => void;
   onStarted: (account: string, url: string) => void;
 }) {
   const name = target.name;
   const first = !takenNames.length;
-  const [account, setAccount] = useState(first ? "main" : "");
-  const [busy, setBusy] = useState(false);
+  const [account, setAccount] = useState(previous?.account ?? (first ? "main" : ""));
+  const { opening, open } = useSignInTab();
   const [error, setError] = useState<string | null>(null);
+  const accountField = useRef<HTMLInputElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (opening) cancel.current?.focus();
+    else if (matchMedia("(pointer: fine)").matches) accountField.current?.focus();
+  }, [opening]);
   const alias = account.trim().toLowerCase();
   const aliasProblem = !alias
     ? null
@@ -98,10 +110,12 @@ function FormStep({
         : null;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setBusy(true);
+    if (opening || !alias || aliasProblem) return;
     setError(null);
-    const result = await signInTab(() => addAccount(target.key, alias));
-    setBusy(false);
+    const result = await open((signal) =>
+      previous?.account === alias ? Promise.resolve({ url: previous.url }) : addAccount(target.key, alias, signal),
+    );
+    if (!result) return;
     if (result.url) onStarted(alias, result.url);
     else setError(result.error ?? "That didn't work. Try again.");
   };
@@ -110,8 +124,10 @@ function FormStep({
       <label className="fl">
         <span>Account name</span>
         <input
+          ref={accountField}
           className="in"
           value={account}
+          readOnly={opening}
           onChange={(e) => setAccount(e.target.value)}
           placeholder="work, personal, school"
           autoCapitalize="none"
@@ -128,31 +144,49 @@ function FormStep({
         </p>
       ) : null}
       <div className="signin-foot">
-        <p className="keeps">
-          <KeyRound className="i s" aria-hidden="true" />
-          Composio stores the sign-in.
-        </p>
-        <Bubble type="submit" className="btn pri press" disabled={busy || !alias || Boolean(aliasProblem)}>
-          {busy ? "Opening…" : `Sign in to ${name}`}
-        </Bubble>
+        {opening ? (
+          <>
+            <p role="status">Opening the sign-in page…</p>
+            <button type="button" className="btn" ref={cancel} onClick={onCancel}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="keeps">
+              <KeyRound className="i s" aria-hidden="true" />
+              Composio stores the sign-in.
+            </p>
+            <Bubble type="submit" className="btn pri press" disabled={!alias || Boolean(aliasProblem)}>
+              Sign in to {name}
+            </Bubble>
+          </>
+        )}
       </div>
     </form>
   );
 }
 
-function WaitingStep({ name, url }: { name: string; url: string }) {
+function WaitingStep({ name, url, onCancel }: { name: string; url: string; onCancel: () => void }) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => cancel.current?.focus(), []);
   return (
     <div className="addwait">
       <span className="logo plus big">
         <LogIn className="i" />
       </span>
-      <p>
+      <p role="status">
         <b>Finish signing in to {name} in the new tab.</b>
-        <span>This updates by itself when you come back.</span>
+        <span>{SIGN_IN_NOTICE}</span>
       </p>
-      <a className="linkbtn" href={url} target="_blank" rel="noopener noreferrer">
-        Open sign-in again
-      </a>
+      <div className="signin-foot">
+        <a className="linkbtn" href={url} target="_blank" rel="noopener noreferrer">
+          Open sign-in again
+        </a>
+        <button type="button" className="btn" ref={cancel} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
     </div>
   );
 }
@@ -189,7 +223,14 @@ function DoneStep({ app, account, onClose }: { app: ConnectionApp; account: stri
 
 export function AddConnectionSheet({ view, onClose }: { view: ConnectionsView | null; onClose: () => void }) {
   const [step, setStep] = useState<Step>({ name: "pick" });
+  const opener = useRef(document.activeElement);
   const apps = view?.apps ?? [];
+  useEffect(() => {
+    const previous = opener.current;
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -217,7 +258,9 @@ export function AddConnectionSheet({ view, onClose }: { view: ConnectionsView | 
                 className="btn ico"
                 aria-label="Back"
                 onClick={() =>
-                  setStep(step.name === "waiting" ? { name: "form", target: step.target } : { name: "pick" })
+                  setStep(
+                    step.name === "waiting" ? { name: "form", target: step.target, previous: step } : { name: "pick" },
+                  )
                 }
               >
                 <ArrowLeft className="i" />
@@ -235,11 +278,13 @@ export function AddConnectionSheet({ view, onClose }: { view: ConnectionsView | 
         ) : step.name === "form" ? (
           <FormStep
             target={step.target}
+            previous={step.previous}
+            onCancel={onClose}
             takenNames={apps.find((a) => a.key === step.target.key)?.accounts.map((a) => a.name) ?? []}
             onStarted={(account, url) => setStep({ name: "waiting", target: step.target, account, url })}
           />
         ) : step.name === "waiting" ? (
-          <WaitingStep name={step.target.name} url={step.url} />
+          <WaitingStep name={step.target.name} url={step.url} onCancel={onClose} />
         ) : doneApp ? (
           <DoneStep app={doneApp} account={step.account} onClose={onClose} />
         ) : (

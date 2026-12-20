@@ -13,6 +13,7 @@ export class LiveHandoffs {
   private next?: VoiceHandoff;
   private lastWords?: string;
   private turns = new Map<string, VoiceHandoff>();
+  private waiting = new Set<VoiceHandoff>();
 
   requested(item: Record<string, unknown>) {
     const { handoff_id: id, input_transcript: input, active_transcript: history } = item;
@@ -32,7 +33,10 @@ export class LiveHandoffs {
     this.lastWords = words(text);
     const pending = this.pending;
     this.pending = undefined;
-    if (!pending || this.lastWords !== pending.words) return;
+    if (!pending || this.lastWords !== pending.words) {
+      pending?.handoff.respond?.(null);
+      return;
+    }
     pending.handoff.awaitingTranscript = false;
     return pending.handoff;
   }
@@ -46,7 +50,41 @@ export class LiveHandoffs {
     return typeof turn === "string" ? this.turns.get(turn) : undefined;
   }
 
+  async waitForAnswer(turn: unknown, timeout = 60_000, stillListening?: () => void, transcriptWait = 1_500) {
+    const handoff = this.forTurn(turn);
+    if (!handoff || handoff.respond) return null;
+    const reply = Promise.withResolvers<string | null>();
+    this.waiting.add(handoff);
+    handoff.respond = (update) => {
+      if (update !== null && handoff.awaitingTranscript) return false;
+      if (!this.waiting.delete(handoff)) return false;
+      reply.resolve(update);
+      return true;
+    };
+    const prompt =
+      stillListening &&
+      setTimeout(() => {
+        if (handoff.awaitingTranscript && this.waiting.has(handoff)) stillListening();
+      }, transcriptWait);
+    const missingTranscript = setTimeout(() => {
+      if (handoff.awaitingTranscript) handoff.respond?.(null);
+    }, 6_000);
+    const deadline = setTimeout(() => handoff.respond?.(null), timeout);
+    try {
+      return await reply.promise;
+    } finally {
+      clearTimeout(deadline);
+      clearTimeout(missingTranscript);
+      if (prompt) clearTimeout(prompt);
+    }
+  }
+
+  close() {
+    for (const handoff of this.waiting) handoff.respond?.(null);
+  }
+
   finished(turn: string) {
+    this.turns.get(turn)?.respond?.(null);
     this.turns.delete(turn);
   }
 }

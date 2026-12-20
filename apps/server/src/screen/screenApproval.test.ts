@@ -326,7 +326,11 @@ test("WaitingKeepsTab and CleanupReleasesTab: only a current review holds its ow
     expect(pending("school", card.card.execution.expiresAt)).toBe(false);
     f.command({ type: "card.answer", botId: "school", itemId: card.id, answer: { type: "decline" } });
     expect(pending()).toBe(false);
+    expect((await ask()).id).toBe(card.id);
+    expect(pending()).toBe(false);
+    f.command({ type: "chat.send", botId: "school", text: "Show me that Save action again." });
     const second = await ask();
+    expect(second.id).not.toBe(card.id);
     f.approve(second.id);
     expect(pending()).toBe(true);
     const perform = screenApprovalTool(f.log, createLeases(f.log), async () => null);

@@ -1,5 +1,3 @@
-import { sensitiveFact } from "./memory.logic.ts";
-
 const secretLabel =
   /\b(?:passwords?|passwd|pwd|passphrases?|passcodes?|credentials?|pins?|otp|totp|(?:verification|security|recovery|backup|access|login|one[- ]time|auth(?:enticator|entication)?|door|gate|alarm)\s+codes?|(?:api|access|secret|private|signing)\s+keys?|(?:access|refresh|auth(?:entication)?|session|bearer)\s+tokens?|card\s+(?:numbers?|cv[cv])|cv[cv]|client\s+secret)\b/i;
 const credentialValue =
@@ -17,11 +15,13 @@ function canonical(text: string) {
 
 const words = (text: string) => text.replace(/(?<=[a-z])(?=[A-Z])/g, " ").replace(/[_-]/g, " ");
 
+const sensitiveValue = (text: string) => /\b\d{6}\b|\b\d{13,19}\b|password|passcode/i.test(text);
+
 export function holdsImportSecret(text: string): boolean {
   const decoded = canonical(text);
   const plain = words(decoded);
   return (
-    sensitiveFact(plain) ||
+    sensitiveValue(plain) ||
     credentialValue.test(decoded) ||
     secretLabel.test(plain) ||
     /\b(?:code|token|secret)\s*[:=]/i.test(plain) ||
@@ -36,10 +36,10 @@ function redactJson(text: string) {
     let omitted = 0;
     const cleaned = JSON.stringify(parsed, (key, value: unknown) => {
       const sensitiveKey = holdsImportSecret(key) || /^(?:code|token|secret|pass)$/i.test(key);
-      const sensitiveValue =
+      const hidden =
         (typeof value === "string" && holdsImportSecret(value)) ||
-        (typeof value === "number" && sensitiveFact(String(value)));
-      if (!sensitiveKey && !sensitiveValue) return value;
+        (typeof value === "number" && sensitiveValue(String(value)));
+      if (!sensitiveKey && !hidden) return value;
       omitted++;
       return undefined;
     });

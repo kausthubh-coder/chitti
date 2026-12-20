@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Chitti works after the revamp</title>
+<style>
+  :root {
+    --fb-fg: #1c1c21; --fb-muted: #6a6a75; --fb-border: #e2e2e8; --fb-card: #f6f6f9; --fb-primary: #4f46e5;
+    --fb-ok: #16803c; --fb-warn: #b45309; --fb-bad: #c0392b; --fb-bg: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --fb-fg: #ececf1; --fb-muted: #9d9daa; --fb-border: #2e2e37; --fb-card: #1b1b22; --fb-primary: #8f88ff;
+      --fb-ok: #4ade80; --fb-warn: #fbbf24; --fb-bad: #f87171; --fb-bg: #111116; }
+  }
+  .page {
+    --fg: var(--foreground, var(--fb-fg));
+    --mut: var(--muted-foreground, var(--fb-muted));
+    --line: var(--border, var(--fb-border));
+    --box: var(--card, var(--fb-card));
+    --acc: var(--primary, var(--fb-primary));
+    --ok: var(--success, var(--fb-ok));
+    --warn: var(--warning, var(--fb-warn));
+    --bad: var(--destructive, var(--fb-bad));
+    --r: var(--radius, 10px);
+    color: var(--fg);
+    font-family: var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif);
+    font-size: 15px; line-height: 1.55; max-width: 728px; margin: 0 auto;
+  }
+  html.standalone body { background: var(--fb-bg); margin: 0; padding: 40px 20px 80px; }
+  * { box-sizing: border-box; }
+  h1 { font-size: 30px; line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 10px; font-weight: 680; }
+  .lede { font-size: 17px; color: var(--mut); margin: 0 0 22px; max-width: 62ch; }
+  h2 { font-size: 20px; letter-spacing: -0.01em; margin: 44px 0 6px; font-weight: 650; display: flex; align-items: baseline; gap: 10px; }
+  h2 .n { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; color: var(--acc); font-weight: 600; }
+  h3 { font-size: 14px; margin: 22px 0 6px; font-weight: 650; }
+  p { margin: 0 0 12px; max-width: 68ch; }
+  .sub { color: var(--mut); margin-bottom: 16px; }
+  code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.87em; background: var(--box); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; white-space: nowrap; }
+  ul, ol { margin: 0 0 12px; padding-left: 20px; max-width: 68ch; }
+  li { margin: 4px 0; }
+  b { font-weight: 650; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 0 0 8px; }
+  .stat { background: var(--box); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; }
+  .stat .v { font-size: 24px; font-weight: 680; letter-spacing: -0.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .stat .k { font-size: 12px; color: var(--mut); margin-top: 3px; line-height: 1.3; }
+
+  .toc { display: flex; flex-wrap: wrap; gap: 6px; margin: 18px 0 0; }
+  .toc a { font-size: 12.5px; color: var(--fg); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px; }
+  .toc a:hover { border-color: var(--acc); color: var(--acc); }
+
+  .fig { border: 1px solid var(--line); border-radius: var(--r); padding: 16px; margin: 14px 0 16px; }
+  .cap { font-size: 12.5px; color: var(--mut); margin-top: 12px; }
+
+  .layer { border: 1px solid var(--line); border-radius: 9px; padding: 11px 13px; background: var(--box); }
+  .layer.hi { border-color: var(--acc); box-shadow: inset 3px 0 0 var(--acc); }
+  .layer .t { font-weight: 650; font-size: 14px; }
+  .layer .d { font-size: 12.5px; color: var(--mut); margin-top: 2px; line-height: 1.4; }
+  .arrow { display: flex; align-items: center; gap: 8px; padding: 5px 0 5px 22px; font-size: 12px; color: var(--mut); }
+  .arrow::before { content: "↓"; font-size: 15px; color: var(--acc); line-height: 1; }
+  .arrow.both::before { content: "↕"; }
+  .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .row2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+
+  .steps { list-style: none; padding: 0; margin: 0; max-width: none; counter-reset: s; }
+  .steps li { counter-increment: s; display: grid; grid-template-columns: 26px 1fr; gap: 10px; padding: 8px 0; margin: 0; border-top: 1px solid var(--line); }
+  .steps li:first-child { border-top: 0; padding-top: 0; }
+  .steps li:last-child { padding-bottom: 0; }
+  .steps li::before { content: counter(s); width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--acc); color: var(--acc); font-size: 12px; font-weight: 650; display: grid; place-items: center; margin-top: 1px; }
+  .steps .who { font-weight: 650; }
+  .steps .x { color: var(--mut); font-size: 13.5px; }
+
+  .tw { overflow-x: auto; margin: 12px 0 16px; border: 1px solid var(--line); border-radius: var(--r); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 8px 12px; vertical-align: top; border-top: 1px solid var(--line); }
+  thead th { border-top: 0; font-size: 12px; color: var(--mut); font-weight: 600; background: var(--box); white-space: nowrap; }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+  td.wrap { white-space: normal; }
+
+  .chip { display: inline-block; font-size: 11.5px; font-weight: 600; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--line); white-space: nowrap; }
+  .chip.ok { color: var(--ok); border-color: var(--ok); }
+  .chip.warn { color: var(--warn); border-color: var(--warn); }
+  .chip.bad { color: var(--bad); border-color: var(--bad); }
+  .chip.acc { color: var(--acc); border-color: var(--acc); }
+
+  .loop { display: grid; grid-template-columns: 1fr 18px 1fr 18px 1fr; align-items: stretch; gap: 6px; }
+  .loop .sep { display: grid; place-items: center; color: var(--acc); font-size: 16px; }
+  .status { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+  .status div { font-size: 12.5px; color: var(--mut); line-height: 1.4; }
+  .status .chip { margin-bottom: 4px; }
+
+  .note { border-left: 3px solid var(--warn); padding: 8px 12px; background: var(--box); border-radius: 0 8px 8px 0; margin: 12px 0 16px; font-size: 14px; }
+  .note b { color: var(--warn); }
+
+  .chg { display: grid; grid-template-columns: 150px 1fr; gap: 0; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; margin: 12px 0 16px; }
+  .chg > div { padding: 11px 13px; border-top: 1px solid var(--line); font-size: 13.5px; }
+  .chg > div:nth-child(-n+2) { border-top: 0; }
+  .chg .a { font-weight: 650; background: var(--box); }
+  .chg ul { margin: 0; padding-left: 16px; max-width: none; }
+  .chg li { margin: 2px 0; }
+
+  footer { margin-top: 40px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--mut); }
+
+  @media (max-width: 560px) {
+    h1 { font-size: 25px; }
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .row3, .status { grid-template-columns: 1fr; }
+    .loop { grid-template-columns: 1fr; } .loop .sep { transform: rotate(90deg); }
+    .chg { grid-template-columns: 1fr; } .chg > div:nth-child(2) { border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+<h1>How Chitti works after the revamp</h1>
+<p class="lede">Each bot is one chat run by a manager model. The manager talks to you and hands tasks to workers. Workers drive Chrome, Mac apps and your accounts, and stop at a card before anything that pays, submits or sends.</p>
+
+<div class="stats">
+  <div class="stat"><div class="v">84</div><div class="k">commits on the revamp branch</div></div>
+  <div class="stat"><div class="v">1,615</div><div class="k">tests pass on the Mac mini</div></div>
+  <div class="stat"><div class="v">37</div><div class="k">checked flow models hold</div></div>
+  <div class="stat"><div class="v">0</div><div class="k">of it shipped. Live bots run the old release</div></div>
+</div>
+
+<div class="toc">
+  <a href="#shape">The shape</a><a href="#message">One message</a><a href="#crew">Manager and workers</a><a href="#browser">Browser</a><a href="#cards">Cards and approvals</a><a href="#signin">Sign-in and accounts</a><a href="#memory">Memory</a><a href="#changes">What changed</a><a href="#open">Not done</a>
+</div>
+
+<h2 id="shape"><span class="n">01</span>The shape</h2>
+<p class="sub">Five layers. Everything that happens is written to one log, and both apps rebuild their screen from it.</p>
+
+<div class="fig">
+  <div class="layer"><div class="t">You: web app and Android app</div><div class="d">Send messages, answer cards, take over a screen. They reach the Mac through Cloudflare Tunnel at the public link, with a passkey per device, or through Tailscale on the tailnet.</div></div>
+  <div class="arrow both">commands go down (<code>chat.send</code>, <code>card.answer</code>), events come back</div>
+  <div class="layer"><div class="t">Server on the Mac mini: the event log</div><div class="d">Every change is an event in SQLite. The server and both apps replay the same events through one reducer, so they cannot disagree. A command id runs once, even if a dropped connection sends it twice.</div></div>
+  <div class="arrow">a message starts a manager turn</div>
+  <div class="layer hi"><div class="t">Manager: Claude Opus 5.5, or GPT-6.3 Astra</div><div class="d">One per bot. Writes every message you see. Answers quick questions itself. Hands independent tasks to workers with the <code>work</code> tool and gets a report back.</div></div>
+  <div class="arrow">a complete assignment goes down, a report tagged with the worker's name comes back</div>
+  <div class="layer"><div class="t">Workers: Sol, Opus, Astra</div><div class="d">Sol (GPT-6.2) does Chrome, Mac apps and bounded steps. Opus or Astra does design, engineering and judgment. No fixed count. They share the bot's tools, permissions and browser.</div></div>
+  <div class="arrow">every tool call passes a lease check and the bot's own access rules</div>
+  <div class="row3">
+    <div class="layer"><div class="t">A Chrome per bot</div><div class="d">Its own profile and sign-ins. Shown live in the chat.</div></div>
+    <div class="layer"><div class="t">Mac apps</div><div class="d">Through the accessibility tree and a screenshot.</div></div>
+    <div class="layer"><div class="t">Your accounts</div><div class="d">Gmail and others, through Composio.</div></div>
+  </div>
+  <div class="cap">The manager is highlighted because it is the only part that talks to you. Workers never write in the chat.</div>
+</div>
+
+<p>A <b>harness</b> is the program that runs a model: Codex for the GPT models, the Claude Agent SDK for Opus. Each uses your subscription, not an API key. Bots get only Chitti's own tools. Your personal Claude connectors, Codex plugins and <code>CLAUDE.md</code> stay out.</p>
+
+<h2 id="message"><span class="n">02</span>One message, end to end</h2>
+<p class="sub">What happens when you send "find the cheapest train to Boston on Friday".</p>
+
+<div class="fig">
+  <ol class="steps">
+    <li><div><span class="who">The app</span> sends <code>chat.send</code>. <span class="x">The server tags your message so the bot can react or reply to it.</span></div></li>
+    <li><div><span class="who">The runner</span> starts a manager turn. <span class="x">If the manager is already mid-turn, your message steers into that turn instead.</span></div></li>
+    <li><div><span class="who">The runner</span> builds the prompt: shared rules, the manager role, the bot's memory. <span class="x">It also adds up to five facts that match this request.</span></div></li>
+    <li><div><span class="who">The manager</span> decides. <span class="x">A quick lookup it does itself. A real task it gives to a worker with <code>work</code>, reacts 👍 and ends its turn.</span></div></li>
+    <li><div><span class="who">The worker</span> does the task in the bot's Chrome. <span class="x">The chat header says "working…" and a live browser tile appears.</span></div></li>
+    <li><div><span class="who">The runner</span> wraps the result as a report and hands it to the manager. <span class="x">If other workers still run, it holds the report so you get one answer, not three.</span></div></li>
+    <li><div><span class="who">The manager</span> writes the answer. <span class="x">Only the last thing it writes becomes the message. Earlier lines move into the step list.</span></div></li>
+    <li><div><span class="who">The runner</span> releases the bot's leases and logs <code>turn.ended</code>. <span class="x">Nothing is left running.</span></div></li>
+  </ol>
+</div>
+
+<p>Step 7 is new today. Before, every line the bot wrote in a turn was joined into one bubble, so progress chatter such as "Sending you the approval now" ended up in the answer.</p>
+
+<h2 id="crew"><span class="n">03</span>Manager and workers</h2>
+<p class="sub">The manager stays free to talk. Workers do the long jobs in the background.</p>
+
+<div class="tw"><table>
+  <thead><tr><th></th><th>Manager</th><th>Workers</th></tr></thead>
+  <tbody>
+    <tr><td>Job</td><td class="wrap">Owns the conversation. Answers, assigns, reports.</td><td class="wrap">Do one assignment and write one report.</td></tr>
+    <tr><td>Talks to you</td><td class="wrap">Yes. Every message and card.</td><td class="wrap">No.</td></tr>
+    <tr><td>Chitti tools</td><td class="wrap">All, including <code>work</code>, <code>stop_work</code>, <code>react</code>, <code>reply</code>, <code>ask_bot</code>.</td><td class="wrap">All but the manager-only ones.</td></tr>
+    <tr><td>Session</td><td class="wrap">One per bot, kept and resumed. Compacted when it fills.</td><td class="wrap">Sol's main thread is resumed. Extra workers live until a restart.</td></tr>
+  </tbody>
+</table></div>
+
+<ul>
+  <li><b>You can talk while workers work.</b> The manager answers and passes a change to the worker, or stops it with <code>stop_work</code>.</li>
+  <li><b>Desktop jobs go to a worker that has Mac controls.</b> Before the revamp the scheduler could give one to a worker without them, and the job stalled.</li>
+  <li><b>Parallel workers share one Chrome, each in its own tabs.</b> One browser action runs at a time.</li>
+</ul>
+
+<h3>When a subscription runs out</h3>
+<div class="tw"><table>
+  <thead><tr><th>Claude</th><th>Codex</th><th>Manager</th><th>Workers</th></tr></thead>
+  <tbody>
+    <tr><td><span class="chip ok">up</span></td><td><span class="chip ok">up</span></td><td>The one you configured</td><td class="wrap">Sol, Opus or Astra, by task and by which plan has more room</td></tr>
+    <tr><td><span class="chip bad">out</span></td><td><span class="chip ok">up</span></td><td>Astra</td><td class="wrap">Sol for computer use, Astra for reasoning</td></tr>
+    <tr><td><span class="chip ok">up</span></td><td><span class="chip bad">out</span></td><td>Opus</td><td class="wrap">Opus does everything, including jobs aimed at Sol</td></tr>
+    <tr><td><span class="chip bad">out</span></td><td><span class="chip bad">out</span></td><td>None</td><td class="wrap">Messages and card answers wait. The bot posts one line with its return time and resumes by itself.</td></tr>
+  </tbody>
+</table></div>
+<p>You always see the bot's own name. You never switch models by hand.</p>
+
+<h2 id="browser"><span class="n">04</span>Browser use</h2>
+<p class="sub">One tool, <code>browser_computer</code>. Every action must carry the latest look at the page, and every result says whether the page really changed.</p>
+
+<div class="fig">
+  <div class="loop">
+    <div class="layer"><div class="t">1. Look</div><div class="d">Returns the visible text, the controls with short refs, and a <b>frame</b> id. Tables keep their rows and headings. A screenshot is optional.</div></div>
+    <div class="sep">→</div>
+    <div class="layer hi"><div class="t">2. Act with that frame</div><div class="d">Click, fill, select, scroll, find. Chitti rechecks the tab, document, focus and target first. If any changed, nothing is sent.</div></div>
+    <div class="sep">→</div>
+    <div class="layer"><div class="t">3. Check</div><div class="d">Waits for the page to settle, then returns a fresh frame and one status.</div></div>
+  </div>
+  <div class="status">
+    <div><span class="chip">observed</span><br>A look. Nothing was sent.</div>
+    <div><span class="chip ok">dispatched</span><br>The input landed and the page changed.</div>
+    <div><span class="chip warn">unverified</span><br>Sent, but no proof it worked. Check, do not repeat.</div>
+    <div><span class="chip bad">stale</span><br>The page moved first. Nothing was sent. Use the fresh controls.</div>
+  </div>
+</div>
+
+<h3>What makes it finish more jobs alone</h3>
+<ul>
+  <li><b>Grouped edits.</b> <code>form</code> fills up to 8 fields in one call. If the first edit disables the next field, Chitti stops and reports which edits stuck.</li>
+  <li><b>Find without clicking.</b> <code>find</code> scrolls to a phrase or control several screens down.</li>
+  <li><b>Waits for the real result.</b> A spinner such as "Loading departures" is not an answer. <code>waitFor</code> checks for the expected text without repeating the action.</li>
+  <li><b>First edit lands.</b> Chitti gives the page focus for each input without bringing Chrome to the front. Before, the first edit after a plain look was refused and the bot edited the form twice.</li>
+  <li><b>Guard rails in the tool.</b> A password field returns "use <code>sign_in</code>". A final Submit returns "use <code>request_approval</code>". The bot cannot click past either.</li>
+</ul>
+
+<h3>Seen working with real models</h3>
+<div class="tw"><table>
+  <thead><tr><th>Job</th><th>Result</th></tr></thead>
+  <tbody>
+    <tr><td>Apartment search</td><td class="wrap">Cookie banner, custom dropdown, two result pages, facts only on detail pages, an Apply button it must not press. Opus passed twice: right home, right total, 28 tool calls, about 62 seconds.</td></tr>
+    <tr><td>Registration form</td><td class="wrap">Filled in one call. Submitted exactly once after Approve and zero times after Decline.</td></tr>
+    <tr><td>Train fares</td><td class="wrap">Both managers found fares below the fold and answered a follow-up from the same search.</td></tr>
+    <tr><td>Mac app</td><td class="wrap">Both managers: one worker, one permission prompt, one verified click, correct answer.</td></tr>
+    <tr><td>Two workers</td><td class="wrap">Each manager sent two workers, took a correction mid-task and gave one corrected answer.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="cards"><span class="n">05</span>Cards and approvals</h2>
+<p class="sub">A card is how a bot asks you for something. Some cards hold the bot's turn. Others let it move on.</p>
+
+<div class="tw"><table>
+  <thead><tr><th>Card</th><th>Bot waits?</th><th>Your answer reaches the bot</th></tr></thead>
+  <tbody>
+    <tr><td>Blocked (live screen, Take over)</td><td>Yes, up to 25 min</td><td class="wrap">As the tool's result</td></tr>
+    <tr><td>Sign-in</td><td>Yes, up to 25 min</td><td class="wrap">As "saved", "typed" or "failed"</td></tr>
+    <tr><td>Approval to pay, submit, send</td><td>No</td><td class="wrap">The bot runs the one approved control</td></tr>
+    <tr><td>Question (A to E)</td><td>No</td><td class="wrap">As a new message</td></tr>
+    <tr><td>Composed card (<code>show_card</code>)</td><td>No</td><td class="wrap">As a new message, all answers together</td></tr>
+    <tr><td>Account access</td><td>No</td><td class="wrap">Once per account, then the bot continues</td></tr>
+  </tbody>
+</table></div>
+
+<ul>
+  <li><b>An approval is bound to the exact thing you saw.</b> The tab, the document, the control name and the values. If any of them changes, the approval is withdrawn and the bot must ask again.</li>
+  <li><b>An approval runs once.</b> A retry, a restart or a second subscription cannot run the same card twice.</li>
+  <li><b>Seven new card types</b> for <code>show_card</code>: ranked choice, date range, time, timeline, checklist, findings, and before/after changes.</li>
+  <li><b>Closing a question card is an answer.</b> The bot hears that you closed it and is told not to ask again.</li>
+</ul>
+
+<h3>Take over and Give back</h3>
+<p>Tap the live screen, then Take over. Chitti gives you the browser lease, stops the bot's manager and workers, and marks the bot paused. Your taps go straight to the bot's Chrome. Give back can say "I finished this step" or "I'm stuck". The manager then gets your outcome and any corrections you typed, in order, and checks the page before it continues.</p>
+<p>A <b>lease</b> says who may use a thing right now: one bot's Chrome, the Mac's apps, or the whole desktop. Every tool call checks it first.</p>
+
+<h2 id="signin"><span class="n">06</span>Sign-in and accounts</h2>
+<p class="sub">The bot never sees a password, a code or a token.</p>
+<ul>
+  <li><b>One tool, <code>sign_in(site)</code>.</b> Chitti types the saved login into the exact tab, document and form it checked. The bot hears only "saved", "typed" or "failed".</li>
+  <li><b>No saved login?</b> You type it in a private form that posts to its own route. One-time use is the default.</li>
+  <li><b>Second step.</b> An authenticator code uses a saved key. An SMS code gets a one-field card. A Duo or Google prompt shows "Approve on your phone". A captcha or security key becomes a Take over card.</li>
+  <li><b>Every private card has "Not now".</b> A refusal is kept and the request is withdrawn.</li>
+  <li><b>Accounts run through Composio.</b> A bot asks for one connected account with one card. Reads and drafts follow the bot's rules. Anything that sends, posts, pays or submits always asks.</li>
+</ul>
+
+<h2 id="memory"><span class="n">07</span>Memory</h2>
+<p class="sub">A list of one-sentence facts. Each fact belongs to Everyone or to one bot, and keeps its source.</p>
+
+<div class="fig">
+  <div class="row2">
+    <div class="layer"><div class="t">Learning</div><div class="d">A note-taker reads the chat 10 minutes after your last message and writes facts. A new bot learns from its first exchange. At 3 AM a tidy merges and forgets within one scope. Pinned facts are never touched.</div></div>
+    <div class="layer hi"><div class="t">Using</div><div class="d">A new session gets pinned facts, then lasting preferences, then recent facts, up to 20k tokens. Each request also pulls up to five matching facts. Older facts are found with <code>recall</code>.</div></div>
+  </div>
+  <div class="cap">What you say replaces a guess. A later correction replaces an older fact. Codes, passwords and card numbers are refused.</div>
+</div>
+
+<ul>
+  <li><b>Each bot keeps its job and current choices across sessions.</b> A resumed bot is told when you edit its job.</li>
+  <li><b>Short follow-ups work.</b> "What about the second option?" gets the bot's own earlier options in order, not random facts that contain the word "option".</li>
+  <li><b>No leaks between bots.</b> A travel bot kept an aisle-seat preference across a restart, replaced it when told window, and a second bot never saw it.</li>
+</ul>
+
+<h2 id="changes"><span class="n">08</span>What the revamp changed</h2>
+<p class="sub">84 commits, 362 files, about 36,500 lines added. Grouped by what it does for you.</p>
+
+<div class="chg">
+  <div class="a">Browser</div>
+  <div><ul>
+    <li>Look, act, check loop with frames and four statuses</li>
+    <li>Grouped form edits, find, waitFor, tables kept intact</li>
+    <li>First edit lands; spinners are not answers</li>
+    <li>Uploads bound to the exact file field</li>
+  </ul></div>
+  <div class="a">Mac apps</div>
+  <div><ul>
+    <li><code>mac_app</code> picks a control by index and verifies the click</li>
+    <li>Desktop jobs routed to a worker that has Mac controls</li>
+    <li>One permission prompt per app, per turn</li>
+  </ul></div>
+  <div class="a">Asking you</div>
+  <div><ul>
+    <li>Approvals bound to tab, document, control and values</li>
+    <li>Seven new card types</li>
+    <li>Private sign-in with "Not now" and a login chooser</li>
+    <li>Give back with an outcome, kept through a restart</li>
+  </ul></div>
+  <div class="a">How bots talk</div>
+  <div><ul>
+    <li>Only the last text of a turn is the message</li>
+    <li>Short instructions and six rewritten skills: messages, cards, workers, memory, calls, phone</li>
+    <li>Follow-ups grounded in the exchange they point to</li>
+  </ul></div>
+  <div class="a">Memory</div>
+  <div><ul>
+    <li>Job and choices kept per bot; learning starts at the first chat</li>
+    <li>Your words replace a guess; settings read memory through the same safe filter as prompts</li>
+  </ul></div>
+  <div class="a">Subscriptions</div>
+  <div><ul>
+    <li>Backup Claude profile when sign-in or quota fails before work</li>
+    <li>Uncertain turns are not replayed; reset times kept across restarts</li>
+  </ul></div>
+  <div class="a">Voice and Android</div>
+  <div><ul>
+    <li>Calls survive backgrounding; answers matched to the spoken request</li>
+    <li>Voice and persona settings, call history</li>
+    <li>Avatars with a face for what the bot is doing</li>
+  </ul></div>
+  <div class="a">Setup screens</div>
+  <div><ul>
+    <li>Profile-first bot creation and settings, with screen access</li>
+    <li>Accounts moved to Composio Connect</li>
+  </ul></div>
+</div>
+
+<h2 id="open"><span class="n">09</span>Not done</h2>
+<div class="note"><b>Nothing is pushed or shipped.</b> The work sits on <code>t3/revamp-agent-architecture</code> on the laptop and the Mac mini checkout. Your live bots still run the previous release.</div>
+<ul>
+  <li><b>The last-text rule has no live run.</b> Both subscriptions were at their limit when I tried. If a bot writes its answer, calls a tool, then writes a short closing line, the answer lands in the step list.</li>
+  <li><b>Astra is offline.</b> Codex reports a usage limit until Dec 26, 5:38 PM. Today's later live results are Opus only.</li>
+  <li><b>Assistant audio with the phone locked</b> is unchecked. It needs a physical phone.</li>
+  <li><b>11 tests fail on Windows only.</b> Ten need the Mac's project service and one is a path separator check. All pass on the Mac mini.</li>
+  <li><b>The 37 flow models</b> were not rerun after the last-text change.</li>
+</ul>
+
+<footer>Written 2026-12-20 from <code>docs/architecture.html</code>, <code>docs/build-brief.md</code> and the branch history. The full guide with every flow and a "where to change X" map is <code>docs/architecture.html</code>.</footer>
+</div>
+<script>
+  if (!getComputedStyle(document.documentElement).getPropertyValue("--foreground").trim())
+    document.documentElement.classList.add("standalone");
+</script>
+</body>
+</html>

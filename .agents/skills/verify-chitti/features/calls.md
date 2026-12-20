@@ -10,6 +10,17 @@
 
 To check repeated assignments, use a disposable bot folder. Ask for a count of files directly in the bot folder, end the call, add one harmless file and ask again. Confirm one answer per call without a routing acknowledgement. Check that the spoken result reflects the changed count.
 
+## Voice and call history
+
+- Bot details → Voice (web and Android): How <bot> sounds, Automatic or one of nine voices (Cove, Juniper, Maple, Spruce, Ember, Vale, Breeze, Arbor, Sol), and Persona up to 800 characters. Save voice and Cancel show only after an edit. Saving shows "Saved. The next call and assistant session use it." and writes `bot.voiceSettings`. Other bots keep their own settings.
+- Bot details → Calls and assistant lists calls and phone assistant sessions with their transcript and Done on this call. Call back shows only on calls you can return. It reads `GET /api/bots/<id>/calls?createdSeq=<n>[&before=<seq>]`, which answers `no-store`, 404 for a bot deleted and remade with the same id, and 400 for a bad cursor. Show more, then Older calls, pages past what the chat still holds. "Call <bot>" starts a call. While a call with that bot is live, the list starts with Return to call.
+- Call transcripts stay out of automatic shared memory. A restart recovers interrupted calls from the event log.
+- Proof: `bun scripts/e2e/voice-settings.ts [firefox]` (see `SKILL.md`), `bun test packages/core/src/voice.logic.test.ts packages/core/src/call.logic.test.ts apps/server/src/calls/`. Then on Android open a lab bot's details and check Voice, Calls and assistant and Call <bot>, which closes details and opens the chat with the call.
+
+## Phone assistant (opt-in)
+
+Android Settings → Digital assistant ("Swipe from a corner to open the assistant") opens Android's Default apps. Chitti answers the corner swipe only after he picks it as the Digital assistant app. The sheet shares the current screen through Android Assist. "Stop sharing this screen" drops it for that session. "Keep talking in the background" hands the session to the call service, and Hang up ends it. Pick Chitti on the emulator before checking the sheet, and set the default back when done.
+
 ## Android
 
 - Open the assistant after a cold start and immediately after hanging up. Verify that silence only shows Listening after a real mic sample. Delay setup and check Still connecting. Simulate a setup failure, tap Try voice again and confirm only one new session starts.
@@ -26,7 +37,7 @@ To check repeated assignments, use a disposable bot folder. Ask for a count of f
 
 ## How to get to it (user POV)
 
-Open a bot's chat and press the phone button. To be called, tell a bot "call me about …".
+Open a bot's chat and press `Call <bot>` in the header, or Call <bot> in its details. To be called, tell a bot "call me about …". On Android, swipe from a corner for the assistant once Chitti is the Digital assistant app.
 
 ## Driving it
 

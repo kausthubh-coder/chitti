@@ -1,0 +1,94 @@
+.cx .copy-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 9px;
+  padding: 6px 9px;
+  min-height: 32px;
+  color: var(--ink2);
+  font: var(--t-meta);
+  font-size: 12px;
+}
+.cx .copy-text:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.cx .copy-text .i.s {
+  width: 14px;
+  height: 14px;
+}
+.cx .copy-manual {
+  display: grid;
+  gap: 7px;
+  max-width: 100%;
+  font: var(--t-meta);
+  color: var(--ink);
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+.cx .copy-manual textarea {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--field);
+  border-radius: 10px;
+  color: var(--ink);
+  padding: 6px;
+  resize: vertical;
+  font: 14px / 1.4 var(--mono);
+}
+.cx .md .md-block {
+  border-radius: 14px;
+  background: var(--sunken);
+  min-width: 0;
+  max-width: 100%;
+}
+.cx .md .md-codebar {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 6px 4px 13px;
+  color: var(--ink2);
+  border-bottom: 1px solid var(--line);
+}
+.cx .md .md-codebar > span {
+  font: 500 12px / 18px var(--mono);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cx .md .md-block pre {
+  max-width: 100%;
+  margin: 0;
+  user-select: text;
+  padding: 12px 14px;
+}
+.cx .md .md-tabular {
+  min-width: 0;
+  max-width: 100%;
+}
+.cx .md .md-tabular > .copy-text {
+  display: flex;
+  margin: 3px 0 0 auto;
+}
+.cx .md .md-check {
+  list-style: none;
+  position: relative;
+}
+.cx .md .md-check svg {
+  position: absolute;
+  left: -22px;
+  top: 3px;
+  color: var(--ink2);
+}
+.cx .md .md-check.complete {
+  color: var(--ink2);
+}
+@media (pointer: coarse) {
+  .cx .copy-text {
+    min-height: 40px;
+    padding-inline: 11px;
+  }
+}

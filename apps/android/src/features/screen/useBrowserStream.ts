@@ -1,13 +1,17 @@
+import { type BrowserHold, browserViewer } from "@chitti/core/browserViewer.logic";
 import { type BrowserInput, BrowserMessage } from "@chitti/core/protocol";
 import { screenTimings } from "@chitti/core/timings.logic";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { openDeviceSocket } from "../../lib/deviceTransport";
 import { enrollmentServer } from "../../lib/server";
 import { getClient, getServer } from "../../lib/store";
+import { controlLost } from "./screenStore";
 
 export type LiveFrame = {
   src: string;
+  viewId?: string;
+  failed: () => void;
   width: number;
   height: number;
   url: string;
@@ -22,25 +26,24 @@ export function useBrowserStream(
   botId: string,
   width: number,
   enabled: boolean,
-  holdEpoch?: number,
+  hold?: BrowserHold,
   viewer?: { visible?: boolean; onFrame: (jpeg: string) => void },
 ) {
   const active = useRef<WebSocket | null>(null);
   const onFrame = useRef(viewer?.onFrame);
   onFrame.current = viewer?.onFrame;
   const visible = viewer?.visible;
-  const epoch = useRef(holdEpoch);
-  const displayed = useRef<string | null>(null);
-  useEffect(() => {
-    epoch.current = holdEpoch;
-    const ws = active.current;
-    if (holdEpoch && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "hold", epoch: holdEpoch }));
-  }, [holdEpoch]);
-  const timing = useRef<ReturnType<typeof screenTimings> | null>(null);
+  const lease = useRef(hold);
+  const session = useRef<ReturnType<typeof browserViewer> | null>(null);
+  useLayoutEffect(() => {
+    lease.current = hold;
+    session.current?.hold(hold);
+  }, [hold]);
+  const [readyClaim, setReadyClaim] = useState<string>();
   const [frame, setFrame] = useState<LiveFrame | null>(null);
   const [tabs, setTabs] = useState<Tabs>([]);
   const [message, setMessage] = useState("Connecting to the browser…");
-  useEffect(() => {
+  useLayoutEffect(() => {
     let stopped = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
     let connecting: AbortController | null = null;
@@ -48,10 +51,14 @@ export function useBrowserStream(
       if (retry) clearTimeout(retry);
       retry = null;
       connecting?.abort();
+      connecting = null;
       const old = active.current;
       active.current = null;
-      displayed.current = null;
-      timing.current = null;
+      session.current = null;
+      setReadyClaim(undefined);
+      setFrame(null);
+      setTabs([]);
+      setMessage("Connecting to the browser…");
       old?.close();
     };
     const update = async () => {
@@ -77,30 +84,40 @@ export function useBrowserStream(
           }, 2000);
         return;
       } finally {
-        connecting = null;
+        if (connecting === pending) connecting = null;
       }
       if (pending.signal.aborted || stopped) {
         ws.close();
         return;
       }
       active.current = ws;
-      timing.current = measured;
-      const hold = () => {
-        if (active.current === ws && epoch.current) ws.send(JSON.stringify({ type: "hold", epoch: epoch.current }));
-      };
-      if (ws.readyState === WebSocket.OPEN) hold();
-      else ws.onopen = hold;
+      const stream = browserViewer(
+        (message) => {
+          if (active.current === ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
+        },
+        measured,
+        setReadyClaim,
+      );
+      session.current = stream;
+      if (ws.readyState === WebSocket.OPEN) stream.hold(lease.current);
+      else ws.onopen = () => stream.hold(lease.current);
       ws.onmessage = (event) => {
         const result = BrowserMessage.safeParse(JSON.parse(String(event.data)));
         if (active.current !== ws || !result.success) return;
         const data = result.data;
+        if (data.type === "control.lost") {
+          controlLost(data.claimId);
+          return;
+        }
         if (data.type === "frame") {
-          if (data.acknowledge && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "frame.received" }));
+          const drawn = stream.frame(data, true);
           onFrame.current?.(data.data);
-          const number = measured.frameReceived();
+
           setMessage("");
           setFrame({
             src: `data:image/jpeg;base64,${data.data}`,
+            viewId: data.viewId,
+            failed: () => ws.close(),
             width: data.width,
             height: data.height,
             url: data.url,
@@ -108,8 +125,7 @@ export function useBrowserStream(
             targetId: data.targetId,
             drawn: () => {
               if (active.current === ws && AppState.currentState === "active") {
-                displayed.current = data.targetId;
-                measured.frameDrawn(number);
+                drawn();
               }
             },
           });
@@ -117,21 +133,18 @@ export function useBrowserStream(
         else if (data.type === "input.applied") measured.inputApplied(data.timingId);
         else {
           setMessage(data.message);
-          displayed.current = null;
+          stream.reset();
           setFrame(null);
         }
       };
       ws.onclose = () => {
         if (active.current !== ws) return;
-        active.current = null;
-        timing.current = null;
-        displayed.current = null;
-        setFrame(null);
+        disconnect();
         setMessage("Reconnecting to the browser…");
         retry = setTimeout(() => {
           retry = null;
           void update();
-        }, 2000);
+        }, 500);
       };
     };
     void update();
@@ -143,17 +156,7 @@ export function useBrowserStream(
     };
   }, [botId, width, enabled, visible]);
   const input = useCallback((event: BrowserInput) => {
-    const ws = active.current;
-    if (!epoch.current || ws?.readyState !== WebSocket.OPEN) return;
-    if (event.type !== "tab" && !displayed.current) return;
-    const targetId = event.type === "tab" ? event.targetId : displayed.current;
-    ws.send(
-      JSON.stringify({
-        ...event,
-        targetId,
-        timingId: event.type === "hover" ? undefined : timing.current?.inputSent(),
-      }),
-    );
+    if (lease.current) session.current?.input(event);
   }, []);
-  return { frame, tabs, message, input };
+  return { frame, tabs, message, input, ready: !!hold && hold.claimId === readyClaim };
 }

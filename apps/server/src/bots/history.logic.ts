@@ -10,7 +10,7 @@ const TEXT_MAX = 600;
 
 export type HistoryEntry = { item: ChatItem; answer: CardAnswer | null };
 
-export type HistoryQuery = { query?: string; before?: string; limit?: number };
+export type HistoryQuery = { item_id?: string; query?: string; before?: string; limit?: number };
 
 const clip = (text: string, words: string[] = []) => {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -58,6 +58,16 @@ function searchable({ item, answer }: HistoryEntry): string {
 }
 
 export function historyPage(entries: readonly HistoryEntry[], q: HistoryQuery): string {
+  if (q.item_id) {
+    const row = entries.find((e) => e.item.id === q.item_id);
+    if (!row || row.item.kind === "steps") return "No such message in this chat.";
+    if (row.item.kind === "bot" || row.item.kind === "user") {
+      const item = row.item;
+      const text = item.text.replace(/\s+/g, " ").trim();
+      return `[${item.id}] ${stamp(item.at)} ${item.kind === "bot" ? "You" : "Kausthubh"}: ${text.length > 1800 ? `${text.slice(0, 1799)}…` : text}`;
+    }
+    return line(row, []) ?? "No such message in this chat.";
+  }
   const limit = Math.min(Math.max(q.limit ?? HISTORY_PAGE, 1), 50);
   let pool = entries.filter((e) => e.item.kind !== "steps");
   if (q.before) {

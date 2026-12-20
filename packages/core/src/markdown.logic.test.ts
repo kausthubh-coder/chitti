@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { blocks, columnWidths, inline, pageOf, plainLine } from "./markdown.logic.ts";
+import { blocks, columnWidths, inline, pageOf, plainLine, plainMarkdown, tableText } from "./markdown.logic.ts";
 
 test("bot replies keep paragraphs, line breaks, lists and links", () => {
   expect(blocks("Dear Professor Lee, thanks.\n\nBest,\nKausthubh")).toEqual([
@@ -107,4 +107,48 @@ test("every row of a table gets the same column widths, sized by the longest cel
   const [short] = blocks("| A | Price |\n|---|---|\n| x | $12345678 |");
   if (short?.t !== "table") throw new Error("expected a table");
   expect(columnWidths(short, { perChar: 8, padding: 12, min: 72, max: 220 })).toEqual([72, 84]);
+});
+
+test("a partial long fence keeps a shorter fence and a language hint", () => {
+  expect(blocks("  ````ts title=sample\nlet port=1;\n```\n\nend")).toEqual([
+    { t: "pre", language: "ts", v: "let port=1;\n```\n\nend" },
+  ]);
+  expect(blocks("~~~c++\na < b\n~~~\nDone")).toEqual([
+    { t: "pre", language: "c++", v: "a < b" },
+    { t: "p", lines: [[{ t: "text", v: "Done" }]] },
+  ]);
+  expect(blocks("```\n# not a heading\n```")).toEqual([{ t: "pre", v: "# not a heading" }]);
+});
+
+test("task marks survive copying and mixed lists keep their original bullets", () => {
+  const md = "- [x] **Done**\n- [ ] Verify\n- Note\n\n7. Resume\n8. Finish";
+  expect(blocks(md)).toMatchObject([
+    { t: "ul", checks: [true, false, null] },
+    { t: "ol", start: 7 },
+  ]);
+  expect(plainMarkdown(md)).toBe("[x] Done\n[ ] Verify\nNote\nResume\nFinish");
+});
+
+test("unframed tables preserve escaped pipes and copy visual columns as TSV", () => {
+  const [first, next] = blocks("Event | Value\n --- | ---: \n**Train** | `x|y`\nA\\|B | 7\nOther | detail | more");
+  expect(first?.t).toBe("table");
+  if (first?.t !== "table") throw Error("Expected a table");
+  expect(first.align).toEqual([null, "right"]);
+  expect(tableText(first)).toBe("Event\tValue\nTrain\tx|y\nA|B\t7");
+  expect(next).toEqual({ t: "p", lines: [[{ t: "text", v: "Other | detail | more" }]] });
+  expect(blocks("One or | another\n---").map((b) => b.t)).toEqual(["p", "hr"]);
+});
+test("balanced link targets keep parentheses and leave trailing punctuation outside", () => {
+  expect(inline("(https://example.com/test_(doc)).")).toEqual([
+    { t: "text", v: "(" },
+    { t: "link", v: "example.com/test_(doc)", href: "https://example.com/test_(doc)" },
+    { t: "text", v: ")." },
+  ]);
+  expect(inline("[Docs](https://example.com/test_(v2))")).toEqual([
+    { t: "link", v: "Docs", href: "https://example.com/test_(v2)" },
+  ]);
+  expect(inline("https://example.org/hi, ok")).toEqual([
+    { t: "link", v: "example.org/hi", href: "https://example.org/hi" },
+    { t: "text", v: ", ok" },
+  ]);
 });

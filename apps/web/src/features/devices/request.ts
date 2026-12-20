@@ -7,9 +7,15 @@ export class DeviceRequestError extends Error {
   }
 }
 
-export async function deviceRequest(path: string, method: "POST" | "DELETE", body?: unknown): Promise<unknown> {
+export async function deviceRequest(
+  path: string,
+  method: "POST" | "DELETE",
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<unknown> {
   const response = await fetch(path, {
     method,
+    signal,
     cache: "no-store",
     headers: { "content-type": "application/json", "x-chitti": "1" },
     body: JSON.stringify(body ?? {}),

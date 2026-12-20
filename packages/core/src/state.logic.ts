@@ -2,6 +2,7 @@ import { type BotStatus, botName, nameOf } from "./bots.logic.ts";
 import { spokenItem } from "./call.logic.ts";
 import { displayedAnswer, toolFor } from "./cards.logic.ts";
 import { andList, handoffOpen, isTalk, needsHim, openHandoffs, talkText } from "./chat.logic.ts";
+import { pendingHandoff } from "./handoffs.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { currentMemoryImports } from "./memory.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
@@ -17,11 +18,12 @@ import type {
   ChatItemOf,
   ChittiEvent,
   EventBody,
+  Fact,
   FailedRun,
   Handoff,
   NoteHandoff,
 } from "./protocol.ts";
-import { CHAT_ORIGIN } from "./protocol.ts";
+import { browserResource, CHAT_ORIGIN, TEAM } from "./protocol.ts";
 import {
   alreadySeen,
   keepRoutines,
@@ -59,6 +61,31 @@ export const emptyState = (): AppState => ({
 export const ACTIVITY_KEPT = 500;
 
 export const ITEMS_KEPT = 300;
+const RECENT_CALLS = 12;
+
+function keepItems(items: ChatItem[]) {
+  let excess = items.length - ITEMS_KEPT;
+  if (excess <= 0) return items;
+  const calls = new Set(
+    items
+      .filter((i) => i.kind === "call" && (i.status === "ringing" || i.lines.length || i.done.length))
+      .slice(-RECENT_CALLS),
+  );
+  return items.filter((item) => {
+    if (!excess || calls.has(item)) return true;
+    excess--;
+    return false;
+  });
+}
+
+function appendChatItem(s: BotState, item: ChatItem): BotState {
+  const items = keepItems([...s.items.filter((i) => i.id !== item.id), item]);
+  if (s.call?.status === "live" && !s.call.opening && !items.some((i) => i.id === s.call!.id)) {
+    const opening = s.items.find((i) => i.kind === "call" && i.id === s.call!.id);
+    if (opening?.kind === "call") return { ...s, items, call: { ...s.call, opening } };
+  }
+  return { ...s, items };
+}
 
 export function applyEvent(state: AppState, event: ChittiEvent): AppState {
   if (event.seq <= state.seq) return state;
@@ -70,23 +97,25 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return {
         ...next,
         facts: { ...state.facts, [event.fact.id]: event.fact },
-        memoryChanges: memoryChanged(state.memoryChanges, event.seq, event.fact.id, event.fact.scope),
+        memoryChanges: memoryChanged(state.memoryChanges, event.seq, event.fact.id, memoryAudience(event.fact)),
       };
     case "fact.updated": {
       const fact = state.facts[event.factId];
-      return fact
-        ? {
-            ...next,
-            facts: { ...state.facts, [fact.id]: { ...fact, ...event.patch } },
-            memoryChanges: memoryChanged(
-              state.memoryChanges,
-              event.seq,
-              fact.id,
-              fact.scope,
-              event.patch.scope ?? fact.scope,
-            ),
-          }
-        : next;
+      if (!fact) return next;
+      const updated = { ...fact, ...event.patch };
+      if (fact.workLog && (updated.text !== fact.text || updated.scope !== fact.scope))
+        updated.workLog = { at: fact.workLog.at };
+      return {
+        ...next,
+        facts: { ...state.facts, [fact.id]: updated },
+        memoryChanges: memoryChanged(
+          state.memoryChanges,
+          event.seq,
+          fact.id,
+          memoryAudience(fact),
+          memoryAudience(updated),
+        ),
+      };
     }
     case "fact.removed": {
       const fact = state.facts[event.factId];
@@ -94,7 +123,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         ? {
             ...next,
             facts: without(state.facts, fact.id),
-            memoryChanges: memoryChanged(state.memoryChanges, event.seq, fact.id, fact.scope),
+            memoryChanges: memoryChanged(state.memoryChanges, event.seq, fact.id, memoryAudience(fact)),
           }
         : next;
     }
@@ -249,8 +278,12 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     case "plugin.set":
       return { ...next, plugins: { ...state.plugins, [event.plugin]: event.on } };
     case "handoff.asked": {
+      if (Object.hasOwn(state.handoffs, event.handoff.id)) return next;
       const h = {
         ...event.handoff,
+        ...(!event.handoff.thread
+          ? { fromSeq: state.bots[event.handoff.from]?.createdSeq, toSeq: state.bots[event.handoff.to]?.createdSeq }
+          : {}),
         askedAt: event.at,
         answer: null,
         answeredAt: null,
@@ -261,6 +294,21 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       const asked = { ...next, handoffs: { ...state.handoffs, [h.id]: h } };
       const from = askerName(state, h);
       const to = nameOf(state, h.to);
+      if (h.messageOnly)
+        return withNote(
+          withNote(asked, event, h.from, `Note to ${to}: ${gist(h.task)}`, {
+            id: h.id,
+            with: h.to,
+            name: to,
+            role: "asked",
+            answered: false,
+            messageOnly: true,
+          }),
+          event,
+          h.to,
+          `Note from ${from}: ${gist(h.task)}`,
+          { id: h.id, with: h.from, name: from, role: "helped", answered: false, messageOnly: true },
+        );
       return withNote(
         withNote(asked, event, h.from, `Asked ${to}: ${gist(h.task)}`, {
           id: h.id,
@@ -277,7 +325,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     }
     case "handoff.answered": {
       const h = state.handoffs[event.handoffId];
-      if (!h) return next;
+      if (!h || !pendingHandoff(h)) return next;
       const answered = {
         ...next,
         handoffs: { ...state.handoffs, [h.id]: { ...h, answer: event.text, answeredAt: event.at } },
@@ -294,12 +342,12 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     }
     case "handoff.nudged": {
       const h = state.handoffs[event.handoffId];
-      if (!h) return next;
+      if (!h || !pendingHandoff(h)) return next;
       return { ...next, handoffs: { ...state.handoffs, [h.id]: { ...h, nudgedAt: event.at } } };
     }
     case "handoff.closed": {
       const h = state.handoffs[event.handoffId];
-      if (!h || h.answer || h.closed) return next;
+      if (!h || !pendingHandoff(h)) return next;
       const closed = {
         ...next,
         handoffs: { ...state.handoffs, [h.id]: { ...h, closed: event.reason, closedAt: event.at } },
@@ -384,6 +432,8 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       }
       return posted;
     }
+    case "screen.reviewEnded":
+      return endReviews(next, event, event.itemIds);
     case "card.answered":
     case "card.closed": {
       const card = state.cards?.[event.itemId];
@@ -413,6 +463,8 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
             since: event.at,
             botIds: event.botIds,
             cards: event.cards,
+            ...(event.focusCardId !== undefined ? { focusCardId: event.focusCardId } : {}),
+            ...(event.origin ? { origin: event.origin } : {}),
           },
         },
       };
@@ -451,17 +503,28 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       };
     case "bot.deleted": {
       const bots = without(state.bots, event.botId);
+      const resource = browserResource(event.botId);
       const formerReaders: string[] = [];
       for (const [id, reader] of Object.entries(bots)) {
+        const queue = reader.queue?.filter((m) => m.origin?.type !== "handoff" || m.origin.fromBotId !== event.botId);
+        if (queue && queue.length !== reader.queue?.length) bots[id] = { ...reader, queue };
+        if (reader.bot.handoffFrom?.includes(event.botId)) {
+          bots[id] = {
+            ...bots[id]!,
+            bot: { ...reader.bot, handoffFrom: reader.bot.handoffFrom.filter((source) => source !== event.botId) },
+          };
+        }
         if (!reader.bot.memoryFrom?.includes(event.botId)) continue;
         const memoryFrom = reader.bot.memoryFrom.filter((source) => source !== event.botId);
-        bots[id] = { ...reader, bot: { ...reader.bot, memoryFrom } };
+        bots[id] = { ...bots[id]!, bot: { ...bots[id]!.bot, memoryFrom } };
         formerReaders.push(`reader:${id}`);
       }
       return clearFailedRuns(
         {
           ...next,
           bots,
+          leases: without(state.leases, resource),
+          takeOvers: without(state.takeOvers, resource),
           rules: Object.fromEntries(
             Object.entries(state.rules).filter(([key]) => !key.startsWith(`${event.botId}:login:`)),
           ),
@@ -507,11 +570,30 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         reason: run.reason,
       });
     }
+    case "work.updated":
+    case "work.stopping":
     case "work.ended": {
       const bot = state.bots[event.botId];
       const work = bot?.works?.find((work) => work.id === event.workId);
       if (!work || !bot) return next;
-      const ended = { ...next, bots: { ...state.bots, [event.botId]: reduceBot(bot, event) } };
+      if (event.type === "work.stopping" && (work.revision ?? 0) !== event.revision) return next;
+      let ended = { ...next, bots: { ...state.bots, [event.botId]: reduceBot(bot, event) } };
+      if (event.type !== "work.ended" || event.status !== "completed") {
+        const ids = Object.values(state.cards)
+          .filter(
+            ({ waiter, botId, card, reviewEnded }) =>
+              botId === event.botId &&
+              !reviewEnded &&
+              card.type === "approval" &&
+              card.screenAction &&
+              waiter.kind === "message" &&
+              waiter.workId === work.id &&
+              (waiter.revision ?? 0) === (work.revision ?? 0),
+          )
+          .map((item) => item.id);
+        if (ids.length) ended = endReviews(ended, event, ids);
+      }
+      if (event.type !== "work.ended") return ended;
       if (event.status === "completed")
         return clearFailedRuns(
           ended,
@@ -598,7 +680,7 @@ function withNote(state: AppState, event: ChittiEvent, botId: string, text: stri
     text,
     ...(handoff ? { handoff } : {}),
   };
-  return { ...state, bots: { ...state.bots, [botId]: { ...s, items: [...s.items, note].slice(-ITEMS_KEPT) } } };
+  return { ...state, bots: { ...state.bots, [botId]: appendChatItem(s, note) } };
 }
 
 function finishHandoffNote(
@@ -638,6 +720,10 @@ function isRetired(item: ChatItem) {
       item.steps.every((step) => step.kind === "you" && RETIRED_STEPS.some((start) => step.title.startsWith(start)))
     );
   return false;
+}
+
+function memoryAudience(fact: Fact) {
+  return fact.workLog && fact.scope !== TEAM ? `reader:${fact.scope}` : fact.scope;
 }
 
 function memoryChanged(changes: AppState["memoryChanges"], seq: number, factId: string, ...scopes: string[]) {
@@ -689,6 +775,37 @@ function withCardDisplay(state: AppState, card: CardState, close: CardClose): Ap
   };
 }
 
+function endReviews(
+  state: AppState,
+  event: Extract<ChittiEvent, { type: "screen.reviewEnded" | "work.stopping" | "work.updated" | "work.ended" }>,
+  ids: string[],
+) {
+  const bot = state.bots[event.botId];
+  if (!bot) return state;
+  const cards = { ...state.cards };
+  const withdrawn = new Set<string>();
+  const pending: CardState[] = [];
+  for (const id of ids) {
+    const card = cards[id];
+    if (card?.botId !== event.botId || card.card.type !== "approval" || !card.card.screenAction) continue;
+    cards[id] = { ...card, reviewEnded: true };
+    withdrawn.add(`card:${id}`);
+    if (card.status === "open") pending.push(cards[id]);
+  }
+  const queue = bot.queue?.filter((message) => !message.answerId || !withdrawn.has(message.answerId));
+  let next = { ...state, cards, bots: { ...state.bots, [event.botId]: { ...bot, queue } } };
+  for (const card of pending) {
+    next = withCardClose(next, card, event, {
+      status: "withdrawn",
+      why: event.type === "work.updated" ? "cut-off" : "stopped",
+      by: "chitti",
+      via: "chitti",
+      commandId: null,
+    });
+  }
+  return next;
+}
+
 function withCardClose(state: AppState, card: CardState, event: ChittiEvent, close: CardClose): AppState {
   if (card.status !== "open") return state;
   const cards = {
@@ -719,6 +836,8 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
   switch (event.type) {
     case "bot.updated": {
       const { name, ...bot } = { ...s.bot, ...event.patch };
+      if (event.patch.skills && bot.skillTitles)
+        bot.skillTitles = bot.skillTitles.filter((v) => bot.skills.includes(v.name));
       return { ...s, bot: name ? { ...bot, name } : bot };
     }
     case "item.added": {
@@ -733,10 +852,9 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         };
       }
       if (routine && item.kind === "bot") item = { ...item, routine: routine.title };
-      const items = [...s.items.filter((i) => i.id !== item.id), item].slice(-ITEMS_KEPT);
-      if (!routine) return { ...s, items };
+      if (!routine) return appendChatItem(s, item);
       const { routineRan: _ran, ...rest } = s;
-      return { ...rest, items };
+      return appendChatItem(rest, item);
     }
     case "bot.paused":
       return { ...s, paused: event.reason };
@@ -857,7 +975,7 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       };
       return {
         ...s,
-        items: [...s.items, item].slice(-ITEMS_KEPT),
+        items: keepItems([...s.items, item]),
         call: { id: event.callId, status: "ringing", at: event.at },
       };
     }
@@ -874,12 +992,9 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         ...(event.typed ? { typed: true as const } : {}),
       };
       const said = mapCall(s, event.callId, (c) => ({ ...c, lines: [...c.lines, line] }));
-      const call = s.items.find((i) => i.id === event.callId);
+      const call = said.items.find((i) => i.id === event.callId);
       if (call?.kind !== "call" || !call.assistant || event.typed) return said;
-      const items = [...said.items, spokenItem(call, call.lines.length, line)];
-      const kept = items.slice(-ITEMS_KEPT);
-      const record = said.items.find((i) => i.id === call.id);
-      return { ...said, items: record && !kept.includes(record) ? [record, ...kept.slice(1)] : kept };
+      return { ...said, items: keepItems([...said.items, spokenItem(call, call.lines.length - 1, line)]) };
     }
     case "call.did":
       return mapCall(s, event.callId, (c) => ({ ...c, done: [...c.done, event.text] }));
@@ -890,13 +1005,12 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         endedAt: event.at,
         endedSeq: event.seq,
       }));
-      return {
-        ...ended,
-        items: ended.items.filter(
-          (i) => i.id !== event.callId || i.kind !== "call" || !i.assistant || i.lines.length > 0 || i.done.length > 0,
-        ),
-        call: s.call?.id === event.callId ? null : s.call,
-      };
+      const record = ended.items.find((i) => i.id === event.callId);
+      if (record?.kind === "call" && record.assistant && !record.lines.some((l) => !l.typed && l.role === "you")) {
+        const ids = new Set(record.lines.map((line, index) => spokenItem(record, index, line).id));
+        ended.items = ended.items.filter((i) => i !== record && !ids.has(i.id));
+      }
+      return { ...ended, call: s.call?.id === event.callId ? null : s.call };
     }
     case "work.started":
       return {
@@ -916,6 +1030,13 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
             startedAt: event.at,
           },
         ],
+      };
+    case "work.stopping":
+      return {
+        ...s,
+        works: s.works?.map((w) =>
+          w.id === event.workId && (w.revision ?? 0) === event.revision ? { ...w, stopping: true } : w,
+        ),
       };
     case "work.updated":
       return {
@@ -946,7 +1067,15 @@ function mapItem(s: BotState, id: string, f: (i: ChatItem) => ChatItem): BotStat
   return { ...s, items: s.items.map((i) => (i.id === id ? f(i) : i)) };
 }
 
+export function replayCall(bot: BotState, events: ChittiEvent[]) {
+  const state = events.reduce<BotState>(reduceBot, { ...bot, items: [], call: null });
+  return state.items.find((item): item is ChatItemOf<"call"> => item.kind === "call" && item.endedSeq !== null);
+}
+
 function mapCall(s: BotState, id: string, f: (c: ChatItemOf<"call">) => ChatItemOf<"call">): BotState {
+  const opening = s.call?.opening;
+  if (opening?.id === id && !s.items.some((i) => i.id === id))
+    return { ...s, items: keepItems([...s.items, f(opening)]) };
   return mapItem(s, id, (i) => (i.kind === "call" ? f(i) : i));
 }
 
@@ -1000,6 +1129,21 @@ export function summarize(s: BotState, card = openCard(s)): BotSummary {
               : "Working…";
     return { id: s.bot.id, name: botName(s.bot), status: "work", line: firstLine(line), statusAt: s.turn.startedAt };
   }
+  if (s.works?.length) {
+    const [work] = s.works;
+    return {
+      id: s.bot.id,
+      name: botName(s.bot),
+      status: "work",
+      line:
+        s.works.length === 1
+          ? work!.stopping
+            ? "Stopping helper…"
+            : (work!.label ?? "Working…")
+          : `${s.works.length} helpers working…`,
+      statusAt: work!.startedAt,
+    };
+  }
   const asking = openHandoffs(s, "asked");
   if (asking.length) {
     const asked = s.items.findLast((i) => i.kind === "note" && i.handoff?.role === "asked" && handoffOpen(i.handoff));
@@ -1030,7 +1174,8 @@ function cardLine(card: Card): string {
   if (card.type === "login") return `Sign in to ${card.site}`;
   if (card.type === "login-code") return `Enter the code for ${card.site}`;
   if (card.type === "login-phone") return `Approve the sign-in for ${card.site} on your phone`;
-  if (card.type === "login-permission") return `Allow your ${card.site} login?`;
+  if (card.type === "login-permission")
+    return card.choices ? `Choose a login for ${card.site}` : `Allow your ${card.site} login?`;
   if (card.type === "phone-access") return `Allow ${phonePlugin(card.plugin)?.name ?? card.plugin} on your phone?`;
   if (card.type === "webhook-secret") return "Webhook setup";
   return card.note;

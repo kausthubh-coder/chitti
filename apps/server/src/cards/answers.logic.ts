@@ -18,6 +18,8 @@ export function answerForModel(
   }
   if (card.type === "dynamic" && answer.type === "dismissed")
     return `Kausthubh closed your card "${card.title}" without answering. Don't ask again unless he brings it up.`;
+  if (card.type === "question" && answer.type === "dismissed")
+    return `Kausthubh closed your question "${card.prompt}" without picking. Don't ask again unless he brings it up.`;
   if (answer.type === "secret")
     return answer.result === "saved"
       ? "Kausthubh entered the login privately; Chitti typed it and saved it to 1Password. Look at the page."

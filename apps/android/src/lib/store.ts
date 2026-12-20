@@ -401,7 +401,7 @@ export function useApiResult<T>(
         });
     };
     void refresh();
-    const timer = view ? undefined : setInterval(refresh, everyMs);
+    const timer = view || everyMs === 0 ? undefined : setInterval(refresh, everyMs);
     return () => {
       request.abort();
       clearInterval(timer);

@@ -1,3 +1,5 @@
+import type { BrowserHold, BrowserOutcome } from "@chitti/core/browserViewer.logic";
+import { randomId } from "@chitti/core/client";
 import { browserResource, DESKTOP, HUMAN } from "@chitti/core/protocol";
 import { useSyncExternalStore } from "react";
 import { client } from "../../lib/store";
@@ -8,6 +10,7 @@ export type ScreenView = {
   screen: "tab" | "desktop";
   full: boolean;
   openedAt: number;
+  control?: BrowserHold;
   error: string | null;
 } | null;
 
@@ -17,6 +20,10 @@ const set = (next: ScreenView) => {
   view = next;
   for (const l of listeners) l();
 };
+
+export function controlLost(claimId: string) {
+  if (view?.control?.claimId === claimId) set({ ...view, control: undefined });
+}
 
 export function useScreenView() {
   return useSyncExternalStore(
@@ -49,20 +56,40 @@ export async function takeOver(
   openedAt = performance.now(),
 ) {
   watch(botId, screen, itemId, openedAt);
-  const held = client.getSnapshot().state.leases[screenResource(botId, screen)];
-  if (held?.holder === HUMAN) return;
-  const receipt = await client.send({ type: "screen.take", botId, itemId, screen });
-  if (!receipt.ok && view) set({ ...view, error: receipt.error });
+  const resource = screenResource(botId, screen);
+  if (client.getSnapshot().state.leases[resource]?.holder !== HUMAN) {
+    const receipt = await client.send({ type: "screen.take", botId, itemId, screen });
+    if (!receipt.ok) {
+      if (view?.botId === botId && view.screen === screen) set({ ...view, error: receipt.error });
+      return;
+    }
+  }
+  const takeover = client.getSnapshot().state.takeOvers[resource];
+  if (view?.botId === botId && view.screen === screen && screen === "tab" && takeover)
+    set({ ...view, control: { takeoverSeq: takeover.seq, epoch: takeover.epoch, claimId: randomId() } });
 }
 
-export async function giveBack(cancel = false, current: { botId: string; screen: "tab" | "desktop" } | null = view) {
+export async function giveBack(
+  cancel = false,
+  current: { botId: string; screen: "tab" | "desktop"; control?: BrowserHold } | null = view,
+  outcome?: BrowserOutcome,
+) {
   if (!current) return;
   const state = client.getSnapshot().state;
   const resource = screenResource(current.botId, current.screen);
-  if (state.leases[resource]?.holder !== HUMAN) return;
+  const lease = state.leases[resource];
+  if (lease?.holder !== HUMAN) return;
+  if (
+    current.screen === "tab" &&
+    (current === view || current.control) &&
+    (current.control !== view?.control || current.control?.takeoverSeq !== state.takeOvers[resource]?.seq)
+  )
+    return;
   const since = state.takeOvers[resource]?.since ?? Date.now();
   const receipt = await client.send({
     type: "screen.give",
+    epoch: lease.epoch,
+    outcome,
     takeoverSeq: state.takeOvers[resource]?.seq,
     botId: current.screen === "tab" ? current.botId : null,
     heldMs: Math.max(0, Date.now() - since),

@@ -10,11 +10,14 @@ import {
   hasFields,
   monthGrid,
   numericColumns,
+  promptStep,
+  stepProblem,
   typedAnswers,
   valuesFromDraft,
 } from "./dynamicCard.logic.ts";
 import { alertFor } from "./notify.logic.ts";
-import { type AppState, type BotState, type ChatItem, DynamicCard } from "./protocol.ts";
+import { createPromptDrafts } from "./promptDrafts.ts";
+import { type AppState, type BotState, type CardState, type ChatItem, DynamicCard } from "./protocol.ts";
 import { openCard, summarize } from "./state.logic.ts";
 
 const form = DynamicCard.parse({
@@ -249,4 +252,73 @@ test("history lines carry his answers", () => {
   expect(cardOutcome(showOnly, null)).toBe("shown");
   expect(cardOutcome(form, { type: "dismissed" })).toBe("answered: dismissed");
   expect(cardOutcome(form, { type: "values", values: good })).toContain("Pick one: Nulaxy C1; Extras: (left blank)");
+});
+
+test("a guided card shows one question at a time and ends on review before final validation", () => {
+  const guided = DynamicCard.parse({ ...form, presentation: "steps" });
+  expect(cardProblem(guided)).toBeNull();
+  expect(promptStep(form, 0)).toBeNull();
+  const first = promptStep(guided, 0)!;
+  expect(first).toMatchObject({ index: 0, total: 7, field: { id: "stand" }, review: false });
+  expect(stepProblem(first.field!, {})).toBe('"Pick one" needs an answer.');
+  expect(stepProblem(first.field!, { stand: "Nulaxy C1" })).toBeNull();
+  expect(answerProblem(guided, { stand: "Nulaxy C1" })).toBe('"Budget" needs an answer.');
+  expect(stepProblem(promptStep(guided, 1)!.field!, {})).toBeNull();
+  expect(promptStep(guided, 7)).toEqual({ index: 7, total: 7, field: null, review: true });
+  expect(cardProblem({ ...showOnly, presentation: "steps" })).toBe("Use steps for at least two answer blocks.");
+});
+test("answers follow the visible order and changing a draft never mutates the selected options", () => {
+  const picked = ["Sleeve", "Dock"];
+  expect(valuesFromDraft(form, { extras: picked })).toEqual({ extras: ["Dock", "Sleeve"], gift: false });
+  expect(picked).toEqual(["Sleeve", "Dock"]);
+  expect(valuesFromDraft(form, { extras: [] })).toEqual({ gift: false });
+  expect(answerProblem(form, valuesFromDraft(form, { ...good, extras: ["Unknown"] }))).toBe(
+    '"Extras" needs one of its options.',
+  );
+  const text = DynamicCard.parse({ ...form, blocks: [{ type: "text_input", id: "constructor", label: "Title" }] });
+  expect(valuesFromDraft(text, {})).toEqual({});
+  expect(answerProblem(text, {})).toBe('"Title" needs an answer.');
+  expect(answerProblem(text, { constructor: "   " })).toBe('"Title" needs an answer.');
+});
+test("unsent answers belong to the exact question and are forgotten on close, replacement, deletion or sign-out", () => {
+  const item = { id: "trip", botId: "travel", at: 5 };
+  const active: CardState = {
+    id: item.id,
+    botId: item.botId,
+    postedAt: item.at,
+    postedSeq: 9,
+    type: "dynamic",
+    card: form,
+    status: "open",
+    turnId: null,
+    waiter: { kind: "message" },
+    heldBy: null,
+    close: null,
+    closedAt: null,
+    closedSeq: null,
+  };
+  const cards: Record<string, CardState> = { trip: active };
+  const forms = createPromptDrafts(() => cards);
+  const blank = { draft: {}, step: 0 };
+  const edited = { draft: { stand: "Rain Design" }, step: 3 };
+  forms.save(item, edited);
+  expect(forms.read({ ...item, botId: "school" })).toEqual(blank);
+  expect(forms.read({ ...item, at: 6 })).toEqual(blank);
+  expect(forms.read(item)).toEqual(edited);
+  for (const replacement of [
+    { ...active, postedSeq: 10 },
+    ...(["answered", "expired", "superseded", "withdrawn"] as const).map((status) => ({ ...active, status })),
+    null,
+  ]) {
+    forms.save(item, edited);
+    if (replacement) cards.trip = replacement;
+    else delete cards.trip;
+    forms.reconcile();
+    if (replacement?.status !== "open") forms.save(item, edited);
+    cards.trip = active;
+    expect(forms.read(item)).toEqual(blank);
+  }
+  forms.save(item, edited);
+  forms.clear();
+  expect(forms.read(item)).toEqual(blank);
 });

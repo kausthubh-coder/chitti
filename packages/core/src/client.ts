@@ -1,3 +1,4 @@
+import { createPromptDrafts } from "./promptDrafts.ts";
 import type {
   AppState,
   CallSpeaker,
@@ -56,6 +57,7 @@ export type ClientOptions = {
   openSocket?: (url: string, signal: AbortSignal) => Promise<ClientSocket>;
   newId?: () => string;
   retryMs?: (attempt: number) => number;
+  onSynced?: () => void;
   onSocketClose?: (code: number | undefined) => void;
   onPhone?: () => void;
   onNotify?: (data: Record<string, string>) => void;
@@ -119,6 +121,11 @@ export function createClient(options: ClientOptions) {
   };
   const listeners = new Set<() => void>();
   const pending = new Map<string, { command: Command; resolve: (r: Receipt) => void }>();
+  const chatSends = new Map<string, ReturnType<typeof Promise.withResolvers<Receipt | null>>>();
+  const interruptChats = () => {
+    for (const send of chatSends.values()) send.resolve(null);
+    chatSends.clear();
+  };
   let socket: ClientSocket | null = null;
   let opening: AbortController | null = null;
   let timingReady = false;
@@ -160,8 +167,11 @@ export function createClient(options: ClientOptions) {
   };
   const renewer = setInterval(() => tellChat(true), options.renewMs ?? PRESENCE_RENEW_MS);
 
+  const prompts = createPromptDrafts(() => snapshot.state.cards);
   const set = (next: Partial<ClientSnapshot>) => {
+    const changed = next.state && next.state.cards !== snapshot.state.cards;
     snapshot = { ...snapshot, ...next };
+    if (changed) prompts.reconcile();
     for (const listener of listeners) listener();
   };
 
@@ -213,6 +223,7 @@ export function createClient(options: ClientOptions) {
   }
 
   function attach(ws: ClientSocket) {
+    let synced = false;
     socket = ws;
     ws.onopen = () => {
       attempt = 0;
@@ -241,6 +252,10 @@ export function createClient(options: ClientOptions) {
         sync = null;
         if (wait && timingReady) reportTiming(...syncTimings(wait, received, now()));
         flushTimings();
+        if (!synced) {
+          synced = true;
+          options.onSynced?.();
+        }
       } else if (message.type === "event") set({ ...withEvents(snapshot, [message.event]), via: "live" });
       else if (message.type === "chat") set({ state: withChat(snapshot.state, message.bot), via: "catchup" });
       else if (message.type === "changed") set({ views: bumped(snapshot.views, message.views) });
@@ -262,6 +277,8 @@ export function createClient(options: ClientOptions) {
         options.onNotify?.(message.data);
       } else if (message.type === "receipt") {
         interactions?.receipt(message.receipt, received);
+        chatSends.get(message.receipt.commandId)?.resolve(message.receipt);
+        chatSends.delete(message.receipt.commandId);
         pending.get(message.receipt.commandId)?.resolve(message.receipt);
         pending.delete(message.receipt.commandId);
       }
@@ -271,6 +288,7 @@ export function createClient(options: ClientOptions) {
       socket = null;
       timingReady = false;
       const code = (e as { code?: number } | null)?.code;
+      interruptChats();
       options.onSocketClose?.(code);
       if (code === 1003)
         for (const [commandId, { resolve }] of pending) {
@@ -287,12 +305,36 @@ export function createClient(options: ClientOptions) {
   connect();
 
   return {
+    prompts,
     getSnapshot: () => snapshot,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
       };
+    },
+    forgetChatSend(commandId: string) {
+      chatSends.get(commandId)?.resolve(null);
+      chatSends.delete(commandId);
+    },
+    sendChatOnce(
+      commandId: string,
+      command: Extract<Command, { type: "chat.send" }>,
+      retry = false,
+    ): Promise<Receipt | null> {
+      const active = chatSends.get(commandId);
+      if (active && !retry) return active.promise;
+      if (socket?.readyState !== 1 || stopped) return Promise.resolve(null);
+      const result = active ?? Promise.withResolvers<Receipt | null>();
+      chatSends.set(commandId, result);
+      interactions?.sent(commandId, command, false);
+      try {
+        socket.send(JSON.stringify({ type: "command", commandId, command }));
+      } catch {
+        chatSends.delete(commandId);
+        result.resolve(null);
+      }
+      return result.promise;
     },
     send(command: Command): Promise<Receipt> {
       const commandId = newId();
@@ -338,6 +380,7 @@ export function createClient(options: ClientOptions) {
     },
     changeConnection(next: Pick<ClientOptions, "url" | "openSocket" | "noticeDeviceId">) {
       if (stopped) return;
+      interruptChats();
       connection = next;
       if (timer) clearTimeout(timer);
       opening?.abort();
@@ -355,6 +398,7 @@ export function createClient(options: ClientOptions) {
     },
     close() {
       stopped = true;
+      interruptChats();
       clearInterval(renewer);
       if (timer) clearTimeout(timer);
       opening?.abort();
@@ -362,6 +406,7 @@ export function createClient(options: ClientOptions) {
       for (const [commandId, { resolve }] of pending)
         resolve({ commandId, ok: false, error: "The connection closed." });
       pending.clear();
+      prompts.clear();
     },
   };
 }

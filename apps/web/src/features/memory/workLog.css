@@ -1,0 +1,81 @@
+.cx .memory-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0 12px;
+}
+.cx .memory-filter .in {
+  flex: 1 1 155px;
+  min-width: 0;
+  max-width: 270px;
+  font-size: 14px;
+}
+.cx .memory-kind {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: inline-flex;
+  gap: 4px;
+}
+.cx .memory-kind button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font: var(--t-label);
+  color: var(--ink2);
+  border-radius: 12px;
+  padding: 9px 12px;
+}
+.cx .memory-kind button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--bubble);
+}
+.cx .memory-kind span {
+  font: var(--t-meta);
+  font-variant-numeric: tabular-nums;
+}
+.cx .work-note,
+.cx .work-edit-note {
+  font: var(--t-meta);
+  color: var(--ink2);
+  line-height: 1.55;
+}
+.cx .work-edit-note {
+  flex-basis: 100%;
+}
+.cx .work-source button {
+  margin-top: 5px;
+  font: var(--t-meta);
+  color: var(--ink2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 6px 0;
+}
+.cx .work-source blockquote {
+  margin: 8px 0 4px;
+  border-left: 2px solid var(--line);
+  padding: 2px 12px;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 38vh;
+  overflow: auto;
+}
+.cx .memory-filter input.in::placeholder {
+  color: var(--ink2);
+  opacity: 1;
+}
+.cx.phone .memory-filter .in {
+  max-width: 100%;
+  font-size: 16px;
+}
+.cx.phone .memory-kind button,
+.cx.phone .work-source button {
+  min-height: 44px;
+}

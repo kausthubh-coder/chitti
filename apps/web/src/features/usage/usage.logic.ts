@@ -1,3 +1,4 @@
+import { usageWindowPace } from "@chitti/core/usage.logic";
 export function compactTokens(n: number) {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
   if (n >= 1_000) return `${Math.round(n / 1_000)}K`;
@@ -42,4 +43,27 @@ export function waitSections<Row extends WaitRow>(rows: readonly Row[]) {
       })),
     };
   });
+}
+
+export type PlanWindow = { id: string; label: string; usedPercent: number; resetsAt: number | null };
+
+export function weeklyPace(windows: readonly PlanWindow[], now: number) {
+  let most: { window: PlanWindow; elapsed: number; excess: number } | null = null;
+  for (const window of windows) {
+    const { usedPercent, resetsAt, label } = window;
+    if (
+      !label.startsWith("weekly") ||
+      !resetsAt ||
+      resetsAt <= now ||
+      !Number.isFinite(usedPercent) ||
+      usedPercent <= 0
+    )
+      continue;
+    const progress = usageWindowPace(resetsAt, label, now);
+    if (progress === null) continue;
+    const elapsed = Math.round(progress * 100);
+    const excess = Math.round(usedPercent) - elapsed;
+    if (excess > 0 && (!most || excess > most.excess)) most = { window, elapsed, excess };
+  }
+  return most;
 }

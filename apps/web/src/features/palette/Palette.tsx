@@ -1,3 +1,4 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { openCard } from "@chitti/core/state.logic";
 import { Plus, Search } from "lucide-react";
@@ -40,7 +41,7 @@ export function Palette({ onClose, onNewBot }: { onClose: () => void; onNewBot: 
           meta: botName(b.state.bot),
           haystack: `${b.id} ${botName(b.state.bot)} ${what} ${b.line}`,
           run: go,
-          icon: <Avatar bot={b.state.bot} status={b.status} size={24} dot={false} />,
+          icon: <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={24} dot={false} />,
         });
       }
       list.push({
@@ -49,7 +50,7 @@ export function Palette({ onClose, onNewBot }: { onClose: () => void; onNewBot: 
         meta: b.line,
         haystack: `${b.id} ${botName(b.state.bot)} ${b.state.bot.about} ${b.state.bot.task} ${b.line}`,
         run: go,
-        icon: <Avatar bot={b.state.bot} status={b.status} size={24} dot={false} />,
+        icon: <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={24} dot={false} />,
       });
     }
     list.push({
@@ -87,7 +88,7 @@ export function Palette({ onClose, onNewBot }: { onClose: () => void; onNewBot: 
               client.send({ type: "chat.send", botId: target.id, text: message });
               navigate({ name: "bot", botId: target.id });
             },
-            icon: <Avatar bot={target.state.bot} status={target.status} size={24} dot={false} />,
+            icon: <Avatar bot={target.state.bot} face={avatarFace(target.state, target)} size={24} dot={false} />,
           },
         ]
       : [];

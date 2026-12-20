@@ -221,3 +221,73 @@
 .cx .sksearch input::-webkit-search-cancel-button {
   appearance: none;
 }
+
+.cx .skillset .skcommand {
+  display: block;
+  color: var(--ink2);
+  font: 12px / 18px var(--mono);
+  overflow-wrap: anywhere;
+}
+.cx .skreview {
+  display: grid;
+  gap: 9px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.cx .skreview ul {
+  max-height: 170px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font: 12px / 20px var(--mono);
+  overflow-wrap: anywhere;
+  background: var(--bubble);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+.cx .skreview li:first-child {
+  font-weight: 600;
+}
+.cx .skactions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.cx .skillset .grow > b {
+  flex-wrap: wrap;
+}
+
+.cx .skrename {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+.cx .skrename label {
+  display: grid;
+  gap: 4px;
+  font: var(--t-label);
+}
+.cx .skrename input {
+  min-width: 0;
+  background: var(--bubble);
+  color: var(--ink);
+  border-radius: 11px;
+  padding: 10px 12px;
+  font: var(--t-body);
+}
+.cx .skrename .meta,
+.cx .skrename [role="alert"] {
+  overflow-wrap: anywhere;
+}
+.cx .skrename [role="alert"] {
+  font: var(--t-meta);
+  color: var(--ink);
+}
+.cx .skrename > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

@@ -19,7 +19,8 @@ vars == <<manager, worker, queue, held, pausedFor, wake, youHold, otherHolds, cu
           made, heard, dropped, resuming, subs, believe, waitTimer, turnItem, outs>>
 limit == <<subs, believe, waitTimer, turnItem, outs>>
 
-\* A queue item carries some of your messages and some reports. Held reports go in together, as one item.
+\* Waiting excludes the report IDs reserved by beginReport. Those stay in the log and count in heard
+\* while the manager has them. A restart or abort moves them back to waiting, never into both counts.
 Msg == [m |-> 1, r |-> 0]
 Rep == [m |-> 0, r |-> 1]
 Reports(n) == [m |-> 0, r |-> n]
@@ -29,6 +30,9 @@ Minus(a, b) == [m |-> a.m - b.m, r |-> a.r - b.r]
 Waiting(k) == LET f[i \in 0..Len(queue)] == IF i = 0 THEN 0 ELSE f[i - 1] + queue[i][k] IN f[Len(queue)]
 
 Busy == manager # "none" \/ worker # "none"
+InFlight == IF manager = "none" THEN 0 ELSE turnItem.r
+Recovered == IF InFlight = 0 THEN queue ELSE <<Reports(InFlight)>> \o queue
+BeforeReport == Minus(heard, Reports(InFlight))
 
 Init ==
   /\ manager = "none" /\ worker = "none" /\ queue = <<>> /\ held = 0 /\ pausedFor = {} /\ wake = FALSE
@@ -49,12 +53,13 @@ Steer(item) == Take(item) /\ turnItem' = Plus(turnItem, item) /\ UNCHANGED manag
 
 \* drain() once the manager slot is free and the bot isn't paused: the first queued item starts the manager when
 \* selectCrew() names one. Without one, waitForManager() arms the timer; with nothing left, clearManagerWait() drops it.
-DrainWith(m, b) ==
-  IF m = "none" /\ queue # <<>> /\ pausedFor = {} /\ b
-    THEN Start(Head(queue)) /\ queue' = Tail(queue) /\ waitTimer' = FALSE
-    ELSE /\ manager' = m /\ queue' = queue /\ UNCHANGED <<heard, turnItem>>
-         /\ waitTimer' = IF m = "none" /\ pausedFor = {} THEN queue # <<>> ELSE waitTimer
-Drain(m) == DrainWith(m, believe)
+DrainItems(m, pending, count) ==
+  IF m = "none" /\ pending # <<>> /\ pausedFor = {} /\ believe
+    THEN /\ manager' = "run" /\ turnItem' = Head(pending) /\ queue' = Tail(pending) /\ waitTimer' = FALSE
+         /\ heard' = Plus(count, Head(pending))
+    ELSE /\ manager' = m /\ queue' = pending /\ heard' = count /\ UNCHANGED turnItem
+         /\ waitTimer' = IF m = "none" /\ pausedFor = {} THEN pending # <<>> ELSE waitTimer
+Drain(m) == DrainItems(m, queue, heard)
 
 \* send(): a paused bot or a manager that is still stopping queues the item; a running manager is steered; a free
 \* bot with no manager to pick queues it and drain() arms the timer; otherwise the item starts the manager.
@@ -83,11 +88,12 @@ ManagerStartsWorker ==
 
 ManagerEndsTurn ==
   /\ manager \in {"run", "abort"}
-  /\ Drain("none")
+  /\ IF manager = "abort" THEN DrainItems("none", Recovered, BeforeReport) ELSE Drain("none")
   /\ UNCHANGED <<worker, held, pausedFor, wake, youHold, otherHolds, stopped, made, dropped, resuming, subs, believe, outs>>
   /\ Bookkeeping(cutOffUntold)
 
-\* A worker's report while the bot isn't paused goes to the manager with send()
+\* runner.ts commits work.ended with the held report. deliverReports queues it before offering it.
+\* WorkerReports.tla checks the separate commits and an outstanding steer.
 WorkerReports ==
   /\ worker = "run" /\ pausedFor = {}
   /\ worker' = "none"
@@ -149,18 +155,17 @@ YouTakeOver ==
   /\ UNCHANGED limit
   /\ Bookkeeping(cutOffUntold \/ worker = "run")
 
-\* resume() once the last blocker is free. With a queue, held reports go in behind it and drain() runs.
-\* Without one, held reports and the back line (when it was working) go out together with send().
+\* resume() queues all held reports, including a lone one, before drain(). Only a bare wake uses send().
 Resumed ==
   /\ wake' = FALSE /\ held' = 0
-  /\ IF queue # <<>>
+  /\ IF queue # <<>> \/ held > 0
        THEN LET q == IF held > 0 THEN Append(queue, Reports(held)) ELSE queue
             IN IF manager = "none" /\ believe
                  THEN Start(Head(q)) /\ queue' = Tail(q) /\ waitTimer' = FALSE
                  ELSE /\ queue' = q /\ UNCHANGED <<manager, heard, turnItem>>
                       /\ waitTimer' = (manager = "none" \/ waitTimer)
-       ELSE IF wake \/ held > 0
-         THEN Deliver(Reports(held), {})
+       ELSE IF wake
+         THEN Deliver(None, {})
          ELSE UNCHANGED <<manager, queue, heard, turnItem, waitTimer>>
 
 Freed(blocker) ==
@@ -223,22 +228,22 @@ YouPressStop ==
   /\ stopped' = TRUE /\ stopLogged' = (stopLogged \/ Busy)
   /\ manager' = Aborted(manager)
   /\ worker' = IF worker = "none" THEN "none" ELSE "quiet"
-  /\ dropped' = Plus(dropped, [m |-> Waiting("m"), r |-> Waiting("r") + held])
+  /\ dropped' = Plus(dropped, [m |-> Waiting("m"), r |-> Waiting("r") + held + InFlight])
+  /\ heard' = BeforeReport /\ turnItem' = None
   /\ queue' = <<>> /\ held' = 0 /\ wake' = FALSE /\ waitTimer' = FALSE
-  /\ UNCHANGED <<pausedFor, youHold, otherHolds, cutOffUntold, made, heard, resuming, subs, believe, turnItem, outs>>
+  /\ UNCHANGED <<pausedFor, youHold, otherHolds, cutOffUntold, made, resuming, subs, believe, outs>>
 
-\* createChitti() at startup. A turn in the log without a Stop gets RESUME_AFTER_RESTART through send(), which
-\* queues it when no manager can be picked; then pickUp() puts held reports behind the queue and drains it.
-\* Pauses, leases, timers and running harness calls are gone. The limits and reset times are saved, so believe stays.
+\* app.ts skips a generic wake when a matching report already has resume set.
 ChittiRestarts ==
-  LET resumes == Busy /\ ~stopLogged
-      base == IF resumes /\ ~believe THEN Append(queue, None) ELSE queue
+  LET resumes == Busy /\ ~stopLogged /\ InFlight = 0
+      base == IF resumes /\ ~believe THEN Append(Recovered, None) ELSE Recovered
       q == IF held > 0 THEN Append(base, Reports(held)) ELSE base
   IN /\ IF resumes /\ believe
-          THEN manager' = "run" /\ queue' = q /\ turnItem' = None /\ waitTimer' = FALSE /\ UNCHANGED heard
+          THEN manager' = "run" /\ queue' = q /\ turnItem' = None /\ waitTimer' = FALSE /\ heard' = BeforeReport
           ELSE IF q # <<>> /\ believe
-            THEN Start(Head(q)) /\ queue' = Tail(q) /\ waitTimer' = FALSE
-            ELSE manager' = "none" /\ queue' = q /\ waitTimer' = (q # <<>>) /\ UNCHANGED <<heard, turnItem>>
+            THEN /\ manager' = "run" /\ turnItem' = Head(q) /\ heard' = Plus(BeforeReport, Head(q))
+                 /\ queue' = Tail(q) /\ waitTimer' = FALSE
+            ELSE manager' = "none" /\ queue' = q /\ waitTimer' = (q # <<>>) /\ heard' = BeforeReport /\ turnItem' = None
      /\ worker' = "none" /\ held' = 0 /\ pausedFor' = {} /\ wake' = FALSE
      /\ youHold' = FALSE /\ otherHolds' = FALSE
      /\ cutOffUntold' = (cutOffUntold /\ manager' # "run")

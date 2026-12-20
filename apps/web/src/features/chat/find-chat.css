@@ -1,0 +1,73 @@
+.cx .find-chat {
+  display: flex;
+  align-items: center;
+  max-width: 670px;
+  width: 100%;
+  min-width: 0;
+  margin: 0 auto;
+  background: var(--field);
+  color: var(--ink);
+  border-radius: 24px;
+  box-shadow: var(--float);
+  padding: 4px 5px 4px 15px;
+  gap: 3px;
+  pointer-events: auto;
+}
+.cx .find-chat input {
+  background: none;
+  min-width: 0;
+  flex: 1;
+  color: inherit;
+  font: var(--t-body);
+  border: 0;
+  outline: none;
+  padding: 5px 4px;
+}
+.cx .find-chat:focus-within {
+  box-shadow:
+    var(--float),
+    inset 0 0 0 1px var(--line2);
+}
+.cx .find-chat input::-webkit-search-cancel-button {
+  appearance: none;
+}
+.cx .find-chat span {
+  font: var(--t-meta);
+  color: var(--ink2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  margin-right: 5px;
+}
+.cx .find-chat button {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.cx .find-chat button:enabled:hover {
+  background: var(--hover);
+}
+.cx .find-chat button:disabled {
+  opacity: 0.35;
+}
+.cx .msg[data-found] {
+  outline: 2px solid var(--orange);
+  outline-offset: 3px;
+}
+::highlight(chitti-found) {
+  color: #312006;
+  background: #ffdf86;
+}
+@media (max-width: 375px) {
+  .cx .find-chat {
+    padding-left: 9px;
+    gap: 0;
+  }
+  .cx .find-chat > svg {
+    display: none;
+  }
+  .cx .find-chat button {
+    width: 31px;
+  }
+}

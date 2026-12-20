@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   ApprovalHistory,
+  CallHistoryPage,
   ConnectionsView,
   DeviceEnrollmentCode,
   NativeDevicePairing,
@@ -82,6 +83,55 @@ function boot() {
   }
   return { home, chitti, request, post, listen };
 }
+
+test("older calls page by completion within one bot lifetime and omit silent assistant opens", async () => {
+  const { chitti, request } = boot();
+  const botId = "inbox";
+  const create = { type: "bot.create", id: botId, about: "", apps: [] } as const;
+  expect(chitti.dispatch("first", { ...create, apps: [] }).ok).toBe(true);
+  const first = chitti.log.state().bots[botId]!.createdSeq!;
+  const path = `/api/bots/${botId}/calls?createdSeq=${first}`;
+  function add(callId: string, spoken: boolean) {
+    chitti.log.append(
+      { type: "call.started", botId, callId, from: "you", reason: null, assistant: true },
+      { type: "call.answered", botId, callId },
+    );
+    if (spoken)
+      chitti.log.append(
+        { type: "call.said", botId, callId, role: "you", text: `Check ${callId}` },
+        { type: "call.did", botId, callId, text: "Checked the draft" },
+      );
+    chitti.log.append({ type: "call.ended", botId, callId, status: "ended" });
+  }
+  add("silent", false);
+  for (let i = 0; i < 25; i++) add(`session-${i}`, true);
+  for (let i = 0; i < 310; i++)
+    chitti.log.append({ type: "item.added", item: { kind: "note", id: `note-${i}`, botId, at: i, text: "Chat" } });
+  expect(chitti.log.state().bots[botId]!.items.some((i) => i.id === "session-0")).toBe(false);
+  const response = await request(path);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  const latest = CallHistoryPage.parse(await response.json());
+  expect(latest.records).toHaveLength(20);
+  expect(latest.records[0]?.id).toBe("session-24");
+  add("new", true);
+  const earlier = CallHistoryPage.parse(await (await request(`${path}&before=${latest.next}`)).json());
+  expect(earlier.next).toBeNull();
+  expect(earlier.records.map((c) => c.id)).toEqual(["session-4", "session-3", "session-2", "session-1", "session-0"]);
+  expect(earlier.records.at(-1)).toMatchObject({
+    assistant: true,
+    status: "ended",
+    lines: [{ role: "you", text: "Check session-0" }],
+    done: ["Checked the draft"],
+  });
+  expect((await request(`${path}&before=wrong`)).status).toBe(400);
+  expect((await request(`/api/bots/unknown/calls?createdSeq=${first}`)).status).toBe(404);
+  expect(chitti.dispatch("delete", { type: "bot.delete", botId }).ok).toBe(true);
+  expect(chitti.dispatch("second", { ...create, apps: [] }).ok).toBe(true);
+  expect((await request(path)).status).toBe(404);
+  const again = await request(`/api/bots/${botId}/calls?createdSeq=${chitti.log.state().bots[botId]!.createdSeq}`);
+  expect(CallHistoryPage.parse(await again.json()).records).toEqual([]);
+});
 
 test("Connections pushes a successful account reconnect to an open app", async () => {
   const { request, post, listen } = boot();

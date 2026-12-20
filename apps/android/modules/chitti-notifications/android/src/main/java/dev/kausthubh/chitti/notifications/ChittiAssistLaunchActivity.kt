@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 class ChittiAssistLaunchActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    if (savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return finish()
     ChittiAssistCapture.publish(null, null)
 
     val keyguard = getSystemService(KeyguardManager::class.java)

@@ -9,12 +9,12 @@ async function readJson<T>(request: (path: string) => Promise<Response>, path: s
 }
 
 export function useRestView<T>(
-  view: RestView,
+  view: RestView | null,
   path: string,
   load: (request: (path: string) => Promise<Response>, path: string) => Promise<T> = readJson,
 ) {
   const { views, hasState } = useChitti();
-  const version = views[view];
+  const version = view ? views[view] : 0;
   const [data, setData] = useState<T | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);

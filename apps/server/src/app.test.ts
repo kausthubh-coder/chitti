@@ -17,6 +17,7 @@ import type {
 import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.logic";
 import { attachmentUpload } from "../../android/src/features/chat/upload.logic.ts";
 import { type AppOptions, createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
+import { UNCONFIRMED_TURN } from "./bots/crew.logic.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN, UNANSWERED } from "./cards/cards.ts";
 import {
   type ComposioRequest,
@@ -700,6 +701,25 @@ for (const consumed of [true, false]) {
   );
 }
 
+clockTest("an unconfirmed card delivery reports uncertainty without redelivery", async () => {
+  const app = bootSubscriptionReview();
+  const itemId = await openReviewCard(app, "ask: Which backup? | A, B");
+  const attempts: string[] = [];
+  for (const harness of [app.claude, app.codex]) {
+    const run = harness.run.bind(harness);
+    harness.run = (request, emit) => {
+      if (!request.answerId) return run(request, emit);
+      attempts.push(harness.name);
+      if (harness.name === "codex") return run(request, emit);
+      return Promise.resolve({ session: request.session ?? "", status: "failed", error: UNCONFIRMED_TURN });
+    };
+  }
+  await app.send({ type: "card.answer", botId: "infra", itemId, answer: { type: "option", key: "B" } });
+  await fallbackWaitFor(() => !app.bot().turn && !app.bot().queue?.length);
+  expect(attempts).toEqual(["claude"]);
+  expect(app.bot().items.at(-1)).toMatchObject({ kind: "error", text: expect.stringContaining("confirm receipt") });
+});
+
 clockTest("an unaccepted card answer waits until a manager has capacity", async () => {
   const now = Date.now();
   setSystemTime(now);
@@ -1019,6 +1039,22 @@ test("a dynamic card with answer blocks collects his answers and tells the bot; 
   const answered = c.state().bots.inbox!.items.find((i) => i.id === card.id);
   expect(answered).toMatchObject({ answer: { type: "values", values: { which: "Medium" } } });
   expect(c.state().bots.inbox!.items.filter((i) => i.kind === "user")).toHaveLength(1);
+  c.close();
+});
+
+test("closing a question card tells the bot not to ask again", async () => {
+  const { port, heard } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.inbox));
+  c.send({ type: "chat.send", botId: "inbox", text: "ask: Unsubscribe from which? | Medium, LinkedIn" });
+  await c.until(idle("inbox"));
+  const card = c.state().bots.inbox!.items.find((i) => i.kind === "card")!;
+  c.send({ type: "card.answer", botId: "inbox", itemId: card.id, answer: { type: "dismissed" } });
+  await c.until((s) => idle("inbox")(s) && s.bots.inbox!.items.filter((i) => i.kind === "bot").length === 2);
+  expect(heard()[1]).toBe(
+    'Kausthubh closed your question "Unsubscribe from which?" without picking. Don\'t ask again unless he brings it up.',
+  );
   c.close();
 });
 
@@ -2315,6 +2351,62 @@ test("taking over from Watch while a Duo card waits answers that card on give-ba
   c.close();
 }, 20_000);
 
+test("Give back carries a completed step with the correction without approving or repeating the action", async () => {
+  const { port, heard } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "blocked: Choose a course" });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
+  const card = c.state().bots.school!.items.find((i) => i.kind === "card")!;
+  c.send({ type: "screen.take", botId: "school", itemId: card.id, screen: "tab" });
+  await c.until((s) => !!s.takeOvers["browser:school"] && !s.bots.school!.turn);
+  const takeoverSeq = c.state().takeOvers["browser:school"]!.seq;
+  c.send({ type: "chat.send", botId: "school", text: "Only check the quiz" });
+  await c.until((s) => !!s.bots.school!.queue?.length);
+  const give = { type: "screen.give", botId: "school", heldMs: 8000, outcome: "finished", takeoverSeq };
+  expect(await dispatchOverHttp(port, { ...give, takeoverSeq: takeoverSeq - 1 })).toMatchObject({ ok: false });
+  expect(await dispatchOverHttp(port, { ...give, takeoverSeq: undefined })).toMatchObject({ ok: false });
+  expect(await dispatchOverHttp(port, { ...give, cancel: true })).toMatchObject({ ok: false });
+  expect(await dispatchOverHttp(port, give)).toMatchObject({ ok: true });
+  await c.until(
+    (s) =>
+      !s.bots.school!.turn && !s.bots.school!.queue?.length && heard().some((t) => t.includes("Only check the quiz")),
+  );
+  const resumed = heard().filter((text) => text.includes("Only check the quiz"));
+  expect(resumed).toHaveLength(1);
+  expect(resumed[0]).toContain("finished the browser step");
+  expect(resumed[0]).toContain("Do not repeat");
+  expect(resumed[0]).toContain("does not authorize");
+  expect(c.state().cards[card.id]?.close?.answer).toEqual({
+    type: "handled",
+    how: "took-over",
+    heldMs: 8000,
+    outcome: "finished",
+  });
+  expect(await dispatchOverHttp(port, give)).toMatchObject({ ok: false });
+  c.close();
+}, 20_000);
+
+test("Give back from Watch can tell the interrupted worker to try a different route", async () => {
+  const { port, heard } = boot(0, 2000);
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "work: look for the quiz" });
+  await c.until((s) => Boolean(s.bots.school!.works?.length));
+  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
+  await c.until((s) => !!s.takeOvers["browser:school"] && !s.bots.school!.works?.length);
+  const takeoverSeq = c.state().takeOvers["browser:school"]!.seq;
+  c.send({ type: "screen.give", botId: "school", heldMs: 5000, outcome: "stuck", takeoverSeq });
+  await c.until((s) => !s.takeOvers["browser:school"] && heard().some((t) => t.includes("Your worker was stopped")));
+  const resumed = heard().find((t) => t.includes("Your worker was stopped"))!;
+  expect(resumed).toContain("could not finish the browser step");
+  expect(resumed).toContain("different permitted route");
+  expect(resumed).toContain("look for the quiz");
+  c.close();
+}, 20_000);
+
 test("Stop during a take-over from Watch closes the Duo card it cut off, and give-back leaves it closed", async () => {
   const { port } = boot();
   const c = await client(port);
@@ -2541,7 +2633,7 @@ function writesAroundATool(): Heard {
   };
 }
 
-test("one manager turn posts one message: text written before and after a tool call lands in one bubble after the steps", async () => {
+test("one manager turn posts its last text: a line written before a tool call moves into the steps", async () => {
   const { port } = bootWith({ codex: new FakeHarness("codex", 5), claude: writesAroundATool() });
   const c = await client(port);
   c.send({ type: "bot.create", id: "school", about: "", apps: [] });
@@ -2551,8 +2643,12 @@ test("one manager turn posts one message: text written before and after a tool c
   await c.until((s) => !s.bots.school!.turn);
   const items = c.state().bots.school!.items;
   expect(items.map((i) => i.kind)).toEqual(["user", "steps", "bot"]);
+  expect(items.flatMap((i) => (i.kind === "steps" ? i.steps.map((step) => step.title) : []))).toEqual([
+    "Looked at grades",
+    "Checking Moodle.",
+  ]);
   expect(items.filter((i) => i.kind === "bot").map((i) => (i.kind === "bot" ? i.text : ""))).toEqual([
-    "Checking Moodle.\n\nCSC 230 is at 56%.",
+    "CSC 230 is at 56%.",
   ]);
   c.close();
 }, 20_000);
@@ -4015,4 +4111,386 @@ test("creating a bot with an initial request delivers it once even if the receip
   expect(bot.bot.about).toBe("Help find internships");
   expect(bot.items.filter((i) => i.kind === "user").map((i) => i.text)).toEqual([firstRequest]);
   expect(heard().filter((message) => message.endsWith(firstRequest))).toHaveLength(1);
+});
+
+test("shared skill review rejects stale files, preserves competing edits and leaves app access alone", async () => {
+  const { port, home, chitti } = boot();
+  const library = join(home, "shared-skills");
+  const name = "travel-notes";
+  const dir = join(library, name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "SKILL.md"), "# Private content");
+  await dispatchOverHttp(port, { type: "bot.create", id: "travel", about: "", skills: [], apps: ["gmail"] });
+  const url = `http://127.0.0.1:${port}/api/skills/review?name=`;
+  const ask = async () => await fetch(url + name).then((r) => r.json());
+  const before = await ask();
+  expect(before.files).toEqual(["SKILL.md"]);
+  expect(JSON.stringify(before)).not.toContain("Private content");
+  expect((await fetch(`${url}other`)).status).toBe(404);
+  const apply = (revision: string) =>
+    dispatchOverHttp(port, {
+      type: "bot.update",
+      botId: "travel",
+      patch: { skills: [name] },
+      skillGuard: { name, createdAt: chitti.log.state().bots.travel!.bot.createdAt, revision },
+    });
+  writeFileSync(join(dir, "example.md"), "A new file");
+  expect(await apply(before.revision)).toMatchObject({ ok: false });
+  expect(chitti.log.state().bots.travel!.bot.skills).toEqual([]);
+  const after = await ask();
+  expect(after.files).toEqual(["SKILL.md", "example.md"]);
+  await dispatchOverHttp(port, { type: "bot.update", botId: "travel", patch: { skills: ["local"] } });
+  expect(await apply(after.revision)).toMatchObject({ ok: true });
+  expect(chitti.log.state().bots.travel!.bot.skills).toEqual(["local", name]);
+  expect(chitti.log.state().bots.travel!.bot.apps).toEqual(["gmail"]);
+  expect(chitti.log.state().bots.travel!.items).toEqual([]);
+});
+
+test("an active manager sees a granted memory source and its withdrawal on the next accepted input", async () => {
+  const claude = new FakeHarness("claude");
+  const sent: string[] = [];
+  const first = Promise.withResolvers<TurnResult>();
+  const running = Promise.withResolvers<void>();
+  const run = claude.run.bind(claude);
+  claude.run = async (request, emit) => {
+    if (request.session) return run(request, emit);
+    emit({ type: "session", session: "memory-busy" });
+    running.resolve();
+    return first.promise;
+  };
+  claude.steer = async (_session, text) => {
+    sent.push(text);
+    return true;
+  };
+  const { port } = bootWith({ claude, codex: new FakeHarness("codex") });
+  const c = await client(port);
+  try {
+    c.send({ type: "bot.create", id: "office", about: "", apps: [] });
+    c.send({ type: "bot.create", id: "travel", about: "", apps: [] });
+    c.send({ type: "fact.add", scope: "travel", text: "Conference seats are in row L." });
+    await c.until((s) => !!s.bots.office && Object.keys(s.facts).length === 1);
+    c.send({ type: "chat.send", botId: "office", text: "Plan my day." });
+    await running.promise;
+    for (const [memoryFrom, text] of [
+      [["travel"], "Check the other details."],
+      [[], "Check again."],
+    ] as const) {
+      c.send({ type: "bot.update", botId: "office", patch: { memoryFrom: [...memoryFrom] } });
+      c.send({ type: "chat.send", botId: "office", text });
+      await c.until((s) => s.bots.office!.items.some((i) => i.kind === "user" && i.text === text));
+    }
+    await c.until(() => sent.length === 2);
+    expect(sent[0]).toContain("Conference seats are in row L.");
+    expect(sent[1]).toContain("Memory access changed.");
+    expect(sent[1]).not.toContain("row L.");
+    first.resolve({ session: "memory-busy", status: "completed", error: null });
+    await c.until((s) => !s.bots.office!.turn);
+    c.send({ type: "chat.send", botId: "office", text: "Complete." });
+    await c.until((s) => s.bots.office!.items.some((i) => i.kind === "bot" && i.text.includes("Complete.")));
+    expect(claude.heard.at(-1)).toMatch(/^\[msg [^\]]+\] Complete\.$/);
+  } finally {
+    first.resolve({ session: "memory-busy", status: "interrupted", error: null });
+    c.close();
+  }
+});
+
+for (const stop of [false, true]) {
+  test(
+    stop
+      ? "StoppedReportsStayStopped: a stopped delivery cannot wake the bot after restart"
+      : "PendingReportSurvives: restart during the manager call retains the completed report without rerunning the worker",
+    async () => {
+      const claude = new FakeHarness("claude", 5);
+      const codex = new FakeHarness("codex", 5);
+      const manager = claude.run.bind(claude);
+      const waiting = Promise.withResolvers<void>();
+      const completion = Promise.withResolvers<TurnResult>();
+      claude.run = async (request, emit) => {
+        if (!request.text.includes('[Sol] On "check the order"')) return manager(request, emit);
+        waiting.resolve();
+        request.signal.addEventListener(
+          "abort",
+          () => completion.resolve({ session: "audit", status: "interrupted", error: null }),
+          { once: true },
+        );
+        return completion.promise;
+      };
+      const first = bootWith({ claude, codex });
+      try {
+        await dispatchOverHttp(first.port, { type: "bot.create", id: "orders", about: "", apps: [] });
+        await dispatchOverHttp(first.port, { type: "chat.send", botId: "orders", text: "work: check the order" });
+        await waiting.promise;
+        if (stop) {
+          await dispatchOverHttp(first.port, { type: "turn.stop", botId: "orders" });
+          await fallbackWaitFor(() => !first.chitti.log.state().bots.orders!.turn);
+        }
+        const { again, heard } = restartWith(first.home);
+        await fallbackWaitFor(
+          () => !again.log.state().bots.orders!.turn && !again.log.state().bots.orders!.queue?.length,
+        );
+        expect(heard().filter((text) => text.includes('[Sol] On "check the order"'))).toHaveLength(stop ? 0 : 1);
+        expect(heard().filter((text) => text === "check the order")).toHaveLength(0);
+        expect(again.log.ofTypes(["work.started"], 0)).toHaveLength(1);
+        if (stop) expect(heard()).toEqual([]);
+        else expect(heard().find((text) => text.includes("[Sol] On"))).toContain("Do not repeat");
+      } finally {
+        completion.resolve({ session: "audit", status: "completed", error: null });
+        await fallbackWaitFor(() => !first.chitti.log.state().bots.orders!.turn);
+      }
+    },
+  );
+}
+
+test("work_status pages older revisions in the current bot without starting work or crossing generations", async () => {
+  const { port, chitti } = boot();
+  for (const id of ["desk", "other"]) await dispatchOverHttp(port, { type: "bot.create", id, about: "", apps: [] });
+  const log = chitti.log;
+  for (let i = 0; i < 12; i++) {
+    const workId = `assignment-${i}`;
+    log.append(
+      { type: "work.started", botId: "desk", task: `Look up my package ${i}.`, workId, worker: "sol" },
+      { type: "work.updated", botId: "desk", workId, update: "Check the new city." },
+      { type: "work.updated", botId: "desk", workId, update: "Check the latest status." },
+    );
+    if (i !== 11)
+      log.append({ type: "work.ended", botId: "desk", workId, status: "completed", report: `Package ${i} arrived.` });
+  }
+  const read = async (args: unknown, bot = "desk") => {
+    const result = await managerRpc(chitti, bot, args, "manager", "work_status");
+    expect(result.error).toBe(false);
+    return JSON.parse(result.text);
+  };
+  const before = log.state().seq;
+  const first = await read({});
+  expect(first.assignments).toHaveLength(8);
+  expect(first.active).toEqual([{ worker: "sol", id: "assignment-11", revision: 2 }]);
+  const older = await read({ before: first.next_before });
+  expect(older.assignments).toHaveLength(4);
+  expect(older.next_before).toBeUndefined();
+  expect(older.assignments.at(-1)).toMatchObject({
+    id: "assignment-0",
+    revision: 2,
+    latestUpdate: "Check the latest status.",
+    report: "Package 0 arrived.",
+    status: "completed",
+  });
+  expect((await read({ work_id: "assignment-0" })).assignments).toEqual([older.assignments.at(-1)]);
+  expect((await read({ work_id: "assignment-0" }, "other")).assignments).toEqual([]);
+  expect((await managerRpc(chitti, "desk", {}, "worker", "work_status")).error).toBe(true);
+  expect(log.state().seq).toBe(before);
+  log.append({ type: "work.ended", botId: "desk", workId: "assignment-11", status: "interrupted" });
+  await dispatchOverHttp(port, { type: "bot.delete", botId: "desk" });
+  await dispatchOverHttp(port, { type: "bot.create", id: "desk", about: "", apps: [] });
+  expect((await read({})).assignments).toEqual([]);
+});
+
+test("a source link survives the live transcript window and stops working when a report changes", async () => {
+  const { port, chitti } = boot();
+  await dispatchOverHttp(port, { type: "bot.create", id: "archive", about: "", apps: [] });
+  const log = chitti.log;
+  const text = "The meeting was moved. I confirmed the room.";
+  const at = Date.now();
+  const item = { kind: "bot" as const, id: "reply", botId: "archive", harness: "claude" as const, at, text };
+  const fact = {
+    id: "entry",
+    scope: "archive",
+    text: "I confirmed the room.",
+    source: "work log",
+    pinned: false,
+    at,
+    workLog: { at, itemId: "reply" },
+  };
+  log.append(
+    { type: "item.added", item },
+    { type: "fact.added", fact },
+    ...Array.from({ length: 310 }, (_, i) => ({
+      type: "item.added" as const,
+      item: { ...item, id: `new-${i}`, text: `Later ${i}.` },
+    })),
+  );
+  expect(log.state().bots.archive!.items.some((i) => i.id === item.id)).toBe(false);
+  const read = (id = "entry") => fetch(`http://127.0.0.1:${port}/api/memory/source?id=${id}`);
+  const response = await read();
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toEqual({ text, at });
+  expect((await read("reply")).status).toBe(404);
+  await dispatchOverHttp(port, { type: "fact.update", factId: "entry", patch: { text: "The room booking changed." } });
+  expect((await read()).status).toBe(404);
+  log.append(
+    { type: "item.added", item: { ...item, id: "private", privateToChat: true } },
+    { type: "fact.added", fact: { ...fact, id: "other", workLog: { at, itemId: "private" } } },
+  );
+  expect((await read("other")).status).toBe(404);
+});
+
+test("StopTheShownAssignment: a stale or repeated request leaves other helpers and their questions alone", async () => {
+  const { port, chitti } = boot(100, 650);
+  const c = await client(port);
+  const botId = "travel";
+  try {
+    for (const id of [botId, "office"]) c.send({ type: "bot.create", id, about: "", apps: [] });
+    await c.until((s) => Boolean(s.bots.office));
+    c.send({ type: "chat.send", botId, text: "split: look up the train | look up the bus" });
+    await c.until((s) => s.bots[botId]?.works?.length === 2);
+    const [train, bus] = c.state().bots[botId]!.works!;
+    for (const w of [train!, bus!]) {
+      chitti.log.append({
+        type: "item.added",
+        item: {
+          kind: "card",
+          id: `choice-${w.id}`,
+          botId,
+          at: Date.now(),
+          answer: null,
+          card: {
+            type: "question",
+            prompt: "Which departure?",
+            options: [
+              { key: "A", label: "Morning" },
+              { key: "B", label: "Evening" },
+            ],
+          },
+          waiter: { kind: "message", workId: w.id, worker: w.worker, revision: 0 },
+        },
+      });
+    }
+    const stop = { type: "work.stop" as const, botId, workId: train!.id, revision: 0 };
+    expect(chitti.dispatch("stale", { ...stop, revision: 2 })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("changed"),
+    });
+    expect(chitti.dispatch("wrong", { ...stop, botId: "office" })).toMatchObject({ ok: false });
+    expect(chitti.dispatch("stop-here", stop)).toMatchObject({ ok: true });
+    expect(chitti.dispatch("stop-here", stop)).toMatchObject({ ok: true });
+    expect(chitti.log.state().cards[`choice-${train!.id}`]?.status).toBe("withdrawn");
+    expect(chitti.log.state().cards[`choice-${bus!.id}`]?.status).toBe("open");
+    await c.until((s) => s.bots[botId]?.works?.length === 1);
+    expect(c.state().bots[botId]?.works?.[0]?.id).toBe(bus!.id);
+    expect(chitti.dispatch("ended", stop)).toMatchObject({ ok: false });
+    expect(chitti.dispatch("stop-here", stop)).toMatchObject({ ok: true });
+    await c.until((s) => !s.bots[botId]?.turn);
+    expect(c.state().bots[botId]?.recentWork).toMatchObject([
+      { id: train!.id, status: "interrupted" },
+      { id: bus!.id, status: "completed" },
+    ]);
+    expect(chitti.log.ofTypes(["work.stopping"], 0)).toHaveLength(1);
+    const reply = c.state().bots[botId]?.items.findLast((i) => i.kind === "bot");
+    expect(reply?.kind === "bot" && reply.text).toContain("the bus");
+    expect(reply?.kind === "bot" && reply.text).not.toContain("the train");
+  } finally {
+    c.close();
+  }
+});
+
+test("CorrectionSurvivesLimit: a corrected report stays corrected when both managers run out of usage", async () => {
+  const claude = new FakeHarness("claude", 5);
+  const codex = new FakeHarness("codex", 5);
+  const manager = claude.run.bind(claude);
+  const worker = codex.run.bind(codex);
+  const waiting = Promise.withResolvers<void>();
+  const completion = Promise.withResolvers<TurnResult>();
+  const corrections: string[] = [];
+  claude.steer = async (_, text) => {
+    corrections.push(text);
+    return true;
+  };
+  claude.run = async (request, emit) => {
+    if (!request.text.includes('[Sol] On "check the order"')) return manager(request, emit);
+    waiting.resolve();
+    return completion.promise;
+  };
+  codex.run = async (request, emit) =>
+    request.text.includes('[Sol] On "check the order"')
+      ? { session: "fallback", status: "failed", error: "usage limit reached" }
+      : worker(request, emit);
+  const first = bootWith({ claude, codex });
+  const send = (text: string) => dispatchOverHttp(first.port, { type: "chat.send", botId: "orders", text });
+  const state = () => first.chitti.log.state().bots.orders!;
+  try {
+    await dispatchOverHttp(first.port, { type: "bot.create", id: "orders", about: "", apps: [] });
+    await send("work: check the order");
+    await waiting.promise;
+    const id = state().queue?.find((q) => q.reportId)?.reportId;
+    expect(id).toBeTruthy();
+    await send("Only review the receipt. Cancel the other work.");
+    await fallbackWaitFor(() => corrections.length === 1);
+    completion.resolve({ session: "audit", status: "failed", error: "Claude usage limit" });
+    await fallbackWaitFor(() => !state().turn);
+    const waitingReports = state().queue?.filter((q) => q.reportId === id);
+    expect(waitingReports).toHaveLength(1);
+    expect(JSON.stringify(waitingReports)).toContain("Only review the receipt.");
+    expect(state().queue).toHaveLength(1);
+  } finally {
+    completion.resolve({ session: "audit", status: "completed", error: null });
+  }
+});
+
+test("a revoked source is removed even when a previous memory update is still being acknowledged", async () => {
+  const claude = new FakeHarness("claude", 5);
+  const sent: string[] = [];
+  const ack = Promise.withResolvers<boolean>();
+  const running = Promise.withResolvers<void>();
+  const done = Promise.withResolvers<TurnResult>();
+  claude.run = async (_, emit) => {
+    emit({ type: "session", session: "memory-race" });
+    running.resolve();
+    return done.promise;
+  };
+  claude.steer = async (_, text) => {
+    sent.push(text);
+    return sent.length === 1 ? ack.promise : true;
+  };
+  const { port } = bootWith({ claude, codex: new FakeHarness("codex") });
+  const dispatch = (c: object) => dispatchOverHttp(port, c);
+  try {
+    for (const id of ["reader", "owner"]) await dispatch({ type: "bot.create", id, about: "", apps: [] });
+    await dispatch({ type: "fact.add", scope: "owner", text: "The desk is on the east side." });
+    const say = (text: string) => dispatch({ type: "chat.send", botId: "reader", text });
+    const allow = (memoryFrom: string[]) => dispatch({ type: "bot.update", botId: "reader", patch: { memoryFrom } });
+    await say("Review my notes.");
+    await running.promise;
+    await allow(["owner"]);
+    await say("Locate the desk.");
+    await fallbackWaitFor(() => sent.length === 1);
+    await allow([]);
+    await say("Check again.");
+    ack.resolve(true);
+    await fallbackWaitFor(() => sent.length === 2);
+    expect(sent[0]).toContain("east side");
+    expect(sent[1]).toContain("Memory access changed.");
+    expect(sent[1]).not.toContain("east side");
+  } finally {
+    ack.resolve(true);
+    done.resolve({ session: "memory-race", status: "completed", error: null });
+  }
+});
+
+test("closing while a manager is responding discards late output and cannot start another compaction", async () => {
+  const started = Promise.withResolvers<AbortSignal>();
+  const release = Promise.withResolvers<void>();
+  const returned = Promise.withResolvers<void>();
+  const claude = new FakeHarness("claude");
+  claude.run = async (request, emit) => {
+    emit({ type: "session", session: "closing" });
+    emit({ type: "context", usedTokens: 80_000, windowTokens: 100_000 });
+    started.resolve(request.signal);
+    await release.promise;
+    emit({ type: "text", itemId: "late", text: "late stream", done: false });
+    returned.resolve();
+    return { session: "closing", status: "completed", error: null };
+  };
+  const app = bootWith({ claude, codex: new FakeHarness("codex") }, 10);
+  app.chitti.dispatch("setup", { type: "bot.create", id: "inbox", apps: [], about: "" });
+  app.chitti.dispatch("message", { type: "chat.send", botId: "inbox", text: "Review the schedule" });
+  const signal = await started.promise;
+  await app.close();
+  const events: unknown[] = [];
+  const off = app.chitti.onLive((event) => events.push(event));
+  release.resolve();
+  await returned.promise;
+  await Bun.sleep(35);
+  off();
+  expect(events).toEqual([]);
+  expect(signal.aborted).toBe(true);
+  expect(claude.heard).toHaveLength(0);
 });

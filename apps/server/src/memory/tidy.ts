@@ -1,21 +1,26 @@
 import type { EventLog } from "../events/eventLog.ts";
-import { parseTidy, tidyEvents, tidyPrompt } from "./memory.logic.ts";
+import { parseTidy, tidyBatches, tidyEvents, tidyPrompt } from "./memory.logic.ts";
 
 export type Ask = (prompt: string) => Promise<string>;
 
 export function createTidy(log: EventLog, ask: Ask, newId: () => string) {
   return async function tidy() {
     const state = log.state();
-    const facts = Object.values(state.facts).filter((fact) => !fact.pinned);
-    if (!facts.length) return 0;
     const now = Date.now();
     let applied = 0;
-    for (const change of parseTidy(await ask(tidyPrompt(facts, now)), state)) {
-      if (change.factIds.some((id) => (log.state().memoryChanges[id]?.seq ?? 0) > state.seq)) continue;
-      const events = tidyEvents(log.state(), change, now, newId);
-      if (!events.length) continue;
-      log.append(...events);
-      applied++;
+    for (const batch of tidyBatches(Object.values(state.facts), now)) {
+      const current = batch.filter((fact) => log.state().facts[fact.id] === fact);
+      if (!current.length) continue;
+      const ids = new Set(current.map((fact) => fact.id));
+      const answer = await ask(tidyPrompt(current, now));
+      for (const change of parseTidy(answer, state)) {
+        if (change.factIds.some((id) => !ids.has(id) || (log.state().memoryChanges[id]?.seq ?? 0) > state.seq))
+          continue;
+        const events = tidyEvents(log.state(), change, now, newId);
+        if (!events.length) continue;
+        log.append(...events);
+        applied++;
+      }
     }
     return applied;
   };

@@ -72,6 +72,32 @@ async function runNative(script: string, signal: AbortSignal) {
   }
 }
 
+export function windowIdentityScript(bundleId: string) {
+  return `(()=>{
+   ObjC.import("AppKit")
+   ObjC.import("CoreGraphics")
+   const app=()=>$.NSWorkspace.sharedWorkspace.frontmostApplication
+   const bundle=${JSON.stringify(bundleId)}
+   const front=app()
+   const pid=front.processIdentifier
+   if(!pid || ObjC.unwrap(front.bundleIdentifier)!==bundle)return ""
+   const windows=()=>ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17,0)))
+   const row=windows().find(w=>w.kCGWindowOwnerPID===pid && w.kCGWindowLayer===0 && w.kCGWindowNumber)
+   if(!row || !row.kCGWindowBounds)return ""
+   const {X,Y,Width,Height}=row.kCGWindowBounds
+   const current=app()
+   if(ObjC.unwrap(current.bundleIdentifier)!==bundle || current.processIdentifier!==pid)return ""
+   if(![X,Y,Width,Height].every(Number.isFinite) || Width<=0 || Height<=0)return ""
+   return [pid,row.kCGWindowNumber,X,Y,Width,Height].join(",")
+ })()`;
+}
+
+export async function frontmostWindow(bundleId: string, signal: AbortSignal) {
+  if (!/^[a-zA-Z0-9._-]{1,255}$/.test(bundleId)) return null;
+  const result = await runNative(windowIdentityScript(bundleId), signal);
+  return result && /^[1-9]\d*,[1-9]\d*(,-?\d+(?:\.\d+)?){4}$/.test(result) ? result : null;
+}
+
 export async function reviewDesktop(leases: Leases, botId: string, action: DesktopAction, signal: AbortSignal) {
   const permit = await leases.holdAction(APPS, botId, signal);
   try {

@@ -47,6 +47,35 @@ function boot(whoIs: WhoIs = trustLocal) {
   return { port, webDist, chitti };
 }
 
+test("message recovery looks up a receipt without triggering another decision or exposing the command", async () => {
+  const { port, chitti } = boot();
+  const base = `http://127.0.0.1:${port}`;
+  const read = (id: string) => fetch(`${base}/api/commands/${id}/receipt`);
+  const me = await fetch(`${base}/api/me?recovery=1`);
+  expect(await me.json()).toEqual({ user: "local", ledgerId: chitti.log.noticeLedgerId });
+  expect(me.headers.get("cache-control")).toBe("no-store");
+  const commandId = crypto.randomUUID();
+  const absent = await read(commandId);
+  expect(absent.status).toBe(404);
+  expect(absent.headers.get("cache-control")).toBe("no-store");
+  expect((await read("not-a-command")).status).toBe(400);
+  chitti.log.commit(commandId, () => []);
+  const badId = crypto.randomUUID();
+  chitti.log.commit(badId, () => {
+    throw new Error("Missing reply target");
+  });
+  const before = chitti.log.state().seq;
+  for (const id of [commandId, commandId, badId]) {
+    const receipt = await read(id);
+    expect(receipt.status).toBe(200);
+    expect(receipt.headers.get("cache-control")).toBe("no-store");
+    expect(await receipt.json()).toEqual(
+      id === badId ? { commandId: id, ok: false, error: "Missing reply target" } : { commandId: id, ok: true },
+    );
+  }
+  expect(chitti.log.state().seq).toBe(before);
+});
+
 function maskedTextFrame(text: string) {
   const payload = Buffer.from(text);
   const mask = Buffer.from([1, 2, 3, 4]);

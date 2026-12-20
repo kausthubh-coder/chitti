@@ -319,7 +319,7 @@
   padding: 0 16px calc(env(safe-area-inset-bottom, 0px) + 20px);
   z-index: 2;
 }
-.cx .viewer.driving .vbottom {
+.cx .viewer:is(.driving, .connecting) .vbottom {
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -350,7 +350,7 @@
   width: 18px;
   height: 18px;
 }
-.cx .viewer.driving .vmain {
+.cx .viewer:is(.driving, .connecting) .vmain {
   flex: none;
   padding: 0 22px;
 }
@@ -372,13 +372,44 @@
   padding: 0 12px;
   border-radius: 22px;
 }
-.cx .viewer.onphone.driving .vbottom {
+.cx .viewer.onphone:is(.driving, .connecting) .vbottom {
   justify-content: space-between;
 }
-.cx .viewer.onphone.driving .vmain {
+.cx .viewer.onphone:is(.driving, .connecting) .vmain {
   height: 44px;
   padding: 0 16px;
   font-size: 15px;
+}
+
+@media (max-width: 370px) {
+  .cx .viewer.onphone:is(.driving, .connecting) .vbottom:has(.vreturn) {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  .cx .viewer.onphone:is(.driving, .connecting) .vbottom:has(.vreturn) .vmain {
+    padding-inline: 10px;
+  }
+  .cx .viewer.onphone:is(.driving, .connecting) .vbottom:has(.vreturn) .vmain svg {
+    display: none;
+  }
+}
+
+.cx .viewer .vreturn .vmenu {
+  position: fixed;
+  inset: auto 16px calc(env(safe-area-inset-bottom, 0px) + 82px) auto;
+  margin: 0;
+  width: min(240px, calc(100vw - 32px));
+  color: var(--ink);
+  border: 0;
+}
+.cx .viewer .vreturn .vmenu:not(:popover-open) {
+  display: none;
+}
+.cx .viewer .vreturn .vmenu button:hover {
+  background: var(--hover);
+}
+.cx .viewer:not(.onphone) .vreturn .vmenu {
+  right: max(16px, calc(50% - 252px));
 }
 
 .cx .viewer .vnote {

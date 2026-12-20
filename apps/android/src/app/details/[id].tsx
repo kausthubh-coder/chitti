@@ -1,9 +1,9 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { botMemory } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
 import type { SharedSkill } from "@chitti/core/protocol";
 import { describeTrigger } from "@chitti/core/schedule.logic";
 import { isWatch, watchStopReason } from "@chitti/core/signals.logic";
-import { summarize } from "@chitti/core/state.logic";
 import { router, useLocalSearchParams } from "expo-router";
 import {
   Bell,
@@ -25,7 +25,12 @@ import {
 } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
+import { BotVoice } from "../../features/bots/BotVoice";
+import { CallHistory } from "../../features/bots/CallHistory";
+import { InboxAccess } from "../../features/bots/InboxAccess";
 import { Models } from "../../features/bots/Models";
+import { PrimaryChoice } from "../../features/bots/PrimaryChoice";
+import { BotScreenAccess } from "../../features/bots/ScreenAccess";
 import { BotAccess } from "../../features/connections/BotAccess";
 import { Sheet } from "../../features/sheet/Sheet";
 import { feel } from "../../lib/haptics";
@@ -167,7 +172,7 @@ export default function Details() {
   return (
     <Sheet>
       <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
-        <Avatar bot={s.bot} status={summarize(s).status} size={56} ring={c.field} />
+        <Avatar bot={s.bot} face={avatarFace(s)} size={56} ring={c.field} />
         <View style={{ flex: 1 }}>
           <T v="title">{botName(s.bot)}</T>
           {s.bot.name ? (
@@ -241,8 +246,10 @@ export default function Details() {
           <T color={c.ink2}>{s.bot.about || "Add what it's for"}</T>
         </Pressable>
       )}
+      <PrimaryChoice key={`primary:${id}:${s.createdSeq}`} target={s} />
       <BotAccess bot={s.bot} />
-      <Models key={id} bot={s.bot} />
+      <BotScreenAccess bot={s.bot} />
+      <InboxAccess key={`inbox:${id}:${s.createdSeq}`} bot={s.bot} />
       <View style={{ gap: 8 }}>
         <T v="cap" color={c.ink3}>
           Instructions
@@ -295,6 +302,8 @@ export default function Details() {
           </T>
         ) : null}
       </View>
+      <BotVoice key={`voice-${id}-${s.createdSeq}`} bot={s.bot} />
+      <CallHistory key={`calls-${id}-${s.createdSeq}`} botId={id} createdSeq={s.createdSeq} />
       <View style={{ gap: 8 }}>
         <Pressable
           onPress={() => setShowMemory(!showMemory)}
@@ -456,6 +465,7 @@ export default function Details() {
           </T>
         )}
       </View>
+      <Models key={id} bot={s.bot} />
       {confirming ? (
         <View style={{ flexDirection: "row", gap: 8 }}>
           <Button

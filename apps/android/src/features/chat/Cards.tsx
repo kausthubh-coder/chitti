@@ -355,7 +355,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
   return (
     <View style={box}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        {bot ? <Avatar bot={bot} status="need" size={22} dot={false} /> : <Hand size={15} color={c.need} />}
+        {bot ? <Avatar bot={bot} face="need" size={22} dot={false} /> : <Hand size={15} color={c.need} />}
         <T v="cap" style={{ fontFamily: FONTS.semibold, fontSize: 14 }} lines={1}>
           {nameOf(state, item.botId)}
         </T>

@@ -1,7 +1,7 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
 import { nameOf } from "@chitti/core/bots.logic";
 import { cardAsked } from "@chitti/core/chat.logic";
 import type { ChatItemOf, Step } from "@chitti/core/protocol";
-import { summarize } from "@chitti/core/state.logic";
 import { clock, holderLine, jobOf, jobStatus, minutesLabel, screenHolder } from "@chitti/core/today.logic";
 import {
   Brain,
@@ -90,7 +90,7 @@ export function JobSheet({ botId, phone, onClose }: { botId: string; phone: bool
     <div className={phone ? "jsheet" : "jpanel"} role="dialog" aria-label={`${name}'s job`}>
       {phone ? <span className="grab" /> : null}
       <div className="jhead">
-        <Avatar bot={s.bot} status={waiting ? "need" : summarize(s).status} size={40} dot={false} />
+        <Avatar bot={s.bot} face={waiting ? "need" : avatarFace(s)} size={40} dot={false} />
         <span className="grow">
           <b>{name}</b>
           <span className={waiting ? "need" : undefined}>{doing}</span>
@@ -156,7 +156,7 @@ export function JobSheet({ botId, phone, onClose }: { botId: string; phone: bool
               const other = state.bots[ask.to]?.bot;
               return (
                 <div key={ask.id} className="jask">
-                  {other ? <Avatar bot={other} status="work" size={26} dot={false} /> : null}
+                  {other ? <Avatar bot={other} face="working" size={26} dot={false} /> : null}
                   <span className="grow">
                     <b className="shimmer">Talking to {nameOf(state, ask.to)}</b>
                     <span className="jq">"{ask.task}"</span>

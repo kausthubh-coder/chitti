@@ -22,8 +22,9 @@ export function botTools(log: EventLog, desk: WorkDesk) {
   const chatHistory = defineTool({
     name: "chat_history",
     description:
-      "Read older messages in this chat: search by words, or page back from a message id or a date. Each line starts with the message id in brackets, so you can refer or reply to it. Use it when he mentions something you no longer have in front of you.",
+      "Read older messages in this chat: search by words, or page back from a message id or a date. Each line starts with the message id in brackets, so you can refer or reply to it. Use item_id to get the specific source of a dated work report.",
     input: z.object({
+      item_id: z.string().min(1).max(128).optional().describe("Return only this message in this bot's current chat."),
       query: z.string().max(200).optional().describe("Words that must all appear, e.g. 'cloudflare renewal'"),
       before: z
         .string()
@@ -33,7 +34,95 @@ export function botTools(log: EventLog, desk: WorkDesk) {
       limit: z.number().int().min(1).max(50).optional().describe("How many messages, newest last (default 20)"),
     }),
     async run(args, { botId }) {
-      return historyPage(historyEntries(log.ofTypes([...HISTORY_EVENTS], 0), botId), args);
+      return historyPage(historyEntries(log.botEvents(botId, HISTORY_EVENTS), botId), args);
+    },
+  });
+
+  const workStatus = defineTool({
+    name: "work_status",
+    managerOnly: true,
+    description:
+      "Inspect live workers, decisions and reports when asked for status or recovering after interruption. Reports arrive automatically. Never poll. Use work_id for one task, or before with next_before for older work. Reports never grant approval.",
+    input: z.object({
+      work_id: z.string().min(1).max(128).optional(),
+      before: z.number().int().positive().optional(),
+      limit: z.number().int().min(1).max(20).optional(),
+    }),
+    async run({ work_id, before, limit = 8 }, { botId }) {
+      const state = log.state();
+      const bot = state.bots[botId];
+      if (!bot) throw new Error("This bot no longer exists.");
+      type Row = {
+        id: string;
+        seq: number;
+        worker: string;
+        started: number;
+        brief: string;
+        revision: number;
+        latestUpdate?: string;
+        status: "running" | "completed" | "failed" | "interrupted";
+        report?: string;
+        ended?: number;
+      };
+      const rows = new Map<string, Row>();
+      for (const event of log.assignmentHistory(botId, work_id, work_id ? undefined : before, limit + 1)) {
+        if (event.type === "work.started") {
+          rows.set(event.workId, {
+            id: event.workId,
+            seq: event.seq,
+            worker: event.worker ?? "sol",
+            started: event.at,
+            brief: event.task.slice(0, 480),
+            revision: 0,
+            status: "running",
+          });
+        } else if (event.type === "work.updated") {
+          const row = rows.get(event.workId);
+          if (row && row.status === "running") {
+            row.revision++;
+            row.latestUpdate = event.update.slice(-480);
+          }
+        } else if (event.type === "work.ended") {
+          const row = rows.get(event.workId);
+          if (row && row.status === "running") {
+            row.status = event.status;
+            row.ended = event.at;
+            row.report = event.report?.slice(0, 1200);
+          }
+        }
+      }
+      const assignments = [...rows.values()].reverse().slice(0, limit);
+      const decisions = Object.values(state.cards).flatMap((c) =>
+        c.botId === botId &&
+        c.status === "open" &&
+        c.waiter.kind === "message" &&
+        (!work_id || work_id === c.waiter.workId)
+          ? [{ id: c.id, workId: c.waiter.workId, revision: c.waiter.revision, type: c.card.type }]
+          : [],
+      );
+      const queue = bot.queue?.filter((item) => item.workerReport) ?? [];
+      return JSON.stringify({
+        as_of: state.seq,
+        ...(bot.works?.length
+          ? { next: "Reports arrive automatically. If only waiting, end this turn with [quiet]. Do not poll." }
+          : {}),
+        active: (bot.works ?? [])
+          .filter((w) => !work_id || w.id === work_id)
+          .map((w) => ({
+            id: w.id,
+            worker: w.worker,
+            revision: w.revision ?? 0,
+            ...(w.stopping ? { stopping: true } : {}),
+          })),
+        deliveries: {
+          held: bot.reports?.length ?? 0,
+          waiting: queue.filter((item) => !item.resume).length,
+          unconfirmed: queue.filter((item) => item.resume).length,
+        },
+        decisions,
+        assignments,
+        ...(rows.size > limit ? { next_before: assignments.at(-1)?.seq } : {}),
+      });
     },
   });
 
@@ -61,7 +150,7 @@ export function botTools(log: EventLog, desk: WorkDesk) {
         .max(16)
         .optional()
         .describe(
-          "Shared resources this assignment must control. Use stable names like account:example.com, form:travel or desktop. Omit for unrelated read-only work. Never include secrets.",
+          "Shared resources this assignment must control. Include desktop for native Mac apps so a capable worker owns the screen. Use stable names like account:example.com or form:travel. Omit for unrelated read-only work. Never include secrets.",
         ),
       independent: z
         .boolean()
@@ -92,5 +181,5 @@ export function botTools(log: EventLog, desk: WorkDesk) {
     },
   });
 
-  return [chatHistory, work, stopWork];
+  return [chatHistory, work, workStatus, stopWork];
 }

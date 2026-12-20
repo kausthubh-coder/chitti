@@ -1,10 +1,10 @@
 import { nameOf } from "@chitti/core/bots.logic";
-import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
+import type { CardAnswer, ChatItemOf, LoginChoices } from "@chitti/core/protocol";
 import { router } from "expo-router";
 import { KeyRound } from "lucide-react-native";
 import { useState } from "react";
-import { TextInput, View } from "react-native";
-import { fetchChitti, useChitti } from "../../lib/store";
+import { Pressable, TextInput, View } from "react-native";
+import { fetchChitti, useApiResult, useChitti } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { Button, T, useCardFrame } from "../../ui/kit";
 
@@ -25,14 +25,16 @@ export async function sendSecret(body: Record<string, unknown>): Promise<string 
   }
 }
 
-function CodeCard({ item }: { item: CardItem }) {
+function CodeCard({ item, busy: pending, answer }: Pick<Parameters<typeof SignInCard>[0], "item" | "busy" | "answer">) {
   const { c } = useTheme();
   const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [submitting, setBusy] = useState(false);
+  const busy = submitting || !!pending;
   const [error, setError] = useState<string | null>(null);
   const card = item.card;
   if (card.type !== "login-code") return null;
   const submit = async () => {
+    if (busy || !code) return;
     const entered = code;
     setCode("");
     setBusy(true);
@@ -58,6 +60,9 @@ function CodeCard({ item }: { item: CardItem }) {
           accessibilityLabel={card.sentTo ? `Sent to ${card.sentTo}` : "Code from your phone or authenticator"}
           placeholder="6-digit code"
           placeholderTextColor={c.ink3}
+          secureTextEntry
+          autoCorrect={false}
+          autoCapitalize="none"
           keyboardType="number-pad"
           autoComplete="sms-otp"
           textContentType="oneTimeCode"
@@ -66,11 +71,12 @@ function CodeCard({ item }: { item: CardItem }) {
         />
       </View>
       {error ? <T color={c.need}>{error}</T> : null}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <T v="meta" color={c.ink3} style={{ flex: 1 }}>
-          Typed on {card.host}. The bot never sees it.
-        </T>
-        <Button primary title={busy ? "Entering…" : "Enter"} disabled={busy || !code} onPress={submit} />
+      <T v="meta" color={c.ink3}>
+        Typed on {card.host}. The bot never sees it.
+      </T>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Button title="Not now" disabled={busy} onPress={() => answer("dismiss", { type: "dismissed" })} />
+        <Button primary title={submitting ? "Entering…" : "Enter"} disabled={busy || !code} onPress={submit} />
       </View>
     </>
   );
@@ -106,6 +112,7 @@ export function SignInCard({
       {error}
     </T>
   ) : null;
+  const dismiss = <Button title="Not now" disabled={!!busy} onPress={() => answer("dismiss", { type: "dismissed" })} />;
   if (card.type === "login")
     return (
       <View style={{ gap: 6 }}>
@@ -121,41 +128,49 @@ export function SignInCard({
         >
           <T>{card.reason ?? `I need to sign in to ${card.site}.`} Only you can enter your login.</T>
         </View>
-        <View style={[box, { flexDirection: "row", alignItems: "center", padding: 12, paddingLeft: 14 }]}>
-          <View
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 11,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: c.field,
-              borderWidth: 1,
-              borderColor: c.line2,
-            }}
-          >
-            <KeyRound size={18} color={c.ink2} strokeWidth={1.75} />
+        <View style={box}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <View
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 11,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: c.field,
+                borderWidth: 1,
+                borderColor: c.line2,
+              }}
+            >
+              <KeyRound size={18} color={c.ink2} strokeWidth={1.75} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T v="sub">Sign in to {card.site}</T>
+              <T v="meta" color={c.ink3}>
+                {card.host} · opens a secure form
+              </T>
+            </View>
           </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <T v="sub">Sign in to {card.site}</T>
-            <T v="meta" color={c.ink3}>
-              {card.host} · opens a secure form
-            </T>
+          {err}
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            {dismiss}
+            <Button
+              primary
+              disabled={!!busy}
+              title="Open"
+              onPress={() =>
+                router.push({ pathname: "/sign-in/[bot]/[item]", params: { bot: item.botId, item: item.id } })
+              }
+            />
           </View>
-          <Button
-            primary
-            title="Open"
-            onPress={() =>
-              router.push({ pathname: "/sign-in/[bot]/[item]", params: { bot: item.botId, item: item.id } })
-            }
-          />
         </View>
       </View>
     );
   if (card.type === "login-code")
     return (
       <View style={box}>
-        <CodeCard item={item} />
+        <CodeCard item={item} busy={busy} answer={answer} />
+        {err}
       </View>
     );
   if (card.type === "login-phone")
@@ -183,12 +198,21 @@ export function SignInCard({
             </View>
           </View>
         ) : null}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-          <T v="meta" color={c.ink3} style={{ flex: 1 }}>
-            Clears by itself once you approve.
-          </T>
-          <Button title="Take over" onPress={take} />
+        <T v="meta" color={c.ink3}>
+          This card closes when the page moves on.
+        </T>
+        {err}
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          {dismiss}
+          <Button title="Take over" disabled={!!busy} onPress={take} />
         </View>
+      </View>
+    );
+  if (card.type === "login-permission" && card.choices)
+    return (
+      <View style={box}>
+        <LoginPicker key={item.id} item={item} busy={busy} answer={answer} />
+        {err}
       </View>
     );
   if (card.type === "login-permission")
@@ -214,4 +238,84 @@ export function SignInCard({
       </View>
     );
   return null;
+}
+
+function LoginPicker({ item, busy, answer }: Pick<Parameters<typeof SignInCard>[0], "item" | "busy" | "answer">) {
+  const { c } = useTheme();
+  const { state } = useChitti();
+  const { data, failed, retry } = useApiResult<LoginChoices>(
+    `/api/sign-in/choices?card=${encodeURIComponent(item.id)}`,
+  );
+  const [choice, select] = useState("");
+  const card = item.card;
+  if (card.type !== "login-permission") return null;
+  const selected = data?.some((login) => login.ref === choice);
+  return (
+    <>
+      <T v="sub">Choose a login for {card.host}</T>
+      {card.reason && <T color={c.ink2}>{card.reason}</T>}
+      {failed ? (
+        <Button title="Retry loading logins" onPress={retry} />
+      ) : !data ? (
+        <T color={c.ink2}>Loading logins…</T>
+      ) : !data.length ? (
+        <T color={c.ink2}>No logins are available for this request.</T>
+      ) : (
+        <View style={{ backgroundColor: c.field, borderRadius: 14 }}>
+          {data.map(({ ref, title, account }, index) => (
+            <Pressable
+              key={ref}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: choice === ref }}
+              disabled={!!busy}
+              onPress={() => select(ref)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+                padding: 12,
+                minHeight: 48,
+                borderTopWidth: index ? 1 : 0,
+                borderColor: c.line2,
+              }}
+            >
+              <View
+                style={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: 9,
+                  borderColor: choice === ref ? c.ink : c.ink3,
+                  borderWidth: choice === ref ? 6 : 1,
+                }}
+              />
+              <View style={{ flex: 1 }}>
+                <T>{title}</T>
+                {account && account !== title && (
+                  <T v="meta" color={c.ink2}>
+                    {account}
+                  </T>
+                )}
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      <T v="meta" color={c.ink2}>
+        Chitti will use this login once for {nameOf(state, item.botId)}. The password stays out of chat.
+      </T>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Button
+          title="No"
+          disabled={!!busy}
+          onPress={() => answer("no", { type: "login-permission", decision: "no" })}
+        />
+        <Button
+          primary
+          title="Use once"
+          disabled={!!busy || failed || !selected}
+          onPress={() => answer("once", { type: "login-permission", decision: "once", choice })}
+        />
+      </View>
+    </>
+  );
 }

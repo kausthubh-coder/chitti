@@ -1,34 +1,74 @@
 import type { ConnectionAccount, ConnectionsView, ConnectResult, VaultLogin } from "@chitti/core/protocol";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useRestView } from "../../lib/useRestView";
 
 export type { ConnectionsView, ConnectResult, VaultLogin };
 
-async function post(path: string, body: unknown): Promise<ConnectResult> {
+async function post(path: string, body: unknown, signal: AbortSignal): Promise<ConnectResult> {
   const res = await fetch(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+    signal,
+    cache: "no-store",
   });
   return res.json().catch(() => ({ error: `Chitti answered ${res.status}` }));
 }
 
-export const addAccount = (app: string, name: string) => post("/api/connections/accounts", { app, name });
+export const addAccount = (app: string, name: string, signal: AbortSignal) =>
+  post("/api/connections/accounts", { app, name }, signal);
 
-export const connectKriyan = () => post("/api/kriyan/connect", {});
+export const connectKriyan = (signal: AbortSignal) => post("/api/kriyan/connect", {}, signal);
 
-export async function signInTab(start: () => Promise<ConnectResult>): Promise<ConnectResult> {
-  const tab = window.open("", "_blank");
-  const result: ConnectResult = await start().catch((e: unknown) => ({
-    error: e instanceof Error ? e.message : String(e),
-  }));
-  if (result.url && tab) {
-    tab.opener = null;
-    tab.location.href = result.url;
-  } else {
-    tab?.close();
-    if (result.url) window.open(result.url, "_blank", "noopener");
+export function useSignInTab() {
+  const active = useRef<AbortController | null>(null);
+  const [opening, setOpening] = useState(false);
+  useLayoutEffect(() => () => active.current?.abort(), []);
+
+  function cancel() {
+    active.current?.abort();
+    active.current = null;
+    setOpening(false);
   }
-  return result;
+
+  async function open(start: (signal: AbortSignal) => Promise<ConnectResult>): Promise<ConnectResult | undefined> {
+    if (active.current) return;
+    const tab = window.open("", "_blank");
+    if (!tab) return { error: "Allow pop-ups for Chitti, then try again." };
+    tab.opener = null;
+    const request = new AbortController();
+    active.current = request;
+    setOpening(true);
+    const blank = () => {
+      try {
+        return !tab.closed && tab.location.href === "about:blank";
+      } catch {
+        return false;
+      }
+    };
+    const closeBlank = () => {
+      if (blank()) tab.close();
+    };
+    request.signal.addEventListener("abort", closeBlank, { once: true });
+    try {
+      const result = await start(request.signal);
+      if (request.signal.aborted) return;
+      if (!result.url) closeBlank();
+      else if (blank()) tab.location.href = result.url;
+      return result;
+    } catch {
+      closeBlank();
+      if (!request.signal.aborted) return { error: "Couldn't open the sign-in page. Try again." };
+    } finally {
+      request.signal.removeEventListener("abort", closeBlank);
+      if (active.current === request && !request.signal.aborted) {
+        active.current = null;
+        setOpening(false);
+      }
+    }
+  }
+
+  return { opening, open, cancel };
 }
 
 async function postPrivate(path: string, body: unknown, failed: string): Promise<string | null> {
@@ -67,8 +107,8 @@ export const useSignIns = () => useRestView<SignInsView>("signIns", "/api/sign-i
 
 export const useConnections = () => useRestView<ConnectionsView>("connections", "/api/connections").data;
 
-export const reconnectAccount = (app: string, name: string) =>
-  post("/api/connections/accounts", { app, name, reconnect: true });
+export const reconnectAccount = (app: string, name: string, signal: AbortSignal) =>
+  post("/api/connections/accounts", { app, name, reconnect: true }, signal);
 
 const accountPath = (app: string, name: string) =>
   `/api/connections/accounts/${encodeURIComponent(app)}/${encodeURIComponent(name)}`;

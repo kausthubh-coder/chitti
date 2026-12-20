@@ -301,15 +301,8 @@ export function Joined({ host, route, onOpen }: { host: string; route: DeviceRou
             : "Through Tailscale. When this phone can't reach it, Cloudflare takes over on its own."}
         </T>
         <View style={{ flexDirection: "row", gap: 8, marginTop: 28 }} importantForAccessibility="no-hide-descendants">
-          {TEAM.map((face, index) => (
-            <BlobFace
-              key={face.color}
-              blob={face.blob}
-              color={face.color}
-              status="done"
-              size={36}
-              delay={index * 200}
-            />
+          {TEAM.map((face) => (
+            <BlobFace key={face.color} blob={face.blob} color={face.color} face="resting" size={36} />
           ))}
         </View>
       </View>

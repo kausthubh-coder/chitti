@@ -16,11 +16,14 @@ import { join } from "node:path";
 import { BotTemplate } from "@chitti/core/protocol";
 import {
   BUILT_IN_SKILLS,
+  botSkillNames,
   builtInSkillNames,
   ensureBotFolder,
+  installedSkillInvocation,
   listSharedSkills,
   OWN_NOTES_HEADING,
   PLUGIN_SKILLS,
+  reviewSharedSkill,
   TEMPLATES,
 } from "./folders.ts";
 
@@ -288,4 +291,52 @@ test("a CTO skill takes its managed name and keeps the bot's conflicting folder 
   expect(readFileSync(join(skills, "services-local", "SKILL.md"), "utf8")).toBe("# already here");
   expect(readFileSync(join(skills, "services-local-2", "SKILL.md"), "utf8")).toBe("# bot's services");
   expect(readFileSync(join(skills, "services-local-2", "notes.md"), "utf8")).toBe("Keep this too.");
+});
+
+test("a live skill review shows relative text paths, skips links and flags partial lists", () => {
+  const home = mkdtempSync(join(tmpdir(), "skill-overview-"));
+  try {
+    const library = join(home, "library");
+    const root = join(library, "note-kit");
+    mkdirSync(join(root, "examples"), { recursive: true });
+    writeFileSync(join(root, "SKILL.md"), "Private instructions");
+    writeFileSync(join(root, "examples", "guide.txt"), "Private text");
+    const first = reviewSharedSkill(library, "note-kit");
+    expect(first?.files).toEqual(["SKILL.md", join("examples", "guide.txt")]);
+    expect(first?.partial).toBe(false);
+    expect(JSON.stringify(first)).not.toContain("Private");
+    expect(JSON.stringify(first)).not.toContain(home);
+    symlinkSync(home, join(root, "elsewhere"));
+    writeFileSync(join(root, ".hidden.txt"), "hidden");
+    writeFileSync(join(root, "artwork.jpg"), "image");
+    const overview = reviewSharedSkill(library, "note-kit");
+    expect(overview?.files).toEqual(first!.files);
+    expect(overview?.partial).toBe(true);
+    expect(overview?.revision).not.toBe(first?.revision);
+    expect(reviewSharedSkill(library, "../note-kit")).toBeNull();
+    expect(reviewSharedSkill(library, "")).toBeNull();
+    expect(reviewSharedSkill(null, "note-kit")).toBeNull();
+    writeFileSync(join(root, "examples", "guide.txt"), "A new version");
+    expect(reviewSharedSkill(library, "note-kit")?.revision).not.toBe(first?.revision);
+    expect(reviewSharedSkill(library, "note-kit")?.revision).not.toBe(overview?.revision);
+    for (let n = 0; n < 155; n++) writeFileSync(join(root, `a-${n}.md`), "");
+    const large = reviewSharedSkill(library, "note-kit");
+    expect(large?.partial).toBe(true);
+    expect(large?.files).toHaveLength(150);
+    expect(large?.files[0]).toBe("SKILL.md");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+test("typed commands match the exact installed spelling or one canonical equivalent", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "skill-command-"));
+  try {
+    const root = join(cwd, ".agents", "skills", "cafe\u0301");
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, "SKILL.md"), "# Notes");
+    expect(installedSkillInvocation(cwd, "/café today")).toEqual({ command: "/café", name: botSkillNames(cwd)[0]! });
+    expect(installedSkillInvocation(cwd, "/cafe")).toBeNull();
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });

@@ -1,0 +1,92 @@
+.cx .dyn-progress {
+  display: grid;
+  gap: 8px;
+  color: var(--ink2);
+  font: var(--t-meta);
+}
+.cx .dyn-progress > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+}
+.cx .dyn-progress > div > span:first-child {
+  font-weight: 600;
+  color: var(--ink);
+}
+.cx .dyn-progress progress {
+  width: 100%;
+  height: 4px;
+  appearance: none;
+  display: block;
+  border: 0;
+  border-radius: 9px;
+  background: var(--line);
+  overflow: hidden;
+  accent-color: var(--ink);
+}
+.cx .dyn-progress progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.cx .dyn-progress progress::-webkit-progress-value {
+  background: var(--ink);
+  border-radius: 5px;
+}
+.cx .dyn-progress progress::-moz-progress-bar {
+  background: var(--ink);
+  border-radius: 5px;
+}
+.cx .dyn .dyn-review {
+  color: var(--ink);
+  background: var(--sunken);
+  border: 1px solid var(--line);
+}
+.cx .dyn .dyn-review > div + div {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+}
+.cx .dyn .dyn-review dt {
+  color: var(--ink2);
+  opacity: 1;
+}
+.cx .dyn .dyn-review dd {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+}
+.cx .dyn .dyn-review dd span {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.cx .dyn .dyn-edit {
+  padding: 6px 9px;
+  min-height: 34px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--line2);
+  flex-shrink: 0;
+  font: var(--t-meta);
+  font-weight: 500;
+}
+.cx .dyn .dyn-edit:hover {
+  background: var(--hover);
+}
+.cx .dyn:has(.dyn-progress) .acts {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.cx .dyn:has(.dyn-progress) .dyn-native:focus-visible + .k {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.cx .dyn .dyn-field {
+  scroll-margin-block: 20px;
+}
+@media (pointer: coarse) {
+  .cx .dyn .dyn-edit {
+    min-height: 42px;
+    padding-inline: 12px;
+  }
+}

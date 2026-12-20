@@ -92,7 +92,7 @@ function Talking({ s, size }: { s: BotState; size: number }) {
   useVoiceLevel(ref);
   return (
     <div className="talking" ref={ref}>
-      <Avatar bot={s.bot} status="work" size={size} dot={false} />
+      <Avatar bot={s.bot} face="listening" size={size} dot={false} voice />
     </div>
   );
 }
@@ -412,7 +412,7 @@ function Incoming({ s, call, phone }: { s: BotState; call: Call; phone: boolean 
   if (!phone)
     return (
       <div className="calltoast" role="alertdialog" aria-label={`${botName(s.bot)} is calling`}>
-        <Avatar bot={s.bot} status="need" size={40} dot={false} />
+        <Avatar bot={s.bot} face="calling" size={40} dot={false} />
         <div className="grow">
           <b>{botName(s.bot)} is calling</b>
           <span>{call.reason}</span>
@@ -440,7 +440,7 @@ function Incoming({ s, call, phone }: { s: BotState; call: Call; phone: boolean 
         <span className="ring" />
         <span className="ring r2" />
         <span className="ring r3" />
-        <Avatar bot={s.bot} status="need" size={128} dot={false} />
+        <Avatar bot={s.bot} face="calling" size={128} dot={false} />
       </div>
       <div className="ringwho">{botName(s.bot)}</div>
       {call.reason ? <p className="ringwhy">“{call.reason}”</p> : null}

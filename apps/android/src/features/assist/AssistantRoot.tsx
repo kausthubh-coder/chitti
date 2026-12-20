@@ -21,8 +21,7 @@ import { lastAssistantBot } from "./lastBot";
 export function AssistantRoot() {
   useFonts({ Figtree_400Regular, Figtree_500Medium, Figtree_600SemiBold, Figtree_700Bold });
   const [choice] = useState(() => (SecureStore.getItem("chitti-theme") as ThemeChoice | null) ?? "light");
-  const [capture, setCapture] =
-    useState<NonNullable<ReturnType<NonNullable<typeof ChittiNotifications>["takeAssistRequest"]>>>();
+  const [capture, setCapture] = useState<{ id: string; hasScreenshot: boolean }>();
   const [result, setResult] = useState<AssistResult>();
   const [error, setError] = useState<string>();
 
@@ -34,7 +33,7 @@ export function AssistantRoot() {
       return;
     }
     const context = prepareAssistContext(request.screen);
-    if (context && request.hasScreenshot) setCapture(request);
+    setCapture({ id: request.id, hasScreenshot: !!context && request.hasScreenshot });
     if (!context) native?.discardAssistRequest(request.id);
     const abort = new AbortController();
     const last = BotId.safeParse(lastAssistantBot());
@@ -69,7 +68,12 @@ export function AssistantRoot() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <ThemeChoiceContext.Provider value={{ choice, setChoice: () => {} }}>
-          <AssistantSheet captureId={capture?.hasScreenshot ? capture.id : undefined} result={result} error={error} />
+          <AssistantSheet
+            requestId={capture?.id}
+            captureId={capture?.hasScreenshot ? capture.id : undefined}
+            result={result}
+            error={error}
+          />
         </ThemeChoiceContext.Provider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

@@ -195,7 +195,7 @@
   display: inline-block;
 }
 
-/* Avatars: blobs with eyes; status is a dot on the avatar */
+/* Avatars: blobs whose faces show what the bot is doing; a dot marks only what needs you */
 .cx .av {
   position: relative;
   flex: none;
@@ -228,94 +228,212 @@
 .cx .side .av .st {
   box-shadow: 0 0 0 2.5px var(--side);
 }
+.cx .side .av {
+  --av-edge: var(--side);
+}
 .cx .av .st.need {
   background: var(--need);
-}
-.cx .av .st.work {
-  background: var(--ok);
-  animation: cx-pulse 1.6s ease-in-out infinite;
 }
 @keyframes cx-pulse {
   50% {
     opacity: 0.4;
   }
 }
-/* Blobs are alive: they breathe, blink, bob while working, hop when they need you */
-.cx .av.blob .body {
+.cx .av.blob .body,
+.cx .av.blob .eyes,
+.cx .av.blob .mouth,
+.cx .av.blob .voice-happy {
   transform-box: fill-box;
+}
+.cx .av.blob .body {
   transform-origin: 50% 100%;
-  animation: cx-breathe 4.2s ease-in-out infinite;
-  animation-delay: var(--d, 0s);
 }
-.cx .av.blob.work .body {
-  animation: cx-bob 1.4s ease-in-out infinite;
-  animation-delay: var(--d, 0s);
-}
-.cx .av.blob.need .body {
-  animation: cx-hop 2.6s ease-in-out infinite;
-  animation-delay: var(--d, 0s);
+.cx .av.blob .eyes,
+.cx .av.blob .mouth {
+  transform-origin: 50% 50%;
 }
 .cx .av.blob .eyes {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: cx-blink 5.2s infinite;
-  animation-delay: var(--d, 0s);
+  transition: transform 70ms ease-out;
 }
-.cx .av.blob.done .eyes {
-  animation: none;
+.cx .av.blob.blink .eyes {
+  transform: scaleY(0.12);
 }
 .cx .av.blob .pp {
   transition: transform 120ms ease-out;
 }
-.cx .bot:hover .av.blob .body,
-.cx .namepill:hover .av.blob .body {
+.cx .av.blob .sat {
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+}
+.cx .av.blob[data-loop="drift"] .pp {
+  animation: cx-av-drift 3.2s ease-in-out infinite;
+}
+.cx .av.blob[data-loop="scan"] .pp {
+  animation: cx-av-scan 1.8s ease-in-out infinite;
+}
+.cx .av.blob[data-loop="scan"] .body {
+  animation: cx-av-nod 1.8s ease-in-out infinite;
+}
+.cx .av.blob[data-loop="scan"] .sat {
+  animation: cx-av-orbit 6s linear infinite;
+}
+.cx .av.blob[data-loop="ringing"] .body {
+  animation: cx-av-ring 1.8s ease-in-out infinite;
+}
+.cx .av.blob[data-loop="ringing"] .arcs {
+  animation: cx-av-arcs 1.8s ease-out infinite;
+}
+.cx .av.blob[data-loop="talk"] .mouth {
+  animation: cx-av-talk 0.42s ease-in-out infinite alternate;
+}
+.cx .av.blob[data-off] *,
+.cx .av.blob[data-off] {
+  animation-play-state: paused !important;
+}
+.cx .av.blob[data-voice] .eyes {
+  opacity: calc(1 - (var(--level, 0) - 0.14) * 7);
+  transition: opacity 140ms linear;
+}
+.cx .av.blob[data-voice] .voice-happy {
+  opacity: calc((var(--level, 0) - 0.14) * 7);
+  transition: opacity 140ms linear;
+}
+.cx .av.blob[data-voice] .voice-mouth {
+  transform: scaleY(calc(0.15 + var(--level, 0) * 0.95));
+  opacity: calc(var(--level, 0) * 10);
+  transition: transform 70ms linear;
+}
+.cx .av.blob[data-face="offline"] .body {
+  filter: grayscale(0.85);
+  opacity: 0.6;
+}
+.cx .av.blob.arrive-pop .body {
+  animation: cx-av-pop 380ms var(--out) 1;
+}
+.cx .av.blob.arrive-hop .body {
+  animation: cx-av-hop 520ms var(--out) 1;
+}
+.cx .av.blob.arrive-shiver .body {
+  animation: cx-av-shiver 420ms ease-out 1;
+}
+.cx .av.blob.arrive-settle .body {
+  animation: cx-av-settle 420ms var(--out) 1;
+}
+.cx .bot:hover .av.blob:not([data-loop]) .body,
+.cx .namepill:hover .av.blob:not([data-loop]) .body {
   animation: cx-wiggle 0.5s ease-in-out;
 }
-@keyframes cx-breathe {
+@keyframes cx-av-drift {
   0%,
   100% {
-    transform: scale(1, 1);
+    transform: translateX(-0.9px);
   }
   50% {
-    transform: scale(1.035, 0.965);
+    transform: translate(0.6px, -0.1px);
   }
 }
-@keyframes cx-bob {
+@keyframes cx-av-scan {
   0%,
   100% {
-    transform: translateY(0) rotate(0);
+    transform: translateX(-0.85px);
+  }
+  50% {
+    transform: translateX(0.85px);
+  }
+}
+@keyframes cx-av-nod {
+  0%,
+  100% {
+    transform: rotate(0);
   }
   25% {
-    transform: translateY(-1px) rotate(-4deg);
+    transform: rotate(-3deg) translateY(-0.3px);
   }
   75% {
-    transform: translateY(-1px) rotate(4deg);
+    transform: rotate(3deg) translateY(-0.3px);
   }
 }
-@keyframes cx-hop {
-  0%,
-  70%,
-  100% {
-    transform: translateY(0) scale(1, 1);
-  }
-  76% {
-    transform: translateY(0) scale(1.08, 0.9);
-  }
-  84% {
-    transform: translateY(-3px) scale(0.95, 1.06);
-  }
-  92% {
-    transform: translateY(0) scale(1.05, 0.95);
+@keyframes cx-av-orbit {
+  to {
+    transform: rotate(360deg);
   }
 }
-@keyframes cx-blink {
+@keyframes cx-av-ring {
   0%,
-  93%,
+  26%,
   100% {
+    transform: rotate(0);
+  }
+  4% {
+    transform: rotate(-7deg);
+  }
+  9% {
+    transform: rotate(7deg);
+  }
+  14% {
+    transform: rotate(-6deg);
+  }
+  19% {
+    transform: rotate(4deg);
+  }
+}
+@keyframes cx-av-arcs {
+  0%,
+  22% {
+    opacity: 1;
+  }
+  40%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes cx-av-talk {
+  from {
+    transform: scaleY(0.3);
+  }
+  to {
     transform: scaleY(1);
   }
-  96% {
-    transform: scaleY(0.1);
+}
+@keyframes cx-av-pop {
+  30% {
+    transform: scale(1.1, 0.88);
+  }
+  62% {
+    transform: scale(0.95, 1.06);
+  }
+}
+@keyframes cx-av-hop {
+  18% {
+    transform: scale(1.1, 0.88);
+  }
+  45% {
+    transform: translateY(-3px) scale(0.94, 1.07);
+  }
+  72% {
+    transform: scale(1.06, 0.95);
+  }
+}
+@keyframes cx-av-shiver {
+  15% {
+    transform: translateX(-0.8px);
+  }
+  30% {
+    transform: translateX(0.8px);
+  }
+  45% {
+    transform: translateX(-0.6px);
+  }
+  60% {
+    transform: translateX(0.5px);
+  }
+  75% {
+    transform: translateX(-0.3px);
+  }
+}
+@keyframes cx-av-settle {
+  from {
+    transform: scale(1.04, 0.96);
   }
 }
 @keyframes cx-wiggle {
@@ -324,6 +442,15 @@
   }
   75% {
     transform: rotate(8deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx .av.blob[data-voice] .eyes {
+    opacity: 1;
+  }
+  .cx .av.blob[data-voice] .voice-happy,
+  .cx .av.blob[data-voice] .voice-mouth {
+    opacity: 0;
   }
 }
 

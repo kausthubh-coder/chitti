@@ -2,9 +2,10 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import type { NewLogin } from "@chitti/core/protocol";
+import { CHANGED } from "../cards/execution.ts";
 import type { Cdp } from "./cdp.ts";
 import { exactHost, hostOf } from "./hosts.logic.ts";
-import { signInDestination, signInField } from "./loginPage.logic.ts";
+import { signInTarget } from "./loginPage.logic.ts";
 
 export type LoginItem = {
   id: string;
@@ -16,6 +17,25 @@ export type LoginItem = {
 };
 export type LoginEntry = Pick<NewLogin, "username" | "password" | "authenticator">;
 type Typed = { username: string; password: string } | { code: string };
+
+function loginAccount(value?: string) {
+  return value && /[\p{L}\p{N}]/u.test(value) ? value : null;
+}
+
+export function checkLogin(
+  items: LoginItem[],
+  host: string,
+  selected: Pick<LoginItem, "id" | "account"> & { title?: string },
+) {
+  const current = items.find((entry) => entry.id === selected.id);
+  if (
+    current?.category !== "LOGIN" ||
+    !current.hosts.some((h) => exactHost(h, host)) ||
+    (selected.title !== undefined && current.title !== selected.title) ||
+    current.account !== selected.account
+  )
+    throw new Error(CHANGED);
+}
 
 export class SignInFailure extends Error {
   constructor(readonly reason: "vault" | "password" | "field" | "form" | "button") {
@@ -34,9 +54,9 @@ export class SignInFailure extends Error {
 
 export interface Vault {
   list(fresh?: boolean): Promise<LoginItem[]>;
-  typeSaved(cdp: Cdp, host: string, id: string, destination?: string | null): Promise<void>;
-  typeOtp(cdp: Cdp, host: string, id: string, destination?: string | null): Promise<boolean>;
-  save(host: string, entry: LoginEntry): Promise<{ id: string; created: boolean }>;
+  typeSaved(cdp: Cdp, host: string, selected: LoginItem, destination?: string | null): Promise<void>;
+  typeOtp(cdp: Cdp, host: string, selected: LoginItem, destination?: string | null): Promise<boolean>;
+  save(host: string, entry: LoginEntry, check?: () => void): Promise<{ id: string; created: boolean }>;
 }
 
 export type OpCommand = (binary: string, args: string[], token?: string, input?: string) => Promise<string>;
@@ -44,6 +64,7 @@ export type OpCommand = (binary: string, args: string[], token?: string, input?:
 export function runCommand(binary: string, args: string[], token?: string, input?: string, timeoutMs = 20_000) {
   return new Promise<string>((resolve, reject) => {
     const p = spawn(binary, args, {
+      windowsHide: true,
       env: { ...process.env, ...(token ? { OP_SERVICE_ACCOUNT_TOKEN: token, OP_CACHE: "false" } : {}) },
       stdio: ["pipe", "pipe", "ignore"],
     });
@@ -77,8 +98,9 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
     if (!value) throw new Error("The vault is unavailable.");
     return value;
   };
-  const op = async (args: string[], input?: string) => {
+  const op = async (args: string[], input?: string, check?: () => void) => {
     const key = await token();
+    check?.();
     try {
       return await command("op", args, key, input);
     } catch {
@@ -116,7 +138,7 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
       return {
         id: i.id,
         title: i.title,
-        account: /[\p{L}\p{N}]/u.test(i.additional_information ?? "") ? i.additional_information! : null,
+        account: loginAccount(i.additional_information),
         category: i.category,
         host: hosts[0] ?? null,
         hosts,
@@ -124,7 +146,8 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
     });
   }
 
-  async function create(host: string, entry: LoginEntry) {
+  async function create(host: string, entry: LoginEntry, check?: () => void) {
+    check?.();
     const existing = (await list(true)).filter(
       (i) => i.category === "LOGIN" && i.hosts.some((h) => exactHost(h, host)),
     );
@@ -148,6 +171,7 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
           urls: [{ href: `https://${host}`, primary: true }],
           fields,
         }),
+        check,
       ),
     ) as { id: string };
     cache = null;
@@ -157,23 +181,30 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
 
   return {
     list,
-    async typeSaved(cdp, host, id, destination) {
-      const item = JSON.parse(await op(["item", "get", id, "--vault", vault, "--format", "json", "--reveal"])) as {
+    async typeSaved(cdp, host, selected, destination) {
+      const item = JSON.parse(
+        await op(["item", "get", selected.id, "--vault", vault, "--format", "json", "--reveal", "--cache=false"]),
+      ) as {
         fields?: { purpose?: string; value?: string }[];
       };
       const username = item.fields?.find((f) => f.purpose === "USERNAME")?.value ?? "";
+      if (loginAccount(username) !== selected.account) throw new Error(CHANGED);
+      checkLogin(await list(true), host, selected);
       const password = item.fields?.find((f) => f.purpose === "PASSWORD")?.value;
       if (!password) throw new SignInFailure("password");
       await typeCredentials(cdp, host, { username, password }, destination);
     },
-    async typeOtp(cdp, host, id, destination) {
-      const code = (await op(["item", "get", id, "--vault", vault, "--otp"]).catch(() => "")).trim();
+    async typeOtp(cdp, host, selected, destination) {
+      const code = (
+        await op(["item", "get", selected.id, "--vault", vault, "--otp", "--cache=false"]).catch(() => "")
+      ).trim();
+      checkLogin(await list(true), host, selected);
       if (!/^\d{6,8}$/.test(code)) return false;
       await typeCredentials(cdp, host, { code }, destination);
       return true;
     },
-    save(host, entry) {
-      const result = saving.then(() => create(host, entry));
+    save(host, entry, check) {
+      const result = saving.then(() => create(host, entry, check));
       saving = result.then(
         () => {},
         () => {},
@@ -183,12 +214,39 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
   };
 }
 
+export async function loginWorld(cdp: Cdp, signal?: AbortSignal) {
+  const {
+    frameTree: { frame },
+  } = await cdp.send<{ frameTree: { frame: { id: string; loaderId: string } } }>(
+    "Page.getFrameTree",
+    {},
+    undefined,
+    signal,
+  );
+  if (!frame.loaderId) throw new SignInFailure("form");
+  const { executionContextId } = await cdp.send<{ executionContextId: number }>(
+    "Page.createIsolatedWorld",
+    {
+      frameId: frame.id,
+      worldName: "Chitti private sign-in",
+    },
+    undefined,
+    signal,
+  );
+  return { contextId: executionContextId, documentId: `${frame.id}:${frame.loaderId}` };
+}
+
 export async function typeCredentials(cdp: Cdp, host: string, secret: Typed, destination?: string | null) {
   const kind = "code" in secret ? "code" : "login";
+  const { contextId, documentId } = await loginWorld(cdp);
   const { result } = await cdp.send<{ result: { objectId?: string } }>("Runtime.evaluate", {
+    contextId,
     expression: `(() => {
-      if (location.hostname !== ${JSON.stringify(host)} || !(location.protocol === 'https:' || (['localhost','127.0.0.1','[::1]'].includes(location.hostname) || location.hostname.endsWith('.localhost')))) return null;
-      return (${signInField.toString()})(${JSON.stringify(kind)});
+      if (location.hostname !== ${JSON.stringify(host)}) return null;
+      const target = (${signInTarget.toString()})(${JSON.stringify(kind)}, ${JSON.stringify(documentId)});
+      const expected = ${JSON.stringify(destination ?? null)};
+      if (!target || (expected && target.destination !== expected)) return null;
+      return target.field;
     })()`,
   });
   if (!result.objectId) throw new SignInFailure("field");
@@ -197,40 +255,36 @@ export async function typeCredentials(cdp: Cdp, host: string, secret: Typed, des
       "Runtime.callFunctionOn",
       {
         objectId: result.objectId,
-        functionDeclaration: `function(host, values, expected) {
-        const doc = this.ownerDocument;
-        if (!this.isConnected || doc !== document || location.hostname !== host || this.getRootNode() !== document) return false;
-        const destination = ${signInDestination.toString()};
-        if (expected !== null && destination(this) !== expected) return false;
-        const form = this.form;
-        const safe = value => { const u = new URL(value, location.href); return u.hostname === host && (u.protocol === 'https:' || (['localhost','127.0.0.1','[::1]'].includes(host) || host.endsWith('.localhost'))); };
-        const safeForm = () => !form || (form.method.toLowerCase() === "post" && safe(form.action) && [...form.elements].every(e =>
-          (!e.hasAttribute('formaction') || safe(e.formAction)) && (!e.hasAttribute('formmethod') || e.formMethod.toLowerCase() === "post")));
-        if (!safeForm()) return false;
-        const set = (el, value) => { if (!el || !value) return; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
-        if ('code' in values) set(this, values.code);
-        else {
-          const inputs = [...(form ?? document).querySelectorAll('input')].filter(e => e.getClientRects().length && !e.disabled && !e.readOnly);
-          const pass = inputs.find(e => e.type === 'password');
-          const user = inputs.find(e => e.type === 'email' || e.autocomplete === 'username' || /user|loginfmt|j_username/i.test(e.name + ' ' + e.id)) ?? (pass ? inputs.slice(0, inputs.indexOf(pass)).reverse().find(e => e.type === 'text') : null);
-          set(user, values.username); set(pass, values.password);
-        }
-        const valid = () => location.hostname === host && this.isConnected && this.form === form && safeForm() && (expected === null || destination(this) === expected);
-        if(!valid()) return false;
-        const enabled = e => e.getClientRects().length && !e.matches(':disabled,[aria-disabled=true]') && !e.closest('[inert]');
-        if (form) {
-          const buttons = [...form.elements].filter(e => e.type === 'submit');
-          const button = buttons.find(e=>e.getClientRects().length);
-          if (buttons.length && (!button || !enabled(button))) return 'button';
-          form.requestSubmit(button);
-        } else {
-          const buttons = [...document.querySelectorAll('button,[role=button]')].filter(e => !e.form && !e.closest('form') && enabled(e) && /^(next|continue|sign in|log in|verify|submit)$/i.test(e.textContent.trim()));
-          if (buttons.length !== 1) return 'button';
-          buttons[0].click();
-        }
-        return true;
-      }`,
-        arguments: [{ value: host }, { value: secret }, { value: destination ?? null }],
+        functionDeclaration: `function(host, values, expected, documentId) {
+          const read = ${signInTarget.toString()};
+          const kind = "code" in values ? "code" : "login";
+          const target = read(kind, documentId);
+          if (!target || target.field !== this || location.hostname !== host || (expected && target.destination !== expected)) return false;
+          const { username, password, form, submit } = target;
+          const valid = () => {
+            const current = read(kind, documentId);
+            return current && current.field === this && current.username === username && current.form === form &&
+              current.submit === submit && current.destination === target.destination;
+          };
+          const set = (el, value) => {
+            if (!el || !value) return;
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, value);
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+          };
+          if (kind === "code") set(this, values.code);
+          else {
+            set(username, values.username);
+            if (!valid()) return false;
+            set(password, values.password);
+          }
+          if (!valid()) return false;
+          if (submit.matches(":disabled,[aria-disabled=true]")) return "button";
+          if (form) form.requestSubmit(submit);
+          else submit.click();
+          return true;
+        }`,
+        arguments: [{ value: host }, { value: secret }, { value: destination ?? null }, { value: documentId }],
         returnByValue: true,
       },
     );

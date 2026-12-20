@@ -38,7 +38,7 @@ export function bindingOf(card: Card | undefined): ApprovalBinding | undefined {
 export function checkBinding(log: EventLog, botId: string, id: string, digest: string) {
   const item = log.state().cards[id];
   const binding = bindingOf(item?.card);
-  if (!item || item.botId !== botId || binding?.digest !== digest) throw new Error(CHANGED);
+  if (!item || item.botId !== botId || item.reviewEnded || binding?.digest !== digest) throw new Error(CHANGED);
   return { item, binding };
 }
 

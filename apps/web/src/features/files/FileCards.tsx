@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 import { navigate, pathOf } from "../../lib/router";
+import { ChatImage } from "./ChatImage";
 import { useFileInfo } from "./useFileInfo";
 import "./files.css";
 
@@ -43,6 +44,7 @@ export const KIND_ICON: Record<FileKind, LucideIcon> = {
 export function openFile(e: MouseEvent, botId: string, path: string) {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
   e.preventDefault();
+  if (e.currentTarget instanceof HTMLAnchorElement) e.currentTarget.focus({ preventScroll: true });
   navigate({ name: "bot", botId, page: path });
 }
 
@@ -80,7 +82,7 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
   if (type.kind === "image")
     return (
       <a className="fc shot" href={href} onClick={open} aria-label={name} title={name}>
-        <img src={type.convert ? thumbUrl(botId, path) : fileUrl(botId, path)} alt={name} loading="lazy" />
+        <ChatImage src={type.convert ? thumbUrl(botId, path) : fileUrl(botId, path)} alt={name} />
       </a>
     );
   if (type.kind === "video")
@@ -89,7 +91,7 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
         {thumbFailed ? (
           <span className="blank" />
         ) : (
-          <img src={thumbUrl(botId, path)} alt="" loading="lazy" onError={() => setThumbFailed(true)} />
+          <ChatImage src={thumbUrl(botId, path)} alt="" onError={() => setThumbFailed(true)} />
         )}
         <span className="play">
           <Play className="i" />
@@ -103,7 +105,7 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
     <div className={`fc ${showThumb ? "doc" : "row"} k-${type.kind}`}>
       {showThumb ? (
         <span className="thumb">
-          <img src={thumbUrl(botId, path)} alt="" loading="lazy" onError={() => setThumbFailed(true)} />
+          <ChatImage src={thumbUrl(botId, path)} alt="" onError={() => setThumbFailed(true)} />
         </span>
       ) : null}
       <span className="line">

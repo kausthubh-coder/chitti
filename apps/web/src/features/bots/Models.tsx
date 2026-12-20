@@ -23,7 +23,7 @@ export function Models({ bot }: { bot: Bot }) {
         <SlidersHorizontal className="i" aria-hidden />
         <span className="grow">
           <b>Models</b>
-          {custom ? "Custom preferences" : "Server defaults"}
+          {custom ? "Custom" : "Automatic"}
         </span>
         <ChevronRight className="i s" aria-hidden />
       </button>

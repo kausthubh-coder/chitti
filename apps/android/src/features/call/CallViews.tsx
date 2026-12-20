@@ -16,7 +16,7 @@ import {
   PhoneOff,
   Volume2,
 } from "lucide-react-native";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackHandler, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, {
   Easing,
@@ -29,7 +29,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
 import { feel } from "../../lib/haptics";
@@ -81,7 +81,7 @@ function Talking({ s, talking, size }: { s: BotState; talking: boolean; size: nu
   const style = useAnimatedStyle(() => ({ transform: [{ scaleX: scale.value }, { scaleY: 2 - scale.value }] }));
   return (
     <Animated.View style={style}>
-      <Avatar bot={s.bot} status="work" size={size} dot={false} />
+      <Avatar bot={s.bot} face={talking ? "speaking" : "listening"} size={size} dot={false} />
     </Animated.View>
   );
 }
@@ -201,8 +201,10 @@ function useStatus(item: Call | null) {
   const call = useCall();
   const time = useCallClock(item?.answeredAt ?? null);
   if (call.resumeRequired) return "Audio paused";
-  if (call.phase === "connecting" || !time) return "Connecting…";
-  return time;
+  if (call.reconnecting) return "Reconnecting…";
+  if (call.assistant && call.phase === "live") return "Assistant voice";
+  if (call.phase === "connecting") return "Connecting…";
+  return time ?? "On a call";
 }
 
 function Captions({ s, item }: { s: BotState; item: Call | null }) {
@@ -326,7 +328,7 @@ export function CallFull({ s, stripTop }: { s: BotState; stripTop: number }) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Resume call audio"
-              onPress={calls.resume}
+              onPress={() => calls.resume(call.generation)}
               style={{
                 alignSelf: "center",
                 backgroundColor: c.ink,
@@ -355,20 +357,20 @@ export function CallFull({ s, stripTop }: { s: BotState; stripTop: number }) {
             </ScrollView>
           ) : null}
           <View style={{ flexDirection: "row", justifyContent: "space-around", paddingHorizontal: 18, paddingTop: 6 }}>
-            <Control label="Mute" on={call.muted} onPress={() => calls.mute(!call.muted)}>
+            <Control label="Mute" on={call.muted} onPress={() => calls.mute(call.generation, !call.muted)}>
               {call.muted ? (
                 <MicOff size={22} color={c.onInk} strokeWidth={1.75} />
               ) : (
                 <Mic size={22} color={c.ink} strokeWidth={1.75} />
               )}
             </Control>
-            <Control label="Speaker" on={call.speaker} onPress={() => calls.speaker(!call.speaker)}>
+            <Control label="Speaker" on={call.speaker} onPress={() => calls.speaker(call.generation, !call.speaker)}>
               <Volume2 size={22} color={call.speaker ? c.onInk : c.ink} strokeWidth={1.75} />
             </Control>
             <Control label="Chat" onPress={minimize}>
               <MessageCircle size={22} color={c.ink} strokeWidth={1.75} />
             </Control>
-            <Control label="End" danger onPress={calls.end}>
+            <Control label="Hang up" danger onPress={() => calls.end(call.generation)}>
               <PhoneOff size={22} color="#fff" strokeWidth={1.75} />
             </Control>
           </View>
@@ -451,17 +453,19 @@ function StripButton({
   );
 }
 
-export function CallStrip({ s, top }: { s: BotState; top: number }) {
+export function CallStrip({ s, top }: { s?: BotState; top: number }) {
   const { c } = useTheme();
   const call = useCall();
   const { captions } = useChitti();
   const item = callOf(s, call.callId);
   const status = useStatus(item);
   const talking = Boolean(item && captions[item.id]?.bot);
+  const name = s ? botName(s.bot) : call.botId;
+  const color = c[s?.bot.color ?? "blue"];
   const ink = call.muted ? c.onInk : c.ink;
   return (
     <View
-      accessibilityLabel={`Call with ${botName(s.bot)}, ${status}`}
+      accessibilityLabel={`Call with ${name}, ${status}`}
       style={{
         position: "absolute",
         zIndex: 20,
@@ -473,27 +477,33 @@ export function CallStrip({ s, top }: { s: BotState; top: number }) {
         paddingLeft: 12,
         gap: 10,
         borderRadius: 26,
-        backgroundColor: mixHex(c.bg, c[s.bot.color], 0.14),
+        backgroundColor: mixHex(c.bg, color, 0.14),
         boxShadow: "0 6px 20px rgba(0,0,0,0.10)",
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, height: 44 }}>
-        <Talking s={s} talking={talking} size={36} />
+        {s ? <Talking s={s} talking={talking} size={36} /> : <Phone color={color} size={22} />}
         <View style={{ flex: 1, minWidth: 0 }}>
           <T v="sub" lines={1} style={{ fontSize: 16, lineHeight: 20 }}>
-            {botName(s.bot)}
+            {name}
           </T>
           <T v="meta" color={c.ink2}>
             {status}
           </T>
         </View>
-        <Wave color={c[s.bot.color]} talking={talking} />
-        <Fab label="Full screen call" size={40} onPress={() => calls.show(true)}>
-          <Maximize2 size={18} color={c.ink} strokeWidth={1.75} />
-        </Fab>
+        <Wave color={color} talking={talking} />
+        {s ? (
+          <Fab label="Full screen call" size={40} onPress={() => calls.show(true)}>
+            <Maximize2 size={18} color={c.ink} strokeWidth={1.75} />
+          </Fab>
+        ) : call.resumeRequired ? (
+          <Pressable accessibilityRole="button" onPress={() => calls.resume(call.generation)}>
+            <T v="label">Resume call audio</T>
+          </Pressable>
+        ) : null}
       </View>
       <View style={{ flexDirection: "row", gap: 8 }}>
-        <StripButton label="Mute" on={call.muted} onPress={() => calls.mute(!call.muted)}>
+        <StripButton label="Mute" on={call.muted} onPress={() => calls.mute(call.generation, !call.muted)}>
           {call.muted ? (
             <MicOff size={16} color={ink} strokeWidth={1.75} />
           ) : (
@@ -503,16 +513,16 @@ export function CallStrip({ s, top }: { s: BotState; top: number }) {
             Mute
           </T>
         </StripButton>
-        <StripButton label="Speaker" on={call.speaker} onPress={() => calls.speaker(!call.speaker)}>
+        <StripButton label="Speaker" on={call.speaker} onPress={() => calls.speaker(call.generation, !call.speaker)}>
           <Volume2 size={16} color={call.speaker ? c.onInk : c.ink} strokeWidth={1.75} />
           <T v="label" color={call.speaker ? c.onInk : c.ink} style={{ fontSize: 14 }}>
             Speaker
           </T>
         </StripButton>
-        <StripButton label="End call" danger onPress={calls.end}>
+        <StripButton label="Hang up" danger onPress={() => calls.end(call.generation)}>
           <PhoneOff size={16} color="#fff" strokeWidth={1.75} />
           <T v="label" color="#fff" style={{ fontSize: 14 }}>
-            End
+            Hang up
           </T>
         </StripButton>
       </View>
@@ -561,8 +571,11 @@ export function CallSaying({ s, width }: { s: BotState; width: number }) {
 export function CallRoute() {
   const { c } = useTheme();
   const call = useCall();
+  const { state } = useChitti();
+  const ready = !!call.botId && !!state.bots[call.botId];
   useEffect(() => {
     if (onCall(call) && call.botId) {
+      if (!ready) return;
       calls.show(true);
       router.replace(`/b/${call.botId}`);
       return;
@@ -574,7 +587,7 @@ export function CallRoute() {
     }
     const timer = setTimeout(leave, 4000);
     return () => clearTimeout(timer);
-  }, [call]);
+  }, [call, ready]);
   return <View style={{ flex: 1, backgroundColor: c.bg }} />;
 }
 
@@ -613,7 +626,7 @@ function Ringing({ s, item }: { s: BotState; item: Call }) {
             ringStyle,
           ]}
         />
-        <Avatar bot={s.bot} status="need" size={128} dot={false} />
+        <Avatar bot={s.bot} face="calling" size={128} dot={false} />
       </View>
       <T v="head" style={{ fontSize: 30, lineHeight: 36, marginTop: 18 }}>
         {botName(s.bot)}
@@ -664,17 +677,39 @@ function Ringing({ s, item }: { s: BotState; item: Call }) {
   );
 }
 
+const RETURN_BAR_TOP = 6;
+const RETURN_BAR_HEIGHT = 48;
+const RETURN_BAR_SPACE = RETURN_BAR_TOP + RETURN_BAR_HEIGHT + 6;
+
+function useLiveCall() {
+  const call = useCall();
+  const path = usePathname();
+  const { state } = useChitti();
+  const live = onCall(call) && call.botId ? state.bots[call.botId] : undefined;
+  const here = useCallHere(/^\/b\/([^/]+)$/.exec(path)?.[1] ?? null);
+  return { live, returnBar: !!live && here === "elsewhere" && path !== "/call" };
+}
+
+export function ReserveReturnBar({ off, children }: { off: boolean; children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const { returnBar } = useLiveCall();
+  const extra = returnBar && !off ? RETURN_BAR_SPACE : 0;
+  const reserved = useMemo(
+    () => ({ top: insets.top + extra, right: insets.right, bottom: insets.bottom, left: insets.left }),
+    [insets.top, insets.right, insets.bottom, insets.left, extra],
+  );
+  return <SafeAreaInsetsContext.Provider value={reserved}>{children}</SafeAreaInsetsContext.Provider>;
+}
+
 export function CallOverlay() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const call = useCall();
   const path = usePathname();
   const { state } = useChitti();
-
-  const live = onCall(call) && call.botId ? state.bots[call.botId] : undefined;
+  const { live, returnBar } = useLiveCall();
   const item = callOf(live, call.callId);
   const status = useStatus(item);
-  const here = useCallHere(/^\/b\/([^/]+)$/.exec(path)?.[1] ?? null);
   const ringing = Object.values(state.bots)
     .map((s) => ({ s, item: s.call?.status === "ringing" ? callOf(s, s.call.id) : null }))
     .find((r) => r.item?.from === "bot" && r.item.id !== call.callId);
@@ -685,41 +720,42 @@ export function CallOverlay() {
   }, [call.phase]);
   return (
     <>
-      {live && here === "elsewhere" && path !== "/call" ? (
+      {onCall(call) && !live ? <CallStrip top={insets.top + 6} /> : null}
+      {live && returnBar ? (
         <Pressable
           onPress={() => {
             calls.show(true);
-            router.navigate(`/b/${live.bot.id}`);
+            if (path === `/details/${live.bot.id}`) router.dismissTo(`/b/${live.bot.id}`);
+            else router.navigate(`/b/${live.bot.id}`);
           }}
           accessibilityRole="button"
-          accessibilityLabel="Return to call"
+          accessibilityLabel={`Return to call with ${botName(live.bot)}`}
           style={{
             position: "absolute",
             zIndex: 30,
-            top: insets.top + 6,
+            top: insets.top + RETURN_BAR_TOP,
             left: 12,
             right: 12,
             flexDirection: "row",
             alignItems: "center",
             gap: 8,
+            height: RETURN_BAR_HEIGHT,
             paddingHorizontal: 14,
-            paddingVertical: 10,
             borderRadius: 20,
             backgroundColor: c.answer,
           }}
         >
           <Phone size={14} color="#fff" strokeWidth={2} />
-          <T v="label" color="#fff" style={{ fontSize: 14 }}>
+          <T v="label" color="#fff" style={{ fontSize: 14, flex: 1 }} lines={1}>
             {botName(live.bot)} · {status}
           </T>
-          <View style={{ flex: 1 }} />
           <T v="label" color="#fff" style={{ fontSize: 14 }}>
-            Tap to return
+            Return to call
           </T>
         </Pressable>
       ) : null}
       {ringing?.item ? <Ringing s={ringing.s} item={ringing.item} /> : null}
-      {call.phase === "error" && call.error && !call.assistant ? (
+      {call.phase === "error" && call.error && (!call.assistant || call.ongoing) ? (
         <View
           style={{
             position: "absolute",
@@ -824,7 +860,13 @@ export function CallItem({ item }: { item: Call }) {
           <Pressable
             onPress={() => setOpen((o) => !o)}
             accessibilityRole="button"
-            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 14, backgroundColor: c.field }}
+            style={{
+              minHeight: 44,
+              justifyContent: "center",
+              paddingHorizontal: 16,
+              borderRadius: 22,
+              backgroundColor: c.field,
+            }}
           >
             <T v="cap">{open ? "Hide transcript" : "Transcript"}</T>
           </Pressable>
@@ -833,7 +875,13 @@ export function CallItem({ item }: { item: Call }) {
           <Pressable
             onPress={() => calls.start(bot)}
             accessibilityRole="button"
-            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 14, backgroundColor: c.field }}
+            style={{
+              minHeight: 44,
+              justifyContent: "center",
+              paddingHorizontal: 16,
+              borderRadius: 22,
+              backgroundColor: c.field,
+            }}
           >
             <T v="cap">Call back</T>
           </Pressable>

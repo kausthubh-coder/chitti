@@ -11,19 +11,23 @@ import {
   isField,
   numericColumns,
   optionLetter,
+  promptStep,
+  stepProblem,
   valuesFromDraft,
 } from "@chitti/core/dynamicCard.logic";
 import { pageOf } from "@chitti/core/markdown.logic";
 import type { CardAnswer, CardBlock, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
 import { Toggle } from "bubli";
 import { Check } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { client } from "../../lib/store";
+import "./questions.css";
 import { pathOf } from "../../lib/router";
 import { Bubble, Film } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
+import { ChatImage } from "../files/ChatImage";
 import { openFile } from "../files/FileCards";
-
-const drafts = new Map<string, CardDraft>();
+import { Changes, Checklist, DateRangeField, Findings, RankedChoice, TimeField, Timeline } from "./CardBlocks";
 
 function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId: string }) {
   switch (block.type) {
@@ -103,7 +107,7 @@ function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId
       const src = assetPath(botId, block.url);
       const page = pageOf(block.url);
       if (!src) return null;
-      const img = <img src={src} alt={block.alt} loading="lazy" referrerPolicy="no-referrer" />;
+      const img = <ChatImage src={src} alt={block.alt} />;
       return (
         <figure className="dyn-image">
           {page ? (
@@ -117,6 +121,14 @@ function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId
         </figure>
       );
     }
+    case "timeline":
+      return <Timeline block={block} />;
+    case "checklist":
+      return <Checklist block={block} />;
+    case "findings":
+      return <Findings block={block} botId={botId} />;
+    case "changes":
+      return <Changes block={block} />;
     case "links":
       return (
         <div className="acts">
@@ -174,6 +186,12 @@ function Field({
       {field.required ? null : <em> (optional)</em>}
     </>
   );
+  if (field.type === "ranked_choice")
+    return <RankedChoice field={field} value={value} groupId={groupId} onChange={onChange} />;
+  if (field.type === "time_input")
+    return <TimeField field={field} value={value} groupId={groupId} onChange={onChange} />;
+  if (field.type === "date_range")
+    return <DateRangeField field={field} value={value} groupId={groupId} onChange={onChange} />;
   if (field.type === "toggle")
     return (
       <div className="dyn-field">
@@ -304,35 +322,81 @@ export function DynamicCardView({
   error: string | null;
   answer: (key: string, value: CardAnswer) => void;
 }) {
-  const [draft, setDraft] = useState<CardDraft>(() => drafts.get(item.id) ?? {});
+  const holder = useRef<HTMLDivElement>(null);
+  const [form, setForm] = useState(() => client.prompts.read(item));
+  const { draft, step } = form;
   const [problem, setProblem] = useState<string | null>(null);
   if (item.answer && item.answer.type !== "values") return null;
   const answered = item.answer ? answerLines(card, item.answer.values).filter((l) => !l.blank) : null;
-  const set = (id: string, value: CardDraft[string]) => {
-    const next = { ...draft, [id]: value };
-    drafts.set(item.id, next);
-    setDraft(next);
+  const page = answered ? null : promptStep(card, step);
+  const values = valuesFromDraft(card, draft);
+  const save = (next: typeof form) => {
+    if (busy) return;
+    client.prompts.save(item, next);
+    setForm(next);
     setProblem(null);
   };
+  const set = (id: string, value: CardDraft[string]) => save({ step, draft: { ...draft, [id]: value } });
+  const move = (nextStep: number) => {
+    save({ step: nextStep, draft });
+    requestAnimationFrame(() => {
+      const root = holder.current;
+      const target =
+        root?.querySelector<HTMLElement>(".dyn-field .cb-dayc[tabindex='0']") ??
+        root?.querySelector<HTMLElement>(
+          ".dyn-field input:checked,.dyn-field input:not([type=radio]):not([type=checkbox]),.dyn-field textarea,.dyn-field button",
+        ) ??
+        root?.querySelector<HTMLElement>(".dyn-field input,.dyn-edit");
+      target?.focus({ preventScroll: true });
+      const part = root?.querySelector(".dyn-progress");
+      part?.scrollIntoView({ block: "nearest" });
+    });
+  };
   const send = () => {
-    const values = valuesFromDraft(card, draft);
+    if (busy) return;
+    if (page?.field) {
+      const problem = stepProblem(page.field, values);
+      if (problem) setProblem(problem);
+      else move(page.index + 1);
+      return;
+    }
     const wrong = answerProblem(card, values);
     if (wrong) setProblem(wrong);
     else answer("send", { type: "values", values });
   };
+  const action =
+    busy === "send"
+      ? "Sending…"
+      : page?.field
+        ? page.index === page.total - 1
+          ? "Review answers"
+          : "Next"
+        : card.submit;
+  const summary = page?.review ? answerLines(card, values) : answered;
   const shownError = problem ?? error;
   const reconnect = !hasFields(card) && asksToReconnect(card) && !answered;
   const reconnectLinks = reconnect ? card.blocks.flatMap((block) => (block.type === "links" ? block.links : [])) : [];
   return (
-    <div className="msg card dyn">
+    <div className="msg card dyn" ref={holder} aria-busy={!!busy}>
       <p className="t">{card.title}</p>
+      {page ? (
+        <div className="dyn-progress">
+          <div>
+            <span role="status">
+              {page.review ? "Review your answers" : `Question ${page.index + 1} of ${page.total}`}
+            </span>
+            <span>{page.review ? "Nothing sent yet" : "Saved in this tab"}</span>
+          </div>
+          <progress value={page.index + (page.review ? 0 : 1)} max={page.total} aria-label="Question progress" />
+        </div>
+      ) : null}
       {card.blocks.map((block, i) =>
         isField(block) ? (
-          answered ? null : (
+          answered || (page && page.field?.id !== block.id) ? null : (
             <Field
               key={block.id}
               field={block}
-              value={draft[block.id]}
+              value={Object.hasOwn(draft, block.id) ? draft[block.id] : undefined}
               groupId={`${item.id}-${block.id}`}
               onChange={(value) => set(block.id, value)}
             />
@@ -341,12 +405,25 @@ export function DynamicCardView({
           <Display key={`block-${i}`} block={block} botId={item.botId} />
         ),
       )}
-      {answered ? (
-        <dl className="dyn-answers">
-          {answered.map((line) => (
+      {summary ? (
+        <dl className={page?.review ? "dyn-answers dyn-review" : "dyn-answers"}>
+          {summary.map((line, i) => (
             <div key={line.id}>
               <dt>{line.label}</dt>
-              <dd>{line.text}</dd>
+              <dd>
+                <span>{line.blank ? "Skipped" : line.text}</span>
+                {page?.review ? (
+                  <button
+                    className="dyn-edit"
+                    type="button"
+                    aria-label={`Edit ${line.label}`}
+                    disabled={Boolean(busy)}
+                    onClick={() => move(i)}
+                  >
+                    Edit
+                  </button>
+                ) : null}
+              </dd>
             </div>
           ))}
         </dl>
@@ -358,9 +435,14 @@ export function DynamicCardView({
       ) : null}
       {needsHim(card) && !answered ? (
         <div className="acts">
+          {page && page.index > 0 ? (
+            <button type="button" className="btn press" disabled={Boolean(busy)} onClick={() => move(page.index - 1)}>
+              Back
+            </button>
+          ) : null}
           {hasFields(card) ? (
             <Bubble type="button" className="btn pri press" disabled={Boolean(busy)} onClick={send}>
-              {busy === "send" ? "Sending…" : card.submit}
+              {action}
             </Bubble>
           ) : null}
           {reconnectLinks.map((link) => (

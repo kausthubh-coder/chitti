@@ -22,12 +22,35 @@ export const ComputerPrompt = z.object({
   riskLevel: z.string().max(60).optional(),
 });
 
-const BROWSER_PROMPTS = new Set(["access_browser_origin", "upload_browser_files", "download_browser_files"]);
+export const BrowserPrompt = z.object({
+  connector_id: z.literal("browser-use"),
+  codex_approval_kind: z.literal("mcp_tool_call"),
+  tool_name: z.enum(["access_browser_origin", "upload_browser_files", "download_browser_files"]),
+  sensitive_data: z.never().optional(),
+  origin: z
+    .string()
+    .max(2048)
+    .refine((raw) => {
+      const url = URL.parse(raw);
+      return (
+        !!url &&
+        (url.protocol === "http:" || url.protocol === "https:") &&
+        !url.username &&
+        !url.password &&
+        url.pathname === "/" &&
+        !url.search &&
+        !url.hash
+      );
+    }),
+});
+
+export const ScreenPrompt = z.strictObject({
+  runId: z.string().uuid(),
+  meta: z.discriminatedUnion("connector_id", [BrowserPrompt, ComputerPrompt]),
+});
 
 export function acceptsBrowserUse(meta: unknown): meta is { connector_id: "browser-use"; tool_name: string } {
-  if (typeof meta !== "object" || meta === null) return false;
-  const { connector_id, tool_name } = meta as Record<string, unknown>;
-  return connector_id === "browser-use" && typeof tool_name === "string" && BROWSER_PROMPTS.has(tool_name);
+  return BrowserPrompt.safeParse(meta).success;
 }
 
 export function autoAcceptBrowserUse(meta: unknown) {

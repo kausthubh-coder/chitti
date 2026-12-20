@@ -17,7 +17,7 @@ import { UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, runApproved } from "../cards/execution.ts";
 import { CATALOG } from "../connections/catalog.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
-import { scopesFor } from "../memory/memory.logic.ts";
+import { readableFacts } from "../memory/memory.logic.ts";
 import type { webhookRoutines } from "../routines/webhookRoutines.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { commandPolicy } from "./managerPolicy.logic.ts";
@@ -236,10 +236,7 @@ export function managerTools(deps: {
             routines: () => Object.values(state.routines).map((r) => (r.botId === botId ? r : routineMetadata(r))),
             runs: () =>
               Object.values(state.routines).map(({ id, title, botId, lastRunAt }) => ({ id, title, botId, lastRunAt })),
-            memory: () => {
-              const scopes = scopesFor(state, botId);
-              return Object.values(state.facts).filter((fact) => scopes.has(fact.scope));
-            },
+            memory: () => readableFacts(state, botId),
             rules: () => state.rules,
             plugins: () => PLUGINS.map((plugin) => ({ ...plugin, on: state.plugins[plugin.id] ?? false })),
             usage: deps.usage,

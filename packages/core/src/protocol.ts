@@ -12,7 +12,7 @@ export const BotId = z
   .max(24)
   .regex(/^[a-z][a-z0-9-]*$/, "lowercase letters, digits and dashes, starting with a letter");
 
-export const BotTemplate = z.enum(["school", "study"]);
+export const BotTemplate = z.enum(["school", "study", "research"]);
 export type BotTemplate = z.infer<typeof BotTemplate>;
 
 export const BotName = z.string().max(40);
@@ -32,10 +32,36 @@ export const ModelSettings = z.strictObject({
 });
 export type ModelSettings = z.infer<typeof ModelSettings>;
 
+const SkillTitle = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u);
+
+export const ScreenAccess = z.strictObject({
+  browser: z.boolean(),
+  mac: z.boolean(),
+  downloads: z.enum(["allow", "ask", "deny"]),
+});
+export type ScreenAccess = z.infer<typeof ScreenAccess>;
+export const DEFAULT_SCREEN_ACCESS: ScreenAccess = { browser: true, mac: true, downloads: "allow" };
+
+export const CALL_VOICES = ["cove", "juniper", "maple", "spruce", "ember", "vale", "breeze", "arbor", "sol"] as const;
+export const VoiceSettings = z.object({
+  voice: z.enum(["auto", ...CALL_VOICES]),
+  persona: z.string().trim().max(800),
+});
+export type VoiceSettings = z.infer<typeof VoiceSettings>;
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { voice: "auto", persona: "" };
+
 export const Bot = z.object({
   models: ModelSettings.optional(),
+  screenAccess: ScreenAccess.optional(),
+  voiceSettings: VoiceSettings.optional(),
   id: BotId,
   name: BotName.optional(),
+  primary: z.boolean().optional(),
   color: BotColor,
   blob: z.number().int().min(0).max(2),
   about: z.string(),
@@ -44,9 +70,11 @@ export const Bot = z.object({
   paused: z.boolean().optional(),
   apps: z.array(z.string()),
   skills: z.array(z.string()),
+  skillTitles: z.array(z.object({ name: z.string(), title: SkillTitle })).optional(),
   createdAt: z.number(),
   template: z.string().optional(),
   memoryFrom: z.array(z.string()).optional(),
+  handoffFrom: z.array(BotId).nullable().optional(),
 });
 export type Bot = z.infer<typeof Bot>;
 
@@ -57,6 +85,13 @@ export const SharedSkill = z.object({
   bundledSkills: z.array(z.string()),
 });
 export type SharedSkill = z.infer<typeof SharedSkill>;
+
+export const SkillReview = z.object({
+  files: z.array(z.string()),
+  partial: z.boolean(),
+  revision: z.string(),
+});
+export type SkillReview = z.infer<typeof SkillReview>;
 
 export const Step = z.object({
   kind: z.enum(["command", "tool", "search", "edit", "browse", "think", "you"]),
@@ -218,7 +253,12 @@ export const RunOrigin = z.discriminatedUnion("type", [
     signalId: z.string(),
     from: z.string().optional(),
   }),
-  z.object({ type: z.literal("handoff"), fromBotId: z.string() }),
+  z.object({
+    type: z.literal("handoff"),
+    fromBotId: z.string(),
+    handoffId: z.string().optional(),
+    messageOnly: z.literal(true).optional(),
+  }),
   z.object({ type: z.literal("card"), cardId: z.string() }),
 ]);
 export type RunOrigin = z.infer<typeof RunOrigin>;
@@ -288,12 +328,18 @@ export const PhoneCard = z.object({
   reason: z.string().optional(),
   number: z.string().optional(),
 });
+export const LoginChoices = z.array(
+  z.object({ ref: z.string().uuid(), title: z.string(), account: z.string().nullable() }),
+);
+export type LoginChoices = z.infer<typeof LoginChoices>;
+
 export const LoginPermissionCard = z.object({
   execution: ApprovalBinding.optional(),
   type: z.literal("login-permission"),
   host: z.string(),
   site: z.string(),
-  itemId: z.string(),
+  itemId: z.string().optional(),
+  choices: z.array(z.string().uuid()).optional(),
   owner: z.string().nullable(),
   reason: z.string().optional(),
 });
@@ -366,6 +412,16 @@ const CardUrl = z
 
 export const ConnectionLinkPath =
   /^\/api\/connections\/(approved\/[0-9a-f-]{36}|reconnect\/[a-z0-9-]{1,64}\/[a-z][a-z0-9-]{0,23})$/;
+
+const CardTime = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "24-hour HH:MM")
+  .describe("24-hour HH:MM, e.g. '18:30'");
+
+const CardDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD")
+  .describe("YYYY-MM-DD");
 
 export const CardBlock = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), text: z.string().min(1).max(4000).describe("Markdown") }),
@@ -449,6 +505,99 @@ export const CardBlock = z.discriminatedUnion("type", [
     high: z.string().max(30).optional().describe("What the top number means, e.g. 'Too hard'"),
   }),
   z.object({ type: z.literal("toggle"), ...CardFieldBase }),
+  z.object({
+    type: z.literal("ranked_choice"),
+    ...CardFieldBase,
+    options: z
+      .array(
+        z.object({
+          label: z.string().min(1).max(120),
+          why: z.string().min(1).max(160).describe("One short reason it ranks here"),
+          facts: z
+            .array(z.string().min(1).max(32))
+            .max(3)
+            .default([])
+            .describe("Up to 3 short facts to compare, e.g. ['$412', '1 stop', '6h 10m']"),
+        }),
+      )
+      .min(2)
+      .max(5)
+      .describe("Best first; he picks one"),
+  }),
+  z.object({
+    type: z.literal("time_input"),
+    ...CardFieldBase,
+    min: CardTime.optional(),
+    max: CardTime.optional(),
+    step: z.number().int().min(5).max(60).default(15).describe("Minutes between choices"),
+  }),
+  z.object({
+    type: z.literal("date_range"),
+    ...CardFieldBase,
+    min: CardDate.optional().describe("Earliest date he can pick"),
+    max: CardDate.optional().describe("Latest date he can pick"),
+    count: z.enum(["days", "nights"]).default("days").describe("nights for stays"),
+    max_length: z.number().int().min(1).max(366).optional().describe("Most days or nights allowed"),
+  }),
+  z.object({
+    type: z.literal("timeline"),
+    items: z
+      .array(
+        z.object({
+          day: z.string().max(40).optional().describe("Group heading, shown when it changes, e.g. 'Fri, Dec 26'"),
+          when: z.string().min(1).max(24).describe("e.g. '9:05 AM'"),
+          title: z.string().min(1).max(120),
+          note: z.string().max(200).optional(),
+          state: z.enum(["done", "now", "next", "cancelled"]).default("next"),
+        }),
+      )
+      .min(1)
+      .max(12),
+  }),
+  z.object({
+    type: z.literal("checklist"),
+    items: z
+      .array(
+        z.object({
+          label: z.string().min(1).max(120),
+          state: z.enum(["done", "doing", "todo", "blocked", "skipped"]).default("todo"),
+          note: z.string().max(200).optional(),
+        }),
+      )
+      .min(1)
+      .max(12),
+  }),
+  z.object({
+    type: z.literal("findings"),
+    items: z
+      .array(
+        z.object({
+          claim: z.string().min(1).max(200),
+          detail: z.string().max(400).optional(),
+          confidence: z.enum(["high", "medium", "low"]).optional(),
+          sources: z
+            .array(z.object({ label: z.string().min(1).max(60), url: CardUrl }))
+            .min(1)
+            .max(4),
+        }),
+      )
+      .min(1)
+      .max(6),
+  }),
+  z.object({
+    type: z.literal("changes"),
+    items: z
+      .array(
+        z.object({
+          label: z.string().min(1).max(60),
+          before: z.string().max(200).default("").describe("Empty when it was added"),
+          after: z.string().max(200).default("").describe("Empty when it was removed"),
+          note: z.string().max(200).optional(),
+        }),
+      )
+      .min(1)
+      .max(10),
+  }),
 ]);
 export type CardBlock = z.infer<typeof CardBlock>;
 
@@ -456,6 +605,12 @@ export const DynamicCard = z.object({
   type: z.literal("dynamic"),
   title: z.string().min(1).max(200),
   blocks: z.array(CardBlock).min(1).max(12),
+  presentation: z
+    .enum(["steps"])
+    .optional()
+    .describe(
+      "Use steps for two or more related questions. The user sees one field at a time and reviews the answers before sending.",
+    ),
   submit: z.string().max(40).default("Send").describe("Button text that sends his answers"),
   dismiss: z.string().max(40).default("Not now").describe("Button text that closes the card without answering"),
 });
@@ -489,15 +644,28 @@ export const Card = z.discriminatedUnion("type", [
 ]);
 export type Card = z.infer<typeof Card>;
 
+const BrowserOutcome = z.enum(["finished", "stuck"]);
+
 export const CardAnswer = z.discriminatedUnion("type", [
   z.object({ type: z.literal("secret"), result: z.enum(["saved", "typed"]) }).strict(),
-  z.object({ type: z.literal("login-permission"), decision: z.enum(["no", "once", "always"]) }).strict(),
+  z
+    .object({
+      type: z.literal("login-permission"),
+      decision: z.enum(["no", "once", "always"]),
+      choice: z.string().uuid().optional(),
+    })
+    .strict(),
   z.object({ type: z.literal("access"), decision: z.enum(["no", "once", "always"]) }).strict(),
   z.object({ type: z.literal("option"), key: z.string() }),
   z.object({ type: z.literal("values"), values: CardValues }),
   z.object({ type: z.literal("approve") }),
   z.object({ type: z.literal("decline") }),
-  z.object({ type: z.literal("handled"), how: z.enum(["approved-elsewhere", "took-over"]), heldMs: z.number() }),
+  z.object({
+    type: z.literal("handled"),
+    how: z.enum(["approved-elsewhere", "took-over"]),
+    heldMs: z.number(),
+    outcome: BrowserOutcome.optional(),
+  }),
   z.object({ type: z.literal("dismissed") }),
 ]);
 export type CardAnswer = z.infer<typeof CardAnswer>;
@@ -580,6 +748,7 @@ export const ApprovalHistory = z.object({
 export type ApprovalHistory = z.infer<typeof ApprovalHistory>;
 
 export type CardState = {
+  reviewEnded?: true;
   id: string;
   botId: string;
   type: Card["type"];
@@ -606,7 +775,7 @@ export type RuleAction = z.infer<typeof RuleAction>;
 export const PluginId = z.enum(["handoff", "t3", "cto", "health"]);
 export type PluginId = z.infer<typeof PluginId>;
 
-export const HandoffClosed = z.enum(["unanswered", "stopped"]);
+export const HandoffClosed = z.enum(["unanswered", "stopped", "removed"]);
 export type HandoffClosed = z.infer<typeof HandoffClosed>;
 
 export const NoteHandoff = z.object({
@@ -614,12 +783,17 @@ export const NoteHandoff = z.object({
   with: z.string(),
   name: z.string(),
   role: z.enum(["asked", "helped"]),
+  messageOnly: z.literal(true).optional(),
   answered: z.boolean(),
   closed: HandoffClosed.optional(),
 });
 export type NoteHandoff = z.infer<typeof NoteHandoff>;
 
 export const Handoff = z.object({
+  fromSeq: z.number().optional(),
+  toSeq: z.number().optional(),
+  messageOnly: z.literal(true).optional(),
+  followUpTo: z.string().optional(),
   id: z.string(),
   from: z.string(),
   to: z.string(),
@@ -773,6 +947,7 @@ export const PhoneResult = z.discriminatedUnion("ok", [
 export type PhoneResult = z.infer<typeof PhoneResult>;
 
 export const Fact = z.object({
+  workLog: z.object({ at: z.number(), itemId: z.string().optional() }).optional(),
   id: z.string(),
   scope: z.string(),
   text: z.string().min(1).max(500),
@@ -1055,7 +1230,12 @@ export const Emoji = z
 export const Reaction = z.object({ by: z.string(), emoji: Emoji, at: z.number() });
 export type Reaction = z.infer<typeof Reaction>;
 
-export const Quote = z.object({ id: z.string(), from: z.string(), text: z.string() });
+export const Quote = z.object({
+  id: z.string(),
+  from: z.string(),
+  text: z.string(),
+  excerpt: z.literal(true).optional(),
+});
 export type Quote = z.infer<typeof Quote>;
 
 export const CallStatus = z.enum(["ringing", "live", "ended", "missed", "declined", "failed"]);
@@ -1093,6 +1273,26 @@ export type FileInfo = z.infer<typeof FileInfo>;
 
 export const FileLink = z.object({ url: z.string() });
 export type FileLink = z.infer<typeof FileLink>;
+
+const CallItem = z.object({
+  ...ItemBase,
+  kind: z.literal("call"),
+  from: CallSpeaker,
+  reason: z.string().nullable(),
+  assistant: z.literal(true).optional(),
+  status: CallStatus,
+  answeredAt: z.number().nullable(),
+  endedAt: z.number().nullable(),
+  endedSeq: z.number().nullable(),
+  lines: z.array(CallLine),
+  done: z.array(z.string()),
+});
+export const CallHistoryPage = z.object({
+  createdSeq: z.int().nonnegative(),
+  records: z.array(CallItem),
+  next: z.int().positive().nullable(),
+});
+export type CallHistoryPage = z.infer<typeof CallHistoryPage>;
 
 export const ChatItem = z.discriminatedUnion("kind", [
   z.object({
@@ -1136,37 +1336,42 @@ export const ChatItem = z.discriminatedUnion("kind", [
     text: z.string(),
     handoff: NoteHandoff.optional(),
   }),
-  z.object({
-    ...ItemBase,
-    kind: z.literal("call"),
-    from: CallSpeaker,
-    reason: z.string().nullable(),
-    assistant: z.literal(true).optional(),
-    status: CallStatus,
-    answeredAt: z.number().nullable(),
-    endedAt: z.number().nullable(),
-    endedSeq: z.number().nullable(),
-    lines: z.array(CallLine),
-    done: z.array(z.string()),
-  }),
+  CallItem,
 ]);
 export type ChatItem = z.infer<typeof ChatItem>;
 export type ChatItemOf<K extends ChatItem["kind"]> = Extract<ChatItem, { kind: K }>;
 
 const WorkerReport = z.union([
   z.string(),
-  z.object({ text: z.string(), routineRunIds: z.array(z.string()).min(1).optional(), origin: RunOrigin.optional() }),
+  z.object({
+    text: z.string(),
+    routineRunIds: z.array(z.string()).min(1).optional(),
+    origin: RunOrigin.optional(),
+    voiceRequestId: z.string().optional(),
+  }),
 ]);
 export type WorkerReport = z.infer<typeof WorkerReport>;
 
 export const QueuedMessage = z.object({
   voiceCallId: z.string().optional(),
+  voiceRequestId: z.string().optional(),
   origin: RunOrigin.optional(),
   text: z.string(),
   itemId: z.string().nullable(),
   images: z.array(z.string()),
   resume: z.literal(true).optional(),
   workerReport: z.literal(true).optional(),
+  reportId: z.string().optional(),
+  reportUpdates: z
+    .array(
+      z.object({
+        itemId: z.string().nullable(),
+        text: z.string(),
+        images: z.array(z.string()),
+        privateToChat: z.literal(true).optional(),
+      }),
+    )
+    .optional(),
   answerId: z.string().optional(),
   answerRetry: z.object({ count: z.number().int().positive(), at: z.number() }).optional(),
   answerHarness: z.literal("codex").optional(),
@@ -1177,7 +1382,12 @@ export const QueuedMessage = z.object({
 });
 export type QueuedMessage = z.infer<typeof QueuedMessage>;
 
-const ActiveMeeting = z.object({ id: z.uuid(), status: z.enum(["joining", "live"]), at: z.number() });
+const ActiveMeeting = z.object({
+  id: z.uuid(),
+  approvalId: z.string().optional(),
+  status: z.enum(["joining", "live"]),
+  at: z.number(),
+});
 
 export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("bot.created"), bot: Bot }),
@@ -1197,6 +1407,7 @@ export const EventBody = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("card.answered"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
   z.object({ type: z.literal("card.closed"), botId: z.string(), itemId: z.string(), close: CardClose }),
+  z.object({ type: z.literal("screen.reviewEnded"), botId: BotId, itemIds: z.array(z.string()).min(1) }),
   z.object({ type: z.literal("card.reminded"), botId: z.string(), itemId: z.string(), remindedAt: z.number() }),
   z.object({
     type: z.literal("notice.resolved"),
@@ -1321,6 +1532,8 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("takeover.started"),
     resource: z.string(),
+    focusCardId: z.string().nullable().optional(),
+    origin: RunOrigin.optional(),
     epoch: z.number().int(),
     botIds: z.array(z.string()),
     cards: z.array(z.string()),
@@ -1328,6 +1541,7 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("takeover.ended"),
     resource: z.string(),
+    outcome: BrowserOutcome.optional(),
     how: z.enum(["gave-back", "closed", "stopped", "restart"]),
     heldMs: z.number(),
   }),
@@ -1347,7 +1561,15 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("plugin.set"), plugin: PluginId, on: z.boolean() }),
   z.object({
     type: z.literal("handoff.asked"),
-    handoff: Handoff.pick({ id: true, from: true, to: true, task: true, thread: true }),
+    handoff: Handoff.pick({
+      id: true,
+      from: true,
+      to: true,
+      task: true,
+      thread: true,
+      messageOnly: true,
+      followUpTo: true,
+    }),
   }),
   z.object({ type: z.literal("handoff.answered"), handoffId: z.string(), text: z.string() }),
   z.object({ type: z.literal("handoff.nudged"), handoffId: z.string() }),
@@ -1372,6 +1594,12 @@ export const EventBody = z.discriminatedUnion("type", [
     label: WorkLabel.optional(),
     worker: z.string().optional(),
     harness: HarnessName.optional(),
+  }),
+  z.object({
+    type: z.literal("work.stopping"),
+    botId: z.string(),
+    workId: z.string(),
+    revision: z.number().int().nonnegative(),
   }),
   z.object({ type: z.literal("work.updated"), botId: z.string(), workId: z.string(), update: z.string() }),
   z.object({ type: z.literal("bot.paused"), botId: z.string(), reason: z.string() }),
@@ -1467,6 +1695,11 @@ export const Command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("plugin.set"), plugin: PluginId, on: z.boolean() }),
   z.object({
     type: z.literal("bot.create"),
+    name: BotName.optional(),
+    color: BotColor.optional(),
+    blob: z.number().int().min(0).max(2).optional(),
+    primary: z.literal(true).optional(),
+    screenAccess: ScreenAccess.optional(),
     firstRequest: z.string().trim().min(1).max(20000).optional(),
     id: BotId,
     about: z.string().max(400),
@@ -1474,10 +1707,28 @@ export const Command = z.discriminatedUnion("type", [
     skills: z.array(z.string()).optional(),
     template: BotTemplate.optional(),
     memoryFrom: z.array(BotId).optional(),
+    handoffFrom: z.array(BotId).optional(),
+    peerGuard: z.array(z.object({ id: BotId, seq: z.number() })).optional(),
+  }),
+  z.object({
+    type: z.literal("bot.primary"),
+    botId: BotId,
+    createdSeq: z.number().int().nonnegative(),
+    previous: z.object({ id: BotId, seq: z.number().int().nonnegative() }).nullable(),
   }),
   z.object({
     type: z.literal("bot.update"),
     botId: z.string(),
+    skillGuard: z
+      .object({ name: z.string().min(1), createdAt: z.number(), revision: z.string().optional() })
+      .optional(),
+    inboxGuard: z
+      .object({
+        receiverSeq: z.number(),
+        before: z.array(BotId).nullable(),
+        senders: z.array(z.object({ id: BotId, seq: z.number() })),
+      })
+      .optional(),
     memoryGuard: z
       .object({
         readerSeq: z.number(),
@@ -1487,16 +1738,27 @@ export const Command = z.discriminatedUnion("type", [
       .optional(),
     patch: Bot.pick({
       models: true,
+      screenAccess: true,
+      voiceSettings: true,
       name: true,
       about: true,
       instructions: true,
       apps: true,
       skills: true,
       color: true,
+      blob: true,
       paused: true,
     })
-      .extend({ memoryFrom: z.array(BotId) })
+      .extend({ memoryFrom: z.array(BotId), handoffFrom: z.array(BotId).nullable() })
       .partial(),
+  }),
+  z.object({
+    type: z.literal("skill.rename"),
+    botId: BotId,
+    createdAt: z.number(),
+    name: z.string().min(1),
+    expected: SkillTitle.nullable(),
+    title: SkillTitle.nullable(),
   }),
   z.object({ type: z.literal("bot.delete"), botId: z.string() }),
   z.object({
@@ -1505,6 +1767,7 @@ export const Command = z.discriminatedUnion("type", [
     text: z.string().max(20000),
     attachments: z.array(Attachment).max(10).optional(),
     replyTo: z.string().optional(),
+    quoteText: z.string().min(1).max(2000).optional(),
   }),
   z.object({
     type: z.literal("card.answer"),
@@ -1521,6 +1784,12 @@ export const Command = z.discriminatedUnion("type", [
     answer: z.enum(["approve", "decline"]),
     via: CloseSurface.optional(),
   }),
+  z.object({
+    type: z.literal("work.stop"),
+    botId: z.string(),
+    workId: z.string().min(1),
+    revision: z.number().int().nonnegative(),
+  }),
   z.object({ type: z.literal("turn.stop"), botId: z.string() }),
   z.object({ type: z.literal("run.dismiss"), runId: z.string().min(1).max(128) }),
   Fact.pick({ scope: true, text: true, source: true, until: true })
@@ -1529,7 +1798,9 @@ export const Command = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("fact.import"),
     facts: z
-      .array(Fact.omit({ id: true }).extend({ text: z.string().max(500), replaces: z.string().optional() }))
+      .array(
+        Fact.omit({ id: true, workLog: true }).extend({ text: z.string().max(500), replaces: z.string().optional() }),
+      )
       .min(1)
       .max(MEMORY_IMPORT_FACTS),
   }),
@@ -1578,6 +1849,8 @@ export const Command = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("screen.give"),
     takeoverSeq: z.number().int().positive().optional(),
+    epoch: z.number().int().positive().optional(),
+    outcome: BrowserOutcome.optional(),
     heldMs: z.number().int().min(0),
     cancel: z.boolean().default(false),
     botId: z.string().nullable().optional(),
@@ -1852,6 +2125,7 @@ export type BotState = {
     id: string;
     status: "ringing" | "live";
     at: number;
+    opening?: ChatItemOf<"call">;
     results?: {
       turnId?: string;
       id: string;
@@ -1865,6 +2139,7 @@ export type BotState = {
 };
 
 export type WorkState = {
+  stopping?: true;
   revision?: number;
   assignment?: { worker?: string; label?: string };
   id: string;
@@ -1898,7 +2173,18 @@ export type AppState = {
   failedRuns?: Record<string, FailedRun>;
   leases: Record<string, Lease>;
   cards: Record<string, CardState>;
-  takeOvers: Record<string, { seq: number; epoch: number; since: number; botIds: string[]; cards: string[] }>;
+  takeOvers: Record<
+    string,
+    {
+      seq: number;
+      epoch: number;
+      since: number;
+      botIds: string[];
+      cards: string[];
+      focusCardId?: string | null;
+      origin?: RunOrigin;
+    }
+  >;
   rules: Record<string, RuleAction>;
   activity: ToolUse[];
   accountHealth: Record<string, AccountHealthRecord>;
@@ -1952,7 +2238,12 @@ export const BrowserInput = z
   .discriminatedUnion("type", [
     z.object({ type: z.literal("hover"), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),
     z.object({ type: z.literal("selectAll") }),
-    z.object({ type: z.literal("hold"), epoch: z.number().int().min(1) }),
+    z.object({
+      type: z.literal("hold"),
+      claimId: z.uuid().optional(),
+      epoch: z.number().int().positive(),
+      takeoverSeq: z.number().int().positive().optional(),
+    }),
     z.object({ type: z.literal("click"), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),
     z.object({
       type: z.literal("scroll"),
@@ -1969,7 +2260,13 @@ export const BrowserInput = z
     z.object({ type: z.literal("back") }),
     z.object({ type: z.literal("tab"), targetId: z.string().max(100) }),
   ])
-  .and(z.object({ timingId: z.number().int().positive().optional(), targetId: z.string().min(1).max(100).optional() }));
+  .and(
+    z.object({
+      timingId: z.number().int().positive().optional(),
+      viewId: z.uuid().optional(),
+      targetId: z.string().min(1).max(100).optional(),
+    }),
+  );
 export type BrowserInput = z.infer<typeof BrowserInput>;
 
 export const BrowserClientMessage = z.union([BrowserInput, z.object({ type: z.literal("frame.received") })]);
@@ -1978,6 +2275,7 @@ export const BrowserMessage = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("frame"),
     acknowledge: z.literal(true).optional(),
+    viewId: z.uuid().optional(),
     data: z.string(),
     width: z.number(),
     height: z.number(),
@@ -1990,6 +2288,7 @@ export const BrowserMessage = z.discriminatedUnion("type", [
     tabs: z.array(z.object({ id: z.string(), url: z.string(), title: z.string() })),
   }),
   z.object({ type: z.literal("status"), message: z.string() }),
+  z.object({ type: z.literal("control.lost"), claimId: z.uuid() }),
   z.object({ type: z.literal("input.applied"), timingId: z.number().int().positive() }),
 ]);
 export type BrowserMessage = z.infer<typeof BrowserMessage>;
