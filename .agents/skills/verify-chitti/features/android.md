@@ -29,7 +29,6 @@ Open Chitti. Deep links: `chitti://b/<bot>`, `chitti://memory`, `chitti://settin
 ## Driving it
 
 Reserve and open the device as in `SKILL.md` (Android device). Then, with the bound `agent-device` command:
-
 - `open dev.kausthubh.chitti` starts the session. `open chitti://b/school` follows a deep link. Use refs from the snapshot for `press`, `fill` and `longpress`, with `--settle`. `screenshot <path>` saves evidence; save it under `.agents/reports/<slice>/`.
 - After a long-press, `snapshot --raw` must show the `"label":"React"` toolbar with `"visibleToUser":true`.
 - Open the shade with a swipe down from the top edge (`help gestures`). Alert buttons are in the snapshot once the alert is expanded; question options are buttons named after each option.
