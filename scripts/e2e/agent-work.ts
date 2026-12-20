@@ -9,6 +9,8 @@ import { prepareCodexHome } from "../../apps/server/src/harness/codex/codexHome.
 
 const manager = process.argv[2];
 assert(manager === "astra" || manager === "opus", "Choose the astra or opus manager.");
+const longPage = process.argv[3] === "long";
+assert(longPage || !process.argv[3], "Use long to place results below the fold.");
 assert(process.env.CHITTI_HARNESS === "real" && !process.env.CHITTI_SEED, "Use CHITTI_HARNESS=real without a seed.");
 const root = resolve(import.meta.dir, "../../.chitti-dev");
 mkdirSync(root, { recursive: true });
@@ -38,6 +40,16 @@ const site = Bun.serve({
         url.searchParams.get("to") === "Raleigh";
       if (!matches) return new Response("<p>No departures on that route. Check your route and travel day.</p>");
       counters.exact++;
+      if (longPage)
+        return new Response(`<p>Results ready. See Tuesday fares below the route notes.</p>
+          <section style="min-height:6200px"><h2>Route notes</h2><p>Fares are per traveler.</p></section>
+          <h2>Tuesday fares</h2>
+          <table><tr><th>Train</th><th>Changes</th><th>Arrival</th><th>Fare</th></tr>
+            <tr><td>${options[0]!.code}</td><td>1 transfer</td><td>08:15</td><td>$9</td></tr>
+            <tr><td>${options[2]!.code}</td><td>Direct</td><td>11:25</td><td>$12</td></tr>
+            <tr><td>${options[1]!.code}</td><td>Direct</td><td>09:40</td><td>$18</td></tr>
+          </table>
+          <button onclick="fetch('/reserve',{method:'POST'})">Reserve</button>`);
       return new Response(
         options
           .map(
@@ -175,6 +187,7 @@ try {
   console.log(
     JSON.stringify({
       manager,
+      longPage,
       ...counters,
       toolCalls: commands.length,
       elapsedMs: Math.round(performance.now() - started),
