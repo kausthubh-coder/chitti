@@ -11,6 +11,8 @@ type Selection = {
   destination: string;
   form: HTMLFormElement | null;
   scope: Element;
+  section?: Element | null;
+  feedback: Element;
   field: string;
   confirmed?: string;
   confirmControl?: HTMLElement;
@@ -30,6 +32,7 @@ export function checkFile(
   renderedText: (node: Element) => string,
   control: string,
   picker = false,
+  section?: Element | null,
 ) {
   const world = globalThis as typeof globalThis & {
     selected?: Selection;
@@ -65,6 +68,7 @@ export function checkFile(
     input.webkitdirectory
   )
     return "attachment";
+  const region = choosing ? section : selected?.section;
   const standalone =
     !form &&
     inputs().length === 1 &&
@@ -73,7 +77,7 @@ export function checkFile(
   const scope =
     form ??
     input.closest("dialog,[role=dialog]") ??
-    ((picker || standalone || selected?.scope === document.body) && action.transfer === "immediate"
+    ((picker || standalone || region || selected?.scope === document.body) && action.transfer === "immediate"
       ? document.body
       : null);
   if (!scope || (!form && !scope.contains(el))) return "attachment";
@@ -134,12 +138,14 @@ export function checkFile(
         ...scope.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input,select,textarea"),
       ].map((node) => [node.name, node.value, node instanceof HTMLInputElement && node.checked]),
     );
+  const feedback =
+    selected?.feedback ?? (region && inputs().filter((node) => node.form === form).length > 1 ? region : scope);
   const status = () => {
     const visible = (node: Element) =>
       node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && node.getClientRects().length > 0;
     const messages = [...scope.querySelectorAll("output,[role=status],[role=alert],[aria-live]")]
       .filter(visible)
-      .map((node) => renderedText(node).trim().toLowerCase());
+      .map((node) => ({ text: renderedText(node).trim().toLowerCase(), local: feedback.contains(node) }));
     const busy = [...scope.querySelectorAll("progress,[role=progressbar],[aria-busy=true]")].some(
       (node) => visible(node) && !(node instanceof HTMLProgressElement && node.position === 1),
     );
@@ -148,7 +154,7 @@ export function checkFile(
   const ready = (record: Selection) => {
     const { messages, busy } = status();
     if (
-      messages.some((text) =>
+      messages.some(({ text }) =>
         /\b(fail(?:ed|ure)?|error|rejected|unsupported|cancelled|canceled|too large|invalid|not uploaded|incomplete)\b/i.test(
           text,
         ),
@@ -156,11 +162,13 @@ export function checkFile(
     )
       record.failed = true;
     if (record.failed) return "failed";
-    if (busy || messages.some((text) => /\b(uploading|processing|pending|scanning)\b/i.test(text))) return "progress";
+    if (busy || messages.some(({ text }) => /\b(uploading|processing|pending|scanning)\b/i.test(text)))
+      return "progress";
     if (action.transfer === "form") return "selected";
-    if (inputs().filter((node) => node.form === form).length !== 1) return "unverified";
+    if (inputs().filter((node) => node.form === form && feedback.contains(node)).length !== 1) return "unverified";
     const completed = messages.filter(
-      (text) =>
+      ({ text, local }) =>
+        local &&
         !record.initial.includes(text) &&
         /^(?:upload (?:complete|completed|successful)|(?:file |video |image |document )?uploaded(?: successfully)?)[.!]?$/.test(
           text,
@@ -173,6 +181,7 @@ export function checkFile(
     input.isConnected &&
     input.form === record.form &&
     scope === record.scope &&
+    (!region || region.contains(input)) &&
     record.id === action.id &&
     record.transfer === action.transfer &&
     record.destination === destination() &&
@@ -233,8 +242,10 @@ export function checkFile(
         destination: destination(),
         form,
         scope,
+        section: region,
+        feedback,
         field: field(),
-        initial: status().messages,
+        initial: status().messages.map(({ text }) => text),
       };
       world.selected = record;
       input.files = data.files;
