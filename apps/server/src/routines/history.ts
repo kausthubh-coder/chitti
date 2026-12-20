@@ -13,6 +13,7 @@ export function routineRunSummary(text: string) {
 export function openRoutineHistory(log: EventLog) {
   const runs = new Map<string, RoutineRun>();
   const byRoutine = new Map<string, string[]>();
+  const awaitingMessage = new Map<string, Set<string>>();
 
   function apply(event: ChittiEvent) {
     switch (event.type) {
@@ -28,11 +29,17 @@ export function openRoutineHistory(log: EventLog) {
           steps: [],
           outcome: null,
         });
+        const waiting = awaitingMessage.get(botId) ?? new Set<string>();
+        waiting.add(id);
+        awaitingMessage.set(botId, waiting);
         const ids = byRoutine.get(routineId) ?? [];
         ids.push(id);
         byRoutine.set(routineId, ids);
         break;
       }
+      case "item.added":
+        if (event.item.kind === "bot") awaitingMessage.delete(event.item.botId);
+        break;
       case "routine.run.causes":
         runs.get(event.id)?.causes.push(...event.causes);
         break;
@@ -41,14 +48,20 @@ export function openRoutineHistory(log: EventLog) {
         break;
       case "routine.run.ended": {
         const run = runs.get(event.id);
-        if (run && !run.outcome) run.outcome = { status: event.status, at: event.at, reason: event.reason };
+        if (!run || run.outcome) break;
+        const silent = awaitingMessage.get(run.botId)?.delete(run.id);
+        const reason =
+          silent && event.status === "done" && event.reason === "The bot finished the run."
+            ? "The bot finished without posting a message."
+            : event.reason;
+        run.outcome = { status: event.status, at: event.at, reason };
         break;
       }
     }
   }
 
   for (const event of log.ofTypes(
-    ["routine.run.started", "routine.run.causes", "routine.run.step", "routine.run.ended"],
+    ["routine.run.started", "routine.run.causes", "routine.run.step", "routine.run.ended", "item.added"],
     0,
   ))
     apply(event);

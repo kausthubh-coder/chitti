@@ -44,6 +44,7 @@ run card CardGroup.tla CardGroup.cfg group-view.ts
 run signals Signals.tla Signals.cfg view.ts
 run signals Signals.tla Signals-live.cfg ""
 run signals WebhookRuns.tla WebhookRuns.cfg webhookView.ts
+run routines TimedRuns.tla TimedRuns.cfg ""
 run handoff Handoff.tla Handoff.cfg view.ts
 run reconnect Reconnect.tla Reconnect.cfg view.ts
 run pairing DevicePairing.tla DevicePairing.cfg ""

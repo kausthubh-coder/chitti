@@ -71,6 +71,7 @@ import { latestAndroidRelease } from "./releases/releases.ts";
 import { githubHooks } from "./routines/githubHooks.ts";
 import { openRoutineHistory } from "./routines/history.ts";
 import { webhookRoutines } from "./routines/webhookRoutines.ts";
+import { queueRoutine, routineCommandEvents } from "./scheduler/requests.logic.ts";
 import { openRoutineScheduleView } from "./scheduler/scheduler.ts";
 import { createBrowserStreams } from "./screen/browserStream.ts";
 import { needsBrowserTile } from "./screen/browsers.logic.ts";
@@ -618,15 +619,9 @@ export function createChitti(options: AppOptions) {
     if (event.type !== "routine.ran") return;
     const routine = log.state().routines[event.routineId];
     if (!routine) return;
-    runner.runRoutine(
-      routine.botId,
-      {
-        routineId: routine.id,
-        title: routine.title,
-        causes: [{ type: "schedule", sourceId: `${event.source ?? "schedule"}:${event.seq}` }],
-      },
-      `It's time for your routine "${routine.title}". ${routine.prompt}\nWhen you're done, tell Kausthubh in one or two short sentences what you did.`,
-    );
+    const queued = queueRoutine(log.state(), routine, `${event.source ?? "schedule"}:${event.seq}`);
+    if (queued) log.append(queued);
+    runner.pickUp(routine.botId);
   });
 
   function dispatch(
@@ -648,6 +643,8 @@ export function createChitti(options: AppOptions) {
         return [...events, { type: "memory.import.recorded", summary }];
       }
       const events = decide(state, command, now, newId, commandId);
+      if (command.type === "routine.run" || command.type === "routine.update" || command.type === "routine.remove")
+        return routineCommandEvents(state, events);
       if (command.type === "card.answer" && command.via === "call" && source !== "voice")
         throw new Rejected("Please answer on the card in chat.");
       if (command.type !== "chat.send" || stopsMeeting || !events.some((event) => event.type === "card.closed"))
