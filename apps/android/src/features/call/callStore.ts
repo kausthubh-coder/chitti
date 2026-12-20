@@ -50,8 +50,7 @@ export const calls = {
     if (onCall(snapshot())) return false;
     feel.commit();
     publish({ ...snapshot(), full: true, animateOpen });
-    ChittiNotifications.startCall(bot.id, bot.color, bot.blob);
-    return true;
+    return ChittiNotifications.startCall(bot.id, bot.color, bot.blob) != null;
   },
   async answer(botId: string, callId: string) {
     if (!ChittiNotifications) return false;

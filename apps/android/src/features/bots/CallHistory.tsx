@@ -143,40 +143,15 @@ export function CallHistory({ botId, createdSeq }: { botId: string; createdSeq?:
   const bot = s.bot;
   const name = botName(bot);
   const list = conversations(s.items, name, data?.createdSeq === createdSeq ? data?.records : []);
-  const busy = onCall(call);
-  const here = busy && call.botId === botId;
-  const canCall = !busy && status === "online";
+  const canCall = !onCall(call) && status === "online";
   const shown = all ? list : list.slice(0, SHOWN);
+
+  async function startCall() {
+    if (await calls.start(bot)) router.dismissTo(`/b/${botId}`);
+  }
+
   return (
     <Section title="Calls and assistant">
-      {here ? (
-        <Pressable
-          onPress={() => {
-            calls.show(true);
-            router.navigate(`/b/${botId}`);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={`Return to call with ${name}`}
-          style={({ pressed }) => ({
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 10,
-            minHeight: 52,
-            paddingHorizontal: 16,
-            borderRadius: 18,
-            backgroundColor: c.answer,
-            opacity: pressed ? 0.85 : 1,
-          })}
-        >
-          <Phone size={16} color="#fff" strokeWidth={2} />
-          <T v="label" color="#fff" style={{ flex: 1, fontSize: 15 }}>
-            On a call with {name}
-          </T>
-          <T v="label" color="#fff" style={{ fontSize: 15 }}>
-            Return
-          </T>
-        </Pressable>
-      ) : null}
       {list.length ? (
         <ProfileCard>
           {shown.map((entry, i) => (
@@ -187,7 +162,7 @@ export function CallHistory({ botId, createdSeq }: { botId: string; createdSeq?:
                 name={name}
                 open={open === entry.id}
                 onToggle={() => setOpen(open === entry.id ? null : entry.id)}
-                onCallBack={entry.canCallBack && canCall ? () => calls.start(bot) : null}
+                onCallBack={entry.canCallBack && canCall ? startCall : null}
               />
             </Fragment>
           ))}
@@ -229,7 +204,7 @@ export function CallHistory({ botId, createdSeq }: { botId: string; createdSeq?:
             quiet
             title={`Call ${name}`}
             icon={<Phone size={15} color={c.ink2} strokeWidth={1.75} />}
-            onPress={() => calls.start(bot)}
+            onPress={startCall}
           />
         ) : null}
       </View>

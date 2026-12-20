@@ -703,7 +703,8 @@ export function CallOverlay() {
         <Pressable
           onPress={() => {
             calls.show(true);
-            router.navigate(`/b/${live.bot.id}`);
+            if (path === `/details/${live.bot.id}`) router.dismissTo(`/b/${live.bot.id}`);
+            else router.navigate(`/b/${live.bot.id}`);
           }}
           accessibilityRole="button"
           accessibilityLabel={`Return to call with ${botName(live.bot)}`}
