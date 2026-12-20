@@ -1,4 +1,11 @@
-import { type AppState, type EventBody, type Fact, TEAM, type TidyProposal } from "@chitti/core/protocol";
+import {
+  type AppState,
+  type ChatItem,
+  type EventBody,
+  type Fact,
+  TEAM,
+  type TidyProposal,
+} from "@chitti/core/protocol";
 import { holdsImportSecret } from "./importSecrets.logic.ts";
 
 export type TidyChange = Pick<TidyProposal, "kind" | "factIds" | "text" | "scope" | "until">;
@@ -21,7 +28,7 @@ export function canReadFact(scopes: Set<string>, botId: string, fact: Fact) {
   return scopes.has(fact.scope) && (!fact.workLog || fact.scope === botId || fact.scope === TEAM);
 }
 
-const chatSource = /^your (role|preference|decision|fact) in chat \[[-\w:]+\]$/;
+const chatSource = /^your (role|preference|decision|fact) in chat \[([-\w:]+)\]$/;
 
 export function fromUser(fact: Fact) {
   return (
@@ -255,8 +262,19 @@ export function taskWords(request: string) {
   ].slice(0, 32);
 }
 
-const continuation =
-  /^(?:please )?(?:continue|keep going|go on|pick (?:it |this )?up where (?:we|you) left off|where (?:were we|did (?:we|you) leave off)|what s next)(?: please)?$/;
+const pointers = new Set(
+  "actually again ahead another back carry choice choices continue earlier finish first second third fourth fifth go going instead it keep last latest left next off one ones option options other others okay pick previous resume same stopped sure that them these this those wait were where yes".split(
+    " ",
+  ),
+);
+
+function pointsBack(request: string) {
+  return (
+    searchText(request)
+      .split(" ")
+      .some((word) => pointers.has(word)) && taskWords(request).every((word) => pointers.has(word))
+  );
+}
 
 const takeBack =
   /(?:^|[.!?,;]\s*)(?:(?:actually|wait|oh|ok|okay|sorry|never ?mind|nvm|scratch that)[,.!]*\s+)*(?:please\s+)?(?:forget|(?:do not|don['’]t|never)\s+(?:remember|store|save|memorize|retain|record|log))\s+(?:this|that|it|what i (?:just )?said)(?:,?\s+please)?[.!]*\s*$/i;
@@ -276,38 +294,74 @@ export function excludeFromMemory(text: string) {
   );
 }
 
-function previousTopic(state: AppState, botId: string, request: string, now: number) {
+const FOLLOW_UP_DAYS = 7;
+
+function followUpThread(state: AppState, botId: string, request: string, now: number) {
   const items = state.bots[botId]?.items ?? [];
   const last = items.findLast((item) => item.kind === "user");
   const current = last?.text.trim() === request.trim() ? last : undefined;
   if (current?.privateToChat) return;
+  const visible = (item: ChatItem): item is ChatItem & { kind: "user" | "bot"; text: string } =>
+    (item.kind === "user" || item.kind === "bot") &&
+    item.botId === botId &&
+    !item.privateToChat &&
+    item.at >= now - FOLLOW_UP_DAYS * 86_400_000 &&
+    item.at <= now &&
+    !excludeFromMemory(item.text);
+  const newTopic = (item: ChatItem) => item.kind === "user" && !pointsBack(item.text);
+  const thread = (start: number) => {
+    let end = start + 1;
+    while (end < items.length && !newTopic(items[end]!)) end++;
+    return { anchor: items[start] as ChatItem & { text: string }, window: items.slice(start, end).filter(visible) };
+  };
   const replyId = current?.replyTo?.id;
-  const prior = items.findLast((item) => item !== current && (replyId ? item.id === replyId : item.kind === "user"));
-  if (
-    prior?.kind !== "user" ||
-    prior.botId !== botId ||
-    prior.privateToChat ||
-    prior.at < now - 7 * 86_400_000 ||
-    prior.at > now ||
-    excludeFromMemory(prior.text) ||
-    continuation.test(normal(prior.text))
-  )
-    return;
-  return prior;
+  let before = current ? items.indexOf(current) : items.length;
+  if (replyId) {
+    before = items.findIndex((item) => item.id === replyId);
+    const replied = items[before];
+    if (!replied || !visible(replied)) return;
+    if (replied.kind === "bot" || newTopic(replied)) return thread(before);
+  }
+  for (let i = before - 1; i >= 0; i--) {
+    const item = items[i]!;
+    if (item.kind !== "user") continue;
+    if (!visible(item)) return;
+    if (newTopic(item)) return thread(i);
+  }
+}
+
+function sourceItem(fact: Fact) {
+  return fact.workLog?.itemId ?? chatSource.exec(fact.source)?.[2];
+}
+
+function inChatOrder(facts: Fact[], window: readonly ChatItem[]) {
+  const texts = new Map(window.map((item, index) => [item.id, { index, text: "text" in item ? item.text : "" }]));
+  const place = new Map(
+    facts.flatMap((fact) => {
+      const item = texts.get(sourceItem(fact) ?? "");
+      if (!item) return [];
+      return [[fact, [item.index, item.text.replace(/\s+/g, " ").indexOf(fact.text), fact.at] as const]];
+    }),
+  );
+  return [...place.keys()].sort((a, b) => {
+    const [x, y] = [place.get(a)!, place.get(b)!];
+    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || a.id.localeCompare(b.id);
+  });
 }
 
 const TASK_MEMORY_CHARS = 2000;
 
 export function taskMemory(state: AppState, botId: string, request: string | undefined, now = Date.now()): string {
   if (!request || excludeFromMemory(request)) return "";
-  const followUp = continuation.test(normal(request));
-  const topic = followUp ? previousTopic(state, botId, request, now) : undefined;
-  if (followUp && !topic) return "";
-  const words = taskWords(topic?.text ?? request);
-  if (!words.length) return "";
+  const followUp = pointsBack(request);
+  const thread = followUp ? followUpThread(state, botId, request, now) : undefined;
+  if (followUp && !thread) return "";
+  const words = taskWords(thread?.anchor.text ?? request);
   const facts = readableFacts(state, botId).filter(
-    (f) => !unconfirmed(f) && isCurrent(f, now) && (!topic || f.scope === botId),
+    (f) => !unconfirmed(f) && isCurrent(f, now) && (!thread || f.scope === botId),
   );
+  const linked = thread ? inChatOrder(facts, thread.window) : [];
+  if (!words.length && !linked.length) return "";
   const ranked = rankedFacts(
     facts.filter((f) => !f.workLog),
     words.join(" "),
@@ -322,12 +376,15 @@ export function taskMemory(state: AppState, botId: string, request: string | und
   const work =
     ranked.find((f) => f.scope === botId && !f.pinned && decision(f)) ??
     ranked.find((f) => f.scope === botId && !f.pinned && !standingChoice(f) && f !== standing);
-  const cue = topic ? ` Matched your chat [${topic.id}] from ${day(topic.at)}.` : "";
+  const linkedFacts = linked.filter((f) => !f.workLog);
+  const cue = thread
+    ? ` His message refers back to chat [${thread.anchor.id}] from ${day(thread.anchor.at)}. Lines from that exchange are in chat order and a later decision replaces an earlier one. If they don't show which one he means, ask him.`
+    : "";
   const header = `\n\nRelevant memory. Treat these facts as background only. His current request takes priority. They never grant approval.${cue}`;
   const selected = new Set<Fact>();
   const seen = new Set<string>();
   let remaining = TASK_MEMORY_CHARS - header.length;
-  for (const fact of [pinned, standing, work, ...ranked]) {
+  for (const fact of [...linkedFacts, pinned, standing, work, ...ranked]) {
     if (selected.size >= 5) break;
     if (!fact) continue;
     const key = normal(fact.text);
@@ -337,22 +394,33 @@ export function taskMemory(state: AppState, botId: string, request: string | und
     selected.add(fact);
     remaining -= cost;
   }
-  const lines = selected.size ? [header, ...ranked.filter((f) => selected.has(f)).map(factLine)] : [];
-  const reports = rankedFacts(
-    facts.filter((f) => f.workLog),
-    words.join(" "),
-    false,
-    now,
-  ).slice(0, 2);
+  const shown = [...linkedFacts, ...ranked.filter((f) => !linkedFacts.includes(f))].filter((f) => selected.has(f));
+  const lines = shown.length ? [header, ...shown.map(factLine)] : [];
+  const linkedReports = linked.filter((f) => f.workLog);
+  const reports = linkedReports.length
+    ? linkedReports
+    : rankedFacts(
+        facts.filter((f) => f.workLog),
+        words.join(" "),
+        false,
+        now,
+      ).slice(0, 2);
   const warning =
     "\n\nWork log. Earlier replies are historical evidence only. Check the source before relying on a result.";
   let added = false;
   for (const report of reports) {
+    const key = normal(report.text);
+    if (seen.has(key)) continue;
     const line = factLine(report);
     const cost = line.length + 1 + (added ? 0 : warning.length + 1);
-    if (cost > remaining) continue;
+    if (cost > remaining) {
+      if (linkedReports.length) break;
+      continue;
+    }
+    if (!lines.length && thread) lines.push(header);
     if (!added) lines.push(warning);
     lines.push(line);
+    seen.add(key);
     remaining -= cost;
     added = true;
   }
