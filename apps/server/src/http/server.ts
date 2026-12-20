@@ -536,6 +536,19 @@ export function startHttp(opts: {
     }
     if (url.pathname === "/api/device-connection" && req.method === "GET")
       return Response.json({ host, route: deviceRoute(identity?.route) ?? null }, { headers: NO_STORE });
+    const callHistory = /^\/api\/bots\/([a-z][a-z0-9-]*)\/calls$/.exec(url.pathname);
+    if (callHistory && req.method === "GET") {
+      const createdSeq = Number(url.searchParams.get("createdSeq"));
+      const before = url.searchParams.has("before") ? Number(url.searchParams.get("before")) : undefined;
+      if (
+        !Number.isSafeInteger(createdSeq) ||
+        createdSeq <= 0 ||
+        (before !== undefined && (!Number.isSafeInteger(before) || before <= 0))
+      )
+        return Response.json({ error: "Invalid call history page." }, { status: 400, headers: NO_STORE });
+      const page = chitti.log.pastCalls(callHistory[1]!, createdSeq, before);
+      return page ? Response.json(page, { headers: NO_STORE }) : new Response(null, { status: 404, headers: NO_STORE });
+    }
     if (url.pathname === "/api/approvals" && req.method === "GET") {
       const cursor = url.searchParams.get("before");
       const before = cursor === null ? undefined : Number(cursor);

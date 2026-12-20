@@ -1274,6 +1274,26 @@ export type FileInfo = z.infer<typeof FileInfo>;
 export const FileLink = z.object({ url: z.string() });
 export type FileLink = z.infer<typeof FileLink>;
 
+const CallItem = z.object({
+  ...ItemBase,
+  kind: z.literal("call"),
+  from: CallSpeaker,
+  reason: z.string().nullable(),
+  assistant: z.literal(true).optional(),
+  status: CallStatus,
+  answeredAt: z.number().nullable(),
+  endedAt: z.number().nullable(),
+  endedSeq: z.number().nullable(),
+  lines: z.array(CallLine),
+  done: z.array(z.string()),
+});
+export const CallHistoryPage = z.object({
+  createdSeq: z.int().nonnegative(),
+  records: z.array(CallItem),
+  next: z.int().positive().nullable(),
+});
+export type CallHistoryPage = z.infer<typeof CallHistoryPage>;
+
 export const ChatItem = z.discriminatedUnion("kind", [
   z.object({
     ...ItemBase,
@@ -1316,19 +1336,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     text: z.string(),
     handoff: NoteHandoff.optional(),
   }),
-  z.object({
-    ...ItemBase,
-    kind: z.literal("call"),
-    from: CallSpeaker,
-    reason: z.string().nullable(),
-    assistant: z.literal(true).optional(),
-    status: CallStatus,
-    answeredAt: z.number().nullable(),
-    endedAt: z.number().nullable(),
-    endedSeq: z.number().nullable(),
-    lines: z.array(CallLine),
-    done: z.array(z.string()),
-  }),
+  CallItem,
 ]);
 export type ChatItem = z.infer<typeof ChatItem>;
 export type ChatItemOf<K extends ChatItem["kind"]> = Extract<ChatItem, { kind: K }>;
