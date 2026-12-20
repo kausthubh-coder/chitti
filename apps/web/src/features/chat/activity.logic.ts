@@ -53,7 +53,7 @@ export function decisionLabel(item: CardState, state: AppState) {
       const current = item.card;
       const saved =
         current.type === "login-permission"
-          ? loginRuleFor(state, item.botId, current.itemId) === "allow"
+          ? !!current.itemId && loginRuleFor(state, item.botId, current.itemId) === "allow"
           : current.type === "phone-access" && botMayUsePhone(state.bots[item.botId]?.bot.apps ?? [], current.plugin);
       return a.decision === "no"
         ? "Declined"

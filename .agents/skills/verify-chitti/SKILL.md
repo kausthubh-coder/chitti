@@ -43,7 +43,6 @@ Run `bun run build` and `bun run e2e:devices`. The script starts two isolated la
 ## Private sign-in cards
 
 Export `PORT` and `CHITTI_HOME` from `.env.local`. Run `bun run build`, then `CHITTI_VAULT_PROOF=0 bun run e2e:signin`. It runs the built web app, fake models, a throwaway site on `signin<n>.localhost` and headless Chrome. It calls `sign_in` over each bot's MCP endpoint.
-
 - Check that the new-login form defaults to one use. Select Save, deselect it to clear the setup key, then select Save explicitly. Check, the masked SMS field, an automatic authenticator code, Once for a second bot and the private account picker. Closing the picker removes access to its labels. Not now stops a repeated request. A forged `saved` answer fails.
 - Check that the number-match card clears itself, picking a tab leaves its sibling untouched and a same-address reload invalidates the request. A payment form, newsletter, competing logins and cross-host form must stay empty. A framed form needs Take over.
 - Confirm the random password never appears in `.chitti-dev/` or the evidence folder. Review the 390 and 1440 screenshots for both themes in `.agents/reports/signin/`.

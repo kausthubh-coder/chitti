@@ -104,15 +104,18 @@ export async function inspectLogin(cdp: Cdp, host: string, signal?: AbortSignal,
   throw new Error("The sign-in page moved. Open sign-in again.");
 }
 
-async function observeSignIn(cdp: Cdp, host: string, previous: LoginPage, signal: AbortSignal) {
+async function observeSignIn(cdp: Cdp, host: string, previous: LoginPage, signal: AbortSignal, grant?: LoginGrant) {
   const until = AbortSignal.any([signal, AbortSignal.timeout(1600)]);
   while (!until.aborted) {
     const page = await inspectLogin(cdp, host, until).catch(() => null);
     if (!page) break;
-    if (page.code && (!previous.code || page.sms !== previous.sms))
+    if (page.code && (!previous.code || page.sms !== previous.sms)) {
+      if (grant && previous.sms && !page.sms && page.destinations?.code)
+        grant.next = { authenticator: page.destinations.code };
       return page.sms
         ? "The page now requests an SMS code. Call sign_in again for the private card."
         : "The page now requests a verification code. Call sign_in again.";
+    }
     if (page.phone) return "The page now requests phone approval. Call sign_in again.";
     if (page.password && !previous.password) return "The password step is ready. Call sign_in again on this tab.";
     if (!page.login && !page.code) return "The sign-in form is gone. Verify the signed-in account before continuing.";
@@ -143,7 +146,7 @@ type LoginGrant = {
   at: number;
   account: string | null;
   targetId: string;
-  next: "password" | "code" | null;
+  next: "password" | "code" | { authenticator: string } | null;
 };
 
 export function loginTools(deps: {
@@ -164,10 +167,17 @@ export function loginTools(deps: {
   const grants = new Map<string, LoginGrant>();
 
   deps.log.subscribe((event) => {
-    if (event.type !== "rule.set" && event.type !== "bot.deleted") return;
+    if (
+      event.type !== "rule.set" &&
+      event.type !== "bot.deleted" &&
+      event.type !== "turn.stopped" &&
+      event.type !== "takeover.started"
+    )
+      return;
     for (const [key, grant] of grants) {
       if (
-        (event.type === "bot.deleted" && event.botId === grant.botId) ||
+        ((event.type === "bot.deleted" || event.type === "turn.stopped") && event.botId === grant.botId) ||
+        (event.type === "takeover.started" && event.botIds.includes(grant.botId)) ||
         (event.type === "rule.set" &&
           ((event.botId === grant.botId && event.app === `login:${grant.id}`) ||
             event.app === siteApp(siteOf(grant.host))))
@@ -261,7 +271,7 @@ export function loginTools(deps: {
       const answer = await askSignIn(task.botId, card, task.signal, null, id, task.grant);
       if (answer === "takeover") return TAKEOVER;
       if (answer?.type === "secret") {
-        const next = await observeSignIn(task.cdp, task.host, task.page, task.signal);
+        const next = await observeSignIn(task.cdp, task.host, task.page, task.signal, task.grant);
         return `${answer.result}: ${next}`;
       }
       if (answer?.type === "handled") return "He handled it on the screen. Look at the page before you continue.";
@@ -504,7 +514,11 @@ export function loginTools(deps: {
           Date.now() - previous.at < ONCE_MS &&
           (phase === "login"
             ? previous.next === "password" && page.password && !page.username
-            : previous.next === "code");
+            : previous.next === "code" ||
+              (phase === "authenticator" &&
+                previous.next !== null &&
+                typeof previous.next === "object" &&
+                previous.next.authenticator === page.destinations?.code));
         if (!sameSignIn) grants.delete(key);
         else previous.next = null;
         const matching = (await deps.vault.list(true)).filter(
