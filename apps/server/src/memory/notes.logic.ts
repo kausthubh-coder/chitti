@@ -9,6 +9,7 @@ import {
   isDuplicate,
   normal,
   rankedFacts,
+  takesBack,
   taskWords,
   unconfirmed,
   unsafeMemoryText,
@@ -34,12 +35,16 @@ type Note = {
 
 function chatSince(state: AppState, botId: string): ChatLine[] {
   const since = state.notedAt[botId] ?? 0;
-  return (state.bots[botId]?.items ?? []).filter(
+  const items = state.bots[botId]?.items ?? [];
+  const said = items.filter((item) => item.kind === "user");
+  const takenBack = new Set(said.filter((_, i) => takesBack(said[i + 1]?.text ?? "")).map((item) => item.id));
+  return items.filter(
     (item): item is ChatLine =>
       (item.kind === "user" || item.kind === "bot") &&
       item.at > since &&
       !item.spoken &&
       !item.privateToChat &&
+      !takenBack.has(item.id) &&
       !excludeFromMemory(item.text),
   );
 }
@@ -153,7 +158,7 @@ export function notesPrompt(
 function supported(text: string, quote: string, item: ChatLine, exact: boolean) {
   if (!quote) return false;
   const message = shown(item);
-  const sentences = message.split(/(?<=[.!?])\s+/);
+  const sentences = message.split(/(?<=[.!?])(?<!\b(?:Dr|Mrs?|Ms|Mx|Prof|St|Mt)\.)\s+/);
   if (item.text.replace(/\s+/g, " ").trim().length > ITEM_CHARS) sentences.pop();
   if (exact) return text === quote && sentences.includes(text);
   const quoted = sentences.find((sentence) => ` ${normal(sentence)} `.includes(` ${normal(quote)} `));
@@ -219,7 +224,8 @@ export function parseNotes(
     if (old) {
       if (!said || old.at > item.at) continue;
       const subject = new Set(taskWords(old.text));
-      if (old.text !== text && !taskWords(text).some((word) => subject.has(word))) continue;
+      const newJob = entry.kind === "role" && old.source.startsWith("your role in chat [");
+      if (old.text !== text && !newJob && !taskWords(text).some((word) => subject.has(word))) continue;
     }
     let source = said ? "you said it in chat" : "learned from chat";
     if (entry.kind !== undefined) {

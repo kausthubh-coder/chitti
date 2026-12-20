@@ -258,9 +258,17 @@ export function taskWords(request: string) {
 const continuation =
   /^(?:please )?(?:continue|keep going|go on|pick (?:it |this )?up where (?:we|you) left off|where (?:were we|did (?:we|you) leave off)|what s next)(?: please)?$/;
 
+const takeBack =
+  /(?:^|[.!?,;]\s*)(?:(?:actually|wait|oh|ok|okay|sorry|never ?mind|nvm|scratch that)[,.!]*\s+)*(?:please\s+)?(?:forget|(?:do not|don['’]t|never)\s+(?:remember|store|save|memorize|retain|record|log))\s+(?:this|that|it|what i (?:just )?said)(?:,?\s+please)?[.!]*\s*$/i;
+
+export function takesBack(text: string) {
+  return takeBack.exec(text.trim())?.index === 0;
+}
+
 export function excludeFromMemory(text: string) {
   return (
     /^\s*\(From\b/i.test(text) ||
+    takeBack.test(text.trim()) ||
     /\b(?:(?:do not|don['’]t|never)\s+(?:remember|store|save|memorize|retain|record|log)\s+(?:this|that|any of this)|off the record|keep this (?:private|between us))\b/i.test(
       text,
     ) ||

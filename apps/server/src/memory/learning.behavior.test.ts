@@ -285,3 +285,60 @@ test("a private aside and a sign-in message never become evidence for a subseque
   expect(prompts[0]).not.toMatch(/Queens|redacted/);
   expect(Object.values(replay().facts).map((f) => f.text)).toEqual([allowed.text]);
 });
+
+test("a new job replaces the bot's old role in the next manager, worker and resumed-session inputs", async () => {
+  const { say, take, answers, replay, log } = fixture();
+  const first = say("campus", "You coordinate alumni weekends.", 1);
+  answers.push([{ ...first, kind: "role" }]);
+  expect(await take(quiet)).toBe(1);
+  const role = recall(replay(), "campus", "alumni weekends", 1, false, quiet)[0]!;
+  const since = log.state().seq;
+  const unrelated = say("campus", "The printer is on floor two.", quiet - start + 1);
+  const job = say("campus", "You now handle my internship applications instead.", quiet - start + 2);
+  answers.push([
+    { ...unrelated, kind: "fact", replaces: role.id },
+    { ...job, kind: "role", replaces: role.id },
+  ]);
+  const next = quiet + NOTE_IDLE_MS + 5;
+  expect(await take(next)).toBe(1);
+  const state = replay();
+  expect(state.facts[role.id]).toMatchObject({ text: job.text, source: `your role in chat [${job.itemId}]` });
+  for (const input of [
+    memoryBlock(state, "campus", next),
+    taskMemory(state, "campus", "Draft the internship applications", next),
+    memoryNote(state, "campus", since, quiet, next),
+  ]) {
+    expect(input).toContain(job.text);
+    expect(input).not.toContain("alumni");
+  }
+  expect(memoryBlock(state, "trip", next)).toContain(job.text);
+});
+
+test("a statement he takes back never reaches memory or the next prompt", async () => {
+  const fact = "My advisor is Professor Rao.";
+  for (const [lines, kept] of [
+    [[fact, "Actually, don't remember that."], false],
+    [[`${fact} Actually, forget that.`], false],
+    [[fact, "Never mind, forget it."], false],
+    [[fact, "Forget that, please."], false],
+    [[fact, "Don't forget that."], true],
+    [[`Remind me Friday. ${fact}`], true],
+  ] as const) {
+    const { say, take, answers, prompts, replay } = fixture();
+    const [line] = lines.map((text, i) => say("campus", text, i + 1));
+    answers.push([{ ...line!, text: fact, quote: fact, kind: "fact" }]);
+    await take(quiet);
+    const state = replay();
+    expect(prompts.join("\n").includes("Professor Rao")).toBe(kept);
+    expect(memoryBlock(state, "campus", quiet).includes("Professor Rao")).toBe(kept);
+    expect(taskMemory(state, "campus", "Email my advisor", quiet).includes("Professor Rao")).toBe(kept);
+  }
+});
+
+test("a title like Dr. does not split the sentence he is quoted from", async () => {
+  const { say, take, answers, replay } = fixture();
+  const line = say("campus", "My advisor is Dr. Rao. She meets students on Fridays.", 1);
+  answers.push([{ ...line, text: "My advisor is Dr. Rao.", quote: "My advisor is Dr. Rao.", kind: "fact" }]);
+  expect(await take(quiet)).toBe(1);
+  expect(taskMemory(replay(), "campus", "Email my advisor", quiet)).toContain("My advisor is Dr. Rao.");
+});
