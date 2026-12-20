@@ -15,6 +15,8 @@ const ref = z.string().min(1).max(80);
 const action = z.union([
   z.strictObject({ type: z.literal("click"), ref }),
   z.strictObject({ type: z.literal("hover"), ref }),
+  z.strictObject({ type: z.literal("fill"), ref, text: z.string().max(4000) }),
+  z.strictObject({ type: z.literal("select"), ref, option: z.string().trim().min(1).max(200) }),
   z.strictObject({ type: z.literal("tabs") }),
   z.strictObject({ type: z.literal("look"), tabId: z.string().min(1).max(100).optional() }),
   z.strictObject({ type: z.literal("open"), url: z.url({ protocol: /^https$/ }) }),
@@ -44,7 +46,7 @@ const inputSchema = z.strictObject({
     })
     .optional(),
 });
-const readPage = `function(id,input,waitText,verify){return (${browserView.toString()})(${uploadFields.toString()},id,input,waitText,verify)}`;
+const readPage = `function(...args){return (${browserView.toString()})(${uploadFields.toString()},...args)}`;
 const stale = "The tab, view or focus changed. Use look again before acting.";
 const privatePage = "Use sign_in for this private page.";
 const needsReview = "Use request_approval for this control. For files, get an ID from browser_attachments first.";
@@ -54,7 +56,7 @@ const describeTab = (page: Target) => ({
   origin: approvalOrigin(page.url),
   title: page.title.slice(0, 120),
 });
-function signature({ matched: _, controls, ...view }: Observation) {
+function signature({ matched: _, retained: _retained, controls, ...view }: Observation) {
   const state = controls.map(({ focused, ...control }) => ({
     ...control,
     focused: control.filled !== undefined ? focused : undefined,
@@ -69,7 +71,7 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
   const tool = defineTool({
     name: "browser_computer",
     description:
-      'Use your own Chrome even without the extension. Start with action {type:"look"} or {type:"open",url} for HTTPS. Use tabs then look with tabId for multiple tabs. Each view gives controls with refs and a new frame. Send {frame,action:{type:"click",ref}} or hover. Use the latest frame for every input. For visual fallback use x,y instead of ref in viewport pixels. Positive deltaY scrolls down. Click a field before text. Set screenshot:false for compact reads. Add waitFor:{text,timeoutMs} to an action or look to check for visible feedback. After stale, use the fresh controls. Check unverified outcomes without repeating input. Only reversible steps. Use sign_in for secrets. Use request_approval for final actions and review controls. For files use browser_attachments then request_approval with tabId and the exact uploads control and transfer.',
+      'Use your Chrome with or without the extension. Start with action {type:"look"} or {type:"open",url} for HTTPS. Use tabs then look with tabId for multiple tabs. Prefer screenshot:false for visible text and controls. Send the latest frame with each input. Use {type:"click",ref}, hover, {type:"fill",ref,text} to replace a fillable field, or {type:"select",ref,option} with an exact option label. Check retained after edits. Use x,y for visual fallback. Positive deltaY scrolls down. Add waitFor:{text,timeoutMs} for feedback. After stale use fresh refs. Check unverified outcomes without repeating input. Only reversible steps. Use sign_in for secrets and request_approval for final actions and review controls. For files use browser_attachments then request_approval with tabId and the exact uploads control and transfer.',
     input: inputSchema,
     async run({ action: input, frame, screenshot, waitFor }, { botId, signal }) {
       const permit = await leases.holdBrowser(botId, signal);
@@ -127,8 +129,12 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
             cdp.send<T>(method, params, undefined, permit.signal);
           if (input.type === "look" && input.tabId) await send("Page.bringToFront");
           const nextFrame = `${tabId}.${crypto.randomUUID()}`;
+          const edit = input.type === "fill" || input.type === "select" ? input : undefined;
           let loader = "";
-          const read = async (event?: BrowserAction, verify = false): Promise<Reading> => {
+          const read = async (
+            event?: BrowserAction,
+            mode: "inspect" | "verify" | "edit" = "inspect",
+          ): Promise<Reading> => {
             const { frameTree } = await send<{ frameTree: { frame: { id: string; loaderId: string; url: string } } }>(
               "Page.getFrameTree",
             );
@@ -147,7 +153,9 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
                 { value: event ? previous?.id : nextFrame },
                 { value: event },
                 { value: waitFor?.text },
-                { value: verify },
+                { value: mode },
+                { value: !event && acted && previous?.loader === loader ? edit : undefined },
+                { value: !screenshot },
               ],
               returnByValue: true,
             });
@@ -157,8 +165,8 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
             if (!value) throw new Error(stale);
             return value;
           };
-          const inspect = (event?: BrowserAction, verify = false) =>
-            read(event, verify).catch((error) => {
+          const inspect = (event?: BrowserAction, mode?: "verify" | "edit") =>
+            read(event, mode).catch((error) => {
               if (/context.*(destroyed|not found)|Cannot find context|No frame with given id/i.test(error.message))
                 return { kind: "loading" } as const;
               throw error;
@@ -173,7 +181,13 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
             });
             const before = await inspect(input);
             if (before.kind !== "ready") outdated = true;
-            else {
+            else if (input.type === "fill" || input.type === "select") {
+              acted = true;
+              const result = await inspect(input, "edit");
+              if (result.kind !== "edited" && result.kind !== "stale") throw new Error(uncertain);
+              outdated = result.kind === "stale";
+              acted = !outdated;
+            } else {
               const event = "ref" in input ? { type: input.type, ...before.point! } : input;
               acted = input.type !== "click";
               const sent = await drivePage(event, send, async () => {
@@ -237,7 +251,7 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
               data = await send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 82 })
                 .then((result) => result.data)
                 .catch(() => undefined);
-              const after = await inspect(undefined, true);
+              const after = await inspect(undefined, "verify");
               if (JSON.stringify(after) !== JSON.stringify(view)) {
                 if (now >= deadline) capture = false;
                 continue;
@@ -248,7 +262,8 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
             if (frames.get(botId) !== known) throw new Error(stale);
             known.set(tabId, { id: nextFrame, loader, signature: snapshot, worker });
             const { kind: _, matched, ...info } = view;
-            const unverified = acted && (waitFor ? !matched : !changed && !opened.length);
+            const unverified =
+              acted && ((edit && !view.retained) || (waitFor ? !matched : !edit && !changed && !opened.length));
             const text = JSON.stringify({
               frame: nextFrame,
               tabId,

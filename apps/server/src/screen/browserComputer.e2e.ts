@@ -209,6 +209,93 @@ try {
   assert.equal(await page.locator("body").getAttribute("data-count"), "1");
   console.log("ok: a missing receipt, a reused frame and a read-only wait leave the action count at one");
 
+  const directory = await show(`<article><h2>Available rooms</h2>
+    <p>East wing opens at noon.</p><span hidden>staff key</span>
+    <textarea aria-label="Notes">existing draft</textarea>
+    <input aria-label="Filter" value="old query"><input aria-label="Fixed" readonly>
+    <select aria-label="Room" onchange="document.querySelector('output').textContent='Floor '+this.selectedIndex">
+      <option value="internal-east">East</option><option value="internal-west">West</option>
+      <option hidden>Private room</option><option disabled>Closed room</option>
+    </select><output></output><p style="margin-top:200vh">Hidden in the next screen</p>
+    </article>`);
+  assert.match(directory.text, /East wing opens at noon/);
+  assert.doesNotMatch(
+    JSON.stringify(directory),
+    /staff key|existing draft|old query|internal-west|Private room|Hidden in the next screen/,
+  );
+  const field = control(directory, "Filter");
+  assert.ok(directory.controls.find((c: Control) => c.ref === field.ref).fillable);
+  const replaceField = (frame: string, ref: string, text: string) =>
+    call({ frame, action: { type: "fill", ref, text }, screenshot: false });
+  const filled = await replaceField(directory.frame, field.ref, "sunlight");
+  assert.equal(filled.retained, true);
+  assert.equal(await page.locator("input").first().inputValue(), "sunlight");
+  assert.doesNotMatch(JSON.stringify(filled), /sunlight/);
+  const room = filled.controls.find((c: Control) => c.name === "Room");
+  assert.deepEqual(room.options, ["East", "West"]);
+  assert.equal(room.selected, "East");
+  const select = (frame: string, ref: string, option: string, waitFor?: object) =>
+    call({ frame, action: { type: "select", ref, option }, screenshot: false, waitFor });
+  const picked = await select(filled.frame, room.ref, "West", { text: "Floor 1" });
+  assert.equal(picked.wait, "matched");
+  assert.equal(picked.retained, true);
+  assert.equal(picked.controls.find((c: Control) => c.name === "Room").selected, "West");
+  const inert = await replaceField(picked.frame, control(picked, "Fixed").ref, "unwanted");
+  assert.equal(inert.status, "stale");
+  assert.equal(await page.getByLabel("Fixed").inputValue(), "");
+  const denied = await select(inert.frame, control(inert, "Room").ref, "Closed room");
+  assert.equal(denied.status, "stale");
+  await page
+    .getByLabel("Room")
+    .locator("option")
+    .first()
+    .evaluate((el) => el.setAttribute("value", "different"));
+  assert.equal((await select(denied.frame, control(denied, "Room").ref, "East")).status, "stale");
+  assert.equal(await page.getByLabel("Room").inputValue(), "internal-west");
+  console.log(
+    "ok: compact reads include visible prose, field edits verify without returning drafts and native choices stay bound to the observed options",
+  );
+
+  const resets = await show(`<input aria-label="Filter" oninput="this.value=''">
+    <select aria-label="District"><option>West</option><option>East</option><option>East</option></select>
+    <button onclick="document.title='changed'">Submit</button>`);
+  const dropped = await replaceField(resets.frame, control(resets, "Filter").ref, "orchid");
+  assert.equal(dropped.status, "unverified");
+  assert.equal(dropped.retained, false);
+  const ambiguous = await select(dropped.frame, control(dropped, "District").ref, "East");
+  assert.equal(ambiguous.status, "stale");
+  await assert.rejects(replaceField(ambiguous.frame, control(ambiguous, "Submit").ref, "hello"), /request_approval/);
+  assert.equal(await page.title(), "");
+  assert.equal(await page.getByLabel("District").inputValue(), "West");
+  const changes = await show(`<input aria-label="Changed" onfocus="this.type='password'">`);
+  await replaceField(changes.frame, control(changes, "Changed").ref, "orchid").catch(() => null);
+  assert.equal(await page.locator("input").inputValue(), "");
+  console.log(
+    "ok: rejected edits, ambiguous labels, protected controls and changes during focus never turn into a successful fill",
+  );
+
+  const guarded = await show(`<input aria-label="Filter" value="untouched" onbeforeinput="event.preventDefault()">
+    <textarea aria-label="Note" oninput="this.dataset.edits=Number(this.dataset.edits||0)+1">old</textarea>
+    <select aria-label="Action"><option>View</option><option>Delete project</option></select>
+    <input aria-label="Short" maxlength="3"><output></output>`);
+  const cancelled = await replaceField(guarded.frame, control(guarded, "Filter").ref, "change");
+  assert.equal(cancelled.status, "stale");
+  assert.equal(await page.getByLabel("Filter").inputValue(), "untouched");
+  const oversized = await replaceField(cancelled.frame, control(cancelled, "Short").ref, "oversize");
+  assert.equal(oversized.status, "stale");
+  assert.equal(await page.getByLabel("Short").inputValue(), "");
+  const cleared = await replaceField(oversized.frame, control(oversized, "Note").ref, "");
+  assert.equal(cleared.retained, true);
+  assert.equal(await page.getByLabel("Note").inputValue(), "");
+  const unchanged = await replaceField(cleared.frame, control(cleared, "Note").ref, "");
+  assert.equal(unchanged.retained, true);
+  assert.equal(await page.getByLabel("Note").getAttribute("data-edits"), "1");
+  await assert.rejects(select(unchanged.frame, control(unchanged, "Action").ref, "Delete project"), /request_approval/);
+  assert.equal(await page.getByLabel("Action").inputValue(), "View");
+  console.log(
+    "ok: honour cancelled input, field limits and empty values without replaying events or selecting a final action",
+  );
+
   const limited = await show(`<button onclick="document.title='changed'">Details</button>`);
   const action = { type: "click", ref: control(limited, "Details").ref };
   await assert.rejects(call({ frame: limited.frame, action }, "other"), /look again/);

@@ -20,12 +20,14 @@ export function browserView(
   id: string,
   input?: BrowserAction,
   waitText?: string,
-  verify = false,
+  mode: "inspect" | "verify" | "edit" = "inspect",
+  edited?: Extract<BrowserAction, { type: "fill" | "select" }>,
+  compact = false,
 ) {
   if (document.visibilityState !== "visible") return { kind: "hidden" } as const;
   if (!["https:", "http:"].includes(location.protocol) || !document.body) return { kind: "loading" } as const;
   const privateField =
-    'input[type=password],input[autocomplete~="one-time-code" i],input[autocomplete~="current-password" i],input[autocomplete~="new-password" i]';
+    'input[type=password],input[autocomplete~="one-time-code" i],input[autocomplete~="current-password" i],input[autocomplete~="new-password" i],input[autocomplete~="cc-number" i],input[autocomplete~="cc-csc" i]';
   const roots: (Document | ShadowRoot)[] = [document];
   for (const root of roots) {
     if (root.querySelector(privateField)) return { kind: "private" } as const;
@@ -38,7 +40,9 @@ export function browserView(
   const modal = document.querySelector("dialog:modal");
   let focus = document.activeElement;
   while (focus?.shadowRoot?.activeElement) focus = focus.shadowRoot.activeElement;
-  const page = JSON.stringify([location.href, innerWidth, innerHeight, scrollX, scrollY, window.devicePixelRatio]);
+  const pageState = () =>
+    JSON.stringify([location.href, innerWidth, innerHeight, scrollX, scrollY, window.devicePixelRatio]);
+  const page = pageState();
   const selector =
     "a,button,input,label,textarea,select,summary,[role=button],[role=menuitem],[role=link],[role=option],[role=tab],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=textbox],[contenteditable],canvas,iframe";
   const heading = "h1,h2,h3,h4,h5,h6,legend,[role=heading]";
@@ -79,6 +83,8 @@ export function browserView(
     const title = group.querySelector(`${heading},th,td,[role=rowheader],[role=cell]`);
     return accessible(group) || (title && visible(title) ? rendered(title) : "");
   };
+  const final =
+    /^(send|submit|post|publish|apply|pay|buy|order|confirm|schedule|save|upload|attach|choose files?|delete|purchase|place order|checkout)\b/i;
   const review = (node: Element) => {
     for (let el: Element | null = node; el; el = el.parentElement ?? (el.getRootNode() as ShadowRoot).host) {
       if (!el.matches(selector)) continue;
@@ -88,8 +94,6 @@ export function browserView(
         (field instanceof HTMLButtonElement && field.form && field.type === "submit")
       )
         return true;
-      const final =
-        /^(send|submit|post|publish|apply|pay|buy|order|confirm|schedule|save|upload|attach|choose files?|delete|purchase|place order|checkout)\b/i;
       if (
         [
           label(el),
@@ -104,6 +108,14 @@ export function browserView(
     return false;
   };
   const disabled = (node: Element) => node.matches(":disabled") || !!node.closest("[inert],[aria-disabled=true]");
+  const textField = (el: Element): el is HTMLInputElement | HTMLTextAreaElement =>
+    el instanceof HTMLTextAreaElement ||
+    (el instanceof HTMLInputElement && ["text", "email", "search", "tel", "url", "number"].includes(el.type));
+  const writable = (el: Element) => !disabled(el) && !el.matches('[aria-readonly="true"],[readonly]') && !review(el);
+  const optionLabel = (option: HTMLOptionElement) => clean(option.label);
+  const available = (option: HTMLOptionElement) =>
+    !disabled(option) && !option.closest("[hidden],[aria-hidden=true]") && getComputedStyle(option).display !== "none";
+  const choices = (select: HTMLSelectElement) => Array.from(select.options).filter(available);
   const identityOf = (node: Element) =>
     JSON.stringify([
       label(node),
@@ -127,6 +139,14 @@ export function browserView(
       node.ariaChecked,
       node.ariaPressed,
       disabled(node),
+      node.getAttribute("readonly"),
+      node.getAttribute("aria-readonly"),
+      node.getAttribute("maxlength"),
+      node.getAttribute("autocomplete"),
+      node instanceof HTMLSelectElement && [
+        node.multiple,
+        Array.from(node.options, (option) => [optionLabel(option), option.value, option.selected, available(option)]),
+      ],
       node instanceof HTMLInputElement && node.checked,
       "value" in node ? node.value : null,
       node.matches("button,[role=button],a,[contenteditable]") ? node.textContent : null,
@@ -153,7 +173,7 @@ export function browserView(
       const target = last.targets.get(input.ref);
       if (!target?.listed || !valid(target)) return stale;
       const el = target.element;
-      if (input.type === "click" && review(el)) return { kind: "review" } as const;
+      if (input.type !== "hover" && review(el)) return { kind: "review" } as const;
       const rect = el.getBoundingClientRect();
       const left = Math.max(0, rect.left);
       const right = Math.min(innerWidth, rect.right);
@@ -163,8 +183,43 @@ export function browserView(
         const x = left + (right - left) * fraction;
         const y = (top + bottom) / 2;
         const at = hit(x, y);
-        if (at?.closest(selector) === el && (input.type !== "click" || !review(at)))
-          return { kind: "ready", point: { x, y }, ref: input.ref } as const;
+        if (at?.closest(selector) !== el || (input.type !== "hover" && review(at))) continue;
+        const ready = { kind: "ready", point: { x, y }, ref: input.ref } as const;
+        if (input.type !== "fill" && input.type !== "select") return ready;
+        if (!writable(el) || !(el instanceof HTMLElement)) return stale;
+        const unchanged = () =>
+          pageState() === page &&
+          valid(target) &&
+          el.matches(":focus") &&
+          hit(x, y)?.closest(selector) === el &&
+          !roots.some((root) => root.querySelector(privateField)) &&
+          writable(el);
+        if (input.type === "fill") {
+          if (!textField(el) || (el.maxLength >= 0 && input.text.length > el.maxLength)) return stale;
+          if (mode !== "edit") return ready;
+          if (el.value === input.text) return { kind: "edited" } as const;
+          el.focus({ preventScroll: true });
+          if (!unchanged()) return stale;
+          const update = { bubbles: true, composed: true, inputType: "insertReplacementText", data: input.text };
+          if (!el.dispatchEvent(new InputEvent("beforeinput", { ...update, cancelable: true })) || !unchanged())
+            return stale;
+          el.value = input.text;
+          el.dispatchEvent(new InputEvent("input", update));
+        } else {
+          if (!(el instanceof HTMLSelectElement) || el.multiple) return stale;
+          const match = choices(el).filter((option) => optionLabel(option) === input.option);
+          if (match.length !== 1) return stale;
+          if (final.test(input.option)) return { kind: "review" } as const;
+          if (mode !== "edit") return ready;
+          const choice = match[0]!;
+          if (choice.selected) return { kind: "edited" } as const;
+          el.focus({ preventScroll: true });
+          if (!unchanged() || el.options[choice.index] !== choice) return stale;
+          el.selectedIndex = choice.index;
+          el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+        }
+        if (el.isConnected) el.dispatchEvent(new Event("change", { bubbles: true }));
+        return { kind: "edited" } as const;
       }
       return stale;
     }
@@ -221,43 +276,69 @@ export function browserView(
       if (!duplicateLabel && !listed) truncated = true;
       targets.set(ref, { element: el, state: state(el, identity), listed });
       if (!listed) continue;
+      const select = el instanceof HTMLSelectElement && !el.multiple ? el : undefined;
+      const options =
+        select && writable(el)
+          ? choices(select)
+              .map(optionLabel)
+              .filter((name) => name && name.length <= 200)
+          : undefined;
+      const selected = select?.selectedOptions[0];
       controls.push({
         ref,
         role: el.getAttribute("role") || (el instanceof HTMLInputElement ? el.type : el.localName),
         name: label(el).slice(0, 120),
         context: context(el).slice(0, 100) || undefined,
         focused: el === focus || undefined,
-        filled:
-          el instanceof HTMLTextAreaElement ||
-          (el instanceof HTMLInputElement && ["text", "email", "search", "tel", "url", "number"].includes(el.type))
-            ? !!el.value
-            : undefined,
+        filled: textField(el) ? !!el.value : undefined,
+        fillable: (textField(el) && writable(el)) || undefined,
+        options: options?.slice(0, 80),
+        moreOptions: (options && options.length > 80) || undefined,
         disabled: disabled(el) || undefined,
         review: review(el) || undefined,
         expanded: el.ariaExpanded ?? undefined,
-        selected: el.ariaSelected ?? undefined,
+        selected:
+          selected && available(selected) ? optionLabel(selected).slice(0, 200) : (el.ariaSelected ?? undefined),
         checked: el.matches("input[type=checkbox],input[type=radio]")
           ? (el as HTMLInputElement).checked
           : (el.ariaChecked ?? undefined),
       });
     }
   }
-  const containsText = (needle: string, labels: string[]) => {
+  const visibleText = (needle: string, labels: string[]) => {
     const matches = (value: string) => value.toLowerCase().includes(needle);
-    if ([...headings, ...messages, ...labels].some(matches)) return true;
+    let matched = !needle || [...headings, ...messages, ...labels].some(matches);
+    let text = "";
     const range = document.createRange();
     for (const root of roots) {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (matched && (!compact || text.length >= 2200)) return { text, matched };
         const parent = node.parentElement;
-        if (!parent || !matches(clean(node.nodeValue)) || !inModal(parent) || !publicText(node)) continue;
+        const part = clean(node.nodeValue);
+        if (!part || !parent || !inModal(parent) || !publicText(node)) continue;
+        const include =
+          compact &&
+          text.length < 2200 &&
+          !parent.closest(`${heading},${selector},output,[role=status],[role=alert],[aria-live]`);
+        if (!include && (matched || !matches(part))) continue;
         range.selectNodeContents(node);
-        if (inView(range.getBoundingClientRect())) return true;
+        if (
+          !Array.from(range.getClientRects()).some((rect) => {
+            if (!inView(rect)) return false;
+            const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2;
+            const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
+            return hit(x, y) === parent;
+          })
+        )
+          continue;
+        if (include) text = clean(`${text} ${part}`).slice(0, 2200);
+        if (matches(part) || matches(text)) matched = true;
       }
     }
-    return false;
+    return { text, matched };
   };
-  if (verify) {
+  if (mode === "verify") {
     const prior = doc.view;
     if (
       !prior ||
@@ -271,14 +352,23 @@ export function browserView(
       if (prior.targets.get(ref)?.state !== target.state) return { kind: "stale" } as const;
   }
   doc.view = { id, page, focus, targets };
+  const { text, matched } = visibleText(
+    waitText?.toLowerCase() ?? "",
+    controls.map((control) => control.name),
+  );
+  const field = edited && targets.get(edited.ref)?.element;
+  const retained =
+    edited &&
+    (edited.type === "fill"
+      ? !!field && textField(field) && field.value === edited.text
+      : field instanceof HTMLSelectElement &&
+        !field.multiple &&
+        choices(field).some((option) => option.selected && optionLabel(option) === edited.option));
   return {
     kind: "view",
-    matched: waitText
-      ? containsText(
-          waitText.toLowerCase(),
-          controls.map((control) => control.name),
-        )
-      : undefined,
+    matched: waitText ? matched : undefined,
+    text: text || undefined,
+    retained,
     documentId: doc.id,
     title: document.title.slice(0, 120),
     origin: location.origin,

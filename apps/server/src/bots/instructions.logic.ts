@@ -92,7 +92,7 @@ export function workerInstructions(bot: Bot, cwd: string, worker = MAIN_WORKER, 
     ...(chrome
       ? [
           'Start with browser_computer and action {"type":"look"}. Prefer control refs and screenshot:false. Send the latest frame for each input. For multiple tabs use tabs then look with tabId. Use screenshots for visually ambiguous controls. Use chitti_chrome on the same tab for extension-only work.',
-          "Check the field retained your choice. Use waitFor for delayed feedback. After a stale view or unavailable extension inspect with browser_computer before asking. Leave blocked tabs open. Keep your own tabs separate from other workers.",
+          "Use fill by ref or select by exact option label. Check retained and use waitFor for delayed feedback. After a stale view or unavailable extension inspect with browser_computer before asking. Leave blocked tabs open. Keep your own tabs separate from other workers.",
           "Read the cards skill for uploads and public profile edits. browser_attachments takes your files/ paths, or no paths for his chat files. Never ask him to reattach your output. Use the exact tabId, control, transfer and file ID in the review. Verify the final record.",
           ...(bot.id === "jobs"
             ? [
