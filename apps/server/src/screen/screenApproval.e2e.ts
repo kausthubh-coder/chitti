@@ -77,6 +77,7 @@ async function approveSave(
     { label: "Link", value: "https://example.test/" },
     { label: "Title", value: "Project" },
   ],
+  incidentalChange?: (page: Page) => Promise<void>,
 ) {
   const cards = createCards(log, () => crypto.randomUUID(), undefined, {
     leaving: async () => null,
@@ -109,6 +110,7 @@ async function approveSave(
       crypto.randomUUID(),
     ),
   );
+  await incidentalChange?.(page);
   if (mutate) {
     await mutate(page);
     await assert.rejects(click(), /details changed after approval/);
@@ -496,6 +498,8 @@ try {
   const custom =
     '<div role="dialog" aria-modal="true"><textarea>Engineer and designer</textarea><button>Save</button></div>';
   const focus = async (page: Page) => page.locator("textarea").focus();
+  assert.match(await review(custom), /focus a field inside the dialog/i);
+  assert.match(await review(custom.replace("<button>", "<button disabled>"), { prepare: focus }), /disabled/i);
   const customProfile = profile
     .replace("<dialog>", '<section role="dialog" aria-modal="true">')
     .replace("</dialog>", "</section>");
@@ -506,6 +510,33 @@ try {
     }),
     "saved",
   );
+  assert.equal(
+    await review(customProfile, {
+      prepare: async (page) => {
+        await page.locator("input").focus();
+        await page.addStyleTag({ content: "button { position:fixed; bottom:-20px; height:32px; left:300px; }" });
+      },
+      exercise: (page, chrome) => approveSave(page, chrome, undefined, details),
+    }),
+    "saved",
+  );
+  for (const referenced of [false, true]) {
+    const badge = '<main inert><span id="count">Inbox 1</span></main>';
+    const body = referenced ? customProfile.replace("<section ", '<section aria-describedby="count" ') : customProfile;
+    assert.equal(
+      await review(badge + body, {
+        prepare: (page) => page.locator("input").focus(),
+        exercise: async (page, chrome) => {
+          const update = (p: Page) =>
+            p.locator("#count").evaluate((node) => {
+              node.textContent = "Inbox 2";
+            });
+          return approveSave(page, chrome, referenced ? update : undefined, details, referenced ? undefined : update);
+        },
+      }),
+      referenced ? "" : "saved",
+    );
+  }
   assert.match(await review(`<main inert><button>Save</button></main>${custom}`, { prepare: focus }), /^[0-9a-f]{64}$/);
   assert.equal(
     await review(ad + custom, { prepare: focus }),

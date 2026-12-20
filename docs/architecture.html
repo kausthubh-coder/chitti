@@ -719,6 +719,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Chitti checks the browser lease before forwarding a bot's tool call. The same lease covers sign-in typing and opening a planner sign-in tab. If someone holds the screen, the tool names them and stops.</li>
 <li>Workers share one connection attempt for a bot's Chrome process. If the extension host disappears, Chitti loads the extension once more before returning a socket. This never repeats a page action.</li>
 <li>When the desktop plugin asks to use a Mac app, Chitti shows its name, bundle ID and any provider warning. The answer covers that bot, turn, app and origin. A payment, send or submission still needs its own card.</li>
+<li><code>hasPendingTabApproval</code> keeps a bot’s Chrome running through idle cleanup and a service restart while a reviewed card is open or approved and waiting for dispatch. Chitti still checks the original tab, document, control and values. Protection ends on expiry, withdrawal, decline or a recorded dispatch attempt.</li>
+<li>Chrome review logs contain the bot name, phase and a fixed reason such as <code>unfocused</code> or <code>tab-missing</code>. A worker can use the file ID and transfer mode from a selection receipt to request the next approval without uploading again.</li>
 <li>For profile edits, Chitti checks the focused native dialog and compares editable text and link targets with the approval card. A custom dialog still gets whole-page checks.</li>
 <li>Give back includes the event number from Take over. A delayed reply with an older number cannot release a new handoff.</li>
 <li>Native calls and approved Mac button presses take turns in a separate queue for Mac apps. Chrome remains available while they wait.</li>

@@ -32,6 +32,7 @@ export function createBrowsers(opts: {
   binary?: string;
   headless?: boolean;
   idleMs?: number;
+  pendingApproval?: (botId: string, now: number) => boolean;
   report?: (message: string) => void;
 }) {
   const entries = new Map<string, Entry>();
@@ -90,6 +91,7 @@ export function createBrowsers(opts: {
     for (const [botId, entry] of entries) {
       if (!closeIdleBrowser(now, entry.lastUsed, busy.has(botId), entry.viewers, opts.idleMs ?? BROWSER_IDLE_MS))
         continue;
+      if (opts.pendingApproval?.(botId, now)) continue;
       entries.delete(botId);
       await entry.chrome.quit();
     }
@@ -143,12 +145,17 @@ export function createBrowsers(opts: {
       };
     },
     sweep,
-    async close() {
+    async close({ restarting = false } = {}) {
       closed = true;
       clearInterval(timer);
       await adopted;
       await Promise.allSettled(opening.values());
-      await Promise.allSettled([...entries.values()].map((entry) => entry.chrome.quit()));
+      const now = Date.now();
+      await Promise.allSettled(
+        [...entries]
+          .filter(([botId]) => !restarting || !opts.pendingApproval?.(botId, now))
+          .map(([, entry]) => entry.chrome.quit()),
+      );
       entries.clear();
     },
   };

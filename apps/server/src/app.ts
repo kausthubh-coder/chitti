@@ -81,7 +81,13 @@ import { createBrowserUse } from "./screen/browserUse.ts";
 import { chatgptExtension } from "./screen/chatgptExtension.ts";
 import { reviewDesktop } from "./screen/nativeApproval.ts";
 import { snapshot } from "./screen/screen.ts";
-import { reviewTab, screenActionStatus, screenApprovalTool, screenRecovery } from "./screen/screenApproval.ts";
+import {
+  hasPendingTabApproval,
+  reviewTab,
+  screenActionStatus,
+  screenApprovalTool,
+  screenRecovery,
+} from "./screen/screenApproval.ts";
 import { createScreenTools } from "./screen/screenTools.ts";
 import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
 import { createSignals } from "./signals/signals.ts";
@@ -200,6 +206,7 @@ export function createChitti(options: AppOptions) {
   const ledger = openLedger(join(options.home, "usage.sqlite"), usageChanged);
   const stopT3Usage = options.t3Db ? watchT3Usage(options.t3Db, usageChanged) : undefined;
   const browsers = createBrowsers({
+    pendingApproval: (botId, now) => hasPendingTabApproval(log, botId, now),
     home: options.home,
     headless: options.headlessChrome,
     report: options.report,
@@ -220,7 +227,7 @@ export function createChitti(options: AppOptions) {
     reviewDesktop: (botId, action, signal) => reviewDesktop(leases, botId, action, signal),
     review: async (botId, action, signal, shown) => {
       if (!action.file && !options.browse && !(await browsers.peek(botId))) return undefined;
-      return reviewTab(leases, browsers.peek, botId, action, signal, shown, attachments);
+      return reviewTab(leases, browsers.peek, botId, action, signal, shown, attachments, options.report);
     },
     leaving: async (host, botId) => {
       const chrome = await browsers.peek(botId);
@@ -463,7 +470,7 @@ export function createChitti(options: AppOptions) {
       }),
       ...cards.tools,
       attachments.list,
-      screenApprovalTool(log, leases, browsers.peek, undefined, attachments),
+      screenApprovalTool(log, leases, browsers.peek, undefined, attachments, options.report),
       screenActionStatus(log),
       ...botTools(log, runner),
       ...chatTools(log, newId, runner.privateTurn),
@@ -868,7 +875,7 @@ export function createChitti(options: AppOptions) {
       liveListeners.add(listener);
       return () => liveListeners.delete(listener);
     },
-    async close() {
+    async close({ restarting = false } = {}) {
       memoryImports.close();
       if (gmailTimer) clearInterval(gmailTimer);
       signals.close();
@@ -881,7 +888,7 @@ export function createChitti(options: AppOptions) {
       screenTools.close();
       await browserUse?.close();
       siteSessions.close();
-      await browsers.close();
+      await browsers.close({ restarting });
       for (const harness of Object.values(options.harnesses)) await harness?.close();
       stopPasskeyWatch?.();
       stopT3Usage?.();
