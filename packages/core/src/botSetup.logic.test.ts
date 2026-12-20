@@ -49,9 +49,13 @@ test("a purpose suggests an editable, available name without granting coding too
     id: "coder-2",
     about,
     apps: [],
+    screenAccess: { browser: true, mac: true, downloads: "ask" },
     memoryFrom: [],
   });
   expect(botSetup(state, null, { ...draft, name: "Build Buddy", about: "Read email" }).id).toBe("build-buddy");
+  expect(botSetup(state, null, { ...draft, about: "Keep up with my classes and tell me what's due" }).id).toBe(
+    "classes",
+  );
   expect(botSetup(state, null, { ...draft, name: "school" }).command).toBeNull();
   expect(botSetup(state, null, { ...draft, name: "team" }).command).toBeNull();
   expect(botSetup(state, null, { ...draft, name: "3wrong" }).command).toBeNull();
@@ -62,7 +66,7 @@ test("only the chosen accounts and enabled plugins reach bot.create, even when e
   state.plugins = { t3: true, cto: true, health: true };
   state.rules["plugin.health:read"] = "never";
   const view = connections();
-  const draft = { ...newBotDraft, template: "study" as const, memoryFrom: ["school"] };
+  const draft = { ...newBotDraft, name: "study", memoryFrom: ["school"] };
   const choices = botSetup(state, view, draft).groups.flatMap((group) => group.choices);
   expect(choices.map((row) => row.key)).toEqual(["plugin.t3", "gmail/personal", "gmail/school"]);
   expect(choices[2]?.detail).toContain("school@example.com");
@@ -71,9 +75,9 @@ test("only the chosen accounts and enabled plugins reach bot.create, even when e
   expect(create).toEqual({
     type: "bot.create",
     id: "study",
-    template: "study",
     about: "",
     apps: ["gmail/personal", "gmail/school", "plugin.t3"],
+    screenAccess: { browser: true, mac: true, downloads: "ask" },
     memoryFrom: ["school"],
   });
   if (!create) throw new Error("Expected a create command");
@@ -104,7 +108,7 @@ test("a replacement account, lost connection or disabled plugin requires a fresh
   expect(botSetup(state, view, { ...draft, selected: ["gmail"] }).command).toBeNull();
 });
 
-test("blank and template bots need no connections, purpose or grants", () => {
+test("a blank bot needs no connections, purpose, template or grants", () => {
   const state = emptyState();
   expect(botSetup(state, null, newBotDraft).command).toBeNull();
   expect(botSetup(state, null, { ...newBotDraft, name: "blank" }).command).toEqual({
@@ -112,16 +116,16 @@ test("blank and template bots need no connections, purpose or grants", () => {
     id: "blank",
     about: "",
     apps: [],
+    screenAccess: { browser: true, mac: true, downloads: "ask" },
     memoryFrom: [],
   });
-  expect(botSetup(state, null, { ...newBotDraft, template: "school" }).command).toEqual({
-    type: "bot.create",
-    id: "school",
-    template: "school",
-    about: "",
-    apps: [],
-    memoryFrom: [],
-  });
+});
+
+test("a new bot's screen access is what the draft shows, not what its purpose suggests", () => {
+  const about = "Download my bank statements from Chrome and file them in Finder";
+  const off = { browser: false, mac: false, downloads: "deny" as const };
+  const command = botSetup(emptyState(), null, { ...newBotDraft, about, screenAccess: off }).command;
+  expect(Command.parse(command)).toMatchObject({ id: "download", screenAccess: off, apps: [] });
 });
 
 test("a first request can name a bot without becoming its permanent purpose", () => {
@@ -132,6 +136,7 @@ test("a first request can name a bot without becoming its permanent purpose", ()
     id: "jobs",
     about: "",
     apps: [],
+    screenAccess: { browser: true, mac: true, downloads: "ask" },
     memoryFrom: [],
     firstRequest,
   });
@@ -153,6 +158,7 @@ test("appearance and a display name never imply access to an account or a peer",
     color: "teal",
     blob: 2,
     apps: [],
+    screenAccess: { browser: true, mac: true, downloads: "ask" },
     about: "",
     memoryFrom: [],
   });

@@ -12,8 +12,15 @@ export function NewBotIdentity({
   color,
   blob,
   error,
+  suggested,
   onChange,
-}: Identity & { error: string | null; onChange: (change: Partial<Identity>) => void }) {
+  onSubmit,
+}: Identity & {
+  error: string | null;
+  suggested: boolean;
+  onChange: (change: Partial<Identity>) => void;
+  onSubmit: () => void;
+}) {
   const { c } = useTheme();
   const option = (label: string, checked: boolean, onPress: () => void, children: ReactNode) => (
     <Pressable
@@ -23,73 +30,76 @@ export function NewBotIdentity({
       accessibilityState={{ checked }}
       onPress={onPress}
       style={{
-        width: 44,
+        width: 40,
         height: 44,
-        borderRadius: 22,
+        borderRadius: 14,
         alignItems: "center",
         justifyContent: "center",
-        borderWidth: 2,
-        borderColor: checked ? c.ink : "transparent",
+        backgroundColor: checked ? c.select : "transparent",
       }}
     >
       {children}
     </Pressable>
   );
   return (
-    <View style={{ gap: 12 }}>
-      <View style={{ gap: 12, flexDirection: "row", alignItems: "center" }}>
-        <BlobFace blob={blob} color={color} status="done" size={72} delay={0} />
-        <View style={{ flex: 1, gap: 6 }}>
-          <T v="cap" color={c.ink3}>
-            Name
-          </T>
-          <TextInput
-            value={name}
-            onChangeText={(name) => onChange({ name })}
-            autoFocus
-            autoCapitalize="none"
-            autoCorrect={false}
-            maxLength={24}
-            placeholder="money"
-            placeholderTextColor={c.ink3}
-            style={[
-              TYPE.body,
-              { minHeight: 48, borderRadius: 14, backgroundColor: c.bubble, paddingHorizontal: 16, color: c.ink },
-            ]}
-            accessibilityLabel="Name"
-          />
-        </View>
+    <View style={{ alignItems: "center", gap: 6 }}>
+      <BlobFace blob={blob} color={color} status="done" size={76} delay={0} />
+      <TextInput
+        value={name}
+        onChangeText={(name) => onChange({ name })}
+        onSubmitEditing={onSubmit}
+        autoFocus
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="done"
+        maxLength={24}
+        placeholder="money"
+        placeholderTextColor={c.ink3}
+        style={[
+          TYPE.title,
+          {
+            minWidth: 180,
+            minHeight: 48,
+            marginTop: 4,
+            borderRadius: 14,
+            paddingHorizontal: 16,
+            textAlign: "center",
+            color: c.ink,
+            backgroundColor: c.select,
+          },
+        ]}
+        accessibilityLabel="Name"
+        accessibilityHint={suggested ? "Named from what it's for. Type to change it." : undefined}
+      />
+      <T v="meta" color={error ? c.need : c.ink3} style={{ textAlign: "center" }}>
+        {error ?? (suggested ? "Named from what it's for. Type to change it." : "A short name you'll call it by.")}
+      </T>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Bot color" style={{ flexDirection: "row" }}>
+        {BotColor.options.map((value) =>
+          option(
+            value,
+            color === value,
+            () => onChange({ color: value }),
+            <View
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: 11,
+                backgroundColor: c[value],
+                borderWidth: color === value ? 2 : 0,
+                borderColor: c.ink2,
+              }}
+            />,
+          ),
+        )}
       </View>
-      {error ? (
-        <T v="meta" color={c.need}>
-          {error}
-        </T>
-      ) : null}
-      <View style={{ gap: 4 }}>
-        <T v="cap" color={c.ink3}>
-          Color
-        </T>
-        <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-          {BotColor.options.map((value) =>
-            option(
-              value,
-              color === value,
-              () => onChange({ color: value }),
-              <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: c[value] }} />,
-            ),
-          )}
-        </View>
-      </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <T v="cap" color={c.ink3} style={{ marginRight: 8 }}>
-          Shape
-        </T>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Bot shape" style={{ flexDirection: "row", gap: 4 }}>
         {["Round", "Soft square", "Pebble"].map((label, index) =>
           option(
             label,
             blob === index,
             () => onChange({ blob: index }),
-            <BlobFace blob={index} color={color} status="done" size={36} delay={0} />,
+            <BlobFace blob={index} color={color} status="done" size={28} delay={0} />,
           ),
         )}
       </View>

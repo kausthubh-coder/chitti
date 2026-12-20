@@ -79,19 +79,21 @@ try {
       await page.goto(`${base}/today`);
       if (width === 390) await page.getByRole("button", { name: "Bots", exact: true }).click();
       await page.getByRole("button", { name: "New bot", exact: true }).click();
-      await page.locator(".new-bot .setup-more > summary").click();
-      await page.getByRole("combobox", { name: "Template", exact: true }).selectOption("study");
+      assert.equal(await page.getByRole("combobox", { name: "Template", exact: true }).count(), 0);
       const name = `memory-${runId}-${n}`;
       await page.getByPlaceholder("money", { exact: true }).fill(name);
-      await page.locator("summary").filter({ hasText: "Read another bot's memory" }).click();
-      await page.locator(".sheet .skills").getByRole("button", { name: "school", exact: true }).click();
+      await page
+        .locator(".new-bot")
+        .getByRole("button", { name: /^Memory/ })
+        .click();
+      await page.locator(".new-bot .np-access").getByRole("button", { name: "school", exact: true }).click();
       await page.screenshot({ path: join(out, `${prefix}-new-bot.png`) });
       await page.getByRole("button", { name: `Create ${name}`, exact: true }).click();
       await page.waitForURL(`${base}/b/${name}`);
       const state = await page.evaluate(() => fetch("/api/state").then((r) => r.json()));
-      assert.equal(state.bots[name].bot.template, "study");
+      assert.equal(state.bots[name].bot.template, undefined);
       assert.deepEqual(state.bots[name].bot.memoryFrom, ["school"]);
-      console.log(`ok ${prefix}: created Study template bot reading school's memory`);
+      console.log(`ok ${prefix}: created a bot reading school's memory, with no template`);
       const cleanup = await page.evaluate(
         async (botId) =>
           fetch("/api/commands", {

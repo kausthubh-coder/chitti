@@ -16,8 +16,8 @@ await checkChat(
     await open();
     const name = form.getByPlaceholder("money");
     await name.fill("Trip Planner");
-    await form.getByRole("button", { name: "teal", exact: true }).click();
-    await form.getByRole("button", { name: "Pebble", exact: true }).click();
+    await form.getByRole("radio", { name: "teal", exact: true }).click();
+    await form.getByRole("radio", { name: "Pebble", exact: true }).click();
     assert(await form.getByRole("checkbox", { name: /primary bot/ }).isChecked());
     assert.equal(await form.getByLabel(/First request/).isVisible(), false);
     await shot("create");
@@ -31,6 +31,8 @@ await checkChat(
     assert.equal(trip().bot.blob, 2);
     assert.deepEqual(trip().bot.apps, []);
     assert.deepEqual(trip().bot.memoryFrom ?? [], []);
+    assert.equal(trip().bot.template, undefined);
+    assert.deepEqual(trip().bot.screenAccess, { browser: true, mac: true, downloads: "ask" });
     await shot("hello");
     await button("Work together").click();
     const compose = page.getByLabel("Message Trip Planner", { exact: true });
@@ -54,13 +56,16 @@ await checkChat(
     await form.getByText(/taken/).waitFor();
     await name.fill("Rail");
     assert.equal(await form.getByRole("checkbox", { name: /primary bot/ }).count(), 0);
-    await form.locator(".setup-more > summary").click();
+    assert.equal(await form.getByRole("combobox", { name: "Template" }).count(), 0);
+    await button("Add a first request").click();
     const request = "Compare trains and report prices. Skip booking.";
-    await form.getByPlaceholder("What should I do now?").fill(request);
-    await form.getByRole("combobox", { name: "Template" }).selectOption("research");
-    await form.locator("summary").filter({ hasText: "Read another bot's memory" }).click();
+    const requestField = form.getByPlaceholder("What should I do now?");
+    assert(await requestField.evaluate((el) => document.activeElement === el));
+    await requestField.fill(request);
+    await form.getByRole("button", { name: /^Memory/ }).click();
     await form.getByRole("button", { name: "trip-planner", exact: true }).click();
-    await form.locator(".setup-summary").scrollIntoViewIfNeeded();
+    await form.getByRole("radiogroup", { name: "Downloads" }).getByRole("radio", { name: "Never" }).click();
+    await form.locator(".np-access").scrollIntoViewIfNeeded();
     await shot("review");
     await form.getByRole("button", { name: "Create and send", exact: true }).click();
     await page.waitForURL(`${base}/b/rail`);
@@ -68,7 +73,8 @@ await checkChat(
     const rail = () => log.state().bots.rail!;
     assert.equal(rail().items.filter((i) => i.kind === "user").length, 1);
     assert.deepEqual(rail().bot.memoryFrom, ["trip-planner"]);
-    assert.equal(rail().bot.template, "research");
+    assert.equal(rail().bot.template, undefined);
+    assert.deepEqual(rail().bot.screenAccess, { browser: true, mac: true, downloads: "deny" });
     assert(!rail().bot.primary);
     assert.deepEqual(rail().bot.apps, []);
     await button("Rail: details").click();
@@ -85,6 +91,34 @@ await checkChat(
     await page.goto(`${base}/today`);
     await page.locator(".primary-link").filter({ hasText: "Rail" }).waitFor();
     await shot("today");
+    await open();
+    const focusedIn = () =>
+      page.evaluate(() => {
+        const el = document.activeElement;
+        return el?.closest("fieldset")?.getAttribute("aria-label") ?? el?.tagName ?? null;
+      });
+    assert(await name.evaluate((el) => document.activeElement === el));
+    await page.keyboard.press("Tab");
+    assert.equal(await focusedIn(), "Bot color");
+    const before = await page.evaluate(() => (document.activeElement as HTMLInputElement).getAttribute("aria-label"));
+    await page.keyboard.press("ArrowRight");
+    const after = await page.evaluate(() => (document.activeElement as HTMLInputElement).getAttribute("aria-label"));
+    assert.notEqual(after, before);
+    await page.keyboard.press("Tab");
+    assert.equal(await focusedIn(), "Bot shape");
+    await page.keyboard.press("Tab");
+    assert.equal(await focusedIn(), "TEXTAREA");
+    await page.keyboard.type("Groceries every week, and plan meals around them.");
+    assert.equal(await name.inputValue(), "groceries");
+    await page.keyboard.press("Control+Enter");
+    await page.waitForURL(`${base}/b/groceries`);
+    const groceries = log.state().bots.groceries!.bot;
+    assert.equal(groceries.color, after);
+    assert.equal(groceries.about, "Groceries every week, and plan meals around them.");
+    assert.deepEqual(groceries.apps, []);
+    assert.deepEqual(groceries.memoryFrom ?? [], []);
+    assert.deepEqual(groceries.screenAccess, { browser: true, mac: true, downloads: "ask" });
+    assert.equal(groceries.template, undefined);
   },
   { empty: true },
 );

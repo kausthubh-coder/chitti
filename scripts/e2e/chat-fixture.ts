@@ -71,7 +71,7 @@ export async function checkChat(
                 document.documentElement.scrollWidth <= innerWidth + 1 &&
                 [
                   ...document.querySelectorAll(
-                    ".dyn-review,.exchange-sheet[open],.inbox-settings,.md-codebar,.copy-manual,.setup-summary",
+                    ".dyn-review,.exchange-sheet[open],.inbox-settings,.md-codebar,.copy-manual,.np-access",
                   ),
                 ].every((node) => {
                   const r = node.getBoundingClientRect();

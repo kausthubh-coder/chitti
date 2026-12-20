@@ -1,20 +1,21 @@
-import { botSetup, builtInAccess, newBotDraft, selectPeers, toggleChoice } from "@chitti/core/botSetup.logic";
+import { botSetup, newBotDraft, selectPeers, toggleChoice } from "@chitti/core/botSetup.logic";
 import { botName, nameOf, newBotAppearance, primaryBot } from "@chitti/core/bots.logic";
-import { BotTemplate, type ConnectionsView } from "@chitti/core/protocol";
+import type { ConnectionsView } from "@chitti/core/protocol";
 import { router, useIsFocused } from "expo-router";
-import { ChevronRight, Star } from "lucide-react-native";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Brain, Check, ChevronRight, Layers, MessagesSquare, Plug, Plus, Star } from "lucide-react-native";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { SenderChoices } from "../features/bots/InboxAccess";
 import { NewBotIdentity } from "../features/bots/NewBotIdentity";
+import { ProfileCard, RowIcon, ScreenAccessRows } from "../features/bots/ScreenAccess";
 import { Sheet } from "../features/sheet/Sheet";
 import { useApiResult, useChitti, useClient } from "../lib/store";
 import { TYPE, useTheme } from "../lib/theme";
-import { BlobFace } from "../ui/Avatar";
+import { Avatar, BlobFace } from "../ui/Avatar";
 import { Brand } from "../ui/Brand";
-import { Button, T } from "../ui/kit";
+import { Button, Divider, T } from "../ui/kit";
 
-function ToggleChip({
+function ChoiceRow({
   on,
   label,
   detail,
@@ -36,23 +37,20 @@ function ToggleChip({
       accessibilityLabel={accessibilityLabel ?? (detail ? `${label}, ${detail}` : label)}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: on }}
-      style={{
+      style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
-        gap: 8,
-        minHeight: 44,
-        paddingVertical: detail ? 8 : 0,
-        paddingLeft: children ? 8 : 14,
-        paddingRight: 14,
-        borderRadius: 22,
-        backgroundColor: c.bubble,
-        borderWidth: 2,
-        borderColor: on ? c.ink : "transparent",
-      }}
+        gap: 10,
+        minHeight: 48,
+        paddingVertical: 6,
+        paddingHorizontal: 8,
+        borderRadius: 12,
+        backgroundColor: pressed ? c.hover : "transparent",
+      })}
     >
       {children}
-      <View style={{ flexShrink: 1 }}>
-        <T v="label" color={on ? c.ink : c.ink2} style={{ fontSize: 15 }}>
+      <View style={{ flex: 1 }}>
+        <T v="label" style={{ fontSize: 15 }}>
           {label}
         </T>
         {detail ? (
@@ -61,7 +59,70 @@ function ToggleChip({
           </T>
         ) : null}
       </View>
+      <View
+        style={{
+          width: 22,
+          height: 22,
+          borderRadius: 11,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: on ? c.ink : "transparent",
+          borderWidth: on ? 0 : 1.5,
+          borderColor: c.line2,
+        }}
+      >
+        {on ? <Check size={14} color={c.onInk} strokeWidth={3} /> : null}
+      </View>
     </Pressable>
+  );
+}
+
+function Disclosure({
+  title,
+  summary,
+  icon,
+  open,
+  onToggle,
+  children,
+}: {
+  title: string;
+  summary: string;
+  icon: ReactNode;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  const { c } = useTheme();
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${title}, ${summary}`}
+        accessibilityState={{ expanded: open }}
+        onPress={onToggle}
+        style={({ pressed }) => ({
+          minHeight: 56,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12,
+          backgroundColor: pressed || open ? c.hover : "transparent",
+        })}
+      >
+        <RowIcon>{icon}</RowIcon>
+        <View style={{ flex: 1 }}>
+          <T v="label" style={{ fontSize: 15 }}>
+            {title}
+          </T>
+          <T v="meta" color={c.ink3} lines={1}>
+            {summary}
+          </T>
+        </View>
+        <ChevronRight size={18} color={c.ink3} style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }} />
+      </Pressable>
+      {open ? <View style={{ paddingLeft: 50, paddingRight: 8, paddingBottom: 10, gap: 2 }}>{children}</View> : null}
+    </View>
   );
 }
 
@@ -78,9 +139,10 @@ export default function NewBot() {
     ...newBotAppearance(state),
     primary: hasState && peers.length === 0,
   }));
-  const { template, about, selected, memoryFrom, handoffFrom, color, blob } = draft;
+  const { about, selected, memoryFrom, handoffFrom, color, blob } = draft;
   const conflict = !!(draft.primary && primary);
-  const [more, setMore] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const setup = botSetup(state, failed ? null : data, draft, loading);
   const { name, id, command } = setup;
   const [error, setError] = useState<string | null>(null);
@@ -102,10 +164,20 @@ export default function NewBot() {
     setDraft((current) => ({ ...current, ...patch }));
     setError(null);
   };
+  const toggle = (section: string) => setOpen(open === section ? null : section);
   const disabled = !command || !!pending || conflict || !hasState || status !== "online";
   const field = [
     TYPE.body,
-    { minHeight: 48, borderRadius: 14, backgroundColor: c.bubble, paddingHorizontal: 16, color: c.ink },
+    {
+      minHeight: 72,
+      borderRadius: 16,
+      backgroundColor: c.select,
+      paddingHorizontal: 16,
+      paddingTop: 12,
+      paddingBottom: 12,
+      color: c.ink,
+      textAlignVertical: "top" as const,
+    },
   ];
   const create = async () => {
     if (disabled || !command || submitted.current) return;
@@ -155,14 +227,16 @@ export default function NewBot() {
       </Sheet>
     );
   }
-  const chosen = setup.groups.flatMap((group) => group.choices.filter((row) => selected.includes(row.choice)));
-  const inbox = !!state.plugins.handoff || handoffFrom !== null;
+  const inbox = (!!state.plugins.handoff || handoffFrom !== null) && peers.length > 0;
   const inboxLabel =
     handoffFrom === null
-      ? "All with Handoffs"
+      ? "All bots with Handoffs"
       : handoffFrom.length
-        ? handoffFrom.map((id) => nameOf(state, id)).join(", ")
-        : "No senders";
+        ? handoffFrom.map((peer) => nameOf(state, peer)).join(", ")
+        : "No bots";
+  const memoryLabel = memoryFrom.length
+    ? `Its own, Everyone's and ${memoryFrom.map((peer) => nameOf(state, peer)).join(", ")}`
+    : "Its own facts and Everyone's";
   return (
     <Sheet
       footer={
@@ -201,168 +275,189 @@ export default function NewBot() {
         </>
       }
     >
-      <T v="title">New bot</T>
-      <NewBotIdentity name={name} color={color} blob={blob} error={setup.error} onChange={change} />
+      <T v="sub" style={{ textAlign: "center" }}>
+        New bot
+      </T>
+      <NewBotIdentity
+        name={name}
+        color={color}
+        blob={blob}
+        error={setup.error}
+        suggested={draft.name === null && !!name}
+        onChange={change}
+        onSubmit={create}
+      />
+      <View style={{ gap: 8 }}>
+        <T v="cap" color={c.ink3} style={{ paddingHorizontal: 4 }}>
+          What it's for
+        </T>
+        <TextInput
+          value={about}
+          onChangeText={(about) => change({ about })}
+          maxLength={400}
+          placeholder="Track subscriptions and bills. Cancel anything I stop using, after asking."
+          placeholderTextColor={c.ink3}
+          multiline
+          style={field}
+          accessibilityLabel="What it's for"
+        />
+      </View>
+      {asking ? (
+        <View style={{ gap: 8 }}>
+          <T v="cap" color={c.ink3} style={{ paddingHorizontal: 4 }}>
+            First request (optional)
+          </T>
+          <TextInput
+            value={draft.firstRequest}
+            onChangeText={(firstRequest) => change({ firstRequest })}
+            placeholder="What should I do now?"
+            placeholderTextColor={c.ink3}
+            maxLength={20000}
+            multiline
+            autoFocus
+            style={field}
+            accessibilityLabel="First request"
+          />
+        </View>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setAsking(true)}
+          style={({ pressed }) => ({
+            alignSelf: "flex-start",
+            minHeight: 44,
+            paddingHorizontal: 14,
+            borderRadius: 22,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            borderWidth: 1,
+            borderColor: c.line2,
+            backgroundColor: pressed ? c.hover : "transparent",
+          })}
+        >
+          <Plus size={16} color={c.ink2} />
+          <T v="label" color={c.ink2} style={{ fontSize: 14 }}>
+            Add a first request
+          </T>
+        </Pressable>
+      )}
+      <View style={{ gap: 8 }}>
+        <T v="cap" color={c.ink3} style={{ paddingHorizontal: 4 }}>
+          Access
+        </T>
+        <ProfileCard>
+          {setup.groups.map(({ title, choices, hint, retry: canRetry }, i) => {
+            const on = choices.filter((row) => selected.includes(row.choice));
+            return (
+              <Fragment key={title}>
+                {i ? <Divider /> : null}
+                <Disclosure
+                  title={title}
+                  icon={title === "Accounts" ? <Layers size={16} color={c.ink2} /> : <Plug size={16} color={c.ink2} />}
+                  summary={
+                    on.length
+                      ? on.map((row) => (title === "Accounts" ? `${row.title} · ${row.detail}` : row.title)).join(", ")
+                      : choices.length
+                        ? "None"
+                        : (hint ?? "None available")
+                  }
+                  open={open === title}
+                  onToggle={() => toggle(title)}
+                >
+                  {choices.map(({ key, choice, brand, title: label, detail }) => (
+                    <ChoiceRow
+                      key={key}
+                      label={label}
+                      detail={detail}
+                      on={selected.includes(choice)}
+                      onPress={() => change({ selected: toggleChoice(selected, choice) })}
+                    >
+                      <Brand name={brand} size={26} />
+                    </ChoiceRow>
+                  ))}
+                  {hint ? (
+                    <T v="meta" color={c.ink2}>
+                      {hint}
+                    </T>
+                  ) : null}
+                  {canRetry ? <Button title="Retry" onPress={retry} /> : null}
+                  {title === "Accounts" ? (
+                    <Button quiet title="Connect an account" onPress={() => router.replace("/connections")} />
+                  ) : null}
+                </Disclosure>
+              </Fragment>
+            );
+          })}
+          <Divider />
+          <ScreenAccessRows access={draft.screenAccess} onPick={(screenAccess) => change({ screenAccess })} />
+          <Divider />
+          <Disclosure
+            title="Memory"
+            summary={memoryLabel}
+            icon={<Brain size={16} color={c.ink2} />}
+            open={open === "Memory"}
+            onToggle={() => toggle("Memory")}
+          >
+            <T v="meta" color={c.ink2}>
+              It always reads its own facts and Everyone's. Choose other bots whose facts it can read. Work logs stay
+              private.
+            </T>
+            {peers.map((bot) => (
+              <ChoiceRow
+                key={bot.id}
+                on={memoryFrom.includes(bot.id)}
+                label={botName(bot)}
+                accessibilityLabel={`Read memory from ${botName(bot)}`}
+                onPress={() => change(selectPeers(state, draft, { memoryFrom: toggleChoice(memoryFrom, bot.id) }))}
+              >
+                <Avatar bot={bot} size={26} status="done" />
+              </ChoiceRow>
+            ))}
+            {!peers.length ? (
+              <T v="meta" color={c.ink3}>
+                No other bots yet.
+              </T>
+            ) : null}
+          </Disclosure>
+          {inbox ? (
+            <>
+              <Divider />
+              <Disclosure
+                title="Inbox"
+                summary={inboxLabel}
+                icon={<MessagesSquare size={16} color={c.ink2} />}
+                open={open === "Inbox"}
+                onToggle={() => toggle("Inbox")}
+              >
+                <SenderChoices
+                  senders={peers}
+                  allowed={handoffFrom}
+                  onChange={(handoffFrom) => change(selectPeers(state, draft, { handoffFrom }))}
+                />
+              </Disclosure>
+            </>
+          ) : null}
+        </ProfileCard>
+        <T v="meta" color={c.ink2} style={{ paddingHorizontal: 4 }}>
+          Payments and submissions always wait for your OK.
+        </T>
+      </View>
       {!primary || conflict ? (
-        <ToggleChip
+        <ChoiceRow
           label="Make this my primary bot"
-          detail="Open this chat from Today. This grants no extra access."
+          detail="Your first stop for coordinating work. This grants no extra access."
           on={draft.primary}
           onPress={() => change({ primary: !draft.primary })}
         >
           <Star size={20} color={c.ink2} fill={draft.primary ? c.ink2 : "transparent"} />
-        </ToggleChip>
+        </ChoiceRow>
       ) : null}
       {conflict ? (
         <T v="meta" color={c.need}>
           Another bot is now primary. Clear this choice to continue.
         </T>
       ) : null}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: more }}
-        onPress={() => setMore(!more)}
-        style={{ minHeight: 48, flexDirection: "row", gap: 8, alignItems: "center" }}
-      >
-        <T v="sub" style={{ flex: 1 }}>
-          First request and access
-        </T>
-        <ChevronRight size={18} color={c.ink3} style={{ transform: [{ rotate: more ? "90deg" : "0deg" }] }} />
-      </Pressable>
-      {more ? (
-        <>
-          <View style={{ gap: 6 }}>
-            <T v="cap" color={c.ink3}>
-              What it's for
-            </T>
-            <TextInput
-              value={about}
-              onChangeText={(about) => change({ about })}
-              maxLength={400}
-              placeholder="Track subscriptions and bills. Cancel anything I stop using, after asking."
-              placeholderTextColor={c.ink3}
-              multiline
-              style={[field, { minHeight: 84, paddingTop: 12, textAlignVertical: "top" }]}
-              accessibilityLabel="What it's for"
-            />
-          </View>
-          <View style={{ gap: 6 }}>
-            <T v="cap" color={c.ink3}>
-              First request (optional)
-            </T>
-            <TextInput
-              value={draft.firstRequest}
-              onChangeText={(firstRequest) => change({ firstRequest })}
-              placeholder="What should I do now?"
-              placeholderTextColor={c.ink3}
-              maxLength={20000}
-              multiline
-              style={[field, { minHeight: 72, paddingTop: 12, textAlignVertical: "top" }]}
-              accessibilityLabel="First request"
-            />
-          </View>
-          <View style={{ gap: 8 }}>
-            <T v="cap" color={c.ink3}>
-              Template
-            </T>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-              <Button title="Blank bot" primary={template === ""} onPress={() => change({ template: "" })} />
-              {BotTemplate.options.map((name) => (
-                <Button
-                  key={name}
-                  title={name[0]!.toUpperCase() + name.slice(1)}
-                  primary={template === name}
-                  onPress={() => change({ template: name })}
-                />
-              ))}
-            </View>
-          </View>
-          {setup.groups.map(({ title, choices, hint, retry: canRetry }) => (
-            <View style={{ gap: 8 }} key={title}>
-              <T v="cap" color={c.ink3}>
-                {title}
-              </T>
-              {choices.map(({ key, choice, brand, title, detail }) => (
-                <ToggleChip
-                  key={key}
-                  label={title}
-                  detail={detail}
-                  on={selected.includes(choice)}
-                  onPress={() => change({ selected: toggleChoice(selected, choice) })}
-                >
-                  <Brand name={brand} size={28} />
-                </ToggleChip>
-              ))}
-              {hint ? (
-                <T v="meta" color={c.ink3}>
-                  {hint}
-                </T>
-              ) : null}
-              {canRetry ? <Button title="Retry" onPress={retry} /> : null}
-            </View>
-          ))}
-          <View style={{ gap: 8 }}>
-            <T v="cap" color={c.ink3}>
-              Read another bot's memory
-            </T>
-            <T v="meta" color={c.ink3}>
-              Everyone is always included. Each bot keeps its work log private.
-            </T>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-              {peers.map((bot) => (
-                <ToggleChip
-                  key={bot.id}
-                  on={memoryFrom.includes(bot.id)}
-                  label={botName(bot)}
-                  accessibilityLabel={`Read memory from ${botName(bot)}`}
-                  onPress={() => change(selectPeers(state, draft, { memoryFrom: toggleChoice(memoryFrom, bot.id) }))}
-                />
-              ))}
-            </View>
-          </View>
-          {inbox ? (
-            <View style={{ gap: 8 }}>
-              <T v="cap" color={c.ink3}>
-                Bot inbox
-              </T>
-              <SenderChoices
-                senders={peers}
-                allowed={handoffFrom}
-                onChange={(handoffFrom) => change(selectPeers(state, draft, { handoffFrom }))}
-              />
-            </View>
-          ) : null}
-        </>
-      ) : null}
-      <View style={{ gap: 4 }}>
-        <T v="meta" color={c.ink2}>
-          {builtInAccess}
-        </T>
-        {!setup.stale ? (
-          <>
-            <T v="meta" color={c.ink2}>
-              {chosen.length
-                ? chosen
-                    .map((row) => (row.key.startsWith("plugin.") ? row.title : `${row.title} · ${row.detail}`))
-                    .join(", ")
-                : "No connected accounts or plugins selected."}
-            </T>
-            <T v="meta" color={c.ink2}>
-              Memory · {["Own facts", "Everyone", ...memoryFrom.map((id) => nameOf(state, id))].join(", ")}
-            </T>
-            {inbox ? (
-              <T v="meta" color={c.ink2}>
-                Inbox · {inboxLabel}
-              </T>
-            ) : null}
-            <T v="meta" color={c.ink2}>
-              {draft.firstRequest.trim()
-                ? "Chitti will send your first request when it creates the bot."
-                : "Start with an empty chat."}
-            </T>
-          </>
-        ) : null}
-      </View>
     </Sheet>
   );
 }

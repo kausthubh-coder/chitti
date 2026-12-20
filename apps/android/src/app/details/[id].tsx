@@ -28,6 +28,7 @@ import { Pressable, Text, TextInput, View } from "react-native";
 import { InboxAccess } from "../../features/bots/InboxAccess";
 import { Models } from "../../features/bots/Models";
 import { PrimaryChoice } from "../../features/bots/PrimaryChoice";
+import { BotScreenAccess } from "../../features/bots/ScreenAccess";
 import { BotAccess } from "../../features/connections/BotAccess";
 import { Sheet } from "../../features/sheet/Sheet";
 import { feel } from "../../lib/haptics";
@@ -245,6 +246,7 @@ export default function Details() {
       )}
       <PrimaryChoice key={`primary:${id}:${s.createdSeq}`} target={s} />
       <BotAccess bot={s.bot} />
+      <BotScreenAccess bot={s.bot} />
       <InboxAccess key={`inbox:${id}:${s.createdSeq}`} bot={s.bot} />
       <Models key={id} bot={s.bot} />
       <View style={{ gap: 8 }}>

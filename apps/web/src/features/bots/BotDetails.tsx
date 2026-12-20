@@ -12,7 +12,9 @@ import { Routines } from "../routines/Routines";
 import { SidebarActions } from "../sidebar/SidebarActions";
 import { BotAccess } from "./BotAccess";
 import { Models } from "./Models";
+import { BotScreenAccess } from "./ScreenAccess";
 import { Skills } from "./Skills";
+import "./newBot.css";
 
 function Rename({ botId, current, onDone }: { botId: string; current: string; onDone: () => void }) {
   const [name, setName] = useState(current);
@@ -325,6 +327,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
   const [renaming, setRenaming] = useState(false);
   if (!s) return null;
   const name = botName(s.bot);
+  const summary = summarize(s);
   const memory = botMemory(state, s.bot);
   const savedInstructions = s.bot.instructions ?? "";
   const remove = async () => {
@@ -335,9 +338,12 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
     }
   };
   return (
-    <aside className="pane" aria-label={`${name} details`}>
-      <div className="phead">
-        <Avatar bot={s.bot} status={summarize(s).status} size={56} />
+    <aside className="pane bot-profile" aria-label={`${name} details`}>
+      <div className="phead bp-hero">
+        <button type="button" className="btn ico bp-close" onClick={onClose} aria-label="Close">
+          <X className="i" />
+        </button>
+        <Avatar bot={s.bot} status={summary.status} size={72} />
         {renaming ? (
           <Rename botId={botId} current={s.bot.name ?? ""} onDone={() => setRenaming(false)} />
         ) : (
@@ -348,18 +354,19 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
                 <Pencil className="i s" />
               </button>
             </b>
-            <About key={s.bot.about} botId={botId} current={s.bot.about} />
+            {summary.line ? <span className="bp-status">{summary.line}</span> : null}
           </span>
         )}
-        <button type="button" className="btn ico" onClick={onClose} aria-label="Close">
-          <X className="i" />
-        </button>
       </div>
+      <section className="bp-group" aria-label="What it's for">
+        <h4>What it's for</h4>
+        <About key={s.bot.about} botId={botId} current={s.bot.about} />
+      </section>
       <SidebarActions bot={s.bot} />
       <PrimaryChoice key={`${botId}-${s.createdSeq}`} botId={botId} />
       <BotAccess bot={s.bot} />
-      <Models key={botId} bot={s.bot} />
-      <div>
+      <BotScreenAccess bot={s.bot} />
+      <div className="bp-group">
         <h4>Instructions</h4>
         <textarea
           className="in ta instructions"
@@ -408,80 +415,83 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
           </p>
         ) : null}
       </div>
-      <div className="bot-memory">
-        <button
-          type="button"
-          className="access-toggle"
-          aria-expanded={showMemory}
-          onClick={() => setShowMemory(!showMemory)}
-        >
-          <Brain className="i" aria-hidden />
-          <span className="grow">
-            <b>Memory</b>
-            {memory.summary}
-          </span>
-          <ChevronRight className="i s" aria-hidden />
-        </button>
-        {showMemory ? (
-          <div className="facts">
-            <MemorySources memory={memory} />
-            <input
-              className="in"
-              value={fact}
-              aria-label="New fact"
-              maxLength={500}
-              placeholder={`Tell ${name} something`}
-              onChange={(e) => setFact(e.target.value)}
-            />
-            {fact.trim() ? (
-              <Bubble
-                type="button"
-                className="btn pri"
-                onClick={async () => {
-                  const result = await client.send({ type: "fact.add", scope: botId, text: fact.trim() });
-                  if (result.ok) setFact("");
-                  setMemoryError(result.ok ? null : result.error);
-                }}
-              >
-                Add fact
-              </Bubble>
-            ) : null}
-            {memoryError ? (
-              <p role="alert" className="err">
-                {memoryError}
-              </p>
-            ) : null}
-            {memory.own.map((f) => (
-              <div key={f.id} className="memory-fact">
-                <span className="grow">
-                  {f.text}
-                  <span className="meta">
-                    {f.workLog ? "Work log" : f.source} · {new Date(f.workLog?.at ?? f.at).toLocaleDateString()}
-                  </span>
-                </span>
-                <button
+      <div className="bp-card">
+        <div className="bot-memory">
+          <button
+            type="button"
+            className="access-toggle"
+            aria-expanded={showMemory}
+            onClick={() => setShowMemory(!showMemory)}
+          >
+            <Brain className="i" aria-hidden />
+            <span className="grow">
+              <b>Memory</b>
+              {memory.summary}
+            </span>
+            <ChevronRight className="i s" aria-hidden />
+          </button>
+          {showMemory ? (
+            <div className="facts">
+              <MemorySources memory={memory} />
+              <input
+                className="in"
+                value={fact}
+                aria-label="New fact"
+                maxLength={500}
+                placeholder={`Tell ${name} something`}
+                onChange={(e) => setFact(e.target.value)}
+              />
+              {fact.trim() ? (
+                <Bubble
                   type="button"
-                  className="btn ico"
-                  aria-label={`Pin ${f.text}`}
-                  aria-pressed={f.pinned}
+                  className="btn pri"
                   onClick={async () => {
-                    const result = await client.send({
-                      type: "fact.update",
-                      factId: f.id,
-                      patch: { pinned: !f.pinned },
-                    });
+                    const result = await client.send({ type: "fact.add", scope: botId, text: fact.trim() });
+                    if (result.ok) setFact("");
                     setMemoryError(result.ok ? null : result.error);
                   }}
                 >
-                  <Pin className="i s" fill={f.pinned ? "currentColor" : "none"} />
-                </button>
-              </div>
-            ))}
-            <button type="button" className="btn ghost" onClick={() => navigate({ name: "memory" })}>
-              Manage all memory <ChevronRight className="i s" />
-            </button>
-          </div>
-        ) : null}
+                  Add fact
+                </Bubble>
+              ) : null}
+              {memoryError ? (
+                <p role="alert" className="err">
+                  {memoryError}
+                </p>
+              ) : null}
+              {memory.own.map((f) => (
+                <div key={f.id} className="memory-fact">
+                  <span className="grow">
+                    {f.text}
+                    <span className="meta">
+                      {f.workLog ? "Work log" : f.source} · {new Date(f.workLog?.at ?? f.at).toLocaleDateString()}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn ico"
+                    aria-label={`Pin ${f.text}`}
+                    aria-pressed={f.pinned}
+                    onClick={async () => {
+                      const result = await client.send({
+                        type: "fact.update",
+                        factId: f.id,
+                        patch: { pinned: !f.pinned },
+                      });
+                      setMemoryError(result.ok ? null : result.error);
+                    }}
+                  >
+                    <Pin className="i s" fill={f.pinned ? "currentColor" : "none"} />
+                  </button>
+                </div>
+              ))}
+              <button type="button" className="btn ghost" onClick={() => navigate({ name: "memory" })}>
+                Manage all memory <ChevronRight className="i s" />
+              </button>
+            </div>
+          ) : null}
+        </div>
+        <Models key={botId} bot={s.bot} />
       </div>
       <Skills key={`${botId}:${s.bot.createdAt}`} bot={s.bot} />
       <Routines botId={botId} />

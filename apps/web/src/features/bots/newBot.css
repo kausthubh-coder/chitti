@@ -4,75 +4,310 @@
   max-height: min(90dvh, calc(100dvh - 72px));
   gap: 14px;
 }
+.cx .new-bot > h3 {
+  text-align: center;
+  font: var(--t-sub);
+}
 .cx .new-bot .setup-fields {
   display: grid;
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
   overflow-y: auto;
   padding: 4px;
   margin: -4px;
   overflow-wrap: anywhere;
 }
-.cx .new-bot .setup-choices {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.cx .new-bot .fl,
-.cx .new-bot .in {
-  min-width: 0;
-}
-.cx .new-bot .pick {
-  text-align: left;
-  height: auto;
-  min-height: 48px;
-  border-radius: 15px;
-  padding-block: 8px;
-}
-.cx .new-bot .pick .meta {
-  display: block;
-  white-space: normal;
-}
 .cx .new-bot .sheetacts {
   flex-wrap: wrap;
 }
-.cx.phone .new-bot .setup-choices {
-  grid-template-columns: 1fr;
+
+.cx .new-bot .np-hero {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+}
+.cx .new-bot .np-name {
+  width: min(100%, 300px);
+  margin-top: 6px;
+  padding: 4px 12px;
+  border-radius: 12px;
+  text-align: center;
+  font: var(--t-title);
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+.cx .new-bot .np-name::placeholder {
+  color: var(--ink3);
+}
+.cx .new-bot .np-name:hover {
+  background: var(--hover);
+}
+.cx .new-bot .np-name:focus {
+  background: var(--bubble);
+}
+.cx .new-bot .np-name[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--need);
+}
+.cx .new-bot .np-hero > .meta,
+.cx .new-bot .np-hero > .err {
+  margin: 0;
+}
+.cx .new-bot .np-look {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 4px;
+}
+.cx .new-bot .np-look fieldset {
+  min-inline-size: 0;
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.cx .new-bot .np-look label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.cx .new-bot .np-look input {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.cx .new-bot .np-look label:hover {
+  background: var(--hover);
+}
+.cx .new-bot .np-look label:has(:focus-visible) {
+  outline: 2px solid var(--ink2);
+  outline-offset: 1px;
+}
+.cx .new-bot .swatches i {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+.cx .new-bot .swatches :checked + i {
+  outline: 2px solid var(--ink2);
+  outline-offset: 2px;
+}
+.cx .new-bot .shape-options {
+  padding-left: 12px;
+  box-shadow: inset 1px 0 0 var(--line2);
+}
+.cx .new-bot .shape-options label {
+  border-radius: 10px;
+}
+.cx .new-bot .shape-options label:has(:checked) {
+  background: var(--select);
 }
 
-.cx .new-bot .setup-inbox .skills {
+.cx .new-bot label.sec {
+  display: grid;
+  gap: 8px;
+}
+.cx .new-bot .np-cap,
+.cx .new-bot .sec > h3 {
+  font: var(--t-cap);
+  color: var(--ink3);
   display: flex;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  padding-inline: 4px;
+}
+.cx .new-bot .np-cap span {
+  font-weight: 400;
+}
+.cx .new-bot .in {
+  width: 100%;
+  min-width: 0;
+}
+.cx .new-bot .np-job {
+  min-height: 68px;
+}
+.cx .new-bot .np-add {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-  margin-top: 8px;
-}
-.cx .new-bot .setup-summary {
-  background: var(--sunken);
-  padding: 14px;
-  border-radius: 16px;
-  display: grid;
-  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  margin-top: -6px;
+  border-radius: 999px;
   font: var(--t-meta);
+  font-size: 13px;
+  font-weight: 550;
   color: var(--ink2);
+  box-shadow: inset 0 0 0 1px var(--line2);
 }
-.cx .new-bot .setup-summary b {
-  font-size: 15px;
-  font-weight: 600;
+.cx .new-bot .np-add:hover {
+  background: var(--hover);
   color: var(--ink);
 }
-.cx .new-bot .setup-summary dl {
-  margin: 0;
-  display: grid;
-  gap: 7px;
+.cx .new-bot .sec > .meta {
+  padding-inline: 4px;
 }
-.cx .new-bot .setup-summary dl > div {
-  display: grid;
-  grid-template-columns: 6.6em minmax(0, 1fr);
-  gap: 7px;
+
+.cx :is(.new-bot, .bot-profile) .panel {
+  background: color-mix(in oklch, var(--ink) 3.5%, transparent);
+  box-shadow: none;
+  border-radius: 16px;
+  overflow: visible;
 }
-.cx .new-bot .setup-summary dd {
-  margin: 0;
-  color: var(--ink);
-  overflow-wrap: anywhere;
+.cx .new-bot .panel .pr {
+  min-height: 54px;
+  padding: 8px 14px;
+  border-radius: 16px;
+}
+.cx :is(.new-bot, .bot-profile) .panel .ic {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--field);
+  color: var(--ink2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.cx :is(.new-bot, .bot-profile) .panel .ic svg.i {
+  width: 16px;
+  height: 16px;
+}
+.cx .np-disclosure .pr .chev {
+  color: var(--ink3);
+  flex: none;
+  transition: transform 160ms var(--out);
+}
+.cx .np-disclosure .pr[aria-expanded="true"] .chev {
+  transform: rotate(90deg);
+}
+.cx .np-disclosure .pr .grow {
+  min-width: 0;
+}
+.cx .np-disclosure .pr .grow > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .np-detail {
+  display: grid;
+  gap: 2px;
+  padding: 0 10px 12px 52px;
+}
+.cx .np-detail > .meta {
+  padding: 2px 4px 6px;
+  color: var(--ink2);
+  font-size: 13px;
+  line-height: 18px;
+}
+.cx .np-detail > .btn {
+  justify-self: start;
+  min-height: 40px;
+}
+.cx .np-detail .inbox-modes {
+  margin: 0 0 6px;
+}
+.cx .np-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  text-align: left;
+}
+.cx .np-choice:hover {
+  background: var(--hover);
+}
+.cx .np-choice .grow {
+  min-width: 0;
+}
+.cx .np-choice .grow b {
+  display: block;
+  font: var(--t-label);
+  font-size: 14px;
+  line-height: 19px;
+}
+.cx .np-choice .grow span {
+  display: block;
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .np-check {
+  position: relative;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--line2);
+}
+.cx .np-choice[aria-pressed="true"] .np-check {
+  background: var(--ink);
+  box-shadow: none;
+}
+.cx .np-choice[aria-pressed="true"] .np-check::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 4px;
+  width: 5px;
+  height: 9px;
+  border: solid var(--on-ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.cx :is(.new-bot, .bot-profile) .screen-row {
+  flex-wrap: wrap;
+  border-radius: 16px;
+}
+.cx :is(.new-bot, .bot-profile) .screen-row > .bubli-segmented {
+  margin: 6px 14px 6px auto;
+}
+.cx :is(.new-bot, .bot-profile) .screen-row:hover {
+  background: none;
+}
+.cx :is(.new-bot, .bot-profile) .screen-row > .pr {
+  flex: 1 1 180px;
+}
+
+.cx .new-bot .setup-primary {
+  display: flex;
+  gap: 10px;
+  cursor: pointer;
+  align-items: flex-start;
+  padding-inline: 4px;
+}
+.cx .new-bot .setup-primary b {
+  font: var(--t-label);
+  font-size: 14px;
+}
+.cx .new-bot .setup-primary input {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  margin: 2px;
+  accent-color: var(--ink);
+}
+.cx .new-bot .setup-primary .meta {
+  display: block;
+  margin-top: 2px;
 }
 .cx .new-bot .setup-feedback {
   text-align: center;
@@ -84,128 +319,9 @@
 .cx .new-bot.creating .sheetacts {
   justify-content: center;
 }
-
-.cx .new-bot .identity {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 14px;
-}
-.cx .new-bot .style-choice,
-.cx .new-bot .setup-more > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.cx .new-bot .style-choice > b,
-.cx .new-bot .setup-primary b,
-.cx .new-bot .setup-more > summary {
-  font: var(--t-body);
-  font-weight: 600;
-  color: var(--ink);
-}
-.cx .new-bot .style-choice > fieldset {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  flex-wrap: wrap;
-}
-.cx .new-bot .style-choice button {
-  display: grid;
-  place-items: center;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  min-height: 38px;
-  min-width: 38px;
-  padding: 3px;
-  background: transparent;
-  cursor: pointer;
-}
-.cx .new-bot .style-choice button:hover,
-.cx .new-bot .shape-options button[aria-pressed="true"] {
-  background: var(--sunken);
-}
-.cx .new-bot .shape-options button[aria-pressed="true"] {
-  border-color: var(--ink);
-}
-.cx .new-bot .swatches button {
-  border-radius: 50%;
-  min-width: 32px;
-  padding: 3px;
-}
-.cx .new-bot .swatches i {
-  display: block;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-}
-.cx .new-bot .swatches [aria-pressed="true"] i {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-}
-.cx .new-bot .setup-primary {
-  display: flex;
-  gap: 10px;
-  cursor: pointer;
-  align-items: flex-start;
-}
-.cx .new-bot .setup-primary input {
-  width: 17px;
-  height: 17px;
-  flex-shrink: 0;
-  margin: 2px;
-  accent-color: var(--ink);
-}
-.cx .new-bot .setup-primary .meta {
-  display: block;
-  margin-top: 3px;
-}
-.cx .new-bot .setup-more {
-  border-block: 1px solid var(--line);
-}
-.cx .new-bot .setup-more > summary {
-  cursor: pointer;
-  padding-block: 13px;
-  list-style: none;
-}
-.cx .new-bot .setup-more > summary::-webkit-details-marker {
-  display: none;
-}
-.cx .new-bot .setup-more[open] > summary svg {
-  transform: rotate(180deg);
-}
-.cx .new-bot .setup-options {
-  display: grid;
-  gap: 16px;
-  padding: 3px 2px 15px;
-}
-.cx .new-bot .setup-options summary {
-  cursor: pointer;
-}
-.cx .new-bot .setup-options details[open] summary {
-  margin-bottom: 9px;
-}
-.cx .new-bot .setup-options .in {
-  width: 100%;
-}
-.cx .new-bot .setup-options > details {
-  min-width: 0;
-}
-.cx .new-bot .setup-options .skills {
-  display: flex;
-  gap: 7px;
-  flex-wrap: wrap;
-}
-.cx .new-bot .setup-options .skills button {
-  min-width: 0;
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.cx .new-bot .setup-more:hover > summary {
-  color: var(--ink2);
+.cx.phone .new-bot .np-look label {
+  min-width: 40px;
+  min-height: 40px;
 }
 
 .cx .primary-option {
@@ -240,15 +356,6 @@
   gap: 6px;
   margin-top: 6px;
 }
-.cx.phone .new-bot .style-choice button {
-  min-width: 44px;
-  min-height: 44px;
-}
-.cx.phone .new-bot .swatches {
-  width: 100%;
-  justify-content: space-between;
-  gap: 0;
-}
 .cx .first-actions button.btn {
   padding-inline: 12px;
   min-height: 44px;
@@ -262,12 +369,100 @@
   font: var(--t-meta);
   font-weight: 550;
 }
-
-.cx .new-bot fieldset,
 .cx fieldset.first-actions {
   min-inline-size: 0;
   min-width: 0;
   border: 0;
   margin: 0;
   padding: 0;
+}
+
+.cx .bot-profile {
+  gap: 22px;
+}
+.cx .bot-profile .bp-hero {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  text-align: center;
+}
+.cx .bot-profile .bp-close {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+}
+.cx .bot-profile .bp-hero .grow {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+}
+.cx .bot-profile .bp-hero .grow > b {
+  justify-content: center;
+  font: var(--t-title);
+  letter-spacing: -0.015em;
+  margin: 0;
+  padding-left: 30px;
+}
+.cx .bot-profile .bp-status {
+  font: var(--t-meta);
+  font-size: 13px;
+  color: var(--ink3);
+}
+.cx .bot-profile .bp-hero .rename {
+  width: min(100%, 280px);
+  text-align: left;
+}
+.cx .bot-profile .bp-group {
+  display: grid;
+  gap: 6px;
+}
+.cx .bot-profile .bp-group > h4,
+.cx .bot-profile .sec > h3,
+.cx .bot-profile .bot-access > h4 {
+  min-height: 0;
+  margin: 0;
+  padding-inline: 4px;
+  font: var(--t-cap);
+  color: var(--ink3);
+}
+.cx .bot-profile .about,
+.cx .bot-profile textarea.instructions,
+.cx .bot-profile .bp-card {
+  background: color-mix(in oklch, var(--ink) 3.5%, transparent);
+  border-radius: 16px;
+}
+.cx .bot-profile .bp-card {
+  padding: 4px 14px;
+}
+.cx .bot-profile .bp-card > * + * {
+  box-shadow: inset 0 1px 0 var(--line);
+}
+.cx .bot-profile .bp-card .access-group + .access-group {
+  border-top: 0;
+}
+.cx .bot-profile .bot-access > .meta {
+  margin: 6px 4px 0;
+}
+.cx .bot-profile .screen-row {
+  border-radius: 0;
+}
+.cx .bot-profile .screen-row:first-child {
+  border-radius: 16px 16px 0 0;
+}
+.cx .bot-profile .screen-row:last-child {
+  border-radius: 0 0 16px 16px;
+}
+.cx .bot-profile textarea.instructions {
+  box-shadow: none;
+}
+.cx .bot-profile .sec {
+  gap: 6px;
+}
+.cx.phone .new-bot .shape-options {
+  padding-left: 0;
+  box-shadow: none;
 }

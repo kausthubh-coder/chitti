@@ -320,28 +320,27 @@
   box-shadow: 0 0 0 1px var(--line2);
 }
 
-.cx .phead .about {
+.cx .bot-profile .about {
   display: block;
   width: 100%;
-  margin: 2px 0 0 -8px;
-  padding: 4px 8px;
-  border-radius: 10px;
+  padding: 10px 14px;
+  border-radius: 16px;
   text-align: left;
-  font: var(--t-meta);
+  font: var(--t-body);
   font-size: 14px;
   line-height: 1.45;
   color: var(--ink2);
   text-wrap: pretty;
   overflow-wrap: anywhere;
 }
-.cx .phead button.about:hover {
+.cx .bot-profile button.about:hover {
   background: var(--hover);
 }
-.cx .phead .about.empty {
+.cx .bot-profile .about.empty {
   color: var(--ink3);
 }
-.cx .phead textarea.in.about {
-  width: calc(100% + 8px);
+.cx .bot-profile textarea.in.about {
+  width: 100%;
   min-height: 0;
   resize: none;
   field-sizing: content;

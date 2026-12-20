@@ -6,13 +6,11 @@ import {
   type BotColor,
   BotId,
   type BotState,
-  type BotTemplate,
   type Command,
   type ConnectionsView,
   TEAM,
 } from "./protocol.ts";
-
-export const builtInAccess = "Each bot has its own Chrome profile. It can use Mac apps when computer use is available.";
+import { NEW_BOT_SCREEN_ACCESS } from "./screenAccess.logic.ts";
 
 export const newBotDraft = {
   name: null as string | null,
@@ -21,7 +19,7 @@ export const newBotDraft = {
   primary: false,
   about: "",
   firstRequest: "",
-  template: "" as BotTemplate | "",
+  screenAccess: NEW_BOT_SCREEN_ACCESS,
   selected: [] as string[],
   memoryFrom: [] as string[],
   handoffFrom: null as string[] | null,
@@ -61,26 +59,26 @@ export function toggleChoice(choices: string[], key: string) {
   return choices.includes(key) ? choices.filter((choice) => choice !== key) : [...choices, key];
 }
 
-function suggestName(about: string, template: string, taken: Set<string>) {
+function nameBase(purpose: string) {
+  if (/\b(code|coding|t3|bugs?|pull requests?|github|repos?)\b/.test(purpose)) return "coder";
+  if (/\b(jobs?|internships?|linkedin|resumes?)\b/.test(purpose)) return "jobs";
+  if (/\b(subscriptions?|bills?|budget|expenses?)\b/.test(purpose)) return "money";
+  if (/\b(inbox|emails?|gmail)\b/.test(purpose)) return "inbox";
+  const words = purpose.match(/[a-z][a-z0-9]*/g) ?? [];
+  return (
+    words.find(
+      (word) =>
+        !/^(a|an|the|i|want|you|my|me|to|for|with|help|please|track|manage|find|check|organize|plan|monitor|keep|up|watch|handle|look|after|all|and|of|on|in|every|tell|what|do|get|make)$/.test(
+          word,
+        ),
+    ) ?? "helper"
+  );
+}
+
+function suggestName(about: string, taken: Set<string>) {
   const purpose = about.trim().toLowerCase();
-  if (!template && !purpose) return "";
-  let base = template;
-  if (!base) {
-    if (/\b(code|coding|t3|bugs?|pull requests?|github|repos?)\b/.test(purpose)) base = "coder";
-    else if (/\b(jobs?|internships?|linkedin|resumes?)\b/.test(purpose)) base = "jobs";
-    else if (/\b(subscriptions?|bills?|budget|expenses?)\b/.test(purpose)) base = "money";
-    else if (/\b(inbox|emails?|gmail)\b/.test(purpose)) base = "inbox";
-    else {
-      const words = purpose.match(/[a-z][a-z0-9]*/g) ?? [];
-      base =
-        words.find(
-          (word) =>
-            !/^(a|an|the|i|want|you|my|me|to|for|with|help|please|track|manage|find|check|organize|plan|monitor)$/.test(
-              word,
-            ),
-        ) ?? "helper";
-    }
-  }
+  if (!purpose) return "";
+  const base = nameBase(purpose);
   let id = base.slice(0, 24);
   for (let i = 2; taken.has(id); i++) {
     const suffix = `-${i}`;
@@ -90,14 +88,14 @@ function suggestName(about: string, template: string, taken: Set<string>) {
 }
 
 export function botSetup(state: AppState, view: ConnectionsView | null, draft: typeof newBotDraft, loading = false) {
-  const { about, template, selected, memoryFrom, handoffFrom, peerGuard } = draft;
+  const { about, selected, memoryFrom, handoffFrom, peerGuard, screenAccess } = draft;
   const taken = new Set([
     TEAM,
     "constructor",
     ...Object.values(state.bots).flatMap(({ bot }) => [bot.id, botName(bot).toLowerCase()]),
   ]);
   const firstRequest = draft.firstRequest.trim();
-  const name = draft.name ?? suggestName(about.trim() || firstRequest, template, taken);
+  const name = draft.name ?? suggestName(about.trim() || firstRequest, taken);
   const id = name.trim().toLowerCase().replace(/\s+/g, "-");
   const rows = view && !view.accountsError ? accountRows(view.apps) : [];
   const accounts = rows
@@ -146,7 +144,7 @@ export function botSetup(state: AppState, view: ConnectionsView | null, draft: t
           about,
           ...(firstRequest ? { firstRequest } : {}),
           apps,
-          ...(template ? { template } : {}),
+          screenAccess,
           memoryFrom,
           ...(handoffFrom != null ? { handoffFrom } : {}),
           ...(peerGuard.length ? { peerGuard } : {}),
