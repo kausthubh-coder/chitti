@@ -7,6 +7,7 @@ import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
 import { fakeOp, totpNow } from "./fakeOp.ts";
+import { inspectLogin } from "./loginTools.ts";
 import { passkeyStore } from "./passkeys.ts";
 import { onePassword, runCommand, typeCredentials } from "./vault.ts";
 
@@ -62,6 +63,20 @@ const fixture = Bun.serve({
     if (url.pathname === "/phone")
       return html("<h1>Approve sign in request</h1><p>Open your authenticator app and enter the number shown: 42</p>");
     if (url.pathname === "/done") return html("<h1>Signed in successfully</h1>");
+    if (url.pathname === "/review")
+      return html(
+        '<form method="post" onsubmit="return false"><input type="email"><input type="password"><button>Sign in</button></form>',
+      );
+    if (url.pathname === "/purchase")
+      return html(
+        '<form method="post" onsubmit="return false"><input type="email"><input type="password"><button>Pay now</button></form>',
+      );
+    if (url.pathname === "/newsletter")
+      return html('<form method="post" onsubmit="return false"><input type="email"><button>Submit</button></form>');
+    if (url.pathname === "/ambiguous")
+      return html(
+        '<form method="post" onsubmit="return false"><input type="password"><button>Sign in</button></form>'.repeat(2),
+      );
     if (url.pathname === "/frame") return html(`<iframe src="http://127.0.0.1:${fixture.port}/"></iframe>`);
     if (url.pathname === "/username")
       return html(
@@ -117,7 +132,7 @@ function check(value: unknown, label: string): asserts value {
   if (!value) throw new Error(`FAILED: ${label}`);
   console.log(`ok: ${label}`);
 }
-async function signIn(botId: string, siteHost = host, reason?: string) {
+async function signIn(botId: string, siteHost = host, reason?: string, tabId?: string) {
   const endpoint = app.gateway.endpoint(botId);
   const res = await fetch(endpoint.url, {
     method: "POST",
@@ -127,7 +142,7 @@ async function signIn(botId: string, siteHost = host, reason?: string) {
       jsonrpc: "2.0",
       id: crypto.randomUUID(),
       method: "tools/call",
-      params: { name: "sign_in", arguments: { site: siteHost, ...(reason ? { reason } : {}) } },
+      params: { name: "sign_in", arguments: { site: siteHost, reason, tabId } },
     }),
   });
   return JSON.stringify(await res.json());
@@ -156,8 +171,34 @@ const openCard = (botId: string) =>
   app.log.state().bots[botId]!.items.findLast((i) => i.kind === "card" && !i.answer) ?? null;
 
 try {
-  signInTab = (await chrome.open(site)).id;
+  const review = await chrome.open(`${site}/review`);
+  signInTab = review.id;
   await Bun.sleep(300);
+  const reviewed = await chrome.connect(review);
+  try {
+    const initial = (await inspectLogin(reviewed, host)).destinations?.login;
+    check(initial, "the review page has one sign-in form");
+    for (const path of ["/review", "/purchase", "/ambiguous", "/newsletter"]) {
+      await navigate(path);
+      const refused = await typeCredentials(
+        reviewed,
+        host,
+        { username, password },
+        path === "/review" ? initial : null,
+      ).then(
+        () => false,
+        () => true,
+      );
+      const empty = await reviewed.send<{ result: { value: boolean } }>("Runtime.evaluate", {
+        expression: "[...document.querySelectorAll('input')].every(i => i.value === '')",
+        returnByValue: true,
+      });
+      check(refused && empty.result.value, `${path} refuses a stale or unsafe fill and leaves every field empty`);
+    }
+  } finally {
+    reviewed.close();
+  }
+  await navigate("/");
   await page.goto(`http://127.0.0.1:${port}/b/school`);
 
   const first = signIn("school");
@@ -277,6 +318,15 @@ try {
   await Bun.sleep(300);
   const ambiguous = await signIn("school");
   check(ambiguous.includes("Several tabs"), "multiple sign-in tabs require a specific destination");
+  const pinned = await signIn("school", host, undefined, extra.id);
+  check(
+    pinned.includes("password step is ready"),
+    "an exact tab ID reaches the selected sign-in without disclosing its address",
+  );
+  check(
+    (await chrome.pages()).some((p) => p.id === signInTab && p.url === `${site}/done`),
+    "the original tab stays untouched",
+  );
   await chrome.close(extra);
   await navigate("/username");
   const step = await signIn("school");

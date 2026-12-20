@@ -91,6 +91,8 @@ Chitti remembers the blocked Chrome tab even if another tab moves to the front. 
 
 **Choosing a saved login.** When several 1Password logins match the exact host, Chitti asks you to pick one on the web or Android card. It hides logins set to Never. Use once covers the next step on the same tab without changing saved permissions. The bot cannot choose an account by ID. The card loads account names separately while open. The event log records a random reference for the choice. The server checks the account, website and form again before filling it.
 
+**Choosing a tab.** A bot can pass the exact `tabId` from `browser_computer` when several tabs share a host. If it supplies an address, that address must also match. Reloading the page invalidates an open sign-in request even if the address stays the same. Forms with competing targets or an unrecognized action need Take over.
+
 **Declining a sign-in.** No or Not now stops further sign-in requests from that bot on the same host until you send a new direct chat message. The new message lets the bot ask again. It grants no permission. A timeout pauses requests for 30 minutes unless you write first. Turning a site off withdraws its pending requests. Setting a login to Never removes it from the open picker and withdraws a code request for it.
 
 **Account requests.** Stop or revocation during account lookup blocks dispatch. If an approved write times out after dispatch, check its result before doing anything else. Retrying the approval shows a warning and does not repeat the write. Concurrent vault listings share a request. Chitti terminates stalled 1Password commands after 20 seconds.
