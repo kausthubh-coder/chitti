@@ -2,9 +2,10 @@
 
 ## Sub-features
 
-- Sidebar: logo, search (Ctrl K), new bot; bots sorted needs-you, working, done; at the bottom your row (K, name, "on this Mac" or your Tailscale login) opens the menu with the Mac dashboard, T3 Code and Theme, and the gear opens Settings (its Appearance section holds the Glass UI (Beta) choice of Off, Critly or Plain: off by default, saved per browser in localStorage `chitti-glass`; Critly and Plain set `data-glass="critly"` or `"plain"` on `<html>` and turn every glass surface into that take on bubble glass, with refraction on Chromium and frost plus the bubble rim on Safari and Firefox); status dot on the blob; blobs breathe, blink, bob, hop and watch the pointer.
-- New bot sheet: describe the work or pick a template to get an editable name. Chrome and Mac apps need no account selection. Choose individual accounts, enabled plugins and memory sources.
-- Details pane (click the name pill): the name with a pencil to rename it (Enter or blur saves, Escape cancels, empty goes back to the id; a name or id another bot has is refused), what it's for under the name (click it to edit; Enter or blur saves, Escape cancels; empty shows Add what it's for), Instructions with Save instructions and Cancel shown only after an edit (Save regenerates the bot's AGENTS.md), routines, apps, the bot's chosen skills, memory and delete. The Add skills button beside Skills opens Search skills. Done closes the picker.
+- Sidebar: logo, search (Ctrl K), new bot; bots sorted needs-you, working, done; at the bottom your row (K, name, "on this Mac" or your Tailscale login) opens the menu with the Mac dashboard, T3 Code and Theme, and the gear opens Settings (Appearance holds Bubble glass (Beta), see `glass.md`); the avatar shows the bot's face (below).
+- Avatar faces: `avatarFace()` in `packages/core/src/avatar.logic.ts` picks one of ten faces from the bot's state: resting, thinking, working, helpers, need, calling, listening, speaking, error, offline. The web avatar carries it as `data-face` on `.av`. Only thinking, working, helpers, calling and speaking loop, and only at 28px or larger. The others play one move on arrival, then hold still. Reduced motion holds every face still. There are no status rings and no green working dot: the orange dot (`.st.need`) shows only for need and calling. On a web call the eyes and mouth follow the bot's audio. Android switches to speaking while captions show the bot talking.
+- New bot sheet (`form.new-bot`): a face preview, Name (placeholder "money", suggested from What it's for and editable), Bot color and Bot shape radios (Round, Soft square, Pebble), What it's for, and Add a first request. Access holds Plugins, Accounts (each account picked one by one, plus Connect an account), the On the Mac rows (Chrome On/Off, Mac apps Ask/Off, Downloads Ask/Allow/Never; new bots default Downloads to Ask), Memory (other bots whose facts it reads) and Inbox (who can send it handoffs, shown when Handoffs is on and other bots exist). "Make this my primary bot" shows while no bot is primary and starts checked for the first bot. The button reads `Create <name>`, or Create and send with a first request. There is no template picker. While the Mac saves, the sheet shows the thinking face and Hide setup.
+- Details pane (click the name pill): the face, the name with a pencil to rename it (Enter or blur saves, Escape cancels, empty goes back to the id; a name or id another bot has is refused), What it's for (click to edit; empty shows Add what it's for), Show in sidebar or Hide from sidebar, Primary bot (Make primary, then Replace primary bot), Bot access (Give access or Remove access per account and plugin, plus Bot inbox), On the Mac, Instructions with Save instructions and Cancel shown only after an edit (Save regenerates the bot's AGENTS.md), Voice, Calls and assistant (see `calls.md`), memory, models, skills (Add skills opens Search skills; Done closes it), routines, Chrome history and delete.
 - Phone (≤700px): list with logo header, round floating buttons; chat with a floating back button.
 
 ## How to get to it (user POV)
@@ -13,13 +14,15 @@ On desktop, click New bot next to Search. On mobile web, open Bots from the dock
 
 ## Driving it with Playwright
 
-`page.getByRole("button", { name: "New bot" }).first().click()`, `getByPlaceholder("money")`, `getByRole("button", { name: "Create money" })`, then `page.waitForURL(/\/b\/money$/)`.
+`page.getByRole("button", { name: "New bot" }).first().click()` (on 390 open Bots from the dock first), `getByPlaceholder("money")`, `getByRole("button", { name: "Create money" })`, then `page.waitForURL(/\/b\/money$/)`. Access sections open with `getByRole("button", { name: /^Accounts/ })`, `/^Memory/` and `/^Inbox/`. On the Mac rows are radiogroups named Chrome, Mac apps and Downloads.
 
-In the fake lab, enter just a first request such as "Draft a LinkedIn headline". Tap Create and send. Check that the new chat has one user message and a reply and the bot has no standing purpose or grants.
+`bun scripts/e2e/first-bot.ts [firefox]` (see `SKILL.md`) is the creation journey. `/api/state` must show the chosen `color`, `blob`, `screenAccess`, `memoryFrom` and `primary`, empty `apps` unless picked, and no `template`.
 
 In the fake lab, enable T3 Code in Connections. Enter "Review pull requests" in What it's for. Check that the name suggests `coder` in a fresh lab and nothing is selected. Choose T3 Code and Gmail personal, create the bot, then check `/api/state`. Its apps should be exactly `gmail/personal` and `plugin.t3`. Create another bot with just a purpose and check that its apps are empty.
 
-`node scripts/e2e/memory.mjs <webUrl>` saves instructions and checks the generated AGENTS.md, opens and closes the skills picker, then creates a Study template bot reading school memory at both widths and themes.
+Faces on the lab seed: school, infra, inbox and cto show need with the orange dot, research shows working, errands shows resting. Read them with `page.locator(".av[data-face]")`. `bun test packages/core/src/avatar.logic.test.ts` checks that each face agrees with the list status.
+
+`node scripts/e2e/memory.mjs <webUrl>` saves instructions and checks the generated AGENTS.md, opens and closes the skills picker, then creates a bot reading school's memory at both widths and themes.
 
 ## Gotchas
 
