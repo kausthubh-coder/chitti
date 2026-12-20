@@ -33,8 +33,8 @@ Dispatch(payload, owner, review, target, file) ==
   /\ (channel = "account" \/ target = "reviewed")
   /\ (channel = "account" \/ review = "current")
   /\ (channel = "account" \/ owner = "bot")
-  /\ (channel = "account" \/ file \in {"none","verified"})
-  /\ fileMatches' = (file \in {"none","verified"})
+  /\ (channel = "account" \/ file \in {"none","verifiedChat","verifiedWorkspace"})
+  /\ fileMatches' = (file \in {"none","verifiedChat","verifiedWorkspace"})
   /\ receipt' = "started" /\ live' = TRUE /\ runs' = runs + 1
   /\ matching' = (payload = "shown" /\ (channel = "account" \/ review = "current")) /\ fresh' = ~expired
   /\ tabMatches' = (channel = "account" \/ target = "reviewed")
@@ -66,7 +66,7 @@ Restart ==
   /\ UNCHANGED <<decision, expired, receipt, runs, matching, fresh, reply, channel, leaseMatches, tabMatches, fileMatches, access, leaked, observation>>
 
 Next ==
-  \/ Decide \/ Expire \/ Revoke \/ (\E payload \in {"shown", "changed"}, owner \in {"bot", "other"}, review \in {"current", "changed", "missing"}, target \in {"reviewed", "other"}, file \in {"none","verified","changed","pending","missing"} : Dispatch(payload, owner, review, target, file))
+  \/ Decide \/ Expire \/ Revoke \/ (\E payload \in {"shown", "changed"}, owner \in {"bot", "other"}, review \in {"current", "changed", "missing"}, target \in {"reviewed", "other"}, file \in {"none","verifiedChat","verifiedWorkspace","changed","pending","missing","unregisteredWorkspace"} : Dispatch(payload, owner, review, target, file))
   \/ SaveReceipt
   \/ Retry
   \/ ReadScreen

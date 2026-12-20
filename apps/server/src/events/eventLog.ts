@@ -66,6 +66,20 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     bot_id TEXT NOT NULL, path TEXT NOT NULL, id TEXT UNIQUE NOT NULL,
     digest TEXT NOT NULL, size INTEGER NOT NULL, message TEXT, position INTEGER, PRIMARY KEY(bot_id,path)
   )`);
+  db.run(`CREATE TABLE IF NOT EXISTS workspace_uploads (
+    bot_id TEXT NOT NULL, path TEXT NOT NULL, id TEXT UNIQUE NOT NULL,
+    digest TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY(bot_id,path)
+  )`);
+  const workspaceUpload = db.prepare<{ id: string; path: string; digest: string; size: number }, [string, string]>(
+    "SELECT id,path,digest,size FROM workspace_uploads WHERE bot_id=? AND id=?",
+  );
+  const registerWorkspaceUpload = db.prepare<{ id: string }, [string, string, string, string, number]>(
+    `INSERT INTO workspace_uploads(bot_id,path,id,digest,size)
+     SELECT ?1,?2,?3,?4,?5 WHERE NOT EXISTS (SELECT 1 FROM chat_uploads WHERE bot_id=?1 AND path=?2)
+     ON CONFLICT(bot_id,path) DO UPDATE SET
+     id=CASE WHEN digest=excluded.digest THEN id ELSE excluded.id END, digest=excluded.digest, size=excluded.size
+     RETURNING id`,
+  );
   const bindUpload = db.prepare(
     "UPDATE chat_uploads SET message=?, position=? WHERE bot_id=? AND path=? AND message IS NULL",
   );
@@ -245,7 +259,10 @@ export function openEventLog(path: string, now: () => number = Date.now) {
             : "botId" in body
               ? (body.botId ?? null)
               : null;
-      if (body.type === "bot.deleted") db.run("DELETE FROM chat_uploads WHERE bot_id=?", [body.botId]);
+      if (body.type === "bot.deleted") {
+        db.run("DELETE FROM chat_uploads WHERE bot_id=?", [body.botId]);
+        db.run("DELETE FROM workspace_uploads WHERE bot_id=?", [body.botId]);
+      }
       if (body.type === "item.added" && body.item.kind === "user")
         for (const [index, attachment] of (body.item.attachments ?? []).entries())
           bindUpload.run(body.item.id, index + 1, botId, attachment.path);
@@ -340,6 +357,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
       return () => listeners.delete(listener);
     },
     recordUpload(botId: string, path: string, digest: string, size: number) {
+      db.run("DELETE FROM workspace_uploads WHERE bot_id=? AND path=?", [botId, path]);
       db.run("INSERT OR REPLACE INTO chat_uploads(bot_id,path,id,digest,size) VALUES(?,?,?,?,?)", [
         botId,
         path,
@@ -348,6 +366,9 @@ export function openEventLog(path: string, now: () => number = Date.now) {
         size,
       ]);
     },
+    registerWorkspaceUpload: (botId: string, path: string, digest: string, size: number) =>
+      registerWorkspaceUpload.get(botId, path, crypto.randomUUID(), digest, size)?.id,
+    workspaceUpload: (botId: string, id: string) => workspaceUpload.get(botId, id),
     uploads: (botId: string) => uploads.all(botId),
     approvalRun: (itemId: string) => approvalRun.get(itemId),
     startApproval: (itemId: string, requestDigest?: string) =>

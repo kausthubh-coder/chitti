@@ -64,3 +64,61 @@ test("ScreenUsesVerifiedAttachment: only sent chat bytes for this bot survive re
     await rm(home, { recursive: true, force: true });
   }
 });
+
+test("a bot can prepare its own files without a chat round trip, with stable IDs only for unchanged bytes", async () => {
+  const home = await mkdtemp(join(tmpdir(), "chitti-output-"));
+  const db = join(home, "events.sqlite");
+  let log = openEventLog(db);
+  try {
+    const ctx = { botId: "jobs", signal: new AbortController().signal };
+    const prepare = async (...paths: string[]) =>
+      JSON.parse(await browserAttachments(log, home).list.run({ paths }, ctx));
+    const root = join(home, "bots/jobs");
+    const path = "files/linkedin-upload/banner.png";
+    const source = join(root, path);
+    const second = "files/drafts/banner.png";
+    await mkdir(join(root, "files/linkedin-upload"), { recursive: true });
+    await mkdir(join(root, "files/drafts"), { recursive: true });
+    await writeFile(source, "original");
+    await writeFile(join(root, second), "different");
+    const entries = await prepare(path, second);
+    expect(entries).toHaveLength(2);
+    const id = entries[0].id;
+    expect(id).not.toBe(entries[1].id);
+    expect(JSON.stringify(entries)).not.toContain("files/");
+    expect(entries[0]).toMatchObject({ name: "banner.png", size: 8, source: "workspace" });
+    log.close();
+    log = openEventLog(db);
+    expect((await prepare(path))[0].id).toBe(id);
+    const files = browserAttachments(log, home);
+    expect((await files.read("jobs", id)).bytes.toString()).toBe("original");
+    await expect(files.read("other", id)).rejects.toThrow();
+    await writeFile(source, "replaced");
+    await expect(files.read("jobs", id)).rejects.toThrow();
+    expect((await prepare(path))[0].id).not.toBe(id);
+    await writeFile(source, "original");
+    await expect(files.read("jobs", id)).rejects.toThrow();
+    await writeFile(join(root, "files/linkedin-upload/OPENS"), "2999-01-01");
+    await expect(prepare(path)).rejects.toThrow();
+    await symlink(join(root, second), join(root, "files/shortcut.png"));
+    await link(join(root, second), join(root, "files/duplicate.png"));
+    for (const bad of [
+      source,
+      "../other/files/a.png",
+      "files/../AGENTS.md",
+      "files/.env.png",
+      "files/shortcut.png",
+      "files/duplicate.png",
+      "files/drafts/banner.png",
+      "AGENTS.md",
+    ])
+      await expect(prepare(bad)).rejects.toThrow();
+    await rm(join(root, "files/duplicate.png"));
+    log.recordUpload("jobs", second, createHash("sha256").update("different").digest("hex"), 9);
+    await expect(prepare(second)).rejects.toThrow();
+    await expect(files.read("jobs", entries[1].id)).rejects.toThrow();
+  } finally {
+    log.close();
+    await rm(home, { recursive: true, force: true });
+  }
+});

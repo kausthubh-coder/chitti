@@ -557,7 +557,7 @@ export async function reviewTab(
     const fileRows: [string, string][] = info
       ? [
           ["Attachment", info.name],
-          ["Source", `File ${info.position} in message ${info.message}`],
+          ["Source", info.source],
           ["File identity", `${info.size} bytes · SHA-256 ${info.digest.slice(0, 16)}`],
           ["File transfer", "The site can receive it immediately"],
         ]

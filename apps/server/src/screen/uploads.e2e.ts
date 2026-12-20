@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "@chitti/core/protocol";
@@ -272,6 +272,45 @@ try {
   assert.ok(documents[0]!.includes(pdf) && !documents[0]!.includes(other));
   console.log("ok: native multipart form received only the approved PDF, once");
   const png = await page.screenshot();
+  const paths = [
+    "post01-intro",
+    "banner",
+    "cover-jaal",
+    "cover-critly",
+    "cover-kriyan",
+    "cover-likh",
+    "cover-amy",
+    "cover-other",
+  ].map((name) => `files/linkedin-upload/${name}.png`);
+  const folder = join(home, "bots", botId);
+  await mkdir(join(folder, "files/linkedin-upload"), { recursive: true });
+  for (const path of paths) await writeFile(join(folder, path), png);
+  const outputs = JSON.parse(await tool("browser_attachments", { paths }));
+  assert.equal(new Set(outputs.map((entry: { id: string }) => entry.id)).size, paths.length);
+  assert.equal(outputs[1].name, "banner.png");
+  const banner = outputs[1].id;
+  await open(composer.replace("Video", "Banner").replace("video/*", "image/*"));
+  const edited = await approved("Banner", banner);
+  await writeFile(join(folder, paths[1]!), Buffer.alloc(png.length));
+  await assert.rejects(act(edited), /changed/);
+  await writeFile(join(folder, paths[1]!), png);
+  const upload = await ask("Banner", banner);
+  const card = app.log.state().cards[upload]!.card;
+  assert.equal(card.type, "approval");
+  assert.deepEqual(card.rows[1], ["Source", "jobs workspace"]);
+  const sent = media.length;
+  answer(upload);
+  await act(upload);
+  await page.waitForFunction(() => document.querySelector("output")?.value === "Uploading");
+  assert.equal(media.length, sent + 1);
+  assert.deepEqual(media.at(-1), png);
+  release(true);
+  await page.getByText("Upload complete").waitFor();
+  await assert.rejects(act(upload), /already used/);
+  assert.equal(media.length, sent + 1);
+  console.log(
+    "ok: jobs prepared eight workspace images and uploaded the approved banner once without a chat attachment",
+  );
   const picture = await app.saveFile(botId, "portrait.png", Uint8Array.from(png).buffer);
   assert.ok(picture);
   send({ type: "chat.send", botId, text: "Use this picture", attachments: [picture] });
