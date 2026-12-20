@@ -4,6 +4,7 @@ import { autoAcceptBrowserUse, browserServer, computerServer, withScreenLease } 
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
 import { answerInput } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, codexItemStep } from "../steps.logic.ts";
+import { CODEX_ERRORS, CodexRejection, codexTurnFailure } from "./codexFailure.logic.ts";
 import { COMPUTER_USE_SERVER } from "./codexHome.logic.ts";
 import type { CodexHome } from "./codexHome.ts";
 import { CodexRpc, type Notification, type ServerRequest } from "./codexRpc.ts";
@@ -19,6 +20,8 @@ export type SkillsList = { data: { cwd: string; skills: { name: string; scope: s
 
 type ActiveTurn = {
   turnId: string | null;
+  worked: boolean;
+  acknowledge: () => void;
   emit: (event: HarnessEvent) => void;
   texts: Map<string, string>;
   done: (status: TurnResult["status"], error: string | null) => void;
@@ -68,7 +71,8 @@ export function codexLimits(snapshot: RateSnapshot, at: number): Limits {
 export class CodexHarness implements Harness {
   readonly name = "codex" as const;
   private rpc: CodexRpc;
-  private catalog: Promise<Set<string>> | null = null;
+  private catalog: Promise<Set<string> | null> | null = null;
+  private catalogExpires = 0;
   private prepared = new Set<string>();
   private loaded = new Map<string, string | null>();
   private active = new Map<string, ActiveTurn>();
@@ -81,7 +85,8 @@ export class CodexHarness implements Harness {
     command = ["codex", "app-server"],
     private readonly home: CodexHome | null = null,
   ) {
-    const env = home ? { ...process.env, CODEX_HOME: home.dir, HOME: home.home } : process.env;
+    const { PATH, USER, LOGNAME, SHELL, LANG, TMPDIR, LC_ALL, TERM } = process.env;
+    const env = { PATH, USER, LOGNAME, SHELL, LANG, TMPDIR, LC_ALL, TERM, CODEX_HOME: home?.dir, HOME: home?.home };
     this.rpc = new CodexRpc(command, (request) => this.answer(request), log, env);
     this.rpc.onNotification((n) => this.onNotification(n));
   }
@@ -98,14 +103,31 @@ export class CodexHarness implements Harness {
     this.skillsTrimmed ??= (async () => {
       if (!this.home) return;
       const listed = await this.skills(this.home.home);
-      for (const skill of listed.data.flatMap((entry) => entry.skills))
+      for (const skill of (listed.data ?? []).flatMap((entry) => entry.skills))
         if (skill.scope === "system" && skill.enabled)
           await this.rpc.request("skills/config/write", { name: skill.name, enabled: false });
     })().catch((error) => {
       this.skillsTrimmed = null;
-      this.log(`couldn't turn off Codex's bundled skills: ${error instanceof Error ? error.message : error}`);
+      if (!(error instanceof CodexRejection) || error.reason !== "rejected") throw error;
+      this.log("Codex could not disable bundled skills.");
     });
     return this.skillsTrimmed;
+  }
+
+  private async listModels() {
+    const models = new Set<string>();
+    let cursor: string | undefined;
+    for (let page = 0; page < 10; page++) {
+      const response: { data?: { model: string; hidden?: boolean }[]; nextCursor?: string } = await this.rpc.request(
+        "model/list",
+        { cursor },
+      );
+      if (!Array.isArray(response.data)) return null;
+      for (const entry of response.data) if (!entry.hidden && entry.model) models.add(entry.model);
+      if (!response.nextCursor) return models;
+      cursor = response.nextCursor;
+    }
+    throw new CodexRejection("outage");
   }
 
   private async openThread(request: TurnRequest, started: (session: string) => void): Promise<string> {
@@ -116,15 +138,17 @@ export class CodexHarness implements Harness {
       this.skillsTrimmed = null;
     }
     await this.trimBundledSkills();
-    this.catalog ??= this.rpc
-      .request<{ data: { model: string }[] }>("model/list", {})
-      .then(({ data }) => new Set(data.map((m) => m.model)))
-      .catch(() => new Set<string>());
+    if (!this.catalog || Date.now() >= this.catalogExpires) {
+      this.catalog = this.listModels();
+      this.catalogExpires = Date.now() + 5 * 60_000;
+    }
     const models = await this.catalog;
+    if (!models) this.catalog = null;
     const model =
-      request.model === "gpt-6-astra" && models.has("gpt-6.3-astra")
+      request.model === "gpt-6-astra" && models?.has("gpt-6.3-astra")
         ? "gpt-6.3-astra"
-        : (request.model ?? (models.has("gpt-6.2-sol") ? "gpt-6.2-sol" : CODEX_MODEL));
+        : (request.model ?? (models?.has("gpt-6.2-sol") ? "gpt-6.2-sol" : CODEX_MODEL));
+    if (models && !models.has(model)) throw new CodexRejection("model");
     const cuaRepl = this.home?.cuaRepl;
     const pinned = request.browser && cuaRepl ? browserServer(cuaRepl, request.browser.socket) : null;
     const browser = pinned && { ...cuaRepl, ...withScreenLease(pinned, request.tools, "browser") };
@@ -166,7 +190,8 @@ export class CodexHarness implements Harness {
         });
         this.loaded.set(threadId, socket);
       } catch (error) {
-        if (refreshing) throw error;
+        if (refreshing || !(error instanceof CodexRejection) || error.reason !== "session" || request.model)
+          throw error;
         threadId = null;
       }
     }
@@ -187,19 +212,48 @@ export class CodexHarness implements Harness {
   }
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
-    const session = await this.openThread(request, (id) => emit({ type: "session", session: id }));
+    let session = request.session ?? "";
+    if (request.signal.aborted) return { session, status: "interrupted", error: null };
+    try {
+      session = await this.openThread(request, (id) => emit({ type: "session", session: id }));
+    } catch (error) {
+      this.catalog = null;
+      if (request.signal.aborted) return { session, status: "interrupted", error: null };
+      return {
+        session,
+        status: "failed",
+        error: error instanceof CodexRejection ? error.message : CODEX_ERRORS.outage,
+      };
+    }
     if (request.signal.aborted) return { session, status: "interrupted", error: null };
 
+    if (this.active.has(session)) return { session, status: "failed", error: "The worker is still busy." };
+    let accepted = false;
+    const accept = () => {
+      if (accepted) return;
+      accepted = true;
+      emit({ type: "accepted" });
+    };
     const finished = new Promise<TurnResult>((resolve) => {
-      this.active.set(session, {
+      const turn: ActiveTurn = {
         turnId: null,
+        worked: false,
+        acknowledge: () => {
+          if (request.answerId) accept();
+        },
         emit,
         texts: new Map(),
         done: (status, error) => {
+          if (this.active.get(session) !== turn) return;
           this.active.delete(session);
+          if (status === "failed") {
+            if (error === CODEX_ERRORS.model || error === CODEX_ERRORS.login) this.catalog = null;
+            if (turn.worked || (error === CODEX_ERRORS.uncertain && !request.answerId)) accept();
+          }
           resolve({ session, status, error });
         },
-      });
+      };
+      this.active.set(session, turn);
     });
     const abort = () => {
       const turn = this.active.get(session);
@@ -215,12 +269,14 @@ export class CodexHarness implements Harness {
         input: codexInput(answerInput(request) + (request.workContext ?? ""), request.images),
         ...(request.model?.endsWith("-astra") ? { effort: request.effort ?? "high" } : {}),
       });
-      if (request.answerId) emit({ type: "accepted" });
       const turn = this.active.get(session);
+      if (!started?.turn?.id) throw new Error(CODEX_ERRORS.uncertain);
       if (turn) turn.turnId ??= started.turn.id;
+      if (request.answerId) accept();
       if (request.signal.aborted) abort();
     } catch (error) {
-      this.active.get(session)?.done("failed", error instanceof Error ? error.message : String(error));
+      const rejected = error instanceof CodexRejection && error.reason !== "rejected";
+      this.active.get(session)?.done("failed", rejected ? error.message : CODEX_ERRORS.uncertain);
     }
     const result = await finished;
     request.signal.removeEventListener("abort", abort);
@@ -231,6 +287,7 @@ export class CodexHarness implements Harness {
     const turn = this.active.get(session);
     if (!turn?.turnId) return false;
     try {
+      turn.worked = true;
       await this.rpc.request("turn/steer", {
         threadId: session,
         expectedTurnId: turn.turnId,
@@ -461,7 +518,7 @@ export class CodexHarness implements Harness {
       this.loaded.clear();
       this.prepared.clear();
       this.skillsTrimmed = null;
-      for (const turn of this.active.values()) turn.done("failed", "Codex stopped unexpectedly");
+      for (const turn of this.active.values()) turn.done("failed", CODEX_ERRORS.uncertain);
       for (const call of this.calls.values()) {
         if (call.failed) call.failed("Codex stopped unexpectedly");
         else call.on({ type: "closed", error: "Codex stopped unexpectedly" });
@@ -469,12 +526,14 @@ export class CodexHarness implements Harness {
       this.calls.clear();
       return;
     }
+    if (method === "account/updated") {
+      this.catalog = null;
+      return;
+    }
     if (method === "account/rateLimits/updated") {
       const snapshot = params.rateLimits as RateSnapshot;
       const fresh = codexLimits(snapshot, Date.now());
-      this.lastLimits = fresh.windows.length
-        ? fresh
-        : this.lastLimits && { ...this.lastLimits, blocked: fresh.blocked, at: fresh.at };
+      this.lastLimits = fresh.windows.length ? fresh : { ...fresh, windows: this.lastLimits?.windows ?? [] };
       for (const turn of this.active.values())
         if (this.lastLimits) turn.emit({ type: "limits", limits: this.lastLimits });
       return;
@@ -492,10 +551,19 @@ export class CodexHarness implements Harness {
       return;
     }
     if (!turn) return;
+    const turnId = params.turnId ?? (params.turn as { id?: string } | undefined)?.id;
+    if (turn.turnId && turnId && turn.turnId !== turnId) return;
     const item = params.item as Record<string, unknown> | undefined;
+    if (
+      ((method === "item/started" || method === "item/completed") && item && item.type !== "userMessage") ||
+      method === "item/agentMessage/delta" ||
+      method === "thread/tokenUsage/updated"
+    )
+      turn.worked = true;
     switch (method) {
       case "turn/started":
         turn.turnId ??= (params.turn as { id: string }).id;
+        turn.acknowledge();
         return;
       case "item/agentMessage/delta": {
         const itemId = params.itemId as string;
@@ -531,13 +599,13 @@ export class CodexHarness implements Harness {
         const done = params.turn as { status: string; error?: { message?: string } | null };
         const status =
           done.status === "completed" ? "completed" : done.status === "interrupted" ? "interrupted" : "failed";
-        turn.done(status, done.error?.message ?? null);
+        turn.done(status, status === "failed" ? codexTurnFailure(done.error) : null);
         return;
       }
       case "error": {
         if (params.willRetry) return;
         const error = params.error as { message?: string } | undefined;
-        if (error?.message) turn.done("failed", error.message);
+        turn.done("failed", codexTurnFailure(error));
         return;
       }
     }
