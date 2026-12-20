@@ -102,6 +102,25 @@
   gap: 8px;
   margin-top: 4px;
 }
+.cx .t3card .t3-reply textarea.in {
+  display: block;
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  border: 0;
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+}
+.cx .t3card .t3-reply textarea.in:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--blue);
+}
+.cx .t3card .t3-reply textarea.in::placeholder {
+  color: var(--ink3);
+}
 .cx .t3card .t3-reply .acts {
   justify-content: flex-end;
   margin-top: 0;
