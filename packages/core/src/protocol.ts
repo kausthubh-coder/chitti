@@ -398,6 +398,16 @@ const CardUrl = z
 export const ConnectionLinkPath =
   /^\/api\/connections\/(approved\/[0-9a-f-]{36}|reconnect\/[a-z0-9-]{1,64}\/[a-z][a-z0-9-]{0,23})$/;
 
+const CardTime = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "24-hour HH:MM")
+  .describe("24-hour HH:MM, e.g. '18:30'");
+
+const CardDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD")
+  .describe("YYYY-MM-DD");
+
 export const CardBlock = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), text: z.string().min(1).max(4000).describe("Markdown") }),
   z.object({
@@ -480,6 +490,99 @@ export const CardBlock = z.discriminatedUnion("type", [
     high: z.string().max(30).optional().describe("What the top number means, e.g. 'Too hard'"),
   }),
   z.object({ type: z.literal("toggle"), ...CardFieldBase }),
+  z.object({
+    type: z.literal("ranked_choice"),
+    ...CardFieldBase,
+    options: z
+      .array(
+        z.object({
+          label: z.string().min(1).max(120),
+          why: z.string().min(1).max(160).describe("One short reason it ranks here"),
+          facts: z
+            .array(z.string().min(1).max(32))
+            .max(3)
+            .default([])
+            .describe("Up to 3 short facts to compare, e.g. ['$412', '1 stop', '6h 10m']"),
+        }),
+      )
+      .min(2)
+      .max(5)
+      .describe("Best first; he picks one"),
+  }),
+  z.object({
+    type: z.literal("time_input"),
+    ...CardFieldBase,
+    min: CardTime.optional(),
+    max: CardTime.optional(),
+    step: z.number().int().min(5).max(60).default(15).describe("Minutes between choices"),
+  }),
+  z.object({
+    type: z.literal("date_range"),
+    ...CardFieldBase,
+    min: CardDate.optional().describe("Earliest date he can pick"),
+    max: CardDate.optional().describe("Latest date he can pick"),
+    count: z.enum(["days", "nights"]).default("days").describe("nights for stays"),
+    max_length: z.number().int().min(1).max(366).optional().describe("Most days or nights allowed"),
+  }),
+  z.object({
+    type: z.literal("timeline"),
+    items: z
+      .array(
+        z.object({
+          day: z.string().max(40).optional().describe("Group heading, shown when it changes, e.g. 'Fri, Dec 26'"),
+          when: z.string().min(1).max(24).describe("e.g. '9:05 AM'"),
+          title: z.string().min(1).max(120),
+          note: z.string().max(200).optional(),
+          state: z.enum(["done", "now", "next", "cancelled"]).default("next"),
+        }),
+      )
+      .min(1)
+      .max(12),
+  }),
+  z.object({
+    type: z.literal("checklist"),
+    items: z
+      .array(
+        z.object({
+          label: z.string().min(1).max(120),
+          state: z.enum(["done", "doing", "todo", "blocked", "skipped"]).default("todo"),
+          note: z.string().max(200).optional(),
+        }),
+      )
+      .min(1)
+      .max(12),
+  }),
+  z.object({
+    type: z.literal("findings"),
+    items: z
+      .array(
+        z.object({
+          claim: z.string().min(1).max(200),
+          detail: z.string().max(400).optional(),
+          confidence: z.enum(["high", "medium", "low"]).optional(),
+          sources: z
+            .array(z.object({ label: z.string().min(1).max(60), url: CardUrl }))
+            .min(1)
+            .max(4),
+        }),
+      )
+      .min(1)
+      .max(6),
+  }),
+  z.object({
+    type: z.literal("changes"),
+    items: z
+      .array(
+        z.object({
+          label: z.string().min(1).max(60),
+          before: z.string().max(200).default("").describe("Empty when it was added"),
+          after: z.string().max(200).default("").describe("Empty when it was removed"),
+          note: z.string().max(200).optional(),
+        }),
+      )
+      .min(1)
+      .max(10),
+  }),
 ]);
 export type CardBlock = z.infer<typeof CardBlock>;
 

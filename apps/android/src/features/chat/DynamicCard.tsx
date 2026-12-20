@@ -29,6 +29,7 @@ import { GlassSwitch } from "../../ui/Glass";
 import { Button, T, useCardFrame } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { openFile } from "../files/files";
+import { Changes, Checklist, DateRangeField, Findings, RankedChoice, TimeField, Timeline } from "./CardBlocks";
 
 function absolute(path: string) {
   return path.startsWith("/") ? `${getServer().replace(/\/$/, "")}${path}` : path;
@@ -171,6 +172,14 @@ function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId
         </View>
       );
     }
+    case "timeline":
+      return <Timeline block={block} />;
+    case "checklist":
+      return <Checklist block={block} />;
+    case "findings":
+      return <Findings block={block} botId={botId} open={(url) => Linking.openURL(absolute(url))} />;
+    case "changes":
+      return <Changes block={block} />;
     case "links":
       return (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
@@ -293,6 +302,9 @@ function Field({
     TYPE.body,
     { minHeight: 48, borderRadius: 14, backgroundColor: c.field, paddingHorizontal: 16, color: c.ink },
   ];
+  if (field.type === "ranked_choice") return <RankedChoice field={field} value={value} onChange={onChange} />;
+  if (field.type === "time_input") return <TimeField field={field} value={value} onChange={onChange} />;
+  if (field.type === "date_range") return <DateRangeField field={field} value={value} onChange={onChange} />;
   if (field.type === "toggle")
     return (
       <View style={{ gap: 6 }}>

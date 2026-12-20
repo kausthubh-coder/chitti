@@ -27,6 +27,7 @@ import { Bubble, Film } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
 import { ChatImage } from "../files/ChatImage";
 import { openFile } from "../files/FileCards";
+import { Changes, Checklist, DateRangeField, Findings, RankedChoice, TimeField, Timeline } from "./CardBlocks";
 
 function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId: string }) {
   switch (block.type) {
@@ -120,6 +121,14 @@ function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId
         </figure>
       );
     }
+    case "timeline":
+      return <Timeline block={block} />;
+    case "checklist":
+      return <Checklist block={block} />;
+    case "findings":
+      return <Findings block={block} botId={botId} />;
+    case "changes":
+      return <Changes block={block} />;
     case "links":
       return (
         <div className="acts">
@@ -177,6 +186,12 @@ function Field({
       {field.required ? null : <em> (optional)</em>}
     </>
   );
+  if (field.type === "ranked_choice")
+    return <RankedChoice field={field} value={value} groupId={groupId} onChange={onChange} />;
+  if (field.type === "time_input")
+    return <TimeField field={field} value={value} groupId={groupId} onChange={onChange} />;
+  if (field.type === "date_range")
+    return <DateRangeField field={field} value={value} groupId={groupId} onChange={onChange} />;
   if (field.type === "toggle")
     return (
       <div className="dyn-field">
