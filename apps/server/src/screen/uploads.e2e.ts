@@ -593,6 +593,106 @@ try {
   assert.equal(documents.length, 1);
   assert.ok(documents[0]!.includes(pdf) && !documents[0]!.includes(other));
   console.log("ok: native multipart form received only the approved PDF, once");
+  const jobBoard = (shown = "file.name") => `<form method="get" action="/edit" id="application-form">
+    <label>First name<input name="first" value="Kausthubh"></label>
+    ${["Resume/CV*", "Cover Letter"]
+      .map(
+        (title, i) => `<div role="group" aria-labelledby="upload-label-${i}"><div id="upload-label-${i}">${title}</div>
+      <div class="wrapper"><div><button type="button">Attach</button><label for="upload-${i}">Attach</label><input id="upload-${i}" type="file" hidden accept=".pdf"></div></div></div>`,
+      )
+      .join("")}
+    <button type="submit">Submit application</button><p id="received"></p></form>
+    <script>
+      for (const input of document.querySelectorAll("input[type=file]")) input.onchange = async (e) => {
+        const file = e.target.files[0];
+        const wrapper = e.target.closest(".wrapper");
+        wrapper.innerHTML = '<div role="progressbar" aria-valuenow="10" aria-valuemin="0" aria-valuemax="100" style="width:120px;height:4px"></div>';
+        const response = await fetch("/media", { method: "POST", body: file });
+        wrapper.innerHTML = response.ok ? '<div><p></p><button type="button" aria-label="Remove file">x</button></div>' : '<p role="alert">Upload failed</p>';
+        if (response.ok) wrapper.querySelector("p").textContent = ${shown};
+      };
+      document.forms[0].onsubmit = (e) => {
+        e.preventDefault();
+        fetch("/schedule", { method: "POST" });
+        document.getElementById("received").textContent = "Application received";
+      };
+    </script>`;
+  const submitApplication = (file?: { id: string; step: "submit"; transfer: "immediate" }) =>
+    tool("request_approval", {
+      action: "submit",
+      title: "Submit the application?",
+      confirm: "Submit",
+      details: [{ label: "First name", value: "Kausthubh" }],
+      screen_action: { kind: "tab", origin, control: "Submit application", ...(file ? { file } : {}) },
+    });
+  const newestCard = () => Object.values(app.log.state().cards).at(-1)!.id;
+  const fileName = () => page.locator("form p:not(#received)").filter({ hasText: ".pdf" });
+  const received = async (count: number) => {
+    const deadline = Date.now() + 3000;
+    while (media.length < count) {
+      assert.ok(Date.now() < deadline, "The upload did not reach the site");
+      await Bun.sleep(10);
+    }
+    assert.equal(media.length, count);
+  };
+  const submitted = (): number => schedules;
+  const context = { id: resume, step: "submit", transfer: "immediate" } as const;
+  await open(jobBoard());
+  const board = (await visual({ type: "look" })).uploads;
+  assert.equal(board.length, 2);
+  const uploadsBefore: number = media.length;
+  const submitsBefore = submitted();
+  assert.match(await act(await approveField(board[0].control)), /in progress/);
+  await received(uploadsBefore + 1);
+  assert.deepEqual(media.at(-1), pdf);
+  assert.equal(await page.locator("#upload-0").count(), 0);
+  await assert.rejects(submitApplication(context), /in progress/);
+  await assert.rejects(submitApplication(), /in progress/);
+  release(true);
+  await fileName().first().waitFor({ timeout: 3000 });
+  await submitApplication(context);
+  const withContext = newestCard();
+  answer(withContext);
+  await waitForManager();
+  assert.match(await act(withContext), /Clicked "Submit application"/);
+  await page.getByText("Application received").waitFor({ timeout: 3000 });
+  assert.equal(submitted(), submitsBefore + 1);
+  await open(jobBoard());
+  await act(await approveField(board[0].control));
+  await received(uploadsBefore + 2);
+  release(true);
+  await fileName().first().waitFor({ timeout: 3000 });
+  const coverLetter = await approved(board[1].control, wrong);
+  await waitForManager();
+  assert.match(await act(coverLetter), /in progress/);
+  await received(uploadsBefore + 3);
+  assert.deepEqual(media.at(-1), other);
+  release(true);
+  await page.waitForFunction(() => document.querySelectorAll("[aria-label='Remove file']").length === 2);
+  await submitApplication();
+  const plain = newestCard();
+  answer(plain);
+  await waitForManager();
+  assert.match(await act(plain), /Clicked "Submit application"/);
+  assert.equal(submitted(), submitsBefore + 2);
+  await open(jobBoard());
+  await act(await approveField(board[0].control));
+  await received(uploadsBefore + 4);
+  release(false);
+  await page.getByText("Upload failed").waitFor({ timeout: 3000 });
+  await assert.rejects(submitApplication(), /upload error/);
+  await assert.rejects(submitApplication(context), /upload error/);
+  await open(jobBoard('"Done"'));
+  await act(await approveField(board[0].control));
+  await received(uploadsBefore + 5);
+  release(true);
+  await page.getByText("Done").waitFor({ timeout: 3000 });
+  await assert.rejects(submitApplication(), /unverified/);
+  await assert.rejects(submitApplication(context), /unverified/);
+  assert.equal(submitted(), submitsBefore + 2);
+  console.log(
+    "ok: a job board that swaps the file field for a progress bar and the file name reported the upload and let the reviewed Submit through once",
+  );
   const png = await page.screenshot();
   const paths = [
     "post01-intro",
