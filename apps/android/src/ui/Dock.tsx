@@ -165,7 +165,7 @@ export function Dock({ state, navigation }: DockProps) {
                       height: 18,
                       paddingHorizontal: 5,
                       borderRadius: 9,
-                      backgroundColor: c.need,
+                      backgroundColor: c.decline,
                       alignItems: "center",
                       justifyContent: "center",
                     }}
