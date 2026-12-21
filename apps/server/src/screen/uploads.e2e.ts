@@ -1289,6 +1289,7 @@ try {
   assert.ok(newestRows().some(([label, value]) => label === "Zoom" && value === "1"));
   assert.ok(newestRows().some(([label, value]) => label === "Rotate" && value === "0"));
   declineNewest();
+  send({ type: "chat.send", botId, text: "Put the slider values on the card." });
   await waitForManager();
   assert.match(
     await act(await tapped(editorStep("Save changes", "confirm", sliders))),
@@ -1303,6 +1304,7 @@ try {
   await act(await tapped(editorStep("Upload single photo", "select")));
   assert.match(await editorStep("Save changes", "confirm", sliders), /^Approval requested\./);
   declineNewest();
+  send({ type: "chat.send", botId, text: "Start the cover again." });
   await waitForManager();
   await open(imageEditor("", chooseStock));
   await act(await tapped(editorStep("Upload single photo", "select")));
@@ -1389,6 +1391,7 @@ try {
     assert.match(await editorStep("Save", "confirm"), /^Approval requested\./);
     assert.ok(newestRows().some(([, value]) => value === "Cover"));
     declineNewest();
+    send({ type: "chat.send", botId, text: "Put the title on the card." });
     await waitForManager();
     await act(await tapped(editorStep("Save", "confirm", mediaTitle)));
     await page.getByText("Edit project").waitFor({ timeout: 3000 });
