@@ -1109,13 +1109,19 @@ try {
       };
       save.onclick = () => { fetch("/media", { method: "POST", body: chosen }); cover.close(); };
     </script>`;
-  const editorStep = (control: string, step: string, details: { label: string; value: string }[] = []) =>
+  const editorStep = (control: string, step: string, details: { label: string; value: string }[] = [], menu?: string) =>
     tool("request_approval", {
       action: "submit",
       title: `${control}?`,
       confirm: control,
       details,
-      screen_action: { kind: "tab", origin, control, file: { id: banner, step, transfer: "immediate" } },
+      screen_action: {
+        kind: "tab",
+        origin,
+        control,
+        ...(menu ? { menu } : {}),
+        file: { id: banner, step, transfer: "immediate" },
+      },
     });
   const tapped = async (reply: Promise<string>) => {
     assert.match(await reply, /^Approval requested\./);
@@ -1162,6 +1168,97 @@ try {
   send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "ask" } } });
   console.log(
     "ok: an approved image went into a site's own editor and the reviewed Save changes and Save sent it once, with no answer from him for a bot he lets submit forms, while an older canvas, slider values missing from the card and a choice the site changed after Save changes were refused",
+  );
+  const projectWizard = (
+    afterTitle = "editView()",
+  ) => `<div id=root><dialog id=box aria-labelledby=dialog-header></dialog></div>
+    <script>
+      const box = document.getElementById("box");
+      let chosen, number = 1, menu = null;
+      const closeMenu = () => { menu?.remove(); menu = null; };
+      const openMenu = () => {
+        if (menu) return closeMenu();
+        menu = document.createElement("div");
+        menu.setAttribute("role", "menu");
+        document.getElementById("trigger").after(menu);
+        menu.innerHTML = '<div role=menuitem tabindex=-1>Add a link</div><div role=menuitem tabindex=-1>Add an image</div>';
+        menu.lastChild.onclick = () => {
+          const field = document.createElement("input");
+          field.type = "file";
+          field.accept = "image/jpeg,image/png,image/gif";
+          field.style.display = "none";
+          field.onchange = () => { chosen = field.files[0]; mediaView(); };
+          document.body.append(field);
+          field.click();
+          closeMenu();
+        };
+        menu.firstChild.focus();
+        setTimeout(closeMenu, 1500);
+      };
+      const editView = () => {
+        box.innerHTML = '<h2 id=dialog-header>Edit project</h2><label>Project name<input id=name value="Project ' + number + '"></label>' +
+          '<div><button type=button id=trigger aria-haspopup=true aria-expanded=false>Add media</button></div>' +
+          '<button type=button id=save>Save</button>';
+        document.getElementById("trigger").onclick = openMenu;
+        document.getElementById("save").onclick = () => {
+          fetch("/media", { method: "POST", body: chosen ?? "no file" });
+          chosen = undefined;
+          box.close();
+          number++;
+          setTimeout(() => { editView(); box.showModal(); }, 100);
+        };
+        document.getElementById("name").focus();
+      };
+      const mediaView = () => {
+        box.innerHTML = '<h2 id=dialog-header>Add media</h2><img alt="" width=273 height=143 src="' + URL.createObjectURL(chosen) + '">' +
+          '<label>Title<input id=title value=Cover></label><button type=button id=apply>Save</button>';
+        document.getElementById("apply").onclick = () => { ${afterTitle} };
+        document.getElementById("title").focus();
+      };
+      editView();
+      box.showModal();
+    </script>`;
+  const mediaTitle = [{ label: "Title", value: "Cover" }];
+  const projectName = (number: number) => [{ label: "Project name", value: `Project ${number}` }];
+  const projectsBefore: number = media.length;
+  await open(projectWizard());
+  for (const number of [1, 2]) {
+    await page
+      .locator("#name")
+      .and(page.locator(`[value="Project ${number}"]`))
+      .waitFor({ timeout: 3000 });
+    assert.match(
+      await act(await tapped(editorStep("Add an image", "select", [], "Add media"))),
+      /reports upload completion/,
+    );
+    await assert.rejects(editorStep("Save", "confirm"), /visible field differs/);
+    await act(await tapped(editorStep("Save", "confirm", mediaTitle)));
+    await page.getByText("Edit project").waitFor({ timeout: 3000 });
+    assert.match(await act(await tapped(editorStep("Save", "submit", projectName(number)))), /dialog closed/);
+    await received(projectsBefore + number);
+    assert.deepEqual(media.at(-1), png);
+    release(true);
+  }
+  await page.locator('#name[value="Project 3"]').waitFor({ timeout: 3000 });
+  assert.match(
+    await tool("request_approval", {
+      action: "submit",
+      title: "Save the project?",
+      confirm: "Save",
+      details: projectName(3),
+      screen_action: { kind: "tab", origin, control: "Save" },
+    }),
+    /^Approval requested\./,
+  );
+  answer(newestCard(), "decline");
+  await waitForManager();
+  await open(projectWizard(""));
+  await act(await tapped(editorStep("Add an image", "select", [], "Add media")));
+  await act(await tapped(editorStep("Save", "confirm", mediaTitle)));
+  await assert.rejects(editorStep("Save", "submit", mediaTitle), /does not match the approved selection/);
+  assert.equal(media.length, projectsBefore + 2);
+  console.log(
+    "ok: two project covers in a row went through a site's Add media step and its second Save on one page load, and a plain Save was reviewed after them, while a second Save on an unchanged step was refused",
   );
   const before: number = media.length;
   for (const click of [
