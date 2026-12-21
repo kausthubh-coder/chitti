@@ -45,8 +45,14 @@ async function inspectControl(
   const accessibleLabel = (el: HTMLElement) =>
     normalize((el.ariaLabelledByElements ?? []).map(renderedText).join(" ")) ||
     normalize(el.getAttribute("aria-label") ?? "");
-  const choiceLabel = (field: HTMLInputElement) =>
-    (field.labels?.[0] && normalize(renderedText(field.labels[0]))) || accessibleLabel(field);
+  const choiceLabel = (field: HTMLInputElement) => {
+    const widget = field.closest<HTMLElement>("[role=checkbox],[role=radio],[role=switch]");
+    return (
+      (field.labels?.[0] && normalize(renderedText(field.labels[0]))) ||
+      accessibleLabel(field) ||
+      (widget ? accessibleLabel(widget) || normalize(renderedText(widget)) : "")
+    );
+  };
   const controlLabel = (el: HTMLElement) =>
     accessibleLabel(el) || normalize(el instanceof HTMLInputElement ? el.value : renderedText(el));
   const fileFields = () => [...document.querySelectorAll<HTMLInputElement>("input[type=file]")];
