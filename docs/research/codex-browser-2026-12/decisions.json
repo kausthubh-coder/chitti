@@ -1,0 +1,1242 @@
+[
+  {
+    "group": "getForUrl",
+    "input": {
+      "url": "https://school.example",
+      "browsers": [
+        {
+          "id": "preferred",
+          "type": "extension",
+          "matchesPreferredExtension": true,
+          "openTabUrls": []
+        },
+        {
+          "id": "builtIn",
+          "type": "iab",
+          "matchesPreferredExtension": false,
+          "openTabUrls": []
+        }
+      ]
+    },
+    "expected": "builtIn"
+  },
+  {
+    "group": "getForUrl",
+    "input": {
+      "url": "https://school.example",
+      "browsers": [
+        {
+          "id": "preferred",
+          "type": "extension",
+          "matchesPreferredExtension": true,
+          "openTabUrls": []
+        },
+        {
+          "id": "second",
+          "type": "extension",
+          "matchesPreferredExtension": false,
+          "openTabUrls": []
+        }
+      ]
+    },
+    "expected": "preferred"
+  },
+  {
+    "group": "getForUrl",
+    "input": {
+      "url": "https://school.example",
+      "browsers": [
+        {
+          "id": "second",
+          "type": "extension",
+          "matchesPreferredExtension": false,
+          "openTabUrls": [
+            "https://school.example"
+          ]
+        },
+        {
+          "id": "builtIn",
+          "type": "iab",
+          "matchesPreferredExtension": false,
+          "openTabUrls": []
+        }
+      ]
+    },
+    "expected": "second"
+  },
+  {
+    "group": "getForUrl",
+    "input": {
+      "url": "https://school.example/a#top",
+      "browsers": [
+        {
+          "id": "second",
+          "type": "extension",
+          "matchesPreferredExtension": false,
+          "openTabUrls": [
+            "https://school.example/a#other"
+          ]
+        },
+        {
+          "id": "builtIn",
+          "type": "iab",
+          "matchesPreferredExtension": false,
+          "openTabUrls": [
+            "https://school.example/b"
+          ]
+        }
+      ]
+    },
+    "expected": "second"
+  },
+  {
+    "group": "getForUrl",
+    "input": {
+      "url": "https://school.example/a?x=2",
+      "browsers": [
+        {
+          "id": "builtIn",
+          "type": "iab",
+          "matchesPreferredExtension": false,
+          "openTabUrls": [
+            "https://school.example/a?x=1"
+          ]
+        },
+        {
+          "id": "second",
+          "type": "extension",
+          "matchesPreferredExtension": false,
+          "openTabUrls": [
+            "https://school.example/a?x=2"
+          ]
+        }
+      ]
+    },
+    "expected": "second"
+  },
+  {
+    "group": "getForUrl",
+    "input": {
+      "url": "https://school.example/a?x=2",
+      "browsers": [
+        {
+          "id": "builtIn",
+          "type": "iab",
+          "matchesPreferredExtension": false,
+          "openTabUrls": [
+            "https://school.example/b"
+          ]
+        },
+        {
+          "id": "second",
+          "type": "extension",
+          "matchesPreferredExtension": false,
+          "openTabUrls": [
+            "https://school.example/a?x=3"
+          ]
+        }
+      ]
+    },
+    "expected": "second"
+  },
+  {
+    "group": "getForUrl",
+    "input": {
+      "url": "https://school.example",
+      "browsers": [
+        {
+          "id": "builtIn",
+          "type": "iab",
+          "matchesPreferredExtension": false,
+          "openTabUrls": [
+            "https://app.school.example"
+          ]
+        },
+        {
+          "id": "second",
+          "type": "extension",
+          "matchesPreferredExtension": false,
+          "openTabUrls": [
+            "http://school.example:8010"
+          ]
+        }
+      ]
+    },
+    "expected": "second"
+  },
+  {
+    "group": "getForUrl",
+    "input": {
+      "url": "https://app.school.example",
+      "browsers": [
+        {
+          "id": "builtIn",
+          "type": "iab",
+          "matchesPreferredExtension": false,
+          "openTabUrls": []
+        },
+        {
+          "id": "second",
+          "type": "extension",
+          "matchesPreferredExtension": false,
+          "openTabUrls": [
+            "https://school.example"
+          ]
+        }
+      ]
+    },
+    "expected": "second"
+  },
+  {
+    "group": "getForUrl",
+    "input": {
+      "url": "https://school.example",
+      "browsers": [
+        {
+          "id": "second",
+          "type": "extension",
+          "matchesPreferredExtension": false,
+          "openTabUrls": [
+            "https://school.example"
+          ]
+        },
+        {
+          "id": "builtIn",
+          "type": "iab",
+          "matchesPreferredExtension": false,
+          "openTabUrls": [
+            "https://school.example"
+          ]
+        }
+      ]
+    },
+    "expected": "builtIn"
+  },
+  {
+    "group": "getForUrl",
+    "input": {
+      "url": "https://school.example",
+      "browsers": [
+        {
+          "id": "second",
+          "type": "extension",
+          "matchesPreferredExtension": false,
+          "openTabUrls": [
+            "https://school.example"
+          ]
+        },
+        {
+          "id": "preferred",
+          "type": "extension",
+          "matchesPreferredExtension": true,
+          "openTabUrls": [
+            "https://school.example"
+          ]
+        },
+        {
+          "id": "builtIn",
+          "type": "iab",
+          "matchesPreferredExtension": false,
+          "openTabUrls": []
+        }
+      ]
+    },
+    "expected": "preferred"
+  },
+  {
+    "group": "getForUrl",
+    "input": {
+      "url": "http://app.localhost:8000",
+      "browsers": [
+        {
+          "id": "second",
+          "type": "extension",
+          "matchesPreferredExtension": false,
+          "openTabUrls": [
+            "http://app.localhost:8000"
+          ]
+        },
+        {
+          "id": "builtIn",
+          "type": "iab",
+          "matchesPreferredExtension": false,
+          "openTabUrls": []
+        }
+      ]
+    },
+    "expected": "builtIn"
+  },
+  {
+    "group": "getForUrl",
+    "input": {
+      "url": "file:///example.txt",
+      "browsers": [
+        {
+          "id": "second",
+          "type": "extension",
+          "matchesPreferredExtension": false,
+          "openTabUrls": [
+            "file:///example.txt"
+          ]
+        },
+        {
+          "id": "builtIn",
+          "type": "iab",
+          "matchesPreferredExtension": false,
+          "openTabUrls": []
+        }
+      ]
+    },
+    "expected": "builtIn"
+  },
+  {
+    "group": "default",
+    "input": {
+      "available": [
+        {
+          "id": "ext",
+          "info": {
+            "type": "extension",
+            "metadata": {
+              "extensionInstanceId": "sample"
+            }
+          }
+        },
+        {
+          "id": "builtIn",
+          "info": {
+            "type": "iab"
+          }
+        }
+      ],
+      "preference": {
+        "extensionInstanceId": "sample"
+      }
+    },
+    "expected": "builtIn"
+  },
+  {
+    "group": "policy",
+    "input": {
+      "url": "https://school.example",
+      "requirements": {},
+      "config": {}
+    },
+    "expected": {
+      "access": "allow",
+      "uploads": "allow",
+      "downloads": "allow",
+      "fullCdpAccess": "allow",
+      "autoReview": "allow",
+      "persistentApproval": true,
+      "accessApprovalLifetime": "thread"
+    }
+  },
+  {
+    "group": "policy",
+    "input": {
+      "url": "https://school.example",
+      "requirements": {
+        "defaultOriginPolicy": {
+          "access": "deny"
+        }
+      },
+      "config": {
+        "origins": {
+          "https://school.example": {
+            "access": "allow"
+          }
+        }
+      }
+    },
+    "expected": {
+      "access": "deny",
+      "uploads": "deny",
+      "downloads": "deny",
+      "fullCdpAccess": "deny",
+      "autoReview": "deny",
+      "persistentApproval": true,
+      "accessApprovalLifetime": "thread"
+    }
+  },
+  {
+    "group": "policy",
+    "input": {
+      "url": "https://school.example",
+      "requirements": {
+        "origins": {
+          "https://school.example": {
+            "access": "allow"
+          }
+        }
+      },
+      "config": {
+        "origins": {
+          "https://school.example": {
+            "access": "deny"
+          }
+        }
+      }
+    },
+    "expected": {
+      "access": "deny",
+      "uploads": "deny",
+      "downloads": "deny",
+      "fullCdpAccess": "deny",
+      "autoReview": "deny",
+      "persistentApproval": true,
+      "accessApprovalLifetime": "thread"
+    }
+  },
+  {
+    "group": "policy",
+    "input": {
+      "url": "https://school.example",
+      "requirements": {
+        "origins": {
+          "https://school.example": {
+            "persistentApproval": false,
+            "accessApprovalLifetime": "turn"
+          }
+        }
+      },
+      "config": {}
+    },
+    "expected": {
+      "access": "allow",
+      "uploads": "allow",
+      "downloads": "allow",
+      "fullCdpAccess": "allow",
+      "autoReview": "allow",
+      "persistentApproval": false,
+      "accessApprovalLifetime": "turn"
+    }
+  },
+  {
+    "group": "policy",
+    "input": {
+      "url": "https://school.example",
+      "requirements": {},
+      "config": {
+        "default_origin_policy": {
+          "uploads": "deny",
+          "full_cdp_access": "deny"
+        }
+      }
+    },
+    "expected": {
+      "access": "allow",
+      "uploads": "deny",
+      "downloads": "allow",
+      "fullCdpAccess": "deny",
+      "autoReview": "allow",
+      "persistentApproval": true,
+      "accessApprovalLifetime": "thread"
+    }
+  },
+  {
+    "group": "policy",
+    "input": {
+      "url": "https://school.example",
+      "requirements": {
+        "origins": {
+          "https://*.school.example": {
+            "access": "deny"
+          }
+        }
+      },
+      "config": {}
+    },
+    "expected": {
+      "access": "allow",
+      "uploads": "allow",
+      "downloads": "allow",
+      "fullCdpAccess": "allow",
+      "autoReview": "allow",
+      "persistentApproval": true,
+      "accessApprovalLifetime": "thread"
+    }
+  },
+  {
+    "group": "policy",
+    "input": {
+      "url": "https://app.school.example",
+      "requirements": {
+        "origins": {
+          "https://*.school.example": {
+            "access": "deny"
+          }
+        }
+      },
+      "config": {}
+    },
+    "expected": {
+      "access": "deny",
+      "uploads": "deny",
+      "downloads": "deny",
+      "fullCdpAccess": "deny",
+      "autoReview": "deny",
+      "persistentApproval": true,
+      "accessApprovalLifetime": "thread"
+    }
+  },
+  {
+    "group": "policy",
+    "input": {
+      "url": "https://school.example",
+      "requirements": {
+        "origins": {
+          "https://**.school.example": {
+            "access": "deny"
+          }
+        }
+      },
+      "config": {}
+    },
+    "expected": {
+      "access": "deny",
+      "uploads": "deny",
+      "downloads": "deny",
+      "fullCdpAccess": "deny",
+      "autoReview": "deny",
+      "persistentApproval": true,
+      "accessApprovalLifetime": "thread"
+    }
+  },
+  {
+    "group": "policy",
+    "input": {
+      "url": "https://app.school.example",
+      "requirements": {
+        "origins": {
+          "https://*.school.example": {
+            "downloads": "deny"
+          },
+          "https://app.school.example": {
+            "downloads": "allow"
+          }
+        }
+      },
+      "config": {}
+    },
+    "expected": {
+      "access": "allow",
+      "uploads": "allow",
+      "downloads": "deny",
+      "fullCdpAccess": "allow",
+      "autoReview": "allow",
+      "persistentApproval": true,
+      "accessApprovalLifetime": "thread"
+    }
+  },
+  {
+    "group": "policy",
+    "input": {
+      "url": "https://school.example:8443",
+      "requirements": {
+        "origins": {
+          "https://school.example": {
+            "access": "deny"
+          }
+        }
+      },
+      "config": {}
+    },
+    "expected": {
+      "access": "allow",
+      "uploads": "allow",
+      "downloads": "allow",
+      "fullCdpAccess": "allow",
+      "autoReview": "allow",
+      "persistentApproval": true,
+      "accessApprovalLifetime": "thread"
+    }
+  },
+  {
+    "group": "policy",
+    "input": {
+      "url": "http://school.example",
+      "requirements": {
+        "origins": {
+          "https://school.example": {
+            "access": "deny"
+          }
+        }
+      },
+      "config": {}
+    },
+    "expected": {
+      "access": "allow",
+      "uploads": "allow",
+      "downloads": "allow",
+      "fullCdpAccess": "allow",
+      "autoReview": "allow",
+      "persistentApproval": true,
+      "accessApprovalLifetime": "thread"
+    }
+  },
+  {
+    "group": "policy",
+    "input": {
+      "url": "https://school.example",
+      "requirements": {
+        "defaultOriginPolicy": {
+          "uploads": "deny"
+        },
+        "origins": {
+          "https://school.example": {
+            "uploads": "allow"
+          }
+        }
+      },
+      "config": {}
+    },
+    "expected": {
+      "access": "allow",
+      "uploads": "allow",
+      "downloads": "allow",
+      "fullCdpAccess": "allow",
+      "autoReview": "allow",
+      "persistentApproval": true,
+      "accessApprovalLifetime": "thread"
+    }
+  },
+  {
+    "group": "policy",
+    "input": {
+      "url": "https://school.example",
+      "requirements": {
+        "defaultOriginPolicy": {
+          "uploads": "deny"
+        },
+        "origins": {
+          "https://school.example": {
+            "uploads": "allow"
+          },
+          "https://SCHOOL.example:443": {
+            "uploads": "allow"
+          }
+        }
+      },
+      "config": {}
+    },
+    "expected": {
+      "access": "allow",
+      "uploads": "deny",
+      "downloads": "allow",
+      "fullCdpAccess": "allow",
+      "autoReview": "allow",
+      "persistentApproval": true,
+      "accessApprovalLifetime": "thread"
+    }
+  },
+  {
+    "group": "siteTools",
+    "input": {
+      "site": "https://school.example",
+      "settings": {
+        "webMcpEnabled": false,
+        "allowedWebMcpOrigins": [],
+        "deniedWebMcpOrigins": []
+      }
+    },
+    "expected": "default-denied"
+  },
+  {
+    "group": "siteTools",
+    "input": {
+      "site": "https://school.example",
+      "settings": {
+        "webMcpEnabled": false,
+        "allowedWebMcpOrigins": [
+          "https://school.example"
+        ],
+        "deniedWebMcpOrigins": []
+      }
+    },
+    "expected": "allowed"
+  },
+  {
+    "group": "siteTools",
+    "input": {
+      "site": "https://school.example",
+      "settings": {
+        "webMcpEnabled": true,
+        "allowedWebMcpOrigins": [
+          "https://school.example"
+        ],
+        "deniedWebMcpOrigins": [
+          "https://school.example"
+        ]
+      }
+    },
+    "expected": "site-denied"
+  },
+  {
+    "group": "document",
+    "input": {
+      "page": {
+        "frameId": "a",
+        "loaderId": "1",
+        "url": "https://school.example"
+      },
+      "after": {
+        "frameId": "a",
+        "loaderId": "1",
+        "url": "https://school.example"
+      }
+    },
+    "expected": true
+  },
+  {
+    "group": "document",
+    "input": {
+      "page": {
+        "frameId": "a",
+        "loaderId": "1",
+        "url": "https://school.example"
+      },
+      "after": {
+        "frameId": "b",
+        "loaderId": "1",
+        "url": "https://school.example"
+      }
+    },
+    "expected": false
+  },
+  {
+    "group": "document",
+    "input": {
+      "page": {
+        "frameId": "a",
+        "loaderId": "1",
+        "url": "https://school.example"
+      },
+      "after": {
+        "frameId": "a",
+        "loaderId": "2",
+        "url": "https://school.example"
+      }
+    },
+    "expected": false
+  },
+  {
+    "group": "document",
+    "input": {
+      "page": {
+        "frameId": "a",
+        "loaderId": "1",
+        "url": "https://school.example"
+      },
+      "after": {
+        "frameId": "a",
+        "loaderId": "1",
+        "url": "https://school.example/next"
+      }
+    },
+    "expected": false
+  },
+  {
+    "group": "targetConsistency",
+    "input": {
+      "fields": [
+        {
+          "id": "name",
+          "selector": "#name"
+        }
+      ]
+    },
+    "expected": true
+  },
+  {
+    "group": "targetConsistency",
+    "input": {
+      "fields": [
+        {
+          "id": "name",
+          "selector": "#name"
+        },
+        {
+          "id": "other",
+          "selector": "#name"
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "group": "targetConsistency",
+    "input": {
+      "fields": [
+        {
+          "id": "name",
+          "selector": "#name"
+        },
+        {
+          "id": "name",
+          "selector": "#other"
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "group": "targetConsistency",
+    "input": {
+      "fields": [
+        {
+          "id": "name",
+          "selector": "#name"
+        }
+      ],
+      "submit": {
+        "action": "click",
+        "selector": "#name"
+      }
+    },
+    "expected": false
+  },
+  {
+    "group": "targetConsistency",
+    "input": {
+      "fields": [
+        {
+          "id": "name",
+          "selector": "#name"
+        }
+      ],
+      "submit": {
+        "action": "press_enter",
+        "selector": "#name"
+      }
+    },
+    "expected": true
+  },
+  {
+    "group": "targetConsistency",
+    "input": {
+      "fields": [
+        {
+          "id": "name",
+          "selector": "#name"
+        }
+      ],
+      "options": [
+        {
+          "id": "a",
+          "field_ids": [
+            "missing"
+          ]
+        },
+        {
+          "id": "b",
+          "selector": "#b"
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "origin",
+        "origin": "https://school.example"
+      }
+    },
+    "expected": null
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "origin",
+        "origin": "https://school.example"
+      },
+      "global": {
+        "origins": {
+          "denied": [
+            "https://school.example"
+          ]
+        }
+      },
+      "chat": {
+        "origins": {
+          "allowed": [
+            "https://school.example"
+          ]
+        }
+      }
+    },
+    "expected": [
+      "deny",
+      "global"
+    ]
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "origin",
+        "origin": "https://school.example"
+      },
+      "chat": {
+        "origins": {
+          "denied": [
+            "https://school.example"
+          ]
+        }
+      },
+      "global": {
+        "approval_mode": "never_ask"
+      }
+    },
+    "expected": [
+      "deny",
+      "conversation"
+    ]
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "origin",
+        "origin": "https://school.example"
+      },
+      "chat": {
+        "origins": {
+          "denied": [
+            "https://school.example"
+          ]
+        }
+      },
+      "global": {
+        "origins": {
+          "allowed": [
+            "https://school.example"
+          ]
+        }
+      }
+    },
+    "expected": [
+      "approve",
+      "global"
+    ]
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "origin",
+        "origin": "https://school.example"
+      },
+      "chat": {
+        "origins": {
+          "denied": [
+            "https://school.example"
+          ]
+        }
+      },
+      "global": {
+        "origins": {
+          "allowed": [
+            "https://*.example"
+          ]
+        }
+      }
+    },
+    "expected": [
+      "deny",
+      "conversation"
+    ]
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "origin",
+        "origin": "https://school.example"
+      },
+      "global": {
+        "approval_mode": "never_ask"
+      },
+      "requirements": {
+        "allowGlobalPersistentApproval": false
+      }
+    },
+    "expected": null
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "origin",
+        "origin": "https://school.example"
+      },
+      "global": {
+        "origins": {
+          "allowed": [
+            "https://school.example"
+          ]
+        }
+      },
+      "requirements": {
+        "defaultOriginPolicy": {
+          "persistentApproval": false
+        }
+      }
+    },
+    "expected": null
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "fileTransfer",
+        "transferKind": "upload",
+        "origin": "https://school.example"
+      },
+      "global": {
+        "origins": {
+          "allowed": [
+            "https://school.example"
+          ]
+        }
+      }
+    },
+    "expected": null
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "fullCdp",
+        "origin": "https://school.example"
+      },
+      "global": {
+        "origins": {
+          "allowed": [
+            "https://school.example"
+          ]
+        }
+      }
+    },
+    "expected": null
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "origin",
+        "origin": "https://school.example"
+      },
+      "answer": {
+        "action": "accept"
+      }
+    },
+    "expected": [
+      "approve",
+      "conversation"
+    ]
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "origin",
+        "origin": "https://school.example"
+      },
+      "answer": {
+        "action": "accept",
+        "_meta": {
+          "persist": "always"
+        }
+      }
+    },
+    "expected": [
+      "approve",
+      "global"
+    ]
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "origin",
+        "origin": "https://school.example"
+      },
+      "answer": {
+        "action": "accept",
+        "_meta": {
+          "persist": "always"
+        }
+      },
+      "requirements": {
+        "defaultOriginPolicy": {
+          "persistentApproval": false
+        }
+      }
+    },
+    "expected": [
+      "approve",
+      "conversation"
+    ]
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "origin",
+        "origin": "https://school.example"
+      },
+      "answer": {
+        "action": "decline"
+      }
+    },
+    "expected": [
+      "deny",
+      "conversation"
+    ]
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "origin",
+        "origin": "https://school.example"
+      },
+      "answer": {
+        "action": "cancel"
+      }
+    },
+    "expected": null
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "origin",
+        "origin": "https://school.example"
+      },
+      "answer": {
+        "action": "accept"
+      },
+      "requirements": {
+        "defaultOriginPolicy": {
+          "accessApprovalLifetime": "turn"
+        }
+      }
+    },
+    "expected": [
+      "approve",
+      "turn"
+    ]
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "origin",
+        "origin": "https://school.example"
+      },
+      "answer": {
+        "action": "accept"
+      },
+      "requirements": {
+        "defaultOriginPolicy": {
+          "accessApprovalLifetime": "turn"
+        }
+      },
+      "advance": true
+    },
+    "expected": null
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "fileTransfer",
+        "transferKind": "upload",
+        "origin": "https://school.example"
+      },
+      "answer": {
+        "action": "accept"
+      }
+    },
+    "expected": null
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "fileTransfer",
+        "transferKind": "upload",
+        "origin": "https://school.example"
+      },
+      "answer": {
+        "action": "accept",
+        "_meta": {
+          "persist": "session"
+        }
+      }
+    },
+    "expected": [
+      "approve",
+      "conversation"
+    ]
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "fullCdp",
+        "origin": "https://school.example"
+      },
+      "answer": {
+        "action": "accept"
+      }
+    },
+    "expected": [
+      "approve",
+      "conversation"
+    ]
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "siwc",
+        "accountKey": "example",
+        "origin": "https://school.example"
+      },
+      "answer": {
+        "action": "accept",
+        "_meta": {
+          "persist": "always"
+        }
+      }
+    },
+    "expected": [
+      "approve",
+      "global"
+    ]
+  },
+  {
+    "group": "savedDecision",
+    "input": {
+      "resource": {
+        "kind": "siwc",
+        "accountKey": "other",
+        "origin": "https://school.example"
+      },
+      "global": {
+        "siwc": {
+          "allowed": [
+            "[\"example\",\"https://school.example\"]"
+          ]
+        }
+      }
+    },
+    "expected": null
+  }
+]
