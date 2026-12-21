@@ -6,6 +6,7 @@ import { approvalGroups } from "@chitti/core/approvalGroup.logic";
 import type { Command } from "@chitti/core/protocol";
 import { chromium } from "playwright-core";
 import { createChitti } from "../app.ts";
+import { APPROVAL_ASKED } from "../cards/cards.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 
 const home = await mkdtemp(join(tmpdir(), "chitti-files-"));
@@ -631,6 +632,146 @@ try {
   assert.equal(media.length, sent + 1);
   console.log(
     "ok: jobs prepared eight workspace images and uploaded the approved banner once without a chat attachment",
+  );
+  const beforeMenu: number = media.length;
+  const projectFields = Array.from({ length: 22 }, (_, i) => [`Field ${i + 1}`, `Jaal value ${i + 1}`] as const);
+  const project = (portal = false) => `<div role="dialog" aria-modal="true" aria-labelledby="title">
+    <h2 id="title">Edit project</h2><form>
+    ${projectFields.map(([label, value], i) => `<label>${label}<input name="f${i}" value="${value}"></label>`).join("")}
+    <div><button type=button id=trigger aria-haspopup="true" aria-expanded="false"${portal ? ' aria-controls="media-menu"' : ""}>Add media</button>
+    <input hidden type=file id=media accept="image/*"></div>
+    <output role=status></output>
+    <button type=button onclick="document.querySelector('output').textContent='Saved'">Save</button></form></div>
+    <script>
+      const trigger = () => document.getElementById("trigger");
+      let menu = null;
+      let timer;
+      const close = () => { menu?.remove(); menu = null; trigger().setAttribute("aria-expanded", "false"); clearTimeout(timer); };
+      trigger().onclick = () => {
+        if (menu) return close();
+        menu = document.createElement("div");
+        ${portal ? 'menu.id = "media-menu"; document.body.append(menu);' : 'menu.setAttribute("role", "menu"); trigger().after(menu);'}
+        menu.innerHTML = '<div role=menuitem tabindex=-1>Add a link</div><div role=menuitem tabindex=-1>Add an image</div>';
+        trigger().setAttribute("aria-expanded", "true");
+        menu.lastChild.onclick = () => { document.getElementById("media").click(); close(); };
+        menu.addEventListener("focusout", (e) => { if (!menu?.contains(e.relatedTarget)) close(); });
+        menu.firstChild.focus();
+        timer = setTimeout(close, 1500);
+      };
+      document.getElementById("media").onchange = async (e) => {
+        const out = document.querySelector("output");
+        out.textContent = "Uploading";
+        const r = await fetch("/media", { method: "POST", body: e.target.files[0] });
+        out.textContent = r.ok ? "Upload complete" : "Upload failed";
+      };
+      document.querySelector("input").focus();
+    </script>`;
+  const menuClosed = () =>
+    page.waitForFunction(() => !document.querySelector("[role=menuitem]"), null, { timeout: 3000 });
+  const askMenu = (control = "Add an image", menu = "Add media") =>
+    tool("request_approval", {
+      action: "submit",
+      title: "Add the Jaal cover?",
+      confirm: "Share",
+      details: [],
+      screen_action: {
+        kind: "tab",
+        origin,
+        control,
+        menu,
+        file: { id: banner, step: "select", transfer: "immediate" },
+      },
+    });
+  const lastCard = () => Object.values(app.log.state().cards).at(-1)!;
+  await open(project());
+  await page.click("#trigger");
+  await menuClosed();
+  await assert.rejects(ask("Add an image", banner), /labeled exactly "Add an image".*screen_action\.menu/);
+  await askMenu();
+  const cover = lastCard();
+  assert.equal(cover.card.type, "approval");
+  assert.ok(cover.card.rows.some(([label, value]) => label === "Menu" && value === "Add media"));
+  assert.equal(media.length, beforeMenu);
+  await menuClosed();
+  assert.equal(await askMenu(), APPROVAL_ASKED);
+  assert.equal(lastCard().id, cover.id);
+  answer(cover.id);
+  await waitForManager();
+  await menuClosed();
+  assert.match(await askMenu(), new RegExp(`approval_id ${cover.id} once`));
+  assert.equal(lastCard().id, cover.id);
+  await menuClosed();
+  assert.match(await act(cover.id), /in progress/);
+  await page.getByText("Uploading").waitFor({ timeout: 3000 });
+  assert.equal(media.length, beforeMenu + 1);
+  assert.deepEqual(media.at(-1), png);
+  assert.ok((await page.locator("#media").inputValue()).endsWith("banner.png"));
+  release(true);
+  await page.getByText("Upload complete").waitFor({ timeout: 3000 });
+  await assert.rejects(act(cover.id), /already used/);
+  assert.equal(media.length, beforeMenu + 1);
+  await open(project(true));
+  await askMenu();
+  const portaled = lastCard().id;
+  answer(portaled);
+  await waitForManager();
+  await menuClosed();
+  assert.match(await act(portaled), /in progress/);
+  await page.getByText("Uploading").waitFor({ timeout: 3000 });
+  assert.equal(media.length, beforeMenu + 2);
+  release(true);
+  await page.getByText("Upload complete").waitFor({ timeout: 3000 });
+  await open(project());
+  await askMenu();
+  const swappedMenu = lastCard().id;
+  answer(swappedMenu);
+  await waitForManager();
+  await menuClosed();
+  await page.locator("#trigger").evaluate((el) => {
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.onclick = (el as HTMLElement).onclick;
+    el.replaceWith(copy);
+  });
+  await assert.rejects(act(swappedMenu), /changed/);
+  await assert.rejects(act(swappedMenu), /changed|already used/);
+  assert.equal(await page.locator("#media").inputValue(), "");
+  await open(project());
+  await assert.rejects(askMenu("Add an image", "Add photos"), /No single visible, enabled menu button/);
+  await assert.rejects(askMenu("Add a photo"), /opened "Add media".*no item labeled exactly "Add a photo"/);
+  await assert.rejects(
+    tool("request_approval", {
+      action: "submit",
+      title: "Save?",
+      confirm: "Save",
+      details: [],
+      screen_action: { kind: "tab", origin, control: "Save", menu: "Add media" },
+    }),
+    /menu only to select a file/,
+  );
+  await open(project().replace('aria-haspopup="true" aria-expanded="false"', ""));
+  await assert.rejects(askMenu(), /No single visible, enabled menu button/);
+  await open(project().replace('menu.setAttribute("role", "menu");', ""));
+  await assert.rejects(askMenu(), /no item labeled exactly "Add an image"/);
+  await open(project().replace("<output", '<button type=button aria-haspopup="true">Add media</button><output'));
+  await assert.rejects(askMenu(), /more than one visible menu button/);
+  await open(project().replace("<button type=button id=trigger", "<button id=trigger"));
+  await assert.rejects(askMenu(), /No single visible, enabled menu button/);
+  assert.equal(media.length, beforeMenu + 2);
+  await open(project());
+  await tool("request_approval", {
+    action: "submit",
+    title: "Save the Jaal project?",
+    confirm: "Save",
+    details: projectFields.map(([label, value]) => ({ label, value })),
+    screen_action: { kind: "tab", origin, control: "Save" },
+  });
+  const saveProject = lastCard().id;
+  answer(saveProject);
+  await waitForManager();
+  assert.match(await act(saveProject), /Clicked "Save"/);
+  assert.equal(await page.locator("output").textContent(), "Saved");
+  console.log(
+    "ok: Chitti opened a self-closing LinkedIn-style menu for the approved cover once, reused the unused approval and saved a 22-field project",
   );
   const picker = (label: string) => `<dialog><form>
     <button type=button onclick="document.querySelector('input').click()"><span>${label}</span></button>

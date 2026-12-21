@@ -307,7 +307,7 @@ export function createCards(
       title: z.string().describe("The question on the card, e.g. 'Pay $12.20 to Cloudflare?'"),
       details: z
         .array(z.object({ label: z.string(), value: z.string() }))
-        .max(20)
+        .max(40)
         .describe(
           "Use one row per public value, including selected option text. Chitti puts supported contact emails on Save cards privately. Label and value rows, e.g. [{label:'Card', value:'Visa ending 4242'}]",
         ),
@@ -334,7 +334,7 @@ export function createCards(
         "One review for 2 to 6 distinct profile skills. First stage each Add skill dialog in a separate tab on the same HTTPS profile. Give the profile URL and exact skills. Use submit, Save and empty details. Leave optional boxes off.",
       ),
       screen_action: ScreenApproval.optional().describe(
-        "Required for browser and native desktop actions. Use the visible button, link or menu item name. Use the browser tab origin for websites. To share a file, use file.id from browser_attachments. For select, copy tabId and the intended uploads entry’s control and transfer from browser_computer look. Use visible button text if there is no listed field. Keep file.id and transfer for confirm and submit.",
+        "Required for browser and native desktop actions. Use the visible button, link or menu item name. Use the browser tab origin for websites. To share a file, use file.id from browser_attachments. For select, copy tabId and the intended uploads entry’s control and transfer from browser_computer look. Use visible button text if there is no listed field. If that button is an item in a popup menu that closes by itself, also give menu: the exact label of the button that opens the menu. Keep file.id and transfer for confirm and submit.",
       ),
       confirm: z.string().describe("Button text to approve, e.g. 'Pay $12.20' or 'Submit'."),
       decline: z.string().default("Not now"),
@@ -351,6 +351,8 @@ export function createCards(
         (screen_action.origin !== approvalOrigin(screen_action.origin) || !screen_action.origin.startsWith("https://"))
       )
         throw new Error("Give only the exact HTTPS origin for the attachment.");
+      if (screen_action?.kind === "tab" && screen_action.menu && screen_action.file?.step !== "select")
+        throw new Error("Use screen_action.menu only to select a file through a popup menu item.");
       if (
         profile_skills &&
         (action !== "submit" ||
@@ -409,10 +411,13 @@ export function createCards(
       const rows = details.map((d): [string, string] => [d.label, d.value]);
       rows.unshift(...reviewRows);
       if (screenAction)
-        rows.push(screenAction.kind === "tab" ? ["Origin", screenAction.origin] : ["App", screenAction.bundleId], [
-          file?.step === "select" ? "File field" : "Control",
-          screenAction.control,
-        ]);
+        rows.push(
+          screenAction.kind === "tab" ? ["Origin", screenAction.origin] : ["App", screenAction.bundleId],
+          ...(screenAction.kind === "tab" && screenAction.menu
+            ? [["Menu", screenAction.menu] as [string, string]]
+            : []),
+          [file?.step === "select" ? "File field" : "Control", screenAction.control],
+        );
       const card: ApprovalCard = {
         type: "approval",
         ...(ctx.origin ? { origin: ctx.origin } : {}),

@@ -26,6 +26,7 @@ async function inspectControl(
   shown: string[],
   file: FileAction | null,
   plan: ProfileSkills | null,
+  menu: string | null,
   verifyFile: typeof checkFile,
   discover: typeof uploadFields,
 ) {
@@ -48,6 +49,37 @@ async function inspectControl(
   const controlLabel = (el: HTMLElement) =>
     accessibleLabel(el) || normalize(el instanceof HTMLInputElement ? el.value : renderedText(el));
   const fileFields = () => [...document.querySelectorAll<HTMLInputElement>("input[type=file]")];
+  const usable = (node: HTMLElement) =>
+    (!modal || node.closest("dialog:modal") === modal) &&
+    !node.closest("a[href], [inert], [aria-hidden=true], [hidden]") &&
+    !node.matches(":disabled, [aria-disabled=true]") &&
+    node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+    getComputedStyle(node).pointerEvents !== "none";
+  let opener: HTMLElement | undefined;
+  if (menu) {
+    if (!choosing) return "menu";
+    const openers = [...document.querySelectorAll<HTMLElement>('button,[role="button"]')].filter(
+      (node) =>
+        usable(node) &&
+        !node.parentElement?.closest("button") &&
+        !node.hasAttribute("formaction") &&
+        !node.hasAttribute("formtarget") &&
+        !(node instanceof HTMLButtonElement && node.type !== "button" && (node.form || node.type === "reset")) &&
+        ((node.getAttribute("aria-haspopup") ?? "false") !== "false" || node.hasAttribute("aria-expanded")) &&
+        controlLabel(node) === menu,
+    );
+    if (openers.length > 1) return "menu-ambiguous";
+    opener = openers[0];
+    if (!opener) return "menu";
+    const itemShowing = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>('button,[role="button"],[role^="menuitem"],label,input[type=file]'),
+      ].some((node) => usable(node) && controlLabel(node) === control);
+    if (!itemShowing()) {
+      opener.click();
+      for (let wait = 0; wait < 20 && !itemShowing(); wait++) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
   const uploads = choosing ? discover() : null;
   const candidates = uploads?.matching(control) ?? [];
   const target = candidates[0];
@@ -106,16 +138,35 @@ async function inspectControl(
     )
   )
     return "disabled";
-  if (!el || el.closest("[aria-hidden=true]")) return refusal("control");
+  if (!el || el.closest("[aria-hidden=true]")) return opener ? "menu-item" : refusal("control");
   if (el.closest("[aria-disabled=true]")) return "disabled";
-  const form =
-    el instanceof HTMLButtonElement || el instanceof HTMLInputElement ? el.form : picker ? el.closest("form") : null;
+  const controlled = opener && document.getElementById(opener.getAttribute("aria-controls") ?? "");
+  const menuRoot = opener
+    ? (el.closest('[role="menu"],[role="listbox"]') ?? (controlled?.contains(el) ? controlled : null))
+    : null;
+  if (
+    opener &&
+    (!menuRoot ||
+      menuRoot.contains(opener) ||
+      menuRoot.querySelector("input:not([type=file]),textarea,select,[contenteditable]"))
+  )
+    return "menu-item";
+  const anchor = opener ?? el;
+  const ownForm = el instanceof HTMLButtonElement || el instanceof HTMLInputElement ? el.form : null;
+  if (opener && ownForm && ownForm !== opener.closest("form")) return "destination";
+  const form = opener
+    ? opener.closest("form")
+    : el instanceof HTMLButtonElement || el instanceof HTMLInputElement
+      ? el.form
+      : picker
+        ? el.closest("form")
+        : null;
   const destination =
     el.getAttribute("formaction") ?? form?.getAttribute("action") ?? (el instanceof HTMLAnchorElement ? el.href : null);
   if (destination && URL.parse(destination, document.baseURI)?.origin !== origin) return "destination";
 
   const customModal = '[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"]';
-  const dialog = modal ?? el.closest(customModal);
+  const dialog = modal ?? anchor.closest(customModal);
   const pickerScope = dialog ?? form ?? document.body;
   const pickerInputs = () => fileFields().filter((input) => input.form === form && pickerScope.contains(input));
   if (picker && el.closest("form") && form !== el.closest("form")) return "destination";
@@ -135,7 +186,8 @@ async function inspectControl(
     return rect.width > 0 && rect.height > 0 && el.contains(document.elementFromPoint(x, y));
   };
   const activeDialog = () =>
-    dialog?.contains(document.activeElement) && el.closest(modal ? "dialog:modal" : customModal) === dialog;
+    (dialog?.contains(document.activeElement) || menuRoot?.contains(document.activeElement)) &&
+    anchor.closest(modal ? "dialog:modal" : customModal) === dialog;
   if (dialog && !activeDialog()) return "unfocused";
   if (dialog && !reachable()) return modal ? "control" : "dialog-covered";
   if (!modal && [...document.querySelectorAll(customModal)].some((node) => node !== dialog && node.checkVisibility()))
@@ -216,7 +268,7 @@ async function inspectControl(
     if (!skill) return "skill-options";
   }
   const contactEmails: string[] = [];
-  if (!approval) {
+  if (!approval && !choosing) {
     const values = shown.map(normalize);
     const covered = (value: string) =>
       !normalize(value) || values.some((line) => line === normalize(value) || line.endsWith(`: ${normalize(value)}`));
@@ -322,23 +374,26 @@ async function inspectControl(
     return world.identities.get(node);
   };
   const controlMarkup = () => {
+    if (opener) return JSON.stringify([el.tagName, el.getAttribute("role"), controlLabel(el)]);
     if (!picker) return el.outerHTML;
     const copy = el.cloneNode(true) as HTMLElement;
     copy.removeAttribute("class");
     return copy.outerHTML;
   };
-  const snapshot = () =>
+  const outsideMenu = (node: Element) => !menuRoot?.contains(node);
+  const snapshot = (settled = false) =>
     JSON.stringify([
       documentId,
-      ...(picker ? [[identity(el), identity(pickerScope), form && identity(form)]] : []),
+      ...(picker ? [[identity(opener ?? el), identity(pickerScope), form && identity(form)]] : []),
       attachment?.snapshot(),
-      target &&
+      !settled &&
+        target &&
         discover()
           .matching(control)
           .map((f) => [identity(f.input), f.section && identity(f.section), f.control]),
-      file && matchingControls().length,
+      !settled && file && matchingControls().length,
       location.href,
-      pageText(),
+      !settled && pageText(),
       document.baseURI,
       dialog?.getAttribute("id"),
       dialog?.getAttribute("aria-label"),
@@ -347,25 +402,28 @@ async function inspectControl(
       form?.enctype,
       picking(),
       invalid(),
-      controlMarkup(),
-      controls().indexOf(el),
-      controlLabel(el),
+      !settled && controlMarkup(),
+      !settled && controls().indexOf(el),
+      !settled && controlLabel(el),
       modal ? "native" : dialog ? "custom" : null,
-      dialog && activeDialog(),
-      reachable(),
-      editors().map((editor) => [
-        dialog?.contains(editor),
-        form?.contains(editor),
-        !!editor.getClientRects().length,
-        editor.outerHTML,
-        renderedText(editor),
-        [...editor.querySelectorAll<HTMLAnchorElement>("a[href]")].map((link) => link.href),
-      ]),
+      !settled && dialog && activeDialog(),
+      !settled && reachable(),
+      editors()
+        .filter(outsideMenu)
+        .map((editor) => [
+          dialog?.contains(editor),
+          form?.contains(editor),
+          !!editor.getClientRects().length,
+          editor.outerHTML,
+          renderedText(editor),
+          [...editor.querySelectorAll<HTMLAnchorElement>("a[href]")].map((link) => link.href),
+        ]),
       form?.action,
       form?.method,
       fields()
         .filter(
           (field) =>
+            outsideMenu(field) &&
             !(dynamic && field instanceof HTMLInputElement && field.type === "file" && pickerInputs().includes(field)),
         )
         .map((field) => {
@@ -381,11 +439,13 @@ async function inspectControl(
             return [scope, field.name, field.type, field.value, field.checked, field.checked && choiceLabel(field)];
           return [scope, field.name, field.value];
         }),
-      [...document.querySelectorAll("[aria-checked],[aria-selected],[aria-pressed]")].map((node) => [
-        node.getAttribute("aria-checked"),
-        node.getAttribute("aria-selected"),
-        node.getAttribute("aria-pressed"),
-      ]),
+      [...document.querySelectorAll("[aria-checked],[aria-selected],[aria-pressed]")]
+        .filter(outsideMenu)
+        .map((node) => [
+          node.getAttribute("aria-checked"),
+          node.getAttribute("aria-selected"),
+          node.getAttribute("aria-pressed"),
+        ]),
     ]);
   if (!crypto.subtle) return "insecure";
   const before = snapshot();
@@ -400,6 +460,7 @@ async function inspectControl(
     return "changed";
   if (Date.now() >= expiresAt) return "expired";
   if (picker) {
+    const settledBefore = snapshot(true);
     const accept = async (input: HTMLInputElement) => {
       const current = () =>
         input instanceof HTMLInputElement &&
@@ -410,11 +471,10 @@ async function inspectControl(
         pickerInputs().length === 1 &&
         pickerInputs()[0] === input &&
         (dynamic || input === linked) &&
-        el.isConnected &&
+        (opener ? opener.isConnected && snapshot(true) === settledBefore : el.isConnected && snapshot() === before) &&
         document.visibilityState === "visible" &&
         location.origin === origin &&
-        Date.now() < expiresAt &&
-        snapshot() === before;
+        Date.now() < expiresAt;
       if (!current()) return "changed";
       const verified = attachment ?? verifyFile(file, input, form, dialog, origin, renderedText, control, true);
       if (!verified || typeof verified === "string") return "changed";
@@ -485,7 +545,8 @@ const REFUSED_AFTER_REVIEW = new Set([
   "covered",
 ]);
 
-function reviewRefusal(value: string | undefined, control: string) {
+function reviewRefusal(value: string | undefined, action: TabAction) {
+  const { control, menu } = action;
   const handOver = (why: string) =>
     `Chitti cannot verify this page: ${why}. Use need_you to hand over the final action.`;
   const missing = value?.match(/^unshown-(select|choice|url)-(\d+)$/);
@@ -522,7 +583,13 @@ function reviewRefusal(value: string | undefined, control: string) {
     case "unshown":
       return "A visible field differs from the card. Review the page and put each exact value in its own detail. Use need_you if the values are sensitive.";
     case "control":
-      return `No visible, enabled control is labeled exactly "${control}". Read the control's label on the screen and ask again with that exact text.`;
+      return `No visible, enabled control is labeled exactly "${control}". Read the control's label on the screen and ask again with that exact text.${action.file?.step === "select" && !menu ? " If it sits in a popup menu that closes by itself, pass screen_action.menu with the exact label of the button that opens that menu." : ""}`;
+    case "menu":
+      return `No single visible, enabled menu button is labeled exactly "${menu}". Use menu only to choose a file through a popup menu, and copy the label of the button that opens it.`;
+    case "menu-ambiguous":
+      return handOver(`more than one visible menu button is labeled exactly "${menu}"`);
+    case "menu-item":
+      return `Chitti opened "${menu}", but its menu shows no item labeled exactly "${control}". Look at the open menu and copy the item's exact label.`;
     case "ambiguous":
       return handOver(`more than one visible control is labeled exactly "${control}"`);
     case "changed":
@@ -633,6 +700,7 @@ async function tabControl(
       shown,
       source ? { ...source.info, ...action.file } : null,
       skillTab ? { skills: skillTab.skills, profile: skillTab.profile } : null,
+      action.menu ?? null,
     ];
     if (approval && source && action.file?.step === "select") {
       stagingContext = executionContextId;
@@ -701,7 +769,18 @@ async function tabControl(
       value &&
       (REFUSED_AFTER_REVIEW.has(value) ||
         /^unshown-(select|choice|url)-\d+$/.test(value) ||
-        ["control", "ambiguous", "expired", "unshown", "unshown-rich", "unshown-textarea", "embed"].includes(value))
+        [
+          "control",
+          "ambiguous",
+          "menu",
+          "menu-ambiguous",
+          "menu-item",
+          "expired",
+          "unshown",
+          "unshown-rich",
+          "unshown-textarea",
+          "embed",
+        ].includes(value))
     )
       diagnose(value);
     if (approval && value === "picker" && stagingContext !== undefined) {
@@ -868,7 +947,7 @@ export async function reviewTab(
       report,
     );
     permit.check();
-    if (!value || !/^[0-9a-f]{64}$/.test(value)) throw new Error(reviewRefusal(value, action.control));
+    if (!value || !/^[0-9a-f]{64}$/.test(value)) throw new Error(reviewRefusal(value, action));
     const reviewRows: [string, string][] = info
       ? [
           ["Attachment", info.name],
@@ -1124,7 +1203,7 @@ export function screenApprovalTool(
               ? CHANGED
               : result === "expired"
                 ? EXPIRED
-                : result === "control" || result === "ambiguous"
+                : result && ["control", "ambiguous", "menu", "menu-ambiguous", "menu-item"].includes(result)
                   ? CONTROL
                   : UNKNOWN,
           );
