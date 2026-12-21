@@ -44,6 +44,12 @@ export const ScreenAccess = z.strictObject({
   mac: z.boolean(),
   downloads: z.enum(["allow", "ask", "deny"]),
   forms: z.enum(["ask", "allow"]).optional(),
+  scripts: z
+    .strictObject({
+      internet: z.literal(true).optional(),
+      folders: z.array(z.string().min(1).max(1024)).max(4).optional(),
+    })
+    .optional(),
 });
 export type ScreenAccess = z.infer<typeof ScreenAccess>;
 export const DEFAULT_SCREEN_ACCESS: ScreenAccess = { browser: true, mac: true, downloads: "allow" };
@@ -294,6 +300,9 @@ export const ApprovalCard = z.object({
   screenAction: ScreenApproval.optional(),
   linkedinProfile: z.string().optional(),
   reviewInChat: z.literal(true).optional(),
+  scriptAccess: z
+    .strictObject({ internet: z.literal(true).optional(), folder: z.string().min(1).max(1024).optional() })
+    .optional(),
   confirm: z.string(),
   decline: z.string(),
 });

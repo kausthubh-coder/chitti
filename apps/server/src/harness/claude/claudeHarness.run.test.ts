@@ -192,7 +192,13 @@ function profileRunner(manager: "astra" | "opus" = "opus") {
     for (let i = 0; i < 100 && runner.isRunning("infra"); i++) await Bun.sleep(5);
     expect(runner.isRunning("infra")).toBe(false);
   };
-  return { dirs, options, responses, requests, runner, claude, codex, send, bot: () => log.state().bots.infra! };
+  const grant = (scripts: { internet?: true; folders?: string[] }) =>
+    log.append({
+      type: "bot.updated",
+      botId: "infra",
+      patch: { screenAccess: { browser: true, mac: true, downloads: "allow", scripts } },
+    });
+  return { dirs, options, responses, requests, runner, claude, codex, send, grant, bot: () => log.state().bots.infra! };
 }
 
 const quota = (resetsAt: number) => [
@@ -674,3 +680,86 @@ test.serial("a dropped SDK stream mentioning a service error cannot replay the r
   expect(app.requests).toHaveLength(0);
   expect(app.bot().items.at(-1)?.kind).toBe("error");
 });
+
+test("Claude scripts get his grant: the internet through the sandbox proxy and writes in the allowed folders only", async () => {
+  const jobs: Options[] = [];
+  const denyRead = ["/Users/k/.chitti/secrets", "/Users/k/.ssh"];
+  const harness = new ClaudeHarness(undefined, null, [], denyRead);
+  profileScript = (options) => {
+    jobs.push(options);
+    return [{ type: "result", subtype: "success", session_id: "session" }];
+  };
+  try {
+    const job = request(null, new AbortController().signal);
+    onTestFinished(() => rmSync(job.cwd, { recursive: true, force: true }));
+    await harness.run(job, () => {});
+    await harness.run({ ...job, scripts: { internet: true, folders: ["/Users/k/dev/career-ops"] } }, () => {});
+    await harness.run({ ...job, scripts: { internet: false, folders: ["/Users/k/dev/career-ops"] } }, () => {});
+    const [closed, open, folderOnly] = jobs;
+    expect(closed?.sandbox).toEqual({
+      enabled: true,
+      failIfUnavailable: true,
+      autoAllowBashIfSandboxed: true,
+      allowUnsandboxedCommands: false,
+      network: { allowedDomains: [], strictAllowlist: true, allowLocalBinding: false },
+      filesystem: { denyRead },
+    });
+    expect(closed?.additionalDirectories).toBeUndefined();
+    expect(closed?.env?.NODE_USE_ENV_PROXY).toBeUndefined();
+    expect(open?.sandbox).toEqual({
+      enabled: true,
+      failIfUnavailable: true,
+      autoAllowBashIfSandboxed: true,
+      allowUnsandboxedCommands: false,
+      network: { allowedDomains: ["*"], allowLocalBinding: false },
+      filesystem: { denyRead, allowWrite: ["/Users/k/dev/career-ops"] },
+    });
+    expect(open?.additionalDirectories).toEqual(["/Users/k/dev/career-ops"]);
+    expect(open?.env?.NODE_USE_ENV_PROXY).toBe("1");
+    expect(folderOnly?.sandbox?.network).toEqual({
+      allowedDomains: [],
+      strictAllowlist: true,
+      allowLocalBinding: false,
+    });
+    expect(folderOnly?.env?.NODE_USE_ENV_PROXY).toBeUndefined();
+
+    const context = { signal: job.signal, toolUseID: "job", requestId: "request" };
+    const curl = { command: "curl -s https://example.com" };
+    expect(await closed!.canUseTool!("Bash", curl, context)).toMatchObject({ behavior: "deny" });
+    for (const granted of [open!, folderOnly!]) {
+      expect(await granted.canUseTool!("Bash", curl, context)).toEqual({ behavior: "allow", updatedInput: curl });
+      expect(await granted.canUseTool!("Bash", { ...curl, dangerouslyDisableSandbox: true }, context)).toMatchObject({
+        behavior: "deny",
+      });
+      expect(
+        await granted.canUseTool!(
+          "Bash",
+          { command: "cat ~/.ssh/id_ed25519" },
+          { ...context, blockedPath: "/Users/k/.ssh" },
+        ),
+      ).toMatchObject({ behavior: "deny" });
+      expect(await granted.canUseTool!("Write", { file_path: "/etc/hosts" }, context)).toMatchObject({
+        behavior: "deny",
+      });
+    }
+  } finally {
+    profileScript = undefined;
+    await harness.close();
+  }
+});
+
+test.serial(
+  "the runner hands each manager turn the bot's script grant and drops a folder that no longer passes",
+  async () => {
+    for (const manager of ["opus", "astra"] as const) {
+      const app = profileRunner(manager);
+      app.grant({ internet: true, folders: ["/Users/nobody-here/dev/career-ops"] });
+      await app.send("Scan the job boards");
+      if (manager === "opus") {
+        expect(app.options[0]?.sandbox?.network).toEqual({ allowedDomains: ["*"], allowLocalBinding: false });
+        expect(app.options[0]?.sandbox?.filesystem?.allowWrite).toBeUndefined();
+        expect(app.options[0]?.env?.NODE_USE_ENV_PROXY).toBe("1");
+      } else expect(app.requests[0]?.scripts).toEqual({ internet: true, folders: [] });
+    }
+  },
+);

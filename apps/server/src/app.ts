@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { needsHim } from "@chitti/core/chat.logic";
 import { ctoAvailability } from "@chitti/core/plugins.logic";
@@ -29,6 +30,7 @@ import {
   reviewSharedSkill,
 } from "./bots/folders.ts";
 import { createRunner, originKey } from "./bots/runner.ts";
+import { newScriptFolderProblem, scriptAccessTool } from "./bots/scriptAccess.ts";
 import { scrubSpeech, withoutScreen } from "./calls/calls.logic.ts";
 import { createCalls } from "./calls/calls.ts";
 import { callTools } from "./calls/callTools.ts";
@@ -488,6 +490,7 @@ export function createChitti(options: AppOptions) {
         newId,
       }),
       ...cards.tools,
+      scriptAccessTool({ log, home: homedir(), managerHarness: runner.managerHarness, show: cards.show }),
       attachments.list,
       screenTools.computer,
       screenApprovalTool(log, leases, browsers.peek, undefined, attachments, options.report),
@@ -708,6 +711,8 @@ export function createChitti(options: AppOptions) {
           throw new Rejected("The skill files changed. Review the current list and try again.");
       }
       const events = decide(state, command, now, newId, commandId);
+      const folderProblem = newScriptFolderProblem(state, events, homedir());
+      if (folderProblem) throw new Rejected(folderProblem);
       if (command.type === "bot.create")
         return [...events, { type: "memory.noted", botId: command.id, through: now - 1 }];
       if (

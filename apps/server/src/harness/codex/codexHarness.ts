@@ -211,6 +211,7 @@ export class CodexHarness implements Harness {
       pinned ? request.browser!.socket : null,
       request.tools.url,
       Bun.hash(request.tools.token).toString(),
+      request.projectOnly ? [] : (request.scripts?.folders ?? []),
     ]);
     const refreshing = threadId && this.loaded.has(threadId) && this.loaded.get(threadId) !== binding;
     if (threadId && refreshing) {
@@ -308,7 +309,7 @@ export class CodexHarness implements Harness {
           ? { type: "readOnly", networkAccess: false }
           : {
               type: "workspaceWrite",
-              writableRoots: [request.cwd],
+              writableRoots: [request.cwd, ...(request.scripts?.folders ?? [])],
               networkAccess: false,
               excludeSlashTmp: true,
               excludeTmpdirEnvVar: true,

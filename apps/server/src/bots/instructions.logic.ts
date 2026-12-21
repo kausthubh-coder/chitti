@@ -2,6 +2,7 @@ import { stripSecrets } from "@chitti/core/assist.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { cardAsked, cardOutcome } from "@chitti/core/chat.logic";
 import type { AppState, Bot, ChatItem } from "@chitti/core/protocol";
+import { screenAccessOf, scriptGrantOf, scriptsCan } from "@chitti/core/screenAccess.logic";
 import { callNote, relayOnly } from "../calls/calls.logic.ts";
 import { attachedPaths } from "../chat/chat.logic.ts";
 import { MAIN_WORKER, workerLabel } from "./workers.logic.ts";
@@ -47,6 +48,8 @@ const BROWSE =
   'Use browser_computer with screenshot:false and action {type:"look"}. Send the latest frame. Use find to jump to text or a named control on long pages. Use form for multiple fields in one call, fill or select for one. Match refs and exact option labels. Check retained and skipped fields. Use a screenshot for unclear layouts.';
 
 export function screenInstructions(bot: Bot) {
+  const scripts = scriptGrantOf(screenAccessOf(bot));
+  const allowed = scriptsCan(scripts);
   return [
     bot.screenAccess?.browser === false
       ? "Chrome is off for this bot. Do not use a different browser or Mac app to get around this."
@@ -56,6 +59,10 @@ export function screenInstructions(bot: Bot) {
     bot.screenAccess?.downloads === "ask" ? "Review downloads through the approval card." : "",
     bot.screenAccess?.forms === "allow"
       ? "He lets this bot submit forms and share its own files without asking, in a chat he started. Still call request_approval with the exact screen_action for each one: Chitti approves it itself and tells you to call perform_screen_approval. Payments, purchases, sends, posts and deletes still wait for him."
+      : "",
+    "Your scripts (Bash, node, python) write only in your own folder and have no internet unless he allows more. If a job needs a script to write in another folder or reach a site, the manager calls request_script_access once to ask him for that folder or the internet.",
+    allowed
+      ? `He lets this bot's scripts ${allowed}.${scripts.internet ? " Script internet works only in Claude sessions; on Codex, scripts stay offline." : ""}`
       : "",
   ].filter(Boolean);
 }

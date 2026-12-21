@@ -1,0 +1,68 @@
+import { join } from "node:path";
+import type { ScriptGrant } from "@chitti/core/screenAccess.logic";
+
+const CHITTI_SECRETS = [
+  "secrets",
+  "t3-mcp-token",
+  "device-auth.sqlite*",
+  "account-sign-ins.json",
+  "kriyan-oauth.json",
+  "passkeys.enc",
+  "browsers",
+  "chrome",
+  "codex",
+  "events.sqlite*",
+  "usage.sqlite*",
+  "chitti.db*",
+];
+
+const USER_SECRETS = [
+  ".ssh",
+  ".aws",
+  ".gnupg",
+  ".config/gh",
+  ".netrc",
+  ".docker",
+  ".kube",
+  ".codex",
+  ".claude/.credentials.json",
+  ".claude.json",
+  "Library/Keychains",
+  "Library/Cookies",
+  "Library/Application Support/Google/Chrome",
+  "Library/Application Support/1Password",
+  "Library/Group Containers",
+];
+
+export function scriptReadDenials(paths: {
+  chittiHome: string;
+  secretsDir: string;
+  userHome: string;
+  claudeProfiles: readonly string[];
+}): string[] {
+  const chittiHomes = [...new Set([paths.chittiHome, join(paths.userHome, ".chitti")])];
+  return [
+    ...new Set([
+      paths.secretsDir,
+      ...chittiHomes.flatMap((home) => CHITTI_SECRETS.map((name) => join(home, name))),
+      ...USER_SECRETS.map((name) => join(paths.userHome, name)),
+      ...paths.claudeProfiles.flatMap((dir) => [join(dir, ".credentials.json"), join(dir, ".claude.json")]),
+    ]),
+  ];
+}
+
+export function claudeSandbox(scripts: ScriptGrant | undefined, denyRead: readonly string[]) {
+  const folders = scripts?.folders ?? [];
+  return {
+    enabled: true,
+    failIfUnavailable: true,
+    autoAllowBashIfSandboxed: true,
+    allowUnsandboxedCommands: false,
+    network: scripts?.internet
+      ? { allowedDomains: ["*"], allowLocalBinding: false }
+      : { allowedDomains: [], strictAllowlist: true, allowLocalBinding: false },
+    filesystem: { denyRead: [...denyRead], ...(folders.length ? { allowWrite: [...folders] } : {}) },
+  };
+}
+
+export const hasScriptGrant = (scripts: ScriptGrant | undefined) => !!scripts?.internet || !!scripts?.folders.length;

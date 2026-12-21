@@ -3,10 +3,12 @@ import { DEFAULT_SCREEN_ACCESS, ScreenAccess } from "./protocol.ts";
 import {
   formsAlwaysOffered,
   formsUnasked,
+  grantScripts,
   NEW_BOT_SCREEN_ACCESS,
   screenAccessOf,
   screenControls,
   screenSummary,
+  scriptsMissing,
 } from "./screenAccess.logic.ts";
 
 test("a new bot asks before downloads, and a bot saved before screen access keeps the old defaults", () => {
@@ -128,4 +130,61 @@ test("an approval offers Always allow only where the Forms setting would have ap
   expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, { ...save, action: "send" })).toBe(false);
   expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, { ...save, screenAction: tab("Post") })).toBe(false);
   expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, { ...save, screenAction: undefined })).toBe(false);
+});
+
+test("script internet flips both ways, and the folders row shows only while folders are allowed", () => {
+  const keys = (access: ScreenAccess) => screenControls(access).map((control) => control.key);
+  expect(keys(NEW_BOT_SCREEN_ACCESS)).toEqual(["browser", "mac", "downloads", "forms", "internet"]);
+  const internet = screenControls(NEW_BOT_SCREEN_ACCESS)[4]!;
+  expect([internet.label, internet.value, internet.detail]).toEqual([
+    "Script internet",
+    "off",
+    "Its scripts stay offline",
+  ]);
+  expect(internet.options.map((o) => o.label)).toEqual(["Off", "On"]);
+  const online = internet.pick("on");
+  expect(online).toEqual({ ...NEW_BOT_SCREEN_ACCESS, scripts: { internet: true } });
+  expect(screenControls(online)[4]!.detail).toBe("Its scripts can reach any site");
+  expect(screenControls(online)[4]!.pick("off")).toEqual(NEW_BOT_SCREEN_ACCESS);
+
+  const granted: ScreenAccess = {
+    ...NEW_BOT_SCREEN_ACCESS,
+    scripts: { internet: true, folders: ["/Users/k/dev/career-ops", "/Users/k/dev/notes"] },
+  };
+  const folders = screenControls(granted)[5]!;
+  expect([folders.key, folders.label, folders.value, folders.detail]).toEqual([
+    "folders",
+    "Script folders",
+    "allowed",
+    "Its scripts can also write in ~/dev/career-ops, ~/dev/notes",
+  ]);
+  expect(folders.options.map((o) => o.label)).toEqual(["Allowed", "Remove"]);
+  expect(folders.pick("remove")).toEqual({ ...NEW_BOT_SCREEN_ACCESS, scripts: { internet: true } });
+  expect(keys(folders.pick("remove"))).toEqual(["browser", "mac", "downloads", "forms", "internet"]);
+  expect(screenControls(granted)[4]!.pick("off")).toEqual({
+    ...NEW_BOT_SCREEN_ACCESS,
+    scripts: { folders: ["/Users/k/dev/career-ops", "/Users/k/dev/notes"] },
+  });
+  for (const control of screenControls(granted))
+    for (const option of control.options) expect(ScreenAccess.safeParse(control.pick(option.value)).success).toBe(true);
+  expect(screenSummary(granted)).toBe(
+    "Chrome, Mac apps, downloads ask first, script internet, scripts write in ~/dev/career-ops, ~/dev/notes",
+  );
+});
+
+test("a grant adds only what was asked, keeps at most four folders, and knows what a bot already has", () => {
+  const base: ScreenAccess = { browser: true, mac: true, downloads: "ask" };
+  expect(grantScripts(base, { folder: "/Users/k/dev/a" })).toEqual({
+    ...base,
+    scripts: { folders: ["/Users/k/dev/a"] },
+  });
+  expect(grantScripts(base, { internet: true })).toEqual({ ...base, scripts: { internet: true } });
+  const four = { ...base, scripts: { folders: ["/a", "/b", "/c", "/d"] } };
+  expect(grantScripts(four, { folder: "/e" }).scripts?.folders).toEqual(["/b", "/c", "/d", "/e"]);
+  expect(grantScripts(four, { folder: "/b" }).scripts?.folders).toEqual(["/a", "/b", "/c", "/d"]);
+  expect(scriptsMissing(four, { folder: "/a" })).toBeNull();
+  expect(scriptsMissing(four, { folder: "/a", internet: true })).toEqual({ internet: true });
+  expect(scriptsMissing({ ...base, scripts: { internet: true } }, { internet: true })).toBeNull();
+  expect(ScreenAccess.safeParse({ ...base, scripts: { folders: ["/a", "/b", "/c", "/d", "/e"] } }).success).toBe(false);
+  expect(ScreenAccess.safeParse({ ...base, scripts: { internet: false } }).success).toBe(false);
 });

@@ -553,3 +553,98 @@ test("Always allow on a form approval approves the card and sets that bot's Form
   expect(() => answer(posted("ask"), "notification")).toThrow("Open the chat to always allow this.");
   expect(() => answer(posted("ask"), "call")).toThrow("Open the chat to always allow this.");
 });
+
+test("allowing a script access card adds the grant to that bot, and only an answer in the chat can allow it", () => {
+  const posted = (scripts?: { internet?: true; folders?: string[] }) =>
+    applyEvent(
+      {
+        ...emptyState(),
+        seq: 2,
+        bots: {
+          jobs: {
+            bot: {
+              id: "jobs",
+              color: "orange" as const,
+              blob: 2,
+              about: "",
+              task: "",
+              apps: [],
+              skills: [],
+              createdAt: 0,
+              screenAccess: { browser: true, mac: true, downloads: "ask" as const, ...(scripts ? { scripts } : {}) },
+            },
+            items: [],
+            turn: null,
+            harness: null,
+            sessions: {},
+          },
+        },
+      },
+      {
+        type: "item.added",
+        seq: 3,
+        at: 3,
+        item: {
+          kind: "card",
+          id: "grant",
+          botId: "jobs",
+          at: 3,
+          answer: null,
+          card: {
+            type: "approval",
+            action: "other",
+            title: "Let jobs's scripts write in ~/dev/career-ops?",
+            rows: [["Folder", "~/dev/career-ops"]],
+            reviewInChat: true,
+            scriptAccess: { folder: "/Users/k/dev/career-ops" },
+            confirm: "Allow",
+            decline: "Not now",
+          },
+        },
+      },
+    );
+  const answer = (
+    state: ReturnType<typeof posted>,
+    answer: { type: "approve"; always?: true } | { type: "decline" },
+    via?: "notification" | "call",
+  ) => decide(state, { type: "card.answer", botId: "jobs", itemId: "grant", answer, ...(via ? { via } : {}) }, 4, id);
+
+  expect(answer(posted(), { type: "approve" }).filter((event) => event.type === "bot.updated")).toEqual([
+    {
+      type: "bot.updated",
+      botId: "jobs",
+      patch: {
+        screenAccess: { browser: true, mac: true, downloads: "ask", scripts: { folders: ["/Users/k/dev/career-ops"] } },
+      },
+    },
+  ]);
+  expect(
+    answer(posted({ internet: true, folders: ["/Users/k/dev/notes"] }), { type: "approve" }).find(
+      (event) => event.type === "bot.updated",
+    ),
+  ).toEqual({
+    type: "bot.updated",
+    botId: "jobs",
+    patch: {
+      screenAccess: {
+        browser: true,
+        mac: true,
+        downloads: "ask",
+        scripts: { internet: true, folders: ["/Users/k/dev/notes", "/Users/k/dev/career-ops"] },
+      },
+    },
+  });
+  const declined = answer(posted(), { type: "decline" });
+  expect(declined.some((event) => event.type === "bot.updated")).toBe(false);
+  expect(declined.find((event) => event.type === "card.closed")).toMatchObject({
+    close: { status: "answered", answer: { type: "decline" } },
+  });
+  expect(() => answer(posted(), { type: "approve" }, "notification")).toThrow("Open the chat to allow this.");
+  expect(() => answer(posted(), { type: "approve" }, "call")).toThrow("Open the chat to allow this.");
+  expect(answer(posted(), { type: "decline" }, "notification").some((event) => event.type === "bot.updated")).toBe(
+    false,
+  );
+  expect(() => answer(posted(), { type: "approve", always: true })).toThrow(
+    "Always allow covers form submits and this bot's own file shares only.",
+  );
+});

@@ -16,7 +16,7 @@ import {
   TEAM,
   type Trigger,
 } from "@chitti/core/protocol";
-import { formsAlwaysOffered, screenAccessOf } from "@chitti/core/screenAccess.logic";
+import { formsAlwaysOffered, grantScripts, screenAccessOf } from "@chitti/core/screenAccess.logic";
 import { isWatch, watchNeeds } from "@chitti/core/signals.logic";
 import { scrubSpeech } from "../calls/calls.logic.ts";
 import { answerItem } from "../cards/answers.logic.ts";
@@ -334,6 +334,13 @@ export function decide(
         throw new Rejected(EXPIRED);
       if (
         c.type === "approval" &&
+        c.scriptAccess &&
+        a.type === "approve" &&
+        (command.via === "notification" || command.via === "call")
+      )
+        throw new Rejected("Open the chat to allow this.");
+      if (
+        c.type === "approval" &&
         c.reviewInChat &&
         a.type === "approve" &&
         (command.via === "notification" || command.via === "call")
@@ -412,6 +419,15 @@ export function decide(
                 type: "bot.updated" as const,
                 botId: command.botId,
                 patch: { screenAccess: { ...screenAccessOf(s.bot), forms: "allow" as const } },
+              },
+            ]
+          : []),
+        ...(a.type === "approve" && c.type === "approval" && c.scriptAccess
+          ? [
+              {
+                type: "bot.updated" as const,
+                botId: command.botId,
+                patch: { screenAccess: grantScripts(screenAccessOf(s.bot), c.scriptAccess) },
               },
             ]
           : []),

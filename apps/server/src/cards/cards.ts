@@ -593,6 +593,7 @@ export function createCards(
 
   return {
     ask,
+    show,
     async askApproval(
       botId: string,
       card: ApprovalCard,

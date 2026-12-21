@@ -1,6 +1,7 @@
 import { pickedText } from "@chitti/core/chat.logic";
 import { answerLines } from "@chitti/core/dynamicCard.logic";
 import type { ApprovalCard, Card, CardAnswer, ChatItem } from "@chitti/core/protocol";
+import { askedGrant, scriptsCan } from "@chitti/core/screenAccess.logic";
 
 const ALWAYS_FORMS =
   "He also set this bot's Forms and uploads to Allow. Keep calling request_approval for each form submit and file share: Chitti now approves those itself. Payments, sends, posts and deletes still wait for him.";
@@ -44,6 +45,8 @@ export function answerForModel(
     itemId
   )
     return `Kausthubh approved ${answer.always ? "this step" : "only this step"} (${card.screenAction.file.step}). Call perform_screen_approval with approval_id ${itemId} once. Check the result. ${answer.always ? ALWAYS_FORMS : "Each further action needs separate approval."}`;
+  if (answer.type === "approve" && card.type === "approval" && card.scriptAccess)
+    return `Kausthubh allowed it: your scripts can now ${scriptsCan(askedGrant(card.scriptAccess))}. Run the script again. If it still fails the same way, this turn started with the old limits: tell him in one line, and it works from his next message.`;
   if (answer.type === "approve")
     return card.type === "approval" && card.screenAction && itemId
       ? `Kausthubh approved${asked}. Call perform_screen_approval with approval_id ${itemId} to do the final action.${answer.always ? ` ${ALWAYS_FORMS}` : ""}`
