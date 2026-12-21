@@ -1308,6 +1308,7 @@ try {
         box.innerHTML = '<h2 id=dialog-header>Create a post</h2><div role=textbox contenteditable=true aria-label="Text editor"><p>${postText}</p></div>' +
           (chosen ? '<img alt="" width=200 height=120 src="' + URL.createObjectURL(chosen) + '">' : "") +
           '<button type=button id=media aria-label=Media aria-expanded=false><svg width=24 height=24></svg></button>' +
+          '<button type=button id=celebrate aria-label=Celebration><svg width=24 height=24></svg></button>' +
           '<button type=button id=post>Post</button><div role=status aria-live=polite></div>';
         document.getElementById("media").onclick = editor;
         document.getElementById("post").onclick = () => { fetch("/media", { method: "POST", body: chosen ?? "no file" }); box.close(); };
@@ -1351,7 +1352,6 @@ try {
   for (const separate of [false, true]) {
     await open(postBox(separate));
     await page.locator("#media").waitFor({ timeout: 3000 });
-    await assert.rejects(editorStep("Celebration", "select"), /needs an upload name/);
     await act(await tapped(editorStep("Media", "select")));
     await page.locator("#next").waitFor({ timeout: 3000 });
     if (separate) await page.locator("#next").click();
@@ -1366,6 +1366,7 @@ try {
   const tapsBeforePost = answeredByHim();
   await open(postBox());
   await page.locator("#media").waitFor({ timeout: 3000 });
+  await assert.rejects(editorStep("Celebration", "select"), /needs an upload name/);
   const postView = await visual({ type: "look" });
   const mediaButton = postView.controls.find((control: { name: string }) => control.name === "Media");
   assert.match(
