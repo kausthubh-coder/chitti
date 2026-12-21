@@ -1072,6 +1072,194 @@ try {
     if (leftover) await assert.rejects(ask("Save", banner, "submit"), /unverified/);
     else assert.match(await act(await approved("Save", banner, "submit")), /dialog closed/);
   }
+  const imageEditor = (onPick = "", afterApply = "") => `<div id=root><dialog id=cover aria-label="Add a cover image">
+    <label><input type=radio name=stock value=1><span>Stock image 1</span></label>
+    <canvas id=old hidden width=200 height=100></canvas>
+    <button type=button id=upload><span>Upload single photo</span></button>
+    <button type=button id=save disabled>Save</button></dialog></div>
+    <script>
+      const cover = document.getElementById("cover");
+      const save = document.getElementById("save");
+      cover.showModal();
+      let chosen;
+      const edit = () => {
+        const editor = document.createElement("dialog");
+        editor.innerHTML = '<h2>Edit image</h2><div role=application><canvas width=440 height=194></canvas>' +
+          '<canvas width=440 height=194></canvas></div>' +
+          '<label>Zoom<input type=range min=1 max=3 step=0.1 value=1></label><output>1</output>' +
+          '<label>Rotate<input type=range min=-45 max=45 value=0></label><output>0</output>' +
+          '<button type=submit id=apply>Save changes</button>';
+        document.getElementById("root").append(editor);
+        editor.showModal();
+        editor.querySelector("#apply").onclick = () => {
+          editor.remove();
+          ${afterApply}
+          save.disabled = false;
+          save.focus();
+        };
+      };
+      document.getElementById("upload").onclick = () => {
+        const field = document.createElement("input");
+        field.type = "file";
+        field.accept = "image/jpeg,image/png,image/gif";
+        field.style.display = "none";
+        field.onchange = () => { chosen = field.files[0]; ${onPick} edit(); };
+        document.body.append(field);
+        field.click();
+      };
+      save.onclick = () => { fetch("/media", { method: "POST", body: chosen }); cover.close(); };
+    </script>`;
+  const editorStep = (control: string, step: string, details: { label: string; value: string }[] = [], menu?: string) =>
+    tool("request_approval", {
+      action: "submit",
+      title: `${control}?`,
+      confirm: control,
+      details,
+      screen_action: {
+        kind: "tab",
+        origin,
+        control,
+        ...(menu ? { menu } : {}),
+        file: { id: banner, step, transfer: "immediate" },
+      },
+    });
+  const tapped = async (reply: Promise<string>) => {
+    assert.match(await reply, /^Approval requested\./);
+    const id = newestCard();
+    answer(id);
+    return id;
+  };
+  const sliders = [
+    { label: "Zoom", value: "1" },
+    { label: "Rotate", value: "0" },
+  ];
+  const stockChoice = [{ label: "Picture", value: "Stock image 1" }];
+  const chooseStock = 'cover.querySelector("input").checked = true;';
+  await open(imageEditor());
+  const savedBefore: number = media.length;
+  assert.match(await act(await tapped(editorStep("Upload single photo", "select"))), /reports upload completion/);
+  await assert.rejects(editorStep("Save changes", "confirm"), /visible field differs/);
+  assert.match(
+    await act(await tapped(editorStep("Save changes", "confirm", sliders))),
+    /Clicked "Save changes".*dialog closed/,
+  );
+  assert.equal(media.length, savedBefore);
+  assert.match(await act(await tapped(editorStep("Save", "submit"))), /Clicked "Save".*dialog closed/);
+  await received(savedBefore + 1);
+  assert.deepEqual(media.at(-1), png);
+  release(true);
+  await open(imageEditor('document.getElementById("old").hidden = false;'));
+  await act(await tapped(editorStep("Upload single photo", "select")));
+  await assert.rejects(editorStep("Save changes", "confirm", sliders), /canvas Chitti cannot read/);
+  await open(imageEditor("", chooseStock));
+  await act(await tapped(editorStep("Upload single photo", "select")));
+  await act(await tapped(editorStep("Save changes", "confirm", sliders)));
+  await assert.rejects(editorStep("Save", "submit", stockChoice), /does not match the approved selection/);
+  send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "allow" } } });
+  const tapsBeforeEditor = answeredByHim();
+  await open(imageEditor("", chooseStock));
+  await act(allowedId(await editorStep("Upload single photo", "select")));
+  await act(allowedId(await editorStep("Save changes", "confirm", sliders)));
+  assert.match(await act(allowedId(await editorStep("Save", "submit", stockChoice))), /Clicked "Save".*dialog closed/);
+  await received(savedBefore + 2);
+  assert.deepEqual(media.at(-1), png);
+  release(true);
+  assert.equal(answeredByHim(), tapsBeforeEditor);
+  send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "ask" } } });
+  console.log(
+    "ok: an approved image went into a site's own editor and the reviewed Save changes and Save sent it once, with no answer from him for a bot he lets submit forms, while an older canvas, slider values missing from the card and a choice the site changed after Save changes were refused",
+  );
+  const projectWizard = (
+    afterTitle = "editView()",
+  ) => `<div id=root><dialog id=box aria-labelledby=dialog-header></dialog></div>
+    <script>
+      const box = document.getElementById("box");
+      let chosen, number = 1, menu = null;
+      const closeMenu = () => { menu?.remove(); menu = null; };
+      const openMenu = () => {
+        if (menu) return closeMenu();
+        menu = document.createElement("div");
+        menu.setAttribute("role", "menu");
+        document.getElementById("trigger").after(menu);
+        menu.innerHTML = '<div role=menuitem tabindex=-1>Add a link</div><div role=menuitem tabindex=-1>Add an image</div>';
+        menu.lastChild.onclick = () => {
+          const field = document.createElement("input");
+          field.type = "file";
+          field.accept = "image/jpeg,image/png,image/gif";
+          field.style.display = "none";
+          field.onchange = () => { chosen = field.files[0]; mediaView(); };
+          document.body.append(field);
+          field.click();
+          closeMenu();
+        };
+        menu.firstChild.focus();
+        setTimeout(closeMenu, 1500);
+      };
+      const editView = () => {
+        box.innerHTML = '<h2 id=dialog-header>Edit project</h2><label>Project name<input id=name value="Project ' + number + '"></label>' +
+          '<div><button type=button id=trigger aria-haspopup=true aria-expanded=false>Add media</button></div>' +
+          '<button type=button id=save>Save</button>';
+        document.getElementById("trigger").onclick = openMenu;
+        document.getElementById("save").onclick = () => {
+          fetch("/media", { method: "POST", body: chosen ?? "no file" });
+          chosen = undefined;
+          box.close();
+          number++;
+          setTimeout(() => { editView(); box.showModal(); }, 100);
+        };
+        document.getElementById("name").focus();
+      };
+      const mediaView = () => {
+        box.innerHTML = '<h2 id=dialog-header>Add media</h2><img alt="" width=273 height=143 src="' + URL.createObjectURL(chosen) + '">' +
+          '<label>Title<input id=title value=Cover></label><button type=button id=apply>Save</button>';
+        document.getElementById("apply").onclick = () => { ${afterTitle} };
+        document.getElementById("title").focus();
+      };
+      editView();
+      box.showModal();
+    </script>`;
+  const mediaTitle = [{ label: "Title", value: "Cover" }];
+  const projectName = (number: number) => [{ label: "Project name", value: `Project ${number}` }];
+  const projectsBefore: number = media.length;
+  await open(projectWizard());
+  for (const number of [1, 2]) {
+    await page
+      .locator("#name")
+      .and(page.locator(`[value="Project ${number}"]`))
+      .waitFor({ timeout: 3000 });
+    assert.match(
+      await act(await tapped(editorStep("Add an image", "select", [], "Add media"))),
+      /reports upload completion/,
+    );
+    await assert.rejects(editorStep("Save", "confirm"), /visible field differs/);
+    await act(await tapped(editorStep("Save", "confirm", mediaTitle)));
+    await page.getByText("Edit project").waitFor({ timeout: 3000 });
+    assert.match(await act(await tapped(editorStep("Save", "submit", projectName(number)))), /dialog closed/);
+    await received(projectsBefore + number);
+    assert.deepEqual(media.at(-1), png);
+    release(true);
+  }
+  await page.locator('#name[value="Project 3"]').waitFor({ timeout: 3000 });
+  assert.match(
+    await tool("request_approval", {
+      action: "submit",
+      title: "Save the project?",
+      confirm: "Save",
+      details: projectName(3),
+      screen_action: { kind: "tab", origin, control: "Save" },
+    }),
+    /^Approval requested\./,
+  );
+  answer(newestCard(), "decline");
+  await waitForManager();
+  await open(projectWizard(""));
+  await act(await tapped(editorStep("Add an image", "select", [], "Add media")));
+  await act(await tapped(editorStep("Save", "confirm", mediaTitle)));
+  await assert.rejects(editorStep("Save", "submit", mediaTitle), /does not match the approved selection/);
+  assert.equal(media.length, projectsBefore + 2);
+  console.log(
+    "ok: two project covers in a row went through a site's Add media step and its second Save on one page load, and a plain Save was reviewed after them, while a second Save on an unchanged step was refused",
+  );
   const before: number = media.length;
   for (const click of [
     "const field = make(); field.style.display = ''; field.click()",
@@ -1129,8 +1317,20 @@ try {
   assert.match(await status(save), /may have happened/);
   await assert.rejects(act(save), /may have happened/);
   await assert.rejects(ask("Save", image, "submit", "form"), /does not match/);
+  await assert.rejects(
+    tool("request_approval", {
+      action: "submit",
+      title: "Save the picture?",
+      confirm: "Save",
+      details: [],
+      screen_action: { kind: "tab", origin, control: "Save" },
+    }),
+    /file chosen for upload/,
+  );
   assert.deepEqual(pictures, [png]);
-  console.log("ok: interrupted image submission stayed uncertain, status and retries sent no second request");
+  console.log(
+    "ok: interrupted image submission stayed uncertain, status and retries sent no second request, and a plain Save on the form that still holds the file was refused",
+  );
   await browser.close();
 } finally {
   await app.close();

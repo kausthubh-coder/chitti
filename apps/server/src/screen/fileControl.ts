@@ -21,7 +21,11 @@ type Selection = {
   initial: string[];
   named: boolean;
   confirmedValues?: string;
+  confirmedOutside?: string;
+  confirmedTitle?: string;
   failed?: boolean;
+  drawn: WeakSet<Element>;
+  previewed?: boolean;
 };
 
 export function checkFile(
@@ -34,9 +38,11 @@ export function checkFile(
   control: string,
   picker = false,
   section?: Element | null,
+  trusted = false,
 ) {
   const world = globalThis as typeof globalThis & {
     selected?: Selection;
+    spent?: WeakMap<HTMLInputElement, File>;
     identities?: WeakMap<Element, string>;
     chunks?: Uint8Array<ArrayBuffer>[];
   };
@@ -46,7 +52,8 @@ export function checkFile(
     [...document.querySelectorAll<HTMLInputElement>("input[type=file]")].filter(
       (input) => !form || !input.form || input.form === form || form.contains(input) || dialog?.contains(input),
     );
-  const populated = () => inputs().filter((field) => field.files?.length);
+  const spent = (field: HTMLInputElement) => !!field.files?.[0] && world.spent?.get(field) === field.files[0];
+  const populated = () => inputs().filter((field) => field.files?.length && !spent(field));
   const visible = (node: Element) =>
     node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && node.getClientRects().length > 0;
   const status = (scope: Element, feedback: Element) => {
@@ -62,6 +69,15 @@ export function checkFile(
     record.transfer === "immediate" && (!record.input.isConnected || !record.input.files?.length);
   const named = (place: Element, file: File) =>
     place.isConnected && renderedText(place).toLowerCase().includes(file.name.toLowerCase());
+  const pictures = () => [...document.querySelectorAll('canvas,img[src^="blob:"],img[src^="data:"]')];
+  const previewed = (record: Selection) => {
+    if (
+      record.file.type.startsWith("image/") &&
+      pictures().some((node) => !record.drawn.has(node) && record.scope.contains(node) && visible(node))
+    )
+      record.previewed = true;
+    return record.previewed;
+  };
   const ready = (record: Selection) => {
     const { messages, busy } = status(record.scope, record.feedback);
     if (
@@ -76,7 +92,11 @@ export function checkFile(
     if (busy || messages.some(({ text }) => /\b(uploading|processing|pending|scanning)\b/i.test(text)))
       return "progress";
     if (record.transfer === "form") return "selected";
-    if (inputs().some((node) => node !== record.input && node.form === record.form && record.feedback.contains(node)))
+    if (
+      inputs().some(
+        (node) => node !== record.input && !spent(node) && node.form === record.form && record.feedback.contains(node),
+      )
+    )
       return "unverified";
     const completed = messages.filter(
       ({ text, local }) =>
@@ -86,25 +106,30 @@ export function checkFile(
           text,
         ),
     );
-    return completed.length === 1 || (!record.named && named(record.section ?? record.feedback, record.file))
+    return completed.length === 1 ||
+      (!record.named && named(record.section ?? record.feedback, record.file)) ||
+      previewed(record)
       ? "uploaded"
       : "unverified";
   };
   const finishedBySite = (record: Selection) => takenBySite(record) && !record.submitted && ready(record);
   if (!action) {
-    if (selected && (!form || !selected.form || form === selected.form || !selected.input.isConnected)) {
+    if (
+      selected &&
+      !selected.submitted &&
+      (!form || !selected.form || form === selected.form || !selected.input.isConnected)
+    ) {
       const finished = finishedBySite(selected);
       if (finished) return finished === "uploaded" ? null : finished;
-      if (
-        selected.input.isConnected &&
-        !selected.failed &&
-        !selected.submitted &&
-        selected.input.files?.[0] === selected.file
-      )
+      if (selected.input.isConnected && !selected.failed && selected.input.files?.[0] === selected.file)
         return "file-context";
       return "file";
     }
-    return populated().length ? "file" : null;
+    return inputs().some(
+      (field) => field.files?.length && (!spent(field) || (form && field.form === form) || dialog?.contains(field)),
+    )
+      ? "file"
+      : null;
   }
   if (!choosing && selected && takenBySite(selected)) {
     if (selected.id !== action.id || selected.transfer !== action.transfer || selected.form !== form)
@@ -149,7 +174,8 @@ export function checkFile(
       el.hasAttribute("formenctype"))
   )
     return "attachment";
-  if (action.step === "confirm" && (!(el instanceof HTMLButtonElement) || el.type !== "button")) return "attachment";
+  if (action.step === "confirm" && (!(el instanceof HTMLButtonElement) || (el.type !== "button" && el.form)))
+    return "attachment";
   if (
     action.transfer === "form" &&
     action.step === "submit" &&
@@ -185,12 +211,27 @@ export function checkFile(
       input.matches(":disabled"),
       input.form && identity(input.form),
     ]);
-  const formValues = () =>
+  const formValues = (outside?: Element) =>
     JSON.stringify(
-      [
-        ...scope.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input,select,textarea"),
-      ].map((node) => [node.name, node.value, node instanceof HTMLInputElement && node.checked]),
+      [...scope.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input,select,textarea")]
+        .filter((node) => !outside?.contains(node))
+        .map((node) => [node.name, node.value, node instanceof HTMLInputElement && node.checked]),
     );
+  const title = (box: Element | null) =>
+    box instanceof HTMLElement
+      ? (box.ariaLabelledByElements ?? []).map(renderedText).join(" ").trim() || (box.getAttribute("aria-label") ?? "")
+      : "";
+  const sameStep = (record: Selection) =>
+    title(dialog) === record.confirmedTitle &&
+    (record.confirmControl === el ||
+      (!!record.confirmDialog && record.confirmDialog === dialog) ||
+      record.confirmed === control);
+  const editedSinceConfirm = (record: Selection) =>
+    !trusted &&
+    record.confirmedValues !== undefined &&
+    (record.confirmDialog && (!visible(record.confirmDialog) || title(record.confirmDialog) !== record.confirmedTitle)
+      ? formValues(record.confirmDialog) !== record.confirmedOutside
+      : formValues() !== record.confirmedValues);
   const feedback =
     (choosing ? undefined : selected?.feedback) ??
     (region && inputs().filter((node) => node.form === form).length > 1 ? region : scope);
@@ -210,16 +251,15 @@ export function checkFile(
     !record.submitted;
   const check = () => {
     if (choosing)
-      return (world.selected && finishedBySite(world.selected) !== "uploaded") || populated().length
+      return (world.selected && !world.selected.submitted && finishedBySite(world.selected) !== "uploaded") ||
+        populated().length
         ? "attachment"
         : null;
     if (
       !selected ||
       !matches(selected) ||
-      selected.confirmControl === el ||
-      (selected.confirmDialog && selected.confirmDialog === dialog) ||
-      (selected.confirmedValues !== undefined && formValues() !== selected.confirmedValues) ||
-      selected.confirmed === control ||
+      (selected.confirmed !== undefined && sameStep(selected)) ||
+      editedSinceConfirm(selected) ||
       (action.step === "confirm" && selected.confirmed)
     )
       return "attachment";
@@ -239,6 +279,11 @@ export function checkFile(
       selected?.confirmed,
       check(),
     ],
+    preview: (node: Element) =>
+      !choosing &&
+      node instanceof HTMLCanvasElement &&
+      !!selected?.file.type.startsWith("image/") &&
+      !selected.drawn.has(node),
     async prepare() {
       if (!choosing) return;
       const chunks = world.chunks;
@@ -268,6 +313,7 @@ export function checkFile(
         field: field(),
         initial: status(scope, feedback).messages.map(({ text }) => text),
         named: named(region ?? feedback, file),
+        drawn: new WeakSet(pictures()),
       };
       world.selected = record;
       input.files = data.files;
@@ -289,7 +335,13 @@ export function checkFile(
         selected.confirmControl = el;
         selected.confirmDialog = dialog ?? undefined;
         selected.confirmedValues = formValues();
-      } else selected.submitted = true;
+        selected.confirmedOutside = formValues(dialog ?? undefined);
+        selected.confirmedTitle = title(dialog);
+      } else {
+        selected.submitted = true;
+        world.spent ??= new WeakMap();
+        world.spent.set(selected.input, selected.file);
+      }
     },
   };
 }

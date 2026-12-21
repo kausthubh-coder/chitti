@@ -185,10 +185,15 @@ async function inspectControl(
   if (picker && pickerInputs().length > 1) return refusal("ambiguous");
   const linked = picker ? pickerInputs()[0] : undefined;
   const dynamic = picker && !linked;
-  if (dynamic && (file.transfer !== "immediate" || fileFields().some((f) => f.files?.length))) return "attachment";
+  const spent = (globalThis as typeof globalThis & { spent?: WeakMap<HTMLInputElement, File> }).spent;
+  if (
+    dynamic &&
+    (file.transfer !== "immediate" || fileFields().some((f) => f.files?.[0] && spent?.get(f) !== f.files[0]))
+  )
+    return "attachment";
   const attachment = dynamic
     ? null
-    : verifyFile(file, linked ?? el, form, dialog, origin, renderedText, control, picker, target?.section);
+    : verifyFile(file, linked ?? el, form, dialog, origin, renderedText, control, picker, target?.section, trusted);
   if (typeof attachment === "string") return attachment;
   const reachable = () => {
     if (choosing && !picker) return true;
@@ -219,7 +224,7 @@ async function inspectControl(
   };
   const unreadable = [...document.querySelectorAll("iframe,canvas")].find((node) => {
     const { width, height, top, bottom, left, right } = node.getBoundingClientRect();
-    if (siteWidget(node) || (trusted && form && !form.contains(node))) return false;
+    if (siteWidget(node) || (trusted && form && !form.contains(node)) || attachment?.preview(node)) return false;
     if (target?.section && !target.section.contains(node)) {
       const rect = target.section.getBoundingClientRect();
       if (bottom <= rect.top || top >= rect.bottom || right <= rect.left || left >= rect.right) return false;
@@ -1231,7 +1236,7 @@ export function screenApprovalTool(
             ]).get(result ?? "");
             if (message) {
               const continuation =
-                result === "selected" || result === "uploaded" || result === "progress"
+                result === "selected" || result === "uploaded" || result === "progress" || result === "unverified"
                   ? ` After verification, use screen_action.file with id ${screenAction.file.id} and transfer ${screenAction.file.transfer} for each separate confirm or submit approval.`
                   : "";
               const receipt = `${message} Never repeat file selection to test the outcome.${continuation}`;
