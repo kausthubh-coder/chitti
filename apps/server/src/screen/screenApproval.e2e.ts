@@ -25,6 +25,7 @@ async function review(
   options: {
     origin?: string;
     shown?: string[];
+    trusted?: boolean;
     prepare?: (page: Page) => Promise<void>;
     exercise?: (page: Page, chrome: ChittiChrome) => Promise<string>;
   } = {},
@@ -38,6 +39,10 @@ async function review(
         body: route.request().url().endsWith("/preload/") ? "<p>preload</p>" : `<!doctype html><body>${body}</body>`,
       }),
     );
+    for (const widgetHost of ["www.recaptcha.net", "recaptcha.example.test"])
+      await page.route(`https://${widgetHost}/**`, (route) =>
+        route.fulfill({ contentType: "text/html", body: "<p>widget</p>" }),
+      );
     await page.goto(`${pageOrigin}/in/someone/edit/about/`);
     await page.waitForLoadState("load");
     await options.prepare?.(page);
@@ -60,6 +65,8 @@ async function review(
       { kind: "tab", origin: pageOrigin, control: "Save" },
       new AbortController().signal,
       options.shown ?? ["About: Engineer and designer"],
+      undefined,
+      options.trusted,
     ).then(
       ({ review }) => review,
       (error: Error) => error.message,
@@ -136,6 +143,40 @@ try {
     handOver("it shows an embedded frame Chitti cannot read"),
   );
   console.log("ok: a frame he can see blocks the Save review and says it was a frame");
+
+  const captchaBadge = (size: string, host = "www.recaptcha.net", page = "anchor") =>
+    `<div style="position:fixed;right:-186px;bottom:14px"><iframe title="reCAPTCHA" src="https://${host}/recaptcha/enterprise/${page}?ar=1&size=${size}" style="width:256px;height:60px"></iframe></div>`;
+  const linkedinButton = (size = "width:188px;height:32px", wrapper = "IN-widget") =>
+    `<span class="${wrapper}"><iframe title="LinkedIn Embedded Content" src="about:blank" style="${size}"></iframe></span>`;
+  assert.match(await review(`${linkedinButton()}${editForm}${captchaBadge("invisible")}`), /^[0-9a-f]{64}$/);
+  for (const stillBlocks of [
+    captchaBadge("normal"),
+    captchaBadge("invisible", "www.recaptcha.net", "bframe"),
+    captchaBadge("invisible", "recaptcha.example.test"),
+    linkedinButton("width:400px;height:300px"),
+    linkedinButton("width:188px;height:32px", "widget"),
+  ])
+    assert.equal(await review(stillBlocks + editForm), handOver("it shows an embedded frame Chitti cannot read"));
+  const chatWidget = `<iframe src="${origin}/preload/" style="width: 400px; height: 300px"></iframe>`;
+  const framedForm = editForm.replace("<button", `${chatWidget}<button`);
+  assert.match(await review(chatWidget + editForm, { trusted: true }), /^[0-9a-f]{64}$/);
+  assert.match(
+    await review(`<canvas width="200" height="100"></canvas>${editForm}`, { trusted: true }),
+    /^[0-9a-f]{64}$/,
+  );
+  assert.equal(await review(framedForm, { trusted: true }), handOver("it shows an embedded frame Chitti cannot read"));
+  assert.equal(
+    await review(`${chatWidget}<textarea>Engineer and designer</textarea><div role="button" tabindex="0">Save</div>`, {
+      trusted: true,
+    }),
+    handOver("it shows an embedded frame Chitti cannot read"),
+  );
+  console.log(
+    "ok: for a bot he lets submit forms, a frame or canvas outside the form does not block, while one inside the form or on a page with no form still does",
+  );
+  console.log(
+    "ok: a job board's invisible reCAPTCHA badge and LinkedIn button do not block the review, while a captcha to tick, an open challenge, a look-alike host and a large or unwrapped frame still do",
+  );
 
   assert.equal(
     await review(`<canvas width="200" height="100"></canvas>${editForm}`),

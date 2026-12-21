@@ -27,6 +27,7 @@ async function inspectControl(
   file: FileAction | null,
   plan: ProfileSkills | null,
   menu: string | null,
+  trusted: boolean,
   verifyFile: typeof checkFile,
   discover: typeof uploadFields,
 ) {
@@ -195,8 +196,22 @@ async function inspectControl(
   if (dialog && !reachable()) return modal ? "control" : "dialog-covered";
   if (!modal && [...document.querySelectorAll(customModal)].some((node) => node !== dialog && node.checkVisibility()))
     return "control";
+  const siteWidget = (node: Element) => {
+    if (!(node instanceof HTMLIFrameElement)) return false;
+    const { width, height } = node.getBoundingClientRect();
+    if (node.title === "LinkedIn Embedded Content" && node.closest(".IN-widget") && width <= 320 && height <= 48)
+      return true;
+    const source = URL.parse(node.src);
+    return (
+      source?.protocol === "https:" &&
+      (source.hostname === "www.google.com" || source.hostname === "www.recaptcha.net") &&
+      /^\/recaptcha\/(api2|enterprise)\/anchor$/.test(source.pathname) &&
+      source.searchParams.get("size") === "invisible"
+    );
+  };
   const unreadable = [...document.querySelectorAll("iframe,canvas")].find((node) => {
     const { width, height, top, bottom, left, right } = node.getBoundingClientRect();
+    if (siteWidget(node) || (trusted && form && !form.contains(node))) return false;
     if (target?.section && !target.section.contains(node)) {
       const rect = target.section.getBoundingClientRect();
       if (bottom <= rect.top || top >= rect.bottom || right <= rect.left || left >= rect.right) return false;
@@ -636,6 +651,7 @@ async function tabControl(
   attachments?: BrowserAttachments,
   report?: (line: string) => void,
   skillTab?: { id?: string; skills: string[]; profile: string },
+  trusted = false,
 ) {
   const diagnose = (reason: string) =>
     report?.(`chrome bot=${botId} stage=${approval ? "dispatch" : "review"} outcome=${reason}`);
@@ -704,6 +720,7 @@ async function tabControl(
       source ? { ...source.info, ...action.file } : null,
       skillTab ? { skills: skillTab.skills, profile: skillTab.profile } : null,
       action.menu ?? null,
+      trusted,
     ];
     if (approval && source && action.file?.step === "select") {
       stagingContext = executionContextId;
@@ -930,6 +947,7 @@ export async function reviewTab(
   signal: AbortSignal,
   shown: string[],
   profileSkills?: ProfileSkills,
+  trusted = false,
   attachments?: BrowserAttachments,
   report?: (line: string) => void,
 ) {
@@ -948,6 +966,8 @@ export async function reviewTab(
       shown,
       attachments,
       report,
+      undefined,
+      trusted,
     );
     permit.check();
     if (!value || !/^[0-9a-f]{64}$/.test(value)) throw new Error(reviewRefusal(value, action));
@@ -1169,6 +1189,8 @@ export function screenApprovalTool(
             [],
             attachments,
             report,
+            undefined,
+            item.close?.by === "chitti",
           ));
           if (screenAction.file?.step === "select") {
             const message = new Map([

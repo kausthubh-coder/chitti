@@ -52,6 +52,7 @@ export type CardWatch = {
     signal: AbortSignal,
     shown: string[],
     profileSkills?: ProfileSkills,
+    trusted?: boolean,
   ) => Promise<
     | (Required<Pick<ApprovalBinding, "review" | "requestDigest">> & {
         reviewRows?: [string, string][];
@@ -370,6 +371,12 @@ export function createCards(
         throw new Error("Use profile_skills only for staged skill Saves with empty details and no other actions.");
       const proposedBy = assignment(ctx.botId);
       const generationAtReview = log.state().bots[ctx.botId]?.createdSeq;
+      const reviewer = log.state().bots[ctx.botId]?.bot;
+      const trusted =
+        !!reviewer &&
+        !!ctx.origin &&
+        !profile_skills &&
+        formsUnasked(screenAccessOf(reviewer), ctx.origin, { action, screenAction });
       const reviewed:
         | (Pick<ApprovalBinding, "review" | "requestDigest"> & {
             reviewRows?: [string, string][];
@@ -387,6 +394,7 @@ export function createCards(
                 ...(email ? [email.from ?? "", ...email.to, ...email.cc, email.subject, email.body] : []),
               ],
               profile_skills,
+              trusted,
             )
           : screenAction
             ? await watch?.reviewDesktop?.(ctx.botId, screenAction, ctx.signal)
@@ -488,15 +496,7 @@ export function createCards(
           expiresAt: Date.now() + DEFERRED_APPROVAL_MS,
         },
       };
-      const bot = state.bots[ctx.botId]?.bot;
-      if (
-        bot &&
-        ctx.origin &&
-        screenAction?.kind === "tab" &&
-        review.review &&
-        review.requestDigest &&
-        formsUnasked(screenAccessOf(bot), ctx.origin, card)
-      ) {
+      if (trusted && screenAction?.kind === "tab" && review.review && review.requestDigest) {
         const id = newId();
         const shared = file?.step === "select" ? reviewRows.find(([label]) => label === "Attachment")?.[1] : undefined;
         const host = new URL(screenAction.origin).host;
@@ -523,7 +523,6 @@ export function createCards(
         );
         if (allowed.ok && log.state().cards[id]?.close?.answer?.type === "approve")
           return `Allowed by his Forms setting for this bot, with no card for him to answer. Call perform_screen_approval with approval_id ${id} once. Check the result.`;
-        return APPROVAL_ASKED;
       }
       show(ctx.botId, bound);
       return APPROVAL_ASKED;
