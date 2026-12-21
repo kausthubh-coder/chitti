@@ -1309,7 +1309,11 @@ try {
   await open(imageEditor("", chooseStock));
   await act(await tapped(editorStep("Upload single photo", "select")));
   await act(await tapped(editorStep("Save changes", "confirm", sliders)));
-  await assert.rejects(editorStep("Save", "submit", stockChoice), /does not match the approved selection/);
+  assert.match(await editorStep("Save", "submit", stockChoice), /^Approval requested\./);
+  assert.ok(newestRows().some(([label, value]) => label === "Picture" && value === "Stock image 1"));
+  declineNewest();
+  send({ type: "chat.send", botId, text: "Save the cover." });
+  await waitForManager();
   send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "allow" } } });
   const tapsBeforeEditor = answeredByHim();
   await open(imageEditor("", chooseStock));
@@ -1322,7 +1326,7 @@ try {
   assert.equal(answeredByHim(), tapsBeforeEditor);
   send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "ask" } } });
   console.log(
-    "ok: an approved image went into a site's own editor and the reviewed Save changes and Save sent it once, with no answer from him for a bot he lets submit forms, while an older canvas, slider values missing from the card and a choice the site changed after Save changes were refused",
+    "ok: an approved image went into a site's own editor and the reviewed Save changes and Save sent it once, with no answer from him for a bot he lets submit forms, while slider values the bot left out and a choice the site changed after Save changes went on his card",
   );
   const projectWizard = (
     afterTitle = "editView()",
