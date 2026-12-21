@@ -173,6 +173,14 @@ async function inspectControl(
   const dialog = modal ?? anchor.closest(customModal);
   const pickerScope = dialog ?? form ?? document.body;
   const pickerInputs = () => fileFields().filter((input) => input.form === form && pickerScope.contains(input));
+  const detachedPickerInputs = () =>
+    fileFields().filter(
+      (input) =>
+        !input.form &&
+        input.parentElement === document.body &&
+        !pickerScope.contains(input) &&
+        !input.checkVisibility(),
+    );
   if (picker && el.closest("form") && form !== el.closest("form")) return "destination";
   if (picker && pickerInputs().length > 1) return refusal("ambiguous");
   const linked = picker ? pickerInputs()[0] : undefined;
@@ -442,7 +450,12 @@ async function inspectControl(
         .filter(
           (field) =>
             outsideMenu(field) &&
-            !(dynamic && field instanceof HTMLInputElement && field.type === "file" && pickerInputs().includes(field)),
+            !(
+              dynamic &&
+              field instanceof HTMLInputElement &&
+              field.type === "file" &&
+              (pickerInputs().includes(field) || detachedPickerInputs().includes(field))
+            ),
         )
         .map((field) => {
           const scope = [
@@ -480,25 +493,37 @@ async function inspectControl(
   if (picker) {
     const settledBefore = snapshot(true);
     const accept = async (input: HTMLInputElement) => {
-      const current = () =>
-        input instanceof HTMLInputElement &&
-        input.type === "file" &&
-        input.isConnected &&
-        input.ownerDocument === document &&
-        input.form === form &&
-        pickerInputs().length === 1 &&
-        pickerInputs()[0] === input &&
-        (dynamic || input === linked) &&
-        (opener ? opener.isConnected && snapshot(true) === settledBefore : el.isConnected && snapshot() === before) &&
-        document.visibilityState === "visible" &&
-        location.origin === origin &&
-        Date.now() < expiresAt;
-      if (!current()) return "changed";
+      const moved = () => {
+        if (
+          !(input instanceof HTMLInputElement) ||
+          input.type !== "file" ||
+          !input.isConnected ||
+          input.ownerDocument !== document
+        )
+          return "field";
+        if (
+          dynamic && detachedPickerInputs().includes(input)
+            ? pickerInputs().length
+            : input.form !== form || pickerInputs().length !== 1 || pickerInputs()[0] !== input
+        )
+          return "place";
+        if (!dynamic && input !== linked) return "place";
+        if (opener ? !opener.isConnected || snapshot(true) !== settledBefore : !el.isConnected || snapshot() !== before)
+          return "page";
+        if (document.visibilityState !== "visible" || location.origin !== origin || Date.now() >= expiresAt)
+          return "tab";
+        return null;
+      };
+      const early = moved();
+      if (early) return `changed:${early}`;
       const verified = attachment ?? verifyFile(file, input, form, dialog, origin, renderedText, control, true);
-      if (!verified || typeof verified === "string") return "changed";
+      if (!verified || typeof verified === "string") return `changed:${verified || "file"}`;
       const identity = JSON.stringify(verified.snapshot());
       const bytes = prepared ?? (await verified.prepare());
-      if (!bytes || !current() || JSON.stringify(verified.snapshot()) !== identity) return "changed";
+      if (!bytes) return "changed:bytes";
+      const late = moved();
+      if (late) return `changed:${late}`;
+      if (JSON.stringify(verified.snapshot()) !== identity) return "changed:file";
       return verified.select(bytes);
     };
     Object.assign(globalThis, { chittiPicker: accept });
@@ -838,7 +863,10 @@ async function tabControl(
         permit.signal,
       );
       value = selection.result.value;
-      if (value === "changed") diagnose("picker-changed");
+      if (value?.startsWith("changed:")) {
+        diagnose(`picker-${value.replace(":", "-")}`);
+        value = "changed";
+      }
     }
     if (approval && value === "observing") {
       const feedback = await cdp
