@@ -3,9 +3,8 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import type { NewLogin } from "@chitti/core/protocol";
 import { CHANGED } from "../cards/execution.ts";
-import type { Cdp } from "./cdp.ts";
-import { exactHost, hostOf } from "./hosts.logic.ts";
-import { inPage, type SignInLook, submitSignIn } from "./loginPage.logic.ts";
+import { exactHost, hostOf, matchesHost } from "./hosts.logic.ts";
+import type { FieldName, FillResult, LoginValues } from "./loginFields.ts";
 
 export type LoginItem = {
   id: string;
@@ -29,7 +28,7 @@ export function checkLogin(
   const current = items.find((entry) => entry.id === selected.id);
   if (
     current?.category !== "LOGIN" ||
-    !current.hosts.some((h) => exactHost(h, host)) ||
+    !current.hosts.some((h) => matchesHost(h, host)) ||
     (selected.title !== undefined && current.title !== selected.title) ||
     current.account !== selected.account
   )
@@ -47,11 +46,14 @@ export class SignInFailure extends Error {
   }
 }
 
-export type FillResult = "submitted" | "changed" | "stuck" | "no-code";
-
 export interface Vault {
   list(fresh?: boolean): Promise<LoginItem[]>;
-  fill(frame: SignInFrame, host: string, selected: LoginItem, look: SignInLook): Promise<FillResult>;
+  fill(
+    host: string,
+    selected: LoginItem,
+    wanted: FieldName[],
+    type: (values: LoginValues) => Promise<FillResult>,
+  ): Promise<FillResult | "no-code">;
   save(host: string, entry: LoginEntry, check?: () => void): Promise<{ id: string; created: boolean }>;
 }
 
@@ -177,21 +179,21 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
 
   return {
     list,
-    async fill(frame, host, selected, look) {
-      if (look.step === "account") return "changed";
-      const values: { username?: string; password?: string; code?: string } = {};
-      if (look.step !== "code") {
+    async fill(host, selected, wanted, type) {
+      const values: LoginValues = {};
+      if (wanted.includes("username") || wanted.includes("password")) {
         const item = JSON.parse(
           await op(["item", "get", selected.id, "--vault", vault, "--format", "json", "--reveal", "--cache=false"]),
         ) as { fields?: { purpose?: string; value?: string }[] };
         const username = item.fields?.find((f) => f.purpose === "USERNAME")?.value ?? "";
         if (loginAccount(username) !== selected.account) throw new Error(CHANGED);
-        values.username = username;
-        if (look.step === "password") {
+        if (wanted.includes("username")) values.username = username;
+        if (wanted.includes("password")) {
           values.password = item.fields?.find((f) => f.purpose === "PASSWORD")?.value;
           if (!values.password) throw new SignInFailure("password");
         }
-      } else {
+      }
+      if (wanted.includes("code")) {
         const code = (
           await op(["item", "get", selected.id, "--vault", vault, "--otp", "--cache=false"]).catch(() => "")
         ).trim();
@@ -199,7 +201,7 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
         values.code = code;
       }
       checkLogin(await list(true), host, selected);
-      return await submitIn(frame, host, values, look);
+      return await type(values);
     },
     save(host, entry, check) {
       const result = saving.then(() => create(host, entry, check));
@@ -210,31 +212,6 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
       return result;
     },
   };
-}
-
-export type SignInFrame = { cdp: Cdp; contextId: number };
-
-async function submitIn(
-  frame: SignInFrame,
-  host: string,
-  values: { username?: string; password?: string; code?: string },
-  look: SignInLook,
-): Promise<FillResult> {
-  const { result, exceptionDetails } = await frame.cdp.send<{
-    result: { value?: FillResult };
-    exceptionDetails?: unknown;
-  }>("Runtime.callFunctionOn", {
-    executionContextId: frame.contextId,
-    functionDeclaration: `function (host, values, step, page) {
-      if (location.hostname !== host) return "changed";
-      return ${inPage(submitSignIn)}(values, step, page);
-    }`,
-    arguments: [{ value: host }, { value: values }, { value: look.step }, { value: look.page }],
-    awaitPromise: true,
-    returnByValue: true,
-  });
-  if (exceptionDetails || !result.value) return "stuck";
-  return result.value;
 }
 
 export function localWebhookKey(path: string) {

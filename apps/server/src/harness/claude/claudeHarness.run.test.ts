@@ -496,7 +496,6 @@ test("a Claude worker gets leased Mac control even without Chrome", async () => 
       command: process.execPath,
       args: [expect.stringMatching(/screenMcp\.ts$/), "desktop-runtime", "launch"],
       env: {
-        CHITTI_SCREEN_CLAUDE: "1",
         CHITTI_SCREEN_SURFACE: "computer",
         CUA_REPL_ENABLED_SURFACES: "computer",
         CHITTI_SCREEN_URL: job.tools.url,

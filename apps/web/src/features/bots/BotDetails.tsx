@@ -4,7 +4,7 @@ import { botName, primaryBot, primaryTarget } from "@chitti/core/bots.logic";
 import { summarize } from "@chitti/core/state.logic";
 import { Toggle } from "bubli";
 import { Brain, ChevronRight, Pencil, Pin, Star, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";

@@ -2224,7 +2224,7 @@ test("closing a take-over without Give back leaves the card he took over from wa
   c.send({ type: "screen.take", botId: "school", itemId: card.id, screen: "tab" });
   await c.until((s) => s.leases["browser:school"]?.holder === "you");
   c.send({ type: "screen.give", botId: "school", heldMs: 13_000, cancel: true });
-  await c.until((s) => !s.leases["browser:school"]);
+  await c.until((s) => !s.takeOvers["browser:school"]);
   expect(c.state().cards[card.id]).toMatchObject({ status: "open", heldBy: null });
   expect(summarize(c.state().bots.school!).status).toBe("need");
   c.close();
@@ -2540,11 +2540,6 @@ test("what the manager said before he wrote mid-turn stays above his message", a
   ]);
   c.close();
 }, 20_000);
-
-async function botsWithHandoff(c: Awaited<ReturnType<typeof client>>, ...ids: string[]) {
-  for (const id of ids) c.send({ type: "bot.create", id, about: "", apps: ["plugin.handoff"] });
-  await c.until((s) => ids.every((id) => s.bots[id]));
-}
 
 test("StopMeansStop: Stop while a take-over's abort is still landing keeps the bot still when he gives it back", async () => {
   const { port, heard } = boot(300, 2000);

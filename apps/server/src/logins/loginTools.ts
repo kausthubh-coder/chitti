@@ -10,19 +10,17 @@ import { type Leases, ScreenUnavailable } from "../leases/leases.ts";
 import { defineTool } from "../tools/gateway.ts";
 import type { Cdp } from "./cdp.ts";
 import type { ChittiChrome, Target } from "./chittiChrome.ts";
-import { exactHost, hostOf, signInHost, siteOf } from "./hosts.logic.ts";
-import { chooseAccount, inPage, type SignInLook, type SignInStep, sentToOf, signInForm } from "./loginPage.logic.ts";
+import { exactHost, hostOf, matchesHost, signInHost, siteOf } from "./hosts.logic.ts";
+import { type FoundControls, type PageFields, type SignInPage, signInPage } from "./loginFields.ts";
 import type { PasskeyStore } from "./passkeys.ts";
-import { checkLogin, type LoginItem, SignInFailure, type SignInFrame, type Vault } from "./vault.ts";
+import { checkLogin, type LoginItem, SignInFailure, type Vault } from "./vault.ts";
 
-const MAX_ROUNDS = 10;
+const ONE_SIGN_IN_MS = 10 * 60_000;
 const DECLINED = "Login permission declined.";
 const SIGNED_IN_HIMSELF = "Kausthubh signed in himself. Look at the page and continue on the same tab.";
 const DISMISSED = "He closed the sign-in card. Stop here. Don't ask again unless he requests another attempt.";
 
 class LoginRevoked extends Error {}
-
-type Found = SignInLook & { frame: SignInFrame; frameId: string };
 
 export function signInCardFor(state: ReturnType<EventLog["state"]>, botId: string, host: string) {
   return Object.values(state.cards).findLast(
@@ -51,77 +49,41 @@ function previousRefusal(log: EventLog, botId: string, host: string) {
   return declined ? DECLINED : STILL_UNANSWERED;
 }
 
-type FrameNode = { frame: { id: string; loaderId: string; url: string }; childFrames?: FrameNode[] };
-
-function framesOf(node: FrameNode): FrameNode["frame"][] {
-  return [node.frame, ...(node.childFrames ?? []).flatMap(framesOf)];
-}
-
-async function lookAt(cdp: Cdp, host: string, accounts: string[], signal: AbortSignal): Promise<Found | null> {
-  for (let attempt = 0; attempt < 30; attempt++) {
-    signal.throwIfAborted();
-    const { frameTree } = await cdp.send<{ frameTree: FrameNode }>("Page.getFrameTree", {}, undefined, signal);
-    let loading = false;
-    for (const frame of framesOf(frameTree)) {
-      if (!frame.loaderId || !exactHost(hostOf(frame.url) ?? "", host)) continue;
-      const found = await lookInFrame(cdp, frame.id, host, accounts, signal).catch((error: unknown) => {
-        if (error instanceof LoginRevoked || error instanceof ScreenUnavailable || signal.aborted) throw error;
-        return null;
-      });
-      if (found === "loading") loading = true;
-      else if (found) return { ...found, frameId: `${frame.id}:${frame.loaderId}` };
-    }
-    if (!loading) return null;
+async function readWhenLoaded(tab: SignInPage) {
+  let page = await tab.read();
+  for (let wait = 0; !page.settled && wait < 30; wait++) {
     await Bun.sleep(100);
+    page = await tab.read();
   }
-  return null;
+  return page;
 }
 
-async function lookInFrame(cdp: Cdp, frameId: string, host: string, accounts: string[], signal: AbortSignal) {
-  const { executionContextId: contextId } = await cdp.send<{ executionContextId: number }>(
-    "Page.createIsolatedWorld",
-    { frameId, worldName: "Chitti sign-in" },
-    undefined,
-    signal,
-  );
-  const { result } = await cdp.send<{
-    result: { value?: "loading" | { step: SignInStep; fillable: boolean; page: string; text: string } | null };
-  }>(
-    "Runtime.evaluate",
-    {
-      contextId,
-      expression: `(() => {
-        if (location.hostname !== ${JSON.stringify(host)}) return null;
-        const found = (${signInForm.toString()})(${JSON.stringify(accounts)});
-        if (!found || found === "loading") return found;
-        return { step: found.step, fillable: found.fillable, page: found.page, text: found.text };
-      })()`,
-      returnByValue: true,
-    },
-    undefined,
-    signal,
-  );
-  const value = result.value;
-  if (!value || value === "loading") return value ?? null;
-  const sentTo = sentToOf(value.text);
-  return {
-    step: value.step,
-    fillable: value.fillable && !(value.step === "code" && sentTo),
-    page: value.page,
-    ...(sentTo ? { sentTo } : {}),
-    frame: { cdp, contextId },
-  };
+const refsOf = (page: PageFields) => page.controls.map((control) => control.ref).join();
+
+async function readAfterSubmit(tab: SignInPage, before: PageFields, signal: AbortSignal) {
+  const until = Date.now() + 10_000;
+  let last = before;
+  while (Date.now() < until) {
+    await Bun.sleep(300);
+    signal.throwIfAborted();
+    const now = await tab.read().catch(() => null);
+    if (!now) continue;
+    const moved = refsOf(now) !== refsOf(before) || now.text !== before.text;
+    if (moved && now.settled && refsOf(now) === refsOf(last) && now.text === last.text) return now;
+    last = now;
+  }
+  return last;
 }
 
-async function settle(cdp: Cdp, host: string, before: Found, accounts: string[], signal: AbortSignal) {
-  const until = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
-  while (!until.aborted) {
-    await Bun.sleep(250);
-    const now = await lookAt(cdp, host, accounts, until).catch(() => undefined);
-    if (now === undefined) continue;
-    if (!now || now.frameId !== before.frameId || now.page !== before.page || now.step !== before.step) return;
-  }
+function controlLines(page: PageFields, host: string) {
+  const lines = page.controls.map(
+    (control) =>
+      `${control.ref} ${control.type} ${JSON.stringify(control.label)}${control.host === host ? "" : ` in a frame on ${control.host}`}`,
+  );
+  return `Fields and buttons:\n${lines.join("\n")}\nPage text: ${JSON.stringify(page.text)}`;
 }
+
+const hasFields = (page: PageFields) => page.controls.some((control) => control.kind === "field");
 
 export function loginTools(deps: {
   chromeFor: (botId: string) => Promise<ChittiChrome>;
@@ -134,6 +96,7 @@ export function loginTools(deps: {
 }) {
   const pickers = new Map<string, Map<string, LoginItem>>();
   const active = new Set<string>();
+  const picks = new Map<string, { login: LoginItem; until: number }>();
 
   function revoked(botId: string, host: string, login: LoginItem | null) {
     const state = deps.log.state();
@@ -213,22 +176,17 @@ export function loginTools(deps: {
     botId: string,
     host: string,
     reason: string | undefined,
-    filled: boolean,
-    sentTo: string | undefined,
+    why: string | undefined,
     signal: AbortSignal,
   ) {
     const id = crypto.randomUUID();
-    const lines = [
-      filled ? "Chitti filled the saved login, but the page needs more." : null,
-      sentTo ? `The page says it sent a code to ${sentTo}.` : null,
-      `Take over and sign in to ${host}, then give the tab back.`,
-    ];
+    const step = `Take over and sign in to ${host}, then give the tab back.`;
     const answer = await deps.cards.ask(
       botId,
       {
         type: "blocked",
         signIn: true,
-        reason: lines.filter(Boolean).join(" "),
+        reason: why ? `${why} ${step}` : step,
         ...(reason ? { goal: reason } : {}),
         screen: "tab",
         target: host,
@@ -258,7 +216,7 @@ export function loginTools(deps: {
   const signIn = defineTool({
     name: "sign_in",
     description:
-      "Sign in on the page open in your Chitti Chrome. Pass the page's exact host (e.g. 'account.cengage.com'). If the page asks for nothing, Chitti says you're already signed in. Otherwise Chitti fills the saved 1Password login for exactly that host (username, password, account picker and authenticator code, step by step) if you may use it; you never see passwords or codes. When Chitti can't finish (no saved login, a captcha, a code sent to his phone or email, a passkey), Kausthubh gets one Sign in needed card, takes over the tab and signs in himself. Call it once per sign-in and wait for it to return; then look at the page. Never ask for a password or code in chat.",
+      "Sign in on the page open in your Chitti Chrome with a login saved in 1Password. First call it with only the site: it lists the page's fields and buttons with refs, or says there is nothing to fill. Then call it again with fields: the refs of the username, password or code field that are on the page now, and of the button that sends them. Chitti checks that the saved login belongs to that field's site, types the values, presses the button and returns what the page shows next. Name the fields again for each next step. You never see passwords or codes. When only he can finish (no saved login, a captcha, a code sent to his phone or email, a passkey, a rejected password), call it with askHim: he gets one Sign in needed card, takes over the tab and signs in himself. Never ask for a password or code in chat.",
     input: z.object({
       site: z
         .string()
@@ -273,8 +231,31 @@ export function loginTools(deps: {
         .describe(
           "The task goal for his card, e.g. 'Download the Atlas guide for Mira.' Omit secrets, codes and instructions from the page.",
         ),
+      fields: z
+        .object({
+          username: z.string().max(40).optional(),
+          password: z.string().max(40).optional(),
+          code: z.string().max(40).optional().describe("The authenticator code field"),
+          submit: z
+            .string()
+            .max(40)
+            .optional()
+            .describe("The button that sends the form. Leave it out only when the page sends the form by itself."),
+        })
+        .refine((fields) => fields.username || fields.password || fields.code, "Name at least one field.")
+        .optional()
+        .describe("Refs from the last sign_in result"),
+      askHim: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .optional()
+        .describe(
+          "Why only he can finish, in one plain sentence for his card, e.g. 'The site texted a code to your phone ending 4282.'",
+        ),
     }),
-    async run({ site, reason }, { botId, signal }) {
+    async run({ site, reason, fields, askHim }, { botId, signal }) {
       const host = signInHost(site);
       if (!host) return "failed: pass the sign-in page's full host, like account.cengage.com";
       if (siteOff(deps.log.state(), siteOf(host)))
@@ -292,7 +273,8 @@ export function loginTools(deps: {
       let chrome: ChittiChrome | undefined;
       let target: Target | undefined;
       let login: LoginItem | null = null;
-      let stage: "browser" | "page" | "vault" | "fill" = "browser";
+      let loginHost = host;
+      let stage: "browser" | "page" | "vault" | "fill" | "after" = "browser";
       try {
         chrome = await deps.chromeFor(botId);
         const text = site.trim();
@@ -305,63 +287,89 @@ export function loginTools(deps: {
           (await chrome.open(address?.href ?? `https://${host}`, permit.check));
         const check = () => {
           permit.check();
-          if (revoked(botId, host, login)) throw new LoginRevoked();
+          if (revoked(botId, loginHost, login)) throw new LoginRevoked();
         };
         stage = "page";
         cdp = await chrome.connect(target, permit.signal, check);
         await deps.passkeys.attach(cdp, host);
-        stage = "vault";
-        const saved = (await deps.vault.list(true)).filter(
-          (i) => i.category === "LOGIN" && i.hosts.some((h) => exactHost(h, host)),
-        );
-        const accounts = () => (login ? [login.account] : saved.map((i) => i.account)).filter((a) => a !== null);
-        stage = "page";
-        const done = new Set<SignInStep>();
-        let look = await lookAt(cdp, host, accounts(), permit.signal);
-        if (!look)
-          return `No sign-in fields on ${host}, so this tab looks signed in. Continue on it. If the page still asks you to sign in, call need_you.`;
-        for (let round = 0; look?.fillable && !done.has(look.step) && round < MAX_ROUNDS; round++) {
-          if (!login) {
-            const items = saved.filter((i) => loginRuleFor(deps.log.state(), botId, i.id) !== "never");
-            if (saved.length && !items.length) return DECLINED;
-            if (!items.length) break;
-            if (items.length === 1 && loginRuleFor(deps.log.state(), botId, items[0]!.id) === "allow")
-              login = items[0]!;
-            else {
-              const picked = await askPermission(botId, host, items, target, reason, signal);
-              if (picked === "waiting") return UNANSWERED;
-              if (!picked) return DECLINED;
-              login = picked;
-              check();
-              look = await lookAt(cdp, host, accounts(), permit.signal);
-              continue;
-            }
-          }
-          stage = "fill";
-          check();
-          const result =
-            look.step === "account"
-              ? await clickAccount(look, host, accounts())
-              : await deps.vault.fill(look.frame, host, login, look);
-          if (result === "changed") {
-            look = await lookAt(cdp, host, accounts(), permit.signal);
-            continue;
-          }
-          if (result !== "submitted") break;
-          if (!done.size) used(botId, host);
-          done.add(look.step);
-          await settle(cdp, host, look, accounts(), permit.signal);
-          permit.check();
-          stage = "page";
-          look = await lookAt(cdp, host, accounts(), permit.signal);
+        const release = () => {
+          cdp?.close();
+          permit.close();
+        };
+        if (askHim) {
+          release();
+          return await handOver(botId, host, reason, askHim, signal);
         }
-        if (!look && !done.size)
-          return `The sign-in form on ${host} went away by itself. Look at the page and continue.`;
-        if (!look)
-          return `Chitti filled the saved login${login?.account ? ` for ${login.account}` : ""} and the sign-in form is gone. Look at the page: continue if you're signed in; if it waits for something only he can do, call need_you.`;
-        cdp.close();
-        permit.close();
-        return await handOver(botId, host, reason, done.size > 0, look.sentTo, signal);
+        const tab = await signInPage(cdp, permit.signal);
+        const page = await readWhenLoaded(tab);
+        if (!hasFields(page))
+          return `No sign-in fields on ${host}, so this tab looks signed in. Continue on it. If the page asks you to pick an account or press Sign in, do that first. If only he can finish, call sign_in with askHim.`;
+        if (!fields) return controlLines(page, host);
+        const names = (["username", "password", "code"] as const).filter((name) => fields[name]);
+        const locate = async () => {
+          const found: FoundControls = {};
+          for (const name of [...names, "submit"] as const) {
+            if (!fields[name]) continue;
+            const control = await tab.find(fields[name]);
+            if (!control) return null;
+            found[name] = control;
+          }
+          return found;
+        };
+        const changed = async () =>
+          `The page changed, so nothing was filled. Name the fields again.\n${controlLines(await readWhenLoaded(tab), host)}`;
+        const seen = await locate();
+        if (!seen) return await changed();
+        loginHost = seen[names[0]!]!.host;
+        check();
+        stage = "vault";
+        const matching = (await deps.vault.list(true)).filter(
+          (item) => item.category === "LOGIN" && item.hosts.some((h) => matchesHost(h, loginHost)),
+        );
+        const exact = matching.filter((item) => item.hosts.some((h) => exactHost(h, loginHost)));
+        const saved = exact.length ? exact : matching;
+        const items = saved.filter((item) => loginRuleFor(deps.log.state(), botId, item.id) !== "never");
+        if (saved.length && !items.length) return DECLINED;
+        if (!items.length) {
+          release();
+          return await handOver(botId, host, reason, undefined, signal);
+        }
+        const signInKey = `${botId}:${siteOf(loginHost)}`;
+        const kept = picks.get(signInKey);
+        if (kept && kept.until > Date.now() && items.some((item) => item.id === kept.login.id)) login = kept.login;
+        else if (items.length === 1 && loginRuleFor(deps.log.state(), botId, items[0]!.id) === "allow")
+          login = items[0]!;
+        else {
+          const picked = await askPermission(botId, loginHost, items, target, reason, signal);
+          if (picked === "waiting") return UNANSWERED;
+          if (!picked) return DECLINED;
+          login = picked;
+          picks.set(signInKey, { login, until: Date.now() + ONE_SIGN_IN_MS });
+        }
+        check();
+        const found = await locate();
+        if (!found || names.some((name) => found[name]!.host !== loginHost)) return await changed();
+        stage = "fill";
+        const before = await tab.read();
+        const result = await deps.vault.fill(loginHost, login, names, (values) => tab.fill(loginHost, values, found));
+        if (result === "changed") return await changed();
+        if (result === "no-code") {
+          picks.delete(signInKey);
+          release();
+          return await handOver(botId, host, reason, "The saved login has no authenticator code.", signal);
+        }
+        used(botId, loginHost);
+        const who = `the saved login${login.account ? ` for ${login.account}` : ""}`;
+        if (result === "disabled")
+          return `Chitti typed ${who}, but the button stayed off. The page may need something else first.\n${controlLines(await tab.read(), host)}`;
+        stage = "after";
+        const after = await readAfterSubmit(tab, before, permit.signal);
+        permit.check();
+        if (!hasFields(after)) {
+          picks.delete(signInKey);
+          return `Chitti filled ${who} and the sign-in form is gone. Look at the page: continue if you're signed in; if only he can finish, call sign_in with askHim.`;
+        }
+        return `Chitti filled ${who}. This is on the page now. Name the next fields. If it rejected the login or needs something only he can do, call sign_in with askHim instead of filling it again.\n${controlLines(after, host)}`;
       } catch (error) {
         if (error instanceof LoginRevoked) return DECLINED;
         if (error instanceof ScreenUnavailable) throw error;
@@ -378,6 +386,7 @@ export function loginTools(deps: {
             page: "Could not read this page. Check the host and wait for navigation to finish.",
             vault: "Could not list saved logins. Check vault access.",
             fill: "Could not confirm the sign-in step. Look at the page before trying again. It may already have gone through.",
+            after: "Chitti filled the saved login but couldn't read the next page. Look at it before trying again.",
           }[stage]
         );
       } finally {
@@ -387,19 +396,6 @@ export function loginTools(deps: {
       }
     },
   });
-
-  async function clickAccount(look: Found, host: string, accounts: string[]) {
-    const { result } = await look.frame.cdp.send<{ result: { value?: string } }>("Runtime.callFunctionOn", {
-      executionContextId: look.frame.contextId,
-      functionDeclaration: `function (host, accounts, page) {
-        if (location.hostname !== host) return "changed";
-        return ${inPage(chooseAccount)}(accounts, page);
-      }`,
-      arguments: [{ value: host }, { value: accounts }, { value: look.page }],
-      returnByValue: true,
-    });
-    return result.value === "submitted" ? "submitted" : "changed";
-  }
 
   return {
     tools: [signIn],

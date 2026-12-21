@@ -9,7 +9,6 @@ import { type AppOptions, createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import type { HarnessEvent, TurnRequest, TurnResult } from "../harness/harness.ts";
 import { startPush } from "../push/push.ts";
-import { createCards } from "./cards.ts";
 import { closeCard } from "./ledger.ts";
 
 const homes: string[] = [];
