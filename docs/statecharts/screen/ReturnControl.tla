@@ -2,7 +2,7 @@
 EXTENDS Naturals, Sequences
 
 \* Target contract for two browser sessions, each with two distinct blockers
-\* and one reviewed Submit. The next session starts after the queue drains.
+\* and one approval. The next session starts after the queue drains.
 \* seq stands for takeover.started.seq. Zero denotes an omitted sequence.
 Steps == {"quiz", "books"}
 Explicit == {"finished", "stuck"}
@@ -10,11 +10,11 @@ Returns == Explicit \cup {"simple"}
 Ends == Returns \cup {"cancel", "stop", "restart", "deleted"}
 
 VARIABLES seq, phase, selected, binding, answered, stoppedOnce, interrupted,
-          origin, written, queue, heard, inFlight, decision, usable, receipt, clicks
+          origin, written, queue, heard, inFlight, before, decision
 
 control == <<seq, phase, selected, binding, answered, stoppedOnce, interrupted, origin>>
 delivery == <<written, queue, heard, inFlight>>
-approval == <<decision, usable, receipt, clicks>>
+approval == <<before, decision>>
 vars == <<control, delivery, approval>>
 
 Message(ids, note, source) == [ids |-> ids, note |-> note, source |-> source]
@@ -28,10 +28,10 @@ Init ==
   /\ answered = {} /\ stoppedOnce = FALSE /\ interrupted = FALSE
   /\ origin = "none" /\ inFlight = FALSE
   /\ written = <<>> /\ queue = <<>> /\ heard = <<>>
-  /\ decision = "pending" /\ usable = FALSE /\ receipt = FALSE /\ clicks = 0
+  /\ before = "pending" /\ decision = "pending"
 
-\* commands.logic.ts screen.take and runner.ts pauseForHuman. An earlier
-\* approval may have already been used. A pending tool approval is held.
+\* commands.logic.ts screen.take and runner.ts pauseForHuman. A pending
+\* approval is held. An earlier one may already have his answer.
 Take(step) ==
   /\ seq < 2 /\ phase # "held" /\ queue = <<>>
   /\ step \in Steps
@@ -40,9 +40,7 @@ Take(step) ==
   /\ binding' = <<>> /\ answered' = {} /\ interrupted' = TRUE
   /\ UNCHANGED stoppedOnce
   /\ written' = <<>> /\ heard' = <<>> /\ UNCHANGED queue
-  /\ decision' \in {"pending", "approved", "used"}
-  /\ usable' = (decision' # "pending") /\ receipt' = (decision' = "used")
-  /\ clicks' = IF receipt' THEN 1 ELSE 0
+  /\ before' \in {"pending", "approved"} /\ decision' = before'
 
 \* app.ts chat.send and runner.ts queue. Distinct IDs preserve count and order.
 Correct ==
@@ -50,11 +48,10 @@ Correct ==
   /\ LET id == Len(written) + 1
      IN /\ written' = Append(written, id)
         /\ queue' = Append(queue, Message(<<id>>, "none", "chat"))
-  /\ usable' = FALSE
-  /\ UNCHANGED <<control, heard, inFlight, decision, receipt, clicks>>
+  /\ UNCHANGED <<control, heard, inFlight, approval>>
 
 \* commands.logic.ts screen.give, ledger.ts routeClose. Only a simple return
-\* can omit the binding. Explicit outcomes go into the first resumed request.
+\* can omit the binding. A held approval closes as handled, never as approved. Explicit outcomes go into the first resumed request.
 Give(bot, supplied, result) ==
   /\ phase = "held" /\ bot = "school"
   /\ supplied = seq \/ (supplied = 0 /\ result = "simple")
@@ -63,8 +60,8 @@ Give(bot, supplied, result) ==
   /\ queue' = IF result \in Explicit
               THEN <<Message(Corrections(queue), result, origin)>>
               ELSE Append(queue, Message(<<>>, result, "chat"))
-  /\ usable' = (usable /\ result # "finished")
-  /\ UNCHANGED <<seq, selected, stoppedOnce, interrupted, origin, written, heard, inFlight, decision, receipt, clicks>>
+  /\ decision' = IF decision = "pending" THEN "handled" ELSE decision
+  /\ UNCHANGED <<seq, selected, stoppedOnce, interrupted, origin, written, heard, inFlight, before>>
 
 \* Cancel, Stop, restartCards and deleting the bot end the old handback.
 \* Stop and deletion deliberately discard that task's outstanding messages.
@@ -73,8 +70,7 @@ End(reason) ==
   /\ stoppedOnce' = (stoppedOnce \/ reason = "stop")
   /\ interrupted' = FALSE
   /\ queue' = IF reason \in {"stop", "deleted"} THEN <<>> ELSE queue
-  /\ usable' = FALSE
-  /\ UNCHANGED <<seq, selected, binding, answered, origin, written, heard, inFlight, decision, receipt, clicks>>
+  /\ UNCHANGED <<seq, selected, binding, answered, origin, written, heard, inFlight, approval>>
 
 \* eventLog.ts receipts must deduplicate runner side effects too.
 RetryStop ==
@@ -102,15 +98,9 @@ Accept ==
   /\ interrupted' = FALSE
   /\ UNCHANGED <<seq, phase, selected, binding, answered, stoppedOnce, origin, written, approval>>
 
-\* screenApproval.ts perform_screen_approval on an otherwise unchanged tab.
-Click ==
-  /\ phase \in Ends /\ usable /\ ~receipt
-  /\ receipt' = TRUE /\ clicks' = clicks + 1
-  /\ UNCHANGED <<control, delivery, decision, usable>>
-
 Next ==
   \/ \E step \in Steps \cup {"closed"} : Take(step)
-  \/ Correct \/ RetryStop \/ Replay \/ Start \/ Accept \/ Click
+  \/ Correct \/ RetryStop \/ Replay \/ Start \/ Accept
   \/ \E bot \in {"school", "inbox"}, supplied \in 0..2, result \in Returns : Give(bot, supplied, result)
   \/ \E reason \in Ends \ Returns : End(reason)
 
@@ -126,7 +116,5 @@ OneReturn == LET notes == Notes(heard \o queue)
 CorrectionsInOrder == Corrections(heard \o queue) = IF phase \in {"stop", "deleted"} THEN <<>> ELSE written
 LatestCorrection == phase \in Explicit /\ heard # <<>> => Head(heard).ids = written
 StopForgetsWork == phase = "stop" => ~interrupted
-NoConsent == decision = "pending" => ~usable /\ clicks = 0
-FreshConsent == decision = "approved" /\ (written # <<>> \/ phase \in {"finished", "stop", "deleted"}) => clicks = 0
-OneClick == clicks <= 1
+NoConsent == before = "pending" => decision # "approved"
 ====

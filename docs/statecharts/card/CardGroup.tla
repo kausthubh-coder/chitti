@@ -10,8 +10,8 @@ vars == <<outside, cards, seen, group, acted>>
 Similar == {"draft", "request", "extra", "copy"}
 Ids == Similar \cup {"outside"}
 PostOrder == [draft |-> 1, request |-> 2, extra |-> 3, copy |-> 4, outside |-> 5]
-LinkedIn == outside \in {"wrong-profile", "wrong-step", "unverified", "application"}
-GroupKey == IF LinkedIn THEN <<"jobs", "images", "owner">> ELSE <<"inbox", "send", "mail">>
+OnSite == outside \in {"other-site", "other-step", "use-app", "site-pay"}
+GroupKey == IF OnSite THEN <<"jobs", "submit", "site">> ELSE <<"inbox", "send", "mail">>
 Answers == {"approve", "decline"}
 Surfaces == {"web", "android", "notification", "call"}
 
@@ -19,31 +19,32 @@ OutsideKinds ==
   IF ChartRun THEN {"different-account"}
   ELSE {"different-account", "different-action", "pay", "submit", "merge",
         "answer-on-card", "review-in-chat", "no-account", "phone-waiter", "question",
-        "wrong-profile", "wrong-step", "unverified", "application"}
+        "other-site", "other-step", "use-app", "site-pay"}
 
 Action(id) ==
-  IF LinkedIn THEN
-    CASE id # "outside" -> "images"
-      [] outside = "wrong-step" -> "saves"
-      [] outside = "application" -> "submit"
-      [] OTHER -> "images"
+  IF OnSite THEN
+    CASE id # "outside" -> "submit"
+      [] outside = "other-step" -> "delete"
+      [] outside = "use-app" -> "use"
+      [] outside = "site-pay" -> "pay"
+      [] OTHER -> "submit"
   ELSE IF id # "outside" THEN "send"
   ELSE CASE outside = "different-action" -> "other"
          [] outside \in {"pay", "submit", "merge"} -> outside
          [] OTHER -> "send"
 
 Account(id) ==
-  IF LinkedIn THEN (IF id = "outside" /\ outside = "wrong-profile" THEN "another" ELSE "owner")
+  IF OnSite THEN (IF id = "outside" /\ outside = "other-site" THEN "another" ELSE "site")
   ELSE IF id # "outside" THEN "mail"
   ELSE CASE outside = "different-account" -> "work"
          [] outside = "no-account" -> ""
          [] OTHER -> "mail"
 
-Key(id) == <<IF LinkedIn THEN "jobs" ELSE "inbox", Action(id), Account(id)>>
+Key(id) == <<IF OnSite THEN "jobs" ELSE "inbox", Action(id), Account(id)>>
 
 CanGroup(id) ==
   /\ (id # "outside" \/ outside \notin {"answer-on-card", "review-in-chat", "question"})
-  /\ IF LinkedIn THEN Action(id) \in {"images", "saves"} /\ (id # "outside" \/ outside # "unverified")
+  /\ IF OnSite THEN Action(id) \in {"submit", "send", "post", "delete", "other"}
                  ELSE Action(id) \in {"send", "other"}
   /\ Account(id) # ""
   /\ cards[id].waiter \in {"tool", "message"}
@@ -195,7 +196,7 @@ OnlySimilarGrouped ==
   \A id \in group.closed :
     /\ Key(id) = group.key
     /\ (id \in Similar \/ outside \notin {"answer-on-card", "review-in-chat", "question"})
-    /\ IF LinkedIn THEN id \in Similar /\ Action(id) = "images" /\ Account(id) = "owner"
+    /\ IF OnSite THEN id \in Similar /\ Action(id) = "submit" /\ Account(id) = "site"
                    ELSE Action(id) \in {"send", "other"}
     /\ Account(id) # ""
     /\ cards[id].waiter \in {"tool", "message"}

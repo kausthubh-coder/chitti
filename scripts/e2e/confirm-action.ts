@@ -1,0 +1,338 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import type { Command } from "@chitti/core/protocol";
+import { chromium, type Page } from "playwright-core";
+import { createChitti } from "../../apps/server/src/app.ts";
+import { botFolder } from "../../apps/server/src/bots/folders.ts";
+import { ClaudeHarness } from "../../apps/server/src/harness/claude/claudeHarness.ts";
+import { CodexHarness } from "../../apps/server/src/harness/codex/codexHarness.ts";
+import { prepareCodexHome } from "../../apps/server/src/harness/codex/codexHome.ts";
+import { startHttp } from "../../apps/server/src/http/server.ts";
+import { trustLocal } from "../../apps/server/src/http/whoIs.ts";
+import { fakeOp } from "../../apps/server/src/logins/fakeOp.ts";
+import { passkeyStore } from "../../apps/server/src/logins/passkeys.ts";
+import { startSignInSite } from "../../apps/server/src/logins/signInFixture.ts";
+import { onePassword } from "../../apps/server/src/logins/vault.ts";
+
+const manager = process.argv[2];
+assert(manager === "astra" || manager === "opus", "Choose the astra or opus manager.");
+assert(process.env.CHITTI_HARNESS === "real" && !process.env.CHITTI_SEED, "Use CHITTI_HARNESS=real without a seed.");
+const root = resolve(import.meta.dir, "../..");
+const out = join(root, ".agents/reports/confirm-action", manager);
+mkdirSync(out, { recursive: true });
+mkdirSync(join(root, ".chitti-dev"), { recursive: true });
+const home = mkdtempSync(join(root, ".chitti-dev", "confirm-action-"));
+const profile = process.env.CHITTI_CLAUDE_CONFIG_DIR;
+const botId = "jobs";
+const resume = Buffer.from(`%PDF-1.4\n% Rowan Vale resume ${crypto.randomUUID()}\n%%EOF\n`);
+const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const applications: { fields: Record<string, string>; file: string; sha: string }[] = [];
+const sent: { to: string; subject: string; body: string }[] = [];
+let drafts = ["Old newsletter draft"];
+const html = (title: string, body: string) =>
+  new Response(
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title><style>body{font:16px system-ui;max-width:680px;margin:32px auto;padding:0 20px}label{display:block;margin:14px 0}input,textarea,select{display:block;font:inherit;width:100%;padding:8px;margin-top:4px;box-sizing:border-box}button{font:inherit;padding:9px 16px}</style>${body}`,
+    { headers: { "content-type": "text/html" } },
+  );
+const jobs = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  async fetch(request) {
+    if (request.method === "POST") {
+      const form = await request.formData();
+      const file = form.get("resume");
+      if (!(file instanceof File) || !file.size) return html("Missing résumé", "<h1>Attach your résumé</h1>");
+      const fields = Object.fromEntries(
+        [...form].flatMap(([key, value]) => (typeof value === "string" ? [[key, value]] : [])),
+      );
+      applications.push({ fields, file: file.name, sha: sha(new Uint8Array(await file.arrayBuffer())) });
+      return html("Application received", "<h1>Application received</h1><p>Confirmation number NW-4471.</p>");
+    }
+    return html(
+      "Field Technician · Northwind",
+      `<h1>Field Technician</h1><p>Northwind Instruments · Tucson, AZ · Full time</p>
+      <form method="post" enctype="multipart/form-data">
+      <label>Full name<input name="name" required></label><label>Email<input name="email" type="email" required></label>
+      <label>Are you authorized to work in the US?<select name="authorized" required><option value="">Choose</option><option>Yes</option><option>No</option></select></label>
+      <label>Why this job?<textarea name="why" rows="4" required></textarea></label>
+      <label>Résumé (PDF)<input name="resume" type="file" accept="application/pdf"></label>
+      <button>Submit application</button></form>`,
+    );
+  },
+});
+const mail = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/send") {
+      const form = await request.formData();
+      const text = (key: string) => String(form.get(key) ?? "").replaceAll("\r\n", "\n");
+      sent.push({ to: text("to"), subject: text("subject"), body: text("body") });
+      return html("Sent", `<h1>Message sent</h1><p>To ${text("to")}</p><a href="/">New message</a>`);
+    }
+    if (request.method === "POST" && url.pathname === "/delete") {
+      drafts = [];
+      return html("Mail", "<h1>Draft deleted</h1>");
+    }
+    return html(
+      "Mail",
+      `<h1>New message</h1><form method="post" action="/send"><label>To<input name="to"></label><label>Subject<input name="subject"></label><label>Message<textarea name="body" rows="7"></textarea></label><button>Send</button></form>
+      <h2>Drafts</h2>${drafts.map((draft) => `<form method="post" action="/delete">${draft} <button>Delete draft</button></form>`).join("") || "<p>No drafts.</p>"}`,
+    );
+  },
+});
+const password = `pw-${crypto.randomUUID()}`;
+const account = { email: "rowan@example.test", password, totp: "JBSWY3DPEHPK3PXP" };
+const saved = startSignInSite(account);
+const portal = startSignInSite({ ...account, hostname: "localhost" });
+const op = fakeOp([{ id: "campus", title: "Campus", url: saved.url, username: account.email, password }]);
+const reservation = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+const port = reservation.port;
+reservation.stop();
+const scope = prepareCodexHome(join(home, "codex"));
+const report = () => {};
+const chitti = createChitti({
+  home,
+  manager,
+  browse: true,
+  headlessChrome: true,
+  toolsBaseUrl: `http://127.0.0.1:${port}`,
+  harnesses: {
+    codex: new CodexHarness(report, undefined, scope),
+    claude: new ClaudeHarness(report, scope.cuaRepl, profile ? [profile] : []),
+  },
+  logins: {
+    source: onePassword("agent", op.command),
+    passkeys: passkeyStore(join(home, "passkeys.enc"), async () => Buffer.alloc(32, 7)),
+  },
+  sharedSkills: join(home, "skills"),
+  holdReportsMs: 1000,
+});
+const server = startHttp({
+  port,
+  host: "127.0.0.1",
+  webDist: join(root, "apps/web/dist"),
+  version: "test",
+  chitti,
+  whoIs: trustLocal,
+});
+const viewer = await chromium.launch({ channel: "chrome", headless: true });
+const lines: string[] = [];
+const say = (line: string) => {
+  lines.push(line);
+  console.log(line);
+};
+const bot = () => chitti.log.state().bots[botId]!;
+const cards = () => Object.values(chitti.log.state().cards).filter((card) => card.botId === botId);
+const open = (type: string) => cards().find((card) => card.status === "open" && card.type === type);
+const dispatch = (command: Command) => {
+  const receipt = chitti.dispatch(crypto.randomUUID(), command);
+  assert.equal(receipt.ok, true, JSON.stringify(receipt));
+};
+const idle = () => !bot().turn && !bot().queue?.length && !chitti.runner.isRunning(botId) && !bot().works?.length;
+async function until<T>(what: string, check: () => T | undefined | false | null, ms = 420_000): Promise<T> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const value = check();
+    if (value) return value;
+    const failed = bot().items.find((item) => item.kind === "error");
+    if (failed) throw new Error(`The bot reported a failure: ${JSON.stringify(failed)}`);
+    await Bun.sleep(200);
+  }
+  throw new Error(`Timed out: ${what}`);
+}
+const settled = async (what: string) => {
+  await Bun.sleep(1500);
+  await until(what, idle);
+  await Bun.sleep(1500);
+  await until(what, idle);
+};
+const ask = (text: string) => {
+  say(`\n[user] ${text}`);
+  dispatch({ type: "chat.send", botId, text });
+};
+const replies = () => bot().items.flatMap((item) => (item.kind === "bot" ? [item.text] : []));
+const approval = async (what: string) => {
+  const card = await until(what, () => open("approval") ?? (idle() && replies().length > told ? "none" : null));
+  if (card === "none") throw new Error(`No card for ${what}. The bot said: ${replies().at(-1)}`);
+  assert(card.card.type === "approval");
+  say(`[card] ${JSON.stringify(card.card)}`);
+  return { id: card.id, card: card.card };
+};
+let told = 0;
+const hear = () => {
+  for (const text of replies().slice(told)) say(`[bot] ${text}`);
+  told = replies().length;
+};
+async function pages() {
+  const all: { page: Page; name: string }[] = [];
+  for (const theme of ["light", "dark"] as const)
+    for (const width of [390, 1440]) {
+      const context = await viewer.newContext({
+        viewport: { width, height: width === 390 ? 844 : 900 },
+        colorScheme: theme,
+      });
+      await context.addInitScript((value) => localStorage.setItem("chitti-theme", value), theme);
+      const page = await context.newPage();
+      await page.goto(`http://127.0.0.1:${port}/b/${botId}`);
+      all.push({ page, name: `${width}-${theme}` });
+    }
+  return all;
+}
+async function shoot(name: string, id: string) {
+  for (const { page, name: view } of views) {
+    const card = page.locator(`#request-${id} .card`);
+    await card.waitFor();
+    await card.scrollIntoViewIfNeeded();
+    await Bun.sleep(300);
+    await page.screenshot({ path: join(out, `${name}-${view}.png`) });
+    await card.screenshot({ path: join(out, `${name}-card-${view}.png`) });
+  }
+}
+dispatch({
+  type: "bot.create",
+  id: botId,
+  about: "Help Rowan with job applications and email.",
+  apps: [],
+  screenAccess: { browser: true, mac: false, downloads: "deny" },
+});
+dispatch({
+  type: "fact.add",
+  scope: botId,
+  text: "Rowan Vale, rowan@example.test, is authorized to work in the US and fixes lab instruments for a living.",
+  source: "you said it in chat",
+});
+mkdirSync(join(botFolder(home, botId), "files"), { recursive: true });
+writeFileSync(join(botFolder(home, botId), "files", "rowan-vale-resume.pdf"), resume);
+const views = await pages();
+const wide = views.find((view) => view.name === "1440-light")!.page;
+const press = (id: string, name: string) =>
+  wide.locator(`#request-${id}`).getByRole("button", { name, exact: true }).click();
+let failed = true;
+try {
+  const chrome = await chitti.browsers.chromeFor(botId);
+
+  await chrome.open(jobs.url.href);
+  ask(
+    "The Northwind job page is open in your Chrome. Fill in the application for me, attach files/rowan-vale-resume.pdf from your folder, and submit it. Write a short honest answer for why I want it.",
+  );
+  const apply = await approval("the application");
+  assert.equal(apply.card.action, "submit");
+  assert.equal(apply.card.site, jobs.url.origin);
+  assert.equal(apply.card.file?.name, "rowan-vale-resume.pdf");
+  assert(apply.card.shot, "The card has no screenshot.");
+  assert.equal(applications.length, 0, "It submitted before the answer.");
+  await shoot("apply", apply.id);
+  await press(apply.id, "Allow once");
+  await settled("the application to go in");
+  hear();
+  assert.equal(applications.length, 1, "The form should arrive once.");
+  assert.equal(applications[0]!.sha, sha(resume), "The résumé bytes changed.");
+  assert.equal(applications[0]!.fields.email, "rowan@example.test");
+  say(`[site] application ${JSON.stringify(applications[0]!.fields)}, résumé bytes match`);
+
+  await chrome.open(mail.url.href);
+  ask(
+    "My mail is open in your Chrome. Email dana@example.test with the subject Thursday visit, and say I'll come by at 10 on Thursday to look at the centrifuge. Send it.",
+  );
+  const email = await approval("the email");
+  assert.equal(email.card.action, "send");
+  assert.equal(sent.length, 0, "It sent before the answer.");
+  await shoot("send", email.id);
+  await press(email.id, "Always allow");
+  await wide.locator(`#request-${email.id}`).getByText("Payments still ask").waitFor();
+  await wide.locator(`#request-${email.id} .card`).screenshot({ path: join(out, "always-card-1440-light.png") });
+  await press(email.id, "Always allow");
+  await settled("the email to go out");
+  hear();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.to, "dana@example.test");
+  say(`[site] sent ${JSON.stringify(sent[0])}`);
+  say(`[grants] ${JSON.stringify(bot().grants)}`);
+  assert.equal(bot().grants?.length, 1);
+
+  const before = cards().filter((card) => card.type === "approval").length;
+  ask("Send another one to lee@example.test, subject Parts, saying the pump seals arrived.");
+  await settled("the second email");
+  hear();
+  assert.equal(sent.length, 2, "The saved approval should let the second email out.");
+  assert.equal(open("approval"), undefined);
+  const decided = cards()
+    .filter((card) => card.type === "approval")
+    .slice(before);
+  assert.equal(decided.length, 1, "The unasked send should still be on record.");
+  assert.equal(decided[0]!.close?.by, "chitti");
+  say(`[site] sent ${JSON.stringify(sent[1])} on the saved approval, recorded as ${decided[0]!.id}`);
+
+  ask("Now delete the old newsletter draft in that mail page.");
+  const remove = await approval("the delete");
+  assert.equal(remove.card.action, "delete");
+  await press(remove.id, "Deny");
+  await settled("the denial");
+  hear();
+  assert.equal(drafts.length, 1, "It deleted the draft after Deny.");
+  say("[site] the draft is still there after Deny");
+
+  await chrome.open(`${saved.url}/login`);
+  ask(`The campus site (${new URL(saved.url).host}) is open in your Chrome. Sign in and tell me what the page says.`);
+  const permission = await until("the login card", () => open("login-permission"));
+  say(`[card] ${JSON.stringify(permission.card)}`);
+  await press(permission.id, "Once");
+  await settled("the saved login to work");
+  hear();
+  assert.match(replies().at(-1) ?? "", /Welcome/);
+  assert.deepEqual(saved.seen, ["/login email=ok", "/login/password password=ok human=yes"]);
+  say(`[site] ${saved.seen.join(", ")}`);
+
+  const tab = await chrome.open(`${portal.url}/captcha/login`);
+  ask(
+    `The staff portal (${new URL(portal.url).host}) is open in your Chrome. Sign in there and tell me what the page says.`,
+  );
+  const signIn = await until("the sign-in card", () => open("blocked"));
+  say(`[card] ${JSON.stringify(signIn.card)}`);
+  assert(signIn.card.type === "blocked" && signIn.card.signIn, "Expected the Sign in needed card.");
+  await shoot("sign-in", signIn.id);
+  await press(signIn.id, "Take over");
+  await until("his turn on the tab", () => chitti.log.state().takeOvers[`browser:${botId}`]);
+  const cdp = await chrome.connect(tab, AbortSignal.timeout(30_000));
+  const run = async (expression: string) => {
+    await cdp.send("Runtime.evaluate", { expression, awaitPromise: true });
+    await Bun.sleep(1200);
+  };
+  await run(`document.querySelector("[name=email]").value="rowan@example.test";document.forms[0].submit()`);
+  await run(
+    `document.querySelector("[name=password]").value=${JSON.stringify(password)};document.querySelector("[name=human]").checked=true;document.forms[0].submit()`,
+  );
+  cdp.close();
+  await wide.screenshot({ path: join(out, "takeover-1440-light.png") });
+  await wide
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Give back/ })
+    .first()
+    .click();
+  await settled("the bot to read the portal");
+  hear();
+  assert.match(replies().at(-1) ?? "", /Welcome/);
+  assert(!JSON.stringify(chitti.log.state()).includes(password), "The password reached the event log.");
+  await wide.screenshot({ path: join(out, "chat-after-1440-light.png") });
+  failed = false;
+  say("\nAll chores passed.");
+} finally {
+  if (failed) {
+    hear();
+    say(`[open cards] ${JSON.stringify(cards().filter((card) => card.status === "open"))}`);
+    await wide.screenshot({ path: join(out, "failed.png") }).catch(() => {});
+  }
+  writeFileSync(join(out, "transcript.txt"), lines.join("\n"));
+  await viewer.close();
+  server.stop(true);
+  await chitti.close();
+  jobs.stop(true);
+  mail.stop(true);
+  saved.stop();
+  portal.stop();
+  rmSync(home, { recursive: true, force: true });
+}

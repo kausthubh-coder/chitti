@@ -80,9 +80,6 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     bot_id TEXT NOT NULL, path TEXT NOT NULL, id TEXT UNIQUE NOT NULL,
     digest TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY(bot_id,path)
   )`);
-  const workspaceUpload = db.prepare<{ id: string; path: string; digest: string; size: number }, [string, string]>(
-    "SELECT id,path,digest,size FROM workspace_uploads WHERE bot_id=? AND id=?",
-  );
   const registerWorkspaceUpload = db.prepare<{ id: string }, [string, string, string, string, number]>(
     `INSERT INTO workspace_uploads(bot_id,path,id,digest,size)
      SELECT ?1,?2,?3,?4,?5 WHERE NOT EXISTS (SELECT 1 FROM chat_uploads WHERE bot_id=?1 AND path=?2)
@@ -92,12 +89,6 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   );
   const bindUpload = db.prepare(
     "UPDATE chat_uploads SET message=?, position=? WHERE bot_id=? AND path=? AND message IS NULL",
-  );
-  const uploads = db.prepare<
-    { id: string; path: string; size: number; digest: string; message: string; position: number },
-    [string]
-  >(
-    "SELECT id,path,size,digest,message,position FROM chat_uploads WHERE bot_id=? AND message IS NOT NULL ORDER BY rowid DESC",
   );
   const screenRuns = openScreenJournal(db);
   const startApproval = db.prepare("INSERT OR IGNORE INTO approval_runs (item_id, request_digest) VALUES (?, ?)");
@@ -431,8 +422,6 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     },
     registerWorkspaceUpload: (botId: string, path: string, digest: string, size: number) =>
       registerWorkspaceUpload.get(botId, path, crypto.randomUUID(), digest, size)?.id,
-    workspaceUpload: (botId: string, id: string) => workspaceUpload.get(botId, id),
-    uploads: (botId: string) => uploads.all(botId),
     screenRuns,
     approvalRun: (itemId: string) => approvalRun.get(itemId),
     startApproval: (itemId: string, requestDigest?: string) =>
