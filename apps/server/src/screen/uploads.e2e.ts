@@ -291,7 +291,9 @@ try {
   assert.deepEqual((await visual({ type: "look" })).uploads, []);
   await assert.rejects(ask(uploads[0].control, resume), /more than one/);
   await open(twoFields.replace("margin-top:200px", "position:fixed;inset:0"));
-  await assert.rejects(ask(uploads[0].control, resume), /covered/);
+  answer(await ask(uploads[0].control, resume), "decline");
+  send({ type: "chat.send", botId, text: "Attach the résumé again." });
+  await waitForManager();
   await open(twoFields);
   await page.locator("#resume").evaluate((n) =>
     n.addEventListener("change", () => {
