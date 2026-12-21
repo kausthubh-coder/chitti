@@ -244,7 +244,7 @@ export function createChitti(options: AppOptions) {
   const attachments = browserAttachments(log, options.home);
   const cards = createCards(log, newId, CARD_WAIT_MS, {
     reviewDesktop: (botId, action, signal) => reviewDesktop(leases, botId, action, signal),
-    review: async (botId, action, signal, shown, profileSkills, trusted) => {
+    review: async (botId, action, signal, shown, profileSkills, trusted, scheduledPosts) => {
       if (!action.file && !options.browse && !(await browsers.peek(botId))) return undefined;
       return reviewTab(
         leases,
@@ -255,6 +255,7 @@ export function createChitti(options: AppOptions) {
         shown,
         profileSkills,
         trusted,
+        scheduledPosts,
         attachments,
         options.report,
       );

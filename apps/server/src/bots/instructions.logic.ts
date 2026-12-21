@@ -115,6 +115,7 @@ export function workerInstructions(bot: Bot, cwd: string, worker = MAIN_WORKER, 
           ...(bot.id === "jobs"
             ? [
                 "For LinkedIn, stage independent edits in separate tabs for the same profile. Use profile_skills to review several additions. Keep each reviewed tab open. Verify each result.",
+                "To schedule several LinkedIn posts, stage each in its own tab up to the final Schedule click, then ask once with scheduled_posts. Set each time yourself; the schedule dialog needs no card.",
               ]
             : []),
         ]
