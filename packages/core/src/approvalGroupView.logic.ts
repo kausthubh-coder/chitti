@@ -29,8 +29,6 @@ export function chatApprovalGroups(state: AppState, botId: string, previous: Cha
 export function groupTitle(cards: readonly CardState[], botName: string): string {
   const first = cards[0]?.card;
   const n = cards.length;
-  if (first?.type === "approval" && first.linkedinProfile && first.screenAction?.kind === "tab")
-    return `${first.screenAction.file ? "Share" : "Save"} ${n} ${first.screenAction.file ? "images" : "edits"} on LinkedIn for ${first.linkedinProfile}?`;
   if (first?.type === "approval" && first.about?.kind === "email") return `${botName} wants to send ${n} emails`;
   if (first?.type === "approval" && first.action === "send") return `${botName} wants to send ${n} things`;
   return `${botName} wants your OK for ${n} things`;
@@ -71,7 +69,7 @@ export function approvalCovers(card: ApprovalCard): string {
 }
 
 export function historyResult(record: ApprovalRecord): string {
-  if (record.via === "chitti" && record.result === "approved") return "Allowed by your Forms setting";
+  if (record.via === "chitti" && record.result === "approved") return "Allowed by a saved approval";
   const verb = record.result === "approved" ? "Approved" : "Denied";
   const together = record.together && record.together > 1 ? ` with ${record.together - 1} more` : "";
   const where =

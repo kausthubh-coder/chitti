@@ -1,3 +1,4 @@
+import { createApprovals } from "../approvals/approvals.ts";
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -79,6 +80,7 @@ function lab(surface: ScreenSurface = "browser") {
     log,
     leases,
     cards,
+    createApprovals({ log, cards, newId: () => crypto.randomUUID(), botsHome: "/nonexistent" }),
     async () => chrome,
     undefined,
     undefined,

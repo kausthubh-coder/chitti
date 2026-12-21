@@ -174,13 +174,12 @@ export class FakeHarness implements Harness {
         command: { type: "fact.add", text: remember[1], source: "he said it", scope: basename(request.cwd) },
       });
     } else if (submit) {
-      reply = await callTool(request, "request_approval", {
+      reply = await callTool(request, "confirm_action", {
         action: "submit",
         title: submit[1],
+        site: "https://moodle.example.test",
         details: [{ label: "Where", value: "Moodle" }],
         preview: submit[2],
-        confirm: "Submit",
-        decline: "Not yet",
       });
     } else if (split) {
       const said: string[] = [];
@@ -193,29 +192,25 @@ export class FakeHarness implements Harness {
     } else if (callMe) {
       reply = await callTool(request, "call_me", { reason: callMe[1] });
     } else if (email) {
-      reply = await callTool(request, "request_approval", {
+      reply = await callTool(request, "confirm_action", {
         action: "send",
         title: `Send "${email[1]}"?`,
-        details: [],
+        site: "https://mail.google.com",
         email: { to: email[2]!.split(/\s*,\s*/), subject: email[1], body: email[3] },
-        confirm: "Send",
-        decline: "Not now",
       });
     } else if (sendIt) {
-      reply = await callTool(request, "request_approval", {
+      reply = await callTool(request, "confirm_action", {
         action: "send",
         title: sendIt[1],
+        site: "https://mail.google.com",
         details: [{ label: "To", value: "Professor Lee" }],
-        confirm: "Send",
-        decline: "Not now",
       });
     } else if (approve) {
-      reply = await callTool(request, "request_approval", {
+      reply = await callTool(request, "confirm_action", {
         action: "pay",
         title: approve[1],
+        site: "https://dash.cloudflare.com",
         details: [{ label: "Card", value: "Visa ending 4242" }],
-        confirm: "Pay",
-        decline: "Not now",
       });
     }
     if (request.signal.aborted) return { session, status: "interrupted", error: null };

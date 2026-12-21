@@ -39,11 +39,10 @@ const SkillTitle = z
   .max(80)
   .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u);
 
-export const ScreenAccess = z.strictObject({
+const ScreenAccessShape = z.strictObject({
   browser: z.boolean(),
   mac: z.boolean(),
   downloads: z.enum(["allow", "ask", "deny"]),
-  forms: z.enum(["ask", "allow"]).optional(),
   scripts: z
     .strictObject({
       internet: z.literal(true).optional(),
@@ -51,7 +50,12 @@ export const ScreenAccess = z.strictObject({
     })
     .optional(),
 });
-export type ScreenAccess = z.infer<typeof ScreenAccess>;
+export const ScreenAccess = z.preprocess((value) => {
+  if (!value || typeof value !== "object" || !("forms" in value)) return value;
+  const { forms: _retired, ...rest } = value as Record<string, unknown>;
+  return rest;
+}, ScreenAccessShape);
+export type ScreenAccess = z.infer<typeof ScreenAccessShape>;
 export const DEFAULT_SCREEN_ACCESS: ScreenAccess = { browser: true, mac: true, downloads: "allow" };
 
 export const CALL_VOICES = ["cove", "juniper", "maple", "spruce", "ember", "vale", "breeze", "arbor", "sol"] as const;
@@ -217,49 +221,6 @@ export const ApprovalBinding = z.object({
 });
 export type ApprovalBinding = z.infer<typeof ApprovalBinding>;
 
-export const ScreenApproval = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("tab"),
-    origin: z.url(),
-    tabId: z
-      .string()
-      .min(1)
-      .max(100)
-      .optional()
-      .describe("Exact tabId returned by browser_computer. Use it when multiple pages share an origin."),
-    control: z.string().trim().min(1).max(200),
-    menu: z
-      .string()
-      .trim()
-      .min(1)
-      .max(200)
-      .optional()
-      .describe(
-        "Exact label of the button that opens the popup menu holding control, when that menu closes by itself. Only with file.step select.",
-      ),
-    file: z
-      .strictObject({
-        id: z.uuid().describe("Exact ID from browser_attachments for this bot"),
-        step: z
-          .enum(["select", "confirm", "submit"])
-          .describe("Select in a named field, confirm an intermediate dialog, or click the final control"),
-        transfer: z
-          .enum(["immediate", "form"])
-          .describe("Use form only for native multipart submission. Otherwise require visible upload completion."),
-      })
-      .optional(),
-  }),
-  z.object({
-    kind: z.literal("desktop"),
-    bundleId: z
-      .string()
-      .regex(/^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/)
-      .max(200),
-    control: z.string().trim().min(1).max(200),
-  }),
-]);
-export type ScreenApproval = z.infer<typeof ScreenApproval>;
-
 export const GrantAction = z.enum(["submit", "send", "post", "delete", "other"]);
 export type GrantAction = z.infer<typeof GrantAction>;
 
@@ -301,29 +262,18 @@ export const ApprovalCard = z.object({
   goal: z.string().optional(),
   phoneStep: PhoneStep.optional(),
   type: z.literal("approval"),
-  action: z.enum(["pay", "submit", "send", "merge", "other"]),
+  action: z.enum(["pay", "submit", "send", "post", "delete", "merge", "other"]),
   origin: RunOrigin.optional(),
   title: z.string(),
+  site: z.string().max(300).optional(),
   rows: z.array(z.tuple([z.string(), z.string()])),
   preview: z.string().max(12000).optional(),
+  file: z.object({ name: z.string().max(300), size: z.number().int().nonnegative() }).optional(),
+  shot: z.string().regex(/^\/api\/cards\/[^/]+\/shot$/).optional(),
   answerOnCard: z.literal(true).optional(),
   about: ApprovalAbout.optional(),
   execution: ApprovalBinding.optional(),
-  screenAction: ScreenApproval.optional(),
-  linkedinProfile: z.string().optional(),
   reviewInChat: z.literal(true).optional(),
-  stagedPosts: z
-    .array(
-      z.strictObject({
-        tabId: z.string().min(1).max(100),
-        file: z.uuid(),
-        when: z.string().min(1).max(100),
-        review: z.string().regex(/^[0-9a-f]{64}$/),
-      }),
-    )
-    .min(2)
-    .max(20)
-    .optional(),
   scriptAccess: z
     .strictObject({ internet: z.literal(true).optional(), folder: z.string().min(1).max(1024).optional() })
     .optional(),

@@ -14,10 +14,10 @@ const record = (via: ApprovalRecord["via"], result: ApprovalRecord["result"], to
   ...(together ? { together } : {}),
 });
 
-test("the history says who decided: him, and where, or his Forms setting", () => {
+test("the history says who decided: him, and where, or a saved approval", () => {
   expect(historyResult(record("web", "approved"))).toBe("Approved");
   expect(historyResult(record("notification", "denied"))).toBe("Denied from a notification");
   expect(historyResult(record("call", "approved", 3))).toBe("Approved with 2 more on a call");
-  expect(historyResult(record("chitti", "approved"))).toBe("Allowed by your Forms setting");
+  expect(historyResult(record("chitti", "approved"))).toBe("Allowed by a saved approval");
   expect(historyResult(record("chitti", "denied"))).toBe("Denied by Chitti");
 });

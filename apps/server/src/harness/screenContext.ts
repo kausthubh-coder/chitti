@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const instructions =
-  "In Chitti, always use the request_approval card before paying, buying, submitting or sending, even if asked in chat. Include screen_action with the exact final control and site or app. Wait for approval, then use perform_screen_approval once. Never click the final control yourself. Stop on refusal. Keep all other confirmation and handoff requirements. Use sign_in for credentials.";
+  "In Chitti, call confirm_action right before paying, buying, submitting, sending, posting or deleting, even if asked in chat. Give the site or app, the values that matter and the tab. When he allows it, do that one action yourself and check the result. Stop if he denies it. Keep all other confirmation and handoff requirements. Use sign_in for credentials.";
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};

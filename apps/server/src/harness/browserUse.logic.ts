@@ -53,10 +53,6 @@ export function acceptsBrowserUse(meta: unknown): meta is { connector_id: "brows
   return BrowserPrompt.safeParse(meta).success;
 }
 
-export function autoAcceptBrowserUse(meta: unknown) {
-  return acceptsBrowserUse(meta) && meta.tool_name !== "upload_browser_files";
-}
-
 export type StdioServer = { command: string; args: string[]; env: Record<string, string> };
 
 export function computerServer(cuaRepl: Record<string, unknown>): StdioServer | null {

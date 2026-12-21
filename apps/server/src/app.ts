@@ -78,26 +78,19 @@ import { plannerTools } from "./planner/plannerTools.ts";
 import { pluginGate } from "./plugins/plugins.ts";
 import { createPresence } from "./push/presence.ts";
 import { latestAndroidRelease } from "./releases/releases.ts";
+import { createApprovals } from "./approvals/approvals.ts";
+import { captureApprovalShot, forgetApprovalShots, readApprovalShot } from "./approvals/shots.ts";
 import { githubHooks } from "./routines/githubHooks.ts";
 import { openRoutineHistory } from "./routines/history.ts";
 import { webhookRoutines } from "./routines/webhookRoutines.ts";
 import { queueRoutine, routineCommandEvents } from "./scheduler/requests.logic.ts";
 import { openRoutineScheduleView } from "./scheduler/scheduler.ts";
-import { browserAttachments } from "./screen/browserAttachments.ts";
 import { createBrowserStreams } from "./screen/browserStream.ts";
 import { needsBrowserTile } from "./screen/browsers.logic.ts";
 import { createBrowsers } from "./screen/browsers.ts";
 import { createBrowserUse } from "./screen/browserUse.ts";
 import { chatgptExtension } from "./screen/chatgptExtension.ts";
-import { reviewDesktop } from "./screen/nativeApproval.ts";
 import { snapshot } from "./screen/screen.ts";
-import {
-  hasPendingTabApproval,
-  reviewTab,
-  screenActionStatus,
-  screenApprovalTool,
-  screenRecovery,
-} from "./screen/screenApproval.ts";
 import { interruptedScreenRuns } from "./screen/screenRuns.ts";
 import { createScreenTools } from "./screen/screenTools.ts";
 import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
@@ -226,7 +219,10 @@ export function createChitti(options: AppOptions) {
   const ledger = openLedger(join(options.home, "usage.sqlite"), usageChanged);
   const stopT3Usage = options.t3Db ? watchT3Usage(options.t3Db, usageChanged) : undefined;
   const browsers = createBrowsers({
-    pendingApproval: (botId, now) => hasPendingTabApproval(log, botId, now),
+    pendingApproval: (botId) =>
+      Object.values(log.state().cards).some(
+        (item) => item.botId === botId && item.status === "open" && item.card.type === "approval" && !!item.card.shot,
+      ),
     home: options.home,
     headless: options.headlessChrome,
     report: options.report,
@@ -242,24 +238,7 @@ export function createChitti(options: AppOptions) {
     ? createBrowserUse({ home: options.home, chromeFor: browsers.chromeFor, extension })
     : null;
   const leases = createLeases(log);
-  const attachments = browserAttachments(log, options.home);
   const cards = createCards(log, newId, CARD_WAIT_MS, {
-    reviewDesktop: (botId, action, signal) => reviewDesktop(leases, botId, action, signal),
-    review: async (botId, action, signal, shown, profileSkills, scheduledPosts) => {
-      if (!action.file && !options.browse && !(await browsers.peek(botId))) return undefined;
-      return reviewTab(
-        leases,
-        browsers.peek,
-        botId,
-        action,
-        signal,
-        shown,
-        profileSkills,
-        scheduledPosts,
-        attachments,
-        options.report,
-      );
-    },
     leaving: async (host, botId) => {
       const chrome = await browsers.peek(botId);
       if (!chrome) return null;
@@ -279,10 +258,21 @@ export function createChitti(options: AppOptions) {
         );
     },
   });
+  const approvals = createApprovals({
+    log,
+    cards,
+    newId,
+    botsHome: options.home,
+    shoot: async (botId, cardId, site, tabId) => {
+      const chrome = await browsers.peek(botId);
+      return chrome ? captureApprovalShot(chrome, options.home, botId, cardId, site, tabId) : null;
+    },
+  });
   const screenTools = createScreenTools(
     log,
     leases,
     cards,
+    approvals,
     async (botId) => (await browsers.peek(botId)) ?? browsers.chromeFor(botId),
     options.report,
     browsers.diagnostics,
@@ -467,7 +457,10 @@ export function createChitti(options: AppOptions) {
   });
   log.subscribe((event) => {
     const views = viewsChangedBy(event);
-    if (event.type === "bot.deleted") siteSessions.forget(event.botId);
+    if (event.type === "bot.deleted") {
+      siteSessions.forget(event.botId);
+      void forgetApprovalShots(options.home, event.botId).catch((error) => options.report?.(String(error)));
+    }
     if (views.includes("connections")) invalidateConnections(connectionServices);
     if (views.includes("usage")) usageChanged();
     const other = views.filter((view) => view !== "connections" && view !== "usage");
@@ -493,10 +486,8 @@ export function createChitti(options: AppOptions) {
       ...cards.tools,
       scriptAccessTool({ log, home: homedir(), managerHarness: runner.managerHarness, show: cards.show }),
       makePdfTool({ log, botsHome: options.home, userHome: homedir() }),
-      attachments.list,
+      approvals.tool,
       screenTools.computer,
-      screenApprovalTool(log, leases, browsers.peek, undefined, attachments, options.report),
-      screenActionStatus(log),
       screenTools.runStatus,
       ...botTools(log, runner),
       ...chatTools(log, newId, runner.privateTurn),
@@ -859,7 +850,7 @@ export function createChitti(options: AppOptions) {
     if (pending) continue;
     void runner.send(
       botId,
-      RESUME_AFTER_RESTART + screenRecovery(log, botId) + interruptedScreenRuns(log, botId),
+      RESUME_AFTER_RESTART + interruptedScreenRuns(log, botId),
       null,
       [],
       false,
@@ -872,6 +863,12 @@ export function createChitti(options: AppOptions) {
   routineWebhooks.start();
 
   return {
+    approvalShot(cardId: string) {
+      const card = log.state().cards[cardId];
+      return card?.card.type === "approval" && card.card.shot
+        ? readApprovalShot(options.home, card.botId, cardId)
+        : Promise.resolve(null);
+    },
     browsers,
     watchBrowser: browserStreams.watch,
     gateway,

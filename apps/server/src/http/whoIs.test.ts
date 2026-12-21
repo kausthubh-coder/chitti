@@ -137,7 +137,7 @@ test("a program on this Mac can't act as him, with or without a forged Tailscale
   });
   await until(() => {
     const infra = chitti.log.state().bots.infra!;
-    return !infra.turn && infra.items.filter((i) => i.kind === "bot").length === 2;
+    return !infra.turn && infra.items.filter((i) => i.kind === "bot").length === 1;
   });
 });
 

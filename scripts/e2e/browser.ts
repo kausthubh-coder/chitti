@@ -69,36 +69,30 @@ async function callTool(app: ReturnType<typeof createChitti>, name: string, args
   );
   return (await response.json()).result;
 }
-async function delayedApproval() {
-  const start = () =>
-    createChitti({
-      home: join(home, "delayed"),
-      toolsBaseUrl: "http://127.0.0.1:0",
-      headlessChrome: true,
-      harnesses: { codex: new FakeHarness("codex", 5) },
-    });
-  let service = start();
+async function pendingApproval() {
+  const service = createChitti({
+    home: join(home, "delayed"),
+    toolsBaseUrl: "http://127.0.0.1:0",
+    headlessChrome: true,
+    harnesses: { codex: new FakeHarness("codex", 5) },
+  });
   try {
     assert(service.dispatch(crypto.randomUUID(), { type: "bot.create", id: "school", about: "", apps: [] }).ok);
     const chrome = await service.browsers.chromeFor("school");
     const tab = await chrome.open(`${fixtureUrl}/static`);
     await until(async () => (await chrome.textOf(tab)).includes("Continue"), "approval page");
-    const ask = await callTool(service, "request_approval", {
+    const asking = callTool(service, "confirm_action", {
       title: "Continue?",
       action: "submit",
-      details: [],
-      confirm: "Continue",
-      screen_action: { kind: "tab", origin: fixtureUrl, control: "Continue" },
+      site: `${fixtureUrl}/static`,
+      tab_id: tab.id,
     });
-    assert.equal(ask.isError, false, ask.content[0].text);
+    await until(() => Object.values(service.log.state().cards).some((card) => card.status === "open"), "card");
     const card = Object.values(service.log.state().cards).at(-1)!;
+    assert(card.card.type === "approval" && card.card.shot === `/api/cards/${card.id}/shot`, "card has no picture");
     const later = Date.now() + 12 * 60_000;
     await service.browsers.sweep(later);
     assert(await chrome.running(), "Idle cleanup closed a tab awaiting approval");
-    await service.close({ restarting: true });
-    service = start();
-    const adopted = await service.browsers.peek("school");
-    assert(adopted && adopted.pid === chrome.pid, "Restart lost the reviewed browser");
     assert(
       service.dispatch(crypto.randomUUID(), {
         type: "card.answer",
@@ -107,21 +101,18 @@ async function delayedApproval() {
         answer: { type: "approve" },
       }).ok,
     );
+    const allowed = await asking;
+    assert.equal(allowed.isError, false, allowed.content[0].text);
+    assert.match(allowed.content[0].text, /He allowed "Continue\?" once/);
     await service.browsers.sweep(later);
-    assert(await adopted.running(), "Lost tab before dispatch");
-    const click = await callTool(service, "perform_screen_approval", { approval_id: card.id });
-    assert.equal(click.isError, false, click.content[0].text);
-    assert.match(await adopted.textOf(tab), /Clicked/);
-    assert.equal((await callTool(service, "perform_screen_approval", { approval_id: card.id })).isError, true);
-    await service.browsers.sweep(later);
-    assert(!(await adopted.running()), "Idle browser stayed open after dispatch");
-    console.log("ok delayed approval survives idle cleanup and restart, clicks once and releases Chrome");
+    assert(!(await chrome.running()), "Idle browser stayed open after the answer");
+    console.log("ok a tab waiting on an approval card survives idle cleanup, and Chrome closes after his answer");
   } finally {
     await service.close();
   }
 }
 try {
-  await delayedApproval();
+  await pendingApproval();
   const original = await legacy.open(fixtureUrl);
   const source = await legacy.connect(original);
   controllers.add(source);
@@ -153,45 +144,6 @@ try {
       ),
     "review form",
   );
-  await schoolPage.send("Runtime.evaluate", {
-    expression: "document.querySelector('#tick').setAttribute('role','timer')",
-  });
-  for (const change of ["mismatch", "edited", "navigated", "unchanged"]) {
-    await schoolPage.send("Runtime.evaluate", { expression: "document.querySelector('#notes').value='Blue'" });
-    const ask = await tool("request_approval", {
-      title: "Confirm Blue?",
-      action: "submit",
-      preview: change === "mismatch" ? "Green" : "Blue",
-      details: [],
-      confirm: "Confirm",
-      screen_action: { kind: "tab", origin: fixtureUrl, control: "Continue" },
-    });
-    if (change === "mismatch") {
-      assert.equal(ask.isError, true);
-      assert.match(ask.content[0].text, /visible field differs/);
-      assert.equal(Object.keys(app.log.state().cards).length, 0);
-      continue;
-    }
-    assert.equal(ask.isError, false, ask.content[0].text);
-    const card = Object.values(app.log.state().cards).at(-1)!;
-    assert(card.card.type === "approval" && card.card.execution?.review);
-    if (change === "edited")
-      await schoolPage.send("Runtime.evaluate", { expression: "document.querySelector('#notes').value='Green'" });
-    if (change === "navigated")
-      await schoolPage.send("Runtime.evaluate", { expression: "history.pushState({},'', '/other')" });
-    command({ type: "card.answer", botId: "school", itemId: card.id, answer: { type: "approve" } });
-    const click = await tool("perform_screen_approval", { approval_id: card.id });
-    assert.equal(click.isError, change !== "unchanged", click.content[0].text);
-    const label = await schoolPage.send<{ result: { value: string } }>("Runtime.evaluate", {
-      expression: "document.querySelector('#hit').textContent",
-    });
-    assert.equal(label.result.value, change === "unchanged" ? "Clicked" : "Continue");
-  }
-  await schoolPage.send("Runtime.evaluate", {
-    expression:
-      "history.replaceState({},'', '/');document.querySelector('#notes').value='';document.querySelector('#hit').textContent='Continue'",
-  });
-  console.log("ok Chrome declined changed values and same-site navigation and clicked only the unchanged page");
   const researchTarget = await research.open(fixtureUrl.replace("127.0.0.1", "localhost"));
   const researchPage = await research.connect(researchTarget);
   controllers.add(researchPage);

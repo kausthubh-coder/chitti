@@ -612,7 +612,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
               botId === event.botId &&
               !reviewEnded &&
               card.type === "approval" &&
-              card.screenAction &&
+              card.execution?.review &&
               waiter.kind === "message" &&
               waiter.workId === work.id &&
               (waiter.revision ?? 0) === (work.revision ?? 0),
@@ -814,7 +814,7 @@ function endReviews(
   const pending: CardState[] = [];
   for (const id of ids) {
     const card = cards[id];
-    if (card?.botId !== event.botId || card.card.type !== "approval" || !card.card.screenAction) continue;
+    if (card?.botId !== event.botId || card.card.type !== "approval" || !card.card.execution?.review) continue;
     cards[id] = { ...card, reviewEnded: true };
     withdrawn.add(`card:${id}`);
     if (card.status === "open") pending.push(cards[id]);

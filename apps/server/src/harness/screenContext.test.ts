@@ -108,8 +108,7 @@ test("split Mac wrapper scopes its manual and correlates every dispatched call",
     expect(listing.tools[0].description).toContain("chitti_chrome");
     const policy = meta["openai/confirmation_policies"].computer_use;
     expect(policy).toContain("Keep all restrictions.");
-    expect(policy).toContain("request_approval");
-    expect(policy).toContain("perform_screen_approval");
+    expect(policy).toContain("confirm_action");
     const stale = await call({ stale: true });
     expect(stale.isError).toBe(true);
     expect(stale.content[0].text).toBe("decline");
@@ -148,10 +147,10 @@ test("Chrome keeps provider context, policy limits and separate permissions", as
     expect(callId).toBe("provider");
     expect(meta).toEqual({
       ...input,
-      [key]: { computer_use: "other", browser_use: expect.stringMatching(/^Keep this policy.*request_approval/s) },
+      [key]: { computer_use: "other", browser_use: expect.stringMatching(/^Keep this policy.*confirm_action/s) },
     });
     expect(context.metadata({}, "run").meta[key]).toEqual({
-      browser_use: expect.stringMatching(/^Browser rules.*perform_screen_approval/s),
+      browser_use: expect.stringMatching(/^Browser rules.*confirm_action/s),
     });
     const large = { browser_use: "界".repeat(6600) };
     expect(context.metadata({ [key]: large }, "run").meta[key]).toEqual(large);

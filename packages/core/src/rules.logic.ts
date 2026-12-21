@@ -156,6 +156,12 @@ export function ruleForOrigin(
 ): RuleAction {
   const unattended = origin.type === "routine" || origin.type === "signal" || origin.type === "handoff";
   const needsApproval =
-    action === "pay" || action === "submit" || action === "send" || action === "phone" || action === "mac-apps";
+    action === "pay" ||
+    action === "submit" ||
+    action === "send" ||
+    action === "post" ||
+    action === "delete" ||
+    action === "phone" ||
+    action === "mac-apps";
   return unattended && needsApproval && rule === "allow" ? "ask" : rule;
 }

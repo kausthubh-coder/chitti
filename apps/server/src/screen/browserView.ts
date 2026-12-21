@@ -1,5 +1,4 @@
 import type { BrowserAction, FieldEdit } from "./browserComputer.ts";
-import type { uploadFields } from "./uploadFields.ts";
 
 type Target = { element: Element; state: string; listed: boolean; form?: HTMLFormElement | null };
 type View = {
@@ -17,7 +16,6 @@ type DocumentState = {
 };
 
 export function browserView(
-  discover: typeof uploadFields,
   id: string,
   input?: BrowserAction,
   waitText?: string,
@@ -87,47 +85,11 @@ export function browserView(
     const title = group.querySelector(`${heading},th,td,[role=rowheader],[role=cell]`);
     return accessible(group) || (title && visible(title) ? rendered(title) : "");
   };
-  const final =
-    /^(send|submit|post|publish|apply|pay|buy|order|confirm|schedule|save|upload|attach|choose files?|delete|purchase|place order|checkout)\b/i;
-  const scheduleTime = (el: Element) => {
-    const box = el.closest("dialog,[role=dialog]");
-    if (location.origin !== "https://www.linkedin.com" || !box || !el.matches("button,[role=button]")) return false;
-    if (/^schedule post$/i.test(label(el)) && !rendered(el) && box.querySelector("[contenteditable]")) return true;
-    const title = accessible(box) || rendered(box.querySelector(heading) ?? box);
-    return (
-      /^(?:next|confirm|done)$/i.test(label(el)) &&
-      /^schedule post$/i.test(title) &&
-      !box.querySelector("[contenteditable],textarea,input[type=file],iframe")
-    );
-  };
-  const review = (node: Element) => {
-    for (let el: Element | null = node; el; el = el.parentElement ?? (el.getRootNode() as ShadowRoot).host) {
-      if (!el.matches(selector)) continue;
-      const field = el instanceof HTMLLabelElement ? el.control : el;
-      if (
-        field?.matches("input[type=file],input[type=submit],input[type=image],iframe") ||
-        (field instanceof HTMLButtonElement && field.form && field.type === "submit")
-      )
-        return true;
-      if (
-        !scheduleTime(el) &&
-        [
-          label(el),
-          clean(el.ariaLabel),
-          clean(el.textContent),
-          rendered(el),
-          el instanceof HTMLInputElement ? clean(el.value) : "",
-        ].some((text) => final.test(text))
-      )
-        return true;
-    }
-    return false;
-  };
   const disabled = (node: Element) => node.matches(":disabled") || !!node.closest("[inert],[aria-disabled=true]");
   const textField = (el: Element): el is HTMLInputElement | HTMLTextAreaElement =>
     el instanceof HTMLTextAreaElement ||
     (el instanceof HTMLInputElement && ["text", "email", "search", "tel", "url", "number"].includes(el.type));
-  const writable = (el: Element) => !disabled(el) && !el.matches('[aria-readonly="true"],[readonly]') && !review(el);
+  const writable = (el: Element) => !disabled(el) && !el.matches('[aria-readonly="true"],[readonly]');
   const optionLabel = (option: HTMLOptionElement) => clean(option.label);
   const available = (option: HTMLOptionElement) =>
     !disabled(option) && !option.closest("[hidden],[aria-hidden=true]") && getComputedStyle(option).display !== "none";
@@ -227,7 +189,6 @@ export function browserView(
       const target = last.targets.get(input.ref);
       if (!target?.listed || !valid(target)) return stale;
       const el = target.element;
-      if (input.type !== "hover" && review(el)) return { kind: "review" } as const;
       const rect = el.getBoundingClientRect();
       const left = Math.max(0, rect.left);
       const right = Math.min(innerWidth, rect.right);
@@ -237,7 +198,7 @@ export function browserView(
         const x = left + (right - left) * fraction;
         const y = (top + bottom) / 2;
         const at = hit(x, y);
-        if (at?.closest(selector) !== el || (input.type !== "hover" && review(at))) continue;
+        if (at?.closest(selector) !== el) continue;
         const ready = { kind: "ready", point: { x, y }, ref: input.ref } as const;
         if (input.type !== "fill" && input.type !== "select") return ready;
         if (!writable(el) || !(el instanceof HTMLElement)) return stale;
@@ -267,7 +228,6 @@ export function browserView(
           if (!(el instanceof HTMLSelectElement) || el.multiple) return stale;
           const match = choices(el).filter((option) => optionLabel(option) === input.option);
           if (match.length !== 1) return stale;
-          if (final.test(input.option)) return { kind: "review" } as const;
           if (mode !== "edit") return ready;
           const choice = match[0]!;
           if (choice.selected) return { kind: "edited" } as const;
@@ -286,7 +246,6 @@ export function browserView(
       const el = hit(input.x, input.y);
       if (!el) return stale;
       const target = el.closest(selector);
-      if (input.type === "click" && review(el)) return { kind: "review" } as const;
       if (target && !valid(last.targets.get(doc.refs.get(target)?.ref ?? ""))) return stale;
       return {
         kind: "ready",
@@ -295,7 +254,6 @@ export function browserView(
       } as const;
     }
     if (input.type === "text" || input.type === "selectAll" || input.type === "key") {
-      if (focus?.matches("iframe,input[type=file]")) return { kind: "review" } as const;
       if (input.type !== "key" && !focus?.matches("input:not([type=file]),textarea,[contenteditable]")) return stale;
       if (focus?.matches(selector) && !valid(last.targets.get(doc.refs.get(focus)?.ref ?? ""))) return stale;
     }
@@ -366,7 +324,6 @@ export function browserView(
         options,
         moreOptions: moreOptions || undefined,
         disabled: disabled(el) || undefined,
-        review: review(el) || undefined,
         expanded: el.ariaExpanded ?? undefined,
         selected:
           selected && available(selected) ? optionLabel(selected).slice(0, 200) : (el.ariaSelected ?? undefined),
@@ -470,7 +427,6 @@ export function browserView(
     headings,
     messages,
     controls,
-    uploads: discover().options,
     moreControls: truncated || undefined,
   } as const;
 }

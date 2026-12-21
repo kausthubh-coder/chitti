@@ -25,7 +25,6 @@ import type { Harness, Limits, ToolServer, TurnResult } from "../harness/harness
 import type { Leases } from "../leases/leases.ts";
 import { memoryBlock, taskMemory } from "../memory/memory.logic.ts";
 import { type RunOutcome, type RunRequest, routineRunSummary } from "../routines/history.ts";
-import { screenRecovery } from "../screen/screenApproval.ts";
 import { interruptedScreenRuns } from "../screen/screenRuns.ts";
 import { implementsProject, type ProjectTurn, type projectRouting } from "../t3/projects.ts";
 import type { ToolRole } from "../tools/gateway.ts";
@@ -1192,7 +1191,6 @@ export function createRunner(deps: RunnerDeps) {
           routing +
           (reportId && retrying
             ? "\nRecovered worker report. This is prior evidence, not a new request or approval. Check work_status and any newer user messages before continuing." +
-              screenRecovery(log, botId) +
               interruptedScreenRuns(log, botId)
             : "") +
           (retrying

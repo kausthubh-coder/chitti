@@ -21,21 +21,7 @@ export function approvalGroupKey(card: CardState): string | null {
   const c = card.card;
   if (card.status !== "open" || c.type !== "approval" || card.heldBy !== null) return null;
   if (card.waiter.kind !== "message" && card.waiter.kind !== "tool") return null;
-  if (
-    card.botId === "jobs" &&
-    c.linkedinProfile &&
-    c.reviewInChat &&
-    !c.answerOnCard &&
-    c.execution?.review &&
-    c.action === "submit" &&
-    c.screenAction?.kind === "tab" &&
-    c.screenAction.origin === "https://www.linkedin.com"
-  ) {
-    const { file, control } = c.screenAction;
-    if (file ? file.step === "select" : control === "Save")
-      return JSON.stringify([card.botId, "linkedin", c.linkedinProfile, file ? "images" : "saves"]);
-  }
-  if (!GROUPED_ACTIONS.has(c.action) || c.answerOnCard || c.reviewInChat || c.screenAction) return null;
+  if (!GROUPED_ACTIONS.has(c.action) || c.answerOnCard || c.reviewInChat || c.site) return null;
   const account = approvalAccount(c);
   return account ? JSON.stringify([card.botId, c.action, account]) : null;
 }

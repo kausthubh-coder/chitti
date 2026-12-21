@@ -9,6 +9,7 @@ import { openEventLog } from "../events/eventLog.ts";
 import { memoryTools } from "../memory/memoryTools.ts";
 import { createToolGateway } from "../tools/gateway.ts";
 import { toolRun } from "../tools/runContext.ts";
+import { createApprovals } from "../approvals/approvals.ts";
 import { createCards } from "./cards.ts";
 
 const botId = "school";
@@ -133,27 +134,29 @@ for (const change of ["stopped", "reassigned", "revised", "unchanged"] as const)
     const { log } = f;
     const begin = Promise.withResolvers<void>();
     const finish = Promise.withResolvers<void>();
-    const cards = createCards(log, () => crypto.randomUUID(), undefined, {
-      leaving: async () => null,
-      review: async () => {
+    const cards = createCards(log, () => crypto.randomUUID());
+    const { tool } = createApprovals({
+      log,
+      cards,
+      newId: () => crypto.randomUUID(),
+      botsHome: "/nonexistent",
+      shoot: async () => {
         begin.resolve();
         await finish.promise;
-        return undefined;
+        return null;
       },
     });
-    const tool = cards.tools.find((t) => t.name === "request_approval")!;
     const worker = "sol";
     const workId = "first";
     log.append({ type: "work.started", botId, workId, worker, task: "Check the booking" });
     const input = tool.input.parse({
       action: "submit",
       title: "Save change?",
-      confirm: "Save",
-      details: [],
-      screen_action: { kind: "tab", origin: "https://example.test", control: "Save" },
+      site: "https://example.test/booking",
     });
+    const asked = new AbortController();
     const pending = toolRun.run({ botId, worker, origin: CHAT_ORIGIN }, () =>
-      tool.run(input, { botId, signal: new AbortController().signal }),
+      tool.run(input, { botId, signal: asked.signal }),
     );
     await begin.promise;
     if (change === "stopped") log.append({ type: "work.stopping", botId, workId, revision: 0 });
@@ -165,8 +168,10 @@ for (const change of ["stopped", "reassigned", "revised", "unchanged"] as const)
       );
     finish.resolve();
     if (change === "unchanged") {
+      await Bun.sleep(0);
+      expect(Object.values(log.state().cards)[0]?.status).toBe("open");
+      asked.abort();
       await pending;
-      expect(Object.values(log.state().cards)[0]?.waiter).toMatchObject({ worker, workId, revision: 0 });
     } else {
       await expect(pending).rejects.toThrow("assignment");
       expect(Object.keys(log.state().cards)).toEqual([]);
