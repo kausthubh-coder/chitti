@@ -40,6 +40,23 @@ const ProfileSkills = z.strictObject({
 });
 export type ProfileSkills = z.infer<typeof ProfileSkills>;
 
+const ScheduledPosts = z
+  .array(
+    z.strictObject({
+      tab_id: z.string().min(1).max(100).describe("The post's tabId from browser_computer tabs"),
+      file_id: z.uuid().describe("The image's ID from browser_attachments, already attached in that tab"),
+      when: z
+        .string()
+        .trim()
+        .min(1)
+        .max(100)
+        .regex(/^[^\p{C}]+$/u)
+        .describe("The scheduled time exactly as the post dialog shows it, e.g. 'Tue, Dec 22, 11:00 AM'"),
+    }),
+  )
+  .min(2)
+  .max(20);
+
 export type CardWatch = {
   reviewDesktop?: (
     botId: string,
@@ -53,10 +70,12 @@ export type CardWatch = {
     shown: string[],
     profileSkills?: ProfileSkills,
     trusted?: boolean,
+    scheduledPosts?: { tabId: string; file: string; when: string }[],
   ) => Promise<
     | (Required<Pick<ApprovalBinding, "review" | "requestDigest">> & {
         reviewRows?: [string, string][];
         linkedinProfile?: string;
+        stagedPosts?: ApprovalCard["stagedPosts"];
       })
     | undefined
   >;
@@ -337,13 +356,19 @@ export function createCards(
       profile_skills: ProfileSkills.optional().describe(
         "One review for 2 to 6 distinct profile skills. First stage each Add skill dialog in a separate tab on the same HTTPS profile. Give the profile URL and exact skills. Use submit, Save and empty details. Leave optional boxes off.",
       ),
+      scheduled_posts: ScheduledPosts.optional().describe(
+        "One review for 2 to 20 posts to schedule. First stage each post in its own tab: text in the composer, its image attached, the time set in the schedule dialog, stopped before the final Schedule click. Use send, control Schedule and empty details. Chitti reads each tab and writes the card.",
+      ),
       screen_action: ScreenApproval.optional().describe(
         "Required for browser and native desktop actions. Use the visible button, link or menu item name. Use the browser tab origin for websites. To share a file, use file.id from browser_attachments. For select, copy tabId and the intended uploads entry’s control and transfer from browser_computer look. Use visible button text if there is no listed field. If that button is an item in a popup menu that closes by itself, also give menu: the exact label of the button that opens the menu. Keep file.id and transfer for confirm and submit.",
       ),
       confirm: z.string().describe("Button text to approve, e.g. 'Pay $12.20' or 'Submit'."),
       decline: z.string().default("Not now"),
     }),
-    async run({ why, action, title, details, preview, email, confirm, decline, screen_action, profile_skills }, ctx) {
+    async run(
+      { why, action, title, details, preview, email, confirm, decline, screen_action, profile_skills, scheduled_posts },
+      ctx,
+    ) {
       const screenAction =
         screen_action?.kind === "tab"
           ? { ...screen_action, origin: approvalOrigin(screen_action.origin) }
@@ -369,6 +394,24 @@ export function createCards(
           details.length)
       )
         throw new Error("Use profile_skills only for staged skill Saves with empty details and no other actions.");
+      if (
+        scheduled_posts &&
+        (action !== "send" ||
+          screenAction?.kind !== "tab" ||
+          !screenAction.origin.startsWith("https://") ||
+          screenAction.control !== "Schedule" ||
+          screenAction.tabId ||
+          screenAction.file ||
+          screenAction.menu ||
+          profile_skills ||
+          email ||
+          preview ||
+          details.length)
+      )
+        throw new Error(
+          "Use scheduled_posts only for staged posts: action send, an HTTPS origin, control Schedule, no tabId or file in screen_action, and empty details.",
+        );
+      const posts = scheduled_posts?.map(({ tab_id, file_id, when }) => ({ tabId: tab_id, file: file_id, when }));
       const proposedBy = assignment(ctx.botId);
       const generationAtReview = log.state().bots[ctx.botId]?.createdSeq;
       const reviewer = log.state().bots[ctx.botId]?.bot;
@@ -376,11 +419,13 @@ export function createCards(
         !!reviewer &&
         !!ctx.origin &&
         !profile_skills &&
+        !posts &&
         formsUnasked(screenAccessOf(reviewer), ctx.origin, { action, screenAction });
       const reviewed:
         | (Pick<ApprovalBinding, "review" | "requestDigest"> & {
             reviewRows?: [string, string][];
             linkedinProfile?: string;
+            stagedPosts?: ApprovalCard["stagedPosts"];
           })
         | undefined =
         screenAction?.kind === "tab"
@@ -395,6 +440,7 @@ export function createCards(
               ],
               profile_skills,
               trusted,
+              posts,
             )
           : screenAction
             ? await watch?.reviewDesktop?.(ctx.botId, screenAction, ctx.signal)
@@ -409,7 +455,9 @@ export function createCards(
       )
         throw new Error("The assignment changed before review finished. Check the new request first.");
       const file = screenAction?.kind === "tab" ? screenAction.file : undefined;
-      const { reviewRows = [], linkedinProfile, ...review } = reviewed ?? {};
+      const { reviewRows = [], linkedinProfile, stagedPosts, ...review } = reviewed ?? {};
+      if (posts && (!review.review || !review.requestDigest || stagedPosts?.length !== posts.length))
+        throw new Error("Stage every post in its own tab first.");
       if (
         profile_skills &&
         (!review.review || !review.requestDigest || reviewRows.length !== profile_skills.skills.length + 1)
@@ -435,22 +483,27 @@ export function createCards(
         ...(screenAction ? { screenAction } : {}),
         ...(linkedinProfile ? { linkedinProfile } : {}),
         ...(reviewRows.length ? { reviewInChat: true as const } : {}),
+        ...(posts && stagedPosts ? { stagedPosts } : {}),
         ...(why ? { goal: why } : {}),
         action,
-        title: profile_skills
-          ? `Add these ${profile_skills.skills.length} skills to your profile?`
-          : file?.step === "select"
-            ? "Share this file with the site now?"
-            : title,
+        title: posts
+          ? `Schedule these ${posts.length} posts?`
+          : profile_skills
+            ? `Add these ${profile_skills.skills.length} skills to your profile?`
+            : file?.step === "select"
+              ? "Share this file with the site now?"
+              : title,
         rows,
         ...(preview ? { preview } : {}),
         ...(email ? { about: { kind: "email" as const, email: { ...email, from: email.from ?? null } } } : {}),
-        confirm: profile_skills
-          ? `Save ${profile_skills.skills.length} skills`
-          : file?.step === "select"
-            ? "Share file"
-            : confirm,
-        decline: profile_skills ? "Cancel" : decline,
+        confirm: posts
+          ? `Schedule ${posts.length} posts`
+          : profile_skills
+            ? `Save ${profile_skills.skills.length} skills`
+            : file?.step === "select"
+              ? "Share file"
+              : confirm,
+        decline: profile_skills || posts ? "Cancel" : decline,
       };
       const state = log.state();
       const generation = state.bots[ctx.botId]?.createdSeq ?? 0;

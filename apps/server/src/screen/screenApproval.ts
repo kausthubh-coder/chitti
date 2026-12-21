@@ -1,4 +1,4 @@
-import { APPS, type ScreenApproval } from "@chitti/core/protocol";
+import { APPS, type ApprovalCard, type ScreenApproval } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { ProfileSkills } from "../cards/cards.ts";
 import { actionDigest, approvalOrigin, CHANGED, claimApproval, EXPIRED } from "../cards/execution.ts";
@@ -28,6 +28,7 @@ async function inspectControl(
   plan: ProfileSkills | null,
   menu: string | null,
   trusted: boolean,
+  when: string | null,
   verifyFile: typeof checkFile,
   discover: typeof uploadFields,
 ) {
@@ -379,6 +380,26 @@ async function inspectControl(
     }
     if (!skill) return "skill-options";
   }
+  let post: { text: string; links: string[] } | undefined;
+  if (when !== null) {
+    const composers = editors().filter((editor) => dialog?.contains(editor) && visible(editor));
+    const composer = composers[0];
+    if (!dialog || control !== "Schedule" || file?.step !== "submit" || composers.length !== 1 || !composer)
+      return "not-post";
+    const outside: string[] = [];
+    const walker = document.createTreeWalker(dialog, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const parent = walker.currentNode.parentElement;
+      if (parent && !composer.contains(parent) && visible(parent)) outside.push(walker.currentNode.textContent ?? "");
+    }
+    if (!normalize(outside.join(" ")).includes(normalize(when))) return "post-when";
+    post = {
+      text: renderedText(composer).trim(),
+      links: [...composer.querySelectorAll<HTMLAnchorElement>("a[href]")].map((link) => link.href),
+    };
+    if (!post.text) return "not-post";
+    shown = [...shown, post.text, ...post.links];
+  }
   const contactEmails: string[] = [];
   if (!approval && !choosing) {
     const values = shown.map(normalize);
@@ -572,7 +593,7 @@ async function inspectControl(
   const review = Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, "0")).join("");
   if (!approval) {
     if (snapshot() !== before) return "changed";
-    return skill || contactEmails.length ? { review, contactEmails, skill } : review;
+    return skill || contactEmails.length || post ? { review, contactEmails, skill, post } : review;
   }
   const prepared = await attachment?.prepare();
   if (review !== approval.review || !el.isConnected || document.visibilityState !== "visible" || snapshot() !== before)
@@ -753,6 +774,10 @@ function reviewRefusal(value: string | undefined, action: TabAction) {
       return handOver("it shows a canvas Chitti cannot read");
     case "insecure":
       return handOver("it is not a secure HTTPS page");
+    case "not-post":
+      return "This tab is not a staged post: it needs one open post dialog with its text in one editor, the image attached and its Schedule button showing.";
+    case "post-when":
+      return "The post dialog does not show the scheduled time you gave. Copy the time exactly as the dialog shows it, or set it in the schedule dialog first.";
     default:
       return OPAQUE;
   }
@@ -769,6 +794,7 @@ async function tabControl(
   report?: (line: string) => void,
   skillTab?: { id?: string; skills: string[]; profile: string },
   trusted = false,
+  when?: string,
 ) {
   const diagnose = (reason: string) =>
     report?.(`chrome bot=${botId} stage=${approval ? "dispatch" : "review"} outcome=${reason}`);
@@ -838,6 +864,7 @@ async function tabControl(
       skillTab ? { skills: skillTab.skills, profile: skillTab.profile } : null,
       action.menu ?? null,
       trusted,
+      when ?? null,
     ];
     if (approval && source && action.file?.step === "select") {
       stagingContext = executionContextId;
@@ -877,7 +904,12 @@ async function tabControl(
       result: {
         value?:
           | string
-          | { review: string; contactEmails: string[]; skill?: string }
+          | {
+              review: string;
+              contactEmails: string[];
+              skill?: string;
+              post?: { text: string; links: string[] };
+            }
           | { refusal: string; options: ReturnType<typeof uploadFields>["options"] };
       };
     }>(
@@ -917,6 +949,8 @@ async function tabControl(
           "unshown-rich",
           "unshown-textarea",
           "embed",
+          "not-post",
+          "post-when",
         ].includes(value))
     )
       diagnose(value);
@@ -993,6 +1027,7 @@ async function tabControl(
           : undefined,
       contactEmails,
       skill: typeof result === "object" ? result?.skill : undefined,
+      post: typeof result === "object" && result && "post" in result ? result.post : undefined,
     };
   } finally {
     if (stagingContext !== undefined)
@@ -1059,6 +1094,80 @@ async function stagedSkills(
   return { tabs, reviewRows, review: actionDigest(tabs), requestDigest: actionDigest({ profileSkills: reviewRows }) };
 }
 
+export type ScheduledPost = { tabId: string; file: string; when: string };
+type StagedPost = NonNullable<ApprovalCard["stagedPosts"]>[number];
+
+function postAction(action: TabAction, post: ScheduledPost): TabAction {
+  return {
+    kind: "tab",
+    origin: action.origin,
+    control: action.control,
+    tabId: post.tabId,
+    file: { id: post.file, step: "submit", transfer: "immediate" },
+  };
+}
+
+const postDigest = (action: TabAction, post: ScheduledPost) =>
+  actionDigest({ action: postAction(action, post), targetId: post.tabId });
+
+export function startOf(text: string, length = 140) {
+  const characters = [...text.replace(/\s+/g, " ").trim()];
+  return characters.length > length ? `${characters.slice(0, length).join("").trimEnd()}…` : characters.join("");
+}
+
+async function stagedPosts(
+  chromeFor: ChromeFor,
+  botId: string,
+  action: TabAction,
+  permit: ReturnType<Leases["holdScreen"]>,
+  posts: ScheduledPost[],
+  attachments?: BrowserAttachments,
+  report?: (line: string) => void,
+) {
+  if (new Set(posts.map((post) => post.tabId)).size !== posts.length)
+    throw new Error("Stage each post in its own tab and give each tabId once. No card was posted.");
+  const reviewed: StagedPost[] = [];
+  const reviewRows: [string, string][] = [];
+  for (const [index, post] of posts.entries()) {
+    const step = postAction(action, post);
+    const number = index + 1;
+    const candidate = await tabControl(
+      chromeFor,
+      botId,
+      step,
+      permit,
+      undefined,
+      [],
+      attachments,
+      report,
+      undefined,
+      false,
+      post.when,
+    ).catch((error) => {
+      throw new Error(`Post ${number}: ${error instanceof Error ? error.message : String(error)} No card was posted.`);
+    });
+    permit.check();
+    if (!candidate.value || !/^[0-9a-f]{64}$/.test(candidate.value) || !candidate.post || !candidate.info)
+      throw new Error(`Post ${number}: ${reviewRefusal(candidate.value, step)} No card was posted.`);
+    reviewed.push({ ...post, review: candidate.value });
+    reviewRows.push(
+      [`Post ${number}`, post.when],
+      [`Text ${number}`, startOf(candidate.post.text)],
+      [
+        `${candidate.info.mime.startsWith("video/") ? "Video" : "Image"} ${number}`,
+        `${candidate.info.name} · SHA-256 ${candidate.info.digest.slice(0, 16)}`,
+      ],
+      ...candidate.post.links.map((link): [string, string] => [`Link ${number}`, link]),
+    );
+  }
+  return {
+    stagedPosts: reviewed,
+    reviewRows,
+    review: actionDigest(reviewed),
+    requestDigest: actionDigest({ stagedPosts: posts }),
+  };
+}
+
 export async function reviewTab(
   leases: Leases,
   chromeFor: ChromeFor,
@@ -1068,11 +1177,13 @@ export async function reviewTab(
   shown: string[],
   profileSkills?: ProfileSkills,
   trusted = false,
+  scheduledPosts?: ScheduledPost[],
   attachments?: BrowserAttachments,
   report?: (line: string) => void,
 ) {
   const permit = await leases.holdBrowser(botId, signal);
   try {
+    if (scheduledPosts) return await stagedPosts(chromeFor, botId, action, permit, scheduledPosts, attachments, report);
     if (profileSkills) {
       const { review, requestDigest, reviewRows } = await stagedSkills(chromeFor, botId, action, permit, profileSkills);
       return { review, requestDigest, reviewRows };
@@ -1252,6 +1363,72 @@ export function screenApprovalTool(
       try {
         permit.check();
         let result: string | undefined;
+        if (screenAction.kind === "tab" && card.stagedPosts) {
+          const posts = card.stagedPosts;
+          if (
+            screenAction.file ||
+            screenAction.tabId ||
+            screenAction.control !== "Schedule" ||
+            card.action !== "send" ||
+            !card.reviewInChat ||
+            execution.review !== actionDigest(posts)
+          )
+            throw new Error(CHANGED);
+          claim();
+          const scheduled: string[] = [];
+          const stopped: number[] = [];
+          const unclear: number[] = [];
+          for (const [index, post] of posts.entries()) {
+            const number = index + 1;
+            try {
+              permit.check();
+            } catch {
+              stopped.push(...posts.slice(index).map((_, later) => number + later));
+              break;
+            }
+            const value = await tabControl(
+              chromeFor,
+              botId,
+              postAction(screenAction, post),
+              permit,
+              {
+                review: post.review,
+                requestDigest: postDigest(screenAction, post),
+                expiresAt: execution.expiresAt,
+                claim: permit.check,
+              },
+              [],
+              attachments,
+              report,
+              undefined,
+              false,
+              post.when,
+            ).then(
+              (outcome) => outcome.value,
+              (error) =>
+                error instanceof Error && [CHANGED, BROWSER_CLOSED].includes(error.message) ? "changed" : "unknown",
+            );
+            if (value && observations.has(value))
+              scheduled.push(`post ${number} (${value === "closed" ? "dialog closed" : value})`);
+            else if (value === "unknown") unclear.push(number);
+            else stopped.push(number);
+          }
+          if (!scheduled.length && !unclear.length) throw new Error(CHANGED);
+          const receipt = [
+            `Clicked Schedule on ${scheduled.length} of ${posts.length} posts in card order: ${scheduled.join(", ") || "none"}.`,
+            stopped.length
+              ? `Stopped post ${stopped.join(", ")}: its tab changed since his review or was gone, so nothing was clicked there. Stage it again and ask for it in a new request.`
+              : "",
+            unclear.length
+              ? `Post ${unclear.join(", ")} may have been scheduled. Check LinkedIn's scheduled posts before anything else.`
+              : "",
+            "Check each post in the scheduled list. Never repeat the batch.",
+          ]
+            .filter(Boolean)
+            .join(" ");
+          log.finishApproval(id, receipt, null);
+          return receipt;
+        }
         if (screenAction.kind === "tab") {
           const rows = card.rows.slice(0, -2);
           if (execution.requestDigest === actionDigest({ profileSkills: rows })) {

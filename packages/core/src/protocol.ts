@@ -300,6 +300,18 @@ export const ApprovalCard = z.object({
   screenAction: ScreenApproval.optional(),
   linkedinProfile: z.string().optional(),
   reviewInChat: z.literal(true).optional(),
+  stagedPosts: z
+    .array(
+      z.strictObject({
+        tabId: z.string().min(1).max(100),
+        file: z.uuid(),
+        when: z.string().min(1).max(100),
+        review: z.string().regex(/^[0-9a-f]{64}$/),
+      }),
+    )
+    .min(2)
+    .max(20)
+    .optional(),
   scriptAccess: z
     .strictObject({ internet: z.literal(true).optional(), folder: z.string().min(1).max(1024).optional() })
     .optional(),

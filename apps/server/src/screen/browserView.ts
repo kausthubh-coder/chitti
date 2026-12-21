@@ -89,6 +89,17 @@ export function browserView(
   };
   const final =
     /^(send|submit|post|publish|apply|pay|buy|order|confirm|schedule|save|upload|attach|choose files?|delete|purchase|place order|checkout)\b/i;
+  const scheduleTime = (el: Element) => {
+    const box = el.closest("dialog,[role=dialog]");
+    if (location.origin !== "https://www.linkedin.com" || !box || !el.matches("button,[role=button]")) return false;
+    if (/^schedule post$/i.test(label(el)) && !rendered(el) && box.querySelector("[contenteditable]")) return true;
+    const title = accessible(box) || rendered(box.querySelector(heading) ?? box);
+    return (
+      /^(?:next|confirm|done)$/i.test(label(el)) &&
+      /^schedule post$/i.test(title) &&
+      !box.querySelector("[contenteditable],textarea,input[type=file],iframe")
+    );
+  };
   const review = (node: Element) => {
     for (let el: Element | null = node; el; el = el.parentElement ?? (el.getRootNode() as ShadowRoot).host) {
       if (!el.matches(selector)) continue;
@@ -99,6 +110,7 @@ export function browserView(
       )
         return true;
       if (
+        !scheduleTime(el) &&
         [
           label(el),
           clean(el.ariaLabel),

@@ -69,11 +69,20 @@ export function checkFile(
     record.transfer === "immediate" && (!record.input.isConnected || !record.input.files?.length);
   const named = (place: Element, file: File) =>
     place.isConnected && renderedText(place).toLowerCase().includes(file.name.toLowerCase());
-  const pictures = () => [...document.querySelectorAll('canvas,img[src^="blob:"],img[src^="data:"]')];
+  const pictures = () => [...document.querySelectorAll('canvas,img[src^="blob:"],img[src^="data:"],video')];
+  const playable = (node: Element) =>
+    node instanceof HTMLVideoElement && Number.isFinite(node.duration) && node.duration > 0 && !node.error;
   const previewed = (record: Selection) => {
+    const video = record.file.type.startsWith("video/");
     if (
-      record.file.type.startsWith("image/") &&
-      pictures().some((node) => !record.drawn.has(node) && record.scope.contains(node) && visible(node))
+      (video || record.file.type.startsWith("image/")) &&
+      pictures().some(
+        (node) =>
+          !record.drawn.has(node) &&
+          record.scope.contains(node) &&
+          visible(node) &&
+          (video ? playable(node) : !(node instanceof HTMLVideoElement)),
+      )
     )
       record.previewed = true;
     return record.previewed;
