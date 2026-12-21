@@ -9,6 +9,7 @@ import {
   type Bot,
   type Command,
   type ConnectionsView,
+  type GrantAction,
   type RuleAction,
   TEAM,
   ToolGroup,
@@ -326,8 +327,22 @@ export function botGrants(state: AppState, bot: Bot, view: ConnectionsView | nul
       where: login.host,
       remove: { type: "rule.set", botId: bot.id, app: `login:${login.id}`, group: "read", action: "ask" },
     }));
-  return [...forms, ...logins];
+  const saved: Grant[] = (state.bots[bot.id]?.grants ?? []).map((grant) => ({
+    key: `grant:${grant.id}`,
+    what: GRANT_ACTIONS[grant.action],
+    where: grant.site,
+    remove: { type: "grant.remove", botId: bot.id, grantId: grant.id },
+  }));
+  return [...saved, ...forms, ...logins];
 }
+
+const GRANT_ACTIONS: Record<GrantAction, string> = {
+  submit: "Submit forms",
+  send: "Send messages",
+  post: "Post",
+  delete: "Delete",
+  other: "Act without asking",
+};
 
 export function accessCommand(botId: string, row: AccessRow, action?: RuleAction): Command | null {
   const change = row.change;

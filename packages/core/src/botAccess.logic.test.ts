@@ -265,3 +265,24 @@ test("permissions list what the bot does without asking, each with the command t
   state.rules = { "school:login:campus:read": "allow", "site:school.edu:read": "never" };
   expect(botGrants(state, bot, view)).toEqual([]);
 });
+
+test("an Always allow saved from a card shows as a permission whose Remove sends grant.remove", () => {
+  const grantId = "6f1c2b9e-4d3a-4f5e-8a7b-1c2d3e4f5a6b";
+  const state = applyEvent(stateWithBot(), {
+    type: "grant.added",
+    botId: "school",
+    grant: { id: grantId, site: "canvas.school.edu", action: "submit", grantedAt: 5, cardId: "card-1" },
+    seq: 3,
+    at: 5,
+  });
+  expect(botGrants(state, bot, view)).toEqual([
+    {
+      key: `grant:${grantId}`,
+      what: "Submit forms",
+      where: "canvas.school.edu",
+      remove: { type: "grant.remove", botId: "school", grantId },
+    },
+  ]);
+  const removed = applyEvent(state, { type: "grant.removed", botId: "school", grantId, seq: 4, at: 6 });
+  expect(botGrants(removed, bot, view)).toEqual([]);
+});

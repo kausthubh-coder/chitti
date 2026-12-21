@@ -10,7 +10,7 @@ await checkChat(
     const open = async () => {
       await page.goto(`${base}/`);
       if (touch) await button("Bots").click();
-      await page.locator(".fab[aria-label=\"New bot\"]").click();
+      await page.locator('.fab[aria-label="New bot"]').click();
       await form.waitFor();
     };
     await open();
