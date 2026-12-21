@@ -648,3 +648,27 @@ test("allowing a script access card adds the grant to that bot, and only an answ
     "Always allow covers form submits and this bot's own file shares only.",
   );
 });
+
+test("removing a saved approval names that grant, and a removed grant can't be removed twice", () => {
+  const created = decide(emptyState(), { type: "bot.create", id: "jobs", about: "", apps: [] }, 10, id)[0];
+  if (created?.type !== "bot.created") throw new Error("expected bot.created");
+  const grantId = "00000000-0000-4000-8000-000000000009";
+  const grant = {
+    id: grantId,
+    site: "https://jobs.lever.co",
+    action: "submit" as const,
+    grantedAt: 11,
+    cardId: null,
+  };
+  const granted = [created, { type: "grant.added" as const, botId: "jobs", grant }].reduce(
+    (s, body, i) => applyEvent(s, { ...body, seq: i + 1, at: i + 1 } as ChittiEvent),
+    emptyState(),
+  );
+  const removed = decide(granted, { type: "grant.remove", botId: "jobs", grantId }, 12, id);
+  expect(removed).toEqual([{ type: "grant.removed", botId: "jobs", grantId }]);
+  const after = applyEvent(granted, { ...removed[0]!, seq: 3, at: 12 } as ChittiEvent);
+  expect(after.bots.jobs!.grants).toEqual([]);
+  expect(() => decide(after, { type: "grant.remove", botId: "jobs", grantId }, 13, id)).toThrow(
+    "That saved approval is gone.",
+  );
+});
