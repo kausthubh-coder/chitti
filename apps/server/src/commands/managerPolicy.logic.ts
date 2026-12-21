@@ -114,6 +114,7 @@ const policies: {
   "routine.remove": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),
   "routine.run": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),
   "rule.set": approval,
+  "grant.remove": () => ({ refuse: "Only Kausthubh can change a bot's saved approvals." }),
   "screen.take": privateScreen,
   "screen.give": privateScreen,
   "device.register": privateDevice,

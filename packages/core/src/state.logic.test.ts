@@ -687,3 +687,26 @@ test("a bot recreated under the same name inherits neither login grants nor trac
   expect(state.rules).toEqual({ "inbox2:login:fixture:read": "never", "inbox:send": "never" });
   expect(state.t3Threads).toEqual({});
 });
+
+test("a saved approval replaces the bot's earlier grant for the same site and action, and removal drops only that grant", () => {
+  const grant = (id: string, site: string, action: "submit" | "send") => ({
+    id,
+    site,
+    action,
+    grantedAt: 5,
+    cardId: null,
+  });
+  const first = grant("00000000-0000-4000-8000-000000000001", "https://boards.greenhouse.io", "submit");
+  const again = grant("00000000-0000-4000-8000-000000000002", "https://boards.greenhouse.io", "submit");
+  const send = grant("00000000-0000-4000-8000-000000000003", "https://boards.greenhouse.io", "send");
+  const state = replay([
+    { type: "bot.created", bot },
+    { type: "grant.added", botId: "inbox", grant: first },
+    { type: "grant.added", botId: "inbox", grant: send },
+    { type: "grant.added", botId: "inbox", grant: again },
+    { type: "grant.removed", botId: "inbox", grantId: send.id },
+    { type: "grant.added", botId: "gone", grant: first },
+  ]);
+  expect(state.bots.inbox!.grants).toEqual([again]);
+  expect(state.bots.gone).toBeUndefined();
+});

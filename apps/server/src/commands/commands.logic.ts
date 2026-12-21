@@ -630,6 +630,10 @@ export function decide(
       throw new Rejected("Decide this device request from Settings.");
     case "plugin.set":
       return [{ type: "plugin.set", plugin: command.plugin, on: command.on }];
+    case "grant.remove":
+      if (!state.bots[command.botId]?.grants?.some((grant) => grant.id === command.grantId))
+        throw new Rejected("That saved approval is gone.");
+      return [{ type: "grant.removed", botId: command.botId, grantId: command.grantId }];
     case "rule.set":
       return [
         {

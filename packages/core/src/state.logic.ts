@@ -270,6 +270,20 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       if (!s || event.source) return ran;
       return { ...ran, bots: { ...ran.bots, [r.botId]: { ...s, routineRan: { title: r.title, at: event.at } } } };
     }
+    case "grant.added": {
+      const s = state.bots[event.botId];
+      if (!s) return next;
+      const grants = (s.grants ?? []).filter(
+        (grant) => grant.site !== event.grant.site || grant.action !== event.grant.action,
+      );
+      return { ...next, bots: { ...state.bots, [event.botId]: { ...s, grants: [...grants, event.grant] } } };
+    }
+    case "grant.removed": {
+      const s = state.bots[event.botId];
+      if (!s) return next;
+      const grants = (s.grants ?? []).filter((grant) => grant.id !== event.grantId);
+      return { ...next, bots: { ...state.bots, [event.botId]: { ...s, grants } } };
+    }
     case "rule.set":
       return withWatchablePending({
         ...next,

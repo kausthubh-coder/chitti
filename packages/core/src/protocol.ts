@@ -260,6 +260,18 @@ export const ScreenApproval = z.discriminatedUnion("kind", [
 ]);
 export type ScreenApproval = z.infer<typeof ScreenApproval>;
 
+export const GrantAction = z.enum(["submit", "send", "post", "delete", "other"]);
+export type GrantAction = z.infer<typeof GrantAction>;
+
+export const ApprovalGrant = z.strictObject({
+  id: z.uuid(),
+  site: z.string().min(1).max(300),
+  action: GrantAction,
+  grantedAt: z.number().int(),
+  cardId: z.string().nullable(),
+});
+export type ApprovalGrant = z.infer<typeof ApprovalGrant>;
+
 export const RunOrigin = z.discriminatedUnion("type", [
   z.object({ type: z.literal("chat") }),
   z.object({ type: z.literal("routine"), routineId: z.string(), title: z.string().optional() }),
@@ -1438,6 +1450,8 @@ export const EventBody = z.discriminatedUnion("type", [
     patch: Bot.omit({ id: true, createdAt: true }).partial(),
   }),
   z.object({ type: z.literal("bot.deleted"), botId: z.string() }),
+  z.object({ type: z.literal("grant.added"), botId: BotId, grant: ApprovalGrant }),
+  z.object({ type: z.literal("grant.removed"), botId: BotId, grantId: z.uuid() }),
   z.object({ type: z.literal("item.added"), item: ChatItem }),
   z.object({
     type: z.literal("steps.updated"),
@@ -1881,6 +1895,7 @@ export const Command = z.discriminatedUnion("type", [
     action: RuleAction,
     botId: BotId.optional(),
   }),
+  z.object({ type: z.literal("grant.remove"), botId: BotId, grantId: z.uuid() }),
   z.object({
     type: z.literal("screen.take"),
     botId: z.string().nullable(),
@@ -2161,6 +2176,7 @@ export type BotState = {
   cutOff?: string[];
   reports?: WorkerReport[];
   routineRan?: { title: string; at: number };
+  grants?: ApprovalGrant[];
   signals?: { pending: PendingSignal[]; capped: number; runs: number[] };
   call?: {
     id: string;

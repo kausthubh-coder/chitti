@@ -62,6 +62,10 @@ const examples: Examples = {
   "routine.remove": [{ type: "routine.remove", routineId: "mine" }, "free"],
   "routine.run": [{ type: "routine.run", routineId: "mine" }, "free"],
   "rule.set": [{ type: "rule.set", app: "plugin.cto", group: "write", action: "never" }, "approval"],
+  "grant.remove": [
+    { type: "grant.remove", botId: "other", grantId: "00000000-0000-4000-8000-000000000000" },
+    "refused",
+  ],
   "screen.take": [{ type: "screen.take", botId: "manager", itemId: null }, "refused"],
   "screen.give": [{ type: "screen.give", heldMs: 0, cancel: false }, "refused"],
   "device.register": [
