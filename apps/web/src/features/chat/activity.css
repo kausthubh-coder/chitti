@@ -193,11 +193,11 @@
   color: color-mix(in oklab, var(--blue) 70%, var(--ink));
 }
 .cx .helper-row[data-state="completed"] .activity-icon {
-  color: var(--answer);
+  color: var(--good);
 }
 .cx .helper-row[data-state="failed"] .activity-icon,
 .cx .helper-controls .btn.stop-one {
-  color: var(--decline);
+  color: var(--bad);
 }
 .cx .helper-row[open] {
   border-radius: 16px;

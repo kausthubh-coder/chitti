@@ -14,6 +14,7 @@ const NAMES = [
   "on-me",
   "field",
   "sunken",
+  "card",
   "ink",
   "ink2",
   "ink3",
@@ -28,6 +29,8 @@ const NAMES = [
   ...BOT_COLORS,
   "answer",
   "decline",
+  "good",
+  "bad",
 ];
 
 function oklchToHex(l, c, h, alpha) {

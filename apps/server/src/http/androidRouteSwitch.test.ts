@@ -41,6 +41,7 @@ mock.module("../../../android/modules/chitti-notifications/index.ts", () => ({
     phoneConfigure() {},
     phonePull() {},
     phoneReady: () => [],
+    isTestDevice: () => false,
     showActivity() {},
     showAlert() {},
   },

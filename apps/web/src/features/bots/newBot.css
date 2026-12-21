@@ -324,13 +324,6 @@
   min-height: 40px;
 }
 
-.cx .primary-option {
-  display: grid;
-  gap: 6px;
-}
-.cx .primary-option p {
-  margin: 0;
-}
 .cx .thero .primary-link {
   display: inline-flex;
   align-items: center;
@@ -378,7 +371,7 @@
 }
 
 .cx .bot-profile {
-  gap: 22px;
+  gap: 28px;
 }
 .cx .bot-profile .bp-hero {
   position: relative;
@@ -409,58 +402,74 @@
 }
 .cx .bot-profile .bp-status {
   font: var(--t-meta);
-  font-size: 13px;
-  color: var(--ink3);
+  color: var(--ink2);
 }
 .cx .bot-profile .bp-hero .rename {
   width: min(100%, 280px);
   text-align: left;
 }
-.cx .bot-profile .bp-group {
-  display: grid;
-  gap: 6px;
+.cx .bot-profile .bp-hero .about {
+  justify-self: stretch;
+  margin-top: 6px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--card);
+  font: var(--t-body);
+  color: var(--ink);
+  text-align: left;
 }
-.cx .bot-profile .bp-group > h4,
-.cx .bot-profile .sec > h3,
-.cx .bot-profile .bot-access > h4 {
-  min-height: 0;
-  margin: 0;
-  padding-inline: 4px;
-  font: var(--t-cap);
+.cx .bot-profile .bp-hero .about.empty {
   color: var(--ink3);
 }
-.cx .bot-profile .about,
-.cx .bot-profile textarea.instructions,
-.cx .bot-profile .bp-card {
-  background: color-mix(in oklch, var(--ink) 3.5%, transparent);
-  border-radius: 16px;
-}
-.cx .bot-profile .bp-card {
-  padding: 4px 14px;
-}
-.cx .bot-profile .bp-card > * + * {
-  box-shadow: inset 0 1px 0 var(--line);
-}
-.cx .bot-profile .bp-card .access-group + .access-group {
-  border-top: 0;
-}
-.cx .bot-profile .bot-access > .meta {
-  margin: 6px 4px 0;
-}
-.cx .bot-profile .screen-row {
-  border-radius: 0;
-}
-.cx .bot-profile .screen-row:first-child {
-  border-radius: 16px 16px 0 0;
-}
-.cx .bot-profile .screen-row:last-child {
-  border-radius: 0 0 16px 16px;
-}
 .cx .bot-profile textarea.instructions {
+  background: var(--card);
+  border-radius: 16px;
   box-shadow: none;
 }
 .cx .bot-profile .sec {
+  gap: 8px;
+}
+.cx .bot-profile .sec > .meta,
+.cx .bot-profile .sec > .err {
+  padding-inline: 4px;
+}
+.cx .bot-profile .pr > .i:first-child,
+.cx .bot-profile .access-toggle > .i:first-child {
+  color: var(--ink2);
+}
+.cx .bot-profile .hidden-icon {
+  visibility: hidden;
+}
+.cx .bot-profile .prrow .value,
+.cx .bot-profile .access-toggle .value {
+  color: var(--ink2);
+  font: var(--t-meta);
+  white-space: nowrap;
+}
+.cx .bot-profile .prrow .row {
+  display: flex;
   gap: 6px;
+  flex: none;
+}
+.cx .bot-profile .skrows,
+.cx .bot-profile .skadd {
+  width: 100%;
+  margin: 0;
+  padding: 8px;
+  border-radius: 16px;
+  background: var(--card);
+}
+.cx .bot-profile .skadd {
+  padding: 12px 16px;
+}
+.cx .bot-profile .panel > .lrow.routine {
+  padding: 8px 12px 8px 16px;
+}
+.cx .bot-profile .pr.del {
+  color: var(--bad);
+}
+.cx .bot-profile .pr.del:hover {
+  background: color-mix(in oklch, var(--bad) 8%, transparent);
 }
 .cx.phone .new-bot .shape-options {
   padding-left: 0;

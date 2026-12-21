@@ -45,11 +45,12 @@ for (const engine of [chromium, firefox]) {
         .filter({ has: page.locator(".sidepin") })
         .locator(".nm b")
         .allTextContents();
+    const toggle = (name) => page.getByRole("switch", { name, exact: true });
     await open(second);
-    await button("Pin").click();
+    await toggle("Pin to the top").click();
     await row(second).locator(".sidepin").waitFor();
     await open(first);
-    await button("Pin").click();
+    await toggle("Pin to the top").click();
     await row(first).locator(".sidepin").waitFor();
     assert.deepEqual(await pinOrder(), [second, first]);
     const peer = await ctx.newPage();
@@ -64,19 +65,19 @@ for (const engine of [chromium, firefox]) {
     await page.waitForFunction((id) => document.querySelector(".side .bot .nm b")?.textContent === id, second);
     assert.deepEqual(await pinOrder(), [second, first]);
     await page.screenshot({ path: join(out, `${engine.name()}-pins.png`) });
-    await button("Hide from sidebar").click();
-    await page.locator(".sidebar-settings .meta").filter({ hasText: "Hidden" }).waitFor();
+    await toggle("Show in the sidebar").click();
+    await page.getByText("Hidden on this browser. It appears when it needs you").waitFor();
     assert.equal(await row(first).count(), 1);
     assert.equal(await row(first).locator(".tm.need").count(), 1);
-    await button("Show in sidebar").click();
+    await toggle("Show in the sidebar").click();
     await open(muted);
-    await button("Hide from sidebar").click();
+    await toggle("Show in the sidebar").click();
     await row(muted).waitFor({ state: "detached" });
     await page.reload();
     await button("Show hidden bots (1)").click();
     await row(muted).click();
     await button(`${muted}: details`).first().click();
-    await button("Show in sidebar").click();
+    await toggle("Show in the sidebar").click();
     await button("Show hidden bots (1)").waitFor({ state: "detached" });
     await page.reload();
     await row(muted).waitFor();

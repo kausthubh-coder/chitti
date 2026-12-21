@@ -3,6 +3,7 @@ package dev.kausthubh.chitti.notifications
 import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -295,6 +296,19 @@ class ChittiNotificationsModule : Module() {
 
     Function("phonePlugins") {
       appContext.reactContext?.let { ChittiPhone.states(it) } ?: emptyList<Map<String, Any?>>()
+    }
+
+    Function("isTestDevice") {
+      val fingerprint = Build.FINGERPRINT.lowercase()
+      val debuggable = appContext.reactContext?.applicationInfo?.flags?.and(ApplicationInfo.FLAG_DEBUGGABLE) ?: 0
+      debuggable != 0 ||
+        Build.HARDWARE in setOf("goldfish", "ranchu") ||
+        fingerprint.startsWith("generic") ||
+        fingerprint.contains("emulator") ||
+        Build.PRODUCT.startsWith("sdk_") ||
+        Build.MODEL.startsWith("sdk_") ||
+        Build.MODEL.contains("Emulator") ||
+        Build.MODEL.startsWith("Android SDK built for")
     }
 
     Function("phoneReady") {

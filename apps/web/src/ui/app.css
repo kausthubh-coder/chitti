@@ -1650,7 +1650,7 @@ html {
   color: var(--need);
 }
 .cx .doingnow .done {
-  color: var(--answer);
+  color: var(--good);
 }
 .cx .doingnow .workname {
   flex: 1;
@@ -2109,11 +2109,11 @@ html {
   display: grid;
   place-items: center;
   background: color-mix(in oklab, var(--answer) 16%, transparent);
-  color: var(--answer);
+  color: var(--good);
 }
 .cx .callitem.missed .ico {
   background: color-mix(in oklab, var(--decline) 14%, transparent);
-  color: var(--decline);
+  color: var(--bad);
 }
 .cx .callitem .sub,
 .cx .callitem .why {
@@ -2720,10 +2720,7 @@ html {
   font: var(--t-cap);
 }
 .cx .appr .res.approved {
-  color: var(--answer);
-}
-html[data-theme="dark"] .cx .appr .res.approved {
-  color: var(--ok);
+  color: var(--good);
 }
 .cx .appr .res.denied {
   color: var(--need);

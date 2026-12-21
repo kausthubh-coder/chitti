@@ -219,7 +219,7 @@ async function drive(useAccess: boolean) {
       });
 
       const devicesSection = settings.locator("section.devices");
-      await settings.goto(new URL("/settings", server.url).href);
+      await settings.goto(new URL("/devices", server.url).href);
       await devicesSection.getByRole("button", { name: "Add a device", exact: true }).waitFor();
       await devicesSection.scrollIntoViewIfNeeded();
       await shot(settings, "devices-empty");
@@ -478,7 +478,7 @@ async function driveNative() {
   let pairingBrowser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
     pairingBrowser = await chromium.launch({ channel: "chrome", headless: true });
-    const settingsUrl = new URL("/settings", server.url).href;
+    const settingsUrl = new URL("/devices", server.url).href;
     const settings = await pairingBrowser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });
     await settings.goto(settingsUrl);
     const issued = settings.waitForResponse(
@@ -672,7 +672,7 @@ async function firefoxShots(local: URL) {
       await page.getByLabel("Code", { exact: true }).fill("abcd");
       await shot("enroll");
       await page.unroute("**/api/me");
-      await page.goto(new URL("/settings", local).href);
+      await page.goto(new URL("/devices", local).href);
       const devicesSection = page.locator("section.devices");
       await devicesSection.getByRole("button", { name: "Add a device", exact: true }).click();
       await page.getByRole("img", { name: "Scan to add a device" }).waitFor();

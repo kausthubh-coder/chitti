@@ -273,7 +273,7 @@ html[data-theme="dark"] .cx .mline > .msg.me[data-bubli-state="bubble"] {
   height: 22px;
   padding: 0 7px;
   border-radius: 11px;
-  background: var(--need);
+  background: var(--decline);
   color: oklch(100% 0 0);
   font: 700 12px / 22px var(--font);
   text-align: center;

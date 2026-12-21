@@ -13,6 +13,7 @@
   --on-me: oklch(98% 0.003 85);
   --field: oklch(100% 0 0);
   --sunken: oklch(96.4% 0.003 70);
+  --card: oklch(97.4% 0.003 70);
   --ink: oklch(20% 0.006 70);
   --ink2: oklch(38% 0.008 70);
   --ink3: oklch(50% 0.008 70);
@@ -35,6 +36,8 @@
   --olive: oklch(66% 0.12 100);
   --answer: oklch(47% 0.13 150);
   --decline: oklch(52% 0.2 27);
+  --good: oklch(46% 0.12 150);
+  --bad: oklch(50% 0.19 27);
 }
 
 [data-theme="dark"] {
@@ -47,6 +50,7 @@
   --on-me: oklch(96% 0.006 85);
   --field: oklch(20.5% 0.005 70);
   --sunken: oklch(12.5% 0.004 70);
+  --card: oklch(19.5% 0.005 70);
   --ink: oklch(94% 0.008 85);
   --ink2: oklch(78% 0.01 80);
   --ink3: oklch(66% 0.012 75);
@@ -69,6 +73,8 @@
   --olive: oklch(74% 0.1 100);
   --answer: oklch(50% 0.12 150);
   --decline: oklch(55% 0.18 27);
+  --good: oklch(78% 0.12 150);
+  --bad: oklch(74% 0.14 27);
 }
 
 @theme inline {
@@ -82,12 +88,15 @@
   --color-on-me: var(--on-me);
   --color-field: var(--field);
   --color-sunken: var(--sunken);
+  --color-card: var(--card);
   --color-ink: var(--ink);
   --color-ink2: var(--ink2);
   --color-ink3: var(--ink3);
   --color-on-ink: var(--on-ink);
   --color-need: var(--need);
   --color-ok: var(--ok);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
   --color-hover: var(--hover);
   --color-select: var(--select);
   --color-line: var(--line);
@@ -103,8 +112,8 @@
   --shadow-float: var(--float);
   --shadow-pop: var(--pop);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --text-meta: 12px;
-  --text-meta--line-height: 16px;
+  --text-meta: 13px;
+  --text-meta--line-height: 18px;
   --text-body: 15px;
   --text-body--line-height: 22px;
   --text-sub: 16px;

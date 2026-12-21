@@ -903,6 +903,7 @@ export const Device = DeviceRouteActivity.extend({
   platform: z.enum(["android", "web"]),
   pushToken: z.string().max(4096).nullable(),
   plugins: z.array(z.string().max(40)).max(40).optional(),
+  test: z.boolean().optional(),
   at: z.number(),
 });
 export type Device = z.infer<typeof Device>;

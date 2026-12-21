@@ -9,6 +9,7 @@ import {
   type Bot,
   type Command,
   type ConnectionsView,
+  type GrantAction,
   type RuleAction,
   TEAM,
   ToolGroup,
@@ -301,6 +302,35 @@ export function botAccess(state: AppState, bot: Bot, view: ConnectionsView | nul
     },
   ];
 }
+
+export type Grant = { key: string; what: string; where: string; remove: Command };
+
+export function botGrants(state: AppState, bot: Bot, view: ConnectionsView | null): Grant[] {
+  const logins: Grant[] = (view?.logins ?? [])
+    .filter((login) => loginRuleFor(state, bot.id, login.id) === "allow" && !siteOff(state, login.site))
+    .map((login) => ({
+      key: `login:${login.id}`,
+      what: `Sign in${login.account ? ` as ${login.account}` : ""}`,
+      where: login.host,
+      remove: { type: "rule.set", botId: bot.id, app: `login:${login.id}`, group: "read", action: "ask" },
+    }));
+  const saved: Grant[] = (state.bots[bot.id]?.grants ?? []).map((grant) => ({
+    key: `grant:${grant.id}`,
+    what: GRANT_ACTIONS[grant.action],
+    where: grant.site,
+    remove: { type: "grant.remove", botId: bot.id, grantId: grant.id },
+  }));
+  return [...saved, ...logins];
+}
+
+const GRANT_ACTIONS: Record<GrantAction, string> = {
+  submit: "Submit forms",
+  send: "Send messages",
+  post: "Post",
+  delete: "Delete",
+  use: "Use this app",
+  other: "Act without asking",
+};
 
 export function accessCommand(botId: string, row: AccessRow, action?: RuleAction): Command | null {
   const change = row.change;
