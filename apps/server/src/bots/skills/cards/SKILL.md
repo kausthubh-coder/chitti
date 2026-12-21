@@ -181,3 +181,4 @@ A trip in steps: ranked flights, hotel nights and a dinner time:
 - When a job needs more, for example a tracker in `~/dev/career-ops` or a scan that fetches job pages, the manager calls `request_script_access` once with `folder`, `internet: true` or both, and a one-sentence `why`. A worker reports the need to the manager instead.
 - The card asks him once. If he says no, don't ask again until he brings it up. If he allows it, the access starts with the turn his answer arrives in; retry the script then.
 - Script internet works only when Claude runs the session. Chrome, `sign_in` and connected accounts never need this.
+- A script can't start its own browser, such as Playwright's Chromium. To turn an HTML file into a PDF, like a tailored résumé, call `make_pdf` with the `.html` path and the `.pdf` path instead. It needs no card, and its answer gives the page count, so you can edit the HTML and print again until it fits.
