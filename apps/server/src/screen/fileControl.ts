@@ -125,7 +125,11 @@ export function checkFile(
         return "file-context";
       return "file";
     }
-    return populated().length ? "file" : null;
+    return inputs().some(
+      (field) => field.files?.length && (!spent(field) || (form && field.form === form) || dialog?.contains(field)),
+    )
+      ? "file"
+      : null;
   }
   if (!choosing && selected && takenBySite(selected)) {
     if (selected.id !== action.id || selected.transfer !== action.transfer || selected.form !== form)

@@ -1317,8 +1317,20 @@ try {
   assert.match(await status(save), /may have happened/);
   await assert.rejects(act(save), /may have happened/);
   await assert.rejects(ask("Save", image, "submit", "form"), /does not match/);
+  await assert.rejects(
+    tool("request_approval", {
+      action: "submit",
+      title: "Save the picture?",
+      confirm: "Save",
+      details: [],
+      screen_action: { kind: "tab", origin, control: "Save" },
+    }),
+    /file chosen for upload/,
+  );
   assert.deepEqual(pictures, [png]);
-  console.log("ok: interrupted image submission stayed uncertain, status and retries sent no second request");
+  console.log(
+    "ok: interrupted image submission stayed uncertain, status and retries sent no second request, and a plain Save on the form that still holds the file was refused",
+  );
   await browser.close();
 } finally {
   await app.close();
