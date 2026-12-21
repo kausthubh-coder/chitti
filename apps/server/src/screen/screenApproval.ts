@@ -255,10 +255,85 @@ async function inspectControl(
   const visible = (node: Element) =>
     node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && node.getClientRects().length > 0;
   const relevant = (node: Element) => scope.contains(node) || (form && "form" in node && node.form === form);
+  const choiceGroup = (node: Element) =>
+    node instanceof HTMLInputElement && node.name && (node.type === "checkbox" || node.type === "radio")
+      ? [...document.querySelectorAll<HTMLInputElement>("input")].filter(
+          (other) => other.name === node.name && other.type === node.type && other.form === node.form,
+        )
+      : null;
+  const chosenOptions = (node: Element) =>
+    [
+      ...(node
+        .closest('[class*="value-container"]')
+        ?.querySelectorAll('[class*="__single-value"],[class*="__multi-value__label"]') ?? []),
+    ]
+      .map((chosen) => normalize(renderedText(chosen)))
+      .filter(Boolean);
+  const filled = (node: Element) => {
+    const group = choiceGroup(node);
+    if (group) return group.some((choice) => choice.checked);
+    if (node instanceof HTMLSelectElement) return [...node.selectedOptions].some((option) => option.value);
+    if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement)
+      return Boolean(node.value.trim()) || (node.getAttribute("role") === "combobox" && chosenOptions(node).length > 0);
+    return Boolean(node.querySelector("input:checked,[aria-checked=true]"));
+  };
+  const required = (node: Element) =>
+    ((node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement) &&
+      node.required) ||
+    node.getAttribute("aria-required") === "true" ||
+    node.parentElement?.closest("fieldset,[role=group],[role=radiogroup]")?.getAttribute("aria-required") === "true";
+  const errorMessages = (node: Element) => {
+    const errorLike = '[role=alert],[aria-live],[class*="error" i]';
+    const referenced = (attribute: string) =>
+      (node.getAttribute(attribute) ?? "")
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((id) => document.getElementById(id));
+    const linked = [
+      ...referenced("aria-errormessage"),
+      ...referenced("aria-describedby").filter((message) => message?.matches(errorLike)),
+    ].filter((message): message is HTMLElement => !!message);
+    let nearby: Element[] = [];
+    if (!linked.length) {
+      const group = choiceGroup(node);
+      let wrapper: Element | null = null;
+      for (let up = node.parentElement, depth = 0; up && up !== scope && depth < 4; up = up.parentElement, depth++) {
+        const others = [...up.querySelectorAll("input,textarea,select")].filter(
+          (other) =>
+            other !== node &&
+            !group?.includes(other as HTMLInputElement) &&
+            !(other instanceof HTMLInputElement && other.type === "hidden") &&
+            other.getAttribute("aria-hidden") !== "true",
+        );
+        if (others.length) break;
+        wrapper = up;
+      }
+      nearby = [...(wrapper?.querySelectorAll('[role=alert],[class*="error" i]') ?? [])].filter(
+        (message) => !message.matches("label,legend") && !message.contains(node),
+      );
+    }
+    return [...linked, ...nearby]
+      .filter(visible)
+      .map((message) => normalize(renderedText(message)))
+      .filter(Boolean);
+  };
+  const onlyRequired = (message: string) =>
+    (/\brequired\b/i.test(message) || /^(?:please )?(?:select|choose|pick) (?:a|an|one|your)\b/i.test(message)) &&
+    !/\b(?:valid|invalid|format|must|match|least|most|long|short|characters?|allowed|only)\b/i.test(message);
+  const staleRequired = (node: Element) => {
+    if (
+      node.matches(":invalid") &&
+      !(choiceGroup(node) && (node as HTMLInputElement).validity.valueMissing && filled(node))
+    )
+      return false;
+    if (node.getAttribute("aria-invalid") !== "true") return true;
+    const messages = errorMessages(node);
+    return required(node) && filled(node) && messages.length > 0 && messages.every(onlyRequired);
+  };
   const invalid = () =>
     Boolean(dialog || form) &&
     [...document.querySelectorAll('[aria-invalid="true"],input:invalid,textarea:invalid,select:invalid')].some(
-      (node) => relevant(node) && visible(node),
+      (node) => relevant(node) && visible(node) && !staleRequired(node),
     );
   const picking = () =>
     [
@@ -332,6 +407,8 @@ async function inspectControl(
       if (field instanceof HTMLInputElement && ["button", "reset", "submit", "image", "file"].includes(field.type))
         continue;
       fieldNumber++;
+      if (field.getAttribute("aria-invalid") === "true" && chosenOptions(field).some((option) => !covered(option)))
+        return "unshown";
       if (field instanceof HTMLInputElement) {
         if (
           !file &&
