@@ -221,6 +221,15 @@ export const ScreenApproval = z.discriminatedUnion("kind", [
       .optional()
       .describe("Exact tabId returned by browser_computer. Use it when multiple pages share an origin."),
     control: z.string().trim().min(1).max(200),
+    menu: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        "Exact label of the button that opens the popup menu holding control, when that menu closes by itself. Only with file.step select.",
+      ),
     file: z
       .strictObject({
         id: z.uuid().describe("Exact ID from browser_attachments for this bot"),
