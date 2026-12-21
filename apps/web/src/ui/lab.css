@@ -1338,6 +1338,7 @@
   margin: 0 auto;
   padding: 32px 28px 48px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 32px;
   align-content: start;
 }
@@ -1355,6 +1356,7 @@
 }
 .cx .sec {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 .cx .sec > h3 {
@@ -1393,11 +1395,13 @@
 .cx .pr .grow > b {
   display: block;
   font: var(--t-label);
+  overflow-wrap: anywhere;
 }
 .cx .pr .grow > span {
   display: block;
   font: var(--t-meta);
   color: var(--ink3);
+  overflow-wrap: anywhere;
 }
 .cx .tiles {
   display: grid;
