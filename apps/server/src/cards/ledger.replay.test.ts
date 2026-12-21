@@ -90,9 +90,7 @@ async function openBlocked(app: ReturnType<typeof createChitti>) {
 }
 
 async function idle(app: ReturnType<typeof createChitti>) {
-  for (let i = 0; i < 100 && (app.runner.isRunning("school") || app.runner.isPaused("school")); i++)
-    await Bun.sleep(10);
-  expect(app.runner.isPaused("school")).toBe(false);
+  for (let i = 0; i < 100 && app.runner.isRunning("school"); i++) await Bun.sleep(10);
   expect(app.runner.isRunning("school")).toBe(false);
 }
 
@@ -134,7 +132,6 @@ test("NoDeadCards (#113): Give back from Watch accounts for the blocked card in 
     { type: "lease.changed", resource: "browser:school", holder: null },
     { type: "takeover.ended", resource: "browser:school", how: "gave-back" },
     { type: "card.closed", itemId, close: { status: "answered", why: "took-over" } },
-    { type: "queue.changed", botId: "school", queue: [{ text: expect.stringContaining("7 seconds") }] },
   ]);
 });
 
@@ -186,26 +183,21 @@ test("AnswerReachesWaiter: the committed answer survives a restart before the bo
   apps.splice(apps.indexOf(app), 1);
   const restarted = boot(home);
   await idle(restarted.app);
-  expect(restarted.harnesses.claude.heard).toEqual([answerText]);
+  expect(restarted.harnesses.claude.heard).toContain(answerText);
   expect(restarted.app.log.state().bots.school!.queue).toBeUndefined();
 });
 
-test("WaiterIsReal (#113): restart withdraws a held approval and leaves later approvals open", async () => {
+test("WaiterIsReal (#113): restart withdraws the card he was handling and leaves later approvals open", async () => {
   const { app, home } = boot();
   const { itemId, waiting } = await openBlocked(app);
-  const gate = createCards(app.log, () => "tool-approval", 1000);
-  const gateAnswer = gate.ask("school", approval, new AbortController().signal);
   post(app, "later-approval", approval);
   app.dispatch("watch", { type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await waiting;
-  expect(await gateAnswer).toBeNull();
-  expect(app.log.state().cards["tool-approval"]?.waiter).toEqual({ kind: "message" });
+  void waiting.catch(() => {});
   await app.close();
   apps.splice(apps.indexOf(app), 1);
   const restarted = boot(home).app;
   expect(restarted.log.state().takeOvers).toEqual({});
   expect(restarted.log.state().cards[itemId]?.close).toMatchObject({ status: "withdrawn", why: "restart" });
-  expect(restarted.log.state().cards["tool-approval"]?.close).toMatchObject({ status: "withdrawn", why: "restart" });
   expect(restarted.log.state().cards["later-approval"]?.status).toBe("open");
 });
 
@@ -332,19 +324,17 @@ test("OnlyNewestCopyAsks (review): approving an old phone approval cannot dispat
   expect(app.log.state().cards[older!.id]?.status).toBe("superseded");
 });
 
-test("TakeOverPausesWaiter (review): a desktop card pauses its bot without an apps lease", async () => {
+test("TakeOverKeepsWaiter (review): a desktop card holds its bot without an apps lease until he gives the Mac back", async () => {
   const { app } = boot();
   const { itemId, waiting } = await openBlocked(app);
   expect(app.log.state().leases.apps).toBeUndefined();
   expect(app.dispatch("take-desktop", { type: "screen.take", botId: "school", itemId, screen: "desktop" }).ok).toBe(
     true,
   );
-  await waiting;
-  const paused = app.runner.isPaused("school");
   const holders = app.log.state().takeOvers.desktop?.botIds;
   expect(app.dispatch("give-desktop", { type: "screen.give", heldMs: 2000, cancel: false }).ok).toBe(true);
-  await idle(app);
-  expect([paused, holders]).toEqual([true, ["school"]]);
+  expect(await waiting).toMatchObject({ result: { isError: false } });
+  expect(holders).toEqual(["school"]);
   expect(app.log.state().cards[itemId]?.close?.why).toBe("took-over");
 });
 

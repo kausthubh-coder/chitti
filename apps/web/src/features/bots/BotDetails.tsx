@@ -1,10 +1,9 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botMemory } from "@chitti/core/botAccess.logic";
 import { botName, primaryBot, primaryTarget } from "@chitti/core/bots.logic";
-import { BrowserHistory } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { Toggle } from "bubli";
-import { Brain, ChevronRight, History, Pencil, Pin, Star, Trash2, X } from "lucide-react";
+import { Brain, ChevronRight, Pencil, Pin, Star, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
@@ -189,69 +188,6 @@ function MemorySources({ memory }: { memory: ReturnType<typeof botMemory> }) {
           {error}
         </p>
       ) : null}
-    </div>
-  );
-}
-
-function ChromeHistory({ botId }: { botId: string }) {
-  const [open, setOpen] = useState(false);
-  const [history, setHistory] = useState<BrowserHistory | "private" | "failed" | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    setHistory(null);
-    fetch(`/api/browsers/${botId}/diagnostics`, { signal: controller.signal })
-      .then(async (response) => {
-        if (response.status === 403) {
-          if (!controller.signal.aborted) setHistory("private");
-          return;
-        }
-        if (!response.ok) throw new Error("Chrome history unavailable");
-        const data = BrowserHistory.parse(await response.json());
-        if (!controller.signal.aborted) setHistory(data);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setHistory("failed");
-      });
-    return () => controller.abort();
-  }, [botId, open]);
-  return (
-    <div>
-      <button type="button" className="access-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <History className="i" aria-hidden />
-        <span className="grow">
-          <b>Chrome recovery history</b>
-          What Chitti tried when Chrome stopped answering
-        </span>
-        <ChevronRight className="i s" aria-hidden />
-      </button>
-      {open && (
-        <div className="access-list chrome-history">
-          {!history ? (
-            "Checking Chrome history…"
-          ) : history === "private" ? (
-            "Open Chitti over Tailscale or on the Mac to see Chrome recovery history."
-          ) : history === "failed" ? (
-            "Couldn’t load Chrome history. Reopen to retry."
-          ) : history.length === 0 ? (
-            "No Chrome recovery attempts recorded."
-          ) : (
-            <>
-              <p>{history[0]?.guidance}</p>
-              {history.map((step, i) => (
-                <div key={`${step.at}-${i}`}>
-                  <b>
-                    {step.phase} · {step.outcome.replaceAll("-", " ")}
-                  </b>
-                  <small>
-                    {new Date(step.at).toLocaleString()} · {step.durationMs} ms
-                  </small>
-                </div>
-              ))}
-            </>
-          )}
-        </div>
-      )}
     </div>
   );
 }
@@ -559,7 +495,6 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
         <h3 id={`advanced-${botId}`}>Advanced</h3>
         <div className="panel">
           <Models key={botId} bot={s.bot} />
-          <ChromeHistory key={botId} botId={botId} />
         </div>
       </section>
       <section className="sec" aria-label="Delete">

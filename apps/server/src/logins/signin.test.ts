@@ -196,16 +196,13 @@ test("no saved login for the exact host shows one Sign in needed card; Give back
   f.log.commit(crypto.randomUUID(), (s) =>
     decide(s, { type: "screen.take", botId: "school", itemId: card.id, screen: "tab" }, 3, () => crypto.randomUUID()),
   );
-  expect(await waiting).toStartWith("He took over the tab to sign in.");
   const epoch = f.log.state().leases["browser:school"]!.epoch;
   f.log.commit(crypto.randomUUID(), (s) =>
     decide(s, { type: "screen.give", botId: "school", epoch, heldMs: 5000, cancel: false }, 4, () =>
       crypto.randomUUID(),
     ),
   );
-  expect(f.log.state().bots.school!.queue?.map((q) => q.text)).toEqual([
-    "Kausthubh signed in himself. Look at the page and continue on the same tab.",
-  ]);
+  expect(await waiting).toBe("Kausthubh signed in himself. Look at the page and continue on the same tab.");
   expect(f.reveals()).toBe(0);
 });
 

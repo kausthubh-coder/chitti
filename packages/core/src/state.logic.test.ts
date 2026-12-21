@@ -266,17 +266,6 @@ test("a routine that runs during a turn labels the next reply, even after that t
   expect(s.bots.inbox!.items).toMatchObject([{ kind: "bot", routine: "Weekly sweep" }]);
 });
 
-test("a paused bot says why under its name until it resumes", () => {
-  const paused = replay([
-    { type: "bot.created", bot },
-    { type: "bot.paused", botId: "inbox", reason: "paused while you have the Mac" },
-  ]);
-  expect(activity(paused.bots.inbox!, false)).toBe("paused while you have the Mac");
-  const resumed = applyEvent(paused, { type: "bot.resumed", botId: "inbox", seq: 3, at: 3000 });
-  expect(resumed.bots.inbox!.paused).toBeUndefined();
-  expect(activity(resumed.bots.inbox!, false)).toBeNull();
-});
-
 test("what a bot hasn't heard yet, and a Stop, stay in its state until the runner clears them", () => {
   const before: EventBody[] = [
     { type: "bot.created", bot },

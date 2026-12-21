@@ -30,7 +30,6 @@ import { BotAccess, BotPermissions } from "../../features/bots/BotAccess";
 import { BotChat } from "../../features/bots/BotChat";
 import { BotVoice } from "../../features/bots/BotVoice";
 import { CallHistory } from "../../features/bots/CallHistory";
-import { ChromeHistory } from "../../features/bots/ChromeHistory";
 import { Models } from "../../features/bots/Models";
 import { Sheet } from "../../features/sheet/Sheet";
 import { feel } from "../../lib/haptics";
@@ -551,8 +550,6 @@ export default function Details() {
         <Section title="Advanced">
           <Panel>
             <Models key={`models-${id}`} bot={s.bot} />
-            <Divider />
-            <ChromeHistory key={`chrome-${id}`} botId={id} />
           </Panel>
         </Section>
         <DeleteBot botId={id} name={shownName} />

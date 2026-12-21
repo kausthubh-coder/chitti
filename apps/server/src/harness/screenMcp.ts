@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import type { ScreenEvent } from "../screen/screenTools.ts";
 import type { ScreenOutcome } from "../usage/ledger.ts";
 import { outcomeOf, type Reply } from "./screenOutcome.logic.ts";
@@ -35,6 +36,21 @@ const session = createHash("sha256")
   .update(env.BROWSER_USE_BACKEND_PATHS ?? token)
   .digest("hex");
 const turn = randomUUID();
+const ownFolder = {
+  permissionProfile: {
+    type: "managed",
+    file_system: {
+      type: "restricted",
+      entries: [
+        { path: { type: "special", value: { kind: "root" } }, access: "read" },
+        { path: { type: "path", path: process.cwd() }, access: "write" },
+      ],
+    },
+    network: "restricted",
+  },
+  sandboxCwd: pathToFileURL(process.cwd()).href,
+  useLegacyLandlock: false,
+};
 const screenCalls = new Set<Message["id"]>();
 const cancelled = new Set<Message["id"]>();
 let current: Call | null = null;
@@ -94,7 +110,10 @@ function withSession(params: Record<string, unknown> = {}) {
   const meta = (params._meta ?? {}) as Record<string, unknown>;
   const given = JSON.parse(String(meta["x-codex-turn-metadata"] ?? "{}")) as object;
   const metadata = { turn_id: turn, call_id: randomUUID(), ...given, session_id: session };
-  return { ...params, _meta: { ...meta, "x-codex-turn-metadata": JSON.stringify(metadata) } };
+  return {
+    ...params,
+    _meta: { "codex/sandbox-state-meta": ownFolder, ...meta, "x-codex-turn-metadata": JSON.stringify(metadata) },
+  };
 }
 
 const runtimeCall = (id: string, name: string, args: object) =>

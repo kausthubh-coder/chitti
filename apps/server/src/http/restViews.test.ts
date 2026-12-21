@@ -272,19 +272,3 @@ test("Approvals history pushes when a real approval is decided in another app", 
   const history = ApprovalHistory.parse(await (await request("/api/approvals")).json());
   expect(history.records[0]).toMatchObject({ itemId: card.id, result: "approved" });
 });
-
-test("Chrome diagnostics show only this bot's recovery steps and clear on deletion", async () => {
-  const { chitti, request } = boot();
-  seedLab(chitti.log);
-  const step = { at: 42, phase: "recovery", outcome: "blocked-after-write", durationMs: 110 } as const;
-  chitti.browsers.diagnostics.record("school", step);
-  const response = await request("/api/browsers/school/diagnostics");
-  expect(response.headers.get("cache-control")).toContain("no-store");
-  expect(await response.json()).toEqual([
-    { ...step, guidance: "Take over and check whether the submission went through. Do not submit again." },
-  ]);
-  expect(await (await request("/api/browsers/inbox/diagnostics")).json()).toEqual([]);
-  chitti.log.append({ type: "bot.deleted", botId: "school" });
-  expect((await request("/api/browsers/school/diagnostics")).status).toBe(404);
-  expect(chitti.browsers.diagnostics.history("school")).toEqual([]);
-});

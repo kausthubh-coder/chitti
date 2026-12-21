@@ -2192,37 +2192,6 @@ export const HUMAN = "you";
 export const DESKTOP = "desktop";
 export const APPS = "apps";
 
-export const BrowserDiagnostic = z.object({
-  at: z.number().int().nonnegative(),
-  phase: z.enum([
-    "list",
-    "monitor",
-    "attach",
-    "probe",
-    "loading",
-    "reattach",
-    "reload",
-    "reopen",
-    "recovery",
-    "recheck",
-  ]),
-  durationMs: z.number().int().nonnegative(),
-  outcome: z.enum([
-    "crashed",
-    "timeout",
-    "failed",
-    "responsive",
-    "recovered",
-    "blocked",
-    "blocked-after-write",
-    "unsafe-to-reload",
-    "tab-gone",
-  ]),
-});
-export type BrowserDiagnostic = z.infer<typeof BrowserDiagnostic>;
-export const BrowserHistory = z.array(BrowserDiagnostic.extend({ guidance: z.string() }));
-export type BrowserHistory = z.infer<typeof BrowserHistory>;
-
 export const BrowserInput = z
   .discriminatedUnion("type", [
     z.object({ type: z.literal("hover"), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),

@@ -142,11 +142,6 @@ function setup({ failFirst = false, failAlways = false, silentOnce = false, dela
       await until(() => waiting.length > 0, "the runner to ask for the browser");
       waiting.shift()!();
     },
-    takeOver: () => {
-      leases.acquire("browser:errands", "you");
-      runner.pauseForHuman("errands", "browser:errands");
-    },
-    giveBack: () => leases.release("browser:errands", "you"),
     openBrowserUntil: async (check: () => boolean, what: string) => {
       for (let i = 0; i < 400 && !check(); i++) {
         waiting.shift()?.();
@@ -184,38 +179,6 @@ test("a failed try puts its signals back and the retry takes them again, counted
   expect(returned.map((e) => e.type === "signals.returned" && e.retrying)).toEqual([true]);
   expect(t.bot().signals!.runs.length).toBe(1);
   expect(t.bot().signals!.pending).toEqual([]);
-});
-
-test("PausedNeverConsumes: a take-over while the browser opens leaves the signals waiting, and they arrive after Give back", async () => {
-  const t = setup();
-  t.signals.receive(phoneSignal("pixel-123456", ride()));
-  await t.browserAsked();
-  t.takeOver();
-  await t.openBrowser();
-  await Bun.sleep(20);
-  expect(t.ran()).toBe(0);
-  expect(t.bot().signals!.pending.length).toBe(1);
-  expect(t.bot().turn).toBeNull();
-  expect(t.harness.texts).toEqual([]);
-  t.giveBack();
-  await t.openBrowserUntil(() => t.signalTexts().length === 1, "the signal turn after Give back");
-  expect(t.ran()).toBe(1);
-});
-
-test("signals a failed first try took go back to waiting when he takes over before the retry", async () => {
-  const t = setup({ failFirst: true });
-  t.signals.receive(phoneSignal("pixel-123456", ride()));
-  await t.openBrowser();
-  await until(() => t.signalTexts().length === 1, "the first try");
-  await t.browserAsked();
-  t.takeOver();
-  await t.openBrowser();
-  await t.idle();
-  expect(t.signalTexts().length).toBe(1);
-  expect(t.bot().signals!.pending.length).toBe(1);
-  t.giveBack();
-  await t.openBrowserUntil(() => t.signalTexts().length === 2, "the signal turn after Give back");
-  expect(t.ran()).toBe(2);
 });
 
 test("a signal turn whose signals are gone by the time the browser opens never starts, so nothing shows as working", async () => {
@@ -301,21 +264,6 @@ test("QuietLeavesNoLabel with his message: a reply to what he wrote during a [qu
   const replies = t.bot().items.filter((i) => i.kind === "bot");
   expect(replies.map((r) => (r.kind === "bot" ? r.text : ""))).toEqual(["Also noted: Hello"]);
   expect(replies[0] && "routine" in replies[0] ? replies[0].routine : undefined).toBeUndefined();
-});
-
-test("InterruptedReturns: a call cut off before the model took it puts the signals back, and they arrive after Give back", async () => {
-  const t = setup({ silentOnce: true });
-  t.signals.receive(phoneSignal("pixel-123456", ride()));
-  await t.openBrowser();
-  await until(() => t.signalTexts().length === 1, "the first call");
-  t.takeOver();
-  await t.idle();
-  expect(t.bot().signals!.pending.length).toBe(1);
-  expect(t.bot().signals!.runs.length).toBe(0);
-  t.giveBack();
-  await t.openBrowserUntil(() => t.signalTexts().length === 2, "the signal turn after Give back");
-  await t.idle();
-  expect(t.bot().signals!.pending).toEqual([]);
 });
 
 test("OneModelCallPerBot: his message while a retry waits for the browser waits its turn instead of running alongside", async () => {

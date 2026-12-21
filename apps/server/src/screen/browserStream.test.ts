@@ -3,6 +3,7 @@ import { type BrowserMessage, HUMAN } from "@chitti/core/protocol";
 import { openEventLog } from "../events/eventLog.ts";
 import { createBrowserStreams } from "./browserStream.ts";
 import type { Browsers } from "./browsers.ts";
+import { createPageDialogs } from "./pageDialogs.ts";
 
 type Frame = Extract<BrowserMessage, { type: "frame" }>;
 async function until(check: () => boolean) {
@@ -45,8 +46,9 @@ function fixture() {
     },
   };
   const streams = createBrowserStreams({
-    browsers: { peek: async () => chrome, watch: () => () => {} } as unknown as Browsers,
+    browsers: { peek: async () => chrome, chromeFor: async () => chrome, watch: () => () => {} } as unknown as Browsers,
     log,
+    dialogs: createPageDialogs(),
     giveBack: () => {},
   });
   const views: Array<ReturnType<typeof streams.watch>> = [];

@@ -152,10 +152,9 @@ export function loginRuleFor(state: Pick<AppState, "rules">, botId: string, item
 export function ruleForOrigin(
   origin: RunOrigin,
   rule: RuleAction,
-  action: ApprovalCard["action"] | "phone" | "mac-apps",
+  action: ApprovalCard["action"] | "phone",
 ): RuleAction {
   const unattended = origin.type === "routine" || origin.type === "signal" || origin.type === "handoff";
-  const needsApproval =
-    action === "pay" || action === "submit" || action === "send" || action === "phone" || action === "mac-apps";
+  const needsApproval = action === "pay" || action === "submit" || action === "send" || action === "phone";
   return unattended && needsApproval && rule === "allow" ? "ask" : rule;
 }

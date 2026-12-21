@@ -54,7 +54,7 @@ test("the browser server is ChatGPT's cua_repl with only the browser, pinned to 
 test("Claude reaches its pinned browser through the lease gate", () => {
   const server = browserServer(cuaRepl, "/tmp/chitti-browsers-1/school.sock")!;
   const tools = { url: "http://127.0.0.1:1/mcp", token: "test" };
-  expect(withScreenLease(server, tools, "browser", true)).toEqual({
+  expect(withScreenLease(server, tools, "browser")).toEqual({
     command: process.execPath,
     args: [expect.stringMatching(/\/screenMcp\.ts$/), "/Applications/ChatGPT.app/node", "cua-repl.mjs"],
     env: {
@@ -62,7 +62,6 @@ test("Claude reaches its pinned browser through the lease gate", () => {
       CHITTI_SCREEN_URL: tools.url,
       CHITTI_SCREEN_TOKEN: tools.token,
       CHITTI_SCREEN_SURFACE: "browser",
-      CHITTI_SCREEN_CLAUDE: "1",
     },
   });
 });

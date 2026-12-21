@@ -9,6 +9,7 @@ import {
   swipePage,
   toggleZoom,
   viewerLine,
+  viewerNeed,
   zoomAt,
 } from "./screen.logic.ts";
 
@@ -92,6 +93,7 @@ test("the viewer says what the bot is doing, in its name, and never makes progre
     answer: null,
     card: { type: "blocked", reason: "Moodle wants a Duo check.", screen: "tab", target: null },
   };
-  expect(viewerLine(school([asked, blocked]), false)).toBe("Waiting for you · Moodle wants a Duo check.");
+  expect(viewerLine(school([asked, blocked]), false)).toBe("Waiting for you");
+  expect(viewerNeed(school([asked, blocked]))).toBe("Moodle wants a Duo check.");
   expect(viewerLine(school([asked, blocked]), true)).toBe("school is paused while you drive");
 });

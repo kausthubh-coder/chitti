@@ -299,11 +299,9 @@ export function loginTools(deps: {
         const address =
           text.toLowerCase() === host ? null : new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
         const pages = (await chrome.pages()).filter((t) => exactHost(hostOf(t.url) ?? "", host));
-        const matches = pages.filter((t) => !address || t.url === address.href);
-        if (!matches.length && pages.length)
-          return "failed: That sign-in address is no longer open. Look at the tab and pass its current address.";
         target =
-          (matches.length > 1 ? await chrome.activePage(matches) : matches[0]) ??
+          pages.find((t) => t.url === address?.href) ??
+          (pages.length > 1 ? await chrome.activePage(pages) : pages[0]) ??
           (await chrome.open(address?.href ?? `https://${host}`, permit.check));
         const check = () => {
           permit.check();
