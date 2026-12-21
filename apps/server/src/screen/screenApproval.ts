@@ -185,7 +185,12 @@ async function inspectControl(
   if (picker && pickerInputs().length > 1) return refusal("ambiguous");
   const linked = picker ? pickerInputs()[0] : undefined;
   const dynamic = picker && !linked;
-  if (dynamic && (file.transfer !== "immediate" || fileFields().some((f) => f.files?.length))) return "attachment";
+  const spent = (globalThis as typeof globalThis & { spent?: WeakMap<HTMLInputElement, File> }).spent;
+  if (
+    dynamic &&
+    (file.transfer !== "immediate" || fileFields().some((f) => f.files?.[0] && spent?.get(f) !== f.files[0]))
+  )
+    return "attachment";
   const attachment = dynamic
     ? null
     : verifyFile(file, linked ?? el, form, dialog, origin, renderedText, control, picker, target?.section, trusted);
