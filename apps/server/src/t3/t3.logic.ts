@@ -10,11 +10,6 @@ export const rawThread = z.object({
   title: z.string(),
   status: z.string().min(1),
   model: z.string().optional(),
-  projectId: z.string().optional(),
-  parentThreadId: z.string().nullish(),
-  relationshipToParent: z.string().nullish(),
-  blockedOnThreadWait: z.boolean().nullish(),
-  pendingBackgroundTasks: z.array(z.object({ kind: z.string(), childThreadId: z.string().nullish() })).nullish(),
   providerInstanceId: z.string().optional(),
   pendingRequestCount: z.number().optional(),
   pullRequests: z.array(rawPullRequest).nullish(),
@@ -31,15 +26,16 @@ type RawThread = z.infer<typeof rawThread>;
 export const threadView = z.object({
   thread: rawThread,
   messages: z.array(z.object({ role: z.string(), text: z.string(), runId: z.string().nullish() })),
+  error: z.unknown().optional(),
 });
+export type ThreadView = z.infer<typeof threadView>;
 
-export function currentReply({ thread, messages }: z.infer<typeof threadView>): string | null {
-  const last = messages.at(-1);
-  if (last?.role !== "assistant" || !last.text.trim()) return null;
-  const run = thread.activeRunId ?? thread.latestRunId;
-  if (run && last.runId && last.runId !== run) return null;
-  return looksLikeKey(last.text) ? "[private reply hidden]" : last.text.trim();
-}
+export const started = z.object({ threadId: z.string().min(1), runId: z.string().min(1) });
+export const sent = z.object({
+  threadId: z.string().min(1),
+  runId: z.string().min(1),
+  delivery: z.string().optional(),
+});
 
 export function lastJson(stdout: string): unknown {
   const line = stdout
@@ -50,63 +46,101 @@ export function lastJson(stdout: string): unknown {
   return JSON.parse(line);
 }
 
+export function cliError(stderr: string): string {
+  const line = stderr
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("at "))
+    .at(0)
+    ?.replace(/^\[[\d:.]+\]\s+\w+\s+\(#\d+\):\s*/, "");
+  if (!line) return "";
+  if (looksLikeKey(line)) return "[private error hidden]";
+  return line.length > 300 ? `${line.slice(0, 299)}…` : line;
+}
+
 export function pullRequestOf(raw: RawThread): T3Thread["pr"] {
   const pr = raw.pullRequests?.at(-1) ?? raw.linkedPullRequest ?? null;
   return pr ? { url: pr.url, number: pr.number, state: pr.state ?? "open" } : null;
 }
 
-export function toThread(raw: RawThread, botId: string, project: string): T3Thread {
-  return {
-    id: raw.threadId,
-    botId,
-    title: looksLikeKey(raw.title) ? "[private title hidden]" : raw.title,
-    project,
-    status: raw.status,
-    waiting: raw.status === "waiting" || (raw.pendingRequestCount ?? 0) > 0,
-    pr: pullRequestOf(raw),
-    updatedAt: raw.updatedAt,
-    ...(raw.model ? { model: raw.model } : {}),
-    ...(raw.worktreePath ? { worktree: raw.worktreePath.split("/").filter(Boolean).at(-1) } : {}),
-    ...(raw.link?.startsWith("https://") ? { link: raw.link } : {}),
-  };
+const ordinal = (runId: string | null | undefined) => {
+  const match = runId ? /:ordinal:(\d+)$/.exec(runId) : null;
+  return match ? Number(match[1]) : null;
+};
+
+function ourRunHasEnded(raw: RawThread, runId: string | undefined) {
+  if (raw.activeRunId || ["preparing", "queued", "starting", "running"].includes(raw.status)) return false;
+  if (!runId || raw.latestRunId === runId) return true;
+  const latest = ordinal(raw.latestRunId);
+  const ours = ordinal(runId);
+  return latest !== null && ours !== null && latest >= ours;
 }
 
-export function replyLine(reply: string | null): string | undefined {
-  if (!reply) return undefined;
-  const line = plainLine(reply);
+function waitingBehind(raw: RawThread, runId: string | undefined) {
+  const active = ordinal(raw.activeRunId);
+  const ours = ordinal(runId);
+  return active !== null && ours !== null && active < ours;
+}
+
+export function lastReply(messages: ThreadView["messages"]): string | null {
+  const text = messages.findLast((m) => m.role === "assistant" && m.text.trim())?.text.trim();
+  if (!text) return null;
+  return looksLikeKey(text) ? "[private reply hidden]" : text;
+}
+
+function replyLine(reply: string | null): string | undefined {
+  const line = reply ? plainLine(reply) : "";
   if (!line) return undefined;
   return line.length > 140 ? `${line.slice(0, 139)}…` : line;
 }
 
-export const stillActive = (t: T3Thread) => threadInProgress(t) || t.pr?.state === "open";
-
-export function threadLine(t: T3Thread, branch?: string | null): string {
-  const state = t.waiting ? "waiting for an answer" : t.status;
-  const pr = t.pr ? `, PR #${t.pr.number} ${t.pr.state} ${t.pr.url}` : "";
-  return `- ${t.project} · ${t.id} "${t.title}": ${state}${pr}${branch ? `, branch ${branch}` : ""}, updated ${t.updatedAt}`;
+export function observe(tracked: T3Thread, view: ThreadView, now: number): T3Thread {
+  const raw = view.thread;
+  const waiting = raw.status === "waiting" || (raw.pendingRequestCount ?? 0) > 0;
+  const ended = !waiting && ourRunHasEnded(raw, tracked.runId);
+  const status = ended ? raw.status : waiting ? "waiting" : waitingBehind(raw, tracked.runId) ? "queued" : "running";
+  const current = view.messages.at(-1);
+  const line =
+    current?.role === "assistant" && (!current.runId || current.runId === (raw.activeRunId ?? raw.latestRunId))
+      ? replyLine(lastReply([current]))
+      : tracked.line;
+  const next: T3Thread = {
+    id: tracked.id,
+    botId: tracked.botId,
+    title: looksLikeKey(raw.title) ? "[private title hidden]" : raw.title,
+    project: tracked.project,
+    status,
+    waiting,
+    pr: pullRequestOf(raw),
+    updatedAt: raw.updatedAt,
+    ...(tracked.runId ? { runId: tracked.runId } : {}),
+    ...(line ? { line, lineAt: line === tracked.line ? (tracked.lineAt ?? now) : now } : {}),
+    ...(raw.model ? { model: raw.model } : tracked.model ? { model: tracked.model } : {}),
+    ...(raw.worktreePath ? { worktree: raw.worktreePath.split("/").filter(Boolean).at(-1) } : {}),
+    ...(raw.link?.startsWith("https://") ? { link: raw.link } : {}),
+  };
+  if (tracked.stopAskedAt !== undefined && threadInProgress(next)) next.stopAskedAt = tracked.stopAskedAt;
+  return next;
 }
 
-export function threadNews(before: T3Thread | undefined, after: T3Thread, lastReply: string | null): string | null {
+export function resultMessage(before: T3Thread, after: T3Thread, view: ThreadView): string | null {
   const name = `T3 thread "${after.title}" (${after.id}) in ${after.project}`;
-  const reply = lastReply ? `\nIts last message:\n${lastReply.slice(0, 3000)}` : "";
-  if (after.waiting && !before?.waiting)
-    return `[T3] ${name} needs an answer in T3 Code.${reply || " The CLI did not include the question. Ask Kausthubh to open this thread."}`;
-  if (
-    before &&
-    before.status !== after.status &&
-    ["failed", "interrupted", "cancelled", "rolled_back"].includes(after.status)
-  )
-    return `[T3] ${name} stopped (${after.status}).${after.pr ? ` PR #${after.pr.number} is ${after.pr.state}: ${after.pr.url}.` : ""}${reply || " No current reply. Check the thread before retrying."}`;
-  if (after.pr && (after.pr.state !== before?.pr?.state || after.pr.url !== before?.pr?.url)) {
-    if (after.pr.state === "merged") return `[T3] ${name}: PR #${after.pr.number} is merged. ${after.pr.url}`;
-    if (after.pr.state === "closed") return `[T3] ${name}: PR #${after.pr.number} was closed without merging.`;
-    if (!threadInProgress(after))
-      return `[T3] ${name} opened PR #${after.pr.number} and finished its turn (${after.status}). ${after.pr.url}${reply}`;
-    return `[T3] ${name} opened PR #${after.pr.number}: ${after.pr.url}. It's still working.`;
-  }
-  if (before && threadInProgress(before) && !threadInProgress(after))
-    return `[T3] ${name} finished its turn: ${after.status}.${after.pr ? ` PR #${after.pr.number} is ${after.pr.state}: ${after.pr.url}.` : ""}${reply}`;
-  return null;
+  const reply = lastReply(view.messages);
+  const said = reply ? `\nIts last message:\n${reply.slice(0, 3000)}` : "";
+  const pr = after.pr ? `\nPR #${after.pr.number} is ${after.pr.state}: ${after.pr.url}` : "";
+  if (after.waiting && !before.waiting)
+    return `[T3] ${name} needs Kausthubh's answer in T3 Code.${said || " Its question isn't readable from here; ask him to open the thread."}`;
+  if (!threadInProgress(before) || threadInProgress(after)) return null;
+  if (after.status === "completed") return `[T3] ${name} finished.${pr}${said}`;
+  const error = typeof view.error === "string" && view.error ? `\nError: ${cliError(view.error)}` : "";
+  return `[T3] ${name} ended without finishing (${after.status}).${error}${pr}${said || "\nNo reply from the thread."}`;
+}
+
+export function threadLine(t: T3Thread): string {
+  const state = t.waiting ? "waiting for his answer" : t.status;
+  const pr = t.pr ? `, PR #${t.pr.number} ${t.pr.state} ${t.pr.url}` : "";
+  const line = t.line ? ` — ${t.line}` : "";
+  return `- ${t.project} · ${t.id} "${t.title}": ${state}${pr}, updated ${t.updatedAt}${line}`;
 }
 
 type RawCheck = { __typename?: string; status?: string; conclusion?: string | null; state?: string };

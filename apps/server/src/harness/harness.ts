@@ -5,7 +5,6 @@ export type ToolServer = { url: string; token: string };
 
 export type TurnRequest = {
   model?: string;
-  projectOnly?: boolean;
   effort?: ModelSettings["effort"];
   answerId?: string;
   session: string | null;

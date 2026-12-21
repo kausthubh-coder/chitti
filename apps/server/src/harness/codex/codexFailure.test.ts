@@ -113,14 +113,7 @@ test("a resumed Codex session drops old tools, including native control, when it
   const result = await app.run();
   const session = result.session;
   const browser = { socket: "/tmp/fake.sock" };
-  for (const options of [
-    { computer: true },
-    { computer: true, browser },
-    { browser },
-    { browser },
-    { browser, computer: true, projectOnly: true },
-    {},
-  ]) {
+  for (const options of [{ computer: true }, { computer: true, browser }, { browser }, { browser }, {}]) {
     expect((await app.run({ session, ...options })).status).toBe("completed");
   }
   const gateway = "mcp_servers.chitti";
@@ -131,7 +124,6 @@ test("a resumed Codex session drops old tools, including native control, when it
     ["workspace-write", [gateway, mac]],
     ["workspace-write", [gateway, chrome, mac]],
     ["workspace-write", [gateway, chrome]],
-    ["read-only", [gateway]],
     ["workspace-write", [gateway]],
   ]);
 });
