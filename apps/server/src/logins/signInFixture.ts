@@ -88,16 +88,6 @@ export function startSignInSite(options: {
         return redirect(`${base}/welcome`, `session=${encodeURIComponent(jar.pending ?? "")}; Path=/`);
       }
       if (path === "/welcome") return jar.session ? welcome(jar.session) : redirect(`${base}/login`);
-      if (path === "/pick")
-        return page(
-          "Choose an account",
-          `<h1>Choose an account</h1><a href="${base}/pick/choose?email=${encodeURIComponent("someone.else@chitti.test")}">Someone else<br>someone.else@chitti.test</a><br><a href="${base}/pick/choose?email=${encodeURIComponent(options.email)}">Test user<br>${options.email}</a>`,
-        );
-      if (path === "/pick/choose") {
-        const email = url.searchParams.get("email") ?? "";
-        seen.push(`${base}/pick email=${email === options.email ? "ok" : "wrong"}`);
-        return redirect(`${base}/login/password`, `pending=${encodeURIComponent(email)}; Path=/`);
-      }
       if (path === "/framed")
         return page(
           "Framed",

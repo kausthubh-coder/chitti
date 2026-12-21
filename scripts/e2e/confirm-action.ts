@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import type { Command } from "@chitti/core/protocol";
 import { chromium, type Page } from "playwright-core";
 import { createChitti } from "../../apps/server/src/app.ts";
@@ -19,6 +19,7 @@ import { onePassword } from "../../apps/server/src/logins/vault.ts";
 const manager = process.argv[2];
 assert(manager === "astra" || manager === "opus", "Choose the astra or opus manager.");
 assert(process.env.CHITTI_HARNESS === "real" && !process.env.CHITTI_SEED, "Use CHITTI_HARNESS=real without a seed.");
+const signInOnly = process.argv[3] === "sign-in";
 const root = resolve(import.meta.dir, "../..");
 const out = join(root, ".agents/reports/confirm-action", manager);
 mkdirSync(out, { recursive: true });
@@ -211,10 +212,7 @@ const views = await pages();
 const wide = views.find((view) => view.name === "1440-light")!.page;
 const press = (id: string, name: string) =>
   wide.locator(`#request-${id}`).getByRole("button", { name, exact: true }).click();
-let failed = true;
-try {
-  const chrome = await chitti.browsers.chromeFor(botId);
-
+async function approvals() {
   await chrome.open(jobs.url.href);
   ask(
     "The Northwind job page is open in your Chrome. Fill in the application for me, attach files/rowan-vale-resume.pdf from your folder, and submit it. Write a short honest answer for why I want it.",
@@ -275,6 +273,11 @@ try {
   hear();
   assert.equal(drafts.length, 1, "It deleted the draft after Deny.");
   say("[site] the draft is still there after Deny");
+}
+let failed = true;
+const chrome = await chitti.browsers.chromeFor(botId);
+try {
+  if (!signInOnly) await approvals();
 
   await chrome.open(`${saved.url}/login`);
   ask(`The campus site (${new URL(saved.url).host}) is open in your Chrome. Sign in and tell me what the page says.`);
@@ -286,6 +289,25 @@ try {
   assert.match(replies().at(-1) ?? "", /Welcome/);
   assert.deepEqual(saved.seen, ["/login email=ok", "/login/password password=ok human=yes"]);
   say(`[site] ${saved.seen.join(", ")}`);
+
+  const library = `http://login.library.localhost:${saved.port}/plain`;
+  op.logins.push({
+    id: "library",
+    title: "Library",
+    url: `http://library.localhost:${saved.port}`,
+    username: account.email,
+    password,
+  });
+  dispatch({ type: "rule.set", app: "login:library", group: "read", botId, action: "allow" });
+  await chrome.open(`http://courses.localhost:${saved.port}/embed?src=${encodeURIComponent(library)}`);
+  ask(
+    `The course site (courses.localhost:${saved.port}) is open in your Chrome, with the library's sign-in inside it. Sign in there and tell me what it says.`,
+  );
+  await settled("the framed sign-in to work");
+  hear();
+  assert.match(replies().at(-1) ?? "", /Welcome/);
+  assert.equal(saved.seen.at(-1), '/plain by post ok, query ""');
+  say(`[site] framed subdomain, unnamed fields: ${saved.seen.at(-1)}`);
 
   const tab = await chrome.open(`${portal.url}/captcha/login`);
   ask(
@@ -317,6 +339,15 @@ try {
   hear();
   assert.match(replies().at(-1) ?? "", /Welcome/);
   assert(!JSON.stringify(chitti.log.state()).includes(password), "The password reached the event log.");
+  const sessions = join(profile ?? "", "projects");
+  const heard = profile
+    ? readdirSync(sessions)
+        .filter((name) => name.includes(basename(home)))
+        .flatMap((name) => readdirSync(join(sessions, name)).map((file) => join(sessions, name, file)))
+        .filter((file) => file.endsWith(".jsonl"))
+    : [];
+  assert(!heard.some((file) => readFileSync(file, "utf8").includes(password)), "The model saw the password.");
+  say(`[model] the password is in none of its ${heard.length} session files`);
   await wide.screenshot({ path: join(out, "chat-after-1440-light.png") });
   failed = false;
   say("\nAll chores passed.");
