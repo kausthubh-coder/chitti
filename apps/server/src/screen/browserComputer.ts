@@ -186,12 +186,24 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
             });
           let outdated = false;
           let picker = false;
+          let dismissed: Promise<unknown> | undefined;
           if (input.type !== "look" && input.type !== "open") {
             await send("Page.enable");
             await send("Emulation.setFocusEmulationEnabled", { enabled: true });
             await send("Page.setInterceptFileChooserDialog", { enabled: true });
-            cdp.on("Page.fileChooserOpened", () => {
+            cdp.on("Page.fileChooserOpened", (event) => {
               picker = true;
+              if (typeof event.backendNodeId !== "number") return;
+              dismissed = send<{ object: { objectId?: string } }>("DOM.resolveNode", {
+                backendNodeId: event.backendNodeId,
+              })
+                .then(({ object }) =>
+                  send("Runtime.callFunctionOn", {
+                    objectId: object.objectId,
+                    functionDeclaration: 'function(){this.dispatchEvent(new Event("cancel",{bubbles:true}))}',
+                  }),
+                )
+                .catch(() => {});
             });
             if (input.type === "find") {
               outdated = (await inspect(input)).kind !== "searched";
@@ -255,8 +267,10 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
           for (let attempt = 0; ; attempt++) {
             if (attempt) await Bun.sleep(50);
             permit.check();
-            if (picker)
+            if (picker) {
+              await dismissed;
               return "No file selected. Use browser_attachments and request_approval with the upload button label.";
+            }
             const view = await inspect();
             const now = Date.now();
             if (view.kind !== "view") {

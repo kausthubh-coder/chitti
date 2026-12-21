@@ -98,7 +98,7 @@ async function inspectControl(
     !approval && uploads?.options.length ? { refusal: reason, options: uploads.options } : reason;
   if (
     picker &&
-    !/^(?:(?:upload|browse|choose file|attach)|(?:upload|choose|select|attach|browse|add) (?:(?:an?|single|new|your|from|from your|profile|cover|background|local) )?(?:photos?|images?|files?|videos?|media|documents?|picture|computer|device|résumé|resume|attachment|pdf|cv|banner))(?:…|\.\.\.)?$/i.test(
+    !/^(?:(?:upload|browse|choose file|attach)|(?:upload|choose|select|attach|browse|add) (?:(?:an?|single|new|your|from|from your|profile|cover|background|local) )?(?:photos?|images?|files?|videos?|media|documents?|picture|computer|device|résumé|resume|attachment|pdf|cv|banner)|photos?|images?|videos?|media)(?:…|\.\.\.)?$/i.test(
       control,
     )
   )
@@ -519,7 +519,11 @@ async function inspectControl(
         )
           return "place";
         if (!dynamic && input !== linked) return "place";
-        if (opener ? !opener.isConnected || snapshot(true) !== settledBefore : !el.isConnected || snapshot() !== before)
+        if (
+          opener
+            ? !opener.isConnected || snapshot(true) !== settledBefore
+            : !dynamic && (!el.isConnected || snapshot() !== before)
+        )
           return "page";
         if (document.visibilityState !== "visible" || location.origin !== origin || Date.now() >= expiresAt)
           return "tab";
@@ -637,7 +641,7 @@ function reviewRefusal(value: string | undefined, action: TabAction) {
     case "unshown":
       return "A visible field differs from the card. Review the page and put each exact value in its own detail. Use need_you if the values are sensitive.";
     case "control":
-      return `No visible, enabled control is labeled exactly "${control}". Read the control's label on the screen and ask again with that exact text.${action.file?.step === "select" && !menu ? " If it sits in a popup menu that closes by itself, pass screen_action.menu with the exact label of the button that opens that menu." : ""}`;
+      return `No visible, enabled control is labeled exactly "${control}". Read the control's label on the screen and ask again with that exact text.${action.file?.step === "select" && !menu ? " A button that opens the file picker itself needs an upload name, such as Upload, Attach, Add photo, Photo or Media. If it sits in a popup menu that closes by itself, pass screen_action.menu with the exact label of the button that opens that menu." : ""}`;
     case "menu":
       return `No single visible, enabled menu button is labeled exactly "${menu}". Use menu only to choose a file through a popup menu, and copy the label of the button that opens it.`;
     case "menu-ambiguous":
