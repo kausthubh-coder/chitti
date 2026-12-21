@@ -85,6 +85,7 @@ type Native = {
   phoneConfigure(deviceId: string): void;
   phonePlugins(): NativePhonePlugin[];
   phoneReady(): string[];
+  isTestDevice(): boolean;
   phoneEnable(id: string): Promise<unknown>;
   phoneDisable(id: string): void;
   phoneOpenSettings(id: string): boolean;

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { connect, type Socket as TcpSocket } from "node:net";
 import { join, normalize } from "node:path";
 import { displayedAnswer } from "@chitti/core/cards.logic";
+import { isTestDevice } from "@chitti/core/devices.logic";
 import { currentMemoryImports } from "@chitti/core/memory.logic";
 import { latestNotices } from "@chitti/core/notices.logic";
 import { messageNotice } from "@chitti/core/notify.logic";
@@ -133,6 +134,7 @@ export function startHttp(opts: {
   webDist: string;
   version: string;
   hostName?: string;
+  trustLocal?: boolean;
   chitti: Chitti;
   whoIs: WhoIs;
   publicIngress?: { devices: DeviceStore; access: AccessWhoIs | null } | null;
@@ -189,6 +191,9 @@ export function startHttp(opts: {
   }
 
   for (const { id } of devices?.removedNativeIds() ?? []) unregisterPhone(id);
+  if (!opts.trustLocal)
+    for (const device of Object.values(chitti.log.state().devices))
+      if (isTestDevice(device)) unregisterPhone(device.id);
 
   function dispatchFromClient(
     commandId: string,
@@ -214,12 +219,22 @@ export function startHttp(opts: {
         devices?.wasRemovedNative(command.device.id))
     )
       return { commandId, ok: false, error: "Register push using the enrolled Android device ID." };
+    if (command.type === "device.register" && isTestDevice(command.device) && !opts.trustLocal)
+      return { commandId, ok: false, error: "Emulators and test builds only register with a dev Chitti." };
     if (command.type === "device.register") {
-      const { id, name, platform, pushToken, plugins } = command.device;
+      const { id, name, platform, pushToken, plugins, test } = command.device;
       const via = deviceRoute(route);
       command = {
         type: "device.register",
-        device: { id, name, platform, pushToken, plugins, ...(via ? { lastRoute: via, lastRouteAt: Date.now() } : {}) },
+        device: {
+          id,
+          name,
+          platform,
+          pushToken,
+          plugins,
+          ...(test ? { test } : {}),
+          ...(via ? { lastRoute: via, lastRouteAt: Date.now() } : {}),
+        },
       };
     }
     return chitti.dispatch(
