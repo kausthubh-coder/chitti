@@ -43,7 +43,7 @@ export function decisionLabel(item: CardState, state: AppState) {
     case "decline":
       return "Declined";
     case "approve":
-      return "Approved";
+      return close.by === "chitti" ? "Allowed by your Forms setting" : "Approved";
     case "dismissed":
       return "Dismissed";
     case "handled":

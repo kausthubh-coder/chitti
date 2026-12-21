@@ -9,13 +9,14 @@ import {
   DynamicCard,
   ScreenApproval,
 } from "@chitti/core/protocol";
+import { formsUnasked, screenAccessOf } from "@chitti/core/screenAccess.logic";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { toolRun } from "../tools/runContext.ts";
 import { answerForModel } from "./answers.logic.ts";
 import { actionDigest, approvalOrigin } from "./execution.ts";
-import { closeCard, postCard } from "./ledger.ts";
+import { closeCard, postCard, postDecided } from "./ledger.ts";
 
 export const CARD_WAIT_MS = 25 * 60_000;
 export const DEFERRED_APPROVAL_MS = 24 * 60 * 60_000;
@@ -164,17 +165,19 @@ export function createCards(
     return work;
   }
 
-  function show(botId: string, card: Card, decisionId?: string) {
+  function waiterFor(botId: string, card: Card, decisionId?: string): CardWaiter {
     const work = assignment(botId);
-    const waiter: CardWaiter =
-      card.type === "dynamic" && !hasFields(card)
-        ? { kind: "none" }
-        : {
-            kind: "message",
-            ...(work ? { worker: work.worker, workId: work.id, revision: work.revision ?? 0 } : {}),
-            ...(decisionId ? { decisionId } : {}),
-          };
-    postCard(log, botId, newId(), card, waiter);
+    return card.type === "dynamic" && !hasFields(card)
+      ? { kind: "none" }
+      : {
+          kind: "message",
+          ...(work ? { worker: work.worker, workId: work.id, revision: work.revision ?? 0 } : {}),
+          ...(decisionId ? { decisionId } : {}),
+        };
+  }
+
+  function show(botId: string, card: Card, decisionId?: string) {
+    postCard(log, botId, newId(), card, waiterFor(botId, card, decisionId));
   }
   const decision_id = z
     .string()
@@ -477,14 +480,52 @@ export function createCards(
             return `This exact action already has approval. Call perform_screen_approval with approval_id ${prior.id} once. Check the result.`;
         }
       }
-      show(ctx.botId, {
+      const bound: ApprovalCard = {
         ...card,
         execution: {
           digest,
           ...review,
           expiresAt: Date.now() + DEFERRED_APPROVAL_MS,
         },
-      });
+      };
+      const bot = state.bots[ctx.botId]?.bot;
+      if (
+        bot &&
+        ctx.origin &&
+        screenAction?.kind === "tab" &&
+        review.review &&
+        review.requestDigest &&
+        formsUnasked(screenAccessOf(bot), ctx.origin, card)
+      ) {
+        const id = newId();
+        const shared = file?.step === "select" ? reviewRows.find(([label]) => label === "Attachment")?.[1] : undefined;
+        const host = new URL(screenAction.origin).host;
+        const allowed = postDecided(
+          log,
+          ctx.botId,
+          id,
+          bound,
+          waiterFor(ctx.botId, bound),
+          { status: "answered", why: "answer", by: "chitti", via: "chitti", answer: { type: "approve" } },
+          {
+            kind: "steps",
+            id: newId(),
+            botId: ctx.botId,
+            at: Date.now(),
+            steps: [
+              {
+                kind: "you",
+                title: `Allowed by your Forms setting: ${shared ? `${shared} to` : `${screenAction.control} on`} ${host}`,
+              },
+            ],
+            open: false,
+          },
+        );
+        if (allowed.ok && log.state().cards[id]?.close?.answer?.type === "approve")
+          return `Allowed by his Forms setting for this bot, with no card for him to answer. Call perform_screen_approval with approval_id ${id} once. Check the result.`;
+        return APPROVAL_ASKED;
+      }
+      show(ctx.botId, bound);
       return APPROVAL_ASKED;
     },
   });

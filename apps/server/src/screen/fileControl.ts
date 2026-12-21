@@ -19,6 +19,7 @@ type Selection = {
   confirmDialog?: Element;
   submitted?: boolean;
   initial: string[];
+  named: boolean;
   confirmedValues?: string;
   failed?: boolean;
 };
@@ -46,8 +47,54 @@ export function checkFile(
       (input) => !form || !input.form || input.form === form || form.contains(input) || dialog?.contains(input),
     );
   const populated = () => inputs().filter((field) => field.files?.length);
+  const visible = (node: Element) =>
+    node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && node.getClientRects().length > 0;
+  const status = (scope: Element, feedback: Element) => {
+    const messages = [...scope.querySelectorAll("output,[role=status],[role=alert],[aria-live]")]
+      .filter(visible)
+      .map((node) => ({ text: renderedText(node).trim().toLowerCase(), local: feedback.contains(node) }));
+    const busy = [...scope.querySelectorAll("progress,[role=progressbar],[aria-busy=true]")].some(
+      (node) => visible(node) && !(node instanceof HTMLProgressElement && node.position === 1),
+    );
+    return { messages, busy };
+  };
+  const takenBySite = (record: Selection) =>
+    record.transfer === "immediate" && (!record.input.isConnected || !record.input.files?.length);
+  const named = (place: Element, file: File) =>
+    place.isConnected && renderedText(place).toLowerCase().includes(file.name.toLowerCase());
+  const ready = (record: Selection) => {
+    const { messages, busy } = status(record.scope, record.feedback);
+    if (
+      messages.some(({ text }) =>
+        /\b(fail(?:ed|ure)?|error|rejected|unsupported|cancelled|canceled|too large|invalid|not uploaded|incomplete)\b/i.test(
+          text,
+        ),
+      )
+    )
+      record.failed = true;
+    if (record.failed) return "failed";
+    if (busy || messages.some(({ text }) => /\b(uploading|processing|pending|scanning)\b/i.test(text)))
+      return "progress";
+    if (record.transfer === "form") return "selected";
+    if (inputs().some((node) => node !== record.input && node.form === record.form && record.feedback.contains(node)))
+      return "unverified";
+    const completed = messages.filter(
+      ({ text, local }) =>
+        local &&
+        !record.initial.includes(text) &&
+        /^(?:upload (?:complete|completed|successful)|(?:file |video |image |document )?uploaded(?: successfully)?)[.!]?$/.test(
+          text,
+        ),
+    );
+    return completed.length === 1 || (!record.named && named(record.section ?? record.feedback, record.file))
+      ? "uploaded"
+      : "unverified";
+  };
+  const finishedBySite = (record: Selection) => takenBySite(record) && !record.submitted && ready(record);
   if (!action) {
     if (selected && (!form || !selected.form || form === selected.form || !selected.input.isConnected)) {
+      const finished = finishedBySite(selected);
+      if (finished) return finished === "uploaded" ? null : finished;
       if (
         selected.input.isConnected &&
         !selected.failed &&
@@ -58,6 +105,12 @@ export function checkFile(
       return "file";
     }
     return populated().length ? "file" : null;
+  }
+  if (!choosing && selected && takenBySite(selected)) {
+    if (selected.id !== action.id || selected.transfer !== action.transfer || selected.form !== form)
+      return "attachment";
+    const finished = finishedBySite(selected);
+    return finished === "uploaded" ? null : finished || "attachment";
   }
   const input = choosing ? el : selected?.input;
   if (
@@ -139,43 +192,8 @@ export function checkFile(
       ].map((node) => [node.name, node.value, node instanceof HTMLInputElement && node.checked]),
     );
   const feedback =
-    selected?.feedback ?? (region && inputs().filter((node) => node.form === form).length > 1 ? region : scope);
-  const status = () => {
-    const visible = (node: Element) =>
-      node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && node.getClientRects().length > 0;
-    const messages = [...scope.querySelectorAll("output,[role=status],[role=alert],[aria-live]")]
-      .filter(visible)
-      .map((node) => ({ text: renderedText(node).trim().toLowerCase(), local: feedback.contains(node) }));
-    const busy = [...scope.querySelectorAll("progress,[role=progressbar],[aria-busy=true]")].some(
-      (node) => visible(node) && !(node instanceof HTMLProgressElement && node.position === 1),
-    );
-    return { messages, busy };
-  };
-  const ready = (record: Selection) => {
-    const { messages, busy } = status();
-    if (
-      messages.some(({ text }) =>
-        /\b(fail(?:ed|ure)?|error|rejected|unsupported|cancelled|canceled|too large|invalid|not uploaded|incomplete)\b/i.test(
-          text,
-        ),
-      )
-    )
-      record.failed = true;
-    if (record.failed) return "failed";
-    if (busy || messages.some(({ text }) => /\b(uploading|processing|pending|scanning)\b/i.test(text)))
-      return "progress";
-    if (action.transfer === "form") return "selected";
-    if (inputs().filter((node) => node.form === form && feedback.contains(node)).length !== 1) return "unverified";
-    const completed = messages.filter(
-      ({ text, local }) =>
-        local &&
-        !record.initial.includes(text) &&
-        /^(?:upload (?:complete|completed|successful)|(?:file |video |image |document )?uploaded(?: successfully)?)[.!]?$/.test(
-          text,
-        ),
-    );
-    return completed.length === 1 ? "uploaded" : "unverified";
-  };
+    (choosing ? undefined : selected?.feedback) ??
+    (region && inputs().filter((node) => node.form === form).length > 1 ? region : scope);
   const matches = (record: Selection) =>
     record.input === input &&
     input.isConnected &&
@@ -191,7 +209,10 @@ export function checkFile(
     populated().length === 1 &&
     !record.submitted;
   const check = () => {
-    if (choosing) return world.selected || populated().length ? "attachment" : null;
+    if (choosing)
+      return (world.selected && finishedBySite(world.selected) !== "uploaded") || populated().length
+        ? "attachment"
+        : null;
     if (
       !selected ||
       !matches(selected) ||
@@ -245,7 +266,8 @@ export function checkFile(
         section: region,
         feedback,
         field: field(),
-        initial: status().messages.map(({ text }) => text),
+        initial: status(scope, feedback).messages.map(({ text }) => text),
+        named: named(region ?? feedback, file),
       };
       world.selected = record;
       input.files = data.files;
@@ -258,7 +280,7 @@ export function checkFile(
         },
         { once: true },
       );
-      return matches(record) ? ready(record) : "lost";
+      return matches(record) || takenBySite(record) ? ready(record) : "lost";
     },
     consume() {
       if (!selected) throw new Error();

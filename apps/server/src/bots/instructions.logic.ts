@@ -54,6 +54,9 @@ export function screenInstructions(bot: Bot) {
     bot.screenAccess?.mac === false ? "Mac apps are off for this bot." : "",
     bot.screenAccess?.downloads === "deny" ? "Do not download files." : "",
     bot.screenAccess?.downloads === "ask" ? "Review downloads through the approval card." : "",
+    bot.screenAccess?.forms === "allow"
+      ? "He lets this bot submit forms and share its own files without asking, in a chat he started. Still call request_approval with the exact screen_action for each one: Chitti approves it itself and tells you to call perform_screen_approval. Payments, purchases, sends, posts and deletes still wait for him."
+      : "",
   ].filter(Boolean);
 }
 

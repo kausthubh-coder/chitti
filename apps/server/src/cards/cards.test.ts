@@ -2,12 +2,12 @@ import { expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Card } from "@chitti/core/protocol";
+import { type Card, CHAT_ORIGIN, type RunOrigin } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { answerItem } from "./answers.logic.ts";
-import { createCards, STILL_UNANSWERED, UNANSWERED, WENT_BACK } from "./cards.ts";
+import { APPROVAL_ASKED, createCards, STILL_UNANSWERED, UNANSWERED, WENT_BACK } from "./cards.ts";
 
 const pay = (confirm: string): Card => ({
   type: "approval",
@@ -516,6 +516,71 @@ test("RefusalSurvivesRestart: one refusal blocks that proposal across relaunch, 
     );
     await run();
     expect(Object.keys(log.state().cards)).toHaveLength(3);
+  } finally {
+    log.close();
+  }
+});
+
+test("a bot he lets submit forms gets the reviewed click without a tap, and the card stays as the record", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-forms-")), "events.sqlite"));
+  const forms = { browser: true, mac: true, downloads: "allow" as const, forms: "allow" as const };
+  log.append(
+    { type: "bot.created", bot: { ...school, id: "career-ops", screenAccess: forms } },
+    { type: "bot.created", bot: school },
+  );
+  let next = 0;
+  const reviewed: string[] = [];
+  const cards = createCards(log, () => `card-${++next}`, undefined, {
+    review: async (_botId, action) => {
+      reviewed.push(action.control);
+      return { review: "a".repeat(64), requestDigest: "b".repeat(64) };
+    },
+    leaving: async () => null,
+  });
+  const request = cards.tools.find((t) => t.name === "request_approval")!;
+  const ask = (botId: string, control: string, action: "pay" | "submit" | "send", origin: RunOrigin = CHAT_ORIGIN) =>
+    request.run(
+      {
+        action,
+        title: `${control}?`,
+        details: [{ label: "First name", value: "Kausthubh" }],
+        screen_action: { kind: "tab", origin: "https://job-boards.greenhouse.io", control },
+        confirm: control,
+        decline: "Not now",
+      },
+      { botId, signal: new AbortController().signal, origin },
+    );
+  try {
+    expect(await ask("career-ops", "Submit application", "submit")).toBe(
+      "Allowed by his Forms setting for this bot, with no card for him to answer. Call perform_screen_approval with approval_id card-1 once. Check the result.",
+    );
+    const allowed = log.state().cards["card-1"]!;
+    expect(reviewed).toEqual(["Submit application"]);
+    expect(allowed.status).toBe("answered");
+    expect(allowed.close).toMatchObject({ why: "answer", by: "chitti", via: "chitti", answer: { type: "approve" } });
+    expect(allowed.card.type === "approval" && allowed.card.rows).toEqual([
+      ["First name", "Kausthubh"],
+      ["Origin", "https://job-boards.greenhouse.io"],
+      ["Control", "Submit application"],
+    ]);
+    expect(log.state().bots["career-ops"]!.queue ?? []).toEqual([]);
+    expect(log.state().bots["career-ops"]!.items.at(-1)).toMatchObject({
+      kind: "steps",
+      steps: [{ kind: "you", title: "Allowed by your Forms setting: Submit application on job-boards.greenhouse.io" }],
+    });
+
+    for (const [botId, control, action, origin] of [
+      ["career-ops", "Pay now", "submit", CHAT_ORIGIN],
+      ["career-ops", "Submit", "pay", CHAT_ORIGIN],
+      ["career-ops", "Delete", "submit", CHAT_ORIGIN],
+      ["career-ops", "Post", "send", CHAT_ORIGIN],
+      ["career-ops", "Submit form", "submit", { type: "routine", routineId: "nightly" }],
+      ["school", "Submit application", "submit", CHAT_ORIGIN],
+    ] as const) {
+      expect(await ask(botId, control, action, origin)).toBe(APPROVAL_ASKED);
+      const card = Object.values(log.state().cards).at(-1)!;
+      expect([control, card.status, card.close]).toEqual([control, "open", null]);
+    }
   } finally {
     log.close();
   }

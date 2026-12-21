@@ -71,6 +71,7 @@ export function approvalCovers(card: ApprovalCard): string {
 }
 
 export function historyResult(record: ApprovalRecord): string {
+  if (record.via === "chitti" && record.result === "approved") return "Allowed by your Forms setting";
   const verb = record.result === "approved" ? "Approved" : "Denied";
   const together = record.together && record.together > 1 ? ` with ${record.together - 1} more` : "";
   const where =
