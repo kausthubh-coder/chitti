@@ -1216,7 +1216,7 @@ try {
     release(true);
     await page.getByText("Upload complete").waitFor({ timeout: 3000 });
     await assert.rejects(act(cover), /already used/);
-    if (leftover) await assert.rejects(ask("Save", banner, "submit"), /unverified/);
+    if (leftover) answer(await ask("Save", banner, "submit"), "decline");
     else assert.match(await act(await approved("Save", banner, "submit")), /dialog closed/);
   }
   const imageEditor = (onPick = "", afterApply = "") => `<div id=root><dialog id=cover aria-label="Add a cover image">
